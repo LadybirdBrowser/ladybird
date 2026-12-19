@@ -47,6 +47,25 @@
 
 namespace WebView {
 
+// https://html.spec.whatwg.org/multipage/document-sequences.html#navigable-container
+struct WEBVIEW_API CanonicalNavigableContainer {
+    // The page holding the container reports reported_state. What the Hub holds of node_document itself is not taken
+    // from it.
+    static CanonicalNavigableContainer create(NonnullRefPtr<CanonicalDocument> node_document, Web::HTML::ReplicatedContainerState reported_state);
+
+    // https://html.spec.whatwg.org/multipage/dom.html#concept-document-policy-container, of the node document.
+    Web::HTML::SerializedPolicyContainer node_document_policy_container() const;
+
+    Web::HTML::ReplicatedContainerState replicated_state() const;
+
+    NonnullRefPtr<CanonicalDocument> node_document;
+    Web::HTML::ContainerElementState element;
+
+    // FIXME: These belong to the node document, so CanonicalDocument should hold them.
+    Web::HTML::SerializedPolicyContainer reported_node_document_policy_container;
+    HTTP::CacheMode node_document_cache_mode_while_loading { HTTP::CacheMode::Default };
+};
+
 class WEBVIEW_API CanonicalNavigable
     : public Weakable<CanonicalNavigable> {
 public:
@@ -62,7 +81,7 @@ public:
         Optional<Utf16String> navigation_id {};
     };
 
-    explicit CanonicalNavigable(Web::HTML::CrossProcessId id, RefPtr<CanonicalDocument> container_document = {});
+    explicit CanonicalNavigable(Web::HTML::CrossProcessId id, Optional<CanonicalNavigableContainer> container = {});
     virtual ~CanonicalNavigable();
 
     virtual bool is_top_level_traversable() const { return false; }
@@ -91,10 +110,13 @@ public:
     CanonicalTraversable& top_level_traversable();
     CanonicalTraversable const& top_level_traversable() const;
 
+    // https://html.spec.whatwg.org/multipage/document-sequences.html#nav-container
+    Optional<CanonicalNavigableContainer const&> container() const { return m_container; }
+
     // https://html.spec.whatwg.org/multipage/document-sequences.html#nav-container-document
     // A navigable holds its container document, which outlives the navigable's node in the page hosting it: the frames
     // of a document that is gone stay until the page reports their destruction, or the traversable removes them.
-    CanonicalDocument* container_document() const { return m_container_document.ptr(); }
+    CanonicalDocument* container_document() const { return m_container.has_value() ? m_container->node_document.ptr() : nullptr; }
 
     // https://html.spec.whatwg.org/multipage/document-sequences.html#nav-document
     CanonicalDocument& active_document() const;
@@ -295,7 +317,7 @@ private:
     u64 m_extension_frame_id { 0 };
     CanonicalNavigable* m_parent { nullptr };
     u64 m_last_focus_order { 0 };
-    RefPtr<CanonicalDocument> m_container_document;
+    Optional<CanonicalNavigableContainer> m_container;
     Vector<NonnullOwnPtr<CanonicalNavigable>> m_children;
 
     Optional<Web::HTML::HostedNavigableState> m_hosted_state;

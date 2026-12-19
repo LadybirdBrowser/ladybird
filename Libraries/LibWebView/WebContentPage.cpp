@@ -1057,7 +1057,7 @@ void WebContentPage::did_dispatch_dom_content_loaded(Web::HTML::CrossProcessId n
     navigable->document_did_dispatch_dom_content_loaded(*document);
 }
 
-void WebContentPage::did_create_child_frame(Web::HTML::CrossProcessId parent_frame_id, Web::HTML::CrossProcessId container_document_id, Web::HTML::CrossProcessId frame_id, Web::HTML::HostedNavigableState hosted_state, Web::HTML::PendingSessionHistoryEntryDescriptor initial_history_entry, URL::Origin origin, Web::HTML::EnvironmentId environment_id, Web::HTML::CrossProcessId document_id, Web::HTML::CrossProcessId operation_id)
+void WebContentPage::did_create_child_frame(Web::HTML::CrossProcessId parent_frame_id, Web::HTML::CrossProcessId container_document_id, Web::HTML::CrossProcessId frame_id, Web::HTML::ReplicatedContainerState container_state, Web::HTML::HostedNavigableState hosted_state, Web::HTML::PendingSessionHistoryEntryDescriptor initial_history_entry, URL::Origin origin, Web::HTML::EnvironmentId environment_id, Web::HTML::CrossProcessId document_id, Web::HTML::CrossProcessId operation_id)
 {
     auto& traversable = this->traversable();
 
@@ -1105,13 +1105,11 @@ void WebContentPage::did_create_child_frame(Web::HTML::CrossProcessId parent_fra
         return;
     }
 
-    hosted_state.container.document_active_sandboxing_flag_set = container_document->active_sandboxing_flag_set();
-    hosted_state.container.document_policy_container.embedder_policy = container_document->embedder_policy();
-    hosted_state.container.document_permissions_policy = container_document->permissions_policy();
+    auto container = CanonicalNavigableContainer::create(*container_document, move(container_state));
     traversable.adopt_nested_history_for_created_child(*parent_navigable, *container_document, frame_id);
 
     // 3. Let browsingContext and document be the result of creating a new browsing context and document given element's node document, element, and group.
-    auto document = CanonicalBrowsingContext::create_a_new_browsing_context_and_document(container_document.ptr(), hosted_state.container, *group, document_id, move(environment_id), move(origin)).document;
+    auto document = CanonicalBrowsingContext::create_a_new_browsing_context_and_document(container_document.ptr(), container, *group, document_id, move(environment_id), move(origin)).document;
 
     // 6. Let documentState be a new document state, with
     //    document: document
@@ -1125,7 +1123,7 @@ void WebContentPage::did_create_child_frame(Web::HTML::CrossProcessId parent_fra
     document_state.initiator_origin = document->origin();
     document_state.origin = document->origin();
 
-    traversable.insert(*this, *parent_navigable, *container_document, frame_id, move(hosted_state), initial_entry.release_value(), move(document), operation_id);
+    traversable.insert(*this, *parent_navigable, frame_id, move(container), move(hosted_state), initial_entry.release_value(), move(document), operation_id);
 }
 
 void WebContentPage::did_set_browser_zoom(double factor)

@@ -14,18 +14,18 @@ namespace IPC {
 template<>
 ErrorOr<void> encode(Encoder& encoder, Web::HTML::ReplicatedContainerState const& state)
 {
-    TRY(encoder.encode(state.is_in_document_tree));
-    TRY(encoder.encode(state.suppresses_viewport_scrolling));
-    TRY(encoder.encode(state.iframe_sandboxing_flag_set));
-    TRY(encoder.encode(state.document_active_sandboxing_flag_set));
-    TRY(encoder.encode(state.document_policy_container));
-    TRY(encoder.encode(state.document_permissions_policy));
-    TRY(encoder.encode(state.local_name));
-    TRY(encoder.encode(state.name));
-    TRY(encoder.encode(state.iframe_referrer_policy));
-    TRY(Web::PermissionsPolicy::encode_policy_directive(encoder, state.container_policy));
-    TRY(encoder.encode(to_underlying(state.used_color_scheme)));
-    TRY(encoder.encode(to_underlying(state.document_cache_mode_while_loading)));
+    TRY(encoder.encode(state.element.is_in_document_tree));
+    TRY(encoder.encode(state.element.suppresses_viewport_scrolling));
+    TRY(encoder.encode(state.element.iframe_sandboxing_flag_set));
+    TRY(encoder.encode(state.element.local_name));
+    TRY(encoder.encode(state.element.name));
+    TRY(encoder.encode(state.element.iframe_referrer_policy));
+    TRY(Web::PermissionsPolicy::encode_policy_directive(encoder, state.element.container_policy));
+    TRY(encoder.encode(to_underlying(state.element.used_color_scheme)));
+    TRY(encoder.encode(state.document.active_sandboxing_flag_set));
+    TRY(encoder.encode(state.document.policy_container));
+    TRY(encoder.encode(state.document.permissions_policy));
+    TRY(encoder.encode(to_underlying(state.document.cache_mode_while_loading)));
     return {};
 }
 
@@ -51,20 +51,23 @@ static ErrorOr<HTTP::CacheMode> decode_document_cache_mode_while_loading(Decoder
 template<>
 ErrorOr<Web::HTML::ReplicatedContainerState> decode(Decoder& decoder)
 {
-    return Web::HTML::ReplicatedContainerState {
+    Web::HTML::ContainerElementState element {
         .is_in_document_tree = TRY(decoder.decode<bool>()),
         .suppresses_viewport_scrolling = TRY(decoder.decode<bool>()),
         .iframe_sandboxing_flag_set = TRY(decoder.decode<Web::HTML::SandboxingFlagSet>()),
-        .document_active_sandboxing_flag_set = TRY(decoder.decode<Web::HTML::SandboxingFlagSet>()),
-        .document_policy_container = TRY(decoder.decode<Web::HTML::SerializedPolicyContainer>()),
-        .document_permissions_policy = TRY(decoder.decode<Web::PermissionsPolicy::PermissionsPolicy>()),
         .local_name = TRY(decoder.decode<Optional<Utf16FlyString>>()),
         .name = TRY(decoder.decode<Optional<Utf16FlyString>>()),
         .iframe_referrer_policy = TRY(decoder.decode<Web::ReferrerPolicy::ReferrerPolicy>()),
         .container_policy = TRY(Web::PermissionsPolicy::decode_policy_directive(decoder)),
         .used_color_scheme = TRY(decode_used_color_scheme(decoder)),
-        .document_cache_mode_while_loading = TRY(decode_document_cache_mode_while_loading(decoder)),
     };
+    Web::HTML::ContainerDocumentState document {
+        .active_sandboxing_flag_set = TRY(decoder.decode<Web::HTML::SandboxingFlagSet>()),
+        .policy_container = TRY(decoder.decode<Web::HTML::SerializedPolicyContainer>()),
+        .permissions_policy = TRY(decoder.decode<Web::PermissionsPolicy::PermissionsPolicy>()),
+        .cache_mode_while_loading = TRY(decode_document_cache_mode_while_loading(decoder)),
+    };
+    return Web::HTML::ReplicatedContainerState { .element = move(element), .document = move(document) };
 }
 
 static ErrorOr<void> encode_natural_size(Encoder& encoder, Web::CSS::SizeWithAspectRatio const& size)
@@ -97,7 +100,6 @@ ErrorOr<void> encode(Encoder& encoder, Web::HTML::HostedNavigableState const& st
 {
     TRY(encoder.encode(state.active_document_is_fully_active));
     TRY(encoder.encode(state.is_closing));
-    TRY(encoder.encode(state.container));
     TRY(encoder.encode(state.delays_the_load_event_of_its_container));
     TRY(encoder.encode(state.compositor_context_id));
     TRY(encode_natural_size(encoder, state.natural_size_of_active_document));
@@ -110,7 +112,6 @@ ErrorOr<Web::HTML::HostedNavigableState> decode(Decoder& decoder)
     return Web::HTML::HostedNavigableState {
         .active_document_is_fully_active = TRY(decoder.decode<bool>()),
         .is_closing = TRY(decoder.decode<bool>()),
-        .container = TRY(decoder.decode<Web::HTML::ReplicatedContainerState>()),
         .delays_the_load_event_of_its_container = TRY(decoder.decode<bool>()),
         .compositor_context_id = TRY(decoder.decode<Optional<Web::CompositorContextId>>()),
         .natural_size_of_active_document = TRY(decode_natural_size(decoder)),

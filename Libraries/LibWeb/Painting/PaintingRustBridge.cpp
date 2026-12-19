@@ -552,7 +552,7 @@ static void fill_recording_inputs(RecordingInputsStorage& storage, Layout::Begun
             }
         } else if (document.navigable()->parent()) {
             // NB: The container of a local root lives in another process, which replicates its used color scheme.
-            opaque_canvas = document.navigable()->container_state().used_color_scheme != color_scheme;
+            opaque_canvas = document.navigable()->container_state().element.used_color_scheme != color_scheme;
         }
         inputs.canvas_fill_rect = config.canvas_fill_rect;
         inputs.canvas_color = CSS::SystemColor::canvas(color_scheme);

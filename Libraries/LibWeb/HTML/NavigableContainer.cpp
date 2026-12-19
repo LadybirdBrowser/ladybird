@@ -137,7 +137,7 @@ void NavigableContainer::create_new_child_navigable()
             self.document().schedule_html_parser_end_check();
         }),
     });
-    page.client().page_did_create_child_frame(parent_navigable->id(), this->document(), navigable->id(), navigable->hosted_state(), create_pending_session_history_entry_descriptor(*history_entry), document->origin(), document->relevant_settings_object().id, document->id(), operation_id);
+    page.client().page_did_create_child_frame(parent_navigable->id(), this->document(), navigable->id(), replicated_container_state(), navigable->hosted_state(), create_pending_session_history_entry_descriptor(*history_entry), document->origin(), document->relevant_settings_object().id, document->id(), operation_id);
 }
 
 // https://html.spec.whatwg.org/multipage/browsers.html#concept-bcc-content-document
@@ -647,19 +647,19 @@ void NavigableContainer::attribute_changed(Utf16FlyString const& name, Optional<
 ReplicatedContainerState NavigableContainer::replicated_container_state()
 {
     ReplicatedContainerState state;
-    state.suppresses_viewport_scrolling = m_suppresses_viewport_scrolling;
-    state.is_in_document_tree = document().is_ancestor_of(*this);
+    state.element.suppresses_viewport_scrolling = m_suppresses_viewport_scrolling;
+    state.element.is_in_document_tree = document().is_ancestor_of(*this);
     if (auto const* iframe = as_if<HTMLIFrameElement>(*this))
-        state.iframe_sandboxing_flag_set = iframe->iframe_sandboxing_flag_set();
-    state.document_active_sandboxing_flag_set = document().active_sandboxing_flag_set();
-    state.document_policy_container = document().policy_container()->serialize();
-    state.document_permissions_policy = document().permissions_policy();
-    state.local_name = local_name();
-    state.name = name();
-    state.iframe_referrer_policy = determine_iframe_element_referrer_policy(*this);
-    state.container_policy = process_permissions_policy_attributes();
-    state.used_color_scheme = m_used_color_scheme;
-    state.document_cache_mode_while_loading = document().cache_mode_while_loading();
+        state.element.iframe_sandboxing_flag_set = iframe->iframe_sandboxing_flag_set();
+    state.document.active_sandboxing_flag_set = document().active_sandboxing_flag_set();
+    state.document.policy_container = document().policy_container()->serialize();
+    state.document.permissions_policy = document().permissions_policy();
+    state.element.local_name = local_name();
+    state.element.name = name();
+    state.element.iframe_referrer_policy = determine_iframe_element_referrer_policy(*this);
+    state.element.container_policy = process_permissions_policy_attributes();
+    state.element.used_color_scheme = m_used_color_scheme;
+    state.document.cache_mode_while_loading = document().cache_mode_while_loading();
     return state;
 }
 

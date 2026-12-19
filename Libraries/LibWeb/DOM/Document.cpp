@@ -638,7 +638,7 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
     //         when it is created, as Chromium and WebKit do, instead of through its browsing context.
     if (navigation_params.navigable->parent()) {
         auto container_state = navigation_params.navigable->container_state();
-        document->policy_container()->inherit_insecure_requests_policy(container_state.document_policy_container.insecure_requests_policy, container_state.document_policy_container.upgrade_insecure_navigations_set);
+        document->policy_container()->inherit_insecure_requests_policy(container_state.document.policy_container.insecure_requests_policy, container_state.document.policy_container.upgrade_insecure_navigations_set);
     }
 
     // 17. Set document's internal ancestor origin objects list to the result of running the internal ancestor origin
@@ -673,7 +673,7 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
         document->m_navigation_cache_mode = *initialization.navigation_cache_mode;
     } else if (navigation_params.navigable->parent()) {
         // AD-HOC: A document with no navigation request inherits its container's cache mode while loading.
-        document->m_navigation_cache_mode = navigation_params.navigable->container_state().document_cache_mode_while_loading;
+        document->m_navigation_cache_mode = navigation_params.navigable->container_state().document.cache_mode_while_loading;
     }
     document->m_created_for_a_history_traversal = navigation_params.navigation_timing_type == Bindings::NavigationTimingType::BackForward;
 

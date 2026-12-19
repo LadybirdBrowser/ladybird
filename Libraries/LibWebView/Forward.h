@@ -31,6 +31,7 @@ class CanonicalWindowEnvironmentSettingsObject;
 class CanonicalWorkerEnvironmentSettingsObject;
 class CanonicalSessionHistoryEntry;
 class CanonicalNavigable;
+struct CanonicalNavigableContainer;
 class CanonicalNavigation;
 class CanonicalSimilarOriginWindowAgent;
 class CanonicalTraversable;

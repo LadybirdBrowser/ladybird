@@ -26,7 +26,8 @@
 
 namespace Web::HTML {
 
-struct ReplicatedContainerState {
+// What the process holding a navigable's container knows of the element itself.
+struct ContainerElementState {
     // Whether the container is in its node document's tree rather than a shadow tree, which makes the navigable a
     // document-tree child navigable of that document.
     bool is_in_document_tree { false };
@@ -34,16 +35,6 @@ struct ReplicatedContainerState {
 
     // https://html.spec.whatwg.org/multipage/browsers.html#iframe-sandboxing-flag-set
     SandboxingFlagSet iframe_sandboxing_flag_set {};
-
-    // https://html.spec.whatwg.org/multipage/browsers.html#active-sandboxing-flag-set, of the container's node document.
-    SandboxingFlagSet document_active_sandboxing_flag_set {};
-
-    // https://html.spec.whatwg.org/multipage/dom.html#concept-document-policy-container, of the container's node document.
-    SerializedPolicyContainer document_policy_container {};
-
-    // https://html.spec.whatwg.org/multipage/dom.html#concept-document-permissions-policy, of the container's node
-    // document.
-    PermissionsPolicy::PermissionsPolicy document_permissions_policy { PermissionsPolicy::PermissionsPolicy::empty_permissions_policy() };
 
     // The container's local name, which navigate makes its request's destination and initiator type.
     Optional<Utf16FlyString> local_name;
@@ -62,10 +53,26 @@ struct ReplicatedContainerState {
     // https://drafts.csswg.org/css-color-adjust-1/#color-scheme-effect
     // The container's used color scheme, which decides whether the canvas of the navigable's document is opaque.
     CSS::PreferredColorScheme used_color_scheme { CSS::PreferredColorScheme::Light };
+};
 
-    // The cache mode that the container's node document loads with, which the navigations of the navigable use while
-    // that document loads.
-    HTTP::CacheMode document_cache_mode_while_loading { HTTP::CacheMode::Default };
+// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-container-document
+struct ContainerDocumentState {
+    // https://html.spec.whatwg.org/multipage/browsers.html#active-sandboxing-flag-set
+    SandboxingFlagSet active_sandboxing_flag_set {};
+
+    // https://html.spec.whatwg.org/multipage/dom.html#concept-document-policy-container
+    SerializedPolicyContainer policy_container {};
+
+    // https://html.spec.whatwg.org/multipage/dom.html#concept-document-permissions-policy
+    PermissionsPolicy::PermissionsPolicy permissions_policy { PermissionsPolicy::PermissionsPolicy::empty_permissions_policy() };
+
+    // The cache mode that the document loads with, which the navigations of the navigable use while it loads.
+    HTTP::CacheMode cache_mode_while_loading { HTTP::CacheMode::Default };
+};
+
+struct ReplicatedContainerState {
+    ContainerElementState element;
+    ContainerDocumentState document;
 };
 
 // What the process hosting a navigable's active document reports of it to the UI process, which composes the
@@ -73,7 +80,6 @@ struct ReplicatedContainerState {
 struct HostedNavigableState {
     bool active_document_is_fully_active { false };
     bool is_closing { false };
-    ReplicatedContainerState container;
     bool delays_the_load_event_of_its_container { false };
     Optional<Web::CompositorContextId> compositor_context_id;
     // The natural size of the active document's <svg> document element, which an <embed> or <object> is sized from.

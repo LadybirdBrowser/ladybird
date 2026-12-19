@@ -144,7 +144,6 @@ ErrorOr<NonnullRefPtr<Web::Fetch::Infrastructure::Request>> create_a_navigation_
     auto const& document_state = entry.document_state;
     auto const& source_snapshot_params = population_request.source_snapshot_params;
     auto const& fetch_client = source_snapshot_params.fetch_client;
-    auto const& hosted_state = navigable.hosted_state();
     auto const& navigation_id = population_request.navigation_id;
     if (fetch_client.has_value() && !source_client_context)
         return Error::from_string_literal("The UI process has no record of the fetch client");
@@ -249,8 +248,9 @@ ErrorOr<NonnullRefPtr<Web::Fetch::Infrastructure::Request>> create_a_navigation_
     // AD-HOC: While a document loads bypassing the HTTP cache, or using it without revalidation, so do the documents
     //         of its child navigables. Bypassing the cache wins over a history traversal of the child navigable too.
     //         The container state carries the mode when the container document is in another process.
-    if (hosted_state.has_value() && navigable.parent()) {
-        auto container_cache_mode = hosted_state->container.document_cache_mode_while_loading;
+    auto container = navigable.container();
+    if (container.has_value()) {
+        auto container_cache_mode = container->node_document_cache_mode_while_loading;
         if (request->cache_mode() == HTTP::CacheMode::Default
             || (request->cache_mode() == HTTP::CacheMode::ForceCache && container_cache_mode == HTTP::CacheMode::Reload))
             request->set_cache_mode(container_cache_mode);
@@ -274,9 +274,8 @@ ErrorOr<NonnullRefPtr<Web::Fetch::Infrastructure::Request>> create_a_navigation_
         request->set_form_submission(true);
 
     // 10. If navigable's container is non-null:
-    auto const* container_state = hosted_state.has_value() && navigable.parent() ? &hosted_state->container : nullptr;
-    if (container_state && container_state->local_name.has_value()) {
-        auto const& local_name = *container_state->local_name;
+    if (container.has_value() && container->element.local_name.has_value()) {
+        auto const& local_name = *container->element.local_name;
 
         // 1. If the navigable's container has a browsing context scope origin, then set request's origin to that browsing context scope origin.
         // FIXME: From "browsing context scope origin": This definition is broken and needs investigation to see what it was intended to express: see issue #4703.
@@ -306,7 +305,7 @@ ErrorOr<NonnullRefPtr<Web::Fetch::Infrastructure::Request>> create_a_navigation_
         //         to, rather than that of the source document, which isn't the container document when, e.g., the
         //         navigable's own document navigates it. See https://github.com/w3c/webappsec-csp/issues/624.
         request->set_child_navigable_navigation(Web::Fetch::Infrastructure::Request::ChildNavigableNavigation {
-            .container_document_csp_list = Web::ContentSecurityPolicy::PolicyList { container_state->document_policy_container.csp_list },
+            .container_document_csp_list = Web::ContentSecurityPolicy::PolicyList { container->node_document_policy_container().csp_list },
         });
     }
 
