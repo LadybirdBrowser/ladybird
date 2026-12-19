@@ -8,23 +8,6 @@ use super::pipeline::projection::NoteChanges;
 use super::*;
 
 impl RetainedState {
-    /// Where the cascade of `node` weighs a match from `scope`. Each tree the element is in or slotted into stands at its depth, one deeper than the
-    /// last, so only the element's own shadow tree, after all of those, stands elsewhere.
-    pub(super) fn encapsulation_context(&self, node: StyleNodeID, scope: TreeScopeID) -> u32 {
-        if self.own_shadow_tree(node) != Some(scope) {
-            return self.tree_scope_depth(scope);
-        }
-        let slotted_into = self.scopes_slotted_into(node).count() as u32;
-        self.tree_scope_depth(self.projection.tree_scope(node)) + slotted_into + 1
-    }
-
-    /// The tree the element's shadow root roots, where its `:host` rules decide from.
-    fn own_shadow_tree(&self, node: StyleNodeID) -> Option<TreeScopeID> {
-        self.projection
-            .shadow_root_of(node)
-            .and_then(|shadow_root| self.scope_by_root.get(shadow_root))
-    }
-
     /// Every tree whose `::slotted()` can name this element.
     ///
     /// A slot is itself a slottable, so an element can be assigned to a slot that is assigned to
@@ -55,7 +38,7 @@ impl RetainedState {
 
     /// How deeply a tree scope is encapsulated: the document is zero, a shadow tree inside it one,
     /// and one inside that two. It is where an element's cascade weighs a tree it is in or slotted
-    /// into (`encapsulation_context`), outermost first for a normal declaration and innermost first
+    /// into, outermost first for a normal declaration and innermost first
     /// for an important one.
     #[must_use]
     pub(super) fn tree_scope_depth(&self, tree_scope: TreeScopeID) -> u32 {
