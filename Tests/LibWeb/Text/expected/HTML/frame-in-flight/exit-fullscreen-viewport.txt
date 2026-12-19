@@ -1,0 +1,2 @@
+state before exit: in-flight
+viewport at exit: 1920x1080

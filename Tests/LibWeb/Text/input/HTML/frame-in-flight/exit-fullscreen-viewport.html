@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<button id="target">Enter fullscreen</button>
+<script>
+    // The exit promise must see the restored viewport even when a frame at the fullscreen size is still in flight.
+    asyncTest(done => {
+        target.addEventListener("click", async () => {
+            await document.documentElement.requestFullscreen();
+            const [stateBeforeExit, width, height] = await whileRecordingInFlight(() => {
+                target.style.backgroundColor = "green";
+            }, async state => {
+                await document.exitFullscreen();
+                return [state, innerWidth, innerHeight];
+            });
+            println(`state before exit: ${stateBeforeExit}`);
+            println(`viewport at exit: ${width}x${height}`);
+            done();
+        });
+        internals.click(12, 12);
+    });
+</script>
