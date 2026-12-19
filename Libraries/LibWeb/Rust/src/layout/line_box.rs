@@ -23,6 +23,16 @@ pub(crate) fn inline_advance(
     leading_margin + leading_size + content_inline_size + trailing_size + trailing_margin
 }
 
+#[derive(Default)]
+pub(super) struct FragmentEdges {
+    pub(super) leading_size: CssPixels,
+    pub(super) trailing_size: CssPixels,
+    pub(super) leading_margin: CssPixels,
+    pub(super) trailing_margin: CssPixels,
+    pub(super) bidi_edges_on_left: CssPixels,
+    pub(super) bidi_inline_box_edges: Option<Box<bidi::InlineBoxEdges>>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct StaticPositionMarker {
     pub(crate) box_: Node,
@@ -201,10 +211,7 @@ impl LineBoxData {
         layout_node: Node,
         start: usize,
         length: usize,
-        leading_size: CssPixels,
-        trailing_size: CssPixels,
-        leading_margin: CssPixels,
-        trailing_margin: CssPixels,
+        edges: FragmentEdges,
         content_inline_size: CssPixels,
         content_block_size: impl FnOnce() -> CssPixels,
         border_box_block_start: CssPixels,
@@ -214,9 +221,15 @@ impl LineBoxData {
         text_align_is_justify: bool,
         trailing_whitespace: line_box_fragment::TrailingWhitespace,
         bidi: Option<(bidi::Position, &bidi::Paragraph)>,
-        bidi_edges_on_left: CssPixels,
-        bidi_inline_box_edges: Option<Box<bidi::InlineBoxEdges>>,
     ) {
+        let FragmentEdges {
+            leading_size,
+            trailing_size,
+            leading_margin,
+            trailing_margin,
+            bidi_edges_on_left,
+            bidi_inline_box_edges,
+        } = edges;
         let bidi_position = bidi.map(|(position, _)| position);
         if let Some((_, paragraph)) = bidi {
             self.record.direction = paragraph.alignment_direction;
