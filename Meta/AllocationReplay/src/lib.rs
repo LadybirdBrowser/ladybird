@@ -23,6 +23,7 @@ use std::time::Instant;
 use trace::{Operation, Request};
 
 pub const REPLAY_PARTITION_COUNT: u8 = 13;
+const _: () = assert!(liballocator::PARTITIONS == REPLAY_PARTITION_COUNT as usize);
 
 unsafe extern "C" {
     fn replay_allocate(partition: u8, size: usize, alignment: usize) -> *mut c_void;
@@ -56,7 +57,7 @@ impl Slots {
         }
         let slot = &mut self.0[request.slot as usize];
         let size = request.size;
-        let partition = request.partition;
+        let partition = request.partition as u8;
 
         // SAFETY: Validation bounds the partition and alignment and assigns
         // a unique slot to each lifetime. Realloc consumes the previous
