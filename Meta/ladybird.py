@@ -464,6 +464,7 @@ HELPER_EXECUTABLE_NAMES = {
     "AudioServer": "ladybird-audio",
     "CameraServer": "ladybird-camera",
     "Compositor": "ladybird-gpu",
+    "CrashSymbolizer": "ladybird-symbolizer",
     "Hub": "ladybird-hub",
     "ImageDecoder": "ladybird-image",
     "MediaServer": "ladybird-media",
