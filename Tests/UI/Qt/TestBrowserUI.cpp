@@ -1466,6 +1466,17 @@ TEST_CASE(hub_answers_history_queries_relative_to_the_current_step)
 
 TEST_CASE(hub_stops_routing_when_the_browsing_context_closes)
 {
+    struct InputData final : Web::BrowserInputData {
+        explicit InputData(u32& release_count)
+            : m_release_count(release_count)
+        {
+        }
+        virtual ~InputData() override { ++m_release_count; }
+
+        u32& m_release_count;
+    };
+
+    u32 released_inputs = 0;
     bool closed = false;
     BrowserWindow window({ URL::about_blank() });
     auto& hub = HubConnection::the();
@@ -1479,11 +1490,34 @@ TEST_CASE(hub_stops_routing_when_the_browsing_context_closes)
 
     EXPECT(!hub.view_session_history_snapshot(id).has_value());
     EXPECT(!hub.view_history_step_at_delta(id, 0).has_value());
+
+    // The Hub must release the UI's input data even when it can't deliver the event.
+    window.view().enqueue_input_event(Web::KeyEvent {
+        .type = Web::KeyEvent::Type::KeyDown,
+        .browser_data = make<InputData>(released_inputs),
+    });
+    window.view().enqueue_input_event(Web::MouseEvent {
+        .type = Web::MouseEvent::Type::MouseMove,
+        .position = {},
+        .screen_position = {},
+        .browser_data = make<InputData>(released_inputs),
+    });
+    window.view().enqueue_input_event(Web::DragEvent {
+        .type = Web::DragEvent::Type::DragStart,
+        .position = {},
+        .screen_position = {},
+        .files = {},
+        .browser_data = make<InputData>(released_inputs),
+    });
+    EXPECT_EQ(released_inputs, 0u);
+
+    // The preflight reply follows the releases on the same connection.
     auto answer = Core::Promise<bool>::construct();
     window.view().request_close_preflight([answer](bool may_close) { answer->resolve(may_close); });
     EXPECT(QTest::qWaitFor([&] { return answer->is_resolved(); }));
     if (answer->is_resolved())
         EXPECT(MUST(answer->await()));
+    EXPECT_EQ(released_inputs, 3u);
 }
 
 TEST_CASE(hub_ignores_late_commands_and_answers_queries_for_a_closed_view)
