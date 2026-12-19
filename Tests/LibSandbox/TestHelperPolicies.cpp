@@ -115,12 +115,12 @@ TEST_CASE(screen_capture_server_reaches_only_the_capture_of_the_system)
     EXPECT(policy.network_access == NetworkAccess::Denied);
 #if defined(AK_OS_MACOS)
     EXPECT(policy.system_services == (SystemService::ScreenCapture | SystemService::SharedSurfaces));
-#elif defined(AK_OS_WINDOWS)
-    // The frames that the server converts on its own device reach the renderer in shared memory.
+#elif defined(AK_OS_WINDOWS) || defined(AK_OS_LINUX)
+    // The frames that the server converts reach the renderer in shared memory.
     EXPECT(policy.system_services == SystemService::ScreenCapture);
 #else
-    // Only macOS and Windows have a way for the server to capture the screen so far, and elsewhere its sources are
-    // synthetic.
+    // Only macOS, Windows and Linux have a way for the server to capture the screen so far, and elsewhere its sources
+    // are synthetic.
     EXPECT(policy.system_services == SystemService::None);
 #endif
     EXPECT(policy.child_executables.is_empty());
