@@ -10,7 +10,6 @@
 #include <AK/Mutex.h>
 #include <AK/NeverDestroyed.h>
 #include <AK/Platform.h>
-#include <AK/Time.h>
 #include <AK/Try.h>
 #include <LibCore/System.h>
 #include <LibGC/BlockAllocator.h>
@@ -107,16 +106,6 @@ static HeapRegion& heap_region()
     return *region;
 }
 
-void BlockAllocator::wake_decommit_worker_async()
-{
-    FFI::rust_gc_wake_decommit_worker();
-}
-
-AK::Duration BlockAllocator::set_cold_block_age_for_testing(AK::Duration age)
-{
-    return AK::Duration::from_milliseconds(static_cast<i64>(FFI::rust_gc_set_cold_block_age_in_milliseconds(static_cast<u64>(age.to_milliseconds()))));
-}
-
 BlockAllocator::BlockAllocator()
     : m_pool(FFI::rust_gc_block_pool_create())
 {
@@ -137,11 +126,6 @@ void BlockAllocator::return_freed_blocks_to_system()
 size_t BlockAllocator::block_count()
 {
     return FFI::rust_gc_block_pool_block_count(m_pool);
-}
-
-size_t BlockAllocator::returned_block_count_for_testing()
-{
-    return FFI::rust_gc_block_pool_returned_block_count(m_pool);
 }
 
 HeapRegionBaseCopyRegistration::HeapRegionBaseCopyRegistration(FlatPtr& copy)
