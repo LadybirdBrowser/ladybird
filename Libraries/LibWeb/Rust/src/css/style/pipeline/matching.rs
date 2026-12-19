@@ -179,17 +179,16 @@ struct ReachedBuckets<'a> {
 
 impl ReachedBuckets<'_> {
     fn applies(&self, sheets: SheetSources, reach: Reach<'_>, facts: &ElementFacts, is_document_root: bool) -> bool {
-        // These are all the inputs to Projection::for_each_dispatch_probe. The lists include
-        // the tag, id, classes, attributes, directionality, custom states and part names.
+        // These are all the inputs to Projection::for_each_dispatch_key. The lists include
+        // the tag, id, classes, attributes, directionality, custom states, part names
+        // and the namespace used by the subject filter.
         self.family == reach.family
             && self.sheets == sheets
             && self.is_document_root == is_document_root
             && self.facts.lists_identity() == facts.lists_identity()
             && self.facts.states() == facts.states()
             && self.facts.heading_level() == facts.heading_level()
-            // The namespace adds to the subject filter. Equal ancestor bits
-            // also give identical answers to every ancestor probe.
-            && self.facts.namespace() == facts.namespace()
+            // Equal ancestor bits give identical answers to every ancestor probe.
             && self.ancestors.as_ref() == reach.filter.map(AncestorFilter::bits)
     }
 }
@@ -628,7 +627,7 @@ impl<'a> Matcher<'a> {
         let sheets = self.gather_sources(scope, family);
         let projection = self.projection;
         let is_document_root = projection.parent(node).is_none();
-        // OPTIMIZATION: The element already summarizes every key for_each_dispatch_probe will visit.
+        // OPTIMIZATION: The element already summarizes every key for_each_dispatch_key will visit.
         let reachable = self.family_sources.key_bits & facts.dispatch_bloom(is_document_root);
         if reachable == 0 {
             return Ok(());
@@ -670,7 +669,7 @@ impl<'a> Matcher<'a> {
         }
         // NB: Each source is asked for the same keys, which are read from the element and hashed once.
         let mut probes: SmallVec<[(DispatchKey, KeyHash, u64); 16]> = SmallVec::new();
-        projection.for_each_dispatch_probe(facts, is_document_root, |key, _| {
+        projection.for_each_dispatch_key(facts, is_document_root, reachable, |key| {
             let bit = crate::css::style::index::dispatch_bloom_bit(key);
             if reachable & bit != 0 {
                 probes.push((key, Buckets::hash_of(&key), bit));
