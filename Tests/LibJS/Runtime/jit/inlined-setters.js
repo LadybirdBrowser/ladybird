@@ -133,6 +133,104 @@ describe("Inlined setters in JIT code", () => {
         }
     });
 
+    test("several setters", () => {
+        const log = [];
+        const prototypes = [
+            {
+                set value(value) {
+                    this.stored = value;
+                },
+            },
+            {
+                a: 1,
+                set value(value) {
+                    log.push(value);
+                    return { unused: value };
+                },
+            },
+            { a: 1, b: 1, set value(value) {} },
+        ];
+        function set(object, value) {
+            object.value = value;
+        }
+        const [stores, logs, ignores] = prototypes.map(prototype => ({ __proto__: prototype, stored: -1 }));
+        const data = { value: -1 };
+        for (let i = 0; i < iterations; ++i) {
+            for (const object of [stores, logs, ignores, data]) set(object, i);
+            expect(stores.stored).toBe(i);
+            expect(logs.stored).toBe(-1);
+            expect(log[i]).toBe(i);
+            expect(log).toHaveLength(i + 1);
+            expect(ignores.stored).toBe(-1);
+            expect(data.value).toBe(i);
+            expect(Object.hasOwn(stores, "value")).toBeFalse();
+        }
+
+        Object.defineProperty(prototypes[2], "value", {
+            set(value) {
+                this.stored = value * 2;
+            },
+        });
+        set(ignores, 4);
+        expect(ignores.stored).toBe(8);
+        set(data, "string");
+        expect(data.value).toBe("string");
+        set({ value: 0, other: 1 }, 1);
+        expect(() => set(undefined, 1)).toThrow(TypeError);
+    });
+
+    test("setters that throw or stop being compiled among several", () => {
+        class Guarded {
+            set value(value) {
+                if (value < 0) throw new RangeError("negative");
+                this.stored = value + 1;
+            }
+        }
+        class Ignoring {
+            set value(value) {}
+        }
+        function set(object, value) {
+            object.value = value;
+            return "done";
+        }
+        const guarded = new Guarded();
+        const ignoring = new Ignoring();
+        for (let i = 0; i < iterations; ++i) {
+            expect(set(guarded, i)).toBe("done");
+            expect(set(ignoring, i)).toBe("done");
+        }
+        expect(() => set(guarded, -1)).toThrowWithMessage(RangeError, "negative");
+        expect(set(guarded, "1")).toBe("done");
+        expect(guarded.stored).toBe("11");
+        expect(set(guarded, 0.5)).toBe("done");
+        expect(guarded.stored).toBe(1.5);
+    });
+
+    test("setters called by generators", () => {
+        class Box {
+            set value(value) {
+                this.stored = value;
+                return "ignored";
+            }
+        }
+        function* setYielded(box) {
+            while (true) {
+                try {
+                    box.value = yield box.stored;
+                } finally {
+                    box.value = `${box.stored}!`;
+                }
+            }
+        }
+        const box = new Box();
+        const generator = setYielded(box);
+        generator.next();
+        for (let i = 0; i < iterations; ++i) expect(generator.next(i)).toEqual({ value: `${i}!`, done: false });
+        expect(() => generator.throw(new RangeError("thrown"))).toThrowWithMessage(RangeError, "thrown");
+        expect(box.stored).toBe(`${iterations - 1}!!`);
+        expect(generator.next()).toEqual({ value: undefined, done: true });
+    });
+
     test("setters with a getter only", () => {
         class ReadOnly {
             get value() {
