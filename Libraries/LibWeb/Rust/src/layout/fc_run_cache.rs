@@ -448,8 +448,23 @@ pub(crate) struct FcRunCacheEntry {
     key: LayoutRequest,
     validity: FcRunCacheValidity,
     pub(super) result: formatting_context::LayoutResult,
-    last_used_at_layout_commit: std::sync::atomic::AtomicU64,
+    last_used_at_layout_commit: LastUse,
     structural_epoch_bumps_when_stored: u32,
+}
+
+// NB: The run cache keeps an entry for most boxes, so this keeps each entry in the allocator's 384 byte size class.
+const _: () = assert!(size_of::<FcRunCacheEntry>() <= 368);
+
+/// The layout commit an entry was last used at, as its low 32 bits.
+///
+/// OPTIMIZATION: An entry only asks how many commits ago it was used, which these bits tell while that is fewer than
+///               2^31 commits, and an entry unused for longer at worst looks recently used and stays a while longer.
+struct LastUse(std::sync::atomic::AtomicU32);
+
+impl LastUse {
+    fn at(layout_commit_count: u64) -> Self {
+        Self(std::sync::atomic::AtomicU32::new(layout_commit_count as u32))
+    }
 }
 
 /// A stored run a probe may take in place of running.
@@ -494,16 +509,27 @@ impl FcRunCacheEntry {
             || cells_at_probe(&self.result, probe).content_block_size == self.result.cells.content_block_size
     }
 
-    fn last_used_at_layout_commit(&self) -> u64 {
+    /// How many layout commits ago the entry was last used, at the commit `layout_commit_count`.
+    ///
+    /// NB: A render fork and its host share entries, so an entry may hold a stamp ahead of this count. That counts as
+    ///     used just now.
+    fn layout_commits_since_used(&self, layout_commit_count: u64) -> u32 {
+        let age = (layout_commit_count as u32).wrapping_sub(self.last_used_stamp()) as i32;
+        age.max(0) as u32
+    }
+
+    fn last_used_stamp(&self) -> u32 {
         self.last_used_at_layout_commit
+            .0
             .load(std::sync::atomic::Ordering::Relaxed)
     }
 
     fn note_used_at_layout_commit(&self, layout_commit_count: u64) {
         // NB: Reused entries are read on many threads, so a write that changes nothing would still evict their line.
-        if self.last_used_at_layout_commit() != layout_commit_count {
+        if self.last_used_stamp() != layout_commit_count as u32 {
             self.last_used_at_layout_commit
-                .store(layout_commit_count, std::sync::atomic::Ordering::Relaxed);
+                .0
+                .store(layout_commit_count as u32, std::sync::atomic::Ordering::Relaxed);
         }
     }
 
@@ -512,14 +538,14 @@ impl FcRunCacheEntry {
     }
 
     fn was_used_by_the_last_layout(&self, layout_commit_count: u64) -> bool {
-        self.last_used_at_layout_commit() + 1 >= layout_commit_count
+        self.layout_commits_since_used(layout_commit_count) <= 1
     }
 
     /// Whether the entry holds fragments and went unused for longer than an entry whose fragments the box did not
     /// commit survives.
     fn holds_fragments_unused_too_long(&self, layout_commit_count: u64) -> bool {
         self.holds_fragments()
-            && layout_commit_count.saturating_sub(self.last_used_at_layout_commit())
+            && u64::from(self.layout_commits_since_used(layout_commit_count))
                 > LAYOUT_COMMITS_AN_UNCOMMITTED_ENTRY_SURVIVES_UNUSED
     }
 
@@ -1106,9 +1132,7 @@ impl FcRunCacheAttempt {
                         key: key.clone(),
                         validity,
                         result,
-                        last_used_at_layout_commit: std::sync::atomic::AtomicU64::new(
-                            pass.arena().layout_commit_count(),
-                        ),
+                        last_used_at_layout_commit: LastUse::at(pass.arena().layout_commit_count()),
                         structural_epoch_bumps_when_stored: 0,
                     },
                     |entry| entry.holds_committed_fragments(pass.arena(), box_),
@@ -1128,7 +1152,7 @@ impl FcRunCacheAttempt {
             key: key.clone(),
             validity,
             result,
-            last_used_at_layout_commit: std::sync::atomic::AtomicU64::new(pass.arena().layout_commit_count()),
+            last_used_at_layout_commit: LastUse::at(pass.arena().layout_commit_count()),
             structural_epoch_bumps_when_stored: 0,
         };
         formatting_context::LayoutResultHandle::Stored(
@@ -1246,7 +1270,7 @@ mod tests {
                 },
                 residue: None,
             },
-            last_used_at_layout_commit: std::sync::atomic::AtomicU64::new(layout_commit_count),
+            last_used_at_layout_commit: LastUse::at(layout_commit_count),
             structural_epoch_bumps_when_stored: 0,
         }
     }
