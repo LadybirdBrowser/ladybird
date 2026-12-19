@@ -7,6 +7,7 @@
 #pragma once
 
 #include <AK/Badge.h>
+#include <AK/NumericLimits.h>
 #include <AK/RefPtr.h>
 #include <LibGC/Export.h>
 #include <LibGC/Ptr.h>
@@ -17,7 +18,7 @@ class WeakBlock;
 
 class WeakImpl {
 public:
-    enum class State {
+    enum class State : u8 {
         Allocated,
         Freelist,
         // The state of the null impl, which all threads share, so it does not count references.
@@ -45,8 +46,10 @@ public:
 
     void ref() const
     {
-        if (m_state != State::Null)
-            ++m_ref_count;
+        if (m_state == State::Null)
+            return;
+        VERIFY(m_ref_count != NumericLimits<u32>::max());
+        ++m_ref_count;
     }
     void unref() const
     {
@@ -63,10 +66,13 @@ public:
     State state() const { return m_state; }
 
 private:
-    mutable size_t m_ref_count { 0 };
+    // NB: The count and the state share a word, as every GC::Weak to a cell holds the cell's impl.
+    mutable u32 m_ref_count { 0 };
     State m_state { State::Allocated };
     void* m_ptr { nullptr };
 };
+
+static_assert(sizeof(WeakImpl) == 16);
 
 template<typename T>
 class Weak {

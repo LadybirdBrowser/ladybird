@@ -12,7 +12,7 @@ use crate::capi::{self, GCLayout};
 pub const VISITOR_MARKER_OFFSET: usize = size_of::<usize>();
 
 /// Where a GC::WeakImpl keeps the address of its cell, which LibGC clears once the cell is collected.
-pub const WEAK_IMPL_POINTER_OFFSET: usize = 16;
+pub const WEAK_IMPL_POINTER_OFFSET: usize = 8;
 
 /// Where a cell keeps the state of its identity hash, its State and its CellKind, after the word that holds the vtable
 /// pointer of a C++ cell, or that belongs to the foreign implementation of a cell defined outside of C++.
