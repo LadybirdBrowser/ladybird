@@ -21,6 +21,12 @@
 #include <LibWeb/MediaClient/RustFFI.h>
 #include <LibWeb/MediaClient/Track.h>
 
+namespace Media {
+
+class VideoFrame;
+
+}
+
 namespace MediaClient {
 
 // One track of media that is handed to a playback as it is produced, such as a MediaStreamTrack, which the client in
@@ -45,6 +51,12 @@ public:
     // The first frame of the audio was captured at the given time.
     void push_audio(MonotonicTime captured_at, ReadonlyBytes interleaved_samples);
     void push_video_frame(Media::CodecID, bool is_keyframe, MonotonicTime captured_at, ReadonlyBytes);
+    // Whether a playback takes the picture as it is: shared memory holds it, and it has no alpha. A playback takes
+    // any other picture encoded.
+    static bool takes_picture(Media::VideoFrame const&);
+    // The playback copies the picture out of the shared memory that holds it. The frame is held until then, or until
+    // the playback can't copy it anymore, and then on_released is called.
+    void push_video_picture(Media::VideoFrame const&, MonotonicTime captured_at, Function<void()> on_released);
     // The track plays out what it has been given, and then has reached its end.
     void end();
     // A disabled video track shows black instead of what it is given, at the size of its pictures, which its keyframes

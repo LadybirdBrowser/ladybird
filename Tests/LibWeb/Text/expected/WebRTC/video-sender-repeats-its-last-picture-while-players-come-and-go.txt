@@ -1,0 +1,2 @@
+the other end shows the first picture
+while an element starts to play the track again and again, the other end shows the last picture

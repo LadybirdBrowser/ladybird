@@ -19,6 +19,7 @@ use ak::time::MonotonicTime;
 use core::ffi::c_void;
 use libaudio_rust::playback_group_id::PlaybackGroupId;
 use libaudio_rust::sample_specification::SampleSpecification;
+use libcore_rust::anonymous_buffer::AnonymousBuffer;
 use libipc_rust::wire::{Decoder, Utf16String};
 use libmedia_rust::audio_block::AudioBlock;
 use libmedia_rust::audio_decoder::AudioDecoder;
@@ -26,6 +27,11 @@ use libmedia_rust::codec_id::CodecID;
 use libmedia_rust::codec_parameters::ParsedCodec;
 use libmedia_rust::codecs::stream_format_tracker::StreamFormatTracker;
 use libmedia_rust::coded_frame::CodedFrame;
+use libmedia_rust::color::coding_independent_code_points::{
+    CodingIndependentCodePoints, color_primaries_from_code_point, matrix_coefficients_from_code_point,
+    transfer_characteristics_from_code_point, video_full_range_flag_from_code_point,
+};
+use libmedia_rust::color::color_metadata::ColorMetadata;
 use libmedia_rust::container_id::{ContainerMimeType, container_mime_type_from_mime_type};
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory};
 use libmedia_rust::demuxer_registry::is_supported_file_container;
@@ -34,8 +40,10 @@ use libmedia_rust::gfx::IntSize;
 use libmedia_rust::media_support::MediaSupport;
 use libmedia_rust::playback_mode::PlaybackMode;
 use libmedia_rust::playback_states::playback_state::PlaybackState;
+use libmedia_rust::subsampling::Subsampling;
 use libmedia_rust::track::{Kind, Track, VideoData};
 use libmedia_rust::track_type::TrackType;
+use libmedia_rust::video_frame_metadata::VideoFrameMetadata;
 use libmedia_rust::video_sink_handle::VideoSinkHandle;
 use libmediadecoders_rust::ffmpeg::ffmpeg_audio_decoder::FFmpegAudioDecoder;
 use libmediadecoders_rust::ffmpeg::ffmpeg_decoder_shim::FFmpegLibrary;
@@ -741,6 +749,95 @@ pub extern "C" fn media_client_live_source_push_video_frame(
         is_keyframe,
         MonotonicTime::from_nanoseconds(captured_at_in_nanoseconds),
         data.as_slice(),
+    );
+}
+
+// A picture in shared memory, without alpha, described for a call. The code points are those of its colors.
+#[repr(C)]
+pub struct FfiVideoPicture {
+    pub width: i32,
+    pub height: i32,
+    pub bit_depth: u8,
+    pub subsampled_x: bool,
+    pub subsampled_y: bool,
+    pub color_primaries: u8,
+    pub transfer_characteristics: u8,
+    pub matrix_coefficients: u8,
+    pub video_full_range_flag: u8,
+    // The handle stays the caller's.
+    pub shared_memory: isize,
+    pub shared_memory_size: u64,
+}
+
+#[cfg(unix)]
+unsafe fn duplicate_shared_memory(shared_memory: isize, size: u64) -> std::io::Result<AnonymousBuffer> {
+    use std::os::fd::{BorrowedFd, RawFd};
+
+    let Ok(descriptor) = RawFd::try_from(shared_memory) else {
+        return Err(std::io::Error::from(std::io::ErrorKind::InvalidInput));
+    };
+    if descriptor < 0 {
+        return Err(std::io::Error::from(std::io::ErrorKind::InvalidInput));
+    }
+    // SAFETY: The caller keeps the descriptor open for the call.
+    let descriptor = unsafe { BorrowedFd::borrow_raw(descriptor) };
+    Ok(AnonymousBuffer {
+        shared_memory: Some((size, descriptor.try_clone_to_owned()?)),
+    })
+}
+
+#[cfg(windows)]
+unsafe fn duplicate_shared_memory(shared_memory: isize, size: u64) -> std::io::Result<AnonymousBuffer> {
+    use std::os::windows::io::{BorrowedHandle, RawHandle};
+
+    if shared_memory == 0 || shared_memory == -1 {
+        return Err(std::io::Error::from(std::io::ErrorKind::InvalidInput));
+    }
+    // SAFETY: The caller keeps the handle open for the call.
+    let handle = unsafe { BorrowedHandle::borrow_raw(shared_memory as RawHandle) };
+    Ok(AnonymousBuffer {
+        shared_memory: Some((size, handle.try_clone_to_owned()?)),
+    })
+}
+
+// C++ keeps the picture's memory unchanged until the context is destroyed, which happens on this thread, once the server
+// has taken the picture or can't anymore.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn media_client_live_source_push_video_picture(
+    source: &RemoteLiveSource,
+    captured_at_in_nanoseconds: i64,
+    picture: &FfiVideoPicture,
+    context: *mut c_void,
+    destroy: unsafe extern "C" fn(*mut c_void),
+) {
+    let held_picture = CppCallbackContext { context, destroy };
+    let metadata = VideoFrameMetadata {
+        size: IntSize::new(picture.width, picture.height),
+        bit_depth: picture.bit_depth,
+        subsampling: Subsampling::new(picture.subsampled_x, picture.subsampled_y),
+        color_metadata: ColorMetadata {
+            cicp: CodingIndependentCodePoints::new(
+                color_primaries_from_code_point(picture.color_primaries.into()),
+                transfer_characteristics_from_code_point(picture.transfer_characteristics.into()),
+                matrix_coefficients_from_code_point(picture.matrix_coefficients.into()),
+                video_full_range_flag_from_code_point(picture.video_full_range_flag.into()),
+            ),
+            ..ColorMetadata::default()
+        },
+        ..VideoFrameMetadata::default()
+    };
+    if !metadata.is_valid() {
+        return;
+    }
+    // SAFETY: C++ keeps the shared memory open for the call.
+    let Ok(pixels) = (unsafe { duplicate_shared_memory(picture.shared_memory, picture.shared_memory_size) }) else {
+        return;
+    };
+    source.push_video_picture(
+        MonotonicTime::from_nanoseconds(captured_at_in_nanoseconds),
+        metadata,
+        pixels,
+        Box::new(held_picture),
     );
 }
 

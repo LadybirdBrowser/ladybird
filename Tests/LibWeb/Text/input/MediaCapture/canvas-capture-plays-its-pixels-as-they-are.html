@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+// A video element plays the pictures of a canvas capture as they are, without the losses of an encoder: each pixel of
+// noise that changes with every picture keeps its value, and flat colors stay as they were drawn. The video keeps
+// showing the last picture while the canvas is idle.
+asyncTest(async done => {
+    internals.setAutoplayPolicy("allow-audio-and-video");
+
+    const width = 128;
+    const height = 72;
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext("2d");
+
+    // Each picture is gray noise of its own, which has nothing that an encoder could leave out unnoticed.
+    const pictures = [];
+    const drawNoise = () => {
+        let seed = pictures.length + 1;
+        const values = new Uint8Array(width * height);
+        const image = context.createImageData(width, height);
+        for (let index = 0; index < values.length; ++index) {
+            seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+            const value = (seed >> 16) & 0xff;
+            values[index] = value;
+            image.data.set([value, value, value, 255], index * 4);
+        }
+        context.putImageData(image, 0, 0);
+        pictures.push(values);
+    };
+
+    const bandColors = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [128, 128, 128]];
+    const bandWidth = width / bandColors.length;
+    const drawBands = () => {
+        bandColors.forEach(([red, green, blue], index) => {
+            context.fillStyle = `rgb(${red}, ${green}, ${blue})`;
+            context.fillRect(index * bandWidth, 0, bandWidth, height);
+        });
+    };
+
+    const probe = document.createElement("canvas");
+    probe.width = width;
+    probe.height = height;
+    const probeContext = probe.getContext("2d", { willReadFrequently: true });
+    const pixelsShownBy = video => {
+        probeContext.drawImage(video, 0, 0, width, height);
+        return probeContext.getImageData(0, 0, width, height).data;
+    };
+    const isNear = (shown, expected) => Math.abs(shown - expected) <= 4;
+    const showsNoise = (pixels, values) => {
+        for (let index = 0; index < values.length; ++index) {
+            const offset = index * 4;
+            if (!isNear(pixels[offset], values[index]) || !isNear(pixels[offset + 1], values[index]) || !isNear(pixels[offset + 2], values[index]))
+                return false;
+        }
+        return true;
+    };
+    // The colors of a picture are kept at half its resolution, so the pixels next to the edge of a band are left out.
+    const showsBands = pixels => {
+        for (let y = 2; y < height - 2; ++y) {
+            for (let x = 0; x < width; ++x) {
+                if (x % bandWidth < 2 || x % bandWidth >= bandWidth - 2)
+                    continue;
+                const offset = (y * width + x) * 4;
+                const expected = bandColors[Math.floor(x / bandWidth)];
+                if (expected.some((value, channel) => Math.abs(pixels[offset + channel] - value) > 12))
+                    return false;
+            }
+        }
+        return true;
+    };
+    const waitUntil = (video, condition, what) => new Promise((resolve, reject) => {
+        const deadline = performance.now() + 10000;
+        const check = () => {
+            if (video.videoWidth > 0 && condition(pixelsShownBy(video)))
+                resolve();
+            else if (performance.now() > deadline)
+                reject(new Error(`the video never showed ${what}`));
+            else
+                setTimeout(check, 20);
+        };
+        check();
+    });
+    const sleep = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
+
+    let drawing = null;
+    try {
+        drawNoise();
+        drawing = setInterval(drawNoise, 40);
+        const track = canvas.captureStream().getVideoTracks()[0];
+        const video = document.createElement("video");
+        video.muted = true;
+        document.body.append(video);
+        video.srcObject = new MediaStream([track]);
+        await video.play();
+
+        await waitUntil(video, pixels => pictures.some(values => showsNoise(pixels, values)), "any of the pictures as they were drawn");
+        println(`size: ${video.videoWidth}x${video.videoHeight}`);
+        println("the video shows one of the pictures as it was drawn");
+
+        clearInterval(drawing);
+        drawing = null;
+        const last = pictures[pictures.length - 1];
+        await waitUntil(video, pixels => showsNoise(pixels, last), "the last picture as it was drawn");
+        println("the video shows the last picture as it was drawn");
+
+        // Longer than an idle source took to give its picture again when it was encoded.
+        await sleep(1500);
+        println(`the video still shows it while the canvas is idle: ${showsNoise(pixelsShownBy(video), last)}`);
+
+        drawBands();
+        await waitUntil(video, showsBands, "the bands of color");
+        println("the video shows the bands of color as they were drawn");
+        track.stop();
+    } catch (error) {
+        println(`FAIL: ${error.message}`);
+    }
+    if (drawing)
+        clearInterval(drawing);
+    done();
+});
+</script>

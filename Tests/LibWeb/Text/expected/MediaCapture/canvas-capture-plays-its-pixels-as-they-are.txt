@@ -1,0 +1,5 @@
+size: 128x72
+the video shows one of the pictures as it was drawn
+the video shows the last picture as it was drawn
+the video still shows it while the canvas is idle: true
+the video shows the bands of color as they were drawn
