@@ -1,0 +1,3 @@
+Width during drag: 150
+Press reached the iframe
+Release reached the iframe
