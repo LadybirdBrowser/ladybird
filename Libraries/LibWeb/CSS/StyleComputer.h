@@ -119,8 +119,6 @@ public:
     [[nodiscard]] StyleRecordID intern_anonymous_layout_style(Layout::BegunRead const& read, ComputedValues const&) const;
 
     [[nodiscard]] ComputedStyleRecordView computed_style_record_view(InstalledStyle const&) const;
-    // The style an element or a pseudo-element installs as `style_record`, which a style update answered.
-    [[nodiscard]] InstalledStyle install_style(Layout::BegunRead const& read, StyleRecordID style_record) const;
     // A style installation swaps in the styles the render side noted the elements hold as it published them, so it
     // tells the render side only of the elements whose styles the installation cleared before swapping theirs in.
     void begin_style_installation();

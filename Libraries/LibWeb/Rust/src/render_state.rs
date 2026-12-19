@@ -212,7 +212,6 @@ impl RenderState {
         Owed {
             work: std::mem::take(&mut self.owed),
             deferred_inputs: self.engine_mut().take_moved_deferred_element_style_inputs(),
-            released_animation_overlay_records: self.engine_mut().take_released_animation_overlay_records(),
             released_style_nodes: self.engine_mut().take_released_style_nodes(),
             facts,
             selector_value_text_names,
@@ -323,7 +322,6 @@ pub(crate) struct Landing {
 pub(crate) struct Owed {
     work: Vec<crate::layout::tree_mutation::HostWorkDue>,
     deferred_inputs: Option<Vec<crate::css::style::engine_calls::DeferredInput>>,
-    released_animation_overlay_records: crate::css::style::ReleasedAnimationOverlayRecords,
     /// The style node identities the end of a transaction released, for the host to mint again.
     released_style_nodes: Vec<u32>,
     facts: StateFacts,

@@ -8,22 +8,12 @@ use super::*;
 use crate::css::ffi_support::{ArcRef, OwnedArc};
 use crate::css::style::pipeline::Record;
 
-/// The record the host holds for a base or live animation-overlay record, which the engine holds while it holds the
-/// identity, or null for an identity it does not hold. The host counts a reference to it to hold it longer.
+/// Whether a box with these groups loads or observes images, when the caller has no record flags.
 #[unsafe(no_mangle)]
-pub extern "C" fn style_engine_host_record(
-    host: &DocumentHost,
-    read: &crate::render_state::BegunRead,
-    style_record: u64,
-) -> *const Record {
-    if let Some(record) = crate::css::style::engine_calls::known_host_record(host, style_record) {
-        return record;
-    }
-    let record = with_engine(read, host, |engine| host_record(engine, style_record));
-    if !record.is_null() {
-        host.engine_memo().views.set(style_record, record);
-    }
-    record
+pub extern "C" fn style_engine_groups_hold_image_values(
+    groups: Option<&crate::css::computed_value_views::StyleRecordGroups>,
+) -> bool {
+    groups.is_some_and(|groups| groups.0.holds_image_values())
 }
 
 /// The record `engine` holds for the host for `style_record`, or null.

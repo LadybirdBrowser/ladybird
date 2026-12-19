@@ -251,10 +251,8 @@ void NodeWithStyle::apply_style(CSS::InstalledStyle style, StyleImages images)
 
 void NodeWithStyle::attach_style_resources()
 {
-    // The style engine notes at publication whether a record holds an <image> anywhere this node would load and
-    // observe one. Nearly every style holds none, and that answer is one flag read; the walk below stays for the
-    // styles that do.
-    auto holds_image_values = style_holds_image_values(document().style_computer().install_style(held_read(), m_style_record_identity));
+    // A box can carry a style of its own. Without the record's image flag, ask the groups the box holds.
+    auto holds_image_values = CSS::StyleEngineFFI::style_engine_groups_hold_image_values(m_style_record) ? Painting::StyleHoldsImageValues::Yes : Painting::StyleHoldsImageValues::No;
     attach_style_resources(m_style_record_identity, holds_image_values);
 }
 

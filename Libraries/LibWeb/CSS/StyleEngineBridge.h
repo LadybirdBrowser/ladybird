@@ -149,10 +149,6 @@ public:
     // Install the record of a style the host made outside the engine, such as a layout node's, which holds every
     // computed group. Nothing holds the record until the caller pins it.
     [[nodiscard]] StyleRecordID install_host_style_record(Layout::BegunRead const& read, ReadonlySpan<void const*> payloads, ComputedValuesFFI::InheritedSetValues inherited, ComputedValuesFFI::ResetBits reset, u64 custom_property_environment, u64 counter_style_environment_identity, void const* source_record, void const* custom_property_store);
-    // The record the engine holds for the host for a record identity, or null for one it does not hold. The engine
-    // holds it while it holds the identity, which a base record or an assigned or pinned animation-overlay generation
-    // keeps; an InstalledStyle holds it longer.
-    [[nodiscard]] StyleEngineFFI::Record const* host_record(Layout::BegunRead const& read, StyleRecordID style_record) const;
 
     // Interns one selector-mentioned name and returns its process-global atom, retained by this
     // document.

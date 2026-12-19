@@ -571,42 +571,6 @@ impl Drop for StyleRecordLease {
     }
 }
 
-/// A fork never takes its records, so past [`Self::MAX_RECORDS`] only the fact that they overflowed is kept.
-#[derive(Clone, Default)]
-pub(crate) struct ReleasedAnimationOverlayRecords {
-    records: Vec<FinalStyleRecordID>,
-    overflowed: bool,
-}
-
-impl ReleasedAnimationOverlayRecords {
-    const MAX_RECORDS: usize = 1024;
-
-    fn add(&mut self, record: FinalStyleRecordID) {
-        if self.overflowed {
-            return;
-        }
-        if self.records.len() == Self::MAX_RECORDS {
-            self.records = Vec::new();
-            self.overflowed = true;
-            return;
-        }
-        self.records.push(record);
-    }
-
-    #[cfg(test)]
-    fn is_empty(&self) -> bool {
-        self.records.is_empty() && !self.overflowed
-    }
-
-    pub(crate) fn records(&self) -> impl Iterator<Item = u64> + '_ {
-        self.records.iter().map(|record| record.raw())
-    }
-
-    pub(crate) fn overflowed(&self) -> bool {
-        self.overflowed
-    }
-}
-
 #[derive(Clone)]
 struct AnimationOverlayRecord {
     // NB: No sampled value enters a permanent interning table. The current assignment owns one
@@ -963,7 +927,6 @@ pub struct ComputedGroupSets {
     /// The slots of overlay records nothing assigns or pins but something else holds, such as the host for the element
     /// it last applied the record to, which go once nothing does.
     held_animation_overlay_slots: crate::fork::ForkShared<Vec<u32>>,
-    released_animation_overlay_records: ReleasedAnimationOverlayRecords,
     /// How many leases are held, shared with every copy of the sets: a copy holds no lease of its own.
     // NB: Either copy may be the host's, whose published frames hold their leases here.
     leases: std::sync::Arc<std::sync::atomic::AtomicUsize>,
@@ -990,7 +953,6 @@ impl Default for ComputedGroupSets {
             animation_overlay_slots: Default::default(),
             animation_overlay_slots_by_record: Default::default(),
             held_animation_overlay_slots: Default::default(),
-            released_animation_overlay_records: ReleasedAnimationOverlayRecords::default(),
             leases: std::sync::Arc::default(),
             live_animation_overlay_assignments: 0,
             next_animation_overlay_generation: 0,
@@ -1019,7 +981,6 @@ impl ComputedGroupSets {
                 + self.animation_overlay_slots.heap_size()
                 + self.animation_overlay_slots_by_record.heap_size()
                 + vec_bytes(&self.held_animation_overlay_slots)
-                + vec_bytes(&self.released_animation_overlay_records.records)
                 + self.elements_with_pseudo_rows.heap_size()
                 + pseudo_rows.heap_size()
                 + pseudo_rows.iter().map(|(_, rows)| small_vec_bytes(rows)).sum::<usize>(),
@@ -1079,15 +1040,6 @@ impl ComputedGroupSets {
 
     pub(super) fn retired_animation_overlay_records(&self) -> usize {
         self.animation_overlay_slots.retired_records()
-    }
-
-    #[cfg(test)]
-    fn has_released_animation_overlay_records(&self) -> bool {
-        !self.released_animation_overlay_records.is_empty()
-    }
-
-    pub(super) fn take_released_animation_overlay_records(&mut self) -> ReleasedAnimationOverlayRecords {
-        std::mem::take(&mut self.released_animation_overlay_records)
     }
 
     /// Whether no record the engine installed, and no animation overlay, may have an effect on generated content
@@ -1575,7 +1527,6 @@ impl ComputedGroupSets {
         assert!(!record.is_assigned && record.pin_count == 0 && !record.is_held_elsewhere());
         let final_style_record = self.animation_overlay_slots.retire(slot);
         self.animation_overlay_slots_by_record.remove(&final_style_record);
-        self.released_animation_overlay_records.add(final_style_record);
         self.free_retired_animation_overlays();
     }
 
@@ -1654,7 +1605,6 @@ impl ComputedGroupSets {
                 let final_style_record = record.final_style_record();
                 let retired = self.animation_overlay_slots.replace(slot, record);
                 self.animation_overlay_slots_by_record.remove(&retired);
-                self.released_animation_overlay_records.add(retired);
                 self.animation_overlay_slots_by_record.insert(final_style_record, slot);
                 self.free_retired_animation_overlays();
                 return AnimationOverlayPublication {
@@ -1795,6 +1745,7 @@ impl ComputedGroupSets {
     }
 
     /// Whether a raw final record identity still names a live installed record.
+    #[cfg(test)]
     pub fn final_style_record_is_live(&self, raw_style_record: u64) -> bool {
         FinalStyleRecordID(raw_style_record)
             .installed_record()
@@ -2366,52 +2317,28 @@ mod tests {
     }
 
     #[test]
-    fn released_animation_overlay_records_name_each_record_the_engine_stops_resolving() {
+    fn a_replaced_animation_overlay_stays_live_while_pinned() {
         let mut sets = ComputedGroupSets::default();
         let node = StyleNodeID::element(1);
         let target = ComputedStyleTarget::new(node, u8::MAX);
         let animated_overlay = crate::css::animated_overlay::AnimatedOverlay::default();
         let defaults = crate::css::computed_values::DefaultGroups::default();
         assign(&mut sets, target, 0, 0);
-        let released = |sets: &mut ComputedGroupSets| {
-            let released = sets.take_released_animation_overlay_records();
-            assert!(!released.overflowed());
-            released.records().collect::<Vec<_>>()
-        };
-
         let first = compose(&mut sets, &defaults, target, &animated_overlay, 1);
-        assert!(!sets.has_released_animation_overlay_records());
+        assert!(sets.host_record(first.style_record.raw()).is_some());
 
         let second = compose(&mut sets, &defaults, target, &animated_overlay, 2);
-        assert_eq!(released(&mut sets), [first.style_record.raw()]);
+        assert!(sets.host_record(first.style_record.raw()).is_none());
 
         sets.pin_style_record(second.style_record.raw());
         let third = compose(&mut sets, &defaults, target, &animated_overlay, 3);
         assert_ne!(second.style_record, third.style_record);
-        assert!(!sets.has_released_animation_overlay_records());
+        assert!(sets.host_record(second.style_record.raw()).is_some());
         sets.unpin_style_record(second.style_record.raw());
-        assert_eq!(released(&mut sets), [second.style_record.raw()]);
+        assert!(sets.host_record(second.style_record.raw()).is_none());
 
         sets.remove(node);
-        assert_eq!(released(&mut sets), [third.style_record.raw()]);
-        assert!(!sets.has_released_animation_overlay_records());
-    }
-
-    #[test]
-    fn released_animation_overlay_records_beyond_the_limit_keep_only_the_overflow() {
-        let mut released = ReleasedAnimationOverlayRecords::default();
-        for generation in 1..=ReleasedAnimationOverlayRecords::MAX_RECORDS as u64 {
-            released.add(FinalStyleRecordID::animation_overlay(generation));
-        }
-        assert!(!released.overflowed());
-        assert_eq!(released.records().count(), ReleasedAnimationOverlayRecords::MAX_RECORDS);
-
-        released.add(FinalStyleRecordID::animation_overlay(
-            ReleasedAnimationOverlayRecords::MAX_RECORDS as u64 + 1,
-        ));
-        assert!(released.overflowed());
-        assert_eq!(released.records().count(), 0);
-        assert!(!released.is_empty());
+        assert!(sets.host_record(third.style_record.raw()).is_none());
     }
 
     #[test]

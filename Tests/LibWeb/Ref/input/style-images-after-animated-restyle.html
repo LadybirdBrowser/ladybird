@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/style-images-after-animated-restyle-ref.html">
+<style>
+    body { margin: 0; background: red; }
+    body.changed { background: white url("../data/smiley.png") 100px 0 / 100px 100px no-repeat; }
+    div::before, div::after {
+        content: "";
+        display: block;
+        width: 100px;
+        height: 100px;
+        background: red;
+    }
+    div::after { background-image: url("../data/smiley.png"); }
+    .changed div::before {
+        animation: replace-image 1s -1s both paused;
+        background-color: white;
+        background-size: 100px 100px;
+        background-repeat: no-repeat;
+    }
+    .changed div::after { background: green; }
+    @keyframes replace-image {
+        from { background-image: none; }
+        to { background-image: url("../data/smiley.png"); }
+    }
+</style>
+<body>
+<div></div>
+<script>
+    function finish() {
+        document.documentElement.classList.remove("reftest-wait");
+    }
+
+    const image = new Image();
+    image.src = "../data/smiley.png";
+    image.decode().then(() => {
+        document.body.offsetWidth;
+        document.body.className = "changed";
+        document.body.offsetWidth;
+        requestAnimationFrame(finish);
+    }, finish);
+</script>
+</body>
+</html>
