@@ -63,6 +63,23 @@ CTFontRef create_core_text_font_from_data(NonnullRefPtr<Typeface::FontDataBackin
 // Whether CoreText loads a face of font data the way the compositor does to draw it.
 bool core_text_accepts_font_data(NonnullRefPtr<Typeface::FontDataBacking>, u32 ttc_index);
 
+// Checks the faces of font data the way core_text_accepts_font_data() does. It keeps what CoreText made of the last data
+// that it was given, for the next face of the same data.
+class CoreTextFaceChecker {
+    AK_MAKE_NONCOPYABLE(CoreTextFaceChecker);
+    AK_MAKE_NONMOVABLE(CoreTextFaceChecker);
+
+public:
+    CoreTextFaceChecker() = default;
+    ~CoreTextFaceChecker();
+
+    bool accepts(NonnullRefPtr<Typeface::FontDataBacking>, u32 ttc_index);
+
+private:
+    RefPtr<Typeface::FontDataBacking> m_backing;
+    CFArrayRef m_descriptors { nullptr };
+};
+
 // Whether a typeface has glyphs that are bitmaps, as Apple Color Emoji does.
 bool typeface_has_bitmap_glyphs(Typeface const&);
 
