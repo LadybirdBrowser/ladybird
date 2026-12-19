@@ -4890,7 +4890,7 @@ impl<'context> InlineFormattingContext<'context> {
     /// words to a line if no break could shorten it. Check the whole line
     /// before the builder commits any pending block margin.
     fn try_single_text_line(&self, prepared: &prepared_inline_content::PreparedInlineContent) -> bool {
-        use inline_level_iterator::{Item, ItemType};
+        use inline_level_iterator::ItemType;
         use prepared_inline_content::PreparedItem;
 
         let AvailableSize::Definite(mut remaining) = self.input.available_space.inline_size else {
@@ -4959,8 +4959,12 @@ impl<'context> InlineFormattingContext<'context> {
                 // can be wider than the whole word.
                 if index != 0
                     && item.has(PreparedItem::SOFT_WRAPS)
-                    && let Some((_, prefix)) =
-                        Item::from_prepared_text(index, item).first_soft_wrap_with_width(self, prepared, style)
+                    && let Some((_, prefix)) = prepared.first_soft_wrap_with_width(
+                        self,
+                        style,
+                        index,
+                        item.offset_in_node()..item.offset_in_node() + item.length_in_node(),
+                    )
                     && prefix > remaining
                 {
                     return false;
