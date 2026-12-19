@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const frame = document.createElement("iframe");
+        frame.width = 320;
+        frame.height = 200;
+        frame.srcdoc = [
+            "<!DOCTYPE html><style>",
+            "#probe { color: red; width: if(media(min-width: 280px): 45px; else: 34px); }",
+            "@media (orientation: landscape) and (aspect-ratio: 8/5) { #probe { color: green; } }",
+            "</style><div id=probe></div>",
+        ].join("");
+        const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+        document.body.append(frame);
+        await loaded;
+
+        const child = frame.contentWindow;
+        const probe = child.document.getElementById("probe");
+        const landscape = child.matchMedia("(orientation: landscape)");
+        const wide = child.matchMedia("(width: 320px) and (min-resolution: 0.1dppx)");
+        function check() {
+            const style = child.getComputedStyle(probe);
+            println([landscape.matches, wide.matches, style.color, style.width].join(" "));
+        }
+
+        check();
+        for (const width of [160, 320]) {
+            const changed = new Promise(resolve => landscape.addEventListener("change", resolve, { once: true }));
+            frame.width = width;
+            await changed;
+            check();
+        }
+    });
+</script>

@@ -14,7 +14,7 @@ use super::bridge::{
 };
 use super::tree::StyleNodeID;
 use crate::css::custom_properties::{CustomPropertyRegistry, retain_custom_property_registry};
-use crate::css::parser::query_parser::FfiMediaFeatureValue;
+use crate::css::media_features::MediaFeatureEnvironment;
 use crate::css::rule::CompiledFunction;
 use crate::css::style_compute::FfiLengthResolutionContext;
 use crate::painting::ffi::FfiFlightBlocker;
@@ -40,7 +40,7 @@ pub(crate) struct SealedStyleInputs {
     _document_base_url: Box<[u8]>,
     _resource_context_urls: Box<[u8]>,
     _resource_contexts: Box<[FfiStyleSheetResourceContextEntry]>,
-    _media_feature_values: Box<[FfiMediaFeatureValue]>,
+    _media_features: Option<Box<MediaFeatureEnvironment>>,
     _media_length_resolution_context: Option<Box<FfiLengthResolutionContext>>,
     _custom_functions: Box<[FfiCustomFunctionEntry]>,
     _retained_functions: Box<[Arc<CompiledFunction>]>,
@@ -82,7 +82,7 @@ impl SealedStyleInputs {
     /// document's live custom-property registry, or nothing, for this call.
     unsafe fn seal(lent: FfiDocumentStyleComputationInputs) -> Self {
         // SAFETY: Guaranteed by the caller.
-        let (document_base_url, lent_contexts, media_feature_values, lent_functions) = unsafe {
+        let (document_base_url, lent_contexts, media_features, lent_functions) = unsafe {
             (
                 Box::<[u8]>::from(lent_bytes(lent.document_base_url, lent.document_base_url_length)),
                 lent_values(
@@ -91,10 +91,12 @@ impl SealedStyleInputs {
                         .cast::<FfiStyleSheetResourceContextEntry>(),
                     lent.style_sheet_resource_context_count,
                 ),
-                Box::<[FfiMediaFeatureValue]>::from(lent_values(
-                    lent.media_feature_values.as_pointer().cast::<FfiMediaFeatureValue>(),
-                    lent.media_feature_value_count,
-                )),
+                lent.media_features
+                    .as_pointer()
+                    .cast::<MediaFeatureEnvironment>()
+                    .as_ref()
+                    .copied()
+                    .map(Box::new),
                 lent_values(
                     lent.custom_functions.as_pointer().cast::<FfiCustomFunctionEntry>(),
                     lent.custom_function_count,
@@ -157,7 +159,11 @@ impl SealedStyleInputs {
         let inputs = FfiDocumentStyleComputationInputs {
             document_base_url: FfiHostHandle::from_pointer(document_base_url.as_ptr().cast()),
             style_sheet_resource_contexts: FfiHostHandle::from_pointer(resource_contexts.as_ptr().cast()),
-            media_feature_values: FfiHostHandle::from_pointer(media_feature_values.as_ptr().cast()),
+            media_features: media_features
+                .as_deref()
+                .map_or_else(FfiHostHandle::default, |features| {
+                    FfiHostHandle::from_pointer(std::ptr::from_ref(features).cast())
+                }),
             media_length_resolution_context: media_length_resolution_context
                 .as_deref()
                 .map_or_else(FfiHostHandle::default, |context| {
@@ -171,7 +177,7 @@ impl SealedStyleInputs {
             _document_base_url: document_base_url,
             _resource_context_urls: resource_context_urls,
             _resource_contexts: resource_contexts,
-            _media_feature_values: media_feature_values,
+            _media_features: media_features,
             _media_length_resolution_context: media_length_resolution_context,
             _custom_functions: custom_functions,
             _retained_functions: retained_functions,

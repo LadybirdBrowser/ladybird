@@ -434,7 +434,7 @@ Page const& Window::page() const
 
 // https://www.w3.org/TR/mediaqueries-5/#media-descriptor-table
 // NB: libweb_rust answers each media feature, see Rust/src/css/media_features.rs.
-void Window::query_media_features(Span<CSS::Parser::ValueParserFFI::FfiMediaFeatureValue> values) const
+CSS::Parser::ValueParserFFI::MediaFeatureEnvironment Window::media_feature_environment() const
 {
     auto screen_area = page().client().screen_rect();
     auto web_exposed_screen_area = page().web_exposed_screen_area();
@@ -454,7 +454,7 @@ void Window::query_media_features(Span<CSS::Parser::ValueParserFFI::FfiMediaFeat
     else if (page().preferred_contrast() == CSS::PreferredContrast::More)
         preferred_contrast = CSS::Parser::ValueParserFFI::PREFERRED_CONTRAST_MORE;
 
-    CSS::Parser::ValueParserFFI::MediaFeatureEnvironment environment {
+    return {
         .inner_width = inner_width(),
         .inner_height = inner_height(),
         .screen_width = screen_area.width().value(),
@@ -468,7 +468,6 @@ void Window::query_media_features(Span<CSS::Parser::ValueParserFFI::FfiMediaFeat
         .device_pixel_ratio = device_pixel_ratio(),
         .scripting_is_enabled = associated_document().is_scripting_enabled(),
     };
-    CSS::Parser::ValueParserFFI::rust_css_query_media_features(&environment, values.data(), values.size());
 }
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#fire-a-page-transition-event

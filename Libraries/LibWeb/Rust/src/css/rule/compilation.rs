@@ -559,25 +559,12 @@ mod tests {
         assert_eq!(snapshot(source.rules()), before);
     }
 
-    fn with_media_width<T>(width: f64, visit: impl FnOnce(MediaEnvironment<'_>) -> T) -> T {
-        use crate::css::parser::query_parser::{
-            FfiMediaFeatureValue, FfiMediaFeatureValueKind, QueryKind, resolve_query_feature,
+    fn with_media_width<T>(width: i32, visit: impl FnOnce(MediaEnvironment<'_>) -> T) -> T {
+        let features = crate::css::media_features::MediaFeatureEnvironment {
+            inner_width: width,
+            ..Default::default()
         };
-        let name: Vec<_> = "width".encode_utf16().collect();
-        let id = usize::from(resolve_query_feature(QueryKind::Media, &name).unwrap().0);
-        let mut values = vec![
-            FfiMediaFeatureValue {
-                kind: FfiMediaFeatureValueKind::Absent,
-                keyword: 0,
-                value: 0.0,
-                second_value: 0.0
-            };
-            id + 1
-        ];
-        values[id].kind = FfiMediaFeatureValueKind::Length;
-        values[id].value = width;
-        let environment = FfiMediaEnvironment::new(&values, None);
-        visit(environment.borrow())
+        visit(FfiMediaEnvironment::new(Some(&features), None).borrow())
     }
 
     fn media_at(sheet: &NativeStyleSheet, path: &[usize]) -> MediaList {
@@ -613,27 +600,27 @@ mod tests {
                     .any_changed
             })
         };
-        assert!(!evaluate(&source, 50.0));
+        assert!(!evaluate(&source, 50));
         assert!(!outer.matches());
         assert!(!inner.matches());
         assert!(!unsupported.matches());
         assert!(supported.matches());
         assert!(scoped.matches());
         assert!(function.matches());
-        assert!(evaluate(&source, 150.0));
+        assert!(evaluate(&source, 150));
         assert!(outer.matches());
         assert!(!inner.matches());
-        assert!(!evaluate(&source, 150.0));
-        assert!(evaluate(&source, 250.0));
+        assert!(!evaluate(&source, 150));
+        assert!(evaluate(&source, 250));
         assert!(inner.matches());
-        assert!(evaluate(&source, 50.0));
+        assert!(evaluate(&source, 50));
         assert!(!outer.matches());
         // An inactive ancestor leaves its descendants' last evaluation untouched.
         assert!(inner.matches());
-        assert!(!evaluate(&other, 250.0));
+        assert!(!evaluate(&other, 250));
         assert!(!outer.matches());
-        assert!(evaluate(&source, 250.0));
-        assert!(!evaluate(&source, 250.0));
+        assert!(evaluate(&source, 250));
+        assert!(!evaluate(&source, 250));
     }
 
     #[test]
@@ -643,14 +630,14 @@ mod tests {
         let affected = source.rules().rule_at(1).child_rules().unwrap().rule_at(0).identity;
         let mut first = crate::css::style_sheet::NativeMediaEvaluationState::default();
         let mut second = crate::css::style_sheet::NativeMediaEvaluationState::default();
-        with_media_width(150.0, |environment| {
+        with_media_width(150, |environment| {
             assert!(
                 !source
                     .evaluate_media_queries(environment, &mut first, &mut |_, _| {})
                     .any_changed
             );
         });
-        with_media_width(50.0, |environment| {
+        with_media_width(50, |environment| {
             assert!(
                 !source
                     .evaluate_media_queries(environment, &mut second, &mut |_, _| {})
@@ -658,7 +645,7 @@ mod tests {
             );
             source.visit_conditions(environment, true, &mut |_, _| {});
         });
-        with_media_width(150.0, |environment| {
+        with_media_width(150, |environment| {
             assert!(
                 !source
                     .evaluate_media_queries(environment, &mut first, &mut |_, _| panic!(
@@ -667,7 +654,7 @@ mod tests {
                     .any_changed
             );
         });
-        for (state, width, expected) in [(&mut first, 50.0, false), (&mut second, 150.0, true)] {
+        for (state, width, expected) in [(&mut first, 50, false), (&mut second, 150, true)] {
             let mut published = Vec::new();
             with_media_width(width, |environment| {
                 let result = source.evaluate_media_queries(environment, state, &mut |identity, holds| {
@@ -690,14 +677,14 @@ mod tests {
             "@media (min-width: 100px) { @font-face { font-family: Test; src: url(test.woff); } @layer gated { .target {} } }",
         );
         let mut state = crate::css::style_sheet::NativeMediaEvaluationState::default();
-        with_media_width(50.0, |environment| {
+        with_media_width(50, |environment| {
             assert!(
                 !source
                     .evaluate_media_queries(environment, &mut state, &mut |_, _| {})
                     .any_changed
             );
         });
-        for width in [150.0, 50.0] {
+        for width in [150, 50] {
             with_media_width(width, |environment| {
                 let result = source.evaluate_media_queries(environment, &mut state, &mut |_, _| {});
                 assert!(result.any_changed);
@@ -714,7 +701,7 @@ mod tests {
         let child = sheet("@media (min-width: 100px) { .target {} }");
         let target = child.rules().rule_at(0).child_rules().unwrap().rule_at(0).identity;
         let mut state = crate::css::style_sheet::NativeMediaEvaluationState::default();
-        with_media_width(50.0, |environment| {
+        with_media_width(50, |environment| {
             assert!(
                 !source
                     .evaluate_media_queries(environment, &mut state, &mut |_, _| {})
@@ -722,7 +709,7 @@ mod tests {
             );
         });
         source.set_import(source.rules().rule_at(0).identity, Some(child.clone()));
-        with_media_width(150.0, |environment| {
+        with_media_width(150, |environment| {
             let mut published = Vec::new();
             let result = source.evaluate_media_queries(environment, &mut state, &mut |identity, holds| {
                 published.push((identity, holds))
@@ -741,14 +728,14 @@ mod tests {
         );
         source.set_import(source.rules().rule_at(0).identity, Some(child.clone()));
         let mut state = crate::css::style_sheet::NativeMediaEvaluationState::default();
-        with_media_width(50.0, |environment| {
+        with_media_width(50, |environment| {
             assert!(
                 !source
                     .evaluate_media_queries(environment, &mut state, &mut |_, _| {})
                     .any_changed
             );
         });
-        for width in [150.0, 50.0] {
+        for width in [150, 50] {
             with_media_width(width, |environment| {
                 let result = source.evaluate_media_queries(environment, &mut state, &mut |_, _| {});
                 assert!(result.any_changed);
@@ -771,7 +758,7 @@ mod tests {
         }
         let mut media_state = crate::css::style_sheet::NativeMediaEvaluationState::default();
         let media = children.each_ref().map(|child| media_at(child, &[0]));
-        with_media_width(50.0, |environment| {
+        with_media_width(50, |environment| {
             assert!(
                 !source
                     .evaluate_media_queries(environment, &mut media_state, &mut |_, _| {})
@@ -779,7 +766,7 @@ mod tests {
             )
         });
         assert!(media.iter().all(|list| !list.matches()));
-        with_media_width(150.0, |environment| {
+        with_media_width(150, |environment| {
             assert!(
                 source
                     .evaluate_media_queries(environment, &mut media_state, &mut |_, _| {})
@@ -834,14 +821,14 @@ mod tests {
                 (conditions, import_conditions)
             })
         };
-        assert_eq!(visit(true, 150.0).1, [false, false, false]);
-        with_media_width(150.0, |environment| assert!(imported_media.evaluate(environment)));
-        let (conditions, gates) = visit(true, 150.0);
+        assert_eq!(visit(true, 150).1, [false, false, false]);
+        with_media_width(150, |environment| assert!(imported_media.evaluate(environment)));
+        let (conditions, gates) = visit(true, 150);
         assert_eq!(conditions, [true, true, true, true, true, true, false, true, true]);
         assert_eq!(gates, [true, false, false]);
         let mut media_state = crate::css::style_sheet::NativeMediaEvaluationState::default();
         // Condition publication does not establish the first media-change detection baseline.
-        with_media_width(50.0, |environment| {
+        with_media_width(50, |environment| {
             assert!(
                 !source
                     .evaluate_media_queries(environment, &mut media_state, &mut |_, _| {})
@@ -849,16 +836,16 @@ mod tests {
             )
         });
         assert_eq!(
-            visit(true, 50.0).0,
+            visit(true, 50).0,
             [true, true, true, true, false, false, false, false, false]
         );
-        visit(true, 150.0);
-        let (conditions, gates) = visit(false, 50.0);
+        visit(true, 150);
+        let (conditions, gates) = visit(false, 50);
         assert_eq!(conditions, [false; 9]);
         assert_eq!(gates, [false; 3]);
         // Publication in another environment must not change the invalidation baseline.
         assert!(outer.matches());
-        with_media_width(50.0, |environment| {
+        with_media_width(50, |environment| {
             assert!(
                 !source
                     .evaluate_media_queries(environment, &mut media_state, &mut |_, _| {})
@@ -1117,7 +1104,7 @@ mod tests {
         let mut images = 0_usize;
         unsafe { rust_rule_list_visit_images(rules, (&raw mut images).cast(), image) };
         assert_eq!(images, 1);
-        let environment = FfiMediaEnvironment::new(&[], None);
+        let environment = FfiMediaEnvironment::new(None, None);
         let mut media_state = crate::css::style_sheet::NativeMediaEvaluationState::default();
         assert!(
             !source
@@ -1231,7 +1218,7 @@ mod tests {
             host: host.host(),
             sheet: compiled_sheet,
         };
-        let environment = FfiMediaEnvironment::new(&[], None);
+        let environment = FfiMediaEnvironment::new(None, None);
         let borrowed_environment = environment.borrow();
         let mut media_state = crate::css::style_sheet::NativeMediaEvaluationState::default();
         assert!(
@@ -1615,7 +1602,13 @@ mod tests {
             implicit_scope_root: &|_| 13,
             visit_rule: &visit,
         };
-        style_sheet_visit_compilation(sheet, identity, purpose, FfiMediaEnvironment::new(&[], None), callbacks);
+        style_sheet_visit_compilation(
+            sheet,
+            identity,
+            purpose,
+            FfiMediaEnvironment::new(None, None),
+            callbacks,
+        );
         collection.rules.into_inner()
     }
 

@@ -36,7 +36,7 @@ static EMPTY_CUSTOM_FUNCTIONS: CustomFunctionRegistry<'static> = CustomFunctionR
 /// the style update, and a record demanded after it still resolves against these.
 #[derive(Clone, Default)]
 pub(super) struct DocumentMediaSnapshot {
-    values: Vec<crate::css::parser::query_parser::FfiMediaFeatureValue>,
+    features: Option<crate::css::media_features::MediaFeatureEnvironment>,
     /// Lent no output flag: `take_in` clears the one the host's context points to.
     length: Option<crate::css::style_compute::FfiLengthResolutionContext>,
 }
@@ -51,18 +51,17 @@ impl DocumentMediaSnapshot {
     /// compare by value from here on.
     ///
     /// # Safety
-    /// The borrowed fields must name a live array of their stated length and a live length
-    /// context, or nothing, for this call.
+    /// The borrowed fields must name live media features and a live length context, or nothing, for this call.
     pub(super) unsafe fn take_in(&mut self, inputs: &mut bridge::FfiDocumentStyleComputationInputs) {
-        self.values.clear();
-        if !inputs.media_feature_values.is_none() && inputs.media_feature_value_count != 0 {
-            self.values.extend_from_slice(unsafe {
-                ak::slice_from_raw_parts(
-                    inputs.media_feature_values.as_pointer().cast(),
-                    inputs.media_feature_value_count,
-                )
-            });
+        // SAFETY: The caller lends the features for this call.
+        self.features = unsafe {
+            inputs
+                .media_features
+                .as_pointer()
+                .cast::<crate::css::media_features::MediaFeatureEnvironment>()
+                .as_ref()
         }
+        .copied();
         self.length = unsafe {
             inputs
                 .media_length_resolution_context
@@ -74,14 +73,13 @@ impl DocumentMediaSnapshot {
             resolved_viewport_relative_length: std::ptr::null_mut(),
             ..context
         });
-        inputs.media_feature_values = bridge::FfiHostHandle::default();
-        inputs.media_feature_value_count = 0;
+        inputs.media_features = bridge::FfiHostHandle::default();
         inputs.media_length_resolution_context = bridge::FfiHostHandle::default();
     }
 
     /// The snapshot as the resolver reads a media environment, borrowing from it.
     pub(super) fn environment(&self) -> crate::css::parser::query_parser::FfiMediaEnvironment<'_> {
-        crate::css::parser::query_parser::FfiMediaEnvironment::new(&self.values, self.length.as_ref())
+        crate::css::parser::query_parser::FfiMediaEnvironment::new(self.features.as_ref(), self.length.as_ref())
     }
 
     /// What lengths resolve against for a document without styled elements.
