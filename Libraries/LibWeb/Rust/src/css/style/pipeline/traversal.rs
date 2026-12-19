@@ -622,7 +622,6 @@ struct Scratch<'a> {
     groups: super::compute::GroupCache,
     absolutized: crate::css::style_compute::AbsolutizedValues,
     custom_property_stores: super::custom_properties::StoreCache,
-    revalidation_matches: Vec<ElementMatch>,
     /// Whether the shadow host the scratch styled last moved the matches of its pseudo-elements
     /// that elements of its shadow tree stand for, which are restyled with it then.
     backing_elements_moved: bool,
@@ -660,7 +659,6 @@ impl<'a> Scratch<'a> {
             groups: Default::default(),
             absolutized: Default::default(),
             custom_property_stores: Default::default(),
-            revalidation_matches: Vec::new(),
             backing_elements_moved: false,
             cache_audit: cache_audit::CacheAudit::for_pass(context),
             pseudo_element_cache_hits: SmallVec::new(),
@@ -930,21 +928,20 @@ impl<'a> Scratch<'a> {
         let share = |scratch: &mut Self, have_matches: bool| {
             let facts = facts?;
             let key = key.as_ref()?;
-            let (matcher, filter, revalidation_matches) = (
-                &mut scratch.matcher,
-                &scratch.ancestors.filter,
-                &mut scratch.revalidation_matches,
-            );
-            let identity = scratch.sharing.find(state, context.records, node, key, facts, || {
-                if have_matches {
-                    return Some(super::sharing::revalidation_of(context.index, &scratch.matches));
-                }
-                revalidation_matches.clear();
-                matcher
-                    .match_revalidation_entries(node, facts, filter, revalidation_matches)
-                    .ok()
-                    .map(|()| super::sharing::revalidation_of(context.index, revalidation_matches))
-            })?;
+            let matches = &mut scratch.matches;
+            let matcher = &mut scratch.matcher;
+            let filter = &scratch.ancestors.filter;
+            let identity = scratch
+                .sharing
+                .find(state, context.records, node, key, facts, move || {
+                    // A failed attempt at sharing will start the full match with an empty buffer.
+                    // Keep a full match we already have, including one we waited to share.
+                    if !have_matches {
+                        matches.clear();
+                        matcher.match_revalidation_entries(node, facts, filter, matches).ok()?;
+                    }
+                    Some(super::sharing::revalidation_of(context.index, matches))
+                })?;
             let (record, matches) = context.records.insert_shared(node, identity);
             if let Some(before) = &matched_before {
                 scratch.backing_elements_moved = Self::moves_backing_elements(
@@ -1059,7 +1056,7 @@ impl<'a> Scratch<'a> {
                         key,
                         computed.element_dependent || pseudo_elements_element_dependent || self.gated,
                     ) {
-                        let revalidation = super::sharing::revalidation_of(context.index, &self.matches);
+                        let revalidation = super::sharing::revalidation_of(context.index, &self.matches).collect();
                         self.sharing.insert(key, node, revalidation);
                     }
                     drop(computing);

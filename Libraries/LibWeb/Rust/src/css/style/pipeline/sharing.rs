@@ -103,12 +103,14 @@ pub(super) struct SharingKey {
 /// The matched entries that revalidate, with the scope proximity of each.
 pub(super) type Revalidation = SmallVec<[(u32, u32); 4]>;
 
-pub(super) fn revalidation_of(index: &RuleIndex, matches: &[ElementMatch]) -> Revalidation {
+pub(super) fn revalidation_of<'a>(
+    index: &'a RuleIndex,
+    matches: &'a [ElementMatch],
+) -> impl Iterator<Item = (u32, u32)> + Clone + 'a {
     matches
         .iter()
-        .filter(|matched| index.entries.view(matched.entry as usize).revalidates())
+        .filter(move |matched| index.entries.view(matched.entry as usize).revalidates())
         .map(|matched| (matched.entry, matched.scope_proximity))
-        .collect()
 }
 
 fn parents_of(
@@ -291,17 +293,18 @@ impl SharingCache {
     /// The record of a candidate an element with `facts` agrees with, asking `revalidate` for the
     /// element's matches among the entries that revalidate once some candidate agrees on
     /// everything else.
-    pub(super) fn find(
+    pub(super) fn find<M: Iterator<Item = (u32, u32)> + Clone>(
         &mut self,
         state: &RetainedState,
         records: &Records<'_>,
         node: StyleNodeID,
         key: &SharingKey,
         facts: &ElementFacts,
-        mut revalidate: impl FnMut() -> Option<Revalidation>,
+        revalidate: impl FnOnce() -> Option<M>,
     ) -> Option<StyleNodeID> {
         let projection = &state.projection;
-        let mut revalidation = None;
+        // Match at most once. Each candidate reads the entries it needs from the same buffer.
+        let revalidation = std::cell::LazyCell::new(revalidate);
         let bucket = key.bucket();
         let mut local = self.buckets[bucket];
         let recent = std::iter::from_fn(|| {
@@ -350,9 +353,9 @@ impl SharingCache {
                 continue;
             }
             if revalidation
-                .get_or_insert_with(&mut revalidate)
-                .as_ref()
-                .is_some_and(|revalidation| *revalidation == candidate.revalidation)
+                .as_ref()?
+                .clone()
+                .eq(candidate.revalidation.iter().copied())
             {
                 return Some(candidate.identity);
             }
