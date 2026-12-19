@@ -43,4 +43,17 @@ TEST_CASE(to_ascii)
     EXPECT(to_ascii(Utf8View("whf-.com"sv)).is_error());
 }
 
+TEST_CASE(domain_to_unicode)
+{
+    EXPECT_EQ(domain_to_unicode("example.com"sv), "example.com"sv);
+    EXPECT_EQ(domain_to_unicode("www.xn--bcher-kva.de"sv), "www.bücher.de"sv);
+    EXPECT_EQ(domain_to_unicode("xn--fa-hia.de"sv), "faß.de"sv);
+    EXPECT_EQ(domain_to_unicode("xn--mgba3gch31f"sv), "نامهای"sv);
+    EXPECT_EQ(domain_to_unicode("xn--bcher-kva.de."sv), "bücher.de."sv);
+    EXPECT_EQ(domain_to_unicode("r3---sn-abc.xn--bcher-kva.de"sv), "r3---sn-abc.bücher.de"sv);
+
+    EXPECT_EQ(domain_to_unicode("xn--8i7caa"sv), "xn--8i7caa"sv);
+    EXPECT_EQ(domain_to_unicode("xn--example-.xn--bcher-kva.de"sv), "xn--example-.xn--bcher-kva.de"sv);
+}
+
 }
