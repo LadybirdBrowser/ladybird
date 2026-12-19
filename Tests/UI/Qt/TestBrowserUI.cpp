@@ -292,9 +292,10 @@ TEST_CASE(extension_shortcuts_yield_to_browser_actions_and_shortcuts)
     HubConnection::the().async_ui_did_start();
     VERIFY(QTest::qWaitFor([] { return !HubConnection::the().extension_shortcuts(false).is_empty(); }));
     auto const& keys = HubConnection::the().extension_shortcuts(false);
-    EXPECT_EQ(keys.size(), 3u);
+    EXPECT_EQ(keys.size(), 4u);
     EXPECT(keys.contains_slow("Alt+Shift+P"sv));
     EXPECT(keys.contains_slow("Alt+Shift+S"sv));
+    EXPECT(keys.contains_slow("Alt+Shift+U"sv));
     EXPECT(keys.contains_slow("Alt+Shift+Z"sv));
 
     BrowserWindow window({ URL::about_blank() });
@@ -1303,6 +1304,21 @@ TEST_CASE(close_action_closes_the_active_extension_window)
     }
     EXPECT(QTest::qWaitFor([&] { return !window; }));
     EXPECT_EQ(browser_window.tab_count(), 1);
+}
+
+TEST_CASE(extension_shortcut_toggles_the_sidebar_through_the_hub)
+{
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    auto& hub = HubConnection::the();
+    hub.async_ui_did_start();
+    auto shortcut = "Alt+Shift+U"_string;
+    VERIFY(QTest::qWaitFor([&] { return hub.extension_shortcuts(false).contains_slow(shortcut); }));
+
+    window.activate_extension_command(shortcut);
+    VERIFY(QTest::qWaitFor([&] { return window.tab_widget().extension_side_panel() != nullptr; }));
+    EXPECT_EQ(window.tab_widget().extension_side_panel()->extension_id(), slow_popup_extension_id);
+    window.activate_extension_command(shortcut);
+    EXPECT(QTest::qWaitFor([&] { return window.tab_widget().extension_side_panel() == nullptr; }));
 }
 
 TEST_CASE(hub_closes_an_extension_sidebar_when_its_view_is_destroyed)

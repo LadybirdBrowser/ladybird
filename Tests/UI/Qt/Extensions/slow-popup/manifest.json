@@ -13,5 +13,8 @@
     },
     "sidebar_action": {
         "default_panel": "popup.html"
+    },
+    "commands": {
+        "_execute_sidebar_action": { "suggested_key": "Alt+Shift+U" }
     }
 }
