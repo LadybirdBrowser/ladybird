@@ -204,6 +204,18 @@ impl ArenaHandle {
         self.layout_scratch.trim();
     }
 
+    /// Lets go of every memo the layout passes kept for the passes after them, for a document whose layout tree was torn
+    /// down: the memos are those of boxes that are gone, which no later pass reuses, and a document that is destroyed
+    /// lays out no more passes to drop them.
+    pub(crate) fn drop_layout_memos(&mut self) {
+        let layout_trace = std::mem::take(&mut self.layout_scratch.layout_trace);
+        self.layout_scratch = Default::default();
+        self.layout_scratch.layout_trace = layout_trace;
+        // NB: This covers the slots of the arena again, as a pass leaves them covered, and lets go of the notes the
+        //     arena kept for the memos.
+        self.layout_scratch.apply_memo_invalidations(&mut self.arena);
+    }
+
     /// The layout stage's own scratch.
     pub(crate) fn layout_scratch(&self) -> &super::run_state::LayoutScratch {
         &self.layout_scratch

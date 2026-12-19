@@ -5745,6 +5745,10 @@ void Document::destroy()
     // AD-HOC: Destruction does not go through did_stop_being_active_document_in_navigable().
     //         Tear the layout tree down now instead of holding it until finalization.
     tear_down_layout_tree();
+    // AD-HOC: A destroyed document presents no frame again, so it lets go of the frames it presented and published,
+    //         which would otherwise keep its whole layout and paint state alive until it is collected.
+    if (m_layout_node_arena)
+        Layout::RustFFI::document_host_release_frames_of_destroyed_document(m_layout_node_arena->host());
 
     // 5. Remove any tasks whose document is document from any task queue (without running those tasks).
     // AD-HOC: Except for a task that's kept while unrunnable, since its element can still be adopted into a document

@@ -223,5 +223,6 @@ pub unsafe extern "C" fn render_state_tear_down_layout_tree(
                 write_and_pay(host, read, LayoutWrite::DropSubtree { root });
             }
         }
+        host.ask(read, |state| state.arena_handle_mut().drop_layout_memos());
     });
 }

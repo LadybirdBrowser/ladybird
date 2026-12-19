@@ -662,6 +662,14 @@ impl DocumentHost {
             .and_then(|hover_move| hover_move.target)
     }
 
+    /// Lets go of what the document keeps to present and read its frames: the lanes of its last frame, with the fork of
+    /// the render state they tick on, and the rows the host read. For a destroyed document, which presents no frame
+    /// again: until its document is collected, they would keep the whole layout and paint state its last frame had.
+    pub(crate) fn release_frames_of_destroyed_document(&self) {
+        super::clock::retire_lanes(self.document);
+        self.let_go_of_rows();
+    }
+
     /// Whether the lanes may hover or run transitions beside the tasks: the last plan the host sealed was one.
     pub(super) fn may_have_lanes(&self) -> bool {
         self.lanes_planned.get()
