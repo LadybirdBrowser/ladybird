@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="host"></div>
+<script>
+    test(() => {
+        const root = document.querySelector("#host").attachShadow({ mode: "open" });
+        const target = document.createElement("span");
+        root.appendChild(target);
+        const first = new CSSStyleSheet();
+        first.replaceSync("span { color: red }");
+        const second = new CSSStyleSheet();
+        second.replaceSync("span { color: green }");
+        root.adoptedStyleSheets = [second];
+        const list = root.adoptedStyleSheets;
+        function* sheets() {
+            yield first;
+        }
+        root.adoptedStyleSheets = sheets();
+        println(list === root.adoptedStyleSheets);
+        println(list[0] === first);
+        println(getComputedStyle(target).color);
+
+        list[0] = second;
+        println(getComputedStyle(target).color);
+        try {
+            list[0] = {};
+        } catch (error) {
+            println(error.name);
+        }
+        println(list.length);
+        println(list[0] === second);
+        println(getComputedStyle(target).color);
+    });
+</script>
