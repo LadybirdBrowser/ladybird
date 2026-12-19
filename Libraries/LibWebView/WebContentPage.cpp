@@ -3699,12 +3699,12 @@ void WebContentPage::did_update_session_history_entry_navigation_api_state(Web::
     navigable->top_level_traversable().update_session_history_entry_navigation_api_state(*navigable, entry_identity, move(navigation_api_state));
 }
 
-void WebContentPage::did_update_session_history_entry_document_state_navigable_target_name(Web::HTML::CrossProcessId navigable_id, Web::HTML::SessionHistoryEntryIdentity entry_identity, Utf16String navigable_target_name)
+void WebContentPage::did_set_navigable_target_name(Web::HTML::CrossProcessId navigable_id, Web::HTML::CrossProcessId document_id, Utf16String navigable_target_name)
 {
     auto navigable = hosted_navigable(navigable_id);
-    if (!navigable.has_value())
+    if (!navigable.has_value() || !hosts_active_document_of(*navigable))
         return;
-    navigable->top_level_traversable().update_session_history_entry_document_state_navigable_target_name(*navigable, entry_identity, move(navigable_target_name));
+    traversable().set_navigable_target_name(*navigable, document_id, move(navigable_target_name));
 }
 
 void WebContentPage::did_change_focused_navigable(Web::HTML::CrossProcessId navigable_id)

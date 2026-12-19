@@ -450,6 +450,7 @@ TEST_CASE(queued_same_document_entries_are_addressed_by_identity)
         };
         traversable.enqueue_history_operation(operation_id, move(parameters), {});
     };
+    traversable.set_navigable_target_name(traversable, traversable.active_document().id(), Utf16String::from_utf8("updated-name"sv));
     enqueue_push({ 8, 1 }, move(first_entry));
     enqueue_push({ 8, 2 }, move(replacement_entry));
 
@@ -459,10 +460,11 @@ TEST_CASE(queued_same_document_entries_are_addressed_by_identity)
     };
     EXPECT(traversable.update_session_history_entry_navigation_api_state(traversable, replacement_identity, state_record(9)));
     EXPECT(traversable.update_session_history_entry_scroll_restoration_mode(traversable, replacement_identity, Web::HTML::ScrollRestorationMode::Manual));
-    EXPECT(traversable.update_session_history_entry_document_state_navigable_target_name(traversable, replacement_identity, Utf16String::from_utf8("updated-name"sv)));
+    traversable.set_navigable_target_name(traversable, { 9, 2 }, Utf16String::from_utf8("stale-name"sv));
 
     auto queued_entries = traversable.queued_same_document_session_history_entries(traversable);
     EXPECT_EQ(queued_entries.size(), 2uz);
+    EXPECT_EQ(queued_entries[0]->document_state->navigable_target_name, Utf16String::from_utf8("updated-name"sv));
     EXPECT(queued_entries[0]->navigation_api_state == state_record(1));
     EXPECT_EQ(queued_entries[0]->scroll_restoration_mode, Web::HTML::ScrollRestorationMode::Auto);
     EXPECT(queued_entries[1]->navigation_api_state == state_record(9));

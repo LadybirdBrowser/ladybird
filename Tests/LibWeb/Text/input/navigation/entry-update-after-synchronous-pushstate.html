@@ -1,8 +1,8 @@
 <!DOCTYPE html>
 <script src="../include.js"></script>
 <script>
-    // A session-history-entry update reported immediately after pushState() must reach the canonical entry even
-    // though the pushed entry is still waiting for its queued finalization when the update arrives.
+    // currententrychange fires before pushState() queues the new entry for finalization.
+    // The name belongs to the shared document state, while scroll restoration belongs to the entry.
     asyncTest(done => {
         window.addEventListener("load", () => {
             window.addEventListener("popstate", () => {
@@ -15,9 +15,11 @@
                 }
             });
 
+            navigation.addEventListener("currententrychange", () => {
+                window.name = "updated-name";
+            }, { once: true });
             history.pushState({}, "", "#pushed");
             history.scrollRestoration = "manual";
-            window.name = "updated-name";
             println(`scroll restoration after update: ${history.scrollRestoration}`);
             println(`target name after update: ${window.name}`);
             history.back();
