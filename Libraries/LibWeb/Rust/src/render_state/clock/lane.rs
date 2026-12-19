@@ -147,6 +147,11 @@ pub(in crate::render_state) fn retire_slot(slot: Option<Box<LaneSlot>>) {
     }
 }
 
+/// Lets go of the lanes of `document`, which presents no frame again, with the forks of its render state they hold.
+pub(in crate::render_state) fn retire_lanes(document: DocumentId) {
+    with_slot(document, |slot| retire(std::mem::take(&mut slot.lanes)));
+}
+
 /// What hands the lane of a frame the pieces the Paint thread makes, once it presented the frame.
 pub(crate) struct LaneDelivery {
     ticks: Arc<ClockTicks>,

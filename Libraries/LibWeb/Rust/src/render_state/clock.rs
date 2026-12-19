@@ -66,7 +66,9 @@ mod render_clock;
 mod selection;
 pub(crate) use hover::PendingPointer;
 pub(crate) use lane::LaneDelivery;
-pub(super) use lane::{LaneSlot, note_host_write, retire_slot, seal_plan, take_lane_report, take_lanes_in};
+pub(super) use lane::{
+    LaneSlot, note_host_write, retire_lanes, retire_slot, seal_plan, take_lane_report, take_lanes_in,
+};
 
 /// What the ticks of a lane sample, sealed at the end of the lane's frame's rendering update.
 pub(crate) struct ClockPlan {
@@ -2034,6 +2036,12 @@ pub extern "C" fn document_host_forget_pointer_for_testing(host: &DocumentHost) 
 #[unsafe(no_mangle)]
 pub extern "C" fn document_host_take_in_what_clock_lanes_did(host: &DocumentHost, outer_input_event: u64) -> bool {
     host.take_in_what_clock_lanes_did(outer_input_event)
+}
+
+/// Lets go of the frames `host`'s document presented and published, as it is destroyed.
+#[unsafe(no_mangle)]
+pub extern "C" fn document_host_release_frames_of_destroyed_document(host: &DocumentHost) {
+    host.release_frames_of_destroyed_document();
 }
 
 /// Whether the lanes of `host`'s document may hover or run transitions beside the tasks: the last plan the host sealed for
