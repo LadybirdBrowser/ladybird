@@ -1,0 +1,9 @@
+Ladybird keeps newlines between spans where white-space preserves
+them and collapses them to a space otherwise. A final preserved
+newline supplies the break at the end of a block. Chrome 159.0.8154.59,
+Firefox 151.0 and WebKit 26.5 pasted the same text from the reported
+example and all six white-space variants. The selection string also
+matched in all three, though innerText added a break in Chrome and
+Firefox. Blink uses FrameSelection::SelectedTextForClipboard() and
+WebKit uses Editor::selectedTextForDataTransfer(). Gecko encodes
+the selection in nsCopySupport with EncodeToString().
