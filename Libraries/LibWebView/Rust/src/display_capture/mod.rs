@@ -20,12 +20,22 @@
 //! is gone. A selection that Hub gives up on is cancelled, and its request is answered only when the server answers the
 //! selection, so that no other selection starts while the picker may still be up. A choice that Hub gives up on is
 //! withdrawn from the UI and its request answered at once: an answer of the UI that crosses the withdrawal names a
-//! session that Hub no longer knows.
+//! session that Hub no longer knows. What Hub keeps for the server's sake along with a chosen source, such as the
+//! capture item that only Hub can make on Windows, is not kept here: the machine says when it may be released, which
+//! is once it forgets the session.
 //!
 //! This is a state machine without I/O: what happens goes in, and the commands for the servers and the answers for the
 //! renderers come out, in the order they are to be carried out.
 
+#[cfg(windows)]
+mod capture_items_windows;
+#[path = "../../../../LibScreenCapture/ChosenSourcePayload.rs"]
+pub mod chosen_source_payload;
+pub mod chosen_sources;
 pub mod ffi;
+#[cfg(windows)]
+#[path = "../../../../LibScreenCapture/ListedMonitorsWindows.rs"]
+mod listed_monitors;
 #[cfg(test)]
 mod tests;
 
@@ -83,8 +93,9 @@ pub enum SourcePicker {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Choice {
     pub kind: SurfaceKind,
-    /// The platform's handle of the source, such as that of a window, which the server is handed.
-    pub native_handle: u64,
+    /// The platform's handle of the source, such as that of a window, which the server is handed. A synthetic source
+    /// is no source of the platform, and has none.
+    pub native_handle: Option<u64>,
     /// What the source is called, such as the title of a window, which Hub cuts to MAX_LABEL_BYTES.
     pub label: String,
 }
@@ -167,7 +178,7 @@ pub enum Command {
         renderer: u64,
         session: u64,
         kind: SurfaceKind,
-        native_handle: u64,
+        native_handle: Option<u64>,
         label: String,
     },
     EndSession {
@@ -191,6 +202,10 @@ pub enum Command {
     /// What the tab shares, as shared_by() tells, changed.
     TabSharingChanged {
         tab: u64,
+    },
+    /// Hub forgot the session, so what it keeps for the source that the user chose for it may go.
+    ReleaseChosenSource {
+        session: u64,
     },
 }
 
@@ -218,7 +233,7 @@ struct Session {
     document: DocumentId,
     tab: u64,
     state: SessionState,
-    /// The kind of source that the user chose and the server was handed.
+    /// The kind of source that the user chose and the server was handed, which Hub may keep something for.
     chosen_kind: Option<SurfaceKind>,
     /// Whether the frames show the cursor, which is as the page wants.
     shows_cursor: bool,
@@ -400,9 +415,9 @@ impl DisplayCapture {
             // Hub cancels only selections that it gave up on.
             SelectionFailure::CancelledByHub | SelectionFailure::Failed => Denial::Failed,
         });
-        let command = session.denied_with(denial);
-        self.sessions.remove(&session_id);
-        vec![command]
+        let mut commands = vec![session.denied_with(denial)];
+        self.forget(session_id, &mut commands);
+        commands
     }
 
     pub fn session_ended(&mut self, renderer: u64, session_id: u64) -> Vec<Command> {
@@ -413,18 +428,14 @@ impl DisplayCapture {
             return Vec::new();
         }
         let tab = session.tab;
-        match session.state {
+        let mut commands = match session.state {
             // A selection ends with an answer to it, never with this, and the server knows nothing of a choice.
-            SessionState::Choosing { .. } | SessionState::Selecting { .. } => Vec::new(),
-            SessionState::Live(_) => {
-                self.sessions.remove(&session_id);
-                vec![Command::TabSharingChanged { tab }]
-            }
-            SessionState::Ending => {
-                self.sessions.remove(&session_id);
-                Vec::new()
-            }
-        }
+            SessionState::Choosing { .. } | SessionState::Selecting { .. } => return Vec::new(),
+            SessionState::Live(_) => vec![Command::TabSharingChanged { tab }],
+            SessionState::Ending => Vec::new(),
+        };
+        self.forget(session_id, &mut commands);
+        commands
     }
 
     /// The renderer did not start capturing a session that was granted to its page, such as when the stream that it
@@ -474,7 +485,7 @@ impl DisplayCapture {
     /// the server knows nothing of, goes on.
     pub fn server_gone(&mut self, renderer: u64) -> Vec<Command> {
         let mut commands = Vec::new();
-        self.sessions.retain(|_, session| {
+        self.sessions.retain(|id, session| {
             if session.renderer != renderer {
                 return true;
             }
@@ -485,6 +496,9 @@ impl DisplayCapture {
                 }
                 SessionState::Live(_) => push_tab_sharing_changed(&mut commands, session.tab),
                 SessionState::Ending => {}
+            }
+            if session.chosen_kind.is_some() {
+                commands.push(Command::ReleaseChosenSource { session: *id });
             }
             false
         });
@@ -542,6 +556,15 @@ impl DisplayCapture {
             return None;
         };
         Some((session, surface_kinds))
+    }
+
+    /// Forgets the session, and says so if Hub may keep something for a source that the user chose for it.
+    fn forget(&mut self, session_id: u64, commands: &mut Vec<Command>) {
+        if let Some(session) = self.sessions.remove(&session_id)
+            && session.chosen_kind.is_some()
+        {
+            commands.push(Command::ReleaseChosenSource { session: session_id });
+        }
     }
 
     fn end_sessions_where(&mut self, ends: impl Fn(&Session) -> bool, denial: Denial) -> Vec<Command> {

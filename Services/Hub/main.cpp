@@ -17,6 +17,8 @@
 #    include <AK/Windows.h>
 #    include <LibCore/InheritedHandles.h>
 #    include <LibIPC/HandleBrokerServer.h>
+#    include <LibSandbox/ComCallersWindows.h>
+#    include <ScreenCaptureServer/SandboxPolicy.h>
 #else
 #    include <signal.h>
 #endif
@@ -104,6 +106,11 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
 {
 #if !defined(AK_OS_WINDOWS)
     MUST(Core::System::signal(SIGPIPE, SIG_IGN));
+#else
+    // NB: The ScreenCaptureServer captures through the capture items that the Hub makes, which COM only lets it use if
+    //     the Hub admits it before anything in the Hub uses COM.
+    if (auto result = Sandbox::admit_helpers_to_com_objects_of_this_process(ScreenCaptureServer::sandbox_policy()); result.is_error())
+        warnln("Unable to let the ScreenCaptureServer use what the Hub makes for it: {}", result.error());
 #endif
     AK::set_rich_debug_enabled(true);
 
