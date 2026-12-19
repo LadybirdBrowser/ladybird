@@ -750,28 +750,26 @@ impl OwedImage {
         if owed.is_empty() {
             return Vec::new();
         }
-        let owed: Vec<_> = owed
-            .iter()
-            // A box a build visits again with the style record it was owed resources for holds them already.
-            .filter(|&(row, owed)| {
-                arena.slot_is_live(row)
-                    && (!matches!(
-                        owed,
-                        OwedImageResources::StyleResources {
-                            owns_content_replacement_image: false
-                        }
-                    ) || arena.owe_style_image_resources_once(row))
-            })
-            .collect();
-        arena.with_style_store(|engine| {
-            owed.into_iter()
-                .map(|(row, owed)| Self {
-                    row,
+        owed.iter()
+            .filter_map(|(row, owed)| {
+                if !arena.slot_is_live(row) {
+                    return None;
+                }
+                // A box a build visits again with the style record it was owed resources for holds them already.
+                if matches!(
                     owed,
-                    images: FfiStyleImageFacts::of(engine, arena.node_style_record(row)),
-                })
-                .collect()
-        })
+                    OwedImageResources::StyleResources {
+                        owns_content_replacement_image: false
+                    }
+                ) && !arena.owe_style_image_resources_once(row)
+                {
+                    return None;
+                }
+                let record = arena.node_style_record(row);
+                let images = arena.with_style_store(|engine| FfiStyleImageFacts::of(engine, record));
+                Some(Self { row, owed, images })
+            })
+            .collect()
     }
 
     /// Whether the box shows the image: one whose provider it owns, or one its style names that the host loads. A box
