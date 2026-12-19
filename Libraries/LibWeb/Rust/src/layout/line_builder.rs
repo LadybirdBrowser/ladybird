@@ -1976,7 +1976,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
                 fragment.length_in_code_units() - 1,
             )
         };
-        let inline_size = CssPixels::nearest_value_for_f32(hyphen.width);
+        let inline_size = CssPixels::nearest_value_for_f32(hyphen.width());
         let mut line = self.line_mut(line_index);
         for fragment in &mut line.fragments[fragment_index + 1..] {
             fragment.inline_offset += inline_size;
@@ -1993,14 +1993,14 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
                 font: &font,
                 language,
                 text_type,
-                width: hyphen.width,
+                width: hyphen.width(),
                 is_upright,
             },
             inline_size,
             soft_hyphen_offset,
         );
         if let Some(glyphs) = fragment.glyphs.as_mut() {
-            glyphs.width += hyphen.width;
+            glyphs.width += hyphen.width();
         }
         line.inline_length += inline_size;
     }
@@ -2173,12 +2173,8 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
             }
             // Inline box baselines were recorded before the subtree shifts, so move them into the
             // shifted frame.
-            let baseline_count = self.line(line_index).inline_box_baselines.len();
-            for baseline_index in 0..baseline_count {
-                let box_ = self.line(line_index).inline_box_baselines[baseline_index].box_;
+            for (&box_, entry) in &mut self.line_mut(line_index).inline_box_baselines {
                 let shift = self.subtree_shift_for_box(box_, &aligned_subtrees, normal_subtree_shift);
-                let mut line = self.line_mut(line_index);
-                let entry = &mut line.inline_box_baselines[baseline_index];
                 entry.baseline += shift;
                 entry.accumulated_vertical_shift += shift - normal_subtree_shift;
             }

@@ -68,8 +68,15 @@ const _: () = assert!(size_of::<Item>() == 112);
 #[derive(Clone, Debug)]
 pub(crate) struct OwnedGlyphRun {
     pub(crate) glyphs: libgfx_rust::text_layout::GlyphBuffer,
-    pub(crate) width: f32,
+    // Subtracting a line's width from a long word in single precision accumulates the rounding error on the last line.
+    width: f64,
     is_upright: bool,
+}
+
+impl OwnedGlyphRun {
+    pub(crate) fn width(&self) -> f32 {
+        self.width as f32
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -183,7 +190,7 @@ fn reshaped_glyph_run(
     );
     OwnedGlyphRun {
         glyphs: shape.glyphs().clone(),
-        width: shape.width(),
+        width: f64::from(shape.width()),
         is_upright,
     }
 }
@@ -248,7 +255,7 @@ pub(crate) fn hyphen_inline_size_after(
         style.word_spacing().to_double() as f32,
         prepared.language_of(prepared_item),
     );
-    CssPixels::nearest_value_for_f32(run.width)
+    CssPixels::nearest_value_for_f32(run.width())
 }
 
 /// Whether text in the given writing mode and text orientation that starts with `code_point` is set with its glyphs
@@ -330,7 +337,7 @@ impl Item {
         let glyphs = glyphs_after_tab_spacers(&shaped_glyphs_from(shape, inline_offset), &tab_advances);
         self.owned_glyph_run = Some(Box::new(OwnedGlyphRun {
             glyphs,
-            width: shape.width(),
+            width: f64::from(shape.width()),
             is_upright: false,
         }));
         self.inline_size = inline_size;
@@ -449,7 +456,7 @@ impl Item {
                 font: prepared.font_of(prepared_item),
                 language: prepared.language_of(prepared_item),
                 text_type: prepared_item.text_type(),
-                width: owned.width,
+                width: owned.width(),
                 is_upright: owned.is_upright,
             },
             None => prepared.glyph_run(prepared_item),
@@ -465,11 +472,11 @@ impl Item {
         let prepared_item = self.prepared_item(prepared);
         match self.owned_glyph_run.take() {
             Some(owned) => line_box_fragment::ItemGlyphRun {
+                width: owned.width(),
                 glyphs: std::borrow::Cow::Owned(owned.glyphs),
                 font: prepared.font_of(prepared_item),
                 language: prepared.language_of(prepared_item),
                 text_type: prepared_item.text_type(),
-                width: owned.width,
                 is_upright: owned.is_upright,
             },
             None => prepared.glyph_run(prepared_item),
@@ -484,7 +491,7 @@ impl Item {
         let prepared_item = self.prepared_item(prepared);
         OwnedGlyphRun {
             glyphs: prepared_item.shape().glyphs().clone(),
-            width: prepared_item.shape().width(),
+            width: f64::from(prepared_item.shape().width()),
             is_upright: prepared_item.has(PreparedItem::UPRIGHT),
         }
     }
@@ -783,7 +790,7 @@ impl Item {
                             word_spacing,
                             prepared.language_of(item),
                         )
-                        .width
+                        .width()
                     });
                 }
                 start = end;
@@ -846,7 +853,7 @@ impl Item {
         let mut fragment = self.clone();
         fragment.offset_in_node = range.start;
         fragment.length_in_node = range.len();
-        fragment.inline_size = CssPixels::nearest_value_for_f32(shape.width);
+        fragment.inline_size = CssPixels::nearest_value_for_f32(shape.width());
         fragment.owned_glyph_run = Some(Box::new(shape));
         if range.start != self.offset_in_node {
             fragment.margin_start = CssPixels::default();
@@ -906,7 +913,7 @@ impl Item {
                         word_spacing,
                         prepared.language_of(prepared_item),
                     );
-                    CssPixels::nearest_value_for_f32(run.width)
+                    CssPixels::nearest_value_for_f32(run.width())
                 })
             } else {
                 CssPixels::default()
@@ -971,7 +978,7 @@ impl Item {
         let split_x = run.glyphs.placed().nth(split_glyph_index)?.x;
         Some(OwnedGlyphRun {
             glyphs: run.glyphs.remainder_from(split_glyph_index),
-            width: run.width - split_x,
+            width: f64::from(run.width) - f64::from(split_x),
             is_upright: run.is_upright,
         })
     }
@@ -985,7 +992,7 @@ impl Item {
         let mut prefix = Item::new(ItemType::Text, self.node, self.prepared_item_index as usize);
         prefix.offset_in_node = self.offset_in_node;
         prefix.length_in_node = split_offset_in_node - self.offset_in_node;
-        prefix.inline_size = CssPixels::nearest_value_for_f32(prefix_glyphs.width);
+        prefix.inline_size = CssPixels::nearest_value_for_f32(prefix_glyphs.width());
         prefix.margin_start = self.margin_start;
         prefix.border_start = self.border_start;
         prefix.padding_start = self.padding_start;
@@ -1013,7 +1020,7 @@ impl Item {
     ) -> line_box_fragment::TrailingWhitespace {
         self.length_in_node -= split_offset_in_node - self.offset_in_node;
         self.offset_in_node = split_offset_in_node;
-        self.inline_size = CssPixels::nearest_value_for_f32(remainder_glyphs.width);
+        self.inline_size = CssPixels::nearest_value_for_f32(remainder_glyphs.width());
         self.owned_glyph_run = Some(Box::new(remainder_glyphs));
         // The trailing whitespace ends the remainder, and reaches back into the prefix only past all of the remainder.
         let whitespace = self.trailing_whitespace;
@@ -1053,8 +1060,15 @@ impl Item {
         if run.glyphs.len() < 2 {
             return None;
         }
-        let shaped_length_in_code_units: usize = run.glyphs.iter().map(|glyph| glyph.length_in_code_units()).sum();
-        if shaped_length_in_code_units != self.length_in_node {
+        // Each split takes off exactly the code units of the glyphs it removes, so check the whole word only once.
+        if !run.glyphs.is_remainder()
+            && run
+                .glyphs
+                .iter()
+                .map(|glyph| glyph.length_in_code_units())
+                .sum::<usize>()
+                != self.length_in_node
+        {
             return None;
         }
         if run.text_type == line_box_fragment::GLYPH_TEXT_TYPE_RTL {
@@ -1094,10 +1108,10 @@ impl Item {
         prefix.glyphs.truncate(split_glyph_index);
         let remainder = OwnedGlyphRun {
             glyphs: remainder_glyphs,
-            width: prefix.width - split_x,
+            width: prefix.width - f64::from(split_x),
             is_upright: prefix.is_upright,
         };
-        prefix.width = split_x;
+        prefix.width = f64::from(split_x);
 
         Some(self.take_prefix_before(self.offset_in_node + split_code_units, prefix, remainder))
     }
@@ -1112,20 +1126,21 @@ impl Item {
         take_first_grapheme_when_none_fits: bool,
     ) -> Option<Item> {
         let run = self.glyph_run(prepared)?;
-        let placed: Vec<_> = run.glyphs.placed().collect();
-        // NB: The spacer glyphs of leading tabs come first, with ascending clusters, so in a run that has them, the
-        //     logical prefix isn't the glyphs at the right end. Leave such a run to reshaping.
-        if placed
-            .windows(2)
-            .any(|pair| pair[0].cluster_start < pair[1].cluster_start)
+        // Leading tab spacers have ascending clusters, so leave runs that contain them to reshaping.
+        if !run.glyphs.is_remainder()
+            && !run
+                .glyphs
+                .placed()
+                .is_sorted_by(|a, b| a.cluster_start >= b.cluster_start)
         {
             return None;
         }
         let leading_edge_inline_size = self.margin_start + self.border_start + self.padding_start;
         // NB: The prefix is the glyphs from the split on, and the cluster just left of the split starts where it ends.
-        let mut split: Option<(usize, usize)> = None;
-        for glyph_index in (1..placed.len()).rev() {
-            let (left, right) = (&placed[glyph_index - 1], &placed[glyph_index]);
+        let mut split = None;
+        for glyph_index in (1..run.glyphs.len()).rev() {
+            let left = run.glyphs.stored_glyph_at(glyph_index - 1)?;
+            let right = run.glyphs.stored_glyph_at(glyph_index)?;
             if left.cluster_start <= right.cluster_start {
                 continue;
             }
@@ -1137,39 +1152,29 @@ impl Item {
             let prefix_inline_size = CssPixels::nearest_value_for_f32(run.width - right.x);
             if leading_edge_inline_size + prefix_inline_size > max_border_box_inline_size {
                 if split.is_none() && take_first_grapheme_when_none_fits {
-                    split = Some((glyph_index, prefix_length));
+                    split = Some((glyph_index, prefix_length, right.x));
                 }
                 break;
             }
-            split = Some((glyph_index, prefix_length));
+            split = Some((glyph_index, prefix_length, right.x));
         }
-        let (split_glyph_index, prefix_length) = split?;
-
-        let run = self.take_owned_glyph_run(prepared);
-        let split_x = run.glyphs.placed().nth(split_glyph_index)?.x;
+        let (split_glyph_index, prefix_length, split_x) = split?;
         let mut prefix_glyphs = libgfx_rust::text_layout::GlyphBuffer::default();
-        let mut remainder_glyphs = libgfx_rust::text_layout::GlyphBuffer::default();
-        for (glyph_index, placed) in run.glyphs.placed().enumerate() {
-            if glyph_index >= split_glyph_index {
-                prefix_glyphs.push_placed(libgfx_rust::text_layout::PlacedGlyph {
-                    x: placed.x - split_x,
-                    ..placed
-                });
-            } else {
-                remainder_glyphs.push_placed(libgfx_rust::text_layout::PlacedGlyph {
-                    cluster_start: placed.cluster_start - prefix_length as u32,
-                    ..placed
-                });
-            }
+        for index in split_glyph_index..run.glyphs.len() {
+            let placed = run.glyphs.stored_glyph_at(index)?;
+            prefix_glyphs.push_placed(libgfx_rust::text_layout::PlacedGlyph {
+                x: placed.x - split_x,
+                ..placed
+            });
         }
         let prefix = OwnedGlyphRun {
             glyphs: prefix_glyphs,
-            width: run.width - split_x,
+            width: f64::from(run.width) - f64::from(split_x),
             is_upright: run.is_upright,
         };
         let remainder = OwnedGlyphRun {
-            glyphs: remainder_glyphs,
-            width: split_x,
+            glyphs: run.glyphs.remainder_before(split_glyph_index),
+            width: f64::from(split_x),
             is_upright: run.is_upright,
         };
         Some(self.take_prefix_before(self.offset_in_node + prefix_length, prefix, remainder))
@@ -2868,7 +2873,7 @@ impl<'context> RunItemResolver<'_, 'context> {
             }
             owned_glyph_run = Some(Box::new(OwnedGlyphRun {
                 glyphs,
-                width,
+                width: f64::from(width),
                 is_upright: prepared_item.has(PreparedItem::UPRIGHT),
             }));
         }

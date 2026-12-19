@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<style>
+    @font-face { font-family: Ahem; src: url("../data/fonts/Ahem.ttf"); }
+    main { position: fixed; inset: 0; overflow: hidden; }
+    div {
+        position: absolute;
+        top: 200px;
+        left: -1024px;
+        white-space: pre;
+        font: 128px/1 Ahem;
+        letter-spacing: -120px;
+        color: transparent;
+        text-shadow: 0 0 260px black;
+    }
+</style>
+<main><div></div></main>
+<script>
+    document.querySelector("div").textContent = "X".repeat(400);
+</script>

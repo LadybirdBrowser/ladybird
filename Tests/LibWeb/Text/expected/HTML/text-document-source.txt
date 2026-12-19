@@ -1,0 +1,2 @@
+text/plain;charset=utf-8: true
+application/json: true

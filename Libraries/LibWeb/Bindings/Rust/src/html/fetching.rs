@@ -1742,6 +1742,7 @@ pub unsafe extern "C" fn web_html_fetch_an_inline_module_script_graph(
     settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
     options: ScriptFetchOptions,
     source_line_number: usize,
+    from_document_source: bool,
     on_complete: &LentCppCell<cpp_class::Cell>,
 ) {
     let vm = settings_object.vm();
@@ -1758,7 +1759,7 @@ pub unsafe extern "C" fn web_html_fetch_an_inline_module_script_graph(
         &unsafe { base_url.to_url() },
         options,
         source_line_number,
-        true,
+        from_document_source,
     );
 
     // 2. Fetch the descendants of and link script, given settingsObject, "script", and onComplete.

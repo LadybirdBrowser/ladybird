@@ -380,6 +380,10 @@ interface Internals {
     // just made as many as the rate limit allows.
     undefined exhaustNavigationRateLimit();
 
+    DOMString documentSource(Document document);
+    USVString highlightedSource(Document document);
+    sequence<DOMString> debuggerSources(Document document);
+
     boolean hasHTMLParserEndState(Document document);
     boolean htmlParserBodyIsExhausted(Document document);
 
