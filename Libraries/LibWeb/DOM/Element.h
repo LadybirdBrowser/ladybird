@@ -693,11 +693,6 @@ public:
     Optional<Utf16FlyString> const& id() const { return m_element_core.data.id(); }
     Optional<Utf16FlyString> name() const;
 
-    virtual GC::Ptr<GC::Function<void()>> take_lazy_load_resumption_steps(Badge<DOM::Document>)
-    {
-        return nullptr;
-    }
-
     // https://drafts.csswg.org/css-position-4/#in-the-top-layer
     // An element el is in the top layer if el is contained in its node document’s top layer
     // but not contained in its node document’s pending top layer removals.

@@ -1286,7 +1286,6 @@ public:
 
     void start_intersection_observing_a_lazy_loading_element(Element&);
     void stop_intersection_observing_a_lazy_loading_element(Element&);
-    void process_lazy_load_intersection_observer_entry(Element& target, bool is_intersecting);
 
     void start_observing_video_viewport_intersection(HTML::HTMLVideoElement&);
     void stop_observing_video_viewport_intersection(HTML::HTMLVideoElement&);

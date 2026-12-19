@@ -63,6 +63,7 @@ pub(crate) mod input_shadow_tree;
 pub(crate) mod input_state;
 pub(crate) mod key_input;
 pub(crate) mod label;
+pub mod lazy_loading_element;
 pub(crate) mod legend;
 pub mod link;
 pub(crate) mod map;

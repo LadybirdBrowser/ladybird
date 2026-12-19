@@ -49,6 +49,10 @@ use crate::dom::strings::units_slice;
 use crate::html::available_images::{AvailableImageKey, AvailableImages};
 use crate::html::body::changed_attribute_value;
 use crate::html::image_provider::{image_data_of_shared_resource_request, shared_resource_request_is_fetching};
+use crate::html::lazy_loading_element::{
+    is_lazy, start_intersection_observing_a_lazy_loading_element, stop_intersection_observing_a_lazy_loading_element,
+    will_lazy_load_element,
+};
 use crate::html::microsyntaxes::parse_non_negative_integer_units;
 use crate::html::presentational_hints::attribute;
 use crate::html::source_set;
@@ -85,6 +89,9 @@ pub struct ImageCore {
     pub associated_map_dom_tree_version: Cell<u64>,
     /// The raw GC::WeakImpl of the decoded image data that the img element registered with as a client, or 0.
     pub registered_image_data: Cell<usize>,
+    /// A cell that HTMLImageElement::visit_edges() traces, or null.
+    /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#lazy-load-resumption-steps
+    pub lazy_load_resumption_steps: Cell<*mut c_void>,
 }
 
 /// Whether the img element resumed lazy loading once, after which it does not defer a fetch anymore.
@@ -438,6 +445,18 @@ impl Image<'_> {
         self.step(main_thread, ImageRequestStep::RecordReplacedContentInput);
     }
 
+    fn settle_decodes_waiting_for_lazy_load(self, main_thread: &mut MainThread<'_>, resumed: bool) {
+        hooks::image_request_step(
+            main_thread,
+            self.img,
+            ImageRequestStep::SettleDecodesWaitingForLazyLoad,
+            core::ptr::null_mut(),
+            0,
+            f64::from(resumed),
+            None,
+        );
+    }
+
     fn clear_load_event_delayer(self, main_thread: &mut MainThread<'_>) {
         self.step(main_thread, ImageRequestStep::ClearLoadEventDelayer);
     }
@@ -618,7 +637,7 @@ fn loading_attribute_is_eager(main_thread: &MainThread<'_>, img: NodeRef) -> boo
         .read(main_thread)
         .as_element()
         .expect("an img element is an element");
-    !attribute(element, ak::fly_string_raw!("loading")).is_some_and(|value| value.units().eq_ignore_ascii_case("lazy"))
+    !is_lazy(attribute(element, ak::fly_string_raw!("loading")).map(|value| value.units()))
 }
 
 /// https://html.spec.whatwg.org/multipage/images.html#select-an-image-source
@@ -890,7 +909,7 @@ fn rest_of_update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<
     {
         pending_request.set_current_pixel_density(pixel_density);
         // NB: Retire the superseded lazy continuation and recreate it below for this update.
-        if image.step(main_thread, ImageRequestStep::RunLazyLoadResumptionSteps) == 0 {
+        if !invoke_lazy_load_resumption_steps(main_thread, image) {
             return;
         }
     }
@@ -1008,27 +1027,32 @@ fn rest_of_update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<
     // 28. If the will lazy load element steps given the img return true, then:
     // INTEROP: Like Blink and WebKit, only defer until the image first resumes lazy loading. Subsequent source changes
     //          must not wait for another intersection observation.
-    if !image.core.has(IMAGE_HAS_RESUMED_LAZY_LOADING)
-        && image.step(main_thread, ImageRequestStep::WillLazyLoadElement) != 0
-    {
+    if !image.core.has(IMAGE_HAS_RESUMED_LAZY_LOADING) && will_lazy_load_element(main_thread, image.img) {
         // 1. Set the img's lazy load resumption steps to the rest of this algorithm starting with the step labeled
         //    fetch the image.
         // NB: The image waits for the fetch only once it resumes. The shared resource request may stay unfetched, and
         //     callbacks added to it before then would keep the image alive for as long as its document lives.
-        // 2. Start intersection-observing a lazy loading element for element.
-        // 3. Return.
         fetch_state.flags &= !IMAGE_CONTINUATION_DELAYS_LOAD_EVENT;
         image.queue(main_thread, ImageContinuation::DeferFetchingTheImage, &fetch_state);
+
+        // 2. Start intersection-observing a lazy loading element for element.
+        start_intersection_observing_a_lazy_loading_element(main_thread, image.img);
+
+        // 3. Return.
         return;
     }
 
     image.queue_waiting_for_fetch(main_thread, ImageContinuation::FetchTheImage, &fetch_state);
 }
 
-/// The lazy load resumption steps that step 28 of "update the image data" sets, after C++ stopped intersection-observing
-/// the img element in the document that registered it. Answers whether they resume fetching the image, in which case
-/// they wait for its fetch, and C++ then fetches it before it settles the decode() calls that waited for them.
+/// Step 28.1 of "update the image data". Returns whether the Rust bindings must fetch the image.
 fn lazy_load_resumption(main_thread: &mut MainThread<'_>, image: Image<'_>, state: &ImageContinuationState) -> bool {
+    // NB: The image may have been adopted since the document started observing it.
+    let observing_document = state
+        .document()
+        .expect("the lazy load resumption steps have their document");
+    stop_intersection_observing_a_lazy_loading_element(main_thread, observing_document, image.img);
+
     let resumes = !image.core.has(IMAGE_IS_RETIRING_LAZY_LOAD_CONTINUATION)
         && state.update_the_image_data_count == image.core.update_the_image_data_count.get();
     if resumes {
@@ -1040,6 +1064,26 @@ fn lazy_load_resumption(main_thread: &mut MainThread<'_>, image: Image<'_>, stat
     resumes
 }
 
+/// Returns whether `image` had lazy load resumption steps. Can run script.
+fn invoke_lazy_load_resumption_steps(main_thread: &mut MainThread<'_>, image: Image<'_>) -> bool {
+    let resumption_steps = image.core.lazy_load_resumption_steps.replace(core::ptr::null_mut());
+    let Some(resumption_steps) = NonNull::new(resumption_steps) else {
+        return false;
+    };
+    let resumed = hooks::invoke_image_lazy_load_resumption_steps(main_thread, resumption_steps);
+    image.settle_decodes_waiting_for_lazy_load(main_thread, resumed);
+    true
+}
+
+pub(super) fn has_lazy_load_resumption_steps(img: NodeRef) -> bool {
+    !image_of(img).core.lazy_load_resumption_steps.get().is_null()
+}
+
+/// Can run script.
+pub(super) fn resume_lazy_loading(main_thread: &mut MainThread<'_>, img: NodeRef) {
+    invoke_lazy_load_resumption_steps(main_thread, image_of(img));
+}
+
 /// NB: Called when the current request is replaced or becomes broken. A continuation deferred by an earlier update of
 ///     the image data no longer applies, so run it now: being superseded, it stops intersection-observing the element
 ///     and rejects the decode() calls waiting for it, instead of making decode() calls on the new request wait for it.
@@ -1048,9 +1092,9 @@ fn retire_lazy_load_continuation(main_thread: &mut MainThread<'_>, image: Image<
     //     tell from the update count alone that it must not fetch.
     let was_retiring = image.core.has(IMAGE_IS_RETIRING_LAZY_LOAD_CONTINUATION);
     image.core.set(IMAGE_IS_RETIRING_LAZY_LOAD_CONTINUATION, true);
-    image.step(main_thread, ImageRequestStep::RunLazyLoadResumptionSteps);
+    invoke_lazy_load_resumption_steps(main_thread, image);
     image.core.set(IMAGE_IS_RETIRING_LAZY_LOAD_CONTINUATION, was_retiring);
-    image.step(main_thread, ImageRequestStep::RejectDecodesWaitingForLazyLoad);
+    image.settle_decodes_waiting_for_lazy_load(main_thread, false);
 }
 
 /// The steps of the task that step 11.2 of "update the image data" queues.
@@ -1614,9 +1658,8 @@ fn parse_a_hash_name_reference_to_a_map_element(
 
 /// The img element `img` and its core `core`.
 ///
-/// Where the ImageCore of an img element starts: right after its HTMLElement base and the LazyLoadingElement and
-/// DOM::ViewportClient bases of HTMLImageElement, which hold two vtable pointers and a pointer.
-const IMAGE_CORE_OFFSET: usize = HTML_ELEMENT_PAYLOAD_OFFSET + 3 * size_of::<usize>();
+/// Where the ImageCore of an img element starts, after the vtable pointer of its DOM::ViewportClient base.
+const IMAGE_CORE_OFFSET: usize = HTML_ELEMENT_PAYLOAD_OFFSET + size_of::<usize>();
 
 /// `img`, an img element, and its core.
 fn image_of(img: NodeRef) -> Image<'static> {
@@ -1686,11 +1729,6 @@ pub fn referrer_policy_attribute_state(value: Option<Utf16StringUnits<'_>>) -> u
         .map_or(0, |index| index + 1)
 }
 
-/// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#lazy-loading-attributes
-pub(super) fn is_lazy(value: Option<Utf16StringUnits<'_>>) -> bool {
-    value.is_some_and(|value| value.eq_ignore_ascii_case("lazy"))
-}
-
 /// Runs "update the image data" for `image` as a relevant mutation of its img element, with the
 /// IMAGE_CONTINUATION_* `flags`.
 fn update_the_image_data_for_relevant_mutation(main_thread: &mut MainThread<'_>, image: Image<'_>, flags: u8) {
@@ -1735,7 +1773,7 @@ pub(crate) fn attribute_change_steps(
                 // 3. Set the img's lazy load resumption steps to null.
                 // 2. If resumptionSteps is null, then return.
                 // 4. Invoke resumptionSteps.
-                image.step(main_thread, ImageRequestStep::RunLazyLoadResumptionSteps);
+                invoke_lazy_load_resumption_steps(main_thread, image);
             }
         }
         // https://html.spec.whatwg.org/multipage/images.html#relevant-mutations
