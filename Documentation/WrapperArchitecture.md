@@ -361,9 +361,11 @@ through the wrapper, but they are not roots, so a wrapper/realm cycle can still
 be collected when nothing outside the cycle reaches it. This removes the need
 for world serials or detach-time pruning of implementation-owned maps.
 
-Each world's wrapper has its own descriptor map. A descriptor cached for one
-world cannot alias another world's descriptor because it is stored in a
-different wrapper object.
+The key of a cached descriptor holds the current realm where the specification
+has the current settings object, which the realms of all worlds share. A
+descriptor cached for one world cannot alias another world's descriptor because
+the worlds have different realms. The map holds the realm weakly, and its
+functions live only while something else keeps the realm alive.
 
 ## Accepted risks
 

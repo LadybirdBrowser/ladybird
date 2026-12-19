@@ -97,18 +97,18 @@ void CrossOriginPropertyDescriptorMap::visit_edges(Visitor& visitor)
 {
     Base::visit_edges(visitor);
     for (auto const& [key, descriptor] : m_descriptors) {
-        if (!key.current_settings_object)
+        if (!key.current_realm)
             continue;
-        auto& current_settings_object = *key.current_settings_object;
-        visitor.visit_ephemeron(current_settings_object, descriptor.first);
-        visitor.visit_ephemeron(current_settings_object, descriptor.second);
+        auto& current_realm = *GC::as_cell(key.current_realm.ptr().ptr());
+        visitor.visit_ephemeron(current_realm, descriptor.first);
+        visitor.visit_ephemeron(current_realm, descriptor.second);
     }
 }
 
 void CrossOriginPropertyDescriptorMap::remove_dead_cells(Badge<GC::Heap>)
 {
     m_descriptors.remove_all_matching([](CrossOriginKey const& key, CrossOriginDescriptor const&) {
-        return !key.current_settings_object || !key.current_settings_object->is_marked();
+        return !key.current_realm || !key.current_realm->is_marked();
     });
 }
 
@@ -118,8 +118,8 @@ void CrossOriginPropertyDescriptorMap::remove_dead_cells(Badge<GC::Heap>)
 extern "C" {
 CrossOriginPropertyDescriptorMap* web_html_create_cross_origin_property_descriptor_map();
 CrossOriginPropertyDescriptorMap* web_html_window_proxy_remote_cross_origin_property_descriptor_map(WindowProxy* window_proxy);
-bool web_html_cross_origin_property_descriptor_map_get(CrossOriginPropertyDescriptorMap* map, EnvironmentSettingsObject* relevant_settings_object, u8 property, u64* first, u64* second);
-void web_html_cross_origin_property_descriptor_map_set(CrossOriginPropertyDescriptorMap* map, EnvironmentSettingsObject* relevant_settings_object, u8 property, u64 first, u64 second);
+bool web_html_cross_origin_property_descriptor_map_get(CrossOriginPropertyDescriptorMap* map, GC::ForeignCell* current_realm, EnvironmentSettingsObject* relevant_settings_object, u8 property, u64* first, u64* second);
+void web_html_cross_origin_property_descriptor_map_set(CrossOriginPropertyDescriptorMap* map, GC::ForeignCell* current_realm, EnvironmentSettingsObject* relevant_settings_object, u8 property, u64 first, u64 second);
 }
 
 CrossOriginPropertyDescriptorMap* web_html_create_cross_origin_property_descriptor_map()
@@ -136,10 +136,10 @@ CrossOriginPropertyDescriptorMap* web_html_window_proxy_remote_cross_origin_prop
 // 1. Let crossOriginKey be a tuple consisting of the current settings object, O's relevant settings object, and P.
 // NB: The relevant settings object of a Window hosted by another process lives there. It is the same for every entry of
 //     the WindowProxy's map, which the Rust bindings pass as null.
-static CrossOriginKey cross_origin_key(EnvironmentSettingsObject* relevant_settings_object, u8 property)
+static CrossOriginKey cross_origin_key(GC::ForeignCell* current_realm, EnvironmentSettingsObject* relevant_settings_object, u8 property)
 {
     return CrossOriginKey {
-        .current_settings_object = current_settings_object(),
+        .current_realm = current_realm,
         .relevant_settings_object = reinterpret_cast<FlatPtr>(relevant_settings_object),
         .property = property,
     };
@@ -147,9 +147,9 @@ static CrossOriginKey cross_origin_key(EnvironmentSettingsObject* relevant_setti
 
 // The entry of the [[CrossOriginPropertyDescriptorMap]] internal slot of O whose key is crossOriginKey, for the
 // property of the entry of CrossOriginProperties(O) at the index, if it contains one.
-bool web_html_cross_origin_property_descriptor_map_get(CrossOriginPropertyDescriptorMap* map, EnvironmentSettingsObject* relevant_settings_object, u8 property, u64* first, u64* second)
+bool web_html_cross_origin_property_descriptor_map_get(CrossOriginPropertyDescriptorMap* map, GC::ForeignCell* current_realm, EnvironmentSettingsObject* relevant_settings_object, u8 property, u64* first, u64* second)
 {
-    auto descriptor = map->get(cross_origin_key(relevant_settings_object, property));
+    auto descriptor = map->get(cross_origin_key(current_realm, relevant_settings_object, property));
     if (!descriptor.has_value())
         return false;
     *first = descriptor->first.encoded();
@@ -158,9 +158,9 @@ bool web_html_cross_origin_property_descriptor_map_get(CrossOriginPropertyDescri
 }
 
 // Creates an entry in the value of the [[CrossOriginPropertyDescriptorMap]] internal slot of O with key crossOriginKey.
-void web_html_cross_origin_property_descriptor_map_set(CrossOriginPropertyDescriptorMap* map, EnvironmentSettingsObject* relevant_settings_object, u8 property, u64 first, u64 second)
+void web_html_cross_origin_property_descriptor_map_set(CrossOriginPropertyDescriptorMap* map, GC::ForeignCell* current_realm, EnvironmentSettingsObject* relevant_settings_object, u8 property, u64 first, u64 second)
 {
-    map->set(cross_origin_key(relevant_settings_object, property), { CrossOriginDescriptorValue { first }, CrossOriginDescriptorValue { second } });
+    map->set(cross_origin_key(current_realm, relevant_settings_object, property), { CrossOriginDescriptorValue { first }, CrossOriginDescriptorValue { second } });
 }
 
 }

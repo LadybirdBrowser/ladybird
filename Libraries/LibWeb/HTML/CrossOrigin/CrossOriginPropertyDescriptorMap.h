@@ -23,7 +23,8 @@ namespace Web::HTML {
 // NB: The property of a key is the index of its entry in CrossOriginProperties(O), as only the property of an entry has
 //     a descriptor in the map.
 struct CrossOriginKey {
-    GC::Weak<EnvironmentSettingsObject> current_settings_object;
+    // AD-HOC: The current realm stands for the current settings object, which the realms of all wrapper worlds share.
+    GC::Weak<GC::ForeignCell> current_realm;
     FlatPtr relevant_settings_object;
     u8 property;
 };
@@ -44,9 +45,9 @@ struct CrossOriginDescriptor {
 };
 
 // The [[CrossOriginPropertyDescriptorMap]] internal slot of a Location or Window object.
-// AD-HOC: The functions of a descriptor are of the realm of its key's current settings object, which they keep alive.
-//         An entry lives only while something else keeps that settings object alive, so that the map does not keep
-//         alive the document of every script that ever read a cross-origin property of the object.
+// AD-HOC: The functions of a descriptor are of the current realm of its key, which they keep alive. An entry lives only
+//         while something else keeps that realm alive, so that the map does not keep alive the document of every script
+//         that ever read a cross-origin property of the object.
 class WEB_API CrossOriginPropertyDescriptorMap final
     : public GC::Cell
     , public GC::WeakContainer {
@@ -79,12 +80,12 @@ struct Traits<Web::HTML::CrossOriginKey> : public DefaultTraits<Web::HTML::Cross
     {
         return pair_int_hash(
             key.property,
-            pair_int_hash(GC::weak_key_hash(key.current_settings_object.ptr().ptr()), ptr_hash(key.relevant_settings_object)));
+            pair_int_hash(GC::weak_key_hash(key.current_realm.ptr().ptr()), ptr_hash(key.relevant_settings_object)));
     }
 
     static bool equals(Web::HTML::CrossOriginKey const& a, Web::HTML::CrossOriginKey const& b)
     {
-        return a.current_settings_object.ptr() == b.current_settings_object.ptr()
+        return a.current_realm.ptr() == b.current_realm.ptr()
             && a.relevant_settings_object == b.relevant_settings_object
             && a.property == b.property;
     }
