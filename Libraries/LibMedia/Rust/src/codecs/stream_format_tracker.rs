@@ -163,6 +163,18 @@ impl StreamFormatTracker {
         }
     }
 
+    pub fn track_reference_frame_sizes(&mut self) {
+        if let StreamFormatTrackerImplementation::VP9(tracker) = &mut self.implementation {
+            tracker.reference_frame_tracking.get_or_insert_default();
+        }
+    }
+
+    pub fn forget_reference_frame_sizes(&mut self) {
+        if let StreamFormatTrackerImplementation::VP9(tracker) = &mut self.implementation {
+            tracker.forget_reference_frame_sizes();
+        }
+    }
+
     // H.264 and H.265 frames without a configuration record carry start codes in place of lengths.
     fn start_without_configuration_record(&mut self) {
         let nal_unit_framing = match &mut self.implementation {
@@ -498,13 +510,23 @@ impl VP8StreamFormatTracker {
     }
 }
 
+#[derive(Default)]
+struct ReferenceFrameTracking {
+    sizes: vp9::ReferenceFrameSizes,
+    frame_scales_references: bool,
+}
+
 pub struct VP9StreamFormatTracker {
     frame_header: Option<vp9::FrameHeader>,
+    reference_frame_tracking: Option<ReferenceFrameTracking>,
 }
 
 impl VP9StreamFormatTracker {
     fn new() -> Self {
-        Self { frame_header: None }
+        Self {
+            frame_header: None,
+            reference_frame_tracking: None,
+        }
     }
 
     // The header of the last key or intra-only frame.
@@ -517,8 +539,32 @@ impl VP9StreamFormatTracker {
         state.set_bitstream_codec(None);
     }
 
+    pub fn frame_scales_references(&self) -> bool {
+        let Some(tracking) = &self.reference_frame_tracking else {
+            unreachable!("Reference frame sizes are only known once track_reference_frame_sizes() is called");
+        };
+        tracking.frame_scales_references
+    }
+
+    fn forget_reference_frame_sizes(&mut self) {
+        if let Some(tracking) = &mut self.reference_frame_tracking {
+            *tracking = ReferenceFrameTracking::default();
+        }
+    }
+
     fn apply_frame_headers(&mut self, state: &mut StreamFormatTrackerState, data: &[u8]) {
-        let Some(header) = vp9::parse_frame_header(data) else {
+        let mut last_format = None;
+        let mut frame_scales_references = false;
+        for frame in vp9::frame_headers(data, self.reference_frame_tracking.is_some()) {
+            if let Some(tracking) = &mut self.reference_frame_tracking {
+                frame_scales_references |= tracking.sizes.apply_frame(&frame);
+            }
+            last_format = frame.format().or(last_format);
+        }
+        if let Some(tracking) = &mut self.reference_frame_tracking {
+            tracking.frame_scales_references = frame_scales_references;
+        }
+        let Some(header) = last_format else {
             return;
         };
         if Some(header) == self.frame_header && state.has_bitstream_codec() {

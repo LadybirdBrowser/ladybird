@@ -435,16 +435,26 @@ fn parse_color_config(reader: &mut BitReader<'_>, profile: u8, bit_depth: &mut u
     Some(color_parameters)
 }
 
-struct SingleFrameHeader {
-    header: FrameHeader,
-    is_keyframe: bool,
+const REFERENCE_SLOT_COUNT: usize = 8;
+const REFERENCES_PER_INTER_FRAME: usize = 3;
+
+enum FrameType {
+    ShowsExistingFrame,
+    Keyframe,
+    IntraOnly,
+    Inter,
 }
 
-fn parse_single_frame_header(frame: &[u8]) -> Option<SingleFrameHeader> {
-    const FRAME_MARKER: u8 = 2;
-    const FRAME_SYNC_CODE: [u8; 3] = [0x49, 0x83, 0x42];
+struct FrameStart {
+    profile: u8,
+    frame_type: FrameType,
+}
 
-    let mut reader = BitReader::new(frame);
+// https://storage.googleapis.com/downloads.webmproject.org/docs/vp9/vp9-bitstream-specification-v0.7-20170222-draft.pdf
+// VP9 Bitstream Specification, section 6.2, uncompressed_header(), up to reset_frame_context.
+fn read_frame_start(reader: &mut BitReader<'_>) -> Option<FrameStart> {
+    const FRAME_MARKER: u8 = 2;
+
     let frame_marker = reader.read_bits::<u8>(2);
     if frame_marker != FRAME_MARKER {
         return None;
@@ -462,93 +472,223 @@ fn parse_single_frame_header(frame: &[u8]) -> Option<SingleFrameHeader> {
 
     let shows_existing_frame = reader.read_bit();
     if shows_existing_frame {
-        return None;
+        return Some(FrameStart {
+            profile,
+            frame_type: FrameType::ShowsExistingFrame,
+        });
     }
 
     let is_keyframe = !reader.read_bit();
     let show_frame = reader.read_bit();
     let error_resilient_mode = reader.read_bit();
-
-    let read_sync_code = |reader: &mut BitReader<'_>| {
-        for expected in FRAME_SYNC_CODE {
-            if reader.read_bits::<u8>(8) != expected {
-                return false;
-            }
-        }
-        true
-    };
-
-    // We omit anything from here that is irrelevant to intra-only frames. We're only interested in changes that occur
-    // in intra-only frames, since hardware decoders can't handle inter-frame resolution changes.
-    let mut header = FrameHeader::default();
     if is_keyframe {
-        if !read_sync_code(&mut reader) {
-            return None;
-        }
-        let color_parameters = parse_color_config(&mut reader, profile, &mut header.bit_depth)?;
-        header.color_parameters = color_parameters;
-    } else {
-        if show_frame {
-            return None;
-        }
-        let is_intra_only = reader.read_bit();
-        if !is_intra_only {
-            return None;
-        }
-        if !error_resilient_mode {
-            reader.read_bits::<u64>(2); // reset_frame_context
-        }
-        if !read_sync_code(&mut reader) {
-            return None;
-        }
-        let intra_only_codes_color_config = profile > 0;
-        if intra_only_codes_color_config {
-            let color_parameters = parse_color_config(&mut reader, profile, &mut header.bit_depth)?;
-            header.color_parameters = color_parameters;
-        } else {
-            header.color_parameters = ColorParameters {
-                subsampling: Subsampling::yuv420(),
-                cicp: CodingIndependentCodePoints::new(
-                    ColorPrimaries::Unspecified,
-                    TransferCharacteristics::Unspecified,
-                    MatrixCoefficients::BT470BG,
-                    VideoFullRangeFlag::Studio,
-                ),
-            };
-        }
-        reader.skip_bits(8); // refresh_frame_flags
+        return Some(FrameStart {
+            profile,
+            frame_type: FrameType::Keyframe,
+        });
     }
 
-    header.profile = profile;
+    let is_intra_only = !show_frame && reader.read_bit();
+    if !error_resilient_mode {
+        reader.skip_bits(2); // reset_frame_context
+    }
+    let frame_type = if is_intra_only {
+        FrameType::IntraOnly
+    } else {
+        FrameType::Inter
+    };
+    Some(FrameStart { profile, frame_type })
+}
+
+fn read_frame_size(reader: &mut BitReader<'_>) -> IntSize {
     let width = (reader.read_bits::<u32>(16) as i32).wrapping_add(1);
     let height = (reader.read_bits::<u32>(16) as i32).wrapping_add(1);
-    header.size = IntSize::new(width, height);
+    IntSize::new(width, height)
+}
+
+// VP9 Bitstream Specification, section 6.2, uncompressed_header(), from the sync code to the frame size of key and
+// intra-only frames.
+fn read_format(reader: &mut BitReader<'_>, profile: u8, is_intra_only: bool) -> Option<(FrameHeader, u8)> {
+    const FRAME_SYNC_CODE: [u8; 3] = [0x49, 0x83, 0x42];
+
+    for expected in FRAME_SYNC_CODE {
+        if reader.read_bits::<u8>(8) != expected {
+            return None;
+        }
+    }
+
+    let mut header = FrameHeader {
+        profile,
+        ..FrameHeader::default()
+    };
+    let mut refresh_frame_flags = 0xff;
+    if is_intra_only && profile == 0 {
+        header.color_parameters = ColorParameters {
+            subsampling: Subsampling::yuv420(),
+            cicp: CodingIndependentCodePoints::new(
+                ColorPrimaries::Unspecified,
+                TransferCharacteristics::Unspecified,
+                MatrixCoefficients::BT470BG,
+                VideoFullRangeFlag::Studio,
+            ),
+        };
+    } else {
+        header.color_parameters = parse_color_config(reader, profile, &mut header.bit_depth)?;
+    }
+    if is_intra_only {
+        refresh_frame_flags = reader.read_bits::<u8>(8);
+    }
+    header.size = read_frame_size(reader);
+    Some((header, refresh_frame_flags))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FrameSize {
+    Explicit(IntSize),
+    OfReferenceSlot(usize),
+}
+
+pub struct InterFrameReferences {
+    refresh_frame_flags: u8,
+    reference_slots: [usize; REFERENCES_PER_INTER_FRAME],
+    size: FrameSize,
+}
+
+// VP9 Bitstream Specification, section 6.2, uncompressed_header() of an inter frame, from refresh_frame_flags to
+// frame_size_with_refs().
+fn read_inter_frame_references(reader: &mut BitReader<'_>) -> InterFrameReferences {
+    let refresh_frame_flags = reader.read_bits::<u8>(8);
+    let mut reference_slots = [0; REFERENCES_PER_INTER_FRAME];
+    for slot in &mut reference_slots {
+        *slot = usize::from(reader.read_bits::<u8>(3)); // ref_frame_idx
+        reader.skip_bits(1); // ref_frame_sign_bias
+    }
+    let mut size = None;
+    for slot in reference_slots {
+        let found_ref = reader.read_bit();
+        if found_ref {
+            size = Some(FrameSize::OfReferenceSlot(slot));
+            break;
+        }
+    }
+    let size = size.unwrap_or_else(|| FrameSize::Explicit(read_frame_size(reader)));
+    InterFrameReferences {
+        refresh_frame_flags,
+        reference_slots,
+        size,
+    }
+}
+
+pub enum SingleFrameHeader {
+    ShowsExistingFrame,
+    Keyframe(FrameHeader),
+    IntraOnly {
+        header: FrameHeader,
+        refresh_frame_flags: u8,
+    },
+    Inter(Option<InterFrameReferences>),
+}
+
+impl SingleFrameHeader {
+    pub fn format(&self) -> Option<FrameHeader> {
+        match self {
+            Self::Keyframe(header) | Self::IntraOnly { header, .. } => Some(*header),
+            Self::ShowsExistingFrame | Self::Inter(_) => None,
+        }
+    }
+}
+
+fn parse_single_frame_header(frame: &[u8], reads_inter_frame_references: bool) -> Option<SingleFrameHeader> {
+    let mut reader = BitReader::new(frame);
+    let start = read_frame_start(&mut reader)?;
+    let header = match start.frame_type {
+        FrameType::ShowsExistingFrame => SingleFrameHeader::ShowsExistingFrame,
+        FrameType::Keyframe => SingleFrameHeader::Keyframe(read_format(&mut reader, start.profile, false)?.0),
+        FrameType::IntraOnly => {
+            let (header, refresh_frame_flags) = read_format(&mut reader, start.profile, true)?;
+            SingleFrameHeader::IntraOnly {
+                header,
+                refresh_frame_flags,
+            }
+        }
+        FrameType::Inter => {
+            SingleFrameHeader::Inter(reads_inter_frame_references.then(|| read_inter_frame_references(&mut reader)))
+        }
+    };
     if reader.has_overrun() {
         return None;
     }
-    Some(SingleFrameHeader { header, is_keyframe })
+    Some(header)
+}
+
+pub fn frame_headers(
+    coded_frame: &[u8],
+    reads_inter_frame_references: bool,
+) -> impl Iterator<Item = SingleFrameHeader> {
+    split_superframe(coded_frame)
+        .into_iter()
+        .filter_map(move |frame| parse_single_frame_header(frame, reads_inter_frame_references))
 }
 
 // Reads the format of the last frame in a coded frame that describes one. A coded frame may pack several VP9
 // frames behind a superframe index, and only key and intra-only frames carry a full description.
 pub fn parse_frame_header(coded_frame: &[u8]) -> Option<FrameHeader> {
-    let mut header: Option<FrameHeader> = None;
-    for frame in split_superframe(coded_frame) {
-        if let Some(frame_header) = parse_single_frame_header(frame) {
-            header = Some(frame_header.header);
-        }
-    }
-    header
+    frame_headers(coded_frame, false)
+        .filter_map(|header| header.format())
+        .last()
 }
 
 pub fn starts_with_keyframe(coded_frame: &[u8]) -> bool {
     let frames = split_superframe(coded_frame);
-    if frames.is_empty() {
+    let Some(first_frame) = frames.first() else {
         return false;
+    };
+    matches!(
+        parse_single_frame_header(first_frame, false),
+        Some(SingleFrameHeader::Keyframe(_))
+    )
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ReferenceFrameSizes {
+    slots: [Option<IntSize>; REFERENCE_SLOT_COUNT],
+}
+
+impl ReferenceFrameSizes {
+    // Returns whether the frame predicts from a reference of another size.
+    pub fn apply_frame(&mut self, frame: &SingleFrameHeader) -> bool {
+        let mut scales_a_reference = false;
+        let (size, refresh_frame_flags) = match frame {
+            // Showing an existing frame decodes nothing and refreshes no reference slots.
+            SingleFrameHeader::ShowsExistingFrame => return false,
+            SingleFrameHeader::Keyframe(header) => (Some(header.size), 0xff),
+            SingleFrameHeader::IntraOnly {
+                header,
+                refresh_frame_flags,
+            } => (Some(header.size), *refresh_frame_flags),
+            SingleFrameHeader::Inter(references) => {
+                let references = references
+                    .as_ref()
+                    .expect("Inter frames are read with their references");
+                let size = match references.size {
+                    FrameSize::Explicit(size) => Some(size),
+                    FrameSize::OfReferenceSlot(slot) => self.slots[slot],
+                };
+                scales_a_reference = references
+                    .reference_slots
+                    .iter()
+                    .any(|&slot| self.slots[slot].is_some_and(|slot_size| Some(slot_size) != size));
+                (size, references.refresh_frame_flags)
+            }
+        };
+        for (index, slot) in self.slots.iter_mut().enumerate() {
+            if refresh_frame_flags & (1 << index) != 0 {
+                *slot = size;
+            }
+        }
+        scales_a_reference
     }
-    let frame_header = parse_single_frame_header(frames[0]);
-    frame_header.is_some_and(|frame_header| frame_header.is_keyframe)
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
