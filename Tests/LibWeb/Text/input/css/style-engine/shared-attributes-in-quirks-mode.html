@@ -1,0 +1,41 @@
+<!DOCTYPE quirks>
+<script src="../../include.js"></script>
+<style>
+    #card.tile { padding-left: 1px; }
+    [id="CaRd"] { padding-top: 2px; }
+    article:empty { padding-bottom: 3px; }
+</style>
+<template><article id="CaRd" class="Tile tile" data-amount="4"></article></template>
+<main></main>
+<script>
+    test(() => {
+        const source = document.querySelector("template").content.firstElementChild;
+        const main = document.querySelector("main");
+        const first = source.cloneNode(false);
+        const second = source.cloneNode(false);
+        const third = source.cloneNode(false);
+        second.textContent = "occupied";
+        main.append(first, second, third);
+
+        function check() {
+            for (const card of main.children) {
+                const style = getComputedStyle(card);
+                println([style.paddingLeft, style.paddingTop, style.paddingRight, style.paddingBottom].join(" "));
+            }
+        }
+
+        check();
+        const sheet = document.createElement("style");
+        sheet.textContent = '[data-amount="4"] { padding-right: 4px; }';
+        document.head.append(sheet);
+        check();
+
+        first.id = "card";
+        second.classList.remove("Tile", "tile");
+        third.removeAttribute("data-amount");
+        main.prepend(source.cloneNode(false));
+        check();
+        println(document.getElementById("CaRd") === main.firstChild);
+        println(document.getElementById("card") === first);
+    });
+</script>
