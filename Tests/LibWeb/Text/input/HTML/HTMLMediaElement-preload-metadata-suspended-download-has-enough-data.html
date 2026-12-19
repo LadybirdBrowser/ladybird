@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // Once a paused media element in the Metadata preload state suspends its download, waiting longer will not result
+    // in further data being obtained, so the data it has beyond the current playback position is enough. In the
+    // Automatic state, the download goes on, and a short buffer stays HAVE_FUTURE_DATA. Resuming a suspended download
+    // drops it back to HAVE_FUTURE_DATA.
+    asyncTest(async done => {
+        const server = httpTestServer();
+
+        // Build a constant-bitrate 32 kbps MP3 of about 16 seconds by repeating the audio frames of tone.mp3 (all but
+        // its leading ID3 tag and Info frame).
+        const tone = new Uint8Array(await (await fetch(server.getStaticURL("Assets/tone.mp3"))).arrayBuffer());
+        const audioFrames = tone.subarray(226);
+        const repetitions = Math.ceil((64 * 1024) / audioFrames.length);
+        const mediaBytes = new Uint8Array(audioFrames.length * repetitions);
+        for (let i = 0; i < repetitions; ++i)
+            mediaBytes.set(audioFrames, i * audioFrames.length);
+        let binary = "";
+        for (let i = 0; i < mediaBytes.length; i += 0x8000)
+            binary += String.fromCharCode(...mediaBytes.subarray(i, i + 0x8000));
+        const body = btoa(binary);
+
+        const readyStateNames = ["HAVE_NOTHING", "HAVE_METADATA", "HAVE_CURRENT_DATA", "HAVE_FUTURE_DATA", "HAVE_ENOUGH_DATA"];
+        const networkStateNames = ["NETWORK_EMPTY", "NETWORK_IDLE", "NETWORK_LOADING", "NETWORK_NO_SOURCE"];
+
+        // Deliver about two seconds of media data, then hold the rest back, so that the buffer stays short of what
+        // would be enough data while the download goes on.
+        async function createAudio(name, preload) {
+            const testID = crypto.randomUUID();
+            const mediaURL = new URL(await server.createEcho("GET", `/echo/preload-enough-data-${testID}.mp3`, {
+                status: 200,
+                headers: {
+                    "Content-Type": "audio/mpeg",
+                    "Content-Length": String(mediaBytes.length),
+                    "Accept-Ranges": "bytes",
+                    "Cache-Control": "no-store",
+                },
+                body,
+                body_encoding: "base64",
+            }));
+            const token = `preload-enough-data-${testID}`;
+            const unblockURL = new URL(`/unblock/${token}`, mediaURL);
+            unblockURL.hostname = uniqueLocalhostHostname("preload-enough-data-unblock");
+            mediaURL.search = `?chunks=8000&chunk_unblock_tokens=${token}`;
+
+            const audio = document.createElement("audio");
+            audio.preload = preload;
+            for (const type of ["loadedmetadata", "loadeddata", "canplay", "canplaythrough", "suspend"]) {
+                audio.addEventListener(type, () => {
+                    println(`${name}: ${type}, readyState ${readyStateNames[audio.readyState]}, networkState ${networkStateNames[audio.networkState]}`);
+                });
+            }
+            audio.src = mediaURL;
+            document.body.append(audio);
+            return { audio, unblockURL };
+        }
+
+        const waitForEvent = (audio, type) => new Promise(resolve => audio.addEventListener(type, resolve, { once: true }));
+        const waitForTasks = () => new Promise(resolve => setTimeout(resolve, 100));
+
+        const { audio: metadata, unblockURL: metadataUnblockURL } = await createAudio("metadata", "metadata");
+        await waitForEvent(metadata, "suspend");
+        while (internals.mediaElementIsFetching(metadata))
+            await new Promise(resolve => setTimeout(resolve, 10));
+        await waitForTasks();
+        println(`metadata: fetch stopped, readyState ${readyStateNames[metadata.readyState]}`);
+        metadata.preload = "auto";
+        println(`metadata: preload set to auto, readyState ${readyStateNames[metadata.readyState]}`);
+        metadata.remove();
+        metadata.removeAttribute("src");
+        metadata.load();
+
+        const { audio: automatic, unblockURL: automaticUnblockURL } = await createAudio("auto", "auto");
+        await waitForEvent(automatic, "canplay");
+        await waitForTasks();
+        println(`auto: fetching ${internals.mediaElementIsFetching(automatic)}, readyState ${readyStateNames[automatic.readyState]}`);
+        automatic.remove();
+        automatic.removeAttribute("src");
+        automatic.load();
+
+        await fetch(metadataUnblockURL);
+        await fetch(automaticUnblockURL);
+
+        done();
+    });
+</script>

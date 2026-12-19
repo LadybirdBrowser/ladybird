@@ -1400,8 +1400,11 @@ void HTMLMediaElement::update_download_suspension()
         m_remote_fetch_data->stream->set_may_idle(should_suspend);
 
     // NB: When the download resumes, processing the next media data sets the networkState back to NETWORK_LOADING.
-    if (!should_suspend)
+    if (!should_suspend) {
+        // NB: Data beyond the current playback position may no longer be enough.
+        update_ready_state();
         return;
+    }
 
     // When a media element's download has been suspended, the user agent must queue a media element task given the
     // media element to set the networkState to NETWORK_IDLE and fire an event named suspend at the element.
@@ -1409,6 +1412,8 @@ void HTMLMediaElement::update_download_suspension()
         if (!self.m_remote_fetch_data || self.m_remote_fetch_data->id != fetch_data_id || !self.m_remote_fetch_data->download_is_suspended)
             return;
         self.set_network_state(NetworkState::Idle);
+        // NB: A suspended download lets the readyState reach HAVE_ENOUGH_DATA.
+        self.update_ready_state();
         self.dispatch_event(DOM::Event::create(HTML::relevant_settings_object(self), HTML::EventNames::suspend));
     }),
         Task::Retention::KeptUntilRunnable);
