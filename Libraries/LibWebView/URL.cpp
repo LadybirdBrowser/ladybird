@@ -6,6 +6,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/AllOf.h>
 #include <AK/CharacterTypes.h>
 #include <AK/Debug.h>
 #include <AK/IPv4Address.h>
@@ -299,6 +300,21 @@ bool location_looks_like_url(StringView location, AppendTLD append_tld)
         return false;
     }
     VERIFY_NOT_REACHED();
+}
+
+static bool is_scheme(StringView text)
+{
+    return !text.is_empty() && is_ascii_alpha(text[0]) && all_of(text, [](char character) {
+        return is_ascii_alphanumeric(character) || first_is_one_of(character, '+', '-', '.');
+    });
+}
+
+StringView address_text_without_scheme(StringView text)
+{
+    auto scheme_end = text.find("://"sv);
+    if (!scheme_end.has_value() || !is_scheme(text.substring_view(0, *scheme_end)))
+        return text;
+    return text.substring_view(*scheme_end + 3);
 }
 
 Optional<URL::URL> url_from_text(StringView text)

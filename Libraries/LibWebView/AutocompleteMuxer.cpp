@@ -505,9 +505,7 @@ static u8 short_query_origin_preference(AutocompleteSuggestion const& suggestion
 
 static bool query_contains_url_suffix(StringView query)
 {
-    if (auto scheme_end = query.find("://"sv); scheme_end.has_value())
-        query = query.substring_view(*scheme_end + 3);
-    return query.find_any_of("/?#"sv).has_value();
+    return address_text_without_scheme(query).find_any_of("/?#"sv).has_value();
 }
 
 Vector<AutocompleteSuggestion> mux_autocomplete_suggestions(

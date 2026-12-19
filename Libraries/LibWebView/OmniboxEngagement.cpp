@@ -37,9 +37,7 @@ String normalize_omnibox_input(StringView input, OmniboxDestinationKind destinat
     if (destination_kind == OmniboxDestinationKind::Search)
         return normalized;
 
-    auto view = normalized.bytes_as_string_view();
-    if (auto scheme_end = view.find("://"sv); scheme_end.has_value())
-        view = view.substring_view(*scheme_end + 3);
+    auto view = address_text_without_scheme(normalized.bytes_as_string_view());
     if (view.starts_with("www."sv, CaseSensitivity::CaseInsensitive))
         view = view.substring_view(4);
     return MUST(String::from_utf8(view));

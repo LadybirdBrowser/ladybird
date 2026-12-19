@@ -17,17 +17,9 @@
 
 namespace WebView {
 
-static StringView url_without_scheme(StringView url)
-{
-    auto scheme_separator = url.find("://"sv);
-    if (!scheme_separator.has_value())
-        return url;
-    return url.substring_view(*scheme_separator + 3);
-}
-
 static StringView searchable_url(StringView url)
 {
-    auto searchable = url_without_scheme(url);
+    auto searchable = address_text_without_scheme(url);
     if (searchable.starts_with("www."sv, CaseSensitivity::CaseInsensitive))
         searchable = searchable.substring_view(4);
     if (searchable.ends_with('/') && searchable.find('/') == searchable.length() - 1)
@@ -37,7 +29,7 @@ static StringView searchable_url(StringView url)
 
 static StringView searchable_query(StringView query)
 {
-    auto searchable = url_without_scheme(query);
+    auto searchable = address_text_without_scheme(query);
     if (searchable.starts_with("www."sv, CaseSensitivity::CaseInsensitive))
         searchable = searchable.substring_view(4);
     return searchable;
