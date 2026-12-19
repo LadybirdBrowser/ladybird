@@ -92,12 +92,15 @@ TEST_CASE(a_minor_collection_only_frees_young_cells_and_promotes_survivors)
     heap.add_stats(stats);
     EXPECT_EQ(stats.get_u64("gc.minor_collections"sv), 2u);
     EXPECT_EQ(stats.get_u64("gc.live_cell_bytes"sv), 4 * sizeof(GenerationCell));
+    EXPECT_EQ(stats.get_u64("gc.old_generation_growth"sv), 3 * sizeof(GenerationCell));
 
     heap.collect_garbage_without_scanning_the_stack();
     EXPECT(!weak_child);
     EXPECT(!weak_grandchild);
     EXPECT(!weak_sibling);
     EXPECT_EQ(GenerationCell::s_finalized, 4u);
+    heap.add_stats(stats);
+    EXPECT_EQ(stats.get_u64("gc.old_generation_growth"sv), 0u);
 }
 
 TEST_CASE(a_minor_collection_traces_many_old_cells_and_counts_each_only_once)
@@ -175,6 +178,47 @@ TEST_CASE(cells_allocated_while_their_block_is_pending_sweep_are_young)
 
     heap.collect_garbage_without_scanning_the_stack(CollectYoungGarbage);
     EXPECT(!block.is_pending_sweep());
+}
+
+TEST_CASE(allocation_alternates_minor_and_full_collections_even_with_no_promotions)
+{
+    GC::Heap heap([](auto&) { }, GC::Heap::BecomeThreadDefault::No);
+    heap.set_moves_everything_for_testing(false);
+    heap.enable_stats();
+    heap.set_incremental_sweep_enabled(false);
+    auto holder = GC::make_root(heap.allocate<GenerationCell>());
+    heap.collect_garbage_without_scanning_the_stack();
+    AK::JsonObject stats;
+    heap.add_stats(stats);
+    // Tiny graphs still get full collections.
+    EXPECT_EQ(stats.get_u64("gc.old_generation_budget"sv), 0u);
+
+    // Keep enough cells alive to collect the young generation separately.
+    auto* tail = holder.ptr();
+    for (size_t i = 0; i < 9000; ++i) {
+        tail->first = heap.allocate<GenerationCell>();
+        tail = tail->first.ptr();
+    }
+    heap.collect_garbage_without_scanning_the_stack();
+    heap.add_stats(stats);
+    if (!stats.get_u64("gc.old_generation_budget"sv).value()) {
+        EXPECT(getenv("LIBGC_GENERATIONAL"));
+        return;
+    }
+
+    auto collect_by_allocation = [&] {
+        auto budget = stats.get_u64("gc.threshold_bytes"sv).value();
+        heap.did_allocate_external_memory(budget + 1);
+        heap.did_free_external_memory(budget + 1);
+        heap.add_stats(stats);
+    };
+    collect_by_allocation();
+    EXPECT_EQ(stats.get_u64("gc.minor_collections"sv), 1u);
+    for (size_t i = 0; i < 32; ++i)
+        collect_by_allocation();
+    EXPECT_EQ(stats.get_u64("gc.collections"sv), 35u);
+    EXPECT(stats.get_u64("gc.minor_collections"sv).value() < 33);
+    EXPECT(holder);
 }
 
 TEST_CASE(deferred_full_collections_take_precedence_over_minor_ones)

@@ -54,7 +54,18 @@
 
 namespace GC {
 
-static constexpr size_t GC_MIN_BYTES_THRESHOLD { 32 * 1024 * 1024 };
+static constexpr size_t GC_MIN_BYTES_THRESHOLD { 32 * MiB };
+
+// A nursery here is a budget of new allocations, wherever their cells are. Let it grow when many of
+// the cells survive or when the mutator allocates faster than minor collections can keep up with.
+static constexpr size_t GC_MIN_YOUNG_BUDGET { 8 * MiB };
+static constexpr size_t GC_INITIAL_YOUNG_BUDGET { 16 * MiB };
+static constexpr size_t GC_MAX_YOUNG_BUDGET { 32 * MiB };
+static constexpr size_t GC_MAX_YOUNG_BUDGET_WITH_PROMOTIONS { 128 * MiB };
+static constexpr size_t GC_SMALL_HEAP_BUDGET { 24 * MiB };
+static constexpr size_t GC_MIN_OLD_BUDGET { 16 * MiB };
+// NB: Even a workload that promotes almost nothing can drop all its old objects.
+static constexpr size_t GC_MAX_MINOR_COLLECTIONS { 12 };
 
 // The share of running time we want to spend collecting. A cycle costs its mark and sweep time and lasts as long as it
 // takes to allocate its budget, so meeting this share takes a budget of allocation_rate * cost * (1 - u) / u.
@@ -155,6 +166,16 @@ bool libgc_move_everything()
     static bool const value = [] {
         char const* env = getenv("LIBGC_MOVE_EVERYTHING");
         return env && *env && atoi(env) != 0;
+    }();
+    return value;
+}
+
+// LIBGC_GENERATIONAL=0 retains full collections only, for comparing the two policies.
+bool libgc_generational()
+{
+    static bool const value = [] {
+        char const* env = getenv("LIBGC_GENERATIONAL");
+        return !env || !*env || atoi(env) != 0;
     }();
     return value;
 }
@@ -526,6 +547,11 @@ CellAllocator& Heap::create_cell_allocator(CellAllocatorDescriptorBase& descript
     auto& allocator = m_cell_allocators_by_descriptor_index[index];
     VERIFY(!allocator);
     allocator = make<CellAllocator>(*this, descriptor);
+    // A heap with no barriered cells would visit every old cell in a minor collection anyway.
+    if (!m_young_generation_budget && descriptor.has_write_barriers() && libgc_generational() && !m_moves_everything) {
+        m_young_generation_budget = GC_INITIAL_YOUNG_BUDGET;
+        m_gc_bytes_threshold = m_young_generation_budget;
+    }
     return *allocator;
 }
 
@@ -594,6 +620,8 @@ void Heap::add_stats(AK::JsonObject& values) const
     values.set("gc.heap_block_bytes"sv, block_bytes());
     values.set("gc.cell_allocators"sv, m_all_cell_allocators.size_slow());
     values.set("gc.threshold_bytes"sv, m_gc_bytes_threshold);
+    values.set("gc.old_generation_budget"sv, m_old_generation_budget);
+    values.set("gc.old_generation_growth"sv, old_generation_growth());
     values.set("gc.live_cell_bytes"sv, m_stats->live_cell_bytes);
     values.set("gc.live_external_bytes"sv, m_stats->live_external_bytes);
     values.set("gc.collections"sv, m_stats->collections);
@@ -625,6 +653,23 @@ void Heap::finish_stats_collection()
     }
 }
 
+// Only survivors, including growth in the memory cells own, spend the budget for the old generation.
+// Reclamation of external memory must not hide growth in the number of promoted cells.
+size_t Heap::old_generation_growth() const
+{
+    return AK::saturating_add(AK::saturating_sub(m_marked_cell_bytes, m_cell_bytes_at_last_full_collection),
+        AK::saturating_sub(m_marked_external_bytes, m_external_bytes_at_last_full_collection));
+}
+
+Heap::CollectionType Heap::collection_type_for_allocation() const
+{
+    if (!m_young_generation_budget || should_collect_on_every_allocation())
+        return CollectionType::CollectGarbage;
+    if (m_minor_collections_since_full >= GC_MAX_MINOR_COLLECTIONS || old_generation_growth() >= m_old_generation_budget)
+        return CollectionType::CollectGarbage;
+    return CollectionType::CollectYoungGarbage;
+}
+
 void Heap::will_allocate(size_t size, TriggersCollection triggers_collection)
 {
     ASSERT(!heap_access_is_forbidden_on_this_thread());
@@ -643,7 +688,7 @@ void Heap::will_allocate(size_t size, TriggersCollection triggers_collection)
             m_compacted_since_activity = false;
             m_should_compact = false;
             TemporaryChange trigger { g_collection_trigger, CollectionTrigger::Allocation };
-            collect_garbage();
+            collect_garbage(collection_type_for_allocation());
         }
     }
 
@@ -674,14 +719,19 @@ void Heap::did_free_external_memory(size_t size)
     m_allocated_bytes_since_last_gc -= size;
 }
 
+static double allocation_budget_for_gc_cost(double allocation_bytes_per_second, i64 collection_duration_ns)
+{
+    auto cost_seconds = static_cast<double>(collection_duration_ns) / 1e9;
+    return allocation_bytes_per_second * cost_seconds * (1 - GC_TARGET_TIME_FRACTION) / GC_TARGET_TIME_FRACTION;
+}
+
 double Heap::next_growth_factor(size_t live_cell_bytes)
 {
     if (live_cell_bytes == 0)
         return GC_MIN_GROWTH_FACTOR;
 
     auto live = static_cast<double>(live_cell_bytes);
-    auto cost_seconds = static_cast<double>(m_mark_duration_ns + m_sweep_duration_ns) / 1e9;
-    auto wanted_budget = m_allocation_bytes_per_second * cost_seconds * (1 - GC_TARGET_TIME_FRACTION) / GC_TARGET_TIME_FRACTION;
+    auto wanted_budget = allocation_budget_for_gc_cost(m_allocation_bytes_per_second, m_mark_duration_ns + m_sweep_duration_ns);
 
     // NB: Allocation rates swing from one cycle to the next, so keep an average that the clamp below does not touch.
     m_wanted_growth_factor = m_wanted_growth_factor.has_value()
@@ -705,6 +755,19 @@ void Heap::update_gc_bytes_threshold()
         m_stats->live_cell_bytes = live_cell_bytes;
         m_stats->live_external_bytes = live_external_bytes;
     }
+    if (is_minor_collection() && m_young_generation_budget) {
+        auto wanted = allocation_budget_for_gc_cost(m_allocation_bytes_per_second, m_mark_duration_ns + m_sweep_duration_ns);
+        auto budget = clamp(wanted, static_cast<double>(GC_MIN_YOUNG_BUDGET), static_cast<double>(GC_MAX_YOUNG_BUDGET));
+
+        // Little is gained by collecting early while the program is building up a live graph. Let the budget
+        // grow further when more than half of it survives, and settle back down as objects start dying again.
+        auto for_survivors = min(m_promoted_bytes, GC_MAX_YOUNG_BUDGET_WITH_PROMOTIONS / 2) * 2;
+        m_young_generation_budget = (m_young_generation_budget + max(static_cast<size_t>(budget), for_survivors)) / 2;
+        m_gc_bytes_threshold = m_young_generation_budget;
+        m_sweep_duration_ns = 0;
+        return;
+    }
+
     Checked<size_t> next_gc_bytes_threshold = static_cast<size_t>(static_cast<double>(live_cell_bytes) * next_growth_factor(live_cell_bytes));
     m_sweep_duration_ns = 0;
 
@@ -713,12 +776,29 @@ void Heap::update_gc_bytes_threshold()
     external_growth /= GC_EXTERNAL_GROWTH_FACTOR_DENOMINATOR;
     next_gc_bytes_threshold += external_growth;
 
-    if (next_gc_bytes_threshold.has_overflow()) {
-        m_gc_bytes_threshold = NumericLimits<size_t>::max();
+    auto full_budget = next_gc_bytes_threshold.has_overflow()
+        ? NumericLimits<size_t>::max()
+        : max(next_gc_bytes_threshold.value(), GC_MIN_BYTES_THRESHOLD);
+    if (!m_young_generation_budget) {
+        m_gc_bytes_threshold = full_budget;
         return;
     }
 
-    m_gc_bytes_threshold = max(next_gc_bytes_threshold.value(), GC_MIN_BYTES_THRESHOLD);
+    // When the whole graph is smaller than even the smallest young generation, tracing it from the
+    // roots costs little and can discard whole subgraphs that a minor collection would have to keep.
+    if (live_cell_bytes < GC_MIN_YOUNG_BUDGET) {
+        m_old_generation_budget = 0;
+        m_young_generation_budget = GC_SMALL_HEAP_BUDGET;
+        m_gc_bytes_threshold = GC_SMALL_HEAP_BUDGET;
+        return;
+    }
+
+    // The full budget used to cover both garbage and new live cells. With the young generation
+    // collected separately, allow a quarter of that much in survivors before tracing the whole heap.
+    m_old_generation_budget = max(full_budget / 4, GC_MIN_OLD_BUDGET);
+    // A full collection can leave a much smaller heap, for instance after a navigation.
+    m_young_generation_budget = min(m_young_generation_budget, max(live_cell_bytes, GC_INITIAL_YOUNG_BUDGET));
+    m_gc_bytes_threshold = m_young_generation_budget;
 }
 
 // Calls the callback for each allocated cell of the block, which includes the cells of a run that an allocator has out.
@@ -1205,6 +1285,8 @@ void Heap::run_collection(ReadonlySpan<FlatPtr> callee_saved_registers, Collecti
         run_post_mark_phases(report);
         m_weak_pointers_to_dead_cells_are_cleared = false;
         m_mark_duration_ns = MonotonicTime::now().nanoseconds() - mark_start_ns;
+        if (!is_minor_collection())
+            m_last_full_mark_duration_ns = m_mark_duration_ns;
 
         // NB: A collection that moves cells moves them before it sweeps, into slots that are free already. The sweep
         //     that follows frees the dead cells and lets go of the blocks that were emptied, as after any collection, so
@@ -1258,9 +1340,10 @@ void Heap::run_collection(ReadonlySpan<FlatPtr> callee_saved_registers, Collecti
 
     run_post_gc_tasks();
 
-    // A collection just happened: restart the idle policy's episode (peak rate and watchdog tick count) from here, so
-    // a threshold-driven GC mid-episode doesn't leave it comparing against stale state.
-    m_idle_collection_policy.reset(m_total_allocated_bytes);
+    // A minor collection leaves the old generation for the idle policy to collect. Keep the peak allocation
+    // rate over the whole episode so that it still notices when allocation slows down.
+    if (!is_minor_collection())
+        m_idle_collection_policy.reset(m_total_allocated_bytes);
     m_idle_collection_postponed = false;
 
     // Marking is synchronous, so this collection has already seen any graph the timer was waiting to collect.
@@ -2245,13 +2328,21 @@ void Heap::mark_live_cells_across(ReadonlySpan<Heap* const> heaps, HashMap<Cell*
     for (size_t i = 0; i < heaps.size(); ++i) {
         // Old cells stayed marked, including the ones the marker visited again. Count only the new survivors
         // towards growth. Cells that report external memory are visited every collection.
-        if (heaps[i]->is_minor_collection()) {
+        auto& heap = *heaps[i];
+        if (heap.is_minor_collection()) {
             VERIFY(heaps.size() == 1 && marked_cell_bytes[i] >= request.remembered_cell_bytes);
-            heaps[i]->m_marked_cell_bytes += marked_cell_bytes[i] - request.remembered_cell_bytes;
+            heap.m_promoted_bytes = marked_cell_bytes[i] - request.remembered_cell_bytes;
+            heap.m_marked_cell_bytes += heap.m_promoted_bytes;
+            ++heap.m_minor_collections_since_full;
+            if (libgc_log_level())
+                dbgln("Minor GC: promoted {} bytes, revisited {} bytes", heap.m_promoted_bytes, request.remembered_cell_bytes);
         } else {
-            heaps[i]->m_marked_cell_bytes = marked_cell_bytes[i];
+            heap.m_marked_cell_bytes = marked_cell_bytes[i];
+            heap.m_cell_bytes_at_last_full_collection = marked_cell_bytes[i];
+            heap.m_external_bytes_at_last_full_collection = marked_external_bytes[i];
+            heap.m_minor_collections_since_full = 0;
         }
-        heaps[i]->m_marked_external_bytes = marked_external_bytes[i];
+        heap.m_marked_external_bytes = marked_external_bytes[i];
     }
 }
 
@@ -2491,10 +2582,11 @@ void Heap::finish_pending_incremental_sweep()
 void Heap::sweep_in_step_with_allocation()
 {
     // Keep the share of blocks swept ahead of the share of the allocation allowance used since the collection. The
-    // allowance comes from the smallest threshold that the cells this collection found alive can give, since the
-    // threshold itself is only updated once the sweep is done. A collection that something asked for does not reset
-    // the bytes allocated towards the threshold, so this counts from the end of the collection instead.
-    auto smallest_threshold = max(static_cast<size_t>(static_cast<double>(m_marked_cell_bytes) * GC_MIN_GROWTH_FACTOR), GC_MIN_BYTES_THRESHOLD);
+    // allowance comes from the smallest threshold that this collection can give, since the threshold itself
+    // is only updated once the sweep is done.
+    auto smallest_threshold = m_young_generation_budget
+        ? GC_MIN_YOUNG_BUDGET
+        : max(static_cast<size_t>(static_cast<double>(m_marked_cell_bytes) * GC_MIN_GROWTH_FACTOR), GC_MIN_BYTES_THRESHOLD);
     auto allowance = max(smallest_threshold / GC_SWEEP_ALLOCATION_SHARE_DENOMINATOR, static_cast<size_t>(1));
     auto allocated = min(static_cast<size_t>(m_total_allocated_bytes - m_total_allocated_bytes_at_last_collection), allowance);
     auto blocks_due = static_cast<size_t>(static_cast<double>(m_blocks_to_sweep) * static_cast<double>(allocated) / static_cast<double>(allowance));
@@ -2599,9 +2691,14 @@ void Heap::idle_gc_on_timer()
     IdleCollectionPolicy::SteadyBudget steady_budget {
         .bytes = max(static_cast<size_t>(static_cast<double>(m_marked_cell_bytes) * GC_STEADY_GROWTH_FACTOR), GC_MIN_BYTES_THRESHOLD),
         .ns_since_last_collection = MonotonicTime::now().nanoseconds() - m_last_collection_end_ns,
-        .min_ns_between_collections = static_cast<i64>(static_cast<double>(m_mark_duration_ns) * (1 - GC_STEADY_TIME_FRACTION) / GC_STEADY_TIME_FRACTION),
+        .min_ns_between_collections = static_cast<i64>(static_cast<double>(m_last_full_mark_duration_ns) * (1 - GC_STEADY_TIME_FRACTION) / GC_STEADY_TIME_FRACTION),
     };
-    auto decision = m_idle_collection_policy.evaluate(m_total_allocated_bytes, m_allocated_bytes_since_last_gc, m_gc_bytes_threshold, steady_budget);
+    // Promoted cells can become garbage as soon as the mutator resumes. Even if it makes no more allocations,
+    // the idle timer should still get to do a full collection.
+    auto garbage = m_allocated_bytes_since_last_gc;
+    if (m_minor_collections_since_full)
+        garbage = max(AK::saturating_add(garbage, old_generation_growth()), static_cast<size_t>(1));
+    auto decision = m_idle_collection_policy.evaluate(m_total_allocated_bytes, garbage, m_gc_bytes_threshold, steady_budget);
     switch (decision) {
     case IdleCollectionPolicy::Decision::KeepWaiting:
         // NB: A heap that went quiet with little garbage still has the holes that its last sweep left, which
@@ -2665,7 +2762,7 @@ void Heap::did_abandon_object_graph()
 
     // Marking pauses everything, so a heap that is expensive to mark waits longer. After this long, one marking pause
     // makes up the share of running time we want to spend collecting.
-    auto marking_cost_budget_ns = static_cast<double>(m_mark_duration_ns) * (1 - GC_TARGET_TIME_FRACTION) / GC_TARGET_TIME_FRACTION;
+    auto marking_cost_budget_ns = static_cast<double>(m_last_full_mark_duration_ns) * (1 - GC_TARGET_TIME_FRACTION) / GC_TARGET_TIME_FRACTION;
     m_abandoned_object_graph_timer->restart(max(AK::Duration::from_milliseconds(GC_ABANDONED_OBJECT_GRAPH_MIN_DELAY_MS), AK::Duration::from_nanoseconds(static_cast<i64>(marking_cost_budget_ns))));
 }
 
