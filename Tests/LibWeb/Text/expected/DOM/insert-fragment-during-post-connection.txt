@@ -1,0 +1,7 @@
+first 4
+nested
+after b
+second
+remaining 0
+After single child reused
+After empty replacement i

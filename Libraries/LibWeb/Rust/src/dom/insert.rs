@@ -29,8 +29,8 @@ use super::node_ref::NodeRef;
 use super::node_ref::RawNullableNodeRef;
 use super::range::adjust_live_ranges_for_insertion;
 use super::remove::remove_all_children;
-use super::rooted_nodes::RootedNodeListCore;
 use super::rooted_nodes::RootedNodes;
+use super::rooted_nodes::with_rooted_nodes;
 use super::slots::assign_slots_after_linking;
 use super::steps::ConnectingSubtreeFacts;
 use super::steps::connecting_character_data_insertion_steps_do_nothing;
@@ -102,25 +102,38 @@ pub(crate) fn insert(
     insert_nodes::<DomInserter>(main_thread, parent, node, nodes, child, suppress_observers);
 }
 
-/// Calls `steps` with the nodes of step 1 of inserting `node`: its children, which `list` holds above the nodes it holds
-/// as the call starts, if it is a DocumentFragment node; otherwise « node », which the stack holds.
+/// Calls `steps` with the nodes of step 1 of inserting. Only a fragment with more than one child
+/// needs a list to root its children through removal. Reuse the caller's scratch list where it has one.
 /// https://dom.spec.whatwg.org/#concept-node-insert
 #[inline(always)]
 pub(crate) fn with_nodes_to_insert<R>(
+    main_thread: &mut MainThread<'_>,
     node: NodeRef,
-    list: &mut RootedNodes<'_>,
-    steps: impl FnOnce(&[NodeRef]) -> R,
+    scratch: Option<&mut RootedNodes<'_>>,
+    steps: impl FnOnce(&mut MainThread<'_>, &[NodeRef]) -> R,
 ) -> R {
     // 1. Let nodes be node’s children, if node is a DocumentFragment node; otherwise « node ».
     if node.node_type() != NodeType::DOCUMENT_FRAGMENT_NODE {
-        // OPTIMIZATION: A single node needs no list.
-        return steps(&[node]);
+        return steps(main_thread, &[node]);
     }
-    let start = list.len();
-    push_children(node, list);
-    let result = steps(&list.as_slice()[start..]);
-    list.truncate(start);
-    result
+    // Keep an empty fragment's children or a single child on the stack too.
+    // The local NodeRef roots the child even after it leaves the fragment.
+    let first = node.first_child();
+    if first == node.last_child() {
+        return steps(main_thread, first.as_slice());
+    }
+
+    let collect = |main_thread: &mut MainThread<'_>, list: &mut RootedNodes<'_>| {
+        let start = list.len();
+        push_children(node, list);
+        let result = steps(main_thread, &list.as_slice()[start..]);
+        list.truncate(start);
+        result
+    };
+    match scratch {
+        Some(list) => collect(main_thread, list),
+        None => with_rooted_nodes(main_thread, collect),
+    }
 }
 
 /// Appends the children of `node` to `list`, in tree order.
@@ -611,17 +624,16 @@ fn run_custom_element_steps_of_insertion(main_thread: &mut MainThread<'_>, inclu
     }
 }
 
-/// Inserts `node` into `parent` before `child`, for DOM::Node. `list` holds the nodes of step 1.
+/// Inserts `node` into `parent` before `child`, for DOM::Node.
 ///
 /// # Safety
 ///
-/// The nodes must be live and rooted for the call, `list` the core of an empty DOM::RootedNodeList that lives for the
-/// call, `child` a child of `parent`, and the call must be made on the main thread.
+/// The nodes must be live and rooted for the call, `child` a child of `parent`, and the call must be made on the
+/// main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_insert(
     parent: &NodeCell,
     node: &NodeCell,
-    list: &RootedNodeListCore,
     child: RawNullableNodeRef,
     suppress_observers: bool,
 ) {
@@ -630,10 +642,8 @@ pub unsafe extern "C" fn rust_dom_insert(
     // SAFETY: The nodes are live.
     let reference = |cell| unsafe { NodeRef::from_cell(cell, &main_thread) };
     let (parent, node) = (reference(parent), reference(node));
-    // SAFETY: The list lives for the call, and only this code uses it.
-    let mut list = unsafe { RootedNodes::from_core(list) };
-    with_nodes_to_insert(node, &mut list, |nodes| {
-        insert(&mut main_thread, node, nodes, parent, child.into(), suppress_observers);
+    with_nodes_to_insert(&mut main_thread, node, None, |main_thread, nodes| {
+        insert(main_thread, node, nodes, parent, child.into(), suppress_observers);
     });
 }
 

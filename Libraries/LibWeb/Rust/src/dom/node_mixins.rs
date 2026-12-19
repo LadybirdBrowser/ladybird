@@ -87,7 +87,9 @@ pub(super) fn pre_insert_collecting(
     child: Option<NodeRef>,
     list: &mut RootedNodes<'_>,
 ) -> PreInsertValidity {
-    with_nodes_to_insert(node, list, |nodes| pre_insert(main_thread, node, parent, child, nodes))
+    with_nodes_to_insert(main_thread, node, Some(list), |main_thread, nodes| {
+        pre_insert(main_thread, node, parent, child, nodes)
+    })
 }
 
 /// https://dom.spec.whatwg.org/#convert-nodes-into-a-node
@@ -412,9 +414,12 @@ fn replace_with(
     // 5. If this’s parent is parent, replace this with node within parent.
     //    NOTE: This could have been inserted into node.
     if this.parent() == Some(parent) {
-        return check(with_nodes_to_insert(node, list, |nodes| {
-            replace(main_thread, this, node, parent, nodes)
-        }));
+        return check(with_nodes_to_insert(
+            main_thread,
+            node,
+            Some(list),
+            |main_thread, nodes| replace(main_thread, this, node, parent, nodes),
+        ));
     }
 
     // 6. Otherwise, pre-insert node into parent before viableNextSibling.
@@ -456,7 +461,6 @@ pub(crate) fn insert_adjacent(
     element: NodeRef,
     where_: &BorrowedString,
     node: NodeRef,
-    list: &mut RootedNodes<'_>,
 ) -> Result<Option<NodeRef>, PreInsertValidity> {
     // To insert adjacent, given an element element, string where, and a node node, run the steps associated with the
     // first ASCII case-insensitive match for where:
@@ -491,24 +495,25 @@ pub(crate) fn insert_adjacent(
         //     Throw a "SyntaxError" DOMException.
         return Err(PreInsertValidity::InvalidAdjacentPosition);
     };
-    check(pre_insert_collecting(main_thread, node, parent, child, list))?;
+    // Only insertAdjacentElement and insertAdjacentText use these steps.
+    debug_assert!(node.is_element() || node.node_type() == NodeType::TEXT_NODE);
+    check(pre_insert(main_thread, node, parent, child, &[node]))?;
     Ok(Some(node))
 }
 
 /// The insertAdjacentText(where, data) method steps on `element`, which answer which DOMException to throw if they
-/// throw one. `list` holds the nodes of inserting.
+/// throw one.
 /// https://dom.spec.whatwg.org/#dom-element-insertadjacenttext
 pub(crate) fn insert_adjacent_text(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
     where_: &BorrowedString,
     data: BorrowedString,
-    list: &mut RootedNodes<'_>,
 ) -> Result<(), PreInsertValidity> {
     // 1. Let text be a new Text node whose data is data and node document is this’s node document.
     let text = create_text(main_thread, element, data.to_utf16_string());
 
     // 2. Run insert adjacent, given this, where, and text.
     //    NOTE: This method returns nothing because it existed before we had a chance to design it.
-    insert_adjacent(main_thread, element, where_, text, list).map(|_| ())
+    insert_adjacent(main_thread, element, where_, text).map(|_| ())
 }
