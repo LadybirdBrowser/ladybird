@@ -74,7 +74,7 @@ unsafe extern "C" {
 
     fn ladybird_media_video_frame_storage_release(storage: *const CppVideoFrameStorage);
 
-    fn ladybird_media_video_frame_pool_create(byte_budget: usize) -> *mut CppVideoFramePool;
+    fn ladybird_media_video_frame_pool_create(byte_budget: usize, max_slot_count: u32) -> *mut CppVideoFramePool;
     fn ladybird_media_video_frame_pool_release(pool: *const CppVideoFramePool);
     fn ladybird_media_video_frame_pool_set_slot_freed_callback(
         pool: *mut CppVideoFramePool,
@@ -263,8 +263,12 @@ impl VideoFramePool {
     }
 
     pub fn create_with_byte_budget(byte_budget: usize) -> ErrorOr<VideoFramePool> {
+        Self::create_with_limits(byte_budget, Self::MAX_SLOT_COUNT)
+    }
+
+    pub fn create_with_limits(byte_budget: usize, max_slot_count: u32) -> ErrorOr<VideoFramePool> {
         // SAFETY: The function returns one reference to a new pool, which this takes, or null.
-        let pool = unsafe { ladybird_media_video_frame_pool_create(byte_budget) };
+        let pool = unsafe { ladybird_media_video_frame_pool_create(byte_budget, max_slot_count) };
         match NonNull::new(pool) {
             Some(pool) => Ok(VideoFramePool { pool }),
             None => Err(Error::from_errno(libc::ENOMEM)),
