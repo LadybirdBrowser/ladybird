@@ -49,6 +49,7 @@ use crate::html::message_event::{MessageEvent, MessageEventInit, MessageEventSou
 use crate::html::message_port::{MessagePort, StructuredSerializeOptions};
 use crate::html::mime_type::MimeType;
 use crate::html::navigable_scrolling::{ScrollBehavior, window_scroll};
+use crate::html::navigator::Navigator;
 use crate::html::plugin::Plugin;
 use crate::html::structured_serialize::transfer_record::{TransferRecord, TransferRecordRef};
 use crate::html::structured_serialize::{
@@ -583,8 +584,6 @@ object_attributes! {
     navigation => Navigation,
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-frameelement
     frame_element => FrameElement,
-    /// https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator
-    navigator => Navigator,
     /// https://drafts.csswg.org/cssom-view/#dom-window-visualviewport
     visual_viewport => VisualViewport,
     /// https://dom.spec.whatwg.org/#dom-window-event
@@ -1069,6 +1068,14 @@ pub(crate) fn self_(this: &WindowOrRemoteWindow, cx: &BrandedCallContext<'_>) ->
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-document-2
 pub(crate) fn document(this: &DomEventTarget, cx: &BrandedCallContext<'_>) -> WebIdlResult<Value> {
     global_scope_object(this, cx, GlobalScopeObject::Document)
+}
+
+/// https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator
+pub(crate) fn navigator(this: &DomEventTarget, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<Navigator>> {
+    // The navigator and clientInformation getter steps are to return this's associated Navigator.
+    // SAFETY: The Window is live.
+    let window = unsafe { CppWindow::from_raw(window_cell(this)) };
+    Ok(Navigator::of_window(cx.vm(), &window))
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location

@@ -46,7 +46,6 @@
 #include <LibWeb/HTML/HistoryExecutor.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
-#include <LibWeb/HTML/Navigator.h>
 #include <LibWeb/HTML/OffscreenCanvas.h>
 #include <LibWeb/HTML/RemoteNavigable.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -259,10 +258,8 @@ void Page::system_focus_changed()
         auto window = document->window();
         if (!window)
             continue;
-        if (auto navigator = window->navigator_if_created(); navigator) {
-            if (auto media_devices = navigator->media_devices_if_created())
-                media_devices->system_focus_changed();
-        }
+        if (auto media_devices = window->media_devices_if_created())
+            media_devices->system_focus_changed();
     }
 
     if (auto focused_navigable = hosted_focused_navigable()) {

@@ -474,12 +474,6 @@ class FileList;
 
 }
 
-namespace Web::Gamepad {
-
-class NavigatorGamepadPartial;
-
-}
-
 namespace Web::Geolocation {
 
 class Geolocation;
@@ -612,7 +606,6 @@ class NavigableContainer;
 class Navigation;
 struct NavigationAPIMethodTracker;
 class NavigationObserver;
-class Navigator;
 class OffscreenCanvas;
 class RemoteNavigable;
 class RemoteWindow;

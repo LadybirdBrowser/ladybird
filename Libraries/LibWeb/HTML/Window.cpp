@@ -45,7 +45,6 @@
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
 #include <LibWeb/HTML/MessagePort.h>
 #include <LibWeb/HTML/Navigation.h>
-#include <LibWeb/HTML/Navigator.h>
 #include <LibWeb/HTML/PageTransitionEvent.h>
 #include <LibWeb/HTML/Parser/HTMLParser.h>
 #include <LibWeb/HTML/RemoteNavigable.h>
@@ -62,6 +61,7 @@
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Internals/Internals.h>
 #include <LibWeb/Layout/Node.h>
+#include <LibWeb/MediaCapture/MediaDevices.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/Painting/BoxViews.h>
@@ -223,7 +223,7 @@ void Window::visit_edges(GC::Cell::Visitor& visitor)
         visitor.visit(world);
         visitor.visit(event);
     }
-    visitor.visit(m_navigator);
+    visitor.visit(m_media_devices);
     visitor.visit(m_navigation);
     DOM::RustFFI::rust_html_trace_close_watcher_manager(&m_close_watcher_manager, reinterpret_cast<GCVisitor*>(&visitor));
 }
@@ -1046,13 +1046,12 @@ WebIDL::ExceptionOr<GC::Ptr<WindowProxy>> Window::open(Optional<Utf16String> con
     return window_open_steps(*url, *target, *features);
 }
 
-// https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator
-GC::Ref<Navigator> Window::navigator()
+// https://w3c.github.io/mediacapture-main/#dom-navigator-mediadevices
+GC::Ref<MediaCapture::MediaDevices> Window::media_devices()
 {
-    // The navigator and clientInformation getter steps are to return this's associated Navigator.
-    if (!m_navigator)
-        m_navigator = Navigator::create(*this);
-    return GC::Ref { *m_navigator };
+    if (!m_media_devices)
+        m_media_devices = MediaCapture::MediaDevices::create(*this);
+    return *m_media_devices;
 }
 
 // https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-print

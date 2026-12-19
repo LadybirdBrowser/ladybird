@@ -21,7 +21,6 @@
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/HTML/HTMLMediaElement.h>
-#include <LibWeb/HTML/Navigator.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/MediaCapture/MediaStream.h>
@@ -67,7 +66,7 @@ void ActiveMediaSessionTracker::media_element_became_audible(HTML::HTMLMediaElem
         m_controlled_elements.append({ element.unique_id(), document.unique_id(), ++m_activation_counter, true });
     }
 
-    auto session = document.window()->navigator()->media_session();
+    auto session = MediaSession::of_window(*document.window());
     // A session counts as paused until its media first plays, so a position the page set before that starts
     // advancing only once playback does.
     m_position_states.ensure(document.unique_id(), [&] {
@@ -135,7 +134,7 @@ void ActiveMediaSessionTracker::update_active_document()
 
 Bindings::MediaSessionPlaybackState ActiveMediaSessionTracker::actual_playback_state(DOM::Document& document)
 {
-    auto session = document.window()->navigator()->media_session();
+    auto session = MediaSession::of_window(*document.window());
 
     // https://w3c.github.io/mediasession/#actual-playback-state
     // If the declared playback state is playing, return playing.
@@ -158,7 +157,7 @@ void ActiveMediaSessionTracker::update_position_states()
 {
     for (auto& entry : m_position_states) {
         auto& document = as<DOM::Document>(*DOM::Node::from_unique_id(entry.key));
-        auto session = document.window()->navigator()->media_session();
+        auto session = MediaSession::of_window(*document.window());
         auto playback_state = actual_playback_state(document);
         auto& position = entry.value;
         if (position.explicit_position != session->position_state()) {
@@ -200,7 +199,7 @@ void ActiveMediaSessionTracker::handle_action(Bindings::MediaSessionAction actio
     // 3. If session is null, abort these steps.
     if (!document)
         return;
-    auto session = document->window()->navigator()->media_session();
+    auto session = MediaSession::of_window(*document->window());
 
     // 4. Let actions be session's supported media session actions.
     // 5. If actions does not contain the key action, abort these steps.
@@ -402,7 +401,7 @@ void ActiveMediaSessionTracker::update_artwork()
     GC::Ptr<MediaMetadata> metadata;
     if (document) {
         document_id = document->unique_id();
-        metadata = document->window()->navigator()->media_session()->metadata();
+        metadata = MediaSession::of_window(*document->window())->metadata();
     }
     auto version = metadata ? metadata->artwork_version() : 0;
     if (document_id == m_artwork_document && metadata == m_artwork_metadata && version == m_artwork_version)
@@ -604,7 +603,7 @@ Optional<MediaSessionState> ActiveMediaSessionTracker::compute_state()
     if (!document)
         return {};
 
-    auto session = document->window()->navigator()->media_session();
+    auto session = MediaSession::of_window(*document->window());
     MediaSessionState state;
     state.activation_counter = m_activation_counter;
 

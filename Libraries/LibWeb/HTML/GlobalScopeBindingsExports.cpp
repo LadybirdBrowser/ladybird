@@ -25,7 +25,6 @@
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Location.h>
 #include <LibWeb/HTML/Navigation.h>
-#include <LibWeb/HTML/Navigator.h>
 #include <LibWeb/HTML/RemoteWindow.h>
 #include <LibWeb/HTML/SharedWorkerGlobalScope.h>
 #include <LibWeb/HTML/Storage.h>
@@ -64,7 +63,6 @@ enum class GlobalScopeObject : u8 {
     History,
     Navigation,
     FrameElement,
-    Navigator,
     VisualViewport,
     Event,
     LocalStorage,
@@ -204,8 +202,6 @@ bool web_html_global_scope_object(DOM::RustFFI::HookException* exception, DOM::E
             return object_to_wrap(as_window(target).navigation());
         case GlobalScopeObject::FrameElement:
             return object_to_wrap(GC::Ptr { const_cast<DOM::Element*>(as_window(target).frame_element().ptr()) });
-        case GlobalScopeObject::Navigator:
-            return object_to_wrap(as_window(target).navigator());
         case GlobalScopeObject::VisualViewport:
             return object_to_wrap(as_window(target).visual_viewport());
         case GlobalScopeObject::Event: {

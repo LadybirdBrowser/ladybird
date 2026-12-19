@@ -25,6 +25,7 @@ use crate::gamepad::gamepad_event::{GamepadEvent, GamepadEventInit};
 use crate::permissions_policy::permissions_policy::PolicyControlledFeature;
 
 unsafe extern "C" {
+    fn web_gamepad_check_for_connected_gamepads(window: *mut c_void);
     fn web_gamepad_did_start_using_gamepads(window: *mut c_void);
 }
 
@@ -282,6 +283,11 @@ pub(crate) fn handle_gamepad_updated(vm: &Vm, window: &CppWindow, state: Gamepad
         gamepad.set_latest_state(update.state);
         Gamepad::update_gamepad_state(gamepad, vm);
     });
+}
+
+pub(crate) fn check_for_connected_gamepads(window: &CppWindow) {
+    // SAFETY: The Window is live.
+    unsafe { web_gamepad_check_for_connected_gamepads(window.as_ptr()) };
 }
 
 pub(crate) fn handle_gamepad_disconnected(vm: &Vm, window: &CppWindow, handle: u32) {

@@ -39,8 +39,8 @@ interface Window : EventTarget {
     getter object (DOMString name);
 
     // the user agent
-    [ImplementedIn=Rust, ReturnsJSValue] readonly attribute Navigator navigator;
-    [Replaceable, ImplementedIn=Rust, ImplementedAs=navigator, ReturnsJSValue] readonly attribute Navigator clientInformation; // legacy alias of .navigator
+    [ImplementedIn=Rust] readonly attribute Navigator navigator;
+    [Replaceable, ImplementedIn=Rust, ImplementedAs=navigator] readonly attribute Navigator clientInformation; // legacy alias of .navigator
     [ImplementedIn=Rust] readonly attribute boolean originAgentCluster;
 
     // user prompts

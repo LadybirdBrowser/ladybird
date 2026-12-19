@@ -1,4 +1,4 @@
 // https://w3c.github.io/gpc/#dom-globalprivacycontrol
 interface mixin GlobalPrivacyControl {
-    [ImplementedIn=Rust] readonly attribute boolean globalPrivacyControl;
+    readonly attribute boolean globalPrivacyControl;
 };
