@@ -166,6 +166,7 @@ ErrorOr<void> IPC::encode(Encoder& encoder, WebView::AccessibilityNodeData const
     TRY(encoder.encode(node.bounds));
     TRY(encoder.encode(node.is_focused));
     TRY(encoder.encode(node.is_disabled));
+    TRY(encoder.encode(node.has_click_listener));
     TRY(encoder.encode(node.heading_level));
     TRY(encoder.encode(node.hierarchical_level));
     TRY(encoder.encode(node.is_selected));
@@ -202,6 +203,7 @@ ErrorOr<WebView::AccessibilityNodeData> IPC::decode(Decoder& decoder)
     node.bounds = TRY(decoder.decode<Gfx::IntRect>());
     node.is_focused = TRY(decoder.decode<bool>());
     node.is_disabled = TRY(decoder.decode<bool>());
+    node.has_click_listener = TRY(decoder.decode<bool>());
     node.heading_level = TRY(decoder.decode<i32>());
     node.hierarchical_level = TRY(decoder.decode<i32>());
     node.is_selected = TRY(decoder.decode<bool>());

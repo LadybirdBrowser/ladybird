@@ -22,6 +22,7 @@ use crate::dom::element_core::{
     INPUT_TYPE_STATE_TEXT, INPUT_TYPE_STATE_URL,
 };
 use crate::dom::entry_node::EntryNode;
+use crate::dom::event_listeners::has_event_listener_of_type_in;
 use crate::dom::hooks::{self, FocusStep, GeometryRead, GeometryReadFacts};
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_directory::unique_id;
@@ -568,6 +569,10 @@ impl<'a, 'b> Build<'a, 'b> {
             && type_state(element) == INPUT_TYPE_STATE_PASSWORD
             && not_aria_hidden
         {
+            return true;
+        }
+
+        if not_aria_hidden && has_event_listener_of_type_in(element.into(), &[ak::fly_string_raw!("click")]) {
             return true;
         }
 
@@ -1669,6 +1674,7 @@ impl Build<'_, '_> {
         //     AccessibilityNodeObject::determineAriaRoleAttribute() / nsAccessibilityService::CreateAccessible() before
         //     they fall back to the element's own implicit role.
         let role = role_or_default(self.main_thread, element);
+        fields.has_click_listener = has_event_listener_of_type_in(element.into(), &[ak::fly_string_raw!("click")]);
         fields.role = match role {
             Some(role) if !is_abstract_role(role) => Some(role_name(role)),
             _ if is_frame_element(element) => Some("iframe"),

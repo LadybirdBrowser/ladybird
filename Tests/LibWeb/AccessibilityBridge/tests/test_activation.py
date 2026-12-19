@@ -4,6 +4,7 @@ import unittest
 
 import gi
 
+from harness import AccessibilityBridgeTestCase
 from harness import find_all_by_role
 from harness import ladybird_for_fixture
 from harness import wait_for
@@ -95,3 +96,83 @@ class ActivationTests(unittest.TestCase):
                 self._press(disabled)
                 self._press(button)
                 self.assertIsNotNone(wait_for_descendant_by_role(ctx.document, "heading", name="Clicks 1"))
+
+
+class ClickListenerTests(AccessibilityBridgeTestCase):
+    FIXTURE = "click-listener.html"
+
+    def _press_and_check(self, obj, name, count=1):
+        self.assertEqual(Atspi.Action.get_action_name(obj, 0), "Press")
+        self.assertTrue(Atspi.Action.do_action(obj, 0))
+        self.assertIsNotNone(wait_for_descendant_by_role(self.doc, "heading", name=f"{name} {count}"))
+
+    def test_click_listeners_on_unnamed_elements(self):
+        for name in ("Inline", "Listener"):
+            with self.subTest(name=name):
+                target = wait_for_descendant_by_role(
+                    self.doc, "section", pred=lambda obj, name=name: Atspi.Text.get_text(obj, 0, -1) == name
+                )
+                self.assertIsNotNone(target)
+                self._press_and_check(target, name)
+
+    def test_empty_alt_images_with_click_listeners(self):
+        inline = wait_for_descendant_by_role(self.doc, "image")
+        self.assertIsNotNone(inline)
+        self.assertEqual(find_all_by_role(self.doc, "image"), [inline])
+        self._press_and_check(inline, "Inline image")
+
+        install = wait_for_descendant_by_role(self.doc, Atspi.Role.PUSH_BUTTON, name="Install image listener")
+        self.assertTrue(Atspi.Action.do_action(install, 0))
+        dynamic = wait_for_descendant_by_role(self.doc, "image", pred=lambda obj: obj != inline)
+        self.assertIsNotNone(dynamic)
+        self.assertEqual(find_all_by_role(self.doc, "image"), [inline, dynamic])
+        self._press_and_check(dynamic, "Dynamic image")
+        self.assertTrue(wait_for(lambda: find_all_by_role(self.doc, "image") == [inline]))
+
+    def test_clickable_grid_wrappers(self):
+        table = wait_for_descendant_by_role(self.doc, "table")
+        self.assertIsNotNone(table)
+        self._press_and_check(table.get_child_at_index(0), "Wrapper")
+        self.assertEqual((Atspi.Table.get_n_rows(table), Atspi.Table.get_n_columns(table)), (2, 1))
+        for row, name in enumerate(("First", "Second")):
+            cell = Atspi.Table.get_accessible_at(table, row, 0)
+            self.assertEqual(cell.get_name(), name)
+            self.assertEqual(Atspi.TableCell.get_position(cell), (True, row, 0))
+
+    def test_listeners_added_while_disconnected(self):
+        def top(obj):
+            return Atspi.Component.get_extents(obj, Atspi.CoordType.SCREEN).y
+
+        names = ("Root", "Descendant")
+        for name in names:
+            group = wait_for_descendant_by_role(self.doc, "panel", name=name)
+            self.assertIsNotNone(group, name)
+            self.assertNotEqual(Atspi.Action.get_action_name(group, 0), "Press")
+
+        reconnect = wait_for_descendant_by_role(self.doc, Atspi.Role.PUSH_BUTTON, name="Reconnect")
+        self.assertTrue(Atspi.Action.do_action(reconnect, 0))
+        groups = []
+        for name in names:
+            with self.subTest(name=name):
+                group = wait_for_descendant_by_role(
+                    self.doc, "panel", name=name, pred=lambda obj: Atspi.Action.get_action_name(obj, 0) == "Press"
+                )
+                self.assertIsNotNone(group)
+                self._press_and_check(group, name)
+                groups.append((group, name, top(group)))
+
+        move = wait_for_descendant_by_role(self.doc, Atspi.Role.PUSH_BUTTON, name="Move groups")
+        self.assertTrue(Atspi.Action.do_action(move, 0))
+        for group, name, position in groups:
+            with self.subTest(moved=name):
+                self.assertTrue(wait_for(lambda group=group, position=position: top(group) > position))
+                self._press_and_check(group, name, 2)
+
+    def test_listener_added_and_removed(self):
+        heading = wait_for_descendant_by_role(self.doc, "heading", name="Dynamic")
+        self.assertNotEqual(Atspi.Action.get_action_name(heading, 0), "Press")
+        install = wait_for_descendant_by_role(self.doc, Atspi.Role.PUSH_BUTTON, name="Install")
+        self.assertTrue(Atspi.Action.do_action(install, 0))
+        self.assertTrue(wait_for(lambda: Atspi.Action.get_action_name(heading, 0) == "Press"))
+        self._press_and_check(heading, "Dynamic")
+        self.assertTrue(wait_for(lambda: Atspi.Action.get_action_name(heading, 0) != "Press"))

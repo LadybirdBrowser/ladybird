@@ -25,6 +25,7 @@ use crate::dom::element_core::INPUT_TYPE_STATE_SUBMIT_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_TELEPHONE;
 use crate::dom::element_core::INPUT_TYPE_STATE_TEXT;
 use crate::dom::element_core::INPUT_TYPE_STATE_URL;
+use crate::dom::event_listeners::has_event_listener_of_type_in;
 use crate::dom::hooks::{self, FocusStep};
 use crate::dom::id_map::get_an_element_by_id;
 use crate::dom::node_class::NodeClassId;
@@ -416,6 +417,9 @@ fn image_default_role(main_thread: &MainThread<'_>, image: NodeRef) -> AriaRole 
     // NB: Only an alt attribute that is present and empty makes an img decorative. A missing alt is not a
     //     declaration that the image says nothing.
     if attribute_in_no_namespace(element, ak::fly_string_raw!("alt")).is_none_or(|alt| !alt.units().is_empty()) {
+        return Role::image;
+    }
+    if has_event_listener_of_type_in(image.into(), &[ak::fly_string_raw!("click")]) {
         return Role::image;
     }
     // https://www.w3.org/TR/html-aam/#el-img-empty-alt

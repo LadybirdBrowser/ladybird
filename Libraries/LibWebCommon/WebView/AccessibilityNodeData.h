@@ -206,6 +206,7 @@ struct WEBCOMMON_API AccessibilityNodeData {
 
     bool is_focused { false };
     bool is_disabled { false };
+    bool has_click_listener { false };
     i32 heading_level { 0 };      // a heading's level
     i32 hierarchical_level { 0 }; // aria-level on a treeitem, row or listitem: its depth
 
