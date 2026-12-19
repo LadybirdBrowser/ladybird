@@ -1377,11 +1377,43 @@ pub(crate) struct EmptyInlineBox {
     pub(crate) leading_edges: CssPixels,
 }
 
+#[derive(Default)]
+struct TextChunkCursor {
+    index: usize,
+    /// Letters already taken from a run whose chunks have to be measured separately.
+    offset: u32,
+}
+
+impl TextChunkCursor {
+    fn take_one(&mut self, chunk: &mut text_chunker::TextChunk) {
+        use text_chunker::{GraphemeContinuation, SoftWraps};
+
+        if chunk.wraps != SoftWraps::AfterEach {
+            return;
+        }
+        // Only the first letter can continue the preceding grapheme.
+        if self.offset != 0 {
+            chunk.grapheme_continuation = GraphemeContinuation::None;
+        } else if chunk.grapheme_continuation == GraphemeContinuation::StartsInside {
+            chunk.grapheme_continuation = GraphemeContinuation::EntireChunk;
+        }
+        chunk.start += self.offset;
+        self.offset += 1;
+        if self.offset < chunk.length {
+            self.index -= 1;
+        } else {
+            self.offset = 0;
+        }
+        chunk.length = 1;
+        chunk.wraps = SoftWraps::After;
+    }
+}
+
 struct TextNodeContext<'pass, 'chunks> {
     chunks: &'chunks text_chunker::ChunkedText,
     chunk_style: text_chunker::TextChunkStyle,
     text: &'pass [u16],
-    next_chunk_index: usize,
+    cursor: TextChunkCursor,
     space_shape: Option<(u16, u8, libgfx_rust::text_layout::SharedShape)>,
     independent_chunks_until: usize,
     can_memoize_independent_chunks: bool,
@@ -1840,7 +1872,7 @@ impl<'pass> InlineContentPreparer<'pass> {
             chunks,
             chunk_style,
             text: &content.text,
-            next_chunk_index: 0,
+            cursor: TextChunkCursor::default(),
             space_shape: None,
             independent_chunks_until,
             can_memoize_independent_chunks,
@@ -1860,16 +1892,18 @@ impl<'pass> InlineContentPreparer<'pass> {
         text_node: Node,
         text_context: &mut TextNodeContext<'pass, '_>,
     ) -> Option<PreparedItem> {
-        use text_chunker::GraphemeContinuation;
+        use text_chunker::{GraphemeContinuation, SoftWraps};
+
+        let cursor = &mut text_context.cursor;
 
         let chunks = text_context.chunks;
         let chunk_style = &text_context.chunk_style;
-        let is_first_chunk = text_context.next_chunk_index == 0;
-        let chunk = chunks.get(text_context.next_chunk_index);
+        let is_first_chunk = cursor.index == 0 && cursor.offset == 0;
+        let chunk = chunks.get(cursor.index);
         if chunk.is_some() {
-            text_context.next_chunk_index += 1;
+            cursor.index += 1;
         }
-        let mut is_last_chunk = text_context.next_chunk_index >= chunks.len();
+        let mut is_last_chunk = cursor.index >= chunks.len();
         let synthesize_zero_length_chunk = chunk.is_none()
             && is_first_chunk
             && is_last_chunk
@@ -1878,14 +1912,14 @@ impl<'pass> InlineContentPreparer<'pass> {
         // INTEROP: A text control's text that ends in a preserved newline keeps the empty line after it, which gives
         //          that line its height and the caret on it a fragment.
         let synthesize_chunk_after_trailing_newline = chunk.is_none()
-            && text_context.next_chunk_index == chunks.len()
+            && cursor.index == chunks.len()
             && chunk_style.should_respect_linebreaks
             && chunks.last().is_some_and(|last| last.has_breaking_newline)
             && text_context.is_text_control_text;
         let (mut chunk, font) = if let Some(chunk) = chunk {
             (*chunk, chunks.font_of(chunk))
         } else if synthesize_zero_length_chunk || synthesize_chunk_after_trailing_newline {
-            text_context.next_chunk_index = chunks.len() + 1;
+            cursor.index = chunks.len() + 1;
             let chunk = text_chunker::TextChunk {
                 start: text_chunker::TextChunk::code_units(text_context.text.len()),
                 length: 0,
@@ -1893,7 +1927,7 @@ impl<'pass> InlineContentPreparer<'pass> {
                 has_breaking_newline: false,
                 has_breaking_tab: false,
                 is_all_whitespace: true,
-                can_break_after: false,
+                wraps: SoftWraps::None,
                 grapheme_continuation: GraphemeContinuation::None,
                 bidi_level: 0,
             };
@@ -1929,45 +1963,52 @@ impl<'pass> InlineContentPreparer<'pass> {
         // A possible line break doesn't end the shaping context. Keep compatible non-whitespace chunks together,
         // and retain their break offsets so that line fitting can reshape the text at a break it actually takes.
         let first_chunk = chunk;
-        let next_chunk_index = text_context.next_chunk_index;
+        let next_chunk_index = cursor.index;
         let first_soft_wrap = self.buffers.soft_wraps.len();
-        let mut has_soft_wraps = false;
-        while next_chunk_index >= text_context.independent_chunks_until
+        let combine = cursor.index >= text_context.independent_chunks_until
+            && cursor.offset == 0
             && !chunk.is_all_whitespace
             && !chunk.has_breaking_newline
             && !chunk.has_breaking_tab
-        {
-            let Some(next) = chunks.get(text_context.next_chunk_index) else {
-                break;
-            };
-            if next.is_all_whitespace
-                || next.has_breaking_newline
-                || next.has_breaking_tab
-                || next.font_index != chunk.font_index
-                || next.bidi_level != chunk.bidi_level
-                || next.start != chunk.start + chunk.length
-                || is_set_upright(&text_context.text[chunk.start()..])
-                || is_set_upright(&text_context.text[next.start()..])
-            {
-                break;
+            && !is_set_upright(&text_context.text[chunk.start()..]);
+        if !combine {
+            cursor.take_one(&mut chunk);
+        } else {
+            if chunk.wraps == SoftWraps::AfterEach {
+                self.buffers
+                    .note_soft_wraps(chunk.start + 1..chunk.start + chunk.length);
             }
-            if chunk.can_break_after {
-                self.buffers.soft_wraps.push((
-                    u32::try_from(self.buffers.items.len()).expect("item indices fit in 32 bits"),
-                    next.start,
-                ));
-                has_soft_wraps = true;
+            while let Some(next) = chunks.get(cursor.index) {
+                if next.is_all_whitespace
+                    || next.has_breaking_newline
+                    || next.has_breaking_tab
+                    || next.font_index != chunk.font_index
+                    || next.bidi_level != chunk.bidi_level
+                    || next.start != chunk.start + chunk.length
+                    || is_set_upright(&text_context.text[next.start()..])
+                {
+                    break;
+                }
+                let first = next.start + u32::from(chunk.wraps == SoftWraps::None);
+                let end = next.start
+                    + if next.wraps == SoftWraps::AfterEach {
+                        next.length
+                    } else {
+                        1
+                    };
+                self.buffers.note_soft_wraps(first..end);
+                chunk.length += next.length;
+                chunk.wraps = next.wraps;
+                if chunk.grapheme_continuation == GraphemeContinuation::EntireChunk
+                    && next.grapheme_continuation != GraphemeContinuation::EntireChunk
+                {
+                    chunk.grapheme_continuation = GraphemeContinuation::StartsInside;
+                }
+                cursor.index += 1;
             }
-            chunk.length += next.length;
-            chunk.can_break_after = next.can_break_after;
-            if chunk.grapheme_continuation == GraphemeContinuation::EntireChunk
-                && next.grapheme_continuation != GraphemeContinuation::EntireChunk
-            {
-                chunk.grapheme_continuation = GraphemeContinuation::StartsInside;
-            }
-            text_context.next_chunk_index += 1;
         }
-        is_last_chunk = text_context.next_chunk_index >= chunks.len();
+        let mut has_soft_wraps = self.buffers.soft_wraps.len() != first_soft_wrap;
+        is_last_chunk = cursor.index >= chunks.len();
 
         if chunk.has_breaking_newline {
             return Some(PreparedItem::newline(text_node, chunk.start()));
@@ -2060,16 +2101,17 @@ impl<'pass> InlineContentPreparer<'pass> {
                     .iter()
                     .all(|&unit| unit <= 0x7f && (unit as u8).is_ascii_alphanumeric()));
         // Only remember that chunks can be shaped independently if every combined run was split back up.
-        if text_context.next_chunk_index != next_chunk_index && !split_into_chunks {
+        if combine && (cursor.index != next_chunk_index || has_soft_wraps) && !split_into_chunks {
             text_context.can_memoize_independent_chunks = false;
         }
         if split_into_chunks {
             // Independent glyphs can keep their small, separately measured chunks. Remember the end of this run so
             // that preparing each following chunk doesn't shape the same suffix again.
-            text_context.independent_chunks_until = text_context.next_chunk_index;
-            text_context.next_chunk_index = next_chunk_index;
+            text_context.independent_chunks_until = cursor.index;
+            cursor.index = next_chunk_index;
             chunk = first_chunk;
-            is_last_chunk = next_chunk_index >= chunks.len();
+            cursor.take_one(&mut chunk);
+            is_last_chunk = cursor.index >= chunks.len();
             self.buffers.soft_wraps.truncate(first_soft_wrap);
             has_soft_wraps = false;
             shaped_text = &full_text[chunk.start()..chunk.start() + chunk.length()];
@@ -2182,7 +2224,7 @@ impl<'pass> InlineContentPreparer<'pass> {
         }
         if !keeps_boundary {
             self.previous_text = None;
-            self.previous_chunk_can_break_after = chunk.can_break_after;
+            self.previous_chunk_can_break_after = chunk.wraps != SoftWraps::None;
         }
         if can_break_before {
             flags |= PreparedItem::CAN_BREAK_BEFORE;

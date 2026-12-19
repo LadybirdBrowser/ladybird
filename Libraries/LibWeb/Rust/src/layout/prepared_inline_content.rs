@@ -20,8 +20,9 @@ pub(crate) struct PreparedInlineContent {
     pub(super) language: ShapingLanguage,
     pub(super) other_languages: Option<Box<HashMap<Node, ShapingLanguage>>>,
     pub(super) tab_stops: Box<[PreparedTabStop]>,
-    /// Prepared item indices paired with UTF-16 offsets in their text nodes, ordered by item and then offset.
-    pub(super) soft_wraps: Box<[(u32, u32)]>,
+    /// Prepared item indices paired with runs of consecutive soft wraps in their text nodes,
+    /// ordered by item and then UTF-16 offset.
+    pub(super) soft_wraps: Box<[(u32, std::ops::Range<u32>)]>,
     pub(super) has_soft_hyphen: bool,
     pub(super) bidi: Option<Box<PreparedBidi>>,
 }
@@ -253,12 +254,27 @@ pub(crate) struct InlineContentPreparationBuffers {
     language: Option<ShapingLanguage>,
     other_languages: Option<Box<HashMap<Node, ShapingLanguage>>>,
     pub(super) tab_stops: Vec<PreparedTabStop>,
-    pub(super) soft_wraps: Vec<(u32, u32)>,
+    pub(super) soft_wraps: Vec<(u32, std::ops::Range<u32>)>,
     pub(super) has_soft_hyphen: bool,
     pub(super) box_stack: Vec<Node>,
 }
 
 impl InlineContentPreparationBuffers {
+    pub(super) fn note_soft_wraps(&mut self, range: std::ops::Range<u32>) {
+        if range.is_empty() {
+            return;
+        }
+        let item = u32::try_from(self.items.len()).expect("item indices fit in 32 bits");
+        if let Some((last, offsets)) = self.soft_wraps.last_mut()
+            && *last == item
+            && offsets.end == range.start
+        {
+            offsets.end = range.end;
+        } else {
+            self.soft_wraps.push((item, range));
+        }
+    }
+
     pub(super) fn note_language(&mut self, text_node: Node, language: ShapingLanguage) {
         if *self.language.get_or_insert(language) != language {
             self.other_languages.get_or_insert_default().insert(text_node, language);
@@ -311,21 +327,20 @@ impl PreparedInlineContent {
         item_index: usize,
         range: std::ops::Range<usize>,
     ) -> impl Iterator<Item = usize> + '_ {
-        let start = range.start;
+        let first_offset = range.start.saturating_add(1);
         let end = range.end;
         let wraps = if self.items[item_index].has(PreparedItem::SOFT_WRAPS) {
-            let first = self
-                .soft_wraps
-                .partition_point(|(index, offset)| (*index as usize, *offset as usize) <= (item_index, start));
+            let first = self.soft_wraps.partition_point(|(index, offsets)| {
+                (*index as usize, offsets.end as usize) <= (item_index, first_offset)
+            });
             &self.soft_wraps[first..]
         } else {
             &[]
         };
         wraps
             .iter()
-            .take_while(move |(index, _)| *index as usize == item_index)
-            .map(|(_, offset)| *offset as usize)
-            .filter(move |offset| *offset > start && *offset < end)
+            .take_while(move |(index, offsets)| *index as usize == item_index && (offsets.start as usize) < end)
+            .flat_map(move |(_, offsets)| (offsets.start as usize).max(first_offset)..(offsets.end as usize).min(end))
     }
 
     /// The first break in this item and the width of the prefix if we break there. Shaping
@@ -569,5 +584,42 @@ mod tests {
         let single = buffers.take_prepared_inline_content(validity);
         assert_eq!(single.language, turkish);
         assert!(single.other_languages.is_none());
+    }
+
+    #[test]
+    fn soft_wraps_exclude_both_ends_of_the_remaining_text() {
+        let mut buffers = InlineContentPreparationBuffers::default();
+        let wraps_by_item = [&[2, 3, 4, 8, 10, 11][..], &[12, 13]];
+        for (item, wraps) in wraps_by_item.into_iter().enumerate() {
+            for &offset in wraps {
+                buffers.note_soft_wraps(offset..offset + 1);
+            }
+            buffers.items.push(PreparedItem::text(
+                Node::new(item as u32 + 1, 1),
+                0..15,
+                SharedShape::from_glyphs(Default::default(), 0., 0, 0., 0.),
+                0,
+                0,
+                PreparedItem::SOFT_WRAPS,
+            ));
+        }
+        let content = buffers.take_prepared_inline_content(FcRunCacheValidity {
+            slot_generation: 1,
+            fragment_cache_epoch: 0,
+        });
+        assert_eq!(content.soft_wraps.len(), 4);
+        for (item, expected) in wraps_by_item.into_iter().enumerate() {
+            for start in 0..=15 {
+                for end in start..=15 {
+                    assert!(
+                        content.soft_wrap_offsets(item, start..end).eq(expected
+                            .iter()
+                            .copied()
+                            .filter(|&offset| (offset as usize) > start && (offset as usize) < end)
+                            .map(|offset| offset as usize))
+                    );
+                }
+            }
+        }
     }
 }
