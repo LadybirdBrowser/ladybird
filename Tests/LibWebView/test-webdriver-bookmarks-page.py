@@ -163,6 +163,18 @@ def test_dragging_folders_in_the_folder_list(page):
     page.expect_bookmarks("e outer(last() b d a) f inner(c)")
 
 
+def test_context_menu_of_a_nested_folder(page):
+    page.script(
+        """
+        ladybird.sendMessage = (name, data) => { window.sentMessage = [name, data.id, data.parentFolderId]; };
+        const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+        document.querySelector(arguments[0]).dispatchEvent(event);
+    """,
+        link("inner"),
+    )
+    assert page.script("return window.sentMessage;") == ["showContextMenu", "inner", "outer"]
+
+
 def run_test(webdriver_binary):
     # The browser's UI answers about:bookmarks, so there is no such page without it. The offscreen platform lets the UI
     # run with no display, as on CI, unless the environment names another.
@@ -171,6 +183,7 @@ def run_test(webdriver_binary):
 
     for test in (
         test_dragging_folders_in_the_folder_list,
+        test_context_menu_of_a_nested_folder,
     ):
         with tempfile.TemporaryDirectory() as directory:
             bookmarks_path = Path(directory) / "config" / "Bookmarks.json"

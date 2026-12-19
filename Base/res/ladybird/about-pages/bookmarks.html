@@ -549,7 +549,7 @@
                     render();
                 });
                 setUpFolderLinkDragAndDrop(link, folder, parentId, index, depth);
-                if (folder) link.addEventListener("contextmenu", event => showContextMenu(event, folder, null));
+                if (folder) link.addEventListener("contextmenu", event => showContextMenu(event, folder, parentId));
                 foldersNav.append(link);
 
                 children.forEach((child, childIndex) => {
