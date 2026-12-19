@@ -272,6 +272,11 @@ class RustOperationSet:
         return min(overload.length for overload in self.overloads)
 
     @property
+    def is_unforgeable(self) -> bool:
+        """Whether the operations are [LegacyUnforgeable], which the bindings define on the object itself."""
+        return any("LegacyUnforgeable" in overload.operation.extended_attributes for overload in self.overloads)
+
+    @property
     def is_secure_context_only(self) -> bool:
         return "SecureContext" in self.overloads[0].operation.extended_attributes
 
@@ -287,6 +292,8 @@ class RustStringifier:
 
     # The condition on the realm under which the stringifier is exposed, if it names the globals that expose it.
     exposure_condition: Optional[str]
+    # Whether it is [LegacyUnforgeable], which the bindings define on the object itself.
+    is_unforgeable: bool
     # The getter method of the attribute, for a stringifier that is an attribute.
     attribute_getter_method: Optional[str] = None
 
@@ -478,8 +485,8 @@ class RustMembers:
             for attribute in self.attributes_in_order
             if not isinstance(attribute, str) and "LegacyUnforgeable" not in attribute.attribute.extended_attributes
         ]
-        names.extend(operation_set.name for operation_set in self.operation_sets)
-        if self.stringifier is not None:
+        names.extend(operation_set.name for operation_set in self.operation_sets if not operation_set.is_unforgeable)
+        if self.stringifier is not None and not self.stringifier.is_unforgeable:
             names.append("toString")
         if self.indexed_property_getter is not None and self.indexed_property_getter.operation.operation.name:
             names.append(self.indexed_property_getter.operation.operation.name)
@@ -666,7 +673,9 @@ def rust_members(interface: Interface) -> RustMembers:
         if stringifier.attribute is not None:
             attribute_getter_method = method_of(stringifier.attribute.name, stringifier.attribute.extended_attributes)
         members.stringifier = RustStringifier(
-            member_exposure_condition(stringifier.extended_attributes), attribute_getter_method
+            member_exposure_condition(stringifier.extended_attributes),
+            "LegacyUnforgeable" in stringifier.extended_attributes,
+            attribute_getter_method,
         )
 
     constructor_attributes = {"ImplementedAs"} if len(interface.constructors) > 1 else set()
@@ -755,11 +764,8 @@ def rust_members(interface: Interface) -> RustMembers:
             check_exposure(operation.name, operation.extended_attributes)
             if "Unscopable" in operation.extended_attributes and is_implemented_in_rust(interface):
                 fail(f"its operation {operation.name} is [Unscopable], which only a member of a C++ interface can be")
-            if "LegacyUnforgeable" in operation.extended_attributes and (static or is_implemented_in_rust(interface)):
-                fail(
-                    f"its operation {operation.name} is [LegacyUnforgeable], which only a regular operation of a C++ "
-                    "interface can be"
-                )
+            if "LegacyUnforgeable" in operation.extended_attributes and static:
+                fail(f"its operation {operation.name} is [LegacyUnforgeable], which only a regular operation can be")
             if "Default" in operation.extended_attributes and (
                 static or operation.name != "toJSON" or operation.return_type.name != "object" or operation.parameters
             ):
