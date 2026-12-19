@@ -7,15 +7,56 @@
 #include <LibTest/TestCase.h>
 
 #include <AK/ByteBuffer.h>
+#include <AK/FixedArray.h>
+#include <AK/Function.h>
 #include <AK/Vector.h>
 #include <AK/kmalloc.h>
+
+namespace {
+
+struct Record {
+    u8 payload[16];
+    void* pointer;
+};
+
+static_assert(AK::ArrayHeapPartition<u8> == HeapPartition::Buffer);
+static_assert(AK::ArrayHeapPartition<HeapPartition> == HeapPartition::Buffer);
+static_assert(AK::ArrayHeapPartition<Array<u8, 32>> == HeapPartition::Buffer);
+static_assert(AK::ArrayHeapPartition<Record*> == HeapPartition::PointerArray);
+static_assert(AK::ArrayHeapPartition<OwnPtr<Record>> == HeapPartition::PointerArray);
+static_assert(AK::ArrayHeapPartition<AK::WeakPtr<Record>> == HeapPartition::PointerArray);
+static_assert(AK::ArrayHeapPartition<Array<Record*, 2> const> == HeapPartition::PointerArray);
+static_assert(AK::ArrayHeapPartition<Record> == HeapPartition::Container);
+static_assert(AK::ArrayHeapPartition<Function<void()>> == HeapPartition::Callable);
+static_assert(AK::ArrayHeapPartition<void (*)(Record*)> == HeapPartition::Callable);
+
+}
+
+TEST_CASE(classified_array_allocation)
+{
+    struct alignas(128) Element {
+        u8 data[128];
+    };
+    auto storage = MUST(FixedArray<Element>::create(3));
+    EXPECT_EQ(reinterpret_cast<FlatPtr>(storage.data()) % alignof(Element), 0u);
+    EXPECT(!kmalloc_array<Element>(SIZE_MAX / sizeof(Element) + 1));
+    EXPECT(FixedArray<Element>::create(SIZE_MAX / sizeof(Element) + 1).is_error());
+
+    Vector<Element> vector;
+    for (size_t count : { 1, 16, 512 }) {
+        vector.ensure_capacity(count);
+        EXPECT_EQ(reinterpret_cast<FlatPtr>(vector.data()) % alignof(Element), 0u);
+        vector.append(Element { { 42 } });
+        EXPECT_EQ(vector.first().data[0], 42);
+    }
+}
 
 // A struct freed from the general heap must never be handed back as ByteBuffer or Vector storage, or a dangling
 // pointer to the struct would read bytes a web page chose. Free one block from the middle of a batch (so its page
 // stays with the general heap) and check that no buffer allocation of the same size lands on it.
 
 // Sanitizer builds use the system allocator, which has no partitions and quarantines freed blocks.
-#if !(__has_feature(address_sanitizer) || defined(__SANITIZE_ADDRESS__))
+#if !(__has_feature(address_sanitizer) || defined(__SANITIZE_ADDRESS__) || defined(HAS_THREAD_SANITIZER))
 
 static constexpr size_t block_size = 64;
 static constexpr size_t batch_size = 64;
@@ -26,11 +67,11 @@ struct FreedBlock {
     void* freed { nullptr };
 };
 
-static FreedBlock free_one_general_block()
+static FreedBlock free_one_block(HeapPartition partition)
 {
     FreedBlock result;
     for (size_t i = 0; i < batch_size; ++i)
-        result.live.append(kmalloc(block_size));
+        result.live.append(kmalloc(partition, block_size));
     result.freed = result.live[batch_size / 2];
     kfree(result.freed);
     result.live[batch_size / 2] = nullptr;
@@ -47,7 +88,7 @@ static void release(FreedBlock& block)
 
 TEST_CASE(general_block_is_reused_by_general_allocations)
 {
-    auto block = free_one_general_block();
+    auto block = free_one_block(HeapPartition::General);
     Vector<void*> reclaimed;
     bool found = false;
     for (size_t i = 0; i < attempts && !found; ++i) {
@@ -62,7 +103,7 @@ TEST_CASE(general_block_is_reused_by_general_allocations)
 
 TEST_CASE(general_block_is_never_reused_by_byte_buffer_storage)
 {
-    auto block = free_one_general_block();
+    auto block = free_one_block(HeapPartition::General);
     Vector<ByteBuffer> buffers;
     for (size_t i = 0; i < attempts; ++i) {
         auto buffer = MUST(ByteBuffer::create_uninitialized(block_size));
@@ -72,24 +113,30 @@ TEST_CASE(general_block_is_never_reused_by_byte_buffer_storage)
     release(block);
 }
 
-TEST_CASE(general_block_is_reused_by_pointer_vector_storage)
+TEST_CASE(pointer_vector_storage_has_its_own_partition)
 {
-    auto block = free_one_general_block();
+    auto block = free_one_block(HeapPartition::PointerArray);
+    auto general = free_one_block(HeapPartition::General);
+    auto buffer = free_one_block(HeapPartition::Buffer);
     Vector<Vector<void*>> vectors;
     bool found = false;
     for (size_t i = 0; i < attempts && !found; ++i) {
         Vector<void*> vector;
         vector.resize(block_size / sizeof(void*));
+        EXPECT_NE(static_cast<void*>(vector.data()), general.freed);
+        EXPECT_NE(static_cast<void*>(vector.data()), buffer.freed);
         found = static_cast<void*>(vector.data()) == block.freed;
         vectors.append(move(vector));
     }
     EXPECT(found);
+    release(buffer);
+    release(general);
     release(block);
 }
 
 TEST_CASE(general_block_is_never_reused_by_byte_vector_storage)
 {
-    auto block = free_one_general_block();
+    auto block = free_one_block(HeapPartition::General);
     Vector<Vector<u8>> vectors;
     for (size_t i = 0; i < attempts; ++i) {
         Vector<u8> vector;
@@ -97,6 +144,23 @@ TEST_CASE(general_block_is_never_reused_by_byte_vector_storage)
         EXPECT_NE(static_cast<void*>(vector.data()), block.freed);
         vectors.append(move(vector));
     }
+    release(block);
+}
+
+TEST_CASE(fixed_array_uses_the_element_partition)
+{
+    auto block = free_one_block(HeapPartition::Buffer);
+    auto general = free_one_block(HeapPartition::General);
+    Vector<FixedArray<u8>> arrays;
+    bool found = false;
+    for (size_t i = 0; i < attempts && !found; ++i) {
+        auto array = MUST(FixedArray<u8>::create(block_size));
+        EXPECT_NE(static_cast<void*>(array.data()), general.freed);
+        found = static_cast<void*>(array.data()) == block.freed;
+        arrays.append(move(array));
+    }
+    EXPECT(found);
+    release(general);
     release(block);
 }
 

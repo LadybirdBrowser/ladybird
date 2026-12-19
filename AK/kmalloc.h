@@ -9,6 +9,7 @@
 
 #include <AK/Assertions.h>
 #include <AK/Checked.h>
+#include <AK/Forward.h>
 #include <new>
 #include <stdlib.h>
 
@@ -98,6 +99,45 @@ inline void kfree(void* ptr)
 }
 
 using std::nothrow;
+
+namespace AK {
+
+// Use the element type while we still know it. In particular, trivially
+// copyable records may contain pointers, and user data may fill a whole
+// record. Neither belongs in a heap for individually allocated objects.
+template<typename T>
+inline constexpr HeapPartition ArrayHeapPartition = [] {
+    using U = RemoveCV<T>;
+    if constexpr (!IsSame<T, U>)
+        return ArrayHeapPartition<U>;
+    if constexpr (IsArithmetic<U> || IsEnum<U>)
+        return HeapPartition::Buffer;
+    if constexpr (IsSpecializationOf<U, Function> || (IsPointer<U> && IsFunction<RemovePointer<U>>))
+        return HeapPartition::Callable;
+    if constexpr (IsPointer<U> || IsSpecializationOf<U, RefPtr> || IsSpecializationOf<U, NonnullRefPtr>
+        || IsSpecializationOf<U, OwnPtr> || IsSpecializationOf<U, NonnullOwnPtr> || IsSpecializationOf<U, WeakPtr>
+        || IsSpecializationOf<U, ValueComparingRefPtr> || IsSpecializationOf<U, ValueComparingNonnullRefPtr>)
+        return HeapPartition::PointerArray;
+    return HeapPartition::Container;
+}();
+
+template<typename T, size_t N>
+inline constexpr HeapPartition ArrayHeapPartition<Array<T, N>> = ArrayHeapPartition<T>;
+
+}
+
+template<typename T>
+[[nodiscard]] inline T* kmalloc_array(size_t count)
+{
+    AK::Checked<size_t> bytes = count;
+    bytes *= sizeof(T);
+    if (bytes.has_overflow())
+        return nullptr;
+    constexpr auto partition = AK::ArrayHeapPartition<T>;
+    if constexpr (alignof(T) > alignof(max_align_t))
+        return static_cast<T*>(kmalloc_aligned(partition, bytes.value(), alignof(T)));
+    return static_cast<T*>(kmalloc(partition, bytes.value()));
+}
 
 inline void* kmalloc_array(AK::Checked<size_t> a, AK::Checked<size_t> b)
 {
