@@ -40,8 +40,6 @@ use super::event_target::EventTargetRef;
 use super::node::heap_region_base;
 use super::node_class::NodeClassId;
 use super::node_ref::NodeRef;
-use super::strings::BorrowedString;
-use super::strings::units_equal_ascii;
 use super::trace::member_cell_address;
 use crate::stage::MainThread;
 
@@ -314,37 +312,39 @@ impl UncompiledEventHandler {
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#window-reflecting-body-element-event-handler-set
-fn is_window_reflecting_body_element_event_handler(name: &BorrowedString) -> bool {
-    is_one_of(name, &["blur", "error", "focus", "load", "resize", "scroll"])
-}
-
-/// https://html.spec.whatwg.org/multipage/webappapis.html#windoweventhandlers
-fn is_window_event_handler(name: &BorrowedString) -> bool {
-    is_one_of(
+fn is_window_reflecting_body_element_event_handler(name: usize) -> bool {
+    matches!(
         name,
-        &[
-            "afterprint",
-            "beforeprint",
-            "beforeunload",
-            "hashchange",
-            "languagechange",
-            "message",
-            "messageerror",
-            "offline",
-            "online",
-            "pagehide",
-            "pageshow",
-            "popstate",
-            "rejectionhandled",
-            "storage",
-            "unhandledrejection",
-            "unload",
-        ],
+        fly_string_raw!("blur")
+            | fly_string_raw!("error")
+            | fly_string_raw!("focus")
+            | fly_string_raw!("load")
+            | fly_string_raw!("resize")
+            | fly_string_raw!("scroll")
     )
 }
 
-pub(super) fn is_one_of(string: &BorrowedString, strings: &[&str]) -> bool {
-    strings.iter().any(|ascii| units_equal_ascii(string.units(), ascii))
+/// https://html.spec.whatwg.org/multipage/webappapis.html#windoweventhandlers
+fn is_window_event_handler(name: usize) -> bool {
+    matches!(
+        name,
+        fly_string_raw!("afterprint")
+            | fly_string_raw!("beforeprint")
+            | fly_string_raw!("beforeunload")
+            | fly_string_raw!("hashchange")
+            | fly_string_raw!("languagechange")
+            | fly_string_raw!("message")
+            | fly_string_raw!("messageerror")
+            | fly_string_raw!("offline")
+            | fly_string_raw!("online")
+            | fly_string_raw!("pagehide")
+            | fly_string_raw!("pageshow")
+            | fly_string_raw!("popstate")
+            | fly_string_raw!("rejectionhandled")
+            | fly_string_raw!("storage")
+            | fly_string_raw!("unhandledrejection")
+            | fly_string_raw!("unload")
+    )
 }
 
 fn is_body_or_frameset_element(node: NodeRef) -> bool {
@@ -370,9 +370,7 @@ fn determine_target_of_event_handler(
 
     // 2. If name is not the name of an attribute member of the WindowEventHandlers interface mixin and the
     //    Window-reflecting body element event handler set does not contain name, then return eventTarget.
-    // SAFETY: The caller holds a reference to the name for the call.
-    let name = unsafe { BorrowedString::from_raw(name) };
-    if !is_window_event_handler(&name) && !is_window_reflecting_body_element_event_handler(&name) {
+    if !is_window_event_handler(name) && !is_window_reflecting_body_element_event_handler(name) {
         return Some(event_target);
     }
 
@@ -416,9 +414,7 @@ fn event_handler_owner(
             let element = object.as_node().expect("the owner of an HTMLElement is a node");
             // NB: The event handlers of the Window-reflecting body element event handler set on a body or frameset
             //     element, the one that document.body returns, are those of the window of its node document.
-            // SAFETY: The caller holds a reference to the name for the call.
-            let name = unsafe { BorrowedString::from_raw(name) };
-            if !is_body_or_frameset_element(element) || !is_window_reflecting_body_element_event_handler(&name) {
+            if !is_body_or_frameset_element(element) || !is_window_reflecting_body_element_event_handler(name) {
                 return Some(object);
             }
             element

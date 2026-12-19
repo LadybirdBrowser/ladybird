@@ -16,6 +16,7 @@ use super::timing::{self, AnimationEffectPhase, AnimationPlayState};
 use crate::css::property_metadata::property_id;
 use crate::dom::event_listeners::has_event_listener_of_type_in;
 use crate::dom::node_ref::NodeRef;
+use ak::fly_string_raw;
 use std::cell::OnceCell;
 use std::ffi::c_void;
 use std::ptr::NonNull;
@@ -320,10 +321,14 @@ fn css_animation_events_are_heard(
         // SAFETY: The animation keeps its animation element alive.
         let animation_element =
             unsafe { NodeRef::from_cell_unchecked(super::ffi::smil_animation_element(animation).cast()) };
-        let types: &[&str] = if only_iteration_events {
-            &["repeatEvent"]
+        let types: &[usize] = if only_iteration_events {
+            &[fly_string_raw!("repeatEvent")]
         } else {
-            &["beginEvent", "endEvent", "repeatEvent"]
+            &[
+                fly_string_raw!("beginEvent"),
+                fly_string_raw!("endEvent"),
+                fly_string_raw!("repeatEvent"),
+            ]
         };
         return has_event_listener_of_type_in(animation_element.into(), types);
     }
@@ -334,15 +339,18 @@ fn css_animation_events_are_heard(
     }
 
     let target = target.expect("an effect whose events are heard has a target");
-    let types: &[&str] = if only_iteration_events {
-        &["animationiteration", "webkitAnimationIteration"]
+    let types: &[usize] = if only_iteration_events {
+        &[
+            fly_string_raw!("animationiteration"),
+            fly_string_raw!("webkitAnimationIteration"),
+        ]
     } else {
         &[
-            "animationcancel",
-            "animationiteration",
-            "animationstart",
-            "webkitAnimationIteration",
-            "webkitAnimationStart",
+            fly_string_raw!("animationcancel"),
+            fly_string_raw!("animationiteration"),
+            fly_string_raw!("animationstart"),
+            fly_string_raw!("webkitAnimationIteration"),
+            fly_string_raw!("webkitAnimationStart"),
         ]
     };
     // SAFETY: The effect keeps its target alive.
@@ -350,7 +358,7 @@ fn css_animation_events_are_heard(
 }
 
 /// Whether a listener on `target`, the nodes its events bubble to or its window hears an event of one of `types`.
-fn event_is_heard_at(target: NodeRef, types: &[&str]) -> bool {
+fn event_is_heard_at(target: NodeRef, types: &[usize]) -> bool {
     let mut node = Some(target);
     while let Some(current) = node {
         if has_event_listener_of_type_in(current.into(), types) {
