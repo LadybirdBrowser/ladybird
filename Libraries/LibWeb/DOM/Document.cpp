@@ -3754,14 +3754,17 @@ void RustFFI::web_dom_document_schedule_html_parser_end_check(Node* document)
     as<Document>(*document).schedule_html_parser_end_check();
 }
 
-void* RustFFI::web_dom_document_delay_the_load_event(Node* document)
+void RustFFI::web_dom_document_did_change_number_of_things_delaying_the_load_event(Node* node, size_t number)
 {
-    return new DocumentLoadEventDelayer(as<Document>(*document));
+    auto& document = as<Document>(*node);
+    set_rendering_pending(document, RenderingPendingReason::LoadEventDelayers, number);
+    document.page().client().page_did_update_resource_count(number);
 }
 
-void RustFFI::web_dom_document_stop_delaying_the_load_event(void* delayer)
+void RustFFI::web_dom_document_report_navigable_state_to_remote_container(Node* document)
 {
-    delete static_cast<DocumentLoadEventDelayer*>(delayer);
+    if (auto navigable = document->navigable())
+        navigable->report_state_to_remote_container();
 }
 
 DocumentType const* Document::doctype() const
@@ -4596,12 +4599,6 @@ Page const& Document::page() const
     return m_page;
 }
 
-// https://html.spec.whatwg.org/multipage/document-lifecycle.html#completely-loaded
-bool Document::is_completely_loaded() const
-{
-    return m_completely_loaded_time.has_value();
-}
-
 // https://w3c.github.io/navigation-timing/#queue-the-navigation-timing-entry
 void Document::queue_navigation_timing_entry()
 {
@@ -4627,8 +4624,8 @@ void Document::completely_finish_loading()
     //         loading before they are activated. The timestamp must still be recorded so
     //         that activate_history_entry can detect this and re-trigger the container
     //         notification steps.
-    if (!m_completely_loaded_time.has_value()) {
-        m_completely_loaded_time = AK::UnixDateTime::now();
+    if (!is_completely_loaded()) {
+        set_lifecycle_flag(RustFFI::DocumentLifecycleFlag::IsCompletelyLoaded);
 
         // NB: The requests of this document no longer use the cache mode of its navigation, and neither do the
         //     navigations of its child navigables, which a process that hosts one reads from its container's state.
@@ -5210,29 +5207,6 @@ void Document::unregister_document_observer(Badge<DocumentObserver>, DocumentObs
     VERIFY(was_removed);
 }
 
-void Document::increment_number_of_things_delaying_the_load_event(Badge<DocumentLoadEventDelayer>)
-{
-    ++m_number_of_things_delaying_the_load_event;
-    set_rendering_pending(*this, RenderingPendingReason::LoadEventDelayers, m_number_of_things_delaying_the_load_event);
-    page().client().page_did_update_resource_count(m_number_of_things_delaying_the_load_event);
-
-    // A newly added load-event delayer can make this document's container wait again, including when that container
-    // lives in another process. Publish the new state immediately, and wake any same-process ancestor parser checks.
-    if (auto navigable = this->navigable())
-        navigable->report_state_to_remote_container();
-    schedule_html_parser_end_check();
-}
-
-void Document::decrement_number_of_things_delaying_the_load_event(Badge<DocumentLoadEventDelayer>)
-{
-    VERIFY(m_number_of_things_delaying_the_load_event);
-    --m_number_of_things_delaying_the_load_event;
-    set_rendering_pending(*this, RenderingPendingReason::LoadEventDelayers, m_number_of_things_delaying_the_load_event);
-    page().client().page_did_update_resource_count(m_number_of_things_delaying_the_load_event);
-
-    schedule_html_parser_end_check();
-}
-
 void Document::increment_number_of_pending_style_sheet_requests(Badge<DocumentLoadEventDelayer>)
 {
     ++m_number_of_pending_style_sheet_requests;
@@ -5258,8 +5232,8 @@ void Document::schedule_html_parser_end_check()
         parser->schedule_resume_check();
 
     // NB: Whatever unblocked this document's load event may also have been the last thing delaying the load event of
-    //     an ancestor document, since NavigableContainer::currently_delays_the_load_event() considers everything that
-    //     delays the load event of a container's active document. Wake ancestor parser end states so they notice.
+    //     an ancestor document, since a container delays it while anything delays the load event of its active
+    //     document. Wake ancestor parser end states so they notice.
     //     This implements the re-evaluation implied by "the end" step 8, which spins the event loop until there is
     //     nothing that delays the load event in the ancestor's document. Repeated wake-ups within one event loop
     //     turn coalesce into a single deferred progress check in Rust/src/html/the_end.rs.
@@ -5330,20 +5304,7 @@ void Document::did_change_whether_it_delays_its_container()
 
 bool Document::anything_is_delaying_the_load_event() const
 {
-    if (m_number_of_things_delaying_the_load_event > 0)
-        return true;
-
-    // NB: The containers of a remote navigable's descendants live in its process.
-    for (auto container : HTML::NavigableContainer::all_instances()) {
-        if (&container->document() != this || !container->is_connected() || !container->content_navigable())
-            continue;
-        if (container->currently_delays_the_load_event())
-            return true;
-    }
-
-    // FIXME: Track down anything else that is supposed to delay the load event.
-
-    return false;
+    return RustFFI::rust_dom_document_anything_is_delaying_the_load_event(this);
 }
 
 void Document::set_page_showing(bool page_showing)
@@ -5776,7 +5737,7 @@ void Document::destroy()
     HTML::Parser::rust_html_the_end_cancel(*this);
 
     // AD-HOC: Mark this document as destroyed so we can remove tasks from the queue that will never be able to run.
-    m_has_been_destroyed = true;
+    set_lifecycle_flag(RustFFI::DocumentLifecycleFlag::HasBeenDestroyed);
     rendering_pending_document_changed(*this);
     rendering_pending_document_changed(*this);
     if (m_resize_observers)
@@ -7047,7 +7008,7 @@ void Document::shared_declarative_refresh_steps(Utf16View input, GC::Ptr<HTML::H
 
     // AD-HOC: A destroyed document never refreshes. A script that holds on to it can still insert a meta element into
     //         it, and nothing would stop a timer started now until the document is collected.
-    if (m_has_been_destroyed)
+    if (has_been_destroyed())
         return;
 
     // NB: Steps 2 to 11.1, up to the parsing of urlString, run in Rust/src/html/microsyntaxes.rs.
@@ -7124,7 +7085,7 @@ void Document::shared_declarative_refresh_steps(Utf16View input, GC::Ptr<HTML::H
     // NOTE: This is only done if completely loaded time has a value because shared_declarative_refresh_steps is called
     // by HTMLMetaElement::inserted and if the document hasn't finished loading when the meta element was inserted,
     // then the document completely finishing loading will _always_ come after inserting the meta element.
-    if (meta_element && m_completely_loaded_time.has_value()) {
+    if (meta_element && is_completely_loaded()) {
         m_active_refresh_timer->start();
     }
 }

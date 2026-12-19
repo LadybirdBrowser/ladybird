@@ -58,11 +58,6 @@ void web_html_iframe_element_stop_intersection_observing(Node* iframe)
     iframe->document().stop_intersection_observing_a_lazy_loading_element(as<Element>(*iframe));
 }
 
-bool web_html_iframe_element_document_delays_the_load_event(Node* document)
-{
-    return as<Document>(*document).anything_is_delaying_the_load_event();
-}
-
 bool web_html_iframe_element_cross_origin_isolated_capability(Node* iframe)
 {
     return HTML::relevant_settings_object(*iframe).cross_origin_isolated_capability() == HTML::CanUseCrossOriginIsolatedAPIs::Yes;

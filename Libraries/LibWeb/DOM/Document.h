@@ -917,8 +917,6 @@ public:
     GC::Ref<HTML::History> history() const;
 
     bool anything_is_delaying_the_load_event() const;
-    void increment_number_of_things_delaying_the_load_event(Badge<DocumentLoadEventDelayer>);
-    void decrement_number_of_things_delaying_the_load_event(Badge<DocumentLoadEventDelayer>);
 
     // The state of "the end", which Rust/src/html/the_end.rs keeps.
     void schedule_html_parser_end_check();
@@ -1109,7 +1107,8 @@ public:
     WebIDL::ExceptionOr<void> set_domain(Utf16View);
 
     // https://html.spec.whatwg.org/multipage/document-lifecycle.html#completely-loaded
-    bool is_completely_loaded() const;
+    // https://html.spec.whatwg.org/multipage/document-lifecycle.html#completely-loaded
+    bool is_completely_loaded() const { return has_lifecycle_flag(RustFFI::DocumentLifecycleFlag::IsCompletelyLoaded); }
 
     // https://html.spec.whatwg.org/multipage/origin.html#active-sandboxing-flag-set
     HTML::SandboxingFlagSet active_sandboxing_flag_set() const;
@@ -1131,7 +1130,7 @@ public:
     GC::RootVector<GC::Ref<HTML::Navigable>> inclusive_ancestor_navigables();
     Vector<GC::Root<HTML::Navigable>> document_tree_child_navigables();
 
-    [[nodiscard]] bool has_been_destroyed() const { return m_has_been_destroyed; }
+    [[nodiscard]] bool has_been_destroyed() const { return has_lifecycle_flag(RustFFI::DocumentLifecycleFlag::HasBeenDestroyed); }
 
     // https://html.spec.whatwg.org/multipage/document-lifecycle.html#destroy-a-document
     void destroy();
@@ -1824,6 +1823,9 @@ private:
     bool has_open_flag(u8 flag) const { return m_document_core.open_flags & flag; }
     void set_open_flag(u8 flag, bool value) { m_document_core.open_flags = static_cast<u8>(value ? (m_document_core.open_flags | flag) : (m_document_core.open_flags & ~flag)); }
 
+    bool has_lifecycle_flag(RustFFI::DocumentLifecycleFlag flag) const { return m_document_core.lifecycle_flags & to_underlying(flag); }
+    void set_lifecycle_flag(RustFFI::DocumentLifecycleFlag flag) { m_document_core.lifecycle_flags |= to_underlying(flag); }
+
     bool has_loading_flag(RustFFI::DocumentLoadingFlag flag) const { return m_document_core.loading_flags & to_underlying(flag); }
     void set_loading_flag(RustFFI::DocumentLoadingFlag flag, bool value)
     {
@@ -1903,7 +1905,6 @@ private:
     };
     Vector<PendingMarqueeFrame> m_pending_marquee_frames;
 
-    bool m_has_been_destroyed { false };
     bool m_observers_consider_document_fully_active { false };
 
     HTML::ScriptRegistry m_script_registry;
@@ -1983,8 +1984,6 @@ private:
     size_t m_number_of_pending_style_sheet_requests { 0 };
 
     GC::Ptr<HTML::History> m_history;
-
-    size_t m_number_of_things_delaying_the_load_event { 0 };
 
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#concept-document-salvageable
     bool m_salvageable { true };
@@ -2077,8 +2076,6 @@ private:
     // https://drafts.csswg.org/css-highlight-api-1/#highlight-registry
     GC::Ptr<CSS::HighlightRegistry> m_highlight_registry;
 
-    // https://html.spec.whatwg.org/multipage/document-lifecycle.html#completely-loaded-time
-    Optional<AK::UnixDateTime> m_completely_loaded_time;
     bool m_completely_loaded_deferred { false };
 
     // https://html.spec.whatwg.org/multipage/dom.html#concept-document-navigation-id

@@ -581,6 +581,15 @@ pub enum DocumentLoadingFlag {
     XmlParserActive = 1 << 7,
 }
 
+#[repr(u8)]
+#[derive(Clone, Copy)]
+pub enum DocumentLifecycleFlag {
+    /// https://html.spec.whatwg.org/multipage/document-lifecycle.html#completely-loaded
+    IsCompletelyLoaded = 1 << 0,
+    /// https://html.spec.whatwg.org/multipage/document-lifecycle.html#destroy-a-document
+    HasBeenDestroyed = 1 << 1,
+}
+
 /// https://html.spec.whatwg.org/multipage/dom.html#documentreadystate
 /// NB: Laid out as C++'s HTML::DocumentReadyState.
 #[repr(u8)]
@@ -687,6 +696,8 @@ pub struct DocumentCore {
     /// The visibility state of the document, a DOCUMENT_VISIBILITY_STATE_* value.
     /// https://html.spec.whatwg.org/multipage/interaction.html#visibility-state
     visibility_state: Cell<u8>,
+    /// The DocumentLifecycleFlag bits.
+    lifecycle_flags: Cell<u8>,
     /// https://html.spec.whatwg.org/multipage/semantics.html#pragma-set-default-language
     pragma_set_default_language: OptionalStringField,
     /// The language the Content-Language header of the response the document was created from gave, which C++ sets as
@@ -701,6 +712,8 @@ pub struct DocumentCore {
     /// The Picture-in-Picture element of the document, which C++ sets.
     /// https://w3c.github.io/picture-in-picture/#picture-in-picture-element
     picture_in_picture_element: ElementMember,
+    /// See document_load_event_delayer.rs.
+    number_of_things_delaying_the_load_event: Cell<u32>,
     /// The potentially named elements of the document, in tree order, see html/named_properties.rs.
     potentially_named_elements: NodeListField,
 }
@@ -714,8 +727,8 @@ const _: () = assert!(
     core::mem::offset_of!(DocumentCore, registered_observer_appends) == 12
         && core::mem::offset_of!(DocumentCore, live_ranges) == 16
 );
-// NB: The unload counter, the depth of document.write() calls, the open flags and the visibility state take what was
-//     padding.
+// NB: The unload counter, the depth of document.write() calls, the open flags, the visibility state, the lifecycle flags
+//     and the number of things delaying the load event take what was padding.
 const _: () = assert!(size_of::<DocumentCore>() == 280);
 
 impl DocumentCore {
@@ -771,12 +784,14 @@ impl DocumentCore {
             document_write_depth: Cell::new(0),
             open_flags: Cell::new(0),
             visibility_state: Cell::new(DOCUMENT_VISIBILITY_STATE_HIDDEN),
+            lifecycle_flags: Cell::new(0),
             pragma_set_default_language: OptionalStringField::none(),
             http_content_language: OptionalStringField::none(),
             style_sheet_set_generation: Cell::new(0),
             style_environment_version: Cell::new(0),
             style_scope: StyleScopeField::new(),
             picture_in_picture_element: ElementMember::new(None),
+            number_of_things_delaying_the_load_event: Cell::new(0),
             potentially_named_elements: NodeListField::new(),
         }
     }
@@ -976,6 +991,16 @@ impl DocumentCore {
     #[inline(always)]
     pub(crate) fn is_hidden(&self) -> bool {
         self.visibility_state.get() == DOCUMENT_VISIBILITY_STATE_HIDDEN
+    }
+
+    #[inline(always)]
+    pub(crate) fn has_lifecycle_flag(&self, flag: DocumentLifecycleFlag) -> bool {
+        self.lifecycle_flags.get() & flag as u8 != 0
+    }
+
+    #[inline(always)]
+    pub(crate) fn number_of_things_delaying_the_load_event(&self) -> &Cell<u32> {
+        &self.number_of_things_delaying_the_load_event
     }
 
     /// Whether the DOCUMENT_OPEN_* flag `flag` is set.

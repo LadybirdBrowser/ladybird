@@ -26,6 +26,7 @@ use super::navigable_container::{
 };
 use super::presentational_hints::{attribute, attribute_in_no_namespace, has_attribute};
 use crate::dom::dispatch::{LOAD, fire_an_event};
+use crate::dom::document_load_event_delayer::anything_is_delaying_the_load_event;
 use crate::dom::element::as_element;
 use crate::dom::element_objects::{PayloadClass, RustPayload, payload_class};
 use crate::dom::hooks::{self, IsSubtreeRoot};
@@ -42,7 +43,6 @@ crate::stage::main_thread_ffi_entries!(without_host);
 unsafe extern "C" {
     fn web_html_iframe_element_start_intersection_observing(iframe: RawNodeRef);
     fn web_html_iframe_element_stop_intersection_observing(iframe: RawNodeRef);
-    fn web_html_iframe_element_document_delays_the_load_event(document: RawNodeRef) -> bool;
     fn web_html_iframe_element_cross_origin_isolated_capability(iframe: RawNodeRef) -> bool;
     /// Marks resource timing for `iframe`, from `start_time` until now, given `url`, a URL::FFI::RustUrl.
     fn web_html_iframe_element_mark_resource_timing(iframe: RawNodeRef, start_time: f64, url: *const c_void);
@@ -437,10 +437,7 @@ pub(super) fn run_iframe_load_event_steps(main_thread: &mut MainThread<'_>, ifra
     //         descendant is reopened, so check again when the task runs and try again after the child unblocks.
     // NB: The steps for a navigable hosted by another process run once its replicated state says its document is
     //     completely loaded, which is after anything delaying that document's load event.
-    // SAFETY: The document is live.
-    if child_document
-        .is_some_and(|document| unsafe { web_html_iframe_element_document_delays_the_load_event(document) })
-    {
+    if child_document.is_some_and(anything_is_delaying_the_load_event) {
         queue_an_element_task(
             main_thread,
             iframe,

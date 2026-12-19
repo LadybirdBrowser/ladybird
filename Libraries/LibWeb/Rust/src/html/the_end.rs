@@ -25,6 +25,7 @@ use libgc_api::Visitor;
 
 use crate::dom::dispatch;
 use crate::dom::dispatch::EVENT_INIT_BUBBLES;
+use crate::dom::document_load_event_delayer::{DocumentLoadEventDelayer, anything_is_delaying_the_load_event};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::DocumentLoadingFlag;
@@ -33,7 +34,6 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::html::parser::HtmlParser;
 use crate::html::script;
-use crate::html::script::DocumentLoadEventDelayer;
 use crate::stage::MainThread;
 
 /// The phases of the steps that spin the event loop.
@@ -58,7 +58,6 @@ enum Phase {
 #[derive(Clone, Copy)]
 enum Query {
     IsFullyActive,
-    AnythingIsDelayingTheLoadEvent,
     ForceLoadAtTop,
     HasPendingTextDirectives,
     PendingTextDirectiveScrollAllowed,
@@ -500,7 +499,7 @@ impl EndState {
 
                 if self.phase.get() == Phase::WaitingForLoadEventDelay {
                     // 8. Spin the event loop until there is nothing that delays the load event in the Document.
-                    if query(document, Query::AnythingIsDelayingTheLoadEvent) {
+                    if anything_is_delaying_the_load_event(node_of(document)) {
                         return;
                     }
                 }
@@ -638,7 +637,7 @@ impl EndState {
         if query(document, Query::IsFullyActive) {
             run(document, Operation::UpdateLayoutIfContainerIsRendered);
         }
-        if query(document, Query::IsFullyActive) && query(document, Query::AnythingIsDelayingTheLoadEvent) {
+        if query(document, Query::IsFullyActive) && anything_is_delaying_the_load_event(node_of(document)) {
             self.phase.set(Phase::WaitingForLoadEventDelay);
             self.schedule_progress_check(document);
             return;

@@ -338,12 +338,6 @@ void NavigableContainer::content_navigable_completely_finished_loading()
     DOM::RustFFI::rust_html_navigable_container_content_navigable_completely_finished_loading(this);
 }
 
-// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#potentially-delays-the-load-event
-bool NavigableContainer::currently_delays_the_load_event() const
-{
-    return DOM::RustFFI::rust_html_navigable_container_currently_delays_the_load_event(this);
-}
-
 // Clips rect to the document's viewport and to every clipping containing block above layout_node.
 static CSSPixelRect visible_part_in_document_viewport(Layout::Node const& layout_node, CSSPixelRect rect)
 {
@@ -633,13 +627,6 @@ void web_html_navigable_container_perform_url_and_history_update_steps(Node* con
     // NB: A newly inserted element's content navigable was created in this process.
     auto& content_navigable = as<HTML::LocalNavigable>(*as<HTML::NavigableContainer>(*container).content_navigable());
     perform_url_and_history_update_steps(*content_navigable.active_document(), url, {}, HTML::HistoryHandlingBehavior::Replace, SameDocumentNavigationKind::URLAndHistoryUpdateOfCreation);
-}
-
-bool web_html_navigable_container_active_document_is_still_loading(Node* container)
-{
-    // NB: A newly inserted element's content navigable was created in this process.
-    auto active_document = as<HTML::LocalNavigable>(*as<HTML::NavigableContainer>(*container).content_navigable()).active_document();
-    return active_document && !active_document->is_completely_loaded();
 }
 
 void web_html_navigable_container_navigate(Node* node, IFrameOrFrameNavigation const* navigation)
