@@ -37,6 +37,7 @@ use super::arguments;
 use crate::CompileFailure;
 use crate::builder::Handling;
 use crate::builder::handling;
+use crate::bytecode::ACCUMULATOR_REGISTER;
 use crate::bytecode::Instruction;
 use crate::bytecode::OpCode;
 use crate::bytecode::Operand;
@@ -1565,6 +1566,12 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         Ok(Some(Flow::Continue))
     }
 
+    /// Whether an accessor call of snapshot executable `index` may be inlined, with a closure check if `checks_closure`.
+    pub(super) fn may_inline_accessor_call(&self, index: u32, checks_closure: bool) -> bool {
+        self.inlinable_callee(index, InlinedCallKind::Call, checks_closure, checks_closure, &[])
+            .is_some()
+    }
+
     /// Inlines the call of the getter whose executable is snapshot executable
     /// `index` with `this` as its `this`, into `dst`, for a `GetById` that
     /// checked that it calls that getter, or with `getter`, the function it
@@ -1587,28 +1594,30 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
     /// Inlines the call of the setter whose executable is snapshot executable
     /// `index` with `this` as its `this` and `value` as its argument, for a
     /// `PutById` that checked that it calls that setter, or with `setter`
-    /// like `try_inline_getter_call()`. The setter's result goes into `dst`,
-    /// which nothing reads. Returns `None`, having built nothing that
-    /// matters, if it does not.
+    /// like `try_inline_getter_call()`. Returns `None`, having built nothing
+    /// that matters, if it does not.
     pub(super) fn try_inline_setter_call(
         &mut self,
         index: u32,
         setter: Option<NodeId>,
-        this: Operand,
+        this: InlineValue,
         value: Operand,
-        dst: Operand,
     ) -> Result<Option<Flow>, CompileFailure> {
-        self.inline_call(InlinedCallSite {
+        let accumulator = self.frame.slots[ACCUMULATOR_REGISTER as usize];
+        let flow = self.inline_call(InlinedCallSite {
             closure: setter,
             check_closure: setter.is_some(),
             ..InlinedCallSite::new(
                 index,
-                InlineValue::Operand(this),
+                this,
                 ZoneVec::from_slice_in(&[InlineValue::Operand(value)], self.work),
                 1,
-                dst,
+                Operand::from_raw(ACCUMULATOR_REGISTER),
             )
-        })
+        })?;
+        // NB: Nothing reads a setter's result.
+        self.frame.slots[ACCUMULATOR_REGISTER as usize] = accumulator;
+        Ok(flow)
     }
 
     /// Inlines the call of the initializer of the field at `index` of the

@@ -16,6 +16,9 @@ pub use instruction::*;
 /// exception, this value, return value and saved lexical environment.
 pub const RESERVED_REGISTER_COUNT: u32 = 5;
 
+/// The reserved register that only resumed generators read.
+pub const ACCUMULATOR_REGISTER: u32 = 0;
+
 /// The reserved register holding the exception a handler receives.
 pub const EXCEPTION_REGISTER: u32 = 1;
 

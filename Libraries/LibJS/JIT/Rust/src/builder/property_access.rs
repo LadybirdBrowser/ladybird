@@ -466,8 +466,8 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
 
     /// The entries of the instruction's property cache if they all call the
     /// `part` of the same accessor property with functions of the same
-    /// executable (see `try_inline_getter()`), with the index of that
-    /// executable in the snapshot.
+    /// executable (see `try_inline_getter()`), whose call may be inlined,
+    /// with the index of that executable in the snapshot.
     fn accessor_call_entries(&self, cache: u32, part: AccessorPart) -> Option<(&'a [CacheEntry], u32)> {
         let entries = self.cache_entries(cache)?;
         let first = entries[0];
@@ -476,7 +476,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             Some(self.snapshot.executables.get(index as usize)?.cell)
         };
         let location = first.accessor_location(part)?;
-        let index = first.accessor_function?.inline_executable?;
+        let index = self.inlinable_accessor(entries)?;
         let executable = executable_of(&first)?;
         let same_executable = entries.iter().all(|entry| {
             entry.calls_accessor(part)
@@ -488,6 +488,20 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             return None;
         }
         Some((entries, index))
+    }
+
+    /// The snapshot index of the executable of the accessor function `entries` call, if the call may be inlined.
+    fn inlinable_accessor(&self, entries: &[CacheEntry]) -> Option<u32> {
+        let index = entries[0].accessor_function?.inline_executable?;
+        let checks_closure = !self.calls_known_accessor(entries);
+        self.may_inline_accessor_call(index, checks_closure).then_some(index)
+    }
+
+    /// Whether `entries` all call one accessor function, which code may check for.
+    fn calls_known_accessor(&self, entries: &[CacheEntry]) -> bool {
+        let function_of = |entry: &CacheEntry| entry.accessor_function.map(|accessor| accessor.function);
+        let function = function_of(&entries[0]);
+        self.may_speculate(ExitKind::UnexpectedValue) && entries.iter().all(|entry| function_of(entry) == function)
     }
 
     /// The entries of the instruction's property cache if they all call the
@@ -670,12 +684,18 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         entries: &[CacheEntry],
         part: AccessorPart,
     ) -> Result<(NodeId, Option<NodeId>), CompileFailure> {
-        let first = entries[0];
         let object = self.read(base)?;
         let object = self.check_object(object);
         let work = self.work;
         let shapes = ZoneVec::from_iter_in(entries.iter().map(|entry| self.shape_guard(entry)), work);
         let object = self.check_shapes(object, &shapes);
+        let function = self.check_accessor(object, entries, part);
+        Ok((object, function))
+    }
+
+    /// The checks of `check_accessor_call()` after those of the shape of `object`.
+    fn check_accessor(&mut self, object: NodeId, entries: &[CacheEntry], part: AccessorPart) -> Option<NodeId> {
+        let first = entries[0];
         let (Action::Get { holder, offset } | Action::Set { holder, offset }) = first.action else {
             unreachable!("accessor calls get or set");
         };
@@ -706,27 +726,21 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             Holder::Receiver => object,
         };
         let address = self.cell_address(holder);
-        let function = first.accessor_function.expect("the entries call a function").function;
-        let one_function = entries.iter().all(|entry| {
-            entry
-                .accessor_function
-                .is_some_and(|accessor| accessor.function == function)
-        });
-        if one_function && self.may_speculate(ExitKind::UnexpectedValue) {
+        if self.calls_known_accessor(entries) {
+            let function = first.accessor_function.expect("the entries call a function").function;
             self.embed(function);
             self.emit_checked(
                 Op::CheckAccessorFunction { offset, part, function },
                 &[holder, address],
                 None,
             );
-            return Ok((object, None));
+            return None;
         }
-        let function = self.emit_checked(
+        Some(self.emit_checked(
             Op::LoadAccessorFunction { offset, part },
             &[holder, address],
             Some(Repr::Tagged),
-        );
-        Ok((object, Some(function)))
+        ))
     }
 
     /// Builds `dst = base.property` for a property that holds an accessor,
@@ -751,17 +765,22 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         self.try_inline_getter_call(index, getter, InlineValue::Node(object), dst)
     }
 
-    /// Builds `dst = base.property` for a polymorphic cache whose entries are
-    /// inlinable getters (with different executables or holders) or a mix of
-    /// inlinable getters and data/missing properties, switching on the
-    /// receiver's shape.
-    pub(super) fn try_inline_polymorphic_getter(
+    /// Builds `dst = base.property`, or `base.property = src` if there is a
+    /// `src`, for a polymorphic cache whose entries are inlinable accessors
+    /// (with different executables or holders) or a mix of inlinable accessors
+    /// and data/missing properties, switching on the receiver's shape.
+    pub(super) fn try_inline_polymorphic_accessor(
         &mut self,
         instruction: &Instruction,
         dst: Operand,
         base: Operand,
+        src: Option<Operand>,
         cache: u32,
     ) -> Result<Option<Flow>, CompileFailure> {
+        let part = match src {
+            None => AccessorPart::Getter,
+            Some(_) => AccessorPart::Setter,
+        };
         let Some(entries) = self.cache_entries(cache) else {
             return Ok(None);
         };
@@ -771,28 +790,29 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let Some(dst_slot) = self.function.layout.tracked_index(dst) else {
             return Ok(None);
         };
-        if self.graph.legacy_arguments.contains(&dst.raw()) || self.holds_virtual_arguments(base) {
+        if self.graph.legacy_arguments.contains(&dst.raw())
+            || self.holds_virtual_arguments(base)
+            || src.is_some_and(|src| self.holds_virtual_arguments(src))
+        {
             return Ok(None);
         }
         let gates = [ExitKind::NotObject, ExitKind::BadShape, ExitKind::BadCallTarget];
         if !gates.into_iter().all(|kind| self.may_speculate(kind)) {
             return Ok(None);
         }
-        let mut has_inlinable_getter = false;
+        let mut has_inlinable_accessor = false;
         for entry in entries {
-            if entry.calls_accessor(AccessorPart::Getter) {
-                if let Some(index) = entry.accessor_function.and_then(|function| function.inline_executable)
+            if entry.calls_accessor(part) {
+                if let Some(index) = self.inlinable_accessor(core::slice::from_ref(entry))
                     && self.may_inline_callee_case(index)
                 {
-                    has_inlinable_getter = true;
+                    has_inlinable_accessor = true;
                 }
-            } else if !(matches!(entry.action, Action::Get { .. } | Action::GetMissing { .. })
-                && entry.is_data_access())
-            {
+            } else if !entry.is_data_access() {
                 return Ok(None);
             }
         }
-        if !has_inlinable_getter {
+        if !has_inlinable_accessor {
             return Ok(None);
         }
 
@@ -831,64 +851,15 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             self.frame.clone_from(&frame);
             self.function.eager_frame_state = None;
             let refined = self.refine(BranchCondition::Shape(shape), true, &[object, address]);
-            let flow = if entry.calls_accessor(AccessorPart::Getter) {
-                let Action::Get { holder, offset } = entry.action else {
-                    unreachable!("getter entry must be a Get action");
-                };
-                let holder = match holder {
-                    Holder::Prototype {
-                        prototype,
-                        validity,
-                        valid,
-                    } => {
-                        self.check_prototype_chain(validity, valid);
-                        self.embed(prototype);
-                        let prototype = self.boxed_object(prototype);
-                        self.constant(prototype)
-                    }
-                    Holder::Receiver => refined,
-                };
-                let holder_address = self.cell_address(holder);
-                let accessor = entry.accessor_function.expect("getter entry has accessor function");
-                let getter = if self.may_speculate(ExitKind::UnexpectedValue) {
-                    self.embed(accessor.function);
-                    self.emit_checked(
-                        Op::CheckAccessorFunction {
-                            offset,
-                            part: AccessorPart::Getter,
-                            function: accessor.function,
-                        },
-                        &[holder, holder_address],
-                        None,
-                    );
-                    None
-                } else {
-                    Some(self.emit_checked(
-                        Op::LoadAccessorFunction {
-                            offset,
-                            part: AccessorPart::Getter,
-                        },
-                        &[holder, holder_address],
-                        Some(Repr::Tagged),
-                    ))
-                };
-                let index = accessor
-                    .inline_executable
-                    .expect("calls_accessor guarantees inline_executable");
-                match self.try_inline_getter_call(index, getter, InlineValue::Node(refined), dst)? {
-                    Some(flow) => flow,
-                    None => self.build_get_by_id(instruction)?,
-                }
-            } else {
-                let value = self.load_entry(refined, &entry);
-                self.write(dst, value)?;
-                Flow::Continue
+            let flow = match src {
+                None => self.build_getter_case(instruction, refined, &entry, dst)?,
+                Some(src) => self.build_setter_case(instruction, refined, &entry, src)?,
             };
             if matches!(flow, Flow::Continue) {
                 let node = self.frame.slots[dst_slot].node;
                 debug_assert!(
                     (0..frame.slots.len()).all(|slot| slot == dst_slot || frame.slots[slot] == self.frame.slots[slot]),
-                    "polymorphic getter cases change no slot but the destination"
+                    "polymorphic accessor cases change no slot but the destination"
                 );
                 results.push((self.block, node));
                 case_shapes.push(self.frame.fresh_shapes.take());
@@ -916,10 +887,55 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         Ok(Some(Flow::Continue))
     }
 
+    /// Builds the `GetById` `instruction` for an `object` with the shape of `entry`.
+    fn build_getter_case(
+        &mut self,
+        instruction: &Instruction,
+        object: NodeId,
+        entry: &CacheEntry,
+        dst: Operand,
+    ) -> Result<Flow, CompileFailure> {
+        if entry.is_data_access() {
+            let value = self.load_entry(object, entry);
+            self.write(dst, value)?;
+            return Ok(Flow::Continue);
+        }
+        let entries = core::slice::from_ref(entry);
+        if let Some(index) = self.inlinable_accessor(entries) {
+            let getter = self.check_accessor(object, entries, AccessorPart::Getter);
+            if let Some(flow) = self.try_inline_getter_call(index, getter, InlineValue::Node(object), dst)? {
+                return Ok(flow);
+            }
+        }
+        self.build_get_by_id(instruction)
+    }
+
+    /// Builds the `PutById` `instruction` for an `object` with the shape of `entry`.
+    fn build_setter_case(
+        &mut self,
+        instruction: &Instruction,
+        object: NodeId,
+        entry: &CacheEntry,
+        src: Operand,
+    ) -> Result<Flow, CompileFailure> {
+        if entry.is_data_access() {
+            let value = self.read(src)?;
+            self.store_entry(object, entry, value);
+            return Ok(Flow::Continue);
+        }
+        let entries = core::slice::from_ref(entry);
+        if let Some(index) = self.inlinable_accessor(entries) {
+            let setter = self.check_accessor(object, entries, AccessorPart::Setter);
+            if let Some(flow) = self.try_inline_setter_call(index, setter, InlineValue::Node(object), src)? {
+                return Ok(flow);
+            }
+        }
+        self.build_put_by_id(instruction)
+    }
+
     /// Builds `base.property = src` for a property that a prototype holds as
     /// an accessor, as an inlined call of its setter, like
-    /// `try_inline_getter()`. The setter's result goes into a register
-    /// nothing reads before writing it again, if there is one.
+    /// `try_inline_getter()`.
     pub(super) fn try_inline_setter(
         &mut self,
         base: Operand,
@@ -929,25 +945,8 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let Some((entries, index)) = self.accessor_call_entries(cache, AccessorPart::Setter) else {
             return Ok(None);
         };
-        let Some(dst) = self.dead_register(&[base, src]) else {
-            return Ok(None);
-        };
-        let (_, setter) = self.check_accessor_call(base, entries, AccessorPart::Setter)?;
-        self.try_inline_setter_call(index, setter, base, src, dst)
-    }
-
-    /// A register other than `operands` that is dead after the current
-    /// instruction: nothing reads it before writing it again.
-    fn dead_register(&mut self, operands: &[Operand]) -> Option<Operand> {
-        let layout = self.function.layout;
-        let live = self.live_out(self.function.instruction_index);
-        let register = (crate::bytecode::RESERVED_REGISTER_COUNT..layout.number_of_registers)
-            .map(Operand::from_raw)
-            .find(|register| {
-                !operands.contains(register) && layout.tracked_index(*register).is_some_and(|slot| !live.contains(slot))
-            });
-        self.release_slot_set(live);
-        register
+        let (object, setter) = self.check_accessor_call(base, entries, AccessorPart::Setter)?;
+        self.try_inline_setter_call(index, setter, InlineValue::Node(object), src)
     }
 
     /// Builds `dst = base[property]` for a string or symbol key from the
@@ -1146,12 +1145,17 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let value = self.read(src)?;
         let object = self.check_object(object);
         self.translate_entries(object, entries, |builder, entry, object| {
-            let Action::Set { offset, .. } = entry.action else {
-                unreachable!("only sets store");
-            };
-            builder.store_named_holding(object, offset, value, entry.property_holds_data);
+            builder.store_entry(object, entry, value);
             None
         });
         Ok(true)
+    }
+
+    /// Stores `value` into the data property of `object` that `entry` sets.
+    fn store_entry(&mut self, object: NodeId, entry: &CacheEntry, value: NodeId) {
+        let Action::Set { offset, .. } = entry.action else {
+            unreachable!("only sets store");
+        };
+        self.store_named_holding(object, offset, value, entry.property_holds_data);
     }
 }

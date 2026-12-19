@@ -53,6 +53,7 @@ pub use handling::handling;
 pub use speculation::OperationInput;
 
 use crate::CompileFailure;
+use crate::bytecode::ACCUMULATOR_REGISTER;
 use crate::bytecode::DecodedInstruction;
 use crate::bytecode::FrameLayout;
 use crate::bytecode::Instruction;
@@ -1940,7 +1941,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 if let Some(flow) = self.try_inline_getter(dst, base, cache)? {
                     return Ok(Some(flow));
                 }
-                if let Some(flow) = self.try_inline_polymorphic_getter(instruction, dst, base, cache)? {
+                if let Some(flow) = self.try_inline_polymorphic_accessor(instruction, dst, base, None, cache)? {
                     return Ok(Some(flow));
                 }
                 if self.try_build_native_getter(dst, base, cache)? {
@@ -1959,6 +1960,11 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             }
             Instruction::PutById { base, src, cache, .. } => {
                 if let Some(flow) = self.try_inline_setter(base, src, cache)? {
+                    return Ok(Some(flow));
+                }
+                // NB: A setter's result goes where nothing reads it.
+                let dst = Operand::from_raw(ACCUMULATOR_REGISTER);
+                if let Some(flow) = self.try_inline_polymorphic_accessor(instruction, dst, base, Some(src), cache)? {
                     return Ok(Some(flow));
                 }
                 if self.try_build_native_setter(base, src, cache)? {
