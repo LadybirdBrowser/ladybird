@@ -1,0 +1,15 @@
+Ladybird’s GPU policy allows mincore() with any arguments. Chromium
+allows it in every process: its BaselinePolicy::EvaluateSyscall()
+allows __NR_mincore outright, and SyscallSets::IsAllowedAddressSpace-
+Access() lists it. Gecko’s ContentSandboxPolicy, where Mesa’s EGL
+runs for WebGL, allows mincore() only for a length of one page,
+which is all the probe asks for. WebKit’s bubblewrap seccomp filter
+on GTK and WPE refuses only the system calls on its list, and
+mincore() isn’t on it. These comparisons are from source: The VM
+has no /dev/dri, so the WebGL path itself couldn’t be run.
+
+libglvnd (at cb80b23) checks a native display pointer in
+_eglPointerIsDereferencable(), which calls getpagesize() and then
+mincore() on that one page, and takes any failure as unmapped.
+IsGbmDisplay() then calls dladdr() on what the pointer holds.
+Neither getpagesize() nor dladdr() makes a system call on glibc.
