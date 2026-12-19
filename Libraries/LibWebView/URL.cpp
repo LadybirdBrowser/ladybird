@@ -15,12 +15,15 @@
 #include <AK/StringBuilder.h>
 #include <LibCore/MimeData.h>
 #include <LibFileSystem/FileSystem.h>
+#include <LibRequests/RequestClient.h>
 #include <LibURL/Parser.h>
 #include <LibURL/PublicSuffixData.h>
+#include <LibUnicode/IDNA.h>
 #include <LibWebCommon/Fetch/Infrastructure/URL.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/Autocomplete.h>
 #include <LibWebView/ExternalURLHandler.h>
+#include <LibWebView/RequestServerManager.h>
 #include <LibWebView/URL.h>
 
 namespace WebView {
@@ -110,6 +113,58 @@ static bool is_abbreviated_ipv4_hostname(StringView text)
     return parts.size() != 4 || any_of(parts, [](auto part) { return part.is_empty(); });
 }
 
+Optional<String> single_label_hostname(StringView input)
+{
+    if (input.is_empty() || input.contains('.') || input.starts_with('-') || input.ends_with('-'))
+        return {};
+    constexpr Unicode::IDNA::ToAsciiOptions options {
+        .check_hyphens = Unicode::IDNA::CheckHyphens::No,
+        .use_std3_ascii_rules = Unicode::IDNA::UseStd3AsciiRules::Yes,
+    };
+    auto ascii = Unicode::IDNA::to_ascii(Utf8View { input }, options);
+    if (ascii.is_error() || ascii.value().contains('.') || ascii.value().starts_with('-') || ascii.value().ends_with('-'))
+        return {};
+    auto host = URL::Parser::parse_host(ascii.value());
+    if (!host.has_value() || !host->is_domain())
+        return {};
+    return ascii.release_value();
+}
+
+Optional<URL::URL> single_word_search_url(StringView input)
+{
+    auto hostname = single_label_hostname(input);
+    if (!hostname.has_value())
+        return {};
+    return URL::Parser::basic_parse(MUST(String::formatted("http://{}/", *hostname)));
+}
+
+void check_single_word_search(StringView input, BrowsingSession& session, Function<void(URL::URL)> on_resolved)
+{
+    auto url = single_word_search_url(input);
+    if (!url.has_value())
+        return;
+
+    auto instance = Application::request_server_manager().browser_instance(session);
+    if (instance.is_error() || !instance.value()->ui_client().is_open())
+        return;
+
+    ByteString host = url->serialized_host();
+    instance.value()->ui_client().probe_host(host, [url = url.release_value(), on_resolved = move(on_resolved)](Vector<ByteString> addresses, ByteString) mutable {
+        if (!addresses.is_empty())
+            on_resolved(move(url));
+    });
+}
+
+static bool has_single_label_host_and_path(StringView input)
+{
+    auto slash = input.find('/');
+    if (!slash.has_value() || any_of(input, [](auto ch) { return is_ascii_space(ch); }))
+        return false;
+    if (!input.ends_with('/') && !input.contains('?') && !input.contains('#'))
+        return false;
+    return single_label_hostname(input.substring_view(0, *slash)).has_value();
+}
+
 static Optional<URL::URL> file_url_for_existing_path(StringView path)
 {
     if (!FileSystem::exists(path))
@@ -140,6 +195,7 @@ ClassifiedUserInput classify_user_input_ignoring_local_files(StringView location
 
     bool https_scheme_was_guessed = false;
     bool input_has_explicit_port = false;
+    bool single_label_host_with_path = false;
     ByteString schemeless_location;
 
     auto url = URL::create_with_url_or_path(location);
@@ -200,8 +256,11 @@ ClassifiedUserInput classify_user_input_ignoring_local_files(StringView location
             if (!public_suffix.has_value() || *public_suffix == domain) {
                 if (append_tld == AppendTLD::Yes)
                     url->set_host(URL::Host { MUST(String::formatted("{}.com", domain)) });
-                else if (https_scheme_was_guessed && !host->is_loopback_or_localhost() && !input_has_explicit_port)
-                    return {};
+                else if (https_scheme_was_guessed && !host->is_loopback_or_localhost() && !input_has_explicit_port) {
+                    if (!has_single_label_host_and_path(location))
+                        return {};
+                    single_label_host_with_path = true;
+                }
             }
         }
     }
@@ -210,7 +269,7 @@ ClassifiedUserInput classify_user_input_ignoring_local_files(StringView location
     //         https can't reasonably work. Reparsing the input keeps intact a port that's default for one scheme but
     //         not the other. An AppendTLD::Yes rewrite above never produces a host for which this branch is taken — so,
     //         the rewrite can't be lost by reparsing.
-    if (https_scheme_was_guessed && url->host().has_value() && should_guess_http_scheme_for_host(*url->host()))
+    if (https_scheme_was_guessed && url->host().has_value() && (single_label_host_with_path || should_guess_http_scheme_for_host(*url->host())))
         url = URL::create_with_url_or_path(ByteString::formatted("http://{}", schemeless_location));
 
     return { UserInputClassification::InternalURL, move(url) };

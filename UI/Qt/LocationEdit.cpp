@@ -511,6 +511,8 @@ LocationEdit::LocationEdit(QWidget* parent, WebView::Settings& settings, Nonnull
             || classified_input.classification != WebView::UserInputClassification::ExternalURL)
             set_url(url);
 
+        if (append_tld == WebView::AppendTLD::Yes && classified_input.classification == WebView::UserInputClassification::InternalURL)
+            destination_kind = WebView::OmniboxDestinationKind::URL;
         if (on_navigation)
             on_navigation(input, AK::move(url), destination_kind);
     };

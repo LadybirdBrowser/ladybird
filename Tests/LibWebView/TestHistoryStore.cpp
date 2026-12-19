@@ -59,6 +59,11 @@ static void expect_history_autocomplete_ignores_url_boilerplate(WebView::History
     auto https_goo_entries = store.autocomplete_entries("https://goo"sv, 8);
     VERIFY(https_goo_entries.size() == 1);
     EXPECT_EQ(https_goo_entries[0].url, "https://www.google.com/"_string);
+
+    store.record_visit(parse_url("https://git:8443/docs"sv), {}, UnixDateTime::from_seconds_since_epoch(5));
+    auto exact_host = store.autocomplete_entries("GIT"sv, 1);
+    VERIFY(exact_host.size() == 1);
+    EXPECT_EQ(exact_host.first().url, "https://git:8443/docs"sv);
 }
 
 static void expect_history_autocomplete_requires_three_characters_for_title_matches(WebView::HistoryStore& store)

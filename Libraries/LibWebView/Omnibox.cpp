@@ -444,6 +444,9 @@ void Omnibox::stabilize_automatic_default(Vector<AutocompleteSuggestion>& sugges
     auto challenger_index = index_of_automatic_default(suggestions);
     if (!challenger_index.has_value())
         return;
+    auto const& challenger = suggestions[*challenger_index];
+    if (challenger.is_visited_host)
+        return;
 
     // Forward typing may carry a completion into a new generation. Keep it only while it remains a
     // valid default and inline candidate, and is within the inline hysteresis margin of the best
@@ -455,7 +458,6 @@ void Omnibox::stabilize_automatic_default(Vector<AutocompleteSuggestion>& sugges
         auto completion_index = index_of_suggestion(*m_completion_suggestion, suggestions);
         if (completion_index.has_value()) {
             auto const& completion_candidate = suggestions[*completion_index];
-            auto const& challenger = suggestions[*challenger_index];
             if (completion_candidate.can_be_automatically_selected
                 && completion_candidate.can_be_inline_completed
                 && challenger.can_be_inline_completed
@@ -483,7 +485,7 @@ void Omnibox::stabilize_automatic_default(Vector<AutocompleteSuggestion>& sugges
     if (!incumbent_index.has_value() || !suggestions[*incumbent_index].can_be_automatically_selected)
         return;
 
-    if (!challenger_is_materially_better(suggestions[*challenger_index], suggestions[*incumbent_index]))
+    if (!challenger_is_materially_better(challenger, suggestions[*incumbent_index]))
         move_suggestion_to_front(suggestions, *incumbent_index);
 }
 

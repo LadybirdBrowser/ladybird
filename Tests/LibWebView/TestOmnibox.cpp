@@ -585,6 +585,24 @@ TEST_CASE(automatic_default_uses_point_and_percentage_hysteresis)
     EXPECT_EQ(harness.omnibox.suggestions().first().text, "https://another.example/"sv);
 }
 
+TEST_CASE(a_visited_host_with_a_port_replaces_a_completion_for_another_host)
+{
+    Harness harness;
+    harness.begin_editing();
+    harness.press_key('d');
+    auto other_host = history_row("https://db.example/"sv, 1000);
+    harness.provider->deliver({ other_host, search_row("d"sv) });
+    EXPECT_EQ(harness.display_text, "db.example"sv);
+
+    harness.press_key('b');
+    auto visited_host = history_row("https://db:8443/"sv, 950);
+    visited_host.is_visited_host = true;
+    harness.provider->deliver({ visited_host, other_host, search_row("db"sv) });
+    EXPECT_EQ(harness.omnibox.suggestions().first().text, visited_host.text);
+    harness.omnibox.return_pressed();
+    EXPECT_EQ(harness.commits.last(), visited_host.text);
+}
+
 TEST_CASE(inline_completion_has_a_larger_stability_margin)
 {
     Harness harness;
@@ -1856,6 +1874,27 @@ ScenarioProfile reddit_profile()
     return profile;
 }
 
+}
+
+TEST_CASE(deleting_a_visited_hosts_port_submits_the_search)
+{
+    ScenarioProfile profile;
+    profile.visit("https://db:8443/"sv, "Database"sv, 1);
+    Scenario scenario(move(profile));
+    scenario.type("db"sv);
+    EXPECT_EQ(scenario.harness.display_text, "db:8443"sv);
+    EXPECT_EQ(scenario.harness.selection_start, 2u);
+    EXPECT_EQ(scenario.return_destination(), "https://db:8443/"sv);
+
+    scenario.harness.press_backspace();
+    EXPECT_EQ(scenario.harness.display_text, "db"sv);
+    EXPECT(scenario.return_searches());
+    scenario.deliver();
+    EXPECT(scenario.top_row_is_highlighted());
+    EXPECT_EQ(scenario.top_row().source, AutocompleteSuggestionSource::Search);
+    scenario.harness.omnibox.return_pressed();
+    EXPECT_EQ(scenario.harness.commits.last(), "db"sv);
+    EXPECT_EQ(scenario.harness.commit_destination_kinds.last(), WebView::OmniboxDestinationKind::Search);
 }
 
 TEST_CASE(scenario_typing_a_visited_site_completes_it_with_its_favicon)

@@ -1113,6 +1113,7 @@ impl Server {
                     Request::connect(self, &client, request.request_id, url, request.url, request.cache_level);
                 self.keep_request(&client, request.request_id, connect_request);
             }
+            Message::ProbeHost(request) => self.probe_host(&client, request),
             Message::ResolveHost(request) => {
                 let options = LookupOptions {
                     cache_only: request.cache_only,
@@ -1236,6 +1237,66 @@ impl Server {
                 client.did_misbehave("unexpected response");
             }
         }
+    }
+
+    fn probe_host(self: &Rc<Self>, client: &Rc<Client>, request: request_server::messages::ProbeHost) {
+        let host = &request.host.0;
+        if client.site_binding != RequestServer_SiteBinding::Unrestricted
+            || self.process_top_level_site.borrow().is_some()
+            || !self.proxy_configuration.borrow().is_empty()
+            || host.is_empty()
+            || host.len() > 63
+            || host.starts_with(b"-")
+            || host.ends_with(b"-")
+            || !host.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'-')
+        {
+            client.post(request_client::messages::HostResolved {
+                lookup_id: request.lookup_id,
+                addresses: Vec::new(),
+                canonical_name: ByteString(Vec::new()),
+            });
+            return;
+        }
+        if client.host_probe_in_flight.replace(true) {
+            if let Some(superseded) = client.queued_host_probe.replace(Some(request)) {
+                client.post(request_client::messages::HostResolved {
+                    lookup_id: superseded.lookup_id,
+                    addresses: Vec::new(),
+                    canonical_name: ByteString(Vec::new()),
+                });
+            }
+            return;
+        }
+        let host = String::from_utf8(request.host.0).expect("ASCII hostname");
+        let settings = self.dns_settings.borrow().clone();
+        let options = self.lookup_options();
+        let client = Rc::downgrade(client);
+        let server = self.clone();
+        tokio::task::spawn_local(async move {
+            let can_probe =
+                || server.proxy_configuration.borrow().is_empty() && settings == *server.dns_settings.borrow();
+            let answer = if can_probe() {
+                Resolver::probe_host(&server, &settings, &host, options).await
+            } else {
+                None
+            };
+            let Some(client) = client.upgrade() else {
+                return;
+            };
+            client.host_probe_in_flight.set(false);
+            let addresses = answer.filter(|_| can_probe()).unwrap_or_default();
+            client.post(request_client::messages::HostResolved {
+                lookup_id: request.lookup_id,
+                addresses: addresses
+                    .into_iter()
+                    .map(|address| ByteString(address.to_string().into_bytes()))
+                    .collect(),
+                canonical_name: ByteString(host.into_bytes()),
+            });
+            if let Some(next) = client.queued_host_probe.take() {
+                server.probe_host(&client, next);
+            }
+        });
     }
 
     fn websocket_connect(self: &Rc<Self>, client: &Rc<Client>, connect: request_server::messages::WebsocketConnect) {

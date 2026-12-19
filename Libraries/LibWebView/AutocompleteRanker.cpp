@@ -229,9 +229,10 @@ Vector<AutocompleteSuggestion> rank_history_suggestions(StringView query, Vector
     auto folded_query = MUST(query_string.to_casefold());
     auto query_length = Utf8View { query }.length();
     auto query_is_url = location_looks_like_url(query);
+    auto hostname = query_is_url ? Optional<String> {} : single_label_hostname(query);
 
     if (!query_contains_url_suffix(query))
-        add_aggregated_origin_entries(folded_query, history_entries, now);
+        add_aggregated_origin_entries(hostname.value_or(folded_query), history_entries, now);
 
     Vector<AutocompleteSuggestion> suggestions;
     suggestions.ensure_capacity(history_entries.size());
@@ -250,6 +251,12 @@ Vector<AutocompleteSuggestion> rank_history_suggestions(StringView query, Vector
             folded_query,
             folded_url,
             folded_title_for_matching);
+        if (hostname.has_value() && !query.is_ascii()) {
+            auto url = searchable_url(folded_url);
+            auto label_end = url.find_any_of(".:/?#"sv).value_or(url.length());
+            if (url.substring_view(0, label_end) == *hostname)
+                match_class = label_end == url.length() ? AutocompleteMatchClass::ExactURL : AutocompleteMatchClass::URLPrefix;
+        }
         if (query_length >= 3 && folded_title == folded_query && match_relevance(AutocompleteMatchClass::ExactTitle) > match_relevance(match_class))
             match_class = AutocompleteMatchClass::ExactTitle;
         if (match_class == AutocompleteMatchClass::None)
@@ -272,15 +279,17 @@ Vector<AutocompleteSuggestion> rank_history_suggestions(StringView query, Vector
         if (is_deep_page_without_path_input && match_class == AutocompleteMatchClass::URLPrefix)
             adjusted_match_relevance -= 200;
 
+        auto is_visited_host = hostname.has_value() && parsed_url.has_value()
+            && parsed_url->scheme().is_one_of("http"sv, "https"sv)
+            && parsed_url->serialized_host() == *hostname
+            && !parsed_url->includes_credentials() && !is_deep_page_without_path_input;
         auto history_relevance = page_quality(entry, now);
         auto relevance = adjusted_match_relevance + history_relevance;
 
         auto is_url_prefix = match_class == AutocompleteMatchClass::ExactURL || match_class == AutocompleteMatchClass::URLPrefix;
         auto has_strong_intent = entry.direct_visit_count >= (query_is_url ? 1 : 2);
-        auto can_be_automatically_selected = is_url_prefix
-            && has_strong_intent
-            && query_length >= 2
-            && !is_deep_page_without_path_input;
+        auto can_be_automatically_selected = is_visited_host
+            || (is_url_prefix && has_strong_intent && query_length >= 2 && !is_deep_page_without_path_input);
         auto can_be_inline_completed = can_be_automatically_selected
             && match_class == AutocompleteMatchClass::URLPrefix
             && (!parsed_url.has_value() || !parsed_url->query().has_value())
@@ -299,13 +308,15 @@ Vector<AutocompleteSuggestion> rank_history_suggestions(StringView query, Vector
             .history_relevance = history_relevance,
             .bookmark_relevance = 0,
             .adaptive_relevance = 0,
-            .is_verbatim = false,
+            .is_visited_host = is_visited_host,
             .can_be_automatically_selected = can_be_automatically_selected,
             .can_be_inline_completed = can_be_inline_completed,
         });
     }
 
     quick_sort(suggestions, [](auto const& left, auto const& right) {
+        if (left.is_visited_host != right.is_visited_host)
+            return left.is_visited_host;
         if (left.relevance != right.relevance)
             return left.relevance > right.relevance;
         if (left.match_class != right.match_class)
@@ -315,6 +326,8 @@ Vector<AutocompleteSuggestion> rank_history_suggestions(StringView query, Vector
 
     if (suggestions.size() > limit)
         suggestions.resize(limit);
+    for (size_t i = 1; i < suggestions.size() && suggestions[i].is_visited_host; ++i)
+        suggestions[i].is_visited_host = false;
     return suggestions;
 }
 

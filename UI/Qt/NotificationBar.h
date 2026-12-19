@@ -28,7 +28,7 @@ public:
     };
 
     // The bar has a close button if `on_close` is set.
-    NotificationBar(QWidget& parent, QString const& message, Vector<Button>, Function<void()> on_close);
+    NotificationBar(QWidget& parent, QString const& message, Vector<Button>, Function<void()> on_close, Function<void()> on_link = {});
 
 private:
     virtual bool event(QEvent*) override;
