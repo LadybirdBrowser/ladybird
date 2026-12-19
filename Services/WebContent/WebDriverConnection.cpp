@@ -2546,11 +2546,15 @@ Web::WebDriver::Response WebDriverConnection::take_screenshot(Optional<Compositi
         auto window = document->window();
 
         // 2. When the user agent is next to run the animation frame callbacks:
-        window->add_animation_frame_steps(GC::create_function(GC::Heap::the(), GC::captures(connection, document, request_id), [](auto& connection, auto& document, auto& request_id, double) {
+        window->add_animation_frame_steps(GC::create_function(GC::Heap::the(), GC::captures(connection, request_id), [](auto& connection, auto& request_id, double) {
             if (!connection)
                 return;
             // a. Let root rect be session's current top-level browsing context's document element's rectangle.
-            auto root_rect = connection->calculate_absolute_rect_of_element(*document->document_element());
+            // AD-HOC: Other engines take a screenshot of the whole viewport, which the tests of this command expect. The
+            //         document element's rectangle can be narrower than the viewport or start inside it, as it does in a
+            //         document whose principal writing mode is vertical, and would crop the screenshot to it. An empty
+            //         rectangle at the origin of the viewport makes the steps below paint all of the viewport.
+            Gfx::IntRect root_rect;
 
             // b. Let screenshot result be the result of trying to call draw a bounding box from the framebuffer, given root rect as an argument.
             Web::WebDriver::draw_bounding_box_from_the_framebuffer(*connection->current_top_level_browsing_context(), root_rect, request_id, [connection](auto region_or_error) mutable {
