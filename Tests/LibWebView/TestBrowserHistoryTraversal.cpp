@@ -262,7 +262,7 @@ TEST_CASE(browser_history_traversal)
 
     auto completed_traversals_before_history_boundary = browser_history_traversals_completed;
     bool history_boundary_traversal_ready = false;
-    view->traverse_the_history_by_delta(-1, WebView::CheckForCancelation::Yes, [&] {
+    view->traverse_the_history_by_delta(-1, [&] {
         history_boundary_traversal_ready = true;
     });
     Core::EventLoop::current().spin_until([&] { return history_boundary_traversal_ready; });

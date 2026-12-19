@@ -321,14 +321,6 @@ static bool can_go_forward(WebView::TraversableSessionHistory const& history)
     return history.current_used_step_index() + 1 < history.used_step_count();
 }
 
-static Optional<i32> used_step_for_delta(WebView::TraversableSessionHistory const& history, int delta)
-{
-    auto target_step_index = static_cast<i64>(history.current_used_step_index()) + delta;
-    if (delta == 0 || target_step_index < 0 || static_cast<size_t>(target_step_index) >= history.used_step_count())
-        return {};
-    return history.used_steps()[target_step_index];
-}
-
 static void expect_nested_history(Web::HTML::SessionHistoryEntryDescriptor const& entry, size_t index, StringView expected_id, size_t expected_size)
 {
     VERIFY(index < entry.document_state.nested_histories.size());
@@ -458,6 +450,7 @@ TEST_CASE(queued_same_document_entries_are_addressed_by_identity)
         };
         traversable.enqueue_history_operation(operation_id, move(parameters), {});
     };
+    traversable.set_navigable_target_name(traversable, traversable.active_document().id(), Utf16String::from_utf8("updated-name"sv));
     enqueue_push({ 8, 1 }, move(first_entry));
     enqueue_push({ 8, 2 }, move(replacement_entry));
 
@@ -467,10 +460,11 @@ TEST_CASE(queued_same_document_entries_are_addressed_by_identity)
     };
     EXPECT(traversable.update_session_history_entry_navigation_api_state(traversable, replacement_identity, state_record(9)));
     EXPECT(traversable.update_session_history_entry_scroll_restoration_mode(traversable, replacement_identity, Web::HTML::ScrollRestorationMode::Manual));
-    EXPECT(traversable.update_session_history_entry_document_state_navigable_target_name(traversable, replacement_identity, Utf16String::from_utf8("updated-name"sv)));
+    traversable.set_navigable_target_name(traversable, { 9, 2 }, Utf16String::from_utf8("stale-name"sv));
 
     auto queued_entries = traversable.queued_same_document_session_history_entries(traversable);
     EXPECT_EQ(queued_entries.size(), 2uz);
+    EXPECT_EQ(queued_entries[0]->document_state->navigable_target_name, Utf16String::from_utf8("updated-name"sv));
     EXPECT(queued_entries[0]->navigation_api_state == state_record(1));
     EXPECT_EQ(queued_entries[0]->scroll_restoration_mode, Web::HTML::ScrollRestorationMode::Auto);
     EXPECT(queued_entries[1]->navigation_api_state == state_record(9));
@@ -534,6 +528,26 @@ TEST_CASE(child_history_removal_uses_the_reported_parent_document_state)
     expect_nested_entry(current_entry->document_state->nested_histories[0], 0, 1, "https://child.example/current"sv);
 }
 
+TEST_CASE(traversal_by_delta_after_removing_the_current_child_step)
+{
+    WebView::CanonicalTraversable traversable { {}, initial_history_entry() };
+    traversable.set_id({ 9, 1 });
+    give_active_document(traversable);
+
+    auto parent = entry(0, "https://parent.example/"sv, 10, "main"sv);
+    parent.document_state.nested_histories.append(nested_history("frame"sv, { entry(0, "https://child.example/"sv), entry(1, "https://child.example/next"sv) }));
+    WebView::TraversableSessionHistory history { initial_history_entry() };
+    EXPECT(history.initialize_for_testing({ move(parent), entry(2, "https://next.example/"sv) }, { 0, 1, 2 }, 1));
+    EXPECT_EQ(history.step_at_delta(-1, 2), 1);
+
+    EXPECT(history.remove_nested_history(traversable, test_document_state_id(10), navigable_id("frame"sv)));
+    EXPECT_EQ(history.current_step(), 1);
+    EXPECT_EQ(history.step_at_delta(1), 2);
+    EXPECT(!history.step_at_delta(-1).has_value());
+    EXPECT(!history.step_at_delta(1, 1).has_value());
+    EXPECT_EQ(history.step_at_delta(-1, 2), 0);
+}
+
 TEST_CASE(used_steps_include_nested_history_steps)
 {
     WebView::TraversableSessionHistory history { initial_history_entry() };
@@ -562,7 +576,7 @@ TEST_CASE(used_steps_include_nested_history_steps)
     expect_nested_history(*first_entry, 0, "frame-1"sv, 1);
     expect_nested_entry(first_entry->document_state->nested_histories[0], 0, 1, "https://frame.example/a"sv);
 
-    EXPECT_EQ(used_step_for_delta(history, -1), 1);
+    EXPECT_EQ(history.step_at_delta(-1), 1);
     auto* target_top_level_entry = history.top_level_entry_for_step(1);
     VERIFY(target_top_level_entry);
     EXPECT_EQ(target_top_level_entry->url, parse_url("https://a.example/"sv));
@@ -591,7 +605,7 @@ TEST_CASE(traversal_target_for_top_level_step)
     EXPECT_EQ(update_result, true);
     history.set_current_session_history_step(1);
 
-    EXPECT_EQ(used_step_for_delta(history, 1), 2);
+    EXPECT_EQ(history.step_at_delta(1), 2);
     auto traversal_target = history.traversal_target_for_step(2);
     VERIFY(traversal_target.has_value());
     EXPECT_EQ(traversal_target->target_step_index, 2uz);
@@ -617,7 +631,7 @@ TEST_CASE(traversal_target_for_nested_step_in_current_top_level_entry)
 
     EXPECT_EQ(update_result, true);
 
-    EXPECT_EQ(used_step_for_delta(history, 1), 1);
+    EXPECT_EQ(history.step_at_delta(1), 1);
     auto traversal_target = history.traversal_target_for_step(1);
     VERIFY(traversal_target.has_value());
     EXPECT_EQ(traversal_target->target_step_index, 1uz);
@@ -651,7 +665,7 @@ TEST_CASE(traversal_target_for_nested_step_in_earlier_top_level_entry)
 
     EXPECT_EQ(update_result, true);
 
-    EXPECT_EQ(used_step_for_delta(history, -1), 1);
+    EXPECT_EQ(history.step_at_delta(-1), 1);
     auto traversal_target = history.traversal_target_for_step(1);
     VERIFY(traversal_target.has_value());
     EXPECT_EQ(traversal_target->target_step_index, 1uz);
@@ -670,9 +684,9 @@ TEST_CASE(no_traversal_target_outside_used_steps)
         { entry(0, "https://a.example/"sv) }, { 0 }, 0);
     EXPECT_EQ(update_result, true);
 
-    EXPECT(!used_step_for_delta(history, -1).has_value());
-    EXPECT(!used_step_for_delta(history, 0).has_value());
-    EXPECT(!used_step_for_delta(history, 1).has_value());
+    EXPECT(!history.step_at_delta(-1).has_value());
+    EXPECT_EQ(history.step_at_delta(0), 0);
+    EXPECT(!history.step_at_delta(1).has_value());
     EXPECT(!history.traversal_target_for_step(1).has_value());
 }
 
@@ -697,7 +711,7 @@ TEST_CASE(clear_forward_session_history_rebuilds_traversal_state)
     EXPECT_EQ(history.current_step(), 1);
     EXPECT(can_go_back(history));
     EXPECT(!can_go_forward(history));
-    EXPECT(!used_step_for_delta(history, 1).has_value());
+    EXPECT(!history.step_at_delta(1).has_value());
     expect_used_step(history, 0, 0);
     expect_used_step(history, 1, 1);
 

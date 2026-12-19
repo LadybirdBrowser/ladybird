@@ -97,7 +97,6 @@ ErrorOr<void> encode(Encoder& encoder, Web::HTML::HostedNavigableState const& st
 {
     TRY(encoder.encode(state.active_document_is_fully_active));
     TRY(encoder.encode(state.is_closing));
-    TRY(encoder.encode(state.container));
     TRY(encoder.encode(state.delays_the_load_event_of_its_container));
     TRY(encoder.encode(state.compositor_context_id));
     TRY(encode_natural_size(encoder, state.natural_size_of_active_document));
@@ -110,7 +109,6 @@ ErrorOr<Web::HTML::HostedNavigableState> decode(Decoder& decoder)
     return Web::HTML::HostedNavigableState {
         .active_document_is_fully_active = TRY(decoder.decode<bool>()),
         .is_closing = TRY(decoder.decode<bool>()),
-        .container = TRY(decoder.decode<Web::HTML::ReplicatedContainerState>()),
         .delays_the_load_event_of_its_container = TRY(decoder.decode<bool>()),
         .compositor_context_id = TRY(decoder.decode<Optional<Web::CompositorContextId>>()),
         .natural_size_of_active_document = TRY(decode_natural_size(decoder)),

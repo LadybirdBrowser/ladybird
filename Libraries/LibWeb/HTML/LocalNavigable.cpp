@@ -1094,7 +1094,6 @@ HostedNavigableState LocalNavigable::hosted_state() const
     return {
         .active_document_is_fully_active = m_active_document->is_fully_active(),
         .is_closing = m_closing,
-        .container = container_state(),
         .delays_the_load_event_of_its_container = delays_the_load_event_of_its_container(),
         .compositor_context_id = has_compositor_context() ? Optional<Web::CompositorContextId> { compositor_context().id() } : Optional<Web::CompositorContextId> {},
         .natural_size_of_active_document = m_natural_size_of_active_document,

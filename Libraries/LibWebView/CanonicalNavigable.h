@@ -62,7 +62,7 @@ public:
         Optional<Utf16String> navigation_id {};
     };
 
-    explicit CanonicalNavigable(Web::HTML::CrossProcessId id, RefPtr<CanonicalDocument> container_document = {});
+    explicit CanonicalNavigable(Web::HTML::CrossProcessId id, RefPtr<CanonicalDocument> container_document = {}, Web::HTML::ReplicatedContainerState container = {});
     virtual ~CanonicalNavigable();
 
     virtual bool is_top_level_traversable() const { return false; }
@@ -90,6 +90,14 @@ public:
 
     CanonicalTraversable& top_level_traversable();
     CanonicalTraversable const& top_level_traversable() const;
+
+    // https://html.spec.whatwg.org/multipage/document-sequences.html#nav-container
+    Optional<Web::HTML::ReplicatedContainerState const&> container() const
+    {
+        if (!m_container_document)
+            return {};
+        return m_container;
+    }
 
     // https://html.spec.whatwg.org/multipage/document-sequences.html#nav-container-document
     // A navigable holds its container document, which outlives the navigable's node in the page hosting it: the frames
@@ -296,6 +304,7 @@ private:
     CanonicalNavigable* m_parent { nullptr };
     u64 m_last_focus_order { 0 };
     RefPtr<CanonicalDocument> m_container_document;
+    Web::HTML::ReplicatedContainerState m_container;
     Vector<NonnullOwnPtr<CanonicalNavigable>> m_children;
 
     Optional<Web::HTML::HostedNavigableState> m_hosted_state;

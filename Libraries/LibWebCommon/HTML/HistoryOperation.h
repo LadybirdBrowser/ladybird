@@ -50,16 +50,14 @@ struct InitiatorSourceSnapshot {
 
 struct TraverseByDeltaHistoryOperationParameters {
     i32 delta;
-    Optional<HTML::CrossProcessId> initiator_to_check;
-    Optional<HTML::NavigationSourceSnapshot> source_snapshot_params;
-    HTML::UserNavigationInvolvement user_involvement;
+    HTML::CrossProcessId initiator_to_check;
+    HTML::NavigationSourceSnapshot source_snapshot_params;
 };
 
 struct NavigationAPITraverseHistoryOperationParameters {
     HTML::CrossProcessId navigable_id;
     Utf16String key;
     HTML::NavigationSourceSnapshot source_snapshot_params;
-    HTML::UserNavigationInvolvement user_involvement;
 };
 
 struct ResumeTraverseHistoryOperationParameters {

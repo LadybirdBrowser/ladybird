@@ -137,7 +137,7 @@ void NavigableContainer::create_new_child_navigable()
             self.document().schedule_html_parser_end_check();
         }),
     });
-    page.client().page_did_create_child_frame(parent_navigable->id(), this->document(), navigable->id(), navigable->hosted_state(), create_pending_session_history_entry_descriptor(*history_entry), document->origin(), document->relevant_settings_object().id, document->id(), operation_id);
+    page.client().page_did_create_child_frame(parent_navigable->id(), this->document(), navigable->id(), replicated_container_state(), navigable->hosted_state(), create_pending_session_history_entry_descriptor(*history_entry), document->origin(), document->relevant_settings_object().id, document->id(), operation_id);
 }
 
 // https://html.spec.whatwg.org/multipage/browsers.html#concept-bcc-content-document

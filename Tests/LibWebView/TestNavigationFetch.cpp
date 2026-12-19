@@ -277,12 +277,11 @@ WebView::CanonicalNavigable& append_iframe(WebView::CanonicalTraversable& traver
         .local_name = "iframe"_utf16_fly_string,
     };
     auto frame_document = WebView::CanonicalBrowsingContext::create_a_new_browsing_context_and_document(container.document.ptr(), embedder, *container.browsing_context->group(), {}, {}).document;
-    auto& frame = traversable.append_child(make<WebView::CanonicalNavigable>(Web::HTML::CrossProcessId { 2, 1 }, container.document));
+    auto& frame = traversable.append_child(make<WebView::CanonicalNavigable>(Web::HTML::CrossProcessId { 2, 1 }, container.document, embedder));
     frame.set_active_session_history_entry(WebView::CanonicalSessionHistoryEntry::create(WebView::CanonicalDocumentState::create({}, frame_document)));
     frame.set_hosted_state({
         .active_document_is_fully_active = true,
         .is_closing = false,
-        .container = embedder,
         .delays_the_load_event_of_its_container = false,
         .compositor_context_id = {},
     });

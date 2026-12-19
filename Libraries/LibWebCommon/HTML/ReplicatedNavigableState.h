@@ -73,7 +73,6 @@ struct ReplicatedContainerState {
 struct HostedNavigableState {
     bool active_document_is_fully_active { false };
     bool is_closing { false };
-    ReplicatedContainerState container;
     bool delays_the_load_event_of_its_container { false };
     Optional<Web::CompositorContextId> compositor_context_id;
     // The natural size of the active document's <svg> document element, which an <embed> or <object> is sized from.
