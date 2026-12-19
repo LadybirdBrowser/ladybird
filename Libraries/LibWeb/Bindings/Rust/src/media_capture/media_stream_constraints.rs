@@ -118,6 +118,20 @@ pub(crate) struct MediaTrackConstraints {
     pub(crate) advanced: Option<Vec<MediaTrackConstraintSet>>,
 }
 
+#[expect(
+    clippy::large_enum_variant,
+    reason = "the bindings make one for each media type of a call, which lives on the stack"
+)]
+pub(crate) enum BooleanOrMediaTrackConstraints {
+    Boolean(bool),
+    MediaTrackConstraints(MediaTrackConstraints),
+}
+
+pub(crate) struct MediaStreamConstraints {
+    pub(crate) audio: BooleanOrMediaTrackConstraints,
+    pub(crate) video: BooleanOrMediaTrackConstraints,
+}
+
 #[derive(Clone, Default)]
 pub(crate) struct MediaTrackCapabilities {
     pub(crate) aspect_ratio: Option<DoubleRange>,

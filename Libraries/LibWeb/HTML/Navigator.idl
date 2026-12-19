@@ -30,7 +30,7 @@ interface Navigator {
     // https://w3c.github.io/mediacapture-main/#dom-navigator-getusermedia
     // AD-HOC: The spec names this legacy method getUserMedia. Pages that tell a Chrome-like browser by its prefixed names
     //         look for webkitGetUserMedia, and otherwise take us for an old Safari (WebRTC adapter libraries, e.g.).
-    [SecureContext] undefined webkitGetUserMedia(MediaStreamConstraints constraints, NavigatorUserMediaSuccessCallback successCallback, NavigatorUserMediaErrorCallback errorCallback);
+    [SecureContext, ImplementedIn=Rust] undefined webkitGetUserMedia(MediaStreamConstraints constraints, NavigatorUserMediaSuccessCallback successCallback, NavigatorUserMediaErrorCallback errorCallback);
 
     // https://w3c.github.io/webappsec-credential-management/#framework-credential-management
     [SecureContext, SameObject, ImplementedIn=Rust] readonly attribute CredentialsContainer credentials;

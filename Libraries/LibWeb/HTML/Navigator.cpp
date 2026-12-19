@@ -21,8 +21,6 @@
 #include <LibWeb/MediaSession/MediaSession.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
-#include <LibWeb/WebIDL/CallbackType.h>
-#include <LibWeb/WebIDL/Promise.h>
 #include <LibWebCommon/Loader/UserAgent.h>
 
 namespace Web::HTML {
@@ -40,9 +38,6 @@ enum class NavigatorBoolean : u8 {
     PdfViewerEnabled,
     Webdriver,
 };
-
-// Defined in Bindings/Rust/src/webidl/promise.rs.
-void web_webidl_react_to_promise_with_callbacks(WebIDL::Promise&, WebIDL::CallbackType& on_fulfilled, WebIDL::CallbackType& on_rejected);
 
 // Called by Bindings/Rust/src/html/navigator.rs.
 Window* web_html_navigator_window(Navigator&);
@@ -112,26 +107,6 @@ GC::Ref<MediaCapture::MediaDevices> Navigator::media_devices()
     if (!m_media_devices)
         m_media_devices = MediaCapture::MediaDevices::create(*m_window);
     return *m_media_devices;
-}
-
-// https://w3c.github.io/mediacapture-main/#dom-navigator-getusermedia
-void Navigator::webkit_get_user_media(MediaCapture::MediaStreamConstraints const& constraints, GC::Ref<WebIDL::CallbackType> success_callback, GC::Ref<WebIDL::CallbackType> error_callback)
-{
-    // 1. Let constraints be the method's first argument.
-    // 2. Let successCallback be the callback indicated by the method's second argument.
-    // 3. Let errorCallback be the callback indicated by the method's third argument.
-
-    // 4. Run the steps specified by the getUserMedia() algorithm with constraints as the argument, and let p be the
-    //    resulting promise.
-    auto promise = WebIDL::create_promise_for(*m_window);
-    media_devices()->get_user_media(constraints, promise);
-
-    // 5. Upon fulfillment of p with value stream, run the following step:
-    //     1. Invoke successCallback with stream as the argument.
-    // 6. Upon rejection of p with reason r, run the following step:
-    //     1. Invoke errorCallback with r as the argument.
-    // NB: The Rust bindings react to the promise, and invoke the callbacks with "report".
-    web_webidl_react_to_promise_with_callbacks(*promise, *success_callback, *error_callback);
 }
 
 Window* web_html_navigator_window(Navigator& navigator)

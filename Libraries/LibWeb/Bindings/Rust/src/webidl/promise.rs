@@ -586,21 +586,16 @@ impl EmbedderValue for PromiseReactionCallbacks {
     const CLASS: &'static EmbedderClass<Self> = &PROMISE_REACTION_CALLBACKS_CLASS;
 }
 
-/// react_to_promise(), for C++, with steps that invoke the first callback with the value the promise is fulfilled
-/// with, or the second callback with the reason it is rejected with, and "report":
 /// https://webidl.spec.whatwg.org/#dfn-perform-steps-once-promise-is-settled
-#[unsafe(no_mangle)]
-pub extern "C" fn web_webidl_react_to_promise_with_callbacks(
-    promise: *mut c_void,
-    on_fulfilled: &LentCppCell<cpp_class::CallbackType>,
-    on_rejected: &LentCppCell<cpp_class::CallbackType>,
+pub(crate) fn react_to_promise_with_callbacks(
+    vm: &Vm,
+    promise: WebIdlPromise,
+    on_fulfilled: CallbackFunction,
+    on_rejected: CallbackFunction,
 ) {
-    let vm = Vm::of_this_thread();
-    // SAFETY: C++ lends a live promise.
-    let promise = unsafe { promise_from_abi(promise) };
     let callbacks = PROMISE_REACTION_CALLBACKS_CLASS.allocate(vm, |_| PromiseReactionCallbacks {
-        on_fulfilled: CallbackFunction::from_lent(on_fulfilled),
-        on_rejected: CallbackFunction::from_lent(on_rejected),
+        on_fulfilled,
+        on_rejected,
     });
     react_to_promise(
         vm,
