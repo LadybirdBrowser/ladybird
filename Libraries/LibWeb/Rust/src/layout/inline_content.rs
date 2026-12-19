@@ -37,7 +37,7 @@ pub struct InlineContent {
 }
 
 // NB: Every block container with inline content keeps one of these, and most have no clamped or elided lines.
-const _: () = assert!(size_of::<InlineContent>() == 192);
+const _: () = assert!(size_of::<InlineContent>() == 144);
 
 #[derive(Clone, Default, PartialEq)]
 struct RareInlineContent {
@@ -87,7 +87,7 @@ impl PartialEq for GlyphInkOfLines {
 #[derive(Default)]
 pub struct TextFragmentIndex {
     fragments: std::sync::OnceLock<InlineBoxIndex>,
-    fragmentless_break_lines: std::sync::OnceLock<Box<InlineBoxIndex>>,
+    fragmentless_break_lines: std::sync::OnceLock<InlineBoxIndex>,
 }
 
 impl TextFragmentIndex {
@@ -97,7 +97,7 @@ impl TextFragmentIndex {
             + self
                 .fragmentless_break_lines
                 .get()
-                .map_or(0, |index| size_of::<InlineBoxIndex>() + index.heap_bytes())
+                .map_or(0, InlineBoxIndex::heap_bytes)
     }
 }
 
@@ -116,18 +116,34 @@ impl PartialEq for TextFragmentIndex {
 
 /// The indices of each inline box's pieces in its line root's content, in line order, which painting and geometry
 /// queries look up by box.
+///
+/// OPTIMIZATION: Every line root carries one or two of these, and most index nothing, as most line roots hold no inline
+///               box, so an index is a single pointer, and an empty one holds no allocation.
 #[derive(Clone, Default, PartialEq)]
-pub struct InlineBoxIndex {
+pub struct InlineBoxIndex(Option<Box<InlineBoxIndexParts>>);
+
+#[derive(Clone, PartialEq)]
+struct InlineBoxIndexParts {
     /// Sorted by box.
-    // NB: Boxed slices, as the index never changes once built and every line root carries one or two of these.
+    // NB: Boxed slices, as the index never changes once built.
     boxes: Box<[InlineBoxPieces]>,
     piece_indices: Box<[u32]>,
 }
 
+const _: () = assert!(size_of::<InlineBoxIndex>() == 8);
+
 impl InlineBoxIndex {
     /// The bytes the index holds on the heap.
     pub(crate) fn heap_bytes(&self) -> usize {
-        size_of_val(&*self.boxes) + size_of_val(&*self.piece_indices)
+        self.0.as_deref().map_or(0, |parts| {
+            size_of::<InlineBoxIndexParts>() + size_of_val(&*parts.boxes) + size_of_val(&*parts.piece_indices)
+        })
+    }
+
+    fn boxes_and_piece_indices(&self) -> (&[InlineBoxPieces], &[u32]) {
+        self.0
+            .as_deref()
+            .map_or((&[], &[]), |parts| (&parts.boxes, &parts.piece_indices))
     }
 }
 
@@ -167,30 +183,35 @@ impl InlineBoxIndex {
             }
             piece_indices.push(piece_index);
         }
+        if boxes.is_empty() {
+            return Self::default();
+        }
         // OPTIMIZATION: The index lives as long as the content it indexes, so it doesn't keep the room it grew into.
         //               The indices were reserved exactly, so only the boxes may reallocate here.
-        Self {
+        Self(Some(Box::new(InlineBoxIndexParts {
             boxes: boxes.into_boxed_slice(),
             piece_indices: piece_indices.into_boxed_slice(),
-        }
+        })))
     }
 
     /// The indices of the pieces of `node`, in line order.
     pub(crate) fn piece_indices_of(&self, node: NodeSlotId) -> &[u32] {
-        self.boxes
+        let (boxes, piece_indices) = self.boxes_and_piece_indices();
+        boxes
             .binary_search_by_key(&inline_box_order(node), |pieces| inline_box_order(pieces.node))
             .map_or(&[], |position| {
-                let pieces = self.boxes[position];
-                &self.piece_indices[pieces.first as usize..(pieces.first + pieces.count) as usize]
+                let pieces = boxes[position];
+                &piece_indices[pieces.first as usize..(pieces.first + pieces.count) as usize]
             })
     }
 
     /// Each inline box with pieces, with the indices of its pieces in line order.
     pub(crate) fn boxes(&self) -> impl Iterator<Item = (NodeSlotId, &[u32])> {
-        self.boxes.iter().map(|pieces| {
+        let (boxes, piece_indices) = self.boxes_and_piece_indices();
+        boxes.iter().map(move |pieces| {
             (
                 pieces.node,
-                &self.piece_indices[pieces.first as usize..(pieces.first + pieces.count) as usize],
+                &piece_indices[pieces.first as usize..(pieces.first + pieces.count) as usize],
             )
         })
     }
@@ -924,11 +945,11 @@ impl InlineContent {
         self.text_fragments
             .fragmentless_break_lines
             .get_or_init(|| {
-                Box::new(InlineBoxIndex::of_nodes(self.lines.iter().map(|line| {
+                InlineBoxIndex::of_nodes(self.lines.iter().map(|line| {
                     line.forced_break
                         .filter(|_| line.fragment_count == 0)
                         .map_or(NodeSlotId::INVALID, |position| position.node)
-                })))
+                }))
             })
             .piece_indices_of(node)
     }
