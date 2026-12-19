@@ -70,6 +70,23 @@ describe("correct behavior", () => {
         expect((0.5).toString(2)).toBe("0.1");
     });
 
+    test("single digits and carries in every radix", () => {
+        const digits = "0123456789abcdefghijklmnopqrstuvwxyz";
+        for (let radix = 2; radix <= 36; ++radix) {
+            expect((-0).toString(radix)).toBe("0");
+            expect((radix - 1).toString(radix)).toBe(digits[radix - 1]);
+            expect((1 - radix).toString(radix)).toBe("-" + digits[radix - 1]);
+            expect(radix.toString(radix)).toBe("10");
+        }
+    });
+
+    test("all 64 binary digits and a sign", () => {
+        const lastIntegerBelowTwoToThe64 = 2 ** 64 - 2 ** 11;
+        const digits = "1".repeat(53) + "0".repeat(11);
+        expect(lastIntegerBelowTwoToThe64.toString(2)).toBe(digits);
+        expect((-lastIntegerBelowTwoToThe64).toString(2)).toBe("-" + digits);
+    });
+
     test("fractional radix conversion preserves significant digits", () => {
         const cases = [
             [0.07, 16, "0.11eb851eb851ec"],
