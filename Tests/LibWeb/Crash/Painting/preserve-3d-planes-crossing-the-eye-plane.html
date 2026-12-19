@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<style>
+    #scene { perspective: 1px; transform-style: preserve-3d; position: relative; width: 400px; height: 400px; }
+    .plane { position: absolute; inset: 0; background: rgb(255 0 0 / 0.3); }
+</style>
+<div id="scene"></div>
+<script>
+    for (let i = 0; i < 120; ++i) {
+        const plane = document.createElement("div");
+        plane.className = "plane";
+        plane.style.transform =
+            `rotateX(${i * 37.3}deg) rotateY(${i * 91.7}deg) rotateZ(${i * 13}deg) translateZ(${(i % 7) - 3}px)` +
+            (i % 11 == 0 ? " scale3d(1, 1, 0)" : "");
+        scene.appendChild(plane);
+    }
+</script>
