@@ -169,11 +169,6 @@ impl StylePropertyMapReadOnly {
         }
     }
 
-    /// The cell of the CSSStyleProperties of a map that reflects one.
-    pub(crate) fn declaration(&self) -> *mut c_void {
-        self.declared().cell()
-    }
-
     /// The value of the property in the declarations of a map that reflects a CSSStyleProperties.
     pub(crate) fn declared_value(&self, property: &Property) -> Option<RetainedStyleValue> {
         let block = self.declared().block().expect("a CSSStyleProperties has declarations");

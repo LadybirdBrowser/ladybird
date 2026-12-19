@@ -1,0 +1,6 @@
+10px
+10px
+10px
+40px
+url("relative.png")
+true
