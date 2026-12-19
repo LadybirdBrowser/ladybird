@@ -355,7 +355,6 @@ void web_html_navigation_request_traversal(void* navigation, DOM::Document* docu
             .navigable_id = navigable->id(),
             .key = Utf16String::from_raw(key),
             .source_snapshot_params = create_navigation_source_snapshot(*source_snapshot_params),
-            .user_involvement = UserNavigationInvolvement::None,
         },
         { .on_complete = on_complete });
 }
@@ -368,11 +367,14 @@ void web_html_navigation_revoke_history_operation(Window* window, u64 namespace_
 void web_html_navigation_resume_traverse(Window* window, i32 target_step, u8 user_involvement, u64* namespace_id, u64* local_id)
 {
     auto navigable = window->navigable();
-    auto operation_id = navigable->page().history_executor().request_history_operation(ResumeTraverseHistoryOperationParameters {
-        .navigable_id = navigable->id(),
-        .target_step = target_step,
-        .user_involvement = static_cast<UserNavigationInvolvement>(user_involvement),
-    });
+    // Keep a record so the Navigation API can revoke the resumption until it starts.
+    auto operation_id = navigable->page().history_executor().request_history_operation(
+        ResumeTraverseHistoryOperationParameters {
+            .navigable_id = navigable->id(),
+            .target_step = target_step,
+            .user_involvement = static_cast<UserNavigationInvolvement>(user_involvement),
+        },
+        {});
     *namespace_id = operation_id.namespace_id;
     *local_id = operation_id.local_id;
 }
