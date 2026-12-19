@@ -88,18 +88,20 @@ impl MediaList {
 
     /// The serialization of the collection of media queries.
     pub fn media_text(&self) -> ak::Utf16String {
-        let state = self.owner.borrow();
-        let mut text = TextSink::new();
-        for (index, query) in state.data.queries.iter().enumerate() {
-            if index != 0 {
-                text.push_ascii(", ");
-            }
-            query
-                .media_text()
-                .into_iter()
-                .for_each(|unit| text.push_code_unit(unit));
-        }
-        text.into_utf16_string()
+        serialize_queries(self.owner.borrow().data.queries.iter().map(|query| &**query))
+    }
+
+    /// The media queries of the collection, as they are now.
+    pub fn queries(&self) -> MediaQueries {
+        MediaQueries(
+            self.owner
+                .borrow()
+                .data
+                .queries
+                .iter()
+                .map(|query| (**query).clone())
+                .collect(),
+        )
     }
 
     /// The serialization of the media query at the index of the collection of media queries, if it has one there.
@@ -203,6 +205,49 @@ impl MediaList {
     }
 }
 
+/// The serialization of a collection of media queries.
+fn serialize_queries<'a>(queries: impl Iterator<Item = &'a FfiQueryHandle>) -> ak::Utf16String {
+    let mut text = TextSink::new();
+    for (index, query) in queries.enumerate() {
+        if index != 0 {
+            text.push_ascii(", ");
+        }
+        query
+            .media_text()
+            .into_iter()
+            .for_each(|unit| text.push_code_unit(unit));
+    }
+    text.into_utf16_string()
+}
+
+/// Media queries that never change, such as those of a MediaQueryList, which keeps them as they were parsed and only
+/// needs to know whether any of them matches: https://drafts.csswg.org/cssom-view/#mediaquerylist-media-query-list
+/// NB: The queries are held in one allocation of their own, as a page can make a MediaQueryList for each of many
+///     elements.
+pub struct MediaQueries(ThinSlice<FfiQueryHandle>);
+
+impl MediaQueries {
+    /// The serialization of the media queries.
+    pub fn media_text(&self) -> ak::Utf16String {
+        serialize_queries(self.0.iter())
+    }
+
+    /// Whether the media queries match `environment`, which is the case if there are none or any of them matches,
+    /// and whether a query that matches asks for a dark color scheme, if `matches_dark_color_scheme` asks that.
+    fn evaluate(&self, environment: MediaEnvironment<'_>, matches_dark_color_scheme: Option<&mut bool>) -> bool {
+        let queries = &self.0;
+        let mut matching = queries
+            .iter()
+            .filter(|query| query.matches_media(environment))
+            .peekable();
+        let matches = queries.is_empty() || matching.peek().is_some();
+        if let Some(matches_dark_color_scheme) = matches_dark_color_scheme {
+            *matches_dark_color_scheme = matching.any(|query| query.matches_dark_color_scheme(environment));
+        }
+        matches
+    }
+}
+
 fn parse(source: TokenizerInput<'_>) -> MediaListData {
     MediaListData::from_queries(
         parse_media_query_list(source, &resolve_query_feature).unwrap_or_else(|| vec![invalid_media_query()]),
@@ -275,14 +320,6 @@ pub unsafe extern "C" fn rust_media_list_item(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_media_list_matches_dark_color_scheme(
-    list: &MediaList,
-    environment: FfiMediaEnvironment<'_>,
-) -> bool {
-    list.matches_dark_color_scheme(environment.borrow())
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn rust_media_list_matches(list: &MediaList) -> bool {
     list.matches()
 }
@@ -290,6 +327,17 @@ pub extern "C" fn rust_media_list_matches(list: &MediaList) -> bool {
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_media_list_item_matches(list: &MediaList, index: usize) -> bool {
     list.owner.borrow().matches[index]
+}
+
+/// Whether `queries` match `environment`, and whether a query that matches asks for a dark color scheme, if
+/// `matches_dark_color_scheme` is not null.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_media_queries_evaluate(
+    queries: &MediaQueries,
+    environment: FfiMediaEnvironment<'_>,
+    matches_dark_color_scheme: Option<&mut bool>,
+) -> bool {
+    queries.evaluate(environment.borrow(), matches_dark_color_scheme)
 }
 
 #[unsafe(no_mangle)]

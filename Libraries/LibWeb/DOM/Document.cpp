@@ -18,6 +18,7 @@
 #include <AK/NeverDestroyed.h>
 #include <AK/ScopeGuard.h>
 #include <AK/StringBuilder.h>
+#include <AK/TemporaryChange.h>
 #include <AK/Time.h>
 #include <AK/Utf16StringBuilder.h>
 #include <AK/Utf16View.h>
@@ -5029,6 +5030,15 @@ void Document::note_matching_dark_color_scheme_query()
 
 void Document::add_media_query_list(GC::Ref<CSS::MediaQueryList> media_query_list)
 {
+    // NB: A list that was collected leaves an entry that only the next evaluation of the lists removes, which a document
+    //     that gets no rendering updates never runs. Remove them before the vector grows, and leave it at least half
+    //     empty, so that this takes constant time per list on average. A change listener that runs while the lists are
+    //     evaluated only appends, as the evaluation walks the vector by index.
+    if (!m_evaluating_media_query_lists && m_media_query_lists.size() == m_media_query_lists.capacity()) {
+        m_media_query_lists.remove_all_matching([](auto& it) { return !it; });
+        if (m_media_query_lists.size() > m_media_query_lists.capacity() / 2)
+            m_media_query_lists.ensure_capacity(m_media_query_lists.capacity() * 2);
+    }
     m_media_query_lists.append(media_query_list);
     m_needs_media_query_list_evaluation = true;
 }
@@ -5060,6 +5070,7 @@ void Document::evaluate_media_queries_and_report_changes()
 
         // 1. For each MediaQueryList object target that has doc as its document,
         //    in the order they were created, oldest first, run these substeps:
+        TemporaryChange evaluating_media_query_lists { m_evaluating_media_query_lists, true };
         for (auto& media_query_list_ptr : m_media_query_lists) {
             if (GC::Ptr<CSS::MediaQueryList> media_query_list = media_query_list_ptr.ptr())
                 media_query_list->evaluate_and_report_change();

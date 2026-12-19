@@ -14,7 +14,7 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
-use libweb_rust::NativeMediaList;
+use libweb_rust::{NativeMediaList, NativeMediaQueries};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::callback::CallbackInterface;
@@ -36,8 +36,9 @@ unsafe extern "C" {
 
 /// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#matches-the-environment
 pub(crate) fn matches_the_environment(media: &NativeMediaList, document: *mut c_void) -> bool {
-    // SAFETY: The callers pass a live document, and the media query list is lent for the call.
-    unsafe { web_css_media_query_list_evaluate(document, core::ptr::from_ref(media).cast(), false) }
+    let queries = media.queries();
+    // SAFETY: The callers pass a live document, and the media queries are lent for the call.
+    unsafe { web_css_media_query_list_evaluate(document, core::ptr::from_ref(&queries).cast(), false) }
 }
 
 const CHANGE: &str = "change";
@@ -51,8 +52,10 @@ pub(crate) struct MediaQueryList {
     // A MediaQueryList object has an associated media query list and an associated document set on creation.
     document: CppCell,
     #[gc(untraced)]
-    media: NativeMediaList,
+    media: NativeMediaQueries,
 
+    // NB: Whether the media query list matched as of its last evaluation.
+    matches: Cell<bool>,
     has_changed_state: Cell<bool>,
 }
 
@@ -73,12 +76,13 @@ impl GetTheParent for MediaQueryList {
 }
 
 impl MediaQueryList {
-    pub(crate) fn create(vm: &Vm, realm: Gc<Realm>, document: CppCell, media: NativeMediaList) -> Ref<Self> {
+    pub(crate) fn create(vm: &Vm, realm: Gc<Realm>, document: CppCell, media: NativeMediaQueries) -> Ref<Self> {
         let object = allocate(vm, |_| MediaQueryList {
             event_target: CppEventTarget::new(),
             realm,
             document,
             media,
+            matches: Cell::new(false),
             has_changed_state: Cell::new(false),
         });
         object.event_target.set_owner(object);
@@ -88,13 +92,15 @@ impl MediaQueryList {
 
     fn evaluate(&self) -> bool {
         // SAFETY: The list keeps its document alive and lends its media for the call.
-        unsafe {
+        let matches = unsafe {
             web_css_media_query_list_evaluate(self.document.as_ptr(), core::ptr::from_ref(&self.media).cast(), true)
-        }
+        };
+        self.matches.set(matches);
+        matches
     }
 
     fn current_matches(&self) -> bool {
-        let did_match = self.media.matches();
+        let did_match = self.matches.get();
 
         // NB: If our document is inside a frame, we need to update layout since that may cause our frame (and thus
         //     viewport) to resize.
@@ -103,7 +109,7 @@ impl MediaQueryList {
             self.evaluate();
         }
 
-        let now_matches = self.media.matches();
+        let now_matches = self.matches.get();
         if did_match != now_matches {
             self.has_changed_state.set(true);
         }

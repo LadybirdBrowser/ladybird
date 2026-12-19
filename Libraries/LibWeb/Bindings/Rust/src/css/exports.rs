@@ -95,7 +95,7 @@ pub extern "C" fn web_media_query_list_create(
     // NB: The relevant realm of the document.
     let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
     let document = CppCell::from_lent(document);
-    cell_into_abi(MediaQueryList::create(vm, realm, document, media.share()))
+    cell_into_abi(MediaQueryList::create(vm, realm, document, media.queries()))
 }
 
 #[unsafe(no_mangle)]
