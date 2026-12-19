@@ -9,6 +9,7 @@
 //! for compile jobs, the compile threads, installing the code, and entering and leaving it.
 
 pub mod allocation;
+pub mod big_int_operations;
 pub mod calls;
 pub mod code;
 pub mod compile_queue;

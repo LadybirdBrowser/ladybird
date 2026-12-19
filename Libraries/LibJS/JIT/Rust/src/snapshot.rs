@@ -27,6 +27,7 @@ use crate::ir::Locations;
 use crate::bytecode::EnvironmentCoordinate;
 use crate::bytecode::ExceptionHandler;
 use crate::bytecode::FrameLayout;
+use crate::bytecode::OpCode;
 use crate::code::ExitKind;
 
 /// The address of the slot that holds the sample of a closure template (see `ClosureTemplateSnapshot::sample_slot`).
@@ -1075,6 +1076,17 @@ impl Default for HelperCallAddresses {
     }
 }
 
+/// `u64 (OpCode)`: the address of the runtime's `u64 (VM*, u64 lhs, u64 rhs)`
+/// function that applies the operator of an opcode to two BigInts, or 0.
+#[derive(Debug, Clone, Copy)]
+pub struct BigIntOperationAddresses(pub fn(OpCode) -> u64);
+
+impl Default for BigIntOperationAddresses {
+    fn default() -> Self {
+        Self(|_| 0)
+    }
+}
+
 /// `u64 (Float64Function)`: the address of the runtime's `double
 /// (double...)` function that computes a `Float64Function`, or 0.
 #[derive(Debug, Clone, Copy)]
@@ -1244,6 +1256,10 @@ pub struct RuntimeInfo {
     /// The runtime helpers of the intrinsics JIT code calls through them
     /// (see `Intrinsic::helper_call()`).
     pub helper_calls: HelperCallAddresses,
+    /// The runtime's operators on two BigInts, which run no code and return
+    /// the empty value, having done nothing observable, for other operands
+    /// and where the operator throws.
+    pub big_int_operations: BigIntOperationAddresses,
     /// The runtime's functions of doubles that `Op::CallFloat64Function`
     /// calls.
     pub float64_functions: Float64FunctionAddresses,

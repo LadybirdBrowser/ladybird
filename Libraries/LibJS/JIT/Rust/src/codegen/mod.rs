@@ -1891,16 +1891,14 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 let (registers, published) = if self.publishes_frames(node_id) {
                     self.emit_publish_frames_or_save_inputs(node_id)?
                 } else {
-                    (InputRegisters::Saved(RegisterList::new()), 0)
+                    (InputRegisters::Saved(RegisterList::new()), Default::default())
                 };
                 if matches!(self.graph.node(node_id).op, Op::CallDirect { .. }) {
                     self.emit_call_direct(node_id, executable, pc, &registers)?;
                 } else {
                     self.emit_call_native(node_id, executable, pc, &registers)?;
                 }
-                for _ in 0..published {
-                    self.emit_pop_inline_frame();
-                }
+                self.emit_pop_published_frames(published);
             }
             Op::CallForwardingArguments { executable, pc } => {
                 let program_counter = self.frame_field(self.runtime.offsets.execution_context_program_counter);
@@ -3126,9 +3124,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 let address = self.slot_address(*destination)?;
                 self.masm.load64(Gpr(output), &address);
             }
-            for _ in 0..published {
-                self.emit_pop_inline_frame();
-            }
+            self.emit_pop_published_frames(published);
             (self.spare_operands, self.slow_path_ssa_outputs) = (operands, ssa_outputs);
             return Ok(());
         }
@@ -3150,9 +3146,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 }
             }
         }
-        for _ in 0..published {
-            self.emit_pop_inline_frame();
-        }
+        self.emit_pop_published_frames(published);
         Ok(())
     }
 
@@ -3180,10 +3174,16 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
     /// inlined calls it is in, if it runs in them (see
     /// `emit_publish_frames()`), and otherwise saves the registers of its
     /// inputs that marshalling its operands may clobber. Returns where its
-    /// inputs in registers are then, and how many frames were published.
-    fn emit_publish_frames_or_save_inputs(&mut self, node: NodeId) -> Result<(InputRegisters, usize), CompileFailure> {
+    /// inputs in registers are then, and the frames that were published.
+    fn emit_publish_frames_or_save_inputs(
+        &mut self,
+        node: NodeId,
+    ) -> Result<(InputRegisters, slow_path_calls::PublishedFrames), CompileFailure> {
         if !self.publishes_frames(node) {
-            return Ok((InputRegisters::Saved(self.save_input_registers(node)), 0));
+            return Ok((
+                InputRegisters::Saved(self.save_input_registers(node)),
+                Default::default(),
+            ));
         }
         // NB: Publishing uses the registers a call clobbers, which the call
         //     clobbers anyway.

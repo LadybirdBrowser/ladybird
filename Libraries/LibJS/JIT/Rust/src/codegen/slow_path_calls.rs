@@ -14,8 +14,10 @@ use super::lowering_info::lowering_info;
 use crate::CompileFailure;
 use crate::asm::Address;
 use crate::asm::Architecture;
+use crate::asm::Condition;
 use crate::asm::Gpr;
 use crate::asm::GprSet;
+use crate::asm::Label;
 use crate::asm::PortableMacroAssembler;
 use crate::bytecode::OpCode;
 use crate::code::Repr;
@@ -25,6 +27,7 @@ use crate::ir::Op;
 use crate::ir::value;
 use crate::regalloc::Location;
 use crate::regalloc::NodeAllocation;
+use crate::snapshot::arith_feedback;
 
 /// The slow path call of one instruction, of a `CallSlowPath` node.
 #[derive(Debug, Clone, Copy)]
@@ -32,6 +35,15 @@ pub(super) struct SlowPath {
     pub(super) node: NodeId,
     pub(super) opcode: OpCode,
     pub(super) executable: u32,
+}
+
+/// The frames of inlined calls published for a slow path or call.
+#[derive(Debug, Default)]
+pub(super) struct PublishedFrames {
+    count: usize,
+    /// Where compiled code that applied the operator of the slow path to two
+    /// BigInts continues.
+    big_int_operation_done: Option<Label>,
 }
 
 /// The registers a slow path call clobbers that may hold values.
@@ -86,22 +98,32 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// Publishes the frames of the inlined calls a slow path call `node` is
     /// in, for its slow path to run in the innermost one: the runtime pushes
     /// them with their headers (see `SiteKind::Publish`). Clobbers every
-    /// register a call clobbers. Returns how many frames were pushed, which
-    /// compiled code pops again if the slow path continues in it.
+    /// register a call clobbers. Returns what `emit_pop_published_frames()`
+    /// undoes if the slow path continues in compiled code. The slow path of
+    /// an operator on two BigInts needs no frames: compiled code applies it
+    /// here and continues after that.
     pub(super) fn emit_publish_frames(
         &mut self,
         node: NodeId,
         saved: &[Gpr],
-    ) -> Result<(usize, super::InputRegisters), CompileFailure> {
+    ) -> Result<(PublishedFrames, super::InputRegisters), CompileFailure> {
         if !self.publishes_frames(node) {
-            return Ok((0, super::InputRegisters::Saved(saved.iter().copied().collect())));
+            return Ok((
+                PublishedFrames::default(),
+                super::InputRegisters::Saved(saved.iter().copied().collect()),
+            ));
         }
         let frame_state = self
             .graph
             .node(node)
             .frame_state
             .expect("publishing nodes have a frame state");
+        let big_int_operation_done = self.emit_big_int_operation(node, saved)?;
         let pushed = self.graph.frame_state_chain(frame_state).count() - 1;
+        let published = PublishedFrames {
+            count: pushed,
+            big_int_operation_done,
+        };
         // NB: Compiled code writes the headers itself, unless a value they
         //     need is one it cannot write (a virtual object).
         let compiled_code_writes_headers = saved.len() >= 5
@@ -121,7 +143,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             });
         if compiled_code_writes_headers {
             self.emit_published_frames(node, saved)?;
-            return Ok((pushed, super::InputRegisters::Saved(saved.iter().copied().collect())));
+            return Ok((published, super::InputRegisters::Saved(saved.iter().copied().collect())));
         }
         let index = u32::try_from(self.sites.len()).expect("site count fits in u32");
         self.sites.push((node, SiteKind::Publish));
@@ -133,7 +155,80 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             frame,
             &Address::new(self.pinned.vm, self.runtime.offsets.vm_running_execution_context as i32),
         );
-        Ok((pushed, super::InputRegisters::Dumped))
+        Ok((published, super::InputRegisters::Dumped))
+    }
+
+    /// Pops the frames `emit_publish_frames()` published, once the slow path
+    /// or call continues in compiled code with its result in its output.
+    pub(super) fn emit_pop_published_frames(&mut self, published: PublishedFrames) {
+        for _ in 0..published.count {
+            self.emit_pop_inline_frame();
+        }
+        if let Some(done) = published.big_int_operation_done {
+            self.masm.bind(done);
+        }
+    }
+
+    /// If `node` is the slow path call of an operator that saw BigInts: calls
+    /// the runtime's operator on two BigInts, and if it applies to the
+    /// operands, branches to the returned label with the result in the node's
+    /// output register. Otherwise continues with the `saved` registers, stored
+    /// in the saves area, as they were.
+    fn emit_big_int_operation(&mut self, node: NodeId, saved: &[Gpr]) -> Result<Option<Label>, CompileFailure> {
+        let graph = self.graph;
+        let Op::CallSlowPath {
+            opcode, executable, pc, ..
+        } = graph.node(node).op
+        else {
+            return Ok(None);
+        };
+        let address = (self.runtime.big_int_operations.0)(opcode);
+        if address == 0 {
+            return Ok(None);
+        }
+        let instruction = self.decoded(executable, pc)?.instruction;
+        let feedback = self.snapshot.executables[executable as usize].feedback.arith;
+        let saw_big_ints = instruction
+            .feedback_slots()
+            .arith
+            .and_then(|slot| self.snapshot[feedback].get(usize::from(slot)))
+            .is_some_and(|feedback| feedback & arith_feedback::BIG_INT != 0);
+        // NB: Unboxed inputs are no BigInts.
+        let is_boxed = |input: &NodeId| graph.node(*input).repr == Some(Repr::Tagged);
+        if !saw_big_ints || !graph.node(node).inputs.iter().all(is_boxed) {
+            return Ok(None);
+        }
+
+        let registers = super::InputRegisters::Saved(saved.iter().copied().collect());
+        self.load_input(M::ARGUMENT_GPRS[1], node, 0, &registers);
+        self.load_input(M::ARGUMENT_GPRS[2], node, 1, &registers);
+        self.masm.move64(M::ARGUMENT_GPRS[0], self.pinned.vm);
+        self.masm.call_absolute(address);
+
+        let result = M::RETURN_GPRS[0];
+        let declined = self.masm.new_label();
+        let done = self.masm.new_label();
+        self.masm
+            .branch64_imm(Condition::Equal, result, value::EMPTY as i64, declined);
+        if let Some(Location::Register(output)) = self.allocation.output(node) {
+            let output = Gpr(output);
+            // NB: The value of a conditional jump is the pc it jumps to.
+            if let Some((_, _, true_target, false_target)) = instruction.jump_operands() {
+                let is_false = self.masm.new_label();
+                self.masm
+                    .branch64_imm(Condition::NotEqual, result, value::TRUE as i64, is_false);
+                self.masm.move_imm32(output, true_target);
+                self.masm.jump(done);
+                self.masm.bind(is_false);
+                self.masm.move_imm32(output, false_target);
+            } else {
+                self.masm.move64(output, result);
+            }
+        }
+        self.masm.jump(done);
+        self.masm.bind(declined);
+        self.emit_restore_registers(saved, None);
+        Ok(Some(done))
     }
 
     /// Whether `node` runs in the published frames of the inlined calls it is
@@ -250,7 +345,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         });
         // NB: In an inlined callee, the slow path runs in the published
         //     frames of the inlined calls.
-        let (pushed, registers) = self.emit_publish_frames(node, &saved)?;
+        let (published, registers) = self.emit_publish_frames(node, &saved)?;
         let outputs = self.emit_slow_path_call_with_inputs(node, &registers)?;
         if let Some(output) = output {
             match (slow_path.opcode, outputs.as_slice()) {
@@ -269,9 +364,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                 (_, []) => self.masm.move64(output, M::RETURN_GPRS[0]),
             }
         }
-        for _ in 0..pushed {
-            self.emit_pop_inline_frame();
-        }
+        self.emit_pop_published_frames(published);
         self.emit_restore_registers(&saved, output);
         Ok(())
     }
