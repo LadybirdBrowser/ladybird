@@ -19,7 +19,7 @@ bool web_media_query_list_has_change_listener(void* list);
 void web_media_query_list_evaluate_and_report_change(void* list);
 
 // Declared in Bindings/Rust/src/css/media_query_list.rs.
-bool web_css_media_query_list_evaluate(void* document, Parser::ValueParserFFI::MediaList const*, bool is_media_query_list);
+bool web_css_media_query_list_evaluate(void* document, Parser::ValueParserFFI::MediaQueries const*, bool is_media_query_list);
 bool web_css_media_query_list_update_container_layout(void* document);
 }
 
@@ -28,13 +28,14 @@ static DOM::Document& document_from_abi(void* document)
     return *static_cast<DOM::Document*>(static_cast<GC::Cell*>(document));
 }
 
-bool web_css_media_query_list_evaluate(void* document_pointer, Parser::ValueParserFFI::MediaList const* media, bool is_media_query_list)
+bool web_css_media_query_list_evaluate(void* document_pointer, Parser::ValueParserFFI::MediaQueries const* media, bool is_media_query_list)
 {
     auto& document = document_from_abi(document_pointer);
     MediaEnvironmentSnapshot snapshot { document };
     auto environment = snapshot.ffi_environment(&document.steady_viewport_for_media_query_lists());
-    auto matches = Parser::ValueParserFFI::rust_media_list_evaluate(media, environment);
-    if (matches && is_media_query_list && Parser::ValueParserFFI::rust_media_list_matches_dark_color_scheme(media, environment))
+    bool matches_dark_color_scheme = false;
+    auto matches = Parser::ValueParserFFI::rust_media_queries_evaluate(media, environment, is_media_query_list ? &matches_dark_color_scheme : nullptr);
+    if (matches_dark_color_scheme)
         document.note_matching_dark_color_scheme_query();
     return matches;
 }

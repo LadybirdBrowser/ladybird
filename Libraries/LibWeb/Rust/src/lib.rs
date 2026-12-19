@@ -59,7 +59,7 @@ pub use animations::animation::AnimationRecordRef;
 pub use animations::bindings_api as web_animations;
 pub use css::declaration_block::DeclarationBlock as NativeDeclarationBlock;
 pub use css::font_feature_values::FontFeatureValuesRuleKind;
-pub use css::media_list::{MediaList as NativeMediaList, MediaListDeleteResult};
+pub use css::media_list::{MediaList as NativeMediaList, MediaListDeleteResult, MediaQueries as NativeMediaQueries};
 pub use css::parser::syntax_parser::is_accepted_position_try_property;
 pub use css::parser::value_parser::{
     IntersectionObserverMargin, parse_an_intersection_observer_margin, serialize_intersection_observer_margins,

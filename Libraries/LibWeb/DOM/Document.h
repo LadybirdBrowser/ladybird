@@ -2012,6 +2012,8 @@ private:
 
     // Used by evaluate_media_queries_and_report_changes().
     bool m_needs_media_query_list_evaluation { false };
+    // Whether the media query lists are being evaluated, which a change listener can add to but must not compact.
+    bool m_evaluating_media_query_lists { false };
     bool m_needs_media_rule_evaluation { false };
 
     // The viewport sizes over which what was evaluated last answers the same. Evaluating in the environments lent to

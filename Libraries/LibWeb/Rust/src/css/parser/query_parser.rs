@@ -400,16 +400,33 @@ impl QueryFeatureValue {
 
     /// What the value of a feature of `query` parses to as `kind`, as `parsed_as` says.
     fn parsed_in(&self, kind: FeatureValueParse, query: FeatureValueQuery) -> Option<&StyleValueData> {
-        self.parsed.get_or_init(Box::default).0[kind as usize]
-            .get_or_init(|| parse_feature_value_as(&self.components(), kind, query))
+        let parse = || parse_feature_value_as(&self.components(), kind, query);
+        let parsed = self.parsed.get_or_init(|| {
+            Box::new(ParsedFeatureValues {
+                first_kind: kind,
+                first: parse(),
+                others: std::sync::OnceLock::new(),
+            })
+        });
+        if parsed.first_kind as usize == kind as usize {
+            return parsed.first.as_ref();
+        }
+        parsed.others.get_or_init(Box::default)[kind as usize]
+            .get_or_init(parse)
             .as_ref()
     }
 }
 
 /// What a query feature's value parses to, by what it was parsed as. Parsing does not depend on the environment a query
 /// is evaluated in, so each evaluation only resolves what the first one parsed.
-#[derive(Clone, Default)]
-struct ParsedFeatureValues([std::sync::OnceLock<Option<StyleValueData>>; FeatureValueParse::COUNT]);
+/// NB: Evaluation mostly parses a value as one kind only, the one it is asked as first, so what it parses to as the
+///     other kinds is kept apart, which only a value that is asked as another kind too has.
+#[derive(Clone)]
+struct ParsedFeatureValues {
+    first_kind: FeatureValueParse,
+    first: Option<StyleValueData>,
+    others: std::sync::OnceLock<Box<[std::sync::OnceLock<Option<StyleValueData>>; FeatureValueParse::COUNT]>>,
+}
 
 impl std::fmt::Debug for ParsedFeatureValues {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -1631,6 +1648,7 @@ enum QueryTree {
     Expression { expression: Expression, kind: QueryKind },
 }
 
+#[derive(Clone)]
 pub struct FfiQueryHandle {
     tree: QueryTree,
 }
