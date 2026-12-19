@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    test(() => {
+        function defaultPrevented(target, name, options) {
+            const type = ("☀" + name).slice(1);
+            const event = new Event(name, { cancelable: true });
+            target.addEventListener(type, event => event.preventDefault(), { once: true, ...options });
+            target.dispatchEvent(event);
+            return event.defaultPrevented;
+        }
+
+        for (const type of ["wheel", "mousewheel", "touchmove", "touchstart", "touchMove", "touchmove\0", "touchmové"]) {
+            println([
+                defaultPrevented(window, type),
+                defaultPrevented(document, type),
+                defaultPrevented(document.documentElement, type),
+                defaultPrevented(document.body, type),
+                defaultPrevented(document.createElement("div"), type),
+                defaultPrevented(window, type, { passive: false }),
+            ].join(" "));
+        }
+
+        for (const type of ["resize", "message", "unhandledrejection", "beforeprint", "error", "click"]) {
+            const handler = () => {};
+            document.body["on" + type] = handler;
+            println(window["on" + type] === handler);
+            document.body["on" + type] = null;
+        }
+    });
+</script>
