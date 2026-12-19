@@ -15,7 +15,7 @@ pub(crate) struct PreparedInlineContent {
     pub(super) validity: FcRunCacheValidity,
     pub(super) items: Box<[PreparedItem]>,
     pub(super) box_events: Box<[InlineBoxEvent]>,
-    pub(super) fonts: Box<[FontHandle]>,
+    pub(super) fonts: smallvec::SmallVec<[FontHandle; 1]>,
     /// The language the text is shaped in, other than in the text nodes of [`Self::other_languages`].
     pub(super) language: ShapingLanguage,
     pub(super) other_languages: Option<Box<HashMap<Node, ShapingLanguage>>>,
@@ -248,9 +248,10 @@ const _: () = assert!(size_of::<PreparedTabStop>() == 24);
 pub(crate) struct InlineContentPreparationBuffers {
     pub(super) items: Vec<PreparedItem>,
     pub(super) box_events: Vec<InlineBoxEvent>,
-    pub(super) fonts: Vec<FontHandle>,
-    /// Each text node's language, once per run of items from that node.
-    pub(super) languages: Vec<(Node, ShapingLanguage)>,
+    pub(super) fonts: smallvec::SmallVec<[FontHandle; 1]>,
+    /// The first text node's language and the nodes that use another one.
+    language: Option<ShapingLanguage>,
+    other_languages: Option<Box<HashMap<Node, ShapingLanguage>>>,
     pub(super) tab_stops: Vec<PreparedTabStop>,
     pub(super) soft_wraps: Vec<(u32, u32)>,
     pub(super) has_soft_hyphen: bool,
@@ -258,39 +259,21 @@ pub(crate) struct InlineContentPreparationBuffers {
 }
 
 impl InlineContentPreparationBuffers {
-    /// Where `font` is among the fonts of the content, adding it the first time.
-    pub(super) fn index_of_font(&mut self, font: &FontHandle) -> u16 {
-        let index = match self.fonts.iter().rposition(|kept| kept == font) {
-            Some(index) => index,
-            None => {
-                self.fonts.push(font.clone());
-                self.fonts.len() - 1
-            }
-        };
-        u16::try_from(index).expect("inline content is set in fewer than 65536 fonts")
-    }
-
     pub(super) fn note_language(&mut self, text_node: Node, language: ShapingLanguage) {
-        if self.languages.last().is_none_or(|&(node, _)| node != text_node) {
-            self.languages.push((text_node, language));
+        if *self.language.get_or_insert(language) != language {
+            self.other_languages.get_or_insert_default().insert(text_node, language);
         }
     }
 
     pub(super) fn take_prepared_inline_content(&mut self, validity: FcRunCacheValidity) -> PreparedInlineContent {
         self.box_stack.clear();
-        let language = self
-            .languages
-            .first()
-            .map_or_else(ShapingLanguage::default, |&(_, language)| language);
-        let other_languages: HashMap<_, _> = self.languages.drain(..).filter(|&(_, kept)| kept != language).collect();
-        let other_languages = (!other_languages.is_empty()).then(|| Box::new(other_languages));
         PreparedInlineContent {
             validity,
             items: self.items.drain(..).collect(),
             box_events: self.box_events.drain(..).collect(),
-            fonts: self.fonts.drain(..).collect(),
-            language,
-            other_languages,
+            fonts: std::mem::take(&mut self.fonts),
+            language: self.language.take().unwrap_or_default(),
+            other_languages: self.other_languages.take(),
             tab_stops: self.tab_stops.drain(..).collect(),
             soft_wraps: self.soft_wraps.drain(..).collect(),
             has_soft_hyphen: std::mem::take(&mut self.has_soft_hyphen),
@@ -506,7 +489,7 @@ impl PreparedInlineContentMemos {
                 shallow
                     + size_of_val(&*content.items)
                     + size_of_val(&*content.box_events)
-                    + size_of_val(&*content.fonts)
+                    + crate::heap_size::small_vec_bytes(&content.fonts)
                     + size_of_val(&*content.tab_stops)
                     + size_of_val(&*content.soft_wraps)
                     + content.bidi.as_deref().map_or(0, |bidi| {
@@ -557,5 +540,34 @@ impl PreparedInlineContentMemos {
 
     pub(crate) fn forget(&mut self, slot: u32) {
         self.by_slot.reset_row_where(slot as usize, Option::is_some);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shaping_languages_belong_to_one_preparation() {
+        let first = Node::new(1, 1);
+        let other = Node::new(2, 1);
+        let english = ShapingLanguage::from_tag(&"en".encode_utf16().collect::<Vec<_>>());
+        let turkish = ShapingLanguage::from_tag(&"tr".encode_utf16().collect::<Vec<_>>());
+        let validity = FcRunCacheValidity {
+            slot_generation: 1,
+            fragment_cache_epoch: 0,
+        };
+        let mut buffers = InlineContentPreparationBuffers::default();
+        buffers.note_language(first, english);
+        buffers.note_language(other, turkish);
+        let mixed = buffers.take_prepared_inline_content(validity);
+        assert_eq!(mixed.language, english);
+        assert_eq!(mixed.other_languages.as_deref().unwrap().get(&other), Some(&turkish));
+
+        buffers.note_language(first, turkish);
+        buffers.note_language(other, turkish);
+        let single = buffers.take_prepared_inline_content(validity);
+        assert_eq!(single.language, turkish);
+        assert!(single.other_languages.is_none());
     }
 }
