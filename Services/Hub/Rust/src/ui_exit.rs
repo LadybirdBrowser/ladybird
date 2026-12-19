@@ -15,27 +15,35 @@ use std::time::Duration;
 
 const TIME_TO_OUTLIVE_THE_UI: Duration = Duration::from_secs(10);
 
-fn ui_pid<'a>(arguments: impl DoubleEndedIterator<Item = &'a [u8]>) -> Option<i32> {
-    let value = arguments
-        .rev()
-        .find_map(|argument| argument.strip_prefix(b"--ui-pid="))?;
-    std::str::from_utf8(value.trim_ascii())
+fn ui_process<'a>(arguments: impl Iterator<Item = &'a [u8]> + Clone) -> Option<(i32, Duration)> {
+    let options = arguments.take_while(|&argument| argument != b"--");
+    #[cfg(windows)]
+    let headless = options.clone().any(|argument| argument.starts_with(b"--headless"));
+    let value = options
+        .filter_map(|argument| argument.strip_prefix(b"--ui-pid="))
+        .last()?;
+    let pid = std::str::from_utf8(value.trim_ascii())
         .ok()?
         .parse()
         .ok()
-        .filter(|pid| *pid > 0)
+        .filter(|pid| *pid > 0)?;
+
+    // A headless browser on Windows has a launcher but no UI connection to give it time to close.
+    #[cfg(windows)]
+    if headless {
+        return Some((pid, Duration::ZERO));
+    }
+    Some((pid, TIME_TO_OUTLIVE_THE_UI))
 }
 
-pub fn end_with_ui_process<'a>(arguments: impl DoubleEndedIterator<Item = &'a [u8]> + Clone) {
-    #[cfg(windows)]
-    let headless = arguments.clone().any(|argument| argument.starts_with(b"--headless"));
-    let Some(pid) = ui_pid(arguments) else {
+pub fn end_with_ui_process<'a>(arguments: impl Iterator<Item = &'a [u8]> + Clone) {
+    let Some((pid, grace_period)) = ui_process(arguments) else {
         return;
     };
     #[cfg(unix)]
-    let (wait_for_exit, grace_period) = (move || wait_for_process_to_exit(pid), TIME_TO_OUTLIVE_THE_UI);
+    let wait_for_exit = move || wait_for_process_to_exit(pid);
     #[cfg(windows)]
-    let (wait_for_exit, grace_period) = {
+    let wait_for_exit = {
         use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
         use windows_sys::Win32::Foundation::{ERROR_INVALID_PARAMETER, GetLastError};
         use windows_sys::Win32::System::Threading::{INFINITE, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
@@ -52,21 +60,12 @@ pub fn end_with_ui_process<'a>(arguments: impl DoubleEndedIterator<Item = &'a [u
             // SAFETY: Only this watcher owns the newly opened handle.
             Some(unsafe { OwnedHandle::from_raw_handle(handle) })
         };
-        let wait_for_exit = move || {
+        move || {
             if let Some(process) = process {
                 // SAFETY: The process handle stays open for the entire wait.
                 unsafe { WaitForSingleObject(process.as_raw_handle(), INFINITE) };
             }
-        };
-        // A headless browser on Windows has a launcher but no UI connection to give it time to close.
-        (
-            wait_for_exit,
-            if headless {
-                Duration::ZERO
-            } else {
-                TIME_TO_OUTLIVE_THE_UI
-            },
-        )
+        }
     };
 
     thread::Builder::new()
@@ -195,9 +194,11 @@ mod tests {
 
     #[test]
     fn only_a_positive_pid_from_the_last_option_starts_a_watcher() {
-        let parse = |arguments: &[&str]| ui_pid(arguments.iter().map(|value| value.as_bytes()));
+        let parse = |arguments: &[&str]| ui_process(arguments.iter().map(|value| value.as_bytes())).map(|(pid, _)| pid);
         assert_eq!(parse(&["ladybird-hub", "--headless"]), None);
         assert_eq!(parse(&["--ui-pid=123", "--ui-info=ff", "--ui-pid=456"]), Some(456));
+        assert_eq!(parse(&["--ui-pid=123", "--", "--ui-pid=456"]), Some(123));
+        assert_eq!(parse(&["--", "--ui-pid=456"]), None);
         for invalid in [
             "--ui-pid=-1",
             "--ui-pid=0",
@@ -207,5 +208,19 @@ mod tests {
         ] {
             assert_eq!(parse(&["--ui-pid=123", invalid]), None);
         }
+    }
+
+    #[test]
+    fn a_positional_headless_argument_does_not_change_the_grace_period() {
+        let parse = |arguments: &[&str]| ui_process(arguments.iter().map(|value| value.as_bytes()));
+        assert_eq!(
+            parse(&["--ui-pid=123", "--", "--headless"]),
+            Some((123, TIME_TO_OUTLIVE_THE_UI))
+        );
+        #[cfg(windows)]
+        assert_eq!(
+            parse(&["--headless=text", "--ui-pid=123", "--"]),
+            Some((123, Duration::ZERO))
+        );
     }
 }

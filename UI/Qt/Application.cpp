@@ -664,9 +664,10 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
     //     hands it to the browser already running for the profile, if there is one.
     hub_arguments.extend(take_urls_from_launch_apple_events());
 #endif
-    // FIXME: Pass the Hub's options before any "--" in the browser arguments so the Hub doesn't treat them as URLs.
-    hub_arguments.append(ByteString::formatted("--ui-info={}", encode_hex(ui_info_buffer.data().span())));
-    hub_arguments.append(ByteString::formatted("--ui-pid={}", Core::System::getpid()));
+    // The Hub treats everything after "--" as a URL, including any options added when retrying a launch.
+    auto options_end = hub_arguments.find_first_index("--").value_or(hub_arguments.size());
+    hub_arguments.insert(options_end++, ByteString::formatted("--ui-info={}", encode_hex(ui_info_buffer.data().span())));
+    hub_arguments.insert(options_end++, ByteString::formatted("--ui-pid={}", Core::System::getpid()));
 
 #if defined(AK_OS_MACOS)
     // NB: This must answer while the main thread waits for the Hub to initialize, so it answers on its own thread.
@@ -679,7 +680,7 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
         if (auto result = hub_bootstrap->server.handle_bootstrap_request(request.pid, move(request.reply_port)); result.is_error())
             dbgln("Unable to bootstrap the Hub: {}", result.error());
     };
-    hub_arguments.append(ByteString::formatted("--ui-mach-server={}", bootstrap_listener.server_port_name()));
+    hub_arguments.insert(options_end++, ByteString::formatted("--ui-mach-server={}", bootstrap_listener.server_port_name()));
 #endif
 
     // NB: A browser that is already running for the profile takes what we were asked to open. One that does not answer
@@ -691,7 +692,7 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
     while (!initial_state.has_value()) {
         auto round_arguments = hub_arguments;
         if (replace_browser_from_before.has_value())
-            round_arguments.append(ByteString::formatted("--replace-unresponsive-browser-from-before={}", replace_browser_from_before->milliseconds_since_epoch()));
+            round_arguments.insert(options_end, ByteString::formatted("--replace-unresponsive-browser-from-before={}", replace_browser_from_before->milliseconds_since_epoch()));
         round_arguments.extend(s_urls_opened_before_browser_started);
         // NB: A browser that this round finds unresponsive was there before the round began.
         [[maybe_unused]] auto time_before_round = UnixDateTime::now();

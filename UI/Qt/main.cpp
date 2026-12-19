@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/Find.h>
 #include <LibCore/BrowserVersion.h>
 #include <LibCore/Environment.h>
 #include <LibCore/GeolocationProvider.h>
@@ -84,12 +85,12 @@ static BOOL WINAPI leave_console_interrupts_to_the_hub(DWORD event)
     return event == CTRL_C_EVENT || event == CTRL_BREAK_EVENT;
 }
 
-static ErrorOr<int> run_hub_in_place_of_this_process(ByteString const& hub_path, Main::Arguments const& arguments)
+static ErrorOr<int> run_hub_in_place_of_this_process(ByteString const& hub_path, ReadonlySpan<StringView> arguments, size_t options_end)
 {
     Vector<ByteString> hub_arguments;
-    for (auto argument : arguments.strings.slice(1))
+    for (auto argument : arguments)
         hub_arguments.append(argument);
-    hub_arguments.append(ByteString::formatted("--ui-pid={}", Core::System::getpid()));
+    hub_arguments.insert(options_end, ByteString::formatted("--ui-pid={}", Core::System::getpid()));
 
     Core::ProcessSpawnOptions spawn_options {
         .name = "ladybird-hub"sv,
@@ -116,10 +117,12 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     AK::set_rich_debug_enabled(true);
 
     // Headless mode has no use for a UI, so the Hub takes over this process.
-    if (any_of(arguments.strings, [](auto argument) { return argument.starts_with("--headless"sv); })) {
+    auto browser_arguments = arguments.strings.slice(1);
+    auto options_end = find_index(browser_arguments.begin(), browser_arguments.end(), "--"sv);
+    if (any_of(browser_arguments.slice(0, options_end), [](auto argument) { return argument.starts_with("--headless"sv); })) {
         auto hub_path = TRY(Ladybird::Application::hub_executable_path());
 #if defined(AK_OS_WINDOWS)
-        return run_hub_in_place_of_this_process(hub_path, arguments);
+        return run_hub_in_place_of_this_process(hub_path, browser_arguments, options_end);
 #else
         execv(hub_path.characters(), arguments.argv);
         return Error::from_syscall("execv"sv, errno);
