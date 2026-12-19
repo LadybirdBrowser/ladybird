@@ -52,6 +52,19 @@ macro_rules! view_commands {
             }
         )*
     };
+    (@apply [enqueue_input] $handler:ident, $message:ident) => {
+        let view_id = $message.view_id;
+        if let Some(view) = $handler.browser.accepting_input(view_id) {
+            $message.apply(view);
+            $handler.browser.push_state(view_id);
+        } else {
+            // Only events that reach the view get an InputFromUI to release the UI's native event data.
+            $handler.post(events::ViewReleaseInput {
+                view_id,
+                input_id: $message.input_id,
+            });
+        }
+    };
     (@apply [$lookup:ident $(, $after:ident)?] $handler:ident, $message:ident) => {
         let id = $message.view_id;
         if let Some(view) = $handler.browser.$lookup(id) {
@@ -672,10 +685,13 @@ impl Handler for Rc<Service> {
         view_select_all => ViewSelectAll,
     }}
 
-    view_commands! { accepting_input, push_state {
+    view_commands! { enqueue_input {
         view_enqueue_key_event => ViewEnqueueKeyEvent,
         view_enqueue_mouse_event => ViewEnqueueMouseEvent,
         view_enqueue_drag_event => ViewEnqueueDragEvent,
+    }}
+
+    view_commands! { accepting_input, push_state {
         view_enqueue_pinch_event => ViewEnqueuePinchEvent,
         view_perform_accessibility_action => ViewPerformAccessibilityAction,
         view_set_marked_text_from_input_method => ViewSetMarkedTextFromInputMethod,
