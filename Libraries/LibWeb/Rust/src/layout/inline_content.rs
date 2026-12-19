@@ -948,8 +948,30 @@ impl InlineContent {
         self.text_fragments = TextFragmentIndex::default();
     }
 
+    /// Hands `callback` the index of each fragment of `node`, and the fragment, in fragment order, until it answers
+    /// false. Answers whether it went through them all.
+    pub(crate) fn for_each_fragment_of(
+        &self,
+        node: NodeSlotId,
+        mut callback: impl FnMut(u32, &FragmentRecord) -> bool,
+    ) -> bool {
+        // OPTIMIZATION: Up to this many fragments, a scan costs less than building an index would, and the content keeps
+        //               no index for it.
+        const MAX_FRAGMENTS_TO_SCAN: usize = 32;
+        if self.fragments.len() <= MAX_FRAGMENTS_TO_SCAN {
+            return self
+                .fragments
+                .iter()
+                .enumerate()
+                .all(|(index, fragment)| fragment.layout_node != node || callback(index as u32, fragment));
+        }
+        self.fragment_indices_of(node)
+            .iter()
+            .all(|&index| callback(index, &self.fragments[index as usize]))
+    }
+
     /// The indices of the fragments of `node`, in fragment order.
-    pub(crate) fn fragment_indices_of(&self, node: NodeSlotId) -> &[u32] {
+    fn fragment_indices_of(&self, node: NodeSlotId) -> &[u32] {
         self.text_fragments
             .fragments
             .get_or_init(|| InlineBoxIndex::of_nodes(self.fragments.iter().map(|fragment| fragment.layout_node)))

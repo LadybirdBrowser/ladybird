@@ -449,9 +449,7 @@ fn is_an_atomic_inline_fragment_of(arena: &impl PaintRead, row: NodeSlotId, line
         return false;
     }
     let side = arena.committed_side_data(line_root);
-    side.fragment_indices_of(row)
-        .iter()
-        .any(|&index| side.fragments()[index as usize].is_atomic_inline)
+    !side.for_each_fragment_of(row, |_, fragment| !fragment.is_atomic_inline)
 }
 
 impl PaintScopePlan {
