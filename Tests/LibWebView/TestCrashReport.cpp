@@ -7,6 +7,7 @@
 #include "CrashingChild.h"
 #include <AK/AssertionFailure.h>
 #include <AK/FFIHelpers.h>
+#include <AK/LexicalPath.h>
 #include <AK/ScopeGuard.h>
 #include <LibCore/CrashReportData.h>
 #include <LibCore/StandardPaths.h>
@@ -14,6 +15,9 @@
 #include <LibFileSystem/FileSystem.h>
 #include <LibTest/TestCase.h>
 #include <LibWebView/CrashReportDiagnostics.h>
+#if defined(AK_OS_LINUX)
+#    include <LibCore/CrashReportDataLinux.h>
+#endif
 #include <LibWebView/ProcessManager.h>
 #include <LibWebView/SystemDescription.h>
 #include <fcntl.h>
@@ -42,7 +46,8 @@ TEST_CASE(crash_scratch_has_fixed_size_and_allows_report_writes)
     EXPECT_EQ(metadata.st_mode & 0777, 0600u);
     auto size = metadata.st_size;
     auto description_offset = sizeof(Core::CrashReportData::ReportHeader) + Core::CrashReportData::maximum_frames * sizeof(Core::CrashReportData::ReportFrame);
-    EXPECT_EQ(size, static_cast<off_t>(description_offset + sizeof(u32) + 16 * KiB + sizeof(Core::CrashReportData::SignalContext)));
+    auto module_files_size = sizeof(u64) + Core::CrashReportData::maximum_module_files * sizeof(Core::CrashReportData::ModuleFile);
+    EXPECT_EQ(size, static_cast<off_t>(description_offset + sizeof(u32) + 16 * KiB + sizeof(Core::CrashReportData::SignalContext) + module_files_size));
 
     auto shrink_result = ftruncate(fd, 0);
     auto shrink_error = errno;
@@ -161,6 +166,97 @@ TEST_CASE(refreshed_images_resolve_frames_in_late_loaded_libraries)
     Core::CrashReportData::ReportFrame frame;
     EXPECT_EQ(pread(report->fd(), &frame, sizeof(frame), sizeof(header)), static_cast<ssize_t>(sizeof(frame)));
     EXPECT_NE(frame.binary.size, 0u);
+}
+#endif
+
+#if defined(AK_OS_LINUX)
+static StringView modules_section(StringView text)
+{
+    constexpr auto heading = "\nModules (binary build ID, file name):\n"sv;
+    auto start = text.find(heading);
+    if (!start.has_value())
+        return {};
+    auto modules = text.substring_view(start.value() + heading.length());
+    return modules.substring_view(0, modules.find("\n\n"sv).value_or(modules.length()) + 1);
+}
+
+TEST_CASE(reports_name_the_files_of_the_binaries_of_their_frames)
+{
+    auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::WebContent));
+    auto status = crash_child(*report, SIGSEGV);
+    auto text = saved_report_text(*report, status).release_value();
+    auto diagnostics = WebView::CrashReportDiagnostics::parse(text);
+    auto modules = modules_section(text);
+    auto executable_name = LexicalPath::basename(MUST(Core::System::current_executable_path()));
+    EXPECT(modules.contains(ByteString::formatted("{} {}\n", diagnostics.header("Executable build ID"sv), executable_name)));
+    EXPECT(!modules.contains('/'));
+}
+
+#    if defined(TEST_CRASH_REPORT_LATE_LIBRARY)
+TEST_CASE(reports_name_the_files_of_libraries_the_browser_has_not_loaded)
+{
+    auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::VideoDecoderServer));
+    auto status = crash_child_running(*report, [&] {
+        auto* library = dlopen(TEST_CRASH_REPORT_LATE_LIBRARY, RTLD_NOW | RTLD_LOCAL);
+        VERIFY(library);
+        auto crash = reinterpret_cast<void (*)(size_t)>(dlsym(library, "crash_with_unresolved_frames"));
+        VERIFY(crash);
+        Core::CrashHandler::refresh_loaded_images();
+        crash(3);
+    });
+    auto text = saved_report_text(*report, status).release_value();
+    auto program_counter = WebView::CrashReportDiagnostics::parse(text).header("Program counter"sv);
+    auto binary = program_counter.substring_view(0, program_counter.find(' ').value_or(0));
+    EXPECT(!binary.is_empty());
+    auto library_name = LexicalPath::basename(TEST_CRASH_REPORT_LATE_LIBRARY);
+    EXPECT(modules_section(text).contains(ByteString::formatted("{} {}\n", binary, library_name)));
+}
+#    endif
+
+TEST_CASE(build_id_notes_larger_than_their_section_are_refused)
+{
+    struct [[gnu::packed]] {
+        ElfW(Nhdr) header;
+        Array<char, 4> name;
+        Array<u8, 4> description;
+    } note { { 4, 0xffffffff, NT_GNU_BUILD_ID }, { 'G', 'N', 'U', '\0' }, { 1, 2, 3, 4 } };
+    Core::CrashReportData::BinaryID binary;
+    EXPECT(!Core::CrashReportData::read_build_id_from_notes(reinterpret_cast<u8 const*>(&note), sizeof(note), binary));
+    note.header.n_descsz = 4;
+    EXPECT(Core::CrashReportData::read_build_id_from_notes(reinterpret_cast<u8 const*>(&note), sizeof(note), binary));
+    EXPECT_EQ(binary.size, 4u);
+}
+
+TEST_CASE(module_file_names_that_could_hold_more_than_a_name_are_left_out)
+{
+    auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::WebContent));
+    Core::CrashReportData::ReportHeader header;
+    header.signal = SIGSEGV;
+    header.frame_count = 5;
+    VERIFY(pwrite(report->fd(), &header, sizeof(header), 0) == sizeof(header));
+
+    auto long_path = ByteString::formatted("/lib/{}", ByteString::repeated('a', 200));
+    auto paths = to_array<StringView>({ "/lib/libplain.so.1"sv, "/lib/lib\x01control.so"sv, "/lib/back\\slash.so"sv, "/lib/"sv, long_path, "/lib/libunused.so"sv });
+    Vector<Core::CrashReportData::ModuleFile> module_files;
+    for (u8 i = 0; i < paths.size(); ++i) {
+        Core::CrashReportData::ModuleFile module_file;
+        module_file.binary.size = 1;
+        module_file.binary.bytes[0] = i + 1;
+        VERIFY(paths[i].copy_characters_to_buffer(module_file.path.data(), module_file.path.size()));
+        module_files.append(module_file);
+        if (i >= header.frame_count)
+            continue;
+        Core::CrashReportData::ReportFrame frame;
+        frame.binary = module_file.binary;
+        VERIFY(pwrite(report->fd(), &frame, sizeof(frame), sizeof(header) + i * sizeof(frame)) == sizeof(frame));
+    }
+    u64 count = module_files.size();
+    VERIFY(pwrite(report->fd(), module_files.data(), count * sizeof(module_files[0]), Core::CrashReportData::module_files_offset) == static_cast<ssize_t>(count * sizeof(module_files[0])));
+    VERIFY(pwrite(report->fd(), &count, sizeof(count), Core::CrashReportData::module_file_count_offset) == sizeof(count));
+
+    auto text = saved_report_text(*report, SIGSEGV).release_value();
+    auto modules = modules_section(text);
+    EXPECT_EQ(modules, "01 libplain.so.1\n02 unavailable\n03 unavailable\n04 unavailable\n05 unavailable\n"sv);
 }
 #endif
 
