@@ -111,15 +111,6 @@ class ListHypertextTests(AccessibilityBridgeTestCase):
     def _listitems(self):
         return find_all_by_role(self.doc, "list item")
 
-    def test_listitem_flattens_descendant_text(self):
-        """Listitem with inline link exposes flattened text, no U+FFFC."""
-        items = self._listitems()
-        with_link = next((li for li in items if _full_text(li) == "See here for details"), None)
-        self.assertIsNotNone(with_link, "expected the 'See here for details' list item")
-        text = _full_text(with_link)
-        self.assertEqual(text, "See here for details")
-        self.assertNotIn("￼", text)
-
     def test_list_does_not_advertise_text_interface(self):
         """<ul>/<ol> (role 'list') must *not* advertise Text — would stringify as [U+FFFC][U+FFFC][U+FFFC]…"""
         lst = find_first_by_role(self.doc, "list")
@@ -131,11 +122,29 @@ class ListHypertextTests(AccessibilityBridgeTestCase):
         for li in self._listitems():
             self.assertTrue(supports_interface(li, "text"))
 
-    def test_listitem_link_still_exposed_as_child(self):
-        """Embedded objects (links) remain AT-SPI2 children even when text is flattened."""
-        items = self._listitems()
-        with_link = next((li for li in items if _full_text(li) == "See here for details"), None)
-        self.assertIsNotNone(with_link)
+    def test_mixed_content(self):
+        marker = chr(0xFFFC)
+        headings = find_all_by_role(self.doc, "heading")
+        items = self._listitems()[-3:]
+        cases = [
+            (marker, ["Item"]),
+            (f"Plain {marker} tail", ["bold"]),
+            ("Block after", []),
+            (f"Hello {marker} world", ["there"]),
+            ("Spanned heading", []),
+            (f"{marker} Title", ["Logo"]),
+            (f"Text with {marker} inside", ["a link"]),
+        ]
+        for obj, (text, children) in zip(items + headings, cases, strict=True):
+            with self.subTest(text=text):
+                self.assertEqual(_full_text(obj), text)
+                self.assertEqual(
+                    [_full_text(obj.get_child_at_index(i)) for i in range(obj.get_child_count())], children
+                )
+
+    def test_listitem_embeds_link(self):
+        with_link = next(li for li in self._listitems() if li.get_child_count())
+        self.assertEqual(_full_text(with_link), "See " + chr(0xFFFC) + " for details")
         # Exactly one child (the link), not three (link + the two text leaves around it).
         self.assertEqual(with_link.get_child_count(), 1)
         link = with_link.get_child_at_index(0)

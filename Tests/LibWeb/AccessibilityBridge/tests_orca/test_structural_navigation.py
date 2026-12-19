@@ -66,21 +66,12 @@ class IKeyListItemNavigationTests(LadybirdOrcaTestCase):
         # And it must NOT have spoken just 'A' with nothing else.
         self.assertNotEqual(self.orca.captured_strings(), ["A"], "Orca spoke only 'A'")
 
-    def test_listitem_with_inline_link_speaks_flattened_text(self):
-        """Listitem with an inline link speaks its full flattened text."""
+    def test_listitem_with_inline_link_speaks_full_text(self):
         items = find_all_by_role(self.doc, "list item")
-        with_link = next(
-            (
-                li
-                for li in items
-                if Atspi.Text.get_text(li, 0, Atspi.Text.get_character_count(li)) == "See here for details"
-            ),
-            None,
-        )
-        self.assertIsNotNone(with_link, "fixture missing 'See here for details' listitem")
+        with_link = next(item for item in items if item.get_child_count())
         self._simulate_i_key_on(with_link)
-        captured = self.orca.captured_text()
-        self.assertIn("See here for details", captured, f"expected full flattened text; got {captured!r}")
+        spoken = [word.strip() for word in self.orca.captured_strings()]
+        self.assertEqual(spoken, ["See", "here", "link", "for details"])
 
 
 if __name__ == "__main__":

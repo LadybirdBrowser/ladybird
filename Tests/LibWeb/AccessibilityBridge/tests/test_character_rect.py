@@ -17,6 +17,7 @@ gi.require_version("Atspi", "2.0")
 from gi.repository import Atspi  # noqa: E402
 from harness import AccessibilityBridgeTestCase  # noqa: E402
 from harness import find_all_by_role  # noqa: E402
+from harness import wait_for_descendant_by_role  # noqa: E402
 
 
 def _text_of(obj):
@@ -148,6 +149,27 @@ class CharacterLayoutTests(AccessibilityBridgeTestCase):
             f"text after the image starts at x={char_rect.x}, left of the image's right edge "
             f"{image_rect.x + image_rect.width}",
         )
+
+    def test_name_without_children_uses_component_bounds(self):
+        screen = Atspi.CoordType.SCREEN
+        for role in ("heading", "list item"):
+            with self.subTest(role=role):
+                obj = wait_for_descendant_by_role(self.doc, role, name="Title")
+                self.assertIsNotNone(obj)
+                self.assertEqual(_text_of(obj), "Title")
+                bounds = Atspi.Component.get_extents(obj, screen)
+                self.assertGreater(bounds.width, 0)
+                self.assertGreater(bounds.height, 0)
+                for rect in (
+                    Atspi.Text.get_character_extents(obj, 0, screen),
+                    Atspi.Text.get_character_extents(obj, 4, screen),
+                    Atspi.Text.get_range_extents(obj, 0, 5, screen),
+                ):
+                    self.assertEqual(
+                        (rect.x, rect.y, rect.width, rect.height), (bounds.x, bounds.y, bounds.width, bounds.height)
+                    )
+                past_end = Atspi.Text.get_character_extents(obj, 5, screen)
+                self.assertEqual((past_end.width, past_end.height), (0, 0))
 
     def test_character_rect_past_end_is_empty(self):
         """characterRect past the end of the text returns an empty rect.
