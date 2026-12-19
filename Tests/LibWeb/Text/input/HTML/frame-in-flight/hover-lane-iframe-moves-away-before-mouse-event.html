@@ -14,23 +14,31 @@
         await twoFramesLanded();
         println("Before the move: " + internals.hoveredLink());
 
-        // The render clock hears the next move before its mouse event reaches the main thread. Only one frame lands
-        // in between, moving the iframe away from the pointer.
-        internals.setManualRenderingOpportunities(true);
-        await nextTask();
-        const time = performance.now();
-        internals.injectHoverPointer(40, 30, time + 16, id + 1);
-        iframe.contentWindow.internals.injectClockTick(time + 32);
-        iframe.style.left = "450px";
-        internals.injectRenderingOpportunity(time + 48);
-        do await nextTask();
-        while (internals.frameSchedulerState() !== "idle");
-        await nextTask();
-        println("After the iframe moved: " + internals.hoveredLink());
-        println("Leaves: " + leaves);
+        await whileLaneHovers(async time => {
+            internals.injectHoverPointer(40, 30, time + 16, id + 1);
+            iframe.contentWindow.internals.injectClockTick(time + 32);
+
+            // Make the recording land after a write to the rows, so its hit-test items can't be used between tasks.
+            iframe.style.left = "450px";
+            internals.holdNextFrame();
+            internals.injectRenderingOpportunity(time + 48);
+            await nextTask();
+            document.body.style.color = "green";
+            void document.body.offsetWidth;
+            internals.releaseHeldFrame();
+            do await nextTask();
+            while (internals.frameSchedulerState() !== "idle");
+
+            // The next update checks the resting pointer before its animation callbacks, with only one frame landed.
+            internals.requestFullLayoutTreeUpdate();
+            const frame = nextFrame();
+            internals.injectRenderingOpportunity(time + 64);
+            await frame;
+            println("After the iframe moved: " + internals.hoveredLink());
+            println("Leaves: " + leaves);
+        }, [document, iframe.contentDocument]);
 
         internals.queueMouseMove(40, 30);
-        internals.setManualRenderingOpportunities(false);
         await twoFramesLanded();
         println("After the mouse event: " + internals.hoveredLink());
         println("Leaves: " + leaves);
