@@ -21,7 +21,7 @@ namespace Media {
 // What the conversions below make of pixels in sRGB.
 inline constexpr CodingIndependentCodePoints SRGB_AS_BT601_LIMITED_RANGE {
     ColorPrimaries::BT709,
-    TransferCharacteristics::IEC61966,
+    TransferCharacteristics::SRGB,
     MatrixCoefficients::BT601,
     VideoFullRangeFlag::Studio,
 };
