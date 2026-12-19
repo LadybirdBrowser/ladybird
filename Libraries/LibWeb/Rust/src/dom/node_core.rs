@@ -1388,6 +1388,8 @@ impl CppNodeFlags {
     }
 }
 
+/// Whether an element or Text node holds an assigned slot, see DOM::SlottableMixin::set_assigned_slot().
+pub(crate) const CPP_NODE_HAS_ASSIGNED_SLOT: u8 = 1 << 2;
 /// Whether the node and its subtree wait to arrive in the style engine, see DOM::Node::style_arrival_pending().
 pub(crate) const CPP_NODE_STYLE_ARRIVAL_PENDING: u8 = 1 << 4;
 /// Whether a shadow-including descendant waits to arrive, see DOM::Node::descendant_style_arrival_pending().
