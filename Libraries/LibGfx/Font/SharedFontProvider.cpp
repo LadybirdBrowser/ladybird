@@ -143,7 +143,7 @@ RefPtr<Gfx::Font> SharedFontProvider::get_font(Utf16FlyString const& family, flo
     return typeface->font(point_size, variation_settings.value_or_lazy_evaluated([&] { return default_variations(point_size, weight, width); }), shape_features.value_or_lazy_evaluated(default_shape_features));
 }
 
-// NB: The callback runs with m_mutex held, so it must not ask this provider anything.
+// NB: The for_each callbacks below run with m_mutex held, so they must not ask this provider anything.
 void SharedFontProvider::for_each_typeface_with_family_name(Utf16FlyString const& family, Function<void(Typeface const&)> callback)
 {
     MutexLocker locker(m_mutex);
@@ -159,6 +159,28 @@ void SharedFontProvider::for_each_typeface_with_family_name(Utf16FlyString const
             continue;
         if (auto typeface = load_catalog_face(*face))
             callback(*typeface);
+    }
+}
+
+void SharedFontProvider::for_each_face_with_family_name(Utf16FlyString const& family, Function<void(SystemFontFace const&)> callback)
+{
+    MutexLocker locker(m_mutex);
+    m_resource_fonts.for_each_face_with_family_name(family, [&](SystemFontFace const& face) {
+        callback(face);
+    });
+
+    auto family_name = MUST(family.view().to_utf8());
+    auto count = m_catalog->family_face_count(family_name);
+    for (size_t index = 0; index < count; ++index) {
+        auto face = m_catalog->family_face_at(family_name, index);
+        if (!face.has_value() || m_failed_face_ids.contains(face->face_id))
+            continue;
+        callback({
+            .weight = face->weight,
+            .width = face->width,
+            .slope = face->slope,
+            .typeface = SystemFontIdentifier { m_catalog->generation(), face->face_id },
+        });
     }
 }
 
