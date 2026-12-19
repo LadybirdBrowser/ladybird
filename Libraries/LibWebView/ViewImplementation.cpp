@@ -519,6 +519,9 @@ void ViewImplementation::update_displayed_url()
     auto displayed_url = url();
     if (auto browser_ui_load_url = this->browser_ui_load_url(); browser_ui_load_url.has_value())
         displayed_url = *browser_ui_load_url;
+    // NB: The page that the view shows is covered, so that it is not taken for the one that asks to sign in.
+    if (m_url_of_the_navigation_that_covers_the_page.has_value())
+        displayed_url = *m_url_of_the_navigation_that_covers_the_page;
     auto displayed_url_without_fragment_directive = displayed_url;
     if (auto const& raw_fragment = displayed_url_without_fragment_directive.fragment(); raw_fragment.has_value()) {
         if (auto position = raw_fragment->find(":~:"sv); position.has_value())
@@ -3753,18 +3756,25 @@ void ViewImplementation::show_the_next_authentication_request()
     auto const& request = m_authentication_requests.first();
     m_shown_authentication_request = request.id;
     if (request.navigates_top_level_traversable == NavigatesTopLevelTraversable::Yes)
-        cover_the_page_for_the_shown_authentication_request();
+        cover_the_page_for_the_shown_authentication_request(request.url);
     on_request_authentication(request.id, request.url, request.navigates_top_level_traversable);
 }
 
-void ViewImplementation::cover_the_page_for_the_shown_authentication_request()
+void ViewImplementation::cover_the_page_for_the_shown_authentication_request(URL::URL const& url)
 {
+    m_url_of_the_navigation_that_covers_the_page = url;
+    update_displayed_url();
+
     if (auto hold = m_page_cover_hold.strong_ref()) {
         m_page_cover_hold_of_the_shown_authentication_request = move(hold);
         return;
     }
     auto hold = PageCoverHold::create([weak_this = make_weak_ptr()] {
-        if (weak_this && weak_this->on_page_cover_change)
+        if (!weak_this)
+            return;
+        weak_this->m_url_of_the_navigation_that_covers_the_page.clear();
+        weak_this->update_displayed_url();
+        if (weak_this->on_page_cover_change)
             weak_this->on_page_cover_change(false);
     });
     m_page_cover_hold = hold;

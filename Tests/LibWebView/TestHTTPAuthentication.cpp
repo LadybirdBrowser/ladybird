@@ -409,6 +409,31 @@ TEST_CASE(a_navigation_without_credentials_covers_the_page_until_the_response_is
     test.wait_for_title("denied"sv);
 }
 
+TEST_CASE(a_navigation_that_asks_to_sign_in_shows_its_url)
+{
+    Test::HeadlessTestEnvironment environment { "TestHTTPAuthenticationCoverURL"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    ProtectedServer server;
+    TestView test { load_theme() };
+
+    test.load(server.url("/open"sv));
+    test.wait_for_title("open"sv);
+
+    auto protected_url = server.server.url("localhost"sv, "/protected/page"sv);
+    test.view->run_javascript(MUST(String::formatted("location.href = \"{}\";", protected_url)));
+    test.wait_for_prompt(1);
+    EXPECT_EQ(test.view->url(), server.url("/open"sv));
+    EXPECT_EQ(test.view->displayed_url(), protected_url);
+
+    test.sign_in("wrong"sv);
+    test.wait_for_prompt(2);
+    EXPECT_EQ(test.view->displayed_url(), protected_url);
+
+    test.load(server.url("/open"sv));
+    test.wait_for_the_page_to_show_again();
+    EXPECT_EQ(test.displayed_url_when_the_page_showed_again, server.url("/open"sv));
+}
+
 TEST_CASE(a_navigation_that_ends_without_a_document_shows_the_page_again)
 {
     Test::HeadlessTestEnvironment environment { "TestHTTPAuthenticationCoverEnds"sv };
