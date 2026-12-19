@@ -55,6 +55,7 @@ public:
 
     virtual RefPtr<Gfx::Font> get_font(Utf16FlyString const& family, float point_size, unsigned weight, unsigned width, unsigned slope, Optional<FontVariationSettings> const& = {}, Optional<Gfx::ShapeFeatures> const& = {}) override;
     virtual void for_each_typeface_with_family_name(Utf16FlyString const&, Function<void(Typeface const&)>) override;
+    virtual bool has_typeface_with_family_name(Utf16FlyString const&) override;
     virtual RefPtr<Typeface> get_typeface_by_id(u64 generation, u64 face_id) override;
     virtual RefPtr<Typeface> get_typeface_by_local_name(String const&) override;
     virtual RefPtr<Gfx::Font> get_font_for_code_point(u32 code_point, StringView base_family, float point_size, u16 weight, u16 width, u8 slope, bool prefer_color_emoji) override;

@@ -162,6 +162,14 @@ void SharedFontProvider::for_each_typeface_with_family_name(Utf16FlyString const
     }
 }
 
+bool SharedFontProvider::has_typeface_with_family_name(Utf16FlyString const& family)
+{
+    MutexLocker locker(m_mutex);
+    if (m_resource_fonts.has_typeface_with_family_name(family))
+        return true;
+    return m_catalog->family_face_count(MUST(family.view().to_utf8())) > 0;
+}
+
 RefPtr<Typeface> SharedFontProvider::get_typeface_by_id(u64 generation, u64 face_id)
 {
     MutexLocker locker(m_mutex);

@@ -186,4 +186,9 @@ void PathFontProvider::for_each_typeface_with_family_name(Utf16FlyString const& 
     }
 }
 
+bool PathFontProvider::has_typeface_with_family_name(Utf16FlyString const& family_name)
+{
+    return m_typeface_by_family.contains(family_name);
+}
+
 }
