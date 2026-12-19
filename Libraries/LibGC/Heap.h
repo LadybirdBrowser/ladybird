@@ -339,6 +339,8 @@ private:
 
     void will_allocate(size_t, TriggersCollection = TriggersCollection::Yes);
     void update_allocation_rate();
+    CollectionType collection_type_for_allocation() const;
+    size_t old_generation_growth() const;
     double next_growth_factor(size_t live_cell_bytes);
     void update_gc_bytes_threshold();
     void limit_gc_bytes_threshold_for_abandoned_object_graph();
@@ -509,6 +511,16 @@ private:
     // The context a heap created through LibGC/CAPI.h was created with.
     void* m_foreign_context { nullptr };
     IdleCollectionPolicy m_idle_collection_policy;
+
+    // A nonzero young generation budget enables minor collections on allocation. Both generations use
+    // m_gc_bytes_threshold, so inline allocations never have to test a second limit.
+    size_t m_young_generation_budget { 0 };
+    size_t m_old_generation_budget { 0 };
+    size_t m_cell_bytes_at_last_full_collection { 0 };
+    size_t m_external_bytes_at_last_full_collection { 0 };
+    size_t m_promoted_bytes { 0 };
+    size_t m_minor_collections_since_full { 0 };
+    i64 m_last_full_mark_duration_ns { 0 };
 
     // What decides the next collection budget. See next_growth_factor().
     double m_allocation_bytes_per_second { 0 };
