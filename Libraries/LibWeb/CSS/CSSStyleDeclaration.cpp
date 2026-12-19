@@ -115,6 +115,7 @@ extern "C" {
 void web_css_declaration_set_owner(void* declaration, u16 interface_name, void* owner);
 void* web_css_declaration_owner(void* declaration);
 FlatPtr web_css_style_properties_get_by_id(void* declaration, u16 property_id);
+bool web_css_declaration_in_quirks_mode(void* declaration);
 size_t web_css_declaration_length(void* declaration);
 FlatPtr web_css_declaration_item(void* declaration, size_t index);
 FlatPtr web_css_declaration_get_property_value(void* declaration, FlatPtr property);
@@ -142,6 +143,12 @@ void* web_css_declaration_owner(void* declaration)
 FlatPtr web_css_style_properties_get_by_id(void* declaration, u16 property_id)
 {
     return properties_from_cell(declaration).get_property_value(static_cast<PropertyID>(property_id)).into_raw();
+}
+
+bool web_css_declaration_in_quirks_mode(void* declaration)
+{
+    auto owner = properties_from_cell(declaration).owner_node();
+    return owner.has_value() && owner->element().document().in_quirks_mode();
 }
 
 size_t web_css_declaration_length(void* declaration)

@@ -29,9 +29,8 @@ use crate::css::parser::descriptor_parser::parse_descriptor_text;
 use crate::css::parser::query_parser::{parse_supports_condition_handle, supports_query_matches};
 use crate::css::parser::syntax::{SyntaxNode, rust_parse_syntax, rust_syntax_is_universal};
 use crate::css::parser::value_parser::{
-    FfiParseStatus, FfiValueParsingContext, FfiValueParsingContextKind, ParseContext, RandomFunctionIndex,
-    component_values_from_source, is_css_wide_keyword, round_to_nearest_integer, rust_parse_css_value,
-    rust_parse_entire_css_primitive_from_source,
+    ParseContext, RandomFunctionIndex, component_values_from_source, is_css_wide_keyword,
+    parse_standalone_property_value, round_to_nearest_integer, rust_parse_entire_css_primitive_from_source,
 };
 pub use crate::css::property_metadata::property_is_shorthand;
 use crate::css::property_metadata::{
@@ -916,33 +915,16 @@ pub fn calculated_style_value(
 
 /// The value of the text for the property, with no document to parse it for.
 pub fn parse_value_for_property(property_id: u16, css_text: &ak::Utf16String) -> Option<RetainedStyleValue> {
-    if css_text.is_empty() {
-        return None;
-    }
-    let value_context = FfiValueParsingContext {
-        kind: FfiValueParsingContextKind::Property,
-        value: property_id,
-        secondary_value: 0,
-        name: FfiUtf16View::default(),
-    };
-    let random_function_index = RandomFunctionIndex::new(0);
-    let context = ParseContext {
-        value_contexts: ak::Span::new(core::slice::from_ref(&value_context)),
-        random_function_index: Some(&random_function_index),
-        ..Default::default()
-    };
-    let mut status = FfiParseStatus::NotHandled;
-    // SAFETY: The context and the text are live through the call.
-    let value = unsafe {
-        rust_parse_css_value(
-            Some(&context),
-            property_id,
-            FfiUtf16View::from_input(css_text.as_units().into()),
-            Some(&mut status),
-        )
-    };
-    // SAFETY: A parsed value comes with a strong reference.
-    (!value.is_null()).then(|| unsafe { RetainedStyleValue::from_raw(value) })
+    parse_declaration_value(property_id, css_text, false)
+}
+
+pub fn parse_declaration_value(
+    property_id: u16,
+    css_text: &ak::Utf16String,
+    in_quirks_mode: bool,
+) -> Option<RetainedStyleValue> {
+    parse_standalone_property_value(in_quirks_mode, false, property_id, css_text.as_units().into())
+        .map(RetainedStyleValue::from_arc)
 }
 
 // https://drafts.css-houdini.org/css-typed-om-1/#create-an-internal-representation

@@ -6830,6 +6830,22 @@ pub(crate) fn parse_attribute_as_css_value(
     property_id: u16,
     source: &[u16],
 ) -> Option<StyleValueArc> {
+    parse_standalone_property_value(
+        in_quirks_mode,
+        is_svg_presentation_attribute,
+        property_id,
+        TokenizerInput::Utf16(source),
+    )
+}
+
+/// A single property outside any rule. Relative URLs stay relative here. The
+/// declaration's resource context resolves them when computing its style.
+pub(crate) fn parse_standalone_property_value(
+    in_quirks_mode: bool,
+    is_svg_presentation_attribute: bool,
+    property_id: u16,
+    source: TokenizerInput<'_>,
+) -> Option<StyleValueArc> {
     if source.is_empty() {
         return None;
     }
@@ -6847,7 +6863,7 @@ pub(crate) fn parse_attribute_as_css_value(
         random_function_index: Some(&random_function_index),
         ..ParseContext::default()
     };
-    match parse_css_value_from_source(&context, property_id, TokenizerInput::Utf16(source)) {
+    match parse_css_value_from_source(&context, property_id, source) {
         ParseOutcome::Parsed(value) => Some(value),
         ParseOutcome::Invalid | ParseOutcome::NotHandled => None,
     }

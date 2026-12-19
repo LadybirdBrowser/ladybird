@@ -1,0 +1,28 @@
+<!DOCTYPE quirks>
+<script src="../include.js"></script>
+<body>
+<script>
+    test(() => {
+        const element = document.createElement("span");
+        const style = element.style;
+        style.width = "10";
+        println(style.width);
+
+        const other = document.implementation.createHTMLDocument();
+        other.adoptNode(element);
+        style.width = "20";
+        println(style.width);
+        style.setProperty("width", "30");
+        println(style.width);
+
+        document.adoptNode(element);
+        style.setProperty("width", "40");
+        println(style.width);
+
+        document.body.append(element);
+        style.backgroundImage = 'url("relative.png")';
+        const expected = new URL("relative.png", document.baseURI).href;
+        println(style.backgroundImage);
+        println(getComputedStyle(element).backgroundImage === `url("${expected}")`);
+    });
+</script>

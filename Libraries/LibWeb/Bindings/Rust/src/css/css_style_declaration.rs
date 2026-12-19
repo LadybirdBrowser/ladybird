@@ -27,6 +27,7 @@ use crate::bindings::{Exception, WebIdlResult};
 unsafe extern "C" {
     fn web_css_declaration_set_owner(declaration: *mut c_void, interface_name: u16, owner: *mut c_void);
     fn web_css_style_properties_get_by_id(declaration: *mut c_void, property_id: u16) -> usize;
+    fn web_css_declaration_in_quirks_mode(declaration: *mut c_void) -> bool;
     fn web_css_declaration_length(declaration: *mut c_void) -> usize;
     fn web_css_declaration_item(declaration: *mut c_void, index: usize) -> usize;
     fn web_css_declaration_get_property_value(declaration: *mut c_void, property: usize) -> usize;
@@ -101,9 +102,10 @@ impl CSSStyleDeclaration {
         }
     }
 
-    /// The value of the property, parsed for the document of the owner node of the declarations.
-    pub(crate) fn parse(&self, property_id: u16, value: Utf16String) -> Option<RetainedStyleValue> {
-        super::style_property_map::parse(self.cell(), property_id, value)
+    pub(crate) fn parse_value(&self, property_id: u16, text: &Utf16String) -> Option<RetainedStyleValue> {
+        // SAFETY: The declaration keeps its C++ cell alive. Its owner may have changed documents.
+        let in_quirks_mode = unsafe { web_css_declaration_in_quirks_mode(self.cell()) };
+        libweb_rust::typed_om::parse_declaration_value(property_id, text, in_quirks_mode)
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssstyledeclaration-setproperty
@@ -143,7 +145,7 @@ impl CSSStyleDeclaration {
 
         // 5. Let component value list be the result of parsing value for property property.
         // 6. If component value list is null, then return.
-        let Some(component_value_list) = self.parse(property_id, value) else {
+        let Some(component_value_list) = self.parse_value(property_id, &value) else {
             return;
         };
 
