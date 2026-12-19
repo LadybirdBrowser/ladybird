@@ -6,4 +6,5 @@
 
 //! Content Security Policy, https://w3c.github.io/webappsec-csp/
 
+pub mod directives;
 pub mod source_expression;

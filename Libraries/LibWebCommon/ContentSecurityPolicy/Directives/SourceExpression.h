@@ -13,20 +13,14 @@
 namespace Web::ContentSecurityPolicy::Directives {
 
 struct SourceExpressionParseResult {
-    Optional<Utf16View> scheme_part;
-    Optional<Utf16View> host_part;
-    Optional<Utf16View> port_part;
-    Optional<Utf16View> path_part;
     Optional<Utf16View> base64_value;
     Optional<Utf16View> hash_algorithm;
 };
 
 // NB: The values are those of Production in libfetch_rust.
 enum class Production : u8 {
-    SchemeSource,
-    HostSource,
-    NonceSource,
-    HashSource,
+    NonceSource = 2,
+    HashSource = 3,
 };
 
 WEBCOMMON_API Optional<SourceExpressionParseResult> parse_source_expression(Production, Utf16View);

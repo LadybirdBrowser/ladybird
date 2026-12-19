@@ -23,6 +23,8 @@ pub mod content_security_policy;
 #[cfg(feature = "cpp")]
 mod cpp;
 pub mod ffi;
+#[cfg(test)]
+mod ffi_test_stubs;
 pub mod infrastructure;
 #[cfg(any(feature = "cpp", test))]
 mod memory_cache;
