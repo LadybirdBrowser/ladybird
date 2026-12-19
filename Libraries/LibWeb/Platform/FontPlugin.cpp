@@ -160,14 +160,8 @@ Utf16FlyString FontPlugin::compute_generic_font_name(GenericFont generic_font)
         VERIFY_NOT_REACHED();
     }
 
-    if (generic_font == GenericFont::UiSansSerif && m_system_font_family.has_value()) {
-        auto system_font_family_is_available = false;
-        Gfx::FontDatabase::the().for_each_typeface_with_family_name(m_system_font_family.value(), [&](Gfx::Typeface const&) {
-            system_font_family_is_available = true;
-        });
-        if (system_font_family_is_available)
-            return m_system_font_family.value();
-    }
+    if (generic_font == GenericFont::UiSansSerif && m_system_font_family.has_value() && Gfx::FontDatabase::the().has_typeface_with_family_name(m_system_font_family.value()))
+        return m_system_font_family.value();
 
     auto name = Gfx::FontDatabase::the().resolve_family(generic_family_name, 400, 0);
     if (name.has_value()) {
@@ -176,11 +170,7 @@ Utf16FlyString FontPlugin::compute_generic_font_name(GenericFont generic_font)
     }
 
     for (auto const& family : fallbacks) {
-        bool is_available = false;
-        Gfx::FontDatabase::the().for_each_typeface_with_family_name(family, [&](Gfx::Typeface const&) {
-            is_available = true;
-        });
-        if (is_available)
+        if (Gfx::FontDatabase::the().has_typeface_with_family_name(family))
             return family;
     }
 

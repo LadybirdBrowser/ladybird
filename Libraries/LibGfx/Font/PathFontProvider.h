@@ -31,6 +31,7 @@ public:
 
     virtual RefPtr<Gfx::Font> get_font(Utf16FlyString const& family, float point_size, unsigned weight, unsigned width, unsigned slope, Optional<FontVariationSettings> const& font_variation_settings = {}, Optional<Gfx::ShapeFeatures> const& shape_features = {}) override;
     virtual void for_each_typeface_with_family_name(Utf16FlyString const& family_name, Function<void(Typeface const&)>) override;
+    virtual bool has_typeface_with_family_name(Utf16FlyString const& family_name) override;
 
 private:
     HashMap<Utf16FlyString, Vector<NonnullRefPtr<Typeface>>, AK::ASCIICaseInsensitiveUtf16FlyStringTraits> m_typeface_by_family;

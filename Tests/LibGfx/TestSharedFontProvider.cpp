@@ -153,6 +153,23 @@ TEST_CASE(negatively_caches_failed_catalog_face_opens)
     EXPECT_EQ(open_count, 1u);
 }
 
+TEST_CASE(finds_catalog_families_without_opening_faces)
+{
+    auto catalog = make_catalog();
+    size_t open_count = 0;
+    Gfx::SharedFontProviderCallbacks callbacks;
+    callbacks.open_font = [&](u64, u64 face_id) {
+        ++open_count;
+        return open_test_font(face_id);
+    };
+
+    auto provider = MUST(Gfx::SharedFontProvider::create(map_bytes(catalog), 9, move(callbacks)));
+    EXPECT(provider->has_typeface_with_family_name("Brokered Test"_utf16_fly_string));
+    EXPECT(provider->has_typeface_with_family_name("brokered test"_utf16_fly_string));
+    EXPECT(!provider->has_typeface_with_family_name("Missing"_utf16_fly_string));
+    EXPECT_EQ(open_count, 0u);
+}
+
 TEST_CASE(empty_catalog_preserves_platform_broker_fallback)
 {
     size_t match_count = 0;

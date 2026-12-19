@@ -103,6 +103,11 @@ void FontDatabase::for_each_typeface_with_family_name(Utf16FlyString const& fami
     m_system_font_provider->for_each_typeface_with_family_name(family_name, move(callback));
 }
 
+bool FontDatabase::has_typeface_with_family_name(Utf16FlyString const& family_name)
+{
+    return m_system_font_provider->has_typeface_with_family_name(family_name);
+}
+
 ErrorOr<Vector<String>> FontDatabase::font_paths()
 {
 #if defined(USE_FONTCONFIG)

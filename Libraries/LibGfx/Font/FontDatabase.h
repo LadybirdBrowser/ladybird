@@ -23,6 +23,7 @@ public:
 
     virtual RefPtr<Gfx::Font> get_font(Utf16FlyString const& family, float point_size, unsigned weight, unsigned width, unsigned slope, Optional<FontVariationSettings> const& font_variation_settings = {}, Optional<Gfx::ShapeFeatures> const& shape_features = {}) = 0;
     virtual void for_each_typeface_with_family_name(Utf16FlyString const& family_name, Function<void(Typeface const&)>) = 0;
+    virtual bool has_typeface_with_family_name(Utf16FlyString const& family_name) = 0;
     virtual RefPtr<Typeface> get_typeface_by_id(u64 generation, u64 face_id);
     virtual RefPtr<Typeface> get_typeface_by_local_name(String const&);
     virtual RefPtr<Gfx::Font> get_font_for_code_point(u32 code_point, StringView base_family, float point_size, u16 weight, u16 width, u8 slope, bool prefer_color_emoji);
@@ -42,6 +43,7 @@ public:
     RefPtr<Typeface> get_typeface_by_local_name(String const&);
     Optional<Utf16FlyString> resolve_family(StringView family_name, u16 weight, u8 slope);
     void for_each_typeface_with_family_name(Utf16FlyString const& family_name, Function<void(Typeface const&)>);
+    bool has_typeface_with_family_name(Utf16FlyString const& family_name);
 
     static ErrorOr<Vector<String>> font_paths();
 
