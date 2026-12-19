@@ -47,7 +47,7 @@ class CoreAudioPropertyValue {
 public:
     static ErrorOr<CoreAudioPropertyValue<T>> create(u32 size)
     {
-        auto ptr = reinterpret_cast<T*>(kmalloc(size));
+        auto ptr = reinterpret_cast<T*>(kmalloc(HeapPartition::Container, size));
         if (ptr == nullptr)
             return Error::from_errno(ENOMEM);
         return CoreAudioPropertyValue<T>(ptr, size);
