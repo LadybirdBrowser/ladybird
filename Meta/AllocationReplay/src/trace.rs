@@ -28,6 +28,7 @@ pub struct Request {
 
 #[derive(Default, Debug)]
 pub struct Summary {
+    pub end_ns: u64,
     pub operations: u64,
     pub failures: u64,
     pub remote_frees: u64,
@@ -96,6 +97,7 @@ pub fn read(mut input: impl Read, mut emit: impl FnMut(Request)) -> io::Result<S
                 if input.read(&mut [0])? != 0 {
                     return Err(error("data after end marker"));
                 }
+                summary.end_ns = time_ns;
                 return Ok(summary);
             }
             _ => return Err(error("invalid operation or argument")),

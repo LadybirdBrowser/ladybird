@@ -111,3 +111,35 @@ writes. They exclude parsing, initializing the slot table and freeing
 objects still live at the end. Use separate invocations for repetitions.
 These measurements do not capture contention, the cost of remote
 frees, or browser responsiveness.
+
+## Measuring memory
+
+Use two more invocations so that bookkeeping for fragmentation does
+not affect either resident memory or timings.
+
+```sh
+Build/release/bin/allocation-replay footprint "$trace"
+Build/release/bin/allocation-replay fragmentation "$trace"
+```
+
+On Linux, footprint reports **RSS minus LazyFree** first and raw RSS
+separately. Both are changes from a baseline that includes the parsed
+trace and initialized slots. A negative change is possible if other
+pages in the process are reclaimed. The tool reads
+`/proc/self/smaps_rollup` at intervals of at least 100 ms of recorded
+time and at the end. Peaks between samples can be missed. The tool
+rejects samples with swapped pages because a drop in RSS can then
+obscure memory use.
+
+Fragmentation reports two differences after every operation.
+
+- The number of bytes in the union of pages containing live blocks,
+  including their usable capacity, minus requested bytes. This counts a
+  shared page once, even when it contains many blocks.
+- Usable capacity minus requested bytes. This is the part of the first
+  difference due to slack within live allocations.
+
+These counts use the host's page size. They exclude empty pages and
+separate allocator metadata and do not imply that pages are resident.
+Means use recorded durations through the end marker. Replay runs at
+full speed, so time-based purging can behave differently in a browser.
