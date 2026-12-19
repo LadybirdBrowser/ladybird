@@ -248,19 +248,30 @@ impl AncestorPath {
         }
         let mut chain: SmallVec<[StyleNodeID; 32]> = SmallVec::new();
         let mut ancestor = parent;
+        let mut held = self.ancestors.iter().rev();
+        let mut common = 0;
         while let Some(node) = ancestor {
+            // The breadth-first walk often moves between branches of the same depth.
+            // Stop as soon as both paths reach the same ancestor.
+            if held.next().is_some_and(|(previous, _)| *previous == node) {
+                common = held.len() + 1;
+                break;
+            }
             chain.push(node);
             ancestor = tree.parent(node);
         }
-        chain.reverse();
-        let common = self
-            .ancestors
-            .iter()
-            .zip(&chain)
-            .take_while(|((held, _), wanted)| held == *wanted)
-            .count();
+        // At different depths the paths meet only when compared from the root.
+        while let Some(&node) = chain.last()
+            && self
+                .ancestors
+                .get(common)
+                .is_some_and(|(previous, _)| *previous == node)
+        {
+            common += 1;
+            chain.pop();
+        }
         self.let_go_of_ancestors_after(common);
-        for &node in &chain[common..] {
+        for &node in chain.iter().rev() {
             self.hold_ancestor(node, keys_of(node));
         }
     }
