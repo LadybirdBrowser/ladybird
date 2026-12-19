@@ -48,17 +48,6 @@ ReferrerPolicy::ReferrerPolicy determine_iframe_element_referrer_policy(GC::Ptr<
 // NB: What the steps of the iframe element, which libweb_rust runs, ask of C++, see Rust/src/html/iframe.rs.
 namespace Web::DOM::RustFFI {
 
-static HighResolutionTime::DOMHighResTimeStamp coarsened_shared_current_time(Node const& iframe)
-{
-    return HighResolutionTime::coarsened_shared_current_time(HTML::relevant_settings_object(iframe).cross_origin_isolated_capability());
-}
-
-u32 web_html_iframe_element_parse_sandboxing_directive(size_t sandbox)
-{
-    auto directive = Utf16String::from_raw(sandbox);
-    return to_underlying(HTML::parse_a_sandboxing_directive(directive.utf16_view()));
-}
-
 void web_html_iframe_element_start_intersection_observing(Node* iframe)
 {
     iframe->document().start_intersection_observing_a_lazy_loading_element(as<Element>(*iframe));
@@ -74,14 +63,9 @@ bool web_html_iframe_element_document_delays_the_load_event(Node* document)
     return as<Document>(*document).anything_is_delaying_the_load_event();
 }
 
-double web_html_iframe_element_coarsened_shared_current_time(Node* iframe)
+bool web_html_iframe_element_cross_origin_isolated_capability(Node* iframe)
 {
-    return coarsened_shared_current_time(*iframe);
-}
-
-size_t web_html_iframe_element_generate_a_navigation_id()
-{
-    return static_cast<size_t>(HTML::generate_a_navigation_id().into_raw());
+    return HTML::relevant_settings_object(*iframe).cross_origin_isolated_capability() == HTML::CanUseCrossOriginIsolatedAPIs::Yes;
 }
 
 // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#iframe-load-event-steps
@@ -99,7 +83,7 @@ void web_html_iframe_element_mark_resource_timing(Node* iframe, double start_tim
     auto fallback_timing_info = Fetch::Infrastructure::FetchTimingInfo::create();
     fallback_timing_info->set_start_time(start_time);
     // AD-HOC: Use a shared time for the end time too. See the note where the pending start time is set.
-    fallback_timing_info->set_end_time(coarsened_shared_current_time(*iframe));
+    fallback_timing_info->set_end_time(HighResolutionTime::coarsened_shared_current_time(global_settings_object.cross_origin_isolated_capability()));
 
     // 4. Mark resource timing given fallbackTimingInfo, the result of parsing element's pending resource-timing URL,
     //    "iframe", global, the empty string, a new response body info, and 0.

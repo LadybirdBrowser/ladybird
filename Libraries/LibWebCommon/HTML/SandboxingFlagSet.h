@@ -10,13 +10,12 @@
 #include <AK/Span.h>
 #include <AK/Types.h>
 #include <AK/Utf16String.h>
-#include <AK/Utf16View.h>
 #include <AK/Vector.h>
 #include <LibWebCommon/Export.h>
 
 namespace Web::HTML {
 
-// https://html.spec.whatwg.org/multipage/origin.html#sandboxing-flag-set
+// https://html.spec.whatwg.org/multipage/browsers.html#sandboxing-flag-set
 enum class SandboxingFlagSet : u32 {
     SandboxedNavigation = 1u << 0u,
     SandboxedAuxiliaryNavigation = 1u << 1u,
@@ -40,7 +39,7 @@ enum class SandboxingFlagSet : u32 {
 AK_ENUM_BITWISE_OPERATORS(SandboxingFlagSet);
 inline bool is_empty(SandboxingFlagSet s) { return (to_underlying(s) & 0x1FFU) == 0; }
 
-WEBCOMMON_API SandboxingFlagSet parse_a_sandboxing_directive(Utf16View input);
+WEBCOMMON_API SandboxingFlagSet parse_a_sandboxing_directive(Utf16String input);
 WEBCOMMON_API SandboxingFlagSet parse_a_sandboxing_directive(ReadonlySpan<Utf16String const> input);
 
 }

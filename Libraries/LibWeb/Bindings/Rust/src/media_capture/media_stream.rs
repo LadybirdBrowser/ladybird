@@ -13,6 +13,7 @@ use std::rc::Rc;
 
 use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, MarkedVec, Trace, Vm};
+use libweb_rust::crypto::crypto::generate_random_uuid;
 
 use super::media_stream_track::{AnyMediaStreamTrack, MediaStreamTrackKind};
 use super::media_stream_track_event::MediaStreamTrackEvent;
@@ -20,7 +21,6 @@ use crate::bindings::WebIdlResult;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
-use crate::crypto::crypto::generate_random_uuid;
 use crate::dom::event::EventInit;
 
 unsafe extern "C" {

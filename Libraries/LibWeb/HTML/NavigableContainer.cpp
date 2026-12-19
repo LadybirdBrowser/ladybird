@@ -490,7 +490,7 @@ static URL::Origin declared_origin(HTMLIFrameElement const& node)
 
     // 2. If node's sandbox attribute is set, and does not contain the allow-same-origin keyword, then return a new
     //    opaque origin.
-    if (auto sandbox = node.get_attribute(AttributeNames::sandbox); sandbox.has_value() && has_flag(parse_a_sandboxing_directive(sandbox->utf16_view()), SandboxingFlagSet::SandboxedOrigin))
+    if (auto sandbox = node.get_attribute(AttributeNames::sandbox); sandbox.has_value() && has_flag(parse_a_sandboxing_directive(*sandbox), SandboxingFlagSet::SandboxedOrigin))
         return URL::Origin::create_opaque();
 
     // 3. If node's srcdoc attribute is set, then return node's node document's origin.

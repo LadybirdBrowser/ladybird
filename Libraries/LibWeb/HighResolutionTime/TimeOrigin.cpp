@@ -14,7 +14,6 @@ extern "C" {
 double web_high_resolution_time_current_high_resolution_time(HTML::EnvironmentSettingsObject&);
 double web_high_resolution_time_get_time_origin_timestamp(HTML::EnvironmentSettingsObject&);
 double web_high_resolution_time_estimated_monotonic_time_of_the_unix_epoch();
-double web_high_resolution_time_coarsen_time(double timestamp);
 }
 
 // https://w3c.github.io/hr-time/#dfn-get-time-origin-timestamp
@@ -69,11 +68,6 @@ double web_high_resolution_time_get_time_origin_timestamp(HTML::EnvironmentSetti
 double web_high_resolution_time_estimated_monotonic_time_of_the_unix_epoch()
 {
     return estimated_monotonic_time_of_the_unix_epoch();
-}
-
-double web_high_resolution_time_coarsen_time(double timestamp)
-{
-    return coarsen_time(timestamp);
 }
 }
 

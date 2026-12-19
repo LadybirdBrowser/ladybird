@@ -22,6 +22,7 @@ use libjs_rust::api::{
     ProxyObject, Realm, RegExpObject, Root, Set, ThrowCompletionOr, Trace, Utf16View, Value, Vm, WeakMap, WeakSet,
     call, make_date, make_day, make_time, regexp_create, string_to_bigint, time_clip,
 };
+use libweb_rust::crypto::crypto::generate_random_uuid;
 use libweb_rust::dom::bindings::{self as dom_bindings, AttrNamePart, ElementNamePart, TreeLink};
 use libweb_rust::dom::node_class::NodeClassId;
 use libweb_rust::dom::xpath::{CompileError, EvaluateError, Expression, ORDERED_NODE_SNAPSHOT_TYPE, Outcome};
@@ -35,7 +36,6 @@ use crate::bindings::environment_settings_object::{
 use crate::bindings::global_object::realm_window_associated_document;
 use crate::bindings::interface::{with_temporary_execution_context, with_temporary_execution_context_and_callbacks};
 use crate::bindings::promise::{WebIdlPromise, create_resolved_promise, react_to_promise};
-use crate::crypto::crypto::generate_random_uuid;
 use crate::dom::collection::{is_html_collection, is_node_list};
 use crate::dom::document_or_shadow_root::query_selector_all_nodes;
 use crate::dom::node::node_of;
