@@ -4370,6 +4370,9 @@ void EventHandler::move_effective_legacy_mouse_pointer_position(DOM::Document& d
 // needsOverEvent flag to true.
 void EventHandler::did_remove_nodes_from(DOM::Node& parent)
 {
+    if (m_resize_capture_document && DOM::RustFFI::rust_dom_cancel_resize_if_target_removed(m_resize_capture_document.ptr()))
+        m_resize_capture_document = nullptr;
+
     // NB: The nodes left a connected parent, so a target that is no longer connected was among them or under them.
     auto is_removed = [](GC::Ptr<DOM::Node> node) { return node && !node->is_connected(); };
     auto additional_pointer_hover_was_removed = [&] {

@@ -1534,6 +1534,22 @@ fn resize_action<'a>(
     host_of(main_thread, document).map(|host| &host.host_tables().resize_action)
 }
 
+/// # Safety
+///
+/// The document must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_cancel_resize_if_target_removed(document: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let (main_thread, document) = unsafe { main_thread_and_node(document) };
+    let Some(action_slot) = resize_action(&main_thread, document) else {
+        return false;
+    };
+    action_slot
+        .borrow_mut()
+        .take_if(|action| action.element.get().is_none_or(|element| !element.is_connected()))
+        .is_some()
+}
+
 /// https://drafts.csswg.org/css-ui#resize
 fn resize_element(
     main_thread: &mut MainThread<'_>,
