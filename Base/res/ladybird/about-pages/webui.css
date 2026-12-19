@@ -249,6 +249,12 @@ header h1 {
     display: none;
 }
 
+.menu-dropdown > hr {
+    margin: 6px 12px;
+    border: none;
+    border-top: 1px solid var(--edge);
+}
+
 .menu-item {
     color: inherit;
     background: none;
