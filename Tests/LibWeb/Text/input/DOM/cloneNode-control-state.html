@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<template id="source"><input value="initial"><input type="checkbox" checked><textarea>initial</textarea></template>
+<form id="target"></form>
+<script>
+    test(() => {
+        const [text, box, area] = source.content.children;
+        text.value = "typed";
+        box.checked = false;
+        box.indeterminate = true;
+        area.value = "edited";
+
+        target.append(document.importNode(source.content, true));
+        const [copy, checkbox, textarea] = target.children;
+        println([copy.value, checkbox.checked, checkbox.indeterminate, textarea.value].join("/"));
+
+        // Changing the defaults should leave the dirty values and checkedness alone.
+        copy.defaultValue = "new";
+        checkbox.defaultChecked = false;
+        checkbox.defaultChecked = true;
+        textarea.defaultValue = "another";
+        println([copy.value, checkbox.checked, textarea.value].join("/"));
+
+        target.reset();
+        println([copy.value, checkbox.checked, textarea.value].join("/"));
+        println([text.value, box.checked, area.value].join("/"));
+        println([text.defaultValue, box.defaultChecked, area.defaultValue].join("/"));
+    });
+</script>

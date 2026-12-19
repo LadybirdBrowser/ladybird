@@ -39,10 +39,7 @@ use libgc_api::cell::{self, Allocator, RustCell};
 use libgc_api::{Trace, Visitor};
 
 use super::attributes;
-use super::attributes::HTML_NAMESPACE;
-use super::element_core::ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY;
 use super::element_core::ElementCore;
-use super::element_factory::ElementRegistry;
 use super::element_steps;
 use super::element_steps::CreationStep;
 use super::node::NodeCell;
@@ -57,7 +54,6 @@ use super::node_core::NodePointer;
 use super::node_core::NodeType;
 use super::node_objects::allocate;
 use super::node_ref::NodeRef;
-use super::prefix::CUSTOM_ELEMENT_STATE_UNCUSTOMIZED;
 use super::prefix::CxxWords;
 use super::prefix::ElementPrefix;
 use super::prefix::HTMLElementPrefix;
@@ -65,9 +61,6 @@ use super::prefix::MathMLElementPrefix;
 use super::prefix::NodePrefix;
 use super::prefix::ParentNodePrefix;
 use super::qualified_name::QualifiedNameImpl;
-use super::strings::units_contain_ascii;
-use super::strings::units_equal_ascii;
-use crate::html::custom_element_registry::CustomElementRegistry;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -699,87 +692,6 @@ pub(super) fn create_element(
         creation_steps(main_thread, new_element);
     }
     new_element
-}
-
-/// The copy that "clone a single node" makes of the element `node` into `document`, but for its attributes, where Rust
-/// can make it without C++: where the class of `node` is one whose objects Rust defines, and the element holds nothing
-/// in the slots C++ keeps that cloning reads or that the cloning steps of other specifications copy. Otherwise none, and
-/// C++ makes the copy.
-/// https://dom.spec.whatwg.org/#clone-a-single-node
-pub(super) fn clone_element(
-    main_thread: &mut MainThread<'_>,
-    document: NodeRef,
-    node: NodeRef,
-    fallback_registry: Option<CustomElementRegistry>,
-) -> Option<NodeRef> {
-    let index = RUST_OWNED_ELEMENT_CLASS_INDICES[node.class_id().index()];
-    // NB: C++ constructs the payload of an element, and copies it in the cloning steps of its class.
-    if index == u8::MAX || node.class_id().facts().flags & NODE_OBJECT_HAS_PAYLOAD != 0 {
-        return None;
-    }
-    // SAFETY: The node is a live element of a class whose objects Rust defines, which C++ does not change meanwhile.
-    let element = unsafe { element_at(core::ptr::from_ref(node.cell()).cast()) };
-    // NB: The is value of an element, its custom element registry where that is no global one, and its nonce, which
-    //     the cloning steps of HTML copy, live in its rare data. Without declarations in the style attribute of the
-    //     element, the copy takes none from it as it runs its cloning steps.
-    // SAFETY: As above.
-    if element.custom_element_state.get() != CUSTOM_ELEMENT_STATE_UNCUSTOMIZED
-        || unsafe { element.has_rare_data() || element.has_inline_style() }
-    {
-        return None;
-    }
-    let name = element.core.qualified_name();
-    // NB: Creating an element in the HTML namespace whose local name is a valid custom element name looks a definition
-    //     up, and gives the element another state. Such a name contains a hyphen.
-    let is_html = name
-        .namespace()
-        .is_some_and(|namespace| units_equal_ascii(namespace.units(), HTML_NAMESPACE));
-    if is_html && units_contain_ascii(name.local_name().units(), b'-') {
-        return None;
-    }
-
-    // 1. Let registry be node's custom element registry.
-    // 2. If registry is null and node's keep custom element registry null is false, then set registry to
-    //    fallbackRegistry.
-    // 3. If registry is a global custom element registry, then set registry to document's effective global custom
-    //    element registry.
-    // NB: The registry of an element without rare data is null, or its node document's registry, which is then global,
-    //     and its keep custom element registry null is false. Its copy's registry is then the document's registry where
-    //     that is global, and null otherwise, unless the fallback registry stands in for a null one.
-    let uses_document_global_registry =
-        element.core.flags() & ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY != 0;
-    // When importing from a template the source registry is often null and the fallback is the destination's
-    // global registry. Both cloning with that fallback and cloning with a global registry set the same flag.
-    let uses_global_registry = if uses_document_global_registry {
-        document.document_core().custom_element_registry_is_global()
-    } else {
-        match ElementRegistry::new(document, fallback_registry) {
-            ElementRegistry::GlobalRegistryOfDocument => true,
-            ElementRegistry::Other(None) => false,
-            ElementRegistry::Other(Some(_)) => return None,
-        }
-    };
-    let flags = if uses_global_registry {
-        ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY
-    } else {
-        0
-    };
-
-    // 4. Set copy to the result of creating an element, given document, node's local name, node's namespace, node's
-    //    namespace prefix, node's is value, false, and registry.
-    // NB: Without a definition, which only a name with a hyphen or an is value looks up, creating the element gives it
-    //     the interface that the class of node is, and the state "uncustomized".
-    // 5. Set copy's keep custom element registry null to node's keep custom element registry null.
-    // NB: It is false for both.
-    let name = attributes::hold_qualified_name(name.parts());
-    Some(create_element(
-        main_thread,
-        document,
-        usize::from(index),
-        name,
-        flags,
-        CUSTOM_ELEMENT_STATE_UNCUSTOMIZED,
-    ))
 }
 
 unsafe extern "C" {

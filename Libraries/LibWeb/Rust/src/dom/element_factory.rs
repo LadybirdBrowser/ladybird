@@ -163,10 +163,9 @@ fn create_an_element_internal(
     element
 }
 
-/// Creates an element in the HTML namespace as [`create_an_element`] does, where its name has no prefix and is not a
-/// valid custom element name, and there is no is value, so that no custom element definition applies to it. `interface`
-/// is the element interface for the name.
-pub(crate) fn create_an_uncustomized_html_element(
+/// Creates an element as [`create_an_element`] does when no custom element definition applies, its state is
+/// "uncustomized" and there is no is value. `interface` is the element interface for the name and namespace.
+pub(crate) fn create_an_uncustomized_element(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
     interface: NodeClassId,
