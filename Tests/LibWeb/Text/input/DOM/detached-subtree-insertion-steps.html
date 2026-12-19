@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const parent = document.createElement("section");
+        const branch = document.createElement("div");
+        branch.innerHTML = "<p>A <b>plain</b> branch</p>";
+        const text = branch.querySelector("b").firstChild;
+        parent.innerHTML = "<b></b><div></div><div></div>";
+        const last = parent.lastChild;
+        const children = parent.children;
+        println("Before insertion " + children.length + " " + last.matches(":nth-child(3):nth-of-type(2)"));
+        parent.insertBefore(branch, last);
+        println("After insertion " + children.length + " " + last.matches(":nth-child(4):nth-of-type(3)"));
+        println("Text root after plain insertion " + (text.getRootNode() === parent));
+
+        const input = document.createElement("input");
+        const holder = document.createElement("div");
+        const shadow = holder.attachShadow({ mode: "open" });
+        shadow.innerHTML = "<span>Shadow</span>";
+        const shadowText = shadow.firstChild.firstChild;
+        branch.append(input, holder);
+
+        const form = document.createElement("form");
+        form.appendChild(branch);
+        println("Form owner " + (input.form === form));
+        println("Text root in form " + (text.getRootNode() === form));
+        println("Shadow root in form " + (shadowText.getRootNode() === shadow));
+        println("Composed root in form " + (shadowText.getRootNode({ composed: true }) === form));
+
+        const host = document.createElement("div");
+        host.attachShadow({ mode: "open" }).innerHTML = "<slot></slot>";
+        host.appendChild(branch);
+        println("Form owner cleared " + (input.form === null));
+        println("Assigned slot " + (branch.assignedSlot === host.shadowRoot.firstChild));
+        println("Text root in host " + (text.getRootNode() === host));
+        println("Composed root in host " + (shadowText.getRootNode({ composed: true }) === host));
+    });
+</script>

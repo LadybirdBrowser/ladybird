@@ -1,0 +1,11 @@
+Before insertion 3 true
+After insertion 4 true
+Text root after plain insertion true
+Form owner true
+Text root in form true
+Shadow root in form true
+Composed root in form true
+Form owner cleared true
+Assigned slot true
+Text root in host true
+Composed root in host true
