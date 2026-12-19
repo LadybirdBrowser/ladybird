@@ -74,3 +74,40 @@ The recorder omits null frees. Only allocation requests carry a
 partition. A collection marks completion of an explicit AK collection
 by the calling thread. Objects still live at the end of the recording
 can be freed later.
+
+## Inspecting and replaying
+
+Build the tool in an ordinary POSIX build. It links the AK allocator
+from that build. Leave recording disabled for measurements.
+
+```sh
+cmake --build Build/release --target allocation-replay
+trace=path/to/renderer.aktrace
+Build/release/bin/allocation-replay inspect "$trace"
+Build/release/bin/allocation-replay time "$trace"
+```
+
+Use a complete trace from a single process, with matching byte order.
+Inspect mode checks the stream and reports the peak live count and
+requested bytes without allocating the recorded objects. It also
+counts frees by a thread other than the one that last allocated or
+resized the object. A trace can legitimately end with live objects.
+
+Replay only trusted recordings. A trace can request arbitrary amounts
+of memory. The tool validates the whole trace before calling AK and
+replaces addresses with slot indices. Allow about 24 MB per million
+successful operations on a 64-bit machine, in addition to the live
+heap and the address table used during validation.
+
+Time mode runs the successful requests and collections on one thread
+in file order, without delays. It skips failed requests, passes the
+total size to calloc, and uses one byte for a zero-size realloc to
+avoid ambiguity about ownership. It writes one byte on every page of
+each successful request, including reallocations. This approximates a
+workload that uses all its storage.
+
+Elapsed and CPU time and page faults include the replay loop and the
+writes. They exclude parsing, initializing the slot table and freeing
+objects still live at the end. Use separate invocations for repetitions.
+These measurements do not capture contention, the cost of remote
+frees, or browser responsiveness.
