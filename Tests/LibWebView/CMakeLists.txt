@@ -216,6 +216,7 @@ if (NOT WIN32)
         TestNavigationRequestServerClients.cpp
         TestNavigationStop.cpp
         TestPasteShortcuts.cpp
+        TestPermissionPromptCancellation.cpp
         TestPictureInPictureUserActivation.cpp
         TestPictureInPictureWindowControls.cpp
         TestPictureInPictureWindowLifetime.cpp
