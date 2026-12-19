@@ -2256,13 +2256,19 @@ impl<'a> Records<'a> {
 
     /// The records of the pseudo-elements of `node` that generate a box, by target.
     pub(super) fn pseudo_element_records(&self, node: StyleNodeID) -> &'a [(PseudoElementTarget, Arc<Record>)] {
-        match self.cells.pseudo_element_records(node.element_slot()) {
-            Some(records) => records.as_slice(),
-            None if self.computed(node) => &[],
-            None => self
-                .previous
-                .map_or(&[], |previous| previous.pseudo_element_records(node)),
+        let slot = node.element_slot();
+        if let Some(page) = self.cells.page(slot) {
+            let cell = slot % CELL_PAGE_SIZE;
+            if let Some(records) = page.pseudo_element_records[cell].get() {
+                return records.as_slice();
+            }
+            // An element styled in this pass supersedes its previous pseudo-elements too.
+            if page.held[cell].get().is_some() {
+                return &[];
+            }
         }
+        self.previous
+            .map_or(&[], |previous| previous.pseudo_element_records(node))
     }
 
     pub(super) fn insert_pseudo_element_records(&self, node: StyleNodeID, records: PseudoElementRecords) {

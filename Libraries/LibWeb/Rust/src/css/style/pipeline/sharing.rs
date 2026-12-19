@@ -26,6 +26,7 @@ use super::matching::ElementMatch;
 use super::projection::ElementFacts;
 use super::records::{Record, Records};
 use super::rules::{RuleIndex, ScopeGroupID};
+use super::traversal::PassContext;
 use smallvec::SmallVec;
 use std::sync::{Arc, OnceLock};
 
@@ -114,13 +115,13 @@ pub(super) fn revalidation_of<'a>(
 }
 
 fn parents_of(
-    state: &RetainedState,
-    index: &RuleIndex,
-    records: &Records<'_>,
+    context: &PassContext<'_>,
     node: StyleNodeID,
+    parent: StyleNodeID,
     inheritance_parent: StyleNodeID,
 ) -> Option<Parents> {
-    let parent = state.projection.parent(node)?;
+    let state = context.state;
+    let records = context.records;
     let inheritance_parent_composes = records.composition(inheritance_parent).is_some();
     if let Some(identity) = records.sharing_identity(parent) {
         return Some(Parents::Elements {
@@ -154,7 +155,7 @@ fn parents_of(
         return None;
     }
     Some(Parents::ShadowRoot {
-        group: index.group_of(scope)?,
+        group: context.index.group_of(scope)?,
         host_scope: state.projection.tree_scope(host),
         host_record: PointerKey::new(record, ()),
     })
@@ -164,13 +165,17 @@ fn parents_of(
 /// a shadow tree outside a sheet group, parts, a composition of its animations over its
 /// record, or a parent this pass did not style.
 pub(super) fn key_of(
-    state: &RetainedState,
-    index: &RuleIndex,
+    context: &PassContext<'_>,
     tested: &mut TestedNames,
-    records: &Records<'_>,
     node: StyleNodeID,
     facts: &ElementFacts,
+    parent: StyleNodeID,
+    shadow_root: Option<StyleNodeID>,
+    adjustment_facts: u32,
 ) -> Option<SharingKey> {
+    let state = context.state;
+    let index = context.index;
+    let records = context.records;
     let id = facts.id();
     if state.is_quirks_table(node)
         || (id != StyleAtomID::NONE && tested.contains(index, Trigger::Id(id)))
@@ -187,7 +192,7 @@ pub(super) fn key_of(
         return None;
     }
     let inheritance_parent = state.projection.inheritance_parent(node)?;
-    let parents = parents_of(state, index, records, node, inheritance_parent)?;
+    let parents = parents_of(context, node, parent, inheritance_parent)?;
     // Ignore trailing classes no selector tests for. Selectors on the class attribute
     // revalidate separately. Keep the last tested class in the key to rule out most
     // mismatches without loading the other element's facts. Compare the preceding classes
@@ -201,7 +206,7 @@ pub(super) fn key_of(
         parents,
         // A host can also match its shadow tree's rules. Check the same
         // sheets and layers here, then revalidate their :host selectors.
-        host_group: match state.projection.shadow_root_of(node) {
+        host_group: match shadow_root {
             Some(root) => Some(index.group_of(state.scope_by_root.get(root)?)?),
             None => None,
         },
@@ -214,7 +219,7 @@ pub(super) fn key_of(
         language: facts.language(),
         heading_level: facts.heading_level(),
         part_exposure: facts.part_exposure(),
-        adjustment_facts: state.projection.adjustment_facts(node),
+        adjustment_facts,
         assigned_slot: facts.assigned_slot(),
         highlight_parents: {
             let parent_records = records.pseudo_element_records(inheritance_parent);
@@ -264,6 +269,12 @@ pub(super) struct SharingCache {
 }
 
 impl SharingKey {
+    /// Elements exposed as parts cannot share. The key already describes the two remaining
+    /// ways rules from another tree can reach this element.
+    pub(super) fn is_reached_from_other_trees(&self) -> bool {
+        self.host_group.is_some() || self.assigned_slot.is_some()
+    }
+
     /// Avoid looking through all the candidates with other parents, tags or classes.
     /// A collision just makes us check more keys.
     fn bucket(&self) -> usize {

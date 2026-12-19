@@ -581,7 +581,8 @@ impl RetainedState {
         if pseudo_kind == Some(pseudo_kind::FIRST_LETTER) {
             return node;
         }
-        self.backed_host_pseudo_element(node).map_or(node, |(_, host)| host)
+        self.backed_host_pseudo_element(node, self.projection.host_facts(node))
+            .map_or(node, |(_, host)| host)
     }
 
     /// Where `node` stands among its element siblings, as the tree-counting functions count: an
