@@ -32,7 +32,8 @@ fn av1_configuration_obus_give_the_content_light_levels_to_frames_without_their_
         Box::new([0x12, 0x00]),
         None,
     );
-    let metadata = tracker.apply_coded_frame(&frame);
+    tracker.apply_coded_frame(&frame);
+    let metadata = tracker.metadata();
     assert!(metadata.content_light_level_information.is_some());
     if let Some(information) = metadata.content_light_level_information {
         assert_eq!(information.maximum_content_light_level, 1005);
@@ -79,54 +80,26 @@ fn h265_coded_frame(nal_units: &[&[u8]], milliseconds: i64) -> CodedFrame {
 #[test]
 fn h265_static_metadata_ends_with_its_coded_video_sequence() {
     let mut tracker = length_prefixed_h265_tracker();
-    assert!(
-        tracker
-            .apply_coded_frame(&h265_coded_frame(&[&H265_CONTENT_LIGHT_LEVEL_SEI, &H265_IDR_SLICE], 0))
-            .content_light_level_information
-            .is_some()
-    );
-    assert!(
-        tracker
-            .apply_coded_frame(&h265_coded_frame(&[&H265_TRAILING_SLICE], 33))
-            .content_light_level_information
-            .is_some()
-    );
-    assert!(
-        tracker
-            .apply_coded_frame(&h265_coded_frame(&[&H265_IDR_SLICE], 67))
-            .content_light_level_information
-            .is_none()
-    );
+    tracker.apply_coded_frame(&h265_coded_frame(&[&H265_CONTENT_LIGHT_LEVEL_SEI, &H265_IDR_SLICE], 0));
+    assert!(tracker.metadata().content_light_level_information.is_some());
+    tracker.apply_coded_frame(&h265_coded_frame(&[&H265_TRAILING_SLICE], 33));
+    assert!(tracker.metadata().content_light_level_information.is_some());
+    tracker.apply_coded_frame(&h265_coded_frame(&[&H265_IDR_SLICE], 67));
+    assert!(tracker.metadata().content_light_level_information.is_none());
 }
 
 #[test]
 fn h265_static_metadata_ends_at_an_end_of_sequence() {
     let mut tracker = length_prefixed_h265_tracker();
-    assert!(
-        tracker
-            .apply_coded_frame(&h265_coded_frame(&[&H265_CONTENT_LIGHT_LEVEL_SEI, &H265_IDR_SLICE], 0))
-            .content_light_level_information
-            .is_some()
-    );
+    tracker.apply_coded_frame(&h265_coded_frame(&[&H265_CONTENT_LIGHT_LEVEL_SEI, &H265_IDR_SLICE], 0));
+    assert!(tracker.metadata().content_light_level_information.is_some());
     // A CRA picture alone may be in the middle of a coded video sequence.
-    assert!(
-        tracker
-            .apply_coded_frame(&h265_coded_frame(&[&H265_CLEAN_RANDOM_ACCESS_SLICE], 33))
-            .content_light_level_information
-            .is_some()
-    );
-    assert!(
-        tracker
-            .apply_coded_frame(&h265_coded_frame(&[&H265_TRAILING_SLICE, &H265_END_OF_SEQUENCE], 67))
-            .content_light_level_information
-            .is_some()
-    );
-    assert!(
-        tracker
-            .apply_coded_frame(&h265_coded_frame(&[&H265_CLEAN_RANDOM_ACCESS_SLICE], 100))
-            .content_light_level_information
-            .is_none()
-    );
+    tracker.apply_coded_frame(&h265_coded_frame(&[&H265_CLEAN_RANDOM_ACCESS_SLICE], 33));
+    assert!(tracker.metadata().content_light_level_information.is_some());
+    tracker.apply_coded_frame(&h265_coded_frame(&[&H265_TRAILING_SLICE, &H265_END_OF_SEQUENCE], 67));
+    assert!(tracker.metadata().content_light_level_information.is_some());
+    tracker.apply_coded_frame(&h265_coded_frame(&[&H265_CLEAN_RANDOM_ACCESS_SLICE], 100));
+    assert!(tracker.metadata().content_light_level_information.is_none());
 }
 
 const H265_PREMULTIPLIED_ALPHA_SEI: [u8; 13] = [
@@ -181,10 +154,11 @@ fn h265_frame_that_brings_a_configuration_says_what_alpha_type_the_configuration
 fn h265_content_light_level_message_replaces_the_previous_one() {
     let mut tracker = length_prefixed_h265_tracker();
     tracker.apply_coded_frame(&h265_coded_frame(&[&H265_CONTENT_LIGHT_LEVEL_SEI, &H265_IDR_SLICE], 0));
-    let metadata = tracker.apply_coded_frame(&h265_coded_frame(
+    tracker.apply_coded_frame(&h265_coded_frame(
         &[&H265_UNKNOWN_PEAK_CONTENT_LIGHT_LEVEL_SEI, &H265_IDR_SLICE],
         33,
     ));
+    let metadata = tracker.metadata();
     assert!(metadata.content_light_level_information.is_some());
     if let Some(information) = metadata.content_light_level_information {
         assert_eq!(information.maximum_content_light_level, 0);
@@ -199,6 +173,7 @@ fn h265_frames_without_a_configuration_record_are_read_in_the_format_of_annex_b(
     let mut annex_b_slice = H265_IDR_SLICE;
     annex_b_slice[3] = 1;
     let mut tracker = VideoBitstreamMetadataTracker::new(CodecID::H265, &[]);
-    let metadata = tracker.apply_coded_frame(&h265_coded_frame(&[&annex_b_sei, &annex_b_slice], 0));
+    tracker.apply_coded_frame(&h265_coded_frame(&[&annex_b_sei, &annex_b_slice], 0));
+    let metadata = tracker.metadata();
     assert!(metadata.content_light_level_information.is_some());
 }

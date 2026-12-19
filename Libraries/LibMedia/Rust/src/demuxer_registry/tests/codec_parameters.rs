@@ -319,7 +319,8 @@ fn a_metadata_tracker_reads_the_metadata_of_each_frame() {
         while let Ok(sample) = reader.get_next_sample_for_track() {
             let metadata_tracker =
                 metadata_tracker.get_or_insert_with(|| VideoBitstreamMetadataTracker::new(sample.codec_id(), &[]));
-            let metadata = *metadata_tracker.apply_coded_frame(&sample);
+            metadata_tracker.apply_coded_frame(&sample);
+            let metadata = metadata_tracker.metadata();
             assert_eq!(
                 metadata.mastering_display_color_volume.is_some(),
                 carries_static_metadata,
