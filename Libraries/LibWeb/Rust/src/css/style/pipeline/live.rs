@@ -2598,17 +2598,17 @@ impl Live {
         // The computed keyframes of an element's animations resolve against its context, which
         // the inputs that restyled it may have moved however its record did: the host composes
         // the animations of every element with animations the pass styled again.
-        let pseudo_element_restyles: HashSet<StyleNodeID> =
-            statistics.restyled_for_pseudo_elements.iter().copied().collect();
-        for &node in &statistics.styled {
-            if state.projection.adjustment_facts(node) & bridge::element_adjustment_fact::HAS_ANIMATIONS != 0
-                && self.records.get(node).is_some()
-                && !pseudo_element_restyles.contains(&node)
-            {
-                self.compositions_owed.push(node);
-                self.uninstalled.push(node);
+        if !statistics.styled_with_animations.is_empty() {
+            let pseudo_element_restyles: HashSet<StyleNodeID> =
+                statistics.restyled_for_pseudo_elements.iter().copied().collect();
+            for &node in &statistics.styled_with_animations {
+                if self.records.get(node).is_some() && !pseudo_element_restyles.contains(&node) {
+                    self.compositions_owed.push(node);
+                    self.uninstalled.push(node);
+                }
             }
         }
+
         // Dropping what a pass replaced need not hold up the next, where it is enough to be
         // worth a task of the pool. The scratch keeps no room for that much.
         let replaced = &mut self.scratch.replaced;
