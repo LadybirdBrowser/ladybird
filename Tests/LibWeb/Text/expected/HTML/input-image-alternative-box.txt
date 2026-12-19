@@ -1,0 +1,4 @@
+shorter alt text: true
+explicitly empty alt: true
+title restored: true
+value fallback: true

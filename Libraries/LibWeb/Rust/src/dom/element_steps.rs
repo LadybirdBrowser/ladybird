@@ -588,6 +588,7 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     (
         NodeClassId::HTMLInputElement,
         html::INPUT
+            .with_box_kind(BoxKindStep::Of(box_kinds::input))
             .with_activation_behavior_where(
                 input_activation::activation_behavior,
                 input_activation::has_activation_behavior,
