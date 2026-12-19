@@ -128,24 +128,15 @@ constexpr CSS::SelectorFFI::FfiDomSelectorCallbacks dom_selector_callbacks {
     },
 };
 
-// A selector query as the DOM matcher takes it, made in the context of the tree `node` is in and scoped to `scope`.
+// Keep the original scoping root even when an ID narrows the search to one of its subtrees.
 class DomSelectorQuery {
 public:
-    DomSelectorQuery(CSS::SelectorFFI::DomSelectorProgram const& program, Node const& node, ParentNode const& scope)
+    DomSelectorQuery(CSS::SelectorFFI::DomSelectorProgram const& program, Document const& document, ParentNode const& scope)
     {
-        auto const& document = node.document();
-        // https://drafts.csswg.org/selectors-4/#scope-pseudo
-        // If the :scope elements are not explicitly specified, but the selector is scoped and the scoping root is an
-        // element, then :scope represents the scoping root; otherwise, it represents the root of the document
-        // (equivalent to :root).
-        // FIXME: A query scoped to a DocumentFragment or ShadowRoot has that node as a virtual scoping root, which
-        //        :scope should represent instead of the document element.
-        auto const* scope_element = as_if<Element>(scope);
         m_query = {
             .program = &program,
             .callbacks = &dom_selector_callbacks,
-            .scope = scope_element ? scope_element : document.document_element(),
-            .shadow_root = as_if<ShadowRoot>(node.root()),
+            .scope = &scope,
             .ids_and_classes_ignore_case = document.in_quirks_mode(),
         };
     }
@@ -262,12 +253,14 @@ bool SelectorQuery::matches(Element const& element, ParentNode const& scope) con
 {
     if (m_matches_every_element)
         return true;
-    return DomSelectorQuery { program(element.document()), element, scope }.matches(element);
+    auto const& document = element.document();
+    return DomSelectorQuery { program(document), document, scope }.matches(element);
 }
 
 GC::Ptr<Element const> SelectorQuery::closest(Element const& element) const
 {
-    return DomSelectorQuery { program(element.document()), element, element }.closest(element);
+    auto const& document = element.document();
+    return DomSelectorQuery { program(document), document, element }.closest(element);
 }
 
 // https://dom.spec.whatwg.org/#scope-match-a-selectors-string
@@ -289,7 +282,7 @@ GC::Ptr<Element> SelectorQuery::query_first(ParentNode& root) const
     if (m_matches_every_element)
         result = root.first_child_of_type<Element>();
     else
-        result = DomSelectorQuery { program(document), root, root }.first(root);
+        result = DomSelectorQuery { program(document), document, root }.first(root);
 
     if (m_is_result_cacheable) {
         auto& cache = document.query_selector_result_cache();
@@ -333,7 +326,7 @@ GC::Ref<NodeList> SelectorQuery::query_all(ParentNode& root) const
             return TraversalDecision::Continue;
         });
     } else {
-        DomSelectorQuery { program(document), root, root }.collect(root, nodes);
+        DomSelectorQuery { program(document), document, root }.collect(root, nodes);
     }
 
     if (m_is_result_cacheable)

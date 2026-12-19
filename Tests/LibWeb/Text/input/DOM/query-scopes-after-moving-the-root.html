@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const template = document.createElement("template");
+        template.innerHTML = '<section><div id="branch"><span class="target"></span></div></section>';
+        const fragment = document.importNode(template.content, true);
+        const section = fragment.querySelector("section");
+        const target = fragment.querySelector(".target");
+        const selector = ":scope > #branch > .target";
+
+        function check(label) {
+            println(label);
+            println(section.querySelector(selector) === target);
+            println(section.querySelectorAll(selector)[0] === target);
+            println(target.closest(":scope") === target);
+            println(target.closest("main")?.localName);
+        }
+
+        println(document.querySelector(":scope > body") === document.body);
+        check("fragment");
+
+        const host = document.createElement("main");
+        document.body.append(host);
+        host.append(fragment);
+        check("document");
+
+        const shadow = host.attachShadow({ mode: "open" });
+        shadow.append(section);
+        check("shadow");
+        target.style.color = "red";
+        println(shadow.querySelector("#branch > [style]") === target);
+
+        host.replaceChildren(section);
+        check("light tree");
+    });
+</script>
