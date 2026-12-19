@@ -1,0 +1,42 @@
+active: true, callback: true
+audible: false
+frames: 6, callback: 6
+promise about:blank: Could not establish connection. Receiving end does not exist.
+promise about:srcdoc: Could not establish connection. Receiving end does not exist.
+promise cross: cross
+promise main: main
+promise nested: nested
+promise same: same
+promise sync: true
+promise late: false
+promise settings: true
+promise decline: undefined
+promise ignore: undefined
+promise large: 300000, true
+promise throw: rejected content failure
+promise reply then throw: fulfilled first
+promise background pass: undefined
+promise background bytes: 3,5,7
+promise background throw: background failure
+callback about:blank: Could not establish connection. Receiving end does not exist.
+callback about:srcdoc: Could not establish connection. Receiving end does not exist.
+callback cross: cross
+callback main: main
+callback nested: nested
+callback same: same
+callback sync: true
+callback late: false
+callback settings: true
+callback decline: undefined
+callback ignore: undefined
+callback large: 300000, true
+callback throw: rejected content failure
+callback reply then throw: fulfilled first
+callback background pass: undefined
+callback background bytes: 3,5,7
+callback background throw: background failure
+promise never: 0 settled
+callback never: 0 settled
+promise hold: 0 settled
+callback hold: 0 settled
+after close: 2 late replies, background: 3,5,7

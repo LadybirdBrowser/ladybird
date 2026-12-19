@@ -1,0 +1,47 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    promiseTest(async () => {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("debugging"));
+        const { nextMessage } = messageQueue();
+        let tab;
+        try {
+            const url = new URL(
+                await httpTestServer().createEcho("GET", `/${uuid}/debug`, {
+                    status: 200,
+                    headers: { "Content-Type": "text/html" },
+                    body: `<!doctype html><script>
+                        console.log("before");
+                        let errors = 0;
+                        addEventListener("error", () => ++errors);
+                        const waiting = new Set(["ran", "loaded"]);
+                        addEventListener("message", event => {
+                            if (!waiting.delete(event.data) || waiting.size) return;
+                            console.log("after");
+                            opener.postMessage([typeof isolated, errors], "*");
+                            document.title = "ready";
+                        });
+                        if (${location.search === "?rdp"}) {
+                            dispatchEvent(new Event("stop-parsing"));
+                            postMessage("loaded", "*");
+                        } else {
+                            addEventListener("load", () => postMessage("loaded", "*"));
+                        }
+                    <\/script>`,
+                })
+            );
+            url.hostname = uuid + ".debugging.localhost";
+            tab = window.open(url.href);
+            const [visible, errors] = await nextMessage(Array.isArray);
+            println(`page sees ${visible} and ${errors} errors`);
+            if (location.search === "?rdp") {
+                document.title = id;
+                await nextMessage(message => message === "finish");
+            }
+        } finally {
+            tab?.close();
+            await internals.unloadExtension(id);
+        }
+    });
+</script>

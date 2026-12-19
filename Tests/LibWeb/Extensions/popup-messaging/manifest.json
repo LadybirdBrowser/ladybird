@@ -1,0 +1,17 @@
+{
+    "manifest_version": 3,
+    "name": "Popup messaging",
+    "version": "1",
+    "action": { "default_popup": "popup.html" },
+    "background": { "scripts": ["background.js"], "type": "module" },
+    "permissions": ["storage", "webNavigation"],
+    "host_permissions": ["http://*.popup.localhost/*"],
+    "content_scripts": [
+        {
+            "matches": ["http://*.popup.localhost/*"],
+            "all_frames": true,
+            "js": ["request.js", "content.js"]
+        }
+    ],
+    "web_accessible_resources": [{ "resources": ["/common/*.js"], "matches": ["http://*.popup.localhost/*"] }]
+}

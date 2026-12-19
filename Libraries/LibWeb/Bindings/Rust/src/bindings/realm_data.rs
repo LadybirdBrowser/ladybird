@@ -90,6 +90,12 @@ impl EmbedderValue for WorldData {
     const CLASS: &'static EmbedderClass<Self> = &WORLD_DATA_CLASS;
 }
 
+#[derive(Clone, Trace)]
+pub(crate) struct PendingRejection {
+    pub(crate) promise: Gc<Promise>,
+    pub(crate) location: Option<Box<(ak::Utf16String, u32, u32)>>,
+}
+
 #[derive(Default, Trace)]
 pub(crate) struct RealmData {
     #[gc(untraced)]
@@ -142,7 +148,7 @@ pub(crate) struct RealmData {
     /// The about-to-be-notified rejected promises list of the global object of the realm's settings object, if this
     /// is the realm of that settings object,
     /// https://html.spec.whatwg.org/multipage/webappapis.html#about-to-be-notified-rejected-promises-list
-    pub(crate) about_to_be_notified_rejected_promises: GcRefCell<Vec<Gc<Promise>>>,
+    pub(crate) about_to_be_notified_rejected_promises: GcRefCell<Vec<PendingRejection>>,
     /// https://html.spec.whatwg.org/multipage/webappapis.html#outstanding-rejected-promises-weak-set
     #[gc(untraced)]
     pub(crate) outstanding_rejected_promises_weak_set: RefCell<Vec<GcWeak<Promise>>>,
@@ -153,6 +159,7 @@ pub(crate) struct RealmData {
     /// The clones in the realm of the values that objects store once for every wrapper world, keyed by the value, if
     /// the realm is of a world that read such a value of another world, see crate::bindings::world_value.
     pub(crate) world_value_clones: Cell<Option<Gc<WeakMap>>>,
+    pub(crate) extension_request_sites: Cell<Option<Gc<WeakMap>>>,
     /// The arrays of the realm that view the adoptedStyleSheets of the main world, keyed by its array, if the realm is
     /// of a world that read such an array, see crate::dom::adopted_style_sheets.
     pub(crate) adopted_style_sheets_views: Cell<Option<Gc<WeakMap>>>,

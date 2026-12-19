@@ -4830,13 +4830,33 @@ Optional<Core::TimeZoneWatcher&> Application::time_zone_watcher()
     return {};
 }
 
+Optional<String> Application::extension_id_for_source(StringView source) const
+{
+    if (!m_extension_registry || !source.starts_with("moz-extension://"sv))
+        return {};
+    auto url = URL::Parser::basic_parse(source);
+    if (!url.has_value() || !url->host().has_value())
+        return {};
+    if (auto extension = m_extension_registry->find_by_uuid(url->serialized_host()))
+        return extension->id();
+    return {};
+}
+
 Vector<DevTools::TabDescription> Application::tab_list() const
 {
     Vector<DevTools::TabDescription> tabs;
 
     ViewImplementation::for_each_view([&](ViewImplementation& view) {
-        if (!view.owner_view_id().has_value())
+        if (auto owner = view.owner_view_id(); owner.has_value()) {
+            auto* popup = m_extension_popups.get(*owner).value_or(nullptr);
+            if (!view.is_extension_popup() || !popup)
+                return IterationDecision::Continue;
+            auto extension = m_extension_registry->find_by_id(popup->extension_id());
+            auto title = MUST(String::formatted("{} (popup)", extension ? extension->name() : popup->extension_id()));
+            tabs.empend(view.view_id(), move(title), view.url().to_string());
+        } else {
             tabs.empend(view.view_id(), view.title().to_utf8(), view.url().to_string());
+        }
         return IterationDecision::Continue;
     });
 

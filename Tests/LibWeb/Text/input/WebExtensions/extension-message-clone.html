@@ -1,0 +1,33 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("message-clone"));
+        let tab;
+        try {
+            const url = new URL(
+                await httpTestServer().createEcho("GET", "/" + uuid, {
+                    status: 200,
+                    headers: { "Content-Type": "text/html" },
+                    body: `<!doctype html><button disabled data-extension="${uuid}">Run</button><pre></pre><script>
+                    const button = document.querySelector("button");
+                    const output = document.querySelector("pre");
+                    new MutationObserver(() => opener.postMessage(output.textContent, "*")).observe(output, { childList: true });
+                    new MutationObserver(() => button.click()).observe(button, { attributes: true });
+                <\/script>`,
+                })
+            );
+            url.hostname = "clone.localhost";
+            const result = new Promise(resolve =>
+                addEventListener("message", event => {
+                    if (event.source === tab) resolve(event.data);
+                })
+            );
+            tab = window.open(url);
+            println(await result);
+        } finally {
+            tab?.close();
+            await internals.unloadExtension(id);
+        }
+    });
+</script>

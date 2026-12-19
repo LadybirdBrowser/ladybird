@@ -16,11 +16,10 @@ use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject,
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::Ref;
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
-use crate::bindings::realm_data::{RealmData, realm_data};
+use crate::bindings::realm_data::{PendingRejection, RealmData, realm_data};
 use crate::dom::event::EventInit;
 use crate::html::environments::realm_execution_context;
-use crate::html::exception_reporting::report_exception_to_console;
-use crate::html::exception_reporting::web_html_script_has_muted_errors;
+use crate::html::exception_reporting::{ExceptionLocation, report_exception_at, web_html_script_has_muted_errors};
 use crate::html::microtask_queue::did_reject_promise_without_handler;
 use crate::html::promise_rejection_event::{PromiseRejectionEvent, PromiseRejectionEventInit};
 
@@ -114,7 +113,15 @@ pub(crate) fn host_promise_rejection_tracker(vm: &Vm, promise: Gc<Promise>, oper
         // 6. If operation is "reject",
         RejectionOperation::Reject => {
             // 1. Append promise to global's about-to-be-notified rejected promises list.
-            data.about_to_be_notified_rejected_promises.borrow_mut(vm).push(promise);
+            let location = if realm != script_realm {
+                vm.innermost_source_range()
+                    .map(|range| Box::new((range.filename().clone(), range.start.line, range.start.column)))
+            } else {
+                None
+            };
+            data.about_to_be_notified_rejected_promises
+                .borrow_mut(vm)
+                .push(PendingRejection { promise, location });
             did_reject_promise_without_handler(vm);
         }
         // 7. If operation is "handle",
@@ -123,7 +130,7 @@ pub(crate) fn host_promise_rejection_tracker(vm: &Vm, promise: Gc<Promise>, oper
             //    that list and return.
             {
                 let mut list = data.about_to_be_notified_rejected_promises.borrow_mut(vm);
-                if let Some(index) = list.iter().position(|promise_in_list| *promise_in_list == promise) {
+                if let Some(index) = list.iter().position(|entry| entry.promise == promise) {
                     list.remove(index);
                     return;
                 }
@@ -203,7 +210,7 @@ fn notify_about_rejected_promises(vm: &Vm, realm: Gc<Realm>) {
         reason = "the captures of the running task keep the list alive"
     )
 )]
-fn fire_unhandled_rejection_events(vm: &Vm, (realm, list): (Gc<Realm>, Vec<Gc<Promise>>)) {
+fn fire_unhandled_rejection_events(vm: &Vm, (realm, list): (Gc<Realm>, Vec<PendingRejection>)) {
     let data = realm_data(vm, realm);
 
     // NB: The weak set drops the promises that died once here, rather than each time a promise is added to it.
@@ -212,7 +219,7 @@ fn fire_unhandled_rejection_events(vm: &Vm, (realm, list): (Gc<Realm>, Vec<Gc<Pr
         .retain(|promise_in_set| promise_in_set.get().is_some());
 
     // 1. For each promise p in list:
-    for promise in list {
+    for PendingRejection { promise, location } in list {
         // 1. If p's [[PromiseIsHandled]] internal slot is true, continue to the next iteration of the loop.
         if promise.is_handled() {
             continue;
@@ -240,7 +247,13 @@ fn fire_unhandled_rejection_events(vm: &Vm, (realm, list): (Gc<Realm>, Vec<Gc<Pr
         // parallel handled and not handled script errors. If a rejection is still not handled after this, then the
         // rejection may be reported to a developer console.
         if not_handled {
-            report_exception_to_console(vm, promise.result(), realm, true);
+            let location = location.as_deref().map(|(filename, line, column)| ExceptionLocation {
+                filename,
+                line: *line,
+                column: *column,
+                is_parse_error: false,
+            });
+            report_exception_at(vm, promise.result(), realm, true, location);
         }
     }
 }

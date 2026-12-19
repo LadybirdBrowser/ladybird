@@ -638,7 +638,7 @@ class TestDevToolsDelegate final : public DevTools::DevToolsDelegate {
 public:
     virtual Vector<DevTools::TabDescription> tab_list() const override
     {
-        return { { .id = tab_id, .title = "Fixture page"_string, .url = tab_url } };
+        return { { .id = tab_id, .title = tab_title, .url = tab_url } };
     }
 
     virtual Vector<DevTools::CSSProperty> css_property_list() const override
@@ -1604,6 +1604,7 @@ public:
     mutable Function<void(Web::UniqueNodeID)> on_inspect_element_request;
     mutable Function<void(Vector<HTTP::Cookie::Cookie>)> on_host_cookie_change;
     mutable HashMap<u64, Function<void(DevToolsDelegate::StorageChange)>> storage_change_listeners;
+    String tab_title { "Fixture page"_string };
     String tab_url { "https://example.test/"_string };
     u64 tab_id { 1 };
     mutable HashMap<u64, Function<void(JsonObject)>> indexed_database_change_listeners;
@@ -2453,12 +2454,20 @@ TEST_CASE(root_actor_and_connection_errors)
     get_tab_request.set("to"sv, "root"sv);
     get_tab_request.set("type"sv, "getTab"sv);
     get_tab_request.set("browserId"sv, 1);
-    EXPECT_EQ(client.request(move(get_tab_request)).get_object("tab"sv)->get_string("actor"sv).value(), tab_actor);
+    EXPECT_EQ(client.request(get_tab_request).get_object("tab"sv)->get_string("actor"sv).value(), tab_actor);
 
     session->server->refresh_tab_list();
     EXPECT_EQ(client.read_message().get_string("type"sv).value(), "tabListChanged"sv);
+    session->delegate.tab_title = "Next page"_string;
+    session->delegate.tab_url = "https://example.test/next"_string;
     session->server->refresh_tab_list();
     pump(session->loop);
+
+    auto updated_tab = client.request(move(get_tab_request)).get_object("tab"sv).release_value();
+    EXPECT_EQ(actor_from(updated_tab, "actor"sv), tab_actor);
+    EXPECT_EQ(updated_tab.get_string("title"sv).value(), session->delegate.tab_title);
+    EXPECT_EQ(updated_tab.get_string("url"sv).value(), session->delegate.tab_url);
+    EXPECT_EQ(actor_from(get_tab(client), "actor"sv), tab_actor);
 
     JsonObject missing_to;
     missing_to.set("type"sv, "connect"sv);

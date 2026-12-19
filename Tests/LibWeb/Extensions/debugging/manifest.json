@@ -1,0 +1,18 @@
+{
+    "manifest_version": 3,
+    "name": "Debugging",
+    "version": "1",
+    "action": { "default_popup": "popup.html" },
+    "content_scripts": [
+        {
+            "matches": ["http://*.debugging.localhost/*"],
+            "js": ["start.js"],
+            "run_at": "document_start"
+        },
+        {
+            "matches": ["http://*.debugging.localhost/*"],
+            "js": ["module.js", "content.js"],
+            "run_at": "document_end"
+        }
+    ]
+}

@@ -16,14 +16,19 @@ use libjs_rust::api::{
     Array, ArrayBuffer, ArrayBufferShared, ErrorKind, MarkedVec, NativeFunction, Object, PrimitiveString, PropertyKey,
     ThrowCompletionOr, TypedArrayBase, TypedArrayKind, Value, Vm, call,
 };
+use libweb_rust::dom::node_class::NodeClassId;
 
+use crate::bindings::Exception;
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::conversions::{BufferSource, window_proxy_of_realm};
 use crate::bindings::cpp_cell::CppCell;
+use crate::bindings::dom_node::DomNode;
 use crate::bindings::environment_settings_object::current_settings_object;
-use crate::clipboard::clipboard::clipboard_item_data_blob;
+use crate::bindings::realm_data::{realm_data, weak_map_in};
+use crate::bindings::world::with_call_context;
 use crate::html::exception_reporting::report_the_exception;
 use crate::html::scripts::javascript_state_of;
+use crate::html::structured_serialize::{serialize_storage_record, structured_deserialize_for_storage};
 
 /// The longest JSON that a page sends in one request. The Hub reads no more, so the page refuses it first.
 const MAX_JSON_LENGTH: usize = 64 * 1024 * 1024;
@@ -298,23 +303,92 @@ fn public_suffix(vm: &Vm, _context: &CppCell) -> ThrowCompletionOr<Value> {
     }
 }
 
-// blobBytes(value): a new ArrayBuffer with the bytes of the value if it is a Blob or a File, which the script cannot
-// read at once itself, for a message that has it. Undefined for any other value.
-fn blob_bytes(vm: &Vm, _context: &CppCell) -> ThrowCompletionOr<Value> {
-    let Some(blob) = clipboard_item_data_blob(vm.argument(0)) else {
-        return Ok(Value::UNDEFINED);
+fn uncloneable_message(value: Value) -> Exception {
+    let message = if value.is_symbol() {
+        "unsupported type for structured data".to_owned()
+    } else {
+        let object = value.as_object();
+        let name = if object.is_proxy_object() {
+            "Proxy"
+        } else if value.is_function() {
+            "Function"
+        } else if let Some(buffer) = object.downcast::<ArrayBuffer>() {
+            if buffer.is_shared_array_buffer() {
+                return Exception::Dom(
+                    "DataCloneError",
+                    Utf16String::from_utf8(
+                        "The SharedArrayBuffer object cannot be serialized. The Cross-Origin-Opener-Policy and Cross-Origin-Embedder-Policy HTTP headers can be used to enable this.",
+                    ),
+                );
+            }
+            "ArrayBuffer"
+        } else {
+            object.class().class_name()
+        };
+        format!("{name} object could not be cloned.")
     };
-    let bytes = blob.raw_bytes();
-    // NB: The Hub takes no longer message, so a longer blob is refused before it is copied.
-    if bytes.len() > MAX_JSON_LENGTH {
-        return vm.throw_completion_with_utf16_message(
-            ErrorKind::RangeError,
-            Utf16String::from_utf8("The message is too long"),
+    Exception::Dom("DataCloneError", Utf16String::from_utf8(&message))
+}
+
+fn include_reply_property(value: Value) -> bool {
+    !value.is_object() || (!value.is_function() && !value.as_object().is_proxy_object())
+}
+
+fn encode_message(vm: &Vm, _context: &CppCell) -> ThrowCompletionOr<Value> {
+    let value = vm.argument(0);
+    let is_reply = vm.argument(1).to_boolean();
+    let content_script_request = vm.argument(2).to_boolean();
+    let realm = vm.current_realm().expect("a native function runs in a realm");
+    if value.is_symbol() {
+        return Err(
+            Exception::Dom("InvalidStateError", Utf16String::from_utf8("An exception was thrown"))
+                .throw_in_current_realm(vm),
         );
     }
+    let bytes = with_call_context(vm, realm, |cx| {
+        let filter: Option<fn(Value) -> bool> = is_reply.then_some(include_reply_property);
+        match serialize_storage_record(cx, value, Some(uncloneable_message), filter) {
+            Err(Exception::Dom("DataCloneError", message))
+                if content_script_request
+                    && value.is_object()
+                    && DomNode::of_wrapper(&value.as_object(), NodeClassId::Node).is_some() =>
+            {
+                vm.throw_completion_with_utf16_message(ErrorKind::Error, message)
+            }
+            result => result.map_err(|error| error.throw(cx)),
+        }
+    })?;
+    if bytes.len() > (MAX_JSON_LENGTH - 2) / 4 * 3 {
+        return Ok(Value::UNDEFINED);
+    }
+    let encoded = ak::encode_base64(&bytes, ak::Base64Alphabet::Base64, false);
+    Ok(Value::from_string(PrimitiveString::create(vm, encoded)))
+}
+
+fn decode_message(vm: &Vm, _context: &CppCell) -> ThrowCompletionOr<Value> {
+    let invalid =
+        || Exception::Dom("DataCloneError", Utf16String::from_utf8("Invalid message")).throw_in_current_realm(vm);
+    let value = vm.argument(0);
+    if !value.is_string() {
+        return Err(invalid());
+    }
+    let encoded = value.to_utf16_string(vm)?;
+    if encoded.length_in_code_units() > MAX_JSON_LENGTH {
+        return Err(invalid());
+    }
+    let decoded = ak::decode_base64(
+        encoded.as_units(),
+        ak::Base64Alphabet::Base64,
+        ak::LastChunkHandling::Strict,
+        None,
+    );
+    if decoded.error.is_some() {
+        return Err(invalid());
+    }
     let realm = vm.current_realm().expect("a native function runs in a realm");
-    let buffer = ArrayBuffer::create_from_bytes(vm, realm, &bytes, ArrayBufferShared::No);
-    Ok(Value::from_object(buffer.upcast::<Object>()))
+    with_call_context(vm, realm, |cx| {
+        structured_deserialize_for_storage(cx, &decoded.bytes).map_err(|error| error.throw(cx))
+    })
 }
 
 // views(type, tabId, windowId, describe): the Windows of the extension's pages for extension.getViews() and
@@ -425,6 +499,9 @@ pub unsafe extern "C" fn web_extensions_run_surface_script(
     let realm = state
         .world_realm()
         .unwrap_or_else(|| vm.current_realm().expect("the caller runs the script in a realm"));
+    if is_content_script {
+        crate::html::devtools_console::attach_content_script_console(vm, realm);
+    }
     // SAFETY: The caller gives the string up.
     let bootstrap_json = unsafe { Utf16String::from_raw_owned(bootstrap_json) };
     let Some(record) = state.script_record() else {
@@ -515,17 +592,32 @@ pub unsafe extern "C" fn web_extensions_run_surface_script(
         );
         arguments.push(Value::from_object(next_menu_item_id.upcast::<Object>()));
         arguments.push(Value::from_object(control_filter.upcast::<Object>()));
-        let blob_bytes = NativeFunction::create(
+        let encode_message = NativeFunction::create(
             vm,
-            context,
-            blob_bytes,
-            1,
-            &PropertyKey::from_utf8("blobBytes"),
+            context.clone(),
+            encode_message,
+            3,
+            &PropertyKey::from_utf8("encodeMessage"),
             Some(realm),
             None,
             None,
         );
-        arguments.push(Value::from_object(blob_bytes.upcast::<Object>()));
+        arguments.push(Value::from_object(encode_message.upcast::<Object>()));
+        let decode_message = NativeFunction::create(
+            vm,
+            context,
+            decode_message,
+            1,
+            &PropertyKey::from_utf8("decodeMessage"),
+            Some(realm),
+            None,
+            None,
+        );
+        arguments.push(Value::from_object(decode_message.upcast::<Object>()));
+        if is_content_script {
+            let sites = weak_map_in(vm, realm, &realm_data(vm, realm).extension_request_sites);
+            arguments.push(Value::from_object(sites.upcast::<Object>()));
+        }
         call(vm, function, Value::UNDEFINED, &arguments.values())
     });
     if let Err(throw) = result {
