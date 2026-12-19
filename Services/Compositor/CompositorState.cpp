@@ -32,6 +32,7 @@
 #include <LibWebCommon/Page/Screenshot.h>
 #include <core/SkCanvas.h>
 #include <core/SkImage.h>
+#include <core/SkSurface.h>
 
 #ifdef USE_DIRECTX
 #    include <LibGfx/Direct3DContext.h>
@@ -1766,7 +1767,7 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
         .create_surface = [](void* host, Gfx::IntSize size, Gfx::PaintingSurface const* like, bool inherits_lcd_text, RustFFI::PixelRange pixel_range) -> Gfx::PaintingSurface const* {
             auto skia_backend_context = like ? like->skia_backend_context() : state_of(host).m_skia_backend_context;
             auto text_antialiasing = Gfx::PaintingSurface::TextAntialiasing::Grayscale;
-            if (inherits_lcd_text && like && canvas_of(like).getBaseProps().pixelGeometry() != kUnknown_SkPixelGeometry)
+            if (inherits_lcd_text && like && like->sk_surface().props().pixelGeometry() != kUnknown_SkPixelGeometry)
                 text_antialiasing = Gfx::PaintingSurface::TextAntialiasing::LCD;
             auto surface = Gfx::PaintingSurface::try_create_with_size(size, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, skia_backend_context, {}, text_antialiasing, static_cast<Gfx::PixelRange>(pixel_range));
             if (surface.is_error())

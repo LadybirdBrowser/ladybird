@@ -66,7 +66,7 @@ ErrorOr<NonnullRefPtr<PresentableSurface>> PresentableSurface::try_create_over_n
     auto buffer = make<Gfx::SharedImageBuffer>(TRY(Gfx::SharedImageBuffer::try_create(size, pixel_range)));
     auto painting_surface = skia_backend_context
         ? TRY(Gfx::PaintingSurface::create_from_shared_image_buffer(*buffer, *skia_backend_context))
-        : Gfx::PaintingSurface::wrap_bitmap(*buffer->bitmap());
+        : Gfx::PaintingSurface::wrap_iosurface_bitmap(*buffer);
     auto const& buffer_of_surface = *buffer;
     return create_over_iosurface(move(painting_surface), Gfx::PaintingSurface::Origin::TopLeft, buffer_of_surface, move(buffer));
 }
