@@ -75,6 +75,43 @@ test("holes read the prototype chain", () => {
     }
 });
 
+test("holes of arrays whose prototypes have elements", () => {
+    compileIteration(collect, [1, , 3]);
+    const inheriting = [1, , 3];
+    Object.setPrototypeOf(inheriting, Object.setPrototypeOf({ 1: "inherited" }, Array.prototype));
+    expect(collect(inheriting)).toEqual([1, "inherited", 3]);
+
+    Object.prototype[1] = "from Object.prototype";
+    try {
+        expect(collect([1, , 3])).toEqual([1, "from Object.prototype", 3]);
+        expect(collect(new Array(2))).toEqual([undefined, "from Object.prototype"]);
+    } finally {
+        delete Object.prototype[1];
+    }
+    expect(collect([1, , 3])).toEqual([1, undefined, 3]);
+});
+
+test("a prototype gets an element during the iteration", () => {
+    function forEachValue(array, visit) {
+        for (const value of array) {
+            visit(value);
+        }
+    }
+    compileIteration(forEachValue, [1, , , 4], () => {});
+    const seen = [];
+    try {
+        forEachValue([1, , , 4], value => {
+            seen.push(value);
+            if (seen.length === 2) {
+                Array.prototype[2] = "added";
+            }
+        });
+    } finally {
+        delete Array.prototype[2];
+    }
+    expect(seen).toEqual([1, undefined, "added", 4]);
+});
+
 test("holey arrays iterate up to their length past their storage", () => {
     const count = compileIteration(new Function("array", "let n = 0; for (const value of array) ++n; return n;"), [
         1,
