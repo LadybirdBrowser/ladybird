@@ -65,8 +65,9 @@ void WeakBlock::deallocate(WeakImpl* impl)
     m_freelist = impl;
 }
 
-void WeakBlock::sweep()
+bool WeakBlock::sweep()
 {
+    bool has_impls_in_use = false;
     for (size_t i = 0; i < IMPL_COUNT; ++i) {
         auto& impl = m_impls[i];
         if (impl.state() == WeakImpl::State::Freelist)
@@ -76,7 +77,10 @@ void WeakBlock::sweep()
             impl.set_ptr({}, nullptr);
         if (impl.ref_count() == 0)
             deallocate(&impl);
+        else
+            has_impls_in_use = true;
     }
+    return has_impls_in_use;
 }
 
 }
