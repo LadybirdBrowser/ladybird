@@ -9,7 +9,10 @@
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibGC/Heap.h>
 #include <LibURL/Origin.h>
+#include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/Document.h>
+#include <LibWeb/DOM/DocumentLoading.h>
+#include <LibWeb/DOM/DocumentObserver.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/DocumentState.h>
@@ -34,6 +37,7 @@
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/WebDriver/BiDi/BiDi.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>
+#include <LibWebCommon/MimeSniff/MimeType.h>
 
 namespace Web::HTML {
 
@@ -671,9 +675,32 @@ void NavigableContainer::set_potentially_delays_the_load_event(bool value)
     DOM::RustFFI::rust_html_navigable_container_set_potentially_delays_the_load_event(this, value);
 }
 
+Optional<CSS::SizeWithAspectRatio> NavigableContainer::natural_size_of_shown_content_document() const
+{
+    Layout::RustFFI::FfiNaturalSize natural_size {};
+    if (!DOM::RustFFI::rust_html_navigable_container_natural_size_of_shown_content_document(this, &natural_size))
+        return {};
+    CSS::SizeWithAspectRatio size { natural_size.width, natural_size.height, {} };
+    if (natural_size.has_aspect_ratio)
+        size.aspect_ratio = CSSPixelFraction { natural_size.aspect_ratio_numerator, natural_size.aspect_ratio_denominator };
+    return size;
 }
 
-// NB: What Rust/src/html/navigable_container.rs asks of content navigables and documents.
+void NavigableContainer::set_natural_size_of_content_document(CSS::SizeWithAspectRatio const& size)
+{
+    Layout::RustFFI::FfiNaturalSize natural_size {
+        .width = size.width,
+        .height = size.height,
+        .has_aspect_ratio = size.aspect_ratio.has_value(),
+        .aspect_ratio_numerator = size.aspect_ratio.has_value() ? size.aspect_ratio->numerator() : 0,
+        .aspect_ratio_denominator = size.aspect_ratio.has_value() ? size.aspect_ratio->denominator() : 0,
+    };
+    DOM::RustFFI::rust_html_navigable_container_set_natural_size_of_content_document(this, &natural_size);
+}
+
+}
+
+// NB: What Rust/src/html/navigable_container.rs asks of C++.
 namespace Web::DOM::RustFFI {
 
 Node* web_html_content_navigable_active_document(void* navigable)
@@ -714,6 +741,69 @@ bool web_html_navigable_container_documents_are_same_origin_domain(Node* a, Node
 bool web_html_navigable_container_document_is_svg(Node* document)
 {
     return as<Document>(*document).content_type() == u"image/svg+xml"sv;
+}
+
+void web_html_navigable_container_create_new_child_navigable(Node* container)
+{
+    as<HTML::NavigableContainer>(*container).create_new_child_navigable();
+}
+
+void web_html_navigable_container_destroy_the_child_navigable(Node* container)
+{
+    as<HTML::NavigableContainer>(*container).destroy_the_child_navigable();
+}
+
+void web_html_navigable_container_navigate_with_replace(Node* node, void const* raw_url)
+{
+    auto& container = as<HTML::NavigableContainer>(*node);
+    URL::URL url;
+    url.set_from_rust(*static_cast<URL::FFI::RustUrl const*>(raw_url));
+    MUST(container.content_navigable()->navigate({
+        .url = move(url),
+        .source_document = container.document(),
+        .history_handling = HTML::NavigationHistoryBehavior::Replace,
+    }));
+}
+
+void web_html_navigable_container_content_navigable_completely_finished_loading(Node* container)
+{
+    as<HTML::NavigableContainer>(*container).content_navigable_completely_finished_loading();
+}
+
+size_t web_html_navigable_container_inclusive_ancestor_navigables_with_url(Node* container, void const* raw_url)
+{
+    URL::URL url;
+    url.set_from_rust(*static_cast<URL::FFI::RustUrl const*>(raw_url));
+    size_t count = 0;
+    for (auto const& navigable : container->document().inclusive_ancestor_navigables()) {
+        if (auto active_document_url = navigable->active_document_url(); active_document_url.has_value() && active_document_url->equals(url, URL::ExcludeFragment::Yes))
+            ++count;
+    }
+    return count;
+}
+
+void* web_html_embed_or_object_observe_document_activity(Node* element)
+{
+    auto observer = DocumentObserver::create(element->document());
+    auto steps_for = [&](bool became_active) {
+        return GC::create_function<void()>(GC::Heap::the(), GC::captures(*element, became_active), [](Node& element, auto& became_active) {
+            rust_html_embed_or_object_document_activity_changed(&element, became_active);
+        });
+    };
+    observer->set_document_became_active(steps_for(true));
+    observer->set_document_became_inactive(steps_for(false));
+    return observer.ptr();
+}
+
+void web_html_embed_or_object_natural_size_changed(Node* element)
+{
+    CSS::record_element_replaced_content_input(as<Element>(*element));
+    element->set_needs_layout_update(SetNeedsLayoutReason::EmbeddedDocumentResized);
+}
+
+bool web_html_can_load_document_with_essence(ReadonlyBytes essence)
+{
+    return can_load_document_with_type(*MimeSniff::MimeType::parse(StringView { essence }));
 }
 
 }

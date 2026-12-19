@@ -387,7 +387,7 @@ pub fn module_preload_destination(as_attribute: Utf16StringUnits<'_>) -> Option<
 }
 
 /// The code points of `units`, as parsing a MIME type takes them.
-fn code_points(units: Utf16StringUnits<'_>) -> Vec<char> {
+pub(super) fn code_points(units: Utf16StringUnits<'_>) -> Vec<char> {
     match units {
         Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => {
             units.iter().map(|&unit| char::from(unit)).collect()

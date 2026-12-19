@@ -22,7 +22,8 @@ use crate::dom::cssom_view::{
 };
 use crate::dom::dispatch::{EVENT_INIT_BUBBLES, EVENT_INIT_CANCELABLE, fire_an_event, retarget_node};
 use crate::dom::editability::{editing_host, is_editable, is_editable_or_editing_host, is_editing_host};
-use crate::dom::hooks::{self, FocusStep, GeometryRead, GeometryReadFacts, ImageStep, box_kind};
+use crate::dom::element_steps::element_box_kind;
+use crate::dom::hooks::{self, FocusStep, GeometryRead, GeometryReadFacts, ImageStep};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{DOCUMENT_STYLE_HAS_SPELLING_MARKERS, NodeMember};
@@ -1154,7 +1155,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
                 | NodeClassId::HTMLButtonElement => return false,
                 // NB: An object element takes the box its display gives only where it shows its fallback content.
                 NodeClassId::HTMLObjectElement
-                    if box_kind(self.main_thread, current) != ElementBoxKind::FromDisplay as u8 =>
+                    if element_box_kind(self.main_thread, current) != ElementBoxKind::FromDisplay =>
                 {
                     return false;
                 }

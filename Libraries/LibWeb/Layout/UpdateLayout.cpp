@@ -294,10 +294,8 @@ void Document::hand_svg_root_natural_size_to_container(Layout::BegunRead const& 
                 size.aspect_ratio = CSSPixelFraction(natural_size.aspect_ratio_numerator, natural_size.aspect_ratio_denominator);
             if (!container)
                 navigable->set_natural_size_of_active_document_for_remote_container(size);
-            else if (auto* embed = as_if<HTML::HTMLEmbedElement>(*container))
-                embed->set_natural_size_of_content_document(size);
             else
-                as<HTML::HTMLObjectElement>(*container).set_natural_size_of_content_document(size);
+                container->set_natural_size_of_content_document(size);
         }
     }
 }

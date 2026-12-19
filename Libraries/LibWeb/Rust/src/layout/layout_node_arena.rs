@@ -724,8 +724,8 @@ impl DueBoxPresence {
         };
         for (style_node, bits) in self.nodes {
             // The document has no style identity. An embed element needs its rendering
-            // change steps in C++. For the rest the callback would just look up the
-            // node in this same table and set these two flags.
+            // change steps, which the callback runs. For the rest the callback would just look
+            // up the node in this same table and set these two flags.
             if let Some(host) = main_thread.host()
                 && let Some(id) = StyleNodeID::from_raw(style_node)
             {

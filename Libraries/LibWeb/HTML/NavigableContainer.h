@@ -9,6 +9,7 @@
 #include <AK/Utf16String.h>
 #include <LibCompositing/Types.h>
 #include <LibGC/RootVector.h>
+#include <LibWeb/CSS/Sizing.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWebCommon/HTML/InitialInsertion.h>
@@ -29,6 +30,9 @@ public:
     GC::Ptr<Navigable const> content_navigable() const;
 
     DOM::Document const* content_document_without_origin_check() const;
+
+    // https://html.spec.whatwg.org/multipage/document-sequences.html#create-a-new-child-navigable
+    void create_new_child_navigable();
 
     void destroy_the_child_navigable();
     static void continue_destroying_the_child_navigable(Navigable&);
@@ -59,6 +63,12 @@ public:
     void report_content_navigable_viewport_rect(Layout::BegunRead const& read);
     bool stats_displayed() const;
 
+    // The natural size of the <svg> document element of the document that an embed or object element shows in its
+    // content navigable, which that document's layout works out and hands over here. Its members are empty if that
+    // document element is no <svg>, and there is none if the element shows no content navigable.
+    Optional<CSS::SizeWithAspectRatio> natural_size_of_shown_content_document() const;
+    void set_natural_size_of_content_document(CSS::SizeWithAspectRatio const&);
+
 protected:
     explicit NavigableContainer(DOM::VtableProbe);
     explicit NavigableContainer(DOM::RustMadePrefix);
@@ -69,8 +79,6 @@ protected:
 
     // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#navigate-an-iframe-or-frame
     void navigate_an_iframe_or_frame(URL::URL url, ReferrerPolicy::ReferrerPolicy referrer_policy, Optional<Utf16String> srcdoc_string = {}, InitialInsertion = InitialInsertion::No);
-
-    void create_new_child_navigable();
 
     void set_potentially_delays_the_load_event(bool value);
 
