@@ -47,7 +47,7 @@ unsafe extern "C" {
 
     /// W, as its Bindings::Wrappable, if it is a Window of this process, and null otherwise, where W is the value of
     /// the [[Window]] internal slot of the WindowProxy.
-    fn web_html_window_proxy_window(window_proxy: *mut c_void) -> *mut c_void;
+    pub(crate) fn web_html_window_proxy_window(window_proxy: *mut c_void) -> *mut c_void;
 
     /// W, as its Bindings::Wrappable, if IsPlatformObjectSameOrigin(W) is true, and null otherwise, where W is the
     /// value of the [[Window]] internal slot of the WindowProxy.

@@ -41,6 +41,7 @@ use crate::html::devtools_object_table::{DebuggerObjectProperties, LoggedObjects
 use crate::html::environments::realm_execution_context_of_cell;
 use crate::html::scripts::javascript_state_of;
 use crate::html::timers::{GlobalTimersRef, timers_of, timers_of_window_if_any};
+use crate::html::window_proxy::web_html_window_proxy_window;
 use crate::internals::internal_animation_timeline::InternalAnimationTimeline;
 use crate::notifications_api::notification::Notification;
 use crate::service_worker::service_worker::ServiceWorker;
@@ -1027,6 +1028,15 @@ pub(crate) fn has_animation_frame_callbacks(_this: &CppInterface, cx: &BrandedCa
 
 pub(crate) fn web_content_process_id(_this: &CppInterface, _cx: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
     Ok(std::process::id() as i32)
+}
+
+pub(crate) fn is_window_in_this_process(
+    _this: &CppInterface,
+    _cx: &BrandedCallContext<'_>,
+    window: CppInterface,
+) -> WebIdlResult<bool> {
+    // SAFETY: The WindowProxy object keeps its WindowProxy alive.
+    Ok(!unsafe { web_html_window_proxy_window(window_proxy_cell(window)) }.is_null())
 }
 
 pub(crate) fn force_parallel_layout(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
