@@ -72,7 +72,7 @@ static LadybirdMediaFFmpegHardwareResult success()
 static LadybirdMediaFFmpegHardwareResult failure(DecoderError const& error)
 {
     auto description = error.description();
-    auto* description_copy = static_cast<u8*>(kmalloc(max(description.length(), 1uz)));
+    auto* description_copy = static_cast<u8*>(kmalloc(HeapPartition::Buffer, max(description.length(), 1uz)));
     VERIFY(description_copy);
     description.bytes().copy_to({ description_copy, description.length() });
     return {
