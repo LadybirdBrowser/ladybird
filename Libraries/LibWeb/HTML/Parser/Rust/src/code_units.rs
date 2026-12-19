@@ -155,9 +155,15 @@ impl CodeUnits {
     }
 
     pub fn insert(&mut self, offset: usize, code_units: Utf16View<'_>) {
+        // NB: Input given as UTF-16, such as a string that a script writes, mostly has only code units that fit in a
+        //     byte, and then stays at a byte each.
+        let fits_in_bytes = |code_units: &[u16]| code_units.iter().all(|&code_unit| code_unit <= 0xFF);
         if self.is_empty() {
             *self = match code_units {
                 Utf16View::Latin1(code_units) => Self::Latin1(code_units.to_vec()),
+                Utf16View::Utf16(code_units) if fits_in_bytes(code_units) => {
+                    Self::Latin1(code_units.iter().map(|&code_unit| code_unit as u8).collect())
+                }
                 Utf16View::Utf16(code_units) => Self::Utf16(code_units.to_vec()),
             };
             return;
@@ -165,6 +171,9 @@ impl CodeUnits {
         match (&mut *self, code_units) {
             (Self::Latin1(input), Utf16View::Latin1(code_units)) => {
                 input.splice(offset..offset, code_units.iter().copied());
+            }
+            (Self::Latin1(input), Utf16View::Utf16(code_units)) if fits_in_bytes(code_units) => {
+                input.splice(offset..offset, code_units.iter().map(|&code_unit| code_unit as u8));
             }
             (Self::Utf16(input), Utf16View::Latin1(code_units)) => {
                 input.splice(offset..offset, code_units.iter().copied().map(u16::from));

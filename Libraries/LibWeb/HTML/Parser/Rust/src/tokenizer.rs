@@ -641,6 +641,11 @@ impl HtmlTokenizer {
             return false;
         }
 
+        // Nothing reads the input after the end of the file, whatever state the tokenizer stopped in.
+        if self.has_emitted_eof {
+            return true;
+        }
+
         // A token that isn't finished has such offsets too, and the states that lead up to one work out where it
         // starts from where they are, so the input stays until the tokenizer is back between tokens.
         let is_between_tokens = matches!(
@@ -683,6 +688,13 @@ impl HtmlTokenizer {
             known_offset: 0,
             known_position: end_position,
         };
+        // NB: Only the end of the file leaves insertion points past the start of the input that is discarded. They
+        //     are at its end, as all of it is consumed.
+        let consumed = self.current_offset;
+        self.insertion_point = self.insertion_point.map(|offset| offset.saturating_sub(consumed));
+        for old_insertion_point in &mut self.old_insertion_points {
+            *old_insertion_point = old_insertion_point.map(|offset| offset.saturating_sub(consumed));
+        }
         self.input = CodeUnits::default();
         self.current_offset = 0;
         self.prev_offset = 0;
