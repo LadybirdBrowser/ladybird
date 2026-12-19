@@ -95,6 +95,7 @@ MEDIACODECS_API bool ladybird_media_ffmpeg_library_is_bundled(Media::FFmpeg::FFm
 // The version of libavcodec, with its major in the bits above the lowest 16.
 MEDIACODECS_API u32 ladybird_media_ffmpeg_library_version(Media::FFmpeg::FFmpegFunctions const*);
 MEDIACODECS_API bool ladybird_media_ffmpeg_library_has_decoder(Media::FFmpeg::FFmpegFunctions const*, Media::CodecID);
+MEDIACODECS_API bool ladybird_media_ffmpeg_library_uses_openh264(Media::FFmpeg::FFmpegFunctions const*);
 MEDIACODECS_API bool ladybird_media_ffmpeg_decodes_h265_alpha_layers();
 
 MEDIACODECS_API LadybirdMediaFFmpegResult ladybird_media_ffmpeg_decoder_create(Media::FFmpeg::FFmpegFunctions const*, Media::CodecID, LadybirdMediaBytes extradata, LadybirdMediaFFmpegDecoderOptions const*, Media::FFmpeg::FFmpegDecoderSession**);

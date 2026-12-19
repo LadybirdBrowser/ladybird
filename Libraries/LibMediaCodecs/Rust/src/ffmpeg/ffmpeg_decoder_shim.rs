@@ -217,6 +217,7 @@ unsafe extern "C" {
     fn ladybird_media_ffmpeg_library_is_bundled(library: *const CppFFmpegFunctions) -> bool;
     fn ladybird_media_ffmpeg_library_version(library: *const CppFFmpegFunctions) -> u32;
     fn ladybird_media_ffmpeg_library_has_decoder(library: *const CppFFmpegFunctions, codec_id: CodecID) -> bool;
+    fn ladybird_media_ffmpeg_library_uses_openh264(library: *const CppFFmpegFunctions) -> bool;
     fn ladybird_media_ffmpeg_decodes_h265_alpha_layers() -> bool;
 
     fn ladybird_media_ffmpeg_decoder_create(
@@ -301,6 +302,11 @@ impl FFmpegLibrary {
     pub fn has_decoder(self, codec_id: CodecID) -> bool {
         // SAFETY: An FFmpegLibrary only comes from this module, from a library that stays loaded while it is used.
         unsafe { ladybird_media_ffmpeg_library_has_decoder(self.0.as_ptr(), codec_id) }
+    }
+
+    pub fn uses_openh264(self) -> bool {
+        // SAFETY: An FFmpegLibrary only comes from this module, from a library that stays loaded while it is used.
+        unsafe { ladybird_media_ffmpeg_library_uses_openh264(self.0.as_ptr()) }
     }
 }
 

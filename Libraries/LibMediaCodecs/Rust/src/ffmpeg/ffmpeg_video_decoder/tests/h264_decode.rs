@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use super::demux_preferred_track;
+use super::{DemuxedTrack, demux_preferred_track};
 use crate::ffi::load_bundled_ffmpeg;
 use crate::ffmpeg::ffmpeg_decoder_shim::FFmpegLibrary;
 #[cfg(target_os = "linux")]
@@ -17,6 +17,7 @@ use crate::tests::streams::decode_video;
 use ak::time::Duration;
 use libmedia_rust::codec_id::CodecID;
 use libmedia_rust::decoder_error::{DecoderErrorCategory, DecoderErrorOr};
+use libmedia_rust::demuxer::DemuxerSeekOptions;
 use libmedia_rust::gfx::Size;
 use libmedia_rust::track_type::TrackType;
 use libmedia_rust::video_decoder::{DecodeIntent, VideoDecoder};
@@ -89,12 +90,24 @@ fn avc_in_mp4_with_reordered_frames() {
     };
 
     let mut demuxed = demux_preferred_track("./avc.mp4", TrackType::Video);
-    let color_metadata = demuxed.track.video_data().color_metadata;
-
     let first_sample = demuxed.next_sample();
     let mut decoder = create_decoder(library, first_sample.new_codec_configuration().unwrap());
     decoder.receive_coded_data(&first_sample, DecodeIntent::Output).unwrap();
+    check_reordered_frames(&mut demuxed, decoder.as_mut());
 
+    // Loop playback without requesting the codec configuration again.
+    for _ in 0..2 {
+        demuxed
+            .reader
+            .seek_to_most_recent_keyframe(Duration::zero(), DemuxerSeekOptions::Force)
+            .unwrap();
+        decoder.flush();
+        check_reordered_frames(&mut demuxed, decoder.as_mut());
+    }
+}
+
+fn check_reordered_frames(demuxed: &mut DemuxedTrack, decoder: &mut dyn VideoDecoder) {
+    let color_metadata = demuxed.track.video_data().color_metadata;
     let mut frame_count: usize = 0;
     let mut last_timestamp = Duration::min();
 
@@ -120,7 +133,7 @@ fn avc_in_mp4_with_reordered_frames() {
 
         decoder.receive_coded_data(&sample, DecodeIntent::Output).unwrap();
         loop {
-            if let Err(error) = take_decoded_frame(decoder.as_mut()) {
+            if let Err(error) = take_decoded_frame(decoder) {
                 assert_eq!(error.category(), DecoderErrorCategory::NeedsMoreInput);
                 break;
             }
@@ -129,7 +142,7 @@ fn avc_in_mp4_with_reordered_frames() {
 
     decoder.signal_end_of_stream();
     loop {
-        if let Err(error) = take_decoded_frame(decoder.as_mut()) {
+        if let Err(error) = take_decoded_frame(decoder) {
             assert_eq!(error.category(), DecoderErrorCategory::EndOfStream);
             break;
         }

@@ -173,6 +173,12 @@ bool ladybird_media_ffmpeg_library_has_decoder(FFmpegFunctions const* functions,
     return functions->avcodec_find_decoder(functions->ffmpeg_codec_id(codec_id)) != nullptr;
 }
 
+bool ladybird_media_ffmpeg_library_uses_openh264(FFmpegFunctions const* functions)
+{
+    auto const* openh264 = functions->avcodec_find_decoder_by_name("libopenh264");
+    return openh264 && functions->avcodec_find_decoder(functions->ffmpeg_codec_id(CodecID::H264)) == openh264;
+}
+
 bool ladybird_media_ffmpeg_decodes_h265_alpha_layers()
 {
     return PlatformFeatures::ProcessFeatures::is_enabled_in_current_process(PlatformFeatures::Feature::SystemFFmpegH265AlphaLayers);
