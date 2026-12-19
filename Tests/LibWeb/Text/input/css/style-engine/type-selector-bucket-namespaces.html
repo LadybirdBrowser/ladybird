@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<style>
+    @namespace a url(urn:a);
+    @namespace b url(urn:b);
+    @namespace empty "";
+
+    *|note { --kind: any }
+    |note { --kind: none }
+    empty|note { --empty: yes }
+    a|note { --kind: a }
+    a|note::before { content: "a" }
+    b|note { --kind: b }
+    b|Note { --kind: capital }
+    a|note + b|note { --pair: yes }
+</style>
+<body>
+<script>
+    test(() => {
+        function add(namespace, tag = "note") {
+            const node = document.createElementNS(namespace, tag);
+            document.body.appendChild(node);
+            return node;
+        }
+        const nodes = [add("urn:a"), add("urn:b"), add("urn:b", "Note"), add(null), add("urn:c")];
+        function dump() {
+            for (const node of nodes) {
+                const style = getComputedStyle(node);
+                const property = name => style.getPropertyValue(name) || "-";
+                println([property("--kind"), property("--empty"), property("--pair"),
+                    getComputedStyle(node, "::before").content].join(" "));
+            }
+        }
+
+        dump();
+        // Removing the first rule packs the surviving slots in the same tag bucket again.
+        const sheet = document.styleSheets[0];
+        sheet.deleteRule(3);
+        dump();
+    });
+</script>
