@@ -761,6 +761,20 @@ impl DiskCache {
         });
     }
 
+    fn remove_entries_selected_by(&self, cache_key: &CacheDigest, request_headers: &HeaderList) {
+        self.with_state(|state| {
+            let State {
+                index,
+                open_cache_entries,
+                ..
+            } = state;
+
+            index.remove_entries_selected_by(cache_key, request_headers, &mut |cache_key, vary_key| {
+                delete_entry(open_cache_entries, &self.shared.cache_directory, cache_key, vary_key);
+            });
+        });
+    }
+
     fn cache_entry_closed(&self, cache_entry: &Rc<OpenEntryState>) {
         self.close_entry(cache_entry);
     }

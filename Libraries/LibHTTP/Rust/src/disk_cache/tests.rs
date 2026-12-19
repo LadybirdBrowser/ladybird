@@ -1511,6 +1511,66 @@ mod disk_cache {
     }
 
     #[test]
+    fn a_response_that_cannot_be_stored_removes_the_stored_response_it_replaces() {
+        let disk_cache = TestDiskCache::new("a_response_that_cannot_be_stored_removes_the_stored_response_it_replaces");
+        let (_, request) = create_request();
+
+        let request_headers = create_cacheable_request_headers();
+        let response_headers = create_cacheable_response_headers();
+        let replace = |url: &str, status_code: u32, new_response_headers: &[(&str, &str)]| {
+            store_cache_entry(&disk_cache, &request, url, &request_headers, &response_headers, b"old");
+            let mut writer = create_cache_entry(&disk_cache, &request, url, &request_headers);
+            assert!(
+                writer
+                    .write_status_and_reason(status_code, None, &request_headers, &headers(new_response_headers))
+                    .is_err()
+            );
+            open_cache_entry(&disk_cache, &request, url, &request_headers).is_some()
+        };
+
+        assert!(!replace(
+            "https://example.com/not-stored",
+            200,
+            &[("Cache-Control", "no-store")]
+        ));
+        assert!(!replace(
+            "https://example.com/sign-in",
+            401,
+            &[("WWW-Authenticate", "Basic")]
+        ));
+        assert!(!replace(
+            "https://example.com/varies",
+            200,
+            &[("Cache-Control", "max-age=60"), ("Vary", "Authorization")]
+        ));
+        assert!(replace("https://example.com/not-modified", 304, &[]));
+    }
+
+    #[test]
+    fn a_response_that_cannot_be_stored_keeps_the_stored_responses_of_other_requests() {
+        let disk_cache =
+            TestDiskCache::new("a_response_that_cannot_be_stored_keeps_the_stored_responses_of_other_requests");
+        let (_, request) = create_request();
+
+        let url = "https://example.com/page";
+        let english = headers(&[(TEST_CACHE_ENABLED_HEADER, "1"), ("Accept-Language", "en")]);
+        let german = headers(&[(TEST_CACHE_ENABLED_HEADER, "1"), ("Accept-Language", "de")]);
+        let response_headers = headers(&[("Cache-Control", "max-age=60"), ("Vary", "Accept-Language")]);
+        store_cache_entry(&disk_cache, &request, url, &english, &response_headers, b"english");
+        store_cache_entry(&disk_cache, &request, url, &german, &response_headers, b"german");
+
+        let mut writer = create_cache_entry(&disk_cache, &request, url, &german);
+        assert!(
+            writer
+                .write_status_and_reason(200, None, &german, &headers(&[("Cache-Control", "no-store")]))
+                .is_err()
+        );
+
+        assert!(open_cache_entry(&disk_cache, &request, url, &german).is_none());
+        assert!(open_cache_entry(&disk_cache, &request, url, &english).is_some());
+    }
+
+    #[test]
     fn flush_returns_readable_body_file() {
         let disk_cache = TestDiskCache::new("flush_returns_readable_body_file");
         let (_, request) = create_request();

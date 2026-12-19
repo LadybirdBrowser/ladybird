@@ -373,17 +373,19 @@ impl CacheEntryWriter {
             self.entry.cache_header.reason_phrase_hash = string_hash(reason_phrase.as_bytes());
         }
 
-        if !is_cacheable_response(status_code, response_headers) {
-            return Err(Error::Message("Response is not cacheable"));
-        }
-
         // This 304 answers the client's preconditions, not the cache's validators.
         if status_code == 304 {
             return Err(Error::Message("Response is not modified"));
         }
 
-        let Some(vary_key) = create_vary_key(request_headers, response_headers) else {
-            return Err(Error::Message("Response cannot be selected by any request"));
+        let vary_key = create_vary_key(request_headers, response_headers)
+            .filter(|_| is_cacheable_response(status_code, response_headers));
+        let Some(vary_key) = vary_key else {
+            // A response that cannot be stored still replaces the stored responses that the request selects.
+            self.entry
+                .disk_cache
+                .remove_entries_selected_by(&self.entry.cache_key, request_headers);
+            return Err(Error::Message("Response is not cacheable"));
         };
 
         self.entry.vary_key = vary_key;
