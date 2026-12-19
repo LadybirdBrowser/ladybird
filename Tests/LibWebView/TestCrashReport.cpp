@@ -17,12 +17,14 @@
 #include <LibWebView/CrashReportDiagnostics.h>
 #if defined(AK_OS_LINUX)
 #    include <LibCore/CrashReportDataLinux.h>
+#    include <LibWebView/CrashSymbolizerClient.h>
 #endif
 #include <LibWebView/ProcessManager.h>
 #include <LibWebView/SystemDescription.h>
 #include <fcntl.h>
 #include <pthread.h>
 #include <signal.h>
+#include <sys/stat.h>
 #include <sys/ucontext.h>
 
 #if defined(TEST_CRASH_REPORT_LATE_LIBRARY)
@@ -210,6 +212,54 @@ TEST_CASE(reports_name_the_files_of_libraries_the_browser_has_not_loaded)
     EXPECT(!binary.is_empty());
     auto library_name = LexicalPath::basename(TEST_CRASH_REPORT_LATE_LIBRARY);
     EXPECT(modules_section(text).contains(ByteString::formatted("{} {}\n", binary, library_name)));
+    EXPECT(program_counter.contains(" crash_with_unresolved_frames + 0x"sv));
+}
+
+TEST_CASE(symbolizer_names_frames_only_from_regular_files_with_their_build_id)
+{
+    auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::VideoDecoderServer));
+    auto status = crash_child_running(*report, [&] {
+        auto* library = dlopen(TEST_CRASH_REPORT_LATE_LIBRARY, RTLD_NOW | RTLD_LOCAL);
+        VERIFY(library);
+        auto crash = reinterpret_cast<void (*)(size_t)>(dlsym(library, "crash_with_unresolved_frames"));
+        VERIFY(crash);
+        Core::CrashHandler::refresh_loaded_images();
+        crash(3);
+    });
+    EXPECT(WIFSIGNALED(status));
+    Core::CrashReportData::SignalContext context;
+    VERIFY(pread(report->fd(), &context, sizeof(context), Core::CrashReportData::signal_context_offset) == sizeof(context));
+    auto binary = context.program_counter.binary;
+    auto address = context.program_counter.address;
+    EXPECT_NE(binary.size, 0u);
+    auto other_binary = binary;
+    other_binary.bytes[0] ^= 0xff;
+
+    auto library = StringView { TEST_CRASH_REPORT_LATE_LIBRARY, strlen(TEST_CRASH_REPORT_LATE_LIBRARY) };
+    Test::TemporaryDirectory temporary_directory { "crash-symbolizer"sv };
+    auto directory = temporary_directory.path().string();
+    auto fifo = LexicalPath::join(directory, "fifo"sv).string();
+    VERIFY(mkfifo(fifo.characters(), 0600) == 0);
+    auto link = LexicalPath::join(directory, "link"sv).string();
+    MUST(Core::System::symlink(library, link));
+
+    auto requests = to_array<WebView::CrashSymbolizerRequest>({
+        { library, binary, address },
+        { link.view(), binary, address },
+        { library, other_binary, address },
+        { fifo.view(), binary, address },
+        { "/dev/zero"sv, binary, address },
+        { directory.view(), binary, address },
+        { "/nonexistent/library.so"sv, binary, address },
+    });
+    auto started_at = MonotonicTime::now();
+    auto names = WebView::name_frames_with_symbolizer(requests);
+    EXPECT(MonotonicTime::now() - started_at < WebView::crash_symbolizer_timeout);
+    EXPECT_EQ(names.size(), requests.size());
+    EXPECT(names[0].value_or({}).starts_with("crash_with_unresolved_frames + 0x"sv));
+    EXPECT_EQ(names[1], names[0]);
+    for (size_t i = 2; i < names.size(); ++i)
+        EXPECT(!names[i].has_value());
 }
 #    endif
 

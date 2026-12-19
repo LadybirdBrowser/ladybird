@@ -15,6 +15,11 @@
 #include <LibWebView/BuildInformation.h>
 #include <LibWebView/CrashReport.h>
 #include <LibWebView/CrashReportStore.h>
+#if defined(AK_OS_LINUX)
+#    include <AK/AnyOf.h>
+#    include <LibCore/CrashReportDataLinux.h>
+#    include <LibWebView/CrashSymbolizerClient.h>
+#endif
 #include <LibWebView/ProcessManager.h>
 #include <LibWebView/SystemDescription.h>
 
@@ -320,6 +325,53 @@ static bool frame_fits_its_record(ReportFrame const& frame)
     return frame.binary.size <= frame.binary.bytes.size() && frame.description_length <= frame.description.size();
 }
 
+#if defined(AK_OS_LINUX)
+static Vector<BinaryID> binaries_loaded_in_this_process()
+{
+    Vector<BinaryID> binaries;
+    dl_iterate_phdr([](dl_phdr_info* info, size_t, void* data) {
+        auto binary = image_from_phdr_info(*info).binary;
+        if (binary.size)
+            static_cast<Vector<BinaryID>*>(data)->append(binary);
+        return 0;
+    },
+        &binaries);
+    return binaries;
+}
+
+// The symbolizer reads the symbols of the binaries that only the crashed process loaded, such as codecs and drivers, from
+// the files that it recorded. A file that was replaced since has another build ID and names nothing.
+static void name_frames_with_module_files(Span<ReportFrame> frames, ReadonlySpan<ModuleFile> module_files)
+{
+    auto loaded_binaries = binaries_loaded_in_this_process();
+    Vector<CrashSymbolizerRequest> requests;
+    Vector<ReportFrame*> requested_frames;
+    for (auto& frame : frames) {
+        if (!frame_fits_its_record(frame) || frame.description_length || !frame.binary.size)
+            continue;
+        auto is_loaded = any_of(loaded_binaries, [&](auto const& binary) {
+            return binary.size == frame.binary.size && binary.bytes == frame.binary.bytes;
+        });
+        if (is_loaded)
+            continue;
+        auto const* module_file = module_file_for(module_files, frame.binary);
+        if (!module_file)
+            continue;
+        StringView path { module_file->path.data(), strlen(module_file->path.data()) };
+        // A request is one line of text, so a path must be printable to be one.
+        if (!path.starts_with('/') || !all_of(path, is_ascii_printable))
+            continue;
+        requests.append({ path, frame.binary, frame.address });
+        requested_frames.append(&frame);
+    }
+
+    auto names = name_frames_with_symbolizer(requests);
+    for (size_t i = 0; i < requested_frames.size(); ++i) {
+        if (names[i].has_value())
+            describe_backtrace_frame(*requested_frames[i], { 0, names[i].value(), {}, 0, 0, false });
+    }
+}
+#endif
 
 static void append_compositor_devices(StringBuilder& builder, Core::File& file)
 {
@@ -458,6 +510,10 @@ ErrorOr<void> CrashReport::save(int exit_status, ByteString const& path, Optiona
         if (frame_fits_its_record(frame) && !frame.description_length && frame.binary.size)
             symbolicate_frame(frame);
     }
+#if defined(AK_OS_LINUX)
+    auto module_files = read_module_files(*m_file);
+    name_frames_with_module_files(frames, module_files);
+#endif
 
     auto append_frame = [&](ReportFrame const& frame) {
         if (!frame_fits_its_record(frame)) {
@@ -513,7 +569,6 @@ ErrorOr<void> CrashReport::save(int exit_status, ByteString const& path, Optiona
         builder.append("Unavailable: the process exited without a captured native stack.\n"sv);
 
 #if defined(AK_OS_LINUX)
-    auto module_files = read_module_files(*m_file);
     Vector<ModuleFile const*> modules_of_frames;
     for (auto const& frame : frames) {
         if (!frame_fits_its_record(frame))

@@ -288,6 +288,7 @@ Application::Application(Optional<ByteString> ladybird_binary_path)
     for (auto type : helper_types)
         keep_executable(process_name_from_type(type));
     keep_executable("ladybird-probe"sv);
+    keep_executable("ladybird-symbolizer"sv);
 #endif
 }
 
