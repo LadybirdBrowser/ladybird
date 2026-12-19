@@ -1096,27 +1096,79 @@ fn engine_atom_reuse_replaces_custom_property_names() {
     );
 }
 
-#[test]
-fn owed_element_style_inputs_fold_into_covering_reactions() {
-    use super::input_types::STYLE_REACTION_PSEUDO_INPUTS_MAY_HAVE_CHANGED;
-    let mut engine = StyleEngine::new();
-    let mut raw_nodes = [0; 1];
-    engine.allocate_style_nodes(&mut raw_nodes);
-    let node = StyleNodeID::from_raw(raw_nodes[0]).unwrap();
+fn style_row(style_node: u32, pseudo_kind: u8, record: u64) -> bridge::FfiStyleDelta {
+    bridge::FfiStyleDelta {
+        style_node,
+        old_style_record: record,
+        new_style_record: record,
+        pseudo_kind,
+        explicitly_inherited_groups: 0,
+        record_damage: 0,
+        owes_an_animation_plan: false,
+        owes_a_transition_step: false,
+        composed_by_the_host: false,
+    }
+}
 
-    engine.record_derived_element_style_input(node, STYLE_REACTION_PSEUDO_INPUTS_MAY_HAVE_CHANGED, 0b0010);
-    assert!(engine.has_deferred_element_style_input(node));
-    // A record delta covers only what it already carries.
+#[test]
+fn style_groups_stop_at_the_next_element_or_another_nodes_pseudo() {
+    let rows = [
+        style_row(1, 0, 1),
+        style_row(1, u8::MAX, 2),
+        style_row(1, 0, 3),
+        style_row(1, 1, 4),
+        style_row(1, u8::MAX, 5),
+        style_row(2, 0, 6),
+        style_row(3, u8::MAX, 7),
+    ];
+    let mut groups = bridge::FfiStyleDelta::element_groups(&rows);
+    assert_eq!(groups.next(), Some(&rows[1..4]));
+    assert_eq!(groups.next(), Some(&rows[4..5]));
+    assert_eq!(groups.next(), Some(&rows[6..]));
+    assert_eq!(groups.next(), None);
+}
+
+#[test]
+fn installing_a_hover_wave_consumes_the_elements_input_even_if_its_composition_stands() {
+    use super::input_types::{
+        STYLE_REACTION_PSEUDO_INPUTS_MAY_HAVE_CHANGED, STYLE_REACTION_PUBLISHED_STYLE, STYLE_REACTION_RECOMPUTE_STYLE,
+    };
+
+    let mut engine = StyleEngine::new();
+    let mut raw = [0; 1];
+    engine.allocate_style_nodes(&mut raw);
+    let node = StyleNodeID::from_raw(raw[0]).unwrap();
+    let record = engine
+        .install_test_record(computed::ComputedStyleTarget::new(node, u8::MAX), None, None, 0)
+        .raw();
+    let mut wave = super::hover_lane::HoverWave {
+        rows: vec![style_row(node.raw(), u8::MAX, record)],
+        installable: true,
+        transitions: Vec::new(),
+        refusal: None,
+    };
+    for composed in [false, true] {
+        wave.rows[0].composed_by_the_host = composed;
+        engine.record_derived_element_style_input(node, STYLE_REACTION_PSEUDO_INPUTS_MAY_HAVE_CHANGED, 0b0010);
+        assert!(engine.has_deferred_element_style_input(node));
+        let installs = engine.install_hover_wave(&wave);
+        assert!(!engine.has_deferred_element_style_input(node));
+        assert_eq!(installs.is_empty(), composed);
+        for install in &installs {
+            engine.release_hover_install(install);
+        }
+    }
+
+    // Giving the wave back to the host asks it to recompute the element again.
+    engine.abandon_hover_wave(&mut wave);
     assert_eq!(
-        engine.absorb_element_style_input(node, STYLE_REACTION_PSEUDO_INPUTS_MAY_HAVE_CHANGED, 0b0100),
-        0
+        engine.take_moved_deferred_element_style_inputs(),
+        Some(vec![(
+            node,
+            STYLE_REACTION_PUBLISHED_STYLE | STYLE_REACTION_RECOMPUTE_STYLE,
+            0
+        )])
     );
-    assert!(engine.has_deferred_element_style_input(node));
-    assert_eq!(
-        engine.absorb_element_style_input(node, STYLE_REACTION_PSEUDO_INPUTS_MAY_HAVE_CHANGED, 0b0110),
-        u32::from(STYLE_REACTION_PSEUDO_INPUTS_MAY_HAVE_CHANGED) | (0b0110 << 8)
-    );
-    assert!(!engine.has_deferred_element_style_input(node));
 }
 
 #[test]
