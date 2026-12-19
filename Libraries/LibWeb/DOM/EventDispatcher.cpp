@@ -31,7 +31,7 @@ extern "C" WebIDL::CallbackType* web_dom_create_event_handler_listener_callback(
 
 // NB: Steps 6 to 15 of inner invoke, which the dispatch in libweb_rust calls through its event hooks, and which the Rust
 //     bindings implement in Libraries/LibWeb/Bindings/Rust/src/dom/event_listener_invocation.rs.
-extern "C" bool web_dom_run_listener(Event*, void* callback, bool invocation_target_in_shadow_tree, bool passive);
+extern "C" bool web_dom_run_listener(Event*, void const* callback, bool invocation_target_in_shadow_tree, bool passive);
 
 // NB: Steps 1 and 2 of the event timing modifications of dispatch, and finalizing event timing, which the dispatch in
 //     libweb_rust calls through its event hooks, and which the Rust bindings implement in
@@ -52,10 +52,10 @@ extern "C" Event* web_dom_create_focus_event(Node* target, RustFFI::FocusEventTy
 
 // NB: Step 13 of inner invoke, which the Rust bindings implement in
 //     Libraries/LibWeb/Bindings/Rust/src/dom/event_listener_invocation.rs.
-extern "C" bool web_dom_invoke_event_listener(WebIDL::CallbackType&, Event&);
+extern "C" bool web_dom_invoke_event_listener(void const*, Event&);
 
 // Defined in Bindings/Rust/src/dom/event_listener_invocation.rs.
-extern "C" bool web_dom_listener_is_of_world_of_event(Event&, WebIDL::CallbackType&);
+extern "C" bool web_dom_listener_is_of_world_of_event(Event*, void const*);
 
 // Defined in Bindings/Rust/src/ui_events/pointer_event.rs and touch_event.rs.
 extern "C" bool web_dom_is_mouse_pointer_event(Event*);
@@ -67,8 +67,8 @@ extern "C" void web_dom_retarget_touch_lists(Event*);
 // steps 6 and 7 in Libraries/LibWeb/Bindings/Rust/src/dom/event_listener_invocation.rs and call this where
 // listenerGlobal is a Window, given as listener_global, or where event's currentTarget is a node, or where its relevant
 // global object is a Window, given as non_node_target_global. Returns whether the callback threw.
-extern "C" bool web_dom_run_listener_with_window(Event&, WebIDL::CallbackType&, EventTarget* listener_global, Bindings::WrapperWorld* listener_world, EventTarget* non_node_target_global, bool invocation_target_in_shadow_tree, bool passive);
-bool web_dom_run_listener_with_window(Event& event, WebIDL::CallbackType& callback, EventTarget* listener_global, Bindings::WrapperWorld* listener_world, EventTarget* non_node_target_global, bool invocation_target_in_shadow_tree, bool passive)
+extern "C" bool web_dom_run_listener_with_window(Event&, void const*, EventTarget* listener_global, Bindings::WrapperWorld* listener_world, EventTarget* non_node_target_global, bool invocation_target_in_shadow_tree, bool passive);
+bool web_dom_run_listener_with_window(Event& event, void const* callback, EventTarget* listener_global, Bindings::WrapperWorld* listener_world, EventTarget* non_node_target_global, bool invocation_target_in_shadow_tree, bool passive)
 {
     // NB: Step 6 for a node: targetGlobal is event's currentTarget's node document's relevant global object.
     auto* target_global = non_node_target_global;
@@ -126,11 +126,6 @@ bool web_dom_run_listener_with_window(Event& event, WebIDL::CallbackType& callba
 
 // The callbacks of the dispatch in libweb_rust, see Rust/src/dom/dispatch.rs.
 struct RustEventHooks {
-    static bool listener_is_of_world_of_event(Event* event, DOMEventListener* listener)
-    {
-        return web_dom_listener_is_of_world_of_event(*event, *listener->callback);
-    }
-
     static void event_listener_list_changed(EventTarget* target, u8 steps)
     {
         target->run_event_listener_list_changed_steps(steps);
@@ -245,7 +240,7 @@ struct RustEventHooks {
 
 static constexpr RustFFI::EventHooks s_rust_event_hooks {
     .run_listener = web_dom_run_listener,
-    .listener_is_of_world_of_event = RustEventHooks::listener_is_of_world_of_event,
+    .listener_is_of_world_of_event = web_dom_listener_is_of_world_of_event,
     .event_listener_list_changed = RustEventHooks::event_listener_list_changed,
     .get_the_parent = RustEventHooks::get_the_parent,
     .has_activation_behavior = RustEventHooks::has_activation_behavior,

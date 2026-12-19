@@ -33,7 +33,8 @@ public:
     bool capture() const { return has_flag(RustFFI::EVENT_LISTENER_CAPTURE); }
     void set_capture(bool value) { set_flag(RustFFI::EVENT_LISTENER_CAPTURE, value); }
 
-    // callback (null or an EventListener object)
+    // A listener created by C++ keeps the callback cell it was given. Callers may hold weak references
+    // to that cell. Listeners added from script keep the callback data below instead.
     GC::Member<WebIDL::CallbackType> callback;
 
     // signal (null or an AbortSignal object)
@@ -41,6 +42,10 @@ public:
 
     // type (a string)
     Utf16FlyString type;
+
+    // NB: Together these have the layout of CallbackTypeData in the bindings.
+    GC::Member<HTML::EnvironmentSettingsObject> inline_callback_context;
+    GC::Member<GC::ForeignCell> inline_callback_object;
 
     // passive (null or a boolean, initially null)
     Optional<bool> passive() const
