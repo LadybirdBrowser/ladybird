@@ -20,8 +20,6 @@ use libhttp_rust::cache::CacheMode;
 use libhttp_rust::header_list::HeaderListView;
 use libhttp_rust::http::{is_cors_safelisted_method, is_forbidden_method, is_method, normalize_method};
 use libjs_rust::api::{Gc, Realm, Trace, Visitor, Vm};
-use liburl_rust::Url;
-use liburl_rust::origin::Origin;
 use liburl_rust::url::ExcludeFragment;
 
 use crate::bindings::conversions::{ByteString, UsvString};
@@ -365,18 +363,6 @@ unsafe impl Trace for Request {
 
 impl Wrappable for Request {}
 
-/// https://url.spec.whatwg.org/#concept-url-origin
-fn origin_of_url(url: &Url) -> Origin {
-    // -> "blob"
-    //     1. If url’s blob URL entry is non-null, then return url’s blob URL entry’s environment’s origin.
-    if url.scheme() == "blob"
-        && let Some(blob_url_entry) = url.blob_url_entry()
-    {
-        return blob_url_entry.environment_origin();
-    }
-    url.origin()
-}
-
 impl Request {
     // https://fetch.spec.whatwg.org/#request-create
     pub(crate) fn create(vm: &Vm, request: InfrastructureRequest, guard: Guard, signal: Ref<AbortSignal>) -> Ref<Self> {
@@ -628,7 +614,7 @@ impl Request {
                 if (parsed_referrer.scheme() == "about"
                     && parsed_referrer.path_segment_count() == 1
                     && parsed_referrer.path_segments().next() == Some("client"))
-                    || !origin_of_url(&parsed_referrer).is_same_origin(&origin)
+                    || !parsed_referrer.origin().is_same_origin(&origin)
                 {
                     request.referrer = Referrer::Client;
                 }

@@ -16,7 +16,7 @@ mod types;
 
 use crate::origin::Host;
 
-pub use self::blob_url_entry::BlobUrlEntry;
+pub use self::blob_url_entry::{BlobUrlEntry, BlobUrlEntrySlot};
 pub(crate) use self::host::parse_host_into;
 pub use self::input::UrlInput;
 pub use self::parser::{is_double_dot_path_segment, is_single_dot_path_segment};
