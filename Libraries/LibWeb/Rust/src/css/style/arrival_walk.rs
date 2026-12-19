@@ -533,12 +533,7 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
         if self.engine_reads_style_attribute {
             asks |= ARRIVAL_ASKS_SYNCHRONIZE_ATTRIBUTES;
         }
-        let (states, state_asks) = element_states::arrival_states(
-            main_thread,
-            element,
-            self.host.known_selectors_test_local_link() == Some(false),
-            self.host.known_selectors_test_validity() == Some(false),
-        );
+        let (states, state_asks) = element_states::arrival_states(main_thread, element, self.host);
         asks |= state_asks;
         self.custom_states.clear();
         with_custom_states(element, |states| {

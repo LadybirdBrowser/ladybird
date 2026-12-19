@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<style>
+    :is(x-field, x-other) {
+        --control: neither;
+        --editing: neither;
+    }
+    :enabled { --control: enabled; }
+    :disabled { --control: disabled; }
+    :read-only { --editing: read-only; }
+    :read-write { --editing: read-write; }
+</style>
+<body>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        customElements.define("x-field", class extends HTMLElement {
+            static formAssociated = true;
+        });
+        customElements.define("x-other", class extends HTMLElement {});
+
+        for (const name of ["x-field", "x-other"]) {
+            const element = document.createElement(name);
+            const parent = document.createElement("fieldset");
+            parent.append(element);
+            document.body.append(parent);
+
+            const printState = () => {
+                const style = getComputedStyle(element);
+                println(`${name} ${style.getPropertyValue("--control")} ${style.getPropertyValue("--editing")}`);
+            };
+            printState();
+            parent.remove();
+            parent.disabled = true;
+            document.body.append(parent);
+            printState();
+
+            element.remove();
+            element.contentEditable = "true";
+            document.body.append(element);
+            printState();
+        }
+    });
+</script>
