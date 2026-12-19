@@ -35,6 +35,7 @@ pub(crate) mod dialog;
 pub(crate) mod directionality;
 pub mod drag_and_drop;
 pub(crate) mod embed;
+pub(crate) mod event_loop;
 pub(crate) mod field_set;
 pub(crate) mod focus;
 pub(crate) mod form;

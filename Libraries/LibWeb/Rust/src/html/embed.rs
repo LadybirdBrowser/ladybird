@@ -7,7 +7,7 @@
 
 //! The embed element, https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-embed-element
 //!
-//! C++ queues the tasks of the element and fetches its resource, see HTML/HTMLEmbedElement.cpp.
+//! C++ fetches the resource of the element, see HTML/HTMLEmbedElement.cpp.
 
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
@@ -18,6 +18,7 @@ use liburl_rust::{RustUrl, Url};
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use super::box_kinds;
+use super::event_loop::task::{TaskSource, queue_an_element_task, queue_an_element_task_with_discard_steps};
 use super::image_provider::{ElementImage, absent_natural_size};
 use super::link::code_points;
 use super::navigable_container::{
@@ -45,11 +46,6 @@ use crate::stage::MainThread;
 crate::stage::main_thread_ffi_entries!(without_host);
 
 unsafe extern "C" {
-    /// Queues an element task on the embed task source that calls rust_html_embed_element_setup_task() with
-    /// `generation`, or rust_html_embed_element_setup_task_discarded() if the task never runs.
-    fn web_html_embed_element_queue_setup_task(embed: RawNodeRef, generation: u64);
-    /// Queues an element task on the embed task source that calls rust_html_embed_element_rendering_change_task().
-    fn web_html_embed_element_queue_rendering_change_task(embed: RawNodeRef);
     /// Fetches `url`, a URL::FFI::RustUrl, for the setup steps of `embed`, and returns the fetch controller. Calls
     /// rust_html_embed_element_process_response() with the response, or rust_html_embed_element_fetch_stopped().
     fn web_html_embed_element_fetch(embed: RawNodeRef, url: *const c_void, generation: u64) -> NonNull<c_void>;
@@ -295,36 +291,24 @@ fn queue_setup_steps(main_thread: &mut MainThread<'_>, embed: NodeRef) {
     //     those steps start, and it ends once the steps have nothing more to load.
     core.load_event_delayer
         .replace(Some(DocumentLoadEventDelayer::new(embed.document())));
-    // SAFETY: The element is live.
-    unsafe { web_html_embed_element_queue_setup_task(embed, generation) };
-}
-
-/// # Safety
-///
-/// `embed` must be a live embed element, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_embed_element_setup_task(embed: &NodeCell, generation: u64) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, embed) = unsafe { main_thread_and_node(embed) };
-
-    // 1. If another task has since been queued to run the embed element setup steps for element, then return.
-    if embed_core(&embed).setup_generation.get() != generation {
-        return;
-    }
-    run_setup_steps(&mut main_thread, embed, generation);
-}
-
-/// # Safety
-///
-/// As for [`rust_html_embed_element_setup_task`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_embed_element_setup_task_discarded(embed: &NodeCell, generation: u64) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, embed) = unsafe { main_thread_and_node(embed) };
-    let core = embed_core(&embed);
-    if core.setup_generation.get() == generation {
-        core.load_event_delayer.replace(None);
-    }
+    queue_an_element_task_with_discard_steps(
+        main_thread,
+        embed,
+        TaskSource::Embed,
+        move |main_thread, embed| {
+            // 1. If another task has since been queued to run the embed element setup steps for element, then return.
+            if embed_core(&embed).setup_generation.get() != generation {
+                return;
+            }
+            run_setup_steps(main_thread, embed, generation);
+        },
+        move |_, embed| {
+            let core = embed_core(&embed);
+            if core.setup_generation.get() == generation {
+                core.load_event_delayer.replace(None);
+            }
+        },
+    );
 }
 
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#concept-embed-active
@@ -416,7 +400,7 @@ fn run_setup_steps(main_thread: &mut MainThread<'_>, embed: NodeRef, generation:
 
 /// # Safety
 ///
-/// As for [`rust_html_embed_element_setup_task`].
+/// `embed` must be a live embed element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_embed_element_fetch_stopped(embed: &NodeCell, generation: u64) {
     // SAFETY: Guaranteed by the caller.
@@ -443,7 +427,7 @@ pub unsafe extern "C" fn rust_html_embed_element_fetch_stopped(embed: &NodeCell,
 ///
 /// # Safety
 ///
-/// As for [`rust_html_embed_element_setup_task`], and the caller must keep the response and its URL alive.
+/// As for [`rust_html_embed_element_fetch_stopped`], and the caller must keep the response and its URL alive.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_embed_element_process_response(
     embed: &NodeCell,
@@ -580,7 +564,7 @@ fn show_image(
 
 /// # Safety
 ///
-/// As for [`rust_html_embed_element_setup_task`].
+/// As for [`rust_html_embed_element_fetch_stopped`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_embed_element_image_request_ended(embed: &NodeCell, generation: u64, loaded: bool) {
     // SAFETY: Guaranteed by the caller.
@@ -602,28 +586,19 @@ pub unsafe extern "C" fn rust_html_embed_element_image_request_ended(embed: &Nod
 
 /// # Safety
 ///
-/// As for [`rust_html_embed_element_setup_task`].
+/// As for [`rust_html_embed_element_fetch_stopped`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_embed_element_rendering_changed(embed: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let (main_thread, embed) = unsafe { main_thread_and_node(embed) };
+    let (mut main_thread, embed) = unsafe { main_thread_and_node(embed) };
     if !has_attribute(as_element(&main_thread, embed), ak::fly_string_raw!("src")) || !embed.is_connected() {
         return;
     }
-    // SAFETY: The element is live.
-    unsafe { web_html_embed_element_queue_rendering_change_task(embed) };
-}
-
-/// # Safety
-///
-/// As for [`rust_html_embed_element_setup_task`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_embed_element_rendering_change_task(embed: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, embed) = unsafe { main_thread_and_node(embed) };
-    if embed.cpp_flags().has_layout_box() != embed_core(&embed).was_rendered.get() {
-        queue_setup_steps(&mut main_thread, embed);
-    }
+    queue_an_element_task(&mut main_thread, embed, TaskSource::Embed, |main_thread, embed| {
+        if embed.cpp_flags().has_layout_box() != embed_core(&embed).was_rendered.get() {
+            queue_setup_steps(main_thread, embed);
+        }
+    });
 }
 
 pub(crate) fn ancestor_object_started_showing_fallback_content(main_thread: &mut MainThread<'_>, embed: NodeRef) {

@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2021-2024, Andreas Kling <andreas@ladybird.org>
+ * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
  */
@@ -134,6 +135,56 @@ TaskID ParallelQueue::enqueue(GC::Ref<GC::Function<void()>> algorithm)
     auto task = HTML::Task::create(m_task_source.source, nullptr, algorithm);
     event_loop.task_queue().add(task);
     return task->id();
+}
+
+}
+
+namespace Web::DOM::RustFFI {
+
+static_assert(to_underlying(TaskSource::DOMManipulation) == to_underlying(HTML::Task::Source::DOMManipulation));
+static_assert(to_underlying(TaskSource::Embed) == to_underlying(HTML::Task::Source::Embed));
+
+namespace {
+
+class OwnedElementTaskSteps {
+    AK_MAKE_NONCOPYABLE(OwnedElementTaskSteps);
+
+public:
+    GC_HOLDS_NO_CELL_EDGES;
+
+    explicit OwnedElementTaskSteps(void* steps)
+        : m_steps(steps)
+    {
+    }
+
+    OwnedElementTaskSteps(OwnedElementTaskSteps&& other)
+        : m_steps(exchange(other.m_steps, nullptr))
+    {
+    }
+
+    ~OwnedElementTaskSteps()
+    {
+        if (m_steps)
+            rust_html_drop_element_task_steps(m_steps);
+    }
+
+    void run(Element& element) { rust_html_run_element_task_steps(&element, exchange(m_steps, nullptr)); }
+
+private:
+    void* m_steps { nullptr };
+};
+
+}
+
+void web_html_queue_an_element_task(Node* node, TaskSource task_source, void* steps, void* discard_steps)
+{
+    auto& element = as<Element>(*node);
+    auto create_steps = [&](void* steps) {
+        return GC::create_function(GC::Heap::the(), GC::captures(element, OwnedElementTaskSteps { steps }), [](Element& element, OwnedElementTaskSteps& steps) {
+            steps.run(element);
+        });
+    };
+    element.queue_an_element_task(static_cast<HTML::Task::Source>(task_source), create_steps(steps), discard_steps ? create_steps(discard_steps).ptr() : nullptr);
 }
 
 }

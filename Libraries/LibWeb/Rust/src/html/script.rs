@@ -24,6 +24,8 @@ use libgc_api::Trace;
 use libwebcommon_rust::infra;
 use libwebcommon_rust::mime_sniff::mime_type::is_javascript_mime_type_essence_match;
 
+use super::event_loop::task::TaskSource;
+use super::event_loop::task::queue_an_element_task;
 use crate::dom::clone::CloneError;
 use crate::dom::clone::Cloning;
 use crate::dom::dispatch::ERROR;
@@ -82,8 +84,6 @@ unsafe extern "C" {
     ) -> bool;
     /// Whether the running script is of a wrapper world other than the main one.
     pub(crate) fn web_html_script_element_running_script_is_of_other_world() -> bool;
-    /// Queues an element task on the DOM manipulation task source given `element` to fire an event named error at it.
-    fn web_html_script_element_queue_error_event_task(element: NonNull<NodeCell>);
     /// The [[CryptographicNonce]] of `element`, whose reference passes to the caller, where `element` is nonceable, and
     /// otherwise the empty string.
     fn web_html_script_element_cryptographic_nonce_if_nonceable(element: NonNull<NodeCell>) -> usize;
@@ -1586,7 +1586,7 @@ pub(crate) fn prepare_script(main_thread: &mut MainThread<'_>, element: NodeRef)
         //    task source given el to fire an event named error at el, and return.
         // FIXME: Add "speculationrules" support.
         if script_type == ScriptType::ImportMap {
-            queue_error_event_task(element);
+            queue_error_event_task(main_thread, element);
             return;
         }
 
@@ -1594,7 +1594,7 @@ pub(crate) fn prepare_script(main_thread: &mut MainThread<'_>, element: NodeRef)
         // 3. If src is the empty string, then queue an element task on the DOM manipulation task source given el to
         //    fire an event named error at el, and return.
         if source_attribute_value(main_thread, element).is_empty() {
-            queue_error_event_task(element);
+            queue_error_event_task(main_thread, element);
             return;
         }
 
@@ -1605,7 +1605,7 @@ pub(crate) fn prepare_script(main_thread: &mut MainThread<'_>, element: NodeRef)
         if !fetch_external_script(main_thread, element, core) {
             // 6. If url is failure, then queue an element task on the DOM manipulation task source given el to fire an
             //    event named error at el, and return.
-            queue_error_event_task(element);
+            queue_error_event_task(main_thread, element);
             return;
         }
     }
@@ -1846,9 +1846,15 @@ pub(crate) fn execute_script(main_thread: &mut MainThread<'_>, element: NodeRef)
 }
 
 /// Queues an element task on the DOM manipulation task source given `element` to fire an event named error at it.
-fn queue_error_event_task(element: NodeRef) {
-    // SAFETY: The element is live.
-    unsafe { web_html_script_element_queue_error_event_task(element.cell().into()) };
+fn queue_error_event_task(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    queue_an_element_task(
+        main_thread,
+        element,
+        TaskSource::DOMManipulation,
+        |main_thread, element| {
+            fire_an_event(main_thread, element, ERROR, 0);
+        },
+    );
 }
 
 /// The attribute change steps of an HTML script element.

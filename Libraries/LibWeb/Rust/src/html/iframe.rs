@@ -16,6 +16,7 @@ use core::ffi::c_void;
 use libgc_api::Trace;
 use liburl_rust::{BasicParseOptions, RustUrl, Url, basic_parse};
 
+use super::event_loop::task::{TaskSource, queue_an_element_task};
 use super::image::{is_lazy, referrer_policy_attribute_state};
 use super::navigable_container::{
     InitialInsertion, active_document_of_content_navigable, content_navigable, create_new_child_navigable,
@@ -42,9 +43,6 @@ unsafe extern "C" {
     fn web_html_iframe_element_parse_sandboxing_directive(sandbox: usize) -> u32;
     fn web_html_iframe_element_start_intersection_observing(iframe: RawNodeRef);
     fn web_html_iframe_element_stop_intersection_observing(iframe: RawNodeRef);
-    /// Queues an element task on the DOM manipulation task source that calls
-    /// rust_html_iframe_element_run_load_event_steps().
-    fn web_html_iframe_element_queue_load_event_steps_task(iframe: RawNodeRef);
     fn web_html_iframe_element_document_delays_the_load_event(document: RawNodeRef) -> bool;
     /// The coarsened shared current time, given the relevant settings object of `iframe`.
     fn web_html_iframe_element_coarsened_shared_current_time(iframe: RawNodeRef) -> f64;
@@ -438,7 +436,7 @@ pub(super) fn generate_a_navigation_id(_: &mut MainThread<'_>) -> ak::Utf16Strin
 }
 
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#iframe-load-event-steps
-fn run_iframe_load_event_steps(main_thread: &mut MainThread<'_>, iframe: NodeRef) {
+pub(super) fn run_iframe_load_event_steps(main_thread: &mut MainThread<'_>, iframe: NodeRef) {
     // 1. Assert: element's content navigable is not null.
     // AD-HOC: The steps run from a queued task, and the iframe can be removed from its document before the task runs,
     //         which destroys its content navigable. There is no load event to fire then.
@@ -460,8 +458,12 @@ fn run_iframe_load_event_steps(main_thread: &mut MainThread<'_>, iframe: NodeRef
     if child_document
         .is_some_and(|document| unsafe { web_html_iframe_element_document_delays_the_load_event(document) })
     {
-        // SAFETY: The element is live.
-        unsafe { web_html_iframe_element_queue_load_event_steps_task(iframe) };
+        queue_an_element_task(
+            main_thread,
+            iframe,
+            TaskSource::DOMManipulation,
+            run_iframe_load_event_steps,
+        );
         return;
     }
 
