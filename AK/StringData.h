@@ -51,8 +51,9 @@ public:
         // Strings of MAX_SHORT_STRING_BYTE_COUNT bytes or less should be handled by the String short string optimization.
         VERIFY(byte_count > MAX_SHORT_STRING_BYTE_COUNT);
 
+        // The trailing storage holds a pointer and an offset, never string bytes.
         auto capacity = sizeof(StringData) + sizeof(StringData::SubstringData);
-        void* slot = kmalloc(HeapPartition::String, capacity);
+        void* slot = kmalloc(HeapPartition::Container, capacity);
         if (!slot)
             return Error::from_errno(ENOMEM);
 
