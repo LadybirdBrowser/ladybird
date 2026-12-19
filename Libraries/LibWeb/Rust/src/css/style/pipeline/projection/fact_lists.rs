@@ -325,26 +325,12 @@ impl FactLists {
         }
     }
 
-    fn holds_the_same_as(&self, other: &Self) -> bool {
-        self.classes() == other.classes()
-            && self.attributes() == other.attributes()
-            && self.parts() == other.parts()
-            && self.custom_states() == other.custom_states()
-            && self.folded_tag() == other.folded_tag()
-            && self.part_exposure() == other.part_exposure()
-            && self.namespace() == other.namespace()
-            && self.id() == other.id()
-            && self.language() == other.language()
-            && self.directionality() == other.directionality()
-            && self.bloom() == other.bloom()
-            && self.tag() == other.tag()
-            && self.assigned_slot() == other.assigned_slot()
-    }
-
-    /// Whether the two hold the same facts, leaving aside the assigned slot, which is a link.
+    /// Compare the selector inputs, leaving out the assigned slot and the derived bloom filter.
     pub(super) fn says_the_same_as(&self, other: &Self) -> bool {
+        // We often compare an arriving element with a row that had no tag yet.
         self.0 == other.0
-            || (self.classes() == other.classes()
+            || (self.tag() == other.tag()
+                && self.classes() == other.classes()
                 && self.attributes() == other.attributes()
                 && self.parts() == other.parts()
                 && self.custom_states() == other.custom_states()
@@ -353,17 +339,16 @@ impl FactLists {
                 && self.namespace() == other.namespace()
                 && self.id() == other.id()
                 && self.language() == other.language()
-                && self.directionality() == other.directionality()
-                && self.tag() == other.tag())
+                && self.directionality() == other.directionality())
     }
 
-    /// Whether these are the facts `edit` holds.
     fn holds(&self, edit: &FactListsEdit) -> bool {
         self.bloom() == edit.bloom && self.has_inputs(edit)
     }
 
     fn has_inputs(&self, edit: &FactListsEdit) -> bool {
-        self.classes() == &*edit.classes
+        self.tag() == edit.tag
+            && self.classes() == &*edit.classes
             && self.attributes() == &*edit.attributes
             && self.parts() == &*edit.parts
             && self.custom_states() == &*edit.custom_states
@@ -373,7 +358,6 @@ impl FactLists {
             && self.id() == edit.id
             && self.language() == edit.language
             && self.directionality() == edit.directionality
-            && self.tag() == edit.tag
             && self.assigned_slot() == edit.assigned_slot
     }
 
@@ -429,7 +413,12 @@ impl Drop for FactLists {
 
 impl PartialEq for FactLists {
     fn eq(&self, other: &Self) -> bool {
-        self.0 == other.0 || (self.0.is_some() && other.0.is_some() && self.holds_the_same_as(other))
+        self.0 == other.0
+            || (self.0.is_some()
+                && other.0.is_some()
+                && self.says_the_same_as(other)
+                && self.bloom() == other.bloom()
+                && self.assigned_slot() == other.assigned_slot())
     }
 }
 
@@ -489,7 +478,8 @@ pub(super) struct FactListsEdit<'a> {
 
 impl FactListsEdit<'_> {
     fn is_empty(&self) -> bool {
-        self.classes.is_empty()
+        self.tag.is_none()
+            && self.classes.is_empty()
             && self.attributes.is_empty()
             && self.parts.is_empty()
             && self.custom_states.is_empty()
@@ -499,7 +489,6 @@ impl FactListsEdit<'_> {
             && self.id.is_none()
             && self.language.is_none()
             && self.directionality.is_none()
-            && self.tag.is_none()
             && self.assigned_slot.is_none()
     }
 
@@ -727,6 +716,24 @@ mod tests {
             let lists = FactLists::new(&edit);
             assert!(lists.holds(&edit), "mask {mask:#x}");
         }
+    }
+
+    #[test]
+    fn selector_inputs_exclude_the_slot_and_bloom() {
+        let empty = FactLists::default();
+        let mut edit = empty.edit();
+        edit.tag = StyleAtomID(1);
+        let lists = FactLists::new(&edit);
+        assert!(!lists.says_the_same_as(&empty));
+        assert!(lists == FactLists::new(&edit));
+        edit.assigned_slot = StyleNodeID::from_raw(2);
+        let slotted = FactLists::new(&edit);
+        assert!(lists.says_the_same_as(&slotted));
+        assert!(lists != slotted);
+        edit.bloom = 1;
+        let filtered = FactLists::new(&edit);
+        assert!(slotted.says_the_same_as(&filtered));
+        assert!(slotted != filtered);
     }
 
     #[test]
