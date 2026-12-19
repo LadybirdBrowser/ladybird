@@ -866,7 +866,7 @@ impl<'a> Scratch<'a> {
         let matched_before = state
             .projection
             .shadow_root_of(node)
-            .map(|_| context.records.matches_of(node).cloned());
+            .map(|root| (root, context.records.matches_of(node)));
         let facts = state.projection.facts(node);
         // An element standing for its shadow host's pseudo-element is styled from the host's
         // rules, which no other element's style tells.
@@ -931,23 +931,21 @@ impl<'a> Scratch<'a> {
             let matches = &mut scratch.matches;
             let matcher = &mut scratch.matcher;
             let filter = &scratch.ancestors.filter;
-            let identity = scratch
-                .sharing
-                .find(state, context.records, node, key, facts, move || {
-                    // A failed attempt at sharing will start the full match with an empty buffer.
-                    // Keep a full match we already have, including one we waited to share.
-                    if !have_matches {
-                        matches.clear();
-                        matcher.match_revalidation_entries(node, facts, filter, matches).ok()?;
-                    }
-                    Some(super::sharing::revalidation_of(context.index, matches))
-                })?;
+            let identity = scratch.sharing.find(state, node, key, facts, move || {
+                // A failed attempt at sharing will start the full match with an empty buffer.
+                // Keep a full match we already have, including one we waited to share.
+                if !have_matches {
+                    matches.clear();
+                    matcher.match_revalidation_entries(node, facts, filter, matches).ok()?;
+                }
+                Some(super::sharing::revalidation_of(context.index, matches))
+            })?;
             let (record, matches) = context.records.insert_shared(node, identity);
-            if let Some(before) = &matched_before {
+            if let Some((root, before)) = matched_before {
                 scratch.backing_elements_moved = Self::moves_backing_elements(
                     context,
-                    node,
-                    before.as_ref().map(|before| &before[..]),
+                    root,
+                    before.map(|before| &before[..]),
                     matches.map(|matches| matches.iter().copied()),
                 );
             }
@@ -1032,11 +1030,11 @@ impl<'a> Scratch<'a> {
             }
             match computed {
                 Ok((record, computed)) => {
-                    if let Some(before) = &matched_before {
+                    if let Some((root, before)) = matched_before {
                         self.backing_elements_moved = Self::moves_backing_elements(
                             context,
-                            node,
-                            before.as_ref().map(|before| &before[..]),
+                            root,
+                            before.map(|before| &before[..]),
                             Some(self.matches.iter().map(|matched| matched.entry)),
                         );
                     }
@@ -1057,7 +1055,7 @@ impl<'a> Scratch<'a> {
                         computed.element_dependent || pseudo_elements_element_dependent || self.gated,
                     ) {
                         let revalidation = super::sharing::revalidation_of(context.index, &self.matches).collect();
-                        self.sharing.insert(key, node, revalidation);
+                        self.sharing.insert(context.records, key, node, revalidation);
                     }
                     drop(computing);
                     self.audit_caches(
@@ -1113,11 +1111,11 @@ impl<'a> Scratch<'a> {
         !unstyled && Self::children_are_styled(context, node)
     }
 
-    /// Whether the shadow host `node`, matching `after` where it matched `before`, moved the
+    /// Whether the host of `root`, matching `after` where it matched `before`, moved the
     /// matches of a pseudo-element an element of its shadow tree stands for.
     fn moves_backing_elements(
         context: &PassContext<'_>,
-        node: StyleNodeID,
+        root: StyleNodeID,
         before: Option<&[u32]>,
         after: Option<impl Iterator<Item = u32>>,
     ) -> bool {
@@ -1142,13 +1140,9 @@ impl<'a> Scratch<'a> {
             .map(|&entry| context.index.entries.view(entry as usize).pseudo_kind())
             .collect();
         let tree = &state.projection;
-        tree.shadow_root_of(node).is_some_and(|root| {
-            tree.preorder(root).skip(1).any(|element| {
-                state
-                    .projection
-                    .associated_pseudo_kind(element)
-                    .is_some_and(|kind| moved_kinds.contains(&kind))
-            })
+        tree.preorder(root).skip(1).any(|element| {
+            tree.associated_pseudo_kind(element)
+                .is_some_and(|kind| moved_kinds.contains(&kind))
         })
     }
 

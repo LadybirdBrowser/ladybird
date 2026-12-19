@@ -270,10 +270,21 @@ impl AncestorPath {
             common += 1;
             chain.pop();
         }
-        self.let_go_of_ancestors_after(common);
+        // The next branch can have the same ancestor keys on different nodes.
+        // Keep those keys in the filter, but let the path name the actual ancestors.
         for &node in chain.iter().rev() {
-            self.hold_ancestor(node, keys_of(node));
+            let keys = keys_of(node);
+            if let Some((held, previous)) = self.ancestors.get_mut(common)
+                && *previous == keys
+            {
+                *held = node;
+            } else {
+                self.let_go_of_ancestors_after(common);
+                self.hold_ancestor(node, keys);
+            }
+            common += 1;
         }
+        self.let_go_of_ancestors_after(common);
     }
 
     /// Take the keys of every ancestor held past the first `count` out of the filter.
