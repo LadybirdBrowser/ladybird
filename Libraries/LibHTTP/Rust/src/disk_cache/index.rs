@@ -594,6 +594,26 @@ impl CacheIndex {
         }
     }
 
+    pub fn remove_entries_selected_by(
+        &mut self,
+        cache_key: &CacheDigest,
+        request_headers: &HeaderList,
+        on_entry_removed: OnEntryRemoved<'_>,
+    ) {
+        let vary_keys: Vec<CacheDigest> = self
+            .entries_for_cache_key(cache_key)
+            .iter()
+            .filter(|entry| create_vary_key(request_headers, &entry.response_headers) == Some(entry.vary_key))
+            .map(|entry| entry.vary_key)
+            .collect();
+
+        for vary_key in &vary_keys {
+            self.remove_entry(cache_key, vary_key);
+
+            on_entry_removed(cache_key, vary_key);
+        }
+    }
+
     pub fn update_response_headers(
         &mut self,
         cache_key: &CacheDigest,
