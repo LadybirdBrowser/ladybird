@@ -220,6 +220,34 @@ impl NativeStyleSheet {
         self.imports.borrow().get(&identity).cloned()
     }
 
+    /// Visit loaded sheets in the order of their active @import rules.
+    pub(super) fn for_each_loaded_import(&self, mut callback: impl FnMut(&NativeStyleSheet)) {
+        if self.imports.borrow().is_empty() {
+            return;
+        }
+
+        // "Any @import rules must precede all other valid at-rules and style rules in a style sheet (ignoring @charset
+        // and @layer statement rules) and must not have any other valid at-rules or style rules between it and
+        // previous @import rules, or else the @import rule is invalid."
+        // https://drafts.csswg.org/css-cascade-5/#at-import
+        let mut imports = Vec::new();
+        let mut seen_namespace = false;
+        let _ = self.rules().visit_rules(&mut |rule| {
+            match rule.rule_type() {
+                NativeRuleType::Import if !seen_namespace => imports.push(rule.identity()),
+                NativeRuleType::Import => {}
+                NativeRuleType::Namespace => seen_namespace = true,
+                _ => return ControlFlow::Break(()),
+            }
+            ControlFlow::Continue(())
+        });
+        for identity in imports {
+            if let Some(imported) = self.imported_sheet(identity) {
+                callback(&imported);
+            }
+        }
+    }
+
     /// An empty media list matches in every environment. If there are no media or import
     /// rules either, an initial or unchanged match needs only the document's baseline.
     pub(crate) fn match_without_media_queries(&self, document: &Rc<()>) -> bool {

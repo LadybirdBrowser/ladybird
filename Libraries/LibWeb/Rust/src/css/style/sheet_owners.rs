@@ -148,22 +148,27 @@ impl NativeStyleSheet {
     }
 
     pub(crate) fn add_owner(&self, owner: NodeRef) {
-        if self.position_of_owner(owner).is_some() {
+        let owners = &self.engine.owners;
+        if let Some(mut positions) = self.owner_positions.take() {
+            positions.entry(owner.pointer().compressed()).or_insert_with(|| {
+                let index = owners.len();
+                owners.push(owner);
+                index as u32
+            });
+            self.owner_positions.set(Some(positions));
             return;
         }
-        let engine = &self.engine;
-        engine.owners.push(owner);
-        let mut positions = self.owner_positions.take();
-        if let Some(positions) = &mut positions {
-            positions.insert(owner.pointer().compressed(), (engine.owners.len() - 1) as u32);
-        } else if engine.owners.len() > OWNERS_FOUND_BY_WALKING {
-            positions = Some(Box::new(
-                (0..engine.owners.len())
-                    .map(|index| (engine.owners.get(index).pointer().compressed(), index as u32))
-                    .collect(),
-            ));
+
+        if owners.position(owner).is_some() {
+            return;
         }
-        self.owner_positions.set(positions);
+        owners.push(owner);
+        if owners.len() > OWNERS_FOUND_BY_WALKING {
+            let positions = (0..owners.len())
+                .map(|index| (owners.get(index).pointer().compressed(), index as u32))
+                .collect();
+            self.owner_positions.set(Some(Box::new(positions)));
+        }
     }
 
     pub(crate) fn remove_owner(&self, owner: NodeRef) {
@@ -213,30 +218,6 @@ impl NativeStyleSheet {
 
     pub(super) fn has_document_owner(&self) -> bool {
         (0..self.engine.owners.len()).any(|index| self.engine.owners.get(index).is_document())
-    }
-
-    /// Calls `callback` with the sheet each import rule of the sheet in effect loaded, in order.
-    pub(super) fn for_each_loaded_import(&self, mut callback: impl FnMut(&NativeStyleSheet)) {
-        // "Any @import rules must precede all other valid at-rules and style rules in a style sheet (ignoring @charset
-        // and @layer statement rules) and must not have any other valid at-rules or style rules between it and
-        // previous @import rules, or else the @import rule is invalid."
-        // https://drafts.csswg.org/css-cascade-5/#at-import
-        let mut imports = Vec::new();
-        let mut seen_namespace = false;
-        let _ = self.rules().visit_rules(&mut |rule| {
-            match rule.rule_type() {
-                NativeRuleType::Import if !seen_namespace => imports.push(rule.identity()),
-                NativeRuleType::Import => {}
-                NativeRuleType::Namespace => seen_namespace = true,
-                _ => return std::ops::ControlFlow::Break(()),
-            }
-            std::ops::ControlFlow::Continue(())
-        });
-        for identity in imports {
-            if let Some(imported) = self.imported_sheet(identity) {
-                callback(&imported);
-            }
-        }
     }
 
     /// The document of the first owner, or else of the owner node, or none.
