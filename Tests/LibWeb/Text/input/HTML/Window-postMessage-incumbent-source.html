@@ -15,7 +15,7 @@
         const messages = [];
         window.received = (data, source) => {
             messages.push(`${data}: ${source}`);
-            if (messages.length < 3)
+            if (messages.length < 5)
                 return;
             for (const message of messages)
                 println(message);
@@ -31,6 +31,13 @@
         // context skip when determining the incumbent settings object, which is then the listener's callback context:
         // the iframe's, which was incumbent when it added the listener.
         iframeWindow.target.dispatchEvent(new iframeWindow.Event("message"));
+
+        // Neither bound listener runs any script. Both skip this same script context, but the
+        // inner listener was registered in the iframe. The direct call afterwards uses the parent again.
+        const target = iframeWindow.target;
+        target.addEventListener("outer", target.dispatchEvent.bind(target, new iframeWindow.Event("message")));
+        target.dispatchEvent(new iframeWindow.Event("outer"));
+        iframeWindow.postMessage("after nested dispatch", "*");
 
         // A callback that runs no script of its own, invoked with no script on the stack, finds the incumbent settings
         // object on the backup incumbent settings object stack: its callback context, this script's.
