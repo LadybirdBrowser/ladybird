@@ -3577,6 +3577,7 @@ dependencies = [
  "libipc_rust",
  "libmedia_rust",
  "rustc-demangle",
+ "windows 0.62.2",
 ]
 
 [[package]]
