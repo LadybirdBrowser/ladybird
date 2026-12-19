@@ -1950,7 +1950,9 @@ static bool may_ask_for_credentials(Infrastructure::Request const& request)
 
 static bool prompts_the_end_user_for_credentials(Infrastructure::Request const& request)
 {
-    if (request.mode() == Infrastructure::Request::Mode::Navigate)
+    // NB: Navigating prompts for the request of a navigation. An object or an embed element fetches a request whose
+    //     mode is "navigate" too, which is not of a navigation.
+    if (request.observed_navigation().has_value())
         return false;
 
     return may_ask_for_credentials(request);

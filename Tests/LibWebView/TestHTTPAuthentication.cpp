@@ -118,6 +118,21 @@ struct TestView {
             url)));
     }
 
+    // Adds an object or an embed element that loads the URL to the page, whose title becomes the event that it fires.
+    void add_an_element_that_loads(StringView local_name, StringView attribute, URL::URL const& url)
+    {
+        view->run_javascript(MUST(String::formatted(R"js(
+            (() => {{
+                const element = document.createElement("{0}");
+                element.onload = () => (document.title = "{0} loaded");
+                element.onerror = () => (document.title = "{0} failed");
+                element.{1} = "{2}";
+                document.body.append(element);
+            }})();
+        )js",
+            local_name, attribute, url)));
+    }
+
     void load(URL::URL const& url) { view->load_from_browser_ui(url); }
 
     void wait_for_title(StringView expected)
@@ -670,6 +685,30 @@ TEST_CASE(an_image_prompts_unless_it_is_of_another_origin_than_the_page)
     test.wait_for_prompt(1);
     test.decline_to_sign_in();
     test.wait_for_title("image failed again"sv);
+}
+
+TEST_CASE(an_object_and_an_embed_prompt_for_credentials)
+{
+    Test::HeadlessTestEnvironment environment { "TestHTTPAuthenticationObject"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    ProtectedServer server;
+    TestView test { load_theme() };
+
+    test.load(server.url("/open"sv));
+    test.wait_for_title("open"sv);
+    test.add_an_element_that_loads("object"sv, "data"sv, server.url("/protected/object"sv));
+    test.wait_for_prompt(1);
+    test.decline_to_sign_in();
+    test.wait_for_title("object failed"sv);
+
+    test.add_an_element_that_loads("embed"sv, "src"sv, server.url("/protected/embed"sv));
+    test.wait_for_prompt(2);
+    test.sign_in();
+    spin_until("the document of the embed element"sv, [&] { return server.titles.contains_slow("<title>/protected/embed</title>"sv); });
+
+    test.add_an_element_that_loads("object"sv, "data"sv, server.url("/protected/object"sv));
+    test.wait_for_title("object loaded"sv);
+    EXPECT_EQ(test.prompt_count, 2u);
 }
 
 TEST_CASE(a_private_session_has_credentials_of_its_own)
