@@ -54,7 +54,6 @@ public:
         HashMap<CrossProcessId, ChangingNavigableJob> changing_navigable_jobs {};
     };
 
-    CrossProcessId request_history_operation(HistoryOperationParameters);
     CrossProcessId request_history_operation(HistoryOperationParameters, HistoryOperationState&&);
     CrossProcessId record_history_operation(HistoryOperationState&&);
     // Takes back a requested operation the UI process has not started.

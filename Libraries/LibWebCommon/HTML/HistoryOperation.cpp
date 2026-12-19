@@ -62,7 +62,6 @@ ErrorOr<void> IPC::encode(Encoder& encoder, Web::TraverseByDeltaHistoryOperation
     TRY(encoder.encode(parameters.delta));
     TRY(encoder.encode(parameters.initiator_to_check));
     TRY(encoder.encode(parameters.source_snapshot_params));
-    TRY(encoder.encode(parameters.user_involvement));
     return {};
 }
 
@@ -71,9 +70,8 @@ ErrorOr<Web::TraverseByDeltaHistoryOperationParameters> IPC::decode(Decoder& dec
 {
     return Web::TraverseByDeltaHistoryOperationParameters {
         .delta = TRY(decoder.decode<i32>()),
-        .initiator_to_check = TRY(decoder.decode<Optional<Web::HTML::CrossProcessId>>()),
-        .source_snapshot_params = TRY(decoder.decode<Optional<Web::HTML::NavigationSourceSnapshot>>()),
-        .user_involvement = TRY(decoder.decode<Web::HTML::UserNavigationInvolvement>()),
+        .initiator_to_check = TRY(decoder.decode<Web::HTML::CrossProcessId>()),
+        .source_snapshot_params = TRY(decoder.decode<Web::HTML::NavigationSourceSnapshot>()),
     };
 }
 
@@ -83,7 +81,6 @@ ErrorOr<void> IPC::encode(Encoder& encoder, Web::NavigationAPITraverseHistoryOpe
     TRY(encoder.encode(parameters.navigable_id));
     TRY(encoder.encode(parameters.key));
     TRY(encoder.encode(parameters.source_snapshot_params));
-    TRY(encoder.encode(parameters.user_involvement));
     return {};
 }
 
@@ -94,7 +91,6 @@ ErrorOr<Web::NavigationAPITraverseHistoryOperationParameters> IPC::decode(Decode
         .navigable_id = TRY(decoder.decode<Web::HTML::CrossProcessId>()),
         .key = TRY(decoder.decode<Utf16String>()),
         .source_snapshot_params = TRY(decoder.decode<Web::HTML::NavigationSourceSnapshot>()),
-        .user_involvement = TRY(decoder.decode<Web::HTML::UserNavigationInvolvement>()),
     };
 }
 
