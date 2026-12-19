@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/EnumBits.h>
 #include <AK/HashMap.h>
 #include <AK/HashTable.h>
 #include <AK/NonnullRefPtr.h>
@@ -39,6 +40,14 @@ union StyleValueData;
 namespace Web::CSS {
 
 class StyleScope;
+
+enum class NamespaceStyleSheets : u8 {
+    None = 0,
+    SVG = 1 << 0,
+    MathML = 1 << 1,
+    All = SVG | MathML,
+};
+AK_ENUM_BITWISE_OPERATORS(NamespaceStyleSheets);
 
 // What a StyleEngine rule identity has to be turned back into before it can decide anything: the
 // declaration it carries and where that declaration sits in the cascade.
@@ -109,7 +118,7 @@ public:
     static WEB_API void release_kept_data();
     // Lets go of the shaped texts that this thread and the style and layout threads keep, for a process short of memory.
     static WEB_API void release_shaped_texts();
-    static WEB_API void for_each_user_agent_stylesheet(bool include_quirks_mode_stylesheet, bool include_mathml_and_svg_stylesheets, Function<void(CSS::StyleSheetState&, StyleSheetIdentifier const&)> const&);
+    static WEB_API void for_each_user_agent_stylesheet(bool include_quirks_mode_stylesheet, NamespaceStyleSheets, Function<void(CSS::StyleSheetState&, StyleSheetIdentifier const&)> const&);
 
     void build_user_style_sheet_if_needed() const;
     void build_rule_cache_if_needed() const;

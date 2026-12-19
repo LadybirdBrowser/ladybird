@@ -378,8 +378,8 @@ fn is_unowned_control_with_no_removing_steps(node: NodeRef) -> bool {
 /// - It publishes paint facts, including the focused text control state in a shadow tree, only for an element with
 ///   an identity in the style engine. See publish_is_in_focused_text_control() in html/focus.rs.
 /// - It checks the declarations of a style attribute that awaits its Content Security Policy check, which only an
-///   element with a style attribute has, notes a dirty style attribute, and brings in the MathML and SVG user agent
-///   style sheets for an element that is no HTML element. It notes auto directionality, which only a bdi element or an
+///   element with a style attribute has, notes a dirty style attribute, and brings in the user agent style sheet for
+///   an SVG or MathML element. It notes auto directionality, which only a bdi element or an
 ///   element with a dir attribute can have, registers an ID or a name attribute, and has the content blocker look at an
 ///   ID or classes where it has cosmetic rules.
 /// - It plays or cancels the CSS animations and transitions of an element that has animations.
