@@ -115,6 +115,41 @@ fn vp9_frame_header_reads_a_stated_matrix() {
 }
 
 #[test]
+fn vp9_frame_header_of_a_profile_0_intra_only_frame_leaves_primaries_and_transfer_to_the_container() {
+    let mut writer = BitWriter::new();
+    writer.write(0b10, 2); // frame_marker
+    writer.write(0b00, 2); // profile 0
+    writer.write(0, 1); // show_existing_frame
+    writer.write(1, 1); // frame_type: NON_KEY_FRAME
+    writer.write(0, 1); // show_frame
+    writer.write(0, 1); // error_resilient_mode
+    writer.write(1, 1); // intra_only
+    writer.write(0, 2); // reset_frame_context
+    writer.write(0x49_83_42, 24);
+    writer.write(0b0000_0001, 8); // refresh_frame_flags
+    writer.write(640 - 1, 16);
+    writer.write(360 - 1, 16);
+    let intra_only_frame = writer.finish();
+
+    let header = parse_frame_header(&intra_only_frame);
+    assert!(header.is_some());
+    let header = header.unwrap();
+    assert_eq!(header.size, IntSize::new(640, 360));
+    assert_eq!(
+        header.color_parameters.cicp.matrix_coefficients(),
+        MatrixCoefficients::BT470BG
+    );
+    assert_eq!(
+        header.color_parameters.cicp.color_primaries(),
+        ColorPrimaries::Unspecified
+    );
+    assert_eq!(
+        header.color_parameters.cicp.transfer_characteristics(),
+        TransferCharacteristics::Unspecified
+    );
+}
+
+#[test]
 fn vp9_frame_header_reads_the_last_frame_of_a_superframe() {
     const FIRST: [u8; 16] = [
         0x82, 0x49, 0x83, 0x42, 0x00, 0x35, 0x50, 0x1d, 0xf6, 0x12, 0x38, 0x24, 0x1c, 0x18, 0xb8, 0x10,
@@ -196,4 +231,216 @@ fn vp9_and_av1_configuration_records_hold_the_parameters_they_were_built_from() 
 
     let av1_parameters = av1::parse_configuration_record(&[0x81, 0x08, 0x4c, 0x00]).unwrap();
     assert!(av1::parse_configuration_record(&av1::configuration_record(&av1_parameters)) == Some(av1_parameters));
+}
+
+struct BitWriter {
+    bytes: Vec<u8>,
+    bit_count: usize,
+}
+
+impl BitWriter {
+    fn new() -> Self {
+        Self {
+            bytes: Vec::new(),
+            bit_count: 0,
+        }
+    }
+
+    fn write(&mut self, value: u32, bits: usize) {
+        for bit in (0..bits).rev() {
+            if self.bit_count.is_multiple_of(8) {
+                self.bytes.push(0);
+            }
+            if (value >> bit) & 1 != 0 {
+                *self.bytes.last_mut().unwrap() |= 0x80 >> (self.bit_count % 8);
+            }
+            self.bit_count += 1;
+        }
+    }
+
+    fn finish(mut self) -> Vec<u8> {
+        // Stands in for the rest of the header and the compressed data, which nothing here reads.
+        self.bytes.extend_from_slice(&[0; 8]);
+        self.bytes
+    }
+}
+
+pub(crate) fn keyframe_of_size(width: u32, height: u32) -> Vec<u8> {
+    let mut writer = BitWriter::new();
+    writer.write(0b10, 2); // frame_marker
+    writer.write(0b00, 2); // profile 0
+    writer.write(0, 1); // show_existing_frame
+    writer.write(0, 1); // frame_type: KEY_FRAME
+    writer.write(1, 1); // show_frame
+    writer.write(0, 1); // error_resilient_mode
+    writer.write(0x49_83_42, 24);
+    writer.write(2, 3); // color_space: BT.709
+    writer.write(0, 1); // color_range
+    writer.write(width - 1, 16);
+    writer.write(height - 1, 16);
+    writer.finish()
+}
+
+#[derive(PartialEq)]
+enum Visibility {
+    Shown,
+    Hidden,
+}
+
+pub(crate) enum InterFrameSize {
+    OfFirstReference,
+    Explicit(u32, u32),
+}
+
+pub(crate) fn inter_frame(reference_slots: [u32; 3], refresh_frame_flags: u32, size: InterFrameSize) -> Vec<u8> {
+    inter_frame_with_visibility(Visibility::Shown, reference_slots, refresh_frame_flags, size)
+}
+
+fn inter_frame_with_visibility(
+    visibility: Visibility,
+    reference_slots: [u32; 3],
+    refresh_frame_flags: u32,
+    size: InterFrameSize,
+) -> Vec<u8> {
+    let mut writer = BitWriter::new();
+    writer.write(0b10, 2); // frame_marker
+    writer.write(0b00, 2); // profile 0
+    writer.write(0, 1); // show_existing_frame
+    writer.write(1, 1); // frame_type: NON_KEY_FRAME
+    if visibility == Visibility::Shown {
+        writer.write(1, 1); // show_frame
+        writer.write(0, 1); // error_resilient_mode
+    } else {
+        writer.write(0, 1); // show_frame
+        writer.write(0, 1); // error_resilient_mode
+        writer.write(0, 1); // intra_only
+    }
+    writer.write(0, 2); // reset_frame_context
+    writer.write(refresh_frame_flags, 8);
+    for slot in reference_slots {
+        writer.write(slot, 3); // ref_frame_idx
+        writer.write(0, 1); // ref_frame_sign_bias
+    }
+    match size {
+        InterFrameSize::OfFirstReference => writer.write(1, 1), // found_ref
+        InterFrameSize::Explicit(width, height) => {
+            writer.write(0b000, 3); // found_ref for each reference
+            writer.write(width - 1, 16);
+            writer.write(height - 1, 16);
+        }
+    }
+    writer.finish()
+}
+
+pub(crate) fn superframe(frames: &[Vec<u8>]) -> Vec<u8> {
+    let marker = 0xc0 | (1 << 3) | (frames.len() as u8 - 1);
+    let mut superframe: Vec<u8> = frames.concat();
+    superframe.push(marker);
+    for frame in frames {
+        superframe.extend_from_slice(&(frame.len() as u16).to_le_bytes());
+    }
+    superframe.push(marker);
+    superframe
+}
+
+fn apply_coded_frame(sizes: &mut ReferenceFrameSizes, coded_frame: &[u8]) -> bool {
+    frame_headers(coded_frame, true).fold(false, |scales_a_reference, frame| {
+        sizes.apply_frame(&frame) | scales_a_reference
+    })
+}
+
+#[test]
+fn vp9_reference_frame_sizes_find_inter_frames_that_scale_references() {
+    let mut sizes = ReferenceFrameSizes::default();
+    assert!(!apply_coded_frame(&mut sizes, &keyframe_of_size(1280, 720)));
+    assert!(!apply_coded_frame(
+        &mut sizes,
+        &inter_frame([0, 1, 2], 0b001, InterFrameSize::OfFirstReference)
+    ));
+    assert!(!apply_coded_frame(
+        &mut sizes,
+        &inter_frame([0, 1, 2], 0b001, InterFrameSize::Explicit(1280, 720))
+    ));
+
+    // Slot 0 takes the new size, so the next frame to predict from slots 0 to 2 sees slots of both sizes.
+    assert!(apply_coded_frame(
+        &mut sizes,
+        &inter_frame([0, 1, 2], 0b001, InterFrameSize::Explicit(640, 360))
+    ));
+    assert!(apply_coded_frame(
+        &mut sizes,
+        &inter_frame([0, 1, 2], 0b001, InterFrameSize::OfFirstReference)
+    ));
+
+    // A keyframe refreshes every slot, so resizing on one needs no scaling.
+    assert!(!apply_coded_frame(&mut sizes, &keyframe_of_size(640, 360)));
+    assert!(!apply_coded_frame(
+        &mut sizes,
+        &inter_frame([0, 1, 2], 0b001, InterFrameSize::OfFirstReference)
+    ));
+}
+
+#[test]
+fn vp9_reference_frame_sizes_leave_unrefreshed_slots_to_the_decoder() {
+    let mut sizes = ReferenceFrameSizes::default();
+    assert!(!apply_coded_frame(
+        &mut sizes,
+        &inter_frame([0, 1, 2], 0b001, InterFrameSize::Explicit(640, 360))
+    ));
+}
+
+#[test]
+fn vp9_reference_frame_sizes_follow_each_layer_of_a_spatial_svc_stream() {
+    // An L3T1_KEY stream: the key picture's upper layers predict from the layer below, and each layer of the pictures
+    // after it predicts only from the slot that its layer refreshes.
+    let key_picture = superframe(&[
+        keyframe_of_size(320, 180),
+        inter_frame([0, 0, 0], 0b010, InterFrameSize::Explicit(640, 360)),
+        inter_frame([1, 1, 1], 0b100, InterFrameSize::Explicit(1280, 720)),
+    ]);
+    let delta_picture = superframe(&[
+        inter_frame([0, 0, 0], 0b001, InterFrameSize::OfFirstReference),
+        inter_frame([1, 1, 1], 0b010, InterFrameSize::OfFirstReference),
+        inter_frame([2, 2, 2], 0b100, InterFrameSize::OfFirstReference),
+    ]);
+
+    let mut sizes = ReferenceFrameSizes::default();
+    assert!(apply_coded_frame(&mut sizes, &key_picture));
+    assert!(!apply_coded_frame(&mut sizes, &delta_picture));
+    assert!(!apply_coded_frame(&mut sizes, &delta_picture));
+    assert!(apply_coded_frame(&mut sizes, &key_picture));
+
+    // The base layer alone never scales a reference.
+    let mut base_layer_sizes = ReferenceFrameSizes::default();
+    assert!(!apply_coded_frame(&mut base_layer_sizes, &keyframe_of_size(320, 180)));
+    assert!(!apply_coded_frame(
+        &mut base_layer_sizes,
+        &inter_frame([0, 0, 0], 0b001, InterFrameSize::OfFirstReference)
+    ));
+}
+
+#[test]
+fn vp9_reference_frame_sizes_take_frames_that_are_not_shown() {
+    // A hidden frame refreshes slot 1 ahead of the shown frame in the same superframe, which predicts from it.
+    let mut sizes = ReferenceFrameSizes::default();
+    assert!(!apply_coded_frame(&mut sizes, &keyframe_of_size(640, 360)));
+    assert!(!apply_coded_frame(
+        &mut sizes,
+        &superframe(&[
+            inter_frame_with_visibility(Visibility::Hidden, [0, 0, 0], 0b010, InterFrameSize::Explicit(640, 360)),
+            inter_frame([0, 1, 1], 0b001, InterFrameSize::OfFirstReference),
+        ])
+    ));
+
+    assert!(apply_coded_frame(
+        &mut sizes,
+        &superframe(&[
+            inter_frame_with_visibility(Visibility::Hidden, [0, 0, 0], 0b010, InterFrameSize::Explicit(320, 180)),
+            inter_frame([0, 0, 0], 0b001, InterFrameSize::OfFirstReference),
+        ])
+    ));
+    assert!(apply_coded_frame(
+        &mut sizes,
+        &inter_frame([0, 1, 1], 0b001, InterFrameSize::OfFirstReference)
+    ));
 }

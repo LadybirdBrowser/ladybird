@@ -10,6 +10,13 @@ use crate::codecs::h265::tests::{
     HEVC_CROPPED_SEQUENCE_PARAMETER_SET, HEVC_PICTURE_PARAMETER_SET, HEVC_SEQUENCE_PARAMETER_SET,
     HEVC_VIDEO_PARAMETER_SET, hevc_configuration_record_from,
 };
+use crate::codecs::vp9::tests::{InterFrameSize, inter_frame, keyframe_of_size, superframe};
+use crate::containers::matroska::matroska_demuxer::MatroskaDemuxer;
+use crate::incrementally_populated_stream::IncrementallyPopulatedStream;
+use crate::media_stream::MediaStream;
+use crate::test_support::read_test_file;
+use crate::track_type::TrackType;
+use std::sync::Arc;
 
 // The pictures are the size given by the SPS that the slices' PPS refers to, not by whichever SPS came first.
 #[test]
@@ -91,4 +98,111 @@ fn vp8_picture_size_is_that_of_the_last_keyframe() {
     assert_eq!(parameters.profile, 0);
     assert_eq!(parameters.bit_depth, 8);
     assert_eq!(parameters.color_parameters.subsampling, Subsampling::yuv420());
+}
+
+fn vp9_frame_scales_references(tracker: &StreamFormatTracker) -> bool {
+    let StreamFormatTrackerImplementation::VP9(tracker) = tracker.implementation() else {
+        panic!("Expected a VP9 tracker");
+    };
+    tracker.frame_scales_references()
+}
+
+#[test]
+fn vp9_reference_frame_sizes_are_tracked_once_asked_for() {
+    // The upper layer of a spatial SVC key picture predicts from the base layer, which is half its size.
+    let key_picture = superframe(&[
+        keyframe_of_size(320, 180),
+        inter_frame([0, 0, 0], 0b010, InterFrameSize::Explicit(640, 360)),
+    ]);
+
+    let mut tracked = StreamFormatTracker::create(&ParsedCodec::new(CodecID::VP9), &[]).unwrap();
+    tracked.track_reference_frame_sizes();
+    tracked.apply_frame_data(&key_picture).unwrap();
+    assert!(vp9_frame_scales_references(&tracked));
+    tracked
+        .apply_frame_data(&inter_frame([1, 1, 1], 0b010, InterFrameSize::OfFirstReference))
+        .unwrap();
+    assert!(!vp9_frame_scales_references(&tracked));
+    assert_eq!(tracked.picture_size(), Some(IntSize::new(320, 180)));
+}
+
+#[test]
+#[should_panic]
+fn vp9_reference_frame_scaling_is_not_known_unless_asked_for() {
+    let mut untracked = StreamFormatTracker::create(&ParsedCodec::new(CodecID::VP9), &[]).unwrap();
+    untracked.apply_frame_data(&keyframe_of_size(320, 180)).unwrap();
+    vp9_frame_scales_references(&untracked);
+}
+
+#[test]
+fn vp9_reference_frame_sizes_are_unknown_after_they_are_forgotten() {
+    let mut tracker = StreamFormatTracker::create(&ParsedCodec::new(CodecID::VP9), &[]).unwrap();
+    tracker.track_reference_frame_sizes();
+    tracker.apply_frame_data(&keyframe_of_size(640, 360)).unwrap();
+    tracker
+        .apply_frame_data(&inter_frame([0, 0, 0], 0b001, InterFrameSize::Explicit(1280, 720)))
+        .unwrap();
+    assert!(vp9_frame_scales_references(&tracker));
+
+    // A frame that predicts from slots no frame has refreshed since is left to the decoder.
+    tracker.forget_reference_frame_sizes();
+    assert!(!vp9_frame_scales_references(&tracker));
+    tracker
+        .apply_frame_data(&inter_frame([0, 1, 1], 0b001, InterFrameSize::Explicit(1280, 720)))
+        .unwrap();
+    assert!(!vp9_frame_scales_references(&tracker));
+}
+
+#[derive(Debug, PartialEq)]
+struct FramesThatScaleReferences {
+    frame_count: usize,
+    scaling_frame_indices: Vec<usize>,
+}
+
+fn vp9_frames_that_scale_references_in(path: &str) -> FramesThatScaleReferences {
+    let stream: Arc<dyn MediaStream> = IncrementallyPopulatedStream::create_from_data(&read_test_file(path));
+    let demuxer = MatroskaDemuxer::from_stream(&stream).unwrap();
+    let video_track = demuxer.get_tracks_for_type(TrackType::Video).unwrap().remove(0);
+    let mut context = demuxer.create_context_for_track(&video_track).unwrap();
+
+    let mut tracker = StreamFormatTracker::create(&ParsedCodec::new(CodecID::VP9), &[]).unwrap();
+    tracker.track_reference_frame_sizes();
+    let mut frames_that_scale_references = Vec::new();
+    let mut frame_count = 0;
+    while let Ok(sample) = context.get_next_sample_for_track() {
+        tracker.apply_coded_frame(&sample).unwrap();
+        if vp9_frame_scales_references(&tracker) {
+            frames_that_scale_references.push(frame_count);
+        }
+        frame_count += 1;
+    }
+    FramesThatScaleReferences {
+        frame_count,
+        scaling_frame_indices: frames_that_scale_references,
+    }
+}
+
+#[test]
+fn vp9_inter_frames_from_a_resize_on_scale_references() {
+    // Every inter frame from the resized one on still predicts from the keyframe as well.
+    assert_eq!(
+        vp9_frames_that_scale_references_in("./vp9_inter_frame_resize.webm"),
+        FramesThatScaleReferences {
+            frame_count: 4,
+            scaling_frame_indices: vec![1, 2, 3],
+        }
+    );
+}
+
+#[test]
+fn vp9_pictures_of_spatial_svc_scale_references() {
+    // Three spatial layers from libvpx, predicting between layers on key pictures alone. The base layer's frames
+    // between key pictures still name the top layer's slot as a reference, so they too may predict from another size.
+    assert_eq!(
+        vp9_frames_that_scale_references_in("./vp9_spatial_svc.webm"),
+        FramesThatScaleReferences {
+            frame_count: 12,
+            scaling_frame_indices: (0..12).collect(),
+        }
+    );
 }
