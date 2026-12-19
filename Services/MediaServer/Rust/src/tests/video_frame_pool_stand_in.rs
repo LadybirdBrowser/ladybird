@@ -5,7 +5,7 @@
  */
 
 use ak::error::ErrorOr;
-use libcore_rust::anonymous_buffer::{AnonymousBuffer, WritableSharedMemoryMapping};
+use libcore_rust::anonymous_buffer::{AnonymousBuffer, SharedMemoryMapping, WritableSharedMemoryMapping};
 use libmedia_rust::video_decoder::StorageFreedCallback;
 use libmedia_rust::video_frame::VideoFramePixels;
 use libmedia_rust::video_frame_pool::VideoFrameStorage;
@@ -53,6 +53,13 @@ impl AcquiredSlotStandIn {
         assert!(offset.checked_add(source.len()).is_some_and(|end| end <= self.size()));
         // SAFETY: The range is within the mapping, which is mapped for writing, and the source is not in it.
         unsafe { std::ptr::copy_nonoverlapping(source.as_ptr(), self.bytes.as_mut_ptr().add(offset), source.len()) };
+    }
+
+    pub fn copy_from_mapping(&mut self, source: &SharedMemoryMapping) {
+        assert!(source.len() <= self.size());
+        // SAFETY: The source is mapped for reading for its whole length, and this mapping is mapped for writing and
+        // holds as many bytes. These are two mappings, so the ranges do not overlap.
+        unsafe { std::ptr::copy_nonoverlapping(source.as_ptr(), self.bytes.as_mut_ptr(), source.len()) };
     }
 }
 

@@ -5,9 +5,11 @@
  */
 
 use crate::decoders::raw_yuv::RawYUVFormat;
+use crate::decoders::raw_yuv_video_decoder::VideoFramePool;
 use crate::sinks::live_audio_sink::LiveAudioSink;
 use ak::time::{Duration, MonotonicTime};
 use libaudio_rust::sample_specification::SampleSpecification;
+use libcore_rust::anonymous_buffer::SharedMemoryMapping;
 use libcore_rust::event_loop_handle::EventLoopHandle;
 use libipc_rust::wire::Utf16String;
 use libmedia_rust::codec_id::{CodecID, track_type_from_codec_id};
@@ -32,6 +34,7 @@ use libmedia_rust::subsampling::Subsampling;
 use libmedia_rust::time_ranges::{TimeRanges, TrackBufferedRanges};
 use libmedia_rust::track::{AudioData, Kind, Track, VideoData};
 use libmedia_rust::track_type::TrackType;
+use libmedia_rust::video_frame_pool::VideoFrameStorage;
 use std::cmp::{max, min};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -66,6 +69,8 @@ struct PendingVideoFrame {
     data: Box<[u8]>,
     // What the frame is decoded with, if its codec needs a configuration.
     codec_configuration: Option<Arc<[u8]>>,
+    // A raw picture, which is in a frame's storage instead of the data.
+    picture_storage: Option<Arc<VideoFrameStorage>>,
 }
 
 struct State {
@@ -99,6 +104,7 @@ struct State {
     given_media_captured_until: Option<MonotonicTime>,
     video_format_tracker: Option<Box<StreamFormatTracker>>,
     video_codec_configuration: Option<Arc<[u8]>>,
+    raw_picture_configuration: Option<(RawYUVFormat, Arc<[u8]>)>,
     // The decoder is configured anew when a frame needs a different codec or configuration from the one read before.
     last_read_codec_id: Option<CodecID>,
     last_read_codec_configuration: Option<Arc<[u8]>>,
@@ -127,6 +133,9 @@ pub struct LiveDemuxer {
     data_changed: Condvar,
     aborted: AtomicBool,
 
+    // The slots that raw pictures are copied into, made with the first picture.
+    raw_picture_pool: Mutex<Option<VideoFramePool>>,
+
     // Called on the thread that created the demuxer, when the frames to come can't be decoded without a keyframe.
     on_keyframe_needed: Mutex<Option<Arc<KeyframeNeededHandler>>>,
 
@@ -145,6 +154,9 @@ impl LiveDemuxer {
     pub const AUDIO_CONTIGUITY_TOLERANCE: Duration = Duration::from_milliseconds(10);
     // Video that isn't being read piles up to this many frames, after which a new keyframe is needed.
     pub const MAXIMUM_QUEUED_VIDEO_FRAMES: usize = 120;
+    // A picture waits in its slot from when it arrives until it is shown, PLAYBACK_DELAY later, which is 9 pictures at
+    // 60 a second, and a few more are held after they are shown. The default of 8 would lose pictures at 60 a second.
+    const RAW_PICTURE_SLOT_COUNT: u32 = 16;
     // Media is held only this far past the live position, which is twice as far as media captured now is, so that a
     // source whose capture times run ahead can't make the demuxer hold media that would only play much later.
     pub const MAXIMUM_TIME_PAST_THE_LIVE_POSITION: Duration = Duration::from_nanoseconds(
@@ -235,12 +247,14 @@ impl LiveDemuxer {
                 given_media_captured_until: None,
                 video_format_tracker: None,
                 video_codec_configuration: None,
+                raw_picture_configuration: None,
                 last_read_codec_id: None,
                 last_read_codec_configuration: None,
                 last_video_timestamp: None,
             }),
             data_changed: Condvar::new(),
             aborted: AtomicBool::new(false),
+            raw_picture_pool: Mutex::new(None),
             on_keyframe_needed: Mutex::new(None),
             scan_state: Mutex::new(Arc::new(scan_state)),
             scan_state_change_handler: Mutex::new(None),
@@ -490,8 +504,95 @@ impl LiveDemuxer {
                 duration: Duration::zero(),
                 data,
                 codec_configuration,
+                picture_storage: None,
             },
         );
+    }
+
+    // Takes a picture as it is, which stands alone as a keyframe does. The planes are copied out of the mapping before
+    // this returns, if they are kept at all.
+    pub fn push_raw_video_picture(
+        &self,
+        format: RawYUVFormat,
+        captured_at: MonotonicTime,
+        planes: &SharedMemoryMapping,
+    ) {
+        assert!(self.track_type == TrackType::Video);
+        {
+            let mut state = self.lock();
+            if state.ended || Self::is_too_far_past_the_live_position(captured_at) {
+                return;
+            }
+            if !state.enabled {
+                // A disabled track shows black, at the size of its pictures.
+                Self::note_video_size_while_locked(&mut state, format.size);
+                if Some(format.size) != state.black_frame_size {
+                    self.queue_black_frame_while_locked(&mut state, captured_at);
+                }
+                return;
+            }
+        }
+
+        // The decode thread waits on the lock, so the planes are copied without it.
+        let Some(picture_storage) = self.copy_raw_video_picture(planes) else {
+            return;
+        };
+
+        let mut state = self.lock();
+        state.waiting_for_keyframe = false;
+        state.last_keyframe_request_time = None;
+        Self::note_video_size_while_locked(&mut state, format.size);
+        // The decoder is configured anew for each new configuration, so the one of the same format is kept.
+        let configuration = match &state.raw_picture_configuration {
+            Some((configured_format, configuration)) if *configured_format == format => configuration.clone(),
+            _ => {
+                let configuration: Arc<[u8]> = Arc::from(format.to_configuration());
+                state.raw_picture_configuration = Some((format, configuration.clone()));
+                configuration
+            }
+        };
+
+        self.queue_video_frame_while_locked(
+            &mut state,
+            PendingVideoFrame {
+                codec_id: CodecID::RawYUV,
+                flags: FrameFlags::Keyframe,
+                captured_at,
+                duration: Duration::zero(),
+                data: Box::default(),
+                codec_configuration: Some(configuration),
+                picture_storage: Some(picture_storage),
+            },
+        );
+    }
+
+    // Returns the storage that the planes were copied into, or nothing if no slot is free for them.
+    fn copy_raw_video_picture(&self, planes: &SharedMemoryMapping) -> Option<Arc<VideoFrameStorage>> {
+        let mut pool = self.raw_picture_pool.lock().unwrap();
+        if pool.is_none() {
+            *pool =
+                VideoFramePool::create_with_limits(VideoFramePool::DEFAULT_BYTE_BUDGET, Self::RAW_PICTURE_SLOT_COUNT)
+                    .ok();
+        }
+        let pool = pool.as_ref()?;
+        let mut slot = pool.try_acquire(planes.len());
+        if slot.is_none() {
+            // Only a picture that waits to be read has a slot to give up. The oldest one goes, which no frame after it
+            // needs.
+            let oldest_waiting_picture = {
+                let mut state = self.lock();
+                let index = state
+                    .video_frames
+                    .iter()
+                    .position(|frame| frame.picture_storage.is_some());
+                index.and_then(|index| state.video_frames.remove(index))
+            };
+            drop(oldest_waiting_picture);
+            slot = pool.try_acquire(planes.len());
+        }
+        let mut slot = slot?;
+        slot.copy_from_mapping(planes);
+        Some(slot.into_storage())
     }
 
     fn note_video_size_while_locked(state: &mut State, size: IntSize) {
@@ -571,6 +672,7 @@ impl LiveDemuxer {
                 duration: Duration::max(),
                 data: Box::default(),
                 codec_configuration: Some(configuration),
+                picture_storage: None,
             },
         );
     }
@@ -788,6 +890,9 @@ impl LiveDemuxer {
                     pending.data,
                     None,
                 );
+                if let Some(picture_storage) = pending.picture_storage {
+                    frame.set_picture_storage(picture_storage);
+                }
                 if state.needs_codec_configuration
                     || Some(pending.codec_id) != state.last_read_codec_id
                     || !is_same_codec_configuration(
