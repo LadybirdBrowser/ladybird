@@ -8,6 +8,7 @@
 
 #include <AK/StdLibExtras.h>
 #include <AK/Types.h>
+#include <AK/kmalloc.h>
 #include <LibGC/Export.h>
 #include <LibGC/HoldsNoCellEdges.h>
 
@@ -62,5 +63,24 @@ class RootHashTable;
 
 template<typename K, typename V>
 class WeakHashMap;
+
+}
+
+namespace AK {
+
+// Keep arrays of native cell pointers and root handles with pointer arrays
+// even at call sites where the pointed-to cell is incomplete.
+template<typename T>
+inline constexpr HeapPartition ArrayHeapPartition<GC::Ptr<T>> = HeapPartition::PointerArray;
+template<typename T>
+inline constexpr HeapPartition ArrayHeapPartition<GC::Ref<T>> = HeapPartition::PointerArray;
+template<typename T>
+inline constexpr HeapPartition ArrayHeapPartition<GC::Root<T>> = HeapPartition::PointerArray;
+template<typename T>
+inline constexpr HeapPartition ArrayHeapPartition<GC::Member<T>> = HeapPartition::PointerArray;
+template<typename T>
+inline constexpr HeapPartition ArrayHeapPartition<GC::NonnullMember<T>> = HeapPartition::PointerArray;
+template<typename T>
+inline constexpr HeapPartition ArrayHeapPartition<GC::Function<T>> = HeapPartition::Callable;
 
 }
