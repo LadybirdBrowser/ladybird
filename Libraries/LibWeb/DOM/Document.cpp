@@ -7002,6 +7002,13 @@ bool Document::video_intersects_viewport(HTML::HTMLVideoElement const& video) co
 //     IntersectionObserver/IntersectionObserver.cpp iterates over.
 void Document::process_lazy_load_intersection_observer_entry(Element& target, bool is_intersecting)
 {
+    // NB: libweb_rust keeps the lazy load resumption steps of an iframe element, and runs the steps below for it.
+    if (target.is_html_iframe_element()) {
+        if (is_intersecting)
+            RustFFI::rust_html_iframe_element_resume_lazy_loading(&target);
+        return;
+    }
+
     // 1. Let resumptionSteps be null.
     GC::Ptr<GC::Function<void()>> resumption_steps;
 

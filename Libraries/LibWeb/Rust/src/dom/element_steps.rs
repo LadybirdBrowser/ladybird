@@ -60,9 +60,11 @@ use crate::html::field_set;
 use crate::html::form;
 use crate::html::form_controls;
 use crate::html::form_owner::is_form_associated_element;
+use crate::html::frame;
 use crate::html::frameset;
 use crate::html::gauges;
 use crate::html::hyperlink;
+use crate::html::iframe;
 use crate::html::image;
 use crate::html::input_activation;
 use crate::html::input_attributes;
@@ -824,13 +826,22 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
         NodeClassId::HTMLFrameElement,
         ElementSteps::NONE
             .as_navigable_container()
-            .with_box_kind(BoxKindStep::Of(box_kinds::frame)),
+            .with_box_kind(BoxKindStep::Of(box_kinds::frame))
+            .with_attribute_change_steps(frame::attribute_change_steps)
+            .ignoring_id_and_class()
+            .with_post_connection_steps(frame::post_connection_steps)
+            .with_removing_steps(frame::removing_steps),
     ),
     (
         NodeClassId::HTMLIFrameElement,
         html::IFRAME
             .as_navigable_container()
-            .with_box_kind(BoxKindStep::Is(ElementBoxKind::NavigableContainerViewport)),
+            .with_payload(&iframe::PAYLOAD)
+            .with_box_kind(BoxKindStep::Is(ElementBoxKind::NavigableContainerViewport))
+            .with_attribute_change_steps(iframe::attribute_change_steps)
+            .ignoring_id_and_class()
+            .with_post_connection_steps(iframe::post_connection_steps)
+            .with_removing_steps(iframe::removing_steps),
     ),
     (
         NodeClassId::HTMLObjectElement,

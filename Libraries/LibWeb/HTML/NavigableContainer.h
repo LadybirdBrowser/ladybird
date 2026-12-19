@@ -12,7 +12,6 @@
 #include <LibWeb/CSS/Sizing.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/HTML/HTMLElement.h>
-#include <LibWebCommon/HTML/InitialInsertion.h>
 #include <LibWebCommon/HTML/ReplicatedNavigableState.h>
 
 namespace Web::HTML {
@@ -71,16 +70,7 @@ public:
 
 protected:
     explicit NavigableContainer(DOM::VtableProbe);
-    explicit NavigableContainer(DOM::RustMadePrefix);
     virtual ~NavigableContainer() override;
-
-    // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#shared-attribute-processing-steps-for-iframe-and-frame-elements
-    Optional<URL::URL> shared_attribute_processing_steps_for_iframe_and_frame(InitialInsertion initial_insertion);
-
-    // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#navigate-an-iframe-or-frame
-    void navigate_an_iframe_or_frame(URL::URL url, ReferrerPolicy::ReferrerPolicy referrer_policy, Optional<Utf16String> srcdoc_string = {}, InitialInsertion = InitialInsertion::No);
-
-    void set_potentially_delays_the_load_event(bool value);
 
 private:
     static void finish_destroying_the_child_navigable(Navigable&);

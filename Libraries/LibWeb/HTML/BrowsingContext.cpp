@@ -473,10 +473,8 @@ SandboxingFlagSet determine_the_creation_sandboxing_flags(BrowsingContext const&
         sandboxing_flags |= browsing_context.popup_sandboxing_flag_set();
     } else {
         // - If embedder is an element, then: the flags set on embedder's iframe sandboxing flag set.
-        if (is<HTMLIFrameElement>(embedder.ptr())) {
-            auto const& iframe_element = static_cast<HTMLIFrameElement const&>(*embedder);
-            sandboxing_flags |= iframe_element.iframe_sandboxing_flag_set();
-        }
+        if (auto const* iframe = as_if<HTMLIFrameElement>(*embedder))
+            sandboxing_flags |= iframe_sandboxing_flag_set(*iframe);
 
         // - If embedder is an element, then: the flags set on embedder's node document's active sandboxing flag set.
         sandboxing_flags |= embedder->document().active_sandboxing_flag_set();

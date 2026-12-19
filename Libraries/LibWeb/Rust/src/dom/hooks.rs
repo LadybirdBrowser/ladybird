@@ -2079,11 +2079,6 @@ pub enum FullscreenStep {
     /// the Picture-in-Picture element, exits Picture-in-Picture.
     /// https://w3c.github.io/picture-in-picture/#fullscreen
     FullscreenFlagChanged,
-    /// Unsets the iframe fullscreen flag of the element, if it is an iframe element.
-    /// https://fullscreen.spec.whatwg.org/#iframe-fullscreen-flag
-    UnsetIframeFullscreenFlag,
-    /// Answers whether the element is an iframe element whose iframe fullscreen flag is set.
-    IframeFullscreenFlagIsSet,
     /// Has the event loop run a rendering update for the document, whose list of pending fullscreen events grew.
     RequestRenderingUpdate,
     /// Runs the steps of exiting fullscreen that run in parallel, for the document, without a promise, resizing where

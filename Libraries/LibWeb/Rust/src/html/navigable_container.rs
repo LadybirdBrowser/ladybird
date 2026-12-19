@@ -18,14 +18,15 @@ use core::ptr::NonNull;
 use std::collections::HashSet;
 
 use libgc_api::Trace;
-use liburl_rust::{RustUrl, Url};
+use liburl_rust::{BasicParseOptions, RustUrl, Url, basic_parse};
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
-use super::presentational_hints::{attribute_in_no_namespace, equals_ignoring_case};
+use super::presentational_hints::{attribute, attribute_in_no_namespace, equals_ignoring_case};
 use super::script::web_dom_document_schedule_html_parser_end_check;
-use super::{embed, object};
+use super::{embed, iframe, object};
 use crate::dom::bindings::{cell_of, main_thread_and_node as main_thread_and_node_of_call};
 use crate::dom::element::as_element;
+use crate::dom::hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::{NodeRef, RawNodeRef, RawNullableNodeRef};
@@ -48,6 +49,15 @@ unsafe extern "C" {
     /// Whether the origins of the documents are same origin-domain.
     fn web_html_navigable_container_documents_are_same_origin_domain(a: RawNodeRef, b: RawNodeRef) -> bool;
     fn web_html_navigable_container_document_is_svg(document: RawNodeRef) -> bool;
+    /// Reports the state of `container`, which has a content navigable, to the UI process.
+    fn web_html_navigable_container_report_state(container: RawNodeRef);
+    fn web_html_navigable_container_has_a_node_navigable(container: RawNodeRef) -> bool;
+    /// Performs the URL and history update steps given the active document of the content navigable of `container` and
+    /// `url`, a URL::FFI::RustUrl, for the creation of the navigable.
+    fn web_html_navigable_container_perform_url_and_history_update_steps(container: RawNodeRef, url: *const c_void);
+    /// Whether the active document of the content navigable of `container` is there and not completely loaded.
+    fn web_html_navigable_container_active_document_is_still_loading(container: RawNodeRef) -> bool;
+    fn web_html_navigable_container_navigate(container: RawNodeRef, navigation: &IFrameOrFrameNavigation);
     fn web_html_navigable_container_create_new_child_navigable(container: RawNodeRef);
     fn web_html_navigable_container_destroy_the_child_navigable(container: RawNodeRef);
     /// Navigates the content navigable of `container` to `url`, a URL::FFI::RustUrl, using its node document, with
@@ -70,6 +80,29 @@ unsafe extern "C" {
 thread_local! {
     /// Every navigable container, which its finalizer removes.
     static NAVIGABLE_CONTAINERS: RefCell<HashSet<NodeRef>> = RefCell::default();
+}
+
+/// What the content navigable of an iframe or frame element navigates to.
+#[repr(C)]
+pub struct IFrameOrFrameNavigation {
+    /// The URL::FFI::RustUrl.
+    pub url: *const c_void,
+    /// The raw word of the srcdoc string, or 0 for null.
+    pub srcdoc: usize,
+    /// The raw word of the id of the navigation, or 0 for none.
+    pub navigation_id: usize,
+    /// The ReferrerPolicy::ReferrerPolicy.
+    pub referrer_policy: usize,
+    /// Whether historyHandling is "replace" rather than "auto".
+    pub replaces_history: bool,
+    pub is_initial_insertion: bool,
+}
+
+/// Whether the post-connection steps of an iframe or frame element run its steps.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum InitialInsertion {
+    Yes,
+    No,
 }
 
 /// The rects, in device pixels, that a container last reported to the UI process for its content navigable.
@@ -184,6 +217,128 @@ pub(super) fn destroy_the_child_navigable(_: &mut MainThread<'_>, container: Nod
     unsafe { web_html_navigable_container_destroy_the_child_navigable(container) };
 }
 
+/// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#shared-attribute-processing-steps-for-iframe-and-frame-elements
+pub(super) fn shared_attribute_processing_steps(
+    main_thread: &mut MainThread<'_>,
+    container: NodeRef,
+    initial_insertion: InitialInsertion,
+) -> Option<Url> {
+    // SAFETY: The container is live.
+    if !unsafe { web_html_navigable_container_has_a_node_navigable(container) } {
+        return None;
+    }
+
+    // AD-HOC: If the element was added and immediately removed, the content navigable will be null. Don't process the
+    //         src attribute any further.
+    content_navigable(container)?;
+
+    // 1. Let url be the URL record about:blank.
+    let mut url = basic_parse("about:blank", BasicParseOptions::new()).expect("about:blank is a valid URL");
+
+    // 2. If element has a src attribute specified, and its value is not the empty string:
+    let src = attribute(as_element(main_thread, container), ak::fly_string_raw!("src"))
+        .map(|src| src.to_utf16_string())
+        .filter(|src| !src.is_empty());
+    if let Some(src) = src {
+        // 1. Let maybeURL be the result of encoding-parsing a URL given that attribute's value, relative to element's
+        //    node document.
+        let maybe_url = hooks::encoding_parse_url(main_thread, container, &src);
+
+        // 2. If maybeURL is not failure, then set url to maybeURL.
+        if let Some(maybe_url) = maybe_url {
+            url = maybe_url;
+        }
+    }
+
+    // 3. If the inclusive ancestor navigables of element's node navigable contains a navigable whose active document's
+    //    URL equals url with exclude fragments set to true, then return null.
+    // INTEROP: Allow one level of self-reference, and return null only when a second navigable matches.
+    //          Some sites load their own URL in an iframe.
+    if inclusive_ancestor_navigables_with_url(main_thread, container, &url) >= 2 {
+        return None;
+    }
+
+    // 4. If url matches about:blank and initialInsertion is true, then perform the URL and history update steps given
+    //    element's content navigable's active document and url.
+    if url_matches_about_blank(&url) && initial_insertion == InitialInsertion::Yes {
+        let url = RustUrl::from_url(&url);
+        // SAFETY: The container is live, and the URL lives for the call.
+        unsafe {
+            web_html_navigable_container_perform_url_and_history_update_steps(container, (&raw const url).cast());
+        }
+    }
+
+    // 5. Return url.
+    Some(url)
+}
+
+/// Can run script. `referrer_policy` is the ReferrerPolicy::ReferrerPolicy.
+/// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#navigate-an-iframe-or-frame
+pub(super) fn navigate_an_iframe_or_frame(
+    main_thread: &mut MainThread<'_>,
+    container: NodeRef,
+    url: &Url,
+    referrer_policy: usize,
+    srcdoc_string: Option<&ak::Utf16String>,
+    initial_insertion: InitialInsertion,
+) {
+    // 1. Let historyHandling be "auto".
+    let mut replaces_history = false;
+
+    // 2. If element's content navigable's active document is not completely loaded, then set historyHandling to
+    //    "replace".
+    // AD-HOC: Only apply this check during initial insertion. For subsequent attribute-driven navigations, the previous
+    //         document may have parsed and run scripts but not yet fired its load event; forcing "replace" in that case
+    //         would incorrectly discard the history entry.
+    if initial_insertion == InitialInsertion::Yes
+        // SAFETY: The container is live.
+        && unsafe { web_html_navigable_container_active_document_is_still_loading(container) }
+    {
+        replaces_history = true;
+    }
+
+    // 3. If element is an iframe:
+    let mut navigation_id = None;
+    if iframe::is_iframe(container) {
+        // 1. Set element's pending resource-timing start time to the current high resolution time given element's node
+        //    document's relevant global object.
+        // AD-HOC: Fetch timing info holds shared times, which Resource Timing converts to times relative to the time
+        //         origin. A relative time here would be made relative twice and come out as a large negative value, so
+        //         store the coarsened shared current time, as Fetch does for its own start time. See also:
+        //         https://github.com/whatwg/fetch/issues/1812
+        let start_time = iframe::coarsened_shared_current_time(main_thread, container);
+        iframe::set_pending_resource_timing_start_time(container, start_time);
+
+        // 2. Set element's pending resource-timing URL to url.
+        iframe::set_pending_resource_timing_url(container, url.clone());
+
+        // NB: The navigation's id tells the pending resource timing apart from a later navigation's.
+        let id = iframe::generate_a_navigation_id(main_thread);
+        iframe::set_pending_resource_timing_navigation_id(container, id.clone());
+        navigation_id = Some(id);
+    }
+
+    // 4. Navigate element's content navigable to url using element's node document, with historyHandling set to
+    //    historyHandling, referrerPolicy set to referrerPolicy, documentResource set to srcdocString, and
+    //    initialInsertion set to initialInsertion.
+    let url = RustUrl::from_url(url);
+    let navigation = IFrameOrFrameNavigation {
+        url: (&raw const url).cast(),
+        srcdoc: srcdoc_string.map_or(0, ak::Utf16String::raw_identity),
+        navigation_id: navigation_id.as_ref().map_or(0, ak::Utf16String::raw_identity),
+        referrer_policy,
+        replaces_history,
+        is_initial_insertion: initial_insertion == InitialInsertion::Yes,
+    };
+    // SAFETY: The container is live, and the URL and the strings live for the call.
+    unsafe { web_html_navigable_container_navigate(container, &navigation) };
+}
+
+pub(super) fn report_container_state(_: &mut MainThread<'_>, container: NodeRef) {
+    // SAFETY: The container is live.
+    unsafe { web_html_navigable_container_report_state(container) };
+}
+
 pub(super) fn navigate_content_navigable_with_replace(_: &mut MainThread<'_>, container: NodeRef, url: &Url) {
     let url = RustUrl::from_url(url);
     // SAFETY: The container is live, and the URL lives for the call.
@@ -283,19 +438,34 @@ pub(super) fn parse_lent_mime_type(serialization: ak::Span<'_, u8>) -> Option<Mi
     MimeType::parse(&serialization.chars().collect::<Vec<_>>())
 }
 
+/// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#matches-about:blank
+pub(super) fn url_matches_about_blank(url: &Url) -> bool {
+    // A URL matches about:blank if its scheme is "about", its path contains a single string "blank", its username and
+    // password are the empty string, and its host is null.
+    url.scheme() == "about"
+        && url.serialize_path() == "blank"
+        && url.username().is_empty()
+        && url.password().is_empty()
+        && url.serialized_host().is_none()
+}
+
+/// The active document of the content navigable of `container`, where it has one and this process hosts it.
+pub(super) fn active_document_of_content_navigable(container: NodeRef) -> Option<NodeRef> {
+    // SAFETY: The container keeps its content navigable alive, which keeps its active document alive.
+    unsafe { web_html_content_navigable_active_document(content_navigable(container)?) }.into()
+}
+
 /// https://html.spec.whatwg.org/multipage/browsers.html#concept-bcc-content-document
 fn content_document_of(container: NodeRef) -> Option<NodeRef> {
     // 1. If container's content navigable is null, then return null.
-    let content_navigable = content_navigable(container)?;
+    content_navigable(container)?;
 
     // 2. Let document be container's content navigable's active document.
     // NB: A document hosted by another process is never same origin-domain with container's node document here, until
     //     same-origin documents of different pages are stitched together.
     // AD-HOC: The active document can be null during navigation, after the old document has been destroyed but before
     //         the new document has been set.
-    // SAFETY: The container keeps its content navigable alive, which keeps its active document alive.
-    let document: Option<NodeRef> = unsafe { web_html_content_navigable_active_document(content_navigable) }.into();
-    let document = document?;
+    let document = active_document_of_content_navigable(container)?;
 
     // 3. If document's origin and container's node document's origin are not same origin-domain, then return null.
     // SAFETY: The documents are live.
@@ -474,17 +644,9 @@ pub unsafe extern "C" fn rust_html_navigable_container_currently_delays_the_load
     unsafe { web_html_content_navigable_delays_the_load_event_of_its_container(content_navigable) }
 }
 
-/// # Safety
-///
-/// As for [`rust_html_navigable_container_content_navigable`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_navigable_container_set_potentially_delays_the_load_event(
-    container: &NodeCell,
-    value: bool,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, container) = unsafe { main_thread_and_node(container) };
-    ensure_state(&mut main_thread, container)
+/// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#potentially-delays-the-load-event
+pub(super) fn set_potentially_delays_the_load_event(main_thread: &mut MainThread<'_>, container: NodeRef, value: bool) {
+    ensure_state(main_thread, container)
         .potentially_delays_the_load_event
         .set(value);
     if !value {
@@ -504,22 +666,15 @@ pub unsafe extern "C" fn rust_html_navigable_container_suppresses_viewport_scrol
 }
 
 /// Runs the steps of `container`, an iframe or frame element, for a change to its scrolling attribute.
-///
-/// # Safety
-///
-/// As for [`rust_html_navigable_container_content_navigable`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_iframe_or_frame_scrolling_attribute_changed(container: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, container) = unsafe { main_thread_and_node(container) };
+pub(super) fn scrolling_attribute_changed(main_thread: &mut MainThread<'_>, container: NodeRef) {
     // https://html.spec.whatwg.org/multipage/rendering.html#the-page
-    let scrolling = attribute_in_no_namespace(as_element(&main_thread, container), ak::fly_string_raw!("scrolling"));
+    let scrolling = attribute_in_no_namespace(as_element(main_thread, container), ak::fly_string_raw!("scrolling"));
     let suppresses_scrolling = scrolling.is_some_and(|value| {
         ["no", "off", "noscroll"]
             .into_iter()
             .any(|keyword| equals_ignoring_case(value.units(), keyword))
     });
-    let state = ensure_state(&mut main_thread, container);
+    let state = ensure_state(main_thread, container);
     if state.suppresses_viewport_scrolling.replace(suppresses_scrolling) == suppresses_scrolling {
         return;
     }

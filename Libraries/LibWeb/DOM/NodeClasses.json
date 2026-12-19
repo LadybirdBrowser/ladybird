@@ -90,8 +90,8 @@
                     "HTML::HTMLUnknownElement": "shell",
                     "HTML::NavigableContainer": {
                         "HTML::HTMLEmbedElement": ["shell", "post-connection steps", "removing steps", "adopting steps"],
-                        "HTML::HTMLFrameElement": {},
-                        "HTML::HTMLIFrameElement": {},
+                        "HTML::HTMLFrameElement": ["shell", "post-connection steps", "removing steps"],
+                        "HTML::HTMLIFrameElement": ["shell", "inlines", "post-connection steps", "removing steps"],
                         "HTML::HTMLObjectElement": ["shell", "removing steps", "adopting steps"]
                     }
                 },
