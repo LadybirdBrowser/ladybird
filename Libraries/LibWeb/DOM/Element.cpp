@@ -1173,7 +1173,7 @@ void Element::apply_computed_style_to_layout_node_if_needed(Layout::BegunRead co
 
     // If we're keeping the layout tree, we can just apply the new style to the existing layout tree.
     VERIFY(has_style());
-    layout_node->apply_style(style_record_identity());
+    layout_node->apply_style(installed_style());
     repaint_layout_node_after_style_change(*layout_node, invalidation);
 
     apply_computed_pseudo_element_styles_to_layout_nodes_if_needed(read, invalidation);
@@ -1201,7 +1201,7 @@ void Element::apply_computed_pseudo_element_styles_to_layout_nodes_if_needed(Lay
             return;
 
         if (auto node_with_style = pseudo_element.unsafe_layout_node(read)) {
-            node_with_style->apply_style(style_record_identity(pseudo_element_type));
+            node_with_style->apply_style(installed_style(pseudo_element_type));
             repaint_layout_node_after_style_change(*node_with_style, invalidation);
         }
     });

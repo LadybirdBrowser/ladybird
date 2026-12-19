@@ -832,7 +832,7 @@ RequiredInvalidationAfterStyleChange StyleComputer::install_transition_sample(La
     auto pseudo_element = target.pseudo_element();
     element.refresh_computed_style(read, pseudo_element, InstalledStyle::adopt(publication.record));
     if (auto* layout_node = pseudo_element.has_value() ? element.pseudo_element_unsafe_layout_node(read, *pseudo_element) : element.unsafe_layout_node(read))
-        layout_node->apply_animated_style(element.style_record_identity(pseudo_element), publication.invalidation);
+        layout_node->apply_animated_style(element.installed_style(pseudo_element), publication.invalidation);
     if (auto* svg_element = as_if<SVG::SVGElement>(element); svg_element && !pseudo_element.has_value())
         svg_element->note_svg_paint_resource_description_may_have_changed();
     return decode_style_invalidation(publication.invalidation.invalidation);
