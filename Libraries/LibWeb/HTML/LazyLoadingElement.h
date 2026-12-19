@@ -21,7 +21,7 @@ private:                                                                        
         return take_lazy_load_resumption_steps_internal();                                               \
     }                                                                                                    \
                                                                                                          \
-    static_assert(IsOneOf<ElementClass, HTMLImageElement, HTMLIFrameElement>,                            \
+    static_assert(IsSame<ElementClass, HTMLImageElement>,                                                \
         "DOM::Node::is_lazy_loading() must answer true for every lazy-loading element class")
 
 enum class LazyLoading {

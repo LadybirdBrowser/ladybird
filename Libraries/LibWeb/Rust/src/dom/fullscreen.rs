@@ -42,6 +42,7 @@ use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::dom::node_class::NodeClassId;
 use crate::html::dialog;
+use crate::html::iframe;
 use crate::html::popover;
 use crate::stage::MainThread;
 
@@ -181,7 +182,7 @@ fn unfullscreen_an_element(main_thread: &mut MainThread<'_>, element: NodeRef) {
     // To unfullscreen an element, unset element’s fullscreen flag and iframe fullscreen flag (if any), and remove from
     // the top layer immediately given element.
     set_fullscreen_flag(main_thread, element, false);
-    hooks::fullscreen_step(main_thread, element, FullscreenStep::UnsetIframeFullscreenFlag, false);
+    iframe::unset_iframe_fullscreen_flag(element);
     top_layer::remove_an_element_from_the_top_layer_immediately(main_thread, element);
 }
 
@@ -367,7 +368,7 @@ fn collect_documents_to_unfullscreen(
         };
 
         // 6. If container’s iframe fullscreen flag is set, break.
-        if hooks::fullscreen_step(main_thread, container, FullscreenStep::IframeFullscreenFlagIsSet, false) {
+        if iframe::iframe_fullscreen_flag(container) {
             break;
         }
 

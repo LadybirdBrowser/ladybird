@@ -454,9 +454,8 @@ void PageClient::clear_pending_resource_timing_start_time_of_container(Web::HTML
     auto navigable = page().navigable_with_id(navigable_id);
     if (!navigable)
         return;
-    auto* iframe_element = as_if<Web::HTML::HTMLIFrameElement>(navigable->container().ptr());
-    if (iframe_element && iframe_element->pending_resource_timing_navigation_id() == navigation_id)
-        iframe_element->set_pending_resource_start_time({});
+    if (auto* iframe = as_if<Web::HTML::HTMLIFrameElement>(navigable->container().ptr()))
+        Web::HTML::clear_pending_resource_timing_start_time(*iframe, navigation_id);
 }
 
 void PageClient::set_ongoing_navigation(Web::HTML::CrossProcessId navigable_id, Utf16String navigation_id)

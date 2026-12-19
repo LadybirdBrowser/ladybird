@@ -1083,13 +1083,6 @@ public:
     void set_during_loading_navigation_id_for_webdriver_bidi(Optional<Utf16String> navigation_id) { m_navigation_id = move(navigation_id); }
     void set_is_initial_about_blank(bool b) { set_loading_flag(RustFFI::DocumentLoadingFlag::IsInitialAboutBlank, b); }
 
-    // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#iframe-load-in-progress
-    bool iframe_load_in_progress() const { return has_open_flag(RustFFI::DOCUMENT_OPEN_IFRAME_LOAD_IN_PROGRESS); }
-    void set_iframe_load_in_progress(bool value) { set_open_flag(RustFFI::DOCUMENT_OPEN_IFRAME_LOAD_IN_PROGRESS, value); }
-
-    // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#mute-iframe-load
-    bool mute_iframe_load() const { return has_open_flag(RustFFI::DOCUMENT_OPEN_MUTE_IFRAME_LOAD); }
-
     HTML::CrossProcessId id() const { return m_id.value(); }
     // The ID, which a Document that is no navigable's, such as that of a decoded SVG image, does not have.
     Optional<HTML::CrossProcessId> const& optional_id() const { return m_id; }

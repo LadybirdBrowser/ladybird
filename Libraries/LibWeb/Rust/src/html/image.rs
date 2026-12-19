@@ -1688,7 +1688,7 @@ pub fn referrer_policy_attribute_state(value: Option<Utf16StringUnits<'_>>) -> u
 }
 
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#lazy-loading-attributes
-fn is_lazy(value: Option<Utf16StringUnits<'_>>) -> bool {
+pub(super) fn is_lazy(value: Option<Utf16StringUnits<'_>>) -> bool {
     value.is_some_and(|value| equals_ignoring_case(value, "lazy"))
 }
 

@@ -10,7 +10,6 @@
 #include <LibWeb/HTML/CheckUnloadingCanceledState.h>
 #include <LibWeb/HTML/DocumentState.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
-#include <LibWeb/HTML/HTMLIFrameElement.h>
 #include <LibWeb/HTML/HistoryExecutor.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
@@ -436,7 +435,7 @@ NonnullRefPtr<SessionHistoryEntry> HistoryExecutor::claim_ui_target_entry(LocalN
         //         document away once the iframe is scrolled into view.
         if (!navigation_type.has_value()) {
             if (auto container = navigable.container(); container && container->is_html_iframe_element())
-                static_cast<HTMLIFrameElement&>(*container).stop_lazy_loading();
+                DOM::RustFFI::rust_html_iframe_element_stop_lazy_loading(container.ptr());
         }
     } else if (finalized_navigation_id.has_value() && navigable.ongoing_navigation() == *finalized_navigation_id) {
         navigable.set_ongoing_navigation_without_informing_navigation_api(Empty {});

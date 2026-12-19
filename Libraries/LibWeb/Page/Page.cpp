@@ -1314,7 +1314,7 @@ GC::Ptr<HTML::LocalNavigable> Page::fullscreen_element_and_its_containers(GC::Re
         // 3. If element is this and this is an iframe element, then set element's iframe fullscreen flag.
         if (fullscreen_element == element && element_is_requested_element == ElementIsRequestedElement::Yes) {
             if (auto* iframe = as_if<HTML::HTMLIFrameElement>(*fullscreen_element))
-                iframe->set_iframe_fullscreen_flag(true);
+                DOM::RustFFI::rust_html_iframe_element_set_fullscreen_flag(iframe);
         }
 
         // 4. Fullscreen element within doc.

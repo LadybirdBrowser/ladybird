@@ -26,7 +26,6 @@ use crate::css::style::bridge::FfiFrameSetDimensionUnit;
 use crate::dom::element_steps::ChildrenChangeKind;
 use crate::dom::event_handlers;
 use crate::dom::node::Node;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
@@ -35,8 +34,6 @@ use crate::layout::layout_changes::LayoutChange;
 use crate::render_state::ArenaChange;
 use crate::stage::MainThread;
 use ak::character_types::is_ascii_space;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// `input` without the ASCII whitespace at its start and end, as AK's trim_ascii_whitespace() has it.
 pub(crate) fn trim_ascii_space(input: &[u16]) -> &[u16] {
@@ -414,15 +411,12 @@ pub(crate) fn children_changed_steps(
     layout_data_changed(main_thread, element);
 }
 
-/// Publishes the layout data of `element`, a frameset element, and of the frameset elements nested in it, as the
-/// frameborder or bordercolor attribute of a frame element that is its child changes.
-///
-/// # Safety
-///
-/// The element must be a live frameset element, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_frameset_element_layout_data_changed(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, element) = unsafe { main_thread_and_node(element) };
-    layout_data_changed(&main_thread, element);
+/// Publishes the layout data of the parent frameset of `frame`, a frame element whose frameborder or bordercolor
+/// attribute changed.
+pub(super) fn frame_border_attribute_changed(main_thread: &MainThread<'_>, frame: NodeRef) {
+    if let Some(parent) = frame.parent()
+        && parent.class_id().is_a(NodeClassId::HTMLFrameSetElement)
+    {
+        layout_data_changed(main_thread, parent);
+    }
 }

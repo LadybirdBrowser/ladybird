@@ -55,11 +55,6 @@ NavigableContainer::NavigableContainer(DOM::VtableProbe probe)
 {
 }
 
-NavigableContainer::NavigableContainer(DOM::RustMadePrefix prefix)
-    : HTMLElement(prefix)
-{
-}
-
 NavigableContainer::~NavigableContainer() = default;
 
 GC::Ptr<Navigable> NavigableContainer::content_navigable()
@@ -174,108 +169,6 @@ DOM::Document const* NavigableContainer::content_document_without_origin_check()
     if (!local_navigable)
         return nullptr;
     return local_navigable->active_document().ptr();
-}
-
-// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#shared-attribute-processing-steps-for-iframe-and-frame-elements
-Optional<URL::URL> NavigableContainer::shared_attribute_processing_steps_for_iframe_and_frame(InitialInsertion initial_insertion)
-{
-    if (!navigable())
-        return OptionalNone {};
-
-    // AD-HOC: If the element was added and immediately removed, the content navigable will be null. Don't process the
-    //         src attribute any further.
-    if (!content_navigable())
-        return {};
-
-    // 1. Let url be the URL record about:blank.
-    auto url = URL::about_blank();
-
-    // 2. If element has a src attribute specified, and its value is not the empty string, then:
-    auto src_attribute_value = attribute(HTML::AttributeNames::src);
-    if (src_attribute_value.has_value() && !src_attribute_value->is_empty()) {
-        // 1. Let maybeURL be the result of encoding-parsing a URL given that attribute's value, relative to element's node document.
-        auto maybe_url = document().encoding_parse_url(*src_attribute_value);
-
-        // 2. If maybeURL is not failure, then set url to maybeURL.
-        if (maybe_url.has_value())
-            url = maybe_url.release_value();
-    }
-
-    // 3. If the inclusive ancestor navigables of element's node navigable contains a navigable
-    //    whose active document's URL equals url with exclude fragments set to true, then return null.
-    // INTEROP: Allow one level of self-reference, and return null only when a second navigable matches.
-    //          Some sites load their own URL in an iframe.
-    bool found_self_reference = false;
-    for (auto const& navigable : document().inclusive_ancestor_navigables()) {
-        if (!navigable->active_document_url()->equals(url, URL::ExcludeFragment::Yes))
-            continue;
-        if (found_self_reference)
-            return {};
-        found_self_reference = true;
-    }
-
-    // 4. If url matches about:blank and initialInsertion is true, then perform the URL and history update steps given element's content navigable's active document and url.
-    if (url_matches_about_blank(url) && initial_insertion == InitialInsertion::Yes) {
-        // NB: A newly inserted element's content navigable was created in this process.
-        perform_url_and_history_update_steps(*as<LocalNavigable>(*content_navigable()).active_document(), url, {}, HistoryHandlingBehavior::Replace, SameDocumentNavigationKind::URLAndHistoryUpdateOfCreation);
-    }
-
-    // 5. Return url.
-    return url;
-}
-
-// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#navigate-an-iframe-or-frame
-void NavigableContainer::navigate_an_iframe_or_frame(URL::URL url, ReferrerPolicy::ReferrerPolicy referrer_policy, Optional<Utf16String> srcdoc_string, InitialInsertion initial_insertion)
-{
-    // 1. Let historyHandling be "auto".
-    auto history_handling = NavigationHistoryBehavior::Auto;
-
-    // 2. If element's content navigable's active document is not completely loaded, then set historyHandling to "replace".
-    // AD-HOC: Only apply this check during initial insertion. For subsequent attribute-driven navigations,
-    //         the previous document may have parsed and run scripts but not yet fired its load event;
-    //         forcing "replace" in that case would incorrectly discard the history entry.
-    if (initial_insertion == InitialInsertion::Yes) {
-        // NB: A newly inserted element's content navigable was created in this process.
-        auto active_document = as<LocalNavigable>(*content_navigable()).active_document();
-        if (active_document && !active_document->is_completely_loaded())
-            history_handling = NavigationHistoryBehavior::Replace;
-    }
-
-    // 3. If element is an iframe:
-    Optional<Utf16String> navigation_id;
-    if (auto* iframe = as_if<HTMLIFrameElement>(this)) {
-        // 1. Set element's pending resource-timing start time to the current high resolution time given element's node
-        //    document's relevant global object.
-        // AD-HOC: Fetch timing info holds shared times, which Resource Timing converts to times relative to the time
-        //         origin. A relative time here would be made relative twice and come out as a large negative value,
-        //         so store the coarsened shared current time, as Fetch does for its own start time. See also:
-        //         https://github.com/whatwg/fetch/issues/1812
-        iframe->set_pending_resource_start_time(HighResolutionTime::coarsened_shared_current_time(relevant_settings_object(*this).cross_origin_isolated_capability()));
-
-        // 2. Set element's pending resource-timing URL to url.
-        iframe->set_pending_resource_timing_url(url);
-
-        // NB: The navigation's id tells the pending resource timing apart from a later navigation's.
-        navigation_id = generate_a_navigation_id();
-        iframe->set_pending_resource_timing_navigation_id(navigation_id);
-    }
-
-    // 4. Navigate element's content navigable to url using element's node document, with historyHandling set to historyHandling,
-    //    referrerPolicy set to referrerPolicy, documentResource set to srcdocString, and initialInsertion set to
-    //    initialInsertion.
-    DocumentResource document_resource = Empty {};
-    if (srcdoc_string.has_value())
-        document_resource = *srcdoc_string;
-
-    MUST(content_navigable()->navigate({
-        .url = move(url),
-        .source_document = document(),
-        .document_resource = document_resource,
-        .history_handling = history_handling,
-        .referrer_policy = referrer_policy,
-        .initial_insertion = initial_insertion,
-        .navigation_id = move(navigation_id),
-    }));
 }
 
 // https://html.spec.whatwg.org/multipage/document-sequences.html#destroy-a-child-navigable
@@ -446,7 +339,7 @@ void NavigableContainer::content_navigable_completely_finished_loading()
     // 4. If container is an iframe element, then queue an element task on the DOM manipulation task source given container to run the iframe load event steps given container.
     if (is<HTMLIFrameElement>(*this)) {
         queue_an_element_task(Task::Source::DOMManipulation, GC::create_function(heap(), GC::captures(*this), [](NavigableContainer& self) {
-            run_iframe_load_event_steps(static_cast<HTMLIFrameElement&>(self));
+            DOM::RustFFI::rust_html_iframe_element_run_load_event_steps(&self);
         }));
     }
     // 5. Otherwise, if container is non-null, then queue an element task on the DOM manipulation task source given container to fire an event named load at container.
@@ -591,7 +484,7 @@ ReplicatedContainerState NavigableContainer::replicated_container_state()
     state.element.suppresses_viewport_scrolling = suppresses_viewport_scrolling();
     state.element.is_in_document_tree = document().is_ancestor_of(*this);
     if (auto const* iframe = as_if<HTMLIFrameElement>(*this))
-        state.element.iframe_sandboxing_flag_set = iframe->iframe_sandboxing_flag_set();
+        state.element.iframe_sandboxing_flag_set = HTML::iframe_sandboxing_flag_set(*iframe);
     state.document.active_sandboxing_flag_set = document().active_sandboxing_flag_set();
     state.document.policy_container = document().policy_container()->serialize();
     state.document.permissions_policy = document().permissions_policy();
@@ -670,11 +563,6 @@ PermissionsPolicy::PermissionsPolicy NavigableContainer::create_a_permissions_po
     return PermissionsPolicy::create_a_permissions_policy_for_a_navigable(PermissionsPolicy::NavigableContainerPolicyInputs { node_document.permissions_policy(), node_document.origin(), container_policy }, origin);
 }
 
-void NavigableContainer::set_potentially_delays_the_load_event(bool value)
-{
-    DOM::RustFFI::rust_html_navigable_container_set_potentially_delays_the_load_event(this, value);
-}
-
 Optional<CSS::SizeWithAspectRatio> NavigableContainer::natural_size_of_shown_content_document() const
 {
     Layout::RustFFI::FfiNaturalSize natural_size {};
@@ -741,6 +629,55 @@ bool web_html_navigable_container_documents_are_same_origin_domain(Node* a, Node
 bool web_html_navigable_container_document_is_svg(Node* document)
 {
     return as<Document>(*document).content_type() == u"image/svg+xml"sv;
+}
+
+void web_html_navigable_container_report_state(Node* node)
+{
+    auto& container = as<HTML::NavigableContainer>(*node);
+    container.document().page().client().page_did_change_navigable_container_state(container.content_navigable()->id(), container.replicated_container_state());
+}
+
+bool web_html_navigable_container_has_a_node_navigable(Node* container)
+{
+    return container->navigable() != nullptr;
+}
+
+void web_html_navigable_container_perform_url_and_history_update_steps(Node* container, void const* raw_url)
+{
+    URL::URL url;
+    url.set_from_rust(*static_cast<URL::FFI::RustUrl const*>(raw_url));
+    // NB: A newly inserted element's content navigable was created in this process.
+    auto& content_navigable = as<HTML::LocalNavigable>(*as<HTML::NavigableContainer>(*container).content_navigable());
+    perform_url_and_history_update_steps(*content_navigable.active_document(), url, {}, HTML::HistoryHandlingBehavior::Replace, SameDocumentNavigationKind::URLAndHistoryUpdateOfCreation);
+}
+
+bool web_html_navigable_container_active_document_is_still_loading(Node* container)
+{
+    // NB: A newly inserted element's content navigable was created in this process.
+    auto active_document = as<HTML::LocalNavigable>(*as<HTML::NavigableContainer>(*container).content_navigable()).active_document();
+    return active_document && !active_document->is_completely_loaded();
+}
+
+void web_html_navigable_container_navigate(Node* node, IFrameOrFrameNavigation const* navigation)
+{
+    auto& container = as<HTML::NavigableContainer>(*node);
+    URL::URL url;
+    url.set_from_rust(*static_cast<URL::FFI::RustUrl const*>(navigation->url));
+    HTML::DocumentResource document_resource = Empty {};
+    if (navigation->srcdoc != 0)
+        document_resource = Utf16String::from_raw(navigation->srcdoc);
+    Optional<Utf16String> navigation_id;
+    if (navigation->navigation_id != 0)
+        navigation_id = Utf16String::from_raw(navigation->navigation_id);
+    MUST(container.content_navigable()->navigate({
+        .url = move(url),
+        .source_document = container.document(),
+        .document_resource = move(document_resource),
+        .history_handling = navigation->replaces_history ? HTML::NavigationHistoryBehavior::Replace : HTML::NavigationHistoryBehavior::Auto,
+        .referrer_policy = static_cast<ReferrerPolicy::ReferrerPolicy>(navigation->referrer_policy),
+        .initial_insertion = navigation->is_initial_insertion ? HTML::InitialInsertion::Yes : HTML::InitialInsertion::No,
+        .navigation_id = move(navigation_id),
+    }));
 }
 
 void web_html_navigable_container_create_new_child_navigable(Node* container)

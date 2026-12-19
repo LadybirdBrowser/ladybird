@@ -26,7 +26,7 @@ use super::link::code_points;
 use super::navigable_container::{
     self, can_load_document_with_type, content_navigable, content_navigable_completely_finished_loading,
     create_new_child_navigable, destroy_the_child_navigable, inclusive_ancestor_navigables_with_url,
-    navigate_content_navigable_with_replace, observe_document_activity,
+    navigate_content_navigable_with_replace, observe_document_activity, url_matches_about_blank,
 };
 use super::presentational_hints::{attribute, attribute_in_no_namespace, has_attribute};
 use super::script::DocumentLoadEventDelayer;
@@ -576,17 +576,6 @@ fn determine_the_resource_type(
     }
 
     resource_type
-}
-
-/// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#matches-about:blank
-fn url_matches_about_blank(url: &Url) -> bool {
-    // A URL matches about:blank if its scheme is "about", its path contains a single string "blank", its username and
-    // password are the empty string, and its host is null.
-    url.scheme() == "about"
-        && url.serialize_path() == "blank"
-        && url.username().is_empty()
-        && url.password().is_empty()
-        && url.serialized_host().is_none()
 }
 
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-object-element:xml-mime-type-2

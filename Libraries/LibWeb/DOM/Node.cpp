@@ -86,7 +86,6 @@
 #include <LibWeb/HTML/HTMLFieldSetElement.h>
 #include <LibWeb/HTML/HTMLFormElement.h>
 #include <LibWeb/HTML/HTMLHtmlElement.h>
-#include <LibWeb/HTML/HTMLIFrameElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/HTMLLegendElement.h>
@@ -3508,14 +3507,6 @@ public:
                 document.page().picture_in_picture_controller().enqueue_exit(document, nullptr);
             }
             return false;
-        }
-        case RustFFI::FullscreenStep::UnsetIframeFullscreenFlag:
-            if (auto* iframe_element = as_if<HTML::HTMLIFrameElement>(*node))
-                iframe_element->set_iframe_fullscreen_flag(false);
-            return false;
-        case RustFFI::FullscreenStep::IframeFullscreenFlagIsSet: {
-            auto* iframe_element = as_if<HTML::HTMLIFrameElement>(*node);
-            return iframe_element && iframe_element->iframe_fullscreen_flag();
         }
         case RustFFI::FullscreenStep::RequestRenderingUpdate: {
             auto& document = as<Document>(*node);

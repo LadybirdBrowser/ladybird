@@ -58,7 +58,6 @@
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/HTMLBRElement.h>
 #include <LibWeb/HTML/HTMLHtmlElement.h>
-#include <LibWeb/HTML/HTMLIFrameElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/HTMLParagraphElement.h>
 #include <LibWeb/HTML/History.h>
@@ -1886,9 +1885,8 @@ void LocalNavigable::adopt_navigation_started_in_ui_process(Utf16String navigati
     // 12. If container is an iframe element and will lazy load element steps given container returns true,
     //     then stop intersection-observing a lazy loading element container and set container's lazy load resumption steps to null.
     if (container && container->is_html_iframe_element()) {
-        auto& iframe_element = static_cast<HTMLIFrameElement&>(*container);
-        if (iframe_element.will_lazy_load_element())
-            iframe_element.stop_lazy_loading();
+        if (DOM::RustFFI::rust_html_iframe_element_will_lazy_load(container.ptr()))
+            DOM::RustFFI::rust_html_iframe_element_stop_lazy_loading(container.ptr());
     }
 
     // 17. If navigable's parent is non-null, then set navigable's is delaying load events to true.
@@ -2015,9 +2013,8 @@ void LocalNavigable::begin_navigation(PreparedNavigation navigation)
     // 12. If container is an iframe element and will lazy load element steps given container returns true,
     //     then stop intersection-observing a lazy loading element container and set container's lazy load resumption steps to null.
     if (container && container->is_html_iframe_element()) {
-        auto& iframe_element = static_cast<HTMLIFrameElement&>(*container);
-        if (iframe_element.will_lazy_load_element())
-            iframe_element.stop_lazy_loading();
+        if (DOM::RustFFI::rust_html_iframe_element_will_lazy_load(container.ptr()))
+            DOM::RustFFI::rust_html_iframe_element_stop_lazy_loading(container.ptr());
     }
 
     // FIXME: 13. If navigable's allowed to perform a navigation or history update returns blocked, then invoke
@@ -2577,8 +2574,8 @@ void LocalNavigable::navigate_to_a_javascript_url(NonnullRefPtr<Fetch::Infrastru
         //         document, so nothing has loaded yet.
         if (!superseded && initial_insertion == InitialInsertion::Yes && container && active_document()->is_initial_about_blank()) {
             // 1. If container is an iframe element, then run the iframe load event steps given container.
-            if (auto* iframe = as_if<HTMLIFrameElement>(*container)) {
-                run_iframe_load_event_steps(*iframe);
+            if (container->is_html_iframe_element()) {
+                DOM::RustFFI::rust_html_iframe_element_run_load_event_steps(container.ptr());
             }
             // 2. Otherwise, fire an event named load at container.
             else {

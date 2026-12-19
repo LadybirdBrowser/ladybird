@@ -159,7 +159,9 @@ bool HTMLElement::is_focusable() const
     if (is<HTMLDialogElement>(*this))
         return meets_focusable_area_rendering_requirements();
 
-    if (is<HTMLObjectElement>(*this))
+    // https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
+    // NB: A navigable container is a focusable area.
+    if (is<HTMLFrameElement>(*this) || is<HTMLIFrameElement>(*this) || is<HTMLObjectElement>(*this))
         return meets_focusable_area_rendering_requirements();
 
     // https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
