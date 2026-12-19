@@ -39,6 +39,7 @@ public:
     void update_chrome_style();
 
     void show_context_menu(QPoint, Optional<BookmarkItem const&>, Optional<String const&> target_folder_id, Optional<String const&> parent_folder_id);
+    void show_context_menu_for_items(QPoint, ReadonlySpan<String> item_ids, Function<void()> on_move, Function<void()> on_delete);
 
     bool is_dragging_bookmark() const { return !m_dragged_item_id.isEmpty(); }
 

@@ -283,6 +283,14 @@
                 border-radius: 2px;
             }
 
+            #move-dialog {
+                max-width: 400px;
+            }
+
+            #move-dialog .dialog-body {
+                gap: 8px;
+            }
+
             .visually-hidden {
                 position: absolute;
                 width: 1px;
@@ -347,6 +355,22 @@
             <div class="visually-hidden" id="selection-status" role="status"></div>
         </main>
 
+        <dialog id="move-dialog" closedby="any" aria-labelledby="move-dialog-title">
+            <form id="move-form" method="dialog">
+                <div class="dialog-header">
+                    <h3 id="move-dialog-title" class="dialog-title"></h3>
+                </div>
+                <div class="dialog-body">
+                    <label for="move-folder">Folder</label>
+                    <select id="move-folder"></select>
+                </div>
+                <div class="dialog-footer">
+                    <button type="button" id="move-cancel-button" class="secondary-button">Cancel</button>
+                    <button id="move-confirm-button" class="primary-button">Move</button>
+                </div>
+            </form>
+        </dialog>
+
         <script type="module">
             const FOLDER_SVG = `<svg class="folder-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M2 4.2c0-.6.4-1 1-1h3.3l1.4 1.5H13c.6 0 1 .4 1 1v6.6c0 .6-.4 1-1 1H3c-.6 0-1-.4-1-1z"/></svg>`;
             const GLOBE_SVG = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M2.5 8h11M8 2.5c1.6 1.6 2.3 3.5 2.3 5.5S9.6 11.9 8 13.5M8 2.5C6.4 4.1 5.7 6 5.7 8s.7 3.9 2.3 5.5"/></svg>`;
@@ -370,6 +394,9 @@
             const rowsContainer = document.getElementById("rows");
             const folderTitle = document.getElementById("folder-title");
             const selectionStatus = document.getElementById("selection-status");
+            const moveDialog = document.getElementById("move-dialog");
+            const moveDialogTitle = document.getElementById("move-dialog-title");
+            const moveFolderSelect = document.getElementById("move-folder");
 
             function createElement(tagName, properties = {}, children = []) {
                 const element = document.createElement(tagName);
@@ -388,9 +415,9 @@
                 return null;
             }
 
-            function currentItems() {
-                if (CURRENT_FOLDER_ID === null) return BOOKMARKS;
-                return findFolder(BOOKMARKS, CURRENT_FOLDER_ID)?.children || [];
+            function itemsIn(folderId) {
+                if (folderId === null) return BOOKMARKS;
+                return findFolder(BOOKMARKS, folderId)?.children || [];
             }
 
             function bookmarkCount(count) {
@@ -498,7 +525,59 @@
                 return [item];
             }
 
-            function showContextMenu(event, item, parentId, anchor) {
+            // A single item is deleted without a question, as it is from its own menu.
+            function deleteSelectedItems() {
+                const items = selectedItems();
+                if (items.length === 0) return;
+
+                if (items.length > 1) {
+                    let question = `Delete ${items.length} items?`;
+                    if (items.some(item => item.type === "folder"))
+                        question += " Deleting a folder also deletes everything in it.";
+                    if (!window.confirm(question)) return;
+                }
+                ladybird.sendMessage("deleteItems", { ids: items.map(item => item.id) });
+            }
+
+            function addFolderOptions(items, path = "") {
+                for (const item of items) {
+                    // A folder cannot go into itself or any of the folders in it.
+                    if (item.type !== "folder" || SELECTED_IDS.has(item.id)) continue;
+                    const folderPath = path + (item.title || "(no title)");
+                    const isCurrent = item.id === CURRENT_FOLDER_ID;
+                    moveFolderSelect.add(new Option(folderPath, item.id, isCurrent, isCurrent));
+                    addFolderOptions(item.children || [], `${folderPath} / `);
+                }
+            }
+
+            function askWhereToMoveSelectedItems() {
+                const count = SELECTED_IDS.size;
+                if (count === 0 || moveDialog.open) return;
+
+                moveDialogTitle.textContent = `Move ${count} items`;
+                moveFolderSelect.replaceChildren(new Option("Bookmarks bar", ""));
+                addFolderOptions(BOOKMARKS);
+                moveDialog.showModal();
+            }
+
+            // Search results can have both a folder and items in it. Those stay in the folder, wherever it goes.
+            function outermostSelectedItems(items) {
+                return items.flatMap(item =>
+                    SELECTED_IDS.has(item.id) ? [item] : outermostSelectedItems(item.children || [])
+                );
+            }
+
+            function moveSelectedItems(targetFolderId) {
+                // Items that are already in the folder keep their place in it.
+                const itemsInFolder = itemsIn(targetFolderId);
+                const ids = outermostSelectedItems(BOOKMARKS)
+                    .filter(item => !itemsInFolder.includes(item))
+                    .map(item => item.id);
+                if (ids.length > 0)
+                    ladybird.sendMessage("moveItems", { ids, index: itemsInFolder.length, targetFolderId });
+            }
+
+            function showContextMenu(event, items, parentId, anchor) {
                 event.preventDefault();
                 event.stopPropagation();
 
@@ -510,6 +589,16 @@
                     clientY = Math.round(rect.bottom + 4);
                 }
 
+                if (items.length > 1) {
+                    ladybird.sendMessage("showContextMenu", {
+                        clientX,
+                        clientY,
+                        ids: items.map(item => item.id),
+                    });
+                    return;
+                }
+
+                const item = items[0];
                 ladybird.sendMessage("showContextMenu", {
                     clientX,
                     clientY,
@@ -656,7 +745,7 @@
                     openFolder(id);
                 });
                 setUpFolderLinkDragAndDrop(link, folder, parentId, index, depth);
-                if (folder) link.addEventListener("contextmenu", event => showContextMenu(event, folder, parentId));
+                if (folder) link.addEventListener("contextmenu", event => showContextMenu(event, [folder], parentId));
                 foldersNav.append(link);
 
                 children.forEach((child, childIndex) => {
@@ -698,7 +787,9 @@
 
                 const moreButton = createElement("button", { className: "more-button", innerHTML: MORE_SVG });
                 moreButton.setAttribute("aria-label", `More actions for ${item.title || item.url || "folder"}`);
-                moreButton.addEventListener("click", event => showContextMenu(event, item, parentId, moreButton));
+                moreButton.addEventListener("click", event =>
+                    showContextMenu(event, itemsToActOn(item), parentId, moreButton)
+                );
                 row.append(moreButton);
 
                 // The title's link covers the row, so this decides first whether a click selects the row or follows the link.
@@ -712,7 +803,7 @@
                     },
                     { capture: true }
                 );
-                row.addEventListener("contextmenu", event => showContextMenu(event, item, parentId));
+                row.addEventListener("contextmenu", event => showContextMenu(event, itemsToActOn(item), parentId));
                 setUpRowDragAndDrop(row, item, index);
                 rowsContainer.append(row);
             }
@@ -726,7 +817,7 @@
 
                 LISTED_ITEMS = SEARCH_QUERY
                     ? matchingItems(BOOKMARKS, SEARCH_QUERY)
-                    : currentItems().map(item => ({ item, parentId: CURRENT_FOLDER_ID }));
+                    : itemsIn(CURRENT_FOLDER_ID).map(item => ({ item, parentId: CURRENT_FOLDER_ID }));
                 if (SEARCH_QUERY) folderTitle.textContent = "Search results";
                 else folderTitle.textContent = folder ? folder.title || "(no title)" : "Bookmarks bar";
 
@@ -748,7 +839,7 @@
             const renderTree = render;
 
             setUpDropTarget(rowsContainer, () =>
-                SEARCH_QUERY ? null : { folderId: CURRENT_FOLDER_ID, index: currentItems().length }
+                SEARCH_QUERY ? null : { folderId: CURRENT_FOLDER_ID, index: itemsIn(CURRENT_FOLDER_ID).length }
             );
 
             document.querySelector("main").addEventListener("contextmenu", event => {
@@ -767,7 +858,7 @@
             });
 
             document.addEventListener("keydown", event => {
-                if (event.target === searchInput) return;
+                if (event.target === searchInput || moveDialog.open) return;
 
                 if (
                     event.key.toLowerCase() === "a" &&
@@ -777,10 +868,17 @@
                 ) {
                     event.preventDefault();
                     selectAll();
+                } else if (event.key === "Delete" || (event.key === "Backspace" && event.metaKey)) {
+                    deleteSelectedItems();
                 } else if (event.key === "Escape") {
                     clearSelection();
                 }
             });
+
+            document.getElementById("move-form").addEventListener("submit", () => {
+                moveSelectedItems(moveFolderSelect.value || null);
+            });
+            document.getElementById("move-cancel-button").addEventListener("click", () => moveDialog.close());
 
             document.getElementById("new-folder-button").addEventListener("click", () => {
                 ladybird.sendMessage("newFolder", { targetFolderId: CURRENT_FOLDER_ID });
@@ -794,6 +892,10 @@
                 if (event.detail.name === "loadBookmarks") {
                     BOOKMARKS = event.detail.data;
                     render();
+                } else if (event.detail.name === "moveSelectedItems") {
+                    askWhereToMoveSelectedItems();
+                } else if (event.detail.name === "deleteSelectedItems") {
+                    deleteSelectedItems();
                 }
             });
 
