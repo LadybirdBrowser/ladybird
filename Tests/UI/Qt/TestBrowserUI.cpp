@@ -2964,3 +2964,17 @@ TEST_CASE(changing_the_active_tab_dismisses_the_file_and_bookmarks_menus)
         menu->close();
     }
 }
+
+TEST_CASE(moving_a_background_tab_to_another_window_dismisses_its_menu)
+{
+    auto& destination = new_window_with_blank_tabs(1);
+    auto cleanup_destination = delete_after_test(destination);
+    auto& source = new_window_with_blank_tabs(2);
+    auto cleanup_source = delete_after_test(source);
+    auto* menu = source.tab_at(1)->context_menu();
+    menu->popup({});
+    VERIFY(menu->isVisible());
+
+    source.move_tab_to_window(1, destination, 1, Web::HTML::ActivateTab::No);
+    EXPECT(!menu->isVisible());
+}

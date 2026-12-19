@@ -3907,6 +3907,7 @@ void TabWidget::did_get_view_of(Tab& tab)
 //     host of another window or goes away. The page area would be empty otherwise until another tab is shown in it.
 void TabWidget::forget_view_of(Tab& tab)
 {
+    dismiss_context_menu(*tab.context_menu());
     if (tab.is_loaded())
         tab.view().removeEventFilter(this);
     disconnect(&tab, &Tab::loaded, this, nullptr);
