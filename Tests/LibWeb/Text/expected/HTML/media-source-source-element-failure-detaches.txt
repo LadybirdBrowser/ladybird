@@ -1,0 +1,3 @@
+media server lost: MediaSource readyState closed, networkState 3
+media server lost: appendBuffer() threw InvalidStateError
+media server lost: setLiveSeekableRange() threw InvalidStateError

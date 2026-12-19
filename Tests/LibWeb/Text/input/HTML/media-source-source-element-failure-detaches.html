@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A MediaSource attached through a <source> element that fails before metadata makes the resource selection
+    // algorithm move on from that candidate. The MediaSource must be detached then, so that neither it nor its
+    // SourceBuffers can reach a playback manager the element no longer has.
+    async function failSourceCandidate(name, fail) {
+        const video = document.createElement("video");
+        const mediaSource = new MediaSource();
+        const source = document.createElement("source");
+        source.src = URL.createObjectURL(mediaSource);
+        video.appendChild(source);
+        await new Promise(resolve => mediaSource.addEventListener("sourceopen", resolve, { once: true }));
+        const sourceBuffer = mediaSource.addSourceBuffer('video/webm; codecs="vp9"');
+
+        const sourceError = new Promise(resolve => source.addEventListener("error", resolve, { once: true }));
+        fail(mediaSource);
+        await sourceError;
+        // Let the tasks that the error event shares its turn with run before reading the MediaSource's state.
+        await new Promise(resolve => setTimeout(resolve, 0));
+        println(`${name}: MediaSource readyState ${mediaSource.readyState}, networkState ${video.networkState}`);
+
+        try {
+            sourceBuffer.appendBuffer(new Uint8Array(1));
+            println(`${name}: appendBuffer() did not throw`);
+        } catch (e) {
+            println(`${name}: appendBuffer() threw ${e.name}`);
+        }
+        try {
+            mediaSource.setLiveSeekableRange(0, 1);
+            println(`${name}: setLiveSeekableRange() did not throw`);
+        } catch (e) {
+            println(`${name}: setLiveSeekableRange() threw ${e.name}`);
+        }
+    }
+
+    asyncTest(async done => {
+        await failSourceCandidate("media server lost", () => internals.disconnectMediaServer());
+        done();
+    });
+</script>
