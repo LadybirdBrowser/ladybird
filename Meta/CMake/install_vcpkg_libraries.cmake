@@ -94,4 +94,26 @@ function(ladybird_install_vcpkg_libraries dependency_set)
     endforeach()
   "
             COMPONENT ${ARG_COMPONENT})
+
+    # A stripping install only strips the binaries of targets. The symbols of these libraries are in the symbol files.
+    if (LINUX)
+        set(library_install_dir "\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${ARG_DESTINATION}")
+        if (IS_ABSOLUTE "${ARG_DESTINATION}")
+            set(library_install_dir "\$ENV{DESTDIR}${ARG_DESTINATION}")
+        endif()
+        install(CODE "
+    if (CMAKE_INSTALL_DO_STRIP)
+      set(library_install_dir \"${library_install_dir}\")
+      file(GLOB libraries LIST_DIRECTORIES false \"${vcpkg_library_dir}/*.so\" \"${vcpkg_library_dir}/*.so.*\")
+      foreach (library IN LISTS libraries)
+        cmake_path(GET library FILENAME library_name)
+        set(installed_library \"\${library_install_dir}/\${library_name}\")
+        if (NOT IS_SYMLINK \"\${library}\" AND EXISTS \"\${installed_library}\" AND NOT IS_SYMLINK \"\${installed_library}\")
+          execute_process(COMMAND \"${CMAKE_STRIP}\" \"\${installed_library}\" COMMAND_ERROR_IS_FATAL ANY)
+        endif()
+      endforeach()
+    endif()
+  "
+                COMPONENT ${ARG_COMPONENT})
+    endif()
 endfunction()
