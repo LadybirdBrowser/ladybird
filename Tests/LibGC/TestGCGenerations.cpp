@@ -100,6 +100,33 @@ TEST_CASE(a_minor_collection_only_frees_young_cells_and_promotes_survivors)
     EXPECT_EQ(GenerationCell::s_finalized, 4u);
 }
 
+TEST_CASE(a_minor_collection_traces_many_old_cells_and_counts_each_only_once)
+{
+    GC::Heap heap([](auto&) { }, GC::Heap::BecomeThreadDefault::No);
+    heap.set_moves_everything_for_testing(false);
+    heap.set_incremental_sweep_enabled(false);
+    heap.enable_stats();
+    GenerationCell::s_finalized = 0;
+
+    // More than the marker processes before enlisting helpers. Each old cell spans several cards.
+    constexpr size_t count = 5000;
+    auto head = GC::make_root(heap.allocate<GenerationCell>());
+    auto* tail = head.ptr();
+    for (size_t i = 1; i < count; ++i) {
+        tail->first = heap.allocate<GenerationCell>();
+        tail = tail->first.ptr();
+    }
+    heap.collect_garbage_without_scanning_the_stack();
+
+    for (auto* cell = head.ptr(); cell; cell = cell->first.ptr())
+        cell->last = heap.allocate<GenerationCell>();
+    heap.collect_garbage_without_scanning_the_stack(CollectYoungGarbage);
+    EXPECT_EQ(GenerationCell::s_finalized, 0u);
+    AK::JsonObject stats;
+    heap.add_stats(stats);
+    EXPECT_EQ(stats.get_u64("gc.live_cell_bytes"sv), 2 * count * sizeof(GenerationCell));
+}
+
 TEST_CASE(a_store_into_an_old_cell_keeps_only_the_last_value_alive)
 {
     GC::Heap heap([](auto&) { }, GC::Heap::BecomeThreadDefault::No);

@@ -24,7 +24,7 @@ use std::sync::{Barrier, Condvar, Mutex, MutexGuard, PoisonError};
 
 use crossbeam_deque::{Injector, Steal, Stealer, Worker};
 
-use crate::allocator::Allocator;
+use crate::allocator::{Allocator, RememberedCells};
 use crate::bitmap;
 use crate::block::{BLOCK_SIZE, BlockDescriptor, descriptor_table, heap_of_descriptor};
 use crate::evacuation::{EvacuationSet, PinReason, RecordedSlot, RecordedSlots, SlotKind};
@@ -109,6 +109,10 @@ struct Job<'a> {
     heaps: &'a [*const c_void],
     markers: Vec<Marker>,
     stealers: Vec<Stealer<u32>>,
+    /// Dirty old cells are already marked. Dividing their bitmaps among the markers avoids pushing
+    /// millions of them to the owner's deque and making the other markers contend to steal them back.
+    remembered: Vec<RememberedCells>,
+    next_remembered: AtomicUsize,
     /// The cells that only the thread that collects may visit the edges of.
     owner_queue: Injector<u32>,
     /// The markers that found no work, see Marker::run_round().
@@ -529,6 +533,21 @@ impl Marker {
         unsafe { visit_edges(cell, self.visitor.get()) };
     }
 
+    fn visit_remembered_cells(&self) {
+        let job = self.job();
+        const BATCH_SIZE: usize = 16;
+        while job.next_remembered.load(Ordering::Relaxed) < job.remembered.len() {
+            let start = job.next_remembered.fetch_add(BATCH_SIZE, Ordering::Relaxed);
+            if start >= job.remembered.len() {
+                break;
+            }
+            let end = (start + BATCH_SIZE).min(job.remembered.len());
+            for cells in &job.remembered[start..end] {
+                cells.visit(|address| self.visit_edges_of(job.compress(address)));
+            }
+        }
+    }
+
     /// Visits the edges of at most `limit` cells, on this thread alone, and returns whether no cell was left.
     fn drain_alone(&self, mut limit: usize) -> bool {
         while limit != 0 {
@@ -696,6 +715,7 @@ fn mark_in_parallel(job: &Job<'static>, index: usize) {
     if index != 0 {
         marker.create_visitor();
     }
+    marker.visit_remembered_cells();
     loop {
         marker.run_round();
         job.round_done.wait();
@@ -897,12 +917,31 @@ pub unsafe extern "C" fn rust_gc_marker_mark(request: *mut MarkRequest) {
 fn mark(request: &mut MarkRequest, heaps: &[*const c_void], roots: &[*const c_void]) {
     let pool = if request.parallel { Pool::the() } else { None };
     let marker_count = pool.map_or(0, Pool::helper_count) + 1;
+    // NB: Save the remembered cells before setting a single mark bit. The marks still distinguish old cells
+    //     from young cells in the same block. Neither the roots nor the values on dirty cards may change that yet.
+    // SAFETY: The caller passes the allocators of the stopped heap, which outlive marking.
+    let allocators =
+        unsafe { ak::slice_from_raw_parts(request.remembered_allocators, request.remembered_allocator_count) };
+    let mut remembered = Vec::new();
+    let mut remembered_count = 0;
+    request.remembered_cell_bytes = 0;
+    for &allocator in allocators {
+        // SAFETY: As above. Nothing changes the allocators during marking.
+        let allocator = unsafe { &*allocator };
+        request.remembered_cell_bytes += allocator.remember_cells::<false>(|cells| {
+            remembered_count += cells.cell_count();
+            remembered.push(cells);
+        });
+    }
+
     let mut job = Job {
         layout: request.layout,
         descriptors: descriptor_table(),
         heaps,
         markers: Vec::with_capacity(marker_count),
         stealers: Vec::with_capacity(marker_count),
+        remembered,
+        next_remembered: AtomicUsize::new(0),
         owner_queue: Injector::new(),
         idle_markers: AtomicUsize::new(0),
         parking: Mutex::new(()),
@@ -942,18 +981,6 @@ fn mark(request: &mut MarkRequest, heaps: &[*const c_void], roots: &[*const c_vo
     let job = unsafe { &*job_pointer };
     let owner = &job.markers[0];
     owner.create_visitor();
-    // NB: Queue every remembered old cell before setting a single mark bit. The marks still distinguish old cells
-    //     from young cells in the same block. Neither the roots nor the values on dirty cards may change that yet.
-    // SAFETY: The caller passes the allocators of the stopped heap, which outlive marking.
-    let allocators =
-        unsafe { ak::slice_from_raw_parts(request.remembered_allocators, request.remembered_allocator_count) };
-    request.remembered_cell_bytes = 0;
-    for &allocator in allocators {
-        // SAFETY: As above. Nothing changes the allocators during marking.
-        let allocator = unsafe { &*allocator };
-        request.remembered_cell_bytes +=
-            allocator.remember_cells::<false>(|address| owner.queue.push(job.compress(address)));
-    }
     for &allocator in allocators {
         // SAFETY: As above.
         unsafe { &*allocator }.remember_values(|values| owner.visit_remembered_values(values));
@@ -964,7 +991,11 @@ fn mark(request: &mut MarkRequest, heaps: &[*const c_void], roots: &[*const c_vo
 
     // NB: Collections that mark few cells are done before helpers could have started.
     let mut threads_used = 1;
-    let mut done_alone = owner.drain_alone(CELLS_TO_MARK_BEFORE_HELPERS);
+    let mut done_alone = false;
+    if remembered_count < CELLS_TO_MARK_BEFORE_HELPERS {
+        owner.visit_remembered_cells();
+        done_alone = owner.drain_alone(CELLS_TO_MARK_BEFORE_HELPERS - remembered_count);
+    }
     let helpers: Option<PoolGuard> = if done_alone {
         None
     } else {
@@ -983,6 +1014,7 @@ fn mark(request: &mut MarkRequest, heaps: &[*const c_void], roots: &[*const c_vo
         }
         None => {
             // NB: Another heap may be using the helpers, so this one marks alone.
+            owner.visit_remembered_cells();
             loop {
                 if !done_alone {
                     owner.drain_alone(usize::MAX);
@@ -1017,12 +1049,14 @@ fn mark(request: &mut MarkRequest, heaps: &[*const c_void], roots: &[*const c_vo
         for &allocator in allocators {
             // SAFETY: As above. All helpers have stopped.
             let allocator = unsafe { &*allocator };
-            allocator.remember_cells::<true>(|address| {
-                owner.visit_edges_of(job.compress(address));
-                if let Some(target) = owner.queue.pop() {
-                    // SAFETY: Both cells are still allocated, as sweeping has not started yet.
-                    unsafe { report(address as *const c_void, job.decompress(target) as *const c_void) };
-                }
+            allocator.remember_cells::<true>(|cells| {
+                cells.visit(|address| {
+                    owner.visit_edges_of(job.compress(address));
+                    if let Some(target) = owner.queue.pop() {
+                        // SAFETY: Both cells are still allocated, as sweeping has not started yet.
+                        unsafe { report(address as *const c_void, job.decompress(target) as *const c_void) };
+                    }
+                });
             });
         }
     }
