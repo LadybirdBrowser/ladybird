@@ -231,7 +231,8 @@ pub(super) fn key_of(
 
 struct Candidate {
     key: SharingKey,
-    /// The element whose record we can share. Check its class prefix, custom states and
+    names_shadow_tree: bool,
+    /// The element that holds the candidate's records. Check its class prefix, custom states and
     /// parts when the key agrees.
     identity: StyleNodeID,
     revalidation: Revalidation,
@@ -296,7 +297,6 @@ impl SharingCache {
     pub(super) fn find<M: Iterator<Item = (u32, u32)> + Clone>(
         &mut self,
         state: &RetainedState,
-        records: &Records<'_>,
         node: StyleNodeID,
         key: &SharingKey,
         facts: &ElementFacts,
@@ -330,18 +330,7 @@ impl SharingCache {
             // came from. A shared record, including one of a pseudo-element, would keep it.
             // Two hosts have different shadow trees even in the same scope.
             // A declaration naming one of them must stay with that tree.
-            if (key.host_group.is_some() || facts.tree_scope() != held.tree_scope())
-                && (records
-                    .get(candidate.identity)
-                    .expect("a candidate has a record")
-                    .rare()
-                    .declaration_scopes
-                    .name_shadow_tree()
-                    || records
-                        .pseudo_element_records(candidate.identity)
-                        .iter()
-                        .any(|(_, record)| record.rare().declaration_scopes.name_shadow_tree()))
-            {
+            if candidate.names_shadow_tree && (key.host_group.is_some() || facts.tree_scope() != held.tree_scope()) {
                 continue;
             }
             if held.lists_identity() != facts.lists_identity()
@@ -363,9 +352,21 @@ impl SharingCache {
         None
     }
 
-    pub(super) fn insert(&mut self, key: SharingKey, identity: StyleNodeID, revalidation: Revalidation) {
+    pub(super) fn insert(
+        &mut self,
+        records: &Records<'_>,
+        key: SharingKey,
+        identity: StyleNodeID,
+        revalidation: Revalidation,
+    ) {
+        let record = records.get(identity).expect("a candidate has a record");
         let mut candidate = Candidate {
             key,
+            names_shadow_tree: record.rare().declaration_scopes.name_shadow_tree()
+                || records
+                    .pseudo_element_records(identity)
+                    .iter()
+                    .any(|(_, record)| record.rare().declaration_scopes.name_shadow_tree()),
             identity,
             revalidation,
         };

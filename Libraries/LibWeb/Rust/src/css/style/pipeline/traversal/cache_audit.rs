@@ -381,7 +381,9 @@ pub(super) mod tests {
             )
             .expect("the item can share");
             scratch.sharing = Default::default();
-            scratch.sharing.insert(key, nodes[0], Default::default());
+            scratch
+                .sharing
+                .insert(context.records, key, nodes[0], Default::default());
         });
         assert_eq!(audit.checked[Reuse::SharedStyle as usize], 1);
         // The item also took the root's ::before and its content.
