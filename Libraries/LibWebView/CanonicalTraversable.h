@@ -249,6 +249,8 @@ private:
     RefPtr<WebContentPage> changing_job_endpoint(CanonicalNavigable const&, CanonicalDocumentState const& target_document_state) const;
     NonnullRefPtr<WebContentPage> changing_job_endpoint(ChangingNavigable const&) const;
     void enqueue_history_operation(NonnullOwnPtr<HistoryOperation>);
+    void watch_history_steps_ahead_of_close(HistoryOperation& close);
+    bool finish_a_running_history_operation();
     HistoryOperation* register_history_operation(NonnullOwnPtr<HistoryOperation>);
     void run_history_operation_at_queue_position(HistoryOperation*, NonnullRefPtr<Core::Promise<Empty>>);
     void run_history_operation(HistoryOperation&);

@@ -7,8 +7,10 @@
 #pragma once
 
 #include <AK/Function.h>
+#include <AK/NonnullRefPtr.h>
 #include <AK/RefCounted.h>
 #include <AK/Time.h>
+#include <AK/Vector.h>
 #include <AK/Weakable.h>
 #include <LibWebView/Forward.h>
 
@@ -27,9 +29,9 @@ public:
 
     // Calls the callback once, from a task of its own, if the process of the page stops responding while the watch lives.
     static NonnullRefPtr<ResponsivenessWatch> create(WebContentPage&, Function<void()> on_unresponsive);
-    // As create(), but watches the process of whichever page the function gives at each check, if any, for something
+    // As create(), but watches the processes of whichever pages the function gives at each check, if any, for something
     // that may move to another process meanwhile.
-    static NonnullRefPtr<ResponsivenessWatch> create_following(Function<RefPtr<WebContentPage>()> page_to_watch, Function<void()> on_unresponsive);
+    static NonnullRefPtr<ResponsivenessWatch> create_following(Function<Vector<NonnullRefPtr<WebContentPage>>()> pages_to_watch, Function<void()> on_unresponsive);
     ~ResponsivenessWatch();
 
     // The process of the page answered the check with the token.
@@ -38,10 +40,10 @@ public:
     static WEBVIEW_API void check();
 
 private:
-    ResponsivenessWatch(RefPtr<WebContentPage>, Function<RefPtr<WebContentPage>()> page_to_watch, Function<void()> on_unresponsive);
+    ResponsivenessWatch(Vector<NonnullRefPtr<WebContentPage>>, Function<Vector<NonnullRefPtr<WebContentPage>>()> pages_to_watch, Function<void()> on_unresponsive);
 
-    RefPtr<WebContentPage> m_page;
-    Function<RefPtr<WebContentPage>()> m_page_to_watch;
+    Vector<NonnullRefPtr<WebContentPage>> m_pages;
+    Function<Vector<NonnullRefPtr<WebContentPage>>()> m_pages_to_watch;
     Function<void()> m_on_unresponsive;
 };
 

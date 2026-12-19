@@ -56,18 +56,18 @@ static RefPtr<Core::Timer>& timer()
 
 NonnullRefPtr<ResponsivenessWatch> ResponsivenessWatch::create(WebContentPage& page, Function<void()> on_unresponsive)
 {
-    return adopt_ref(*new ResponsivenessWatch(page, {}, move(on_unresponsive)));
+    return adopt_ref(*new ResponsivenessWatch({ page }, {}, move(on_unresponsive)));
 }
 
-NonnullRefPtr<ResponsivenessWatch> ResponsivenessWatch::create_following(Function<RefPtr<WebContentPage>()> page_to_watch, Function<void()> on_unresponsive)
+NonnullRefPtr<ResponsivenessWatch> ResponsivenessWatch::create_following(Function<Vector<NonnullRefPtr<WebContentPage>>()> pages_to_watch, Function<void()> on_unresponsive)
 {
-    auto page = page_to_watch();
-    return adopt_ref(*new ResponsivenessWatch(move(page), move(page_to_watch), move(on_unresponsive)));
+    auto pages = pages_to_watch();
+    return adopt_ref(*new ResponsivenessWatch(move(pages), move(pages_to_watch), move(on_unresponsive)));
 }
 
-ResponsivenessWatch::ResponsivenessWatch(RefPtr<WebContentPage> page, Function<RefPtr<WebContentPage>()> page_to_watch, Function<void()> on_unresponsive)
-    : m_page(move(page))
-    , m_page_to_watch(move(page_to_watch))
+ResponsivenessWatch::ResponsivenessWatch(Vector<NonnullRefPtr<WebContentPage>> pages, Function<Vector<NonnullRefPtr<WebContentPage>>()> pages_to_watch, Function<void()> on_unresponsive)
+    : m_pages(move(pages))
+    , m_pages_to_watch(move(pages_to_watch))
     , m_on_unresponsive(move(on_unresponsive))
 {
     watches().append(this);
@@ -96,21 +96,26 @@ void ResponsivenessWatch::check()
         check.missed = true;
 
     for (auto* watch : watches()) {
-        if (watch->m_page_to_watch)
-            watch->m_page = watch->m_page_to_watch();
-        if (!watch->m_page || !watch->m_page->is_open() || !watch->m_on_unresponsive)
+        if (watch->m_pages_to_watch)
+            watch->m_pages = watch->m_pages_to_watch();
+        if (!watch->m_on_unresponsive)
             continue;
 
-        // NB: One check for each process tells for all its pages.
-        auto& page = *watch->m_page;
-        auto* check = unanswered_check_for(page.client());
-        if (!check) {
+        bool missed = false;
+        for (auto const& page : watch->m_pages) {
+            if (!page->is_open())
+                continue;
+
+            // NB: One check for each process tells for all its pages.
+            if (auto* check = unanswered_check_for(page->client())) {
+                missed |= check->missed;
+                continue;
+            }
             auto token = Extension::allocate_event_token();
             unanswered_checks().append({ page, token });
-            page.async_check_responsiveness(token);
-            continue;
+            page->async_check_responsiveness(token);
         }
-        if (!check->missed)
+        if (!missed)
             continue;
         Core::deferred_invoke([watch = watch->make_weak_ptr()] {
             if (!watch || !watch->m_on_unresponsive)

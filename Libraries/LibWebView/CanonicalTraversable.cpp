@@ -46,6 +46,7 @@ struct HistoryOperation : public Weakable<HistoryOperation> {
     struct NavigableDestruction { };
 
     struct TraversableClose {
+        bool steps_started { false };
         Optional<Web::PageId> unloading_page;
         RefPtr<ResponsivenessWatch> responsiveness_watch;
     };
@@ -2274,6 +2275,8 @@ void CanonicalTraversable::enqueue_history_operation(NonnullOwnPtr<HistoryOperat
         m_history_traversal_queue.append_session_history_traversal_steps([this, operation = registered->make_weak_ptr()](NonnullRefPtr<Core::Promise<Empty>> promise) {
             run_history_operation_at_queue_position(operation.ptr(), move(promise));
         });
+        if (registered->is_close())
+            watch_history_steps_ahead_of_close(*registered);
         return;
     }
 
@@ -2287,6 +2290,28 @@ void CanonicalTraversable::enqueue_history_operation(NonnullOwnPtr<HistoryOperat
     }
 
     m_history_traversal_queue.append_session_history_traversal_steps(move(steps));
+}
+
+// Finishes the history steps ahead of a close once a page that owes a reply stops responding.
+void CanonicalTraversable::watch_history_steps_ahead_of_close(HistoryOperation& close)
+{
+    auto pages_owing_a_reply = [this] {
+        Vector<NonnullRefPtr<WebContentPage>> pages;
+        for_each_hosting_page([&](WebContentPage& page) {
+            if (page.owes_reply())
+                pages.append(page);
+        });
+        return pages;
+    };
+    close.close().responsiveness_watch = ResponsivenessWatch::create_following(move(pages_owing_a_reply), [this, close = close.make_weak_ptr()] {
+        // Finishing an operation starts the next queued steps, which can be those of the close.
+        while (close && !close->close().steps_started) {
+            if (!finish_a_running_history_operation()) {
+                watch_history_steps_ahead_of_close(*close);
+                return;
+            }
+        }
+    });
 }
 
 void CanonicalTraversable::revoke_history_operation(WebContentPage& source_page, Web::HTML::CrossProcessId operation_id)
@@ -2672,6 +2697,8 @@ void CanonicalTraversable::run_history_operation(HistoryOperation& operation)
             // https://html.spec.whatwg.org/multipage/document-sequences.html#definitely-close-a-top-level-traversable
             // 3.1. Let afterAllUnloads be an algorithm step which destroys traversable.
             // 3.2. Unload a document and its descendants given traversable's active document, null, and afterAllUnloads.
+            operation.close().steps_started = true;
+            operation.close().responsiveness_watch = nullptr;
             unload_a_document_and_its_descendants(*this, display_page(), UnloadReason::TraversableClose, [this, operation_id = operation.operation_id] {
                 auto* operation = find_history_operation(operation_id);
                 if (!operation)
@@ -2976,12 +3003,16 @@ void CanonicalTraversable::abandon_history_operations()
     m_history_operations.remove_all_matching([](auto const&, auto const& operation) {
         return operation->is_close() && !operation->queue_promise;
     });
-    for (;;) {
-        auto running = find_value(m_history_operations, [](auto const& entry) { return entry.value->queue_promise != nullptr; });
-        if (!running.has_value())
-            break;
-        finish_history_operation(running->key);
-    }
+    while (finish_a_running_history_operation()) { }
+}
+
+bool CanonicalTraversable::finish_a_running_history_operation()
+{
+    auto running = find_value(m_history_operations, [](auto const& entry) { return entry.value->queue_promise != nullptr; });
+    if (!running.has_value())
+        return false;
+    finish_history_operation(running->key);
+    return true;
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#checking-if-unloading-is-canceled
