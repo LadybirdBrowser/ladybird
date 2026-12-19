@@ -256,10 +256,9 @@ impl GridFormattingContext<'_> {
         // NB: An auto-placed item may land in any of the rows it could start in, so for track sizing it shares a
         //     baseline with the items placed in each of them and with every other auto-placed item that could start
         //     there too.
-        // NB: Items that baseline-align in their columns share their baselines the same way. Only align-self records
-        //     a last baseline, so none of them aligns by one.
-        // FIXME: Share the baselines of the items whose block flow runs against the Column axis among themselves, as
-        //        placing them does, and the baselines that depend on the size of each kind of contribution, rather
+        // NB: Items that baseline-align in their columns share their baselines the same way.
+        // FIXME: Share the baselines of the items in the other baseline-sharing group of each column among themselves,
+        //        as placing them does, and the baselines that depend on the size of each kind of contribution, rather
         //        than not shimming those items.
         let baselines = if axis.is_column() {
             self.column_baselines_for_track_sizing()
@@ -268,7 +267,8 @@ impl GridFormattingContext<'_> {
                 .map(|(baseline, &item)| {
                     baseline
                         .filter(|baseline| {
-                            baseline.min_content == baseline.max_content && self.item_column_baseline_group(item) == 0
+                            baseline.min_content == baseline.max_content
+                                && self.item_column_baseline_group_index(item).is_multiple_of(2)
                         })
                         .map(|baseline| baseline.max_content)
                 })
