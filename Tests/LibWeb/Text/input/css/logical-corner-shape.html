@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    #target {
+        corner-start-start-shape: scoop;
+        corner-start-end-shape: bevel;
+        corner-end-start-shape: squircle;
+        corner-end-end-shape: superellipse(calc(2 + 1));
+    }
+</style>
+<div id="target"></div>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        const style = getComputedStyle(target);
+        for (const direction of ["ltr", "rtl"]) {
+            target.dir = direction;
+            for (const corner of ["top-left", "top-right", "bottom-left", "bottom-right"]) {
+                const property = `corner-${corner}-shape`;
+                println(`${direction} ${property}: ${style.getPropertyValue(property)}`);
+            }
+        }
+    });
+</script>
