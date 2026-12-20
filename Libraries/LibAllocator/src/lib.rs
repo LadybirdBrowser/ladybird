@@ -25,3 +25,8 @@ mod element;
 pub use allocator_derive::{Element, ObjectField};
 #[cfg(feature = "derive")]
 pub use element::{Element, NativeObject, ObjectField, Storage};
+
+#[cfg(feature = "collections")]
+mod collections;
+#[cfg(feature = "collections")]
+pub use collections::{BoxedSlice, IntoIter, Vector};

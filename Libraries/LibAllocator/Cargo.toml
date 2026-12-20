@@ -5,11 +5,13 @@ edition = "2024"
 publish = false
 
 [features]
-default = ["std"]
+default = ["collections"]
+collections = ["std", "derive", "dep:allocator-api2"]
 std = []
 derive = ["dep:allocator_derive"]
 
 [dependencies]
+allocator-api2 = { version = "0.2.21", optional = true }
 allocator_derive = { path = "Derive", optional = true }
 
 [lints]

@@ -1,0 +1,86 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#![cfg(feature = "collections")]
+
+use liballocator::{BoxedSlice, Element, Storage, Vector};
+use std::cell::Cell;
+
+#[test]
+fn classification_follows_the_contents_and_the_handle_separately() {
+    assert_eq!(<Vector<u8>>::STORAGE, Storage::Pointers);
+    assert_eq!(<BoxedSlice<usize>>::STORAGE, Storage::Pointers);
+    assert_eq!(size_of::<Vector<u8>>(), size_of::<Vec<u8>>());
+    assert_eq!(size_of::<BoxedSlice<u8>>(), size_of::<Box<[u8]>>());
+}
+
+#[test]
+fn failed_reserve_leaves_the_allocation_untouched() {
+    let mut values = Vector::from([1u32, 2, 3]);
+    let saved = values.as_ptr();
+    assert!(values.try_reserve(usize::MAX).is_err());
+    assert!(values.try_reserve_exact(usize::MAX / 2).is_err());
+    assert_eq!(values.as_ptr(), saved);
+    assert_eq!(&*values, &[1, 2, 3]);
+}
+
+#[test]
+fn consuming_iterators_drop_each_element_once() {
+    #[derive(Element)]
+    struct Item<'a>(&'a Cell<usize>);
+
+    impl Drop for Item<'_> {
+        fn drop(&mut self) {
+            self.0.set(self.0.get() + 1);
+        }
+    }
+
+    let drops = Cell::new(0);
+    let mut values = Vector::new();
+    for _ in 0..100 {
+        values.push(Item(&drops));
+    }
+    let mut iter = values.into_boxed_slice().into_iter();
+    drop(iter.next());
+    drop(iter.next_back());
+    assert_eq!(iter.len(), 98);
+    assert_eq!(drops.get(), 2);
+    drop(iter);
+    assert_eq!(drops.get(), 100);
+}
+
+#[test]
+fn zero_sized_elements_need_no_allocation() {
+    #[repr(align(512))]
+    #[derive(Element)]
+    struct Empty;
+    let values: BoxedSlice<_> = (0..100).map(|_| Empty).collect();
+    assert!(values.as_ptr().is_aligned());
+    assert_eq!(values.into_vec().len(), 100);
+}
+
+#[test]
+fn over_aligned_storage_survives_growth_and_transfer() {
+    #[repr(align(256))]
+    #[derive(Clone, Element)]
+    struct Row(u32);
+
+    let mut values = Vector::new();
+    for i in 0..256 {
+        values.push(Row(i));
+        assert!(values.as_ptr().is_aligned());
+    }
+    values.truncate(19);
+    values.shrink_to_fit();
+    let slice = values.into_boxed_slice();
+    let p = slice.as_ptr();
+    let mut values = slice.into_vec();
+    assert_eq!(values.as_ptr(), p);
+    values.resize(100, Row(7));
+    assert_eq!(values[18].0, 18);
+    assert_eq!(values[19].0, 7);
+    assert!(values.as_ptr().is_aligned());
+}
