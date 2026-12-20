@@ -1,0 +1,12 @@
+Ladybird keeps manifest order and syntax in commands.getAll(). Only
+a change of shortcut through update() fires onChanged. A reset drops
+the overrides. The error Unknown command “name” is exact because an
+extension can compare the message.
+
+The macOS runs showed those results in Firefox 162.0.1. Chromium
+149.0.7827.55 returned display strings and offered no update, reset
+or change event. From source, ExtensionShortcuts.updateCommand and
+resetCommand store and remove changes in Firefox. Chromium formats
+the keys in CommandsGetAllFunction::Run. WebKit reconstructs them in
+WebExtensionCommand::shortcutString and reports host changes through
+fireCommandChangedEventIfNeeded.
