@@ -91,10 +91,9 @@ void RemoteLiveSource::end()
     RustFFI::media_client_live_source_end(m_source);
 }
 
-void RemoteLiveSource::set_enabled(bool enabled, Optional<Gfx::IntSize> picture_size)
+void RemoteLiveSource::set_enabled(bool enabled)
 {
-    auto size = picture_size.value_or({});
-    RustFFI::media_client_live_source_set_enabled(m_source, enabled, picture_size.has_value(), size.width(), size.height());
+    RustFFI::media_client_live_source_set_enabled(m_source, enabled);
 }
 
 }

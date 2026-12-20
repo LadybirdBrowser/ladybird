@@ -533,7 +533,7 @@ fn a_disabled_video_track_shows_a_black_frame_at_the_size_of_its_keyframes() {
     push_vp8_keyframe_of_size(&demuxer, 640, 360, clock.anchor);
     assert_eq!(reader.get_next_sample_for_track().unwrap().codec_id(), CodecID::VP8);
 
-    demuxer.set_enabled(false, None);
+    demuxer.set_enabled(false);
     let black = reader.get_next_sample_for_track().unwrap();
     assert!(black.is_keyframe());
     assert_eq!(raw_frame_size(&black), Some(IntSize::new(640, 360)));
@@ -546,7 +546,7 @@ fn a_disabled_video_track_shows_a_black_frame_at_the_size_of_its_keyframes() {
     assert_eq!(raw_frame_size(&resized_black), Some(IntSize::new(1280, 720)));
 
     // Once enabled, the track goes on from its next keyframe, which is asked for.
-    demuxer.set_enabled(true, None);
+    demuxer.set_enabled(true);
     event_loop.pump();
     assert_eq!(keyframe_requests.load(Ordering::SeqCst), 1);
     push_video_frame(&demuxer, false, clock.anchor + milliseconds(40));
@@ -558,14 +558,14 @@ fn a_disabled_video_track_shows_a_black_frame_at_the_size_of_its_keyframes() {
     assert!(keyframe.is_keyframe());
 }
 
-// A track whose source gives no frames while it is disabled says the size of its pictures instead.
 #[test]
-fn a_video_track_disabled_from_the_start_is_reported_at_its_picture_size() {
+fn a_video_track_disabled_from_the_start_is_reported_at_the_size_of_its_first_keyframe() {
     let event_loop = ManuallyPumpedEventLoop::create();
     let clock = advancing_clock_at(Duration::from_seconds(1));
     let demuxer = create_video_demuxer(&event_loop, &clock);
     let mut reader = create_reader(&demuxer);
-    demuxer.set_enabled(false, Some(IntSize::new(64, 36)));
+    demuxer.set_enabled(false);
+    push_vp8_keyframe_of_size(&demuxer, 64, 36, clock.anchor);
     let tracks = demuxer.get_tracks_for_type(TrackType::Video).unwrap();
     assert_eq!(tracks.len(), 1);
     assert_eq!(tracks[0].video_data().pixel_width, 64);
@@ -574,7 +574,7 @@ fn a_video_track_disabled_from_the_start_is_reported_at_its_picture_size() {
         Some(IntSize::new(64, 36))
     );
 
-    demuxer.set_enabled(false, Some(IntSize::new(128, 72)));
+    push_vp8_keyframe_of_size(&demuxer, 128, 72, clock.anchor + milliseconds(10));
     assert_eq!(
         raw_frame_size(&reader.get_next_sample_for_track().unwrap()),
         Some(IntSize::new(128, 72))
@@ -589,7 +589,8 @@ fn a_black_frame_lasts_until_another_frame_replaces_it() {
     let clock = stopped_clock_at(Duration::from_seconds(1));
     let demuxer = create_video_demuxer(&event_loop, &clock);
     let mut reader = create_reader(&demuxer);
-    demuxer.set_enabled(false, Some(IntSize::new(64, 36)));
+    demuxer.set_enabled(false);
+    push_vp8_keyframe_of_size(&demuxer, 64, 36, clock.anchor);
     let black = reader.get_next_sample_for_track().unwrap();
     assert!(black.presentation_timestamp() + black.duration() > Duration::from_seconds(60));
 
@@ -756,7 +757,8 @@ fn a_disabled_video_track_gives_its_black_frame_again_to_a_reader_that_starts_ov
     let clock = advancing_clock_at(Duration::from_seconds(1));
     let demuxer = create_video_demuxer(&event_loop, &clock);
     let mut reader = create_reader(&demuxer);
-    demuxer.set_enabled(false, Some(IntSize::new(64, 36)));
+    demuxer.set_enabled(false);
+    push_vp8_keyframe_of_size(&demuxer, 64, 36, clock.anchor);
     assert_eq!(
         raw_frame_size(&reader.get_next_sample_for_track().unwrap()),
         Some(IntSize::new(64, 36))

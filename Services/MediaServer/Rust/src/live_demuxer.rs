@@ -652,23 +652,16 @@ impl LiveDemuxer {
         );
     }
 
-    // A disabled video track shows a black frame instead of the frames it is given, at the size their keyframes have,
-    // or the picture size given here, for a source that gives no frames while disabled.
-    pub fn set_enabled(&self, enabled: bool, picture_size: Option<IntSize>) {
+    // A disabled video track shows a black frame instead of the pictures it is given, at their size, from the first one
+    // that says it.
+    pub fn set_enabled(&self, enabled: bool) {
         let mut state = self.lock();
         // Disabled audio arrives as silence already.
         if self.track_type != TrackType::Video || state.ended {
             state.enabled = enabled;
             return;
         }
-        if let Some(picture_size) = picture_size {
-            Self::note_video_size_while_locked(&mut state, picture_size);
-            self.data_changed.notify_all();
-        }
         if state.enabled == enabled {
-            if !enabled && state.video_size != state.black_frame_size {
-                self.queue_black_frame_while_locked(&mut state, MonotonicTime::now() - Self::PLAYBACK_DELAY);
-            }
             return;
         }
         state.enabled = enabled;

@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script src="canvas-capture.js"></script>
+<canvas width="64" height="36"></canvas>
+<canvas width="0" height="36"></canvas>
+<script>
+    promiseTest(async () => {
+        const [canvas, emptyCanvas] = document.querySelectorAll("canvas");
+        paintCanvas(canvas, "red");
+        const stream = canvas.captureStream();
+        const video = await playCanvas(stream);
+        await checkCanvasPicture(video, "red");
+
+        emptyCanvas.getContext("2d");
+        const emptyStream = emptyCanvas.captureStream();
+        emptyStream.getVideoTracks()[0].enabled = false;
+        const startsPlaying = playCanvas(emptyStream);
+        const emptyVideo = document.querySelectorAll("video")[1];
+        await new Promise(resolve => emptyVideo.addEventListener("loadstart", resolve, { once: true }));
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        println(`without a size: ${emptyVideo.videoWidth}x${emptyVideo.videoHeight}`);
+        emptyCanvas.width = 64;
+        paintCanvas(emptyCanvas, "red");
+        await startsPlaying;
+        await checkCanvasPicture(emptyVideo, "black");
+
+        // The other canvas still plays from the same media server.
+        paintCanvas(canvas, "blue");
+        await checkCanvasPicture(video, "blue");
+        stream.getVideoTracks()[0].stop();
+        emptyStream.getVideoTracks()[0].stop();
+    });
+</script>

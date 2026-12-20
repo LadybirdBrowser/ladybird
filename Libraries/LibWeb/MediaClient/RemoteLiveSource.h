@@ -8,13 +8,11 @@
 
 #include <AK/Function.h>
 #include <AK/NonnullRefPtr.h>
-#include <AK/Optional.h>
 #include <AK/RefCounted.h>
 #include <AK/Time.h>
 #include <AK/Utf16String.h>
 #include <AK/Weakable.h>
 #include <LibCore/Promise.h>
-#include <LibGfx/Size.h>
 #include <LibMediaCodecs/CodecID.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/MediaClient/Forward.h>
@@ -46,9 +44,8 @@ public:
     void play_picture_source(RemoteLivePictureSource const&);
     // The track plays out what it has been given, and then has reached its end.
     void end();
-    // A disabled video track shows black instead of what it is given, at the size of its pictures, which its keyframes
-    // say, or which comes with this for a source that gives no frames while disabled.
-    void set_enabled(bool, Optional<Gfx::IntSize> picture_size = {});
+    // A disabled video track shows black instead of what it is given, at the size of what it is given.
+    void set_enabled(bool);
 
     // The video that the source is given can't be decoded until it includes a keyframe.
     Function<void()> on_keyframe_needed;
