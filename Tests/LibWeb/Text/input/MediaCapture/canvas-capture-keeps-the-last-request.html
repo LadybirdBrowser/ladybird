@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script src="canvas-capture.js"></script>
+<canvas width="64" height="36"></canvas>
+<script>
+    promiseTest(async () => {
+        const canvas = document.querySelector("canvas");
+        paintCanvas(canvas, "red");
+        const stream = canvas.captureStream(0);
+        const track = stream.getVideoTracks()[0];
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        paintCanvas(canvas, "blue");
+        track.requestFrame();
+        // Let the capture task run before drawing over the requested picture.
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        paintCanvas(canvas, "red");
+        const first = await playCanvas(stream);
+        await checkCanvasPicture(first, "blue");
+        const failed = new Promise(resolve => first.addEventListener("error", resolve, { once: true }));
+        internals.disconnectMediaServer();
+        await failed;
+        first.srcObject = null;
+        const second = await playCanvas(stream);
+        await checkCanvasPicture(second, "blue");
+        stream.getVideoTracks()[0].stop();
+    });
+</script>

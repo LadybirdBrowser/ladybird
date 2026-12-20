@@ -1,0 +1,2 @@
+muted: true
+playing blue at 64x36

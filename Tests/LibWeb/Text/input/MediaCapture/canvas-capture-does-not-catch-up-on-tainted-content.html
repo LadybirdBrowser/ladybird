@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script src="canvas-capture.js"></script>
+<canvas width="64" height="36"></canvas>
+<script>
+    // Nothing plays the stream while the canvas is drawn over and tainted, so no picture of that drawing was captured.
+    // A player that comes afterwards must get the last picture of the clean canvas, not a capture of what it holds now.
+    promiseTest(async () => {
+        const canvas = document.querySelector("canvas");
+        const url = await httpTestServer().createEcho("GET", "/canvas-capture-catch-up-taint.png", {
+            status: 200,
+            headers: { "Content-Type": "image/png" },
+            body_encoding: "base64",
+            body: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
+        });
+        const otherOrigin = new URL(url);
+        otherOrigin.hostname = uniqueLocalhostHostname("canvas-catch-up-taint");
+        const image = new Image();
+        image.src = otherOrigin;
+        await image.decode();
+
+        paintCanvas(canvas, "blue");
+        const stream = canvas.captureStream();
+        const track = stream.getVideoTracks()[0];
+        // Let the picture of the blue canvas be captured.
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+
+        // A change that nobody watches is not captured, and is owed to the next player. The capture's timer finds that
+        // out within a sixtieth of a second, which this timer outlasts, before the canvas is tainted.
+        paintCanvas(canvas, "blue");
+        await new Promise(resolve => setTimeout(resolve, 50));
+
+        canvas.getContext("2d").drawImage(image, 0, 0);
+        paintCanvas(canvas, "red");
+        println(`muted: ${await waitForCondition(() => track.muted)}`);
+
+        const video = await playCanvas(stream);
+        await checkCanvasPicture(video, "blue");
+        track.stop();
+    });
+</script>

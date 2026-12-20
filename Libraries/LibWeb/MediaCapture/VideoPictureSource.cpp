@@ -125,11 +125,22 @@ void VideoPictureSource::deliver(Media::VideoFrame frame, MonotonicTime captured
     if (!has_tracks() && m_subscriptions.is_empty())
         return;
     auto size_changed = !m_latest_frame.has_value() || m_latest_frame->size() != frame.size();
-    auto tracks = m_tracks;
     m_latest_frame = move(frame);
     m_captured_at = captured_at;
     m_has_unsent_picture = !m_subscriptions.is_empty();
     ensure_remote_source();
+    notify_tracks_about_picture(size_changed);
+}
+
+void VideoPictureSource::forget_latest_picture()
+{
+    m_latest_frame = {};
+    m_has_unsent_picture = false;
+}
+
+void VideoPictureSource::notify_tracks_about_picture(bool size_changed)
+{
+    auto tracks = m_tracks;
     // A track may stop, and so leave, while it is given the frame.
     for (auto const& track : tracks) {
         if (track)

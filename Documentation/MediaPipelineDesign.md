@@ -177,13 +177,22 @@ The renderer still decodes incoming WebRTC audio and converts track audio for We
 ### Camera and Canvas Pictures
 
 Each camera or canvas with subscribers has a `LivePictureSource` in the MediaServer. The renderer
-lends it each canvas picture once. For a camera, the renderer opens the stream and connects the
-CameraServer directly to the picture source. The CameraServer shares three I420 buffers with the
-MediaServer. The source copies each picture into a pool slot before releasing the buffer.
+opens a camera stream and connects the CameraServer directly to the picture source. The CameraServer
+shares three I420 buffers with the MediaServer. The source copies each picture into a pool slot
+before releasing the buffer.
+
+For a 2D canvas the renderer checks that the canvas is origin-clean, flushes the drawing commands
+and asks the Compositor for a picture on the same connection. The Compositor reads the pixels into
+one of three shared buffers while handling that request. It lends at most two buffers at once and
+keeps the latest picture for a slow or late reader. Resizing replaces the buffers. The MediaServer
+converts the premultiplied sRGB pixels directly into I420 in a pool slot. The renderer still lends
+pictures of other canvases, including black pictures before a context exists.
 
 When the last subscriber leaves, the channel closes. The camera stays open for its live tracks,
 but the CameraServer skips conversion until another reader attaches. The renderer makes a new
-channel when a subscriber returns or the MediaServer is replaced.
+channel when a subscriber returns or the MediaServer is replaced. Without subscribers the renderer
+still asks the Compositor for the initial picture and each explicit `requestFrame()`. It defers
+automatic captures until a subscriber returns and checks origin-clean again before asking.
 
 A new subscriber gets the latest picture if one is available. The source repeats that picture
 each second while idle, so playback can show a late last frame and a peer can tell the stream is
