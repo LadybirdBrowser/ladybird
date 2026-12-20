@@ -2054,6 +2054,7 @@ impl Vm {
         self.keyed_property_lookup_cache.remove_dead_entries(sweep);
         self.prototype_transition_cache.remove_dead_entries(sweep);
         self.construct_shape_cache.remove_dead_entries(sweep);
+        self.json_stringify_cache.remove_dead_entries();
         self.keyed_property_store_cache.remove_dead_entries(sweep);
         self.jit.dependents.remove_dead_entries(self, sweep);
     }
