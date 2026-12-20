@@ -2525,11 +2525,18 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         Ok(Address::new(dst, field as i32))
     }
 
+    /// The heap region is aligned to its size, so the offset and base
+    /// share no bits. On AArch64 the base can often be an ORR immediate
+    /// even when it would have to be loaded into a register to add it.
+    fn apply_heap_region_base(&mut self, dst: Gpr) {
+        self.masm.or64_imm(dst, dst, self.runtime.heap_region_base);
+    }
+
     /// `dst = heap_region_base + (value & offset_mask)`, the cell pointer of
     /// a cell value, which is in the heap region whatever the value is.
     fn emit_unbox_cell(&mut self, dst: Gpr, value: Gpr) {
         self.masm.and64_imm(dst, value, self.runtime.heap_region_offset_mask);
-        self.masm.add64_imm(dst, dst, self.runtime.heap_region_base as i64);
+        self.apply_heap_region_base(dst);
     }
 
     /// `dst = the class of the cell at cell`, which the cell's block holds,
@@ -2555,7 +2562,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
     /// which is in the heap region whatever its 32 bits are.
     fn emit_decompress_cell(&mut self, dst: Gpr) {
         self.masm.shl64_imm(dst, dst, COMPRESSED_POINTER_SHIFT);
-        self.masm.add64_imm(dst, dst, self.runtime.heap_region_base as i64);
+        self.apply_heap_region_base(dst);
     }
 
     /// Loads the compressed cell pointer field at `address`, which is not
