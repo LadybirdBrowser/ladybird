@@ -1450,7 +1450,7 @@ const _: () = assert!(core::mem::offset_of!(Executable, head) == 0);
 
 impl CallCache {
     /// Whether the callee or the executable of the entry died in this collection, or moves in it.
-    fn has_dead_cell(&self, sweep: &Sweep<'_>) -> bool {
+    pub(super) fn has_dead_cell(&self, sweep: &Sweep<'_>) -> bool {
         let callee = self.callee.get();
         if callee == CALL_CACHE_EMPTY_CALLEE {
             return false;
@@ -1543,11 +1543,6 @@ impl Executable {
             .chain(dynamic_global_variable_caches.into_iter().flatten())
         {
             cache.entry.clear_if_it_has_a_dead_cell(sweep);
-        }
-        for cache in self.call_caches() {
-            if cache.has_dead_cell(sweep) {
-                cache.clear();
-            }
         }
         for cache in &self.head.object_shape_caches {
             if cache.get().is_some_and(|shape| sweep.is_dead_or_moving(shape)) {

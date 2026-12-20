@@ -1237,18 +1237,15 @@ inline fn record_call_value_feedback(slot: CallFeedbackIndex, value: Value) @pro
     call_feedback.value_bucket = truncate_u16(i32(extract_tag(value)));
 }
 
-# Call feedback only does work when the callee differs from the first one
-# recorded at the site.
-# Records `function` as a target of the call site, and gives the site's call
-# feedback flags in `site_flags`.
-inline fn record_call_target(slot: CallFeedbackIndex, function: Object, site_flags: inout i32) @profiling {
+# Record the target if it differs from the first one seen at this site.
+inline fn record_call_target(slot: CallFeedbackIndex, function: Object) @profiling {
     let feedback = feedback_base();
     let call_feedback: CallFeedback = alias(
         feedback_address(primitive_storage_cage_base(), feedback.call, load(slot), CALL_FEEDBACK_SIZE)
     );
     let function_pointer: u64 = alias(function);
-    let mut flags: i32 = alias(call_feedback.flags);
     if call_feedback.target != function_pointer {
+        let mut flags: i32 = alias(call_feedback.flags);
         if call_feedback.target == 0 {
             call_feedback.target = function_pointer;
         } else {
@@ -1277,7 +1274,6 @@ inline fn record_call_target(slot: CallFeedbackIndex, function: Object, site_fla
         }
         call_feedback.flags = truncate_u8(flags);
     }
-    site_flags = flags;
 }
 
 inline fn record_keyed_feedback(slot: KeyedFeedbackIndex, bits: u32) @profiling {
@@ -4000,17 +3996,14 @@ inline fn enable_call_cache(enabled: inout i32) @profiling {
     enabled = 1;
 }
 
-# Links the site's call cache to `callee`, whose call target is `target`,
-# unless the call feedback flags `site_flags` mark the site as polymorphic:
-# relinking there would cost every call a store.
-inline fn link_call_cache(call_feedback: CallFeedbackIndex, callee: in Operand, target: u64, site_flags: i32) @profiling {
-    if site_flags lacks CALL_FEEDBACK_POLYMORPHIC {
-        let call_cache = call_cache_of_site(call_feedback);
-        let mut callee_bits: u64;
-        mov(callee_bits, load(callee));
-        call_cache.target = target;
-        call_cache.callee = callee_bits;
-    }
+# Keep the most recent callee even after the site has called other functions.
+# A loop can call the same closure repeatedly, then do it again with a new one.
+inline fn link_call_cache(call_feedback: CallFeedbackIndex, callee: in Operand, target: u64) @profiling {
+    let call_cache = call_cache_of_site(call_feedback);
+    let mut callee_bits: u64;
+    mov(callee_bits, load(callee));
+    call_cache.target = target;
+    call_cache.callee = callee_bits;
 }
 
 handler Call(
@@ -4054,9 +4047,8 @@ handler Call(
         guard let Value<Object>(function) = callee_value else slow;
         let flags = function.flags;
         guard flags has OBJECT_FLAG_IS_FUNCTION else slow;
-        let mut call_site_flags: i32 = 0;
-        record_call_target(call_feedback, function, call_site_flags);
-        guard flags has OBJECT_FLAG_IS_ECMASCRIPT_FUNCTION_OBJECT else invoke_try_native(function, flags, call_site_flags);
+        record_call_target(call_feedback, function);
+        guard flags has OBJECT_FLAG_IS_ECMASCRIPT_FUNCTION_OBJECT else invoke_try_native(function, flags);
         let ecmascript_function: ECMAScriptFunctionObject = alias(function);
         let shared_data = ecmascript_function.shared_data;
         let executable_pointer = shared_data.executable;
@@ -4071,7 +4063,7 @@ handler Call(
         let callee_realm = function.shape.realm;
         let realm_vm = current_vm();
         guard callee_realm == realm_vm.current_realm else slow;
-        link_call_cache(call_feedback, callee, alias(executable_pointer), call_site_flags);
+        link_call_cache(call_feedback, callee, alias(executable_pointer));
         goto enter_function(function, executable_pointer, metadata);
     };
     let invoke_interp_inline = || {
@@ -4088,12 +4080,12 @@ handler Call(
         switch_dispatch_table(inline_executable);
         enter_new_frame(inline_executable);
     };
-    let invoke_try_native = |function: Object, flags: u16, call_site_flags: i32| {
+    let invoke_try_native = |function: Object, flags: u16| {
         guard flags has OBJECT_FLAG_IS_RAW_NATIVE_FUNCTION else slow;
         let raw_native_function: RawNativeFunction = alias(function);
         let native_function_index = raw_native_function.native_function_index;
         let native_target: u64 = (alias(native_function_index) << CALL_CACHE_TARGET_INDEX_SHIFT) | CALL_CACHE_TARGET_NATIVE_FUNCTION;
-        link_call_cache(call_feedback, callee, native_target, call_site_flags);
+        link_call_cache(call_feedback, callee, native_target);
         goto enter_native(function, native_function_index);
     };
 }

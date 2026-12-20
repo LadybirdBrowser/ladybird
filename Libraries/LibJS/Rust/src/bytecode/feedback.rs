@@ -207,10 +207,16 @@ impl ExecutableFeedback {
         let clear_if_dead = |cell: &Cell<Option<Gc<CellHeader>>>| {
             if decode_weak_reference(cell).is_some_and(|cell| sweep.is_dead_or_moving(cell)) {
                 cell.set(None);
+                return true;
             }
+            false
         };
-        for call in self.call() {
-            clear_if_dead(&call.target);
+        for (call, cache) in self.call().iter().zip(&self.call_caches) {
+            // NB: Feedback tracks the first callee and the cache tracks the last. Cache hits bypass feedback,
+            //     so invalidate the cache when the first callee dies to let the next call repopulate it.
+            if clear_if_dead(&call.target) || cache.has_dead_cell(sweep) {
+                cache.clear();
+            }
             clear_if_dead(&call.forwarded_target);
         }
         for keyed in self.keyed() {
