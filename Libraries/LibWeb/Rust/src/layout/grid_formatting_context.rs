@@ -5166,11 +5166,28 @@ impl<'pass> GridFormattingContext<'pass> {
         // NB: Last baseline computes to its fallback alignment, safe self-end. For an item that participates in
         //     baseline alignment, the fallback applies to its aligned baseline-sharing group, not to each of its items,
         //     so each item aligns to the end of its area.
+        // NB: An item whose block flow runs against the grid's starts at the side of its area where the group it shares
+        //     aligns: its first baselines are at the end of the area, and its last ones at the start.
+        if !axis.is_column()
+            && self.item_row_block_flow_is_opposite(item)
+            && self.item_participates_in_row_baseline_alignment(item)
+        {
+            return SelfAlignment {
+                position: match self.item_row_baseline_set(item) {
+                    formatting_context::BaselineSet::First => SelfPosition::Edge(AxisEdge::Start),
+                    formatting_context::BaselineSet::Last => SelfPosition::Edge(AxisEdge::End),
+                },
+                safety: OverflowSafety::Unsafe,
+                ..alignment
+            };
+        }
+        // NB: The last-baseline group aligns at the end of the row, whatever side the item's own self-end is.
         if !axis.is_column()
             && self.item_aligns_by_last_baseline_in_rows(item)
             && self.item_participates_in_row_baseline_alignment(item)
         {
             return SelfAlignment {
+                position: SelfPosition::Edge(AxisEdge::End),
                 safety: OverflowSafety::Unsafe,
                 ..alignment
             };
@@ -6545,17 +6562,10 @@ impl<'pass> GridFormattingContext<'pass> {
     // NB: Only align-self and align-items record a last baseline, so where the Row axis takes justify-self, nothing
     //     aligns by last baselines there. Neither does the stacking axis of grid lanes, nor a subgrid in its subgridded
     //     axis, which is stretched.
-    // FIXME: Align items by their last baselines too where their self-end edge is the start of the Row axis.
-    fn self_start_is_top_of_row_axis(&self, node: Node) -> bool {
-        let style = self.style(node);
-        geometry::start_is_low_side_in_frame(self.run.pass.frame, style.writing_mode(), style.direction(), false)
-    }
-
     fn node_aligns_by_last_baseline_in_rows(&self, node: Node) -> bool {
         if self.grid_axes_are_transposed
             || self.is_grid_lanes_stacking_axis(Axis::Row)
             || self.node_is_subgridded(node, Axis::Row)
-            || !self.self_start_is_top_of_row_axis(node)
         {
             return false;
         }
@@ -6568,11 +6578,41 @@ impl<'pass> GridFormattingContext<'pass> {
     }
 
     /// The baseline set an item that participates in baseline alignment in its row aligns by.
-    fn item_row_baseline_set(&self, item: GridItem) -> formatting_context::BaselineSet {
+    /// The baseline set the item aligns by in its row.
+    fn item_own_row_baseline_set(&self, item: GridItem) -> formatting_context::BaselineSet {
         if self.item_aligns_by_last_baseline_in_rows(item) {
             formatting_context::BaselineSet::Last
         } else {
             formatting_context::BaselineSet::First
+        }
+    }
+
+    /// Whether the item's block flow runs against the grid's, which puts its first baselines at the end of its area.
+    fn item_row_block_flow_is_opposite(&self, item: GridItem) -> bool {
+        let block_flow_is_right_to_left =
+            |writing_mode: u8| matches!(writing_mode, writing_mode::VERTICAL_RL | writing_mode::SIDEWAYS_RL);
+        // NB: Only an item whose writing mode is vertical, as the grid's is, has a block flow that can run against it.
+        let item_writing_mode = self.item_style(item).writing_mode();
+        let container_writing_mode = self.container_style.writing_mode();
+        !self.item_establishes_orthogonal_flow(item)
+            && item_writing_mode != writing_mode::HORIZONTAL_TB
+            && container_writing_mode != writing_mode::HORIZONTAL_TB
+            && block_flow_is_right_to_left(item_writing_mode) != block_flow_is_right_to_left(container_writing_mode)
+    }
+
+    /// The baseline-sharing group the item belongs to in its row: the first-baseline group, at the start of the row,
+    /// or the last-baseline one, at its end.
+    // https://drafts.csswg.org/css-align-3/#baseline-sharing-group
+    // NB: An item whose block flow runs against the grid's has its first baselines at the end of its area, so it shares
+    //     the group of the items that align by their last baselines there, and the other way around.
+    fn item_row_baseline_set(&self, item: GridItem) -> formatting_context::BaselineSet {
+        let own = self.item_own_row_baseline_set(item);
+        if !self.item_row_block_flow_is_opposite(item) {
+            return own;
+        }
+        match own {
+            formatting_context::BaselineSet::First => formatting_context::BaselineSet::Last,
+            formatting_context::BaselineSet::Last => formatting_context::BaselineSet::First,
         }
     }
 
@@ -6692,6 +6732,8 @@ impl<'pass> GridFormattingContext<'pass> {
     fn item_row_baseline(&self, item: GridItem) -> CssPixels {
         let metrics = self.cells_of(item);
         let collapsed = metrics.uses_collapsing_borders_model;
+        // NB: The lines of an item whose block flow runs against the grid's are in the reverse order in the grid's
+        //     frame, so the baseline set of its group, rather than its own, picks the line that gives its baseline.
         let baseline_set = self.item_row_baseline_set(item);
         let content_baselines =
             self.clamp_scroll_container_content_baselines(item, &metrics, self.laid_out_item(item).content_baselines);
