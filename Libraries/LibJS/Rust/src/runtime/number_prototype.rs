@@ -279,8 +279,7 @@ impl NumberPrototype {
         if number_value.is_non_negative_int32() {
             let digit = number_value.as_i32() as u32;
             if digit < radix_mv {
-                let character = number_prototype_algorithms::DIGITS[digit as usize];
-                return Value::from_string(vm.single_ascii_character_string(character));
+                return Self::single_digit_string(vm, digit);
             }
         }
 
@@ -292,6 +291,11 @@ impl NumberPrototype {
         // 6. Return the String representation of this Number value using the radix specified by radixMV. Letters a-z are used for digits with values 10 through 35. The precise algorithm is implementation-defined, however the algorithm should be a generalization of that specified in 6.1.6.1.20.
         let result = number_prototype_algorithms::to_string_with_radix(number_value.as_f64(), radix_mv);
         Value::from_string(PrimitiveString::create(vm, result))
+    }
+
+    pub(crate) fn single_digit_string(vm: &Vm, digit: u32) -> Value {
+        let character = number_prototype_algorithms::DIGITS[digit as usize];
+        Value::from_string(vm.single_ascii_character_string(character))
     }
 
     // 21.1.3.7 Number.prototype.valueOf ( ), https://tc39.es/ecma262/#sec-number.prototype.valueof
