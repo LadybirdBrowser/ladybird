@@ -72,7 +72,7 @@ pub(super) struct Runs {
     active: u64,
     end: u32,
     high: u32,
-    // Payload bytes that core dumps include.
+    // Payload bytes that are committed and that core dumps include.
     dumped: usize,
     dirty: u32,
     live: usize,
@@ -110,16 +110,41 @@ impl<'a> Region<'a> {
         }
     }
 
-    // Include the payload before the unit `end` in core dumps.
-    fn include_in_dumps(&self, dumped: &mut usize, end: u32) {
+    // Commit the payload before the unit `end` with its tags and live bits,
+    // and include it in core dumps. Commit the payload last so failure
+    // cannot leave an untracked payload beyond the old end.
+    fn extend(&self, dumped: &mut usize, end: u32) -> bool {
         let bytes = (end as usize - 1) * UNIT;
         if bytes <= *dumped {
-            return;
+            return true;
         }
         let new = bytes.next_multiple_of(os::DUMP_GRANULE).min(self.stride - self.page);
-        // SAFETY: The interval lies inside the partition, before its guard page.
-        unsafe { os::set_dumpable(self.data.add(*dumped), new - *dumped, true) };
+        // A run may read the tag of the unit just past its end.
+        let first = *dumped / UNIT;
+        let last = (new / UNIT + 2).min(self.stride / UNIT);
+        let words = |from: usize, to: usize| {
+            // SAFETY: Both parts of the bitmap belong to this partition.
+            from >= to
+                || unsafe {
+                    self.state
+                        .commit(self.bit(from as u32 * 64).0.cast(), (to - from) * size_of::<u64>())
+                }
+        };
+        let (from, to) = (first / 64, last.div_ceil(64));
+        // SAFETY: The payload lies inside the partition, before its guard
+        // page. The tags and live bits lie in its side metadata.
+        unsafe {
+            if !self.state.commit(self.tags.add(first), last - first)
+                || !words(from, to.min(HEAD_WORDS))
+                || !words(from.max(HEAD_WORDS), to)
+                || !self.state.commit(self.data.add(*dumped), new - *dumped)
+            {
+                return false;
+            }
+            os::set_dumpable(self.data.add(*dumped), new - *dumped, true);
+        }
         *dumped = new;
+        true
     }
 
     fn limit(&self) -> u32 {
@@ -332,7 +357,7 @@ impl Runs {
         let start = r.aligned(first, multiple);
         let end = start + units;
         if hole == 0 {
-            if end > r.limit() {
+            if end > r.limit() || !r.extend(&mut self.dumped, end) {
                 return null_mut();
             }
             if start > first {
@@ -340,7 +365,6 @@ impl Runs {
             }
             self.end = end;
             self.high = self.high.max(end);
-            r.include_in_dumps(&mut self.dumped, end);
         } else {
             let (available, dirty) = self.remove(r, hole);
             if hole < start {
@@ -386,12 +410,11 @@ impl Runs {
                 let extra = units - old;
                 let next = start + old;
                 if next == self.end {
-                    if start + units > r.limit() {
+                    if start + units > r.limit() || !r.extend(&mut self.dumped, start + units) {
                         return Err(old as usize * UNIT);
                     }
                     self.end = start + units;
                     self.high = self.high.max(self.end);
-                    r.include_in_dumps(&mut self.dumped, self.end);
                 } else {
                     if *r.tag(next) & FREE == 0 || r.length(next, false) < extra {
                         return Err(old as usize * UNIT);
@@ -513,6 +536,33 @@ impl Runs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_run_commits_leave_the_payload_uncommitted() {
+        use core::sync::atomic::Ordering;
+
+        let heap = crate::Allocator::new();
+        let state = heap.state().unwrap();
+        state.runs(0, |runs, r| {
+            for address in [
+                r.tags,
+                r.bit(0).0.cast(),
+                r.bit(HEAD_WORDS as u32 * 64).0.cast(),
+                r.data,
+            ] {
+                state.fail_commit_at.store(address, Ordering::Relaxed);
+                assert!(runs.allocate(r, 1024 * 1024, 8).is_null());
+                assert_eq!(runs.end, 0);
+                assert_eq!(runs.dumped, 0);
+                assert_eq!(state.payload_commits.load(Ordering::Relaxed), 0);
+            }
+            state.fail_commit_at.store(null_mut(), Ordering::Relaxed);
+            let p = runs.allocate(r, 4096, 8);
+            assert!(!p.is_null());
+            // SAFETY: The successful retry returned one live run.
+            unsafe { runs.free(r, p) };
+        });
+    }
 
     #[test]
     fn buckets_are_ordered_by_length() {

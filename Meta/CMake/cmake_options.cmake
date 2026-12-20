@@ -77,7 +77,7 @@ option(ENABLE_THREAD_SANITIZER "Enable thread sanitizer testing in gcc/clang" OF
 # AK checks the running kernel's page size, including for cross-built
 # binaries and packages installed on a different Linux host.
 set(ladybird_allocator_supported OFF)
-if (CMAKE_SYSTEM_NAME MATCHES "^(Linux|Darwin)$" AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+if (CMAKE_SYSTEM_NAME MATCHES "^(Linux|Darwin|Windows)$" AND CMAKE_SIZEOF_VOID_P EQUAL 8)
     set(ladybird_allocator_supported ON)
 endif()
 

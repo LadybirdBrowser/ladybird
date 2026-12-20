@@ -15,7 +15,10 @@ fn main() {
         println!("cargo::rustc-cfg=ladybird_links_ak");
     } else if std::env::var_os("CARGO_FEATURE_NATIVE_HEAP").is_some()
         && std::env::var_os("CARGO_CFG_MIRI").is_none()
-        && matches!(std::env::var("CARGO_CFG_TARGET_OS").as_deref(), Ok("linux" | "macos"))
+        && matches!(
+            std::env::var("CARGO_CFG_TARGET_OS").as_deref(),
+            Ok("linux" | "macos" | "windows")
+        )
         && std::env::var("CARGO_CFG_TARGET_POINTER_WIDTH").as_deref() == Ok("64")
     {
         println!("cargo::rustc-cfg=ladybird_native_heap");

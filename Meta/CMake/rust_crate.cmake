@@ -148,6 +148,7 @@ function(import_rust_crate)
 
     if (ARG_NO_AK)
         add_dependencies(${ARG_CRATE_NAME} ${ARG_CRATE_NAME}-build)
+        _rust_crate_link_system_libraries(${ARG_CRATE_NAME})
         return()
     endif()
 
@@ -212,7 +213,10 @@ endfunction()
 function(_rust_crate_link_runtime_libraries target)
     # Rust allocations go through AK so allocator overrides also apply across the FFI boundary.
     target_link_libraries(${target} INTERFACE AK)
+    _rust_crate_link_system_libraries(${target})
+endfunction()
 
+function(_rust_crate_link_system_libraries target)
     # Rust staticlibs bundle the standard library, which on Windows depends on system libraries.
     if (WIN32)
         target_link_libraries(${target} INTERFACE kernel32 ntdll Ws2_32 userenv)
