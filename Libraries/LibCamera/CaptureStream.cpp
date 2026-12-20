@@ -34,6 +34,12 @@ CaptureStream::~CaptureStream()
         m_connection->capture_stream_destroyed({}, m_stream_id);
 }
 
+void CaptureStream::attach_reader(IPC::TransportHandle reader)
+{
+    if (m_connection)
+        m_connection->async_attach_capture_stream_reader(m_stream_id, reader);
+}
+
 void CaptureStream::deliver(u32 buffer_index, MonotonicTime captured_at)
 {
     // The connection checked the index, and the buffers' sizes when the stream was made.
