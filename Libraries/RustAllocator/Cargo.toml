@@ -7,7 +7,9 @@ edition = "2024"
 crate-type = ["rlib"]
 
 [dependencies]
-liballocator = { path = "../LibAllocator", default-features = false, features = ["std"] }
+# Match the features used by typed clients. Otherwise, linking separately built Rust
+# archives into one executable can pull in two copies of the global allocator.
+liballocator = { path = "../LibAllocator" }
 
 [lints]
 workspace = true
