@@ -8,6 +8,7 @@ use crate::callback_slot::CallbackSlot;
 use crate::client::{Client, media_server_gone_error};
 use crate::ipc_types::media_server;
 use crate::promise::Promise;
+use crate::remote_live_audio_source::RemoteLiveAudioSource;
 use crate::remote_live_picture_source::RemoteLivePictureSource;
 use crate::remote_playback_manager::RemotePlaybackManager;
 use ak::time::MonotonicTime;
@@ -36,7 +37,7 @@ pub struct RemoteLiveSource {
 }
 
 impl RemoteLiveSource {
-    fn create(playback_manager: &RemotePlaybackManager) -> Rc<Self> {
+    pub fn create(playback_manager: &RemotePlaybackManager) -> Rc<Self> {
         let client = playback_manager.client();
         let id = client.as_ref().map_or(0, |client| client.allocate_id());
         let source = Rc::new(Self::new(client, playback_manager.session_id(), id));
@@ -136,6 +137,30 @@ impl RemoteLiveSource {
                 is_keyframe,
                 captured_at,
                 data: data.to_vec(),
+            });
+        }
+    }
+
+    pub fn play_audio_source(
+        &self,
+        source: &RemoteLiveAudioSource,
+        sample_rate: u32,
+        channel_count: u8,
+        label: Utf16String,
+    ) {
+        if self
+            .client
+            .borrow()
+            .as_ref()
+            .is_some_and(|client| Rc::ptr_eq(client, &source.client))
+        {
+            self.send(media_server::messages::PlayLiveAudioSource {
+                session_id: self.session_id,
+                source_id: self.id,
+                audio_source_id: source.id,
+                sample_rate,
+                channel_count,
+                label,
             });
         }
     }
