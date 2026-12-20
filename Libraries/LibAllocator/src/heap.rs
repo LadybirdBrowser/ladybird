@@ -9,15 +9,17 @@
 //! never transfers a request to another heap or another domain.
 
 mod bins;
+mod cache;
 mod classes;
 mod os;
 mod runs;
 
 use core::cell::UnsafeCell;
 use core::ptr::{self, null_mut};
-use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicUsize, Ordering};
 
 use crate::{Domain, PARTITIONS};
+use cache::Cache;
 
 // All regions in a heap shrink together. Once published, this layout is
 // immutable, including when a region is exhausted or its pages discarded.
@@ -129,12 +131,18 @@ struct Shared {
     data: *mut u8,
     layout: Layout,
     page: usize,
+    last_collection: AtomicUsize,
     bins: [Lock<bins::Bin>; classes::COUNT],
     pools: [Lock<bins::Pool>; PARTITIONS],
     runs: [Lock<runs::Runs>; PARTITIONS],
 }
 
 impl Shared {
+    #[inline]
+    fn tag(&self, p: *mut u8) -> bins::Tag {
+        unsafe { bins::lookup(self, p) }
+    }
+
     fn bin<R>(&self, index: usize, f: impl FnOnce(&mut bins::Bin, &bins::Region) -> R) -> R {
         // SAFETY: The reservation lives as long as self, and we only
         // access slab metadata while holding the corresponding bin lock.
@@ -142,11 +150,97 @@ impl Shared {
         self.bins[index].with(|b| f(b, &region))
     }
 
+    #[inline(never)]
+    fn take_one(&self, index: usize) -> *mut u8 {
+        let mut out = [null_mut()];
+        self.bin(index, |bin, r| bin.take(r, &mut out));
+        out[0]
+    }
+
+    #[inline(never)]
+    fn put_one(&self, index: usize, p: *mut u8) {
+        self.bin(index, |bin, r| bin.put(r, &[p]));
+    }
+
     fn runs<R>(&self, partition: usize, f: impl FnOnce(&mut runs::Runs, &runs::Region) -> R) -> R {
         // SAFETY: The run regions follow the slabs in this reservation.
         // Each is exclusively accessed under its partition lock.
         let region = unsafe { runs::Region::new(self, partition) };
         self.runs[partition].with(|runs| f(runs, &region))
+    }
+
+    #[inline(never)]
+    fn large(&self, partition: usize, size: usize, alignment: usize) -> *mut u8 {
+        // A failed request must never fall back to a different partition
+        // or to an address the OS could later hand to another partition.
+        self.runs(partition, |runs, r| runs.allocate(r, size, alignment))
+    }
+
+    #[inline]
+    fn run_partition(&self, p: *mut u8) -> usize {
+        let partition = p.addr().wrapping_sub(self.data.addr() + self.layout.slab_bytes()) / self.layout.run_stride();
+        assert!(partition < PARTITIONS);
+        partition
+    }
+
+    #[inline(never)]
+    unsafe fn free_large(&self, p: *mut u8) {
+        // SAFETY: p starts a live run in this heap.
+        self.runs(self.run_partition(p), |runs, r| unsafe { runs.free(r, p) });
+    }
+
+    #[inline]
+    unsafe fn large_size(&self, p: *mut u8) -> usize {
+        // SAFETY: p starts a live run in this heap.
+        self.runs(self.run_partition(p), |runs, r| unsafe { runs.size(r, p) })
+    }
+
+    // Several workers may go idle together. Drain every local cache but
+    // space out global sweeps to avoid discarding pages about to be reused.
+    fn collect_if_due(&self, now: usize) {
+        const INTERVAL_MS: usize = 64;
+        if now != 0 {
+            let last = self.last_collection.load(Ordering::Relaxed);
+            if last != 0 && now.saturating_sub(last) < INTERVAL_MS {
+                return;
+            }
+            if self
+                .last_collection
+                .compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed)
+                .is_err()
+            {
+                return;
+            }
+        }
+        self.collect(false);
+    }
+
+    // Bins and runs limit how much free storage they keep during a burst.
+    // Only an explicit collection needs to walk all partitions.
+    fn collect(&self, force: bool) {
+        for i in 0..classes::COUNT {
+            self.bin(i, |b, r| b.collect(r, self.page, force));
+        }
+        for i in 0..PARTITIONS {
+            self.runs(i, |runs, r| runs.collect(r));
+        }
+    }
+
+    fn statistics(&self) -> Statistics {
+        let mut total = Statistics::default();
+        let mut assigned = 0usize;
+        for i in 0..classes::COUNT {
+            assigned += self.bin(i, |b, _| b.statistics(i, &mut total));
+        }
+        for (i, pool) in self.pools.iter().enumerate() {
+            pool.with(|p| p.statistics(self, i, &mut total));
+        }
+        // A concurrent allocation can become visible between samples.
+        total.cached_bytes += assigned.saturating_sub(total.live_bytes);
+        for i in 0..PARTITIONS {
+            self.runs(i, |runs, _| runs.statistics(&mut total));
+        }
+        total
     }
 }
 
@@ -229,6 +323,65 @@ impl Allocator {
         })
     }
 
+    /// A thread-private cache borrowing this heap. The cache flushes on drop.
+    pub fn local(&self) -> Local<'_> {
+        // Reserve the heap before optional cache storage. A failed
+        // reservation must leave room for a later retry by any handle.
+        if self.state().is_none() {
+            return self.uncached();
+        }
+        // Anonymous zero-filled storage describes an empty cache. On
+        // failure the handle continues to use this heap's shared lists.
+        let cache = os::map(size_of::<Cache>()).cast::<Cache>();
+        Local { owner: self, cache }
+    }
+
+    /// Use the shared lists directly, including during TLS teardown.
+    pub fn uncached(&self) -> Local<'_> {
+        Local {
+            owner: self,
+            cache: null_mut(),
+        }
+    }
+
+    pub fn allocate(&self, domain: Domain, size: usize, alignment: usize) -> *mut u8 {
+        self.uncached().allocate(domain, size, alignment)
+    }
+
+    #[inline]
+    pub fn calloc(&self, count: usize, size: usize) -> *mut u8 {
+        self.uncached().calloc(count, size)
+    }
+
+    /// # Safety
+    /// p must be null or a live allocation in this heap.
+    pub unsafe fn usable_size(&self, p: *mut u8) -> usize {
+        unsafe { self.uncached().usable_size(p) }
+    }
+
+    /// # Safety
+    /// p must be null or an exclusively owned live allocation in this heap.
+    pub unsafe fn free(&self, p: *mut u8) {
+        unsafe {
+            self.uncached().free(p);
+        }
+    }
+
+    /// Return storage with natural alignment up to 16 bytes. For larger
+    /// alignments, allocate a new block and copy the common prefix.
+    ///
+    /// # Safety
+    /// p must be null or an exclusively owned live allocation in this heap.
+    pub unsafe fn reallocate(&self, domain: Domain, p: *mut u8, size: usize) -> *mut u8 {
+        unsafe { self.uncached().reallocate(domain, p, size) }
+    }
+
+    pub fn collect(&self) {
+        if let Some(state) = self.initialized() {
+            state.collect(true);
+        }
+    }
+
     /// Identify the reserved domain containing an address. This is safe
     /// for interior pointers such as a reference to a hash table entry.
     /// No memory at the address is read. A reserved address is not proof
@@ -243,6 +396,12 @@ impl Allocator {
         };
         Domain::ALL.get(index).copied()
     }
+
+    /// Scan side metadata without flushing thread caches. The counters
+    /// form a consistent snapshot only if the heap is quiescent.
+    pub fn statistics(&self) -> Statistics {
+        self.initialized().map_or_else(Default::default, Shared::statistics)
+    }
 }
 
 impl Drop for Allocator {
@@ -254,6 +413,226 @@ impl Drop for Allocator {
         // SAFETY: All local handles borrow this instance. We are its last user.
         unsafe {
             os::unmap(state.cast(), (*state).layout.length());
+        }
+    }
+}
+
+/// A thread-private handle. Slots held by this cache remain assigned in
+/// shared metadata. A live allocation may be freed through any handle to
+/// the same allocator.
+pub struct Local<'a> {
+    owner: &'a Allocator,
+    cache: *mut Cache,
+}
+
+impl Local<'_> {
+    /// Allocate raw storage in a domain, for compatibility code and replay.
+    /// Use the typed owners when storing Rust values. Returns null on
+    /// invalid alignment or allocation failure.
+    #[inline(always)]
+    pub fn allocate(&self, domain: Domain, size: usize, alignment: usize) -> *mut u8 {
+        if !alignment.is_power_of_two() {
+            return null_mut();
+        }
+        let Some(state) = self.owner.state() else {
+            return null_mut();
+        };
+        let partition = domain as usize;
+        let Some(i) = classes::index(partition, size, alignment) else {
+            return state.large(partition, size, alignment);
+        };
+        // SAFETY: Only this thread can access the cache, and no client
+        // code runs while a mutable reference is held.
+        let p = if let Some(cache) = unsafe { self.cache.as_mut() } {
+            cache.take(state, i)
+        } else {
+            state.take_one(i)
+        };
+        if p.is_null() {
+            // Exhausting the slab pool must not lose the alignment that
+            // would have been provided by the slab base and stride.
+            state.large(partition, size, alignment)
+        } else {
+            // SAFETY: p was assigned from a slab in this heap.
+            unsafe { bins::activate(state.data, p) };
+            p
+        }
+    }
+
+    /// Untyped requests have natural alignment up to 16 bytes.
+    #[inline(always)]
+    pub fn malloc(&self, domain: Domain, size: usize) -> *mut u8 {
+        self.allocate(domain, size, if size <= 8 { 8 } else { 16 })
+    }
+
+    /// # Safety
+    /// p must be null or an exclusively owned live allocation in this heap.
+    #[inline(always)]
+    pub unsafe fn free(&self, p: *mut u8) {
+        if p.is_null() {
+            return;
+        }
+        let state = self.owner.initialized().unwrap();
+        unsafe { self.release_slot(state, p, state.tag(p)) };
+    }
+
+    // Realloc already decoded the slot when it looked up the old capacity.
+    #[inline]
+    unsafe fn release_slot(&self, state: &Shared, p: *mut u8, tag: bins::Tag) {
+        let i = tag.index;
+        if i >= classes::COUNT {
+            return unsafe { state.free_large(p) };
+        }
+        // Claim the live start before admitting anything to the cache.
+        assert!(unsafe { tag.try_release(state.data, p) });
+        // SAFETY: This thread owns the cache until the call returns.
+        if let Some(cache) = unsafe { self.cache.as_mut() } {
+            cache.put(state, p, i);
+        } else {
+            state.put_one(i, p);
+        }
+    }
+
+    #[inline]
+    pub fn calloc(&self, count: usize, size: usize) -> *mut u8 {
+        self.calloc_in(Domain::General, count, size)
+    }
+
+    #[inline]
+    pub fn calloc_in(&self, domain: Domain, count: usize, size: usize) -> *mut u8 {
+        let Some(bytes) = count.checked_mul(size) else {
+            return null_mut();
+        };
+        let p = self.malloc(domain, bytes);
+        // SAFETY: Fresh allocation, including reused or lazily discarded pages.
+        if !p.is_null() {
+            unsafe {
+                p.write_bytes(0, bytes);
+            }
+        }
+        p
+    }
+
+    /// # Safety
+    /// p must be null or a live allocation in this heap.
+    pub unsafe fn usable_size(&self, p: *mut u8) -> usize {
+        if p.is_null() {
+            return 0;
+        }
+        let state = self.owner.initialized().unwrap();
+        let tag = state.tag(p);
+        if tag.index < classes::COUNT {
+            unsafe { tag.check(state.data, p) };
+            classes::size(tag.index)
+        } else {
+            unsafe { state.large_size(p) }
+        }
+    }
+
+    /// Identify the domain from allocator metadata, independently of
+    /// the Layout and type the caller believes it allocated.
+    ///
+    /// # Safety
+    /// p must be the start of a live allocation in this heap.
+    pub unsafe fn domain_of(&self, p: *const u8) -> Domain {
+        let state = self.owner.initialized().unwrap();
+        let p = p.cast_mut();
+        let tag = state.tag(p);
+        let id = if tag.index < classes::COUNT {
+            unsafe { tag.check(state.data, p) };
+            tag.index / classes::CLASSES
+        } else {
+            unsafe { state.large_size(p) };
+            state.run_partition(p)
+        };
+        Domain::ALL[id]
+    }
+
+    /// Size zero requests a minimum slot. Failure preserves the old allocation.
+    /// Return storage with natural alignment up to 16 bytes. For larger
+    /// alignments, allocate a new block and copy the common prefix.
+    ///
+    /// # Safety
+    /// p must be null or an exclusively owned live allocation in this heap.
+    pub unsafe fn reallocate(&self, domain: Domain, p: *mut u8, size: usize) -> *mut u8 {
+        if p.is_null() {
+            return self.malloc(domain, size);
+        }
+        let partition = domain as usize;
+        let state = self.owner.initialized().unwrap();
+        let tag = state.tag(p);
+        let i = tag.index;
+        let old = if i < classes::COUNT {
+            unsafe { tag.check(state.data, p) };
+            let old = classes::size(i);
+            // The input may have used a smaller explicit alignment. A raw
+            // resize must satisfy the same alignment as a fresh malloc.
+            if partition == i / classes::CLASSES
+                && (size <= 8 || p.addr().is_multiple_of(16))
+                && size <= old
+                && (old - size < 16 || classes::index(partition, size, 8) == Some(i))
+            {
+                return p;
+            }
+            old
+        } else {
+            let region = state.run_partition(p);
+            if region == partition && size > classes::LIMIT {
+                // SAFETY: The caller owns this live run. A failed
+                // resize returns the capacity under the same lock.
+                match state.runs(region, |runs, r| unsafe { runs.resize(r, p, size) }) {
+                    Ok(()) => return p,
+                    Err(old) => old,
+                }
+            } else {
+                unsafe { state.large_size(p) }
+            }
+        };
+        let new = self.malloc(domain, size);
+        if !new.is_null() {
+            // SAFETY: Distinct live slots covering the copied prefix.
+            unsafe {
+                ptr::copy_nonoverlapping(p, new, old.min(size));
+                self.release_slot(state, p, tag);
+            }
+        }
+        new
+    }
+
+    pub fn flush(&self) {
+        // SAFETY: No allocation can access this thread's cache during flush.
+        if let Some(cache) = unsafe { self.cache.as_mut() } {
+            cache.flush(self.owner.initialized().unwrap());
+        }
+    }
+
+    /// Drain this cache and request a global sweep. Concurrent or closely
+    /// spaced requests share a sweep. Use Allocator::collect to force one.
+    pub fn collect(&self) {
+        if let Some(state) = self.owner.initialized() {
+            self.flush();
+            state.collect_if_due(os::milliseconds());
+        }
+    }
+
+    /// Call in the single surviving thread of a quiescent, single-threaded
+    /// fork. Keep existing allocations, forget the inherited refill order.
+    pub fn did_fork(&self) {
+        // SAFETY: This thread is the sole owner of its cache.
+        if let Some(cache) = unsafe { self.cache.as_mut() } {
+            cache.did_fork(self.owner.initialized().unwrap());
+        }
+    }
+}
+
+impl Drop for Local<'_> {
+    fn drop(&mut self) {
+        if !self.cache.is_null() {
+            self.flush();
+            // SAFETY: This handle is the sole cache owner.
+            unsafe {
+                os::unmap(self.cache.cast(), size_of::<Cache>());
+            }
         }
     }
 }

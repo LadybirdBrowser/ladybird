@@ -469,7 +469,7 @@ mod tests {
 
     #[test]
     fn coalescing_recovers_the_padding_before_an_aligned_run() {
-        let heap = crate::heap::Allocator::new();
+        let heap = crate::Allocator::new();
         let state = heap.initialize(Layout { slab_stride: 64 * 1024 }).unwrap();
         let page = state.page;
         state.runs(PARTITIONS - 1, |runs, region| {

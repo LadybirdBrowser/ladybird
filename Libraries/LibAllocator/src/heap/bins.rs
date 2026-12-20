@@ -550,3 +550,37 @@ fn irregular_stride_has_distinct_live_marks() {
         assert_eq!(stats.slab_bytes, 0);
     });
 }
+
+#[test]
+fn over_alignment_survives_slab_exhaustion() {
+    use super::classes::{LIMIT, index};
+    use crate::Domain;
+    let heap = super::Allocator::new();
+    let state = heap.initialize(Layout::MIN).unwrap();
+    let local = heap.local();
+    let domain = Domain::Data;
+    // Leave the next run offset by one 64-byte unit. Reserve every
+    // usable slab without touching its payload. The last slab
+    // would overlap the guard page.
+    let first = local.allocate(domain, LIMIT + 1, 1);
+    assert!(!first.is_null());
+    let i = index(domain as usize, LIMIT, 1).unwrap();
+    state.bin(i, |_, r| {
+        r.pool.with(|pool| {
+            for id in 1..state.layout.slab_stride / SLAB_SIZE {
+                assert_eq!(pool.take(r), id as u32);
+            }
+            assert_eq!(pool.take(r), 0);
+        });
+    });
+    let aligned = local.allocate(domain, 600, 256);
+    assert!(!aligned.is_null());
+    assert_eq!(aligned.addr() % 256, 0);
+    // SAFETY: All allocations are live and owned by this thread.
+    unsafe {
+        assert_eq!(local.domain_of(aligned), domain);
+        assert!(local.usable_size(aligned) >= 600);
+        local.free(aligned);
+        local.free(first);
+    }
+}
