@@ -16,6 +16,9 @@
 #include <AK/Utf16StringData.h>
 #include <AK/Vector.h>
 #include <AK/kmalloc.h>
+#if defined(AK_OS_LINUX) || defined(AK_OS_MACOS)
+#    include <pthread.h>
+#endif
 
 namespace {
 
@@ -184,4 +187,32 @@ TEST_CASE(fixed_array_uses_the_element_partition)
     release(block);
 }
 
+#endif
+
+// mimalloc frees thread-owned heaps from a pthread key destructor. Another
+// pthread key may still run after that and make an allocation in the same
+// partition. Neither path may use a heap that mimalloc has already deleted.
+#if defined(AK_OS_LINUX) || defined(AK_OS_MACOS)
+TEST_CASE(partition_allocation_during_late_thread_cleanup)
+{
+    pthread_key_t key;
+    auto run = [](void* argument) -> void* {
+        auto* key = static_cast<pthread_key_t*>(argument);
+        auto* initial = kmalloc(HeapPartition::PointerArray, 64);
+        VERIFY(initial);
+        kfree(initial);
+        VERIFY(pthread_key_create(key, [](void* value) {
+            auto* pointer = kmalloc(HeapPartition::PointerArray, 64);
+            VERIFY(pointer);
+            kfree(pointer);
+            (void)value;
+        }) == 0);
+        VERIFY(pthread_setspecific(*key, reinterpret_cast<void*>(1)) == 0);
+        return nullptr;
+    };
+    pthread_t thread;
+    VERIFY(pthread_create(&thread, nullptr, run, &key) == 0);
+    VERIFY(pthread_join(thread, nullptr) == 0);
+    VERIFY(pthread_key_delete(key) == 0);
+}
 #endif

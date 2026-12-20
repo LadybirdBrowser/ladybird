@@ -160,11 +160,42 @@ void* ak_kmalloc(size_t size)
 static constexpr size_t PARTITION_COUNT = to_underlying(HeapPartition::Count);
 AK_TLS_INITIAL_EXEC static thread_local constinit mi_heap_t* s_partition_heaps[PARTITION_COUNT] {};
 
+static thread_local bool s_partition_heap_cleanup_has_run = false;
+
+struct PartitionHeapCleanup {
+    void register_for_thread() { }
+
+    ~PartitionHeapCleanup()
+    {
+        // C++ thread-local destructors run before mimalloc's pthread key
+        // destructor. Free the cached heaps before mimalloc tears them down.
+        for (auto*& heap : s_partition_heaps) {
+            if (heap) {
+                mi_heap_delete(heap);
+                heap = nullptr;
+            }
+        }
+        s_partition_heap_cleanup_has_run = true;
+    }
+};
+
+// A destructor is required here because mimalloc deletes heaps at thread exit.
+#    if defined(__clang__)
+#        pragma clang diagnostic push
+#        pragma clang diagnostic ignored "-Wexit-time-destructors"
+#    endif
+AK_TLS_INITIAL_EXEC static thread_local PartitionHeapCleanup s_partition_heap_cleanup;
+#    if defined(__clang__)
+#        pragma clang diagnostic pop
+#    endif
+
 static mi_heap_t* heap_for_partition(HeapPartition partition)
 {
     if (partition == HeapPartition::General)
         return mi_heap_get_default();
     VERIFY(static_cast<size_t>(partition) < PARTITION_COUNT);
+    if (!s_partition_heap_cleanup_has_run)
+        s_partition_heap_cleanup.register_for_thread();
     auto*& heap = s_partition_heaps[to_underlying(partition)];
     if (!heap) [[unlikely]]
         heap = mi_heap_new();
