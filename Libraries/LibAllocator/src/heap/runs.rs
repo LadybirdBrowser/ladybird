@@ -418,7 +418,13 @@ impl Runs {
                 self.insert(r, start, units, dirty);
             }
         }
-        const MAX_DIRTY: usize = 32 * 1024 * 1024;
+        // NB: As with the spare slabs in bins.rs, reusing a discarded page
+        //     on macOS is cheap, so keep much less dirty memory there.
+        const MAX_DIRTY: usize = if cfg!(target_os = "macos") {
+            256 * 1024
+        } else {
+            32 * 1024 * 1024
+        };
         if self.cached_units() as usize * UNIT > MAX_DIRTY {
             self.collect(r);
         }

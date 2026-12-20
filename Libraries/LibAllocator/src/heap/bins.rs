@@ -476,7 +476,10 @@ impl Bin {
             unsafe { (*r.slab(id)).next = self.spare };
             self.spare = id;
             self.dirty += 1;
-            const MAX_SPARES: u32 = 8;
+            // NB: A page discarded on macOS can stay resident until the
+            //     kernel needs it, so reusing it costs only a system call.
+            //     Keep fewer empty slabs there.
+            const MAX_SPARES: u32 = if cfg!(target_os = "macos") { 2 } else { 8 };
             if self.dirty > MAX_SPARES {
                 self.discard(r, MAX_SPARES / 2);
             }

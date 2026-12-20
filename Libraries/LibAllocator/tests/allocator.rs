@@ -161,7 +161,10 @@ fn adjacent_large_runs_are_reused_and_collectable() {
     let heap = Allocator::new();
     // Measure exactly the space occupied by these runs. A larger alignment
     // could leave a leading hole between the mapping base and the first run.
-    let pointers: Vec<_> = (0..40)
+    // Stay under the 256 KiB of dirty runs a domain keeps on macOS, so the
+    // freed runs remain cached until the collection.
+    const COUNT: usize = 3;
+    let pointers: Vec<_> = (0..COUNT)
         .map(|_| heap.allocate(Domain::ArrayBuffer, 65536, 16384))
         .collect();
     for pair in pointers.windows(2) {
@@ -175,7 +178,7 @@ fn adjacent_large_runs_are_reused_and_collectable() {
         }
     }
     let cached = heap.statistics().cached_bytes;
-    assert_eq!(cached, 40 * 65536);
+    assert_eq!(cached, COUNT * 65536);
     let p = heap.allocate(Domain::ArrayBuffer, 65536, 16384);
     assert!(!p.is_null());
     assert_eq!(p, first);
