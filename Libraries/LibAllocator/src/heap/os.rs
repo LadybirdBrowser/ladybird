@@ -57,6 +57,10 @@ fn map_anonymous(length: usize, protection: libc::c_int) -> *mut u8 {
     if p == libc::MAP_FAILED { null_mut() } else { p.cast() }
 }
 
+// How much more of a region a core dump includes at a time as the heap
+// hands out its address space.
+pub(super) const DUMP_GRANULE: usize = 1 << 20;
+
 // A core dump written to a pipe, as to a crash reporter, includes every
 // page of each touched mapping, so the untouched rest of a reservation
 // would be written out as gigabytes of zeros. Keep a reservation out of
