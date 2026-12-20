@@ -46,7 +46,7 @@ pub(crate) fn x(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<
         this,
         "x",
         Directionality::Horizontal,
-        LengthValue::percentage(-10.0),
+        LengthValue::Percentage(-10.0),
     ))
 }
 
@@ -56,7 +56,7 @@ pub(crate) fn y(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<
         this,
         "y",
         Directionality::Vertical,
-        LengthValue::percentage(-10.0),
+        LengthValue::Percentage(-10.0),
     ))
 }
 
@@ -66,7 +66,7 @@ pub(crate) fn width(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<
         this,
         "width",
         Directionality::Horizontal,
-        LengthValue::percentage(120.0),
+        LengthValue::Percentage(120.0),
     ))
 }
 
@@ -76,7 +76,7 @@ pub(crate) fn height(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult
         this,
         "height",
         Directionality::Vertical,
-        LengthValue::percentage(120.0),
+        LengthValue::Percentage(120.0),
     ))
 }
 

@@ -64,7 +64,7 @@ pub(crate) fn ref_x(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<
         this,
         "refX",
         Directionality::Horizontal,
-        LengthValue::number(0.0),
+        LengthValue::Number(0.0),
     ))
 }
 
@@ -74,7 +74,7 @@ pub(crate) fn ref_y(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<
         this,
         "refY",
         Directionality::Vertical,
-        LengthValue::number(0.0),
+        LengthValue::Number(0.0),
     ))
 }
 
@@ -94,7 +94,7 @@ pub(crate) fn marker_width(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdl
         this,
         "markerWidth",
         Directionality::Horizontal,
-        LengthValue::number(3.0),
+        LengthValue::Number(3.0),
     ))
 }
 
@@ -104,7 +104,7 @@ pub(crate) fn marker_height(this: &DomNode, _: &BrandedCallContext<'_>) -> WebId
         this,
         "markerHeight",
         Directionality::Vertical,
-        LengthValue::number(3.0),
+        LengthValue::Number(3.0),
     ))
 }
 

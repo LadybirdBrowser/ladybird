@@ -13,21 +13,8 @@ use libweb_rust::parse_svg_length_list;
 
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::dom::element::CppElement;
-use crate::svg::svg_length::{Directionality, LengthKind, LengthValue, SVGLength, length_unit};
+use crate::svg::svg_length::{Directionality, SVGLength};
 use crate::svg::svg_list::{SVGList, SVGListInterface, svg_list_members, synchronize_items};
-
-/// The values of a list of lengths, percentages and numbers that are separated by commas and/or whitespace, or none
-/// where the text does not parse.
-fn parse(text: &Utf16String) -> Vec<LengthValue> {
-    parse_svg_length_list(text.as_units())
-        .into_iter()
-        .map(|(kind, unit, value)| match kind {
-            0 => LengthValue::new(LengthKind::Number, length_unit("px"), value),
-            1 => LengthValue::new(LengthKind::Length, unit, value),
-            _ => LengthValue::new(LengthKind::Percentage, length_unit("px"), value),
-        })
-        .collect()
-}
 
 // https://svgwg.org/svg2-draft/types.html#InterfaceSVGLengthList
 #[derive(Trace)]
@@ -109,7 +96,7 @@ impl SVGLengthList {
         // 1. Let value be the base value of the reflected content attribute (using the attribute's initial value if it
         //    is not present or invalid).
         // NB: The initial value of every attribute reflected by an SVGLengthList is the empty list.
-        let value = parse(&this.list.attribute_value());
+        let value = parse_svg_length_list(this.list.attribute_value().as_units());
         synchronize_items(
             this,
             vm,

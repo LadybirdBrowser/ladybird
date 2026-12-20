@@ -20,7 +20,7 @@ pub(crate) fn cx(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref
         this,
         "cx",
         Directionality::Horizontal,
-        LengthValue::percentage(50.0),
+        LengthValue::Percentage(50.0),
     ))
 }
 
@@ -30,7 +30,7 @@ pub(crate) fn cy(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref
         this,
         "cy",
         Directionality::Vertical,
-        LengthValue::percentage(50.0),
+        LengthValue::Percentage(50.0),
     ))
 }
 
@@ -40,7 +40,7 @@ pub(crate) fn r(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<
         this,
         "r",
         Directionality::Unspecified,
-        LengthValue::percentage(50.0),
+        LengthValue::Percentage(50.0),
     ))
 }
 
@@ -50,7 +50,7 @@ pub(crate) fn fx(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref
         this,
         "fx",
         Directionality::Horizontal,
-        LengthValue::percentage(50.0),
+        LengthValue::Percentage(50.0),
     ))
 }
 
@@ -60,7 +60,7 @@ pub(crate) fn fy(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref
         this,
         "fy",
         Directionality::Vertical,
-        LengthValue::percentage(50.0),
+        LengthValue::Percentage(50.0),
     ))
 }
 
@@ -70,6 +70,6 @@ pub(crate) fn fr(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref
         this,
         "fr",
         Directionality::Unspecified,
-        LengthValue::percentage(0.0),
+        LengthValue::Percentage(0.0),
     ))
 }

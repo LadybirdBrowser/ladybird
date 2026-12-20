@@ -41,7 +41,7 @@ pub(crate) fn text_length(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlR
         this,
         "textLength",
         Directionality::Horizontal,
-        LengthValue::number(0.0),
+        LengthValue::Number(0.0),
     ))
 }
 

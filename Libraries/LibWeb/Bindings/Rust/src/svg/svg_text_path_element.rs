@@ -41,7 +41,7 @@ pub(crate) fn start_offset(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdl
         this,
         "startOffset",
         Directionality::Horizontal,
-        LengthValue::number(0.0),
+        LengthValue::Number(0.0),
     ))
 }
 

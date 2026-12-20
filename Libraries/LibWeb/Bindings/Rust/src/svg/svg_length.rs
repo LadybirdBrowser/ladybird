@@ -13,11 +13,11 @@ use core::ffi::c_void;
 
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{GcRefCell, Trace, Vm};
+pub(crate) use libweb_rust::svg_length_value::LengthValue;
 use libweb_rust::svg_length_value::{
-    self, CssLengthValue, FfiElementFacts, FfiLengthResolutionContext, length_unit_is_container_relative,
-    parse_css_length_value, px_per_absolute_length_unit, px_per_length_unit, serialize_for_reparse,
+    self, CssLengthValue, FfiElementFacts, FfiLengthResolutionContext, length_unit, length_unit_is_container_relative,
+    length_unit_name, parse_css_length_value, px_per_absolute_length_unit, px_per_length_unit, serialize_for_reparse,
 };
-pub(crate) use libweb_rust::svg_length_value::{LengthKind, LengthValue, length_unit};
 
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
@@ -177,7 +177,7 @@ impl SVGLength {
 
     /// A new, detached SVGLength whose value is the unitless <number> 0.
     pub(crate) fn create_detached_number(vm: &Vm) -> Ref<Self> {
-        Self::create_detached(vm, InternalValue::Scalar(LengthValue::number(0.0)))
+        Self::create_detached(vm, InternalValue::Scalar(LengthValue::Number(0.0)))
     }
 
     /// Creates a detached, writable SVGLength that has the same value as this one.
@@ -366,7 +366,7 @@ impl SVGLength {
         // AD-HOC: We only return literal numbers here, non-literal values (e.g. math and tree counting functions) are
         //         returned once they have been absolutized in step 5.
         let value = match value {
-            InternalValue::Scalar(scalar) if scalar.kind == LengthKind::Number => return Ok(scalar.value as f32),
+            InternalValue::Scalar(LengthValue::Number(value)) => return Ok(value as f32),
             InternalValue::Scalar(scalar) => scalar.to_style_value(),
             InternalValue::NonScalar(value) => value,
         };
@@ -395,18 +395,18 @@ impl SVGLength {
 
     fn convert_px_to_specified_units(&self, value: f32, target: LengthValue) -> WebIdlResult<LengthValue> {
         let value = f64::from(value);
-        match target.kind {
-            LengthKind::Number => Ok(LengthValue::number(value)),
-            LengthKind::Percentage => {
+        match target {
+            LengthValue::Number(_) => Ok(LengthValue::Number(value)),
+            LengthValue::Percentage(_) => {
                 let percentage_resolution_basis = self.percentage_resolution_basis();
                 if percentage_resolution_basis == 0.0 {
-                    return Ok(LengthValue::percentage(0.0));
+                    return Ok(LengthValue::Percentage(0.0));
                 }
-                Ok(LengthValue::percentage(value / percentage_resolution_basis * 100.0))
+                Ok(LengthValue::Percentage(value / percentage_resolution_basis * 100.0))
             }
-            LengthKind::Length => {
-                let px_per_unit = px_per_absolute_length_unit(target.unit).or_else(|| {
-                    self.with_length_resolution_context(false, |length, _| px_per_length_unit(target.unit, length))
+            LengthValue::Length { unit, .. } => {
+                let px_per_unit = px_per_absolute_length_unit(unit).or_else(|| {
+                    self.with_length_resolution_context(false, |length, _| px_per_length_unit(unit, length))
                         .flatten()
                 });
                 let Some(px_per_unit) = px_per_unit else {
@@ -417,7 +417,10 @@ impl SVGLength {
                 };
                 let ratio = 1.0 / px_per_unit;
                 let ratio = if ratio.is_finite() { ratio } else { 0.0 };
-                Ok(LengthValue::new(LengthKind::Length, target.unit, value * ratio))
+                Ok(LengthValue::Length {
+                    value: value * ratio,
+                    unit,
+                })
             }
         }
     }
@@ -443,11 +446,11 @@ impl SVGLength {
         //         the exception is if the old value is non-scalar (e.g. calc) or is a container unit in which case it
         //         is always set to a number.
         let target_unit = match self.internal_value().scalar() {
-            Some(scalar) if scalar.kind == LengthKind::Length && length_unit_is_container_relative(scalar.unit) => {
-                LengthValue::number(0.0)
+            Some(LengthValue::Length { unit, .. }) if length_unit_is_container_relative(unit) => {
+                LengthValue::Number(0.0)
             }
             Some(scalar) => scalar,
-            None => LengthValue::number(0.0),
+            None => LengthValue::Number(0.0),
         };
 
         let new_value = self.convert_px_to_specified_units(value, target_unit)?;
@@ -467,13 +470,13 @@ impl SVGLength {
         // 1. If the SVGLength's value is a unitless <number>, a <percentage>, or a <length> with an em, ex, px, cm, mm,
         //    in, pt or pc unit, then return the corresponding constant value from the length unit type table above.
         if let Some(scalar) = self.internal_value().scalar() {
-            match scalar.kind {
-                LengthKind::Number => return Ok(SVG_LENGTHTYPE_NUMBER),
-                LengthKind::Percentage => return Ok(SVG_LENGTHTYPE_PERCENTAGE),
-                LengthKind::Length => {
+            match scalar {
+                LengthValue::Number(_) => return Ok(SVG_LENGTHTYPE_NUMBER),
+                LengthValue::Percentage(_) => return Ok(SVG_LENGTHTYPE_PERCENTAGE),
+                LengthValue::Length { unit, .. } => {
                     if let Some(index) = LENGTH_UNIT_TYPE_UNITS
                         .iter()
-                        .position(|unit| *unit == scalar.unit_name())
+                        .position(|name| *name == length_unit_name(unit))
                     {
                         return Ok(SVG_LENGTHTYPE_PERCENTAGE + 1 + index as u16);
                     }
@@ -493,8 +496,10 @@ impl SVGLength {
         // 2. If value is a <number>, return that number.
         // 3. Otherwise, if value is a <percentage> or any scalar <length> value, return the numeric factor before its
         //    unit.
-        if let Some(scalar) = self.internal_value().scalar() {
-            return Ok(scalar.value as f32);
+        if let Some(LengthValue::Number(value) | LengthValue::Percentage(value) | LengthValue::Length { value, .. }) =
+            self.internal_value().scalar()
+        {
+            return Ok(value as f32);
         }
 
         // 4. Otherwise, return 0.
@@ -522,9 +527,11 @@ impl SVGLength {
             // 3. If the SVGLength's value is a <number>, then update its value to value.
             // 4. Otherwise, if the SVGLength's value is a <percentage> or a scalar-valued <length>, then update its
             //    numeric factor to value.
-            Some(scalar) => LengthValue { value, ..scalar },
+            Some(LengthValue::Number(_)) => LengthValue::Number(value),
+            Some(LengthValue::Percentage(_)) => LengthValue::Percentage(value),
+            Some(LengthValue::Length { unit, .. }) => LengthValue::Length { value, unit },
             // 5. Otherwise, the SVGLength's value is of some other type. Set it to a <number> whose value is value.
-            None => LengthValue::number(value),
+            None => LengthValue::Number(value),
         };
         self.set_internal_value(InternalValue::Scalar(new_value));
 
@@ -599,13 +606,12 @@ impl SVGLength {
     /// table.
     fn value_for_unit_type(unit_type: u16, value: f64) -> LengthValue {
         match unit_type {
-            SVG_LENGTHTYPE_NUMBER => LengthValue::number(value),
-            SVG_LENGTHTYPE_PERCENTAGE => LengthValue::new(LengthKind::Percentage, 0, value),
-            _ => LengthValue::new(
-                LengthKind::Length,
-                length_unit(LENGTH_UNIT_TYPE_UNITS[usize::from(unit_type - SVG_LENGTHTYPE_PERCENTAGE - 1)]),
+            SVG_LENGTHTYPE_NUMBER => LengthValue::Number(value),
+            SVG_LENGTHTYPE_PERCENTAGE => LengthValue::Percentage(value),
+            _ => LengthValue::Length {
                 value,
-            ),
+                unit: length_unit(LENGTH_UNIT_TYPE_UNITS[usize::from(unit_type - SVG_LENGTHTYPE_PERCENTAGE - 1)]),
+            },
         }
     }
 

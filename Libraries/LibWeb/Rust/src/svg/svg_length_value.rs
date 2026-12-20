@@ -23,67 +23,48 @@ use crate::css::value_codes::{VALUE_TYPE_LENGTH_PERCENTAGE, VALUE_TYPE_NUMBER};
 
 pub type CssLengthValue = RetainedStyleValueData;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum LengthKind {
-    Number,
-    Length,
-    Percentage,
-}
-
 #[derive(Clone, Copy, PartialEq)]
-pub struct LengthValue {
-    pub kind: LengthKind,
-    pub unit: u8,
-    pub value: f64,
+pub enum LengthValue {
+    Number(f64),
+    Length { value: f64, unit: u8 },
+    Percentage(f64),
 }
 
 impl LengthValue {
-    pub fn new(kind: LengthKind, unit: u8, value: f64) -> Self {
-        Self { kind, unit, value }
-    }
-
-    pub fn percentage(value: f64) -> Self {
-        Self::new(LengthKind::Percentage, length_unit("px"), value)
-    }
-
-    pub fn number(value: f64) -> Self {
-        Self::new(LengthKind::Number, 0, value)
-    }
-
     pub fn from_style_value(value: &CssLengthValue) -> Option<Self> {
         match *value.data() {
-            StyleValueData::Number { value } => Some(Self::number(value)),
-            StyleValueData::Percentage { value } => Some(Self::percentage(value)),
-            StyleValueData::Length { value, unit } => Some(Self::new(LengthKind::Length, unit, value)),
+            StyleValueData::Number { value } => Some(Self::Number(value)),
+            StyleValueData::Percentage { value } => Some(Self::Percentage(value)),
+            StyleValueData::Length { value, unit } => Some(Self::Length { value, unit }),
             _ => None,
         }
     }
 
     pub fn to_style_value(self) -> CssLengthValue {
-        let Self { kind, unit, value } = self;
-        RetainedStyleValueData::from_owned(match kind {
-            LengthKind::Number => StyleValueData::Number { value },
-            LengthKind::Length => StyleValueData::Length { value, unit },
-            LengthKind::Percentage => StyleValueData::Percentage { value },
+        RetainedStyleValueData::from_owned(match self {
+            Self::Number(value) => StyleValueData::Number { value },
+            Self::Length { value, unit } => StyleValueData::Length { value, unit },
+            Self::Percentage(value) => StyleValueData::Percentage { value },
         })
     }
 
-    pub fn unit_name(self) -> &'static str {
-        DimensionType::Length.unit_name(self.unit)
-    }
-
     pub fn serialize(self) -> ak::Utf16String {
+        let (value, suffix) = match self {
+            Self::Number(value) => (value, ""),
+            Self::Length { value, unit } => (value, length_unit_name(unit)),
+            Self::Percentage(value) => (value, "%"),
+        };
         let mut string = String::new();
         // NB: The reflected attribute is parsed back into the length, so it keeps the precision of six fraction
         //     digits.
-        serialize_a_number_with_six_fraction_digits(&mut string, self.value);
-        match self.kind {
-            LengthKind::Number => {}
-            LengthKind::Length => string.push_str(self.unit_name()),
-            LengthKind::Percentage => string.push('%'),
-        }
+        serialize_a_number_with_six_fraction_digits(&mut string, value);
+        string.push_str(suffix);
         ak::Utf16String::from_utf8(&string)
     }
+}
+
+pub fn length_unit_name(unit: u8) -> &'static str {
+    DimensionType::Length.unit_name(unit)
 }
 
 pub fn length_unit(name: &str) -> u8 {
