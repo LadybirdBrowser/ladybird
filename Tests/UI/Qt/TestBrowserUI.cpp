@@ -2838,6 +2838,29 @@ TEST_CASE(close_other_tabs_spares_a_tab_pinned_while_waiting_for_confirmation)
     EXPECT_EQ(window.tab_at(0), pending);
 }
 
+TEST_CASE(a_tab_cannot_be_pinned_until_it_refuses_to_close)
+{
+    auto& window = new_window_with_blank_tabs(2);
+    auto cleanup = delete_after_test(window);
+    auto dialog = load_page_that_asks_to_stay(window, 1);
+    auto* tab = window.current_tab();
+    tab_menu_action(*window.tab_at(0), "Close Other Tabs").trigger();
+    EXPECT(!tab_menu_action(*tab, "Pin Tab").isEnabled());
+
+    wait_for_close_prompt(dialog);
+    WebView::WindowRequest pin;
+    pin.kind = WebView::WindowRequest::Kind::SetTabPinned;
+    pin.view_id = tab->view().view_id();
+    pin.pinned = true;
+    EXPECT(do_window_request(pin).has_value());
+    VERIFY(!tab->is_pinned());
+
+    dialog->dismiss();
+    EXPECT(tab_menu_action(*tab, "Pin Tab").isEnabled());
+    EXPECT(!do_window_request(pin).has_value());
+    EXPECT(tab->is_pinned());
+}
+
 TEST_CASE(close_other_tabs_continues_in_the_original_window_when_the_prompting_tab_moves)
 {
     auto& destination = new_window_with_blank_tabs(1);

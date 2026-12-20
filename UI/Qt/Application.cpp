@@ -2339,7 +2339,8 @@ void Application::do_window_request(WebView::WindowRequest const& request, Funct
             window->pin_tab(*tab);
         else
             window->unpin_tab(*tab);
-        on_done({}, {});
+        auto pin_was_refused = request.kind == Kind::SetTabPinned && request.pinned && !tab->is_pinned();
+        on_done(pin_was_refused ? "Cannot pin a tab while it is closing"_string : Optional<String> {}, {});
         return;
     }
 

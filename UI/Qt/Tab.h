@@ -180,6 +180,7 @@ public:
     void did_replace_tab(Tab const& old_tab, Tab& new_tab);
 
     bool is_pinned() const { return m_is_pinned; }
+    bool can_be_pinned() const;
     // BrowserWindow pins and unpins tabs, since it keeps each window's pinned tabs at the start of its strip.
     void set_pinned(bool);
 

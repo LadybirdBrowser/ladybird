@@ -1669,7 +1669,7 @@ int BrowserWindow::constrain_insertion_index(int index, bool pinned) const
 void BrowserWindow::pin_tab(Tab& tab, Optional<int> pinned_index)
 {
     auto index = tab_index(&tab);
-    if (index < 0 || tab.is_pinned())
+    if (index < 0 || tab.is_pinned() || !tab.can_be_pinned())
         return;
 
     auto pinned_count = pinned_tab_count();

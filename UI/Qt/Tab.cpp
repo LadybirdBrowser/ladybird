@@ -590,6 +590,7 @@ void Tab::create_tab_context_menu()
         reload_tab_action->setEnabled(is_loaded());
         mute_tab_action->setEnabled(is_loaded());
         mute_tab_action->setText(is_loaded() && view().page_mute_state() == Web::HTML::MuteState::Muted ? "Un&mute Tab" : "&Mute Tab");
+        m_pin_tab_action->setEnabled(m_is_pinned || can_be_pinned());
         move_to_new_window_action->setEnabled(m_window->tab_count() > 1);
 
         // The process hosting the tab exits only once every tab it hosts is unloaded, so those tabs go together. A
@@ -731,6 +732,11 @@ void Tab::set_window(BrowserWindow& window)
     // The tab's pages hold the geometry of the window that hosted them until now.
     m_view->set_window_position({ window.x(), window.y() });
     m_view->set_window_size({ window.width(), window.height() });
+}
+
+bool Tab::can_be_pinned() const
+{
+    return !has_pending_close_request();
 }
 
 void Tab::set_pinned(bool pinned)
