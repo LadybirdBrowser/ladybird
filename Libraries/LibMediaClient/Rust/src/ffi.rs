@@ -10,6 +10,7 @@
 #![allow(clippy::missing_safety_doc)]
 
 use crate::client::Client;
+use crate::remote_audio_encoder::RemoteAudioEncoder;
 use crate::remote_live_audio_source::RemoteLiveAudioSource;
 use crate::remote_live_picture_source::RemoteLivePictureSource;
 use crate::remote_live_source::RemoteLiveSource;
@@ -909,6 +910,41 @@ pub unsafe extern "C" fn media_client_live_picture_source_add_picture(
         pixels,
         Box::new(held_picture),
     );
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn media_client_audio_encoder_create(
+    source: &RemoteLiveAudioSource,
+    codec_id: u8,
+    context: *mut c_void,
+    on_frame: unsafe extern "C" fn(*mut c_void, u64, ak::Span<'_, u8>),
+    on_refused: unsafe extern "C" fn(*mut c_void),
+    destroy: unsafe extern "C" fn(*mut c_void),
+) -> *const RemoteAudioEncoder {
+    let callback = Rc::new(CppCallbackContext { context, destroy });
+    let refusal = callback.clone();
+    let Some(codec_id) = codec_id_of(codec_id) else {
+        return std::ptr::null();
+    };
+    let encoder = RemoteAudioEncoder::create(
+        source,
+        codec_id,
+        Box::new(move |first_sample_index, data| {
+            // SAFETY: The callback owns its context and C++ copies the bytes during the call.
+            unsafe { on_frame(callback.get(), first_sample_index, ak::Span::new(data)) };
+        }),
+        Box::new(move || {
+            // SAFETY: The callbacks share ownership of the context.
+            unsafe { on_refused(refusal.get()) };
+        }),
+    );
+    Rc::into_raw(encoder)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn media_client_audio_encoder_destroy(encoder: *const RemoteAudioEncoder) {
+    // SAFETY: The caller gives up its reference.
+    drop(unsafe { adopt_rc(encoder) });
 }
 
 #[unsafe(no_mangle)]

@@ -18,7 +18,7 @@ libaudio_rust = { path = "../../../Libraries/LibAudio/Rust" }
 libcore_rust = { path = "../../../Libraries/LibCore/Rust" }
 libipc_rust = { path = "../../../Libraries/LibIPC/Rust" }
 libmedia_rust = { path = "../../../Libraries/LibMedia/Rust" }
-libmediadecoders_rust = { path = "../../../Libraries/LibMediaCodecs/Rust" }
+libmediadecoders_rust = { path = "../../../Libraries/LibMediaCodecs/Rust", features = ["audio-encoder"] }
 rustc-demangle = "0.1"
 
 [dev-dependencies]

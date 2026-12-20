@@ -5,6 +5,7 @@
  */
 
 use crate::audio::audio_converter::AudioConverter;
+use crate::audio_encoder::AudioEncoder;
 use crate::decoders::ffi::FFmpegAudioConverter;
 use crate::live_demuxer::LiveDemuxer;
 use ak::time::{Duration, MonotonicTime};
@@ -48,6 +49,7 @@ impl Output {
 #[derive(Default)]
 pub(crate) struct LiveAudioSource {
     outputs: Vec<Output>,
+    encoders: Vec<Weak<AudioEncoder>>,
 }
 
 impl LiveAudioSource {
@@ -69,6 +71,11 @@ impl LiveAudioSource {
         Some(playback)
     }
 
+    pub(crate) fn add_encoder(&mut self, encoder: &Rc<AudioEncoder>) {
+        self.encoders.retain(|encoder| encoder.strong_count() != 0);
+        self.encoders.push(Rc::downgrade(encoder));
+    }
+
     pub(crate) fn add_samples(
         &mut self,
         captured_at: MonotonicTime,
@@ -78,6 +85,7 @@ impl LiveAudioSource {
         samples: &[u8],
     ) {
         self.outputs.retain_mut(Output::has_playbacks);
+        self.encoders.retain(|encoder| encoder.strong_count() != 0);
         let channels = usize::from(channel_count);
         let layout = if channels == 1 {
             ChannelMap::mono()
@@ -104,6 +112,12 @@ impl LiveAudioSource {
             }
             for output in &mut self.outputs {
                 output.play(&block, captured_at + elapsed);
+            }
+            if !self.encoders.is_empty() {
+                let block = Arc::new(block);
+                for encoder in self.encoders.iter().filter_map(Weak::upgrade) {
+                    encoder.add_block(block.clone());
+                }
             }
             offset = offset.wrapping_add(frames as i64);
         }
