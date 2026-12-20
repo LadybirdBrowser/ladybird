@@ -86,16 +86,20 @@ mod platform {
         let _ = (address, size);
     }
 
+    pub fn discard_granularity() -> usize {
+        static PAGE_SIZE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+        *PAGE_SIZE.get_or_init(|| {
+            // SAFETY: Reading a system configuration value has no preconditions.
+            let page_size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+            usize::try_from(page_size).expect("the page size is known")
+        })
+    }
+
     /// The whole pages within the range, if any. Advice applies to whole pages, and where a page is larger than a
     /// block, as on systems with 64 KiB pages, a page that the range covers only in part also holds other blocks,
     /// which may be in use.
     fn whole_pages_within(address: NonNull<u8>, size: usize) -> Option<(NonNull<u8>, usize)> {
-        static PAGE_SIZE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-        let page_size = *PAGE_SIZE.get_or_init(|| {
-            // SAFETY: Reading a system configuration value has no preconditions.
-            let page_size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
-            usize::try_from(page_size).expect("the page size is known")
-        });
+        let page_size = discard_granularity();
         let start = address.as_ptr().addr();
         let first = start.next_multiple_of(page_size);
         let end = (start + size) / page_size * page_size;
@@ -285,6 +289,15 @@ pub unsafe fn commit(address: NonNull<u8>, size: usize) {
 pub unsafe fn populate(address: NonNull<u8>, size: usize) {
     // SAFETY: Forwarded from the caller.
     unsafe { platform::populate(address, size) }
+}
+
+#[cfg(unix)]
+pub(crate) use platform::discard_granularity;
+
+#[cfg(windows)]
+pub(crate) fn discard_granularity() -> usize {
+    // VirtualFree can decommit one block at a time.
+    crate::block::BLOCK_SIZE
 }
 
 /// Gives up the pages of unused blocks. Where possible, the system keeps them until it runs short of memory.
