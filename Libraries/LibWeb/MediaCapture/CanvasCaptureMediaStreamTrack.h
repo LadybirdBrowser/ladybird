@@ -36,15 +36,17 @@ private:
     void schedule_capture(bool requested);
     void capture(bool requested);
     bool capture_in_compositor(HTML::HTMLCanvasElement&, MonotonicTime);
+    bool capture_bitmap_in_compositor(HTML::HTMLCanvasElement&, MonotonicTime);
     void attach_reader(MediaClient::RemoteLivePictureSource&);
     void set_tracks_muted(HTML::HTMLCanvasElement&, bool muted);
 
     GC::Weak<HTML::HTMLCanvasElement> m_canvas;
     u64 const m_capture_id;
     RefPtr<Compositor::CompositorConnection> m_compositor;
+    // The connection whose capture feeds the current remote source.
+    RefPtr<Compositor::CompositorConnection> m_compositor_of_reader;
     bool m_skipped_capture { false };
     Optional<double> m_frame_request_rate;
-    RefPtr<Media::VideoFramePool> m_frame_pool;
     RefPtr<Core::Timer> m_timer;
     Optional<MonotonicTime> m_last_capture_time;
     // Set while the canvas is not origin-clean, which mutes its tracks.

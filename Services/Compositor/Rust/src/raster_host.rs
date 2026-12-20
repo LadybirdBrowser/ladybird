@@ -389,6 +389,14 @@ pub struct FfiRasterHost {
     /// and where the size of what was read is written.
     pub read_back_placeholder_canvas_for_capture:
         unsafe extern "C" fn(*mut c_void, u64, CanvasId, *mut u8, usize, *mut IntSize) -> bool,
+    /// Arguments: the client, an image frame it registered, and where the frame's size is written. Answers false where
+    /// the client has registered no frame under the id.
+    pub image_frame_size_for_capture:
+        unsafe extern "C" fn(*mut c_void, u64, ImageFrameResourceId, *mut IntSize) -> bool,
+    /// Arguments: the client, an image frame it registered, where the premultiplied sRGB pixels go, how many bytes fit
+    /// there, and where the size of what was read is written.
+    pub read_image_frame_for_capture:
+        unsafe extern "C" fn(*mut c_void, u64, ImageFrameResourceId, *mut u8, usize, *mut IntSize) -> bool,
     /// Arguments: the client, the sink of the video, the generation of its frame, and where the frame and its size are
     /// written. Answers whether the client holds that frame, which it hands over with one reference.
     pub held_video_frame:
@@ -1013,6 +1021,38 @@ impl RasterHost {
                 self.host(),
                 client.0,
                 canvas_id,
+                pixels.as_ptr(),
+                pixels.len(),
+                &raw mut size,
+            )
+        }
+        .then_some(size)
+    }
+
+    pub(crate) fn image_frame_size_for_capture(
+        &self,
+        client: WebContentClientId,
+        image_frame_id: ImageFrameResourceId,
+    ) -> Option<IntSize> {
+        let mut size = IntSize::default();
+        // SAFETY: The host outlives this and writes the size during the call.
+        unsafe { (self.0.image_frame_size_for_capture)(self.host(), client.0, image_frame_id, &raw mut size) }
+            .then_some(size)
+    }
+
+    pub(crate) fn read_image_frame_for_capture(
+        &self,
+        client: WebContentClientId,
+        image_frame_id: ImageFrameResourceId,
+        pixels: &SharedMemory,
+    ) -> Option<IntSize> {
+        let mut size = IntSize::default();
+        // SAFETY: The host outlives this, the mapping holds as many writable bytes, and the host writes the size.
+        unsafe {
+            (self.0.read_image_frame_for_capture)(
+                self.host(),
+                client.0,
+                image_frame_id,
                 pixels.as_ptr(),
                 pixels.len(),
                 &raw mut size,

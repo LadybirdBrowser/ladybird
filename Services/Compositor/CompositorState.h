@@ -128,6 +128,9 @@ public:
     // the next frame committed to it, which the capture then follows.
     Optional<Gfx::IntSize> begin_placeholder_canvas_capture(WebContentClientId, Compositing::CanvasId);
     Optional<Gfx::IntSize> read_back_placeholder_canvas_for_capture(WebContentClientId, Compositing::CanvasId, Bytes pixels);
+    // The size of an image frame that the client registered, or none if it has not registered one under the id.
+    Optional<Gfx::IntSize> image_frame_size_for_capture(WebContentClientId, Compositing::ImageFrameResourceId) const;
+    Optional<Gfx::IntSize> read_image_frame_for_capture(WebContentClientId, Compositing::ImageFrameResourceId, Bytes pixels) const;
 
 private:
     CompositorState(RefPtr<Gfx::SkiaBackendContext>, bool scrollbars_always_shown);
@@ -336,6 +339,7 @@ private:
     };
     HashMap<Compositing::CanvasId, PlaceholderCanvas> m_placeholder_canvases;
     PlaceholderCanvas* placeholder_canvas_of(WebContentClientId, Compositing::CanvasId);
+    RefPtr<Compositing::RegisteredImageFrame> registered_image_frame_of(WebContentClientId, Compositing::ImageFrameResourceId) const;
 
     // What the threads that prepare the messages of WebContent wake the event loop through, to have it resume the
     // connection a message was prepared for.

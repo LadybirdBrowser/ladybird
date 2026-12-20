@@ -394,6 +394,28 @@ Optional<Gfx::IntSize> CompositorState::read_back_placeholder_canvas_for_capture
     return size;
 }
 
+RefPtr<Compositing::RegisteredImageFrame> CompositorState::registered_image_frame_of(WebContentClientId client_id, Compositing::ImageFrameResourceId image_frame_id) const
+{
+    auto* client = web_content_client_if_present(client_id);
+    if (!client)
+        return nullptr;
+    return client->registered_image_frames().image_frame(image_frame_id);
+}
+
+Optional<Gfx::IntSize> CompositorState::image_frame_size_for_capture(WebContentClientId client_id, Compositing::ImageFrameResourceId image_frame_id) const
+{
+    if (auto image_frame = registered_image_frame_of(client_id, image_frame_id))
+        return image_frame->frame().size();
+    return {};
+}
+
+Optional<Gfx::IntSize> CompositorState::read_image_frame_for_capture(WebContentClientId client_id, Compositing::ImageFrameResourceId image_frame_id, Bytes pixels) const
+{
+    if (auto image_frame = registered_image_frame_of(client_id, image_frame_id))
+        return CanvasHost::read_image_frame_into(image_frame->frame(), pixels);
+    return {};
+}
+
 void CompositorState::create_context(Web::CompositorContextId context_id, Optional<u64> page_id, ConnectionFromWebContent& web_content_client)
 {
     m_presented_contexts.ensure(context_id, [&] {
@@ -1885,6 +1907,18 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
             return true; },
         .read_back_placeholder_canvas_for_capture = [](void* host, u64 client, Compositing::CanvasId canvas_id, u8* pixels, size_t pixels_size, Gfx::IntSize* size) {
             auto read_size = state_of(host).read_back_placeholder_canvas_for_capture(WebContentClientId { client }, canvas_id, { pixels, pixels_size });
+            if (!read_size.has_value())
+                return false;
+            *size = *read_size;
+            return true; },
+        .image_frame_size_for_capture = [](void* host, u64 client, Compositing::ImageFrameResourceId image_frame_id, Gfx::IntSize* size) {
+            auto frame_size = state_of(host).image_frame_size_for_capture(WebContentClientId { client }, image_frame_id);
+            if (!frame_size.has_value())
+                return false;
+            *size = *frame_size;
+            return true; },
+        .read_image_frame_for_capture = [](void* host, u64 client, Compositing::ImageFrameResourceId image_frame_id, u8* pixels, size_t pixels_size, Gfx::IntSize* size) {
+            auto read_size = state_of(host).read_image_frame_for_capture(WebContentClientId { client }, image_frame_id, { pixels, pixels_size });
             if (!read_size.has_value())
                 return false;
             *size = *read_size;
