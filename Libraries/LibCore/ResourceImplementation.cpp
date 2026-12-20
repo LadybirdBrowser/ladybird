@@ -31,12 +31,12 @@ ResourceImplementation& ResourceImplementation::the()
     return *implementation;
 }
 
-NonnullRefPtr<Resource> ResourceImplementation::make_resource(String full_path, NonnullOwnPtr<Core::MappedFile> file, time_t modified_time)
+NonnullRefPtr<Resource> ResourceImplementation::make_resource(ByteString full_path, NonnullOwnPtr<Core::MappedFile> file, time_t modified_time)
 {
     return adopt_ref(*new Resource(move(full_path), Resource::Scheme::Resource, move(file), modified_time));
 }
 
-NonnullRefPtr<Resource> ResourceImplementation::make_directory_resource(String full_path, time_t modified_time)
+NonnullRefPtr<Resource> ResourceImplementation::make_directory_resource(ByteString full_path, time_t modified_time)
 {
     return adopt_ref(*new Resource(move(full_path), Resource::Scheme::Resource, Resource::DirectoryTag {}, modified_time));
 }
@@ -51,19 +51,18 @@ ErrorOr<NonnullRefPtr<Resource>> ResourceImplementation::load_from_uri(StringVie
 
     if (uri.starts_with(file_scheme)) {
         auto path = uri.substring_view(file_scheme.length());
-        auto utf8_path = TRY(String::from_utf8(path));
-        auto st = TRY(File::stat(utf8_path));
+        auto st = TRY(File::stat(path));
         if (S_ISDIR(st.st_mode))
-            return adopt_ref(*new Resource(utf8_path, Resource::Scheme::File, Resource::DirectoryTag {}, st.st_mtime));
+            return adopt_ref(*new Resource(path, Resource::Scheme::File, Resource::DirectoryTag {}, st.st_mtime));
         auto mapped_file = TRY(MappedFile::map(path));
-        return adopt_ref(*new Resource(utf8_path, Resource::Scheme::File, move(mapped_file), st.st_mtime));
+        return adopt_ref(*new Resource(path, Resource::Scheme::File, move(mapped_file), st.st_mtime));
     }
 
     dbgln("ResourceImplementation: Unknown scheme for {}", uri);
     return Error::from_string_literal("Invalid scheme");
 }
 
-Vector<String> ResourceImplementation::child_names(Resource const& resource)
+Vector<ByteString> ResourceImplementation::child_names(Resource const& resource)
 {
     if (!resource.is_directory())
         return {};
@@ -73,15 +72,15 @@ Vector<String> ResourceImplementation::child_names(Resource const& resource)
 
     VERIFY(resource.m_scheme == Resource::Scheme::File);
 
-    Vector<String> children;
-    Core::DirIterator it(resource.filesystem_path().to_byte_string(), Core::DirIterator::SkipParentAndBaseDir);
+    Vector<ByteString> children;
+    Core::DirIterator it(filesystem_path(resource), Core::DirIterator::SkipParentAndBaseDir);
     while (it.has_next())
-        children.append(MUST(String::from_byte_string(it.next_path())));
+        children.append(it.next_path());
 
     return children;
 }
 
-String ResourceImplementation::filesystem_path(Resource const& resource)
+ByteString ResourceImplementation::filesystem_path(Resource const& resource)
 {
     if (resource.m_scheme == Resource::Scheme::Resource)
         return filesystem_path_for_resource_scheme(resource.m_path);

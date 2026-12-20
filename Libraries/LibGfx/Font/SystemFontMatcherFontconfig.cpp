@@ -342,7 +342,7 @@ static Optional<MatchedFile> bundled_emoji_font(u32 code_point)
         OwnedFontSet set { FcFontSetCreate() };
         auto resource = Core::Resource::load_from_uri("resource://ladybird/Noto-COLRv1.ttf"sv);
         if (!resource.is_error()) {
-            auto path = resource.value()->filesystem_path().to_byte_string();
+            auto path = resource.value()->filesystem_path();
             FcFileScan(set.get(), nullptr, nullptr, nullptr, fontconfig_string(path.characters()), FcTrue);
         }
         return set;
