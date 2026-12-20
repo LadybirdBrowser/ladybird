@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<link rel="help" href="https://drafts.csswg.org/css-text-4/#text-autospace-property">
+<link rel="stylesheet" type="text/css" href="../../../fonts/ahem.css" />
+<link rel="match" href="../../../../../expected/wpt-import/css/css-text/text-autospace/text-autospace-001-ref.html">
+<style>
+.test {
+  font-family: Ahem;
+  font-size: 40px;
+}
+.normal {
+  text-autospace: normal;
+  /* These properties have no effect on horizontal text,
+     so should not disable the auto-space insertion: */
+  text-orientation: upright;
+  text-combine-upright: all;
+}
+</style>
+<div id="container">
+  <div class="test normal">国国XX国</div>
+  <div class="test normal">国。XX国</div>
+  <div dir="rtl" class="test normal">国国XX国</div>
+  <div dir="rtl" class="test normal">国。XX国</div>
+</div>

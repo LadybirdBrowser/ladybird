@@ -923,6 +923,7 @@ u8 unicode_layout_joining_type(u32);
 bool unicode_layout_code_point_has_emoji_property(u32);
 u8 unicode_layout_vertical_orientation(u32);
 u8 unicode_layout_cjk_script_class(u32);
+u8 unicode_layout_autospace_class(u32);
 i32 unicode_layout_paired_bracket_key(u32);
 }
 
@@ -1126,6 +1127,65 @@ extern "C" u8 unicode_layout_vertical_orientation(u32 code_point)
 extern "C" u8 unicode_layout_cjk_script_class(u32 code_point)
 {
     return to_underlying(Unicode::cjk_script_class(code_point));
+}
+
+// https://drafts.csswg.org/css-text-4/#text-spacing-classes
+// LibWeb's layout code mirrors these values as its autospace character classes.
+extern "C" u8 unicode_layout_autospace_class(u32 code_point)
+{
+    enum : u8 {
+        Other,
+        Ideograph,
+        NonIdeographicLetter,
+        NonIdeographicNumeral,
+        Mark,
+        EnclosingMark,
+    };
+
+    auto icu_code_point = static_cast<UChar32>(code_point);
+    auto category_mask = U_GET_GC_MASK(icu_code_point);
+
+    // NB: A mark belongs to the typographic character unit of its base, so it takes no class of its own. That includes
+    //     the combining voiced sound marks among the kana, and the halfwidth ones that extend a grapheme without being
+    //     marks. An enclosing mark makes its whole unit a symbol, so its class has to stay apart.
+    if (category_mask & U_GC_ME_MASK)
+        return EnclosingMark;
+    if ((category_mask & U_GC_M_MASK) || u_hasBinaryProperty(icu_code_point, UCHAR_GRAPHEME_EXTEND))
+        return Mark;
+
+    // "ideographs: Includes all typographic character units whose base character is listed below:
+    //  - All characters in the range of U+3041 to U+30FF, except those that belong to Unicode Punctuation [P*] general
+    //    category.
+    //  - CJK Strokes (U+31C0 to U+31EF).
+    //  - Katakana Phonetic Extensions (U+31F0 to U+31FF).
+    //  - All characters that have the Han extended script property."
+    if (code_point >= 0x3041 && code_point <= 0x30FF)
+        return (category_mask & U_GC_P_MASK) ? Other : Ideograph;
+    if (code_point >= 0x31C0 && code_point <= 0x31FF)
+        return Ideograph;
+    // AD-HOC: Other engines go by the Script property rather than the extended one, which would make ideographic
+    //         punctuation such as U+3002 IDEOGRAPHIC FULL STOP ideographs too. The spec's classes are under review:
+    //         https://github.com/w3c/csswg-drafts/issues/9503
+    UErrorCode status = U_ZERO_ERROR;
+    if (uscript_getScript(icu_code_point, &status) == USCRIPT_HAN && !Unicode::icu_failure(status))
+        return Ideograph;
+
+    auto east_asian_width = u_getIntPropertyValue(icu_code_point, UCHAR_EAST_ASIAN_WIDTH);
+
+    // "non-ideographic letters: Includes all typographic character units that belong to Unicode Letters [L*] and Mark
+    //  [M*] general category, except when any of the following conditions are met:
+    //  - is defined as ideograph.
+    //  - is categorized as East Asian Wide (W) or Fullwidth (F) by [UAX11]."
+    if ((category_mask & U_GC_L_MASK) && east_asian_width != U_EA_WIDE && east_asian_width != U_EA_FULLWIDTH)
+        return NonIdeographicLetter;
+
+    // "non-ideographic numerals: Includes all typographic character units that belong to the Unicode Decimal Digit
+    //  Number [Nd] general category, except when any of the following conditions are met:
+    //  - is categorized as East Asian Fullwidth (F) by [UAX11]."
+    if ((category_mask & U_GC_ND_MASK) && east_asian_width != U_EA_FULLWIDTH)
+        return NonIdeographicNumeral;
+
+    return Other;
 }
 
 extern "C" i32 unicode_layout_paired_bracket_key(u32 code_point)

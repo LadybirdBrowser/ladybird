@@ -1,0 +1,36 @@
+Harness status: OK
+
+Found 31 tests
+
+31 Pass
+Pass	e.style['text-autospace'] = "normal" should set the property value
+Pass	e.style['text-autospace'] = "no-autospace" should set the property value
+Pass	e.style['text-autospace'] = "auto" should set the property value
+Pass	e.style['text-autospace'] = "ideograph-alpha" should set the property value
+Pass	e.style['text-autospace'] = "ideograph-numeric" should set the property value
+Pass	e.style['text-autospace'] = "ideograph-alpha ideograph-numeric" should set the property value
+Pass	e.style['text-autospace'] = "punctuation" should set the property value
+Pass	e.style['text-autospace'] = "punctuation ideograph-alpha" should set the property value
+Pass	e.style['text-autospace'] = "punctuation ideograph-alpha ideograph-numeric" should set the property value
+Pass	e.style['text-autospace'] = "ideograph-alpha insert" should set the property value
+Pass	e.style['text-autospace'] = "ideograph-numeric insert" should set the property value
+Pass	e.style['text-autospace'] = "ideograph-alpha ideograph-numeric insert" should set the property value
+Pass	e.style['text-autospace'] = "punctuation insert" should set the property value
+Pass	e.style['text-autospace'] = "punctuation ideograph-alpha insert" should set the property value
+Pass	e.style['text-autospace'] = "insert ideograph-alpha" should set the property value
+Pass	e.style['text-autospace'] = "insert ideograph-numeric" should set the property value
+Pass	e.style['text-autospace'] = "insert ideograph-alpha ideograph-numeric" should set the property value
+Pass	e.style['text-autospace'] = "insert punctuation" should set the property value
+Pass	e.style['text-autospace'] = "insert punctuation ideograph-alpha" should set the property value
+Pass	e.style['text-autospace'] = "insert punctuation ideograph-alpha ideograph-numeric" should set the property value
+Pass	e.style['text-autospace'] = "ideograph-alpha replace" should set the property value
+Pass	e.style['text-autospace'] = "ideograph-numeric replace" should set the property value
+Pass	e.style['text-autospace'] = "ideograph-alpha ideograph-numeric replace" should set the property value
+Pass	e.style['text-autospace'] = "punctuation replace" should set the property value
+Pass	e.style['text-autospace'] = "punctuation ideograph-alpha replace" should set the property value
+Pass	e.style['text-autospace'] = "replace ideograph-alpha" should set the property value
+Pass	e.style['text-autospace'] = "replace ideograph-numeric" should set the property value
+Pass	e.style['text-autospace'] = "replace ideograph-alpha ideograph-numeric" should set the property value
+Pass	e.style['text-autospace'] = "replace punctuation" should set the property value
+Pass	e.style['text-autospace'] = "replace punctuation ideograph-alpha" should set the property value
+Pass	e.style['text-autospace'] = "replace punctuation ideograph-alpha ideograph-numeric" should set the property value

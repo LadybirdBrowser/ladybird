@@ -1517,6 +1517,11 @@ impl<'a> ComputedValuesView<'a> {
         self.inherited_text().text_wrap_style
     }
 
+    /// The text-autospace flags, see [`crate::css::computed_value_types::text_autospace`].
+    pub(crate) fn text_autospace(self) -> u8 {
+        self.inherited_text().text_autospace
+    }
+
     pub(crate) fn text_indent(self) -> LengthPercentageRef<'a> {
         self.inherited_text_facts()
             .text_indent

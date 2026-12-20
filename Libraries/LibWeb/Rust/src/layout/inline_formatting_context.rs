@@ -2738,6 +2738,7 @@ impl<'context> InlineFormattingContext<'context> {
             || !prepared.tab_stops.is_empty()
             || !prepared.soft_wraps.is_empty()
             || prepared.has_soft_hyphen
+            || !prepared.autospace_gaps.is_empty()
         {
             return None;
         }
@@ -2994,6 +2995,9 @@ impl<'context> InlineFormattingContext<'context> {
                 .remaining_inline_size_for_soft_wrap()
                 .expect("splitting text requires a definite line width");
             let line_is_empty = line_builder.current_line_is_empty();
+            if line_is_empty {
+                item.take_autospace_gap_at_line_start(prepared);
+            }
             self.set_current_line_start_offset(item_index, offset);
             if line_is_empty && line_builder.current_line_has_no_space_left_by_floats() {
                 line_builder.break_line(line_builder::ForcedBreak::No, None, None);
@@ -3026,7 +3030,10 @@ impl<'context> InlineFormattingContext<'context> {
                     let physical_remaining = line_builder
                         .remaining_inline_size_for_overflow_break()
                         .expect("splitting text requires a definite line width");
-                    if prefix.border_box_inline_size() + hyphen + grapheme_continuation > physical_remaining {
+                    // NB: The space text-autospace inserts before the prefix takes room on the line too.
+                    if prefix.autospace_gap(prepared) + prefix.border_box_inline_size() + hyphen + grapheme_continuation
+                        > physical_remaining
+                    {
                         let split = self.split_for_overflow_break_before_hyphen(
                             &mut prefix,
                             prepared,
@@ -3103,6 +3110,10 @@ impl<'context> InlineFormattingContext<'context> {
             if line_limit.as_deref_mut().is_some_and(|limit| limit.is_reached(self)) {
                 return true;
             }
+            // NB: A line takes no space from text-autospace at its start, including a line this loop just broke to.
+            if line_builder.current_line_is_empty() {
+                item.take_autospace_gap_at_line_start(prepared);
+            }
             // No break can start before or within this item. The first piece of its grapheme already measured it.
             if item.is_only_grapheme_continuation(prepared) {
                 return false;
@@ -3110,19 +3121,25 @@ impl<'context> InlineFormattingContext<'context> {
             let Some(remaining_inline_size) = line_builder.remaining_inline_size_for_overflow_break() else {
                 return false;
             };
+            // NB: The space text-autospace inserts before the item takes room on the line too.
+            let autospace_gap = item.autospace_gap(prepared);
             // NB: An item that ends in a soft hyphen ends the line in a hyphen if the run after it doesn't fit there too.
             let hyphen = match inline_level_iterator::hyphen_inline_size_after(self, prepared, item) {
                 hyphen
                     if hyphen > CssPixels::default()
-                        && item.border_box_inline_size() + iterator.next_line_content_inline_size(self)
+                        && autospace_gap
+                            + item.border_box_inline_size()
+                            + iterator.next_line_content_inline_size(self)
                             > remaining_inline_size =>
                 {
                     hyphen
                 }
                 _ => CssPixels::default(),
             };
-            let needed_inline_size =
-                item.border_box_inline_size() + hyphen + iterator.grapheme_continuation_inline_size(self, item);
+            let needed_inline_size = autospace_gap
+                + item.border_box_inline_size()
+                + hyphen
+                + iterator.grapheme_continuation_inline_size(self, item);
             if needed_inline_size <= remaining_inline_size {
                 return false;
             }
@@ -3157,7 +3174,7 @@ impl<'context> InlineFormattingContext<'context> {
                         )
                     });
                     let first_grapheme_inline_size = first_grapheme_inline_size
-                        .map_or(needed_inline_size - hyphen, |size| {
+                        .map_or(needed_inline_size - autospace_gap - hyphen, |size| {
                             item.border_start + item.padding_start + size
                         });
                     first_grapheme_inline_size > line_builder.unobstructed_inline_size_after_soft_break()
@@ -3979,6 +3996,10 @@ impl<'context> InlineFormattingContext<'context> {
                 }
                 inline_level_iterator::ItemType::Text => {
                     line_builder.prepare_to_append_inline_content();
+                    // NB: A line takes no space from text-autospace at its start, so it doesn't count toward fitting.
+                    if line_builder.current_line_is_empty() {
+                        item.take_autospace_gap_at_line_start(iterator.prepared_content());
+                    }
                     // https://drafts.csswg.org/css-text-3/#white-space-phase-2
                     // "each preserved tab is rendered as a horizontal shift that lines up the start edge of the next
                     // glyph with the next tab stop."
@@ -4934,6 +4955,7 @@ impl<'context> InlineFormattingContext<'context> {
         };
         if !prepared.box_events.is_empty()
             || !prepared.tab_stops.is_empty()
+            || !prepared.autospace_gaps.is_empty()
             || prepared.bidi.is_some()
             || prepared.has_soft_hyphen
             || prepared.items.len().is_multiple_of(2)
@@ -5813,26 +5835,28 @@ impl<const MIN_CONTENT: bool> ContentSizingLines<MIN_CONTENT> {
             return;
         }
 
-        // Text can only have edges from an inline box. This includes any
-        // pending start edges carried over from collapsed whitespace.
-        let (margin_start, border_start, padding_start, border_box_inline_size) =
-            if prepared.box_events.is_empty() && item.type_ == inline_level_iterator::ItemType::Text {
-                let zero = CssPixels::default();
-                (zero, zero, zero, content_inline_size)
-            } else {
-                let margin_start = item.margin_start + std::mem::take(&mut self.pending_start_margin);
-                let border_start = item.border_start + std::mem::take(&mut self.pending_start_border);
-                let padding_start = item.padding_start + std::mem::take(&mut self.pending_start_padding);
-                let border_box_inline_size = line_box::inline_advance(
-                    margin_start,
-                    border_start + padding_start,
-                    content_inline_size,
-                    item.padding_end + item.border_end,
-                    item.margin_end,
-                );
+        // Text can only have edges from an inline box or the space that text-autospace inserts before it. This
+        // includes any pending start edges carried over from collapsed whitespace.
+        let (margin_start, border_start, padding_start, border_box_inline_size) = if prepared.box_events.is_empty()
+            && prepared.autospace_gaps.is_empty()
+            && item.type_ == inline_level_iterator::ItemType::Text
+        {
+            let zero = CssPixels::default();
+            (zero, zero, zero, content_inline_size)
+        } else {
+            let margin_start = item.margin_start + std::mem::take(&mut self.pending_start_margin);
+            let border_start = item.border_start + std::mem::take(&mut self.pending_start_border);
+            let padding_start = item.padding_start + std::mem::take(&mut self.pending_start_padding);
+            let border_box_inline_size = line_box::inline_advance(
+                margin_start,
+                border_start + padding_start,
+                content_inline_size,
+                item.padding_end + item.border_end,
+                item.margin_end,
+            );
 
-                (margin_start, border_start, padding_start, border_box_inline_size)
-            };
+            (margin_start, border_start, padding_start, border_box_inline_size)
+        };
         match item.type_ {
             inline_level_iterator::ItemType::ForcedBreak => {
                 self.lines
@@ -5862,6 +5886,12 @@ impl<const MIN_CONTENT: bool> ContentSizingLines<MIN_CONTENT> {
             }
             inline_level_iterator::ItemType::Text => {
                 let style = *text_style.expect("a text item has a style");
+                // NB: Lines take no space from text-autospace at their start.
+                let autospace_gap_at_line_start = |lines: &LinesWithoutLineBoxes<MIN_CONTENT>| match lines.has_fragments
+                {
+                    true => CssPixels::default(),
+                    false => item.autospace_gap(prepared),
+                };
                 // https://drafts.csswg.org/css-text-3/#hanging
                 // Glyphs that conditionally hang are not taken into account when computing min-content sizes
                 // and any sizes derived thereof, but they are taken into account for max-content sizes and any sizes
@@ -5885,7 +5915,7 @@ impl<const MIN_CONTENT: bool> ContentSizingLines<MIN_CONTENT> {
                         && ((style.text_wrap_mode() == text_wrap_mode::WRAP && item.is_whitespace(context, prepared))
                             || item.ends_in_ascii_space(context));
                     self.lines.append(
-                        border_box_inline_size,
+                        border_box_inline_size - autospace_gap_at_line_start(&self.lines),
                         joins_trailing_whitespace,
                         trailing_whitespace_inline_size,
                     );
@@ -5956,7 +5986,7 @@ impl<const MIN_CONTENT: bool> ContentSizingLines<MIN_CONTENT> {
                         let last_index = sizes.len() - 1;
                         for (index, size) in sizes.into_iter().enumerate() {
                             let leading = if index == 0 {
-                                margin_start + border_start + padding_start
+                                margin_start + border_start + padding_start - autospace_gap_at_line_start(&self.lines)
                             } else {
                                 CssPixels::default()
                             };
@@ -5984,7 +6014,7 @@ impl<const MIN_CONTENT: bool> ContentSizingLines<MIN_CONTENT> {
                     CssPixels::default()
                 };
                 self.lines.append(
-                    border_box_inline_size + hyphen,
+                    border_box_inline_size + hyphen - autospace_gap_at_line_start(&self.lines),
                     item.ends_in_ascii_space(context),
                     trailing_whitespace_inline_size,
                 );
@@ -6057,7 +6087,13 @@ impl<const MIN_CONTENT: bool> ContentSizingLines<MIN_CONTENT> {
         let last_cluster_index = cluster_inline_sizes.len() - 1;
         for (index, cluster_inline_size) in cluster_inline_sizes.into_iter().enumerate() {
             let leading = if index == 0 {
-                margin_start + border_and_padding_start
+                // NB: Lines take no space from text-autospace at their start.
+                let autospace_gap = if self.lines.has_fragments {
+                    CssPixels::default()
+                } else {
+                    item.autospace_gap(prepared)
+                };
+                margin_start - autospace_gap + border_and_padding_start
             } else {
                 CssPixels::default()
             };

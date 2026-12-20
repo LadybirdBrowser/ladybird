@@ -607,6 +607,7 @@ mod tests {
             )),
             frozen_font_list_fill_generation: 0,
             splits_at_orientation_changes: false,
+            autospace: 0,
             shaping_language: libgfx_rust::text_layout::ShapingLanguage::from_tag(
                 &"tr".encode_utf16().collect::<Vec<_>>(),
             ),

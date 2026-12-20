@@ -1,8 +1,8 @@
 Harness status: OK
 
-Found 380 tests
+Found 383 tests
 
-370 Pass
+373 Pass
 10 Fail
 Pass	Setup
 Pass	isolation (type: discrete) has testAccumulation function
@@ -270,6 +270,9 @@ Pass	text-align-last: "start" onto "end"
 Pass	text-anchor (type: discrete) has testAccumulation function
 Pass	text-anchor: "end" onto "middle"
 Pass	text-anchor: "middle" onto "end"
+Pass	text-autospace (type: discrete) has testAccumulation function
+Pass	text-autospace: "no-autospace" onto "normal"
+Pass	text-autospace: "normal" onto "no-autospace"
 Pass	text-box-edge (type: discrete) has testAccumulation function
 Pass	text-box-edge: "text" onto "auto"
 Pass	text-box-edge: "auto" onto "text"

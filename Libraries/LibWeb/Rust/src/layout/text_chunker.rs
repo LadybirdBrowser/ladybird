@@ -172,7 +172,125 @@ unsafe extern "C" {
     safe fn unicode_layout_code_point_has_emoji_property(code_point: u32) -> bool;
     safe fn unicode_layout_vertical_orientation(code_point: u32) -> u8;
     safe fn unicode_layout_cjk_script_class(code_point: u32) -> u8;
+    safe fn unicode_layout_autospace_class(code_point: u32) -> u8;
     safe fn unicode_layout_paired_bracket_key(code_point: u32) -> i32;
+}
+
+// https://drafts.csswg.org/css-text-4/#text-spacing-classes
+// LibUnicode's autospace character classes, in declaration order, after the zero of all other characters.
+mod autospace_class {
+    pub(super) const IDEOGRAPH: u8 = 1;
+    pub(super) const NON_IDEOGRAPHIC_LETTER: u8 = 2;
+    pub(super) const NON_IDEOGRAPHIC_NUMERAL: u8 = 3;
+    pub(super) const MARK: u8 = 4;
+    pub(super) const ENCLOSING_MARK: u8 = 5;
+}
+
+/// The autospace class of the typographic character unit that ends `text`, looking past the marks that belong to its
+/// base. None where `text` has nothing but marks.
+pub(super) fn last_autospace_class(text: &[u16]) -> Option<u8> {
+    let mut is_enclosed = false;
+    let mut index = text.len();
+    while index > 0 {
+        match unicode_layout_autospace_class(previous_code_point_at(text, &mut index)) {
+            autospace_class::MARK => {}
+            autospace_class::ENCLOSING_MARK => is_enclosed = true,
+            class => return Some(unit_autospace_class(class, is_enclosed)),
+        }
+    }
+    None
+}
+
+/// The autospace class of the typographic character unit that starts `text`. None where it starts with a mark, which
+/// continues the unit before it.
+pub(super) fn first_autospace_class(text: &[u16]) -> Option<u8> {
+    if text.is_empty() {
+        return None;
+    }
+    let class = unicode_layout_autospace_class(code_point_at(text, 0));
+    if class == autospace_class::MARK || class == autospace_class::ENCLOSING_MARK {
+        return None;
+    }
+    let mut index = code_unit_length_for_code_point(code_point_at(text, 0));
+    while index < text.len() {
+        let code_point = code_point_at(text, index);
+        match unicode_layout_autospace_class(code_point) {
+            autospace_class::MARK => index += code_unit_length_for_code_point(code_point),
+            autospace_class::ENCLOSING_MARK => return Some(unit_autospace_class(class, true)),
+            _ => break,
+        }
+    }
+    Some(class)
+}
+
+/// Whether the marks that start `text`, and so continue a unit before it, include an enclosing mark.
+pub(super) fn leading_marks_enclose(text: &[u16]) -> bool {
+    let mut index = 0;
+    while index < text.len() {
+        let code_point = code_point_at(text, index);
+        match unicode_layout_autospace_class(code_point) {
+            autospace_class::MARK => index += code_unit_length_for_code_point(code_point),
+            autospace_class::ENCLOSING_MARK => return true,
+            _ => return false,
+        }
+    }
+    false
+}
+
+/// Whether `text` holds at most one base character, so the unit that starts it is also the one that ends it.
+pub(super) fn has_at_most_one_base(text: &[u16]) -> bool {
+    let mut bases = 0;
+    let mut index = 0;
+    while index < text.len() {
+        let code_point = code_point_at(text, index);
+        let class = unicode_layout_autospace_class(code_point);
+        if class != autospace_class::MARK && class != autospace_class::ENCLOSING_MARK {
+            bases += 1;
+            if bases > 1 {
+                return false;
+            }
+        }
+        index += code_unit_length_for_code_point(code_point);
+    }
+    true
+}
+
+// https://drafts.csswg.org/css-text-4/#character-properties
+// "Grapheme clusters formed with an Enclosing Mark (Me) of the Common script are considered to be Other Symbols (So) in
+//  the Common script."
+fn unit_autospace_class(base_class: u8, is_enclosed: bool) -> u8 {
+    if is_enclosed { 0 } else { base_class }
+}
+
+/// Whether text-autospace inserts space between a unit of class `before` and one of class `after`.
+// https://drafts.csswg.org/css-text-4/#text-autospace-property
+pub(super) fn autospace_applies_between(before: u8, after: u8, flags: u8) -> bool {
+    use crate::css::computed_value_types::text_autospace;
+    use autospace_class::*;
+    // "ideograph-alpha: Creates 1/8ic spacing between ideographs and non-ideographic letters."
+    // "ideograph-numeric: Creates 1/8ic spacing between ideographs and non-ideographic numerals."
+    let applies_beside_ideograph = |other| match other {
+        NON_IDEOGRAPHIC_LETTER => flags & text_autospace::IDEOGRAPH_ALPHA != 0,
+        NON_IDEOGRAPHIC_NUMERAL => flags & text_autospace::IDEOGRAPH_NUMERIC != 0,
+        _ => false,
+    };
+    (before == IDEOGRAPH && applies_beside_ideograph(after)) || (after == IDEOGRAPH && applies_beside_ideograph(before))
+}
+
+/// Whether text-autospace can insert space before the code unit at `index` of `text`, which then has to start a
+/// prepared item. Where only marks come before it in `text`, they continue a unit before the text, so the space depends
+/// on what that is.
+pub(super) fn autospace_may_apply_before(text: &[u16], index: usize, flags: u8) -> bool {
+    if flags == 0 || index == 0 {
+        return false;
+    }
+    let Some(after) = first_autospace_class(&text[index..]).map(|class| autospace_class_in(class, flags)) else {
+        return false;
+    };
+    match last_autospace_class(&text[..index]) {
+        Some(before) => autospace_applies_between(autospace_class_in(before, flags), after, flags),
+        None => after != 0,
+    }
 }
 
 // LibUnicode's CJKScriptClass, in declaration order.
@@ -445,6 +563,11 @@ mod unicode_test_stubs {
     }
 
     #[unsafe(no_mangle)]
+    extern "C" fn unicode_layout_autospace_class(_code_point: u32) -> u8 {
+        unreachable!("no unit test spaces text automatically");
+    }
+
+    #[unsafe(no_mangle)]
     extern "C" fn unicode_layout_paired_bracket_key(_code_point: u32) -> i32 {
         unreachable!("no unit test pairs brackets");
     }
@@ -503,6 +626,8 @@ pub(super) struct TextChunkStyle {
     /// Whether the text is vertical text in mixed orientation, where some characters are typeset upright and others
     /// sideways.
     pub splits_at_orientation_changes: bool,
+    /// The text-autospace flags that apply to the text. Each place they insert space starts a chunk.
+    pub autospace: u8,
 }
 
 const _: () = assert!(size_of::<TextChunk>() == 16);
@@ -1259,6 +1384,7 @@ struct TextChunker<'text> {
     next_forced_break: usize,
     bidi_levels: Option<&'text [u8]>,
     splits_at_orientation_changes: bool,
+    autospace: u8,
     current_index: usize,
     grapheme_end: usize,
     /// The fonts of the chunks, each once, which the chunks name by index.
@@ -1312,6 +1438,7 @@ impl<'text> TextChunker<'text> {
             next_forced_break: next_forced_line_break(text, inputs.should_respect_linebreaks),
             bidi_levels,
             splits_at_orientation_changes: inputs.splits_at_orientation_changes,
+            autospace: inputs.autospace,
             current_index: 0,
             grapheme_end: 0,
             fonts,
@@ -1709,6 +1836,17 @@ impl<'text> TextChunker<'text> {
                     continue 'restart;
                 }
 
+                // NB: The space that text-autospace inserts goes between two prepared items, so split chunks there.
+                if self.autospace != 0
+                    && self.current_index != pending.start
+                    && self.current_index < self.text.len()
+                    && autospace_may_apply_before(self.text, self.current_index, self.autospace)
+                    && let Some(chunk) = self.try_commit_chunk_at_cursor(&pending, self.is_at_line_break_opportunity())
+                {
+                    chunks.push(chunk);
+                    continue 'restart;
+                }
+
                 // NB: Leading collapsible whitespace must be a separate chunk even when wrapping is disabled.
                 if self.should_wrap_lines || (self.should_collapse_whitespace && self.current_index == pending.start) {
                     if is_ascii_space(code_point) {
@@ -1798,6 +1936,40 @@ pub(crate) fn shaping_language(
     pass.arena().shaping_language(node)
 }
 
+/// Set in the text-autospace flags of text that is upright in vertical writing modes.
+const AUTOSPACE_UPRIGHT: u8 = 0x80;
+
+/// The text-autospace flags of text in `style`.
+pub(super) fn autospace_flags(style: &StyleValues<'_>) -> u8 {
+    let flags = style.text_autospace();
+    if flags != 0
+        && matches!(
+            style.writing_mode(),
+            writing_mode::VERTICAL_RL | writing_mode::VERTICAL_LR
+        )
+        && style.text_orientation() == text_orientation::UPRIGHT
+    {
+        return flags | AUTOSPACE_UPRIGHT;
+    }
+    flags
+}
+
+/// The autospace class of a unit of class `class` in text with text-autospace `flags`.
+// https://drafts.csswg.org/css-text-4/#text-spacing-classes
+// NB: Letters and numerals that are upright in vertical text are neither non-ideographic letters nor numerals, so no
+//     space goes beside them. Upright ideographs still take space beside sideways text next to them.
+pub(super) fn autospace_class_in(class: u8, flags: u8) -> u8 {
+    if flags & AUTOSPACE_UPRIGHT != 0
+        && matches!(
+            class,
+            autospace_class::NON_IDEOGRAPHIC_LETTER | autospace_class::NON_IDEOGRAPHIC_NUMERAL
+        )
+    {
+        return 0;
+    }
+    class
+}
+
 impl TextChunkStyle {
     pub(super) fn for_node(pass: &LayoutPass<'_>, node: Node, parent_style: &StyleValues<'_>) -> Self {
         let frozen_font_list = parent_style.frozen_font_list();
@@ -1827,6 +1999,7 @@ impl TextChunkStyle {
                 parent_style.writing_mode(),
                 writing_mode::VERTICAL_RL | writing_mode::VERTICAL_LR
             ) && parent_style.text_orientation() == text_orientation::MIXED,
+            autospace: autospace_flags(parent_style),
             shaping_language: shaping_language(pass, node, parent_style),
         }
     }

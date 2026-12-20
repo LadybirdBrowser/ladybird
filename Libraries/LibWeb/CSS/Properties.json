@@ -5974,6 +5974,24 @@
       "text-anchor"
     ]
   },
+  "text-autospace": {
+    "style-group": "InheritedTextValues",
+    "animation-type": "discrete",
+    "inherited": true,
+    "initial": "no-autospace",
+    "__comment": "AD-HOC: The spec's initial value is normal. Other engines ship no-autospace, so that text keeps its spacing unless a page asks for it.",
+    "requires-computation": "never",
+    "valid-identifiers": [
+      "normal",
+      "auto",
+      "no-autospace",
+      "ideograph-alpha",
+      "ideograph-numeric",
+      "punctuation",
+      "insert",
+      "replace"
+    ]
+  },
   "text-box": {
     "initial": "normal",
     "longhands": [

@@ -84,6 +84,7 @@ All properties associated with getComputedStyle(document.body):
     "text-align",
     "text-align-last",
     "text-anchor",
+    "text-autospace",
     "text-box-edge",
     "text-decoration-skip-ink",
     "text-emphasis-position",
