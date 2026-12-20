@@ -86,6 +86,7 @@ private:
     RefPtr<Requests::RequestClient> m_ui_client;
     HashTable<int> m_client_ids;
     HashTable<int> m_client_ids_retiring_without_delay;
+    HashMap<int, Utf16String> m_fallback_client_sites;
     struct NavigationClient {
         // The client's top-level site, or nothing for one bound to no site.
         Optional<Utf16String> top_level_site;
@@ -124,7 +125,7 @@ public:
     RefPtr<RequestServerInstance> instance_for_client(int client_id);
     void for_each_instance(Function<IterationDecision(RequestServerInstance&)> const&);
 
-    ErrorOr<RequestServerClientConnection> connect_new_client(RequestServerInstance&, BrowsingSession&, RequestServer::SiteBinding);
+    ErrorOr<RequestServerClientConnection> connect_new_client(RequestServerInstance&, BrowsingSession&, RequestServer::SiteBinding, Optional<Utf16String> const& top_level_site = {});
 
     // Connects a client for the requests of a navigation the UI process fetches, bound to the given sites, or to none on
     // the session's RequestServer with no site.

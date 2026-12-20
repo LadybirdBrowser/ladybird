@@ -506,6 +506,28 @@ class TestHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    iframe_connections: Dict[str, int] = {}
+    iframe_connections_lock = threading.Lock()
+
+    def _serve_iframe_connection_count(self):
+        host = self.headers["Host"]
+        with self.iframe_connections_lock:
+            count = self.iframe_connections.get(host, 0) + 1
+            self.iframe_connections[host] = count
+        try:
+            time.sleep(0.25)
+            body = str(count).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        finally:
+            with self.iframe_connections_lock:
+                self.iframe_connections[host] -= 1
+                if not self.iframe_connections[host]:
+                    del self.iframe_connections[host]
+
     def do_GET(self):
         if self.headers.get("Upgrade", "").lower() == "websocket":
             self._serve_websocket_echo()
@@ -513,7 +535,9 @@ class TestHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
 
         request_path = self.path.partition("?")[0]
 
-        if request_path.startswith("/unblock/"):
+        if request_path == "/iframe-connection-count":
+            self._serve_iframe_connection_count()
+        elif request_path.startswith("/unblock/"):
             self._serve_unblock()
         elif request_path.startswith("/lock/"):
             self._serve_lock(urllib.parse.unquote(request_path[len("/lock/") :]))

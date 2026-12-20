@@ -138,3 +138,27 @@ TEST_CASE(a_site_request_server_lives_while_its_navigation_client_does)
     client = nullptr;
     Core::EventLoop::current().spin_until([&] { return instance->is_retired(); });
 }
+
+TEST_CASE(a_site_stays_on_the_fallback_request_server_until_its_last_client_disconnects)
+{
+    Test::HeadlessTestEnvironment environment { "TestRequestServerFallbackLifetime"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+    auto& session = WebView::Application::default_session();
+
+    RefPtr first = connect(session, sites_of("https://a.example"sv));
+    auto dedicated = instance_of(*first);
+    auto site = sites_of("https://b.example"sv);
+    RefPtr second = connect(session, site);
+    auto shared = instance_of(*second);
+    EXPECT(!shared->site().has_value());
+
+    first = nullptr;
+    Core::EventLoop::current().spin_until([&] { return dedicated->is_retired(); });
+    RefPtr third = connect(session, site);
+    EXPECT_EQ(instance_of(*third).ptr(), shared.ptr());
+
+    second = nullptr;
+    third = nullptr;
+    Core::EventLoop::current().spin_until([&] { return shared->client_ids().is_empty(); });
+    EXPECT_EQ(instance_of(*connect(session, site))->site(), site.top_level_site);
+}

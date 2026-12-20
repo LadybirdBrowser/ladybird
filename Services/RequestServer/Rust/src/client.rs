@@ -22,15 +22,15 @@ use crate::curl_sys::*;
 use crate::debug::REQUESTSERVER_DEBUG;
 use crate::dns::Resolver;
 use crate::ipc_types::{
-    HTTP_Cookie_SameSiteContext, HTTP_Cookie_SameSiteStatus, HTTP_Header, HTTP_NetworkIsolationKey,
-    RequestServer_RequestType, RequestServer_SiteBinding, Requests_NetworkError, request_client, request_server,
-    request_server_control_client,
+    HTTP_Cookie_IncludeCredentials, HTTP_Cookie_SameSiteContext, HTTP_Cookie_SameSiteStatus, HTTP_Header,
+    HTTP_NetworkIsolationKey, RequestServer_RequestType, RequestServer_SiteBinding, Requests_NetworkError,
+    request_client, request_server, request_server_control_client,
 };
 use crate::request::{
     FetchParameters, Request, RequestRef, RequestType, WebRequestDecision, addresses_to_connect_to,
     build_curl_resolve_list, can_pin_host_in_curl_resolve_list, port_or_default,
 };
-use crate::server::{Server, Transfer};
+use crate::server::{HttpConnections, Server, Transfer};
 use crate::tls;
 use crate::websocket::{CookieContext, OpenParameters, WebSocket};
 use crate::websocket_web_request::{WebSocketWebRequest, WebSocketWebRequestStep};
@@ -167,8 +167,7 @@ pub struct Client {
     pub host_probe_in_flight: Cell<bool>,
     pub queued_host_probe: Cell<Option<request_server::messages::ProbeHost>>,
     pub is_private: bool,
-    /// The multi handle that the requests of the client run in.
-    pub multi: Rc<Multi>,
+    local_connections: HttpConnections,
     /// The multi handle that the WebSockets of the client connect in.
     pub websocket_multi: Rc<Multi>,
     pub resolver: Rc<Resolver>,
@@ -200,7 +199,7 @@ pub struct Client {
     /// The requests waiting on each fetch, by URL, whose host is still being looked up.
     pending_aia_lookups: RefCell<HashMap<String, Vec<u64>>>,
 
-    bound_top_level_sites: RefCell<HashSet<Utf16String>>,
+    bound_top_level_sites: RefCell<HashMap<Utf16String, Option<Rc<HttpConnections>>>>,
     /// The top-level site and the frame site of each binding that has a frame site.
     bound_sites: RefCell<HashSet<(Utf16String, Utf16String)>>,
     top_level_sites_without_cross_site_ancestor: RefCell<HashSet<Utf16String>>,
@@ -213,6 +212,13 @@ impl Drop for Client {
         //     so the UI process is only told that a client is gone once none of its transfers are left. The UI process
         //     keeps the RequestServer of a site for as long as it has clients.
         if let Some(server) = self.server.upgrade() {
+            for (site, connections) in self.bound_top_level_sites.get_mut().drain() {
+                if let Some(connections) = connections
+                    && Rc::strong_count(&connections) == 1
+                {
+                    server.forget_site_connections(site, self.is_private);
+                }
+            }
             server.post_to_control(request_server_control_client::messages::ClientDisconnected { client_id: self.id });
         }
     }
@@ -232,7 +238,7 @@ impl Client {
         transport: Transport,
         site_binding: RequestServer_SiteBinding,
         is_private: bool,
-        multi: Rc<Multi>,
+        local_connections: HttpConnections,
         websocket_multi: Rc<Multi>,
         resolver: Rc<Resolver>,
         server: Weak<Server>,
@@ -245,7 +251,7 @@ impl Client {
             host_probe_in_flight: Cell::new(false),
             queued_host_probe: Cell::new(None),
             is_private,
-            multi,
+            local_connections,
             websocket_multi,
             resolver,
             server,
@@ -871,7 +877,7 @@ impl Client {
         }
 
         server.register_transfer(easy.as_ptr(), Transfer::AiaFetch(self.this.clone()));
-        self.multi.add(&easy);
+        self.local_connections.without_credentials.add(&easy);
         self.aia_fetches.borrow_mut().insert(
             easy.as_ptr(),
             AiaFetch {
@@ -886,7 +892,7 @@ impl Client {
     /// Takes a fetch of an intermediate certificate away from libcurl.
     fn free_aia_fetch(&self, server: &Server, fetch: &AiaFetch) {
         server.unregister_transfer(fetch.easy.as_ptr());
-        self.multi.remove(&fetch.easy);
+        self.local_connections.without_credentials.remove(&fetch.easy);
     }
 
     pub fn complete_aia_fetch(&self, server: &Server, easy: *mut CURL, result_code: c_int) {
@@ -930,9 +936,30 @@ impl Client {
         self.pending_aia_lookups.borrow_mut().clear();
     }
 
+    pub fn http_multi(
+        &self,
+        key: Option<&HTTP_NetworkIsolationKey>,
+        credentials: HTTP_Cookie_IncludeCredentials,
+    ) -> Rc<Multi> {
+        let sites = self.bound_top_level_sites.borrow();
+        let connections = match key {
+            Some(key) => sites.get(&key.top_level_site),
+            None if sites.len() == 1 => sites.values().next(),
+            None => None,
+        };
+        let connections = connections
+            .and_then(Option::as_deref)
+            .unwrap_or(&self.local_connections);
+        match credentials {
+            HTTP_Cookie_IncludeCredentials::Yes => connections.with_credentials.clone(),
+            HTTP_Cookie_IncludeCredentials::No => connections.without_credentials.clone(),
+        }
+    }
+
     pub fn bind_to_site(
         &self,
         top_level_site: Utf16String,
+        connections: Option<Rc<HttpConnections>>,
         frame_site: Option<Utf16String>,
         may_be_without_cross_site_ancestor: bool,
         may_be_same_site: bool,
@@ -952,7 +979,9 @@ impl Client {
                 .borrow_mut()
                 .insert(top_level_site.clone());
         }
-        self.bound_top_level_sites.borrow_mut().insert(top_level_site);
+        self.bound_top_level_sites
+            .borrow_mut()
+            .insert(top_level_site, connections);
     }
 
     // A request without a cross-site ancestor uses the unpartitioned cookies of its top-level site, and a same-site
@@ -1013,7 +1042,7 @@ impl Client {
         }
 
         match &key.frame_site {
-            None => self.bound_top_level_sites.borrow().contains(&key.top_level_site),
+            None => self.bound_top_level_sites.borrow().contains_key(&key.top_level_site),
             Some(frame_site) => self
                 .bound_sites
                 .borrow()

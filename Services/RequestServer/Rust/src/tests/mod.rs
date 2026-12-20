@@ -28,6 +28,7 @@ mod network_usage;
 mod proxy_host_resolution;
 mod request_timing_info;
 mod response_body_filter;
+mod shared_connections;
 mod site_binding;
 mod supplied_credentials;
 mod unspecified_addresses;

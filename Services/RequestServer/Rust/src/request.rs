@@ -399,7 +399,6 @@ pub struct Request {
     this: Weak<RefCell<Request>>,
     server: Rc<Server>,
     client: Rc<Client>,
-    /// The multi handle that the transfer runs in. It belongs to the client that started the request.
     multi: Rc<Multi>,
     resolver: Rc<Resolver>,
 
@@ -534,7 +533,6 @@ pub struct Request {
     was_answered_with_supplied_credentials: bool,
 
     transfer_lease: Option<TransferLeaseKey>,
-    /// Keeps the client whose multi handle runs the transfer alive after the request moved to another client.
     network_connection_keep_alive: Option<Rc<Client>>,
 
     /// The start of the response body, kept only while the request holds a transfer lease.
@@ -1059,7 +1057,10 @@ impl Request {
                 this: this.clone(),
                 server: server.clone(),
                 client: client.clone(),
-                multi: client.multi.clone(),
+                multi: client.http_multi(
+                    parameters.network_isolation_key.as_ref(),
+                    parameters.include_credentials,
+                ),
                 resolver: client.resolver.clone(),
                 request_id: parameters.request_id,
                 kind,
