@@ -186,15 +186,11 @@ void ServerConnection::capture_permission_decided(u64 stream_id, u64 generation,
             if (!stream.has_value())
                 return;
             stream->is_open = true;
-            self->async_capture_stream_created(stream_id, width, height, frame_rate, stream->session->buffers()); },
+            self->async_capture_stream_created(stream_id, width, height, frame_rate); },
                                               .on_ended = [fail](auto reason) { fail(reason); },
                                           },
         request);
     stream->session = session;
-    session->set_reader([weak_self, stream_id](u32 buffer_index, MonotonicTime captured_at) {
-        if (auto self = weak_self.strong_ref())
-            self->async_frame_captured(stream_id, buffer_index, captured_at);
-    });
 
     auto camera = m_backend.open(device_id, request, session);
     if (camera.is_error()) {
@@ -225,13 +221,6 @@ void ServerConnection::destroy_capture_stream(u64 stream_id)
 {
     if (auto stream = m_streams.take(stream_id); stream.has_value())
         stream_gone(*stream);
-}
-
-void ServerConnection::release_frame(u64 stream_id, u32 buffer_index)
-{
-    auto stream = m_streams.get(stream_id);
-    if (stream.has_value() && stream->session && !stream->reader)
-        stream->session->release_frame(buffer_index);
 }
 
 }

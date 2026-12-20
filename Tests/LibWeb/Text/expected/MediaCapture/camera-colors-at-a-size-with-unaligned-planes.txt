@@ -1,0 +1,1 @@
+green, blue, red and magenta corners: true

@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script src="../MediaCapture/blue-camera.js"></script>
+<video muted></video>
+<script>
+    asyncTest(async done => {
+        const video = document.querySelector("video");
+        // Use numeric host candidates so this loopback test does not depend on mDNS multicast. A connection decides
+        // that when it is made, so the permission comes first.
+        await internals.setPermission("microphone", "granted");
+        let stream;
+        const a = new RTCPeerConnection();
+        const b = new RTCPeerConnection();
+        a.onicecandidate = event => event.candidate && b.addIceCandidate(event.candidate).catch(() => {});
+        b.onicecandidate = event => event.candidate && a.addIceCandidate(event.candidate).catch(() => {});
+        try {
+            stream = await openBlueCamera();
+            const received = new Promise(resolve => b.ontrack = event => resolve(event.track));
+            a.addTrack(stream.getVideoTracks()[0]);
+            await a.setLocalDescription(await a.createOffer());
+            await b.setRemoteDescription(a.localDescription);
+            await b.setLocalDescription(await b.createAnswer());
+            await a.setRemoteDescription(b.localDescription);
+            await playBlueCamera(video, new MediaStream([await received]));
+        } catch (error) {
+            println(`FAIL: ${error}`);
+        } finally {
+            a.close();
+            b.close();
+            stream?.getTracks().forEach(track => track.stop());
+            done();
+        }
+    });
+</script>

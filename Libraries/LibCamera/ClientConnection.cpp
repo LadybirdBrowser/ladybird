@@ -59,7 +59,7 @@ void ClientConnection::die()
         *s_connection = nullptr;
 
     for (auto& [stream_id, pending] : exchange(m_pending_streams, {}))
-        pending.promise->reject(Error::from_string_literal("Camera server connection died before the stream was created"));
+        pending->reject(Error::from_string_literal("Camera server connection died before the stream was created"));
 
     // A stream's owner may let go of it, or of others, as it hears.
     Vector<NonnullRefPtr<CaptureStream>> live_streams;
@@ -96,7 +96,7 @@ void ClientConnection::devices_changed(Vector<DeviceInfo> devices)
         m_on_device_list(move(devices));
 }
 
-NonnullRefPtr<CaptureStream::CreatePromise> ClientConnection::create_capture_stream(StringView device_id, u64 page_label, StreamRequest request, CaptureStream::FrameCallback callback)
+NonnullRefPtr<CaptureStream::CreatePromise> ClientConnection::create_capture_stream(StringView device_id, u64 page_label, StreamRequest request)
 {
     auto promise = CaptureStream::CreatePromise::construct();
     if (m_is_dead) {
@@ -105,7 +105,7 @@ NonnullRefPtr<CaptureStream::CreatePromise> ClientConnection::create_capture_str
     }
 
     auto stream_id = m_next_stream_id++;
-    m_pending_streams.set(stream_id, PendingStream { .promise = promise, .callback = move(callback) });
+    m_pending_streams.set(stream_id, promise);
     async_create_capture_stream(stream_id, device_id, page_label, request);
     return promise;
 }
@@ -117,7 +117,7 @@ void ClientConnection::capture_stream_destroyed(Badge<CaptureStream>, u64 stream
         async_destroy_capture_stream(stream_id);
 }
 
-void ClientConnection::capture_stream_created(u64 stream_id, u32 width, u32 height, u32 frame_rate, Vector<Core::AnonymousBuffer> buffers)
+void ClientConnection::capture_stream_created(u64 stream_id, u32 width, u32 height, u32 frame_rate)
 {
     auto pending = m_pending_streams.take(stream_id);
     if (!pending.has_value()) {
@@ -125,19 +125,15 @@ void ClientConnection::capture_stream_created(u64 stream_id, u32 width, u32 heig
         return;
     }
 
-    // Validate buffers once; every frame uses this size.
-    auto is_usable = width > 0 && height > 0 && width <= MAXIMUM_PICTURE_DIMENSION && height <= MAXIMUM_PICTURE_DIMENSION && !buffers.is_empty();
-    for (auto const& buffer : buffers)
-        is_usable = is_usable && buffer.is_valid() && buffer.size() >= i420_size(width, height);
-    if (!is_usable) {
+    if (!width || !height || width > MAXIMUM_PICTURE_DIMENSION || height > MAXIMUM_PICTURE_DIMENSION) {
         async_destroy_capture_stream(stream_id);
-        pending->promise->reject(Error::from_errno(EIO));
+        pending.value()->reject(Error::from_errno(EIO));
         return;
     }
 
-    auto stream = adopt_ref(*new CaptureStream(*this, stream_id, width, height, frame_rate, move(buffers), move(pending->callback)));
+    auto stream = adopt_ref(*new CaptureStream(*this, stream_id, width, height, frame_rate));
     m_streams.set(stream_id, stream.ptr());
-    pending->promise->resolve(move(stream));
+    pending.value()->resolve(move(stream));
 }
 
 void ClientConnection::capture_stream_creation_failed(u64 stream_id, CaptureFailure failure)
@@ -145,13 +141,13 @@ void ClientConnection::capture_stream_creation_failed(u64 stream_id, CaptureFail
     auto pending = m_pending_streams.take(stream_id);
     if (!pending.has_value())
         return;
-    pending->promise->reject(Error::from_errno(failure == CaptureFailure::Refused ? EPERM : EIO));
+    pending.value()->reject(Error::from_errno(failure == CaptureFailure::Refused ? EPERM : EIO));
 }
 
 void ClientConnection::end_stream(u64 stream_id)
 {
     if (auto pending = m_pending_streams.take(stream_id); pending.has_value()) {
-        pending->promise->reject(Error::from_errno(EIO));
+        pending.value()->reject(Error::from_errno(EIO));
         return;
     }
     auto stream = m_streams.take(stream_id);
@@ -165,7 +161,7 @@ void ClientConnection::capture_stream_closed(u64 stream_id)
 {
     // The server closes the streams of a tab whose permission was taken away, which refuses the ones still waiting.
     if (auto pending = m_pending_streams.take(stream_id); pending.has_value()) {
-        pending->promise->reject(Error::from_errno(EPERM));
+        pending.value()->reject(Error::from_errno(EPERM));
         return;
     }
     end_stream(stream_id);
@@ -174,20 +170,6 @@ void ClientConnection::capture_stream_closed(u64 stream_id)
 void ClientConnection::capture_stream_ended(u64 stream_id)
 {
     end_stream(stream_id);
-}
-
-void ClientConnection::frame_captured(u64 stream_id, u32 buffer_index, MonotonicTime captured_at)
-{
-    // The stream may have gone while the picture was on its way; the server forgot its buffers when it heard.
-    auto stream = m_streams.get(stream_id);
-    if (!stream.has_value())
-        return;
-    NonnullRefPtr<CaptureStream> protector = *stream.value();
-    if (buffer_index < protector->m_buffers.size())
-        protector->deliver(buffer_index, captured_at);
-    // The stream's owner may have let go of it on seeing the picture.
-    if (m_streams.contains(stream_id))
-        async_release_frame(stream_id, buffer_index);
 }
 
 }

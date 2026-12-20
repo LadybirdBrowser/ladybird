@@ -176,10 +176,18 @@ The renderer still decodes incoming WebRTC audio and converts track audio for We
 
 ### Camera and Canvas Pictures
 
-The renderer lends each picture once to a `LivePictureSource` in the MediaServer. The source copies
-the planes into a pool slot before returning the buffer. A new subscriber gets the latest picture
-immediately. The source repeats that picture each second while idle, so playback can show a late
-last frame and a peer can tell the stream is still live.
+Each camera or canvas with subscribers has a `LivePictureSource` in the MediaServer. The renderer
+lends it each canvas picture once. For a camera, the renderer opens the stream and connects the
+CameraServer directly to the picture source. The CameraServer shares three I420 buffers with the
+MediaServer. The source copies each picture into a pool slot before releasing the buffer.
+
+When the last subscriber leaves, the channel closes. The camera stays open for its live tracks,
+but the CameraServer skips conversion until another reader attaches. The renderer makes a new
+channel when a subscriber returns or the MediaServer is replaced.
+
+A new subscriber gets the latest picture if one is available. The source repeats that picture
+each second while idle, so playback can show a late last frame and a peer can tell the stream is
+still live.
 
 Each playback's `LiveDemuxer` passes the slot through the raw YUV decoder. A playback can hold up
 to sixteen pictures, including those already handed to the producer. Each encoder takes the latest

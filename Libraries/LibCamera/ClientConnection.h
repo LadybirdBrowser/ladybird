@@ -42,27 +42,21 @@ public:
     // Has the server report its list again.
     void request_device_list();
 
-    NonnullRefPtr<CaptureStream::CreatePromise> create_capture_stream(StringView device_id, u64 page_label, StreamRequest, CaptureStream::FrameCallback);
+    NonnullRefPtr<CaptureStream::CreatePromise> create_capture_stream(StringView device_id, u64 page_label, StreamRequest);
     void capture_stream_destroyed(Badge<CaptureStream>, u64 stream_id);
 
 private:
     virtual void die() override;
 
     virtual void devices_changed(Vector<DeviceInfo> devices) override;
-    virtual void capture_stream_created(u64 stream_id, u32 width, u32 height, u32 frame_rate, Vector<Core::AnonymousBuffer> buffers) override;
+    virtual void capture_stream_created(u64 stream_id, u32 width, u32 height, u32 frame_rate) override;
     virtual void capture_stream_creation_failed(u64 stream_id, CaptureFailure) override;
     virtual void capture_stream_closed(u64 stream_id) override;
     virtual void capture_stream_ended(u64 stream_id) override;
-    virtual void frame_captured(u64 stream_id, u32 buffer_index, MonotonicTime captured_at) override;
-
-    struct PendingStream {
-        NonnullRefPtr<CaptureStream::CreatePromise> promise;
-        CaptureStream::FrameCallback callback;
-    };
 
     void end_stream(u64 stream_id);
 
-    HashMap<u64, PendingStream> m_pending_streams;
+    HashMap<u64, NonnullRefPtr<CaptureStream::CreatePromise>> m_pending_streams;
     // The streams hold the connection, not the other way around; each leaves this as it is destroyed.
     HashMap<u64, CaptureStream*> m_streams;
     u64 m_next_stream_id { 1 };

@@ -3627,7 +3627,7 @@ void Page::when_translation_settled(GC::Ref<GC::Function<void()>> callback)
     notify_translation_progress();
 }
 
-NonnullRefPtr<Camera::CaptureStream::CreatePromise> PageClient::create_camera_capture_stream(StringView, Camera::StreamRequest, Camera::CaptureStream::FrameCallback)
+NonnullRefPtr<Camera::CaptureStream::CreatePromise> PageClient::create_camera_capture_stream(StringView, Camera::StreamRequest)
 {
     return Camera::CaptureStream::CreatePromise::rejected(Error::from_errno(EIO));
 }

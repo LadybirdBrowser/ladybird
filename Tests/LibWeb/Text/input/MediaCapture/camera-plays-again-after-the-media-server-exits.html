@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script src="blue-camera.js"></script>
+<video muted></video>
+<script>
+    asyncTest(async done => {
+        const video = document.querySelector("video");
+        let stream;
+        try {
+            stream = await openBlueCamera();
+            await playBlueCamera(video, stream);
+            const failed = new Promise(resolve => video.addEventListener("error", resolve, { once: true }));
+            internals.disconnectMediaServer();
+            await failed;
+            println("the video reported an error");
+            video.srcObject = null;
+            await playBlueCamera(video, stream);
+        } catch (error) {
+            println(`FAIL: ${error}`);
+        } finally {
+            stream?.getTracks().forEach(track => track.stop());
+            done();
+        }
+    });
+</script>

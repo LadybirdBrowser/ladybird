@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<video muted></video>
+<script>
+    // The first synthetic camera's chroma grows from left to right in one plane and from top to bottom in the other,
+    // so each corner of its picture has a color of its own.
+    asyncTest(async done => {
+        const video = document.querySelector("video");
+        const width = 318;
+        const height = 178;
+        let stream;
+        try {
+            await internals.setPermission("camera", "granted");
+            // At this size neither chroma plane starts at a 64-byte boundary in the camera's buffer.
+            stream = await navigator.mediaDevices.getUserMedia({ video: { width, height } });
+            video.srcObject = stream;
+            await video.play();
+
+            const canvas = document.createElement("canvas");
+            canvas.width = width;
+            canvas.height = height;
+            const context = canvas.getContext("2d", { willReadFrequently: true });
+            const colorAt = (x, y) => context.getImageData(Math.round(x * width), Math.round(y * height), 1, 1).data;
+            const cornersHaveTheirColors = () => {
+                if (video.videoWidth !== width || !video.currentTime)
+                    return false;
+                context.drawImage(video, 0, 0);
+                const [topLeftRed, topLeftGreen, topLeftBlue] = colorAt(0.1, 0.1);
+                const [topRightRed, , topRightBlue] = colorAt(0.9, 0.1);
+                const [bottomLeftRed, , bottomLeftBlue] = colorAt(0.1, 0.9);
+                const [bottomRightRed, bottomRightGreen, bottomRightBlue] = colorAt(0.9, 0.9);
+                return topLeftGreen > topLeftRed + 60 && topLeftGreen > topLeftBlue + 60
+                    && topRightBlue > topRightRed + 60
+                    && bottomLeftRed > bottomLeftBlue + 60
+                    && bottomRightRed > bottomRightGreen + 60 && bottomRightBlue > bottomRightGreen + 60;
+            };
+            println(`green, blue, red and magenta corners: ${await waitForCondition(cornersHaveTheirColors)}`);
+        } catch (error) {
+            println(`FAIL: ${error}`);
+        } finally {
+            stream?.getTracks().forEach(track => track.stop());
+            done();
+        }
+    });
+</script>

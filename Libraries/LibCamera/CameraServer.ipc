@@ -10,7 +10,4 @@ endpoint CameraServer {
     create_capture_stream(u64 stream_id, ByteString device_id, u64 page_label, Camera::StreamRequest request) =|
     attach_capture_stream_reader(u64 stream_id, IPC::TransportHandle reader) =|
     destroy_capture_stream(u64 stream_id) =|
-
-    // The client is done reading the picture in the buffer, which may then carry another.
-    release_frame(u64 stream_id, u32 buffer_index) =|
 }
