@@ -9,13 +9,13 @@
 #include <AK/HashMap.h>
 #include <AK/Mutex.h>
 #include <AK/NeverDestroyed.h>
+#include <AK/StringBuilder.h>
 #include <AK/Utf8View.h>
 #include <AK/Vector.h>
 #include <LibCore/Resource.h>
 #include <LibGfx/Font/Font.h>
 #include <LibGfx/Font/GlobalFontConfig.h>
 #include <LibGfx/Font/SystemFontMatcher.h>
-#include <LibUnicode/CharacterTypes.h>
 
 #include <fontconfig/fontconfig.h>
 
@@ -53,8 +53,6 @@ private:
 
 using OwnedFontSet = Owned<FcFontSet, FcFontSetDestroy>;
 using OwnedPattern = Owned<FcPattern, FcPatternDestroy>;
-using OwnedCharSet = Owned<FcCharSet, FcCharSetDestroy>;
-using OwnedLangSet = Owned<FcLangSet, FcLangSetDestroy>;
 
 // The file and the face index of a matched font. The face is loaded after the lock is released.
 struct MatchedFile {
@@ -177,67 +175,113 @@ static OwnedPattern match_font_for_family(StringView family, u16 weight, u16 wid
     return font;
 }
 
-// The language that a fallback search for a code point asks for, which ranks the fonts made for its script first.
-static ByteString fallback_language(u32 code_point, bool prefer_color_emoji)
+static void substitute_fallback_pattern(FcConfig* config, FcPattern* pattern, bool prefer_color_emoji)
 {
-    // https://www.unicode.org/reports/tr51/#Emoji_Script
-    // The script subtag Zsye asks for emoji presentation, which fontconfig gives to the color emoji fonts.
+    FcPatternAddBool(pattern, FC_SCALABLE, FcTrue);
     if (prefer_color_emoji)
-        return "und-zsye"sv;
-    // NB: Without a language, fontconfig ranks every font that has the code point alike, and can pick one that covers
-    //     every script only crudely (GNU Unifont, e.g.) over one made for the code point's script.
-    if (auto language = Unicode::likely_language_for_script_of(code_point); language.has_value())
-        return language->to_byte_string();
-    return {};
-}
-
-// NB: The caller holds the fontconfig mutex.
-static FcPattern* fallback_pattern(FcConfig* config, u16 weight, u16 width, u8 slope, ByteString const& language)
-{
-    // The configuration never changes once loaded, so a pattern stays valid for the life of the process.
-    static NeverDestroyed<HashMap<ByteString, FcPattern*>> patterns;
-    auto key = ByteString::formatted("{}:{}:{}:{}", weight, width, slope, language);
-    if (auto pattern = patterns->get(key); pattern.has_value())
-        return *pattern;
-
-    auto* pattern = FcPatternCreate();
-    add_style(pattern, weight, width, slope);
-    if (!language.is_empty()) {
-        OwnedLangSet lang_set { FcLangSetCreate() };
-        FcLangSetAdd(lang_set.get(), fontconfig_string(language.characters()));
-        FcPatternAddLangSet(pattern, FC_LANG, lang_set.get());
-    }
+        FcPatternAddString(pattern, FC_LANG, fontconfig_string("und-zsye"));
     FcConfigSubstitute(config, pattern, FcMatchPattern);
-    FcDefaultSubstitute(pattern);
-    patterns->set(move(key), pattern);
-    return pattern;
 }
 
-// A font of the configuration and the code points it has.
-struct SystemFont {
-    FcPattern* pattern { nullptr };
-    FcCharSet* char_set { nullptr };
+struct FallbackPatterns {
+    FcPattern* render;
+    FcPattern* style;
 };
 
-// NB: The caller holds the fontconfig mutex.
-static Vector<SystemFont> const& system_fonts(FcConfig* config)
+static FallbackPatterns fallback_patterns(FcConfig* config, u16 weight, u16 width, u8 slope, bool prefer_color_emoji)
 {
-    // The configuration never changes once loaded, so neither do its fonts. Looking a font's charset up walks all of
-    // its properties, which costs more than testing the charset, so it is looked up once here.
-    static NeverDestroyed<Vector<SystemFont>> fonts;
-    static bool loaded = false;
-    if (loaded)
-        return *fonts;
-    loaded = true;
-    for (auto set_name : { FcSetSystem, FcSetApplication }) {
-        auto* set = FcConfigGetFonts(config, set_name);
-        for (int i = 0; set && i < set->nfont; ++i) {
-            FcCharSet* char_set = nullptr;
-            if (FcPatternGetCharSet(set->fonts[i], FC_CHARSET, 0, &char_set) == FcResultMatch)
-                fonts->append({ set->fonts[i], char_set });
-        }
+    MutexLocker locker(fontconfig_mutex());
+    static NeverDestroyed<HashMap<ByteString, FallbackPatterns>> patterns;
+    static auto* style_properties = FcObjectSetBuild(FC_WEIGHT, FC_WIDTH, FC_SLANT, nullptr);
+    auto key = ByteString::formatted("{}:{}:{}:{}", weight, width, slope, prefer_color_emoji);
+    return patterns->ensure(key, [&] {
+        auto* pattern = FcPatternCreate();
+        add_style(pattern, weight, width, slope);
+        substitute_fallback_pattern(config, pattern, prefer_color_emoji);
+        FcDefaultSubstitute(pattern);
+        return FallbackPatterns { pattern, FcPatternFilter(pattern, style_properties) };
+    });
+}
+
+struct SystemFont {
+    FcPattern* pattern;
+    FcCharSet* char_set;
+    FcFontSet* family;
+};
+
+struct FallbackFonts {
+    Vector<SystemFont> faces;
+    Vector<OwnedFontSet> families;
+};
+
+static ReadonlySpan<SystemFont> fallback_fonts(FcConfig* config, u16 weight, u8 slope, bool prefer_color_emoji)
+{
+    MutexLocker locker(fontconfig_mutex());
+    static NeverDestroyed<HashMap<ByteString, FallbackFonts>> cache;
+
+    OwnedPattern pattern { FcPatternCreate() };
+    FcPatternAddInteger(pattern.get(), FC_WEIGHT, FcWeightFromOpenType(clamp<int>(weight, 1, 1000)));
+    FcPatternAddInteger(pattern.get(), FC_SLANT, fontconfig_slant(slope));
+    substitute_fallback_pattern(config, pattern.get(), prefer_color_emoji);
+
+    StringBuilder key;
+    key.append(static_cast<char>(prefer_color_emoji));
+    FcValue value;
+    FcValueBinding binding;
+    for (int i = 0; FcPatternGetWithBinding(pattern.get(), FC_FAMILY, i, &value, &binding) == FcResultMatch; ++i) {
+        if (value.type != FcTypeString)
+            continue;
+        key.append(static_cast<char>(binding));
+        auto const* name = reinterpret_cast<char const*>(value.u.s);
+        key.append(name, strlen(name) + 1);
     }
-    return *fonts;
+    if (auto it = cache->find(key.string_view()); it != cache->end())
+        return it->value.faces;
+
+    FcPatternDel(pattern.get(), FC_WEIGHT);
+    FcPatternDel(pattern.get(), FC_SLANT);
+    FcDefaultSubstitute(pattern.get());
+    FcResult result;
+    OwnedFontSet sorted { FcFontSort(config, pattern.get(), FcFalse, nullptr, &result) };
+    if (!sorted.get())
+        return {};
+
+    auto& fonts = cache->ensure(key.to_byte_string());
+    using FamilyMap = HashMap<ByteString, FcFontSet*, CaseInsensitiveASCIIStringTraits>;
+    FamilyMap scalable_families;
+    FamilyMap bitmap_families;
+    Vector<SystemFont> bitmap_faces;
+    auto create_family = [&] {
+        auto* family = FcFontSetCreate();
+        fonts.families.append(OwnedFontSet { family });
+        return family;
+    };
+    for (int i = 0; i < sorted.get()->nfont; ++i) {
+        auto* font = sorted.get()->fonts[i];
+#ifdef AK_OS_LINUX
+        if (prefer_color_emoji) {
+            FcBool color = FcFalse;
+            if (FcPatternGetBool(font, FC_COLOR, 0, &color) != FcResultMatch || !color)
+                continue;
+        }
+#endif
+        FcCharSet* char_set = nullptr;
+        if (FcPatternGetCharSet(font, FC_CHARSET, 0, &char_set) != FcResultMatch)
+            continue;
+        FcBool scalable = FcFalse;
+        FcPatternGetBool(font, FC_SCALABLE, 0, &scalable);
+        auto& families = scalable ? scalable_families : bitmap_families;
+        auto& faces = scalable ? fonts.faces : bitmap_faces;
+        FcChar8* name = nullptr;
+        auto* family = FcPatternGetString(font, FC_FAMILY, 0, &name) == FcResultMatch
+            ? families.ensure(reinterpret_cast<char const*>(name), create_family)
+            : create_family();
+        FcPatternReference(font);
+        FcFontSetAdd(family, font);
+        faces.append({ font, char_set, family });
+    }
+    fonts.faces.extend(move(bitmap_faces));
+    return fonts.faces;
 }
 
 static Optional<SystemFontMatch> loadable_match(Optional<MatchedFile> const& file)
@@ -272,64 +316,41 @@ static bool covers_code_point(FcPattern* font, u32 code_point)
     return FcPatternGetCharSet(font, FC_CHARSET, 0, &char_set) == FcResultMatch && FcCharSetHasChar(char_set, code_point);
 }
 
+static OwnedFontSet sorted_family_faces(FcConfig* config, FcFontSet* family, FcPattern* style)
+{
+    if (family->nfont == 1)
+        return OwnedFontSet { nullptr };
+    MutexLocker locker(fontconfig_mutex());
+    FcResult result;
+    return OwnedFontSet { FcFontSetSort(config, &family, 1, style, FcFalse, nullptr, &result) };
+}
+
 static Optional<SystemFontMatch> match_installed_code_point(u32 code_point, u16 weight, u16 width, u8 slope, bool prefer_color_emoji)
 {
-    // OPTIMIZATION: A page can need fallback for hundreds of code points, and a match with the code point in the
-    //               pattern scores every font of the system each time. Only the fonts that cover the code point can
-    //               win, and among those coverage ranks them all alike, so matching just them without the code point
-    //               picks the same font. Finding them is a bitmap test per font, and the pattern is substituted once
-    //               per style and language.
     auto* config = GlobalFontConfig::the().get();
-    auto language = fallback_language(code_point, prefer_color_emoji);
-    OwnedFontSet candidates { FcFontSetCreate() };
-    FcFontSet* sets[] = { candidates.get() };
-    FcPattern* pattern = nullptr;
-    Optional<MatchedFile> first_file;
-    FcResult result;
+    for (auto const& font : fallback_fonts(config, weight, slope, prefer_color_emoji)) {
+        if (!FcCharSetHasChar(font.char_set, code_point))
+            continue;
 
-    // Trying the preferred face first avoids sorting the candidates when that face is usable.
-    {
-        MutexLocker locker(fontconfig_mutex());
-        pattern = fallback_pattern(config, weight, width, slope, language);
-        for (auto const& font : system_fonts(config)) {
-            if (!FcCharSetHasChar(font.char_set, code_point))
-                continue;
-#ifdef AK_OS_LINUX
-            if (prefer_color_emoji) {
-                FcBool color = FcFalse;
-                if (FcPatternGetBool(font.pattern, FC_COLOR, 0, &color) != FcResultMatch || !color)
+        auto patterns = fallback_patterns(config, weight, width, slope, prefer_color_emoji);
+        auto candidates = sorted_family_faces(config, font.family, patterns.style);
+        ReadonlySpan<FcPattern*> faces { &font.pattern, 1 };
+        if (candidates.get())
+            faces = { candidates.get()->fonts, static_cast<size_t>(candidates.get()->nfont) };
+        for (auto* face : faces) {
+            Optional<MatchedFile> file;
+            {
+                MutexLocker locker(fontconfig_mutex());
+                if (face != font.pattern && !covers_code_point(face, code_point))
                     continue;
+                OwnedPattern prepared { FcFontRenderPrepare(config, patterns.render, face) };
+                if (!prepared.get() || !covers_code_point(prepared.get(), code_point))
+                    continue;
+                file = matched_file(prepared.get());
             }
-#endif
-            FcPatternReference(font.pattern);
-            FcFontSetAdd(candidates.get(), font.pattern);
+            if (auto match = loadable_match(file); match.has_value())
+                return match;
         }
-        if (candidates.get()->nfont == 0)
-            return {};
-        OwnedPattern first { FcFontSetMatch(config, sets, 1, pattern, &result) };
-        if (first.get() && covers_code_point(first.get(), code_point))
-            first_file = matched_file(first.get());
-    }
-    if (auto match = loadable_match(first_file); match.has_value())
-        return match;
-
-    auto fonts = [&] {
-        MutexLocker locker(fontconfig_mutex());
-        return OwnedFontSet { FcFontSetSort(config, sets, 1, pattern, FcFalse, nullptr, &result) };
-    }();
-    if (!fonts.get())
-        return {};
-    for (int i = 0; i < fonts.get()->nfont; ++i) {
-        Optional<MatchedFile> file;
-        {
-            MutexLocker locker(fontconfig_mutex());
-            OwnedPattern prepared { FcFontRenderPrepare(config, pattern, fonts.get()->fonts[i]) };
-            if (!prepared.get() || !covers_code_point(prepared.get(), code_point))
-                continue;
-            file = matched_file(prepared.get());
-        }
-        if (auto match = loadable_match(file); match.has_value())
-            return match;
     }
     return {};
 }
