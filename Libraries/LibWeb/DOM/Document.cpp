@@ -5477,11 +5477,28 @@ WebIDL::ExceptionOr<void> Document::set_domain(Utf16View domain)
     if (!is_a_registrable_domain_suffix_of_or_is_equal_to(domain, effective_domain.value()))
         return WebIDL::SecurityError::create("Document.domain setter called for an invalid domain"_utf16);
 
-    // FIXME: 6. If the surrounding agent's agent cluster's is origin-keyed is true, then return.
+    // 6. If the surrounding agent's agent cluster's is origin-keyed is true, then return.
+    if (as<HTML::WindowEnvironmentSettingsObject>(relevant_settings_object()).agent_cluster_is_origin_keyed())
+        return {};
 
-    // FIXME: 7. Set this's origin's domain to the result of parsing the given value.
-
-    dbgln("(STUBBED) Document::set_domain(domain='{}')", domain);
+    // 7. Set this's origin's domain to the result of parsing the given value.
+    auto parsed_domain = URL::Parser::parse_host(domain);
+    VERIFY(parsed_domain.has_value());
+    // NB: The spec shares an origin between the documents that inherit it, and each copy of it here keeps its identity.
+    //     Every active document of this process whose origin is this one's gets the domain. A document that is no
+    //     longer active, such as that of a removed iframe, keeps the domain it had.
+    auto const identity = m_origin.identity();
+    GC::RootVector<GC::Ref<Document>> documents_sharing_origin { *this };
+    for (auto& navigable : HTML::all_local_navigables()) {
+        auto document = navigable.active_document();
+        if (document && document.ptr() != this && !document->origin().is_opaque() && document->origin().identity() == identity)
+            documents_sharing_origin.append(*document);
+    }
+    for (auto& document : documents_sharing_origin)
+        document->set_origin(document->origin().with_domain(parsed_domain.value()));
+    // NB: The UI process compares origins by their domain in steps of navigation it runs. It gives the domain to the
+    //     documents there that share the origin.
+    page().client().page_did_set_document_domain(id(), parsed_domain.value());
     return {};
 }
 
