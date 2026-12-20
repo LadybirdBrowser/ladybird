@@ -55,7 +55,7 @@ public:
     {
         m_thread = Threading::Thread::construct("Synthetic Camera"sv, [this, width, height, frame_rate, pattern, listener = move(listener)]() -> intptr_t {
             // NB: A camera that can't give its pictures doesn't open, rather than open and end.
-            auto picture = ByteBuffer::create_uninitialized(Camera::i420_size(width, height));
+            auto picture = ByteBuffer::create_uninitialized(i420_size(width, height));
             if (picture.is_error()) {
                 listener->ended();
                 return 0;

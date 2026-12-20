@@ -39,7 +39,7 @@ struct SessionFixture {
                                          },
               request))
     {
-        picture = MUST(ByteBuffer::create_zeroed(Camera::i420_size(width, height)));
+        picture = MUST(ByteBuffer::create_zeroed(i420_size(width, height)));
         attach_reader();
     }
 
@@ -66,7 +66,7 @@ TEST_CASE(the_owner_hears_of_the_buffers_once_the_camera_says_its_size)
     EXPECT_EQ(fixture.times_ready, 1u);
     EXPECT_EQ(fixture.buffers.size(), CaptureSession::BUFFER_COUNT);
     for (auto const& buffer : fixture.buffers)
-        EXPECT(buffer.size() >= Camera::i420_size(WIDTH, HEIGHT));
+        EXPECT(buffer.size() >= i420_size(WIDTH, HEIGHT));
 
     fixture.session->format_decided(WIDTH, HEIGHT, 30);
     fixture.run();
@@ -179,12 +179,12 @@ TEST_CASE(pictures_larger_than_asked_for_are_scaled_down)
     EXPECT_EQ(fixture.ready_width, 4u);
     EXPECT_EQ(fixture.ready_height, 2u);
     for (auto const& buffer : fixture.buffers)
-        EXPECT(buffer.size() >= Camera::i420_size(4, 2));
+        EXPECT(buffer.size() >= i420_size(4, 2));
 
     fixture.deliver(99, 8, 8);
     fixture.run();
     EXPECT_EQ(fixture.frames, (Vector<u32> { 0 }));
-    auto picture = ReadonlyBytes { fixture.buffers[0].data<u8>(), Camera::i420_size(4, 2) };
+    auto picture = ReadonlyBytes { fixture.buffers[0].data<u8>(), i420_size(4, 2) };
     for (auto sample : picture)
         EXPECT_EQ(sample, 99);
 }
