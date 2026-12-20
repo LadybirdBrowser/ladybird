@@ -106,7 +106,7 @@ void CellAllocator::free_cell(void* context, void* address, bool destroy)
 
 #ifdef HAS_ADDRESS_SANITIZER
     // NB: The header of a free cell, where its state is, stays accessible.
-    auto after_header = round_up_to_power_of_two(reinterpret_cast<uintptr_t>(cell) + HeapBlock::min_possible_cell_size, 8);
+    auto after_header = round_up_to_power_of_two(reinterpret_cast<uintptr_t>(cell) + sizeof(Cell), 8);
     VERIFY(after_header - reinterpret_cast<uintptr_t>(cell) <= allocator.cell_size());
     ASAN_POISON_MEMORY_REGION(reinterpret_cast<void*>(after_header), allocator.cell_size() - (after_header - reinterpret_cast<uintptr_t>(cell)));
 #endif
@@ -117,7 +117,7 @@ CellAllocator::CellAllocator(Heap& heap, CellAllocatorDescriptorBase& descriptor
     , m_block_allocator(descriptor.block_allocator())
     , m_heap(heap)
 {
-    m_local.cell_size = cell_size();
+    m_local.stride = cell_size();
     FFI::AllocatorConfig config {
         .heap_region_base = heap_region_base(),
         .heap = &heap,
@@ -149,7 +149,7 @@ static_assert(__builtin_offsetof(CellTypeInfo, destroy) == 32);
 static_assert(sizeof(CellAllocator::LocalFreeCells) == sizeof(FFI::LocalFreeCells));
 static_assert(__builtin_offsetof(CellAllocator::LocalFreeCells, cursor) == __builtin_offsetof(FFI::LocalFreeCells, cursor));
 static_assert(__builtin_offsetof(CellAllocator::LocalFreeCells, end) == __builtin_offsetof(FFI::LocalFreeCells, end));
-static_assert(__builtin_offsetof(CellAllocator::LocalFreeCells, cell_size) == __builtin_offsetof(FFI::LocalFreeCells, cell_size));
+static_assert(__builtin_offsetof(CellAllocator::LocalFreeCells, stride) == __builtin_offsetof(FFI::LocalFreeCells, stride));
 
 Cell* CellAllocator::allocate_cell_slow(Heap& heap)
 {

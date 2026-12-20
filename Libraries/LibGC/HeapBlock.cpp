@@ -16,7 +16,7 @@
 
 namespace GC {
 
-static_assert(HeapBlock::min_possible_cell_size >= FFI::MIN_CELL_SIZE);
+static_assert(min_cell_size == FFI::MIN_CELL_SIZE);
 
 FFI::BlockDescriptor* const g_block_descriptors = FFI::rust_gc_block_descriptor_table(HEAP_REGION_SIZE);
 
@@ -48,7 +48,7 @@ HeapBlock::HeapBlock(Heap& heap, CellAllocator& cell_allocator)
     // NB: A large cell is the only cell of its blocks.
     , m_cell_count(cell_allocator.is_large() ? 1 : (BLOCK_SIZE - sizeof(HeapBlock)) / m_cell_size)
 {
-    VERIFY(m_cell_size >= min_possible_cell_size);
+    VERIFY(m_cell_size >= min_cell_size);
     ASAN_POISON_MEMORY_REGION(m_storage, BLOCK_SIZE - sizeof(HeapBlock));
 }
 

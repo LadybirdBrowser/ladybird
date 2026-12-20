@@ -8,9 +8,8 @@
 //! its siblings), and the runtime functions it calls when it cannot: plain objects in their size classes, arrays with
 //! packed elements in ValueStorage cells, rope strings and the function objects of closures.
 //!
-//! JIT code pops the local free lists of the heap's allocators inline, the same way the heap itself allocates (see
-//! gc_heap_allocator_local_free_list()). The contract's `allocator` of a size class is the address of the head of its
-//! local free list, so its `local_free_list_offset` is 0.
+//! JIT code takes local free cells inline the same way the heap itself allocates. The contract's
+//! `allocator` is the address returned by gc_heap_allocator_local_free_list().
 
 use core::ptr::NonNull;
 
@@ -58,7 +57,7 @@ fn size(size: usize) -> u32 {
     u32::try_from(size).expect("cells are smaller than 4 GiB")
 }
 
-fn address(local_free_list: Option<NonNull<*mut core::ffi::c_void>>) -> u64 {
+fn address(local_free_list: Option<NonNull<core::ffi::c_void>>) -> u64 {
     local_free_list.map_or(0, |list| list.as_ptr() as u64)
 }
 
@@ -152,12 +151,9 @@ pub fn allocation_infos<'d>(
         heap_allocated_bytes_offset: heap_offset(inline.allocated_bytes_since_last_gc),
         heap_threshold_offset: heap_offset(inline.gc_bytes_threshold),
         heap_total_allocated_bytes_offset: heap_offset(inline.total_allocated_bytes),
-        local_free_list_offset: 0,
-        freelist_next_offset: offset(inline.free_cell_next_offset),
-        freelist_link_mask: u32::try_from(inline.free_cell_link_mask).expect("links are offsets within a block"),
         local_cursor_offset: offset(inline.local_cursor_offset),
         local_end_offset: offset(inline.local_end_offset),
-        local_cell_size_offset: offset(inline.local_cell_size_offset),
+        local_stride_offset: offset(inline.local_stride_offset),
         template: object_image.words,
         template_slots: object_image.slots,
         shape_offset: offset(core::mem::offset_of!(Object, shape)),
@@ -284,10 +280,7 @@ fn function_environment_size_class(has_function_fields: bool, binding_count: usi
 
 /// The local free list function environments of a size class (see `function_environment_size_class()`) come from,
 /// and the size of their cells, if the heap gives the address of the list.
-fn function_environment_size_class_allocator(
-    vm: &Vm,
-    size_class: usize,
-) -> Option<(NonNull<*mut core::ffi::c_void>, u32)> {
+fn function_environment_size_class_allocator(vm: &Vm, size_class: usize) -> Option<(NonNull<core::ffi::c_void>, u32)> {
     let heap = vm.heap();
     if size_class >= DECLARATIVE_CALL_ENVIRONMENT_SIZE_CLASSES {
         let size_class = size_class - DECLARATIVE_CALL_ENVIRONMENT_SIZE_CLASSES;
@@ -317,7 +310,7 @@ fn function_environment_allocator(
     vm: &Vm,
     has_function_fields: bool,
     binding_count: usize,
-) -> Option<(NonNull<*mut core::ffi::c_void>, u32)> {
+) -> Option<(NonNull<core::ffi::c_void>, u32)> {
     function_environment_size_class_allocator(vm, function_environment_size_class(has_function_fields, binding_count)?)
 }
 

@@ -29,7 +29,7 @@ pub const CARD_SHIFT: usize = 9;
 pub const CARD_SIZE: usize = 1 << CARD_SHIFT;
 pub const CARDS_PER_BLOCK: usize = BLOCK_SIZE / CARD_SIZE;
 
-/// The smallest cell, which has room for the link of a free cell after the header of a cell.
+/// The smallest cell the allocated and marked bitmaps can accommodate.
 pub const MIN_CELL_SIZE: usize = 24;
 
 /// A cell's bit in the bitmaps of its block is its offset in the block divided by its size, which the smallest cells
