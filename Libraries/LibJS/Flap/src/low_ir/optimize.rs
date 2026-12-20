@@ -277,6 +277,52 @@ pub(crate) fn propagate_single_assignment_copies(instructions: &mut Vec<Instruct
     });
 }
 
+/// Use the pinned VM register for address-only copies. Other instructions may write the
+/// copy or require a specific register.
+pub(crate) fn use_pinned_vm_in_addresses(
+    instructions: &mut Vec<Instruction>,
+    vm: crate::target::registers::PhysicalRegister,
+) {
+    fn vm_load(instruction: &Instruction) -> Option<&VirtualRegister> {
+        match instruction.operands.as_slice() {
+            [Operand::VirtualRegister(register)] if instruction.opcode.operation() == Operation::LoadVm => {
+                Some(register)
+            }
+            _ => None,
+        }
+    }
+    let mut copies = instructions.iter().filter_map(vm_load).cloned().collect::<HashSet<_>>();
+    if copies.is_empty() {
+        return;
+    }
+    for instruction in instructions.iter() {
+        if instruction.opcode.operation() == Operation::LoadVm {
+            continue;
+        }
+        for operand in &instruction.operands {
+            if let Operand::VirtualRegister(register) = operand {
+                copies.remove(register);
+            }
+        }
+    }
+    instructions.retain_mut(|instruction| {
+        if let Some(register) = vm_load(instruction) {
+            return !copies.contains(register);
+        }
+        for operand in &mut instruction.operands {
+            let Operand::Address(address) = operand else { continue };
+            for register in std::iter::once(&mut address.base).chain(&mut address.index) {
+                if let AddressRegister::Virtual(name) = register
+                    && copies.contains(name)
+                {
+                    *register = AddressRegister::Physical(vm);
+                }
+            }
+        }
+        true
+    });
+}
+
 pub(crate) fn select_copy_add_immediates(instructions: &mut Vec<Instruction>) {
     rewrite_windows(instructions, 2, |window| {
         let [copy, add] = window else { unreachable!() };
@@ -685,6 +731,35 @@ mod tests {
             }
         }
         stored
+    }
+
+    #[test]
+    fn uses_the_vm_register_for_address_only_copies() {
+        let vm = crate::target::registers::aarch64::X20;
+        let load = instruction(Operation::LoadVm, [register("vm")]);
+        let store = store64(
+            address("vm", None, None, Some(AddressDisplacement::Immediate(16))),
+            "value",
+        );
+        let mut instructions = vec![load.clone(), store.clone(), store.clone()];
+        use_pinned_vm_in_addresses(&mut instructions, vm);
+        assert_eq!(instructions.len(), 2);
+        for instruction in instructions {
+            let Operand::Address(address) = &instruction.operands[0] else {
+                panic!()
+            };
+            assert_eq!(address.base, AddressRegister::Physical(vm));
+            assert_eq!(address.displacement, Some(AddressDisplacement::Immediate(16)));
+        }
+
+        for other in [move64("dest", "vm"), move64("vm", "value")] {
+            let mut instructions = vec![load.clone(), other.clone(), store.clone()];
+            use_pinned_vm_in_addresses(&mut instructions, vm);
+            assert_eq!(instructions.len(), 3);
+            assert_eq!(instructions[0].opcode.operation(), Operation::LoadVm);
+            assert_eq!(instructions[1].operands, other.operands);
+            assert_eq!(instructions[2].operands, store.operands);
+        }
     }
 
     #[test]
