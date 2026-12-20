@@ -63,7 +63,9 @@ static constexpr size_t GC_INITIAL_YOUNG_BUDGET { 16 * MiB };
 static constexpr size_t GC_MAX_YOUNG_BUDGET { 32 * MiB };
 static constexpr size_t GC_SMALL_HEAP_BUDGET { 24 * MiB };
 static constexpr size_t GC_MIN_OLD_BUDGET { 16 * MiB };
-// NB: Even a workload that promotes almost nothing can drop all its old objects.
+// NB: Even a workload that promotes almost nothing can drop all its old objects. After this many minor collections, a
+//     full one comes as soon as the cycle has allocated the budget for full collections alone, so that a large heap,
+//     which is expensive to trace, is traced no more often than it would be without a young generation.
 static constexpr size_t GC_MAX_MINOR_COLLECTIONS { 12 };
 
 // A minor collection that promotes more than this share of what was allocated since the last collection frees little,
@@ -670,7 +672,10 @@ Heap::CollectionType Heap::collection_type_for_allocation() const
 {
     if (!m_young_generation_budget || should_collect_on_every_allocation() || m_did_abandon_old_subgraph || m_minor_collections_are_unproductive)
         return CollectionType::CollectGarbage;
-    if (m_minor_collections_since_full >= GC_MAX_MINOR_COLLECTIONS || old_generation_growth() >= m_old_generation_budget)
+    if (old_generation_growth() >= m_old_generation_budget)
+        return CollectionType::CollectGarbage;
+    auto allocated_since_full_collection = m_total_allocated_bytes - m_total_allocated_bytes_at_last_full_collection;
+    if (m_minor_collections_since_full >= GC_MAX_MINOR_COLLECTIONS && allocated_since_full_collection >= m_full_collection_budget)
         return CollectionType::CollectGarbage;
     return CollectionType::CollectYoungGarbage;
 }
