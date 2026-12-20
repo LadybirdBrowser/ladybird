@@ -63,8 +63,6 @@ public:
     // Stops feeding the playback. This must happen before the garbage collector may have collected the stream.
     void stop();
 
-    struct AudioInput;
-
 private:
     MediaStreamPlayback(MediaClient::RemotePlaybackManager, MediaCapture::MediaStream&, ActivityOf);
     bool stream_has_active_tracks() const;
@@ -79,8 +77,7 @@ private:
         // Set once the stream has stopped being active, after which the source takes no more media and the sinks are
         // detached.
         bool source_has_ended { false };
-        RefPtr<MediaCapture::AudioFrameSink> audio_sink {};
-        RefPtr<AudioInput> audio_input {};
+        OwnPtr<MediaCapture::AudioTrackSource::Subscription> audio_subscription {};
         RefPtr<MediaCapture::VideoFrameSink> video_sink {};
         Optional<MediaCapture::TrackMedia::EndedCallbackId> ended_callback_id {};
     };

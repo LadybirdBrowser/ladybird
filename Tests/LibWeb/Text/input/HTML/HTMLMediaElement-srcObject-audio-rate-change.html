@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+asyncTest(async done => {
+    internals.setAutoplayPolicy("allow-audio-and-video");
+    const context = new AudioContext();
+    await context.suspend();
+    const destination = context.createMediaStreamDestination();
+    const track = destination.stream.getAudioTracks()[0];
+    const audio = new Audio();
+    const heard = () => internals.tabIsHeardPlayingAudio();
+    try {
+        audio.srcObject = destination.stream;
+        await audio.play();
+        // Keep the destination suspended so only the samples supplied here can be heard.
+        for (const rate of [4000, 32000, 44100, 384000]) {
+            const samples = Float32Array.from({ length: rate / 50 }, (_, i) => Math.sin(2 * Math.PI * 440 * i / rate));
+            // Live playback can drop a late block. Keep producing until this rate is heard.
+            const audible = await waitForCondition(() => {
+                if (heard())
+                    return true;
+                internals.deliverAudioFrames(track, rate, samples);
+                return false;
+            });
+            println(`heard at ${rate} Hz: ${audible}`);
+            if (!audible || !await waitForCondition(() => !heard()))
+                break;
+        }
+    } finally {
+        audio.srcObject = null;
+        await context.close();
+        done();
+    }
+});
+</script>

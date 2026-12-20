@@ -1,0 +1,4 @@
+heard at 4000 Hz: true
+heard at 32000 Hz: true
+heard at 44100 Hz: true
+heard at 384000 Hz: true

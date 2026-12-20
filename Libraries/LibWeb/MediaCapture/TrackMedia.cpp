@@ -173,6 +173,15 @@ void TrackMedia::set_media_devices(Badge<MediaDevices>, MediaDevices& media_devi
     m_media_devices = media_devices;
 }
 
+NonnullRefPtr<AudioTrackSource> TrackMedia::audio_source()
+{
+    if (auto source = m_audio_source.strong_ref())
+        return source.release_nonnull();
+    auto source = adopt_ref(*new AudioTrackSource(m_audio_fanout));
+    m_audio_source = source->make_weak_ptr();
+    return source;
+}
+
 void TrackMedia::add_audio_sink(NonnullRefPtr<AudioFrameSink> sink)
 {
     m_audio_fanout->add_sink(move(sink));

@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+asyncTest(async done => {
+    internals.setAutoplayPolicy("allow-audio-and-video");
+    const context = new AudioContext();
+    await context.suspend();
+    const destination = context.createMediaStreamDestination();
+    const track = destination.stream.getAudioTracks()[0];
+    const elements = [];
+    async function play(tracks) {
+        const element = new Audio();
+        elements.push(element);
+        element.srcObject = new MediaStream(tracks);
+        await element.play();
+        return element;
+    }
+    try {
+        await play([track]);
+        // Fill the other 255 slots with paused playbacks, each of which can hold up to 64 tracks.
+        for (const count of [64, 64, 64, 63]) {
+            const tracks = Array.from({ length: count }, () => track.clone());
+            const element = await play(tracks);
+            element.pause();
+        }
+        println(`all sources added: ${elements.reduce((sum, element) => sum + element.audioTracks.length, 0) === 256}`);
+        const excess = await play([track.clone()]);
+        println(`excess source refused: ${excess.audioTracks.length === 0}`);
+        const samples = Float32Array.from({ length: 960 }, (_, i) => Math.sin(2 * Math.PI * 440 * i / 48000));
+        const audible = await waitForCondition(() => {
+            if (internals.tabIsHeardPlayingAudio())
+                return true;
+            internals.deliverAudioFrames(track, 48000, samples);
+            return false;
+        });
+        println(`existing playback still audible: ${audible}`);
+    } catch (error) {
+        println(`FAIL: ${error.name}: ${error.message}`);
+    } finally {
+        for (const element of elements)
+            element.srcObject = null;
+        await context.close();
+        done();
+    }
+});
+</script>

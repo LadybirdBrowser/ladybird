@@ -25,6 +25,7 @@
 #include <LibGfx/Size.h>
 #include <LibMediaCodecs/CodecID.h>
 #include <LibWeb/Forward.h>
+#include <LibWeb/MediaCapture/AudioTrackSource.h>
 #include <LibWeb/MediaCapture/VideoPictureSource.h>
 
 namespace Audio {
@@ -131,6 +132,7 @@ public:
     Optional<Gfx::IntSize> video_picture_size() const;
 
     void set_silenced(bool silenced) { m_audio_fanout->set_silenced(silenced); }
+    NonnullRefPtr<AudioTrackSource> audio_source();
     void add_audio_sink(NonnullRefPtr<AudioFrameSink>);
     void remove_audio_sink(AudioFrameSink const&);
 
@@ -192,6 +194,7 @@ private:
     HashMap<Media::CodecID, NonnullRefPtr<VideoTrackEncoder>> m_video_encoders;
 
     NonnullRefPtr<AudioFrameFanout> m_audio_fanout;
+    WeakPtr<AudioTrackSource> m_audio_source;
     RefPtr<Audio::RecordStream> m_audio_capture_stream;
     bool m_audio_capture_start_pending { false };
     u64 m_audio_capture_request_id { 0 };

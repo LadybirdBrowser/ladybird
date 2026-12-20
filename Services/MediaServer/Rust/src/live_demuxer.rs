@@ -360,6 +360,7 @@ impl LiveDemuxer {
     }
 
     // Takes whole frames of native-endian 32-bit float samples, the first of which was captured at the given time.
+    #[cfg(test)]
     pub fn push_audio(&self, interleaved_samples: &[u8], captured_at: MonotonicTime) {
         let channels = usize::from(self.audio_data().sample_specification.channel_count());
         if !interleaved_samples
