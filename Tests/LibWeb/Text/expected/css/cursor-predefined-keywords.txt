@@ -7,7 +7,7 @@ wait: Wait
 cell: Crosshair
 crosshair: Crosshair
 text: IBeam
-vertical-text: IBeam
+vertical-text: VerticalIBeam
 alias: DragLink
 copy: DragCopy
 move: Move

@@ -383,6 +383,8 @@ private:
     };
     NativeGestureState m_native_gesture_state { NativeGestureState::None };
 
+    Optional<Gfx::StandardCursor> m_scale_dependent_cursor;
+
     // While the page locks the pointer, the cursor is hidden, and the page hears how far the pointer moves, at the
     // position where it was locked.
     Optional<QString> m_pointer_lock_host;

@@ -124,6 +124,14 @@ if (TARGET Qt6::QOffscreenIntegrationPlugin)
             endif()
         endforeach()
 
+        if (APPLE)
+            target_sources(TestBrowserUI PRIVATE TestVerticalTextCursorMac.mm)
+            if (ENABLE_ADDRESS_SANITIZER)
+                # When AppKit loads the cursor image, ASan's strict string checks read past CoreGraphics' strndup length.
+                set_tests_properties(TestBrowserUI PROPERTIES ENVIRONMENT_MODIFICATION "ASAN_OPTIONS=string_append::strict_string_checks=0")
+            endif()
+        endif()
+
         add_test(NAME TestBrowserWithoutLocationSource COMMAND TestBrowserPermissions initial_geolocation_permission)
         set_tests_properties(TestBrowserWithoutLocationSource PROPERTIES ENVIRONMENT "LADYBIRD_TEST_NO_LOCATION_SOURCE=1")
 

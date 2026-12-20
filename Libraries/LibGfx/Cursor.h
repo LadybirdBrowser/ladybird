@@ -39,6 +39,7 @@ enum class StandardCursor {
     Eyedropper,
     ZoomIn,
     ZoomOut,
+    VerticalIBeam,
 };
 
 struct ImageCursor {
@@ -101,6 +102,8 @@ constexpr StringView standard_cursor_to_string(StandardCursor cursor)
         return "ZoomIn"sv;
     case StandardCursor::ZoomOut:
         return "ZoomOut"sv;
+    case StandardCursor::VerticalIBeam:
+        return "VerticalIBeam"sv;
     }
     VERIFY_NOT_REACHED();
 }

@@ -1,0 +1,24 @@
+hover lane over horizontal: IBeam
+hover lane over mongolian: VerticalIBeam
+hover lane over upright: VerticalIBeam
+hover lane over sideways-rl: VerticalIBeam
+hover lane over sideways-lr: VerticalIBeam
+hover lane over editable: VerticalIBeam
+hover lane over unselectable: Arrow
+hover lane over pointer: Hand
+hover lane over text: VerticalIBeam
+hover lane over input: VerticalIBeam
+hover lane over textarea: VerticalIBeam
+mouse over horizontal: IBeam
+mouse over mongolian: VerticalIBeam
+mouse over upright: VerticalIBeam
+mouse over sideways-rl: VerticalIBeam
+mouse over sideways-lr: VerticalIBeam
+mouse over editable: VerticalIBeam
+mouse over unselectable: Arrow
+mouse over pointer: Hand
+mouse over text: VerticalIBeam
+mouse over input: VerticalIBeam
+mouse over textarea: VerticalIBeam
+mouse over #vertical-area: VerticalIBeam
+mouse over #horizontal-area: IBeam

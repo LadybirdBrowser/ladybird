@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    main { display: flex; align-items: flex-start; gap: 8px; font: 20px/32px sans-serif; }
+    .vertical { writing-mode: vertical-lr; }
+    input, textarea { inline-size: 100px; block-size: 40px; }
+</style>
+<main>
+    <span id="horizontal">abc</span>
+    <span id="mongolian" class="vertical">ᠤᠯᠠᠭᠠᠨᠪᠠᠭᠠᠲᠤᠷ</span>
+    <span id="upright" style="writing-mode: vertical-rl; text-orientation: upright">abc</span>
+    <span id="sideways-rl" style="writing-mode: sideways-rl">abc</span>
+    <span id="sideways-lr" style="writing-mode: sideways-lr">abc</span>
+    <span id="editable" class="vertical" contenteditable>abc</span>
+    <span id="unselectable" class="vertical" style="user-select: none">abc</span>
+    <span id="pointer" class="vertical" style="cursor: pointer">abc</span>
+    <span id="text" class="vertical" style="cursor: text">abc</span>
+    <input id="input" class="vertical" value="abc">
+    <textarea id="textarea" class="vertical">abc</textarea>
+</main>
+<map name="vertical-area"><area shape="default" class="vertical" style="cursor: text"></map>
+<map name="horizontal-area"><area shape="default" style="cursor: text"></map>
+<img usemap="#vertical-area" width="40" height="40" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==">
+<img usemap="#horizontal-area" class="vertical" width="40" height="40" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==">
+<script>
+    asyncTest(async done => {
+        const targets = [...document.querySelectorAll("span, input, textarea")].map(element => {
+            const rect = element.getBoundingClientRect();
+            return { id: element.id, x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+        });
+        await whileLaneHovers(() => {
+            for (const { id, x, y } of targets) {
+                internals.injectHoverPointer(x, y);
+                println(`hover lane over ${id}: ${internals.currentCursor()}`);
+            }
+        });
+        await twoFramesLanded();
+        for (const { id, x, y } of targets) {
+            internals.mouseMove(x, y);
+            println(`mouse over ${id}: ${internals.currentCursor()}`);
+        }
+        for (const image of document.images) {
+            const rect = image.getBoundingClientRect();
+            internals.mouseMove(rect.left + rect.width / 2, rect.top + rect.height / 2);
+            println(`mouse over ${image.useMap}: ${internals.currentCursor()}`);
+        }
+        done();
+    });
+</script>
