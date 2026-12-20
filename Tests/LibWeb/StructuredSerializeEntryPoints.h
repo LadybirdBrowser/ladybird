@@ -34,9 +34,9 @@ struct TestWindow {
     Web::HTML::EnvironmentSettingsObject& settings() const { return window->relevant_settings_object(); }
 };
 
-inline TestWindow create_test_window()
+inline TestWindow create_test_window(URL::Origin top_level_origin = URL::Origin::create_opaque())
 {
-    return { GC::make_root(Web::Bindings::create_a_window_for_testing()) };
+    return { GC::make_root(Web::Bindings::create_a_window_for_testing(move(top_level_origin))) };
 }
 
 // What the source text completes with in the realm of the settings object, which must not throw.

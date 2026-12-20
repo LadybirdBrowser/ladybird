@@ -168,19 +168,27 @@ Optional<Host> host_from_ffi(FFI::FfiUrlHost const& ffi)
     VERIFY_NOT_REACHED();
 }
 
+static Origin::Tuple tuple_from_ffi(FFI::FfiOriginTuple const& ffi)
+{
+    Optional<u16> port;
+    if (ffi.has_port)
+        port = ffi.port;
+    return { string_from_ffi(ffi.scheme), host_from_ffi(ffi.host).release_value(), port, host_from_ffi(ffi.domain) };
+}
+
 Origin origin_from_ffi(FFI::FfiOrigin const& ffi)
 {
     if (ffi.is_opaque) {
         Origin::OpaqueData::Nonce nonce;
         static_assert(sizeof(nonce) == sizeof(ffi.nonce));
         __builtin_memcpy(nonce.data(), ffi.nonce, sizeof(ffi.nonce));
-        return Origin { Origin::OpaqueData { nonce, static_cast<Origin::OpaqueData::Type>(ffi.opaque_kind) } };
+        Optional<Origin::Tuple> precursor;
+        if (ffi.has_precursor)
+            precursor = tuple_from_ffi(ffi.precursor);
+        return Origin { Origin::OpaqueData { nonce, static_cast<Origin::OpaqueData::Type>(ffi.opaque_kind), move(precursor) } };
     }
 
-    Optional<u16> port;
-    if (ffi.has_port)
-        port = ffi.port;
-    return Origin { string_from_ffi(ffi.scheme), host_from_ffi(ffi.host).release_value(), port, host_from_ffi(ffi.domain) };
+    return Origin { tuple_from_ffi(ffi.tuple) };
 }
 
 static FFI::FfiUrlHost host_to_ffi(Optional<Host> const& host, String const& serialization)
@@ -202,26 +210,44 @@ static FFI::FfiUrlHost host_to_ffi(Optional<Host> const& host, String const& ser
     };
 }
 
+// The strings that a lent FFI::FfiOriginTuple borrows.
+struct TupleStrings {
+    String scheme;
+    String host;
+    String domain;
+};
+
+static FFI::FfiOriginTuple tuple_to_ffi(Origin::Tuple const& tuple, TupleStrings& strings)
+{
+    strings.scheme = tuple.scheme.value_or(String {});
+    strings.host = tuple.host.serialize();
+    strings.domain = tuple.domain.map([](Host const& domain) { return domain.serialize(); }).value_or(String {});
+    return {
+        .scheme = string_to_ffi(strings.scheme),
+        .host = host_to_ffi(tuple.host, strings.host),
+        .has_port = tuple.port.has_value(),
+        .port = tuple.port.value_or(0),
+        .domain = host_to_ffi(tuple.domain, strings.domain),
+    };
+}
+
 void lend_origin_to_ffi(Origin const& origin, Function<void(FFI::FfiOrigin const&)> const& callback)
 {
+    FFI::FfiOrigin ffi_origin {};
+    TupleStrings strings;
+
     if (origin.is_opaque()) {
-        FFI::FfiOrigin ffi_origin {};
         ffi_origin.is_opaque = true;
         ffi_origin.opaque_kind = static_cast<FFI::OpaqueOriginKind>(origin.opaque_data().type);
         __builtin_memcpy(ffi_origin.nonce, origin.opaque_data().nonce.data(), sizeof(ffi_origin.nonce));
-        callback(ffi_origin);
-        return;
+        if (auto const& precursor = origin.opaque_data().precursor; precursor.has_value()) {
+            ffi_origin.has_precursor = true;
+            ffi_origin.precursor = tuple_to_ffi(*precursor, strings);
+        }
+    } else {
+        ffi_origin.tuple = tuple_to_ffi(origin.tuple(), strings);
     }
 
-    auto scheme = origin.scheme().value_or(String {});
-    auto host = origin.host().serialize();
-    auto domain = origin.domain().map([](Host const& domain) { return domain.serialize(); }).value_or(String {});
-    FFI::FfiOrigin ffi_origin {};
-    ffi_origin.scheme = string_to_ffi(scheme);
-    ffi_origin.host = host_to_ffi(origin.host(), host);
-    ffi_origin.has_port = origin.port().has_value();
-    ffi_origin.port = origin.port().value_or(0);
-    ffi_origin.domain = host_to_ffi(origin.domain(), domain);
     callback(ffi_origin);
 }
 

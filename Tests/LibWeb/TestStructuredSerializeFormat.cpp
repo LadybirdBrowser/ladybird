@@ -276,6 +276,15 @@ TEST_CASE(ipc_serializable_object_has_no_version_framing)
     EXPECT_EQ(record.data.span(), expected.span());
 }
 
+TEST_CASE(principal_realm_exposes_secure_context_interfaces)
+{
+    // The principal realm is a secure context from its creation, so the interfaces that are [SecureContext] are exposed
+    // on its global object.
+    auto& settings = principal_test_settings();
+    EXPECT(Web::HTML::is_secure_context(settings));
+    EXPECT_EQ(evaluate_for_testing(settings, "typeof CryptoKey"sv).string, "function"_utf16);
+}
+
 TEST_CASE(webassembly_module_encodes_to_frozen_ipc_bytes)
 {
     static constexpr auto module_bytes = to_array<u8>({ 0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00 });

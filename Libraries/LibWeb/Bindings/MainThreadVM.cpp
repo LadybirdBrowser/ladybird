@@ -410,7 +410,7 @@ GC_DEFINE_ALLOCATOR(HeadlessPageClient);
 
 }
 
-HTML::Window& create_a_window_for_testing()
+HTML::Window& create_a_window_for_testing(URL::Origin top_level_origin)
 {
     ensure_main_thread_vm_initialized();
 
@@ -426,7 +426,7 @@ HTML::Window& create_a_window_for_testing()
         execution_context,
         nullptr,
         URL::about_blank(),
-        URL::Origin::create_opaque(),
+        move(top_level_origin),
         {},
         HTML::CrossOriginIsolationMode::None);
 

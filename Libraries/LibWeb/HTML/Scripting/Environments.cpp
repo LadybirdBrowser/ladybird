@@ -35,8 +35,8 @@
 #include <LibWeb/MixedContent/SettingsObject.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerGlobalScope.h>
+#include <LibWebCommon/HTML/BrowsingContext.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>
-#include <LibWebCommon/SecureContexts/AbstractOperations.h>
 
 namespace Web::HTML {
 
@@ -383,7 +383,7 @@ EnvironmentSettingsObject& entry_settings_object()
     return *static_cast<EnvironmentSettingsObject*>(web_html_entry_settings_object());
 }
 
-// https://html.spec.whatwg.org/multipage/webappapis.html#secure-context
+// https://whatpr.org/html/13110/webappapis.html#secure-context
 bool is_secure_context(Environment const& environment)
 {
     // 1. If environment is an environment settings object, then:
@@ -413,16 +413,8 @@ bool is_secure_context(Environment const& environment)
             return true;
     }
 
-    // 2. If environment's top-level creation URL's scheme is "data", then return false.
-    if (environment.top_level_creation_url.value().scheme() == "data"sv)
-        return false;
-
-    // 3. If the result of Is url potentially trustworthy? given environment's top-level creation URL is "Potentially Trustworthy", then return true.
-    if (SecureContexts::is_url_potentially_trustworthy(environment.top_level_creation_url.value()) == SecureContexts::Trustworthiness::PotentiallyTrustworthy)
-        return true;
-
-    // 4. Return false.
-    return false;
+    // NB: LibWebCommon runs the remaining steps, which the UI process also needs.
+    return is_secure_context(environment.top_level_creation_url.value(), environment.top_level_origin);
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#non-secure-context

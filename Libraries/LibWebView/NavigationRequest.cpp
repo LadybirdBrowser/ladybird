@@ -27,19 +27,12 @@ static bool is_potentially_trustworthy(URL::Origin const& origin)
     return Web::SecureContexts::is_origin_potentially_trustworthy(origin) == Web::SecureContexts::Trustworthiness::PotentiallyTrustworthy;
 }
 
-// https://html.spec.whatwg.org/multipage/webappapis.html#secure-context
-static Web::Fetch::Infrastructure::ClientContext::IsSecureContext is_secure_context(URL::URL const& top_level_creation_url)
+// https://whatpr.org/html/13110/webappapis.html#secure-context
+static Web::Fetch::Infrastructure::ClientContext::IsSecureContext is_secure_context(URL::URL const& top_level_creation_url, Optional<URL::Origin> const& top_level_origin)
 {
-    // 2. If environment's top-level creation URL's scheme is "data", then return false.
-    if (top_level_creation_url.scheme() == "data"sv)
-        return Web::Fetch::Infrastructure::ClientContext::IsSecureContext::No;
-
-    // 3. If the result of Is url potentially trustworthy? given environment's top-level creation URL is "Potentially
-    //    Trustworthy", then return true.
-    if (Web::SecureContexts::is_url_potentially_trustworthy(top_level_creation_url) == Web::SecureContexts::Trustworthiness::PotentiallyTrustworthy)
+    // NB: These environments are not for workers or worklets, so only the steps that LibWebCommon runs apply.
+    if (Web::HTML::is_secure_context(top_level_creation_url, top_level_origin))
         return Web::Fetch::Infrastructure::ClientContext::IsSecureContext::Yes;
-
-    // 4. Return false.
     return Web::Fetch::Infrastructure::ClientContext::IsSecureContext::No;
 }
 
@@ -121,7 +114,7 @@ NonnullRefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> navigatio
         .is_service_worker = Web::Fetch::Infrastructure::ClientContext::IsServiceWorker::No,
         .has_cross_site_ancestor = source_navigable.active_document_has_cross_site_ancestor() ? Web::Fetch::Infrastructure::HasCrossSiteAncestor::Yes : Web::Fetch::Infrastructure::HasCrossSiteAncestor::No,
         .cross_origin_isolated_capability = fetch_client.cross_origin_isolated_capability,
-        .is_secure_context = is_secure_context(*top_level_creation_url),
+        .is_secure_context = is_secure_context(*top_level_creation_url, settings_object.top_level_origin()),
         .prohibits_mixed_security_contexts = does_settings_prohibit_mixed_security_contexts(source_navigable),
         .cache_mode_while_loading = HTTP::CacheMode::Default,
         .time_origin = fetch_client.time_origin,
@@ -382,7 +375,7 @@ NavigationReservedClient create_a_navigation_reserved_client(CanonicalNavigable 
             .active_document_has_cross_site_ancestor = parent->active_document_has_cross_site_ancestor() ? Web::Fetch::Infrastructure::HasCrossSiteAncestor::Yes : Web::Fetch::Infrastructure::HasCrossSiteAncestor::No,
         };
     }
-    auto is_secure = is_secure_context(*top_level_creation_url);
+    auto is_secure = is_secure_context(*top_level_creation_url, top_level_origin);
     auto id = Web::HTML::EnvironmentId::generate();
     return NavigationReservedClient {
         .id = id,

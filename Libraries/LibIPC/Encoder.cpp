@@ -170,14 +170,22 @@ ErrorOr<void> encode(Encoder& encoder, URL::Origin const& origin)
         TRY(encoder.encode(true));
         TRY(encoder.encode(origin.opaque_data().nonce));
         TRY(encoder.encode(origin.opaque_data().type));
-    } else {
-        TRY(encoder.encode(false));
-        TRY(encoder.encode(origin.scheme()));
-        TRY(encoder.encode(origin.host()));
-        TRY(encoder.encode(origin.port()));
-        TRY(encoder.encode(origin.domain()));
+        TRY(encoder.encode(origin.opaque_data().precursor));
+        return {};
     }
 
+    TRY(encoder.encode(false));
+    TRY(encoder.encode(origin.tuple()));
+    return {};
+}
+
+template<>
+ErrorOr<void> encode(Encoder& encoder, URL::Origin::Tuple const& tuple)
+{
+    TRY(encoder.encode(tuple.scheme));
+    TRY(encoder.encode(tuple.host));
+    TRY(encoder.encode(tuple.port));
+    TRY(encoder.encode(tuple.domain));
     return {};
 }
 
