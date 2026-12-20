@@ -87,7 +87,7 @@ A decoder sees the images of every process it serves, so a malicious image that 
 
 ### Processes: MediaServer, AudioServer and VideoDecoderServer
 
-**MediaServer** plays the media of a renderer. Its video decoders run in a **VideoDecoderServer**, which **Hub** launches on its request. **AudioServer** talks to the audio devices of the system, for both a renderer's **MediaServer** and its WebAudio output.
+**MediaServer** plays the media of a renderer, and encodes the video that the renderer sends to a peer. Its video decoders run in a **VideoDecoderServer**, which **Hub** launches on its request. **AudioServer** talks to the audio devices of the system, for both a renderer's **MediaServer** and its WebAudio output.
 
 ### Process: CameraServer
 

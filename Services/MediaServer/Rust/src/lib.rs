@@ -39,4 +39,5 @@ pub mod sinks;
 #[cfg(test)]
 pub mod tests;
 mod thread_pool;
+mod video_encoder;
 pub mod video_presentation;

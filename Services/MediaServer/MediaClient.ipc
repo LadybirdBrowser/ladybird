@@ -37,6 +37,9 @@ endpoint MediaClient
     // Every picture is answered, unless the connection is lost first.
     live_video_picture_taken(u64 picture_id) =|
 
+    // An encoder sends its frames in order. It may drop a picture to meet its bitrate.
+    video_encoder_frame_encoded(u64 encoder_id, bool is_keyframe, MonotonicTime captured_at, ByteBuffer data) =|
+
     source_buffer_duration_received(u64 session_id, u64 source_buffer_id, double duration) =|
     source_buffer_first_initialization_segment_received(u64 session_id, u64 source_buffer_id, Vector<Media::Track> audio_tracks, Vector<Media::Track> video_tracks, Vector<Media::Track> text_tracks) =|
     source_buffer_coded_frames_processed(u64 session_id, u64 source_buffer_id, AK::Duration group_end_timestamp) =|

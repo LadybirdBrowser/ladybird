@@ -18,6 +18,7 @@ pub mod remote_live_source;
 pub mod remote_media_stream;
 pub mod remote_playback_manager;
 pub mod remote_source_buffer;
+pub mod remote_video_encoder;
 
 // Coded bytes ride inline in messages, in pieces well under the transport's message size limit.
 pub const MAX_CODED_BYTES_PER_MESSAGE: usize = 4 * 1024 * 1024;
