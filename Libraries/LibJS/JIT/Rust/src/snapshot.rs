@@ -1041,6 +1041,22 @@ pub enum Intrinsic {
     MapPrototypeSize,
     /// The getter of `Set.prototype.size`.
     SetPrototypeSize,
+    /// `%MapIteratorPrototype%.next`.
+    MapIteratorPrototypeNext,
+    /// `%SetIteratorPrototype%.next`.
+    SetIteratorPrototypeNext,
+    /// `%StringIteratorPrototype%.next`.
+    StringIteratorPrototypeNext,
+    /// The step of `IteratorStep` and `IteratorNextUnpack` of a Map iterator
+    /// (the `this` value) whose next method is the builtin one, which the
+    /// runtime takes without calling the method: the value of the step,
+    /// without an iterator result object. No call site names it, nor those
+    /// of Set and String iterators below.
+    MapIteratorStep,
+    /// The step of a Set iterator, like `MapIteratorStep`.
+    SetIteratorStep,
+    /// The step of a String iterator, like `MapIteratorStep`.
+    StringIteratorStep,
 }
 
 /// A `this` value or argument of a builtin whose runtime helper JIT code
@@ -1275,6 +1291,30 @@ impl Intrinsic {
                 reads: Locations::COLLECTIONS,
                 writes: Locations::COLLECTIONS,
             }),
+            // NB: The helpers decline for receivers that are no iterator of
+            //     their kind. Map and Set iterators read the entries of
+            //     their collection.
+            Intrinsic::MapIteratorPrototypeNext
+            | Intrinsic::SetIteratorPrototypeNext
+            | Intrinsic::StringIteratorPrototypeNext => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[],
+                result: HelperResult::Value,
+                reads: Locations::ITERATORS.union(Locations::COLLECTIONS),
+                writes: Locations::ITERATORS,
+            }),
+            // NB: The helpers decline for receivers that are no iterator of
+            //     their kind, and at the end of the iteration, which the
+            //     step makes done, for the slow path to finish it.
+            Intrinsic::MapIteratorStep | Intrinsic::SetIteratorStep | Intrinsic::StringIteratorStep => {
+                Some(HelperCall {
+                    receiver: HelperOperand::Value,
+                    arguments: &[],
+                    result: HelperResult::Value,
+                    reads: Locations::ITERATORS.union(Locations::COLLECTIONS),
+                    writes: Locations::ITERATORS,
+                })
+            }
             Intrinsic::MapPrototypeSet | Intrinsic::WeakMapPrototypeSet => Some(HelperCall {
                 receiver: HelperOperand::Value,
                 arguments: &[HelperOperand::Value, HelperOperand::Value],
@@ -1498,6 +1538,12 @@ pub struct RuntimeInfo {
     /// compiled code, if `%ArrayIteratorPrototype%` holds it. Code that
     /// embeds it must list it in `CompiledCode::embedded_cells`.
     pub array_iterator_next: Option<CellId>,
+    /// Likewise the builtin `%MapIteratorPrototype%.next`,
+    /// `%SetIteratorPrototype%.next` and `%StringIteratorPrototype%.next`
+    /// of the realm, if their prototypes hold them.
+    pub map_iterator_next: Option<CellId>,
+    pub set_iterator_next: Option<CellId>,
+    pub string_iterator_next: Option<CellId>,
     /// The watchpoint set of the realm of the compiled code that stays valid
     /// while its array iterators have no `return` method, if it was valid.
     /// Code that depends on it must list it in

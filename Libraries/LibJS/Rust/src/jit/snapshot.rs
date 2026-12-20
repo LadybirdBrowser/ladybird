@@ -209,6 +209,9 @@ fn intrinsic_of(vm: &Vm, cell: Option<Gc<CellHeader>>) -> Option<Intrinsic> {
         Some(Builtin::NumberPrototypeToString) => return Some(Intrinsic::NumberPrototypeToString),
         Some(Builtin::StringFromCharCode) => return Some(Intrinsic::StringFromCharCode),
         Some(Builtin::RegExpPrototypeExec) => return Some(Intrinsic::RegExpPrototypeExec),
+        Some(Builtin::MapIteratorPrototypeNext) => return Some(Intrinsic::MapIteratorPrototypeNext),
+        Some(Builtin::SetIteratorPrototypeNext) => return Some(Intrinsic::SetIteratorPrototypeNext),
+        Some(Builtin::StringIteratorPrototypeNext) => return Some(Intrinsic::StringIteratorPrototypeNext),
         _ => {}
     }
     let address = function.native_function(vm)? as usize;
@@ -306,6 +309,18 @@ fn array_iterator_next(vm: &Vm, realm: Gc<Realm>) -> Option<Gc<FunctionObject>> 
     }
     let next = next.as_function();
     (next.as_native_function().is_some() && next.is_array_prototype_next_builtin()).then_some(next)
+}
+
+/// The builtin `next` method of the realm, if `prototype` holds it. The runtime steps iterators whose next method it is
+/// without calling it (see `iterator_step_impl()`).
+fn builtin_next(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>, builtin: Builtin) -> Option<Gc<FunctionObject>> {
+    let next = prototype.get_without_side_effects(vm, &NAMES.next);
+    if !next.is_function() {
+        return None;
+    }
+    let next = next.as_function();
+    (next.as_native_function().is_some() && next.builtin() == Some(builtin) && next.realm() == Some(realm))
+        .then_some(next)
 }
 
 /// The object the holder of a prototype chain lookup cache entry has in the property the entry describes, if the entry
@@ -1885,6 +1900,25 @@ pub(super) fn capture_snapshot<'d>(
     builder.cell(realm.array_prototype());
     builder.cell(realm.object_prototype());
     runtime.array_iterator_next = builder.optional_cell(array_iterator_next(vm, realm));
+    let intrinsics = realm.intrinsics();
+    runtime.map_iterator_next = builder.optional_cell(builtin_next(
+        vm,
+        realm,
+        intrinsics.map_iterator_prototype(),
+        Builtin::MapIteratorPrototypeNext,
+    ));
+    runtime.set_iterator_next = builder.optional_cell(builtin_next(
+        vm,
+        realm,
+        intrinsics.set_iterator_prototype(),
+        Builtin::SetIteratorPrototypeNext,
+    ));
+    runtime.string_iterator_next = builder.optional_cell(builtin_next(
+        vm,
+        realm,
+        intrinsics.string_iterator_prototype(),
+        Builtin::StringIteratorPrototypeNext,
+    ));
     runtime.array_iterator_return_watchpoint_set = builder.optional_cell(
         realm
             .array_iterator_return_watchpoint_set

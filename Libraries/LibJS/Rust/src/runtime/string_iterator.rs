@@ -78,26 +78,32 @@ impl StringIterator {
         reason = "the step of a builtin iterator can throw for other iterators"
     )]
     pub fn next(&self, vm: &Vm, done: &mut bool, value: &mut Value) -> ThrowCompletionOr<()> {
-        if self.done.get() {
+        let Some(step) = self.step(vm) else {
             *done = true;
             *value = Value::UNDEFINED;
             return Ok(());
-        }
+        };
+        *value = step;
+        Ok(())
+    }
 
+    /// The string of the next code point, or None where the iterator is done or at the end of the string, which makes
+    /// it done. JIT code steps iterators with this too.
+    pub fn step(&self, vm: &Vm) -> Option<Value> {
         let string = Utf16View::of_string(&self.string);
         let position = self.position.get();
+        if self.done.get() {
+            return None;
+        }
         if position == string.length_in_code_units() {
             self.done.set(true);
-            *done = true;
-            *value = Value::UNDEFINED;
-            return Ok(());
+            return None;
         }
 
         let code_unit_count = code_point_at(string, position).code_unit_count;
         self.position.set(position + code_unit_count);
         let code_point = string.substring_view(position, code_unit_count).to_utf16_string();
 
-        *value = Value::from_string(PrimitiveString::create(vm, code_point));
-        Ok(())
+        Some(Value::from_string(PrimitiveString::create(vm, code_point)))
     }
 }

@@ -22,6 +22,7 @@ if (sumGenerated(4) !== 6) throw new Error("wrong generated sum");
 // CHECK-PASS: graph building
 // CHECK: CallSlowPath GetIterator
 // CHECK-NOT: LoadArrayIteratorArray
+// CHECK-NOT: CallIntrinsic
 // CHECK: CallSlowPath IteratorNextUnpack
 
 const range = {
@@ -45,6 +46,7 @@ if (sumRange(range) !== 6) throw new Error("wrong range sum");
 // CHECK-PASS: graph building
 // CHECK: CallSlowPath GetIterator
 // CHECK-NOT: LoadArrayIteratorArray
+// CHECK-NOT: CallIntrinsic
 // CHECK: CallSlowPath IteratorNextUnpack
 
 function sumValues(array) {
@@ -60,4 +62,5 @@ if (sumValues([1, 2, 3]) !== 6) throw new Error("wrong array sum");
 // CHECK-FUNCTION: sumValues
 // CHECK-PASS: graph building
 // CHECK: LoadArrayIteratorArray
+// CHECK-NOT: CallIntrinsic
 // CHECK: CallSlowPath IteratorNextUnpack
