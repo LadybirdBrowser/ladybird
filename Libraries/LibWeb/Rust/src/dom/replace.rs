@@ -154,26 +154,30 @@ pub(crate) fn replace_all_collecting(
     list: &mut RootedNodes<'_>,
 ) {
     // 1. Let removedNodes be parent’s children.
+    // A single child stays rooted on the stack, as in with_nodes_to_insert().
+    let first = parent.first_child();
     let start = list.len();
-    push_children(parent, list);
+    if first != parent.last_child() {
+        push_children(parent, list);
+    }
     let added_start = list.len();
 
     // 2. Let addedNodes be the empty set.
     // 3. If node is a DocumentFragment node, then set addedNodes to node’s children.
     // 4. Otherwise, if node is non-null, set addedNodes to « node ».
-    let single_node;
-    let added_nodes: &[NodeRef] = match node {
-        Some(node) if node.node_type() == NodeType::DOCUMENT_FRAGMENT_NODE => {
-            push_children(node, list);
+    let added_nodes = match node {
+        Some(fragment) if fragment.node_type() == NodeType::DOCUMENT_FRAGMENT_NODE => {
+            push_children(fragment, list);
             &list.as_slice()[added_start..]
         }
-        Some(node) => {
-            single_node = [node];
-            &single_node
-        }
-        None => &[],
+        _ => node.as_slice(),
     };
-    let removed_nodes = &list.as_slice()[start..added_start];
+
+    let removed_nodes = if start == added_start {
+        first.as_slice()
+    } else {
+        &list.as_slice()[start..added_start]
+    };
     replace_all(
         main_thread,
         node,
