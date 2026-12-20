@@ -286,7 +286,7 @@ class WPTContext:
                 for labels in itertools.product(subdomains, repeat=length)
             }
 
-        subdomains = make_subdomains_product({"www", "www1", "www2"})
+        subdomains = make_subdomains_product({"www", "www1", "www2", "élève"})
         not_subdomains = make_subdomains_product({"nonexistent"})
         logger = logging.getLogger("test-web-wptserve")
         with self.config_builder_class(
