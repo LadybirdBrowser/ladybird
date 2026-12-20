@@ -115,18 +115,12 @@ public:
 
     bool allowed_by_sandboxing_to_navigate(Navigable const& target, SourceSnapshotParams const&) const;
 
-    enum class MayNavigateToAFragment : bool {
-        No,
-        Yes,
-    };
-    bool is_too_deeply_nested_to_load(URL::URL const&, MayNavigateToAFragment = MayNavigateToAFragment::Yes) const;
+    virtual void continue_navigation_in_active_document_agent(PreparedNavigation) = 0;
 
 protected:
     explicit Navigable(GC::Ref<Page>);
     void set_id(CrossProcessId id) { m_id = id; }
     void set_parent(GC::Ptr<Navigable>);
-
-    virtual WebIDL::ExceptionOr<void> continue_navigation_in_active_document_agent(PreparedNavigation) = 0;
 
     virtual void visit_edges(Cell::Visitor&) override;
 

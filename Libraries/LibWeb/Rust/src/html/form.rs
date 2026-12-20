@@ -81,6 +81,7 @@ use crate::html::form_owner::reset_form_owner;
 use crate::html::form_submission;
 use crate::html::html_element;
 use crate::html::input_state;
+use crate::html::navigable::UserNavigationInvolvement;
 use crate::html::option::first_ancestor_of_class;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::has_attribute;
@@ -89,14 +90,6 @@ use crate::html::text_control;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
-
-/// The user navigation involvement "activation", as HTML::UserNavigationInvolvement numbers it.
-/// https://html.spec.whatwg.org/multipage/browsing-the-web.html#uni-activation
-pub(crate) const USER_NAVIGATION_INVOLVEMENT_ACTIVATION: u8 = 1;
-
-/// The user navigation involvement "none", as HTML::UserNavigationInvolvement numbers it.
-/// https://html.spec.whatwg.org/multipage/browsing-the-web.html#uni-none
-pub(crate) const USER_NAVIGATION_INVOLVEMENT_NONE: u8 = 2;
 
 /// The states of the method attribute, as FormControlInfrastructure.h numbers them.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#attr-fs-method
@@ -364,7 +357,7 @@ pub(crate) fn implicitly_submit_form(main_thread: &mut MainThread<'_>, form: Nod
     }
 
     // 2. Submit the form element from the form element itself with userInvolvement set to "activation".
-    submit_form(main_thread, form, form, false, USER_NAVIGATION_INVOLVEMENT_ACTIVATION);
+    submit_form(main_thread, form, form, false, UserNavigationInvolvement::Activation);
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#field-that-blocks-implicit-submission
@@ -408,18 +401,17 @@ pub(crate) fn blocks_implicit_submission(type_state: u8) -> bool {
     )
 }
 
-/// The user navigation involvement of `event`, as HTML::UserNavigationInvolvement numbers it.
 /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#event-uni
-pub(crate) fn user_navigation_involvement(event: EventRef) -> u8 {
+pub(crate) fn user_navigation_involvement(event: EventRef) -> UserNavigationInvolvement {
     // For convenience at certain call sites, the user navigation involvement for an Event event is defined as follows:
     // 1. Assert: this algorithm is being called as part of an activation behavior definition.
     // 2. Assert: event's type is "click".
     // 3. If event's isTrusted is initialized to true, then return "activation".
     // 4. Return "none".
     if event.is_trusted() {
-        USER_NAVIGATION_INVOLVEMENT_ACTIVATION
+        UserNavigationInvolvement::Activation
     } else {
-        USER_NAVIGATION_INVOLVEMENT_NONE
+        UserNavigationInvolvement::None
     }
 }
 
@@ -539,7 +531,7 @@ pub(crate) fn submit_form(
     form: NodeRef,
     submitter: NodeRef,
     from_submit_binding: bool,
-    user_involvement: u8,
+    user_involvement: UserNavigationInvolvement,
 ) {
     // 1. If form cannot navigate, then return.
     if cannot_navigate(main_thread, form) {
@@ -725,7 +717,7 @@ pub(crate) fn reset_form(main_thread: &mut MainThread<'_>, form: NodeRef) {
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-form-submit
 pub(crate) fn submit(main_thread: &mut MainThread<'_>, form: NodeRef) {
     // The submit() method steps are to submit this from this, with submitted from submit() method set to true.
-    submit_form(main_thread, form, form, true, USER_NAVIGATION_INVOLVEMENT_NONE);
+    submit_form(main_thread, form, form, true, UserNavigationInvolvement::None);
 }
 
 /// Why requestSubmit() threw.
@@ -762,7 +754,7 @@ pub(crate) fn request_submit(
     };
 
     // 3. Submit this form element, from submitter.
-    submit_form(main_thread, form, submitter, false, USER_NAVIGATION_INVOLVEMENT_NONE);
+    submit_form(main_thread, form, submitter, false, UserNavigationInvolvement::None);
     Ok(())
 }
 

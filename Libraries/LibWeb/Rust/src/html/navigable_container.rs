@@ -23,7 +23,10 @@ use libwebcommon_rust::high_resolution_time::clocks::coarsened_shared_current_ti
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use super::event_loop::task::{TaskSource, queue_an_element_task};
-use super::navigable::{is_in_a_destroyed_subtree, set_container};
+use super::navigable::{
+    NavigateParams, NavigationHistoryBehavior, inclusive_ancestor_navigables_with_url, is_in_a_destroyed_subtree,
+    navigate, set_container,
+};
 use super::presentational_hints::{attribute, attribute_in_no_namespace};
 use super::script::web_dom_document_schedule_html_parser_end_check;
 use super::{embed, iframe, object};
@@ -44,6 +47,8 @@ use crate::stage::{MainThread, OnMainThread};
 crate::stage::main_thread_ffi_entries!(without_host);
 
 unsafe extern "C" {
+    /// The node navigable of `document`, an HTML::Navigable, or null.
+    fn web_html_node_navigable(document: RawNodeRef) -> *mut c_void;
     /// The active document of `navigable`, or null where it has none or another process hosts it.
     fn web_html_content_navigable_active_document(navigable: NonNull<c_void>) -> RawNullableNodeRef;
     /// The active HTML::WindowProxy of `navigable`, or null.
@@ -56,12 +61,9 @@ unsafe extern "C" {
     fn web_html_navigable_container_document_is_svg(document: RawNodeRef) -> bool;
     /// Reports the state of `container`, which has a content navigable, to the UI process.
     fn web_html_navigable_container_report_state(container: RawNodeRef);
-    /// The node navigable of `document`, an HTML::Navigable, or null.
-    fn web_html_node_navigable(document: RawNodeRef) -> *mut c_void;
     /// Performs the URL and history update steps given the active document of the content navigable of `container` and
     /// `url`, a URL::FFI::RustUrl, for the creation of the navigable.
     fn web_html_navigable_container_perform_url_and_history_update_steps(container: RawNodeRef, url: *const c_void);
-    fn web_html_navigable_container_navigate(container: RawNodeRef, navigation: &IFrameOrFrameNavigation);
     /// Creates a new browsing context and document given the node document of `embedder`, `embedder` and the group of its
     /// top-level browsing context, and returns the document, which keeps the browsing context.
     fn web_html_create_a_new_browsing_context_and_document(embedder: RawNodeRef) -> RawNodeRef;
@@ -79,15 +81,6 @@ unsafe extern "C" {
     /// navigable of `container`.
     fn web_html_append_the_steps_for_creating_a_child_navigable(container: RawNodeRef, navigable: NonNull<c_void>);
     fn web_html_navigable_container_destroy_the_child_navigable(container: RawNodeRef);
-    /// Navigates the content navigable of `container` to `url`, a URL::FFI::RustUrl, using its node document, with
-    /// historyHandling set to "replace".
-    fn web_html_navigable_container_navigate_with_replace(container: RawNodeRef, url: *const c_void);
-    /// The number of inclusive ancestor navigables of the node document of `container` whose active document's URL
-    /// equals `url`, a URL::FFI::RustUrl, with exclude fragments set to true.
-    fn web_html_navigable_container_inclusive_ancestor_navigables_with_url(
-        container: RawNodeRef,
-        url: *const c_void,
-    ) -> usize;
     /// Returns a new DOM::DocumentObserver that calls rust_html_embed_or_object_document_activity_changed().
     fn web_html_embed_or_object_observe_document_activity(element: RawNodeRef) -> NonNull<c_void>;
     /// Tells style and layout that what the box of `element` is sized from changed.
@@ -98,22 +91,6 @@ unsafe extern "C" {
 thread_local! {
     /// Every navigable container, which its finalizer removes.
     static NAVIGABLE_CONTAINERS: RefCell<HashSet<NodeRef>> = RefCell::default();
-}
-
-/// What the content navigable of an iframe or frame element navigates to.
-#[repr(C)]
-pub struct IFrameOrFrameNavigation {
-    /// The URL::FFI::RustUrl.
-    pub url: *const c_void,
-    /// The raw word of the srcdoc string, or 0 for null.
-    pub srcdoc: usize,
-    /// The raw word of the id of the navigation, or 0 for none.
-    pub navigation_id: usize,
-    /// The ReferrerPolicy::ReferrerPolicy.
-    pub referrer_policy: usize,
-    /// Whether historyHandling is "replace" rather than "auto".
-    pub replaces_history: bool,
-    pub is_initial_insertion: bool,
 }
 
 /// Whether the post-connection steps of an iframe or frame element run its steps.
@@ -228,7 +205,7 @@ pub(super) fn content_navigable(container: NodeRef) -> Option<NonNull<c_void>> {
 }
 
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#node-navigable
-fn node_navigable(node: NodeRef) -> Option<NonNull<c_void>> {
+pub(super) fn node_navigable(node: NodeRef) -> Option<NonNull<c_void>> {
     // SAFETY: The document is live.
     NonNull::new(unsafe { web_html_node_navigable(node.document()) })
 }
@@ -336,7 +313,7 @@ pub(super) fn shared_attribute_processing_steps(
     //    URL equals url with exclude fragments set to true, then return null.
     // INTEROP: Allow one level of self-reference, and return null only when a second navigable matches.
     //          Some sites load their own URL in an iframe.
-    if inclusive_ancestor_navigables_with_url(main_thread, container, &url) >= 2 {
+    if inclusive_ancestor_navigables_with_url(container, &url) >= 2 {
         return None;
     }
 
@@ -365,7 +342,7 @@ pub(super) fn navigate_an_iframe_or_frame(
     initial_insertion: InitialInsertion,
 ) {
     // 1. Let historyHandling be "auto".
-    let mut replaces_history = false;
+    let mut history_handling = NavigationHistoryBehavior::Auto;
 
     // 2. If element's content navigable's active document is not completely loaded, then set historyHandling to
     //    "replace".
@@ -380,7 +357,7 @@ pub(super) fn navigate_an_iframe_or_frame(
                 .has_lifecycle_flag(DocumentLifecycleFlag::IsCompletelyLoaded)
         })
     {
-        replaces_history = true;
+        history_handling = NavigationHistoryBehavior::Replace;
     }
 
     // 3. If element is an iframe:
@@ -408,28 +385,36 @@ pub(super) fn navigate_an_iframe_or_frame(
     // 4. Navigate element's content navigable to url using element's node document, with historyHandling set to
     //    historyHandling, referrerPolicy set to referrerPolicy, documentResource set to srcdocString, and
     //    initialInsertion set to initialInsertion.
-    let url = RustUrl::from_url(url);
-    let navigation = IFrameOrFrameNavigation {
-        url: (&raw const url).cast(),
-        srcdoc: srcdoc_string.map_or(0, ak::Utf16String::raw_identity),
-        navigation_id: navigation_id.as_ref().map_or(0, ak::Utf16String::raw_identity),
-        referrer_policy,
-        replaces_history,
-        is_initial_insertion: initial_insertion == InitialInsertion::Yes,
-    };
-    // SAFETY: The container is live, and the URL and the strings live for the call.
-    unsafe { web_html_navigable_container_navigate(container, &navigation) };
+    navigate_content_navigable(
+        main_thread,
+        container,
+        url,
+        &NavigateParams {
+            srcdoc: srcdoc_string.map_or(0, ak::Utf16String::raw_identity),
+            navigation_id: navigation_id.as_ref().map_or(0, ak::Utf16String::raw_identity),
+            referrer_policy,
+            history_handling,
+            is_initial_insertion: initial_insertion == InitialInsertion::Yes,
+            ..NavigateParams::default()
+        },
+    );
+}
+
+/// Can run script. Navigates the content navigable of `container` to `url` using the node document of `container`.
+pub(super) fn navigate_content_navigable(
+    main_thread: &mut MainThread<'_>,
+    container: NodeRef,
+    url: &Url,
+    params: &NavigateParams,
+) {
+    let content_navigable = content_navigable(container).expect("the container has a content navigable");
+    navigate(main_thread, content_navigable, url, Some(container.document()), params)
+        .expect("navigate only throws if exceptionsEnabled is true");
 }
 
 pub(super) fn report_container_state(_: &mut MainThread<'_>, container: NodeRef) {
     // SAFETY: The container is live.
     unsafe { web_html_navigable_container_report_state(container) };
-}
-
-pub(super) fn navigate_content_navigable_with_replace(_: &mut MainThread<'_>, container: NodeRef, url: &Url) {
-    let url = RustUrl::from_url(url);
-    // SAFETY: The container is live, and the URL lives for the call.
-    unsafe { web_html_navigable_container_navigate_with_replace(container, (&raw const url).cast()) };
 }
 
 /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#completely-finish-loading
@@ -473,14 +458,6 @@ pub unsafe extern "C" fn rust_html_navigable_container_content_navigable_complet
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, container) = unsafe { main_thread_and_node(container) };
     content_navigable_completely_finished_loading(&mut main_thread, container);
-}
-
-/// The number of inclusive ancestor navigables of the node document of `container` that show `url`, whatever its
-/// fragment.
-pub(super) fn inclusive_ancestor_navigables_with_url(_: &MainThread<'_>, container: NodeRef, url: &Url) -> usize {
-    let url = RustUrl::from_url(url);
-    // SAFETY: The container is live, and the URL lives for the call.
-    unsafe { web_html_navigable_container_inclusive_ancestor_navigables_with_url(container, (&raw const url).cast()) }
 }
 
 /// Returns the C++ DOM::DocumentObserver that tells `element`, an embed or object element, when its node document starts
@@ -568,6 +545,18 @@ pub(super) fn url_matches_about_blank(url: &Url) -> bool {
     // password are the empty string, and its host is null.
     url.scheme() == "about"
         && url.serialize_path() == "blank"
+        && url.username().is_empty()
+        && url.password().is_empty()
+        && url.serialized_host().is_none()
+}
+
+/// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#matches-about:srcdoc
+pub(super) fn url_matches_about_srcdoc(url: &Url) -> bool {
+    // A URL matches about:srcdoc if its scheme is "about", its path contains a single string "srcdoc", its query is null,
+    // its username and password are the empty string, and its host is null.
+    url.scheme() == "about"
+        && url.serialize_path() == "srcdoc"
+        && url.query().is_none()
         && url.username().is_empty()
         && url.password().is_empty()
         && url.serialized_host().is_none()

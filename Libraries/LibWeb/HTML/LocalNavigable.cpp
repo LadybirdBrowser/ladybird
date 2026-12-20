@@ -1839,7 +1839,7 @@ ErrorOr<GC::Ptr<PendingDocument>> LocalNavigable::prepare_navigation_population(
         });
 }
 
-WebIDL::ExceptionOr<void> LocalNavigable::continue_navigation_in_active_document_agent(PreparedNavigation navigation)
+void LocalNavigable::continue_navigation_in_active_document_agent(PreparedNavigation navigation)
 {
     // NB: A WebContent process has one main-thread similar-origin window agent, so a local navigable's active
     //     document always shares the surrounding agent and step 9 continues here. A navigation the UI process
@@ -1847,10 +1847,9 @@ WebIDL::ExceptionOr<void> LocalNavigable::continue_navigation_in_active_document
 
     // AD-HOC: Not in the spec but subsequent steps will fail if the navigable doesn't have an active window.
     if (!active_window())
-        return {};
+        return;
 
     begin_navigation(move(navigation));
-    return {};
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#checking-if-unloading-is-canceled

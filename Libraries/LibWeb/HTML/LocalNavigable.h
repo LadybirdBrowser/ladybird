@@ -488,7 +488,7 @@ private:
     };
 
     void begin_navigation(PreparedNavigation);
-    virtual WebIDL::ExceptionOr<void> continue_navigation_in_active_document_agent(PreparedNavigation) override;
+    virtual void continue_navigation_in_active_document_agent(PreparedNavigation) override;
     void park_navigation_for_population(Utf16String navigation_id, Optional<CrossProcessId> document_checked_for_unloading = {});
     void clear_parked_navigations();
     Optional<NavigationParkedForPopulation> take_navigation_parked_for_population(Utf16String const& navigation_id);

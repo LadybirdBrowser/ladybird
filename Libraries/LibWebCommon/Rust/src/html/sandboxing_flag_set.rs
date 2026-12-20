@@ -38,6 +38,14 @@ impl SandboxingFlagSet {
     pub const fn bits(self) -> u32 {
         self.0
     }
+
+    pub const fn from_bits(bits: u32) -> Self {
+        Self(bits)
+    }
+
+    pub const fn contains(self, flag: Self) -> bool {
+        self.0 & flag.0 == flag.0
+    }
 }
 
 impl BitOrAssign for SandboxingFlagSet {

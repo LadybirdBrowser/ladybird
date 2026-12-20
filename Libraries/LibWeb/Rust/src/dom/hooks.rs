@@ -56,6 +56,7 @@ use crate::html::key_input::{
     ClipboardAction, EventHandlerRef, EventHandlerStep, EventResult, InputType, KeyInputState, KeyScroll,
     KeyboardActivationStep, SelectedContentsCopy,
 };
+use crate::html::navigable::UserNavigationInvolvement;
 use crate::html::scroll_into_view::{ScrollIntoViewAlignment, ScrollIntoViewBehavior, ScrollIntoViewMode};
 use crate::html::text_control::SelectionSource;
 use crate::stage::MainThread;
@@ -697,12 +698,12 @@ pub struct ElementStepHooks {
     pub follow_the_hyperlink: unsafe extern "C" fn(
         element: RawNodeRef,
         hyperlink_suffix: usize,
-        user_involvement: u8,
+        user_involvement: UserNavigationInvolvement,
         in_new_top_level_traversable: u8,
     ),
     /// See [`download_the_hyperlink`].
     pub download_the_hyperlink:
-        unsafe extern "C" fn(element: RawNodeRef, hyperlink_suffix: usize, user_involvement: u8),
+        unsafe extern "C" fn(element: RawNodeRef, hyperlink_suffix: usize, user_involvement: UserNavigationInvolvement),
     /// See [`area_shape_changed`].
     pub area_shape_changed: unsafe extern "C" fn(area: RawNodeRef),
     /// See [`invalidate_style_after_validity_change`].
@@ -1740,8 +1741,7 @@ pub struct FormNavigation {
     pub replace: bool,
     /// Whether referrerPolicy is "no-referrer", rather than the empty string.
     pub no_referrer: bool,
-    /// The userInvolvement, as HTML::UserNavigationInvolvement numbers it.
-    pub user_involvement: u8,
+    pub user_involvement: UserNavigationInvolvement,
 }
 
 /// Queues an element task on the DOM manipulation task source given `form` that sets its planned navigation to null
@@ -3301,8 +3301,8 @@ pub struct HyperlinkActivationFacts {
     pub opens_in_background_tab: bool,
     /// Whether the element is editable or an editing host.
     pub is_editable_or_editing_host: bool,
-    /// The user navigation involvement of the event, as HTML::UserNavigationInvolvement numbers it.
-    pub user_involvement: u8,
+    /// The user navigation involvement of the event.
+    pub user_involvement: UserNavigationInvolvement,
     /// The offset of a MouseEvent from the padding edge of its target, in CSS pixels in fixed point with 6 fractional
     /// bits, as CSSPixels has them.
     pub offset_x: i32,
@@ -3339,7 +3339,7 @@ pub(crate) fn follow_the_hyperlink(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
     hyperlink_suffix: Option<&ak::Utf16String>,
-    user_involvement: u8,
+    user_involvement: UserNavigationInvolvement,
     in_new_top_level_traversable: InNewTopLevelTraversable,
 ) {
     // SAFETY: The callback is called on the main thread with a live element, and the suffix lives for the call.
@@ -3361,7 +3361,7 @@ pub(crate) fn download_the_hyperlink(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
     hyperlink_suffix: Option<&ak::Utf16String>,
-    user_involvement: u8,
+    user_involvement: UserNavigationInvolvement,
 ) {
     // SAFETY: The callback is called on the main thread with a live element, and the suffix lives for the call.
     unsafe {

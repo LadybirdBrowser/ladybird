@@ -58,6 +58,7 @@ use crate::html::form_controls::is_disabled_form_control;
 use crate::html::form_controls::is_submit_button;
 use crate::html::form_owner::form_owner;
 use crate::html::form_owner::is_form_associated_custom_element;
+use crate::html::navigable::UserNavigationInvolvement;
 use crate::html::option;
 use crate::html::option::first_ancestor_of_class;
 use crate::html::presentational_hints::attribute;
@@ -549,7 +550,7 @@ struct Submission<'a> {
     encoding: &'a Utf16String,
     target_navigable: NonNull<c_void>,
     replace: bool,
-    user_involvement: u8,
+    user_involvement: UserNavigationInvolvement,
 }
 
 /// Takes the steps of submitting `form`, whose node document was `form_document` as submission started, from
@@ -567,7 +568,7 @@ pub(crate) fn submit_entry_list(
     method: u8,
     encoding_type: u8,
     encoding: &Utf16String,
-    user_involvement: u8,
+    user_involvement: UserNavigationInvolvement,
 ) {
     // 14. Let parsed action be the result of encoding-parsing a URL given action, relative to submitter's node
     //     document.

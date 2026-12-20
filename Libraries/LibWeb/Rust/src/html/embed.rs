@@ -21,9 +21,10 @@ use super::box_kinds;
 use super::event_loop::task::{TaskSource, queue_an_element_task, queue_an_element_task_with_discard_steps};
 use super::image_provider::{ElementImage, absent_natural_size};
 use super::link::code_points;
+use super::navigable::{NavigateParams, NavigationHistoryBehavior, inclusive_ancestor_navigables_with_url};
 use super::navigable_container::{
     self, can_load_document_with_type, content_navigable, create_new_child_navigable, destroy_the_child_navigable,
-    inclusive_ancestor_navigables_with_url, navigate_content_navigable_with_replace, observe_document_activity,
+    navigate_content_navigable, observe_document_activity,
 };
 use super::object;
 use super::presentational_hints::{attribute, has_attribute};
@@ -481,7 +482,7 @@ pub unsafe extern "C" fn rust_html_embed_element_process_response(
     // AD-HOC: The spec does not stop an embed from embedding the document that contains it, so the nesting never ends
     //         and the load event never fires. As for an object element, allow one level of self-reference, and display
     //         no plugin at the second.
-    if inclusive_ancestor_navigables_with_url(main_thread, embed, &response_url) >= 2 {
+    if inclusive_ancestor_navigables_with_url(embed, &response_url) >= 2 {
         stop_loading(main_thread, embed);
         return;
     }
@@ -499,7 +500,15 @@ pub unsafe extern "C" fn rust_html_embed_element_process_response(
     //           to response, and historyHandling set to "replace".
     // FIXME: Navigate with response set to response, rather than fetching the document a second time.
     if content_navigable(embed).is_some() {
-        navigate_content_navigable_with_replace(main_thread, embed, &response_url);
+        navigate_content_navigable(
+            main_thread,
+            embed,
+            &response_url,
+            &NavigateParams {
+                history_handling: NavigationHistoryBehavior::Replace,
+                ..NavigateParams::default()
+            },
+        );
     }
 
     // NB: The content navigable delays the load event while it loads the document, so the element no longer needs to.

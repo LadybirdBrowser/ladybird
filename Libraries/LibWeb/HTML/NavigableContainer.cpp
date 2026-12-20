@@ -548,28 +548,6 @@ void web_html_navigable_container_perform_url_and_history_update_steps(Node* con
     perform_url_and_history_update_steps(*content_navigable.active_document(), url, {}, HTML::HistoryHandlingBehavior::Replace, SameDocumentNavigationKind::URLAndHistoryUpdateOfCreation);
 }
 
-void web_html_navigable_container_navigate(Node* node, IFrameOrFrameNavigation const* navigation)
-{
-    auto& container = as<HTML::NavigableContainer>(*node);
-    URL::URL url;
-    url.set_from_rust(*static_cast<URL::FFI::RustUrl const*>(navigation->url));
-    HTML::DocumentResource document_resource = Empty {};
-    if (navigation->srcdoc != 0)
-        document_resource = Utf16String::from_raw(navigation->srcdoc);
-    Optional<Utf16String> navigation_id;
-    if (navigation->navigation_id != 0)
-        navigation_id = Utf16String::from_raw(navigation->navigation_id);
-    MUST(container.content_navigable()->navigate({
-        .url = move(url),
-        .source_document = container.document(),
-        .document_resource = move(document_resource),
-        .history_handling = navigation->replaces_history ? HTML::NavigationHistoryBehavior::Replace : HTML::NavigationHistoryBehavior::Auto,
-        .referrer_policy = static_cast<ReferrerPolicy::ReferrerPolicy>(navigation->referrer_policy),
-        .initial_insertion = navigation->is_initial_insertion ? HTML::InitialInsertion::Yes : HTML::InitialInsertion::No,
-        .navigation_id = move(navigation_id),
-    }));
-}
-
 Node* web_html_create_a_new_browsing_context_and_document(Node* embedder)
 {
     auto& document = embedder->document();
@@ -636,30 +614,6 @@ void web_html_append_the_steps_for_creating_a_child_navigable(Node* node, void* 
 void web_html_navigable_container_destroy_the_child_navigable(Node* container)
 {
     as<HTML::NavigableContainer>(*container).destroy_the_child_navigable();
-}
-
-void web_html_navigable_container_navigate_with_replace(Node* node, void const* raw_url)
-{
-    auto& container = as<HTML::NavigableContainer>(*node);
-    URL::URL url;
-    url.set_from_rust(*static_cast<URL::FFI::RustUrl const*>(raw_url));
-    MUST(container.content_navigable()->navigate({
-        .url = move(url),
-        .source_document = container.document(),
-        .history_handling = HTML::NavigationHistoryBehavior::Replace,
-    }));
-}
-
-size_t web_html_navigable_container_inclusive_ancestor_navigables_with_url(Node* container, void const* raw_url)
-{
-    URL::URL url;
-    url.set_from_rust(*static_cast<URL::FFI::RustUrl const*>(raw_url));
-    size_t count = 0;
-    for (auto const& navigable : container->document().inclusive_ancestor_navigables()) {
-        if (auto active_document_url = navigable->active_document_url(); active_document_url.has_value() && active_document_url->equals(url, URL::ExcludeFragment::Yes))
-            ++count;
-    }
-    return count;
 }
 
 void* web_html_embed_or_object_observe_document_activity(Node* element)

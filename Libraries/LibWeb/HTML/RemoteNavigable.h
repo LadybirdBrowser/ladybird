@@ -87,7 +87,7 @@ private:
 
     virtual void visit_edges(Cell::Visitor&) override;
 
-    virtual WebIDL::ExceptionOr<void> continue_navigation_in_active_document_agent(PreparedNavigation) override;
+    virtual void continue_navigation_in_active_document_agent(PreparedNavigation) override;
 
     ReplicatedNavigableState m_replicated_state;
 
