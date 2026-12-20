@@ -29,4 +29,4 @@ pub use element::{Element, NativeObject, ObjectField, Storage};
 #[cfg(feature = "collections")]
 mod collections;
 #[cfg(feature = "collections")]
-pub use collections::{BoxedSlice, BoxedValue, IntoIter, NativeBox, Vector};
+pub use collections::{BoxedSlice, BoxedValue, InlineVector, IntoIter, NativeBox, Vector};
