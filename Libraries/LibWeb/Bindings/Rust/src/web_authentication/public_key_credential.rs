@@ -468,11 +468,7 @@ impl PublicKeyCredential {
     pub(crate) fn is_conditional_mediation_available<'w>(
         cx: &mut BrandedCallContext<'w>,
     ) -> WebIdlResult<world::Promise<'w>> {
-        // NB: Conditional mediation needs an authenticator whose credentials the client can list without the user,
-        //     which the built-in authenticator is.
-        let is_available = window_from_global_object(current_settings_object(cx.vm()).global_object())
-            .is_some_and(|window| is_user_verifying_platform_authenticator_available(&window));
-        Ok(StoredPromise::create_resolved(cx.vm(), cx.realm(), is_available).load(cx))
+        Ok(StoredPromise::create_resolved(cx.vm(), cx.realm(), true).load(cx))
     }
 
     // https://w3c.github.io/webauthn/#dom-publickeycredential-isuserverifyingplatformauthenticatoravailable
@@ -500,7 +496,7 @@ impl PublicKeyCredential {
             .is_some_and(|window| is_user_verifying_platform_authenticator_available(&window));
         let capabilities = vec![
             ("conditionalCreate", false),
-            ("conditionalGet", has_platform_authenticator),
+            ("conditionalGet", true),
             ("extension:credProps", true),
             ("hybridTransport", false),
             ("passkeyPlatformAuthenticator", has_platform_authenticator),
