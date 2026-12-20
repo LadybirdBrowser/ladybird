@@ -381,15 +381,37 @@ pub fn get_by_value_from_jit(
     instruction: &op::GetByValue,
     values: &mut op::GetByValueValues,
 ) -> SlowPathControl {
-    values.dst = match get_by_value_from_cache(vm, instruction, values.base, values.property) {
-        Some(value) => value,
-        None => asm_try!(
+    values.dst = match cached_get_by_value_slot(vm, instruction, values.base, values.property) {
+        Some(value) if !value.is_accessor() => value,
+        Some(value) if can_call_cached_keyed_getter(&values.base.as_object(), value) => {
+            return crate::jit::calls::call_getter_from_jit(
+                vm,
+                pc,
+                pc + op::GetByValue::LENGTH,
+                instruction.dst,
+                values.base,
+                value,
+                &mut values.dst,
+            );
+        }
+        _ => asm_try!(
             vm,
             pc,
             get_by_value_impl(vm, instruction, values.base, values.property, KeyedSiteCache::Use)
         ),
     };
     SlowPathControl::continue_at(pc + op::GetByValue::LENGTH)
+}
+
+/// A cached getter may also depend on a private slot of the receiver. An exotic object can share a shape with
+/// an ordinary object but intercept an inherited name, e.g. "-1" on a typed array. Without converting the key,
+/// leave these cases and lazy function properties to the full lookup.
+fn can_call_cached_keyed_getter(object: &Object, value: Value) -> bool {
+    value.as_accessor().cached_value_key().is_none()
+        && object.has_ordinary_named_property_lookup()
+        && !object.is_ecmascript_function_object()
+        && !object.has_magical_length_property()
+        && object.is_cacheable_across_realms()
 }
 
 fn get_by_value_impl(
@@ -1666,7 +1688,13 @@ pub fn try_put_by_id_cache(vm: &Vm, _pc: u32, instruction: &op::PutById, values:
 
 // Fast cache-only GetById. Returns the cached value on hit, or Empty on miss.
 pub fn try_get_by_id_cache(base: Value, cache: &PropertyLookupCache) -> Value {
-    try_get_by_property_lookup_cache(base, cache, 0)
+    if !base.is_object() {
+        return Value::EMPTY;
+    }
+    match property_access::cached_property_slot(base.as_object(), cache, 0) {
+        Some(value) if !value.is_accessor() => value,
+        _ => Value::EMPTY,
+    }
 }
 
 /// Fast cache-only GetById on a primitive base, whose named properties (other than the length of a string) are those
@@ -1710,23 +1738,26 @@ pub fn try_get_by_value_cache(
     instruction: &op::GetByValue,
     values: &mut op::GetByValueValues,
 ) -> bool {
-    let Some(value) = get_by_value_from_cache(vm, instruction, values.base, values.property) else {
+    let Some(value) = cached_get_by_value_slot(vm, instruction, values.base, values.property) else {
         return false;
     };
+    if value.is_accessor() {
+        return false;
+    }
     values.dst = value;
     feedback::record_get_by_value(vm, instruction, values);
     true
 }
 
-// Fast cache-only GetByValue with a string or symbol key, matched by identity.
-fn get_by_value_from_cache(vm: &Vm, instruction: &op::GetByValue, base: Value, key: Value) -> Option<Value> {
-    if !key.is_string() && !key.is_symbol() {
+// The slot (possibly an accessor) of a GetByValue with a string or symbol key matched by identity.
+#[inline(always)]
+fn cached_get_by_value_slot(vm: &Vm, instruction: &op::GetByValue, base: Value, key: Value) -> Option<Value> {
+    if !base.is_object() || (!key.is_string() && !key.is_symbol()) {
         return None;
     }
     let executable = vm.current_executable();
     let cache = executable.property_lookup_cache(instruction.cache as usize);
-    let value = try_get_by_property_lookup_cache(base, cache, key.0);
-    (!value.is_empty()).then_some(value)
+    property_access::cached_property_slot(base.as_object(), cache, key.0).filter(|value| !value.is_empty())
 }
 
 pub fn try_put_by_value_cache(vm: &Vm, _pc: u32, instruction: &op::PutByValue, values: &op::PutByValueValues) -> bool {
@@ -1751,20 +1782,6 @@ fn try_put_by_value_cache_impl(vm: &Vm, instruction: &op::PutByValue, values: &o
         put_through_cache(base.as_object(), values.src, cache, key.0, None),
         CachedPut::Done
     )
-}
-
-// Fast cache-only property read. Tries the entries of `cache` for own-property, prototype chain and missing property
-// lookups with the given cache key (see PropertyLookupCacheEntry::key). Returns the cached value on hit, or Empty on
-// miss.
-#[inline(always)]
-fn try_get_by_property_lookup_cache(base: Value, cache: &PropertyLookupCache, cache_key: u64) -> Value {
-    if !base.is_object() {
-        return Value::EMPTY;
-    }
-    match property_access::cached_property_slot(base.as_object(), cache, cache_key) {
-        Some(value) if !value.is_accessor() => value,
-        _ => Value::EMPTY,
-    }
 }
 
 pub fn try_get_by_value_typed_array(
