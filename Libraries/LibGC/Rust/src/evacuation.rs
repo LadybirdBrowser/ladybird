@@ -24,6 +24,7 @@
 //! died, hand their slots over once they did, before cells move (see rust_gc_evacuation_record_slot()).
 
 use core::ffi::c_void;
+use core::mem::MaybeUninit;
 use core::ptr::NonNull;
 use core::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
@@ -77,19 +78,19 @@ impl<T> Drop for MappedArray<T> {
     }
 }
 
-/// How many slots a chunk of recorded slots has room for: 1 MiB of address space.
+/// A chunk holds 512 KiB of offsets or 1 MiB of full addresses.
 const RECORDED_SLOTS_PER_CHUNK: usize = 128 * 1024;
 
-/// The slots one marker records, in chunks of mapped memory (see MappedArray).
-pub struct RecordedSlots {
+/// Slots in chunks of mapped memory (see MappedArray).
+struct SlotChunks<T> {
     /// The chunks, the one being filled last.
-    chunks: Vec<MappedArray<RecordedSlot>>,
+    chunks: Vec<MappedArray<MaybeUninit<T>>>,
     /// Where the next slot goes in the last chunk, and the end of that chunk; both null before the first chunk.
-    next: *mut RecordedSlot,
-    end: *mut RecordedSlot,
+    next: *mut T,
+    end: *mut T,
 }
 
-impl Default for RecordedSlots {
+impl<T> Default for SlotChunks<T> {
     fn default() -> Self {
         Self {
             chunks: Vec::new(),
@@ -99,9 +100,9 @@ impl Default for RecordedSlots {
     }
 }
 
-impl RecordedSlots {
+impl<T: Copy> SlotChunks<T> {
     #[inline(always)]
-    pub fn push(&mut self, slot: RecordedSlot) {
+    fn push(&mut self, slot: T) {
         if self.next == self.end {
             self.add_chunk();
         }
@@ -114,31 +115,84 @@ impl RecordedSlots {
 
     #[cold]
     fn add_chunk(&mut self) {
-        // SAFETY: A RecordedSlot is an integer.
-        let chunk = unsafe { MappedArray::<RecordedSlot>::new_zeroed(RECORDED_SLOTS_PER_CHUNK) };
-        self.next = chunk.pointer.as_ptr();
+        // Each entry fits one of the two slot representations and is aligned by the mapping.
+        const { assert!(matches!(size_of::<T>(), 4 | 8)) };
+        // SAFETY: Zero bytes are valid for MaybeUninit<T>.
+        let chunk = unsafe { MappedArray::<MaybeUninit<T>>::new_zeroed(RECORDED_SLOTS_PER_CHUNK) };
+        self.next = chunk.pointer.as_ptr().cast();
         // SAFETY: The chunk has room for its capacity.
         self.end = unsafe { self.next.add(chunk.capacity) };
         self.chunks.push(chunk);
     }
 
-    pub fn is_empty(&self) -> bool {
+    fn is_empty(&self) -> bool {
         self.chunks.is_empty()
     }
 
+    fn len(&self) -> usize {
+        self.slices().map(<[T]>::len).sum()
+    }
+
     /// The recorded slots, chunk by chunk.
-    fn slices(&self) -> impl Iterator<Item = &[RecordedSlot]> {
+    fn slices(&self) -> impl Iterator<Item = &[T]> {
         let last = self.chunks.len().wrapping_sub(1);
         self.chunks.iter().enumerate().map(move |(index, chunk)| {
             let length = if index == last {
                 // SAFETY: next is in the last chunk.
-                unsafe { self.next.offset_from(chunk.pointer.as_ptr()) as usize }
+                unsafe { self.next.offset_from(chunk.pointer.as_ptr().cast()) as usize }
             } else {
                 chunk.capacity
             };
             // SAFETY: The first length slots of the chunk were written.
-            unsafe { ak::slice_from_raw_parts(chunk.pointer.as_ptr(), length) }
+            unsafe { ak::slice_from_raw_parts(chunk.pointer.as_ptr().cast(), length) }
         })
+    }
+}
+
+/// Most slots a marker records are near one another in the heap region. Store their low 32 bits,
+/// including the slot kind, and share the high bits. Keep the full address of slots elsewhere in
+/// the heap or in memory a cell owns outside it. All slots are fixed up before any cell moves.
+#[derive(Default)]
+pub struct RecordedSlots {
+    high_bits: usize,
+    offsets: SlotChunks<u32>,
+    others: SlotChunks<RecordedSlot>,
+}
+
+impl RecordedSlots {
+    #[inline(always)]
+    pub fn push(&mut self, slot: RecordedSlot) {
+        let high_bits = slot.0 & !(u32::MAX as usize);
+        if high_bits != self.high_bits {
+            if !self.offsets.is_empty() {
+                self.others.push(slot);
+                return;
+            }
+            self.high_bits = high_bits;
+        }
+        self.offsets.push(slot.0 as u32);
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.offsets.is_empty() && self.others.is_empty()
+    }
+
+    fn len(&self) -> usize {
+        self.offsets.len() + self.others.len()
+    }
+
+    #[inline(always)]
+    fn for_each(&self, mut visit: impl FnMut(RecordedSlot)) {
+        for offsets in self.offsets.slices() {
+            for &offset in offsets {
+                visit(RecordedSlot(self.high_bits | offset as usize));
+            }
+        }
+        for slots in self.others.slices() {
+            for &slot in slots {
+                visit(slot);
+            }
+        }
     }
 }
 
@@ -270,8 +324,7 @@ const SLOT_KIND_MASK: usize = 3;
 
 /// The address of a slot that marking recorded, with its kind in the low bits. Every slot is at least 4-aligned.
 ///
-/// NB: The address is kept as an integer, so that a slot costs one word in the chunks that markers fill on several
-///     threads. Recording a slot exposes its provenance, which pointer() picks up again.
+/// NB: Recording a slot exposes its provenance, which pointer() picks up again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RecordedSlot(usize);
 
@@ -342,12 +395,11 @@ impl EvacuationSet {
         (address.wrapping_sub(self.layout.heap_region_base) as u64) <= self.layout.value_offset_mask
     }
 
-    /// Every recorded slot, chunk by chunk.
-    fn all_slots(&self) -> impl Iterator<Item = &[RecordedSlot]> {
+    /// Each marker's recorded slots, followed by those handed over after marking.
+    fn all_slots(&self) -> impl Iterator<Item = &RecordedSlots> {
         self.slots
             .iter()
             .chain(core::iter::once(&self.slots_recorded_after_marking))
-            .flat_map(RecordedSlots::slices)
     }
 
     /// The evacuation of the live block that `address` is in, with its descriptor.
@@ -655,13 +707,17 @@ pub unsafe extern "C" fn rust_gc_evacuation_fix_up_slots(set: *mut EvacuationSet
         debug_assert_eq!(set.forwarded_cells, set.cells_to_move);
         let mut rewritten = 0;
         for slots in set.all_slots() {
-            for &slot in slots {
-                // SAFETY: The slot was recorded in a live cell or in memory that one owns, which the caller makes sure is
-                //         still live and where it was.
-                if unsafe { set.fix_up(slot) } {
-                    rewritten += 1;
-                }
-            }
+            // OPTIMIZATION: Inline the rewrite into both loops to avoid a call for each slot.
+            slots.for_each(
+                #[inline(always)]
+                |slot| {
+                    // SAFETY: The caller keeps each cell and the memory it owns alive and in place
+                    //         until all the recorded slots have been rewritten.
+                    if unsafe { set.fix_up(slot) } {
+                        rewritten += 1;
+                    }
+                },
+            );
         }
         rewritten
     })
@@ -675,7 +731,7 @@ pub unsafe extern "C" fn rust_gc_evacuation_fix_up_slots(set: *mut EvacuationSet
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_gc_evacuation_recorded_slot_count(set: *const EvacuationSet) -> usize {
     // SAFETY: The caller passes a live set.
-    unsafe { &*set }.all_slots().map(<[RecordedSlot]>::len).sum()
+    unsafe { &*set }.all_slots().map(RecordedSlots::len).sum()
 }
 
 /// What a slot handed to rust_gc_evacuation_record_slot() holds.
@@ -785,4 +841,38 @@ pub unsafe extern "C" fn rust_gc_evacuation_will_move(set: *const EvacuationSet,
     descriptor.movable
         && descriptor.is_marked(cell.addr())
         && evacuation.pin_reason(descriptor.cell_index(cell.addr())) == PinReason::Unpinned
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recorded_slots_keep_their_addresses_and_kinds_across_chunks() {
+        let mut slots = RecordedSlots::default();
+        assert!(slots.is_empty());
+        assert_eq!(slots.len(), 0);
+
+        // These slots straddle a 4 GiB boundary. Cover all four kinds in both chunks of each list.
+        let boundary = 0x2_0000_0000;
+        let count = RECORDED_SLOTS_PER_CHUNK + 4;
+        for index in 0..count {
+            slots.push(RecordedSlot(boundary - 1 - index));
+            slots.push(RecordedSlot(boundary + index));
+        }
+        assert!(!slots.is_empty());
+        assert_eq!(slots.len(), 2 * count);
+
+        let mut visited = 0;
+        slots.for_each(|slot| {
+            let expected = if visited < count {
+                boundary - 1 - visited
+            } else {
+                boundary + (visited - count)
+            };
+            assert_eq!(slot, RecordedSlot(expected));
+            visited += 1;
+        });
+        assert_eq!(visited, 2 * count);
+    }
 }
