@@ -78,6 +78,7 @@ public:
     }
 
     Optional<Compositing::CanvasId> canvas_id() const;
+    Compositor::CompositorConnection* canvas_compositor() const;
 
     Optional<Gfx::IntSize> canvas_surface_content_size() const;
 
@@ -95,6 +96,7 @@ private:
     void did_commit_placeholder_frame(Gfx::IntSize, bool origin_clean);
 
     RenderingContext m_context;
+    Optional<u64> m_canvas_connection_serial;
     bool m_canvas_content_dirty { false };
 
     void notify_capture_sources_about_changed_content();

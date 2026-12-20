@@ -13,6 +13,7 @@
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/StyleComputer.h>
+#include <LibWeb/Compositor/CompositorConnection.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/CanvasRenderingContext2D.h>
 #include <LibWeb/HTML/HTMLCanvasElement.h>
@@ -214,6 +215,14 @@ void HTMLCanvasElement::did_change_canvas_content()
 
 void HTMLCanvasElement::did_create_canvas_backing_storage()
 {
+    if (canvas_page().has_compositor_host()) {
+        if (auto* connection = canvas_page().compositor_host().compositor_connection()) {
+            m_canvas_connection_serial = connection->serial();
+            for (auto& source : m_capture_sources)
+                source->did_create_backing_storage(*connection);
+        }
+    }
+
     // The canvas has content to paint from now on, which a layout that reached it before has to hear of.
     Painting::push_canvas_paint_facts(*this);
     set_needs_repaint(InvalidateDisplayList::PaintCommands);
@@ -359,6 +368,17 @@ Gfx::IntSize HTMLCanvasElement::bitmap_size_for_canvas() const
         return {};
     }
     return bitmap_size_for_dimensions(width(), height());
+}
+
+Compositor::CompositorConnection* HTMLCanvasElement::canvas_compositor() const
+{
+    if (!document().page().has_compositor_host())
+        return nullptr;
+    // A replacement Compositor can give the same id to a different canvas before this context is restored.
+    auto* connection = document().page().compositor_host().compositor_connection();
+    if (!connection || m_canvas_connection_serial != connection->serial())
+        return nullptr;
+    return connection;
 }
 
 Optional<Compositing::CanvasId> HTMLCanvasElement::canvas_id() const

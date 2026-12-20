@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script src="canvas-capture.js"></script>
+<canvas width="64" height="36"></canvas>
+<script>
+    promiseTest(async () => {
+        const canvas = document.querySelector("canvas");
+        const url = await httpTestServer().createEcho("GET", "/canvas-capture-taint.png", {
+            status: 200,
+            headers: { "Content-Type": "image/png" },
+            body_encoding: "base64",
+            body: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
+        });
+        const otherOrigin = new URL(url);
+        otherOrigin.hostname = uniqueLocalhostHostname("canvas-taint");
+        const image = new Image();
+        image.src = otherOrigin;
+        await image.decode();
+        paintCanvas(canvas, "blue");
+        const stream = canvas.captureStream();
+        const first = await playCanvas(stream);
+        await checkCanvasPicture(first, "blue");
+        canvas.getContext("2d").drawImage(image, 0, 0);
+        paintCanvas(canvas, "red");
+        println(`muted: ${await waitForCondition(() => stream.getVideoTracks()[0].muted)}`);
+        const second = await playCanvas(stream);
+        await checkCanvasPicture(second, "blue");
+        await checkCanvasPicture(first, "blue");
+        stream.getVideoTracks()[0].stop();
+    });
+</script>

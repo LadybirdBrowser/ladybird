@@ -73,6 +73,9 @@ public:
 
 protected:
     VideoPictureSource();
+    MediaClient::RemoteLivePictureSource* remote_source() const { return m_remote_source.ptr(); }
+    void forget_latest_picture();
+    void notify_tracks_about_picture(bool size_changed);
 
     virtual void did_create_remote_source(MediaClient::RemoteLivePictureSource&) { }
     virtual void did_gain_first_track() { }

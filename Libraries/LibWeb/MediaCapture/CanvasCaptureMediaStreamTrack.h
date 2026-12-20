@@ -23,17 +23,27 @@ public:
     virtual ~CanvasCaptureSource() override;
 
     void canvas_content_changed();
+    void did_create_backing_storage(Compositor::CompositorConnection&);
+    virtual Optional<Gfx::IntSize> picture_size() const override;
     // Captures the canvas as it is, whether it has changed or not.
     void request_frame();
 
 private:
     CanvasCaptureSource(HTML::HTMLCanvasElement&, Optional<double> frame_request_rate);
 
-    void schedule_capture();
-    void capture();
+    virtual void did_create_remote_source(MediaClient::RemoteLivePictureSource&) override;
+    virtual void did_lose_last_track() override;
+    void schedule_capture(bool requested);
+    void capture(bool requested);
+    bool capture_in_compositor(HTML::HTMLCanvasElement&, MonotonicTime);
+    void attach_reader(MediaClient::RemoteLivePictureSource&);
     void set_tracks_muted(HTML::HTMLCanvasElement&, bool muted);
 
     GC::Weak<HTML::HTMLCanvasElement> m_canvas;
+    u64 const m_capture_id;
+    RefPtr<Compositor::CompositorConnection> m_compositor;
+    Optional<Gfx::IntSize> m_last_picture_size;
+    bool m_skipped_capture { false };
     Optional<double> m_frame_request_rate;
     RefPtr<Media::VideoFramePool> m_frame_pool;
     RefPtr<Core::Timer> m_timer;

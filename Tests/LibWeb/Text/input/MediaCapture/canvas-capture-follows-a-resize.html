@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script src="canvas-capture.js"></script>
+<canvas width="64" height="36"></canvas>
+<script>
+    promiseTest(async () => {
+        const canvas = document.querySelector("canvas");
+        paintCanvas(canvas, "red");
+        const stream = canvas.captureStream();
+        const video = await playCanvas(stream);
+        await checkCanvasPicture(video, "red");
+        canvas.width = 93;
+        canvas.height = 51;
+        paintCanvas(canvas, "blue");
+        await checkCanvasPicture(video, "blue", 93, 51);
+        stream.getVideoTracks()[0].stop();
+    });
+</script>
