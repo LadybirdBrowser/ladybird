@@ -16,6 +16,8 @@ mod runs;
 
 use core::cell::UnsafeCell;
 use core::ptr::{self, null_mut};
+#[cfg(target_os = "macos")]
+use core::sync::atomic::AtomicU64;
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicUsize, Ordering};
 
 use crate::{Domain, PARTITIONS};
@@ -51,7 +53,17 @@ impl Layout {
         // Slab tags use the low bits of the address to locate the live
         // mark. Allow for aligning data even on a 4 KiB host.
         let payload = self.slab_bytes() + PARTITIONS * self.run_stride();
-        (self.data_offset() + bins::SLAB_SIZE + payload + runs::metadata_size(self)).next_multiple_of(bins::SLAB_SIZE)
+        (self.data_offset() + bins::SLAB_SIZE + payload + runs::metadata_size(self) + self.discarded_map_size())
+            .next_multiple_of(bins::SLAB_SIZE)
+    }
+
+    // One bit for each smallest page of the payload, in whole words.
+    const fn discarded_map_size(self) -> usize {
+        if cfg!(target_os = "macos") {
+            (self.slab_bytes() + PARTITIONS * self.run_stride()).div_ceil(4096 * 64) * size_of::<u64>()
+        } else {
+            0
+        }
     }
 
     fn reserve(mut self) -> Option<(*mut u8, Self)> {
@@ -174,6 +186,70 @@ impl Shared {
         // A failed request must never fall back to a different partition
         // or to an address the OS could later hand to another partition.
         self.runs(partition, |runs, r| runs.allocate(r, size, alignment))
+    }
+
+    // The discarded-page map follows the run metadata.
+    #[cfg(target_os = "macos")]
+    fn discarded_map(&self) -> *const AtomicU64 {
+        let offset =
+            self.layout.slab_bytes() + PARTITIONS * self.layout.run_stride() + runs::metadata_size(self.layout);
+        self.data.wrapping_add(offset).cast()
+    }
+
+    // Visit the map bits of every page that overlaps [base, base + length),
+    // one word at a time.
+    #[cfg(target_os = "macos")]
+    fn for_each_map_word(&self, base: *mut u8, length: usize, mut f: impl FnMut(&AtomicU64, u64)) {
+        let offset = base.addr() - self.data.addr();
+        let mut page = offset / self.page;
+        let end = (offset + length).div_ceil(self.page);
+        while page < end {
+            let shift = page % 64;
+            let count = (end - page).min(64 - shift);
+            let mask = (u64::MAX >> (64 - count)) << shift;
+            // SAFETY: The map covers every page of the payload.
+            f(unsafe { &*self.discarded_map().add(page / 64) }, mask);
+            page += count;
+        }
+    }
+
+    // SAFETY: The caller owns the unused, page-aligned interval.
+    unsafe fn discard(&self, base: *mut u8, length: usize) -> usize {
+        let returned = unsafe { os::discard(base, length) };
+        #[cfg(target_os = "macos")]
+        if returned != 0 {
+            self.for_each_map_word(base, length, |word, mask| {
+                word.fetch_or(mask, Ordering::Relaxed);
+            });
+        }
+        returned
+    }
+
+    // Make the kernel count discarded pages in [base, base + length) as
+    // ours again before they are handed out. Other pages need no call.
+    // NB: Without this, a reused page stays out of the process footprint.
+    #[inline]
+    fn reuse(&self, base: *mut u8, length: usize) {
+        #[cfg(target_os = "macos")]
+        {
+            let mut discarded = false;
+            self.for_each_map_word(base, length, |word, mask| {
+                if word.load(Ordering::Relaxed) & mask != 0 {
+                    word.fetch_and(!mask, Ordering::Relaxed);
+                    discarded = true;
+                }
+            });
+            if discarded {
+                let start = base.addr() & !(self.page - 1);
+                let end = (base.addr() + length).next_multiple_of(self.page);
+                // SAFETY: Every page in the range overlaps the allocation
+                // the caller is about to hand out. The advice is harmless on
+                // pages that were never discarded.
+                unsafe { os::reuse(base.with_addr(start), end - start) };
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (base, length);
     }
 
     #[inline]

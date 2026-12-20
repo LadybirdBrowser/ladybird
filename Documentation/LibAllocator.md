@@ -174,9 +174,13 @@ pages. `Allocator::collect` forces a sweep immediately. Neither operation
 flushes other threads' caches. Bins and runs also bound the empty storage
 they retain between sweeps.
 
-Linux uses `MADV_DONTNEED`. macOS uses `MADV_FREE`, so a page can remain
-resident until the kernel needs it. Code requiring zeroes must initialize
-the bytes. Reclaiming a page never changes its domain.
+Linux uses `MADV_DONTNEED`. macOS uses `MADV_FREE_REUSABLE`, which takes
+a page out of the process footprint at once but can leave it resident
+until the kernel needs it. A bitmap with one bit per page records the
+discarded pages, and the heap calls `MADV_FREE_REUSE` on them before it
+hands them out again, so the kernel counts them again. Code requiring
+zeroes must initialize the bytes. Reclaiming a page never changes its
+domain.
 
 Different types within one domain can reuse the same address. The live
 mark cannot distinguish a stale pointer from a new allocation at that

@@ -149,7 +149,7 @@ struct Slab {
 impl Slab {
     // SAFETY: The caller holds this slab's bin lock. All slots still
     // owned by a thread or client are marked as assigned in the mask.
-    unsafe fn discard_free_pages(&self, base: *mut u8, size: usize, page: usize) -> u64 {
+    unsafe fn discard_free_pages(&self, state: &Shared, base: *mut u8, size: usize, page: usize) -> u64 {
         if self.used as usize * size + page > SLAB_SIZE {
             return 0;
         }
@@ -169,10 +169,10 @@ impl Slab {
                 continue;
             }
             // Only the whole pages before this occupied page can go.
-            returned += unsafe { os::discard(base.add(start), offset - start) };
+            returned += unsafe { state.discard(base.add(start), offset - start) };
             start = offset + page;
         }
-        returned += unsafe { os::discard(base.add(start), SLAB_SIZE - start) };
+        returned += unsafe { state.discard(base.add(start), SLAB_SIZE - start) };
         returned as u64
     }
 
@@ -376,7 +376,7 @@ impl Bin {
         for n in 0..self.dirty {
             unsafe {
                 if n >= keep {
-                    self.returned += os::discard(r.base(id), SLAB_SIZE) as u64;
+                    self.returned += r.state.discard(r.base(id), SLAB_SIZE) as u64;
                     (*r.slab(id)).activity = Activity::Clean;
                 }
                 id = (*r.slab(id)).next;
@@ -410,6 +410,14 @@ impl Bin {
             let offset = (word * 64 + mask.trailing_zeros() as usize) * stride;
             *slot = base.wrapping_add(offset);
             *mask &= *mask - 1;
+        }
+        // A refill takes the lowest free slots in one word in reverse
+        // order. Any slots between them are already assigned. Leave the
+        // other pages of a discarded slab out of the process footprint.
+        #[cfg(target_os = "macos")]
+        if r.state.page < SLAB_SIZE || slab.used == 0 {
+            let first = out[count - 1];
+            r.state.reuse(first, out[0].addr() - first.addr() + stride);
         }
         if *mask == 0 {
             slab.words &= !(1 << word);
@@ -504,7 +512,7 @@ impl Bin {
                 }
                 // SAFETY: The bin lock protects this slab throughout
                 // the bitmap scan and the calls to the kernel.
-                self.returned += unsafe { slab.discard_free_pages(base, size, page) };
+                self.returned += unsafe { slab.discard_free_pages(r.state, base, size, page) };
             }
         }
     }
@@ -548,6 +556,36 @@ fn irregular_stride_has_distinct_live_marks() {
         let mut stats = Statistics::default();
         assert_eq!(bin.statistics(index, &mut stats), 0);
         assert_eq!(stats.slab_bytes, 0);
+    });
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_refill_only_reuses_the_pages_it_touches() {
+    let heap = super::Allocator::new();
+    let state = heap.state().unwrap();
+    let index = super::classes::index(0, 1024, 8).unwrap();
+    let mut slots = [core::ptr::null_mut(); 1];
+    state.bin(index, |bin, r| {
+        assert_eq!(bin.take(r, &mut slots), 1);
+        bin.put(r, &slots);
+    });
+    heap.collect();
+    let base = slots[0];
+    let discarded = || {
+        let mut pages = 0;
+        state.for_each_map_word(base, SLAB_SIZE, |word, mask| {
+            pages += (word.load(Ordering::Relaxed) & mask).count_ones();
+        });
+        pages
+    };
+    let pages = (SLAB_SIZE / state.page) as u32;
+    assert_eq!(discarded(), pages);
+    state.bin(index, |bin, r| {
+        assert_eq!(bin.take(r, &mut slots), 1);
+        assert_eq!(discarded(), pages - 1);
+        assert_eq!(bin.take(r, &mut slots), 1);
+        assert_eq!(discarded(), pages - 1);
     });
 }
 
