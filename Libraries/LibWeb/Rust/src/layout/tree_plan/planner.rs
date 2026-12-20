@@ -1226,11 +1226,6 @@ impl<'a> Planner<'a> {
                 },
             ));
         }
-        let mut one_by_one = self.placed_row_is_committed_one_by_one(planned)
-            || stamped_by_builder
-            || facts & box_fact::HOLDS_HIGHLIGHT_STYLE != 0
-            // NB: An element whose box is built again loses the pseudo-element boxes it held.
-            || self.arena.has_bound_pseudo_element_rows(element);
         if !stamped_by_builder {
             let lists = &mut self.commit_lists;
             lists.bindings.push((element, slot));
@@ -1239,9 +1234,14 @@ impl<'a> Planner<'a> {
                 _ => lists.pins.push((record, 1)),
             }
             lists.style_may_have_facts |= planned_style_may_have_facts(style_facts);
-            one_by_one |= planned_element_row_notes_its_style(planned.row(), style_facts);
         }
-        if one_by_one {
+        if self.placed_row_is_committed_one_by_one(planned)
+            || stamped_by_builder
+            || facts & box_fact::HOLDS_HIGHLIGHT_STYLE != 0
+            || planned_element_row_notes_its_style(planned.row(), style_facts)
+            // NB: An element whose box is built again loses the pseudo-element boxes it held.
+            || self.arena.has_bound_pseudo_element_rows(element)
+        {
             self.commit_one_by_one(
                 node,
                 OneByOneRowSource::Element {

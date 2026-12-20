@@ -587,13 +587,16 @@ pub(crate) struct FilledChunk {
     pub(crate) used: usize,
 }
 
+/// A planned row and its columns, stored together until the arena adopts them.
+pub(crate) struct BuiltRow {
+    pub(crate) data: NodeData,
+    pub(crate) columns: RowColumns,
+}
+
 /// Where the rows of a [`BuiltChunk`] are.
 enum RowStorage {
     /// Rows the plan stands in for, or rows going in free slots of the arena's chunks.
-    Own {
-        rows: Vec<NodeData>,
-        columns: Vec<RowColumns>,
-    },
+    Own(Vec<BuiltRow>),
     /// Rows of a chunk to come.
     Chunk(FilledChunk),
     /// Rows of a chunk to come that the plan handed on to fill to the next build that claims a chunk, once it made
@@ -618,12 +621,8 @@ struct BuiltChunk {
 
 impl BuiltChunk {
     fn own(free_slots: Option<Vec<NodeSlotId>>) -> Self {
-        let capacity = free_slots.as_ref().map_or(0, Vec::len);
         Self {
-            storage: RowStorage::Own {
-                rows: Vec::with_capacity(capacity),
-                columns: Vec::with_capacity(capacity),
-            },
+            storage: RowStorage::Own(Vec::new()),
             start: 0,
             len: 0,
             free_slots,
@@ -633,8 +632,8 @@ impl BuiltChunk {
 
     fn is_full(&self) -> bool {
         match (&self.storage, &self.free_slots) {
-            (RowStorage::Own { .. }, Some(free_slots)) => self.len == free_slots.len(),
-            (RowStorage::Own { .. }, None) => false,
+            (RowStorage::Own(_), Some(free_slots)) => self.len == free_slots.len(),
+            (RowStorage::Own(_), None) => false,
             (RowStorage::Chunk(_), _) => self.start + self.len == SLOTS_PER_CHUNK,
             (RowStorage::HandedOn, _) => true,
         }
@@ -643,7 +642,7 @@ impl BuiltChunk {
     #[inline]
     fn row(&self, offset: usize) -> &NodeData {
         match &self.storage {
-            RowStorage::Own { rows, .. } => &rows[offset],
+            RowStorage::Own(rows) => &rows[offset].data,
             RowStorage::Chunk(chunk) => chunk.rows.slot(offset),
             RowStorage::HandedOn => unreachable!("a plan reads no row of a chunk it handed on"),
         }
@@ -652,7 +651,7 @@ impl BuiltChunk {
     #[inline]
     fn row_mut(&mut self, offset: usize) -> &mut NodeData {
         match &mut self.storage {
-            RowStorage::Own { rows, .. } => &mut rows[offset],
+            RowStorage::Own(rows) => &mut rows[offset].data,
             RowStorage::Chunk(chunk) => chunk.rows.unpublished_slot_mut(offset),
             RowStorage::HandedOn => unreachable!("a plan writes no row of a chunk it handed on"),
         }
@@ -661,7 +660,7 @@ impl BuiltChunk {
     #[inline]
     fn facts(&self, offset: usize) -> u32 {
         match &self.storage {
-            RowStorage::Own { columns, .. } => columns[offset].box_facts,
+            RowStorage::Own(rows) => rows[offset].columns.box_facts,
             RowStorage::Chunk(chunk) => chunk.columns.box_facts[offset],
             RowStorage::HandedOn => unreachable!("a plan reads no row of a chunk it handed on"),
         }
@@ -670,7 +669,7 @@ impl BuiltChunk {
     #[inline]
     fn facts_mut(&mut self, offset: usize) -> &mut u32 {
         match &mut self.storage {
-            RowStorage::Own { columns, .. } => &mut columns[offset].box_facts,
+            RowStorage::Own(rows) => &mut rows[offset].columns.box_facts,
             RowStorage::Chunk(chunk) => &mut chunk.columns.box_facts[offset],
             RowStorage::HandedOn => unreachable!("a plan writes no row of a chunk it handed on"),
         }
@@ -678,7 +677,7 @@ impl BuiltChunk {
 
     fn style_node(&self, offset: usize) -> Option<crate::css::style::tree::StyleNodeID> {
         match &self.storage {
-            RowStorage::Own { columns, .. } => columns[offset].style_node,
+            RowStorage::Own(rows) => rows[offset].columns.style_node,
             RowStorage::Chunk(chunk) => chunk.columns.style_nodes[offset],
             RowStorage::HandedOn => unreachable!("a plan reads no row of a chunk it handed on"),
         }
@@ -687,7 +686,7 @@ impl BuiltChunk {
     #[inline]
     fn pre_order_position(&self, offset: usize) -> u64 {
         match &self.storage {
-            RowStorage::Own { columns, .. } => columns[offset].pre_order_position,
+            RowStorage::Own(rows) => rows[offset].columns.pre_order_position,
             RowStorage::Chunk(chunk) => chunk.columns.pre_order_positions[offset],
             RowStorage::HandedOn => unreachable!("a plan reads no row of a chunk it handed on"),
         }
@@ -696,7 +695,7 @@ impl BuiltChunk {
     #[inline]
     fn set_pre_order_position(&mut self, offset: usize, position: u64) {
         match &mut self.storage {
-            RowStorage::Own { columns, .. } => columns[offset].pre_order_position = position,
+            RowStorage::Own(rows) => rows[offset].columns.pre_order_position = position,
             RowStorage::Chunk(chunk) => chunk.columns.pre_order_positions[offset] = position,
             RowStorage::HandedOn => unreachable!("a plan writes no row of a chunk it handed on"),
         }
@@ -707,10 +706,12 @@ impl BuiltChunk {
     fn push_row(&mut self, row: NodeData, row_columns: RowColumns) {
         let offset = self.start + self.len;
         match &mut self.storage {
-            RowStorage::Own { rows, columns } => {
+            RowStorage::Own(rows) => {
                 debug_assert_eq!(rows.len(), offset);
-                rows.push(row);
-                columns.push(row_columns);
+                rows.push(BuiltRow {
+                    data: row,
+                    columns: row_columns,
+                });
             }
             RowStorage::Chunk(chunk) => {
                 *chunk.rows.unpublished_slot_mut(offset) = row;
@@ -731,8 +732,7 @@ const REUSED_ROWS: usize = 1;
 
 /// Rows a build made in free slots of the arena, each going in its slot.
 pub(crate) struct ReusedRows {
-    pub(crate) rows: Vec<NodeData>,
-    pub(crate) columns: Vec<RowColumns>,
+    pub(crate) rows: Vec<BuiltRow>,
     pub(crate) slots: Vec<NodeSlotId>,
 }
 
@@ -1142,7 +1142,7 @@ impl PlanTree {
         for chunk in &mut self.chunks[REUSED_ROWS..] {
             let used = chunk.start + chunk.len;
             match std::mem::replace(&mut chunk.storage, RowStorage::HandedOn) {
-                RowStorage::Own { rows, columns } => {
+                RowStorage::Own(rows) => {
                     let free_slots = chunk
                         .free_slots
                         .as_mut()
@@ -1152,7 +1152,6 @@ impl PlanTree {
                     if !rows.is_empty() {
                         reused.push(ReusedRows {
                             rows,
-                            columns,
                             slots: std::mem::take(free_slots),
                         });
                     }
