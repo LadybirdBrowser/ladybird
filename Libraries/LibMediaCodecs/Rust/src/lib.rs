@@ -24,6 +24,7 @@ pub mod ffmpeg;
 pub mod gpu_device_failure;
 #[cfg(all(feature = "platform-decoders", any(windows, target_os = "linux")))]
 pub mod platform_features;
+pub mod ready_outputs;
 #[cfg(any(test, feature = "test-support"))]
 #[allow(clippy::arithmetic_side_effects)]
 pub mod test_support;
