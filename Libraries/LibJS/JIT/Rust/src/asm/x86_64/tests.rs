@@ -515,6 +515,7 @@ mod macro_assembler {
             "cmp edi, esi; mov eax, ecx; cmovl eax, edx" => |m| m.select32(Condition::LessThan, RDI, RSI, RAX, RDX, RCX);
             "cmp edi, esi; cmovge edx, ecx" => |m| m.select32(Condition::LessThan, RDI, RSI, RDX, RDX, RCX);
             "call qword ptr [8]" => |m| m.call_absolute(0x1234_5678_9abc);
+            "roundsd xmm0, xmm1, 0xb" => |m| m.trunc_double(XMM0, XMM1);
             "mov r11, 0x10000000000; cmp qword ptr [rdi+8], r11; je short 0" => |m| {
                 let label = m.new_label();
                 m.bind(label);

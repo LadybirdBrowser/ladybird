@@ -341,6 +341,8 @@ pub trait PortableMacroAssembler: Sized {
     fn floor_double(&mut self, dst: Fpr, src: Fpr);
     /// The smallest integral double not below `src`.
     fn ceil_double(&mut self, dst: Fpr, src: Fpr);
+    /// The integral part of `src`: the integral double nearest it toward zero.
+    fn trunc_double(&mut self, dst: Fpr, src: Fpr);
     fn neg_double(&mut self, dst: Fpr, src: Fpr);
     fn abs_double(&mut self, dst: Fpr, src: Fpr);
     fn convert_int32_to_double(&mut self, dst: Fpr, src: Gpr);

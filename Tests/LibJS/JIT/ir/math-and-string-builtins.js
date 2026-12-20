@@ -89,7 +89,7 @@ console.log(floorPlusAbs(-2.5), floorOf(-2.5), characters("abc", 1), characters(
 
 function absAndSqrt(n) {
     const i = n | 0;
-    return Math.abs(i) + Math.sqrt(i) + Math.ceil(i * 0.5) + Math.round(i * 0.25);
+    return Math.abs(i) + Math.sqrt(i) + Math.ceil(i * 0.5) + Math.round(i * 0.25) + Math.trunc(i * 0.75);
 }
 jit.prepare(absAndSqrt);
 for (let i = 0; i < 10; ++i) absAndSqrt(i - 5);
@@ -103,6 +103,7 @@ jit.compile(absAndSqrt);
 // CHECK-NEXT: Float64Sqrt ([[DOUBLE]])
 // CHECK: Float64Ceil
 // CHECK: Float64Round
+// CHECK: Float64Trunc
 
 console.log(absAndSqrt(-9), absAndSqrt(16));
 

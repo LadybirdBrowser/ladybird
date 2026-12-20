@@ -1141,6 +1141,11 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.assembler.frintp(dst, src);
     }
 
+    fn trunc_double(&mut self, dst: Fpr, src: Fpr) {
+        self.assembler
+            .float_unary(FloatUnary::RoundTowardZero, FloatSize::Double, dst, src);
+    }
+
     fn neg_double(&mut self, dst: Fpr, src: Fpr) {
         self.assembler.fneg(dst, src);
     }

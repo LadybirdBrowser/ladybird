@@ -146,7 +146,12 @@ impl MathObject {
         );
         define(&names.max, MAX_FUNCTION, 2, None);
         define(&names.min, MIN_FUNCTION, 2, None);
-        define(&names.trunc, raw_native!(MathObject::trunc), 1, None);
+        define(
+            &names.trunc,
+            raw_native!(MathObject::trunc),
+            1,
+            Some(Builtin::MathTrunc),
+        );
         define(&names.sin, raw_native!(MathObject::sin), 1, Some(Builtin::MathSin));
         define(&names.cos, raw_native!(MathObject::cos), 1, Some(Builtin::MathCos));
         define(&names.tan, raw_native!(MathObject::tan), 1, Some(Builtin::MathTan));

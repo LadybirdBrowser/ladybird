@@ -108,6 +108,7 @@ define_builtins! {
     MathLog2,
     MathSinh,
     MathTanh,
+    MathTrunc,
     RegExpPrototypeExec,
     RegExpPrototypeReplace,
     RegExpPrototypeSplit,
