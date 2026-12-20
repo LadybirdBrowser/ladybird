@@ -16,6 +16,7 @@ use core::cell::UnsafeCell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 use core::sync::atomic::{AtomicPtr, AtomicU64, AtomicUsize, Ordering};
+use liballocator::{Element, Storage};
 use std::sync::OnceLock;
 
 use crate::evacuation::Evacuation;
@@ -28,6 +29,15 @@ pub const BLOCK_SIZE: usize = 16 * 1024;
 pub const CARD_SHIFT: usize = 9;
 pub const CARD_SIZE: usize = 1 << CARD_SHIFT;
 pub const CARDS_PER_BLOCK: usize = BLOCK_SIZE / CARD_SIZE;
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) struct BlockAddress(pub(crate) usize);
+
+// SAFETY: These integers are the addresses of GC blocks, including when
+// the collector updates the lists after a sweep.
+unsafe impl Element for BlockAddress {
+    const STORAGE: Storage = Storage::Pointers;
+}
 
 /// The smallest cell the allocated and marked bitmaps can accommodate.
 pub const MIN_CELL_SIZE: usize = 16;

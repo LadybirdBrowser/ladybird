@@ -27,11 +27,12 @@ use core::ffi::c_void;
 use core::mem::MaybeUninit;
 use core::ptr::NonNull;
 use core::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use liballocator::{Element, NativeBox, NativeObject, Vector};
 
 use crate::bitmap::CellBits;
 use crate::block::{
-    BLOCK_SIZE, BlockDescriptor, CELL_BITMAP_WORDS, CellIndex, MAX_CELLS_PER_BLOCK, descriptor_for, descriptor_of_heap,
-    set_evacuation_of_block,
+    BLOCK_SIZE, BlockAddress, BlockDescriptor, CELL_BITMAP_WORDS, CellIndex, MAX_CELLS_PER_BLOCK, descriptor_for,
+    descriptor_of_heap, set_evacuation_of_block,
 };
 use crate::identity_hash::{CompressedAddress, IDENTITY_HASH_STATE_OFFSET, identity_hashes_of};
 use crate::marker::COMPRESSED_POINTER_SHIFT;
@@ -43,6 +44,7 @@ use crate::rust_panic::abort_on_panic;
 ///
 /// NB: A compacting collection needs a burst of memory that it frees all at once. Malloc would keep those pages for
 ///     later and hand them out among long-lived allocations, which then keep them in the process.
+#[derive(Element, liballocator::ObjectField)]
 struct MappedArray<T> {
     pointer: NonNull<T>,
     capacity: usize,
@@ -82,9 +84,10 @@ impl<T> Drop for MappedArray<T> {
 const RECORDED_SLOTS_PER_CHUNK: usize = 128 * 1024;
 
 /// Slots in chunks of mapped memory (see MappedArray).
+#[derive(Element, liballocator::ObjectField)]
 struct SlotChunks<T> {
     /// The chunks, the one being filled last.
-    chunks: Vec<MappedArray<MaybeUninit<T>>>,
+    chunks: Vector<MappedArray<MaybeUninit<T>>>,
     /// Where the next slot goes in the last chunk, and the end of that chunk; both null before the first chunk.
     next: *mut T,
     end: *mut T,
@@ -93,7 +96,7 @@ struct SlotChunks<T> {
 impl<T> Default for SlotChunks<T> {
     fn default() -> Self {
         Self {
-            chunks: Vec::new(),
+            chunks: Vector::new(),
             next: core::ptr::null_mut(),
             end: core::ptr::null_mut(),
         }
@@ -152,7 +155,7 @@ impl<T: Copy> SlotChunks<T> {
 /// Most slots a marker records are near one another in the heap region. Store their low 32 bits,
 /// including the slot kind, and share the high bits. Keep the full address of slots elsewhere in
 /// the heap or in memory a cell owns outside it. All slots are fixed up before any cell moves.
-#[derive(Default)]
+#[derive(Default, Element, liballocator::ObjectField)]
 pub struct RecordedSlots {
     high_bits: usize,
     offsets: SlotChunks<u32>,
@@ -357,7 +360,7 @@ impl RecordedSlot {
 
 /// Where the collector finds what it needs to move cells and fix up slots.
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, liballocator::ObjectField)]
 pub struct EvacuationLayout {
     pub heap_region_base: usize,
     /// How far into a block its first cell is.
@@ -368,20 +371,25 @@ pub struct EvacuationLayout {
 }
 
 /// The blocks a collection evacuates, and the slots its marking recorded.
+#[derive(liballocator::ObjectField)]
 pub struct EvacuationSet {
     layout: EvacuationLayout,
     heap: *mut c_void,
     /// The evacuated blocks, and their evacuations at the same indices.
-    blocks: Vec<usize>,
+    blocks: Vector<BlockAddress>,
     evacuations: MappedArray<Evacuation>,
     cells_to_move: usize,
     forwarded_cells: usize,
     /// One compressed destination per cell that moves, in the order rust_gc_evacuation_cells_to_move() found them.
     forwarding: Option<MappedArray<AtomicU32>>,
-    slots: Vec<RecordedSlots>,
+    slots: Vector<RecordedSlots>,
     /// The slots handed over after marking, see rust_gc_evacuation_record_slot().
     slots_recorded_after_marking: RecordedSlots,
 }
+
+// SAFETY: The set holds collector metadata and handles. Its variable-length
+// block and slot lists, and the mapped arrays they refer to, live separately.
+unsafe impl NativeObject for EvacuationSet {}
 
 impl EvacuationSet {
     pub(crate) fn add_recorded_slots(&mut self, slots: RecordedSlots) {
@@ -512,16 +520,16 @@ pub extern "C" fn rust_gc_evacuation_create(
     heap: *mut c_void,
     block_count: usize,
 ) -> *mut EvacuationSet {
-    Box::into_raw(Box::new(EvacuationSet {
+    NativeBox::into_raw(NativeBox::new(EvacuationSet {
         layout,
         heap,
-        blocks: Vec::with_capacity(block_count),
+        blocks: Vector::with_capacity(block_count),
         // SAFETY: All zeros is an evacuation that pinned and moved nothing.
         evacuations: unsafe { MappedArray::new_zeroed(block_count) },
         cells_to_move: 0,
         forwarded_cells: 0,
         forwarding: None,
-        slots: Vec::new(),
+        slots: Vector::new(),
         slots_recorded_after_marking: RecordedSlots::default(),
     }))
 }
@@ -550,7 +558,7 @@ pub unsafe extern "C" fn rust_gc_evacuation_add_block(set: *mut EvacuationSet, b
             core::ptr::from_ref(evacuation).cast_mut(),
         );
     }
-    set.blocks.push(address);
+    set.blocks.push(BlockAddress(address));
 }
 
 /// Why a live cell of an evacuated block was pinned.
@@ -809,10 +817,10 @@ pub unsafe extern "C" fn rust_gc_evacuation_forwarding_address(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_gc_evacuation_destroy(set: *mut EvacuationSet) {
     // SAFETY: The caller passes a live set, which it gives up.
-    let set = unsafe { Box::from_raw(set) };
-    for (index, block) in set.blocks.iter().enumerate() {
+    let set = unsafe { NativeBox::from_raw(set) };
+    for (index, &BlockAddress(block)) in set.blocks.iter().enumerate() {
         // SAFETY: The block is still the heap's, as the caller makes sure, so only this thread changes its descriptor.
-        let descriptor = unsafe { descriptor_for(set.layout.heap_region_base, *block) };
+        let descriptor = unsafe { descriptor_for(set.layout.heap_region_base, block) };
         assert!(
             descriptor.heap() == set.heap
                 && descriptor
@@ -821,7 +829,7 @@ pub unsafe extern "C" fn rust_gc_evacuation_destroy(set: *mut EvacuationSet) {
             "an evacuated block stays its heap's until its evacuation ends"
         );
         // SAFETY: The block is the heap's, and no marker runs.
-        unsafe { set_evacuation_of_block(set.layout.heap_region_base, *block, core::ptr::null_mut()) };
+        unsafe { set_evacuation_of_block(set.layout.heap_region_base, block, core::ptr::null_mut()) };
     }
 }
 
@@ -846,6 +854,33 @@ pub unsafe extern "C" fn rust_gc_evacuation_will_move(set: *const EvacuationSet,
 #[cfg(test)]
 mod tests {
     use super::*;
+    use liballocator::Storage;
+
+    #[test]
+    fn block_addresses_and_slot_lists_keep_their_storage_classes() {
+        assert_eq!(BlockAddress::STORAGE, Storage::Pointers);
+        assert_eq!(SlotChunks::<u32>::STORAGE, Storage::Pointers);
+        assert_eq!(SlotChunks::<RecordedSlot>::STORAGE, Storage::Pointers);
+        assert_eq!(RecordedSlots::STORAGE, Storage::Records);
+    }
+
+    #[test]
+    fn moving_recorded_slots_preserves_both_chunk_cursors() {
+        let mut recorded = RecordedSlots::default();
+        let nearby = RecordedSlot(0x1_0000_0000);
+        let distant = RecordedSlot(0x2_0000_0000);
+        recorded.push(nearby);
+        recorded.push(distant);
+
+        let mut workers = Vector::from([recorded]);
+        workers.reserve(16);
+        workers[0].push(nearby);
+        workers[0].push(distant);
+
+        let mut slots = Vec::new();
+        workers[0].for_each(|slot| slots.push(slot));
+        assert_eq!(slots, [nearby, nearby, distant, distant]);
+    }
 
     #[test]
     fn recorded_slots_keep_their_addresses_and_kinds_across_chunks() {
