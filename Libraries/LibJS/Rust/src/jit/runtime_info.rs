@@ -556,6 +556,9 @@ pub fn runtime_info(
         open_array_iteration: jit_function_address!(super::intrinsics::libjs_jit_open_array_iteration),
         // NB: Filled in by capture_snapshot(), which lists the cells as embedded cells.
         array_iterator_next: None,
+        map_iterator_next: None,
+        set_iterator_next: None,
+        string_iterator_next: None,
         array_iterator_return_watchpoint_set: None,
         array_iterator_next_watchpoint_set_address: None,
         array_iterator_method_watchpoint_set_address: None,

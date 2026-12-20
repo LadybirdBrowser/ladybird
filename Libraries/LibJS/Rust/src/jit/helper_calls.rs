@@ -19,11 +19,15 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{can_be_held_weakly, preserve_identity_of_value_held_weakly};
 use crate::runtime::completion::Must;
+use crate::runtime::iterator::create_iterator_result_object;
 use crate::runtime::keyed_collections::canonicalize_keyed_collection_key;
 use crate::runtime::map::Map;
+use crate::runtime::map_iterator::MapIterator;
 use crate::runtime::number_prototype::NumberPrototype;
 use crate::runtime::regexp_prototype::{RegExpPrototype, regexp_builtin_exec_running_no_code};
 use crate::runtime::set::Set;
+use crate::runtime::set_iterator::SetIterator;
+use crate::runtime::string_iterator::StringIterator;
 use crate::runtime::string_prototype::{StringPrototype, trim_primitive_string};
 use crate::runtime::weak_map::WeakMap;
 use crate::runtime::weak_set::WeakSet;
@@ -68,6 +72,12 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::WeakSetPrototypeAdd => jit_function_address!(weak_set_add),
         Intrinsic::MapPrototypeSize => jit_function_address!(map_size),
         Intrinsic::SetPrototypeSize => jit_function_address!(set_size),
+        Intrinsic::MapIteratorPrototypeNext => jit_function_address!(map_iterator_next),
+        Intrinsic::SetIteratorPrototypeNext => jit_function_address!(set_iterator_next),
+        Intrinsic::StringIteratorPrototypeNext => jit_function_address!(string_iterator_next),
+        Intrinsic::MapIteratorStep => jit_function_address!(map_iterator_step),
+        Intrinsic::SetIteratorStep => jit_function_address!(set_iterator_step),
+        Intrinsic::StringIteratorStep => jit_function_address!(string_iterator_step),
         Intrinsic::FunctionPrototypeApply
         | Intrinsic::FunctionPrototypeCall
         | Intrinsic::ArrayIsArray
@@ -471,4 +481,73 @@ extern "C" fn set_size(_vm: &Vm, set_value: u64) -> u64 {
         return Value::EMPTY.0;
     };
     Value::from_f64(set.set_size() as f64).0
+}
+
+/// The iterator result object that the builtin `next` of Map, Set and String iterators makes of a step.
+fn iterator_next_result(vm: &Vm, done: bool, value: Value) -> u64 {
+    let realm = vm.current_realm().expect("JIT code runs in a realm");
+    Value::from_object(create_iterator_result_object(vm, realm, value, done)).0
+}
+
+/// `map_iterator.next()`, or the empty value if the `this` value is no Map iterator.
+#[jit_abi]
+extern "C" fn map_iterator_next(vm: &Vm, iterator: u64) -> u64 {
+    let Some(iterator) = this_object::<MapIterator>(iterator) else {
+        return Value::EMPTY.0;
+    };
+    let (mut done, mut value) = (false, Value::UNDEFINED);
+    iterator.next(vm, &mut done, &mut value).must();
+    iterator_next_result(vm, done, value)
+}
+
+/// `set_iterator.next()`, or the empty value if the `this` value is no Set iterator.
+#[jit_abi]
+extern "C" fn set_iterator_next(vm: &Vm, iterator: u64) -> u64 {
+    let Some(iterator) = this_object::<SetIterator>(iterator) else {
+        return Value::EMPTY.0;
+    };
+    let (mut done, mut value) = (false, Value::UNDEFINED);
+    iterator.next(vm, &mut done, &mut value).must();
+    iterator_next_result(vm, done, value)
+}
+
+/// `string_iterator.next()`, or the empty value if the `this` value is no String iterator.
+#[jit_abi]
+extern "C" fn string_iterator_next(vm: &Vm, iterator: u64) -> u64 {
+    let Some(iterator) = this_object::<StringIterator>(iterator) else {
+        return Value::EMPTY.0;
+    };
+    let (mut done, mut value) = (false, Value::UNDEFINED);
+    iterator.next(vm, &mut done, &mut value).must();
+    iterator_next_result(vm, done, value)
+}
+
+/// The value of the next step of a Map iterator, whose builtin next method the runtime does not call to take it (see
+/// `iterator_step_impl()`), or the empty value if the `this` value is no Map iterator, having done nothing, or if the
+/// iterator has no entry left, having made it done, which next() does too: the slow path then takes the step, or
+/// finishes the iteration.
+#[jit_abi]
+extern "C" fn map_iterator_step(vm: &Vm, iterator: u64) -> u64 {
+    this_object::<MapIterator>(iterator)
+        .and_then(|iterator| iterator.step(vm))
+        .unwrap_or(Value::EMPTY)
+        .0
+}
+
+/// The value of the next step of a Set iterator, like `map_iterator_step()`.
+#[jit_abi]
+extern "C" fn set_iterator_step(vm: &Vm, iterator: u64) -> u64 {
+    this_object::<SetIterator>(iterator)
+        .and_then(|iterator| iterator.step(vm))
+        .unwrap_or(Value::EMPTY)
+        .0
+}
+
+/// The value of the next step of a String iterator, like `map_iterator_step()`.
+#[jit_abi]
+extern "C" fn string_iterator_step(vm: &Vm, iterator: u64) -> u64 {
+    this_object::<StringIterator>(iterator)
+        .and_then(|iterator| iterator.step(vm))
+        .unwrap_or(Value::EMPTY)
+        .0
 }

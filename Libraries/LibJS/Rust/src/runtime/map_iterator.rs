@@ -115,32 +115,41 @@ impl MapIterator {
         reason = "the step of a builtin iterator can throw for other iterators"
     )]
     pub fn next(&self, vm: &Vm, done: &mut bool, value: &mut Value) -> ThrowCompletionOr<()> {
-        if self.done.get() {
+        let Some(step) = self.step(vm) else {
             *done = true;
             *value = Value::UNDEFINED;
             return Ok(());
-        }
+        };
+        *value = step;
+        Ok(())
+    }
 
+    /// The value of the next step, or None where the iterator is done or has no entry left, which makes it done. JIT
+    /// code steps iterators with this too.
+    #[inline]
+    pub fn step(&self, vm: &Vm) -> Option<Value> {
+        if self.done.get() {
+            return None;
+        }
         if self.iterator.is_end() {
             self.done.set(true);
-            *done = true;
-            *value = Value::UNDEFINED;
-            return Ok(());
+            return None;
         }
 
         let entry = self.iterator.current();
         self.iterator.advance();
         if self.iteration_kind == PropertyKind::Key {
-            *value = entry.key;
-            return Ok(());
+            return Some(entry.key);
         }
         if self.iteration_kind == PropertyKind::Value {
-            *value = entry.value;
-            return Ok(());
+            return Some(entry.value);
         }
 
         let realm = vm.current_realm().expect("an iterator steps in a realm");
-        *value = Value::from_object(Array::create_from(vm, realm, &[entry.key, entry.value]));
-        Ok(())
+        Some(Value::from_object(Array::create_from(
+            vm,
+            realm,
+            &[entry.key, entry.value],
+        )))
     }
 }
