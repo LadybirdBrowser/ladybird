@@ -1702,13 +1702,32 @@ impl ComputedGroupSets {
         Some(self.final_style_record(row.installed?, row.installed_overlay_slot()))
     }
 
-    /// Look up the element's pseudo-elements once for both the built-in and the named
-    /// highlights. Like pseudo_style_record_of(), count only rows with an installed record.
+    /// Collect the pseudo-element styles needed for box construction in one pass.
+    pub(super) fn layout_pseudo_elements(&self, node: StyleNodeID) -> super::LayoutPseudoElements {
+        use super::publication::pseudo_kind;
+        let mut styles = super::LayoutPseudoElements::default();
+        for row in self.pseudo_rows(node) {
+            if row.installed.is_none() {
+                continue;
+            }
+            if !row.highlight_name.is_none() {
+                styles.highlight = true;
+                continue;
+            }
+            match row.kind {
+                pseudo_kind::BEFORE => styles.before = true,
+                pseudo_kind::AFTER => styles.after = true,
+                pseudo_kind::MARKER => styles.marker = true,
+                pseudo_kind::FIRST_LETTER => styles.first_letter = true,
+                kind if super::pipeline::HIGHLIGHT_KINDS.contains(&kind) => styles.highlight = true,
+                _ => {}
+            }
+        }
+        styles
+    }
+
     pub(super) fn has_highlight_style(&self, node: StyleNodeID) -> bool {
-        self.pseudo_rows(node).iter().any(|row| {
-            row.installed.is_some()
-                && (!row.highlight_name.is_none() || super::pipeline::HIGHLIGHT_KINDS.contains(&row.kind))
-        })
+        self.layout_pseudo_elements(node).highlight
     }
 
     pub(super) fn custom_highlight_records(

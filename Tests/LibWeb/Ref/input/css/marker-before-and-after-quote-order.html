@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<link rel="match" href="../../expected/css/marker-before-and-after-quote-order-ref.html">
+<style>
+    body {
+        counter-reset: item;
+        font: 20px/1.5 monospace;
+        quotes: "[" "]" "(" ")";
+    }
+    div {
+        display: list-item;
+        list-style: none inside;
+        counter-increment: item;
+    }
+    div::marker { content: counter(item) open-quote; }
+    div::before { content: open-quote "B"; }
+    div::after { content: "A" close-quote close-quote; }
+    .skip::marker { content: none; }
+    .skip::after { content: "A" close-quote; }
+</style>
+<div class="skip">x</div>
+<div>y</div>
+<div>z</div>
+<script>
+    document.body.offsetWidth;
+    document.querySelector("div").classList.remove("skip");
+    document.querySelector("div + div").classList.add("skip");
+</script>
