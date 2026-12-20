@@ -462,8 +462,6 @@ pub mod function_flag {
     pub const SIMPLE_PARAMETERS: u32 = 1 << 5;
     pub const USES_ARGUMENTS: u32 = 1 << 8;
     pub const CONTAINS_EVAL: u32 = 1 << 9;
-    /// The token after the function ends so close to the end of the source that the lexer needs padding to read it.
-    pub const REACHES_SOURCE_END: u32 = 1 << 10;
     pub const DIRECT_EVAL: u32 = 1 << 11;
     /// A function expression that binds a name for itself which nothing looks up.
     pub const NAME_UNUSED: u32 = 1 << 12;

@@ -37,9 +37,6 @@ pub const USE_DEAD: u32 = u32::MAX;
 /// On the function of a use: the use is inside a `with`.
 pub const USE_IN_WITH: u32 = 1 << 31;
 
-/// How many zero code units the lexer needs after the source.
-pub const SOURCE_PADDING: usize = 64;
-
 /// How far the directive prologue of a statement list has got.
 pub(crate) struct Prologue {
     pub has_ended: bool,
@@ -332,10 +329,7 @@ pub struct Parser<'a, 'k, U: Unit> {
     pub(crate) validate_regex: ValidateRegex,
     /// How many bindings of the function being parsed have a place in its summary.
     pub(crate) summary_ordinal: u32,
-    /// Where the unit at offset 0 of the source is. A parse of a function again may have only a tail of the source,
-    /// which puts this outside of what it can read.
-    pub(crate) src: *const U,
-    pub len: u32,
+    pub(crate) source: &'k [U],
     pub(crate) pos: u32,
     pub(crate) tok: T,
     pub(crate) tok_start: u32,
@@ -482,12 +476,9 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
     /// A parser for the first parse of `source`, with its work data in `zone`. `initial_names` are the tables of an
     /// interner with the names that every interner starts with. `vm_stack_limit` is how low a VM lets the stack of this
     /// thread go, if that can be told.
-    ///
-    /// # Safety
-    /// `source` must be followed by at least 64 units of zeros within the same allocation.
-    pub unsafe fn new(
+    pub fn new(
         zone: &'a Zone,
-        source: &'a [U],
+        source: &'k [U],
         module: bool,
         mode: Mode,
         initial_names: &NameTables<'_>,
@@ -512,8 +503,7 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
         let index = FunctionIndexBuilder::with_capacity(zone, estimated_functions);
         let mut parser = Self::with_capacities(
             zone,
-            source.as_ptr(),
-            source.len(),
+            source,
             module,
             mode,
             interner,
@@ -528,7 +518,7 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
         parser.stack_limit = stack_limit_for_budget(DEFAULT_STACK_BUDGET).max(vm_stack_limit.unwrap_or(0));
         parser.pending_captures.reserve(estimated_functions * 2);
         if source.len() >= u32::MAX as usize - 64 {
-            parser.len = 0;
+            parser.source = &[];
             parser.fail(0, "Source too long");
         }
         parser.skip_hashbang();
@@ -539,7 +529,7 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
         if self.at(0) == 0x23 && self.at(1) == 0x21 {
             // Hashbang comment.
             let mut p = 2;
-            while p < self.len as usize && !matches!(self.at(p), 0x0A | 0x0D | 0x2028 | 0x2029) {
+            while p < self.source.len() && !matches!(self.at(p), 0x0A | 0x0D | 0x2028 | 0x2029) {
                 p += 1;
             }
             self.pos = p as u32;
@@ -548,7 +538,7 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
 
     /// A parser that parses one function again, knowing what the first parse of its source found, with its work data in
     /// `zone`. The names of the source with their states come from the reparse context of the source, and the parser
-    /// works with them in place. Its source comes with the function.
+    /// works with them in place.
     #[allow(clippy::too_many_arguments)]
     pub fn for_reparsing(
         zone: &'a Zone,
@@ -557,14 +547,13 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
         names: &'k mut [NameState],
         stamp: u32,
         first_pass_index: FunctionIndexView<'k>,
-        source_length: u32,
+        source: &'k [U],
         estimated_nodes: usize,
         validate_regex: ValidateRegex,
     ) -> Self {
         let mut parser = Self::with_capacities(
             zone,
-            core::ptr::null(),
-            source_length as usize,
+            source,
             module,
             Mode::Lazy,
             interner,
@@ -582,8 +571,7 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
     #[allow(clippy::too_many_arguments)]
     fn with_capacities(
         zone: &'a Zone,
-        source: *const U,
-        length: usize,
+        source: &'k [U],
         module: bool,
         mode: Mode,
         interner: Interner<'k>,
@@ -605,8 +593,7 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
             tracks_scopes: true,
             validate_regex,
             summary_ordinal: 0,
-            src: source,
-            len: length as u32,
+            source,
             pos: 0,
             tok: T::Eof,
             tok_start: 0,
@@ -643,7 +630,7 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
             names,
             uses: ZoneVec::with_capacity_in(estimated_uses, zone),
             decls: ZoneVec::with_capacity_in(estimated_uses / 16, zone),
-            scopes: ZoneVec::with_capacity_in((length / 64 + 1).min(256), zone),
+            scopes: ZoneVec::with_capacity_in((source.len() / 64 + 1).min(256), zone),
             cur_scope: 0,
             cur_func: 0,
             next_scope: 1,
@@ -972,9 +959,10 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
             self.err = Some(PendingError { pos, message });
         }
         self.tok = T::Eof;
-        self.tok_start = self.len;
-        self.tok_end = self.len;
-        self.pos = self.len;
+        let end = self.source.len() as u32;
+        self.tok_start = end;
+        self.tok_end = end;
+        self.pos = end;
     }
 
     #[cold]
@@ -2215,7 +2203,7 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
     ) -> u32 {
         let retained = self.retain;
         let is_arrow = state.flags & function_flag::ARROW != 0;
-        let mut flags = if self.tracks_scopes {
+        let flags = if self.tracks_scopes {
             self.close_scopes_of_function(&state, name, is_expression_body)
         } else {
             if state.has_body_scope {
@@ -2226,9 +2214,6 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
         };
         self.summary_ordinal = state.summary_ordinal;
         if !self.is_reparsing() {
-            if self.tok_end as usize + SOURCE_PADDING > self.len as usize {
-                flags |= function_flag::REACHES_SOURCE_END;
-            }
             let row = state.row as usize;
             let index = &mut self.index;
             index.params_start[row] = params_start;
@@ -2293,17 +2278,6 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
     fn first_pass_index(&self) -> FunctionIndexView<'k> {
         self.first_pass_index
             .expect("a parser that parses functions again has their index")
-    }
-
-    /// Reads from `source` from now on, where offset `offset` is at the first unit, and `length` is that of the whole
-    /// source.
-    ///
-    /// # Safety
-    /// What the lexer may read of the source, up to `length` and the padding after it if it gets that far, must stay
-    /// valid for as long as the parser reads it.
-    pub unsafe fn set_reparse_source(&mut self, source: *const U, offset: u32, length: u32) {
-        self.src = source.wrapping_sub(offset as usize);
-        self.len = length;
     }
 
     /// Ends the parse of a function again, whether it went well or not. Gives back the tree, and the stamp for the
