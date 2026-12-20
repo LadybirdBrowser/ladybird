@@ -4517,7 +4517,7 @@ fn short_string_word(bytes: &[u8]) -> u64 {
 }
 
 #[test]
-fn strict_equality_of_strings_by_length_and_short_storage() {
+fn strict_equality_of_strings_by_length_and_storage() {
     // NB: The slow path makes no `true` of the `MARKER` it writes.
     let equals = |lhs: u64, rhs: u64| {
         let instruction = compare_instruction(
@@ -4532,19 +4532,38 @@ fn strict_equality_of_strings_by_length_and_short_storage() {
         }
     };
     let short = |bytes: &[u8]| fake_string_of_length(bytes.len() as u32, short_string_word(bytes));
-    // Long strings point at their data, which these tests never read.
-    let long = |length: u32| fake_string_of_length(length, 0x10_0000);
+    let long = |length: u32| fake_string_of_length(length, fake_string_data(&vec![1; length as usize], false));
     assert_eq!(equals(short(b"ab"), short(b"ab")), value::TRUE);
     assert_eq!(equals(short(b"ab"), short(b"ac")), value::FALSE);
     assert_eq!(equals(short(b"ab"), short(b"abc")), value::FALSE);
     assert_eq!(equals(short(b"abcdefg"), short(b"abcdefg")), value::TRUE);
     assert_eq!(equals(long(20), long(21)), value::FALSE);
     assert_eq!(equals(short(b"abc"), long(4)), value::FALSE);
-    // Strings of the same length need their contents compared, unless both
-    // are short.
+    let storage = fake_string_data(&[1; 20], false);
+    let same_storage = || fake_string_of_length(20, storage);
+    assert_eq!(equals(same_storage(), same_storage()), value::TRUE);
+    let other = fake_string_of_length(20, fake_string_data(&[2; 20], false));
+    assert_eq!(equals(long(20), other), value::FALSE);
+    let late = fake_string_of_length(5, fake_string_data(&[1, 1, 1, 1, 2], false));
+    assert_eq!(equals(long(5), late), MARKER);
+    // Equal prefixes, different widths and unresolved contents need the slow path.
     assert_eq!(equals(long(20), long(20)), MARKER);
+    assert_eq!(
+        equals(long(20), fake_string_of_length(20, fake_string_data(&[1; 20], true))),
+        MARKER
+    );
     assert_eq!(equals(short(b"abc"), long(3)), MARKER);
+    assert_eq!(equals(long(3), short(b"abc")), MARKER);
+    assert_eq!(
+        equals(long(3), fake_string_of_length(3, fake_string_data(&[2; 3], false))),
+        MARKER
+    );
     assert_eq!(equals(fake_string_of_length(3, 0), short(b"abc")), MARKER);
+    assert_eq!(equals(long(20), fake_string_of_length(20, 0)), MARKER);
+    assert_eq!(
+        equals(fake_string_of_length(20, 0), fake_string_of_length(20, 0)),
+        MARKER
+    );
 }
 
 #[test]
