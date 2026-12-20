@@ -36,7 +36,7 @@ fn decodes_come_out_completed_in_the_order_they_were_submitted_in() {
 }
 
 #[test]
-fn a_failure_is_reported_once_and_the_decodes_after_it_are_dropped() {
+fn a_failure_is_reported_once_in_its_place_among_the_decodes() {
     let mut queue = DecodeCompletionQueue::<u32, u32>::new();
     queue
         .start(
@@ -55,10 +55,77 @@ fn a_failure_is_reported_once_and_the_decodes_after_it_are_dropped() {
     queue.wait_until_decodes_in_progress_are_fewer_than(1);
     assert_eq!(queue.take_completed(true).unwrap(), 1);
     assert_eq!(category_of(queue.take_completed(true)), DecoderErrorCategory::Corrupted);
+    assert_eq!(queue.take_completed(true).unwrap(), 3);
     assert_eq!(
         category_of(queue.take_completed(false)),
         DecoderErrorCategory::NeedsMoreInput
     );
+    queue.stop();
+}
+
+#[test]
+fn a_recorded_failure_comes_out_after_the_decodes_enqueued_before_it() {
+    let (started_sender, started) = mpsc::channel();
+    let (finish, finish_receiver) = mpsc::channel::<()>();
+    let mut queue = DecodeCompletionQueue::<u32, u32>::new();
+    queue
+        .start(
+            "Completion",
+            Box::new(move |pending| {
+                started_sender.send(*pending).unwrap();
+                finish_receiver.recv().unwrap();
+                Ok(*pending)
+            }),
+        )
+        .unwrap();
+
+    queue.enqueue(1);
+    assert_eq!(started.recv().unwrap(), 1);
+    queue.record_failure(DecoderError::with_description(DecoderErrorCategory::Corrupted, "First"));
+    queue.enqueue(2);
+    queue.enqueue(3);
+    queue.record_failure(DecoderError::with_description(DecoderErrorCategory::Invalid, "Second"));
+    for _ in 1..=3 {
+        finish.send(()).unwrap();
+    }
+
+    assert_eq!(queue.take_completed(true).unwrap(), 1);
+    assert_eq!(category_of(queue.take_completed(true)), DecoderErrorCategory::Corrupted);
+    assert_eq!(queue.take_completed(true).unwrap(), 2);
+    assert_eq!(queue.take_completed(true).unwrap(), 3);
+    assert_eq!(category_of(queue.take_completed(true)), DecoderErrorCategory::Invalid);
+    assert_eq!(
+        category_of(queue.take_completed(false)),
+        DecoderErrorCategory::NeedsMoreInput
+    );
+    queue.stop();
+}
+
+#[test]
+fn recorded_failures_are_not_counted_as_decodes() {
+    let (finish, finish_receiver) = mpsc::channel::<()>();
+    let mut queue = DecodeCompletionQueue::<u32, u32>::new();
+    queue
+        .start(
+            "Completion",
+            Box::new(move |pending| {
+                finish_receiver.recv().unwrap();
+                Ok(*pending)
+            }),
+        )
+        .unwrap();
+
+    queue.enqueue(1);
+    queue.record_failure(DecoderError::with_description(DecoderErrorCategory::Corrupted, "Failure"));
+    assert_eq!(queue.uncollected_count(), 1);
+    queue.wait_until_decodes_in_progress_are_fewer_than(2);
+    finish.send(()).unwrap();
+    queue.wait_until_decodes_in_progress_are_fewer_than(1);
+    assert_eq!(queue.uncollected_count(), 1);
+
+    assert_eq!(queue.take_completed(true).unwrap(), 1);
+    assert_eq!(category_of(queue.take_completed(true)), DecoderErrorCategory::Corrupted);
+    assert!(!queue.has_any_decode_in_progress());
     queue.stop();
 }
 

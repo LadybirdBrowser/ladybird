@@ -544,6 +544,207 @@ fn an_h264_stream_without_parameter_sets_is_corrupted() {
     assert_eq!(result.unwrap_err().category(), DecoderErrorCategory::Corrupted);
 }
 
+fn later_copy_of(sample: &CodedFrame, offset: Duration) -> CodedFrame {
+    CodedFrame::new(
+        sample.codec_id(),
+        sample.presentation_timestamp() + offset,
+        sample.decode_timestamp() + offset,
+        sample.duration(),
+        sample.flags(),
+        Box::from(sample.data()),
+        None,
+    )
+}
+
+fn garbled_copy_of(sample: &CodedFrame) -> CodedFrame {
+    let mut data = sample.data().to_vec();
+    for byte in data.iter_mut().skip(16) {
+        *byte = byte.wrapping_mul(31).wrapping_add(7);
+    }
+    coded_frame_with_data(sample, data, None)
+}
+
+fn take_timestamp(decoder: &mut dyn VideoDecoder) -> Result<Duration, DecoderErrorCategory> {
+    decoder
+        .take_next_output(&ColorMetadata::default(), None)
+        .map(|frame| frame.timestamp())
+        .map_err(|error| error.category())
+}
+
+fn drain(decoder: &mut dyn VideoDecoder) -> Vec<Result<Duration, DecoderErrorCategory>> {
+    decoder.signal_end_of_stream();
+    let mut outputs = Vec::new();
+    loop {
+        let output = take_timestamp(decoder);
+        if output == Err(DecoderErrorCategory::EndOfStream) {
+            break;
+        }
+        outputs.push(output);
+    }
+    outputs
+}
+
+fn wait_for_decodes_while_locked<'a>(
+    decoder: &'a VideoToolboxVideoDecoder,
+    mut state: MutexGuard<'a, OutputState>,
+) -> MutexGuard<'a, OutputState> {
+    while decoder.shared.frames_in_flight.load(Ordering::Relaxed) > 0 {
+        state = decoder.shared.output_arrived.wait(state).unwrap();
+    }
+    state
+}
+
+#[test]
+fn frames_decoded_after_failed_frames_still_come_out() {
+    let mut demuxed = demux_preferred_track("./vp9_in_webm.webm", TrackType::Video);
+    let samples: Vec<CodedFrame> = (0..4).map(|_| demuxed.next_sample()).collect();
+    let mut decoder = VideoToolboxVideoDecoder::try_create_decoder(CodecID::VP9, &[]).unwrap();
+
+    let first_result = decoder.receive_coded_data(&samples[0], DecodeIntent::Output);
+    if first_result.as_ref().is_err_and(decoding_is_unavailable) {
+        skip_unless_decoders_are_required("No VP9 decoder available");
+        return;
+    }
+    first_result.unwrap();
+    // A frame refused as it is given would otherwise come out ahead of the keyframe still decoding.
+    drop(wait_for_decodes_while_locked(&decoder, decoder.lock_outputs()));
+    for _ in 0..2 {
+        decoder
+            .receive_coded_data(&garbled_copy_of(&samples[3]), DecodeIntent::Output)
+            .unwrap();
+    }
+    let offset = Duration::from_seconds(10);
+    for sample in &samples {
+        decoder
+            .receive_coded_data(&later_copy_of(sample, offset), DecodeIntent::Output)
+            .unwrap();
+    }
+
+    let mut expected_outputs = vec![
+        Ok(samples[0].presentation_timestamp()),
+        Err(DecoderErrorCategory::Corrupted),
+        Err(DecoderErrorCategory::Corrupted),
+    ];
+    for sample in &samples {
+        expected_outputs.push(Ok(sample.presentation_timestamp() + offset));
+    }
+    assert_eq!(drain(&mut decoder), expected_outputs);
+    assert_eq!(take_timestamp(&mut decoder), Err(DecoderErrorCategory::EndOfStream));
+}
+
+#[test]
+fn failures_come_out_between_the_frames_decoded_around_them() {
+    let mut demuxed = demux_preferred_track("./vp9_in_webm.webm", TrackType::Video);
+    let samples: Vec<CodedFrame> = (0..4).map(|_| demuxed.next_sample()).collect();
+    let mut decoder = VideoToolboxVideoDecoder::try_create_decoder(CodecID::VP9, &[]).unwrap();
+
+    let first_result = decoder.receive_coded_data(&samples[0], DecodeIntent::Output);
+    if first_result.as_ref().is_err_and(decoding_is_unavailable) {
+        skip_unless_decoders_are_required("No VP9 decoder available");
+        return;
+    }
+    first_result.unwrap();
+    let offsets = [Duration::from_seconds(10), Duration::from_seconds(20)];
+    for offset in offsets {
+        // A frame refused as it is given would otherwise come out ahead of the keyframe still decoding.
+        drop(wait_for_decodes_while_locked(&decoder, decoder.lock_outputs()));
+        decoder
+            .receive_coded_data(&garbled_copy_of(&samples[3]), DecodeIntent::Output)
+            .unwrap();
+        decoder
+            .receive_coded_data(&later_copy_of(&samples[0], offset), DecodeIntent::Output)
+            .unwrap();
+    }
+
+    let keyframe_timestamp = samples[0].presentation_timestamp();
+    assert_eq!(
+        drain(&mut decoder),
+        vec![
+            Ok(keyframe_timestamp),
+            Err(DecoderErrorCategory::Corrupted),
+            Ok(keyframe_timestamp + offsets[0]),
+            Err(DecoderErrorCategory::Corrupted),
+            Ok(keyframe_timestamp + offsets[1]),
+        ]
+    );
+}
+
+#[test]
+fn a_failure_comes_out_after_pullable_frames_and_before_frames_held_back_for_reordering() {
+    // The stream reorders its frames, so a frame stays held back until enough frames have been decoded after it.
+    let mut demuxed = demux_preferred_track("./avc.mp4", TrackType::Video);
+    let samples: Vec<CodedFrame> = (0..4).map(|_| demuxed.next_sample()).collect();
+    let mut decoder = VideoToolboxVideoDecoder::try_create_decoder(CodecID::H264, &[]).unwrap();
+    let first_result = decoder.receive_coded_data(&samples[0], DecodeIntent::Output);
+    if first_result.as_ref().is_err_and(decoding_is_unavailable) {
+        skip_unless_decoders_are_required("No H.264 decoder available");
+        return;
+    }
+    first_result.unwrap();
+    for sample in &samples[1..3] {
+        decoder.receive_coded_data(sample, DecodeIntent::Output).unwrap();
+    }
+    {
+        // Only the keyframe is outside the reorder window.
+        let state = wait_for_decodes_while_locked(&decoder, decoder.lock_outputs());
+        assert_eq!(state.ready_outputs.len(), 1);
+        assert_eq!(state.frames_held_for_reordering.len(), 2);
+    }
+    decoder
+        .receive_coded_data(&garbled_copy_of(&samples[3]), DecodeIntent::Output)
+        .unwrap();
+    {
+        let state = wait_for_decodes_while_locked(&decoder, decoder.lock_outputs());
+        assert_eq!(state.ready_outputs.len(), 2);
+        assert!(state.ready_outputs.get(1).unwrap().is_err());
+        assert_eq!(state.frames_held_for_reordering.len(), 2);
+    }
+
+    assert_eq!(take_timestamp(&mut decoder), Ok(samples[0].presentation_timestamp()));
+    assert_eq!(take_timestamp(&mut decoder), Err(DecoderErrorCategory::Corrupted));
+    assert_eq!(take_timestamp(&mut decoder), Err(DecoderErrorCategory::NeedsMoreInput));
+    let mut held_back_timestamps = vec![samples[1].presentation_timestamp(), samples[2].presentation_timestamp()];
+    held_back_timestamps.sort();
+    assert_eq!(
+        drain(&mut decoder),
+        held_back_timestamps.into_iter().map(Ok).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn a_lost_session_is_replaced_at_the_next_keyframe() {
+    let mut demuxed = demux_preferred_track("./vp9_in_webm.webm", TrackType::Video);
+    let keyframe = demuxed.next_sample();
+    let inter_frame = demuxed.next_sample();
+    let mut decoder = VideoToolboxVideoDecoder::try_create_decoder(CodecID::VP9, &[]).unwrap();
+    let first_result = decoder.receive_coded_data(&keyframe, DecodeIntent::Output);
+    if first_result.as_ref().is_err_and(decoding_is_unavailable) {
+        skip_unless_decoders_are_required("No VP9 decoder available");
+        return;
+    }
+    first_result.unwrap();
+    assert_eq!(drain(&mut decoder).len(), 1);
+    decoder.flush();
+
+    decoder.lock_outputs().session_was_lost = true;
+    decoder
+        .receive_coded_data(&later_copy_of(&inter_frame, Duration::zero()), DecodeIntent::Output)
+        .unwrap();
+    assert!(decoder.session.is_none());
+    assert_eq!(take_timestamp(&mut decoder), Err(DecoderErrorCategory::Corrupted));
+
+    let offset = Duration::from_seconds(10);
+    decoder
+        .receive_coded_data(&later_copy_of(&keyframe, offset), DecodeIntent::Output)
+        .unwrap();
+    decoder
+        .receive_coded_data(&later_copy_of(&inter_frame, offset), DecodeIntent::Output)
+        .unwrap();
+    let outputs = drain(&mut decoder);
+    assert_eq!(outputs.len(), 2);
+    assert!(outputs.iter().all(Result::is_ok));
+}
+
 #[test]
 fn input_after_the_end_of_stream_is_rejected_until_flushed() {
     let mut decoding = open_decoding("./vp9_in_webm.webm", CodecID::VP9);
