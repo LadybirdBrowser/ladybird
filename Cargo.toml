@@ -3,6 +3,7 @@ members = [
     "AK/Rust",
     "Libraries/LibAllocator",
     "Libraries/LibAllocator/Derive",
+    "Libraries/LibAllocator/FFI",
     "Libraries/LibAudio/Rust",
     "Libraries/LibCompositing/Rust",
     "Libraries/LibCompress/Rust",

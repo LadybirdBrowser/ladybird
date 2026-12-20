@@ -10,6 +10,7 @@ collections = ["std", "derive", "dep:allocator-api2", "dep:arrayvec"]
 std = []
 derive = ["dep:allocator_derive"]
 native-heap = ["dep:libc"]
+ffi = ["std", "native-heap"]
 
 [dependencies]
 allocator-api2 = { version = "0.2.21", optional = true }

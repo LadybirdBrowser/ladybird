@@ -1,0 +1,17 @@
+[package]
+name = "allocator_ffi"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[features]
+native-heap = ["dep:liballocator"]
+
+[dependencies]
+liballocator = { path = "..", default-features = false, features = ["ffi"], optional = true }
+
+[lints]
+workspace = true
