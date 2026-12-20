@@ -9,7 +9,7 @@
 //! their source text to.
 
 use core::cell::{Cell, RefCell};
-use core::hash::{Hash, Hasher};
+use core::hash::{BuildHasher, Hash, Hasher};
 
 use ak::{Utf16FlyString, Utf16String};
 
@@ -36,8 +36,7 @@ use crate::utf16::{
 };
 
 /// The code units of a JSON text: ASCII bytes or UTF-16 code units.
-trait CodeUnit: Copy + Eq + From<u8> + Into<u32> + 'static {
-    fn make_string(units: &[Self]) -> Utf16String;
+trait CodeUnit: Copy + Eq + Hash + From<u8> + Into<u32> + 'static {
     fn make_primitive_string(vm: &Vm, units: &[Self]) -> Gc<PrimitiveString>;
     fn make_fly_string(units: &[Self]) -> Utf16FlyString;
     fn equals_utf16_view(units: &[Self], view: Utf16View<'_>) -> bool;
@@ -103,10 +102,6 @@ fn slices_equal_fast<C: CodeUnit>(lhs: &[C], rhs: &[C]) -> bool {
 }
 
 impl CodeUnit for u8 {
-    fn make_string(units: &[u8]) -> Utf16String {
-        Utf16String::from_ascii(units)
-    }
-
     fn make_primitive_string(vm: &Vm, units: &[u8]) -> Gc<PrimitiveString> {
         PrimitiveString::create_from_ascii(vm, units)
     }
@@ -163,10 +158,6 @@ impl CodeUnit for u8 {
 }
 
 impl CodeUnit for u16 {
-    fn make_string(units: &[u16]) -> Utf16String {
-        Utf16String::from_utf16(units)
-    }
-
     fn make_primitive_string(vm: &Vm, units: &[u16]) -> Gc<PrimitiveString> {
         if units.len() <= INLINE_STRING_CAPACITY {
             let mut ascii = [0u8; INLINE_STRING_CAPACITY];
@@ -299,7 +290,7 @@ enum CachedStringLength {
     Utf16(u8),
 }
 
-/// The two words hold the first and last bytes of the value, which may overlap.
+/// The two words hold up to 16 bytes of text verbatim or a hash of a longer value.
 /// The length distinguishes ASCII and UTF-16 inputs with the same fingerprint.
 #[derive(Clone, Copy, Default)]
 struct StringValueEntry {
@@ -348,14 +339,17 @@ impl StringValueCache {
                 return vm.single_ascii_character_string(unit as u8);
             }
         }
-        // NB: Longer byte strings rarely repeat and are cheap to create, so only cache the
-        //     ones the fingerprint holds in full. UTF-16 values cost more to convert.
-        let max_length = if size_of::<C>() == 1 { 16 } else { 32 };
-        if units.len() > max_length {
+        // The cache stores the length in one byte. Compare the full value on a fingerprint hit.
+        if units.len() > u8::MAX as usize {
             return C::make_primitive_string(vm, units);
         }
 
-        let packed = C::fingerprint(units);
+        // URLs and paths often share both ends, so hash the whole string when it does not fit in two words.
+        let packed = if core::mem::size_of_val(units) <= 16 {
+            C::fingerprint(units)
+        } else {
+            [foldhash::fast::FixedState::default().hash_one(units), 0]
+        };
         let length = if size_of::<C>() == 1 {
             CachedStringLength::Ascii(units.len() as u8)
         } else {
@@ -636,10 +630,8 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
                         self.strings.get_or_create(self.vm, &self.units[token.start..token.end]),
                     ));
                 }
-                Ok(Value::from_string(PrimitiveString::create(
-                    self.vm,
-                    self.make_string(&token)?,
-                )))
+                let decoded = self.decode_escapes(&token)?;
+                Ok(Value::from_string(self.strings.get_or_create(self.vm, &decoded)))
             }
             Some(0x74) => {
                 self.consume_literal(b"true")?;
@@ -766,7 +758,7 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
             let token = self.scan_string()?;
             let key = if token.has_escapes {
                 can_predict = false;
-                NonSymbolPropertyKey::from(&self.make_string(&token)?)
+                NonSymbolPropertyKey::from(&Utf16String::from_utf16(&self.decode_escapes(&token)?))
             } else {
                 self.tables.keys.key(&self.units[token.start..token.end])
             };
@@ -890,11 +882,8 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
         })
     }
 
-    fn make_string(&self, token: &StringToken) -> ThrowCompletionOr<Utf16String> {
+    fn decode_escapes(&self, token: &StringToken) -> ThrowCompletionOr<Vec<u16>> {
         let units = &self.units[token.start..token.end];
-        if !token.has_escapes {
-            return Ok(C::make_string(units));
-        }
 
         let mut code_units: Vec<u16> = Vec::with_capacity(units.len());
         let mut index = 0;
@@ -936,7 +925,7 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
             };
             code_units.push(code_unit as u16);
         }
-        Ok(Utf16String::from_utf16(&code_units))
+        Ok(code_units)
     }
 
     #[inline]
