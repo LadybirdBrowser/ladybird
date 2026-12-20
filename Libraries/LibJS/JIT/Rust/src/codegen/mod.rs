@@ -2896,8 +2896,8 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 self.jump_to(if_false);
                 return;
             }
-            BranchCondition::Builtin(id) => {
-                self.emit_builtin_test(node, input, id, self.label(if_true), self.label(if_false));
+            BranchCondition::Builtin(builtin) => {
+                self.emit_builtin_test(node, input, builtin, self.label(if_true), self.label(if_false));
                 self.jump_to(if_false);
                 return;
             }

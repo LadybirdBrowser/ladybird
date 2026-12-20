@@ -1432,9 +1432,8 @@ fn float64_values_get_floating_point_registers() {
         ]
     });
     let mut snapshot = crate::builder::tests::snapshot_for(&program, test_layout());
-    snapshot.runtime.layout.builtin_math_sqrt = 13;
     snapshot.executables[0].feedback.call = snapshot.add(&[crate::snapshot::CallFeedbackSnapshot {
-        target_builtin: Some(13),
+        target_builtin: Some(crate::ir::Builtin::MathSqrt),
         ..Default::default()
     }]);
     let mut graph = crate::builder::build_graph_with_feedback(&snapshot, Some(&|_| true), crate::test_zone()).unwrap();

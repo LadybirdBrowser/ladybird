@@ -17,6 +17,7 @@ use crate::code::ExitKind;
 use crate::code::Repr;
 use crate::ir::BinaryOp;
 use crate::ir::BranchCondition;
+use crate::ir::Builtin;
 use crate::ir::Comparison;
 use crate::ir::ElementsKind;
 use crate::ir::Float64Function;
@@ -42,6 +43,17 @@ pub enum StringCharacter {
     CodePoint,
 }
 
+impl StringCharacter {
+    /// The builtin function that returns the character.
+    fn builtin(self) -> Builtin {
+        match self {
+            StringCharacter::CodeUnit => Builtin::StringPrototypeCharCodeAt,
+            StringCharacter::String => Builtin::StringPrototypeCharAt,
+            StringCharacter::CodePoint => Builtin::StringPrototypeCodePointAt,
+        }
+    }
+}
+
 /// How many values `try_build_array_push()` appends inline at most.
 const MAX_INLINE_PUSHED_VALUES: usize = 8;
 
@@ -51,6 +63,35 @@ const MAX_INLINE_SPLICED_VALUES: usize = crate::codegen::DIRECT_CALL_MAX_INPUTS 
 
 /// How many arguments `try_build_math_min_max()` compares inline at most.
 const MAX_MIN_MAX_ARGUMENTS: usize = 8;
+
+/// The functions of `Math` that compiled code computes inline as a
+/// `Float64Unary`.
+const MATH_UNARY_OPS: [(Builtin, Float64UnaryOp); 5] = [
+    (Builtin::MathAbs, Float64UnaryOp::Abs),
+    (Builtin::MathFloor, Float64UnaryOp::Floor),
+    (Builtin::MathCeil, Float64UnaryOp::Ceil),
+    (Builtin::MathRound, Float64UnaryOp::Round),
+    (Builtin::MathSqrt, Float64UnaryOp::Sqrt),
+];
+
+/// The functions of `Math` that compiled code calls the runtime's function of
+/// doubles for, as a `CallFloat64Function`.
+const MATH_FUNCTIONS: [(Builtin, Float64Function); 7] = [
+    (Builtin::MathExp, Float64Function::Exp),
+    (Builtin::MathLog, Float64Function::Log),
+    (Builtin::MathSin, Float64Function::Sin),
+    (Builtin::MathCos, Float64Function::Cos),
+    (Builtin::MathTan, Float64Function::Tan),
+    (Builtin::MathPow, Float64Function::Pow),
+    (Builtin::MathRandom, Float64Function::Random),
+];
+
+/// What the functions of `String.prototype` that read a character return.
+const STRING_CHARACTERS: [StringCharacter; 3] = [
+    StringCharacter::CodeUnit,
+    StringCharacter::String,
+    StringCharacter::CodePoint,
+];
 
 impl<'a> GraphBuilder<'a, '_> {
     /// Calls the packed-array splice helper without a native frame. It
@@ -139,64 +180,33 @@ impl<'a> GraphBuilder<'a, '_> {
         {
             return Ok(None);
         }
-        let layout = &self.runtime.layout;
-        let unary_ops = [
-            (layout.builtin_math_abs, Float64UnaryOp::Abs),
-            (layout.builtin_math_floor, Float64UnaryOp::Floor),
-            (layout.builtin_math_ceil, Float64UnaryOp::Ceil),
-            (layout.builtin_math_round, Float64UnaryOp::Round),
-            (layout.builtin_math_sqrt, Float64UnaryOp::Sqrt),
-        ];
-        let functions = [
-            (layout.builtin_math_exp, Float64Function::Exp),
-            (layout.builtin_math_log, Float64Function::Log),
-            (layout.builtin_math_sin, Float64Function::Sin),
-            (layout.builtin_math_cos, Float64Function::Cos),
-            (layout.builtin_math_tan, Float64Function::Tan),
-            (layout.builtin_math_pow, Float64Function::Pow),
-        ];
-        let characters = [
-            (layout.builtin_string_prototype_char_code_at, StringCharacter::CodeUnit),
-            (layout.builtin_string_prototype_char_at, StringCharacter::String),
-            (
-                layout.builtin_string_prototype_code_point_at,
-                StringCharacter::CodePoint,
-            ),
-        ];
         // NB: Only calls with as many arguments as the builtin reads take the inline path. The code calls the
         //     builtin directly for others, which are rare, and the slow path of the inline path would not.
-        if feedback.target_builtin == Some(layout.builtin_math_random) && arguments.is_empty() {
-            return self
-                .build_math_call(Float64Function::Random, dst, callee, arguments, call_feedback)
-                .map(Some);
-        }
-        let Some(&first) = arguments.first() else {
-            return Ok(None);
-        };
         if feedback.target_intrinsic == Some(Intrinsic::StringFromCharCode) && arguments.len() == 1 {
-            return self.try_build_string_from_char_code(call_feedback, dst, callee, first);
+            return self.try_build_string_from_char_code(call_feedback, dst, callee, arguments[0]);
         }
         let Some(builtin) = feedback.target_builtin else {
             return Ok(None);
         };
-        if let Some(&(_, op)) = unary_ops.iter().find(|(id, _)| *id == builtin)
-            && arguments.len() == 1
-        {
-            return self
-                .build_math_function(op, dst, callee, first, call_feedback)
-                .map(Some);
-        }
-        if let Some(&(_, function)) = functions.iter().find(|(id, _)| *id == builtin) {
-            let count = if function == Float64Function::Pow { 2 } else { 1 };
-            if arguments.len() != count {
+        if let Some(&(_, function)) = MATH_FUNCTIONS.iter().find(|(id, _)| *id == builtin) {
+            if arguments.len() != function.argument_count() {
                 return Ok(None);
             }
             return self
-                .build_math_call(function, dst, callee, arguments, call_feedback)
+                .build_math_call(builtin, function, dst, callee, arguments, call_feedback)
                 .map(Some);
         }
-        if let Some(&(_, character)) = characters.iter().find(|(id, _)| *id == builtin)
-            && arguments.len() == 1
+        let &[first] = arguments else {
+            return Ok(None);
+        };
+        if let Some(&(_, op)) = MATH_UNARY_OPS.iter().find(|(id, _)| *id == builtin) {
+            return self
+                .build_math_function(builtin, op, dst, callee, first, call_feedback)
+                .map(Some);
+        }
+        if let Some(&character) = STRING_CHARACTERS
+            .iter()
+            .find(|character| character.builtin() == builtin)
         {
             return self
                 .build_string_character(character, dst, callee, this_value, first, call_feedback)
@@ -212,21 +222,13 @@ impl<'a> GraphBuilder<'a, '_> {
     /// the builtin checks that `callee` is the function it saw instead.
     pub(super) fn build_math_function(
         &mut self,
+        builtin: Builtin,
         op: Float64UnaryOp,
         dst: Operand,
         callee: Operand,
         argument: Operand,
         call_feedback: u16,
     ) -> Result<Flow, CompileFailure> {
-        let layout = &self.runtime.layout;
-        let builtin = match op {
-            Float64UnaryOp::Abs => layout.builtin_math_abs,
-            Float64UnaryOp::Floor => layout.builtin_math_floor,
-            Float64UnaryOp::Ceil => layout.builtin_math_ceil,
-            Float64UnaryOp::Round => layout.builtin_math_round,
-            Float64UnaryOp::Sqrt => layout.builtin_math_sqrt,
-            Float64UnaryOp::Negate => unreachable!("no Math function negates"),
-        };
         let target = self
             .call_feedback(call_feedback)
             .and_then(|feedback| feedback.monomorphic_builtin(builtin))
@@ -280,22 +282,13 @@ impl<'a> GraphBuilder<'a, '_> {
     /// realm, which changes nothing but the state of that generator.
     pub(super) fn build_math_call(
         &mut self,
+        builtin: Builtin,
         function: Float64Function,
         dst: Operand,
         callee: Operand,
         arguments: &[Operand],
         call_feedback: u16,
     ) -> Result<Flow, CompileFailure> {
-        let layout = &self.runtime.layout;
-        let builtin = match function {
-            Float64Function::Exp => layout.builtin_math_exp,
-            Float64Function::Log => layout.builtin_math_log,
-            Float64Function::Sin => layout.builtin_math_sin,
-            Float64Function::Cos => layout.builtin_math_cos,
-            Float64Function::Tan => layout.builtin_math_tan,
-            Float64Function::Pow => layout.builtin_math_pow,
-            Float64Function::Random => layout.builtin_math_random,
-        };
         let target = self
             .call_feedback(call_feedback)
             .and_then(|feedback| feedback.monomorphic_builtin(builtin))
@@ -492,12 +485,7 @@ impl<'a> GraphBuilder<'a, '_> {
         argument: Operand,
         call_feedback: u16,
     ) -> Result<Flow, CompileFailure> {
-        let layout = &self.runtime.layout;
-        let builtin = match character {
-            StringCharacter::CodeUnit => layout.builtin_string_prototype_char_code_at,
-            StringCharacter::String => layout.builtin_string_prototype_char_at,
-            StringCharacter::CodePoint => layout.builtin_string_prototype_code_point_at,
-        };
+        let builtin = character.builtin();
         let callee = self.read(callee)?;
         let string = self.read(this_value)?;
         let index = self.read(argument)?;
