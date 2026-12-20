@@ -1117,7 +1117,7 @@ void Element::set_needs_layout_tree_rebuild(Layout::BegunRead const& read, SetNe
     // presence change must still schedule the new box for insertion into the retained parent.
     if (may_reuse_layout_node_for_child_list_insertion()
         && rebuild_root != CSS::LayoutTreeRebuildRoot::BoxPresenceChange
-        && !unsafe_layout_node(read))
+        && (!may_have_layout_box() || !unsafe_layout_node(read)))
         return;
     if (rebuild_root == CSS::LayoutTreeRebuildRoot::PseudoElements) {
         set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::PseudoElementChange);
