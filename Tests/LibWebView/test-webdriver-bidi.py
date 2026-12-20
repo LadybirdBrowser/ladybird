@@ -311,9 +311,6 @@ class ReloadHandler(http.server.BaseHTTPRequestHandler):
                 assert range_header.startswith("bytes="), range_header
                 start_text, end_text = range_header.removeprefix("bytes=").split("-", 1)
                 start, end = int(start_text), min(int(end_text), len(body) - 1)
-            else:
-                # Keep the original transfer from buffering the whole body before its segment is stopped.
-                self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 16384)
             self.send_response(206 if range_header is not None else 200)
             self.send_header("Content-Type", "application/octet-stream")
             self.send_header("Content-Disposition", 'attachment; filename="bidi-split.bin"')
@@ -337,8 +334,15 @@ class ReloadHandler(http.server.BaseHTTPRequestHandler):
             try:
                 if not release.wait(30):
                     raise TimeoutError("The test did not release the segmented download response")
-                self.wfile.write(body[start + 1024 : end + 1])
+                # Withhold the last byte of the original response so only stopping the segment can close it.
+                # The socket may buffer the entire write before the downloader stops reading.
+                stop = end if range_header is None else end + 1
+                self.wfile.write(body[start + 1024 : stop])
                 self.wfile.flush()
+                if range_header is None:
+                    self.connection.settimeout(30)
+                    if not self.connection.recv(1):
+                        server.initial_download_stopped.set()
             except (BrokenPipeError, ConnectionResetError):
                 if range_header is None:
                     server.initial_download_stopped.set()
