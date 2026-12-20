@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<template id="source"><div><b>light</b><template><i>in template</i></template><i>end</i></div><b>after host</b></template>
+<script>
+    test(() => {
+        const source = document.getElementById("source");
+        const host = source.content.firstChild;
+        const outer = host.attachShadow({ mode: "open", clonable: true });
+        outer.innerHTML = "<div>inner host</div><b>after inner host</b>";
+        const inner = outer.firstChild.attachShadow({ mode: "open", clonable: true });
+        inner.innerHTML = "<template><i>in shadow template</i></template><b>after template</b>";
+
+        const copy = document.importNode(source.content, true);
+        source.remove();
+        internals.gc();
+
+        const div = copy.firstChild;
+        println(div.textContent);
+        println(div.querySelector("template").content.textContent);
+        const shadow = div.shadowRoot;
+        println(shadow.firstChild.textContent);
+        const nested = shadow.firstChild.shadowRoot;
+        println(nested.firstChild.content.textContent);
+        println(nested.lastChild.textContent);
+        println(shadow.lastChild.textContent);
+        println(div.nextSibling.textContent);
+    });
+</script>

@@ -13,10 +13,9 @@
 //! HookException slot of the caller of the clone.
 //!
 //! The spec clones the descendants by recursing into each child, and into the children of each clonable shadow root.
-//! The walk here clones them in the same order, and runs the same steps for each, without recursing, so neither a deep
-//! tree nor a deep nesting of shadow trees takes stack: it keeps each node whose children it clones and its copy in a
-//! list that C++ roots, see rooted_nodes.rs, and runs step 6 for a node once it has cloned all of its children, as the
-//! recursion does when the call for it returns.
+//! The walk here keeps the current node and its copy in local variables. For each suspended step it saves
+//! the pair in a list rooted by C++ (see rooted_nodes.rs). This keeps the order of the recursion without growing
+//! the call stack with the depth of the tree or the nesting of shadow trees.
 
 use smallvec::SmallVec;
 
@@ -337,7 +336,7 @@ enum CloneStep {
     Done,
 }
 
-/// The state of the walk for a node whose children it clones, which `copies` holds with its copy.
+/// How to resume cloning the children of a node.
 #[derive(Clone, Copy)]
 struct CloneFrame {
     step: CloneStep,
@@ -357,10 +356,8 @@ fn clone_children_and_shadow_roots(
     uses_fallback_registry: bool,
     copies: &mut RootedNodes<'_>,
 ) -> Result<(), CloneError> {
-    // NB: Above `base`, the list holds `node` and each node whose children are being cloned, each followed by its copy,
-    //     with a frame for each, so the last one is the copy of the parent of the next child to clone. The walk goes
-    //     back up to the nodes it holds there, not to their parents, so it goes on as the recursion does where a step
-    //     changes the tree: with the next sibling that each node it cloned has after its steps 5 and 6.
+    // Cloning steps can change the tree. Resume with the saved parent and copy, and with
+    // the next sibling the child has after completing its steps 5 and 6.
     let mut child = if subtree { node.first_child() } else { None };
     if child.is_none() && node.shadow_root().is_none() {
         return Ok(());
@@ -368,44 +365,41 @@ fn clone_children_and_shadow_roots(
 
     let base = copies.len();
     let mut frames = SmallVec::<[CloneFrame; 8]>::new();
-    frames.push(CloneFrame {
+    let (mut parent, mut parent_copy) = (node, copy);
+    let mut frame = CloneFrame {
         step: CloneStep::Children,
         uses_fallback_registry: children_use_fallback_registry(node, uses_fallback_registry),
-    });
-    copies.push(node);
-    copies.push(copy);
+    };
     loop {
-        let Some(&frame) = frames.last() else {
-            return Ok(());
-        };
         if let Some(current) = child {
             let current_copy = clone_and_append(
                 main_thread,
                 cloning,
                 current,
                 true,
-                Some(copies.last()),
+                Some(parent_copy),
                 frame.uses_fallback_registry,
                 copies,
             )?;
             // NB: Steps 5 and 6 for current clone its children and its shadow root's before its next sibling is cloned.
-            if current.first_child().is_none() && current.shadow_root().is_none() {
+            let first_child = current.first_child();
+            if first_child.is_none() && current.shadow_root().is_none() {
                 child = current.next_sibling();
                 continue;
             }
-            copies.push(current);
-            copies.push(current_copy);
-            frames.push(CloneFrame {
+            frames.push(frame);
+            copies.push(parent);
+            copies.push(parent_copy);
+            frame = CloneFrame {
                 step: CloneStep::Children,
                 uses_fallback_registry: children_use_fallback_registry(current, frame.uses_fallback_registry),
-            });
-            child = current.first_child();
+            };
+            (parent, parent_copy) = (current, current_copy);
+            child = first_child;
             continue;
         }
 
         // NB: Every child of parent is cloned, which ends step 5 for it, or step 6.7 for its host.
-        let length = copies.len();
-        let (parent, parent_copy) = (copies.get(length - 2), copies.get(length - 1));
         if frame.step == CloneStep::Children
             && let Some(shadow_root) = parent.shadow_root()
         {
@@ -426,14 +420,15 @@ fn clone_children_and_shadow_roots(
                 // 7. For each child of node's shadow root's children, in tree order: clone a node given child with
                 //    document set to document, subtree set to true, and parent set to copy's shadow root.
                 // NB: These leave fallbackRegistry at its default, null.
-                let index = frames.len() - 1;
-                frames[index].step = CloneStep::Done;
-                frames.push(CloneFrame {
+                frame.step = CloneStep::Done;
+                frames.push(frame);
+                copies.push(parent);
+                copies.push(parent_copy);
+                frame = CloneFrame {
                     step: CloneStep::ShadowRootChildren,
                     uses_fallback_registry: false,
-                });
-                copies.push(shadow_root);
-                copies.push(shadow_root_copy);
+                };
+                (parent, parent_copy) = (shadow_root, shadow_root_copy);
                 child = shadow_root.first_child();
                 continue;
             }
@@ -441,10 +436,15 @@ fn clone_children_and_shadow_roots(
 
         // NB: Steps 5 and 6 are done for parent, or step 6.7 for the host of parent, a shadow root, which has no
         //     siblings, so the walk goes on with the host's frame.
-        frames.pop();
-        copies.truncate(length - 2);
-        debug_assert!(copies.len() >= base);
+        let Some(saved) = frames.pop() else {
+            debug_assert_eq!(copies.len(), base);
+            return Ok(());
+        };
         child = parent.next_sibling();
+        let length = copies.len();
+        (parent, parent_copy) = (copies.get(length - 2), copies.get(length - 1));
+        copies.truncate(length - 2);
+        frame = saved;
     }
 }
 
