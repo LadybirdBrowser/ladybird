@@ -242,8 +242,6 @@ public:
 
     void reload(Optional<StorageSerializationRecord> navigation_api_state = {}, UserNavigationInvolvement = UserNavigationInvolvement::None, GC::Ptr<NavigationAPIMethodTracker> api_method_tracker = {});
 
-    // https://github.com/whatwg/html/issues/9690
-    [[nodiscard]] virtual bool has_been_destroyed() const override { return m_has_been_destroyed; }
     virtual void set_has_been_destroyed() override;
     void remove_from_all_local_navigables();
 
@@ -538,8 +536,6 @@ private:
     Optional<DOM::DocumentLoadEventDelayer> m_container_document_load_event_delayer;
 
     NavigationObserver::NavigationObserversList m_navigation_observers;
-
-    bool m_has_been_destroyed { false };
 
     MonotonicTime m_navigation_or_history_update_rate_limit_window_start { MonotonicTime::now_coarse() };
     u32 m_navigation_or_history_updates_in_rate_limit_window { 0 };

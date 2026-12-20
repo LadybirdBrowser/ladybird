@@ -149,12 +149,6 @@ Vector<GC::Root<Navigable>> RemoteNavigable::active_document_inclusive_descendan
     return navigables;
 }
 
-void RemoteNavigable::set_has_been_destroyed()
-{
-    m_has_been_destroyed = true;
-    DOM::Document::invalidate_full_activity();
-}
-
 void RemoteNavigable::set_replicated_state(ReplicatedNavigableState state)
 {
     auto was_delaying_the_load_event_of_its_container = m_replicated_state.delays_the_load_event_of_its_container;

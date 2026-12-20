@@ -580,11 +580,6 @@ void* web_html_content_navigable_active_window_proxy(void* navigable)
     return static_cast<HTML::Navigable*>(navigable)->active_window_proxy().ptr();
 }
 
-bool web_html_content_navigable_is_in_a_destroyed_subtree(void* navigable)
-{
-    return static_cast<HTML::Navigable*>(navigable)->is_in_a_destroyed_subtree();
-}
-
 bool web_html_content_navigable_delays_the_load_event_of_its_container(void* navigable)
 {
     return static_cast<HTML::Navigable*>(navigable)->delays_the_load_event_of_its_container();

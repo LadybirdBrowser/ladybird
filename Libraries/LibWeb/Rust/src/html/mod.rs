@@ -75,6 +75,7 @@ pub(crate) mod meta;
 pub(crate) mod microsyntaxes;
 pub mod mouse_selection;
 pub(crate) mod named_properties;
+pub mod navigable;
 pub mod navigable_container;
 pub(crate) mod object;
 pub(crate) mod offset_parent;

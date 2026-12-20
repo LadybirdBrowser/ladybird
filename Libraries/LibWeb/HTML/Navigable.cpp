@@ -29,8 +29,7 @@ Navigable::~Navigable() = default;
 void Navigable::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
-    visitor.visit(m_parent);
-    visitor.visit(m_container);
+    DOM::RustFFI::rust_html_trace_navigable(&m_core, reinterpret_cast<GCVisitor*>(&visitor));
     visitor.visit(m_page);
 }
 
@@ -38,7 +37,18 @@ void Navigable::visit_edges(Cell::Visitor& visitor)
 GC::Ptr<NavigableContainer> Navigable::container() const
 {
     // The container of a navigable navigable is the navigable container whose nested navigable is navigable, or null if there is no such element.
-    return m_container;
+    return static_cast<NavigableContainer*>(m_core.container.ptr());
+}
+
+void Navigable::set_container(Badge<NavigableContainer, Page>, GC::Ptr<NavigableContainer> container)
+{
+    m_core.container = container;
+}
+
+void Navigable::set_has_been_destroyed()
+{
+    m_core.has_been_destroyed = true;
+    DOM::Document::invalidate_full_activity();
 }
 
 // The name content attribute of this navigable's container, which another process reports when it holds the container.
@@ -77,11 +87,7 @@ PermissionsPolicy::PermissionsPolicy Navigable::create_a_permissions_policy_from
 
 bool Navigable::is_ancestor_of(Navigable const& other) const
 {
-    for (auto ancestor = other.parent(); ancestor; ancestor = ancestor->parent()) {
-        if (ancestor.ptr() == this)
-            return true;
-    }
-    return false;
+    return DOM::RustFFI::rust_html_navigable_is_ancestor_of(const_cast<Navigable*>(this), const_cast<Navigable*>(&other));
 }
 
 // The currently focused area of the walk from this navigable down, as far as this page holds it. Other processes can
@@ -113,21 +119,13 @@ GC::Ptr<DOM::Node> Navigable::focused_area_shown_by_focused_navigable_regardless
 
 void Navigable::set_parent(GC::Ptr<Navigable> parent)
 {
-    m_parent = parent;
+    m_core.parent = parent;
     DOM::Document::invalidate_full_activity();
 }
 
-// AD-HOC: Destroying a child navigable detaches its subtree from the traversable, although the documents in that
-//         subtree keep their navigable until the destruction's unload steps complete. The spec destroys each of those
-//         documents from a queued task, so the node navigable of a removed iframe's documents stays non-null — leaving
-//         them reporting their child navigables long after the removal. Other engines detach the whole subtree at once.
 bool Navigable::is_in_a_destroyed_subtree() const
 {
-    for (auto navigable = GC::Ptr<Navigable const> { this }; navigable; navigable = navigable->parent()) {
-        if (navigable->has_been_destroyed())
-            return true;
-    }
-    return false;
+    return DOM::RustFFI::rust_html_navigable_is_in_a_destroyed_subtree(const_cast<Navigable*>(this));
 }
 
 GC::Ptr<Navigable> Navigable::find(CrossProcessId id)
@@ -376,6 +374,16 @@ Vector<GC::Root<Navigable>> top_level_navigables_in_browsing_context_group(Optio
     for (auto& navigable : all_remote_navigables())
         consider(navigable);
     return navigables;
+}
+
+}
+
+// NB: What Rust/src/html/navigable.rs asks of C++.
+namespace Web::DOM::RustFFI {
+
+NavigableCore* web_html_navigable_core(void* navigable)
+{
+    return &static_cast<HTML::Navigable*>(navigable)->core();
 }
 
 }
