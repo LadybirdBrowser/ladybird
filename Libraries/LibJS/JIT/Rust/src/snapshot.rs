@@ -1003,6 +1003,8 @@ pub enum Intrinsic {
     MapPrototypeGet,
     /// `Map.prototype.has`.
     MapPrototypeHas,
+    /// `Map.prototype.set`.
+    MapPrototypeSet,
 }
 
 /// A `this` value or argument of a builtin whose runtime helper JIT code
@@ -1189,6 +1191,13 @@ impl Intrinsic {
                 result: HelperResult::Value,
                 reads: Locations::COLLECTIONS,
                 writes: Locations::NONE,
+            }),
+            Intrinsic::MapPrototypeSet => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[HelperOperand::Value, HelperOperand::Value],
+                result: HelperResult::Value,
+                reads: Locations::COLLECTIONS,
+                writes: Locations::COLLECTIONS,
             }),
             _ => None,
         }

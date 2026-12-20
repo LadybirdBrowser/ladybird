@@ -48,6 +48,7 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::ObjectKeys => jit_function_address!(object_keys),
         Intrinsic::ObjectKeysLength => jit_function_address!(object_keys_length),
         Intrinsic::MapPrototypeHas => jit_function_address!(map_has),
+        Intrinsic::MapPrototypeSet => jit_function_address!(map_set),
         Intrinsic::FunctionPrototypeApply
         | Intrinsic::FunctionPrototypeCall
         | Intrinsic::ArrayIsArray
@@ -303,4 +304,18 @@ extern "C" fn map_has(_vm: &Vm, map_value: u64, key: u64) -> u64 {
         return Value::EMPTY.0;
     };
     Value::from_bool(map.map_has(canonicalize_keyed_collection_key(Value::from_bits(key)))).0
+}
+
+/// `map.set(key, value)`, or the empty value for an incompatible receiver.
+#[jit_abi]
+extern "C" fn map_set(vm: &Vm, map_value: u64, key: u64, value: u64) -> u64 {
+    let Some(map) = map(map_value) else {
+        return Value::EMPTY.0;
+    };
+    map.map_set(
+        vm,
+        canonicalize_keyed_collection_key(Value::from_bits(key)),
+        Value::from_bits(value),
+    );
+    map_value
 }
