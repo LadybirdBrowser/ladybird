@@ -17,8 +17,7 @@ use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{Ref, create_dictionary_object, report_an_exception};
-use crate::bindings::world::BrandedCallContext;
-use crate::bindings::world::with_call_context;
+use crate::bindings::world::{BrandedCallContext, StoredPromise, with_call_context};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::html::video_playback_quality::VideoPlaybackQuality;
 
@@ -50,6 +49,52 @@ unsafe extern "C" {
         index: usize,
         callback: *mut *mut c_void,
     ) -> bool;
+    fn web_html_video_element_video_width(video: *mut c_void) -> u32;
+    fn web_html_video_element_video_height(video: *mut c_void) -> u32;
+    fn web_html_video_element_request_video_frame_callback(video: *mut c_void, callback: *mut c_void) -> u32;
+    fn web_html_video_element_cancel_video_frame_callback(video: *mut c_void, handle: u32);
+    fn web_html_video_element_request_picture_in_picture(video: *mut c_void, promise: *mut c_void);
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#dom-video-videowidth
+pub(crate) fn video_width(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
+    // SAFETY: The node is a live video element.
+    Ok(unsafe { web_html_video_element_video_width(this.as_ptr()) })
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#dom-video-videoheight
+pub(crate) fn video_height(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
+    // SAFETY: The node is a live video element.
+    Ok(unsafe { web_html_video_element_video_height(this.as_ptr()) })
+}
+
+/// https://wicg.github.io/video-rvfc/#dom-htmlvideoelement-requestvideoframecallback
+pub(crate) fn request_video_frame_callback(
+    this: &DomNode,
+    _: &BrandedCallContext<'_>,
+    callback: CallbackFunction,
+) -> WebIdlResult<u32> {
+    // SAFETY: The node is a live video element, and the callback is live.
+    Ok(unsafe { web_html_video_element_request_video_frame_callback(this.as_ptr(), callback.as_ptr()) })
+}
+
+/// https://wicg.github.io/video-rvfc/#dom-htmlvideoelement-cancelvideoframecallback
+pub(crate) fn cancel_video_frame_callback(this: &DomNode, _: &BrandedCallContext<'_>, handle: u32) -> WebIdlResult<()> {
+    // SAFETY: The node is a live video element.
+    unsafe { web_html_video_element_cancel_video_frame_callback(this.as_ptr(), handle) };
+    Ok(())
+}
+
+/// https://w3c.github.io/picture-in-picture/#dom-htmlvideoelement-requestpictureinpicture
+pub(crate) fn request_picture_in_picture(
+    this: &DomNode,
+    _: &BrandedCallContext<'_>,
+    promise: StoredPromise,
+) -> WebIdlResult<()> {
+    let promise = promise.raw();
+    // SAFETY: The node is a live video element, and the promise is live.
+    unsafe { web_html_video_element_request_picture_in_picture(this.as_ptr(), promise.as_ptr().cast()) };
+    Ok(())
 }
 
 /// https://w3c.github.io/media-playback-quality/#dom-htmlvideoelement-getvideoplaybackquality

@@ -20,6 +20,6 @@ callback VideoFrameRequestCallback = undefined(DOMHighResTimeStamp now, VideoFra
 
 // https://wicg.github.io/video-rvfc/#htmlvideoelement-extensions
 partial interface HTMLVideoElement {
-    unsigned long requestVideoFrameCallback(VideoFrameRequestCallback callback);
-    undefined cancelVideoFrameCallback(unsigned long handle);
+    [ImplementedIn=Rust] unsigned long requestVideoFrameCallback(VideoFrameRequestCallback callback);
+    [ImplementedIn=Rust] undefined cancelVideoFrameCallback(unsigned long handle);
 };
