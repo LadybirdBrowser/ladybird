@@ -2569,7 +2569,8 @@ fn size_skipped_independent_root(
     match &input.participation {
         ParticipationInParentFormattingContext::Float { .. } => {
             let parent = parent_block.expect("a float requires an enclosing block formatting context");
-            let sized_float = block_formatting_context::ChildSizedHere::laid_out_in(child, cells);
+            let facts = parent.facts(child);
+            let sized_float = block_formatting_context::ChildSizedHere::laid_out_in(&facts, cells);
             parent.resolve_float_root_block_size_in_parent(sized_float, input);
             parent.resolve_used_block_size_if_treated_as_auto(
                 sized_float,

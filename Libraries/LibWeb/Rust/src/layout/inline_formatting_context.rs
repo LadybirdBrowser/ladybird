@@ -3243,7 +3243,10 @@ impl<'context> InlineFormattingContext<'context> {
         ));
         self.parent.lay_out_float_ahead_of_its_position(
             self.run,
-            block_formatting_context::ChildSizedHere::ahead_of_its_run(node, &cells_of_float_ahead_of_its_layout),
+            block_formatting_context::ChildSizedHere::ahead_of_its_run(
+                &self.parent.facts(node),
+                &cells_of_float_ahead_of_its_layout,
+            ),
             self.block_container,
             self.input.clone(),
             self.containing_block_position_in_bfc_root,
@@ -4749,10 +4752,20 @@ impl<'context> InlineFormattingContext<'context> {
     /// Lay out the markers on an otherwise empty first line, with the usual alignment,
     /// indentation and avoidance of floats. Return the first child after them.
     pub(super) fn place_leading_static_position_markers(self, mut child: Node) -> Node {
+        // The caller found a marker. Its siblings all have the same parent,
+        // so only their own styles decide how far the run extends.
         let mut boxes = smallvec::SmallVec::<[Node; 2]>::new();
-        while !child.is_invalid() && self.facts(child).is_leading_static_position_marker() {
+        loop {
             boxes.push(child);
             child = self.pass.next_sibling(child);
+            if child.is_invalid()
+                || !self
+                    .pass
+                    .computed_values_view_if_styled(child)
+                    .is_some_and(node_facts::style_is_inline_level_abspos)
+            {
+                break;
+            }
         }
         self.place_markers_on_empty_line(&boxes);
         child

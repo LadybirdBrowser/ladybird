@@ -108,7 +108,10 @@ impl LayoutNodeArena {
             let kind = data.kind.get();
             let style = node_facts::node_style_view(data);
             // A line with just static position markers is still the first line.
-            if at_start && node_facts::node_is_leading_static_position_marker(parent, style) {
+            if at_start
+                && style.is_some_and(node_facts::style_is_inline_level_abspos)
+                && node_facts::node_positions_leading_static_markers(parent)
+            {
                 return None;
             }
             if !node_facts::kind_is_text(kind)

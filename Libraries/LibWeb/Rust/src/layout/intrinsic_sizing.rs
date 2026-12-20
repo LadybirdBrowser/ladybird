@@ -321,7 +321,7 @@ fn measure_outer_inline_contributions_of_children_ahead(
             let child_facts = NodeFacts::new(pass, child);
             child_facts.is_flow_layout_participant()
                 && !child_facts.is_table_wrapper()
-                && (block_formatting_context::box_avoids_floats_because_it_establishes_formatting_context(pass, child)
+                && (block_formatting_context::box_avoids_floats_because_it_establishes_formatting_context(child_facts)
                     || !is_anonymous_wrapper_without_in_flow_content(pass, child))
         })
         .collect();
@@ -361,7 +361,7 @@ pub(super) fn content_sizes_of_block_container(
                 continue;
             }
             let child_avoids_floats =
-                block_formatting_context::box_avoids_floats_because_it_establishes_formatting_context(&pass, child);
+                block_formatting_context::box_avoids_floats_because_it_establishes_formatting_context(child_facts);
             if !child_avoids_floats && is_anonymous_wrapper_without_in_flow_content(&pass, child) {
                 contributions_of_children.place_floats_among_children_of(
                     &pass,
