@@ -124,7 +124,8 @@ fn clamp(value: f64, min: f64, max: f64) -> f64 {
     value
 }
 
-/// The native functions of Array.prototype.push, shift, slice and splice, which JIT code knows.
+/// The native functions of Array.prototype.concat, push, shift, slice and splice, which JIT code knows.
+pub(crate) static CONCAT_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::concat);
 pub(crate) static PUSH_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::push);
 pub(crate) static SHIFT_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::shift);
 pub(crate) static SLICE_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::slice);
@@ -150,7 +151,7 @@ impl ArrayPrototype {
             };
 
         define_native_function(&names.at, raw_native!(ArrayPrototype::at), 1);
-        define_native_function(&names.concat, raw_native!(ArrayPrototype::concat), 1);
+        define_native_function(&names.concat, CONCAT_FUNCTION, 1);
         define_native_function(&names.copyWithin, raw_native!(ArrayPrototype::copy_within), 2);
         define_native_function(&names.entries, raw_native!(ArrayPrototype::entries), 0);
         define_native_javascript_backed_function(&names.every, intrinsics.every_array_prototype_function(vm));
@@ -259,6 +260,12 @@ impl ArrayPrototype {
 
     // 23.1.3.2 Array.prototype.concat ( ...items ), https://tc39.es/ecma262/#sec-array.prototype.concat
     fn concat(vm: &Vm) -> ThrowCompletionOr<Value> {
+        if vm.argument_count() == 1
+            && let Some(result) = try_concat_arrays(vm, vm.this_value(), vm.argument(0))
+        {
+            return Ok(result);
+        }
+
         let this_object = vm.this_value().to_object(vm)?;
 
         let result = array_species_create_result(vm, &this_object, 0)?;
@@ -1944,6 +1951,35 @@ fn can_spread_in_concat(vm: &Vm, array: &Array, concat_spreadable_key: &Property
     shape.prototype() == Some(realm.array_prototype())
         && realm_watchpoints::array_prototypes_have_no_is_concat_spreadable(vm, realm)
         && (shape.property_count() == 0 || shape.lookup(concat_spreadable_key).is_none())
+}
+
+/// Concatenate two packed or empty arrays without invoking user code. The initial shape
+/// rules out own constructor and @@isConcatSpreadable properties and gives both arrays
+/// the current realm's %Array.prototype%.
+pub(crate) fn try_concat_arrays(vm: &Vm, receiver: Value, argument: Value) -> Option<Value> {
+    if !receiver.is_object() || !argument.is_object() {
+        return None;
+    }
+    let realm = vm.current_realm()?;
+    let shape = realm.intrinsics().new_array_shape_if_created()?;
+    let packed = |array: &Gc<Array>| array.shape() == shape && is_simple_packed_or_empty_array(array);
+    let left = receiver.as_object().downcast::<Array>().filter(packed)?;
+    let right = argument.as_object().downcast::<Array>().filter(packed)?;
+    left.indexed_array_like_size()
+        .checked_add(right.indexed_array_like_size())?;
+    if !realm_watchpoints::array_species_is_unchanged(vm, realm)
+        || !realm_watchpoints::array_prototypes_have_no_is_concat_spreadable(vm, realm)
+    {
+        return None;
+    }
+
+    let result = Array::create(vm, realm, 0, None).must();
+    for source in [left, right] {
+        if source.indexed_storage_kind() == IndexedStorageKind::Packed {
+            result.indexed_append_packed_elements_of(&source);
+        }
+    }
+    Some(Value::from_object(result))
 }
 
 /// Shift an array without invoking user code, or decline before changing anything.

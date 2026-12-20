@@ -929,6 +929,8 @@ pub enum Intrinsic {
     FunctionPrototypeCall,
     /// `Array.isArray`.
     ArrayIsArray,
+    /// `Array.prototype.concat` with one argument.
+    ArrayPrototypeConcat,
     /// `Array.prototype.push`.
     ArrayPrototypePush,
     /// `Array.prototype.shift`.
@@ -1040,7 +1042,8 @@ pub enum HelperResult {
 /// receiver, arguments...)`, which runs no code, reads and writes only the
 /// locations listed, may allocate, and runs in the realm of the calling
 /// code, so only calls of the builtin of that realm use it. Arguments past
-/// those listed are ignored, like the builtin ignores them.
+/// those listed are ignored. For a variadic builtin the builder must
+/// check the argument count before using the helper.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HelperCall {
     pub receiver: HelperOperand,
@@ -1175,6 +1178,13 @@ impl Intrinsic {
                 result: HelperResult::Value,
                 reads: Locations::NAMED,
                 writes: Locations::NAMED_SLOTS,
+            }),
+            Intrinsic::ArrayPrototypeConcat => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[HelperOperand::Value],
+                result: HelperResult::Value,
+                reads: Locations::NAMED.union(Locations::ELEMENTS_AND_COUNTS),
+                writes: Locations::NONE,
             }),
             Intrinsic::ArrayPrototypeShift => Some(HelperCall {
                 receiver: HelperOperand::Value,
