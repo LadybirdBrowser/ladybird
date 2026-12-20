@@ -103,25 +103,26 @@ configure_file(Backtrace.h.in Backtrace.h @ONLY)
 target_link_libraries(AK PRIVATE FastFloat::fast_float simdutf::simdutf zmij::zmij)
 
 if (ENABLE_ALLOCATION_TRACING)
-    if (WIN32 OR ENABLE_ADDRESS_SANITIZER OR ENABLE_THREAD_SANITIZER)
-        message(FATAL_ERROR "Allocation tracing requires a POSIX build using mimalloc")
+    if (NOT UNIX OR ENABLE_ADDRESS_SANITIZER OR ENABLE_MEMORY_SANITIZER OR ENABLE_THREAD_SANITIZER)
+        message(FATAL_ERROR "Allocation tracing requires a POSIX build without address, memory or thread sanitizers")
     endif()
     target_compile_definitions(AK PRIVATE ENABLE_ALLOCATION_TRACING)
 endif()
 
-set(MIMALLOC_VISIBILITY PRIVATE)
-if (NOT BUILD_SHARED_LIBS)
-    set(MIMALLOC_VISIBILITY PUBLIC)
+if (ENABLE_LADYBIRD_ALLOCATOR)
+    import_rust_crate(
+        MANIFEST_PATH ../Libraries/LibAllocator/FFI/Cargo.toml
+        CRATE_NAME allocator_ffi
+        NO_AK
+        FEATURES native-heap
+    )
+    target_link_libraries(AK PRIVATE allocator_ffi)
+    target_compile_definitions(AK PUBLIC ENABLE_LADYBIRD_ALLOCATOR)
 endif()
-target_link_libraries(AK ${MIMALLOC_VISIBILITY} mimalloc)
 
 # FIXME: Make this generic for all imported shared library dependencies and apply globally
 if (BUILD_SHARED_LIBS AND NOT CMAKE_SKIP_INSTALL_RULES AND NOT "${VCPKG_INSTALLED_DIR}" STREQUAL "")
     install(IMPORTED_RUNTIME_ARTIFACTS simdutf::simdutf
-            LIBRARY COMPONENT Lagom_Runtime NAMELINK_COMPONENT Lagom_Development
-            FRAMEWORK COMPONENT Lagom_Runtime
-    )
-    install(IMPORTED_RUNTIME_ARTIFACTS mimalloc
             LIBRARY COMPONENT Lagom_Runtime NAMELINK_COMPONENT Lagom_Development
             FRAMEWORK COMPONENT Lagom_Runtime
     )

@@ -70,7 +70,7 @@ static void append(Operation operation, HeapPartition partition, void* ptr, size
         static_cast<u64>(now.tv_sec) * 1'000'000'000 + static_cast<u64>(now.tv_nsec),
         reinterpret_cast<FlatPtr>(ptr),
         size,
-        ptr && operation != Operation::Free ? mi_usable_size(ptr) : 0,
+        ptr && operation != Operation::Free ? ak_kmalloc_usable_size(ptr, operation == Operation::Calloc ? size * argument : size) : 0,
         argument,
         thread,
         operation,
@@ -130,7 +130,7 @@ static pid_t initialize()
 }
 
 // The stream order must put a free before any subsequent reuse of its address.
-// Record frees before mi_free, allocations after mi_malloc, and hold the lock
+// Record frees before free(), allocations after malloc(), and hold the lock
 // across realloc since it can both release an address and fail without doing so.
 struct TraceLock {
     AK_MAKE_NONCOPYABLE(TraceLock);
@@ -177,11 +177,11 @@ void record(Operation operation, HeapPartition partition, void* ptr, size_t size
         append(operation, partition, ptr, size, argument, origin);
 }
 
-void* reallocate(HeapPartition partition, void* ptr, size_t size, mi_heap_t* heap, Origin origin)
+void* reallocate(HeapPartition partition, void* ptr, size_t size, void* (*resize)(HeapPartition, void*, size_t), Origin origin)
 {
     TraceLock lock;
     auto old_address = reinterpret_cast<FlatPtr>(ptr);
-    auto* result = heap ? mi_heap_realloc(heap, ptr, size) : nullptr;
+    auto* result = resize(partition, ptr, size);
     lock.saved_errno = errno;
     if (lock.active)
         append(Operation::Reallocate, partition, result, size, old_address, origin);

@@ -9,7 +9,6 @@
  */
 
 #include <AK/Atomic.h>
-#include <AK/FFIHelpers.h>
 #include <AK/Math.h>
 #include <LibCore/AnonymousBuffer.h>
 #include <LibCore/EventLoop.h>
@@ -173,7 +172,6 @@ void initialize_agent(HTML::AgentType type)
         heap.register_sweep_callback([] { DOM::RustFFI::rust_dom_did_collect_garbage(); });
     } else {
         ++s_worker_agent_count;
-        ladybird_did_start_short_lived_thread();
     }
     HTML::set_surrounding_agent(create_agent(heap, type));
     auto& agent = HTML::surrounding_agent();
@@ -243,7 +241,6 @@ void shut_down_agent()
     //     this thread's allocator still holds goes back when the thread exits.
     Fetch::Engine::WholeBodyTransport::forget_all_on_this_thread();
     ak_kmalloc_collect();
-    ladybird_did_end_short_lived_thread();
 
     --s_worker_agent_count;
 }

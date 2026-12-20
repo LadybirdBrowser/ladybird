@@ -19,6 +19,7 @@ TEST_CASE(process_heap_and_ak_can_exchange_allocations)
         __builtin_memset(pointer, 0x5a, 31);
         auto* grown = static_cast<u8*>(ladybird_heap_realloc(domain, pointer, 127));
         VERIFY(grown);
+        EXPECT(ak_kmalloc_usable_size(grown, 127) >= 127);
         for (size_t i = 0; i < 31; ++i)
             EXPECT_EQ(grown[i], 0x5a);
         EXPECT(!ladybird_heap_realloc(255, grown, 7));
@@ -26,7 +27,9 @@ TEST_CASE(process_heap_and_ak_can_exchange_allocations)
         VERIFY(shrunk);
         for (size_t i = 0; i < 7; ++i)
             EXPECT_EQ(shrunk[i], 0x5a);
-        ak_kfree(shrunk);
+        auto* minimum = ak_krealloc(static_cast<HeapPartition>(domain), shrunk, 0);
+        VERIFY(minimum);
+        ladybird_heap_free(minimum);
     }
     EXPECT(!ladybird_heap_alloc(255, 31, 8));
     EXPECT(!ladybird_heap_alloc(0, 31, 0));

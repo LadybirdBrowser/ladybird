@@ -37,9 +37,9 @@ void replay_free(void* pointer)
     ak_kfree(pointer);
 }
 
-size_t replay_usable_size(void const* pointer)
+size_t replay_usable_size(void const* pointer, size_t requested_size)
 {
-    return ak_kmalloc_usable_size(pointer);
+    return ak_kmalloc_usable_size(pointer, requested_size);
 }
 
 void replay_collect()

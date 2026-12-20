@@ -245,7 +245,7 @@ ErrorOr<void> StringBuilder::Buffer::try_ensure_capacity_slowpath(size_t new_cap
         m_outline_buffer = new_buffer;
     }
 
-    m_outline_capacity = kmalloc_usable_size(m_outline_buffer);
+    m_outline_capacity = kmalloc_usable_size(m_outline_buffer, new_capacity);
     m_inline = false;
     return {};
 }

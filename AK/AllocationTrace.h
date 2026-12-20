@@ -8,7 +8,6 @@
 
 #ifdef ENABLE_ALLOCATION_TRACING
 #    include <AK/kmalloc.h>
-#    include <mimalloc.h>
 #endif
 
 namespace AK::AllocationTrace {
@@ -34,7 +33,7 @@ enum class Operation : u8 {
 };
 
 void record(Operation, HeapPartition, void*, size_t, size_t argument = 0, Origin = Origin::AK);
-void* reallocate(HeapPartition, void*, size_t, mi_heap_t*, Origin = Origin::AK);
+void* reallocate(HeapPartition, void*, size_t, void* (*resize)(HeapPartition, void*, size_t), Origin);
 #endif
 
 }
