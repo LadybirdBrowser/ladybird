@@ -1060,11 +1060,40 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         Ok(Flow::Continue)
     }
 
+    /// The arguments for `f.apply(receiver, args)` when they come from an inlined
+    /// caller or a packed array literal immediately before the call.
+    fn known_apply_arguments(&self, operand: Operand) -> Option<(ZoneVec<'a, InlineValue>, u32)> {
+        if self.holds_virtual_arguments(operand) {
+            return self.inlined_call_arguments();
+        }
+        let array = self.peek(operand)?.node;
+        let Op::AllocateArray { count } = self.graph.node(array).op else {
+            return None;
+        };
+        // NB: Only the literal's initializers may follow the allocation. Nothing
+        //     can have changed its length or elements, and a literal with holes
+        //     uses the slow path instead of AllocateArray.
+        let body = &self.graph.block(self.block).body;
+        let start = body.len().checked_sub(count as usize + 1)?;
+        if body[start] != array {
+            return None;
+        }
+        let mut arguments = ZoneVec::with_capacity_in(count as usize, self.work);
+        for (index, &store) in (0u32..).zip(&body[start + 1..]) {
+            let store = self.graph.node(store);
+            if !matches!(store.op, Op::InitializeElement { index: slot } if slot == index) || store.inputs[0] != array {
+                return None;
+            }
+            arguments.push(InlineValue::Node(store.inputs[1]));
+        }
+        Some((arguments, count))
+    }
+
     /// Inlines a `Call`, if its callee is a function the code knows, or its feedback saw closures of a single function that qualifies,
     /// or a single function its callee forwarded every call to: through
     /// `Function.prototype.call` (`f.call(this_arg, ...)`), through
-    /// `Function.prototype.apply` with the arguments object the code never
-    /// created (`f.apply(this_arg, arguments)`), or as a bound function.
+    /// `Function.prototype.apply` with virtual arguments or a fresh array
+    /// literal, or as a bound function.
     /// Returns `None`, having built nothing that matters, if it does not.
     pub(super) fn try_inline_call(&mut self, instruction: &Instruction) -> Result<Option<Flow>, CompileFailure> {
         let Instruction::Call {
@@ -1158,19 +1187,21 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 let [this, forwarded_arguments] = *arguments else {
                     return Ok(None);
                 };
-                if self.constant_intrinsic(*callee) != Some(Intrinsic::FunctionPrototypeApply)
-                    || !self.holds_virtual_arguments(*forwarded_arguments)
-                {
+                if self.constant_intrinsic(*callee) != Some(Intrinsic::FunctionPrototypeApply) {
                     return Ok(None);
                 }
                 let this = InlineValue::Operand(*this);
-                let call = match self.inlined_call_arguments() {
-                    Some((arguments, count)) => InlinedCallSite::forwarded(index, this, arguments, count, *dst),
-                    None if self.may_speculate(ExitKind::UnexpectedValue) => InlinedCallSite {
+                let call = if let Some((arguments, count)) = self.known_apply_arguments(*forwarded_arguments) {
+                    InlinedCallSite::forwarded(index, this, arguments, count, *dst)
+                } else if self.holds_virtual_arguments(*forwarded_arguments)
+                    && self.may_speculate(ExitKind::UnexpectedValue)
+                {
+                    InlinedCallSite {
                         argument_source: ArgumentSource::Frame,
                         ..InlinedCallSite::new(index, this, ZoneVec::new_in(self.work), forwarded.argument_count, *dst)
-                    },
-                    None => return Ok(None),
+                    }
+                } else {
+                    return Ok(None);
                 };
                 self.checked_call_target(call, *this_value, forwarded_closures)?
             }
@@ -1246,9 +1277,8 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
 
     /// Inlines a `Call` of a function the code holds as a constant, which
     /// needs no feedback: called itself (`f(...)`), through
-    /// `Function.prototype.call` (`f.call(this_arg, ...)`), or in an inlined
-    /// callee, through `Function.prototype.apply` with its virtual arguments
-    /// object (`f.apply(this_arg, arguments)`). Sites that call
+    /// `Function.prototype.call` (`f.call(this_arg, ...)`), or through
+    /// `Function.prototype.apply` with known arguments. Sites that call
     /// several functions, like a method of a constructor every class shares,
     /// call one of them where the code knows which. Returns `None`, having
     /// built nothing that matters, if it does not.
@@ -1277,11 +1307,9 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let Some(index) = self.constant_inlinable_function(*this_value) else {
             return Ok(None);
         };
-        // NB: An inlined callee forwards what its call passed it.
         if self.constant_intrinsic(*callee) == Some(Intrinsic::FunctionPrototypeApply)
             && let [this, forwarded_arguments] = *arguments
-            && self.holds_virtual_arguments(*forwarded_arguments)
-            && let Some((arguments, count)) = self.inlined_call_arguments()
+            && let Some((arguments, count)) = self.known_apply_arguments(*forwarded_arguments)
         {
             let call = InlinedCallSite::forwarded(index, InlineValue::Operand(*this), arguments, count, *dst);
             return self.inline_call(call);
