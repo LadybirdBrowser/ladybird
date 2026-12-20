@@ -1,0 +1,11 @@
+Harness status: OK
+
+Found 6 tests
+
+6 Pass
+Pass	Blob.stream()
+Pass	Blob.stream() empty Blob
+Pass	Blob.stream() non-unicode input
+Pass	Blob.stream() garbage collection of blob shouldn't break stream consumption
+Pass	Blob.stream() garbage collection of stream shouldn't break stream consumption
+Pass	Reading Blob.stream() with BYOB reader

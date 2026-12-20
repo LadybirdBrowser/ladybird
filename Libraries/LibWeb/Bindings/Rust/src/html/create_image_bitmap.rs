@@ -328,11 +328,10 @@ fn create_image_bitmap_steps(
                 // 1. Let imageData be the result of reading image's data. If an error occurs during reading of the
                 //    object, then queue a global task, using the bitmap task source, to reject promise with an
                 //    "InvalidStateError" DOMException and abort these steps.
-                // FIXME: I guess this is always fine for us as the data is already read.
-                let (data, size) = {
-                    let image_data = decode.blob.raw_bytes();
-                    (image_data.as_ptr(), image_data.len())
-                };
+                let blob = decode.blob.clone();
+                let image_data = blob.read_bytes().ok();
+                let bytes = image_data.as_deref().unwrap_or_default();
+                let (data, size) = (bytes.as_ptr(), bytes.len());
 
                 // FIXME: 2. Apply the image sniffing rules to determine the file format of imageData, with MIME type
                 //           of image (as given by image's type attribute) giving the official type.

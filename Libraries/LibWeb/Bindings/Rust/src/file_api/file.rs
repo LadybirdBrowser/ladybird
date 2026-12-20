@@ -62,7 +62,7 @@ impl File {
         options: FilePropertyBag,
     ) -> WebIdlResult<Self> {
         // 1. Let bytes be the result of processing blob parts given fileBits and options.
-        let bytes = process_blob_parts(&file_bits, &options.parent);
+        let bytes = process_blob_parts(&file_bits, &options.parent)?;
 
         Ok(Self::create(bytes, file_name.into_utf16_string(), &options))
     }
@@ -93,6 +93,23 @@ impl File {
         //    6. F.lastModified is set to d.
         Self {
             blob: Blob::new(bytes, r#type),
+            name,
+            last_modified,
+        }
+    }
+
+    pub(crate) fn from_blob_bytes(blob: &Blob, name: Utf16String, options: &FilePropertyBag) -> Self {
+        let copy = blob.slice_blob(None, None, Some(&options.parent.r#type));
+        Self::from_blob(
+            copy,
+            name,
+            options.last_modified.unwrap_or_else(Self::default_last_modified),
+        )
+    }
+
+    pub(crate) fn from_blob(blob: Blob, name: Utf16String, last_modified: i64) -> Self {
+        Self {
+            blob,
             name,
             last_modified,
         }
@@ -131,7 +148,7 @@ impl Serializable for File {
     ) -> WebIdlResult<()> {
         // 1. Set serialized.[[SnapshotState]] to value’s snapshot state.
         // 2. Set serialized.[[ByteSequence]] to value’s underlying byte sequence.
-        self.blob.serialize(serialized);
+        self.blob.serialize(serialized)?;
 
         // 3. Set serialized.[[Name]] to the value of value’s name attribute.
         serialized.write_utf16_string(&self.name);

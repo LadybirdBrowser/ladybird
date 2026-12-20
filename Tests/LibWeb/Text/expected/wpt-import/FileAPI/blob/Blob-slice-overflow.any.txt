@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	slice start is negative, relativeStart will be max((size + start), 0)
+Pass	slice start is greater than blob size, relativeStart will be min(start, size)
+Pass	slice end is negative, relativeEnd will be max((size + end), 0)
+Pass	slice end is greater than blob size, relativeEnd will be min(end, size)

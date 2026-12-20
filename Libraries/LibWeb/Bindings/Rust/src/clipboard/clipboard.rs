@@ -198,7 +198,11 @@ fn os_specific_well_known_format_of_string(mime_type_string: &str) -> String {
 }
 
 // https://w3c.github.io/clipboard-apis/#write-blobs-and-option-to-the-clipboard
-fn write_blobs_and_option_to_clipboard(window: &CppWindow, items: &[AnyBlob], presentation_style: &str) {
+fn write_blobs_and_option_to_clipboard(
+    window: &CppWindow,
+    items: &[AnyBlob],
+    presentation_style: &str,
+) -> WebIdlResult<()> {
     let mut representations: Vec<SystemClipboardRepresentation> = Vec::new();
 
     // FIXME: 1. Let webCustomFormats be a sequence<Blob>.
@@ -226,7 +230,7 @@ fn write_blobs_and_option_to_clipboard(window: &CppWindow, items: &[AnyBlob], pr
         // FIXME: Spec issue: UTF-8 decoding here does not make sense. This would make a simple clipboard.write ->
         //        clipboard.read sequence for PNG data corrupt.
         //        https://github.com/w3c/clipboard-apis/issues/217
-        let payload = item.raw_bytes().to_vec();
+        let payload = item.read_bytes()?.into_vec();
 
         // 4. Insert payload and presentationStyle into the system clipboard using formatString as the native clipboard format.
         representations.push(SystemClipboardRepresentation {
@@ -252,6 +256,7 @@ fn write_blobs_and_option_to_clipboard(window: &CppWindow, items: &[AnyBlob], pr
     }
 
     // FIXME: 3. Write web custom formats given webCustomFormats.
+    Ok(())
 }
 
 // AD-HOC: Besides true and false, checking the clipboard read permission can allow reading only data that the reader's
@@ -660,7 +665,12 @@ impl Clipboard {
                     let option = "unspecified";
 
                     // 5. Write blobs and option to the clipboard with itemList and option.
-                    write_blobs_and_option_to_clipboard(&relevant_window(realm), &item_list.values(), option);
+                    if let Err(error) =
+                        write_blobs_and_option_to_clipboard(&relevant_window(realm), &item_list.values(), option)
+                    {
+                        with_temporary_execution_context(realm, || promise.reject_with_exception(vm, error));
+                        return;
+                    }
 
                     // 6. Resolve p.
                     with_temporary_execution_context(realm, || {
@@ -1055,7 +1065,12 @@ fn write_task(vm: &Vm, data: Gc<EmbedderCell<WriteData>>) {
         let option = clipboard_item.presentation_style.get().as_str();
 
         // 4. Write blobs and option to the clipboard with cleanItemList and option.
-        write_blobs_and_option_to_clipboard(&relevant_window(realm), &clean_item_list.values(), option);
+        if let Err(error) =
+            write_blobs_and_option_to_clipboard(&relevant_window(realm), &clean_item_list.values(), option)
+        {
+            promise.reject_with_exception(vm, error);
+            return;
+        }
     }
 
     // 5. Resolve p.

@@ -77,7 +77,7 @@ impl FileSystemFileEntry {
                     },
                     last_modified: Some(file.last_modified_value()),
                 };
-                let new_file = File::create(blob.raw_bytes().to_vec(), file.name_string().clone(), &options);
+                let new_file = File::from_blob_bytes(blob, file.name_string().clone(), &options);
                 let new_file = allocate(vm, |_| new_file);
                 success_callback.invoke_and_report(vm, (), (new_file,));
             },

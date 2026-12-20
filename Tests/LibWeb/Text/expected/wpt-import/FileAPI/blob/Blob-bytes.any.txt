@@ -1,0 +1,10 @@
+Harness status: OK
+
+Found 5 tests
+
+5 Pass
+Pass	Blob.bytes()
+Pass	Blob.bytes() empty Blob data
+Pass	Blob.bytes() non-ascii input
+Pass	Blob.bytes() non-unicode input
+Pass	Blob.bytes() concurrent reads

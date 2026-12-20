@@ -89,7 +89,7 @@ pub type SerializeEntryList = unsafe fn(
     list: NonNull<c_void>,
     serialization: EntryListSerialization,
     encoding: &Utf16String,
-) -> (Vec<u8>, String);
+) -> Option<(Vec<u8>, String)>;
 
 /// What the Rust bindings do with the entry lists they keep, see the module documentation. Each list is the handle
 /// that `create` or `clone` returns, which `destroy` destroys, unless the caller hands it over.
@@ -195,7 +195,7 @@ impl EntryList {
 
     /// The list serialized as `serialization` says, with `encoding`, and the multipart/form-data boundary string, which
     /// is empty for any other serialization.
-    fn serialize(&self, serialization: EntryListSerialization, encoding: &Utf16String) -> (Vec<u8>, String) {
+    fn serialize(&self, serialization: EntryListSerialization, encoding: &Utf16String) -> Option<(Vec<u8>, String)> {
         // SAFETY: The list is live.
         unsafe { (ops().serialize)(self.0, serialization, encoding) }
     }
@@ -657,9 +657,12 @@ impl Submission<'_> {
         // 1. Let pairs be the result of converting to a list of name-value pairs with entry list.
         // 2. Let query be the result of running the application/x-www-form-urlencoded serializer with pairs and
         //    encoding.
-        let (query, _) = self
+        let Some((query, _)) = self
             .entry_list
-            .serialize(EntryListSerialization::UrlEncoded, self.encoding);
+            .serialize(EntryListSerialization::UrlEncoded, self.encoding)
+        else {
+            return;
+        };
         let query = String::from_utf8(query).expect("the serializer returns an ASCII string");
 
         // 3. Set parsed action's query component to query.
@@ -705,7 +708,9 @@ impl Submission<'_> {
             _ => unreachable!("the enctype is one of its states"),
         };
         // NB: The multipart/form-data boundary string is the directive of the request content-type.
-        let (body, boundary) = self.entry_list.serialize(serialization, self.encoding);
+        let Some((body, boundary)) = self.entry_list.serialize(serialization, self.encoding) else {
+            return;
+        };
         let boundary = (!boundary.is_empty()).then(|| Utf16String::from_ascii(boundary.as_bytes()));
 
         // 3. Plan to navigate to parsed action given a POST resource whose request body is body and request
@@ -731,9 +736,12 @@ impl Submission<'_> {
         // 1. Let pairs be the result of converting to a list of name-value pairs with entry list.
         // 2. Let headers be the result of running the application/x-www-form-urlencoded serializer with pairs and
         //    encoding.
-        let (headers, _) = self
+        let Some((headers, _)) = self
             .entry_list
-            .serialize(EntryListSerialization::UrlEncoded, self.encoding);
+            .serialize(EntryListSerialization::UrlEncoded, self.encoding)
+        else {
+            return;
+        };
         let headers = String::from_utf8(headers).expect("the serializer returns an ASCII string");
 
         // 3. Replace occurrences of U+002B PLUS SIGN characters (+) in headers with the string "%20".
@@ -761,7 +769,9 @@ impl Submission<'_> {
             //    encoding.
             _ => EntryListSerialization::UrlEncoded,
         };
-        let (body, _) = self.entry_list.serialize(serialization, self.encoding);
+        let Some((body, _)) = self.entry_list.serialize(serialization, self.encoding) else {
+            return;
+        };
         let body = String::from_utf8(body).expect("the serializations are ASCII strings");
 
         // 3. If parsed action's query is null, then set it to the empty string.

@@ -107,13 +107,13 @@ impl<'a> From<&'a XMLHttpRequestBodyInit> for Extractable<'a> {
 }
 
 /// https://fetch.spec.whatwg.org/#bodyinit-safely-extract
-pub(crate) fn safely_extract_body(realm: Gc<Realm>, object: &XMLHttpRequestBodyInit) -> BodyWithType {
+pub(crate) fn safely_extract_body(realm: Gc<Realm>, object: &XMLHttpRequestBodyInit) -> WebIdlResult<BodyWithType> {
     // 1. If object is a ReadableStream object, then:
     //     1. Assert: object is neither disturbed nor locked.
     // NB: An XMLHttpRequestBodyInit is never a ReadableStream.
 
     // 2. Return the result of extracting object.
-    extract(realm, object.into(), false).must()
+    extract(realm, object.into(), false)
 }
 
 /// https://fetch.spec.whatwg.org/#concept-bodyinit-extract
@@ -179,7 +179,8 @@ fn extract_into_stream(
                 source = Some(BodySource::Blob(blob));
 
                 // Set length to object’s size.
-                length = Some(blob.raw_bytes().len() as u64);
+                length = Some(blob.byte_length());
+                // FIXME: Stream file ranges to RequestServer. Creating the body reads the whole range into memory.
 
                 // If object’s type attribute is not the empty byte sequence, set type to its value.
                 if !blob.type_string().is_empty() {
@@ -203,7 +204,7 @@ fn extract_into_stream(
             Extractable::FormData(form_data) => {
                 // Set action to this step: run the multipart/form-data encoding algorithm, with object’s entry list
                 // and UTF-8.
-                let (bytes, boundary) = multipart_form_data_encode(&form_data.entry_list(), UTF_8);
+                let (bytes, boundary) = multipart_form_data_encode(&form_data.entry_list(), UTF_8)?;
 
                 // Set source to object.
                 // NB: LibWeb runs the action here, and holds the source as the bytes that it gives.
@@ -296,7 +297,7 @@ fn extract_into_stream(
         }
 
         // 13. Let body be a body whose stream is stream, source is source, and length is length.
-        let body = CppBody::create(stream, source.as_ref(), length);
+        let body = CppBody::create(stream, source.as_ref(), length)?;
 
         // 14. Return (body, type).
         Ok(BodyWithType { body, r#type })

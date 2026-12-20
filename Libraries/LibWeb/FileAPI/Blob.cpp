@@ -44,6 +44,9 @@ BlobBytes* web_blob_foreign_bytes_owner(void* blob);
 void web_blob_set_foreign_bytes(void* blob, BlobBytesABI bytes);
 void* web_blob_slice(void* blob, bool has_start, i64 start, bool has_end, i64 end, FlatPtr content_type);
 FlatPtr web_blob_type(void* blob);
+u64 web_blob_size(Blob const*);
+bool web_blob_is_file_backed(Blob const*);
+bool web_blob_read_file(Blob const*, Bytes);
 
 // Called by Bindings/Rust/src/file_api/blob.rs.
 void web_blob_bytes_destroy(BlobBytes*);
@@ -80,6 +83,11 @@ Utf16String Blob::type() const
     return Utf16String::from_raw(web_blob_type(const_cast<Blob*>(this)));
 }
 
+u64 Blob::size() const
+{
+    return web_blob_size(this);
+}
+
 ReadonlyBytes Blob::raw_bytes() const
 {
     size_t length = 0;
@@ -89,6 +97,14 @@ ReadonlyBytes Blob::raw_bytes() const
 
 ErrorOr<Core::AnonymousBuffer> Blob::shared_bytes()
 {
+    if (web_blob_is_file_backed(this)) {
+        Core::AnonymousBuffer buffer;
+        if (size())
+            buffer = TRY(Core::AnonymousBuffer::create_with_size(size()));
+        if (!web_blob_read_file(this, { buffer.is_valid() ? buffer.data<u8>() : nullptr, buffer.size() }))
+            return Error::from_string_literal("Unable to read file");
+        return buffer;
+    }
     if (auto* owner = web_blob_foreign_bytes_owner(this); owner && owner->bytes.has<Core::AnonymousBuffer>())
         return owner->bytes.get<Core::AnonymousBuffer>();
 
@@ -104,6 +120,12 @@ ErrorOr<Core::AnonymousBuffer> Blob::shared_bytes()
 
 ErrorOr<Core::ImmutableBytes> Blob::immutable_bytes()
 {
+    if (web_blob_is_file_backed(this)) {
+        auto bytes = TRY(ByteBuffer::create_uninitialized(size()));
+        if (!web_blob_read_file(this, bytes.bytes()))
+            return Error::from_string_literal("Unable to read file");
+        return Core::ImmutableBytes::adopt(move(bytes));
+    }
     auto* owner = web_blob_foreign_bytes_owner(this);
     auto bytes = TRY(immutable_bytes_of(owner, raw_bytes()));
     if (!owner || owner->bytes.has<ByteBuffer>())

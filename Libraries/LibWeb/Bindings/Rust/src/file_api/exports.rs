@@ -11,9 +11,9 @@
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::Vm;
+use libjs_rust::api::{RawDescriptor, Vm, owned_from_raw_descriptor};
 
-use super::blob::{AnyBlob, Blob, BlobPropertyBag, EndingType, ForeignBytesAbi};
+use super::blob::{AnyBlob, Blob, BlobPropertyBag, EndingType, ForeignBytesAbi, type_from_options};
 use super::file::{File, FilePropertyBag};
 use super::file_list::FileList;
 use crate::bindings::interface::{Inherits, InterfaceCell, allocate, cell_into_abi};
@@ -163,4 +163,44 @@ pub extern "C" fn web_file_list_item(list: &InterfaceCell, index: u32) -> *mut c
     list.object::<FileList>()
         .file(index)
         .map_or(core::ptr::null_mut(), cell_into_abi)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_blob_size(cell: &InterfaceCell) -> u64 {
+    blob_from_abi(cell).byte_length()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_blob_is_file_backed(cell: &InterfaceCell) -> bool {
+    blob_from_abi(cell).file_range().is_some()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_blob_read_file(cell: &InterfaceCell, bytes: ak::SpanMut<'_, u8>) -> bool {
+    blob_from_abi(cell)
+        .file_range()
+        .is_some_and(|range| range.read_into(0, bytes.into_slice()).is_ok())
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_file_create_from_handle(
+    handle: RawDescriptor,
+    name: Utf16String,
+    r#type: Utf16String,
+    has_last_modified: bool,
+    last_modified: i64,
+) -> *mut c_void {
+    // SAFETY: The caller hands over the open file.
+    let file = std::fs::File::from(unsafe { owned_from_raw_descriptor(handle) });
+    let Ok(range) = super::blob::FileRange::new(file) else {
+        return core::ptr::null_mut();
+    };
+    let modified = if has_last_modified {
+        last_modified
+    } else {
+        File::default_last_modified()
+    };
+    cell_into_abi(allocate(Vm::of_this_thread(), |_| {
+        File::from_blob(Blob::from_range(range, type_from_options(&r#type)), name, modified)
+    }))
 }

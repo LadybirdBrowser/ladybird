@@ -379,7 +379,9 @@ impl FileSystemWritableFileStream {
                         })
                     }
                     BlobPart::Blob(blob) => {
-                        let data_bytes = blob.raw_bytes();
+                        let data_bytes = blob
+                            .read_bytes()
+                            .map_err(|_| WriteRejection::Error(FileSystemError::Failed))?;
                         ensure_capacity(data_bytes.len()).and_then(|()| write(&data_bytes))
                     }
                     BlobPart::USVString(string) => {

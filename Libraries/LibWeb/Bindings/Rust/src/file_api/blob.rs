@@ -6,7 +6,7 @@
 
 //! Blob, https://w3c.github.io/FileAPI/#blob-section
 
-use core::cell::{Ref as CellRef, RefCell};
+use core::cell::{Cell, Ref as CellRef, RefCell};
 use core::ffi::c_void;
 use core::ops::Deref;
 use core::ptr::NonNull;
@@ -19,7 +19,6 @@ use libjs_rust::api::{
 };
 
 use super::file::File;
-use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{BufferSource, ToJs, UsvString};
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::{
@@ -28,6 +27,7 @@ use crate::bindings::interface::{
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, ToWorldValue, with_call_context};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::encoding::text_decoder_stream::TextDecoderStream;
 use crate::encoding::utf8;
 use crate::streams::algorithms::{CancelAlgorithm, PullAlgorithm};
@@ -252,10 +252,178 @@ impl Drop for ForeignBytes {
     }
 }
 
+#[derive(Clone)]
+pub(crate) struct FileRange {
+    file: Rc<std::fs::File>,
+    size: u64,
+    modified: (i64, i64),
+    offset: u64,
+    length: u64,
+}
+
+pub(crate) fn not_readable() -> Exception {
+    Exception::Dom(
+        "NotReadableError",
+        Utf16String::from_utf8("The file changed or could not be read"),
+    )
+}
+
+impl FileRange {
+    fn snapshot(file: &std::fs::File) -> WebIdlResult<(u64, (i64, i64))> {
+        let metadata = file.metadata().map_err(|_| not_readable())?;
+        if !metadata.is_file() || metadata.len() > i64::MAX as u64 {
+            return Err(not_readable());
+        }
+        #[cfg(unix)]
+        let modified = {
+            use std::os::unix::fs::MetadataExt;
+            (metadata.mtime(), metadata.mtime_nsec())
+        };
+        #[cfg(windows)]
+        let modified = {
+            use std::os::windows::fs::MetadataExt;
+            (metadata.last_write_time() as i64, 0)
+        };
+        Ok((metadata.len(), modified))
+    }
+
+    pub(crate) fn new(file: std::fs::File) -> WebIdlResult<Self> {
+        let (size, modified) = Self::snapshot(&file)?;
+        Ok(Self {
+            file: Rc::new(file),
+            size,
+            modified,
+            offset: 0,
+            length: size,
+        })
+    }
+
+    fn check(&self) -> WebIdlResult<()> {
+        if Self::snapshot(&self.file)? != (self.size, self.modified) {
+            return Err(not_readable());
+        }
+        Ok(())
+    }
+
+    pub(crate) fn read_into(&self, position: u64, mut bytes: &mut [u8]) -> WebIdlResult<()> {
+        if position > self.length || bytes.len() as u64 > self.length - position {
+            return Err(not_readable());
+        }
+        self.check()?;
+        let mut offset = self.offset + position;
+        while !bytes.is_empty() {
+            let count = bytes.len().min(1024 * 1024);
+            let chunk = &mut bytes[..count];
+            #[cfg(unix)]
+            let result = std::os::unix::fs::FileExt::read_at(&*self.file, chunk, offset);
+            #[cfg(windows)]
+            let result = std::os::windows::fs::FileExt::seek_read(&*self.file, chunk, offset);
+            match result {
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) | Ok(0) => return Err(not_readable()),
+                Ok(count) => {
+                    bytes = &mut bytes[count..];
+                    offset += count as u64;
+                }
+            }
+        }
+        self.check()
+    }
+
+    pub(crate) fn read(&self) -> WebIdlResult<Vec<u8>> {
+        self.check()?;
+        let length = usize::try_from(self.length).map_err(|_| not_readable())?;
+        let mut bytes = Vec::new();
+        bytes.try_reserve_exact(length).map_err(|_| not_readable())?;
+        bytes.resize(length, 0);
+        self.read_into(0, &mut bytes)?;
+        Ok(bytes)
+    }
+}
+
+#[derive(Clone, Trace)]
+pub(crate) struct FileSource {
+    stream: Ref<ReadableStream>,
+    #[gc(untraced)]
+    reader: Rc<FileRangeReader>,
+}
+
+struct FileRangeReader {
+    range: FileRange,
+    position: Cell<u64>,
+}
+
+impl FileSource {
+    pub(crate) fn pull(&self, cx: &BrandedCallContext<'_>) -> StoredPromise {
+        let promise = StoredPromise::create(cx.vm(), cx.realm());
+        let realm = settings_object_of_realm(cx.vm(), cx.realm()).realm();
+        queue_a_global_task(
+            cx.vm(),
+            realm.global_object(),
+            TaskSource::FileReading,
+            (self.clone(), promise, realm),
+            |vm, (source, promise, realm)| {
+                with_temporary_execution_context_and_callbacks(realm, || {
+                    if source.stream.is_readable() {
+                        // FIXME: The spec reads the bytes in parallel. This reads them on the event loop, so a read
+                        //        from slow storage holds up the page until it returns.
+                        source.read_chunk(vm);
+                    }
+                    promise.resolve(vm, world::Value::UNDEFINED);
+                });
+            },
+        );
+        promise
+    }
+
+    fn read_chunk(&self, vm: &Vm) {
+        let position = self.reader.position.get();
+        let count = (self.reader.range.length - position).min(256 * 1024);
+        let mut bytes = vec![0; count as usize];
+        if let Err(error) = self.reader.range.read_into(position, &mut bytes) {
+            let error = crate::bindings::promise::exception_value(vm, self.stream.realm(), error);
+            ReadableStream::error(self.stream, vm, error);
+            return;
+        }
+        self.reader.position.set(position + count);
+        if count != 0 && !ReadableStream::enqueue_native_bytes_or_error(self.stream, vm, &bytes) {
+            return;
+        }
+        if self.reader.position.get() == self.reader.range.length {
+            ReadableStream::close(self.stream, vm);
+        }
+    }
+}
+
+pub(crate) enum BlobBytes<'a> {
+    Borrowed(CellRef<'a, [u8]>),
+    Read(Vec<u8>),
+}
+
+impl Deref for BlobBytes<'_> {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        match self {
+            Self::Borrowed(bytes) => bytes,
+            Self::Read(bytes) => bytes,
+        }
+    }
+}
+
+impl BlobBytes<'_> {
+    pub(crate) fn into_vec(self) -> Vec<u8> {
+        match self {
+            Self::Borrowed(bytes) => bytes.to_vec(),
+            Self::Read(bytes) => bytes,
+        }
+    }
+}
+
 /// https://w3c.github.io/FileAPI/#dfn-byte-sequence
 enum ByteSequence {
     Owned(Vec<u8>),
     Foreign(ForeignBytes),
+    File(FileRange),
 }
 
 impl ByteSequence {
@@ -263,6 +431,7 @@ impl ByteSequence {
         match self {
             Self::Owned(bytes) => bytes,
             Self::Foreign(bytes) => bytes.as_slice(),
+            Self::File(_) => unreachable!("file ranges have no in-memory slice"),
         }
     }
 }
@@ -321,6 +490,7 @@ impl Wrappable for Blob {
     fn external_memory_size(&self) -> usize {
         match &*self.byte_sequence.borrow() {
             ByteSequence::Owned(bytes) => bytes.capacity(),
+            ByteSequence::File(_) => 0,
             ByteSequence::Foreign(bytes) => bytes.as_slice().len() / bytes.holder_count(),
         }
     }
@@ -415,7 +585,10 @@ fn convert_line_endings_to_native(s: &str) -> String {
 }
 
 // https://w3c.github.io/FileAPI/#process-blob-parts
-pub(crate) fn process_blob_parts(blob_parts: &MarkedVec<'_, BlobPart>, options: &BlobPropertyBag) -> Vec<u8> {
+pub(crate) fn process_blob_parts(
+    blob_parts: &MarkedVec<'_, BlobPart>,
+    options: &BlobPropertyBag,
+) -> WebIdlResult<Vec<u8>> {
     // 1. Let bytes be an empty sequence of bytes.
     let mut bytes = Vec::new();
 
@@ -441,12 +614,13 @@ pub(crate) fn process_blob_parts(blob_parts: &MarkedVec<'_, BlobPart>, options: 
                 unsafe { buffer_source.with_bytes(|held_bytes| bytes.extend_from_slice(held_bytes)) };
             }
             // 3. If element is a Blob, append the bytes it represents to bytes.
-            BlobPart::Blob(blob) => bytes.extend_from_slice(&blob.raw_bytes()),
+            // FIXME: Keep file ranges in composite Blobs instead of reading them during construction.
+            BlobPart::Blob(blob) => bytes.extend_from_slice(&blob.read_bytes()?),
         }
     }
 
     // 3. Return bytes.
-    bytes
+    Ok(bytes)
 }
 
 fn is_basic_latin(string: &Utf16String) -> bool {
@@ -502,13 +676,41 @@ impl Blob {
         }
     }
 
+    pub(crate) fn from_range(range: FileRange, r#type: Utf16String) -> Self {
+        Self {
+            byte_sequence: RefCell::new(ByteSequence::File(range)),
+            r#type,
+        }
+    }
+
+    pub(crate) fn file_range(&self) -> Option<FileRange> {
+        match &*self.byte_sequence.borrow() {
+            ByteSequence::File(range) => Some(range.clone()),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn byte_length(&self) -> u64 {
+        match &*self.byte_sequence.borrow() {
+            ByteSequence::File(range) => range.length,
+            bytes => bytes.as_slice().len() as u64,
+        }
+    }
+
+    pub(crate) fn read_bytes(&self) -> WebIdlResult<BlobBytes<'_>> {
+        match self.file_range() {
+            Some(range) => Ok(BlobBytes::Read(range.read()?)),
+            None => Ok(BlobBytes::Borrowed(self.raw_bytes())),
+        }
+    }
+
     pub(crate) fn raw_bytes(&self) -> CellRef<'_, [u8]> {
         CellRef::map(self.byte_sequence.borrow(), ByteSequence::as_slice)
     }
 
     pub(crate) fn foreign_bytes_owner(&self) -> *mut c_void {
         match &*self.byte_sequence.borrow() {
-            ByteSequence::Owned(_) => core::ptr::null_mut(),
+            ByteSequence::Owned(_) | ByteSequence::File(_) => core::ptr::null_mut(),
             ByteSequence::Foreign(bytes) => bytes.owner.as_ptr(),
         }
     }
@@ -541,7 +743,10 @@ impl Blob {
         //     dictionary.
 
         // 2. Let bytes be the result of processing blob parts given blobParts and options.
-        let bytes = blob_parts.map_or_else(Vec::new, |blob_parts| process_blob_parts(&blob_parts, &options));
+        let bytes = blob_parts.map_or_else(
+            || Ok(Vec::new()),
+            |blob_parts| process_blob_parts(&blob_parts, &options),
+        )?;
 
         // 3. If the type member of the options argument is not the empty string, run the following sub-steps:
         let r#type = if options.r#type.is_empty() {
@@ -557,7 +762,7 @@ impl Blob {
 
     // https://w3c.github.io/FileAPI/#dfn-size
     pub(crate) fn size(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u64> {
-        Ok(self.raw_bytes().len() as u64)
+        Ok(self.byte_length())
     }
 
     // https://w3c.github.io/FileAPI/#dfn-type
@@ -585,10 +790,8 @@ impl Blob {
 
     // https://w3c.github.io/FileAPI/#slice-blob
     pub(crate) fn slice_blob(&self, start: Option<i64>, end: Option<i64>, content_type: Option<&Utf16String>) -> Blob {
-        let bytes = self.raw_bytes();
-
         // 1. Let originalSize be blob’s size.
-        let original_size = i64::try_from(bytes.len()).expect("a Blob has fewer than 2^63 bytes");
+        let original_size = i64::try_from(self.byte_length()).expect("a Blob has fewer than 2^63 bytes");
 
         // 2. The start parameter, if non-null, is a value for the start point of a slice blob call, and must be treated
         //    as a byte-order position, with the zeroth position representing the first byte. User agents must normalize
@@ -634,6 +837,12 @@ impl Blob {
         //    byte-order position relativeStart.
         // b. S.size = span.
         // c. S.type = relativeContentType.
+        if let Some(mut range) = self.file_range() {
+            range.offset += relative_start as u64;
+            range.length = span as u64;
+            return Self::from_range(range, relative_content_type);
+        }
+        let bytes = self.raw_bytes();
         let relative_start = usize::try_from(relative_start).expect("relativeStart is not negative");
         let span = usize::try_from(span).expect("span is not negative");
         Blob::new(
@@ -644,13 +853,33 @@ impl Blob {
 
     /// The result of get stream on the blob, in the realm, https://w3c.github.io/FileAPI/#blob-get-stream
     pub(crate) fn get_stream(&self, realm: Gc<Realm>) -> Ref<ReadableStream> {
-        web_blob_get_stream_of(realm, &self.raw_bytes())
+        let Some(range) = self.file_range() else {
+            return web_blob_get_stream_of(realm, &self.raw_bytes());
+        };
+        let vm = Vm::of_this_thread();
+        let stream = allocate(vm, |_| ReadableStream::new(realm));
+        with_call_context(vm, realm, |cx| {
+            ReadableStream::set_up_with_byte_reading_support(
+                stream,
+                cx,
+                PullAlgorithm::File(FileSource {
+                    stream,
+                    reader: Rc::new(FileRangeReader {
+                        range,
+                        position: Cell::new(0),
+                    }),
+                }),
+                CancelAlgorithm::ReturnsResolvedUndefined,
+                0.0,
+            );
+        });
+        stream
     }
 
     // https://w3c.github.io/FileAPI/#dom-blob-stream
     pub(crate) fn stream(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<ReadableStream>> {
         // The stream() method, when invoked, must return the result of calling get stream on this.
-        Ok(web_blob_get_stream_of(cx.realm(), &self.raw_bytes()))
+        Ok(self.get_stream(cx.realm()))
     }
 
     // https://w3c.github.io/FileAPI/#dom-blob-text
@@ -723,7 +952,7 @@ impl Blob {
         let (vm, realm) = (cx.vm(), cx.realm());
 
         // NB: Get a stream of the blob, and a reader for it.
-        let stream = web_blob_get_stream_of(realm, &self.raw_bytes());
+        let stream = self.get_stream(realm);
         let reader = match ReadableStream::get_a_reader(stream, vm) {
             Ok(reader) => reader,
             // NB: If getting the reader throws, return a promise rejected with the exception.
@@ -737,7 +966,7 @@ impl Blob {
         promise.react(vm, (), Some(handler), None).load(cx)
     }
 
-    pub(crate) fn serialize(&self, serialized: &mut SerializationWriter) {
+    pub(crate) fn serialize(&self, serialized: &mut SerializationWriter) -> WebIdlResult<()> {
         // FIXME: 1. Set serialized.[[SnapshotState]] to value’s snapshot state.
 
         // NON-STANDARD: FileAPI spec doesn't specify that type should be serialized, although
@@ -752,10 +981,11 @@ impl Blob {
             serialized.write_bool(shared_bytes.is_some());
             if let Some(shared_bytes) = shared_bytes {
                 serialized.write_shared_bytes(shared_bytes);
-                return;
+                return Ok(());
             }
         }
-        serialized.write_bytes(&self.raw_bytes());
+        serialized.write_bytes(&self.read_bytes()?);
+        Ok(())
     }
 
     pub(crate) fn deserialize(serialized: &mut SerializationReader) -> WebIdlResult<Self> {
@@ -781,6 +1011,7 @@ impl Blob {
     fn share_bytes(&self) -> Option<SharedBytes> {
         let mut byte_sequence = self.byte_sequence.borrow_mut();
         let owner = match &*byte_sequence {
+            ByteSequence::File(_) => return None,
             ByteSequence::Owned(_) => core::ptr::null(),
             ByteSequence::Foreign(bytes) => bytes.owner.as_ptr().cast_const(),
         };
@@ -801,8 +1032,7 @@ impl Serializable for Blob {
         serialized: &mut SerializationWriter,
         _for_storage: bool,
     ) -> WebIdlResult<()> {
-        self.serialize(serialized);
-        Ok(())
+        self.serialize(serialized)
     }
 
     fn deserialization_steps(_: &BrandedCallContext<'_>, serialized: &mut SerializationReader) -> WebIdlResult<Self> {

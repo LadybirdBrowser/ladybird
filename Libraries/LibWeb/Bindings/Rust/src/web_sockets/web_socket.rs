@@ -461,7 +461,8 @@ impl WebSocket {
             }
             // SAFETY: Sending the bytes neither runs script nor allocates a cell.
             BlobPart::BufferSource(buffer_source) => unsafe { buffer_source.with_bytes(|bytes| send(bytes, false)) },
-            BlobPart::Blob(blob) => send(&blob.raw_bytes(), false),
+            BlobPart::Blob(blob) if !is_open => blob.byte_length(),
+            BlobPart::Blob(blob) => send(&blob.read_bytes()?, false),
         };
         // TODO: If the data cannot be sent, e.g. because it would need to be buffered but the buffer is full, the user
         //       agent must flag the WebSocket as full and then close the WebSocket connection.

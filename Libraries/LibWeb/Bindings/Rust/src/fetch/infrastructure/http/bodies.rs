@@ -53,22 +53,31 @@ impl CppBody {
     }
 
     /// A body whose stream is `stream`, source is `source`, and length is `length`.
-    pub(crate) fn create(stream: Ref<ReadableStream>, source: Option<&BodySource<'_>>, length: Option<u64>) -> Self {
+    pub(crate) fn create(
+        stream: Ref<ReadableStream>,
+        source: Option<&BodySource<'_>>,
+        length: Option<u64>,
+    ) -> crate::bindings::WebIdlResult<Self> {
         let (blob_source, byte_sequence_source) = match source {
             None => (core::ptr::null_mut(), None),
             Some(BodySource::Blob(blob)) => ((*blob).clone().cell_into_abi(), None),
             Some(BodySource::ByteSequence(bytes)) => (core::ptr::null_mut(), Some(ak::Span::new(bytes))),
         };
-        // SAFETY: The stream and the blob are live, LibWeb copies the bytes, and it returns a live body.
-        unsafe {
-            Self::from_raw(web_fetch_body_create(
+        // SAFETY: The stream and the blob are live, LibWeb copies the bytes, and it returns a live body or null.
+        let body = unsafe {
+            web_fetch_body_create(
                 cell_into_abi(stream),
                 blob_source,
                 byte_sequence_source.as_ref(),
                 length.is_some(),
                 length.unwrap_or(0),
-            ))
+            )
+        };
+        if body.is_null() {
+            return Err(crate::file_api::blob::not_readable());
         }
+        // SAFETY: The call returned a live body.
+        Ok(unsafe { Self::from_raw(body) })
     }
 
     pub(crate) fn as_ptr(&self) -> *mut c_void {

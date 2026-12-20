@@ -29,7 +29,7 @@ public:
     [[nodiscard]] static GC::Ref<Blob> create(Core::AnonymousBuffer, Utf16String type);
 
     // https://w3c.github.io/FileAPI/#dfn-size
-    u64 size() const { return raw_bytes().size(); }
+    u64 size() const;
     // https://w3c.github.io/FileAPI/#dfn-type
     Utf16String type() const;
 

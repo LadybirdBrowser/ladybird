@@ -195,5 +195,5 @@ pub(crate) fn extract_json_body(vm: &Vm, realm: Gc<Realm>, data: Value) -> WebId
 
     // 2. Let body be the result of extracting bytes.
     // NB: Extracting a byte sequence cannot throw.
-    Ok(safely_extract_body(realm, &XMLHttpRequestBodyInit::Bytes(bytes)).body)
+    Ok(safely_extract_body(realm, &XMLHttpRequestBodyInit::Bytes(bytes))?.body)
 }

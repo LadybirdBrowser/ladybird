@@ -246,7 +246,7 @@ impl RTCDataChannel {
                 send(encoded_string.as_bytes(), true)
             }
             // Blob object: Let data be the raw data represented by the Blob object.
-            USVStringOrBlobOrBufferSource::Blob(blob) => send(&blob.raw_bytes(), false),
+            USVStringOrBlobOrBufferSource::Blob(blob) => send(&blob.read_bytes()?, false),
             // ArrayBuffer object: Let data be the data stored in the buffer described by the ArrayBuffer object.
             // ArrayBufferView object: Let data be the data stored in the section of the buffer described by the
             //                         ArrayBuffer object that the ArrayBufferView object references.

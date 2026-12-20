@@ -7,11 +7,14 @@
 #include <AK/ByteBuffer.h>
 #include <AK/StringView.h>
 #include <LibCore/AnonymousBuffer.h>
+#include <LibCore/File.h>
 #include <LibCore/ImmutableBytes.h>
+#include <LibCore/System.h>
 #include <LibGC/Root.h>
 #include <LibTest/TestCase.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/FileAPI/Blob.h>
+#include <LibWeb/FileAPI/File.h>
 
 static void ensure_vm()
 {
@@ -87,4 +90,20 @@ TEST_CASE(an_empty_blob_has_empty_immutable_bytes)
     auto bytes = MUST(blob->immutable_bytes());
     EXPECT(bytes.is_empty());
     EXPECT_EQ(blob->size(), 0u);
+}
+
+TEST_CASE(a_selected_file_normalizes_its_supplied_type)
+{
+    ensure_vm();
+    auto path = MUST(Core::System::current_executable_path());
+    auto check_type = [&](Utf16String type, Utf16String expected) {
+        auto handle = MUST(Core::File::open(path, Core::File::OpenMode::Read));
+        Web::HTML::SelectedFile selected { "file"_utf16, IPC::File::adopt_file(move(handle)) };
+        auto file = Web::FileAPI::File::create_from_selected_file(selected, move(type));
+        VERIFY(file);
+        EXPECT_EQ(file->type(), expected);
+    };
+    check_type("IMAGE/PNG"_utf16, "image/png"_utf16);
+    check_type("text/plain"_utf16, "text/plain"_utf16);
+    check_type("text/\tplain"_utf16, {});
 }

@@ -228,9 +228,12 @@ Streams::ReadableStream* web_fetch_body_stream(Body* body)
 Body* web_fetch_body_create(Streams::ReadableStream* stream, FileAPI::Blob* blob_source, ReadonlyBytes const* byte_sequence_source, bool has_length, u64 length)
 {
     Optional<Core::ImmutableBytes> source;
-    if (blob_source)
-        source = MUST(blob_source->immutable_bytes());
-    else if (byte_sequence_source)
+    if (blob_source) {
+        auto bytes = blob_source->immutable_bytes();
+        if (bytes.is_error())
+            return nullptr;
+        source = bytes.release_value();
+    } else if (byte_sequence_source)
         source = MUST(Core::ImmutableBytes::copy(*byte_sequence_source));
     return Body::create(*stream, { move(source), has_length ? Optional<u64> { length } : Optional<u64> {} }).ptr();
 }

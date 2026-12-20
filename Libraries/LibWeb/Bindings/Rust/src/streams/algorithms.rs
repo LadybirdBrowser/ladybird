@@ -77,6 +77,7 @@ impl StartAlgorithm {
 /// The pullAlgorithm of a readable stream's controller, https://streams.spec.whatwg.org/#readablestreamdefaultcontroller-pullalgorithm
 #[derive(Clone, Trace)]
 pub(crate) enum PullAlgorithm {
+    File(crate::file_api::blob::FileSource),
     /// An algorithm that returns a promise resolved with undefined.
     ReturnsResolvedUndefined,
     /// An algorithm that returns the result of invoking `pull` with argument list « controller » and callback this
@@ -144,6 +145,7 @@ impl PullAlgorithm {
                 // 3. Return a promise resolved with undefined.
                 resolved_with_undefined(cx)
             }
+            Self::File(source) => source.pull(cx),
             Self::ForwardResponseBody(forwarding) => ResponseBodyForwarding::pull_algorithm(*forwarding, cx),
         }
     }

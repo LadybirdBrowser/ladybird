@@ -8,6 +8,7 @@
 
 #include <LibWeb/Bindings/File.h>
 #include <LibWeb/FileAPI/Blob.h>
+#include <LibWebCommon/HTML/SelectedFile.h>
 
 namespace Web::FileAPI {
 
@@ -21,6 +22,8 @@ public:
     // https://w3c.github.io/FileAPI/#ref-for-dom-file-file, given the bytes as the one part of fileBits, and options
     // with the type and, if it has a value, the last modified date.
     static GC::Ref<File> create(ReadonlyBytes, Utf16String file_name, Utf16String type, Optional<i64> last_modified = {});
+
+    static GC::Ptr<File> create_from_selected_file(HTML::SelectedFile&, Optional<Utf16String> type = {});
 
     // https://w3c.github.io/FileAPI/#dfn-name
     Utf16String name() const;

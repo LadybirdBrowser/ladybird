@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 use ak::{Base64Alphabet, Utf16String, encode_base64};
 use encoding_rs::{Encoding, UTF_8};
 use libjs_rust::api::{
-    ArrayBuffer, ArrayBufferShared, EmbedderCell, EmbedderClass, EmbedderValue, Gc, Must as _, Object, PropertyKey,
-    Realm, Trace, TypedArrayBase, TypedArrayKind, Value, Visitor, Vm,
+    ArrayBuffer, ArrayBufferShared, EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, Must as _, Object,
+    PropertyKey, Realm, Trace, TypedArrayBase, TypedArrayKind, Value, Visitor, Vm,
 };
 use libtextcodec_rust::encoding_for_label;
 use liburl_rust::url::ExcludeFragment;
@@ -84,6 +84,7 @@ pub(crate) struct FileReader {
     pending_tasks: RefCell<Vec<TaskId>>,
     // The read operation being processed, which abort() terminates, and which a later read replaces.
     current_read: Cell<Option<ReadOperationRef>>,
+    error: GcRefCell<Option<AnyDOMException>>,
 
     // A FileReader has an associated state, that is "empty", "loading", or "done". It is initially "empty".
     // https://w3c.github.io/FileAPI/#filereader-state
@@ -229,6 +230,7 @@ impl FileReader {
             realm,
             pending_tasks: RefCell::new(Vec::new()),
             current_read: Cell::new(None),
+            error: GcRefCell::new(None),
             state: Cell::new(State::Empty),
             result: RefCell::new(None),
             result_array_buffers: WorldEntries::default(),
@@ -279,8 +281,7 @@ impl FileReader {
     pub(crate) fn error(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<AnyDOMException>> {
         // A FileReader has an associated error (null or a DOMException). It is initially null.
         // https://w3c.github.io/FileAPI/#filereader-error
-        // NB: Nothing sets the error yet, so it stays null.
-        Ok(None)
+        Ok(self.error.borrow().clone())
     }
 
     fn fire_event(&self, event_name: &str) {
@@ -336,7 +337,7 @@ impl FileReader {
         this.set_result(None);
 
         // 4. Set fr’s error to null.
-        // NB: The error is always null, see error().
+        *this.error.borrow_mut(vm) = None;
 
         // 5. Let stream be the result of calling get stream on blob.
         let stream = with_call_context(vm, realm, |cx| blob.stream(cx))?;
@@ -392,17 +393,22 @@ impl FileReader {
                 Ok(world::Value::UNDEFINED)
             }),
             // 6. Otherwise, if chunkPromise is rejected with an error error, queue a task to run the following steps and abort this algorithm:
-            Some(|cx, (this, state), _| {
+            Some(|cx, (this, state), error| {
                 with_temporary_execution_context_and_callbacks(this.realm, || {
                     if this.current_read.get() != Some(state) {
                         return;
                     }
 
-                    Self::queue_a_task(this, cx.vm(), this, |_, this| {
+                    Self::queue_a_task(this, cx.vm(), (this, state, error.raw()), |vm, (this, state, error)| {
+                        if this.current_read.get() != Some(state) {
+                            return;
+                        }
+                        this.current_read.set(None);
                         // 1. Set fr’s state to "done".
                         this.state.set(State::Done);
 
-                        // FIXME: 2. Set fr’s error to error.
+                        // 2. Set fr's error to error.
+                        *this.error.borrow_mut(vm) = AnyDOMException::of_value(error);
 
                         // 3. Fire a progress event called error at fr.
                         this.fire_event("error");
