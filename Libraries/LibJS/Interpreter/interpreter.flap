@@ -4486,10 +4486,35 @@ handler CreateAsyncFromSyncIterator(
 ) @cold = call_slow_path(create_async_from_sync_iterator);
 
 handler CreateDataPropertyOrThrow(
-    object: Operand,
-    property: Operand,
-    value: Operand
-) @cold = call_slow_path(create_data_property_or_throw);
+    object: in Operand,
+    property: in Operand,
+    value: in Operand
+) {
+    let slow = || @cold {
+        call_slow_path(create_data_property_or_throw);
+    };
+
+    # A species constructor can expose the array to a callback between writes. Check it on each append.
+    guard let Value<i32>(index) = load(property) else slow;
+    # Leave the first element to the runtime, which notifies the realm watchpoints for prototype objects.
+    guard index > 0 else slow;
+    guard let Value<Object>(array) = load(object) else slow;
+    guard let length = array_length_for_indexed_access(array) else slow;
+    guard array.flags has OBJECT_FLAG_IS_EXTENSIBLE else slow;
+    # The array must have writable length and must not be a proxy target (see array_flags).
+    guard array.class_bits == 0 else slow;
+    guard array.indexed_storage_kind == INDEXED_STORAGE_KIND_PACKED else slow;
+    let size = assume_u32(index);
+    guard length == size else slow;
+    let elements = array.indexed_elements;
+    guard elements != 0 else slow;
+    guard size < elements.capacity else slow;
+    let element = load(value);
+    guard element is not Value<Empty> else slow;
+    store_value_in_cell(alias(elements), size, element);
+    array.indexed_array_like_size = size + 1;
+    dispatch_next;
+}
 
 handler CreateRestParams(
     dst: out Operand,

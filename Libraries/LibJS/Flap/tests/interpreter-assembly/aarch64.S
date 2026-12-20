@@ -6574,6 +6574,76 @@ asm_handler_IsCallable:
 asm_handler_IsCallable_hot_end:
 
 .p2align 4
+asm_handler_CreateDataPropertyOrThrow:
+    ldrb w0, [x21, #2]
+    ldr x0, [x27, x0, lsl #3]
+    lsr x9, x0, #48
+    cmp x9, x22
+    b.ne .Lasm_CreateDataPropertyOrThrow.ssa_block_1
+    sxtw x0, w0
+    cmp w0, #0
+    b.le .Lasm_CreateDataPropertyOrThrow.ssa_block_1
+    ldrb w1, [x21, #1]
+    ldr x1, [x27, x1, lsl #3]
+    lsr x9, x1, #48
+    mov w10, #65529
+    cmp x9, x10
+    b.ne .Lasm_CreateDataPropertyOrThrow.ssa_block_1
+    and x1, x1, #0x7ffffffff
+    add x1, x1, x24
+    ldrh w2, [x1, #12]
+    tbnz x2, #2, 1f
+    b .Lasm_CreateDataPropertyOrThrow.ssa_block_1
+1:
+    tbz x2, #4, 1f
+    b .Lasm_CreateDataPropertyOrThrow.ssa_block_1
+1:
+    ldr w3, [x1, #16]
+    tbnz x2, #0, 1f
+    b .Lasm_CreateDataPropertyOrThrow.ssa_block_1
+1:
+    ldrb w9, [x1, #15]
+    cbnz w9, .Lasm_CreateDataPropertyOrThrow.ssa_block_1
+    ldrb w9, [x1, #14]
+    cmp x9, #1
+    b.ne .Lasm_CreateDataPropertyOrThrow.ssa_block_1
+    cmp w3, w0
+    b.ne .Lasm_CreateDataPropertyOrThrow.ssa_block_1
+    ldr x2, [x1, #32]
+    cbz x2, .Lasm_CreateDataPropertyOrThrow.ssa_block_1
+    ldur w3, [x2, #-4]
+    cmp x0, x3
+    b.hs .Lasm_CreateDataPropertyOrThrow.ssa_block_1
+    ldrb w3, [x21, #3]
+    ldr x3, [x27, x3, lsl #3]
+    movz x9, #0x7ffb, lsl #48
+    cmp x3, x9
+    b.eq .Lasm_CreateDataPropertyOrThrow.ssa_block_1
+    str x3, [x2, x0, lsl #3]
+    and x3, x3, #0xfff8000000000000
+    movz x4, #0xfff8, lsl #48
+    cmp x3, x4
+    b.ne .Lasm_CreateDataPropertyOrThrow.ssa_block_7
+    mov x3, x20
+    ldr x3, [x3, #80]
+    cbz x3, .Lasm_CreateDataPropertyOrThrow.assert_failure_0
+    lsl x4, x0, #3
+    adds x2, x2, x4
+    and x2, x2, #0x7ffffffff
+    lsr x2, x2, #9
+    adds x3, x3, x2
+    mov w9, #1
+    strb w9, [x3]
+.Lasm_CreateDataPropertyOrThrow.ssa_block_7:
+    add x0, x0, #1
+    str w0, [x1, #16]
+    ldrb w9, [x21, #4]
+    add x21, x21, #4
+    ldr x10, [x19, x9, lsl #3]
+    br x10
+asm_handler_CreateDataPropertyOrThrow_hot_end:
+
+.p2align 4
 asm_handler_LeavePrivateEnvironment:
     ldr x0, [x28, #48]
     cbz x0, .Lasm_LeavePrivateEnvironment.assert_predicate_failure_3
@@ -16534,43 +16604,50 @@ asm_handler_CreateAsyncFromSyncIterator_hot_end:
 asm_handler_CreateAsyncFromSyncIterator_cold:
 asm_handler_CreateAsyncFromSyncIterator_cold_end:
 
-.p2align 4
-asm_handler_CreateDataPropertyOrThrow:
+asm_handler_CreateDataPropertyOrThrow_cold:
+// Cold paths for CreateDataPropertyOrThrow
+.Lasm_CreateDataPropertyOrThrow.ssa_block_1:
     mov x0, x20
     sub w1, w21, w26
     str w1, [x28, #64]
     ldrb w9, [x21, #1]
     ldr x10, [x27, x9, lsl #3]
-.Lasm_CreateDataPropertyOrThrow.scalar_value_ready_0:
+.Lasm_CreateDataPropertyOrThrow.scalar_value_ready_1:
     mov x3, x10
     ldrb w9, [x21, #2]
     ldr x10, [x27, x9, lsl #3]
-.Lasm_CreateDataPropertyOrThrow.scalar_value_ready_1:
+.Lasm_CreateDataPropertyOrThrow.scalar_value_ready_2:
     mov x4, x10
     ldrb w9, [x21, #3]
     ldr x10, [x27, x9, lsl #3]
-.Lasm_CreateDataPropertyOrThrow.scalar_value_ready_2:
+.Lasm_CreateDataPropertyOrThrow.scalar_value_ready_3:
     mov x5, x10
     mov x0, x20
     sub w1, w21, w26
     mov x2, x21
     bl CSYM(asm_slow_path_create_data_property_or_throw)
-    tbnz x0, #63, .Lasm_CreateDataPropertyOrThrow.scalar_result_done_3
-    tbz x0, #32, .Lasm_CreateDataPropertyOrThrow.scalar_result_done_3
+    tbz x0, #63, 1f
+    b .Lasm_CreateDataPropertyOrThrow.scalar_result_done_4
+1:
+    tbnz x0, #32, 1f
+    b .Lasm_CreateDataPropertyOrThrow.scalar_result_done_4
+1:
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
     br x10
-.Lasm_CreateDataPropertyOrThrow.scalar_result_done_3:
+.Lasm_CreateDataPropertyOrThrow.scalar_result_done_4:
     tbz x0, #63, 1f
     b .Lexit
 1:
-    tbz x0, #32, .Lasm_CreateDataPropertyOrThrow.slow_path_transfer_4
+    tbnz x0, #32, 1f
+    b .Lasm_CreateDataPropertyOrThrow.slow_path_transfer_5
+1:
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
     br x10
-.Lasm_CreateDataPropertyOrThrow.slow_path_transfer_4:
+.Lasm_CreateDataPropertyOrThrow.slow_path_transfer_5:
     ldr x28, [x20]
     ldr x9, [x28, #88]
     ldr x26, [x9, #40]
@@ -16579,10 +16656,7 @@ asm_handler_CreateDataPropertyOrThrow:
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
     br x10
-asm_handler_CreateDataPropertyOrThrow_hot_end:
-asm_handler_CreateDataPropertyOrThrow_cold:
 asm_handler_CreateDataPropertyOrThrow_cold_end:
-
 .p2align 4
 asm_handler_CreateRestParams:
     mov x0, x20
@@ -20176,6 +20250,8 @@ asm_assertion_failure_traps:
 .Lasm_InitObjectLiteralProperty.assert_failure_2:
     brk #0
 .Lasm_InitObjectLiteralProperty.assert_failure_3:
+    brk #0
+.Lasm_CreateDataPropertyOrThrow.assert_failure_0:
     brk #0
 .Lasm_LeavePrivateEnvironment.assert_predicate_failure_3:
     brk #0
