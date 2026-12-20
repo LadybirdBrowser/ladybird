@@ -21,16 +21,15 @@ use libjs_rust::api::{Gc, Realm, Utf16View, Vm};
 
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::interface::{Inherits, Ref, allocate};
+use crate::bindings::interface::{Inherits, InterfaceCell, Ref, allocate};
 use crate::bindings::lent_string::{LentUtf16FlyString, LentUtf16String};
 use crate::compositor_connection::CompositorConnection;
 use crate::entries_api::file_system_entry::AnyFileSystemEntry;
 use crate::entries_api::file_system_file_entry::FileSystemFileEntry;
-use crate::file_api::blob::{BlobPropertyBag, EndingType};
-use crate::file_api::file::{File, FilePropertyBag};
+use crate::file_api::blob::Blob;
+use crate::file_api::file::File;
 
 unsafe extern "C" {
-    fn web_drag_data_store_delete_byte_buffer(owner: NonNull<NativeByteBuffer>);
     fn web_drag_data_store_encode_file_data(bytes: Span<'_, u8>, result: &mut Base64Result);
     /// The image that a script sets the element as. Answers false if the element has no rendering.
     fn web_drag_data_store_generate_drag_image(element: NonNull<c_void>, image: &mut NativeDragImage) -> bool;
@@ -50,34 +49,8 @@ unsafe extern "C" {
 }
 
 #[repr(C)]
-struct NativeByteBuffer {
-    _opaque: [u8; 0],
-}
-
-#[repr(C)]
 pub(super) struct Base64Result {
     _opaque: [u8; 0],
-}
-
-#[repr(C)]
-pub(super) struct NativeFileBytes {
-    owner: NonNull<NativeByteBuffer>,
-    data: *const u8,
-    length: usize,
-}
-
-impl NativeFileBytes {
-    pub(super) fn as_slice(&self) -> &[u8] {
-        // SAFETY: The native owner keeps the bytes alive and unchanged until it is deleted.
-        unsafe { ak::slice_from_raw_parts(self.data, self.length) }
-    }
-}
-
-impl Drop for NativeFileBytes {
-    fn drop(&mut self) {
-        // SAFETY: C++ transfers ownership of the buffer to this value.
-        unsafe { web_drag_data_store_delete_byte_buffer(self.owner) };
-    }
 }
 
 /// An image that the compositor keeps, as HTML/DragDataStore.cpp hands it over, with a reference to the connection it is
@@ -184,20 +157,6 @@ impl DragImage {
     }
 }
 
-pub(super) enum FileBytes {
-    Rust(Vec<u8>),
-    Native(NativeFileBytes),
-}
-
-impl FileBytes {
-    fn as_slice(&self) -> &[u8] {
-        match self {
-            Self::Rust(data) => data,
-            Self::Native(data) => data.as_slice(),
-        }
-    }
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub(super) enum Mode {
@@ -211,7 +170,7 @@ pub(super) enum Mode {
 enum DragDataStoreItemData {
     Text(Utf16String),
     File {
-        data: FileBytes,
+        data: Blob,
         name: Utf16String,
         last_modified: i64,
     },
@@ -328,32 +287,16 @@ impl DragDataStore {
         });
     }
 
-    pub(super) fn add_file_data(
-        &self,
-        type_string: Utf16FlyString,
-        data: FileBytes,
-        name: Utf16String,
-        last_modified: Option<i64>,
-    ) {
-        self.item_list.borrow_mut().push(DragDataStoreItem {
-            type_string,
-            data: DragDataStoreItemData::File {
-                data,
-                name,
-                last_modified: last_modified.unwrap_or_else(File::default_last_modified),
-            },
-        });
-    }
-
     pub(super) fn add_file(&self, file: Ref<File>) {
         let blob = file.parent();
-        let type_string = Utf16FlyString::from_utf16_string(&blob.type_string().to_ascii_lowercase());
-        self.add_file_data(
-            type_string,
-            FileBytes::Rust(blob.raw_bytes().to_vec()),
-            file.name_string().clone(),
-            Some(file.last_modified_value()),
-        );
+        self.item_list.borrow_mut().push(DragDataStoreItem {
+            type_string: Utf16FlyString::from_utf16_string(&blob.type_string().to_ascii_lowercase()),
+            data: DragDataStoreItemData::File {
+                data: blob.slice_blob(None, None, Some(blob.type_string())),
+                name: file.name_string().clone(),
+                last_modified: file.last_modified_value(),
+            },
+        });
     }
 
     pub(super) fn remove_item(&self, index: usize) {
@@ -372,14 +315,11 @@ impl DragDataStore {
             else {
                 unreachable!("the item is a file");
             };
-            let options = FilePropertyBag {
-                parent: BlobPropertyBag {
-                    endings: EndingType::Transparent,
-                    r#type: Utf16String::from(&item.type_string),
-                },
-                last_modified: Some(*last_modified),
-            };
-            File::create(data.as_slice().to_vec(), name.clone(), &options)
+            File::from_blob(
+                data.slice_blob(None, None, Some(data.type_string())),
+                name.clone(),
+                *last_modified,
+            )
         };
         allocate(vm, |_| file)
     }
@@ -463,14 +403,17 @@ pub(super) extern "C" fn web_rust_drag_data_store_file_data_as_base64(
     store: &DragDataStore,
     index: usize,
     result: &mut Base64Result,
-) {
+) -> bool {
     let items = store.item_list.borrow();
-    let bytes = match &items[index].data {
-        DragDataStoreItemData::Text(_) => &[],
-        DragDataStoreItemData::File { data, .. } => data.as_slice(),
+    let DragDataStoreItemData::File { data, .. } = &items[index].data else {
+        return false;
+    };
+    let Ok(bytes) = data.read_bytes() else {
+        return false;
     };
     // SAFETY: The encoder reads the bytes during this call and writes the result to the C++ caller.
-    unsafe { web_drag_data_store_encode_file_data(Span::new(bytes), result) };
+    unsafe { web_drag_data_store_encode_file_data(Span::new(&bytes), result) };
+    true
 }
 
 #[unsafe(no_mangle)]
@@ -483,16 +426,6 @@ pub(super) extern "C" fn web_rust_drag_data_store_add_text(
 }
 
 #[unsafe(no_mangle)]
-pub(super) extern "C" fn web_rust_drag_data_store_add_file(
-    store: &DragDataStore,
-    type_string: LentUtf16FlyString<'_>,
-    data: NativeFileBytes,
-    name: LentUtf16String<'_>,
-) {
-    store.add_file_data(
-        type_string.to_utf16_fly_string(),
-        FileBytes::Native(data),
-        name.to_utf16_string(),
-        None,
-    );
+pub(super) extern "C" fn web_rust_drag_data_store_add_file(store: &DragDataStore, file: &InterfaceCell) {
+    store.add_file(file.object::<File>());
 }

@@ -37,7 +37,7 @@ public:
     ~DragDataStore();
 
     void add_text(Utf16FlyString const& type_string, Utf16String const& data);
-    void add_file(Utf16FlyString const& type_string, ByteBuffer data, Utf16String const& name);
+    void add_file(FileAPI::File&);
 
     Item item_at(size_t index) const;
     ErrorOr<String> file_data_as_base64(size_t index) const;

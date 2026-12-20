@@ -1125,7 +1125,7 @@ static void run_test(TestWebView& view, TestRunContext& context, size_t test_ind
 
 static void set_ui_callbacks_for_tests(TestWebView& view, TestRunContext& context, TestRunCapture& test_run_capture)
 {
-    view.on_request_file_picker = [&](auto const& accepted_file_types, auto allow_multiple_files) {
+    view.on_request_file_picker = [&, picked_file = OwnPtr<Core::File> {}](auto const& accepted_file_types, auto allow_multiple_files) mutable {
         // Create some dummy files for tests.
         Vector<Web::HTML::SelectedFile> selected_files;
 
@@ -1133,6 +1133,9 @@ static void set_ui_callbacks_for_tests(TestWebView& view, TestRunContext& contex
         bool add_cpp_files = false;
         bool add_svg_files = false;
         [[maybe_unused]] bool add_bin_files = false;
+        [[maybe_unused]] bool add_empty_file = false;
+        [[maybe_unused]] bool add_range_file = false;
+        [[maybe_unused]] bool drop_file = false;
 
         for (auto const& filter : accepted_file_types.filters) {
             filter.visit(
@@ -1148,6 +1151,22 @@ static void set_ui_callbacks_for_tests(TestWebView& view, TestRunContext& contex
                         add_cpp_files = true;
                     if (extension.value == "bin"sv)
                         add_bin_files = true;
+#if !defined(AK_OS_WINDOWS)
+                    if (extension.value == "empty"sv)
+                        add_empty_file = true;
+                    if (extension.value == "range"sv)
+                        add_range_file = true;
+                    if (extension.value == "drop"sv)
+                        drop_file = true;
+                    if (extension.value == "rewrite"sv && picked_file) {
+                        MUST(picked_file->write_until_depleted("changed"sv.bytes()));
+                        picked_file.clear();
+                    }
+                    if (extension.value == "truncate"sv && picked_file) {
+                        MUST(picked_file->truncate(0));
+                        picked_file.clear();
+                    }
+#endif
                 });
         }
 
@@ -1174,20 +1193,39 @@ static void set_ui_callbacks_for_tests(TestWebView& view, TestRunContext& contex
 
 #if !defined(AK_OS_WINDOWS)
         // A file on disk, for its modification time, and a new one for each pick, since views run in parallel.
-        if (add_bin_files) {
+        if (add_bin_files || add_range_file || add_empty_file) {
             static size_t pick_count = 0;
             auto directory = LexicalPath::join(Core::StandardPaths::tempfile_directory(), ByteString::formatted("ladybird-test-web-{}-{}", Core::System::getpid(), ++pick_count));
             MUST(Core::System::mkdir(directory.string(), 0700));
             auto path = LexicalPath::join(directory.string(), "old.bin"sv);
             auto file = MUST(Core::File::open(path.string(), Core::File::OpenMode::Write | Core::File::OpenMode::MustBeNew));
-            MUST(file->write_until_depleted("\x81\x00\x44\xfe"sv.bytes()));
-            file->close();
+            if (!add_empty_file)
+                MUST(file->write_until_depleted("\x81\x00\x44\xfe"sv.bytes()));
+            if (add_range_file) {
+                MUST(file->truncate(2 * MiB));
+                picked_file = move(file);
+            } else {
+                file->close();
+            }
 
             struct timespec times[2] = { { 1443210987, 123'000'000 }, { 1443210987, 123'000'000 } };
             MUST(Core::System::utimensat(AT_FDCWD, path.string(), times, 0));
             selected_files.append(MUST(WebView::create_selected_file(path.string())));
             MUST(Core::System::unlink(path.string()));
             MUST(Core::System::rmdir(path.dirname()));
+            if (drop_file) {
+                using Type = Web::DragEvent::Type;
+                for (auto type : { Type::DragStart, Type::DragMove, Type::Drop }) {
+                    Web::DragEvent drag {};
+                    drag.type = type;
+                    drag.position = { 100, 100 };
+                    drag.screen_position = drag.position;
+                    drag.button = Web::UIEvents::MouseButton::Primary;
+                    if (type == Type::DragStart)
+                        drag.files = selected_files;
+                    view.enqueue_input_event(move(drag));
+                }
+            }
         }
 #endif
 

@@ -68,18 +68,6 @@ SelectedFile& SelectedFile::operator=(SelectedFile const& other)
     return *this;
 }
 
-ErrorOr<ByteBuffer> SelectedFile::take_contents()
-{
-    return m_file_or_contents.visit(
-        [&](ByteBuffer& contents) -> ErrorOr<ByteBuffer> {
-            return move(contents);
-        },
-        [&](IPC::File& contents) -> ErrorOr<ByteBuffer> {
-            auto file = TRY(Core::File::adopt_handle(contents.take_handle(), Core::File::OpenMode::Read));
-            return file->read_until_eof();
-        });
-}
-
 }
 
 template<>

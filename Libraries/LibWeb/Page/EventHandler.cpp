@@ -32,6 +32,8 @@
 #include <LibWeb/DOM/StaticRange.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Editing/EditingHistory.h>
+#include <LibWeb/FileAPI/File.h>
+#include <LibWeb/FileAPI/FileList.h>
 #include <LibWeb/Gamepad/NavigatorGamepad.h>
 #include <LibWeb/HTML/DragDataStore.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
@@ -96,13 +98,6 @@ struct DragAndDropInput {
     u64 input_event_id;
 };
 
-struct DraggedFile {
-    ByteBuffer* contents_owner;
-    u8 const* contents;
-    size_t contents_length;
-    FlatPtr name;
-};
-
 enum class DragAndDropResult : u8 {
     Handled,
     Cancelled,
@@ -113,7 +108,7 @@ enum class DragAndDropResult : u8 {
 extern "C" {
 
 // Defined in Bindings/Rust/src/html/drag_and_drop.rs.
-GC::ForeignCell* web_html_start_drag_and_drop(DOM::Document&, DOM::Node* drag_target, double drag_origin_x, double drag_origin_y, DraggedFile* files, size_t file_count);
+GC::ForeignCell* web_html_start_drag_and_drop(DOM::Document&, DOM::Node* drag_target, double drag_origin_x, double drag_origin_y, FileAPI::FileList&);
 DragAndDropResult web_html_continue_drag_and_drop(GC::ForeignCell&, DOM::Document&, DOM::Node&, DragAndDropInput const&);
 DragAndDropResult web_html_end_drag_and_drop(GC::ForeignCell&, DOM::Document&, bool dropped, DragAndDropInput const&);
 void web_html_abandon_drag_and_drop(GC::ForeignCell&);
@@ -2060,18 +2055,12 @@ EventResult EventHandler::handle_drag_and_drop_event(DragEvent::Type type, CSSPi
         if (operation)
             return EventResult::Dropped;
         auto drag_origin = m_mousedown_visual_viewport_position.has_value() ? document.visual_viewport()->map_to_layout_viewport(*m_mousedown_visual_viewport_position) : viewport_position;
-        // NB: The contents of the files pass to the drag data store, and the names are lent for the call.
-        Vector<DraggedFile> dragged_files;
-        for (auto& file : files) {
-            auto contents = file.take_contents();
-            if (contents.is_error()) {
-                warnln("Unable to read dragged file {}: {}", file.name(), contents.error());
-                continue;
-            }
-            auto* owner = new ByteBuffer(contents.release_value());
-            dragged_files.append({ owner, owner->data(), owner->size(), file.name().raw_identity() });
+        auto dragged_files = FileAPI::FileList::create();
+        for (auto& selected : files) {
+            if (auto file = FileAPI::File::create_from_selected_file(selected))
+                dragged_files->add_file(*file);
         }
-        GC::Ptr<GC::ForeignCell> started_operation = web_html_start_drag_and_drop(document, m_mousedown_target.ptr().ptr(), drag_origin.x().to_double(), drag_origin.y().to_double(), dragged_files.data(), dragged_files.size());
+        GC::Ptr<GC::ForeignCell> started_operation = web_html_start_drag_and_drop(document, m_mousedown_target.ptr().ptr(), drag_origin.x().to_double(), drag_origin.y().to_double(), *dragged_files);
         if (!started_operation)
             return EventResult::Cancelled;
         // NB: The operation is the event handler's while the dragstart event is dispatched, so that the input that
@@ -2322,16 +2311,12 @@ EventResult EventHandler::perform_paste_action(Vector<Clipboard::SystemClipboard
                         // AD-HOC: The spec doesn't say what to do here, but other engines add a file named
                         //         image.png for any PNG inserted via navigator.clipboard. Note that only PNG
                         //         images are supported via that API.
-                        data_store->add_file(essence, text.to_byte_buffer(), "image.png"_utf16);
+                        data_store->add_file(FileAPI::File::create(text.bytes(), "image.png"_utf16, essence.to_utf16_string()));
                     }
                 },
                 [&](HTML::SelectedFile& file) {
-                    auto contents = file.take_contents();
-                    if (contents.is_error()) {
-                        warnln("Unable to read clipboard file {}: {}", file.name(), contents.error());
-                        return;
-                    }
-                    data_store->add_file(essence, contents.release_value(), file.name());
+                    if (auto clipboard_file = FileAPI::File::create_from_selected_file(file, essence.to_utf16_string()))
+                        data_store->add_file(*clipboard_file);
                 });
         }
     }

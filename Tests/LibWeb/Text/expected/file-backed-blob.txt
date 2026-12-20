@@ -1,0 +1,26 @@
+2097152,2,text/plain,68,254
+68,254
+D
+129,0
+,0
+97,68,254,98
+D
+D
+true,129,0,68,254
+2097152
+BYOB after 2097152 bytes of File: done=true, Uint8Array(0)
+D
+2,2
+3,2097154
+NotReadableError
+NotReadableError
+NotReadableError
+NotReadableError
+NotReadableError
+NotReadableError
+NotReadableError
+NotReadableError
+NotReadableError
+BYOB after 0 bytes of File: done=true, Uint8Array(0)
+BYOB after 0 bytes of Blob: done=true, Uint8Array(0)
+BYOB after 2 bytes of Blob: done=true, Uint8Array(0)

@@ -24,14 +24,15 @@ use libweb_rust::dom::event::EventKind;
 use libweb_rust::dom::node_class::NodeClassId;
 use libweb_rust::html::drag_and_drop as dom_steps;
 
-use super::drag_data_store::{DragDataStore, DragImage, FileBytes, NativeFileBytes};
+use super::drag_data_store::{DragDataStore, DragImage};
 use super::drag_event::DragEvent;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::event_target::{current_high_resolution_time_of_node_document, web_bindings_dispatch_event};
+use crate::bindings::interface::InterfaceCell;
 use crate::bindings::interface::{Ref, cell_into_abi};
-use crate::bindings::lent_string::LentUtf16String;
 use crate::dom::event::EventInterface;
+use crate::file_api::file_list::FileList;
 use crate::ui_events::mouse_event::{
     MODIFIER_ALT, MODIFIER_CTRL, MODIFIER_META, MODIFIER_SHIFT, MouseEvent, MouseEventData,
 };
@@ -90,14 +91,6 @@ impl DragAndDropInput {
             modifiers,
         )
     }
-}
-
-/// A file that the user drags into the page from outside it: its contents, whose ownership passes to the operation, and
-/// its name, which the event handler lends for the call.
-#[repr(C)]
-pub(crate) struct DraggedFile<'a> {
-    contents: NativeFileBytes,
-    name: LentUtf16String<'a>,
 }
 
 /// What an iteration of the drag-and-drop operation answers to the event handler, as Page/EventHandler.cpp's
@@ -610,23 +603,18 @@ impl DragAndDropOperation {
 ///
 /// # Safety
 ///
-/// `drag_target` must be null or a live node, and `files` must point to `file_count` files, whose contents pass to the
-/// call.
+/// `drag_target` must be null or a live node.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_html_start_drag_and_drop(
     document: &LentCppCell<cpp_class::Document>,
     drag_target: *mut c_void,
     drag_origin_x: f64,
     drag_origin_y: f64,
-    files: *mut DraggedFile<'_>,
-    file_count: usize,
+    files: &InterfaceCell,
 ) -> *mut c_void {
     let vm = document.vm();
     let cx = on_main_thread(vm);
-    // SAFETY: The caller passes `file_count` files, whose contents pass to the call.
-    let files: Vec<DraggedFile<'_>> = (0..file_count)
-        .map(|index| unsafe { core::ptr::read(files.add(index)) })
-        .collect();
+    let files = files.object::<FileList>();
 
     // 1. Determine what is being dragged, as follows:
     //    FIXME: If the drag operation was invoked on a selection, then it is the selection that is being dragged.
@@ -686,16 +674,10 @@ pub unsafe extern "C" fn web_html_start_drag_and_drop(
     //        The file's contents and name.
     // AD-HOC: A dropped file's type is the one its name stands for, as for a file picked in a file input, and empty
     //         rather than application/octet-stream when the name doesn't say, since sites check it against the name.
-    for file in files {
-        let mime_type = crate::file_system::entry::type_of_file_name(&String::from_utf16_lossy(
-            &file.name.to_utf16_string().to_utf16(),
-        ));
-        drag_data_store.add_file_data(
-            Utf16FlyString::from_utf8(&mime_type),
-            FileBytes::Native(file.contents),
-            file.name.to_utf16_string(),
-            None,
-        );
+    for index in 0..files.file_count() {
+        if let Some(file) = files.file(index) {
+            drag_data_store.add_file(file);
+        }
     }
 
     // FIXME: 6. If the list of dragged nodes is not empty, then extract the microdata from those nodes into a JSON form,

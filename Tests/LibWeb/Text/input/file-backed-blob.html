@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<input type="file" id="picker" accept=".range,.drop">
+<div id="target" style="height: 200px"></div>
+<script src="./include.js"></script>
+<script>
+    function pick(event) {
+        return new Promise(resolve => {
+            picker.addEventListener(event, resolve, { once: true });
+            internals.dispatchUserActivatedEvent(picker, new Event("mousedown"));
+            picker.showPicker();
+        });
+    }
+
+    function read(blob) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = () => reject(reader.error);
+            reader.readAsArrayBuffer(blob);
+        });
+    }
+
+    async function checkByobEnd(blob) {
+        const reader = blob.stream().getReader({ mode: "byob" });
+        let count = 0;
+        while (count < blob.size) {
+            const { value, done } = await reader.read(new Uint8Array(65536));
+            if (done || !value.byteLength)
+                throw new Error("Unexpected end of stream");
+            count += value.byteLength;
+        }
+        const { value, done } = await reader.read(new Uint8Array(1));
+        const view = `${value.constructor.name}(${value.byteLength})`;
+        println(`BYOB after ${count} bytes of ${blob.constructor.name}: done=${done}, ${view}`);
+    }
+
+    promiseTest(async () => {
+        target.ondragenter = target.ondragover = event => event.preventDefault();
+        const drop = new Promise(resolve => {
+            target.ondrop = event => {
+                event.preventDefault();
+                resolve([event.dataTransfer.files[0], event.dataTransfer.items[0].webkitGetAsEntry()]);
+            };
+        });
+        await pick("change");
+        const [dropped, entry] = await drop;
+        const file = picker.files[0];
+        const slice = file.slice(1, 5).slice(-3, -1, "TEXT/PLAIN");
+        println([file.size, slice.size, slice.type, await slice.bytes()]);
+        println(new Uint8Array(await read(slice)));
+        println(await file.slice(2, 3).text());
+        println(new Uint8Array(await file.slice(-9999999, 2).arrayBuffer()));
+        println([await file.slice(8, 3).text(), (await file.slice(file.size + 1).bytes()).length]);
+        println(new Uint8Array(await new Blob(["a", slice, "b"]).arrayBuffer()));
+        println(await new Blob([file]).slice(2, 3).text());
+
+        println(await new Response(file.slice(2, 3)).text());
+        const reader = file.stream().getReader();
+        const first = await reader.read();
+        println([first.value.length < file.size, first.value.slice(0, 4)]);
+        let count = first.value.length;
+        while (true) {
+            const { value, done } = await reader.read();
+            if (done)
+                break;
+            count += value.length;
+        }
+        println(count);
+        await checkByobEnd(file);
+
+        const transfer = new DataTransfer();
+        transfer.items.add(file);
+        const stored = transfer.files[0];
+        println(await dropped.slice(2, 3).text());
+
+        const fromEntry = await new Promise((resolve, reject) => entry.file(resolve, reject));
+        const partial = file.stream().getReader();
+        await partial.read();
+        picker.accept = ".truncate";
+        await pick("cancel");
+        const socket = new WebSocket(`ws://localhost:${internals.getEchoServerPort()}/`);
+        const closed = new Promise(resolve => socket.onclose = resolve);
+        socket.close();
+        socket.send(slice);
+        println([socket.readyState, socket.bufferedAmount]);
+        await closed;
+        socket.send(file);
+        println([socket.readyState, socket.bufferedAmount]);
+
+        for (const attempt of [
+            () => slice.arrayBuffer(),
+            () => slice.text(),
+            () => file.bytes(),
+            () => read(file),
+            () => file.stream().getReader().read(),
+            () => partial.read(),
+            () => stored.text(),
+            () => dropped.text(),
+            () => fromEntry.text(),
+        ]) {
+            try {
+                await attempt();
+                println("unexpected success");
+            } catch (error) {
+                println(error.name);
+            }
+        }
+
+        picker.accept = ".empty";
+        await pick("change");
+        await checkByobEnd(picker.files[0]);
+        await checkByobEnd(new Blob());
+        await checkByobEnd(new Blob(["ab"]));
+    });
+</script>

@@ -354,23 +354,12 @@ void HTMLInputElement::did_select_files(Span<SelectedFile> selected_files, Multi
     auto files = FileAPI::FileList::create();
 
     for (auto& selected_file : selected_files) {
-        auto contents = selected_file.take_contents();
-        if (contents.is_error()) {
-            warnln("Unable to read selected file {}: {}", selected_file.name(), contents.error());
+        auto file = FileAPI::File::create_from_selected_file(selected_file);
+        if (!file) {
+            warnln("Unable to open selected file {}", selected_file.name());
             return;
         }
-
-        // FIXME: The FileAPI should use ByteString for file names.
-        auto file_name = selected_file.name();
-
-        // INTEROP: Other engines take the type of a selected file from its name, and leave it empty when the name does
-        //          not say. Sniffing the contents would type an SVG image as text/plain.
-        auto mime_type = Core::guess_mime_type_based_on_filename(file_name.to_utf8());
-        if (mime_type == "application/octet-stream"sv || mime_type.starts_with("extra/"sv))
-            mime_type = {};
-
-        auto file = FileAPI::File::create(contents.value(), file_name, Utf16String::from_ascii_without_validation(mime_type.bytes()), selected_file.last_modified());
-        files->add_file(file);
+        files->add_file(*file);
     }
 
     // https://html.spec.whatwg.org/multipage/input.html#update-the-file-selection

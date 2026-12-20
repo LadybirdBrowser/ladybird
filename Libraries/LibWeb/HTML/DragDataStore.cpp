@@ -10,6 +10,7 @@
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
+#include <LibWeb/FileAPI/File.h>
 #include <LibWeb/HTML/CanvasRenderingContext2D.h>
 #include <LibWeb/HTML/DragDataStore.h>
 #include <LibWeb/HTML/HTMLCanvasElement.h>
@@ -38,12 +39,6 @@ struct NativeDragImage {
     double hot_spot_y { 0 };
 };
 
-struct NativeFileBytes {
-    ByteBuffer* owner;
-    u8 const* data;
-    size_t length;
-};
-
 extern "C" {
 
 // Defined in Bindings/Rust/src/html/drag_data_store.rs.
@@ -52,11 +47,10 @@ void web_rust_drag_data_store_unref(RustDragDataStore*);
 void web_rust_drag_data_store_set_mode(RustDragDataStore const*, DragDataStore::Mode);
 size_t web_rust_drag_data_store_size(RustDragDataStore const*);
 DragDataStoreItemView web_rust_drag_data_store_item(RustDragDataStore const*, size_t index);
-void web_rust_drag_data_store_file_data_as_base64(RustDragDataStore const*, size_t index, ErrorOr<String>*);
+bool web_rust_drag_data_store_file_data_as_base64(RustDragDataStore const*, size_t index, ErrorOr<String>*);
 void web_rust_drag_data_store_add_text(RustDragDataStore const*, FlatPtr type_string, FlatPtr data);
-void web_rust_drag_data_store_add_file(RustDragDataStore const*, FlatPtr type_string, NativeFileBytes data, FlatPtr name);
+void web_rust_drag_data_store_add_file(RustDragDataStore const*, FileAPI::File&);
 
-void web_drag_data_store_delete_byte_buffer(ByteBuffer*);
 void web_drag_data_store_encode_file_data(ReadonlyBytes, ErrorOr<String>*);
 bool web_drag_data_store_generate_drag_image(DOM::Element&, NativeDragImage*);
 bool web_drag_data_store_generate_default_feedback(DOM::Element&, double drag_origin_x, double drag_origin_y, NativeDragImage*);
@@ -97,11 +91,9 @@ void DragDataStore::add_text(Utf16FlyString const& type_string, Utf16String cons
     web_rust_drag_data_store_add_text(m_store, type_string.raw_identity(), data.raw_identity());
 }
 
-void DragDataStore::add_file(Utf16FlyString const& type_string, ByteBuffer data, Utf16String const& name)
+void DragDataStore::add_file(FileAPI::File& file)
 {
-    auto* owner = new ByteBuffer(move(data));
-    auto bytes = owner->bytes();
-    web_rust_drag_data_store_add_file(m_store, type_string.raw_identity(), { owner, bytes.data(), bytes.size() }, name.raw_identity());
+    web_rust_drag_data_store_add_file(m_store, file);
 }
 
 DragDataStore::Item DragDataStore::item_at(size_t index) const
@@ -117,13 +109,9 @@ DragDataStore::Item DragDataStore::item_at(size_t index) const
 ErrorOr<String> DragDataStore::file_data_as_base64(size_t index) const
 {
     ErrorOr<String> result { String {} };
-    web_rust_drag_data_store_file_data_as_base64(m_store, index, &result);
+    if (!web_rust_drag_data_store_file_data_as_base64(m_store, index, &result))
+        return Error::from_string_literal("Unable to read clipboard file");
     return result;
-}
-
-void web_drag_data_store_delete_byte_buffer(ByteBuffer* owner)
-{
-    delete owner;
 }
 
 static NativeDragImage hand_over(Optional<Compositor::Snapshot> const& snapshot, CSSPixelSize size, CSSPixelPoint hot_spot = {})
