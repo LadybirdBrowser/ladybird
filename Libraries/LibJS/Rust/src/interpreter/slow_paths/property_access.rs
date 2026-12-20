@@ -524,10 +524,6 @@ pub fn put_by_value_from_jit(
     if try_put_by_value_cache_impl(vm, instruction, values) {
         return SlowPathControl::continue_at(pc + op::PutByValue::LENGTH);
     }
-    // NB: Stores that fill a hole of an array take the interpreter's quick way for them.
-    if put_kind_from_operand(instruction.kind) == PutKind::Normal && try_put_by_value_holey_array_impl(values) {
-        return SlowPathControl::continue_at(pc + op::PutByValue::LENGTH);
-    }
     asm_try!(
         vm,
         pc,
@@ -546,6 +542,12 @@ fn put_by_value_impl(
     let value = values.src;
     let base = values.base;
     let property = values.property;
+    let kind = put_kind_from_operand(instruction.kind);
+    // OPTIMIZATION: The interpreter stores existing elements inline. Handle appends and
+    //               stores from JIT code that fill a hole before converting the index to a key.
+    if property.is_int32() && kind == PutKind::Normal && try_put_array_element(values) {
+        return Ok(());
+    }
     // NB: PutValue converts the base to an object before it converts the key to a property key.
     throw_if_nullish_put_base(vm, base, || base_text(vm), &property, strict_at(vm, pc))?;
     let property_key = property.to_property_key(vm)?;
@@ -563,7 +565,7 @@ fn put_by_value_impl(
             value,
             || base_text(vm),
             &property_key,
-            put_kind_from_operand(instruction.kind),
+            kind,
             strict_at(vm, pc),
             Some(cache),
             cache_key,
@@ -572,7 +574,7 @@ fn put_by_value_impl(
     if base.is_object()
         && base.as_object().is_cacheable_across_realms()
         && property_key.is_string()
-        && put_kind_from_operand(instruction.kind) == PutKind::Normal
+        && kind == PutKind::Normal
     {
         return put_by_value_with_keyed_store_cache(vm, pc, base, value, &property_key, None);
     }
@@ -583,7 +585,7 @@ fn put_by_value_impl(
         value,
         || base_text(vm),
         &property_key,
-        put_kind_from_operand(instruction.kind),
+        kind,
         strict_at(vm, pc),
         None,
         0,
@@ -1602,7 +1604,7 @@ pub fn try_put_by_value_holey_array(
     instruction: &op::PutByValue,
     values: &op::PutByValueValues,
 ) -> bool {
-    let handled = try_put_by_value_holey_array_impl(values);
+    let handled = try_put_array_element(values);
     if handled {
         // NB: The interpreter only comes here for stores that fill a hole or need more storage, which its fast path
         //     does not handle. JIT code handles them itself where nothing can observe it.
@@ -1615,7 +1617,7 @@ pub fn try_put_by_value_holey_array(
     handled
 }
 
-fn try_put_by_value_holey_array_impl(values: &op::PutByValueValues) -> bool {
+fn try_put_array_element(values: &op::PutByValueValues) -> bool {
     let base = values.base;
     if !base.is_object() {
         return false;
@@ -1635,18 +1637,22 @@ fn try_put_by_value_holey_array_impl(values: &op::PutByValueValues) -> bool {
         || !array.default_prototype_chain_intact()
         || !array.extensible()
         || array.may_interfere_with_indexed_property_access()
-        || array.indexed_storage_kind() != IndexedStorageKind::Holey
+        || array.indexed_storage_kind() == IndexedStorageKind::Dictionary
     {
         return false;
     }
 
     let index = property.as_i32() as u32;
-    if index >= array.indexed_array_like_size() {
-        return false;
+    let length = array.indexed_array_like_size();
+    if index == length && array.length_is_writable() {
+        array.indexed_append(values.src, DEFAULT_ATTRIBUTES);
+        return true;
     }
-
-    array.indexed_put(index, values.src, DEFAULT_ATTRIBUTES);
-    true
+    if index < length && array.indexed_storage_kind() == IndexedStorageKind::Holey {
+        array.indexed_put(index, values.src, DEFAULT_ATTRIBUTES);
+        return true;
+    }
+    false
 }
 
 // Fast cache-only PutById. Returns whether the cache handled the put; if not, the caller uses the full slow path.
