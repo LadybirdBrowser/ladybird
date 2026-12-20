@@ -171,6 +171,8 @@ use crate::runtime::wrap_for_valid_iterator_prototype::WrapForValidIteratorProto
 use crate::source_code::SourceCode;
 
 pub(crate) static IS_NAN_FUNCTION: crate::layout_forward::RawNativeFunctionPointer = raw_native!(GlobalObject::is_nan);
+pub(crate) static IS_FINITE_FUNCTION: crate::layout_forward::RawNativeFunctionPointer =
+    raw_native!(GlobalObject::is_finite);
 /// %parseInt%, which is also `Number.parseInt`, and which JIT code calls inline.
 pub(crate) static PARSE_INT_FUNCTION: crate::layout_forward::RawNativeFunctionPointer =
     raw_native!(GlobalObject::parse_int);
@@ -1299,12 +1301,7 @@ impl Intrinsics {
             .upcast(),
         ));
         let global_object_functions = [
-            (
-                &self.is_finite_function,
-                raw_native!(GlobalObject::is_finite),
-                1,
-                &names.isFinite,
-            ),
+            (&self.is_finite_function, IS_FINITE_FUNCTION, 1, &names.isFinite),
             (&self.is_nan_function, IS_NAN_FUNCTION, 1, &names.isNaN),
             (
                 &self.parse_float_function,

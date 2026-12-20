@@ -102,6 +102,10 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         | Intrinsic::MathMax
         | Intrinsic::MathMin
         | Intrinsic::GlobalIsNaN
+        | Intrinsic::GlobalIsFinite
+        | Intrinsic::NumberIsFinite
+        | Intrinsic::NumberIsInteger
+        | Intrinsic::NumberIsSafeInteger
         | Intrinsic::NumberIsNaN
         | Intrinsic::GlobalParseInt
         | Intrinsic::MathImul => 0,

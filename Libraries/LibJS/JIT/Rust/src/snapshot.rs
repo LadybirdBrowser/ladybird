@@ -981,6 +981,14 @@ pub enum Intrinsic {
     GlobalIsNaN,
     /// `Number.isNaN`.
     NumberIsNaN,
+    /// `isFinite`.
+    GlobalIsFinite,
+    /// `Number.isFinite`.
+    NumberIsFinite,
+    /// `Number.isInteger`.
+    NumberIsInteger,
+    /// `Number.isSafeInteger`.
+    NumberIsSafeInteger,
     /// `parseInt`, which is also `Number.parseInt`.
     GlobalParseInt,
     /// Steps 2 to 16 of `parseInt(string, radix)`, of a string (the `this`
