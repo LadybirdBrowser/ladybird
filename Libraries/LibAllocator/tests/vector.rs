@@ -98,3 +98,13 @@ fn over_aligned_storage_survives_growth_and_transfer() {
     assert_eq!(values[19].0, 7);
     assert!(values.as_ptr().is_aligned());
 }
+
+#[test]
+fn insert_sequences_with_unknown_lengths() {
+    let mut values = Vector::from([1u16, 5]);
+    values.insert_many(1, (2..=4).filter(|_| true));
+    values.insert_many(0, [0]);
+    values.insert_many(2, []);
+    values.insert_many(values.len(), [6, 7]);
+    assert_eq!(values.as_slice(), &[0, 1, 2, 3, 4, 5, 6, 7]);
+}

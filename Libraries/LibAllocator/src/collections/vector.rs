@@ -104,6 +104,14 @@ impl<T: Element> Vector<T> {
         self.0.insert(index, value);
     }
 
+    /// Insert a sequence without staging elements in the global allocator.
+    pub fn insert_many(&mut self, index: usize, values: impl IntoIterator<Item = T>) {
+        let length = self.len();
+        assert!(index <= length);
+        self.extend(values);
+        self[index..].rotate_left(length - index);
+    }
+
     pub fn remove(&mut self, index: usize) -> T {
         self.0.remove(index)
     }
