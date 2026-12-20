@@ -679,6 +679,31 @@ fn a_keyframe_needed_after_one_has_arrived_is_asked_for_at_once() {
     assert_eq!(keyframe_requests.load(Ordering::SeqCst), 2);
 }
 
+// The source spaces out the keyframe requests it sends, so a reader's requests are only coalesced while one is pending.
+#[test]
+fn keyframe_requests_for_a_reader_are_coalesced_but_not_spaced_out() {
+    let event_loop = ManuallyPumpedEventLoop::create();
+    let clock = advancing_clock_at(Duration::from_seconds(1));
+    let demuxer = create_video_demuxer(&event_loop, &clock);
+    let keyframe_requests = count_keyframe_requests(&demuxer);
+    push_video_frame(&demuxer, true, MonotonicTime::now());
+    event_loop.pump();
+    assert_eq!(keyframe_requests.load(Ordering::SeqCst), 0);
+
+    for _ in 0..3 {
+        demuxer.request_keyframe_for_track();
+    }
+    event_loop.pump();
+    assert_eq!(keyframe_requests.load(Ordering::SeqCst), 1);
+
+    demuxer.request_keyframe_for_track();
+    event_loop.pump();
+    assert_eq!(keyframe_requests.load(Ordering::SeqCst), 2);
+
+    event_loop.pump();
+    assert_eq!(keyframe_requests.load(Ordering::SeqCst), 2);
+}
+
 #[test]
 fn video_that_is_not_read_needs_a_new_keyframe() {
     let event_loop = ManuallyPumpedEventLoop::create();

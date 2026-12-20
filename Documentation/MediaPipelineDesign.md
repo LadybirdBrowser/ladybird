@@ -140,7 +140,9 @@ every piece of media that was captured.
   `LiveAudioSink` plays whatever audio is due when its output plays, with silence where none has
   arrived. Video holds its last frame until the next one is due.
 - Resuming after a pause goes on from what is being captured at that moment.
-- Media that can't be decoded doesn't stop playback. The track goes on from its next keyframe.
+- Media that can't be decoded doesn't stop playback. The track goes on from its next keyframe. A frame
+  whose data the decoder reports as corrupted is skipped, the same decoder goes on with the frames after
+  it, and the source is asked for a keyframe.
 - Playback ends once every source has ended and their media has played out. Paused playback ends as soon as
   every source has ended, as resuming would go on from after all of their media.
 

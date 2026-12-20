@@ -18,10 +18,15 @@ use libipc_rust::transport::Transport;
 use libipc_rust::wire::Utf16String;
 use libmedia_rust::codec_id::CodecID;
 use libmedia_rust::codec_parameters::ParsedCodec;
+use libmedia_rust::coded_frame::CodedFrame;
+use libmedia_rust::color::color_metadata::ColorMetadata;
+use libmedia_rust::decoder_capabilities::DecoderCapabilities;
 use libmedia_rust::demuxer::{DemuxerTrackReader, ScanStateChangeHandler};
 use libmedia_rust::frame_flags::FrameFlags;
 use libmedia_rust::incrementally_populated_stream::IncrementallyPopulatedStream;
-use libmedia_rust::video_decoder_registry::VideoDecoderSet;
+use libmedia_rust::video_decoder::{DecodeCompletedCallback, DecodeIntent, StorageFreedCallback, VideoDecoder};
+use libmedia_rust::video_decoder_registry::{VideoDecoderRegistration, VideoDecoderSet};
+use libmedia_rust::video_frame::VideoFrame;
 use libmedia_rust::video_presentation::video_presentation_client_connection::{
     VideoPresentationClientConnection, VideoPresentationClientDispatcherSlot, VideoPresentationClientEffect,
     VideoPresentationSink,
@@ -972,6 +977,256 @@ fn a_live_track_that_has_shown_a_frame_goes_on_past_media_it_cannot_decode() {
         |_| shown_frame().is_some_and(|frame| frame.timestamp() > frame_while_waiting.timestamp()),
         Duration::from_seconds(5)
     ));
+    assert_eq!(errors.get(), 0);
+    assert_eq!(manager.state(), PlaybackState::Playing);
+
+    channel.server.shutdown();
+    live_source.end();
+}
+
+static DECODERS_CREATED: AtomicUsize = AtomicUsize::new(0);
+static FRAMES_RECEIVED: AtomicUsize = AtomicUsize::new(0);
+static FAILURES_REPORTED: AtomicUsize = AtomicUsize::new(0);
+static FAILURE_BURSTS: AtomicUsize = AtomicUsize::new(0);
+static FAILURES_ARE_OUT_OF_MEMORY: AtomicBool = AtomicBool::new(false);
+
+// Decodes keyframes and fails every other frame once, as a decoder does when given frames whose references it lacks.
+struct DecoderFailingInterFrames {
+    inner: Box<dyn VideoDecoder>,
+    failure_is_pending: bool,
+    failed_since_keyframe: bool,
+}
+
+impl DecoderFailingInterFrames {
+    fn registrations() -> &'static [VideoDecoderRegistration] {
+        static REGISTRATIONS: [VideoDecoderRegistration; 1] = [VideoDecoderRegistration::Functions {
+            capabilities: |_| {
+                Some(DecoderCapabilities {
+                    smooth: true,
+                    power_efficient: true,
+                })
+            },
+            create: |codec_id, codec_initialization_data| {
+                DECODERS_CREATED.fetch_add(1, Ordering::SeqCst);
+                Ok(Box::new(DecoderFailingInterFrames {
+                    inner: ffmpeg_video_decoders()[0].create(codec_id, codec_initialization_data)?,
+                    failure_is_pending: false,
+                    failed_since_keyframe: false,
+                }))
+            },
+        }];
+        &REGISTRATIONS
+    }
+}
+
+impl VideoDecoder for DecoderFailingInterFrames {
+    fn set_storage_freed_callback(&mut self, callback: Option<StorageFreedCallback>) {
+        self.inner.set_storage_freed_callback(callback);
+    }
+
+    fn set_decode_completed_callback(&mut self, callback: Option<DecodeCompletedCallback>) {
+        self.inner.set_decode_completed_callback(callback);
+    }
+
+    fn has_any_decode_in_progress(&self) -> bool {
+        self.failure_is_pending || self.inner.has_any_decode_in_progress()
+    }
+
+    fn receive_coded_data(&mut self, coded_frame: &CodedFrame, intent: DecodeIntent) -> DecoderErrorOr<()> {
+        FRAMES_RECEIVED.fetch_add(1, Ordering::SeqCst);
+        if !coded_frame.is_keyframe() {
+            self.failure_is_pending = true;
+            return Ok(());
+        }
+        self.failed_since_keyframe = false;
+        self.inner.receive_coded_data(coded_frame, intent)
+    }
+
+    fn signal_end_of_stream(&mut self) {
+        self.inner.signal_end_of_stream();
+    }
+
+    fn take_next_output(
+        &mut self,
+        container_color_metadata: &ColorMetadata,
+        target: Option<Duration>,
+    ) -> DecoderErrorOr<Arc<VideoFrame>> {
+        if std::mem::take(&mut self.failure_is_pending) {
+            FAILURES_REPORTED.fetch_add(1, Ordering::SeqCst);
+            if !std::mem::replace(&mut self.failed_since_keyframe, true) {
+                FAILURE_BURSTS.fetch_add(1, Ordering::SeqCst);
+            }
+            let mut category = DecoderErrorCategory::Corrupted;
+            if FAILURES_ARE_OUT_OF_MEMORY.load(Ordering::SeqCst) {
+                category = DecoderErrorCategory::Memory;
+            }
+            return Err(DecoderError::with_description(
+                category,
+                "This decoder fails every frame that isn't a keyframe",
+            ));
+        }
+        self.inner.take_next_output(container_color_metadata, target)
+    }
+
+    fn flush(&mut self) {
+        self.failure_is_pending = false;
+        self.inner.flush();
+    }
+
+    fn name(&self) -> String {
+        "DecoderFailingInterFrames".to_string()
+    }
+}
+
+// A live track goes on decoding with the same decoder past frames that fail, showing each keyframe. Each failure asks
+// the source for a keyframe, unless an earlier request is still waiting to go out.
+#[test]
+fn a_live_track_shows_its_keyframes_when_its_other_frames_fail_to_decode() {
+    play_a_live_track_whose_inter_frames_fail(false);
+}
+
+// A decoder that fails other than on one frame is replaced at the next keyframe, without the frames it can't decode.
+#[test]
+fn a_live_track_starts_a_new_decoder_at_each_keyframe_when_its_decoder_fails() {
+    play_a_live_track_whose_inter_frames_fail(true);
+}
+
+fn play_a_live_track_whose_inter_frames_fail(failures_are_out_of_memory: bool) {
+    let _installed_decoders = install_decoders();
+    FAILURES_ARE_OUT_OF_MEMORY.store(failures_are_out_of_memory, Ordering::SeqCst);
+    install_video_decoders(vec![VideoDecoderSet::Registrations(
+        DecoderFailingInterFrames::registrations(),
+    )]);
+    DECODERS_CREATED.store(0, Ordering::SeqCst);
+    FRAMES_RECEIVED.store(0, Ordering::SeqCst);
+    FAILURES_REPORTED.store(0, Ordering::SeqCst);
+    FAILURE_BURSTS.store(0, Ordering::SeqCst);
+    let event_loop = ManuallyPumpedEventLoop::create();
+    let manager = create_manager(&event_loop, PlaybackMode::Live);
+    let errors = count_errors(&manager);
+
+    let file_demuxer = create_test_demuxer(&load_test_file("vp9_in_webm.webm"));
+    let file_track = file_demuxer.get_tracks_for_type(TrackType::Video).unwrap()[0].clone();
+    let mut file_reader = file_demuxer.create_context_for_track(&file_track).unwrap();
+    let keyframe = file_reader.get_next_sample_for_track().unwrap();
+    assert!(keyframe.is_keyframe());
+    let inter_frame = file_reader.get_next_sample_for_track().unwrap();
+    assert!(!inter_frame.is_keyframe());
+    let keyframe_data: Arc<[u8]> = Arc::from(keyframe.data());
+    let inter_frame_data: Arc<[u8]> = Arc::from(inter_frame.data());
+
+    let live_source = LiveDemuxer::create_for_video(event_loop.handle(), 1, Utf16String::default());
+    let keyframe_requests = count_keyframe_requests(&live_source);
+    // Like a live source, this gives frames as time goes on, with a keyframe every half second.
+    const FRAMES_PER_KEYFRAME: usize = 15;
+    let frames_pushed = Arc::new(AtomicUsize::new(0));
+    let push_frame = {
+        let live_source = live_source.clone();
+        let frames_pushed = frames_pushed.clone();
+        move || {
+            let frame_index = frames_pushed.fetch_add(1, Ordering::SeqCst);
+            if frame_index.is_multiple_of(FRAMES_PER_KEYFRAME) {
+                live_source.push_video_frame(
+                    CodecID::VP9,
+                    FrameFlags::Keyframe,
+                    MonotonicTime::now(),
+                    Box::from(&*keyframe_data),
+                );
+                return;
+            }
+            live_source.push_video_frame(
+                CodecID::VP9,
+                FrameFlags::None,
+                MonotonicTime::now(),
+                Box::from(&*inter_frame_data),
+            );
+        }
+    };
+    push_frame();
+    let feed = Timer::create_repeating(event_loop.handle(), Duration::from_milliseconds(33), push_frame);
+    feed.start();
+
+    let (source_added, promise) = resolution_flag();
+    manager.add_live_source(&live_source, promise);
+    assert!(event_loop.pump_until(|| source_added.get(), Duration::from_seconds(2)));
+    assert!(!manager.video_tracks().is_empty(), "Expected a video track");
+    let handle = manager.reserve_video_sink_handle(&manager.video_tracks()[0]);
+    PlaybackManager::set_video_sink_ticking(handle, true);
+    let mut channel = TestPresentationChannel::create(&event_loop);
+    channel.client.create_edge(handle).unwrap();
+    assert!(
+        channel.spin_until(
+            |channel| channel.ready_sinks.contains_key(&handle),
+            Duration::from_seconds(2)
+        ),
+        "The video edge never became ready"
+    );
+    let sink = channel.ready_sinks[&handle].clone();
+    assert!(channel.spin_until(|_| sink.is_ticking(), Duration::from_seconds(2)));
+    manager.start();
+    manager.play();
+
+    let mut shown_frame_timestamps: Vec<Duration> = Vec::new();
+    channel.spin_until(
+        |_| {
+            let _ = sink.update(MonotonicTime::now());
+            if let Some(frame) = sink.current_frame()
+                && shown_frame_timestamps.last() != Some(&frame.timestamp())
+            {
+                shown_frame_timestamps.push(frame.timestamp());
+            }
+            false
+        },
+        Duration::from_seconds(2),
+    );
+    feed.stop();
+    // The requests for the failures so far go out once the event loop runs.
+    let keyframe_requests_cover_failure_bursts = channel.spin_until(
+        |_| keyframe_requests.load(Ordering::SeqCst) >= FAILURE_BURSTS.load(Ordering::SeqCst),
+        Duration::from_seconds(1),
+    );
+    let keyframe_requests = keyframe_requests.load(Ordering::SeqCst);
+
+    let frames_pushed = frames_pushed.load(Ordering::SeqCst);
+    let keyframes_pushed = frames_pushed.div_ceil(FRAMES_PER_KEYFRAME);
+    if failures_are_out_of_memory {
+        assert!(DECODERS_CREATED.load(Ordering::SeqCst) >= 2);
+    } else {
+        assert_eq!(DECODERS_CREATED.load(Ordering::SeqCst), 1);
+    }
+    // Each frame is decoded once, so each inter frame fails at most once. Only starting the playback may have the first
+    // group of pictures given again.
+    let frames_received = FRAMES_RECEIVED.load(Ordering::SeqCst);
+    assert!(
+        frames_received <= frames_pushed + FRAMES_PER_KEYFRAME,
+        "{frames_received} frames were decoded of {frames_pushed} pushed"
+    );
+    assert!(
+        failures_are_out_of_memory || frames_received >= frames_pushed / 2,
+        "Only {frames_received} frames were decoded of {frames_pushed} pushed"
+    );
+    let failures_reported = FAILURES_REPORTED.load(Ordering::SeqCst);
+    assert!(
+        failures_reported <= frames_pushed - keyframes_pushed,
+        "{failures_reported} failures were reported for {frames_pushed} frames"
+    );
+    assert!(
+        shown_frame_timestamps.len() >= 2,
+        "Only {} of {} keyframes were shown",
+        shown_frame_timestamps.len(),
+        keyframes_pushed
+    );
+    let failure_bursts = FAILURE_BURSTS.load(Ordering::SeqCst);
+    assert!(failure_bursts >= 1, "No frame failed");
+    assert!(
+        keyframe_requests_cover_failure_bursts,
+        "{keyframe_requests} keyframe requests were made for {failure_bursts} bursts of failures"
+    );
+    // Besides the requests for failures, only starting the playback may make the demuxer ask for a keyframe.
+    assert!(
+        keyframe_requests <= failures_reported + 1,
+        "{keyframe_requests} keyframe requests were made for {failures_reported} failures"
+    );
     assert_eq!(errors.get(), 0);
     assert_eq!(manager.state(), PlaybackState::Playing);
 

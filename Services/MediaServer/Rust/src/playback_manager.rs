@@ -1672,6 +1672,9 @@ impl PlaybackManagerCore {
         for video_track_data in &self.video_track_datas {
             video_track_data
                 .producer
+                .set_keeps_decoding_past_corrupted_frames(self.mode == PlaybackMode::Live);
+            video_track_data
+                .producer
                 .set_error_handler(Some(create_error_handler(video_track_data.track.clone())));
             video_track_data
                 .producer
