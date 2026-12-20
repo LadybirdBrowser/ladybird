@@ -725,6 +725,13 @@ impl Utf16StringBuilder {
         }
     }
 
+    pub fn as_view(&self) -> Utf16View<'_> {
+        match &self.storage {
+            BuilderStorage::Latin1(bytes) => Utf16View::Latin1(bytes),
+            BuilderStorage::Utf16(code_units) => Utf16View::Utf16(code_units),
+        }
+    }
+
     pub fn truncate(&mut self, length: usize) {
         match &mut self.storage {
             BuilderStorage::Latin1(bytes) => bytes.truncate(length),
