@@ -1367,7 +1367,8 @@ def _setup_tls_test_servers(http_port, ca_cert_output):
         config[name] = server.socket.getsockname()[1]
         threading.Thread(target=server.serve_forever, daemon=True).start()
 
-    # Tests reach HTTPS origins on unique *.localhost hosts, which no wildcard can cover, so each host gets a leaf.
+    # Tests reach HTTPS origins on unique *.localhost and *.test hosts, which no wildcard can cover, so each host gets a
+    # leaf.
     @lru_cache(maxsize=128)
     def context_for_host(host):
         leaf = make_wpt_leaf([x509.DNSName(host)])
@@ -1380,7 +1381,7 @@ def _setup_tls_test_servers(http_port, ca_cert_output):
         return context
 
     def use_host_certificate(socket, server_name, _context):
-        if server_name and server_name.endswith(".localhost"):
+        if server_name and server_name.endswith((".localhost", ".test")):
             socket.context = context_for_host(server_name)
 
     assert wpt_ssl_context is not None
