@@ -453,6 +453,15 @@ impl JsonStringifyCache {
         (address ^ (address >> 6) ^ (address >> 12)) as usize % Self::ENTRY_COUNT
     }
 
+    /// Once the shape dies, its cached keys and their quoted spellings can never be used again.
+    pub(crate) fn remove_dead_entries(&self) {
+        for entry in self.entries.borrow_mut().iter_mut() {
+            if entry.as_ref().is_some_and(|entry| entry.shape.get().is_none()) {
+                *entry = None;
+            }
+        }
+    }
+
     /// What JSON.stringify knows of the objects of `shape`.
     fn info(&self, vm: &Vm, shape: Gc<Shape>) -> Rc<StringifyShapeInfo> {
         let slot = Self::slot(shape);
