@@ -181,18 +181,6 @@ pub(crate) fn lay_out_in_parallel<J: Send, R: Send>(
     }
 }
 
-/// Whether a layout tree build may split its walk into jobs for the style layout threads: not when
-/// `LIBWEB_LAYOUT_THREADS=1` asks for every job on the calling thread, nor when the threads are not running.
-pub(crate) fn tree_build_forks_jobs(engine: &crate::css::style::RetainedState) -> bool {
-    match FORK_SETTINGS.mode {
-        ForkMode::Sequential => false,
-        ForkMode::ReversedOnCallingThread => true,
-        ForkMode::OnStyleLayoutThreads => {
-            rayon::current_thread_index().is_some() || engine.started_style_layout_pool().is_some()
-        }
-    }
-}
-
 /// How many elements a layout tree build plans afresh at least before its jobs run on more than one thread.
 // NB: Handing jobs to the threads of the pool and waiting for them costs a few hundred microseconds, more than a build
 //     of fewer elements saves by running on several: a build of 3000 elements takes as long or longer on the pool as
@@ -200,28 +188,33 @@ pub(crate) fn tree_build_forks_jobs(engine: &crate::css::style::RetainedState) -
 //     the document is: a small change of a big document plans few elements.
 const MIN_ELEMENTS_FOR_PARALLEL_TREE_BUILD: usize = 4096;
 
-/// How many threads the jobs of a layout tree build that plans `planned_elements` elements afresh may run on, at any
-/// size for `forced`, where the document forces parallel layout. See [`planned_elements_up_to_parallel_threshold`].
+/// How many threads a layout tree build may use. Count the elements the walk will plan afresh only
+/// if their number can decide whether to fork. The document's element slots bound any such count.
 pub(crate) fn tree_build_thread_count(
     engine: &crate::css::style::RetainedState,
-    planned_elements: usize,
     forced: bool,
+    planned_elements: impl FnOnce() -> usize,
 ) -> usize {
     match FORK_SETTINGS.mode {
-        ForkMode::Sequential => 1,
-        ForkMode::ReversedOnCallingThread => 4,
-        ForkMode::OnStyleLayoutThreads if !forced && !plans_enough_for_parallel_tree_build(planned_elements) => 1,
-        ForkMode::OnStyleLayoutThreads => {
-            if rayon::current_thread_index().is_some() {
-                rayon::current_num_threads()
-            } else {
-                // NB: The thread that starts the build runs jobs too, once its walk is done.
-                engine
-                    .started_style_layout_pool()
-                    .map_or(1, |pool| pool.current_num_threads() + 1)
-            }
-        }
+        ForkMode::Sequential => return 1,
+        ForkMode::ReversedOnCallingThread => return 4,
+        ForkMode::OnStyleLayoutThreads => {}
     }
+    if !forced && !plans_enough_for_parallel_tree_build(engine.element_slot_count()) {
+        return 1;
+    }
+    let threads = if rayon::current_thread_index().is_some() {
+        rayon::current_num_threads()
+    } else {
+        // NB: The thread that starts the build runs jobs too, once its walk is done.
+        engine
+            .started_style_layout_pool()
+            .map_or(1, |pool| pool.current_num_threads() + 1)
+    };
+    if threads > 1 && !forced && !plans_enough_for_parallel_tree_build(planned_elements()) {
+        return 1;
+    }
+    threads
 }
 
 fn plans_enough_for_parallel_tree_build(planned_elements: usize) -> bool {
