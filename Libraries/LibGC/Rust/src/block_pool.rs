@@ -198,8 +198,8 @@ impl Run {
     }
 }
 
-/// The free runs of a pool. A pool of single blocks keeps them in a stack, so it takes and gives back blocks in
-/// constant time. A pool of large cells keeps its runs by address, to join each with the runs right before and after
+/// The free runs of a pool. A pool of single blocks normally keeps them in a stack, so it takes and gives back blocks
+/// in constant time. A pool of large cells keeps its runs by address, to join each with the runs right before and after
 /// it, so that runs freed one after another can be taken as one longer run, and by length, to take the shortest run
 /// that is long enough, both in logarithmic time however many runs it has.
 #[derive(Default)]
@@ -276,6 +276,27 @@ impl FreeRuns {
         self.by_length.remove(&(run.blocks, run.start));
     }
 
+    /// Takes the block just outside a run being reclaimed, if it is free in this list.
+    fn take_neighbor(&mut self, address: usize) -> bool {
+        let Some((&start, &blocks)) = self.by_start.range(..=address).next_back() else {
+            return false;
+        };
+        let run = Run { start, blocks };
+        if address >= run.end() {
+            return false;
+        }
+        // The run being reclaimed is outside these lists, so its neighbor can only be at one end.
+        assert!(address == start || address + BLOCK_SIZE == run.end());
+        self.remove(run);
+        if blocks > 1 {
+            self.insert(Run {
+                start: if address == start { start + BLOCK_SIZE } else { start },
+                blocks: blocks - 1,
+            });
+        }
+        true
+    }
+
     /// Takes every run out.
     fn take_all(&mut self) -> Vec<Run> {
         let mut runs: Vec<Run> = core::mem::take(&mut self.single_blocks)
@@ -312,6 +333,33 @@ struct PoolState {
 enum Reclamation {
     Background,
     Immediate,
+}
+
+impl PoolState {
+    fn take_for_reclamation(&mut self, mode: Reclamation, page_size: usize) -> Vec<Run> {
+        let mut runs = self.freshly_freed.take_all();
+        if mode == Reclamation::Background {
+            self.in_decommit_registry = false;
+        } else if cfg!(any(target_os = "linux", target_os = "android")) {
+            // NB: MADV_FREE can leave previously discarded pages resident until the kernel needs them.
+            runs.extend(self.blocks.take_all());
+        }
+        if page_size > BLOCK_SIZE {
+            // A previous batch may have freed only part of a page. Take its blocks out of circulation
+            // too, up to the page boundary, so the system can reclaim the page once it is all free.
+            let mut take = |address| self.blocks.take_neighbor(address) || self.returned_blocks.take_neighbor(address);
+            for run in &mut runs {
+                while !run.start.is_multiple_of(page_size) && take(run.start - BLOCK_SIZE) {
+                    run.start -= BLOCK_SIZE;
+                    run.blocks += 1;
+                }
+                while !run.end().is_multiple_of(page_size) && take(run.end()) {
+                    run.blocks += 1;
+                }
+            }
+        }
+        runs
+    }
 }
 
 impl BlockPool {
@@ -382,17 +430,8 @@ impl BlockPool {
     /// while the system calls are in progress.
     fn reclaim(&self, mode: Reclamation) {
         let _reclamation = lock(&self.reclamation);
-        let mut runs = {
-            let mut state = lock(&self.state);
-            let mut runs = state.freshly_freed.take_all();
-            if mode == Reclamation::Background {
-                state.in_decommit_registry = false;
-            } else if cfg!(any(target_os = "linux", target_os = "android")) {
-                // NB: MADV_FREE can leave previously discarded pages resident until the kernel needs them.
-                runs.extend(state.blocks.take_all());
-            }
-            runs
-        };
+        let page_size = os::discard_granularity();
+        let mut runs = lock(&self.state).take_for_reclamation(mode, page_size);
         if runs.is_empty() {
             return;
         }
@@ -416,7 +455,8 @@ impl BlockPool {
         });
 
         let mut state = lock(&self.state);
-        let join = state.joins_runs;
+        // When blocks share a page, even a pool of single blocks needs to find free neighbors by address.
+        let join = state.joins_runs || page_size > BLOCK_SIZE;
         let blocks = match mode {
             Reclamation::Background => &mut state.blocks,
             Reclamation::Immediate => &mut state.returned_blocks,
@@ -680,6 +720,37 @@ pub unsafe extern "C" fn rust_gc_block_pool_return_freed_blocks_to_system(pool: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reclaims_a_page_whose_blocks_were_freed_in_different_batches() {
+        let page_size = 4 * BLOCK_SIZE;
+        let run = |start: usize, blocks| Run {
+            start: start * BLOCK_SIZE,
+            blocks,
+        };
+        let mut state = PoolState {
+            joins_runs: true,
+            ..PoolState::default()
+        };
+        // Only the two middle blocks of the second page are newly free.
+        state.blocks.add(run(0, 5), true);
+        state.returned_blocks.add(run(7, 5), true);
+        state.freshly_freed.add(run(5, 2), true);
+        let runs = state.take_for_reclamation(Reclamation::Background, page_size);
+        assert_eq!(runs, [run(4, 4)]);
+        assert_eq!(state.blocks.take_all(), [run(0, 4)]);
+        assert_eq!(state.returned_blocks.take_all(), [run(8, 4)]);
+
+        // A live block between free ones still prevents that page from being discarded.
+        state.blocks.add(run(4, 1), true);
+        state.freshly_freed.add(run(5, 1), true);
+        state.blocks.add(run(7, 1), true);
+        assert_eq!(
+            state.take_for_reclamation(Reclamation::Background, page_size),
+            [run(4, 2)]
+        );
+        assert_eq!(state.blocks.take_all(), [run(7, 1)]);
+    }
 
     #[test]
     fn discards_adjacent_blocks_together_but_leaves_the_runs_separate() {
