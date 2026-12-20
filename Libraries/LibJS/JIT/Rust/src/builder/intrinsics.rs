@@ -1248,8 +1248,8 @@ impl<'a> GraphBuilder<'a, '_> {
     /// helpers (see `Intrinsic::helper_call()`), if the site saw only that
     /// builtin, as a `CallIntrinsic` node for a `this` value and arguments
     /// of the kinds the helper takes. The call runs in a cold slow path
-    /// otherwise. Returns `None`, having built nothing, if the `Call` is no
-    /// such call.
+    /// otherwise, or exits there for lookups (see `HelperResult::Lookup`).
+    /// Returns `None`, having built nothing, if the `Call` is no such call.
     pub(super) fn try_build_helper_call(&mut self, instruction: &Instruction) -> Result<Option<Flow>, CompileFailure> {
         let Instruction::Call {
             call_feedback,
@@ -1340,6 +1340,10 @@ impl<'a> GraphBuilder<'a, '_> {
             HelperResult::Bool => self.emit(Op::BoxBool, &[result], Some(Repr::Tagged)),
             HelperResult::String => result,
             HelperResult::Value => self.branch_if_empty(&mut slow_paths, result),
+            HelperResult::Lookup => {
+                self.exit_instead_of_slow_path(&mut slow_paths);
+                self.branch_if_empty(&mut slow_paths, result)
+            }
         };
         let result = self
             .join_slow_paths(slow_paths, Some(result))

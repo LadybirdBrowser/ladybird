@@ -1035,6 +1035,13 @@ pub enum HelperResult {
     /// A tagged value, or the empty value where the helper declined,
     /// having done nothing observable: the slow path makes the call then.
     Value,
+    /// A tagged value that the helper looked up without making a cell or
+    /// writing anything, like `Map.prototype.get`, or the empty value where
+    /// it declined, which it only does for calls the builtin throws for.
+    /// The code exits there instead of running the slow path, unless such
+    /// an exit happened before, so that no call of other code keeps the
+    /// lookup in its loop.
+    Lookup,
 }
 
 /// How JIT code calls a builtin through its runtime helper, without a
@@ -1067,7 +1074,7 @@ impl HelperResult {
         match self {
             HelperResult::Int32 => crate::code::Repr::Int32,
             HelperResult::Bool => crate::code::Repr::Bool,
-            HelperResult::String | HelperResult::Value => crate::code::Repr::Tagged,
+            HelperResult::String | HelperResult::Value | HelperResult::Lookup => crate::code::Repr::Tagged,
         }
     }
 }
@@ -1194,11 +1201,12 @@ impl Intrinsic {
                 writes: Locations::ELEMENTS_AND_COUNTS,
             }),
             // NB: The helpers decline for receivers that are no Map, which
-            //     the slow path throws for.
+            //     the builtins throw for. They hash and compare keys without
+            //     making cells.
             Intrinsic::MapPrototypeGet | Intrinsic::MapPrototypeHas => Some(HelperCall {
                 receiver: HelperOperand::Value,
                 arguments: &[HelperOperand::Value],
-                result: HelperResult::Value,
+                result: HelperResult::Lookup,
                 reads: Locations::COLLECTIONS,
                 writes: Locations::NONE,
             }),

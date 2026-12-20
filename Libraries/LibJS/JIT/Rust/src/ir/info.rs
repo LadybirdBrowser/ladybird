@@ -50,8 +50,8 @@ impl NodeProperties {
         let call = intrinsic
             .helper_call()
             .expect("intrinsics called through a helper have one");
-        // NB: Helpers that answer with a number or a boolean make no
-        //     cells.
+        // NB: Helpers that answer with a number or a boolean, and lookups,
+        //     make no cells.
         Self {
             allocates: matches!(call.result, HelperResult::String | HelperResult::Value),
             reads: call.reads,
