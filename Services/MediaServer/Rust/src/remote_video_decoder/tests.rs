@@ -621,6 +621,17 @@ impl DecoderSessionThread {
     }
 
     fn send_frame(&mut self, frame: Arc<VideoFrame>) {
+        let failures = std::mem::take(&mut *FAILURES_INSTEAD_OF_THE_NEXT_FRAME.lock().unwrap());
+        if !failures.is_empty() {
+            for category in failures {
+                self.server.post(video_decoder_client::messages::DecoderFailed {
+                    decoder_id: self.decoder_id,
+                    generation: self.generation,
+                    error: DecoderError::with_description(category, "A failure sent in place of a frame"),
+                });
+            }
+            return;
+        }
         if FAIL_INSTEAD_OF_SENDING_THE_NEXT_FRAME_AS_ABORTED.swap(false, Ordering::SeqCst) {
             self.fail(DecoderError::with_description(
                 DecoderErrorCategory::Aborted,
@@ -879,6 +890,7 @@ static SERVER_LOG: Mutex<ServerLog> = Mutex::new(ServerLog {
 static MISREPORT_THE_NEXT_CREATED_DECODER_INDEX: AtomicBool = AtomicBool::new(false);
 static SEND_THE_NEXT_FRAME_WITHOUT_ITS_PIXELS: AtomicBool = AtomicBool::new(false);
 static FAIL_INSTEAD_OF_SENDING_THE_NEXT_FRAME_AS_ABORTED: AtomicBool = AtomicBool::new(false);
+static FAILURES_INSTEAD_OF_THE_NEXT_FRAME: Mutex<Vec<DecoderErrorCategory>> = Mutex::new(Vec::new());
 
 static SERVER_LAUNCH_COUNT: AtomicU32 = AtomicU32::new(0);
 // The broker refuses to launch a server once this runs out, as the Browser does after losing servers too often.
@@ -1227,6 +1239,7 @@ fn set_up() -> MutexGuard<'static, ()> {
     MISREPORT_THE_NEXT_CREATED_DECODER_INDEX.store(false, Ordering::SeqCst);
     SEND_THE_NEXT_FRAME_WITHOUT_ITS_PIXELS.store(false, Ordering::SeqCst);
     FAIL_INSTEAD_OF_SENDING_THE_NEXT_FRAME_AS_ABORTED.store(false, Ordering::SeqCst);
+    FAILURES_INSTEAD_OF_THE_NEXT_FRAME.lock().unwrap().clear();
     WithholdingVideoDecoder::set_withheld_outputs_for_new_decoders(None);
     RemoteVideoDecoder::set_time_without_progress_until_server_is_stuck(Duration::from_seconds(10));
     guard
@@ -2027,6 +2040,91 @@ fn a_server_that_fails_with_a_media_stream_category_is_treated_as_lost() {
     FAIL_INSTEAD_OF_SENDING_THE_NEXT_FRAME_AS_ABORTED.store(true, Ordering::SeqCst);
     decoder.receive_coded_data(&stream[0], DecodeIntent::Output).unwrap();
     take_output_until_answered(&mut *decoder, DecoderErrorCategory::NeedsResubmission);
+    decoder.flush();
+
+    let mut next_frame_index = 0;
+    assert_eq!(take_frame(&mut *decoder, &stream, &mut next_frame_index), expected[0]);
+    assert_eq!(SERVER_LAUNCH_COUNT.load(Ordering::SeqCst) - launches_before, 1);
+}
+
+// Takes outputs until the decoder answers with the category or reports the given number of failures, returning the
+// categories of the failures.
+fn take_failures(
+    decoder: &mut dyn VideoDecoder,
+    until: DecoderErrorCategory,
+    failure_count: usize,
+) -> Vec<DecoderErrorCategory> {
+    let time_limit = TimeLimit::start_with_limit(Duration::from_seconds(5));
+    let mut failures = Vec::new();
+    while failures.len() < failure_count {
+        assert!(!time_limit.has_passed(), "Timed out waiting for the decoder's answer");
+        let Err(error) = take_next_output(decoder) else {
+            continue;
+        };
+        if error.category() == until {
+            break;
+        }
+        if error.category() == DecoderErrorCategory::NeedsMoreInput {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            continue;
+        }
+        failures.push(error.category());
+    }
+    failures
+}
+
+#[test]
+fn a_server_that_fails_with_a_category_that_is_not_a_failure_is_treated_as_lost() {
+    let _guard = set_up();
+    let stream = test_stream();
+    let expected = decode_every_frame_locally(&stream[..1]);
+
+    for category in [
+        DecoderErrorCategory::NeedsMoreInput,
+        DecoderErrorCategory::TryAgain,
+        DecoderErrorCategory::EndOfStream,
+        DecoderErrorCategory::NeedsResubmission,
+    ] {
+        let mut decoder = create_remote_decoder(&stream).decoder;
+        let launches_before = SERVER_LAUNCH_COUNT.load(Ordering::SeqCst);
+        *FAILURES_INSTEAD_OF_THE_NEXT_FRAME.lock().unwrap() = vec![category];
+        decoder.receive_coded_data(&stream[0], DecodeIntent::Output).unwrap();
+        let failures = take_failures(&mut *decoder, DecoderErrorCategory::NeedsResubmission, 1);
+        assert!(failures.is_empty(), "{category:?}");
+        decoder.flush();
+
+        let mut next_frame_index = 0;
+        assert_eq!(take_frame(&mut *decoder, &stream, &mut next_frame_index), expected[0]);
+        assert_eq!(
+            SERVER_LAUNCH_COUNT.load(Ordering::SeqCst) - launches_before,
+            1,
+            "{category:?}"
+        );
+    }
+}
+
+#[test]
+fn a_server_that_reports_more_failures_than_frames_submitted_is_treated_as_lost() {
+    let _guard = set_up();
+    let stream = test_stream();
+    let expected = decode_every_frame_locally(&stream[..2]);
+
+    // A frame and the session may each fail once.
+    let mut decoder = create_remote_decoder(&stream).decoder;
+    let launches_before = SERVER_LAUNCH_COUNT.load(Ordering::SeqCst);
+    *FAILURES_INSTEAD_OF_THE_NEXT_FRAME.lock().unwrap() = vec![DecoderErrorCategory::Corrupted; 2];
+    decoder.receive_coded_data(&stream[0], DecodeIntent::Output).unwrap();
+    let failures = take_failures(&mut *decoder, DecoderErrorCategory::NeedsResubmission, 2);
+    assert_eq!(failures, [DecoderErrorCategory::Corrupted; 2]);
+    let mut next_frame_index = 1;
+    assert_eq!(take_frame(&mut *decoder, &stream, &mut next_frame_index), expected[1]);
+    assert_eq!(SERVER_LAUNCH_COUNT.load(Ordering::SeqCst), launches_before);
+
+    decoder.flush();
+    *FAILURES_INSTEAD_OF_THE_NEXT_FRAME.lock().unwrap() = vec![DecoderErrorCategory::Corrupted; 3];
+    decoder.receive_coded_data(&stream[0], DecodeIntent::Output).unwrap();
+    let failures = take_failures(&mut *decoder, DecoderErrorCategory::NeedsResubmission, 3);
+    assert!(failures.len() < 3);
     decoder.flush();
 
     let mut next_frame_index = 0;

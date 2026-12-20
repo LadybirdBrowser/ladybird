@@ -21,8 +21,9 @@ use libmediadecoders_rust::test_support::read_vp9_frames;
 use videodecoderserver_service::video_decoder_server_connection::VideoDecoderServerConnection;
 
 fn hosted_decoders() -> &'static [VideoDecoderRegistration] {
-    // The withholding decoder answers only while a test is withholding outputs.
-    static DECODERS: OnceLock<[VideoDecoderRegistration; 2]> = OnceLock::new();
+    // The withholding decoder answers only while a test is withholding outputs, and the failing one only when it is
+    // asked for by its index.
+    static DECODERS: OnceLock<[VideoDecoderRegistration; 3]> = OnceLock::new();
     DECODERS.get_or_init(|| {
         [
             WithholdingVideoDecoder::registrations()[0],
@@ -30,8 +31,78 @@ fn hosted_decoders() -> &'static [VideoDecoderRegistration] {
                 capabilities: FFmpegVideoDecoder::capabilities,
                 create: FFmpegVideoDecoder::try_create,
             },
+            VideoDecoderRegistration::Functions {
+                capabilities: FFmpegVideoDecoder::capabilities,
+                create: FailingVideoDecoder::create,
+            },
         ]
     })
+}
+
+const FAILING_DECODER_INDEX: u32 = 2;
+static FAILING_TIMESTAMPS: Mutex<Vec<Duration>> = Mutex::new(Vec::new());
+
+// Decodes with FFmpeg, but fails the frames at the chosen timestamps after FFmpeg has decoded them, so that the frames
+// after them decode as they would have otherwise.
+struct FailingVideoDecoder {
+    inner: Box<dyn VideoDecoder>,
+}
+
+impl FailingVideoDecoder {
+    fn create(codec_id: CodecID, codec_initialization_data: &[u8]) -> DecoderErrorOr<Box<dyn VideoDecoder>> {
+        Ok(Box::new(FailingVideoDecoder {
+            inner: FFmpegVideoDecoder::try_create(codec_id, codec_initialization_data)?,
+        }))
+    }
+}
+
+impl VideoDecoder for FailingVideoDecoder {
+    fn set_storage_freed_callback(&mut self, callback: Option<StorageFreedCallback>) {
+        self.inner.set_storage_freed_callback(callback);
+    }
+
+    fn set_decode_completed_callback(&mut self, callback: Option<DecodeCompletedCallback>) {
+        self.inner.set_decode_completed_callback(callback);
+    }
+
+    fn has_any_decode_in_progress(&self) -> bool {
+        self.inner.has_any_decode_in_progress()
+    }
+
+    fn receive_coded_data(&mut self, coded_frame: &CodedFrame, intent: DecodeIntent) -> DecoderErrorOr<()> {
+        self.inner.receive_coded_data(coded_frame, intent)?;
+        if FAILING_TIMESTAMPS
+            .lock()
+            .unwrap()
+            .contains(&coded_frame.presentation_timestamp())
+        {
+            return Err(DecoderError::with_description(
+                DecoderErrorCategory::Corrupted,
+                "This frame is made to fail",
+            ));
+        }
+        Ok(())
+    }
+
+    fn signal_end_of_stream(&mut self) {
+        self.inner.signal_end_of_stream();
+    }
+
+    fn take_next_output(
+        &mut self,
+        container_color_metadata: &ColorMetadata,
+        target: Option<Duration>,
+    ) -> DecoderErrorOr<Arc<VideoFrame>> {
+        self.inner.take_next_output(container_color_metadata, target)
+    }
+
+    fn flush(&mut self) {
+        self.inner.flush();
+    }
+
+    fn name(&self) -> String {
+        "FailingVideoDecoder".to_string()
+    }
 }
 
 // The server that is running, if any.
@@ -319,6 +390,104 @@ fn superseded_submissions_to_the_real_server_are_not_waited_for_after_a_flush() 
             Err(_) => panic!("The frames submitted before the flush were waited for"),
         }
     });
+}
+
+struct DecodedAndDrained {
+    digests: Vec<FrameDigest>,
+    failure_categories: Vec<DecoderErrorCategory>,
+}
+
+fn decode_and_drain(decoder: &mut dyn VideoDecoder, frames: &[CodedFrame]) -> DecodedAndDrained {
+    let mut digests = Vec::new();
+    let mut failure_categories = Vec::new();
+    let mut take_outputs = |decoder: &mut dyn VideoDecoder, until: DecoderErrorCategory| {
+        let time_limit = TimeLimit::start_with_limit(Duration::from_seconds(5));
+        loop {
+            assert!(!time_limit.has_passed(), "Timed out waiting for the decoder");
+            match take_next_output(decoder) {
+                Ok(frame) => digests.push(digest_frame(&frame)),
+                Err(error) if error.category() == until => return,
+                Err(error) => failure_categories.push(error.category()),
+            }
+        }
+    };
+    for frame in frames {
+        // The server reports a failure when it answers the frame, so the remote decoder never refuses one at once.
+        decoder.receive_coded_data(frame, DecodeIntent::Output).unwrap();
+        take_outputs(decoder, DecoderErrorCategory::NeedsMoreInput);
+    }
+    decoder.signal_end_of_stream();
+    take_outputs(decoder, DecoderErrorCategory::EndOfStream);
+    DecodedAndDrained {
+        digests,
+        failure_categories,
+    }
+}
+
+#[test]
+fn the_real_server_decodes_on_after_a_frame_fails() {
+    let _guard = set_up_with_the_real_server();
+    let stream = vp9_stream();
+    let expected = decode_every_frame_locally_with_ffmpeg(&stream);
+
+    *FAILING_TIMESTAMPS.lock().unwrap() = vec![stream[3].presentation_timestamp()];
+    let mut decoder = RemoteVideoDecoder::try_create(&vp9(), &[], FAILING_DECODER_INDEX, DecoderSearch::OnlyAtIndex)
+        .unwrap()
+        .decoder;
+    decoder.set_decode_completed_callback(Some(Box::new(|_| {})));
+
+    let decoded = decode_and_drain(decoder.as_mut(), &stream[..8]);
+    assert_eq!(decoded.failure_categories, vec![DecoderErrorCategory::Corrupted]);
+    assert_eq!(decoded.digests, expected[..8]);
+
+    // A flush starts the decoder over, which decodes the stream from its keyframe as before.
+    decoder.flush();
+    let decoded = decode_and_drain(decoder.as_mut(), &stream);
+    FAILING_TIMESTAMPS.lock().unwrap().clear();
+    assert_eq!(decoded.failure_categories, vec![DecoderErrorCategory::Corrupted]);
+    assert_eq!(decoded.digests, expected);
+}
+
+#[test]
+fn the_real_server_reports_failures_in_their_place_among_its_frames() {
+    let _guard = set_up_with_the_real_server();
+    let stream = vp9_stream();
+    let expected = decode_every_frame_locally_with_ffmpeg(&stream);
+
+    *FAILING_TIMESTAMPS.lock().unwrap() = vec![stream[3].presentation_timestamp(), stream[5].presentation_timestamp()];
+    let mut decoder = RemoteVideoDecoder::try_create(&vp9(), &[], FAILING_DECODER_INDEX, DecoderSearch::OnlyAtIndex)
+        .unwrap()
+        .decoder;
+    decoder.set_decode_completed_callback(Some(Box::new(|_| {})));
+
+    // Nothing is taken until every frame has been submitted, so the decoder holds the frames and failures together.
+    for frame in &stream[..8] {
+        decoder.receive_coded_data(frame, DecodeIntent::Output).unwrap();
+    }
+    decoder.signal_end_of_stream();
+    let mut outputs = Vec::new();
+    let time_limit = TimeLimit::start_with_limit(Duration::from_seconds(5));
+    loop {
+        assert!(!time_limit.has_passed(), "Timed out waiting for the decoder");
+        match take_next_output(decoder.as_mut()) {
+            Ok(frame) => outputs.push(Ok(digest_frame(&frame))),
+            Err(error) if error.category() == DecoderErrorCategory::EndOfStream => break,
+            // Every frame taken so far has been released, which lets the server go on.
+            Err(error) if error.category() == DecoderErrorCategory::TryAgain => {}
+            Err(error) => outputs.push(Err(error.category())),
+        }
+    }
+    FAILING_TIMESTAMPS.lock().unwrap().clear();
+
+    // The failing decoder fails a frame once it has decoded it, so each failure comes out just ahead of its frame.
+    let mut expected_outputs = Vec::new();
+    for (index, digest) in expected[..8].iter().enumerate() {
+        if index == 3 || index == 5 {
+            expected_outputs.push(Err(DecoderErrorCategory::Corrupted));
+        }
+        expected_outputs.push(Ok(*digest));
+    }
+    assert_eq!(outputs, expected_outputs);
 }
 
 fn create_started_producer(event_loop: &Arc<ManuallyPumpedEventLoop>, path: &str) -> Arc<DecodedVideoProducer> {
