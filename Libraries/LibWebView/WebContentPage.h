@@ -40,6 +40,11 @@ namespace WebView {
 
 class SharedSystemSleepInhibitor;
 
+enum class WebContentProcessLost : bool {
+    No,
+    Yes,
+};
+
 // A reply a page owes its traversable for a message the traversable sent it.
 struct OwedReply {
     enum class Kind : u8 {
@@ -217,7 +222,7 @@ public:
     String camera_state_for_testing() const;
     void release_held_permission_prompt_for_testing(u32 waiters);
     Web::Permissions::PermissionSnapshot advance_permission_clock_for_testing(u64 milliseconds);
-    void close();
+    void close(WebContentProcessLost = WebContentProcessLost::No);
     void did_close_browsing_context();
 
     void owe_reply(OwedReply);

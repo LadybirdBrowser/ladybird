@@ -1350,6 +1350,12 @@ void ViewImplementation::did_end_uncommitted_navigation(StringView reason)
 
 void ViewImplementation::traverse_the_history_by_delta(int delta, Function<void()> on_ready)
 {
+    m_first_history_input_id = m_next_input_event_id;
+    traverse_the_history_by_delta_impl(delta, move(on_ready));
+}
+
+void ViewImplementation::traverse_the_history_by_delta_impl(int delta, Function<void()> on_ready)
+{
     if (on_before_browser_initiated_navigation)
         on_before_browser_initiated_navigation();
 
@@ -1359,6 +1365,7 @@ void ViewImplementation::traverse_the_history_by_delta(int delta, Function<void(
 
 void ViewImplementation::traverse_the_history_to_step(i32 step, Function<void()> on_ready)
 {
+    m_first_history_input_id = m_next_input_event_id;
     if (on_before_browser_initiated_navigation)
         on_before_browser_initiated_navigation();
 
@@ -1374,6 +1381,8 @@ void ViewImplementation::will_apply_history_traversal_step(Web::HTML::CrossProce
     } else {
         begin_webdriver_navigation(WebDriverNavigationCompletionSource::HistoryTraversal, operation_id);
     }
+    // A second press counts from this target, even if the traversal finishes before the page answers the press.
+    m_history_input_step_index = traversable().effective_current_session_history_step_index();
     update_navigation_action_state();
     dump_session_history("traverse-apply-history-step"sv);
 }
@@ -1414,6 +1423,7 @@ void ViewImplementation::did_commit_history_step()
 
 void ViewImplementation::did_finish_history_traversal(Web::HTML::CrossProcessId operation_id)
 {
+    m_history_input_step_index = traversable().effective_current_session_history_step_index();
     complete_webdriver_history_traversal(operation_id);
     update_navigation_action_state();
     if (on_browser_history_traversal_complete)
@@ -1606,6 +1616,40 @@ static bool is_mouse_input(Web::MouseEvent const& event)
 // the input keeps the activation no longer than this.
 static constexpr auto longest_user_activation_delivery = AK::Duration::from_seconds(30);
 
+static i8 history_traversal_delta(Web::InputEvent const& event)
+{
+    if (auto const* key = event.get_pointer<Web::KeyEvent>(); key && key->type == Web::KeyEvent::Type::KeyDown) {
+        auto modifier = ViewImplementation::history_traversal_key_modifier();
+        if (key->modifiers != modifier && key->modifiers != (modifier | Web::UIEvents::Mod_Keypad))
+            return 0;
+        if (key->key == Web::UIEvents::Key_Left)
+            return -1;
+        if (key->key == Web::UIEvents::Key_Right)
+            return 1;
+    }
+    if (auto const* mouse = event.get_pointer<Web::MouseEvent>(); mouse && mouse->type == Web::MouseEvent::Type::MouseUp) {
+        if (mouse->button == Web::UIEvents::MouseButton::Backward)
+            return -1;
+        if (mouse->button == Web::UIEvents::MouseButton::Forward)
+            return 1;
+    }
+    return 0;
+}
+
+static CanonicalDocument* extension_command_document(ViewImplementation& source)
+{
+    if (source.is_extension_popup() || source.extension_sidebar_window().has_value()) {
+        auto window = ExtensionTabs::window_id_of(source);
+        if (!window.has_value())
+            return nullptr;
+        auto tab = ExtensionTabs::active_tab_of(*window);
+        if (!tab.has_value() || !tab->has_traversable())
+            return nullptr;
+        return &tab->traversable().active_document();
+    }
+    return source.has_traversable() ? &source.traversable().active_document() : nullptr;
+}
+
 void ViewImplementation::enqueue_input_event(Web::InputEvent event)
 {
     if (!m_accepts_input)
@@ -1699,8 +1743,21 @@ void ViewImplementation::enqueue_input_event(Web::InputEvent event)
     if (is_paste_shortcut(pending.event))
         pending.paste_shortcut_time = MonotonicTime::now();
     // A focused navigable another page hosts takes key events directly.
-    if (pending.event.has<Web::KeyEvent>())
+    auto const* key = pending.event.get_pointer<Web::KeyEvent>();
+    if (key)
         pending.endpoint = focused_navigable_host();
+
+    pending.history_delta = history_traversal_delta(pending.event);
+    if (pending.history_delta) {
+        pending.shortcut_document = traversable().active_document();
+        auto step_index = traversable().effective_current_session_history_step_index();
+        if (step_index != m_history_input_step_index) {
+            m_first_history_input_id = Web::input_event_id(pending.event);
+            m_history_input_step_index = step_index;
+        }
+    } else if (key && key->type == Web::KeyEvent::Type::KeyDown && Application::has_extension_registry() && !Application::extension_registry().extensions().is_empty()) {
+        pending.shortcut_document = extension_command_document(*this);
+    }
     send_queued_input_events();
 }
 
@@ -1978,23 +2035,16 @@ Web::UIEvents::KeyModifier ViewImplementation::history_traversal_key_modifier()
 #endif
 }
 
-static bool dispatch_extension_command(ViewImplementation& view, Web::KeyEvent const& event)
+static bool dispatch_extension_command(ViewImplementation& view, Web::KeyEvent const& event, CanonicalDocument const* document)
 {
     using namespace Web::UIEvents;
     if (event.type != Web::KeyEvent::Type::KeyDown || !Application::has_extension_registry() || Application::extension_registry().extensions().is_empty())
         return false;
     auto shortcut = ExtensionActions::command_shortcut(event);
-    return !shortcut.is_empty() && ExtensionActions::dispatch_command(view, shortcut, event.repeat);
-}
-
-static bool is_history_traversal_key_event(Web::KeyEvent const& event)
-{
-    if (event.type != Web::KeyEvent::Type::KeyDown)
+    if (shortcut.is_empty())
         return false;
-    if (event.key != Web::UIEvents::KeyCode::Key_Left && event.key != Web::UIEvents::KeyCode::Key_Right)
-        return false;
-    auto modifier = ViewImplementation::history_traversal_key_modifier();
-    return event.modifiers == modifier || event.modifiers == (modifier | Web::UIEvents::Mod_Keypad);
+    auto check_only = event.repeat || !document || document != extension_command_document(view);
+    return ExtensionActions::dispatch_command(view, shortcut, check_only ? ExtensionActions::CommandDispatch::CheckOnly : ExtensionActions::CommandDispatch::Execute);
 }
 
 void ViewImplementation::did_finish_handling_input_event(Badge<WebContentPage>, WebContentPage const& reporting_page, u64 event_id, Web::EventResult event_result, Optional<Web::HTML::CrossProcessId> scrolling_navigable_id)
@@ -2052,7 +2102,6 @@ void ViewImplementation::did_finish_handling_input_event(Badge<WebContentPage>, 
     }
 
     auto pending = m_pending_input_events.take(*index);
-    auto event = move(pending.event);
     send_queued_input_events();
 
     // The renderer's activation counts from when it handled the event, so the activation the event gives does too. An
@@ -2064,6 +2113,19 @@ void ViewImplementation::did_finish_handling_input_event(Badge<WebContentPage>, 
         pending.endpoint->give_user_activation();
     }
 
+    finish_input_event(pending, event_result);
+}
+
+void ViewImplementation::finish_input_event(PendingInputEvent const& pending, Web::EventResult event_result)
+{
+    auto traverse = [&] {
+        if (pending.endpoint->is_open() && page().is_open() && pending.shortcut_document.ptr() == &traversable().active_document()
+            && Web::input_event_id(pending.event) >= m_first_history_input_id
+            && m_history_input_step_index == traversable().effective_current_session_history_step_index())
+            traverse_the_history_by_delta_impl(pending.history_delta, nullptr);
+    };
+
+    auto const& event = pending.event;
     // A view can decide what a mouse event goes on to do by whether the page handled it, such as whether the page
     // claimed the press that starts a drag.
     if (auto const* mouse_event = event.get_pointer<Web::MouseEvent>()) {
@@ -2073,7 +2135,7 @@ void ViewImplementation::did_finish_handling_input_event(Badge<WebContentPage>, 
             on_finish_handling_mouse_event(*mouse_event, event_result);
 
         // A zooming wheel step zooms the browser, unless the page cancelled its wheel event.
-        if (mouse_event->type == Web::MouseEvent::Type::MouseWheel && event_result != Web::EventResult::Cancelled
+        if (mouse_event->type == Web::MouseEvent::Type::MouseWheel && pending.endpoint->is_open() && event_result != Web::EventResult::Cancelled
             && Web::wheel_step_zooms_the_browser(mouse_event->modifiers, mouse_event->wheel_delta_precision)) {
             if (mouse_event->wheel_delta_y < 0)
                 zoom_in();
@@ -2082,27 +2144,21 @@ void ViewImplementation::did_finish_handling_input_event(Badge<WebContentPage>, 
             return;
         }
 
-        // The back and forward buttons traverse the session history once released, unless the page cancelled the
-        // mouseup.
         // NB: The buttons of a locked pointer are all the page's, so its back and forward buttons traverse nothing.
-        if (mouse_event->type == Web::MouseEvent::Type::MouseUp && event_result != Web::EventResult::Cancelled && !mouse_event->locked_pointer_movement.has_value()) {
-            if (mouse_event->button == Web::UIEvents::MouseButton::Backward)
-                traverse_the_history_by_delta(-1);
-            else if (mouse_event->button == Web::UIEvents::MouseButton::Forward)
-                traverse_the_history_by_delta(1);
-        }
+        if (pending.history_delta && event_result != Web::EventResult::Cancelled && !mouse_event->locked_pointer_movement.has_value())
+            traverse();
         return;
     }
 
     if (event_result == Web::EventResult::Handled || event_result == Web::EventResult::Cancelled)
         return;
 
-    if (auto const* key_event = event.get_pointer<Web::KeyEvent>(); key_event && is_history_traversal_key_event(*key_event)) {
-        traverse_the_history_by_delta(key_event->key == Web::UIEvents::KeyCode::Key_Left ? -1 : 1);
+    if (pending.history_delta) {
+        traverse();
         return;
     }
 
-    if (auto const* key = event.get_pointer<Web::KeyEvent>(); key && dispatch_extension_command(*this, *key))
+    if (auto const* key = event.get_pointer<Web::KeyEvent>(); key && dispatch_extension_command(*this, *key, pending.shortcut_document.ptr()))
         return;
 
     // Here we handle events that were not consumed by the WebContent. Propagate the event back
@@ -2203,11 +2259,30 @@ bool ViewImplementation::take_input_to_open_link_in_new_tab(Badge<WebContentPage
     return true;
 }
 
-void ViewImplementation::did_lose_input_event_endpoint(Badge<WebContentPage>, WebContentPage& page)
+void ViewImplementation::did_lose_input_event_endpoint(Badge<WebContentPage>, WebContentPage& page, WebContentProcessLost process_lost)
 {
-    // Nothing will finish the events the closed page held, and a pending event holds back compositor input.
-    m_pending_input_events.remove_all_matching([&](auto const& pending) { return pending.endpoint == page; });
+    Vector<PendingInputEvent> dropped;
+    m_pending_input_events.remove_all_matching([&](PendingInputEvent& pending) {
+        if (pending.endpoint.ptr() != &page)
+            return false;
+        auto event_id = Web::input_event_id(pending.event);
+        m_inputs_to_open_links_in_new_tabs.remove_all_matching([&](auto const& input) { return input.event_id == event_id; });
+        if (process_lost == WebContentProcessLost::No && (pending.event.has<Web::KeyEvent>() || pending.event.has<Web::MouseEvent>()))
+            dropped.append(move(pending));
+        return true;
+    });
     send_queued_input_events();
+    if (dropped.is_empty())
+        return;
+
+    // A shortcut can close the view, so let the page finish closing before running any of the callbacks.
+    Core::deferred_invoke([weak_this = make_weak_ptr(), dropped = move(dropped)] {
+        for (auto const& event : dropped) {
+            if (!weak_this)
+                return;
+            weak_this->finish_input_event(event, Web::EventResult::Dropped);
+        }
+    });
 }
 
 void ViewImplementation::did_consume_input_event_in_compositor(Badge<WebContentPage>, u64 event_id)
@@ -5666,7 +5741,14 @@ void ViewImplementation::dump_session_history(StringView reason, SessionHistoryD
         history_log_entries(traversable().session_history()));
 }
 
-void ViewImplementation::handle_web_content_process_crash(WebContentCrashReason crash_reason)
+void ViewImplementation::discard_input_for_web_content_process_crash()
+{
+    // Discard the whole tab's input before closing the display page can close child pages in surviving processes.
+    m_pending_input_events.clear();
+    m_inputs_to_open_links_in_new_tabs.clear();
+}
+
+ViewImplementation::CrashState ViewImplementation::crash_state_for_web_content_process_crash() const
 {
     auto failed_url = url();
     if (auto browser_ui_load_url = this->browser_ui_load_url(); browser_ui_load_url.has_value())
@@ -5678,10 +5760,12 @@ void ViewImplementation::handle_web_content_process_crash(WebContentCrashReason 
             navigation_to_retry = ongoing.release_value();
     }
 
+    return { .failed_url = move(failed_url), .navigation_to_retry = move(navigation_to_retry) };
+}
+
+void ViewImplementation::handle_web_content_process_crash(WebContentCrashReason crash_reason, CrashState crash_state)
+{
     reject_pending_selection_requests();
-    // Nothing will finish the input events the crashed process still held, and the events another process holds
-    // for this tab are stale once its tree is abandoned or restored.
-    m_pending_input_events.clear();
 
     set_loading_state(false);
     traversable().clear_ongoing_navigation();
@@ -5721,9 +5805,9 @@ void ViewImplementation::handle_web_content_process_crash(WebContentCrashReason 
 
     if (recovery_mode == RecoveryMode::ShowOverlay) {
         if (crash_reason == WebContentCrashReason::ExceededMemoryLimit)
-            dbgln("\033[31;1mWebContent process was ended for its memory use!\033[0m Last page loaded: {}", failed_url);
+            dbgln("\033[31;1mWebContent process was ended for its memory use!\033[0m Last page loaded: {}", crash_state.failed_url);
         else
-            dbgln("\033[31;1mWebContent process crashed!\033[0m Last page loaded: {}", failed_url);
+            dbgln("\033[31;1mWebContent process crashed!\033[0m Last page loaded: {}", crash_state.failed_url);
     }
 
     reset_page_media_state();
@@ -5769,11 +5853,8 @@ void ViewImplementation::handle_web_content_process_crash(WebContentCrashReason 
         recover_current_session_history_entry_with_history_operation();
     } else if (recovery_mode == RecoveryMode::ShowOverlay) {
         traversable().abandon_history_operations();
-        set_crash_state(CrashState {
-            .failed_url = move(failed_url),
-            .navigation_to_retry = move(navigation_to_retry),
-            .exceeded_memory_limit = crash_reason == WebContentCrashReason::ExceededMemoryLimit,
-        });
+        crash_state.exceeded_memory_limit = crash_reason == WebContentCrashReason::ExceededMemoryLimit;
+        set_crash_state(move(crash_state));
     } else {
         traversable().abandon_history_operations();
     }

@@ -438,7 +438,7 @@ public:
     void consume_user_activation_of_input_handled_by(Badge<WebContentPage>, WebContentPage const&);
     // Opening a link in a new tab takes one key or mouse press the view delivered.
     bool take_input_to_open_link_in_new_tab(Badge<WebContentPage>, WebContentPage const&);
-    void did_lose_input_event_endpoint(Badge<WebContentPage>, WebContentPage&);
+    void did_lose_input_event_endpoint(Badge<WebContentPage>, WebContentPage&, WebContentProcessLost);
     void did_consume_input_event_in_compositor(Badge<WebContentPage>, u64 event_id);
     void did_update_compositor_layers(Badge<WebContentPage>, Compositing::CompositorLayersDescription const&);
     void did_describe_owners_of_visual_context_nodes(Badge<WebContentPage>, u64 structural_epoch, Vector<u32> const& spatial_node_indices, Vector<u32> const& effect_node_indices, Vector<String> const& owners);
@@ -984,6 +984,7 @@ protected:
     virtual void did_request_context_menu(ContextMenuRequest) { }
     virtual void did_make_link_to_highlight(Optional<URL::URL>) { }
 
+    void traverse_the_history_by_delta_impl(int delta, Function<void()> on_ready);
     void will_apply_history_traversal_step(Web::HTML::CrossProcessId operation_id);
     void did_apply_top_level_history_traversal_step(Web::HTML::CrossProcessId operation_id);
     void did_finish_history_traversal(Web::HTML::CrossProcessId operation_id);
@@ -1110,7 +1111,9 @@ protected:
     void retry_navigation(NavigationToRetry, Web::Bindings::NavigationHistoryBehavior);
 
     struct CrashState;
-    void handle_web_content_process_crash(WebContentCrashReason);
+    void discard_input_for_web_content_process_crash();
+    CrashState crash_state_for_web_content_process_crash() const;
+    void handle_web_content_process_crash(WebContentCrashReason, CrashState);
     void did_save_crash_report(ByteString report_name);
     [[nodiscard]] bool respawn_web_content_process_after_crash();
     void prepare_for_navigation_after_crash(Optional<NavigationToRetry> navigation_to_retry = {});
@@ -1239,6 +1242,7 @@ protected:
 
         // Set once a key event a page dropped went on to the page the focus had moved to meanwhile.
         bool redirected_after_focus_moved { false };
+        i8 history_delta { 0 };
 
         // The key's own ID, or the preceding key for input handed back by the compositor.
         u64 keyboard_dispatch_id { 0 };
@@ -1251,6 +1255,7 @@ protected:
 
         // When the view delivered a paste shortcut, until the page reads the clipboard for it.
         Optional<MonotonicTime> paste_shortcut_time {};
+        WeakPtr<CanonicalDocument> shortcut_document {};
     };
     Vector<PendingInputEvent> m_pending_input_events;
 
@@ -1267,6 +1272,7 @@ protected:
         Web::Clipboard::SystemClipboardItem item;
     };
     Optional<ClipboardWrite> m_last_clipboard_write_by_a_page;
+    void finish_input_event(PendingInputEvent const&, Web::EventResult);
     void send_queued_input_events();
     void send_input_event(size_t index);
     bool may_scroll_for_key_event_in_compositor(size_t index) const;
@@ -1279,6 +1285,8 @@ protected:
     };
     Vector<InputToOpenLinkInNewTab> m_inputs_to_open_links_in_new_tabs;
     u64 m_next_input_event_id { 1 };
+    u64 m_first_history_input_id { 1 };
+    size_t m_history_input_step_index { 0 };
     bool m_debugger_is_attached { false };
     bool m_debugger_paused { false };
     Compositing::OverlayPointerState<Compositing::PausedDebuggerOverlayAction> m_debugger_overlay_pointer_state;

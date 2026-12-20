@@ -5,6 +5,7 @@
  */
 
 #include "HeadlessTest.h"
+#include "PageServer.h"
 #include <AK/LexicalPath.h>
 #include <AK/Random.h>
 #include <AK/String.h>
@@ -17,6 +18,8 @@
 #include <LibWebView/CanonicalDocument.h>
 #include <LibWebView/HeadlessWebView.h>
 #include <LibWebView/Utilities.h>
+#include <LibWebView/WebContentClient.h>
+#include <LibWebView/WebContentPage.h>
 #include <stdlib.h>
 
 namespace {
@@ -170,4 +173,186 @@ TEST_CASE(crash_overlay)
 TEST_CASE(bidi_crash_recovery)
 {
     test_crash_overlay(true);
+}
+
+TEST_CASE(pending_history_input_does_not_interrupt_crash_recovery)
+{
+    Test::HeadlessTestEnvironment environment { "PendingCrashInput"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+    auto view = WebView::HeadlessWebView::create(theme, { 800, 600 });
+    unsigned loads = 0;
+    view->on_load_finish = [&](auto const&) { ++loads; };
+    Core::EventLoop::current().spin_until([&] { return loads != 0; });
+
+    unsigned requests = 0;
+    Test::PageServer server { [&](StringView path) {
+        return Test::PageResponse { .body = "retry"sv, .hold = path == "/retry"sv && ++requests == 1 };
+    } };
+    auto destination = server.url("127.0.0.1"sv, "/retry"sv);
+    view->load_from_browser_ui(destination);
+    Core::EventLoop::current().spin_until([&] { return requests == 1; });
+    EXPECT_EQ(view->displayed_url(), destination);
+    unsigned navigations = 0;
+    view->on_before_browser_initiated_navigation = [&] { ++navigations; };
+    view->enqueue_input_event(Web::KeyEvent {
+        .type = Web::KeyEvent::Type::KeyDown,
+        .key = Web::UIEvents::Key_Left,
+        .modifiers = WebView::ViewImplementation::history_traversal_key_modifier(),
+    });
+    view->enqueue_input_event(Web::MouseEvent {
+        .type = Web::MouseEvent::Type::MouseUp,
+        .position = {},
+        .screen_position = {},
+        .button = Web::UIEvents::MouseButton::Forward,
+    });
+    view->page().client().shutdown();
+    Core::EventLoop::current().spin_until([&] { return view->crash_overlay_active(); });
+    Core::EventLoop::current().pump(Core::EventLoop::WaitMode::PollForEvents);
+    EXPECT_EQ(navigations, 0u);
+    EXPECT_EQ(view->crash_overlay_failed_url(), destination.serialize());
+    auto before_reload = loads;
+    view->reload();
+    Core::EventLoop::current().spin_until([&] { return loads > before_reload; });
+    EXPECT_EQ(view->url(), destination);
+}
+
+TEST_CASE(crash_overlay_retries_the_navigation_started_during_page_close)
+{
+    Test::HeadlessTestEnvironment environment { "DeferredCrashRecovery"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+    auto view = WebView::HeadlessWebView::create(theme, { 800, 600 });
+    auto& loop = Core::EventLoop::current();
+    unsigned loads = 0;
+    view->on_load_finish = [&](auto const&) { ++loads; };
+    loop.spin_until([&] { return loads != 0; });
+
+    unsigned requests = 0;
+    Test::PageServer server { [&](StringView path) {
+        return Test::PageResponse { .body = path, .hold = ++requests == 1 };
+    } };
+    auto first = server.url("127.0.0.1"sv, "/first"sv);
+    auto second = server.url("127.0.0.1"sv, "/second"sv);
+    view->set_has_system_focus(true);
+    bool locked = false;
+    view->on_pointer_lock_change = [&](bool has_lock, auto const&) {
+        locked = has_lock;
+        if (locked) {
+            view->did_capture_pointer();
+            return;
+        }
+        EXPECT(view->page().is_open());
+        view->load_from_browser_ui(second);
+        EXPECT(view->traversable().has_uncommitted_navigation());
+        EXPECT_EQ(view->displayed_url(), second);
+    };
+    view->run_javascript("onkeydown = () => document.body.requestPointerLock()"_string);
+    view->enqueue_input_event(Web::KeyEvent { .type = Web::KeyEvent::Type::KeyDown, .key = Web::UIEvents::Key_A });
+    view->enqueue_input_event(Web::KeyEvent { .type = Web::KeyEvent::Type::KeyUp, .key = Web::UIEvents::Key_A });
+    loop.spin_until([&] { return locked; });
+    view->load_from_browser_ui(first);
+    loop.spin_until([&] { return requests == 1; });
+    EXPECT_EQ(view->displayed_url(), first);
+
+    EXPECT(locked);
+    view->page().client().shutdown();
+    EXPECT(!locked);
+    loop.spin_until([&] { return view->crash_overlay_active(); });
+    EXPECT_EQ(view->crash_overlay_failed_url(), second.serialize());
+    auto before_reload = loads;
+    view->reload();
+    loop.spin_until([&] { return loads > before_reload; });
+    EXPECT_EQ(view->url(), second);
+}
+
+TEST_CASE(pending_child_history_input_does_not_interrupt_crash_recovery)
+{
+    Test::HeadlessTestEnvironment environment { "PendingChildInput"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+    String parent;
+    Test::PageServer server { [&](StringView path) {
+        return Test::PageResponse { .body = path == "/parent"sv ? parent.bytes_as_string_view() : "child"sv };
+    } };
+    parent = MUST(String::formatted(R"(<iframe src="{}"></iframe>)", server.url("localhost"sv, "/child"sv)));
+    auto view = WebView::HeadlessWebView::create(theme, { 800, 600 });
+    unsigned loads = 0;
+    view->on_load_finish = [&](auto const&) { ++loads; };
+    Core::EventLoop::current().spin_until([&] { return loads == 1; });
+    view->load_from_browser_ui(server.url("127.0.0.1"sv, "/first"sv));
+    Core::EventLoop::current().spin_until([&] { return loads == 2; });
+    auto url = server.url("127.0.0.1"sv, "/parent"sv);
+    view->load_from_browser_ui(url);
+    Core::EventLoop::current().spin_until([&] { return loads == 3; });
+
+    auto& traversable = view->traversable();
+    VERIFY(traversable.children().size() == 1);
+    auto& child = *traversable.children().first();
+    auto child_page = traversable.page_hosting(child);
+    VERIFY(child_page && &child_page->client() != &view->page().client());
+    traversable.set_focused_navigable(child, *child_page);
+    VERIFY(traversable.focused_navigable_host() == child_page);
+    unsigned navigations = 0;
+    view->on_before_browser_initiated_navigation = [&] { ++navigations; };
+    view->enqueue_input_event(Web::KeyEvent {
+        .type = Web::KeyEvent::Type::KeyDown,
+        .key = Web::UIEvents::Key_Left,
+        .modifiers = WebView::ViewImplementation::history_traversal_key_modifier(),
+    });
+    view->page().client().shutdown();
+    Core::EventLoop::current().spin_until([&] { return view->crash_overlay_active(); });
+    Core::EventLoop::current().pump(Core::EventLoop::WaitMode::PollForEvents);
+    EXPECT(!child_page->is_open());
+    EXPECT_EQ(navigations, 0u);
+    EXPECT_EQ(view->crash_overlay_failed_url(), url.serialize());
+
+    auto before_reload = loads;
+    view->reload();
+    Core::EventLoop::current().spin_until([&] { return loads > before_reload; });
+    EXPECT_EQ(view->url(), url);
+    EXPECT_EQ(traversable.children().size(), 1u);
+}
+
+TEST_CASE(crash_discards_pending_child_shortcut)
+{
+    Test::HeadlessTestEnvironment environment { "PendingChildShortcut"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+    String parent;
+    Test::PageServer server { [&](StringView path) {
+        return Test::PageResponse { .body = path == "/parent"sv ? parent.bytes_as_string_view() : "child"sv };
+    } };
+    parent = MUST(String::formatted(R"(<iframe src="{}"></iframe>)", server.url("localhost"sv, "/child"sv)));
+    auto view = WebView::HeadlessWebView::create(theme, { 800, 600 });
+    unsigned loads = 0;
+    view->on_load_finish = [&](auto const&) { ++loads; };
+    Core::EventLoop::current().spin_until([&] { return loads == 1; });
+    auto url = server.url("127.0.0.1"sv, "/parent"sv);
+    view->load_from_browser_ui(url);
+    Core::EventLoop::current().spin_until([&] { return loads == 2; });
+
+    auto& traversable = view->traversable();
+    VERIFY(traversable.children().size() == 1);
+    auto& child = *traversable.children().first();
+    auto child_page = traversable.page_hosting(child);
+    VERIFY(child_page && &child_page->client() != &view->page().client());
+    traversable.set_focused_navigable(child, *child_page);
+    VERIFY(traversable.focused_navigable_host() == child_page);
+    unsigned callbacks = 0;
+    view->on_finish_handling_key_event = [&](auto const&) { ++callbacks; };
+    view->enqueue_input_event(Web::KeyEvent {
+        .type = Web::KeyEvent::Type::KeyDown,
+        .key = Web::UIEvents::Key_P,
+        .modifiers = Web::UIEvents::Mod_Ctrl,
+    });
+    view->page().client().shutdown();
+    Core::EventLoop::current().spin_until([&] { return view->crash_overlay_active(); });
+    Core::EventLoop::current().pump(Core::EventLoop::WaitMode::PollForEvents);
+    EXPECT(!child_page->is_open());
+    EXPECT_EQ(callbacks, 0u);
 }

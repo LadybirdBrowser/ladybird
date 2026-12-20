@@ -342,7 +342,7 @@ String command_shortcut(Web::KeyEvent const& event)
     return shortcut.to_string_without_validation();
 }
 
-bool dispatch_command(ViewImplementation& source, StringView shortcut, bool repeat)
+bool dispatch_command(ViewImplementation& source, StringView shortcut, CommandDispatch dispatch)
 {
     auto target = Application::extension_registry().command_target(shortcut);
     if (!target.has_value())
@@ -357,7 +357,7 @@ bool dispatch_command(ViewImplementation& source, StringView shortcut, bool repe
     if (&source != &*tab && !source.is_extension_popup() && !source.extension_sidebar_window().has_value())
         return false;
 
-    if (repeat)
+    if (dispatch == CommandDispatch::CheckOnly)
         return true;
 
     auto const& name = target->name;

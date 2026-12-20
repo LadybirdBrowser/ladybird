@@ -9,11 +9,15 @@
 #include <AK/JsonObject.h>
 #include <AK/LexicalPath.h>
 #include <LibCore/EventLoop.h>
+#include <LibCore/Timer.h>
 #include <LibFileSystem/FileSystem.h>
 #include <LibGfx/SystemTheme.h>
 #include <LibTest/TestCase.h>
+#include <LibURL/Parser.h>
 #include <LibWebCommon/Page/InputEvent.h>
 #include <LibWebView/Application.h>
+#include <LibWebView/CanonicalBrowsingContext.h>
+#include <LibWebView/CanonicalDocument.h>
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionActions.h>
 #include <LibWebView/ExtensionPopup.h>
@@ -55,6 +59,18 @@ ErrorOr<void> wait_for_extension_page(WebView::ViewImplementation& view)
     return {};
 }
 
+void enqueue_shortcut(WebView::ViewImplementation& view, Web::UIEvents::KeyCode key, bool repeat = false)
+{
+    for (auto type : { Web::KeyEvent::Type::KeyDown, Web::KeyEvent::Type::KeyUp }) {
+        view.enqueue_input_event(Web::KeyEvent {
+            .type = type,
+            .key = key,
+            .modifiers = Web::UIEvents::Mod_Alt | Web::UIEvents::Mod_Shift,
+            .repeat = repeat,
+        });
+    }
+}
+
 bool press(WebView::ViewImplementation& view, Web::UIEvents::KeyCode key, bool repeat = false)
 {
     bool released = false;
@@ -66,14 +82,7 @@ bool press(WebView::ViewImplementation& view, Web::UIEvents::KeyCode key, bool r
         if (event.type == Web::KeyEvent::Type::KeyUp)
             released = true;
     };
-    for (auto type : { Web::KeyEvent::Type::KeyDown, Web::KeyEvent::Type::KeyUp }) {
-        view.enqueue_input_event(Web::KeyEvent {
-            .type = type,
-            .key = key,
-            .modifiers = Web::UIEvents::Mod_Alt | Web::UIEvents::Mod_Shift,
-            .repeat = repeat,
-        });
-    }
+    enqueue_shortcut(view, key, repeat);
     Core::EventLoop::current().spin_until([&] { return released; });
     view.on_finish_handling_key_event = move(previous);
     return !unhandled_keydown;
@@ -155,6 +164,104 @@ TEST_CASE(extension_commands_use_the_active_tab_and_check_private_access)
         TRY_OR_FAIL(wait_for_extension_page(popup->view()));
         app->close_extension_popup(private_tab->view_id());
     }
+}
+
+TEST_CASE(pending_shortcuts_finish_when_the_page_is_replaced)
+{
+    Test::HeadlessTestEnvironment environment { "PendingExtensionCommands"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<CommandApplication>());
+    auto path = TRY_OR_FAIL(FileSystem::real_path("../LibWeb/Extensions/commands-popup"sv));
+    auto extension = MUST(app->load_extension(path));
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+    auto tab = WebView::HeadlessWebView::create(theme, { 800, 600 });
+    VERIFY(WebView::ExtensionTabs::window_did_report({ .window_key = 42, .bounds = {}, .view_ids = { tab->view_id() }, .current_index = 0, .moved_view_id = {} }));
+    Core::EventLoop::current().spin_until([&] { return WebView::ExtensionTabs::window_id_of(*tab).has_value(); });
+
+    unsigned releases = 0;
+    tab->on_finish_handling_key_event = [&](auto const& event) {
+        EXPECT_EQ(event.type, Web::KeyEvent::Type::KeyUp);
+        EXPECT_EQ(event.key, Web::UIEvents::Key_P);
+        EXPECT(app->extension_popup_of_tab(tab->view_id()));
+        ++releases;
+    };
+    bool mouse_finished = false;
+    tab->on_finish_handling_mouse_event = [&](auto const&, auto result) {
+        EXPECT_EQ(result, Web::EventResult::Dropped);
+        mouse_finished = true;
+    };
+    bool drag_finished = false;
+    tab->on_finish_handling_drag_event = [&](auto const&) { drag_finished = true; };
+
+    enqueue_shortcut(*tab, Web::UIEvents::Key_P);
+    tab->enqueue_input_event(Web::MouseEvent { .type = Web::MouseEvent::Type::MouseMove, .position = {}, .screen_position = {} });
+    tab->enqueue_input_event(Web::DragEvent { .type = Web::DragEvent::Type::Drop, .position = {}, .screen_position = {}, .files = {}, .browser_data = {} });
+    tab->page().close();
+
+    bool timed_out = false;
+    auto timer = Core::Timer::create_single_shot(AK::Duration::from_seconds(5), [&] { timed_out = true; });
+    timer->start();
+    Core::EventLoop::current().spin_until([&] { return timed_out || (releases && mouse_finished); });
+    EXPECT(!timed_out);
+    EXPECT_EQ(releases, 1u);
+    EXPECT(mouse_finished);
+    EXPECT(!drag_finished);
+    auto* popup = app->extension_popup_of_tab(tab->view_id());
+    EXPECT(popup);
+    if (popup) {
+        EXPECT_EQ(popup->extension_id(), extension->id());
+        TRY_OR_FAIL(wait_for_extension_page(popup->view()));
+        app->close_extension_popup(tab->view_id());
+    }
+}
+
+static void test_pending_command_after_document_replacement(WebView::IsPrivate is_private)
+{
+    Test::HeadlessTestEnvironment environment { "PendingCommandGrant"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<CommandApplication>());
+    auto path = TRY_OR_FAIL(FileSystem::real_path("../LibWeb/Extensions/commands-popup"sv));
+    auto extension = MUST(app->load_extension(path));
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+    auto tab = WebView::HeadlessWebView::create(theme, { 800, 600 }, is_private);
+    VERIFY(WebView::ExtensionTabs::window_did_report({ .window_key = 42, .bounds = {}, .view_ids = { tab->view_id() }, .current_index = 0, .moved_view_id = {}, .is_private = is_private == WebView::IsPrivate::Yes }));
+    Core::EventLoop::current().spin_until([&] { return WebView::ExtensionTabs::window_id_of(*tab).has_value(); });
+
+    auto original = tab->traversable().active_session_history_entry();
+    auto document = WebView::CanonicalBrowsingContext::create_a_new_top_level_browsing_context_and_document({}).document;
+    document->set_host(tab->page());
+    auto replacement = WebView::CanonicalSessionHistoryEntry::create(WebView::CanonicalDocumentState::create({}, document));
+    replacement->url = URL::Parser::basic_parse("https://replacement.example/"sv).release_value();
+    for (bool close_page : { false, true }) {
+        bool browser_received_keydown = false;
+        bool released = false;
+        tab->on_finish_handling_key_event = [&](auto const& event) {
+            if (event.type == Web::KeyEvent::Type::KeyDown)
+                browser_received_keydown = true;
+            if (event.type == Web::KeyEvent::Type::KeyUp)
+                released = true;
+        };
+        enqueue_shortcut(*tab, Web::UIEvents::Key_P);
+        if (close_page)
+            tab->page().close();
+        tab->traversable().set_active_session_history_entry(replacement);
+        Core::EventLoop::current().spin_until([&] { return released; });
+        EXPECT_EQ(browser_received_keydown, is_private == WebView::IsPrivate::Yes);
+        EXPECT(!extension->may_inject_into(replacement->url, {}, false, tab->view_id()));
+        EXPECT(!app->extension_popup_of_tab(tab->view_id()));
+        tab->traversable().set_active_session_history_entry(original);
+        tab->on_finish_handling_key_event = nullptr;
+    }
+}
+
+TEST_CASE(pending_extension_commands_do_not_grant_access_to_a_replacement_document)
+{
+    test_pending_command_after_document_replacement(WebView::IsPrivate::No);
+}
+
+TEST_CASE(private_tab_keeps_browser_shortcut_after_document_replacement)
+{
+    test_pending_command_after_document_replacement(WebView::IsPrivate::Yes);
 }
 
 TEST_CASE(extension_defaults_yield_to_the_browser_but_updates_still_show)
