@@ -27,7 +27,16 @@ public:
         , m_alpha_type(info.alpha_premultiplied ? Gfx::AlphaType::Premultiplied : Gfx::AlphaType::Unpremultiplied)
         , m_animated(info.is_animated)
         , m_loop_count(info.loop_count)
+        , m_icc_data(info.icc_profile, info.icc_profile_len)
     {
+        if (info.cicp_color_primaries) {
+            m_cicp = Media::CodingIndependentCodePoints {
+                Media::color_primaries_from_code_point(info.cicp_color_primaries),
+                Media::transfer_characteristics_from_code_point(info.cicp_transfer_function),
+                Media::MatrixCoefficients::Identity,
+                Media::VideoFullRangeFlag::Full,
+            };
+        }
     }
 
     ~JPEGXLLoadingContext()
@@ -65,6 +74,9 @@ public:
     IntSize size() const { return m_size; }
 
     Vector<ImageFrameDescriptor> const& frame_descriptors() const { return m_frame_descriptors; }
+
+    Optional<Media::CodingIndependentCodePoints> cicp() const { return m_cicp; }
+    ReadonlyBytes icc_data() const { return m_icc_data; }
 
     bool is_animated() const { return m_animated; }
     u32 loop_count() const { return m_loop_count; }
@@ -112,6 +124,8 @@ private:
     Gfx::AlphaType m_alpha_type { Gfx::AlphaType::Unpremultiplied };
     bool m_animated { false };
     u32 m_loop_count { 0 };
+    ReadonlyBytes m_icc_data;
+    Optional<Media::CodingIndependentCodePoints> m_cicp;
 };
 
 JPEGXLImageDecoderPlugin::JPEGXLImageDecoderPlugin(OwnPtr<JPEGXLLoadingContext> context)
@@ -189,8 +203,15 @@ int JPEGXLImageDecoderPlugin::frame_duration(size_t index)
     return m_context->frame_descriptors()[index].duration;
 }
 
+ErrorOr<Optional<Media::CodingIndependentCodePoints>> JPEGXLImageDecoderPlugin::cicp()
+{
+    return m_context->cicp();
+}
+
 ErrorOr<Optional<ReadonlyBytes>> JPEGXLImageDecoderPlugin::icc_data()
 {
+    if (!m_context->icc_data().is_empty())
+        return m_context->icc_data();
     return OptionalNone {};
 }
 
