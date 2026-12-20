@@ -11,7 +11,7 @@ use crate::ipc_types::media_client::messages as client_messages;
 use crate::ipc_types::media_server::{self, messages};
 use crate::ipc_types::{media_client, media_server as media_server_endpoint};
 use crate::live_audio_source::LiveAudioSource;
-use crate::live_picture_source::{LivePictureSource, MappedPicture, PicturePacking};
+use crate::live_picture_source::LivePictureSource;
 use crate::media_source_extensions::source_buffer_processor::{Command, commands};
 use crate::media_support::{file_media_support, trim_whitespace};
 use crate::playback_manager::{PlaybackManager, PlaybackManagerVideoEdgeRegistry};
@@ -1038,21 +1038,6 @@ impl media_server::Handler for Rc<ConnectionFromClient> {
 
     fn destroy_live_picture_source(&mut self, message: messages::DestroyLivePictureSource) -> Result<(), Misbehavior> {
         self.picture_sources.borrow_mut().remove(&message.picture_source_id);
-        Ok(())
-    }
-
-    fn add_picture_to_live_picture_source(
-        &mut self,
-        message: messages::AddPictureToLivePictureSource,
-    ) -> Result<(), Misbehavior> {
-        let picture = MappedPicture::new(&message.metadata, message.pixels, PicturePacking::Aligned)?;
-        if let Some(source) = self.picture_sources.borrow().get(&message.picture_source_id) {
-            source.add_picture(message.captured_at, &picture);
-        }
-        // The renderer may reuse its buffer as soon as it gets the answer.
-        let _ = self.connection.post(client_messages::LiveVideoPictureTaken {
-            picture_id: message.picture_id,
-        });
         Ok(())
     }
 

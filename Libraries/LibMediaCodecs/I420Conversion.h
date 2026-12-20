@@ -31,7 +31,5 @@ MEDIACODECS_API VideoFrameMetadata i420_frame_metadata(Gfx::IntSize, CodingIndep
 // From rows of pixels that are each a byte of blue, green, red and alpha, into planes of the same size. The alpha is
 // taken to have been multiplied into the colors already, which leaves the picture as it looks on black.
 MEDIACODECS_API ErrorOr<void> write_bgra_as_i420(ReadonlyBytes pixels, size_t bytes_per_row, Gfx::YUVData& destination);
-// The same, with the red first and the blue third.
-MEDIACODECS_API ErrorOr<void> write_rgba_as_i420(ReadonlyBytes pixels, size_t bytes_per_row, Gfx::YUVData& destination);
 
 }

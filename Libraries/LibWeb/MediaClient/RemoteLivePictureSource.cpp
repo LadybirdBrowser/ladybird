@@ -8,7 +8,6 @@
 #include <LibIPC/TransportHandleFFI.h>
 #include <LibMediaCodecs/Limits.h>
 #include <LibWeb/MediaClient/Client.h>
-#include <LibWeb/MediaClient/HeldVideoPicture.h>
 #include <LibWeb/MediaClient/RemoteLivePictureSource.h>
 
 namespace MediaClient {
@@ -52,14 +51,6 @@ void RemoteLivePictureSource::add_black_picture(Gfx::IntSize size)
     if (size.is_empty() || Media::video_frame_exceeds_limits(size.width(), size.height()))
         return;
     RustFFI::media_client_live_picture_source_add_black_picture(m_source, size.width(), size.height());
-}
-
-void RemoteLivePictureSource::add_picture(Media::VideoFrame const& picture, MonotonicTime captured_at, Function<void()> on_released)
-{
-    VERIFY(HeldVideoPicture::can_lend(picture));
-    auto* held = new HeldVideoPicture { picture, move(on_released) };
-    auto ffi_picture = held->to_ffi();
-    RustFFI::media_client_live_picture_source_add_picture(m_source, captured_at.nanoseconds(), &ffi_picture, held, HeldVideoPicture::release);
 }
 
 }

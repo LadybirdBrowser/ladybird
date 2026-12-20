@@ -65,8 +65,6 @@ endpoint MediaServer
     create_live_picture_source(u64 picture_source_id) =|
     set_live_picture_source_feed(u64 picture_source_id, IPC::TransportHandle pictures) =|
     destroy_live_picture_source(u64 picture_source_id) =|
-    // The server copies the planes and answers with live_video_picture_taken.
-    add_picture_to_live_picture_source(u64 picture_source_id, u64 picture_id, MonotonicTime captured_at, Media::VideoFrameMetadata metadata, Core::AnonymousBuffer pixels) =|
     add_black_picture_to_live_picture_source(u64 picture_source_id, Gfx::IntSize size) =|
 
     create_audio_encoder(u64 encoder_id, Media::CodecID codec_id, u64 audio_source_id) =|

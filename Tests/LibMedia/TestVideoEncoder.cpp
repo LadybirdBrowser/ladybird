@@ -57,11 +57,6 @@ TEST_CASE(colors_become_limited_range_bt601)
     expect_planes(black.planes, 16, 128, 128);
     auto red = frame_of(4, 4, { 0, 0, 255, 255 });
     expect_planes(red.planes, 82, 90, 240);
-
-    auto red_first_pixels = pixels_of(4, 4, { 255, 0, 0, 255 });
-    auto red_first = frame_to_fill(4, 4);
-    MUST(Media::write_rgba_as_i420(red_first_pixels, 16, red_first.planes));
-    expect_planes(red_first.planes, 82, 90, 240);
 }
 
 TEST_CASE(pictures_of_odd_size_round_their_chroma_up)
