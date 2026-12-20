@@ -127,6 +127,7 @@ pub use css::typed_om;
 pub use html::media::media_element_playback_manager;
 pub use painting::svg_filter::build_canvas_filter;
 pub use svg::animation as svg_animation;
+pub use svg::svg_length_value;
 pub use svg::svg_svg_element::{
     current_translate_is_writable as svg_current_translate_is_writable,
     set_current_translate as svg_set_current_translate,

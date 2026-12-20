@@ -11,7 +11,6 @@
 use crate::css::parser::value_parser::{parse_attribute_as_css_type, parse_svg_presentation_attribute_as_css_type};
 use crate::css::style::host_atoms;
 use crate::css::style_value::StyleValueData;
-use crate::css::style_value_arc::StyleValueArc;
 use crate::css::value_codes::{VALUE_TYPE_ANGLE, VALUE_TYPE_LENGTH_PERCENTAGE, VALUE_TYPE_NUMBER};
 use crate::dom::element::Element;
 use crate::dom::node_class::NodeClassId;
@@ -27,11 +26,12 @@ use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
 use crate::svg::attribute_parser::parse_svg_number_percentage;
 use crate::svg::paint_servers::referenced_id;
+use crate::svg::svg_length_value::parse_css_length_value;
 
 /// A parsed `<number>`, `<length>` or `<percentage>` as layout reads it, or none for any other value, like one with a
 /// math function.
-fn length_value(style_value: Option<StyleValueArc>) -> Option<FfiSvgLengthValue> {
-    match *style_value? {
+fn length_value(style_value: &StyleValueData) -> Option<FfiSvgLengthValue> {
+    match *style_value {
         StyleValueData::Number { value } => Some(FfiSvgLengthValue {
             value,
             kind: SVG_LENGTH_KIND_NUMBER,
@@ -53,15 +53,7 @@ fn length_value(style_value: Option<StyleValueArc>) -> Option<FfiSvgLengthValue>
 
 /// `value` parsed using the CSS syntax [ <number> | <length> | <percentage> ], if it parses to a scalar value.
 pub(super) fn parse_length(value: &[u16]) -> Option<FfiSvgLengthValue> {
-    // https://svgwg.org/svg2-draft/types.html#presentation-attribute-css-value
-    // When a presentation attribute defined using the CSS Value Definition Syntax is parsed, this is done as follows:
-    // Replace all instances of <length-percentage> in grammar with [<length-percentage> | <number>].
-    length_value(parse_svg_presentation_attribute_as_css_type(VALUE_TYPE_NUMBER, value)).or_else(|| {
-        length_value(parse_svg_presentation_attribute_as_css_type(
-            VALUE_TYPE_LENGTH_PERCENTAGE,
-            value,
-        ))
-    })
+    length_value(parse_css_length_value(value)?.data())
 }
 
 /// `input` parsed as a list of lengths, percentages and numbers that are separated by commas and/or whitespace, or an
@@ -169,16 +161,14 @@ fn text_length(element: Element<'_>) -> Option<FfiSvgLengthValue> {
     let value = code_units(attribute_in_no_namespace(element, ak::fly_string_raw!("textLength"))?.units());
     let in_quirks_mode = in_quirks_mode(element);
     // A negative value is an error (see Error processing).
-    length_value(parse_attribute_as_css_type(
-        in_quirks_mode,
-        VALUE_TYPE_LENGTH_PERCENTAGE,
-        &value,
-    ))
-    .filter(|length| length.kind != SVG_LENGTH_KIND_NUMBER && length.value >= 0.0)
-    .or_else(|| {
-        length_value(parse_attribute_as_css_type(in_quirks_mode, VALUE_TYPE_NUMBER, &value))
-            .filter(|number| number.kind == SVG_LENGTH_KIND_NUMBER && number.value >= 0.0)
-    })
+    parse_attribute_as_css_type(in_quirks_mode, VALUE_TYPE_LENGTH_PERCENTAGE, &value)
+        .and_then(|length| length_value(&length))
+        .filter(|length| length.kind != SVG_LENGTH_KIND_NUMBER && length.value >= 0.0)
+        .or_else(|| {
+            parse_attribute_as_css_type(in_quirks_mode, VALUE_TYPE_NUMBER, &value)
+                .and_then(|number| length_value(&number))
+                .filter(|number| number.kind == SVG_LENGTH_KIND_NUMBER && number.value >= 0.0)
+        })
 }
 
 /// The atom of the id that the href of `element` names, as the style mirror's id index answers for it, or zero where

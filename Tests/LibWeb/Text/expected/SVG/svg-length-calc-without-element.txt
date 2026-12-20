@@ -1,0 +1,4 @@
+detached calc(3): 3
+disconnected calc(3): 3
+detached calc(1 + 2 * 3): 7
+disconnected calc(1 + 2 * 3): 7

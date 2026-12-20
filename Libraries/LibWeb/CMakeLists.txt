@@ -427,7 +427,6 @@ set(SOURCES
     SVG/SVGGeometryElement.cpp
     SVG/SVGGraphicsElement.cpp
     SVG/SVGLength.cpp
-    SVG/SVGLengthValue.cpp
     SVG/SVGResourceDocument.cpp
     SVG/SVGTextContentElement.cpp
     SVG/SVGTextPositioningElement.cpp
