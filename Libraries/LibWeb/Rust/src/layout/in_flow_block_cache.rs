@@ -21,7 +21,7 @@ use super::*;
 ///     A new such read must be added here.
 #[derive(Clone, PartialEq)]
 pub(super) struct ContainerKey {
-    pub(super) child_input: LayoutInput,
+    pub(super) child_space: block_formatting_context::ChildSpace,
     pub(super) containing_block_inline_size: CssPixels,
     /// What a table cell that the container is, or is an anonymous box in, has a child resolve percentages against.
     pub(super) table_cell_basis: Option<block_formatting_context::TableCellBasis>,
@@ -49,7 +49,7 @@ impl ContainerKey {
     pub(super) fn new(
         run: &FormattingContextRun<'_>,
         container: &block_formatting_context::BlockContainer,
-        child_input: LayoutInput,
+        child_space: block_formatting_context::ChildSpace,
         table_cell_basis: Option<block_formatting_context::TableCellBasis>,
         lays_out_content_against_its_own_block_size: bool,
     ) -> Self {
@@ -80,9 +80,9 @@ impl ContainerKey {
             keeps_stretch_fit_block_margins: sizing_context::containing_block_keeps_stretch_fit_block_margins(
                 &run.pass,
                 container.node,
-                child_input.containing_block_constraints.inline_basis(),
+                child_space.constraints.inline_basis(),
             ),
-            child_input,
+            child_space,
         }
     }
 }

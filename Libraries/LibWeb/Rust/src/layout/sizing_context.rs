@@ -241,7 +241,7 @@ pub(crate) fn measure_ahead<J: Send>(
     root_of: impl Fn(&J) -> Node + Sync,
     measure: impl Fn(&SizingContext<'_, '_>, J) + Sync,
 ) {
-    let _ = parallel_layout::lay_out_in_parallel(pass, jobs, &root_of, |pass, job| {
+    let _ = parallel_layout::lay_out_speculatively_in_parallel(pass, jobs, &root_of, |pass, job| {
         let root = root_of(&job);
         RunState::with_content_inline_sizes_root(pass, root, pass.in_flow_containing_block(root), |state, _| {
             measure(&SizingContext::new(state, pass), job);

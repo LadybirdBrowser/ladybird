@@ -111,7 +111,7 @@ pub(crate) fn fork_candidates<T: Copy>(
 }
 
 pub(crate) fn lay_out_shapes_ahead(pass: &LayoutPass<'_>, shapes: Vec<formatting_context::ChildRunShape>) {
-    let _ = lay_out_in_parallel(
+    let _ = lay_out_speculatively_in_parallel(
         pass,
         shapes,
         |shape| shape.node,
@@ -121,17 +121,28 @@ pub(crate) fn lay_out_shapes_ahead(pass: &LayoutPass<'_>, shapes: Vec<formatting
     );
 }
 
-pub(crate) struct ForkedTask<R> {
-    pub(crate) result: R,
-    pub(crate) host_findings: run_state::HostFindings,
-}
-
-pub(crate) fn lay_out_in_parallel<J: Send, R: Send>(
+/// Keep a speculative task's findings local. Only a run whose result gets
+/// used will report its own findings, through the run or fragment it keeps.
+pub(super) fn lay_out_speculatively_in_parallel<J: Send, R: Send>(
     pass: &LayoutPass<'_>,
     jobs: Vec<J>,
     root_of: impl Fn(&J) -> Node + Sync,
     run: impl Fn(LayoutPass<'_>, J) -> R + Sync,
-) -> Result<Vec<ForkedTask<R>>, Vec<J>> {
+) -> Result<Vec<R>, Vec<J>> {
+    lay_out_in_parallel(pass, jobs, root_of, |pass, job| {
+        let findings = run_state::HostFindingsSink::default();
+        run(pass.noting_host_findings_in(&findings), job)
+    })
+}
+
+/// Run each task on its own thread's pass. The task chooses whether
+/// to keep the findings it collects for its caller.
+pub(super) fn lay_out_in_parallel<J: Send, R: Send>(
+    pass: &LayoutPass<'_>,
+    jobs: Vec<J>,
+    root_of: impl Fn(&J) -> Node + Sync,
+    run: impl Fn(LayoutPass<'_>, J) -> R + Sync,
+) -> Result<Vec<R>, Vec<J>> {
     let settings = &*FORK_SETTINGS;
     if matches!(settings.mode, ForkMode::Sequential)
         || !pass.forks_runs()
@@ -142,18 +153,13 @@ pub(crate) fn lay_out_in_parallel<J: Send, R: Send>(
     }
     let pass = *pass;
     let run_task = |job: J| {
-        let host_findings = run_state::HostFindingsSink::default();
         let lease = settings
             .verifies_subtree_leases
             .then(|| SubtreeLease::of(pass.arena(), root_of(&job)));
-        let run_job = || run(pass.on_this_thread().noting_host_findings_in(&host_findings), job);
-        let result = match lease {
+        let run_job = || run(pass.on_this_thread(), job);
+        match lease {
             Some(lease) => lease.while_held(run_job),
             None => run_job(),
-        };
-        ForkedTask {
-            result,
-            host_findings: host_findings.take(),
         }
     };
     match settings.mode {
