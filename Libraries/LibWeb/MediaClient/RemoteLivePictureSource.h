@@ -26,7 +26,7 @@ class RemoteLivePictureSource {
     AK_ALLOC_WITH_KMALLOC;
 
 public:
-    static NonnullOwnPtr<RemoteLivePictureSource> create(Client const&);
+    static NonnullOwnPtr<RemoteLivePictureSource> create(Client const&, Function<void()> on_connection_lost);
     ~RemoteLivePictureSource();
 
     u64 generation() const { return m_generation; }
