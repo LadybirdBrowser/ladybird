@@ -1638,9 +1638,12 @@ void Heap::evacuate()
             set_marked(cell_move.to);
             stats.moved.add(cell_size);
         }
-        FFI::rust_gc_evacuation_forward_cells(m_evacuation, moves.data(), moves.size(), cell_size);
         all_moves.append({ &allocator, move(moves) });
     }
+
+    // NB: Find all the cells that move before sizing the forwarding table, which needs one entry per move.
+    for (auto& [allocator, moves] : all_moves)
+        FFI::rust_gc_evacuation_forward_cells(m_evacuation, moves.data(), moves.size(), allocator->cell_size());
     auto fix_up_start_ns = MonotonicTime::now().nanoseconds();
     stats.copy_us = (fix_up_start_ns - copy_start_ns) / 1000;
 

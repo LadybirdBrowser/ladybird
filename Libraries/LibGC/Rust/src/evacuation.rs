@@ -25,7 +25,7 @@
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
-use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 use crate::block::{
     BLOCK_SIZE, BlockDescriptor, CELL_BITMAP_WORDS, CellIndex, MAX_CELLS_PER_BLOCK, descriptor_for, descriptor_of_heap,
@@ -152,12 +152,18 @@ pub enum PinReason {
     Root = 2,
 }
 
+/// The cells that move out of 64 consecutive slots have consecutive forwarding addresses in the table.
+/// The number of moving cells before a slot is its index relative to the first entry for this word.
+struct ForwardingWord {
+    moving: AtomicU64,
+    first: AtomicUsize,
+}
+
 /// What a collection that evacuates a block knows about the block's cells. All zeros is nothing pinned or moved yet.
 pub struct Evacuation {
     pinned_by_edge: [AtomicU64; CELL_BITMAP_WORDS],
     pinned_by_root: [AtomicU64; CELL_BITMAP_WORDS],
-    /// The compressed address each cell that moved moved to, by cell index, and 0 for the cells that did not.
-    forwarding: [AtomicU32; MAX_CELLS_PER_BLOCK],
+    forwarding: [ForwardingWord; CELL_BITMAP_WORDS],
 }
 
 impl Evacuation {
@@ -199,9 +205,15 @@ impl Evacuation {
         PinReason::Unpinned
     }
 
-    fn forwarding(&self, index: CellIndex) -> Option<CompressedAddress> {
-        let compressed = self.forwarding[index.0].load(Ordering::Relaxed);
-        (compressed != 0).then_some(CompressedAddress(compressed))
+    fn forwarding_index(&self, index: CellIndex) -> Option<usize> {
+        let word = &self.forwarding[index.0 / 64];
+        let bit = 1u64 << (index.0 % 64);
+        let moving = word.moving.load(Ordering::Relaxed);
+        if moving & bit == 0 {
+            return None;
+        }
+        let preceding = (moving & (bit - 1)).count_ones() as usize;
+        Some(word.first.load(Ordering::Relaxed) + preceding)
     }
 }
 
@@ -275,6 +287,10 @@ pub struct EvacuationSet {
     /// The evacuated blocks, and their evacuations at the same indices.
     blocks: Vec<usize>,
     evacuations: MappedArray<Evacuation>,
+    cells_to_move: usize,
+    forwarded_cells: usize,
+    /// One compressed destination per cell that moves, in the order rust_gc_evacuation_cells_to_move() found them.
+    forwarding: Option<MappedArray<AtomicU32>>,
     slots: Vec<RecordedSlots>,
     /// The slots handed over after marking, see rust_gc_evacuation_record_slot().
     slots_recorded_after_marking: RecordedSlots,
@@ -325,9 +341,9 @@ impl EvacuationSet {
     #[inline(always)]
     fn forwarding_address(&self, cell: usize) -> Option<usize> {
         let (descriptor, evacuation) = self.evacuation_of(cell)?;
-        evacuation
-            .forwarding(descriptor.cell_index(cell))
-            .map(|to| self.decompress(to))
+        let index = evacuation.forwarding_index(descriptor.cell_index(cell))?;
+        let compressed = self.forwarding.as_ref()?.get(index).load(Ordering::Relaxed);
+        (compressed != 0).then(|| self.decompress(CompressedAddress(compressed)))
     }
 
     /// Rewrites a slot that marking recorded to point where its target moves, and returns whether it did. Cells are only
@@ -338,6 +354,7 @@ impl EvacuationSet {
     ///
     /// The slot must be in a live cell that has not moved yet, or in memory that such a cell owns, and hold what its
     /// kind says.
+    #[inline(always)]
     unsafe fn fix_up(&self, slot: RecordedSlot) -> bool {
         let base = self.layout.heap_region_base;
         let address = slot.address();
@@ -415,6 +432,9 @@ pub extern "C" fn rust_gc_evacuation_create(
         blocks: Vec::with_capacity(block_count),
         // SAFETY: All zeros is an evacuation that pinned and moved nothing.
         evacuations: unsafe { MappedArray::new_zeroed(block_count) },
+        cells_to_move: 0,
+        forwarded_cells: 0,
+        forwarding: None,
         slots: Vec::new(),
         slots_recorded_after_marking: RecordedSlots::default(),
     }))
@@ -472,15 +492,15 @@ pub struct PinnedCells {
 
 /// Finds the cells of an evacuated block that move once marking is done: the marked ones that nothing pinned. Writes
 /// their addresses to `cells`, returns how many there are, and adds the marked cells that are pinned to `pinned`. Only
-/// the mark bits are read, so the dead cells and the free slots of the block are never touched.
+/// the mark and pin bits are read, so the dead cells and the free slots of the block are never touched.
 ///
 /// # Safety
 ///
-/// `set` must be live, `block` one of its blocks whose cells start `block_cells_offset` bytes into it and whose marks
-/// are the ones marking left, and `cells` must have room for MAX_CELLS_PER_BLOCK addresses.
+/// The caller must own `set` exclusively. `block` must be one of its blocks with the marks from this collection, and
+/// `cells` must have room for MAX_CELLS_PER_BLOCK addresses. Call once per movable block before forwarding any cells.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_gc_evacuation_cells_to_move(
-    set: *const EvacuationSet,
+    set: *mut EvacuationSet,
     block: *const c_void,
     cells: *mut *mut c_void,
     pinned: *mut PinnedCells,
@@ -489,11 +509,12 @@ pub unsafe extern "C" fn rust_gc_evacuation_cells_to_move(
         // SAFETY: The caller passes a live set, room for the cells, and a live count.
         let (set, cells, pinned) = unsafe {
             (
-                &*set,
+                &mut *set,
                 ak::slice_from_raw_parts_mut(cells, MAX_CELLS_PER_BLOCK),
                 &mut *pinned,
             )
         };
+        assert!(set.forwarding.is_none());
         let (descriptor, evacuation) = set.evacuation_of(block.addr()).expect("the block is evacuated");
         let cell_size = descriptor.cell_size as usize;
         let cells_offset = set.layout.block_cells_offset as usize;
@@ -501,22 +522,31 @@ pub unsafe extern "C" fn rust_gc_evacuation_cells_to_move(
         let first_bit = cells_offset / cell_size;
         let mut count = 0;
         for word_index in 0..CELL_BITMAP_WORDS {
-            let mut bits = descriptor.mark_word(word_index).load(Ordering::Relaxed);
+            let marked = descriptor.mark_word(word_index).load(Ordering::Relaxed);
+            if marked == 0 {
+                continue;
+            }
+
+            // As in pin_reason(), a root takes precedence if both kinds of pin reached a cell.
+            let roots = marked & evacuation.pinned_by_root[word_index].load(Ordering::Relaxed);
+            let edges = marked & !roots & evacuation.pinned_by_edge[word_index].load(Ordering::Relaxed);
+            pinned.by_root += roots.count_ones() as usize;
+            pinned.by_edge += edges.count_ones() as usize;
+
+            let mut bits = marked & !(roots | edges);
+            let word = &evacuation.forwarding[word_index];
+            word.first.store(set.cells_to_move + count, Ordering::Relaxed);
+            word.moving.store(bits, Ordering::Relaxed);
             while bits != 0 {
                 let bit = word_index * 64 + bits.trailing_zeros() as usize;
                 bits &= bits - 1;
                 let cell = block.addr() + cells_offset + (bit - first_bit) * cell_size;
                 debug_assert!(descriptor.cell_index(cell).0 == bit);
-                match evacuation.pin_reason(CellIndex(bit)) {
-                    PinReason::Unpinned => {
-                        cells[count] = block.with_addr(cell).cast_mut();
-                        count += 1;
-                    }
-                    PinReason::Edge => pinned.by_edge += 1,
-                    PinReason::Root => pinned.by_root += 1,
-                }
+                cells[count] = block.with_addr(cell).cast_mut();
+                count += 1;
             }
         }
+        set.cells_to_move += count;
         count
     })
 }
@@ -532,8 +562,8 @@ pub struct CellMove {
 ///
 /// # Safety
 ///
-/// `set` must be live, and the moves name live, unpinned cells of its blocks and free slots of the same allocators
-/// outside its blocks, each once.
+/// `set` must be exclusively held. The moves name cells returned by rust_gc_evacuation_cells_to_move() and free
+/// slots of the same allocators outside the evacuated blocks, each once. Pass moves in the order the cells were found.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_gc_evacuation_forward_cells(
     set: *mut EvacuationSet,
@@ -543,16 +573,26 @@ pub unsafe extern "C" fn rust_gc_evacuation_forward_cells(
 ) {
     abort_on_panic(|| {
         // SAFETY: The caller passes a live set, and count moves.
-        let (set, moves) = unsafe { (&*set, ak::slice_from_raw_parts(moves, count)) };
-        for cell_move in moves {
-            let (from, to) = (cell_move.from.addr(), cell_move.to.addr());
-            let (descriptor, evacuation) = set.evacuation_of(from).expect("the cell is in an evacuated block");
-            debug_assert!(descriptor.cell_size as usize == cell_size);
-            debug_assert!(set.evacuation_of(to).is_none(), "no cell moves into an evacuated block");
-            let index = descriptor.cell_index(from);
-            debug_assert!(evacuation.forwarding(index).is_none());
-            evacuation.forwarding[index.0].store((to >> COMPRESSED_POINTER_SHIFT) as u32, Ordering::Relaxed);
+        let (set, moves) = unsafe { (&mut *set, ak::slice_from_raw_parts(moves, count)) };
+        if set.forwarding.is_none() {
+            // SAFETY: Zero is a valid AtomicU32, and means the cell has not been forwarded yet.
+            set.forwarding = Some(unsafe { MappedArray::new_zeroed(set.cells_to_move) });
         }
+        let forwarding = set.forwarding.as_ref().unwrap();
+        for (i, cell_move) in moves.iter().enumerate() {
+            let from = cell_move.from.addr();
+            let to = cell_move.to.addr();
+            let index = set.forwarded_cells + i;
+            debug_assert!(set.evacuation_of(from).is_some_and(|(descriptor, evacuation)| {
+                descriptor.cell_size as usize == cell_size
+                    && evacuation.forwarding_index(descriptor.cell_index(from)) == Some(index)
+            }));
+            debug_assert!(set.evacuation_of(to).is_none(), "no cell moves into an evacuated block");
+            forwarding
+                .get(index)
+                .store((to >> COMPRESSED_POINTER_SHIFT) as u32, Ordering::Relaxed);
+        }
+        set.forwarded_cells += moves.len();
     });
 }
 
@@ -603,6 +643,7 @@ pub unsafe extern "C" fn rust_gc_evacuation_fix_up_slots(set: *mut EvacuationSet
     abort_on_panic(|| {
         // SAFETY: The caller passes a live set.
         let set = unsafe { &*set };
+        debug_assert_eq!(set.forwarded_cells, set.cells_to_move);
         let mut rewritten = 0;
         for slots in set.all_slots() {
             for &slot in slots {
