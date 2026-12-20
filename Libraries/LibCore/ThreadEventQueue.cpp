@@ -56,6 +56,7 @@ struct ThreadEventQueue::Private {
     Vector<QueuedEvent> queued_events;
     // Only the queue's own thread reads and writes this.
     size_t processing_depth { 0 };
+    size_t undispatched_events { 0 };
 };
 
 #if defined(AK_OS_WINDOWS)
@@ -182,9 +183,15 @@ size_t ThreadEventQueue::process()
     }
 
     ++m_private->processing_depth;
-    ScopeGuard leave = [this] { --m_private->processing_depth; };
+    auto undispatched_events_of_outer_batch = m_private->undispatched_events;
+    ScopeGuard leave = [&] {
+        --m_private->processing_depth;
+        m_private->undispatched_events = undispatched_events_of_outer_batch;
+    };
 
+    auto undispatched_events = events.size();
     for (auto& queued_event : events) {
+        m_private->undispatched_events = undispatched_events_of_outer_batch + --undispatched_events;
         if (auto receiver = queued_event.receiver.strong_ref()) {
             switch (queued_event.event_type) {
             case Event::Type::Timer: {
@@ -215,6 +222,11 @@ size_t ThreadEventQueue::process()
 bool ThreadEventQueue::is_processing_nested() const
 {
     return m_private->processing_depth > 1;
+}
+
+bool ThreadEventQueue::has_undispatched_events() const
+{
+    return m_private->undispatched_events > 0;
 }
 
 bool ThreadEventQueue::has_pending_events() const

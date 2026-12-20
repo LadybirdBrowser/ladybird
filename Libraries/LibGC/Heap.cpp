@@ -120,6 +120,17 @@ static constexpr int GC_INCREMENTAL_SWEEP_SLICE_MS = 5;
 // whether to proactively collect. See idle_gc_on_timer().
 static constexpr int GC_IDLE_GC_INTERVAL_MS = 4000;
 
+// A collection that comes while a task runs makes the task take that much longer, and one that comes while nothing runs
+// delays nobody. So once a heap has used a share of its allocation budget, it collects in the first gap of the event
+// loop: nothing is queued, and next to nothing was allocated for GC_GAP_QUIET_MS. A page that works in bursts, like one
+// that runs a little script for every frame, then seldom reaches the budget itself, and it holds less garbage on
+// average. Marking for these collections may take at most GC_GAP_TIME_FRACTION of the running time, which keeps a heap
+// that is expensive to mark from collecting in every gap. See gap_collection_on_timer().
+static constexpr size_t GC_GAP_COLLECTION_BUDGET_SHARE_DENOMINATOR { 4 };
+static constexpr int GC_GAP_QUIET_MS = 2;
+static constexpr u64 GC_GAP_QUIET_BYTES { 64 * KiB };
+static constexpr double GC_GAP_TIME_FRACTION { 0.05 };
+
 // The shortest time from hearing of an abandoned object graph to collecting it. Whatever replaces the graph, like the
 // next page, gets this long to settle, and a burst of abandoned graphs, like closing a window of tabs, shares one
 // collection.
@@ -347,6 +358,8 @@ StringView collection_trigger_name(CollectionTrigger trigger)
         return "steady budget"sv;
     case CollectionTrigger::AbandonedObjectGraph:
         return "abandoned object graph"sv;
+    case CollectionTrigger::EventLoopGap:
+        return "event loop gap"sv;
     case CollectionTrigger::Compaction:
         return "compaction"sv;
     case CollectionTrigger::DeferralEnded:
@@ -634,6 +647,7 @@ void Heap::add_stats(AK::JsonObject& values) const
     values.set("gc.live_cell_bytes"sv, m_stats->live_cell_bytes);
     values.set("gc.live_external_bytes"sv, m_stats->live_external_bytes);
     values.set("gc.collections"sv, m_stats->collections);
+    values.set("gc.last_trigger"sv, collection_trigger_name(m_stats->last_trigger));
     values.set("gc.minor_collections"sv, m_stats->minor_collections);
     values.set("gc.completed_collections"sv, m_stats->completed_collections);
     values.set("gc.total_duration_ns"sv, m_stats->total_duration_ns);
@@ -717,6 +731,10 @@ void Heap::will_allocate(size_t size, TriggersCollection triggers_collection)
     // allocation rate drops.
     if (!m_idle_gc_timer || !m_idle_gc_timer->is_active())
         start_idle_gc_timer();
+
+    if (m_allocated_bytes_since_last_gc > m_gc_bytes_threshold / GC_GAP_COLLECTION_BUDGET_SHARE_DENOMINATOR
+        && (!m_gap_collection_timer || !m_gap_collection_timer->is_active()))
+        start_gap_collection_timer();
 }
 
 Cell* Heap::allocate_large_cell(CellAllocatorDescriptorBase& descriptor, size_t size, TriggersCollection triggers_collection)
@@ -1283,6 +1301,12 @@ void Heap::collect_garbage_without_scanning_the_stack(CollectionType collection_
     run_collection({}, collection_type, false, false);
 }
 
+bool Heap::can_collect_only_young_garbage() const
+{
+    return m_uprooted_cells.is_empty() && !m_is_returning_memory_to_system && !m_moves_everything
+        && m_abandoned_object_graph_state != AbandonedObjectGraphState::WaitingToCollect;
+}
+
 void Heap::run_collection(ReadonlySpan<FlatPtr> callee_saved_registers, CollectionType collection_type, bool print_report, bool scan_stack)
 {
     ConservativeScanOrigin origin {
@@ -1293,9 +1317,7 @@ void Heap::run_collection(ReadonlySpan<FlatPtr> callee_saved_registers, Collecti
 
     VERIFY(!m_collecting_garbage);
 
-    if (collection_type == CollectionType::CollectYoungGarbage
-        && (!m_uprooted_cells.is_empty() || m_is_returning_memory_to_system || m_moves_everything
-            || m_abandoned_object_graph_state == AbandonedObjectGraphState::WaitingToCollect))
+    if (collection_type == CollectionType::CollectYoungGarbage && !can_collect_only_young_garbage())
         collection_type = CollectionType::CollectGarbage;
 
     if (collection_type != CollectionType::CollectEverything && m_gc_deferrals) {
@@ -1330,6 +1352,7 @@ void Heap::run_collection(ReadonlySpan<FlatPtr> callee_saved_registers, Collecti
         prepare_for_marking(collection_type);
         if (m_stats) {
             ++m_stats->collections;
+            m_stats->last_trigger = g_collection_trigger;
             if (is_minor_collection())
                 ++m_stats->minor_collections;
             m_stats->bytes_before = block_bytes();
@@ -1360,7 +1383,9 @@ void Heap::run_collection(ReadonlySpan<FlatPtr> callee_saved_registers, Collecti
         run_post_mark_phases(report);
         m_weak_pointers_to_dead_cells_are_cleared = false;
         m_mark_duration_ns = MonotonicTime::now().nanoseconds() - mark_start_ns;
-        if (!is_minor_collection())
+        if (is_minor_collection())
+            m_last_minor_mark_duration_ns = m_mark_duration_ns;
+        else
             m_last_full_mark_duration_ns = m_mark_duration_ns;
 
         // NB: A collection that moves cells moves them before it sweeps, into slots that are free already. The sweep
@@ -2810,6 +2835,74 @@ void Heap::idle_gc_on_timer()
     }
 }
 
+void Heap::start_gap_collection_timer()
+{
+    if (!m_gap_collection_timer) {
+        m_gap_collection_timer = Core::Timer::create_single_shot(AK::Duration::from_milliseconds(GC_GAP_QUIET_MS), [this] {
+            gap_collection_on_timer();
+        });
+    }
+    m_last_gap_check_was_quiet = false;
+    m_gap_collection_timer->restart(AK::Duration::from_milliseconds(GC_GAP_QUIET_MS));
+}
+
+void Heap::gap_collection_on_timer()
+{
+    // NB: Another collection may have come first. The timer starts again once enough is allocated, see will_allocate().
+    if (m_allocated_bytes_since_last_gc <= m_gc_bytes_threshold / GC_GAP_COLLECTION_BUDGET_SHARE_DENOMINATOR)
+        return;
+
+    // A deferral means now is not a safe time to collect, and a nested event loop runs in the middle of a task. Both
+    // can last, so the next allocation after this starts the timer again rather than the timer itself.
+    if (is_gc_deferred() || Core::ThreadEventQueue::current().is_processing_nested())
+        return;
+
+    // NB: An abandoned object graph gets time to settle before its collection, which also does what this one would.
+    if (m_abandoned_object_graph_state == AbandonedObjectGraphState::WaitingToCollect)
+        return;
+
+    auto wait_for_quiet = [&] {
+        m_gap_collection_timer->restart(AK::Duration::from_milliseconds(GC_GAP_QUIET_MS));
+    };
+
+    // The event loop is in a gap when two checks in a row found nothing waiting and next to nothing allocated between
+    // them. A timer that is due, like the one a page sets to continue its work, is not in the queue yet, and the
+    // second check only comes after it ran.
+    auto& event_queue = Core::ThreadEventQueue::current();
+    bool is_quiet = !event_queue.has_pending_events() && !event_queue.has_undispatched_events();
+    auto allocated_since_last_check = m_total_allocated_bytes - m_total_allocated_bytes_at_last_gap_check;
+    m_total_allocated_bytes_at_last_gap_check = m_total_allocated_bytes;
+    bool was_quiet = exchange(m_last_gap_check_was_quiet, is_quiet);
+    if (!was_quiet || !is_quiet || allocated_since_last_check > GC_GAP_QUIET_BYTES) {
+        wait_for_quiet();
+        return;
+    }
+
+    // NB: The sweep of the last collection sets the budget and decides whether minor collections still pay, so it ends
+    //     before the choice.
+    finish_pending_incremental_sweep();
+    if (m_allocated_bytes_since_last_gc <= m_gc_bytes_threshold / GC_GAP_COLLECTION_BUDGET_SHARE_DENOMINATOR)
+        return;
+    auto collection_type = collection_type_for_allocation();
+    if (!can_collect_only_young_garbage())
+        collection_type = CollectionType::CollectGarbage;
+    auto mark_duration_ns = collection_type == CollectionType::CollectYoungGarbage ? m_last_minor_mark_duration_ns : m_last_full_mark_duration_ns;
+    auto min_ns_between_collections = static_cast<i64>(static_cast<double>(mark_duration_ns) * (1 - GC_GAP_TIME_FRACTION) / GC_GAP_TIME_FRACTION);
+    auto ns_since_last_collection = MonotonicTime::now().nanoseconds() - m_last_collection_end_ns;
+    if (ns_since_last_collection < min_ns_between_collections) {
+        m_gap_collection_timer->restart(max(AK::Duration::from_milliseconds(GC_GAP_QUIET_MS), AK::Duration::from_nanoseconds(min_ns_between_collections - ns_since_last_collection)));
+        return;
+    }
+
+    // NB: A heap that allocated this much is not quiet, see will_allocate().
+    m_reducing_memory = false;
+    m_compacted_since_activity = false;
+    m_should_compact = false;
+    m_last_gap_check_was_quiet = false;
+    m_allocated_bytes_since_last_gc = 0;
+    collect_garbage_from_timer(CollectionTrigger::EventLoopGap, collection_type);
+}
+
 void Heap::limit_gc_bytes_threshold_for_abandoned_object_graph()
 {
     // The threshold came from a live size that still counts the abandoned objects. Left alone, whatever comes next
@@ -2868,7 +2961,7 @@ void Heap::on_abandoned_object_graph_timer()
     collect_garbage_from_timer(CollectionTrigger::AbandonedObjectGraph);
 }
 
-void Heap::collect_garbage_from_timer(CollectionTrigger trigger)
+void Heap::collect_garbage_from_timer(CollectionTrigger trigger, CollectionType collection_type)
 {
     TemporaryChange trigger_change { g_collection_trigger, trigger };
     // A timer fires from the event loop. In its outermost turn the only frames on the stack are the event loop's and the
@@ -2876,10 +2969,10 @@ void Heap::collect_garbage_from_timer(CollectionTrigger trigger)
     // cell pointer are still there, and some never change, so scanning them could keep a cell alive for good. A nested
     // event loop has its caller's frames further up the stack, and those need the scan.
     if (m_outermost_event_loop_turn_holds_no_cells && !Core::ThreadEventQueue::current().is_processing_nested()) {
-        collect_garbage_without_scanning_the_stack();
+        collect_garbage_without_scanning_the_stack(collection_type);
         return;
     }
-    collect_garbage();
+    collect_garbage(collection_type);
 }
 
 void Heap::collect_garbage_and_return_memory_to_system()
