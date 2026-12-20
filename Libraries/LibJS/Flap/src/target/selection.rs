@@ -25,8 +25,12 @@ pub(crate) fn select_program(
         .map(|mut handler| -> Result<_, CompileError> {
             materialize_program_counter_reads(&mut handler.instructions)
                 .map_err(|message| selection_error(&handler.name, message))?;
-            if architecture == Architecture::X86_64 {
-                schedule_x86_relational_operand_loads(&mut handler.instructions);
+            match architecture {
+                Architecture::X86_64 => schedule_x86_relational_operand_loads(&mut handler.instructions),
+                Architecture::Aarch64 => low_ir::optimize::use_pinned_vm_in_addresses(
+                    &mut handler.instructions,
+                    super::registers::aarch64::X20,
+                ),
             }
             orient_commutative_updates(&mut handler.instructions);
             split_rematerializable_live_ranges_across_calls(&mut handler.instructions);

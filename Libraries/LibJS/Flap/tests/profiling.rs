@@ -106,13 +106,13 @@ fn updates_memory_through_scratch_registers_on_aarch64() {
     let assembly = compile(&parse(), Architecture::Aarch64, true);
     let handler = handler(&assembly, "Check");
     for (instruction, count) in [
-        ("ldrb w9, [x0, #56]", 1),
+        ("ldrb w9, [x20, #56]", 1),
         ("orr w9, w9, #0x2", 1),
-        ("strb w9, [x0, #56]", 1),
-        ("ldr w9, [x0, #56]", 2),
+        ("strb w9, [x20, #56]", 1),
+        ("ldr w9, [x20, #56]", 2),
         ("orr w9, w9, #0x30000", 1),
         ("sub x9, x9, #5", 1),
-        ("str w9, [x0, #56]", 2),
+        ("str w9, [x20, #56]", 2),
     ] {
         assert_eq!(handler.matches(instruction).count(), count, "{instruction}\n{handler}");
     }
