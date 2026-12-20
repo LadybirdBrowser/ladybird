@@ -43,8 +43,7 @@
 
         async function clickTrack(x, y) {
             await internals.mouseEventThroughUIProcess("mousemove", x, y);
-            await internals.mouseEventThroughUIProcess("mousedown", x, y);
-            await internals.mouseEventThroughUIProcess("mouseup", x, y);
+            await internals.clickThroughUIProcess(x, y);
         }
 
         await scrollSettled(scroller, () => clickTrack(397, 200));
