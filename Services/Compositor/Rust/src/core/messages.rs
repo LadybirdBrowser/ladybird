@@ -42,21 +42,21 @@ use libcompositing_rust::ipc_types::compositor_presentation_server::messages::{
 };
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
     ApplyScrollRequests, AttachCanvasCaptureReader, BeginInputTraceForTesting, BeginInputTraceForTestingResponse,
-    CaptureCanvas, ClearPerTestInputStateForTesting, ClearPerTestInputStateForTestingResponse, CreateCanvas2dContext,
-    CreateSnapshot, CreateWebglContext, CreateWebglContextResponse, DestroyCanvas2dContext, DestroyWebglContext,
-    HurryRenderingOpportunity, InvalidateKeyboardScrollState, InvalidateKeyboardScrollStateResponse,
-    InvalidateWheelEventListenerState, PresentFrame, RasterizeDisplayList, RasterizeDisplayListResponse,
-    RasterizeDisplayListWithoutReply, ReadBackCanvas2dPixels, ReadBackCanvas2dPixelsResponse, ReleaseSnapshot,
-    RequestRenderingOpportunity, ReserveCanvasIds, ReserveCanvasIdsResponse, RouteFirstWheelStepForTesting,
-    RouteFirstWheelStepForTestingResponse, ScrollStateForTesting, ScrollStateForTestingResponse, SetParentContext,
-    ShowDragImage, StopCanvasCapture, StopPresentingToClient, TakeInputTraceForTesting,
-    TakeInputTraceForTestingResponse, TakePendingAsyncScrollUpdates, TakePendingAsyncScrollUpdatesResponse,
-    TakeWheelEventFromMainThread, TakeWheelEventFromMainThreadResponse, UpdateCanvas2dStream, UpdateDisplayList,
-    UpdateScrollState, UpdateVisualContextTree, WebglClearDrawingBuffer, WebglCommands, WebglCommandsFromSharedBuffer,
-    WebglDrainCommandBuffer, WebglDrainCommandBufferResponse, WebglPresentCanvas, WebglReadBackDrawingBuffer,
-    WebglReadBackDrawingBufferResponse, WebglReadBufferSubData, WebglReadBufferSubDataResponse, WebglReadPixels,
-    WebglReadPixelsResponse, WebglSetCommandBuffer, WebglSyncCall, WebglSyncCallResponse, WheelEventCanceled,
-    WheelEventLetThrough, WheelEventLetThroughResponse,
+    CaptureCanvas, CaptureImageFrame, ClearPerTestInputStateForTesting, ClearPerTestInputStateForTestingResponse,
+    CreateCanvas2dContext, CreateSnapshot, CreateWebglContext, CreateWebglContextResponse, DestroyCanvas2dContext,
+    DestroyWebglContext, HurryRenderingOpportunity, InvalidateKeyboardScrollState,
+    InvalidateKeyboardScrollStateResponse, InvalidateWheelEventListenerState, PresentFrame, RasterizeDisplayList,
+    RasterizeDisplayListResponse, RasterizeDisplayListWithoutReply, ReadBackCanvas2dPixels,
+    ReadBackCanvas2dPixelsResponse, ReleaseSnapshot, RequestRenderingOpportunity, ReserveCanvasIds,
+    ReserveCanvasIdsResponse, RouteFirstWheelStepForTesting, RouteFirstWheelStepForTestingResponse,
+    ScrollStateForTesting, ScrollStateForTestingResponse, SetParentContext, ShowDragImage, StopCanvasCapture,
+    StopPresentingToClient, TakeInputTraceForTesting, TakeInputTraceForTestingResponse, TakePendingAsyncScrollUpdates,
+    TakePendingAsyncScrollUpdatesResponse, TakeWheelEventFromMainThread, TakeWheelEventFromMainThreadResponse,
+    UpdateCanvas2dStream, UpdateDisplayList, UpdateScrollState, UpdateVisualContextTree, WebglClearDrawingBuffer,
+    WebglCommands, WebglCommandsFromSharedBuffer, WebglDrainCommandBuffer, WebglDrainCommandBufferResponse,
+    WebglPresentCanvas, WebglReadBackDrawingBuffer, WebglReadBackDrawingBufferResponse, WebglReadBufferSubData,
+    WebglReadBufferSubDataResponse, WebglReadPixels, WebglReadPixelsResponse, WebglSetCommandBuffer, WebglSyncCall,
+    WebglSyncCallResponse, WheelEventCanceled, WheelEventLetThrough, WheelEventLetThroughResponse,
 };
 use libcompositing_rust::ipc_types::render_clock_client::messages::WorkerDisplayTickRefused;
 use libcompositing_rust::ipc_types::render_clock_server::messages::{RequestClockTick, RequestWorkerDisplayTick};
@@ -818,6 +818,24 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
                     raster.read_back_placeholder_canvas_for_capture(client, canvas_id, pixels)
                 }
             },
+        );
+        Ok(())
+    }
+
+    fn capture_image_frame(&mut self, message: CaptureImageFrame) -> Result<(), Misbehavior> {
+        let raster = self.core.raster();
+        let Some(size) = raster.image_frame_size_for_capture(self.client_id, message.image_frame_id) else {
+            return Err(Misbehavior(
+                "WebContent asked for a capture of an image frame it has not registered",
+            ));
+        };
+        self.core.canvas_captures.borrow_mut().capture(
+            self.client_id,
+            message.capture_id,
+            raster,
+            size,
+            message.captured_at,
+            |pixels| raster.read_image_frame_for_capture(self.client_id, message.image_frame_id, pixels),
         );
         Ok(())
     }

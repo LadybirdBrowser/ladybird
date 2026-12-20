@@ -191,7 +191,12 @@ A placeholder canvas shows frames that its OffscreenCanvas commits, possibly fro
 another process. The Compositor captures the last committed frame and checks that it is
 origin-clean itself, since a commit can taint it after the renderer checked. Each capture asks
 the Compositor to tell the renderer of the next commit, so that automatic captures follow the
-frames. The renderer still lends pictures of bitmap renderer canvases.
+frames.
+
+The bitmap of a bitmap renderer canvas stays in the renderer. The renderer registers it with the
+Compositor as it would for painting and asks for a picture of it, so its pictures take the same way
+as those of other canvases. A blank bitmap goes as a transparent one, and so cannot overtake a
+picture before it.
 
 The MediaServer makes black pictures itself. The renderer only gives their size, for a canvas without
 a context and for a WebRTC sender whose track is muted, disabled or ended.

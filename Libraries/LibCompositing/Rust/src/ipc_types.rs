@@ -12,7 +12,7 @@
 
 use crate::css_pixels::CssPixelPoint;
 use crate::display_list::chunks::ChunkId;
-use crate::display_list::commands::{CanvasId, CompositorContextId, UniqueNodeId};
+use crate::display_list::commands::{CanvasId, CompositorContextId, ImageFrameResourceId, UniqueNodeId};
 use crate::display_list::storage::PackedChunkSize;
 use crate::visual_context::VisualContextTree;
 use libipc_rust::wire::{Decode, DecodeError, Decoder, Encode, EncodeError, Encoder};
@@ -20,6 +20,7 @@ use std::sync::Arc;
 
 pub type Web_CompositorContextId = CompositorContextId;
 pub type Compositing_CanvasId = CanvasId;
+pub type Compositing_ImageFrameResourceId = ImageFrameResourceId;
 pub type Compositing_WebGL_ImageSource = crate::webgl::ImageSource;
 pub type Gfx_AlphaType = crate::display_list::canvas_2d_recorder::AlphaType;
 pub type Web_UniqueNodeID = UniqueNodeId;
