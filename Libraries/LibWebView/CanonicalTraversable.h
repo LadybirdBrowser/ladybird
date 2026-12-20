@@ -35,11 +35,6 @@ namespace WebView {
 
 class ResponsivenessWatch;
 
-enum class WebContentProcessLost : bool {
-    No,
-    Yes,
-};
-
 enum class BypassCache : bool {
     No,
     Yes,

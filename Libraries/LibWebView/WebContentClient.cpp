@@ -864,16 +864,19 @@ void WebContentClient::did_lose_process()
         // An owned view has no tab of its own to recover, so its owner decides what becomes of it, and the owner's
         // crash screen is the one that offers the crash report.
         bool shows_crash_screen { false };
+        Optional<ViewImplementation::CrashState> crash_state {};
     };
     Vector<LostPage> lost_pages;
     for_each_page([&](WebContentPage& page) {
         LostPage lost { page, {} };
         if (page.displays_tab()) {
-            auto const& view = page.view();
+            auto& view = page.view();
             lost.view_id = view.view_id();
             // NB: The background page of a WebExtension has no tab to show a crash screen in, and its extension
             //     starts it again.
-            lost.shows_crash_screen = !view.owner_view_id().has_value() && !view.is_extension_background_page();
+            lost.shows_crash_screen = !requested_close && !view.owner_view_id().has_value() && !view.is_extension_background_page();
+            if (lost.shows_crash_screen)
+                view.discard_input_for_web_content_process_crash();
         }
         lost_pages.append(move(lost));
         return IterationDecision::Continue;
@@ -881,7 +884,16 @@ void WebContentClient::did_lose_process()
 
     // Closing a page settles the replies it owed once this task is over.
     for (auto const& lost : lost_pages)
-        lost.page->close();
+        lost.page->close(WebContentProcessLost::Yes);
+
+    // The navigation to retry is saved after the pages close, since closing one can start a navigation, and before
+    // cancel_navigation_transactions() cancels it.
+    for (auto& lost : lost_pages) {
+        if (!lost.shows_crash_screen)
+            continue;
+        if (auto view = ViewImplementation::find_view_by_id(*lost.view_id); view.has_value())
+            lost.crash_state = view->crash_state_for_web_content_process_crash();
+    }
 
     destroy_all_compositor_contexts();
 
@@ -903,17 +915,17 @@ void WebContentClient::did_lose_process()
         crash_reason = ViewImplementation::WebContentCrashReason::RejectedIPC;
     else if (m_exceeded_memory_limit)
         crash_reason = ViewImplementation::WebContentCrashReason::ExceededMemoryLimit;
-    for (auto const& lost : lost_pages) {
+    for (auto& lost : lost_pages) {
         if (!lost.view_id.has_value())
             continue;
-        if (lost.shows_crash_screen)
+        if (lost.crash_state.has_value())
             m_crashed_view_ids.append(*lost.view_id);
-        Core::deferred_invoke([view_id = *lost.view_id, shows_crash_screen = lost.shows_crash_screen, crash_reason] {
+        Core::deferred_invoke([view_id = *lost.view_id, crash_state = move(lost.crash_state), crash_reason]() mutable {
             auto view = ViewImplementation::find_view_by_id(view_id);
             if (!view.has_value())
                 return;
-            if (shows_crash_screen)
-                view->handle_web_content_process_crash(crash_reason);
+            if (crash_state.has_value())
+                view->handle_web_content_process_crash(crash_reason, crash_state.release_value());
             if (view->on_web_content_crashed)
                 view->on_web_content_crashed(crash_reason);
         });

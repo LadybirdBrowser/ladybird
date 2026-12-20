@@ -785,7 +785,7 @@ void WebContentPage::release_presented_bitmap(i32 bitmap_id)
 static void dismiss_passkey_prompt(WebContentPage&, AuthenticatorManager::CeremonyCancellation const&);
 static void forget_extension_message_receivers_of(WebContentPage&);
 
-void WebContentPage::close()
+void WebContentPage::close(WebContentProcessLost process_lost)
 {
     // NB: A page whose process is gone, or that is discarded, cannot tell that its lock ended.
     if (auto* view = view_if_exists())
@@ -828,7 +828,7 @@ void WebContentPage::close()
     // NB: Nothing finishes the input this page held, including a page discarded while its process hosts other pages.
     if (m_traversable) {
         if (auto view = m_traversable->view(); view.has_value())
-            view->did_lose_input_event_endpoint({}, *this);
+            view->did_lose_input_event_endpoint({}, *this, process_lost);
     }
     m_needs_beforeunload_check = true;
     m_has_reported_needs_beforeunload_check = false;
