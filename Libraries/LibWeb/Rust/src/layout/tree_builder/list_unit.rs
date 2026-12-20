@@ -1541,8 +1541,7 @@ pub(super) fn split_first_letter_again(host: &mut TreeBuilderHost<'_>, owner: St
                 return;
             };
             let whole = host.create_text_box(text);
-            host.arena_mut()
-                .enroll_built_text_rows_for_content_sync(std::iter::once(whole));
+            host.arena_mut().enroll_built_text_rows_for_content_sync(&[whole]);
             whole
         } else if remainder_kind == Some(NodeKind::GeneratedTextNode)
             && !letter.is_invalid()

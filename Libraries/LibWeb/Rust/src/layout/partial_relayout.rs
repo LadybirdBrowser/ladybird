@@ -688,20 +688,19 @@ impl LayoutNodeArena {
                 self.set_needs_layout_update(parent, propagate_through_ancestors);
                 continue;
             }
-            let inserted: Vec<NodeSlotId> = inserted
+            let mut inserted = inserted
                 .iter()
                 .copied()
                 .filter(|&child| self.slot_is_live(child) && self.data(child).parent.get() == parent)
-                .collect();
-            if inserted.is_empty() {
+                .peekable();
+            if inserted.peek().is_none() {
                 continue;
             }
             let confined_inputs: Option<Vec<(NodeSlotId, AbsposLayoutInputs)>> = (!self
                 .node_needs_layout_update(parent))
             .then(|| {
                 inserted
-                    .iter()
-                    .map(|&child| Some((child, self.abspos_layout_inputs_confined_to_parent(child)?)))
+                    .map(|child| Some((child, self.abspos_layout_inputs_confined_to_parent(child)?)))
                     .collect()
             })
             .flatten();

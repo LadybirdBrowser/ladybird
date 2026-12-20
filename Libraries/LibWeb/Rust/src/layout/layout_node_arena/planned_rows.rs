@@ -527,7 +527,7 @@ impl LayoutNodeArena {
         for (row, text) in texts {
             self.set_generated_text(*row, ak::Utf16String::from_utf16(text));
         }
-        self.enroll_built_text_rows_for_content_sync(rows.iter().copied());
+        self.enroll_built_text_rows_for_content_sync(rows);
     }
 
     /// Links `previous` and `next`, rows a planned build made, as siblings, `next` after `previous`.

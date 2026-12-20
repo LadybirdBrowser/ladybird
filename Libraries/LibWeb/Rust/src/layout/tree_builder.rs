@@ -567,12 +567,8 @@ impl TreeBuildJob {
 
         // Table fixup can free a rebuilt root after it was recorded, such as whitespace at the edge of a
         // row group, so only the roots that are still live wait for the partial relayout plan.
-        let live_rebuilt_subtree_roots: Vec<NodeSlotId> = state
-            .rebuilt_subtree_roots
-            .iter()
-            .copied()
-            .filter(|root| arena.slot_is_live(*root))
-            .collect();
+        let mut live_rebuilt_subtree_roots = std::mem::take(&mut state.rebuilt_subtree_roots);
+        live_rebuilt_subtree_roots.retain(|&root| arena.slot_is_live(root));
         if traces_build {
             let created = arena.take_live_tree_build_allocations();
             arena.layout_trace.note_tree_build(

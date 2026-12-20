@@ -6346,11 +6346,9 @@ impl LayoutNodeArena {
 
     /// Enrolls the text rows a tree build made, `rows`, for their text to be rendered, as
     /// [`Self::enroll_text_node_for_content_sync`] enrolls one: none of them was enrolled, nor renders text yet.
-    pub(crate) fn enroll_built_text_rows_for_content_sync(&mut self, rows: impl Iterator<Item = NodeSlotId>) {
-        for row in rows {
-            debug_assert!(self.text_content(row).is_none());
-            self.built_text_rows_awaiting_sync.push(row);
-        }
+    pub(crate) fn enroll_built_text_rows_for_content_sync(&mut self, rows: &[NodeSlotId]) {
+        debug_assert!(rows.iter().all(|&row| self.text_content(row).is_none()));
+        self.built_text_rows_awaiting_sync.extend_from_slice(rows);
     }
 
     /// Share the pending set with the snapshot. A style update can publish the rows many times

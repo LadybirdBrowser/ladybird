@@ -164,7 +164,7 @@ pub(super) fn commit_plan(
         if !lists.text_rows.is_empty() {
             has_text_rows = true;
             // A text row renders what the mirror publishes for its node, synced before layout.
-            arena.enroll_built_text_rows_for_content_sync(lists.text_rows.iter().copied());
+            arena.enroll_built_text_rows_for_content_sync(lists.text_rows);
         }
     });
     let mut one_by_one = RowsCommittedOneByOne::default();
