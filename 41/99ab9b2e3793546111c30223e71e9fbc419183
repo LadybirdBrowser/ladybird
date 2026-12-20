@@ -1,0 +1,26 @@
+When the mouse is released over an iframe during a resize drag,
+Ladybird now ends the drag: The resizer’s capture counts as pointer
+capture, so the parent gets the moves over the iframe and the release.
+Run with a resize handle dragged over an iframe and released there,
+Chrome 159, Firefox 151, and WebKit 26.5 all keep the 250px width at
+the release and after the pointer moves back, as Ladybird now does.
+Blink’s EventHandler::HandleMouseReleaseEvent() releases the mouse
+press before forwarding to a frame, and ScrollManager::Resize() checks
+MousePressed(). WebKit’s handleMouseReleaseEvent() clears
+m_mousePressed before forwarding, and RenderLayer::resize() checks it.
+Gecko’s XULResizerElement uses PresShell::SetCapturingContent(), and
+clears mTrackingMouseMove on the primary button’s release.
+
+Ladybird drops the resize action and releases capture when the browser
+cancels the press. Blink’s ScrollManager::Resize() and WebKit’s
+RenderLayer::resize() both check that the mouse is still pressed.
+Blink’s EventHandler::HandleMouseMoveOrLeaveEvent() clears the press
+on a buttonless move. Its HandleMouseReleaseEvent() then calls
+ScrollManager::ClearResizeScrollableArea(). WebKit’s EventHandler::
+handleMouseReleaseEvent() clears the layer’s resize mode and drops
+the layer. Gecko’s XULResizerElement::PostHandleEventInternal() ends
+tracking on primary mouseup or touchend, and calls PresShell::
+ReleaseCapturingContent() to release capture.
+
+These are source comparisons. The release paths end the drag, but
+none establishes how a platform signals the same cancellation.
