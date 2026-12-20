@@ -4350,7 +4350,7 @@ impl LayoutNodeArena {
     /// What the element above the text node in the flat tree publishes, in one borrow.
     pub(crate) fn text_style_parent_facts(&self, style_node: Option<StyleNodeID>) -> TextStyleParentFacts {
         style_node.map_or_else(TextStyleParentFacts::default, |style_node| {
-            self.with_style_store(|engine| engine.text_style_parent_facts(style_node))
+            self.with_style_store(|engine| engine.text_style_parent_facts(style_node, engine.text_parent(style_node)))
         })
     }
 

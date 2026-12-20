@@ -752,32 +752,13 @@ impl HostTree {
         }
     }
 
-    /// Whether the text node's data is nothing but ASCII whitespace. Only a text node has data, so
-    /// every other identity answers no.
+    /// All the facts about a text node's data and control stored in its flag byte.
     #[must_use]
-    pub fn text_is_ascii_whitespace(&self, node: StyleNodeID) -> bool {
+    pub(crate) fn text_flags(&self, node: StyleNodeID) -> TextFlags {
         node.text_index()
-            .is_some_and(|index| self.text.flag(index, TextFlags::IS_ASCII_WHITESPACE))
-    }
-
-    /// Whether the text node's data is empty, and whether it ends in white space, as [`Self::set_text_data`] read it
-    /// from the data. A node holding no data answers that it is empty.
-    #[must_use]
-    pub fn text_data_ends(&self, node: StyleNodeID) -> (bool, bool) {
-        node.text_index().map_or((true, false), |index| {
-            (
-                !self.text.flag(index, TextFlags::HOLDS_DATA),
-                self.text.flag(index, TextFlags::ENDS_IN_WHITE_SPACE),
-            )
-        })
-    }
-
-    /// Whether the text node sits in a user agent shadow tree. Only a text node is asked; an
-    /// element records the fact among its construction facts.
-    #[must_use]
-    pub fn text_is_in_user_agent_shadow_tree(&self, node: StyleNodeID) -> bool {
-        node.text_index()
-            .is_some_and(|index| self.text.flag(index, TextFlags::IS_IN_USER_AGENT_SHADOW_TREE))
+            .and_then(|index| self.text.flags.get(index as usize))
+            .copied()
+            .unwrap_or_default()
     }
 
     /// Record which kind of tree the text node arrived in.
@@ -789,14 +770,6 @@ impl HostTree {
 
         self.text
             .set_flag(index, TextFlags::IS_IN_USER_AGENT_SHADOW_TREE, value);
-    }
-
-    /// Whether the text node holds the value of a password input. Only a text node is asked; every
-    /// other identity answers no.
-    #[must_use]
-    pub fn text_is_password_input(&self, node: StyleNodeID) -> bool {
-        node.text_index()
-            .is_some_and(|index| self.text.flag(index, TextFlags::IS_PASSWORD_INPUT))
     }
 
     /// Record whether the text node holds the value of a password input.
@@ -1306,7 +1279,7 @@ const _: () = assert!(size_of::<TextLinks>() == 12);
 
 /// What one text node is.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
-struct TextFlags(u8);
+pub(crate) struct TextFlags(u8);
 
 impl TextFlags {
     const LIVE: u8 = 1 << 0;
@@ -1323,6 +1296,34 @@ impl TextFlags {
     /// Whether the node's data ends in white space: a tab, a line feed, a line tabulation, a form feed, a carriage
     /// return or a space.
     const ENDS_IN_WHITE_SPACE: u8 = 1 << 5;
+
+    pub(crate) fn is_empty(self) -> bool {
+        self.0 & Self::HOLDS_DATA == 0
+    }
+
+    pub(crate) fn ends_in_white_space(self) -> bool {
+        self.0 & Self::ENDS_IN_WHITE_SPACE != 0
+    }
+
+    pub(crate) fn is_ascii_whitespace(self) -> bool {
+        self.0 & Self::IS_ASCII_WHITESPACE != 0
+    }
+
+    pub(crate) fn is_in_user_agent_shadow_tree(self) -> bool {
+        self.0 & Self::IS_IN_USER_AGENT_SHADOW_TREE != 0
+    }
+
+    pub(crate) fn is_password_input(self) -> bool {
+        self.0 & Self::IS_PASSWORD_INPUT != 0
+    }
+
+    pub(crate) fn construction_facts(self) -> u32 {
+        if self.is_in_user_agent_shadow_tree() {
+            super::bridge::element_construction_fact::IS_IN_USER_AGENT_SHADOW_TREE
+        } else {
+            0
+        }
+    }
 
     fn of_data(data: &ak::Utf16String) -> u8 {
         let (last_code_unit, is_ascii_whitespace) = match data.as_units() {
@@ -1674,11 +1675,13 @@ mod tests {
             is_password_input: false,
         }]);
         assert!(old.is_live(node) && tree.is_live(node));
-        assert!(old.text_is_in_user_agent_shadow_tree(node) && old.text_is_password_input(node));
-        assert!(!tree.text_is_in_user_agent_shadow_tree(node) && !tree.text_is_password_input(node));
-        assert!(!old.text_is_ascii_whitespace(node) && tree.text_is_ascii_whitespace(node));
-        assert_eq!(old.text_data_ends(node), (false, true));
-        assert_eq!(tree.text_data_ends(node), (true, false));
+        assert!(old.text_flags(node).is_in_user_agent_shadow_tree() && old.text_flags(node).is_password_input());
+        assert!(!tree.text_flags(node).is_in_user_agent_shadow_tree() && !tree.text_flags(node).is_password_input());
+        assert!(!old.text_flags(node).is_ascii_whitespace() && tree.text_flags(node).is_ascii_whitespace());
+        assert!(!old.text_flags(node).is_empty());
+        assert!(old.text_flags(node).ends_in_white_space());
+        assert!(tree.text_flags(node).is_empty());
+        assert!(!tree.text_flags(node).ends_in_white_space());
         assert!(old.text_data(node).is_some_and(|data| *data == "x "));
         assert!(tree.text_data(node).unwrap().is_empty());
     }
@@ -1716,11 +1719,11 @@ mod tests {
         assert!(!before.is_live(fresh));
         for node in nodes {
             assert!(before.text_data(node).unwrap().is_empty());
-            assert!(!before.text_is_password_input(node));
-            assert_eq!(tree.text_is_password_input(node), node == first);
+            assert!(!before.text_flags(node).is_password_input());
+            assert_eq!(tree.text_flags(node).is_password_input(), node == first);
             assert_eq!(tree.text_data(node).unwrap().is_empty(), node != last);
         }
-        assert!(tree.text_is_ascii_whitespace(fresh));
+        assert!(tree.text_flags(fresh).is_ascii_whitespace());
     }
 
     #[test]
@@ -1731,11 +1734,13 @@ mod tests {
         let fork = tree.clone();
         let (data_version, flags_version) = (tree.text.data.version(), tree.text.flags.version());
         tree.set_text_data(text, ak::Utf16String::from_utf16(&[u16::from(b'x')]));
-        assert!(fork.text_is_ascii_whitespace(text));
-        assert!(!tree.text_is_ascii_whitespace(text));
+        assert!(fork.text_flags(text).is_ascii_whitespace());
+        assert!(!tree.text_flags(text).is_ascii_whitespace());
         assert!(fork.text_data(text).is_some_and(|data| *data == " "));
-        assert_eq!(fork.text_data_ends(text), (false, true));
-        assert_eq!(tree.text_data_ends(text), (false, false));
+        assert!(!fork.text_flags(text).is_empty());
+        assert!(fork.text_flags(text).ends_in_white_space());
+        assert!(!tree.text_flags(text).is_empty());
+        assert!(!tree.text_flags(text).ends_in_white_space());
         // NB: Setting the data writes the flags it settles from the data too.
         assert_eq!(tree.text.flags.version(), flags_version + 1);
         assert_eq!(tree.text.data.version(), data_version + 1);

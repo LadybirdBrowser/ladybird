@@ -3822,15 +3822,23 @@ impl<'a> Planner<'a> {
         let engine = self.engine;
         let parent = self.current_parent();
         let parent_box = self.tree.node(parent);
-        let text_is_ascii_whitespace = engine.text_is_ascii_whitespace(text);
-        let collapses = text_is_ascii_whitespace && engine.text_collapses_white_space(text) == Some(true);
+        let dom_parent = engine.text_parent(text);
+        let text_flags = engine.text_flags(text);
+        let text_is_ascii_whitespace = text_flags.is_ascii_whitespace();
+        let collapses = text_is_ascii_whitespace && engine.text_collapses_white_space(text, dom_parent) == Some(true);
         // NB: See plan_element_box_descendants(): a table-column-group keeps only its table-column children.
         if parent_box.kind() == NodeKind::FrameSetBox
             || self.in_column_group_list
-            || (text_is_ascii_whitespace && !self.whitespace_text_needs_box(parent_box, text, collapses))
+            || (text_is_ascii_whitespace
+                && !self.whitespace_text_needs_box(
+                    parent_box,
+                    dom_parent,
+                    collapses,
+                    text_flags.is_in_user_agent_shadow_tree(),
+                ))
         {
             // Even without a box, nonempty collapsing white space affects the next text.
-            if collapses && !engine.text_data_ends(text).0 {
+            if collapses && !text_flags.is_empty() {
                 self.preceding_content.push(PrecedingContent::Text {
                     ends_in_collapsible_white_space: true,
                 });
@@ -3838,7 +3846,12 @@ impl<'a> Planner<'a> {
             self.note_stale_text(text);
             return;
         }
-        let facts = engine.text_style_parent_facts(text);
+        // A kept text and a new one affect the next sibling in the same way.
+        self.preceding_content.push(PrecedingContent::Text {
+            ends_in_collapsible_white_space: text_flags.ends_in_white_space()
+                && engine.text_collapses_white_space(text, dom_parent) == Some(true),
+        });
+        let facts = engine.text_style_parent_facts(text, dom_parent);
         let needs_style_wrapper = crate::layout::tree_builder::display_contents_text_needs_style_wrapper(
             facts.has_style_parent,
             facts.parent_display_is_contents,
@@ -3848,14 +3861,11 @@ impl<'a> Planner<'a> {
         if self.in_unit_list && self.plan_kept_text(text, needs_style_wrapper) {
             return;
         }
-        let construction_facts = engine.element_construction_facts(text);
-        let mut flags = node_facts::construction_flags(NodeKind::TextNode, false, construction_facts);
-        let is_in_user_agent_shadow_tree =
-            construction_facts & element_construction_fact::IS_IN_USER_AGENT_SHADOW_TREE != 0;
+        let mut flags = node_facts::construction_flags(NodeKind::TextNode, false, text_flags.construction_facts());
         if crate::layout::tree_builder::text_produces_line_box_fragment_when_empty(
             engine,
-            text,
-            is_in_user_agent_shadow_tree,
+            dom_parent,
+            text_flags.is_in_user_agent_shadow_tree(),
         ) {
             flags |= NodeFlag::ProducesLineBoxFragmentWhenEmpty as u32;
         }
@@ -3863,9 +3873,7 @@ impl<'a> Planner<'a> {
             flags |= NodeFlag::HasScrollOffset as u32;
         }
         let mut text_facts = box_fact::INLINE_OUTSIDE;
-        if let Some(parent) = engine
-            .text_parent(text)
-            .filter(|parent| parent.element_index().is_some())
+        if let Some(parent) = dom_parent.filter(|parent| parent.element_index().is_some())
             && self.engine.publishes_highlight_style(parent)
         {
             text_facts |= box_fact::PARENT_HOLDS_HIGHLIGHT_STYLE;
@@ -3905,7 +3913,6 @@ impl<'a> Planner<'a> {
             self.place(parent, text_node, true, ChildPosition::Append);
         }
         self.list_text_row(text_node, text);
-        self.note_text_with_box(text);
     }
 
     /// Plans `text`, an entry of the child list the walk plans again that renders, as the box it has, if the walk can keep
@@ -3943,7 +3950,6 @@ impl<'a> Planner<'a> {
             ..PlanNode::new(top.kind.get(), top.flags.get(), facts)
         };
         self.place_kept_row(entry_top, node, false);
-        self.note_text_with_box(text);
         true
     }
 
@@ -3999,14 +4005,6 @@ impl<'a> Planner<'a> {
         }
     }
 
-    fn note_text_with_box(&mut self, text: StyleNodeID) {
-        let (_, ends_in_white_space) = self.engine.text_data_ends(text);
-        self.preceding_content.push(PrecedingContent::Text {
-            ends_in_collapsible_white_space: ends_in_white_space
-                && self.engine.text_collapses_white_space(text) == Some(true),
-        });
-    }
-
     /// The nearest box before a text among the boxes of `parent`.
     fn preceding_box(&self, parent: PlannedBox<'_>) -> PrecedingBox {
         for content in self.preceding_content[self.preceding_content_start..].iter().rev() {
@@ -4041,8 +4039,14 @@ impl<'a> Planner<'a> {
         PrecedingBox::Nothing
     }
 
-    /// Whether the text node `text`, which holds nothing but white space, gets a box among the children of `parent`.
-    fn whitespace_text_needs_box(&self, parent: PlannedBox<'_>, text: StyleNodeID, collapses: bool) -> bool {
+    /// Whether a text node holding only white space gets a box among the children of this layout parent.
+    fn whitespace_text_needs_box(
+        &self,
+        parent: PlannedBox<'_>,
+        dom_parent: Option<StyleNodeID>,
+        collapses: bool,
+        is_in_user_agent_shadow_tree: bool,
+    ) -> bool {
         let engine = self.engine;
         if parent.is_svg_content() {
             // SVG renders text only inside a text content element.
@@ -4072,8 +4076,8 @@ impl<'a> Planner<'a> {
         if !collapses
             || crate::layout::tree_builder::text_produces_line_box_fragment_when_empty(
                 engine,
-                text,
-                engine.text_is_in_user_agent_shadow_tree(text),
+                dom_parent,
+                is_in_user_agent_shadow_tree,
             )
         {
             return true;
@@ -4316,7 +4320,11 @@ fn prepare_element(
     }
     let mut box_facts = summary.box_facts;
     let display = used_display_of_box(kind, flags, published_display);
-    box_facts = (box_facts & !box_fact::OF_DISPLAY) | box_facts_of_display(display);
+    // The style summary already describes the computed display. Only a box
+    // using a different display needs to replace those facts.
+    if display != summary.display {
+        box_facts = (box_facts & !box_fact::OF_DISPLAY) | box_facts_of_display(display);
+    }
     box_facts |= item_context_facts(kind, flags, display);
     // Leave display adjustments and special construction steps to the builder.
     // Checkboxes and radio buttons take their widget kind and replaced-element

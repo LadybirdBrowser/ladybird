@@ -1590,7 +1590,7 @@ fn a_text_node_holds_its_published_characters_until_its_identity_is_reissued() {
         engine.tree.text_data(text).map(ak::Utf16String::raw_identity),
         Some(data.raw_identity())
     );
-    assert!(engine.tree.text_is_password_input(text));
+    assert!(engine.tree.text_flags(text).is_password_input());
 
     engine.retire_text_style_nodes([text]);
     engine.discard_style_update_outputs();
@@ -1598,7 +1598,7 @@ fn a_text_node_holds_its_published_characters_until_its_identity_is_reissued() {
     engine.allocate_text_style_nodes(&mut reissued);
     assert_eq!(reissued[0], text.raw());
     assert!(engine.tree.text_data(text).is_some_and(ak::Utf16String::is_empty));
-    assert!(!engine.tree.text_is_password_input(text));
+    assert!(!engine.tree.text_flags(text).is_password_input());
 }
 
 #[test]
