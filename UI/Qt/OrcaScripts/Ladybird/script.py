@@ -6,6 +6,7 @@ from orca import document_presenter
 from orca import structural_navigator
 from orca.ax_text import AXText
 from orca.ax_utilities import AXUtilities
+from orca.generator import Generator
 from orca.scripts import default
 from orca.scripts import web
 from orca.structural_navigator import NavigationMode
@@ -13,7 +14,16 @@ from orca.structural_navigator import NavigationMode
 from .script_utilities import Utilities
 
 
-class SpeechGenerator(web.SpeechGenerator):
+# Orca 50's speech generator appends a voice to the list this returns, and the list is Orca's cached copy, so each
+# read would add another voice (Orca 51 copies the list itself). Listed after web.SpeechGenerator, this runs below it
+# in the MRO and hands it a copy.
+# https://gitlab.gnome.org/GNOME/orca/-/work_items/795
+class _CopyTextBeforeVoicing(Generator):
+    def _generate_text_substring(self, obj, **args):
+        return super()._generate_text_substring(obj, **args).copy()
+
+
+class SpeechGenerator(web.SpeechGenerator, _CopyTextBeforeVoicing):
     def _generate_accessible_role(self, obj, **args):
         end = args.get("endOffset")
         if end is not None and AXUtilities.is_heading(obj) and end < AXText.get_character_count(obj):

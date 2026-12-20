@@ -297,6 +297,10 @@ class LinkOnlyTests(ReadingTests):
             "Before Only link link heading 1 Between List with 1 item Only link link leaving list. After",
         )
 
+    def test_say_all_repeated(self):
+        for _ in range(3):
+            self.assertEqual(self._say_all().count("Only link"), 2)
+
     def test_heading_and_list_navigation(self):
         from orca import structural_navigator
 
