@@ -267,3 +267,50 @@ TEST_CASE(group_collection_finalizer_creates_null_weak_to_dead_foreign_cell)
     GC::scrub_stack_for_testing();
     group_collection_finalizer_creates_null_weak_to_dead_foreign_cell();
 }
+
+TEST_CASE(incoming_cross_heap_members_track_replacements_during_minor_collections)
+{
+    using enum GC::Heap::CollectionType;
+
+    GC::Heap heap_a([](auto&) { }, GC::Heap::BecomeThreadDefault::No);
+    GC::Heap heap_b([](auto&) { }, GC::Heap::BecomeThreadDefault::No);
+    heap_a.set_incremental_sweep_enabled(false);
+    heap_b.set_incremental_sweep_enabled(false);
+    heap_a.set_moves_everything_for_testing(false);
+    heap_b.set_moves_everything_for_testing(false);
+    GC::HeapGroup group;
+    group.add(heap_a);
+    group.add(heap_b);
+
+    auto holder = GC::make_root(heap_a.allocate<LinkedCell>());
+    heap_a.collect_garbage_without_scanning_the_stack();
+
+    // Replacing a target on the same heap keeps the incoming member registered.
+    // Only the most recent target is a root, even though its holder is old.
+    holder->foreign() = heap_b.allocate<LinkedCell>().ptr();
+    GC::Weak<LinkedCell> replaced { holder->foreign().ptr() };
+    holder->foreign() = heap_b.allocate<LinkedCell>().ptr();
+    GC::Weak<LinkedCell> target { holder->foreign().ptr() };
+    heap_b.collect_garbage_without_scanning_the_stack(CollectYoungGarbage);
+    EXPECT(!replaced);
+    EXPECT(target);
+
+    // LinkedCell uses an unbarriered Ptr. The promoted target must still trace its new child.
+    holder->foreign()->local() = heap_b.allocate<LinkedCell>();
+    GC::Weak<LinkedCell> child { holder->foreign()->local().ptr() };
+    heap_b.collect_garbage_without_scanning_the_stack(CollectYoungGarbage);
+    EXPECT(child);
+
+    holder->foreign() = nullptr;
+    heap_b.collect_garbage_without_scanning_the_stack(CollectYoungGarbage);
+    EXPECT(target);
+    EXPECT(child);
+    heap_b.collect_garbage_without_scanning_the_stack();
+    EXPECT(!target);
+    EXPECT(!child);
+
+    holder = {};
+    heap_a.collect_garbage_without_scanning_the_stack();
+    group.remove(heap_a);
+    group.remove(heap_b);
+}
