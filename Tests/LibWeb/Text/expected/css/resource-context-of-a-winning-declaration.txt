@@ -1,0 +1,5 @@
+url("second/shape.svg#paint") url("first/line.svg#paint")
+url("first/shape.svg#paint") url("first/line.svg#paint")
+url("first/shape.svg#paint") url("local.svg#paint")
+url("second/shape.svg#paint") url("local.svg#paint")
+url("second/shape.svg#paint") none
