@@ -6399,7 +6399,7 @@ asm_handler_IteratorNextUnpack:
 1:
     ldr w4, [x1, #16]
     cmp x0, x4
-    b.lo .Lasm_IteratorNextUnpack.ssa_block_8
+    b.lo .Lasm_IteratorNextUnpack.ssa_block_7
     ldrb w9, [x21, #1]
     movz x10, #0x7ffe, lsl #48
     str x10, [x27, x9, lsl #3]
@@ -6410,12 +6410,13 @@ asm_handler_IteratorNextUnpack:
     add x21, x21, #5
     ldr x10, [x19, x9, lsl #3]
     br x10
-.Lasm_IteratorNextUnpack.ssa_block_8:
+.Lasm_IteratorNextUnpack.ssa_block_7:
     ldrb w3, [x1, #14]
     cmp x3, #1
-    b.lo .Lasm_IteratorNextUnpack.ssa_block_1
-    cmp x3, #3
-    b.hs .Lasm_IteratorNextUnpack.ssa_block_1
+    b.eq .Lasm_IteratorNextUnpack.ssa_block_13
+    cmp x3, #2
+    b.ne .Lasm_IteratorNextUnpack.ssa_block_1
+.Lasm_IteratorNextUnpack.ssa_block_13:
     ldr x1, [x1, #32]
     cbz x1, .Lasm_IteratorNextUnpack.ssa_block_1
     ldur w3, [x1, #-4]
@@ -6487,6 +6488,60 @@ asm_handler_InitObjectLiteralProperty:
     ldr x10, [x19, x9, lsl #3]
     br x10
 asm_handler_InitObjectLiteralProperty_hot_end:
+
+.p2align 4
+asm_handler_In:
+    ldrb w0, [x21, #2]
+    ldr x0, [x27, x0, lsl #3]
+    lsr x9, x0, #48
+    cmp x9, x22
+    b.ne .Lasm_In.ssa_block_1
+    sxtw x0, w0
+    tbz w0, #31, 1f
+    b .Lasm_In.ssa_block_1
+1:
+    ldrb w1, [x21, #3]
+    ldr x1, [x27, x1, lsl #3]
+    lsr x9, x1, #48
+    mov w10, #65529
+    cmp x9, x10
+    b.ne .Lasm_In.ssa_block_1
+    and x1, x1, #0x7ffffffff
+    add x1, x1, x24
+    ldrh w2, [x1, #12]
+    tbnz x2, #2, 1f
+    b .Lasm_In.ssa_block_1
+1:
+    tbz x2, #4, 1f
+    b .Lasm_In.ssa_block_1
+1:
+    ldr w2, [x1, #16]
+    cmp x0, x2
+    b.hs .Lasm_In.ssa_block_1
+    ldrb w2, [x1, #14]
+    cmp x2, #1
+    b.eq .Lasm_In.ssa_block_7
+    cmp x2, #2
+    b.ne .Lasm_In.ssa_block_1
+.Lasm_In.ssa_block_7:
+    ldr x1, [x1, #32]
+    cbz x1, .Lasm_In.ssa_block_1
+    ldur w2, [x1, #-4]
+    cmp x0, x2
+    b.hs .Lasm_In.ssa_block_1
+    ldr x0, [x1, x0, lsl #3]
+    movz x9, #0x7ffb, lsl #48
+    cmp x0, x9
+    b.eq .Lasm_In.ssa_block_1
+    ldrb w9, [x21, #1]
+    movz x10, #0x1, lsl #0
+    movk x10, #0x7ff9, lsl #48
+    str x10, [x27, x9, lsl #3]
+    ldrb w9, [x21, #4]
+    add x21, x21, #4
+    ldr x10, [x19, x9, lsl #3]
+    br x10
+asm_handler_In_hot_end:
 
 .p2align 4
 asm_handler_IsCallable:
@@ -16295,8 +16350,9 @@ asm_handler_InstanceOf_hot_end:
 asm_handler_InstanceOf_cold:
 asm_handler_InstanceOf_cold_end:
 
-.p2align 4
-asm_handler_In:
+asm_handler_In_cold:
+// Cold paths for In
+.Lasm_In.ssa_block_1:
     mov x0, x20
     sub w1, w21, w26
     str w1, [x28, #64]
@@ -16312,8 +16368,12 @@ asm_handler_In:
     sub w1, w21, w26
     mov x2, x21
     bl CSYM(asm_slow_path_in)
-    tbnz x0, #63, .Lasm_In.scalar_result_done_2
-    tbz x0, #32, .Lasm_In.scalar_result_done_2
+    tbz x0, #63, 1f
+    b .Lasm_In.scalar_result_done_2
+1:
+    tbnz x0, #32, 1f
+    b .Lasm_In.scalar_result_done_2
+1:
     ldrb w9, [x21, #1]
     str x1, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
@@ -16324,7 +16384,9 @@ asm_handler_In:
     tbz x0, #63, 1f
     b .Lexit
 1:
-    tbz x0, #32, .Lasm_In.slow_path_transfer_3
+    tbnz x0, #32, 1f
+    b .Lasm_In.slow_path_transfer_3
+1:
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -16338,10 +16400,7 @@ asm_handler_In:
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
     br x10
-asm_handler_In_hot_end:
-asm_handler_In_cold:
 asm_handler_In_cold_end:
-
 asm_handler_IsCallable_cold:
 asm_handler_IsCallable_cold_end:
 .p2align 4
