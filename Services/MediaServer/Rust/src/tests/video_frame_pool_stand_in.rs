@@ -37,6 +37,10 @@ pub struct AcquiredSlotStandIn {
 }
 
 impl AcquiredSlotStandIn {
+    pub fn write_bgra_as_i420(&mut self, _: libmedia_rust::gfx::IntSize, _: &SharedMemoryMapping, _: usize) -> bool {
+        unreachable!("The conversion needs the C++ media libraries")
+    }
+
     pub fn into_storage(self) -> Arc<VideoFrameStorage> {
         self.storage
     }

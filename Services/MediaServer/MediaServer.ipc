@@ -63,7 +63,7 @@ endpoint MediaServer
 
     // A picture source keeps the latest picture of a camera or canvas.
     create_live_picture_source(u64 picture_source_id) =|
-    feed_live_picture_source_from_camera(u64 picture_source_id, IPC::TransportHandle pictures) =|
+    set_live_picture_source_feed(u64 picture_source_id, IPC::TransportHandle pictures) =|
     destroy_live_picture_source(u64 picture_source_id) =|
     // The server copies the planes and answers with live_video_picture_taken.
     add_picture_to_live_picture_source(u64 picture_source_id, u64 picture_id, MonotonicTime captured_at, Media::VideoFrameMetadata metadata, Core::AnonymousBuffer pixels) =|

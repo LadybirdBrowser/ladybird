@@ -4,10 +4,10 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::camera_feed::CameraFeed;
 use crate::decoders::raw_yuv::RawYUVFormat;
 use crate::decoders::raw_yuv_video_decoder::VideoFramePool;
 use crate::live_demuxer::LiveDemuxer;
+use crate::picture_feed::PictureFeed;
 use crate::video_encoder::VideoEncoder;
 use ak::time::{Duration, MonotonicTime};
 use libcore_rust::anonymous_buffer::{AnonymousBuffer, SharedMemoryMapping};
@@ -20,28 +20,25 @@ use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 use std::sync::{Arc, Mutex};
 
-pub(crate) enum PlanePacking {
+#[derive(Clone, Copy)]
+pub(crate) enum PicturePacking {
     Aligned,
     Adjacent,
-}
-
-pub(crate) struct LivePictureBuffer {
-    format: RawYUVFormat,
-    layout: FramePlaneLayout,
-    pixels: AnonymousBuffer,
+    Bgra { pitch: usize },
 }
 
 pub(crate) struct MappedPicture {
+    packing: PicturePacking,
     format: RawYUVFormat,
     layout: FramePlaneLayout,
     planes: SharedMemoryMapping,
 }
 
-impl LivePictureBuffer {
+impl MappedPicture {
     pub(crate) fn new(
         metadata: &VideoFrameMetadata,
         pixels: AnonymousBuffer,
-        packing: PlanePacking,
+        packing: PicturePacking,
     ) -> Result<Self, Misbehavior> {
         if metadata.alpha_type.is_some() {
             return Err(Misbehavior("Live video picture with alpha"));
@@ -53,14 +50,29 @@ impl LivePictureBuffer {
             return Err(Misbehavior("Live video picture without a buffer"));
         };
         let byte_count = match packing {
-            PlanePacking::Aligned => layout.total_byte_count,
-            PlanePacking::Adjacent => [layout.y_size, layout.u_size, layout.v_size].into_iter().sum(),
+            PicturePacking::Aligned => layout.total_byte_count,
+            PicturePacking::Adjacent => [layout.y_size, layout.u_size, layout.v_size].into_iter().sum(),
+            PicturePacking::Bgra { pitch } => {
+                if pitch < (metadata.size.width() as usize).saturating_mul(4) {
+                    return Err(Misbehavior("Invalid picture pitch"));
+                }
+                pitch
+                    .checked_mul(metadata.size.height() as usize)
+                    .ok_or(Misbehavior("Picture too large"))?
+            }
         } as u64;
         if buffer_size < byte_count {
             return Err(Misbehavior("Live video picture larger than its buffer"));
         }
 
+        // Map only the picture, even in a larger buffer. Mapping checks the size and seals the buffer against shrinking.
+        let planes = AnonymousBuffer {
+            shared_memory: Some((byte_count, shared_memory)),
+        }
+        .map_read_only()
+        .map_err(|_| Misbehavior("Invalid live video picture buffer"))?;
         Ok(Self {
+            packing,
             format: RawYUVFormat {
                 size: metadata.size,
                 bit_depth: metadata.bit_depth,
@@ -68,22 +80,6 @@ impl LivePictureBuffer {
                 cicp: metadata.color_metadata.cicp,
             },
             layout,
-            // Map only the planes, even in a larger buffer.
-            pixels: AnonymousBuffer {
-                shared_memory: Some((byte_count, shared_memory)),
-            },
-        })
-    }
-
-    pub(crate) fn map(self) -> Result<MappedPicture, Misbehavior> {
-        // Mapping checks the size and seals the buffer against shrinking.
-        let planes = self
-            .pixels
-            .map_read_only()
-            .map_err(|_| Misbehavior("Invalid live video picture buffer"))?;
-        Ok(MappedPicture {
-            format: self.format,
-            layout: self.layout,
             planes,
         })
     }
@@ -129,7 +125,7 @@ pub(crate) struct LivePictureSource {
     playbacks: RefCell<Vec<std::sync::Weak<Playback>>>,
     encoders: RefCell<Vec<Weak<VideoEncoder>>>,
     refresh_timer: Timer,
-    camera_feed: RefCell<Option<Rc<CameraFeed>>>,
+    picture_feed: RefCell<Option<Rc<PictureFeed>>>,
 }
 
 impl LivePictureSource {
@@ -150,7 +146,7 @@ impl LivePictureSource {
                 playbacks: RefCell::default(),
                 encoders: RefCell::default(),
                 refresh_timer,
-                camera_feed: RefCell::default(),
+                picture_feed: RefCell::default(),
             }
         })
     }
@@ -180,20 +176,29 @@ impl LivePictureSource {
         encoder.request_keyframe();
     }
 
-    pub(crate) fn feed_from_camera(self: &Rc<Self>, event_loop: EventLoopHandle, pictures: TransportHandle) {
-        self.camera_feed
-            .replace(CameraFeed::connect(event_loop, pictures, Rc::downgrade(self)));
+    pub(crate) fn set_feed(self: &Rc<Self>, event_loop: EventLoopHandle, pictures: TransportHandle) {
+        self.picture_feed
+            .replace(PictureFeed::connect(event_loop, pictures, Rc::downgrade(self)));
     }
 
     pub(crate) fn add_picture(&self, captured_at: MonotonicTime, picture: &MappedPicture) {
-        let MappedPicture { format, layout, planes } = picture;
+        let MappedPicture {
+            format,
+            layout,
+            planes,
+            packing,
+        } = picture;
         let size = layout.total_byte_count;
         let slot = self.pool.as_ref().and_then(|pool| pool.try_acquire(size));
         let encoders_only = slot.is_none();
         let Some(mut slot) = slot.or_else(|| self.encoder_pool.as_ref()?.try_acquire(size)) else {
             return;
         };
-        if planes.len() == size {
+        if let PicturePacking::Bgra { pitch } = *packing {
+            if !slot.write_bgra_as_i420(format.size, planes, pitch) {
+                return;
+            }
+        } else if planes.len() == size {
             slot.copy_from_mapping(planes);
         } else {
             // The camera packs the planes together. The pool aligns their starts.

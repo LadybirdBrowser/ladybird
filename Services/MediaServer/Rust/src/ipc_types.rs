@@ -9,8 +9,6 @@
 pub use libaudio_rust::playback_group_id::PlaybackGroupId as Audio_PlaybackGroupId;
 pub use libmedia_rust::ipc_types::*;
 
-include!(concat!(env!("OUT_DIR"), "/CameraPictureClientEndpoint.rs"));
-include!(concat!(env!("OUT_DIR"), "/CameraPictureServerEndpoint.rs"));
 include!(concat!(env!("OUT_DIR"), "/MediaClientEndpoint.rs"));
 include!(concat!(env!("OUT_DIR"), "/MediaServerEndpoint.rs"));
 include!(concat!(env!("OUT_DIR"), "/MediaServerControlEndpoint.rs"));

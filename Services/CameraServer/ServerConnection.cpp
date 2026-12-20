@@ -4,30 +4,37 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/Array.h>
+#include <CameraServer/PictureFeedClientEndpoint.h>
+#include <CameraServer/PictureFeedServerEndpoint.h>
 #include <CameraServer/ServerConnection.h>
-#include <LibCamera/CameraPictureClientEndpoint.h>
-#include <LibCamera/CameraPictureServerEndpoint.h>
 
 namespace CameraServer {
 
-class PictureReader final : public IPC::ConnectionFromClient<CameraPictureClientEndpoint, CameraPictureServerEndpoint> {
+class PictureReader final : public IPC::ConnectionFromClient<PictureFeedClientEndpoint, PictureFeedServerEndpoint> {
     C_OBJECT(PictureReader);
 
 private:
     PictureReader(NonnullOwnPtr<IPC::Transport> transport, CaptureSession& session)
-        : IPC::ConnectionFromClient<CameraPictureClientEndpoint, CameraPictureServerEndpoint>(*this, move(transport), 0)
+        : IPC::ConnectionFromClient<PictureFeedClientEndpoint, PictureFeedServerEndpoint>(*this, move(transport), 0)
         , m_session(session)
     {
         auto size = session.size();
-        async_stream_started(size.width, size.height, session.buffers());
+        constexpr u8 i420 = 0;
+        async_stream_started(size.width, size.height, i420, 0, session.buffers());
         session.set_reader([this](u32 buffer_index, MonotonicTime captured_at) {
-            async_frame_captured(buffer_index, captured_at);
+            m_frame_ids[buffer_index] = ++m_last_frame_id;
+            async_frame_captured(m_last_frame_id, buffer_index, captured_at);
         });
     }
 
-    virtual void release_frame(u32 buffer_index) override
+    virtual void release_frame(u64 frame_id) override
     {
-        m_session->release_frame(buffer_index);
+        auto index = m_frame_ids.first_index_of(frame_id);
+        if (frame_id == 0 || !index.has_value())
+            return;
+        m_frame_ids[*index] = 0;
+        m_session->release_frame(*index);
     }
 
     virtual void die() override
@@ -36,6 +43,8 @@ private:
     }
 
     NonnullRefPtr<CaptureSession> m_session;
+    Array<u64, CaptureSession::BUFFER_COUNT> m_frame_ids {};
+    u64 m_last_frame_id { 0 };
 };
 
 ServerConnection::ServerConnection(NonnullOwnPtr<IPC::Transport> transport, int client_id, CameraBackend& backend, CapturePermissionRequest request_capture_permission)

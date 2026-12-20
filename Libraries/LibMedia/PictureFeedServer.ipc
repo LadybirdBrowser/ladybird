@@ -1,0 +1,3 @@
+endpoint PictureFeedServer {
+    release_frame(u64 frame_id) =|
+}

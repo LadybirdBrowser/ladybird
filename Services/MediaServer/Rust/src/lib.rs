@@ -17,7 +17,6 @@ mod rust_panic;
 
 pub mod audio;
 mod audio_encoder;
-mod camera_feed;
 pub mod connection_from_client;
 pub mod connection_from_controller;
 #[cfg(all(test, cpp_media_libraries))]
@@ -32,6 +31,7 @@ pub mod live_demuxer;
 mod live_picture_source;
 pub mod media_source_extensions;
 pub mod media_support;
+mod picture_feed;
 pub mod playback_manager;
 pub mod playback_session;
 pub mod playback_states;

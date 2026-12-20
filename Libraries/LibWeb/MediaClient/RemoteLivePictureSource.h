@@ -35,7 +35,8 @@ public:
     bool has_lost_connection() const;
 
     RustFFI::RemoteLivePictureSource const& rust_source() const { return *m_source; }
-    ErrorOr<void> feed_from_camera(IPC::TransportHandle);
+    // Makes a channel, gives one end to the picture source, and returns the other for what makes the pictures.
+    ErrorOr<IPC::TransportHandle> create_feed();
     void add_picture(Media::VideoFrame const&, MonotonicTime captured_at, Function<void()> on_released);
 
 private:

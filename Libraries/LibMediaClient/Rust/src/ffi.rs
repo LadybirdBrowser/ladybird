@@ -902,12 +902,12 @@ pub extern "C" fn media_client_live_picture_source_has_lost_connection(source: &
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn media_client_live_picture_source_feed_from_camera(
+pub unsafe extern "C" fn media_client_live_picture_source_set_feed(
     source: &RemoteLivePictureSource,
     pictures: FfiTransportHandle,
 ) {
     // SAFETY: C++ hands over the handle and lends its bytes and attachments for the call.
-    source.feed_from_camera(unsafe { transport_handle_from_ffi(pictures) });
+    source.set_feed(unsafe { transport_handle_from_ffi(pictures) });
 }
 
 #[unsafe(no_mangle)]

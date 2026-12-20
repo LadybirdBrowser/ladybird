@@ -41,8 +41,8 @@ impl RemoteLivePictureSource {
         !self.client.is_open()
     }
 
-    pub fn feed_from_camera(&self, pictures: TransportHandle) {
-        self.client.post(messages::FeedLivePictureSourceFromCamera {
+    pub fn set_feed(&self, pictures: TransportHandle) {
+        self.client.post(messages::SetLivePictureSourceFeed {
             picture_source_id: self.id,
             pictures,
         });

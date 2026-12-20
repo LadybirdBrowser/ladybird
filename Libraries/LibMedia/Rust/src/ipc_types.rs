@@ -38,6 +38,8 @@ pub use crate::video_frame::VideoFramePixels as Media_VideoFramePixels;
 pub use crate::video_frame_metadata::VideoFrameMetadata as Media_VideoFrameMetadata;
 pub use crate::video_sink_handle::VideoSinkHandle as Media_VideoSinkHandle;
 
+include!(concat!(env!("OUT_DIR"), "/PictureFeedClientEndpoint.rs"));
+include!(concat!(env!("OUT_DIR"), "/PictureFeedServerEndpoint.rs"));
 include!(concat!(env!("OUT_DIR"), "/VideoPresentationClientEndpoint.rs"));
 include!(concat!(env!("OUT_DIR"), "/VideoPresentationServerEndpoint.rs"));
 
