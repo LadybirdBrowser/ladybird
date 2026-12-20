@@ -267,3 +267,72 @@ pub extern "C" fn libgc_api_test_a_cell_that_a_visited_word_refers_to_lives_wher
         word_allocator.destroy();
     }
 }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn libgc_api_test_forwarding_across_blocks_and_allocators() {
+    check_layout();
+    let destroyed = Box::new(Cell::new(0));
+    // SAFETY: Only this thread uses the heap. The roots keep the chain live, and the weak pointers are dropped
+    //         before the heap, which in turn is destroyed before either allocator.
+    unsafe {
+        let heap = capi::gc_heap_create(gather_no_roots, core::ptr::null_mut(), false);
+        capi::gc_heap_set_incremental_sweep_enabled(&*heap, false);
+        capi::gc_heap_set_moves_everything_for_testing(&*heap, true);
+        let allocators = [&TYPE_INFO, &MOVABLE_TYPE_INFO].map(|info| {
+            let allocator = Allocator::new(info, TestCell::NAME, core::ptr::from_ref(info).cast());
+            capi::gc_allocator_set_movable(allocator.as_raw());
+            allocator
+        });
+
+        // Interleave dead slots and pinned roots with a chain long enough to span several blocks of each allocator.
+        const COUNT: usize = 4096;
+        let mut roots = Vec::new();
+        let mut chain = Vec::new();
+        let mut head = None;
+        capi::gc_heap_defer_gc(&*heap);
+        for i in 1..=COUNT {
+            let cell = cell::allocate_with(heap, &allocators[i % 2], |_| TestCell {
+                header: CellHeader::new(),
+                next: TestMember(Cell::new(0)),
+                destroyed: &raw const *destroyed,
+            });
+            if i % 3 == 0 {
+                continue;
+            }
+            if let Some(previous) = head {
+                cell.as_ref().next.set(previous);
+            }
+            head = Some(cell);
+            let pinned = i == COUNT || i % 31 == 0;
+            if pinned {
+                roots.push(capi::gc_root_create(cell.as_ptr().cast()));
+            }
+            chain.push((WeakImpl::for_cell(cell.cast()), pinned));
+        }
+        capi::gc_heap_undefer_gc(&*heap);
+
+        for _ in 0..2 {
+            let before: Vec<_> = chain.iter().map(|(weak, _)| weak.cell().unwrap().addr()).collect();
+            capi::gc_heap_collect_garbage_without_scanning_the_stack(&*heap);
+            assert_eq!(destroyed.get() as usize, COUNT / 3);
+            let mut next = head.map(NonNull::cast);
+            for ((weak, pinned), old_address) in chain.iter().zip(before).rev() {
+                let current = weak.cell().unwrap();
+                assert_eq!(Some(current), next);
+                assert_eq!(current.addr() == old_address, *pinned);
+                next = current.cast::<TestCell>().as_ref().next.cell_address();
+            }
+            assert!(next.is_none());
+        }
+
+        for root in roots {
+            capi::gc_root_destroy(root);
+        }
+        drop(chain);
+        capi::gc_heap_destroy(heap);
+        assert_eq!(destroyed.get() as usize, COUNT);
+        for allocator in allocators {
+            allocator.destroy();
+        }
+    }
+}
