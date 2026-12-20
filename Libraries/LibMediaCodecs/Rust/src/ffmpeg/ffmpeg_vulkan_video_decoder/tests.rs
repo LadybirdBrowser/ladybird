@@ -8,7 +8,8 @@ use super::*;
 use crate::ffmpeg::ffmpeg_decoder_shim::load_system_library;
 use crate::platform_features::initialize_video_decoder_server_features;
 use crate::tests::hardware_decode_test_harness::{
-    VAAPI_AND_VULKAN_VIDEO_FEATURES, expect_an_inter_frame_size_change_to_need_another_decoder,
+    FailingDecodeStep, VAAPI_AND_VULKAN_VIDEO_FEATURES, expect_a_corrupted_frame_to_be_reported_once,
+    expect_a_corrupted_frame_to_come_out_in_decode_order, expect_an_inter_frame_size_change_to_need_another_decoder,
     expect_every_frame_across_a_size_change, expect_scene_peaks_of_every_frame,
     expect_the_high_dynamic_range_metadata_in_the_bitstream,
 };
@@ -75,6 +76,21 @@ fn h265_size_change_keeps_reordered_frames() {
         Size::new(320, 240),
         Size::new(256, 160),
     );
+}
+
+#[test]
+fn a_corrupted_vp9_frame_is_reported_once() {
+    expect_a_corrupted_frame_to_be_reported_once("Vulkan", create_vulkan_decoder);
+}
+
+#[test]
+fn a_vp9_frame_failing_as_it_is_sent_comes_out_after_the_frames_before_it() {
+    expect_a_corrupted_frame_to_come_out_in_decode_order("Vulkan", create_vulkan_decoder, FailingDecodeStep::Sending);
+}
+
+#[test]
+fn a_vp9_frame_failing_as_it_is_received_comes_out_after_the_frames_before_it() {
+    expect_a_corrupted_frame_to_come_out_in_decode_order("Vulkan", create_vulkan_decoder, FailingDecodeStep::Receiving);
 }
 
 #[test]
