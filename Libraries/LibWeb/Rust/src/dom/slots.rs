@@ -43,6 +43,8 @@ use super::hooks;
 use super::hooks::SLOT_CHANGE_INVALIDATE;
 use super::hooks::SLOT_CHANGE_SIGNAL;
 use super::id_map::IdMapField;
+use super::links;
+use super::links::SubtreeRoots;
 use super::node::NodeCell;
 use super::node_class::NodeClassId;
 use super::node_core::NodeMember;
@@ -920,7 +922,26 @@ fn add_slots_of_subtree(main_thread: &mut MainThread<'_>, shadow_root: NodeRef, 
 /// https://dom.spec.whatwg.org/#concept-node-insert
 /// https://dom.spec.whatwg.org/#move
 #[inline(always)]
-pub(super) fn assign_slots_after_linking(main_thread: &mut MainThread<'_>, parent: NodeRef, node: NodeRef) {
+pub(super) fn assign_slots_after_linking(
+    main_thread: &mut MainThread<'_>,
+    parent: NodeRef,
+    node: NodeRef,
+    roots: SubtreeRoots,
+) {
+    // Slots can read the entire subtree. An insertion still has to give the descendants
+    // their new root. Check for slots on that walk, so a subtree without any needs no
+    // second walk. A move has already set all the roots.
+    let root = node.root();
+    let mut may_have_slot = true;
+    if roots == SubtreeRoots::RootOnly {
+        if root.is_shadow_root() {
+            may_have_slot = is_slot(node);
+            links::set_descendant_roots(node, |descendant| may_have_slot |= is_slot(descendant));
+        } else {
+            links::set_descendant_roots(node, |_| {});
+        }
+    }
+
     // 4. If parent is a shadow host whose shadow root's slot assignment is "named" and node is a slottable, then
     //    assign a slot for node.
     if let Some(shadow_root) = parent.shadow_root()
@@ -938,10 +959,9 @@ pub(super) fn assign_slots_after_linking(main_thread: &mut MainThread<'_>, paren
     }
 
     // 6. Run assign slottables for a tree with node's root.
-    let root = node.root();
     if root.is_shadow_root() {
         // AD-HOC: The slots of the subtree join the slots of the shadow tree.
-        let subtree_has_slot = add_slots_of_subtree(main_thread, root, node);
+        let subtree_has_slot = may_have_slot && add_slots_of_subtree(main_thread, root, node);
         // OPTIMIZATION: Inserting into a named shadow tree only changes slot assignments when the subtree holds a slot.
         if !subtree_has_slot && !core_of(&root).is_manual() {
             return;

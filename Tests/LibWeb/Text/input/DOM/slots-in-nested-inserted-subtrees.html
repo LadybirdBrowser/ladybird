@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="host"><i slot="name"></i></div>
+<script>
+    test(() => {
+        const host = document.getElementById("host");
+        const root = host.attachShadow({ mode: "open" });
+        const child = host.firstChild;
+        const original = root.appendChild(document.createElement("slot"));
+        original.name = "name";
+
+        const wrapper = document.createElement("div");
+        const nestedHost = wrapper.appendChild(document.createElement("div"));
+        const nestedChild = nestedHost.appendChild(document.createElement("span"));
+        const nestedRoot = nestedHost.attachShadow({ mode: "open" });
+        const nestedSlot = nestedRoot.appendChild(document.createElement("slot"));
+        root.prepend(wrapper);
+        println(nestedChild.getRootNode() === root);
+        println(nestedChild.assignedSlot === nestedSlot);
+        println(nestedSlot.getRootNode() === nestedRoot);
+        println(child.assignedSlot === original);
+
+        const section = document.createElement("section");
+        section.innerHTML = '<div><slot name="name"></slot></div><slot name="name"></slot>';
+        root.prepend(section);
+        println(child.assignedSlot === section.firstChild.firstChild);
+        println(section.lastChild.assignedNodes().length);
+        root.moveBefore(section, null);
+        println(child.assignedSlot === original);
+        original.remove();
+        println(child.assignedSlot === section.firstChild.firstChild);
+        println(nestedChild.assignedSlot === nestedSlot);
+    });
+</script>

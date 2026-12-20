@@ -320,25 +320,17 @@ fn insert_adopted_node<I: Inserter>(
     if child.is_some() || document_allows_child(parent, node) {
         // 2. If child is null, then append node to parent’s children.
         // 3. Otherwise, insert node into parent’s children before child’s index.
-        // Linking cannot run script or change the parent's root. The inserted node takes that same root.
-        let needs_slot_assignment = parent.shadow_root().is_some() || parent.root().is_shadow_root();
-        // Slots can read the whole tree. Otherwise, give the descendants their roots as we check
-        // their insertion steps. For a connected parent, inserted_into_connected_children() settles
-        // them before any other consumer needs them.
-        let roots = if needs_slot_assignment {
-            SubtreeRoots::All
-        } else {
-            SubtreeRoots::RootOnly
-        };
-        links::insert_child_with_subtree_roots(main_thread, parent, node, child, roots);
+        // Give the descendants their roots as we check for slots or run insertion steps,
+        // before any hook can read them.
+        links::insert_child_with_subtree_roots(main_thread, parent, node, child, SubtreeRoots::RootOnly);
 
         // 4. If parent is a shadow host whose shadow root’s slot assignment is "named" and node is a slottable,
         //    then assign a slot for node.
         // 5. If parent’s root is a shadow root, and parent is a slot whose assigned nodes is the empty list, then
         //    run signal a slot change for parent.
         // 6. Run assign slottables for a tree with node’s root.
-        if needs_slot_assignment {
-            assign_slots_after_linking(main_thread, parent, node);
+        if parent.shadow_root().is_some() || parent.root().is_shadow_root() {
+            assign_slots_after_linking(main_thread, parent, node, SubtreeRoots::RootOnly);
         } else if node.first_child().is_some() && !parent.is_connected() && settle_disconnected_subtree(node) {
             return;
         }
