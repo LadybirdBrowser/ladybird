@@ -18,3 +18,10 @@ extern crate std;
 mod runtime;
 #[cfg(feature = "std")]
 pub use runtime::Global;
+
+#[cfg(feature = "derive")]
+mod element;
+#[cfg(feature = "derive")]
+pub use allocator_derive::{Element, ObjectField};
+#[cfg(feature = "derive")]
+pub use element::{Element, NativeObject, ObjectField, Storage};

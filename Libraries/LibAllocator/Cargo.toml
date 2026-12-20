@@ -7,6 +7,10 @@ publish = false
 [features]
 default = ["std"]
 std = []
+derive = ["dep:allocator_derive"]
+
+[dependencies]
+allocator_derive = { path = "Derive", optional = true }
 
 [lints]
 workspace = true
