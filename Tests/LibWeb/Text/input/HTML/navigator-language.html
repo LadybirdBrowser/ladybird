@@ -6,6 +6,7 @@
         println(`window language is first language: ${navigator.language === navigator.languages[0]}`);
         println(`window languages is frozen array: ${Array.isArray(navigator.languages) && Object.isFrozen(navigator.languages)}`);
         println(`window languages has strings: ${navigator.languages.length > 0 && navigator.languages.every(language => typeof language === "string")}`);
+        println(`window default locale matches language: ${Intl.DateTimeFormat().resolvedOptions().locale === navigator.language}`);
 
         const worker = new Worker(URL.createObjectURL(new Blob([`
             postMessage({
@@ -13,6 +14,7 @@
                 languageIsFirstLanguage: navigator.language === navigator.languages[0],
                 languagesIsFrozenArray: Array.isArray(navigator.languages) && Object.isFrozen(navigator.languages),
                 languagesHasStrings: navigator.languages.length > 0 && navigator.languages.every(language => typeof language === "string"),
+                defaultLocaleMatchesLanguage: Intl.DateTimeFormat().resolvedOptions().locale === navigator.language,
             });
         `], { type: "application/javascript" })));
 
@@ -21,6 +23,7 @@
             println(`worker language is first language: ${event.data.languageIsFirstLanguage}`);
             println(`worker languages is frozen array: ${event.data.languagesIsFrozenArray}`);
             println(`worker languages has strings: ${event.data.languagesHasStrings}`);
+            println(`worker default locale matches language: ${event.data.defaultLocaleMatchesLanguage}`);
             done();
         };
     });

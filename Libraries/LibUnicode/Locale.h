@@ -170,6 +170,7 @@ Optional<Utf16String> canonicalize_unicode_locale_id(Utf16View);
 Utf16String canonicalize_unicode_extension_values(StringView key, Utf16View value);
 
 Utf16View default_locale();
+void set_default_locale_from_preferred_languages(ReadonlySpan<String>);
 bool is_locale_available(StringView locale);
 
 Optional<Utf16String> add_likely_subtags(Utf16View);

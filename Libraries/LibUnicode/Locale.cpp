@@ -5,6 +5,7 @@
  */
 
 #include <AK/AllOf.h>
+#include <AK/Atomic.h>
 #include <AK/GenericLexer.h>
 #include <AK/HashTable.h>
 #include <AK/NeverDestroyed.h>
@@ -591,8 +592,12 @@ Utf16String canonicalize_unicode_extension_values(StringView key, Utf16View valu
     return Utf16String::from_ascii_without_validation(result.string_view().bytes());
 }
 
+static Atomic<String const*> s_default_locale { nullptr };
+
 Utf16View default_locale()
 {
+    if (auto* locale = s_default_locale.load())
+        return Utf16View::from_ascii(*locale);
     return Utf16View { "en"sv };
 }
 
@@ -622,7 +627,7 @@ static void define_locales_without_scripts(HashTable<String>& locales)
         locales.set(new_locale);
 }
 
-bool is_locale_available(StringView locale)
+static HashTable<String> const& available_locales()
 {
     static NeverDestroyed<HashTable<String>> available_locales { []() {
         i32 count = 0;
@@ -645,7 +650,27 @@ bool is_locale_available(StringView locale)
         return available_locales;
     }() };
 
-    return available_locales->contains(locale);
+    return *available_locales;
+}
+
+bool is_locale_available(StringView locale)
+{
+    return available_locales().contains(locale);
+}
+
+void set_default_locale_from_preferred_languages(ReadonlySpan<String> languages)
+{
+    auto const& locales = available_locales();
+    for (auto const& language : languages) {
+        StringView locale = language;
+        if (auto extension = locale.find("-u-"sv); extension.has_value())
+            locale = locale.substring_view(0, *extension);
+        if (auto it = locales.find(locale); it != locales.end()) {
+            s_default_locale.store(&*it);
+            return;
+        }
+    }
+    s_default_locale.store(nullptr);
 }
 
 static void apply_extensions_to_locale(icu::Locale& locale, icu::Locale const& locale_with_extensions)
