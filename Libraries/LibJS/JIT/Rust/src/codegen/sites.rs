@@ -13,6 +13,7 @@ use ak::ZoneVec;
 use crate::CompileFailure;
 use crate::artifact::ArtifactWriter;
 use crate::artifact::Frame;
+use crate::asm::Fpr;
 use crate::asm::Gpr;
 use crate::asm::relocation::EmbeddedCells;
 use crate::code::Repr;
@@ -115,6 +116,7 @@ struct Locations<'a> {
     stack_slot_offset: &'a dyn Fn(u32) -> i32,
     /// Registers that are in the saves area at the site, with the frame pointer offsets of their words there.
     saves: &'a [(Gpr, i32)],
+    float_saves: &'a [(Fpr, i32)],
     embedded: &'a EmbeddedCells<'a>,
 }
 
@@ -153,12 +155,18 @@ impl Locations<'_> {
                 _ => self.constant_location(crate::ir::value::boxed_constant(bits, repr), repr)?,
             },
         };
-        // NB: Float64 values are in floating point registers, which are not saved.
-        if let ValueLocation::Register(register, repr) = location
-            && repr != Repr::Float64
-            && let Some((_, offset)) = self.saves.iter().find(|(saved, _)| saved.0 == register)
-        {
-            return Ok((slot, ValueLocation::Stack(*offset, repr)));
+        // NB: Float64 values are in floating point registers.
+        if let ValueLocation::Register(register, repr) = location {
+            let mut floats = self.float_saves.iter().map(|(saved, offset)| (saved.0, *offset));
+            let mut others = self.saves.iter().map(|(saved, offset)| (saved.0, *offset));
+            let saved = if repr == Repr::Float64 {
+                floats.find(|(saved, _)| *saved == register)
+            } else {
+                others.find(|(saved, _)| *saved == register)
+            };
+            if let Some((_, offset)) = saved {
+                return Ok((slot, ValueLocation::Stack(offset, repr)));
+            }
         }
         Ok((slot, location))
     }
@@ -192,6 +200,8 @@ pub(crate) struct SiteSource<'a> {
     /// Registers that are in the saves area at the site and not where they were allocated, with the frame pointer
     /// offsets of their words there.
     pub saves: &'a [(Gpr, i32)],
+    /// The same for floating point registers.
+    pub float_saves: &'a [(Fpr, i32)],
     /// Where the site keeps the lists it makes while it is written.
     pub work: &'a Zone,
     pub embedded: &'a EmbeddedCells<'a>,
@@ -316,6 +326,7 @@ impl SiteSource<'_> {
             exit_values: self.allocation.node(self.node).exit_values.iter(),
             stack_slot_offset: self.stack_slot_offset,
             saves: self.saves,
+            float_saves: self.float_saves,
             embedded: self.embedded,
         }
     }

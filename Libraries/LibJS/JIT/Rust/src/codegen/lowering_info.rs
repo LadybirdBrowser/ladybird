@@ -153,10 +153,10 @@ pub enum OutputConstraint {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Clobbers {
     Nothing,
-    /// Every floating point register: its out of line code calls the runtime saving only the general purpose
-    /// registers that may hold values (see `slow_path_saved_registers()`). Float64 values live across it get stack
-    /// slots, like values live across a call.
-    Floats,
+    /// Every register a call clobbers that holds no value living across the node: its out of line code calls the
+    /// runtime, saving the registers of both classes that hold such values (see `Codegen::emit_save_across_call()`
+    /// and `Codegen::emit_call_slow_path()`).
+    Unsaved,
     /// Every register a call clobbers: it is a call (`NodeProperties::is_call`).
     CallerSaved,
 }
@@ -221,11 +221,11 @@ impl LoweringInfo {
         Self { temps, ..self }
     }
 
-    /// Calls the runtime out of line saving only the general purpose registers, in the saves area.
+    /// Calls the runtime out of line saving the registers that hold values living across it, in the saves area.
     fn saving_registers(self) -> Self {
         debug_assert_eq!(self.clobbers, Clobbers::Nothing, "calls clobber more");
         Self {
-            clobbers: Clobbers::Floats,
+            clobbers: Clobbers::Unsaved,
             uses_saves_area: true,
             ..self
         }
@@ -503,7 +503,7 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
             };
             if *saves_registers {
                 LoweringInfo {
-                    clobbers: Clobbers::Floats,
+                    clobbers: Clobbers::Unsaved,
                     ..info
                 }
             } else {

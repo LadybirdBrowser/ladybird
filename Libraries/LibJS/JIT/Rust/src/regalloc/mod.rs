@@ -40,10 +40,9 @@
 //! There are two classes of registers: general purpose registers hold
 //! every value but `Repr::Float64` ones, which floating point registers hold.
 //! Floating point registers are numbered from `FPR_BASE` on in `Location`s
-//! and masks. Nodes whose slow paths save the general purpose registers
-//! around their calls (see `Clobbers::Floats`) clobber the floating point
-//! ones, so float64 values live across them get stack slots, like values
-//! live across a call.
+//! and masks. Nodes whose out of line code calls the runtime save the
+//! registers of both classes that hold values living across them (see
+//! `Clobbers::Unsaved`), so those values need no stack slots.
 //!
 //! What each node needs (where its inputs and its output are, its temps and
 //! what it clobbers) is declared next to its lowering, in
@@ -59,6 +58,7 @@ pub use moves::resolve_parallel_moves;
 pub use verify::verify;
 
 use crate::CompileFailure;
+use crate::asm::FprSet;
 use crate::asm::Gpr;
 use crate::asm::GprSet;
 use crate::code::Repr;
@@ -285,6 +285,8 @@ pub struct NodeAllocation<'a> {
     /// General purpose registers holding values that live across the node. Excludes the output and
     /// inputs that die here, including values needed only to exit.
     pub live_gprs: GprSet,
+    /// Floating point registers holding values that live across the node, like `live_gprs`.
+    pub live_fprs: FprSet,
     pub temps: &'a [u8],
     /// Where the node puts its value: a register, or a stack slot for phis.
     pub output: Option<Location>,
@@ -306,6 +308,7 @@ struct NodeRow {
     output: Option<Location>,
     spill_slot: Option<u32>,
     live_gprs: GprSet,
+    live_fprs: FprSet,
     temps: [u8; MAX_TEMPS],
     temp_count: u8,
 }
@@ -442,6 +445,7 @@ impl<'w> Allocation<'w> {
             moves_before: &self.moves[row.moves_before.range()],
             inputs: &self.locations[row.inputs.range()],
             live_gprs: row.live_gprs,
+            live_fprs: row.live_fprs,
             temps: &row.temps[..usize::from(row.temp_count)],
             output: row.output,
             spill_slot: row.spill_slot,
@@ -974,8 +978,7 @@ impl<'w> Allocator<'_, 'w> {
         };
         let clobbered = match constraints.clobbers {
             Clobbers::CallerSaved => self.registers.caller_saved(),
-            Clobbers::Floats => self.registers.allocatable(RegisterClass::Float),
-            Clobbers::Nothing => RegisterMask::default(),
+            Clobbers::Unsaved | Clobbers::Nothing => RegisterMask::default(),
         };
         for register in RegisterMask(clobbered.0 & self.occupied.0).iter() {
             let value = self.contents[register as usize].expect("occupied register");
@@ -1010,6 +1013,7 @@ impl<'w> Allocator<'_, 'w> {
         // The output belongs to the code after the node. A helper returning it must not overwrite
         // it by restoring the old contents of its register.
         self.allocation.nodes[node_id.index()].live_gprs = GprSet(self.occupied.0 as u32);
+        self.allocation.nodes[node_id.index()].live_fprs = FprSet((self.occupied.0 >> FPR_BASE) as u32);
         if let Some(register) = output {
             self.assign_register(register, node_id);
             if self.liveness.needs_spill(node_id) {

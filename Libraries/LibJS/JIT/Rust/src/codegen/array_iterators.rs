@@ -22,12 +22,12 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     pub(in crate::codegen) fn emit_open_iteration(&mut self, node: NodeId, helper: u64) {
         let (iterable, output) = (self.input(node, 0), self.output(node));
         let saved = self.registers_live_across_call(node);
-        self.emit_save_registers(&saved);
+        self.emit_save_across_call(node, &saved);
         self.masm.move64(M::ARGUMENT_GPRS[1], iterable);
         self.masm.move64(M::ARGUMENT_GPRS[0], self.pinned.vm);
         self.masm.call_absolute(helper);
         self.masm.move64(output, M::RETURN_GPRS[0]);
-        self.emit_restore_registers(&saved, None);
+        self.emit_restore_after_call(node, &saved);
     }
 
     /// A branch on `BranchCondition::ArrayIterator`: to `target` where the

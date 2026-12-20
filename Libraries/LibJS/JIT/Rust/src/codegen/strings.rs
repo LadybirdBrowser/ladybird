@@ -160,7 +160,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     fn emit_same_value_call(&mut self, node: NodeId) {
         let output = self.output(node);
         let saved = self.registers_live_across_call(node);
-        self.emit_save_registers(&saved);
+        self.emit_save_across_call(node, &saved);
         // Either input may be in an argument register.
         let args = M::ARGUMENT_GPRS;
         self.masm.move64(self.pinned.scratch, self.input(node, 1));
@@ -171,14 +171,14 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let helper = (self.runtime.helper_calls.0)(crate::snapshot::Intrinsic::ObjectIs);
         self.masm.call_absolute(helper);
         self.masm.move32(output, M::RETURN_GPRS[0]);
-        self.emit_restore_registers(&saved, None);
+        self.emit_restore_after_call(node, &saved);
     }
 
     /// Strict equality cannot run JavaScript or collect.
     pub(super) fn emit_strictly_equals(&mut self, node: NodeId, equal: bool) {
         let output = self.output(node);
         let saved = self.registers_live_across_call(node);
-        self.emit_save_registers(&saved);
+        self.emit_save_across_call(node, &saved);
         // Either input may be in an argument register.
         let args = M::ARGUMENT_GPRS;
         self.masm.move64(self.pinned.scratch, self.input(node, 1));
@@ -190,7 +190,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         } else {
             self.masm.xor32_imm(output, M::RETURN_GPRS[0], 1);
         }
-        self.emit_restore_registers(&saved, None);
+        self.emit_restore_after_call(node, &saved);
     }
 
     /// Loads the code unit at `index` (an int32 in bounds) of the string at

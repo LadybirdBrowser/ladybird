@@ -464,6 +464,8 @@ struct LeaveFrame {
     node: NodeId,
     /// Registers a slow path saved, with where, to restore first.
     restore: RegisterList<(Gpr, u32)>,
+    /// The slow path call whose saved floating point registers (see `Codegen::saved_floats_of()`) to restore too.
+    restore_floats: Option<NodeId>,
 }
 
 /// The out of line part of a slow path call: what runs when the slow path
@@ -932,8 +934,17 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             0
         };
         let after_dump = (dump + dump_bytes).next_multiple_of(8);
+        // NB: The words of the floating point registers follow those of the general purpose ones.
+        let saved_floats = (0..self.graph.blocks.len())
+            .flat_map(|block| self.graph.block_nodes(BlockId::from_index(block)))
+            .filter(|node| {
+                lowering_info::lowering_info(self.graph.node(*node)).clobbers == lowering_info::Clobbers::Unsaved
+            })
+            .map(|node| self.saved_floats_of(node).len())
+            .max()
+            .unwrap_or(0);
         let saves_bytes = if needs_saves_area {
-            8 * slow_path_calls::slow_path_saved_registers::<M>().len() as u32
+            8 * (slow_path_calls::slow_path_saved_registers::<M>().len() + saved_floats) as u32
         } else {
             0
         };
@@ -987,9 +998,13 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         } = self.graph.node(node).op
         {
             let saved = slow_path_calls::slow_path_saved_registers_of::<M>(self.allocation.node(node));
-            self.save_slot_offsets(&saved)
+            let floats = self.saved_floats_of(node).iter().collect::<RegisterList<Fpr>>();
+            (
+                self.save_slot_offsets(&saved, 0),
+                self.save_slot_offsets(&floats, Self::float_saves_start()),
+            )
         } else {
-            RegisterList::new()
+            (RegisterList::new(), RegisterList::new())
         };
         with(&SiteSource {
             graph: self.graph,
@@ -997,7 +1012,8 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             node,
             kind,
             stack_slot_offset: &|slot| self.frame_pointer_offset(slot),
-            saves: &saves,
+            saves: &saves.0,
+            float_saves: &saves.1,
             work: self.work,
             embedded: self.embedded,
         })
@@ -1010,14 +1026,14 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
     }
 
     /// The `saved` registers of a slow path call, with the frame pointer
-    /// offsets of their words in the saves area.
-    fn save_slot_offsets(&self, saved: &[Gpr]) -> RegisterList<(Gpr, i32)> {
+    /// offsets of their words in the saves area, which start at word `start`.
+    fn save_slot_offsets<R: Copy + Default>(&self, saved: &[R], start: usize) -> RegisterList<(R, i32)> {
         let frame_pointer = i64::from(self.frame.caller_stack_offset) - 16;
         saved
             .iter()
             .enumerate()
             .map(|(index, register)| {
-                let from_stack_pointer = i64::from(self.locals.saves) + 8 * index as i64;
+                let from_stack_pointer = i64::from(self.locals.saves) + 8 * (start + index) as i64;
                 (
                     *register,
                     i32::try_from(from_stack_pointer - frame_pointer).expect("JIT frames are smaller than 2 GiB"),
@@ -1649,6 +1665,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         self.leave_frame = self.leave_frame_of(node_id).map(|node| LeaveFrame {
             node,
             restore: RegisterList::new(),
+            restore_floats: None,
         });
         match &node.op {
             Op::Constant(_) | Op::Phi | Op::VirtualObject { .. } | Op::Refine { .. } => {
@@ -3542,6 +3559,9 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 let address = self.local_address(*offset);
                 self.masm.load64(*register, &address);
             }
+            if let Some(node) = leave_frame.restore_floats {
+                self.emit_restore_floats(node, None);
+            }
             let index = u32::try_from(self.sites.len()).expect("site count fits in u32");
             self.sites.push((leave_frame.node, SiteKind::Leave));
             let address = self.local_address(self.locals.exit_index);
@@ -3621,6 +3641,9 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         for (register, offset) in leave_frame.restore.iter() {
             let address = self.local_address(*offset);
             self.masm.load64(*register, &address);
+        }
+        if let Some(node) = leave_frame.restore_floats {
+            self.emit_restore_floats(node, None);
         }
         self.emit_register_dump();
         // NB: Like the runtime, initializes a frame that nothing observed

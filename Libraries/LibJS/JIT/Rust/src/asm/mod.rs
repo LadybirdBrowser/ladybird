@@ -65,7 +65,7 @@ pub enum Architecture {
 pub struct Gpr(pub u8);
 
 /// A floating point / vector register, by its hardware encoding.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
 pub struct Fpr(pub u8);
 
 macro_rules! register_set {
