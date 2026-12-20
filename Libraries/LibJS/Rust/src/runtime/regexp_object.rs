@@ -10,6 +10,7 @@ use std::rc::Rc;
 
 use ak::Utf16String;
 use ak::unicode_utils::{decode_utf16_surrogate_pair, is_utf16_high_surrogate, is_utf16_low_surrogate};
+use liballocator::Vector;
 use libgc_api::Trace;
 
 use crate::gc::class::{Finalize, GcCell, define_cell};
@@ -346,7 +347,7 @@ impl RegExpObject {
 
         // Normalize non-ASCII code units to ASCII escapes before compiling the pattern.
         if !Utf16View::of_string(&pattern).is_empty() {
-            let mut pattern_code_units = Vec::new();
+            let mut pattern_code_units = Vector::new();
             Utf16View::of_string(&pattern).append_to(&mut pattern_code_units);
             match parse_regex_pattern(&pattern_code_units, unicode, unicode_sets) {
                 Ok(result) => parsed_pattern = result,

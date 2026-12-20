@@ -5,6 +5,7 @@
  */
 
 use ak::Utf16String;
+use liballocator::Vector;
 use libgc_api::Trace;
 
 use crate::gc::class::{GcCell, define_cell};
@@ -184,7 +185,7 @@ impl FunctionConstructor {
         let realm = vm.current_realm().expect("a dynamic function is created in a realm");
 
         // 12. Let joinedParamsString be the empty String.
-        let mut parameters_string: Vec<u16> = Vec::new();
+        let mut parameters_string: Vector<u16> = Vector::new();
 
         // 13. If argCount > 0, then
         //     a. Set joinedParamsString to paramStrings[0].
@@ -201,12 +202,12 @@ impl FunctionConstructor {
         }
 
         // 14. Let bodyParseString be the string-concatenation of 0x000A (LINE FEED), bodyString, and 0x000A (LINE FEED).
-        let mut body_parse_string: Vec<u16> = vec![u16::from(b'\n')];
+        let mut body_parse_string: Vector<u16> = Vector::from([u16::from(b'\n')]);
         Utf16View::of_string(&body_string).append_to(&mut body_parse_string);
         body_parse_string.push(u16::from(b'\n'));
 
         // 15. Let sourceString be the string-concatenation of prefix, " anonymous(", joinedParamsString, 0x000A (LINE FEED), ") {", bodyParseString, and "}".
-        let mut source_text: Vec<u16> = prefix.encode_utf16().collect();
+        let mut source_text: Vector<u16> = prefix.encode_utf16().collect();
         source_text.extend(" anonymous(".encode_utf16());
         source_text.extend_from_slice(&parameters_string);
         source_text.extend("\n) {".encode_utf16());

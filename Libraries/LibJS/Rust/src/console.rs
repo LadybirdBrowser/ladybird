@@ -7,6 +7,7 @@
 //! The console namespace of https://console.spec.whatwg.org, and the client a host gives it to print with.
 
 use core::cell::{Cell, RefCell};
+use liballocator::Vector;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -770,7 +771,7 @@ impl Console {
     }
 
     fn value_vector_to_string(&self, vm: &Vm, values: &MarkedVec<'_, Value>) -> ThrowCompletionOr<Utf16String> {
-        let mut builder: Vec<u16> = Vec::new();
+        let mut builder: Vector<u16> = Vector::new();
 
         for index in 0..values.len() {
             let item = values.get(index).expect("the index is in bounds");

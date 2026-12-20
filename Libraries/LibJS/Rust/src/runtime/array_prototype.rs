@@ -5,6 +5,7 @@
  */
 
 use core::cell::RefCell;
+use liballocator::Vector;
 use std::collections::HashSet;
 
 use ak::Utf16String;
@@ -1421,7 +1422,7 @@ impl ArrayPrototype {
         let separator = Utf16View::Ascii(b",");
 
         // 4. Let R be the empty String.
-        let mut builder = Vec::new();
+        let mut builder = Vector::new();
 
         // 5. Let k be 0.
         // 6. Repeat, while k < len,

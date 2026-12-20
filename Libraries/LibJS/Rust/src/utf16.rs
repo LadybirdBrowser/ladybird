@@ -9,6 +9,7 @@
 
 use core::hash::{Hash, Hasher};
 use core::sync::atomic::Ordering;
+use liballocator::{Element, Vector};
 
 use ak::character_types::is_unicode_surrogate;
 use ak::unicode_utils::{
@@ -226,7 +227,7 @@ impl<'a> Utf16View<'a> {
         }
     }
 
-    pub fn append_to(self, code_units: &mut Vec<u16>) {
+    pub fn append_to(self, code_units: &mut Vector<u16>) {
         match self {
             Self::Ascii(units) | Self::Latin1(units) => {
                 extend_from_short_slice(code_units, units);
@@ -631,7 +632,7 @@ pub(crate) fn utf16_json_special_code_unit_position<const CHECK_SURROGATES: bool
 ///               strings. Up to 16 bytes are copied as two pieces of a fixed size that overlap, which costs less than
 ///               a call that copies a length it does not know.
 #[inline(always)]
-fn extend_from_short_slice<T: Copy + From<u8>>(units: &mut Vec<T>, source: &[u8]) {
+fn extend_from_short_slice<T: Element + Copy + From<u8>>(units: &mut Vector<T>, source: &[u8]) {
     /// # Safety
     /// `source` and `destination` are valid for reads and writes of `length` elements, respectively.
     /// They do not overlap and N <= length <= 2 * N.
@@ -684,8 +685,8 @@ pub struct Utf16StringBuilder {
 }
 
 enum BuilderStorage {
-    Latin1(Vec<u8>),
-    Utf16(Vec<u16>),
+    Latin1(Vector<u8>),
+    Utf16(Vector<u16>),
 }
 
 impl Default for Utf16StringBuilder {
@@ -701,13 +702,13 @@ impl Utf16StringBuilder {
 
     pub fn with_capacity(capacity: usize) -> Self {
         Self {
-            storage: BuilderStorage::Latin1(Vec::with_capacity(capacity)),
+            storage: BuilderStorage::Latin1(Vector::with_capacity(capacity)),
         }
     }
 
     pub fn with_utf16_capacity(capacity: usize) -> Self {
         Self {
-            storage: BuilderStorage::Utf16(Vec::with_capacity(capacity)),
+            storage: BuilderStorage::Utf16(Vector::with_capacity(capacity)),
         }
     }
 
@@ -741,9 +742,9 @@ impl Utf16StringBuilder {
 
     /// The code units as UTF-16, widening the Latin-1 bytes collected so far the first time a code unit is above
     /// U+00FF.
-    fn utf16_code_units(&mut self, additional: usize) -> &mut Vec<u16> {
+    fn utf16_code_units(&mut self, additional: usize) -> &mut Vector<u16> {
         if let BuilderStorage::Latin1(bytes) = &self.storage {
-            let mut code_units = Vec::with_capacity((bytes.len() + additional).max(bytes.capacity()));
+            let mut code_units = Vector::with_capacity((bytes.len() + additional).max(bytes.capacity()));
             code_units.extend(bytes.iter().map(|&byte| u16::from(byte)));
             self.storage = BuilderStorage::Utf16(code_units);
         }
@@ -1312,8 +1313,8 @@ mod tests {
     #[test]
     fn short_latin1_appends_preserve_bytes_in_both_encodings() {
         let bytes: Vec<u8> = (0..32).map(|i| i * 8 + 7).collect();
-        let mut narrow = vec![0xffu8];
-        let mut wide = vec![0x100u16];
+        let mut narrow = Vector::from([0xffu8]);
+        let mut wide = Vector::from([0x100u16]);
         for length in 0..=bytes.len() {
             let source = &bytes[..length];
             extend_from_short_slice(&mut narrow, source);
@@ -1325,6 +1326,21 @@ mod tests {
             narrow.truncate(1);
             wide.truncate(1);
         }
+    }
+
+    #[test]
+    fn widening_and_reusing_a_string_builder_preserves_code_units() {
+        let mut builder = Utf16StringBuilder::with_capacity(2);
+        builder.append(Utf16View::Latin1(&[0, 0xff]));
+        assert!(matches!(builder.storage, BuilderStorage::Latin1(_)));
+        builder.append_code_point(0x1f642);
+        builder.append_ascii("temporary");
+        builder.truncate(4);
+        builder.append(Utf16View::Latin1(&[0x80]));
+        let BuilderStorage::Utf16(units) = &builder.storage else {
+            panic!("a supplementary character requires UTF-16");
+        };
+        assert_eq!(units.as_slice(), &[0, 0xff, 0xd83d, 0xde42, 0x80]);
     }
 
     #[test]
@@ -1345,7 +1361,7 @@ mod tests {
                     .is_some()
             );
             match &builder.storage {
-                BuilderStorage::Latin1(units) => assert_eq!(units, expected),
+                BuilderStorage::Latin1(units) => assert_eq!(units.as_slice(), expected),
                 BuilderStorage::Utf16(units) => {
                     assert!(units.iter().copied().eq(expected.iter().copied().map(u16::from)))
                 }
