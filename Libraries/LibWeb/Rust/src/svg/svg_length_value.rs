@@ -7,15 +7,15 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use std::cell::Cell;
+
 pub use crate::css::absolutize::FfiElementFacts;
-use crate::css::absolutize::{Absolutized, absolutize_with_element_facts};
+use crate::css::absolutize::{AbsolutizationContext, Absolutized, absolutize, absolutize_with_element_facts};
 use crate::css::calc::resolve_calculated_number_without_context;
 use crate::css::parser::value_parser::parse_svg_presentation_attribute_as_css_type;
 use crate::css::serialize::{SerializationMode, TextSink, serialize_style_value};
 pub use crate::css::style_compute::{FfiLengthResolutionContext, length_unit_is_container_relative};
-use crate::css::style_compute::{
-    absolute_length_to_px, absolutize_length, length_unit_is_absolute, value_is_computationally_independent,
-};
+use crate::css::style_compute::{absolute_length_to_px, absolutize_length, value_is_computationally_independent};
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
 use crate::css::table_group_builder::length_px_unrounded;
 use crate::css::typed_om::{DimensionType, dimension_for_unit, serialize_a_number_with_six_fraction_digits};
@@ -117,14 +117,27 @@ pub fn serialize_for_reparse(value: &CssLengthValue) -> ak::Utf16String {
 pub fn resolve_without_element(value: &CssLengthValue, percentage_basis: f64) -> Option<f64> {
     // NB: Font-relative and container-relative lengths are not computationally independent; viewport relative lengths
     //     are but we still can't resolve them without an element.
-    if value_is_computationally_independent(value.data()) != Some(true)
-        || matches!(value.data(), StyleValueData::Length { unit, .. } if !length_unit_is_absolute(*unit))
-    {
+    if value_is_computationally_independent(value.data()) != Some(true) {
         return None;
     }
 
+    // NB: We pass a bogus context and check if absolutization depends on viewport metrics.
     let length = FfiLengthResolutionContext::default();
-    let absolutized = absolutize_with_element_facts(value.data(), &length, None, &[], None);
+    let context = AbsolutizationContext {
+        length: &length,
+        scheme: None,
+        resolved_viewport_relative_length: Cell::new(false),
+        tree_counting: None,
+        random_base_values: &[],
+        document_base_url: &[],
+        style_sheet_resource_context: None,
+        current_color: None,
+    };
+    let absolutized = absolutize(value.data(), &context);
+    if context.resolved_viewport_relative_length.get() {
+        return None;
+    }
+
     absolutized_value_to_px(value, absolutized, percentage_basis)
 }
 
