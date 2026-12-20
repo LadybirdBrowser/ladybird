@@ -89,6 +89,7 @@ struct State {
     video_track_is_known: bool,
     keyframe_request_is_pending: bool,
     last_keyframe_request_time: Option<MonotonicTime>,
+    reader_requested_keyframe: bool,
     enabled: bool,
     // The size of the pictures that the latest keyframe started, and of the black frame shown while disabled.
     video_size: Option<IntSize>,
@@ -234,6 +235,7 @@ impl LiveDemuxer {
                 video_track_is_known: false,
                 keyframe_request_is_pending: false,
                 last_keyframe_request_time: None,
+                reader_requested_keyframe: false,
                 enabled: true,
                 video_size: None,
                 black_frame_size: None,
@@ -434,7 +436,8 @@ impl LiveDemuxer {
             {
                 let mut state = this.lock();
                 state.keyframe_request_is_pending = false;
-                if !state.waiting_for_keyframe {
+                let reader_requested_keyframe = std::mem::take(&mut state.reader_requested_keyframe);
+                if !state.waiting_for_keyframe && !reader_requested_keyframe {
                     return;
                 }
             }
@@ -1003,6 +1006,15 @@ impl Demuxer for LiveDemuxer {
 }
 
 impl DemuxerTrackControl for LiveDemuxer {
+    fn request_keyframe_for_track(&self) {
+        let mut state = self.lock();
+        if self.track_type != TrackType::Video || state.ended {
+            return;
+        }
+        state.reader_requested_keyframe = true;
+        self.request_keyframe_while_locked(&mut state);
+    }
+
     fn set_blocking_reads_aborted_for_track(&self) {
         let _state = self.lock();
         self.aborted.store(true, Ordering::SeqCst);

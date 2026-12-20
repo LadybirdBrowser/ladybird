@@ -90,6 +90,13 @@ impl DecodedVideoProducer {
         self.thread_data.set_error_handler(handler);
     }
 
+    // The track's source is also asked for a keyframe.
+    pub fn set_keeps_decoding_past_corrupted_frames(&self, keeps: bool) {
+        self.thread_data
+            .keeps_decoding_past_corrupted_frames
+            .store(keeps, Ordering::Relaxed);
+    }
+
     // Called once a blocked read is able to continue, after the producer has stopped reporting Blocked. It runs on the
     // thread that delivered the data, under the demuxer's lock, so it must not block or take other locks.
     pub fn set_read_unblocked_handler(&self, handler: Option<Box<dyn FnMut() + Send>>) {
@@ -161,6 +168,11 @@ enum RequestedState {
     None,
     Running,
     Exit,
+}
+
+enum Recovery {
+    Resubmit,
+    SkipFrame,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -267,10 +279,14 @@ struct DecodeThreadState {
     decoder: Option<Box<dyn VideoDecoder>>,
     // Set while no decoder can be chosen until a frame of a stream without a configuration record carries an SPS.
     awaiting_sequence_parameter_set: bool,
+    // The demuxer gives a configuration once, so a keyframe that no decoder took leaves it for the next keyframe.
+    configuration_for_next_keyframe: Option<Box<[u8]>>,
+    decoder_configuration: Option<Box<[u8]>>,
     non_reference_frame_detector: NonReferenceFrameDetector,
     decoder_needs_keyframe_next_seek: bool,
     decoder_is_draining_before_unavailable_data: bool,
     latest_frame_passed_by_decoder: Option<FramePassedByDecoder>,
+    last_corrupted_frame_log_time: Option<MonotonicTime>,
 }
 
 impl DecodeThreadState {
@@ -289,10 +305,13 @@ impl DecodeThreadState {
             format_tracker: None,
             decoder: None,
             awaiting_sequence_parameter_set: false,
+            configuration_for_next_keyframe: None,
+            decoder_configuration: None,
             non_reference_frame_detector: NonReferenceFrameDetector::default(),
             decoder_needs_keyframe_next_seek: false,
             decoder_is_draining_before_unavailable_data: false,
             latest_frame_passed_by_decoder: None,
+            last_corrupted_frame_log_time: None,
         }
     }
 
@@ -335,6 +354,7 @@ struct ThreadData {
     demuxer_track_control: Arc<dyn DemuxerTrackControl>,
     track: Track,
     reports_debug_info: AtomicBool,
+    keeps_decoding_past_corrupted_frames: AtomicBool,
 
     error_handler: HandlerSlot<ErrorHandler>,
     // Set by the demuxer under its own lock, which may be taken while ours is held.
@@ -507,6 +527,7 @@ impl ThreadData {
             demuxer_track_control,
             track: track.clone(),
             reports_debug_info: AtomicBool::new(false),
+            keeps_decoding_past_corrupted_frames: AtomicBool::new(false),
             error_handler: HandlerSlot::new(),
             demuxer_read_is_blocked: AtomicBool::new(false),
             checkpoint: AtomicU64::new(0),
@@ -619,12 +640,20 @@ impl ThreadData {
         create_video_decoder(&decode_thread.codec, codec_initialization_data, after, &traits)
     }
 
+    fn keep_configuration_for_next_keyframe(decode_thread: &mut DecodeThreadState, frame: &CodedFrame) {
+        if let Some(configuration) = frame.new_codec_configuration() {
+            decode_thread.configuration_for_next_keyframe = Some(Box::from(configuration));
+        }
+    }
+
     fn install_decoder(
         &self,
         decode_thread: &mut DecodeThreadState,
         created_decoder: CreatedVideoDecoder,
         frame: &CodedFrame,
     ) {
+        decode_thread.configuration_for_next_keyframe = None;
+        decode_thread.decoder_configuration = frame.new_codec_configuration().map(Box::from);
         let decoder = decode_thread.decoder.insert(created_decoder.decoder);
         decode_thread.decoder_selection = created_decoder.selection;
         // Only the decode thread waits for storage, so a release on the decode thread itself never needs a wake:
@@ -781,9 +810,24 @@ impl ThreadData {
         intent: DecodeIntent,
     ) -> DecoderErrorOr<()> {
         assert!(decode_thread.frame_awaiting_decoder_replacement.is_none());
+        let frame_with_kept_configuration;
+        let mut frame = frame;
+        if decode_thread.decoder.is_none() && decode_thread.configuration_for_next_keyframe.is_some() {
+            if !has_flag(frame.flags(), FrameFlags::Keyframe) {
+                Self::keep_configuration_for_next_keyframe(decode_thread, frame);
+                return Ok(());
+            }
+            if frame.new_codec_configuration().is_none()
+                && let Some(configuration) = &decode_thread.configuration_for_next_keyframe
+            {
+                let mut copy = frame.clone();
+                copy.set_new_codec_configuration(configuration.clone());
+                frame_with_kept_configuration = copy;
+                frame = &frame_with_kept_configuration;
+            }
+        }
         // The frames after one that was skipped for lacking an SPS start the decode sequence in its place.
         let frame_with_configuration;
-        let mut frame = frame;
         if decode_thread.awaiting_sequence_parameter_set && frame.new_codec_configuration().is_none() {
             let mut copy = frame.clone();
             copy.set_new_codec_configuration(Box::default());
@@ -811,7 +855,8 @@ impl ThreadData {
             if stream_kind_changed {
                 decoder_to_pass_over = VideoDecoderSelection::default();
             }
-            let created_decoder = Self::create_decoder_for_frame(decode_thread, frame, decoder_to_pass_over)?;
+            let created_decoder = Self::create_decoder_for_frame(decode_thread, frame, decoder_to_pass_over)
+                .inspect_err(|_| Self::keep_configuration_for_next_keyframe(decode_thread, frame))?;
             self.install_decoder(decode_thread, created_decoder, frame);
             return self.receive_into_decoder(decode_thread, frame, intent);
         }
@@ -852,11 +897,10 @@ impl ThreadData {
                 ));
             }
             let decoder_to_pass_over = std::mem::take(&mut decode_thread.decoder_that_failed_due_to_missing_features);
-            replacement = Some(Self::create_decoder_for_frame(
-                decode_thread,
-                &frame,
-                decoder_to_pass_over,
-            )?);
+            replacement = Some(
+                Self::create_decoder_for_frame(decode_thread, &frame, decoder_to_pass_over)
+                    .inspect_err(|_| Self::keep_configuration_for_next_keyframe(decode_thread, &frame))?,
+            );
         }
         self.install_decoder(decode_thread, replacement.unwrap(), &frame);
         self.receive_into_decoder(decode_thread, &frame, intent)?;
@@ -1091,31 +1135,52 @@ impl ThreadData {
         self.last_processed_seek_id.store(seek_id, Ordering::SeqCst);
     }
 
-    fn seek_to_resubmit_if_decoder_lost_its_state(&self, error: &DecoderError) -> bool {
-        if error.category() != DecoderErrorCategory::NeedsResubmission {
-            return false;
+    // Returns how decoding goes on past the error, or nothing if the error must be reported.
+    fn recover_from_error(&self, decode_thread: &mut DecodeThreadState, error: &DecoderError) -> Option<Recovery> {
+        if error.category() == DecoderErrorCategory::NeedsResubmission {
+            let mut locker = self.take_lock();
+            self.seek_to_resubmit_while_locked(&mut locker);
+            return Some(Recovery::Resubmit);
+        }
+        if decode_thread.decoder.is_some() && error.category() == DecoderErrorCategory::NotImplemented {
+            let mut locker = self.take_lock();
+            Self::record_decoder_fallback_while_locked(&mut locker, decode_thread, error);
+            decode_thread.decoder_that_failed_due_to_missing_features = decode_thread.decoder_selection;
+            decode_thread.decoder = None;
+            self.seek_to_resubmit_while_locked(&mut locker);
+            return Some(Recovery::Resubmit);
+        }
+        if !self.keeps_decoding_past_corrupted_frames.load(Ordering::Relaxed)
+            || matches!(
+                error.category(),
+                DecoderErrorCategory::EndOfStream
+                    | DecoderErrorCategory::NeedsMoreInput
+                    | DecoderErrorCategory::TryAgain
+            )
+        {
+            return None;
+        }
+        // A decoder that failed other than on one frame isn't used again, and a new one starts at the next keyframe.
+        if decode_thread.decoder.is_some() && error.category() != DecoderErrorCategory::Corrupted {
+            self.release_decoder(decode_thread);
+            decode_thread.configuration_for_next_keyframe = decode_thread.decoder_configuration.take();
         }
 
-        let mut locker = self.take_lock();
-        self.seek_to_resubmit_while_locked(&mut locker);
-        true
-    }
-
-    fn seek_to_replace_decoder_if_it_cannot_decode_the_stream(
-        &self,
-        decode_thread: &mut DecodeThreadState,
-        error: &DecoderError,
-    ) -> bool {
-        if error.category() != DecoderErrorCategory::NotImplemented {
-            return false;
+        // Every frame until the next keyframe may fail, so this is logged at most once a second.
+        let now = MonotonicTime::now_coarse();
+        if decode_thread
+            .last_corrupted_frame_log_time
+            .is_none_or(|last_log_time| now - last_log_time >= Duration::from_seconds(1))
+        {
+            decode_thread.last_corrupted_frame_log_time = Some(now);
+            ak::dbgln!(
+                "DecodedVideoProducer: Skipping frames of track {} that failed to decode: {}",
+                self.track.identifier(),
+                error.description()
+            );
         }
-
-        let mut locker = self.take_lock();
-        Self::record_decoder_fallback_while_locked(&mut locker, decode_thread, error);
-        decode_thread.decoder_that_failed_due_to_missing_features = decode_thread.decoder_selection;
-        decode_thread.decoder = None;
-        self.seek_to_resubmit_while_locked(&mut locker);
-        true
+        self.demuxer_track_control.request_keyframe_for_track();
+        Some(Recovery::SkipFrame)
     }
 
     fn seek_to_resubmit_while_locked(&self, state: &mut State) {
@@ -1311,7 +1376,7 @@ impl ThreadData {
                                 let decoder_was_replaced = match error_or_decoder_was_replaced {
                                     Ok(decoder_was_replaced) => decoder_was_replaced,
                                     Err(replacement_error) => {
-                                        if self.seek_to_resubmit_if_decoder_lost_its_state(&replacement_error) {
+                                        if self.recover_from_error(decode_thread, &replacement_error).is_some() {
                                             new_seek_id = self.seek_id.load(Ordering::SeqCst);
                                             continue;
                                         }
@@ -1368,11 +1433,7 @@ impl ThreadData {
                                 continue;
                             }
 
-                            if self.seek_to_resubmit_if_decoder_lost_its_state(&error) {
-                                new_seek_id = self.seek_id.load(Ordering::SeqCst);
-                                continue;
-                            }
-                            if self.seek_to_replace_decoder_if_it_cannot_decode_the_stream(decode_thread, &error) {
+                            if self.recover_from_error(decode_thread, &error).is_some() {
                                 new_seek_id = self.seek_id.load(Ordering::SeqCst);
                                 continue;
                             }
@@ -1468,7 +1529,7 @@ impl ThreadData {
                 }
                 let decode_result = self.receive_coded_frame(decode_thread, &coded_frame, intent);
                 if let Err(error) = decode_result {
-                    if self.seek_to_resubmit_if_decoder_lost_its_state(&error) {
+                    if self.recover_from_error(decode_thread, &error).is_some() {
                         new_seek_id = self.seek_id.load(Ordering::SeqCst);
                         continue;
                     }
@@ -1562,11 +1623,10 @@ impl ThreadData {
                         }
                         continue;
                     }
-                    if self.seek_to_resubmit_if_decoder_lost_its_state(&error) {
-                        return;
-                    }
-                    if self.seek_to_replace_decoder_if_it_cannot_decode_the_stream(decode_thread, &error) {
-                        return;
+                    match self.recover_from_error(decode_thread, &error) {
+                        Some(Recovery::SkipFrame) => continue,
+                        Some(Recovery::Resubmit) => return,
+                        None => {}
                     }
                     if error.category() == DecoderErrorCategory::EndOfStream {
                         if decode_thread.decoder_is_draining_before_unavailable_data {
@@ -1577,8 +1637,10 @@ impl ThreadData {
                         let replaced = match replaced_result {
                             Ok(replaced) => replaced,
                             Err(replacement_error) => {
-                                if self.seek_to_resubmit_if_decoder_lost_its_state(&replacement_error) {
-                                    return;
+                                match self.recover_from_error(decode_thread, &replacement_error) {
+                                    Some(Recovery::SkipFrame) => continue,
+                                    Some(Recovery::Resubmit) => return,
+                                    None => {}
                                 }
                                 self.set_halting_status_and_wait_for_seek(
                                     decode_thread,
@@ -1670,7 +1732,7 @@ impl ThreadData {
 
         let decode_result = self.receive_coded_frame(decode_thread, &coded_frame, DecodeIntent::Output);
         if let Err(error) = decode_result {
-            if self.seek_to_resubmit_if_decoder_lost_its_state(&error) {
+            if self.recover_from_error(decode_thread, &error).is_some() {
                 return;
             }
             self.set_halting_status_and_wait_for_seek(decode_thread, pass_seek_id, PipelineStatus::Error, Some(error));

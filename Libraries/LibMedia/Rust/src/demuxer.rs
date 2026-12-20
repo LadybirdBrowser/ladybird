@@ -76,6 +76,9 @@ pub trait DemuxerTrackControl: Send + Sync {
     fn set_blocking_reads_aborted_for_track(&self);
     fn reset_blocking_reads_aborted_for_track(&self);
     fn set_read_blocked_change_handler_for_track(&self, handler: Option<ReadBlockedChangeHandler>);
+
+    // Does nothing if the source can't send a keyframe on request.
+    fn request_keyframe_for_track(&self) {}
 }
 
 // The control of a track whose reader reads the stream through a separate cursor.
