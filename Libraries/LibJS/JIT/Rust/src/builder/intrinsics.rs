@@ -31,6 +31,7 @@ use crate::snapshot::Intrinsic;
 use crate::snapshot::keyed_feedback_bits;
 use crate::snapshot::value_feedback;
 use ak::ZoneVec;
+use libjs_abi::number::MAX_SAFE_INTEGER;
 
 /// What a call of a string builtin that reads a character returns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -912,7 +913,18 @@ impl<'a> GraphBuilder<'a, '_> {
         Ok(Some(Flow::Continue))
     }
 
-    pub(super) fn try_build_is_nan(&mut self, instruction: &Instruction) -> Result<Option<Flow>, CompileFailure> {
+    /// Builds `isNaN(value)`, `isFinite(value)`, `Number.isNaN(value)`,
+    /// `Number.isFinite(value)`, `Number.isInteger(value)` and
+    /// `Number.isSafeInteger(value)`, a `Call` of the builtin, if the site saw
+    /// only it. The global functions apply ToNumber, and exit before
+    /// coercing a non-number. The others never coerce and return false for
+    /// non-numbers: `Number.isNaN` tells them apart by its bits, and the
+    /// others branch on numbers. Returns `None`, having built nothing, if the
+    /// `Call` is no such call.
+    pub(super) fn try_build_number_predicate(
+        &mut self,
+        instruction: &Instruction,
+    ) -> Result<Option<Flow>, CompileFailure> {
         let Instruction::Call {
             call_feedback,
             dst,
@@ -923,7 +935,15 @@ impl<'a> GraphBuilder<'a, '_> {
         else {
             return Ok(None);
         };
-        let Some((target, intrinsic @ (Intrinsic::GlobalIsNaN | Intrinsic::NumberIsNaN))) = self
+        let Some((
+            target,
+            intrinsic @ (Intrinsic::GlobalIsNaN
+            | Intrinsic::NumberIsNaN
+            | Intrinsic::GlobalIsFinite
+            | Intrinsic::NumberIsFinite
+            | Intrinsic::NumberIsInteger
+            | Intrinsic::NumberIsSafeInteger),
+        )) = self
             .call_feedback(call_feedback)
             .and_then(|feedback| feedback.monomorphic_intrinsic())
         else {
@@ -936,33 +956,115 @@ impl<'a> GraphBuilder<'a, '_> {
             return Ok(None);
         }
         let value = self.read_value(argument)?;
-        if intrinsic == Intrinsic::GlobalIsNaN
-            && (!self.may_speculate(ExitKind::BadType) || !self.may_be_number(&[value]))
-        {
+        let is_known_number = self.int32_value_of(value).is_some() || self.float64_value_of(value).is_some();
+        let coerces = matches!(intrinsic, Intrinsic::GlobalIsNaN | Intrinsic::GlobalIsFinite);
+        if coerces && !is_known_number && (!self.may_speculate(ExitKind::BadType) || !self.may_be_number(&[value])) {
             return Ok(None);
         }
         self.check_callee(callee, target)?;
+        // NB: Int32 values are finite, integral and safe.
+        let int32_result = u64::from(intrinsic != Intrinsic::GlobalIsNaN && intrinsic != Intrinsic::NumberIsNaN);
         let result = if self.int32_value_of(value).is_some() {
-            self.typed_constant(0, Repr::Bool)
-        } else if intrinsic == Intrinsic::GlobalIsNaN || self.float64_value_of(value).is_some() {
-            // The global function applies ToNumber. Exit before coercing a non-number.
-            let number = self.number(value);
-            self.emit(
-                Op::Float64Compare {
-                    comparison: Comparison::StrictlyInequals,
-                },
-                &[number, number],
-                Some(Repr::Bool),
-            )
-        } else {
+            self.typed_constant(int32_result, Repr::Bool)
+        } else if intrinsic == Intrinsic::NumberIsNaN && self.float64_value_of(value).is_none() {
             // Number.isNaN never coerces its argument. Only the canonical NaN has these bits.
             let value = self.tagged(value);
             let nan = self.constant(crate::ir::value::CANONICAL_NAN);
             self.emit(Op::TaggedEquals { equal: true }, &[value, nan], Some(Repr::Bool))
+        } else if !coerces && self.float64_value_of(value).is_none() {
+            // The other Number functions never coerce their argument either, and return false for non-numbers.
+            let value = self.tagged(value);
+            let (int32, other) = self.branch_both_ways(BranchCondition::Int32Value, &[value]);
+            self.block = other;
+            let (double, not_number) = self.branch_both_ways(BranchCondition::Double, &[value]);
+            self.block = double;
+            let number = self.refine(BranchCondition::Double, true, &[value]);
+            let number = self.emit(Op::UnboxDouble, &[number], Some(Repr::Float64));
+            let double_result = self.build_number_predicate(intrinsic, number);
+            let double = self.block;
+            self.join_blocks(&[int32, double, not_number]);
+            let int32_result = self.typed_constant(int32_result, Repr::Bool);
+            let falsity = self.typed_constant(0, Repr::Bool);
+            let result = self.add_phi(&[int32_result, double_result, falsity]);
+            self.graph.nodes[result.index()].repr = Some(Repr::Bool);
+            result
+        } else {
+            let number = self.number(value);
+            self.build_number_predicate(intrinsic, number)
         };
         let boolean = self.emit(Op::BoxBool, &[result], Some(Repr::Tagged));
         self.write(dst, boolean)?;
         Ok(Some(Flow::Continue))
+    }
+
+    /// The `Repr::Bool` result of the number predicate `intrinsic` (see
+    /// `try_build_number_predicate()`) of the `Repr::Float64` `number`.
+    fn build_number_predicate(&mut self, intrinsic: Intrinsic, number: NodeId) -> NodeId {
+        let compare = |this: &mut Self, comparison, lhs, rhs| {
+            this.emit(Op::Float64Compare { comparison }, &[lhs, rhs], Some(Repr::Bool))
+        };
+        let zero = self.typed_constant(0.0_f64.to_bits(), Repr::Float64);
+        match intrinsic {
+            Intrinsic::GlobalIsNaN | Intrinsic::NumberIsNaN => {
+                compare(self, Comparison::StrictlyInequals, number, number)
+            }
+            // NB: The difference of a number and itself is 0, but NaN for infinities and NaN.
+            Intrinsic::GlobalIsFinite | Intrinsic::NumberIsFinite => {
+                let difference = self.emit(
+                    Op::Float64Binary { op: BinaryOp::Sub },
+                    &[number, number],
+                    Some(Repr::Float64),
+                );
+                compare(self, Comparison::StrictlyEquals, difference, zero)
+            }
+            // NB: The difference of the truncation of a finite number and the number is 0 where it is integral, and
+            //     NaN for infinities and NaN.
+            Intrinsic::NumberIsInteger | Intrinsic::NumberIsSafeInteger => {
+                let truncated = self.emit(
+                    Op::Float64Unary {
+                        op: Float64UnaryOp::Trunc,
+                    },
+                    &[number],
+                    Some(Repr::Float64),
+                );
+                let difference = self.emit(
+                    Op::Float64Binary { op: BinaryOp::Sub },
+                    &[truncated, number],
+                    Some(Repr::Float64),
+                );
+                let is_integral = compare(self, Comparison::StrictlyEquals, difference, zero);
+                if intrinsic == Intrinsic::NumberIsInteger {
+                    return is_integral;
+                }
+                let magnitude = self.emit(
+                    Op::Float64Unary {
+                        op: Float64UnaryOp::Abs,
+                    },
+                    &[number],
+                    Some(Repr::Float64),
+                );
+                let max_safe_integer = self.typed_constant(MAX_SAFE_INTEGER.to_bits(), Repr::Float64);
+                let is_safe = compare(self, Comparison::LessThanEquals, magnitude, max_safe_integer);
+                let [is_integral, is_safe] =
+                    [is_integral, is_safe].map(|bool| self.emit(Op::BoolToInt32, &[bool], Some(Repr::Int32)));
+                let both = self.emit(
+                    Op::Int32Binary {
+                        op: BinaryOp::BitwiseAnd,
+                    },
+                    &[is_integral, is_safe],
+                    Some(Repr::Int32),
+                );
+                let zero = self.int32_constant(0);
+                self.emit(
+                    Op::Int32Compare {
+                        comparison: Comparison::StrictlyInequals,
+                    },
+                    &[both, zero],
+                    Some(Repr::Bool),
+                )
+            }
+            _ => unreachable!("only number predicates are built here"),
+        }
     }
 
     /// Builds `parseInt(string, radix)`, a `Call` of the builtin (which is

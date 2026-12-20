@@ -25,9 +25,15 @@ use crate::runtime::realm::Realm;
 
 pub(crate) static IS_NAN_FUNCTION: crate::layout_forward::RawNativeFunctionPointer =
     raw_native!(NumberConstructor::is_nan);
+pub(crate) static IS_FINITE_FUNCTION: crate::layout_forward::RawNativeFunctionPointer =
+    raw_native!(NumberConstructor::is_finite);
+pub(crate) static IS_INTEGER_FUNCTION: crate::layout_forward::RawNativeFunctionPointer =
+    raw_native!(NumberConstructor::is_integer);
+pub(crate) static IS_SAFE_INTEGER_FUNCTION: crate::layout_forward::RawNativeFunctionPointer =
+    raw_native!(NumberConstructor::is_safe_integer);
 
 const EPSILON_VALUE: f64 = f64::EPSILON;
-const MAX_SAFE_INTEGER_VALUE: f64 = 9_007_199_254_740_991.0;
+const MAX_SAFE_INTEGER_VALUE: f64 = libjs_abi::number::MAX_SAFE_INTEGER;
 const MIN_SAFE_INTEGER_VALUE: f64 = -9_007_199_254_740_991.0;
 
 #[repr(C)]
@@ -91,34 +97,10 @@ impl NumberConstructor {
         );
 
         let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_native_function(
-            vm,
-            realm,
-            &names.isFinite,
-            raw_native!(NumberConstructor::is_finite),
-            1,
-            attr,
-            None,
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &names.isInteger,
-            raw_native!(NumberConstructor::is_integer),
-            1,
-            attr,
-            None,
-        );
+        object.define_native_function(vm, realm, &names.isFinite, IS_FINITE_FUNCTION, 1, attr, None);
+        object.define_native_function(vm, realm, &names.isInteger, IS_INTEGER_FUNCTION, 1, attr, None);
         object.define_native_function(vm, realm, &names.isNaN, IS_NAN_FUNCTION, 1, attr, None);
-        object.define_native_function(
-            vm,
-            realm,
-            &names.isSafeInteger,
-            raw_native!(NumberConstructor::is_safe_integer),
-            1,
-            attr,
-            None,
-        );
+        object.define_native_function(vm, realm, &names.isSafeInteger, IS_SAFE_INTEGER_FUNCTION, 1, attr, None);
         object.define_direct_property(
             vm,
             &names.parseInt,

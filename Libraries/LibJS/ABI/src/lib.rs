@@ -50,6 +50,12 @@ pub mod value {
     pub const TRUE_VALUE: u64 = SHIFTED_BOOLEAN_TAG | 1;
 }
 
+/// Number values whose meaning the runtime's builtins and the JIT's inline versions of them share.
+pub mod number {
+    /// 2^53 - 1, `Number.MAX_SAFE_INTEGER`: the largest magnitude that `Number.isSafeInteger` accepts.
+    pub const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
+}
+
 /// The reserved registers at the start of every frame.
 pub mod register {
     pub const ACCUMULATOR: u32 = 0;

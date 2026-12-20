@@ -1839,7 +1839,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 if let Some(flow) = self.try_build_math_imul(instruction)? {
                     return Ok(Some(flow));
                 }
-                if let Some(flow) = self.try_build_is_nan(instruction)? {
+                if let Some(flow) = self.try_build_number_predicate(instruction)? {
                     return Ok(Some(flow));
                 }
                 if let Some(flow) = self.try_build_parse_int(instruction)? {

@@ -230,6 +230,22 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
         Intrinsic::NumberIsNaN,
     ),
     (
+        &crate::runtime::intrinsics::IS_FINITE_FUNCTION,
+        Intrinsic::GlobalIsFinite,
+    ),
+    (
+        &crate::runtime::number_constructor::IS_FINITE_FUNCTION,
+        Intrinsic::NumberIsFinite,
+    ),
+    (
+        &crate::runtime::number_constructor::IS_INTEGER_FUNCTION,
+        Intrinsic::NumberIsInteger,
+    ),
+    (
+        &crate::runtime::number_constructor::IS_SAFE_INTEGER_FUNCTION,
+        Intrinsic::NumberIsSafeInteger,
+    ),
+    (
         &crate::runtime::intrinsics::PARSE_INT_FUNCTION,
         Intrinsic::GlobalParseInt,
     ),
