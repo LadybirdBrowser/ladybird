@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/JsonObject.h>
 #include <LibCore/EventLoop.h>
 #include <LibGC/Cell.h>
 #include <LibGC/CellAllocator.h>
@@ -113,4 +114,27 @@ TEST_CASE(an_abandoned_object_graph_is_collected_without_further_allocation)
 
     heap.did_abandon_object_graph();
     event_loop.spin_until([] { return s_abandoned_cell_was_destroyed; });
+}
+
+TEST_CASE(a_gap_of_the_event_loop_collects_once_a_share_of_the_budget_is_used)
+{
+    Core::EventLoop event_loop;
+    GC::Heap heap([](auto&) { }, GC::Heap::BecomeThreadDefault::No);
+    heap.enable_stats();
+
+    s_abandoned_cell_was_destroyed = false;
+    allocate_abandoned_cell(heap);
+    GC::scrub_stack_for_testing();
+
+    // Half the budget is too little for a collection on allocation.
+    AK::JsonObject stats;
+    heap.add_stats(stats);
+    heap.did_allocate_external_memory(stats.get_u64("gc.threshold_bytes"sv).value() / 2);
+    heap.add_stats(stats);
+    EXPECT_EQ(stats.get_u64("gc.collections"sv), 0u);
+
+    event_loop.spin_until([] { return s_abandoned_cell_was_destroyed; });
+    heap.add_stats(stats);
+    EXPECT_EQ(stats.get_u64("gc.collections"sv), 1u);
+    EXPECT_EQ(stats.get_string("gc.last_trigger"sv), "event loop gap"sv);
 }
