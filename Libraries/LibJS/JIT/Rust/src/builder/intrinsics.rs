@@ -66,12 +66,13 @@ const MAX_MIN_MAX_ARGUMENTS: usize = 8;
 
 /// The functions of `Math` that compiled code computes inline as a
 /// `Float64Unary`.
-const MATH_UNARY_OPS: [(Builtin, Float64UnaryOp); 6] = [
+const MATH_UNARY_OPS: [(Builtin, Float64UnaryOp); 7] = [
     (Builtin::MathAbs, Float64UnaryOp::Abs),
     (Builtin::MathFloor, Float64UnaryOp::Floor),
     (Builtin::MathCeil, Float64UnaryOp::Ceil),
     (Builtin::MathRound, Float64UnaryOp::Round),
     (Builtin::MathTrunc, Float64UnaryOp::Trunc),
+    (Builtin::MathSign, Float64UnaryOp::Sign),
     (Builtin::MathSqrt, Float64UnaryOp::Sqrt),
 ];
 
@@ -440,9 +441,10 @@ impl<'a> GraphBuilder<'a, '_> {
 
     /// The tagged result of `Math.<op>(integer)` of a `Repr::Int32`
     /// `integer`: itself for the functions that round, where it may stand
-    /// for the result (see `may_stand_for_result()`), and the absolute
-    /// value but for the smallest int32, whose absolute value is no int32
-    /// and goes to a slow path of `slow_paths`.
+    /// for the result (see `may_stand_for_result()`), the integer clamped
+    /// to -1 and 1 for its sign, and the absolute value but for the
+    /// smallest int32, whose absolute value is no int32 and goes to a slow
+    /// path of `slow_paths`.
     fn build_int32_math_function(
         &mut self,
         slow_paths: &mut SlowPaths<'a>,
@@ -460,6 +462,12 @@ impl<'a> GraphBuilder<'a, '_> {
                 let zero = self.int32_constant(0);
                 let negated = self.int32_binary(BinaryOp::Sub, zero, integer);
                 let result = self.emit(Op::Int32Max, &[integer, negated], Some(Repr::Int32));
+                self.tagged(result)
+            }
+            Float64UnaryOp::Sign => {
+                let (one, minus_one) = (self.int32_constant(1), self.int32_constant(-1));
+                let at_most_one = self.emit(Op::Int32Min, &[integer, one], Some(Repr::Int32));
+                let result = self.emit(Op::Int32Max, &[at_most_one, minus_one], Some(Repr::Int32));
                 self.tagged(result)
             }
             Float64UnaryOp::Abs => {
