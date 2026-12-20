@@ -62,23 +62,25 @@ pub(super) struct Runs {
     returned: u64,
 }
 
-pub(super) struct Region {
+pub(super) struct Region<'a> {
+    state: &'a Shared,
     data: *mut u8,
     tags: *mut u8,
     stride: usize,
     page: usize,
 }
 
-impl Region {
+impl<'a> Region<'a> {
     /// # Safety
     /// Only use this region under the matching partition lock for
     /// the lifetime of the heap.
-    pub unsafe fn new(state: &Shared, partition: usize) -> Self {
+    pub unsafe fn new(state: &'a Shared, partition: usize) -> Self {
         debug_assert!(partition < PARTITIONS);
         let layout = state.layout;
         let base = state.data.wrapping_add(layout.slab_bytes());
         let stride = layout.run_stride();
         Self {
+            state,
             data: base.wrapping_add(partition * stride),
             tags: base.wrapping_add(PARTITIONS * stride + partition * metadata_stride(layout)),
             stride,
@@ -177,7 +179,14 @@ impl Region {
             return 0;
         }
         // SAFETY: The caller owns the unused range. Rounding is inward.
-        unsafe { os::discard(self.data.add(lo), hi - lo) as u64 }
+        unsafe { self.state.discard(self.data.add(lo), hi - lo) as u64 }
+    }
+
+    fn reuse(&self, start: u32, units: u32) {
+        self.state.reuse(
+            self.data.wrapping_add((start as usize - 1) * UNIT),
+            units as usize * UNIT,
+        );
     }
 }
 
@@ -319,6 +328,7 @@ impl Runs {
             *word |= mask;
             r.mark(start, units, false);
         }
+        r.reuse(start, units);
         self.live += units as usize * UNIT;
         r.data.wrapping_add((start as usize - 1) * UNIT)
     }
@@ -362,6 +372,7 @@ impl Runs {
                         self.insert(r, next + extra, available - extra, dirty);
                     }
                 }
+                r.reuse(start + old, extra);
                 self.live += extra as usize * UNIT;
             } else {
                 let spare = old - units;

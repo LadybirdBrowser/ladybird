@@ -100,12 +100,22 @@ pub(super) unsafe fn discard(base: *mut u8, length: usize) -> usize {
     }
     #[cfg(target_os = "linux")]
     let advice = libc::MADV_DONTNEED;
-    // We do not track discarded ranges through partial reuse. Avoid
-    // changing the reusable-page accounting without a matching reuse call.
+    // MADV_FREE would leave the pages in the process footprint until the
+    // kernel needs memory. The heap calls reuse() before handing out any
+    // of these pages again, so the kernel counts them once more.
     #[cfg(target_os = "macos")]
-    let advice = libc::MADV_FREE;
+    let advice = libc::MADV_FREE_REUSABLE;
     let result = unsafe { libc::madvise(base.cast(), length, advice) };
     if result == 0 { length } else { 0 }
+}
+
+// SAFETY: base and length delimit owned, page-aligned pages that the
+// caller is about to hand out. Pages that were never discarded are fine.
+#[cfg(target_os = "macos")]
+pub(super) unsafe fn reuse(base: *mut u8, length: usize) {
+    unsafe {
+        libc::madvise(base.cast(), length, libc::MADV_FREE_REUSE);
+    }
 }
 
 pub(super) fn milliseconds() -> usize {
