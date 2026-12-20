@@ -473,16 +473,17 @@ impl Marker {
         self.mark_in(descriptor, value)
     }
 
-    fn find_work(&self) -> Option<u32> {
+    fn find_work<const SHARED: bool>(&self) -> Option<u32> {
+        debug_assert_eq!(SHARED, self.shared.get());
         let job = self.job();
-        if self.is_owner
-            && let Some(cell) = self.owner_only_queue.pop()
-        {
+        // Owner-only cells go to the regular queue until helpers join the collection.
+        let check_owner_queue = SHARED && self.is_owner;
+        if check_owner_queue && let Some(cell) = self.owner_only_queue.pop() {
             return Some(cell);
         }
         loop {
             let mut retry = false;
-            if self.is_owner {
+            if check_owner_queue {
                 match job.owner_queue.steal_batch_and_pop(&self.owner_only_queue) {
                     Steal::Success(cell) => return Some(cell),
                     Steal::Retry => retry = true,
@@ -503,7 +504,7 @@ impl Marker {
                 Steal::Retry => retry = true,
                 Steal::Empty => {}
             }
-            if self.shared.get() {
+            if SHARED {
                 for stealer in &job.stealers {
                     match stealer.steal_batch_and_pop(&self.queue) {
                         Steal::Success(cell) => return Some(cell),
@@ -615,7 +616,7 @@ impl Marker {
     /// Visits the edges of at most `limit` cells, on this thread alone, and returns whether no cell was left.
     fn drain_alone(&self, mut limit: usize) -> bool {
         while limit != 0 {
-            let Some(cell) = self.find_work() else {
+            let Some(cell) = self.find_work::<false>() else {
                 return true;
             };
             self.visit_edges_of(cell);
@@ -632,7 +633,7 @@ impl Marker {
         let job = self.job();
         loop {
             let mut visits = 0u32;
-            while let Some(cell) = self.find_work() {
+            while let Some(cell) = self.find_work::<true>() {
                 self.visit_edges_of(cell);
                 visits += 1;
                 if visits == VISITS_BETWEEN_WAKE_CHECKS {
