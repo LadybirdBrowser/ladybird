@@ -5,6 +5,7 @@
  */
 
 use core::ops::Deref;
+use liballocator::Vector;
 
 use ak::Utf16String;
 use libjs_abi::Builtin;
@@ -140,7 +141,7 @@ impl FunctionObject {
                     None => Utf16String::default(),
                     // c. Else, set name to the string-concatenation of "[", description, and "]".
                     Some(description) => {
-                        let mut code_units: Vec<u16> = "[".encode_utf16().collect();
+                        let mut code_units: Vector<u16> = "[".encode_utf16().collect();
                         Utf16View::of_string(description).append_to(&mut code_units);
                         code_units.extend("]".encode_utf16());
                         Utf16String::from_utf16(&code_units)
@@ -167,7 +168,7 @@ impl FunctionObject {
         // 5. If prefix is present, then
         if let Some(prefix) = prefix {
             // a. Set name to the string-concatenation of prefix, the code unit 0x0020 (SPACE), and name.
-            let mut code_units: Vec<u16> = prefix.encode_utf16().collect();
+            let mut code_units: Vector<u16> = prefix.encode_utf16().collect();
             code_units.push(u16::from(b' '));
             Utf16View::of_string(&name).append_to(&mut code_units);
             name = Utf16String::from_utf16(&code_units);

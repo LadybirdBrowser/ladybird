@@ -6,6 +6,7 @@
 
 use core::cell::Cell;
 use core::ops::ControlFlow;
+use liballocator::Vector;
 
 use ak::Utf16String;
 use libgc_api::Trace;
@@ -369,9 +370,9 @@ impl ErrorData {
             return Utf16String::default();
         }
 
-        let mut stack_string_builder: Vec<u16> = Vec::new();
+        let mut stack_string_builder: Vector<u16> = Vector::new();
 
-        let append_frame = |builder: &mut Vec<u16>, frame: &TracebackFrame| {
+        let append_frame = |builder: &mut Vector<u16>, frame: &TracebackFrame| {
             let function_name = Utf16View::of_string(&frame.function_name);
             let (filename, line, column) = frame.source_position();
             if syntax == StackFrameSyntax::AtSign {

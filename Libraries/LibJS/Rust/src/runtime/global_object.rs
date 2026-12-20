@@ -6,6 +6,7 @@
 
 use core::fmt::Write;
 use core::ops::Deref;
+use liballocator::Vector;
 
 use ak::Utf16String;
 use libgc_api::Trace;
@@ -900,7 +901,7 @@ fn decode_percent_encoded_byte(vm: &Vm, string: Utf16View<'_>, percent_index: us
 // 19.2.6.6 Decode ( string, preserveEscapeSet ), https://tc39.es/ecma262/#sec-decode
 // FIXME: Add spec comments to this implementation. It deviates a lot, so that's a bit tricky.
 fn decode(vm: &Vm, string: Utf16View<'_>, reserved_set: &str) -> ThrowCompletionOr<Utf16String> {
-    let mut decoded_builder = Vec::with_capacity(string.length_in_code_units());
+    let mut decoded_builder = Vector::with_capacity(string.length_in_code_units());
     let mut k = 0;
     while k < string.length_in_code_units() {
         let code_unit = string.code_unit_at(k);

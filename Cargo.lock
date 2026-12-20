@@ -2199,6 +2199,7 @@ dependencies = [
  "indexmap",
  "ladybird_allocator",
  "ladybird_build_support",
+ "liballocator",
  "libc",
  "libcompress_rust",
  "libcore_rust",

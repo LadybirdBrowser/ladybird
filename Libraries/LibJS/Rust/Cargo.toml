@@ -23,6 +23,7 @@ getrandom = "0.4"
 hashbrown = { version = "0.17.1", default-features = false }
 indexmap = "2"
 ladybird_allocator = { path = "../../RustAllocator", optional = true }
+liballocator = { path = "../../LibAllocator" }
 libc = "0.2"
 libcompress_rust = { path = "../../LibCompress/Rust" }
 libcore_rust = { path = "../../LibCore/Rust" }
