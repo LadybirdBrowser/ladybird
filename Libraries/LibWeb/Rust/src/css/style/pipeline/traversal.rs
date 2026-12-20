@@ -179,6 +179,8 @@ pub(super) const DIRTY_DESCENDANTS: HintBits = 1 << 2;
 pub(super) const MATCH_SELF: HintBits = 1 << 3;
 /// Every descendant of the element is.
 pub(super) const MATCH_DESCENDANTS: HintBits = 1 << 4;
+/// The whole subtree is restyled against the entire rule index.
+pub(super) const REMATCH_SUBTREE: HintBits = RESTYLE_SELF | RESTYLE_DESCENDANTS | MATCH_SELF | MATCH_DESCENDANTS;
 /// The element's parent was restyled to something its children compute from, which its traversal
 /// passes it, or the composition of the parent's animations moved, which the hint notes.
 pub(super) const PARENT_CHANGED: HintBits = 1 << 5;
@@ -493,10 +495,9 @@ impl PassContext<'_> {
     }
 
     fn hint(&self, node: StyleNodeID) -> HintBits {
-        self.hints.map_or(
-            RESTYLE_SELF | RESTYLE_DESCENDANTS | MATCH_SELF | MATCH_DESCENDANTS,
-            |hints| hints.get(node.element_slot()).map_or(0, |cell| cell.bits),
-        )
+        self.hints.map_or(REMATCH_SUBTREE, |hints| {
+            hints.get(node.element_slot()).map_or(0, |cell| cell.bits)
+        })
     }
 }
 

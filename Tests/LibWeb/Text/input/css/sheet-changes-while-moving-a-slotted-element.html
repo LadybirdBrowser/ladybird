@@ -1,0 +1,53 @@
+<!doctype html>
+<script src="../include.js"></script>
+<div id="container"><span id="item">item</span></div>
+<script>
+    test(() => {
+        const container = document.getElementById("container");
+        const item = document.getElementById("item");
+        function makeSheet(value) {
+            const sheet = new CSSStyleSheet();
+            sheet.replaceSync(`
+                :host { outline-offset: ${value}px; }
+                section { outline-offset: ${value + 1}px; }
+                ::slotted(span) { outline-offset: ${value + 2}px; }
+            `);
+            return sheet;
+        }
+
+        function makeHost(sheet) {
+            const host = document.createElement("div");
+            const root = host.attachShadow({ mode: "open" });
+            root.innerHTML = "<section><slot></slot></section>";
+            root.adoptedStyleSheets = [sheet];
+            container.append(host);
+            return host;
+        }
+
+        const first = makeSheet(1);
+        const second = makeSheet(4);
+        const current = makeHost(first);
+        current.append(item);
+
+        function show(host) {
+            const nodes = [host, host.shadowRoot.querySelector("section"), item];
+            println(nodes.map(node => getComputedStyle(node).outlineOffset).join(" "));
+        }
+
+        show(current);
+        container.hidden = true;
+        const fresh = makeHost(second);
+        fresh.append(item);
+        current.shadowRoot.adoptedStyleSheets = [second];
+        show(fresh);
+
+        fresh.shadowRoot.adoptedStyleSheets = [first, second];
+        second.deleteRule(2);
+        container.hidden = false;
+        show(fresh);
+
+        current.append(item);
+        current.shadowRoot.adoptedStyleSheets = [first];
+        show(current);
+    });
+</script>

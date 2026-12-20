@@ -381,8 +381,8 @@ impl RuleIndexChanges {
         pool: Option<&rayon::ThreadPool>,
         mut visit: impl FnMut(StyleNodeID, Restyled),
     ) {
-        // The roots cover all affected scopes, including the regrouped trees.
-        // If none held a style, neither walk below can find a record to restyle.
+        // The roots cover the affected scopes with retained styles to check, including
+        // regrouped trees. The style traversal itself handles any already rematching in full.
         if roots.is_empty() {
             return;
         }
