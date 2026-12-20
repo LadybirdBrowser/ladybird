@@ -151,6 +151,9 @@ template<>
 ErrorOr<URL::Origin> decode(Decoder&);
 
 template<>
+ErrorOr<URL::Origin::Tuple> decode(Decoder&);
+
+template<>
 ErrorOr<URL::Host> decode(Decoder&);
 
 template<>

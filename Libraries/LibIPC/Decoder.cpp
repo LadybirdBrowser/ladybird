@@ -159,15 +159,21 @@ ErrorOr<URL::Origin> decode(Decoder& decoder)
     if (is_opaque) {
         auto nonce = TRY(decoder.decode<URL::Origin::OpaqueData::Nonce>());
         auto type = TRY(decoder.decode<URL::Origin::OpaqueData::Type>());
-        return URL::Origin { URL::Origin::OpaqueData { nonce, type } };
+        auto precursor = TRY(decoder.decode<Optional<URL::Origin::Tuple>>());
+        return URL::Origin { URL::Origin::OpaqueData { nonce, type, move(precursor) } };
     }
 
+    return URL::Origin { TRY(decoder.decode<URL::Origin::Tuple>()) };
+}
+
+template<>
+ErrorOr<URL::Origin::Tuple> decode(Decoder& decoder)
+{
     auto scheme = TRY(decoder.decode<Optional<String>>());
     auto host = TRY(decoder.decode<URL::Host>());
     auto port = TRY(decoder.decode<Optional<u16>>());
     auto domain = TRY(decoder.decode<Optional<URL::Host>>());
-
-    return URL::Origin { move(scheme), move(host), port, move(domain) };
+    return URL::Origin::Tuple { move(scheme), move(host), port, move(domain) };
 }
 
 template<>

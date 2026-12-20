@@ -16,6 +16,20 @@ Origin Origin::create_opaque(OpaqueData::Type type)
     return Origin { OpaqueData { get_random<OpaqueData::Nonce>(), type } };
 }
 
+// https://whatpr.org/html/13110/browsers.html#create-an-opaque-origin
+Origin Origin::create_an_opaque_origin(Optional<Origin> const& source, OpaqueData::Type type)
+{
+    // 1. If source is an opaque origin, then return a new opaque origin whose precursor origin is source's precursor origin.
+    if (source.has_value() && source->is_opaque())
+        return Origin { OpaqueData { get_random<OpaqueData::Nonce>(), type, source->opaque_data().precursor } };
+
+    // 2. Return a new opaque origin whose precursor origin is source.
+    Optional<Tuple> precursor;
+    if (source.has_value())
+        precursor = source->tuple();
+    return Origin { OpaqueData { get_random<OpaqueData::Nonce>(), type, move(precursor) } };
+}
+
 Origin::Origin(Optional<String> const& scheme, Host const& host, Optional<u16> port, Optional<Host> domain)
     : m_state(Tuple {
           .scheme = scheme,
@@ -25,6 +39,16 @@ Origin::Origin(Optional<String> const& scheme, Host const& host, Optional<u16> p
       })
 {
 }
+
+// https://whatpr.org/html/13110/browsers.html#concept-origin-precursor
+Optional<Origin> Origin::precursor_origin() const
+{
+    auto const& precursor = opaque_data().precursor;
+    if (!precursor.has_value())
+        return {};
+    return Origin { *precursor };
+}
+
 // https://html.spec.whatwg.org/multipage/origin.html#same-origin
 bool Origin::is_same_origin(Origin const& other) const
 {
