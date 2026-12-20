@@ -107,12 +107,6 @@
     },
     "libyuv",
     "llvm-libc",
-    {
-      "name": "mimalloc",
-      "features": [
-        "secure"
-      ]
-    },
     "openssl",
     "pdfjs",
     {
@@ -416,10 +410,6 @@
       "name": "md4c",
       "version": "0.5.3#0",
       "$comment": "md4c 0.6.0 is incompatible with the pinned Qt 6.10.0 Markdown importer."
-    },
-    {
-      "name": "mimalloc",
-      "version": "2.2.7#5"
     },
     {
       "name": "nghttp2",

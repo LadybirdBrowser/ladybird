@@ -702,34 +702,6 @@
       ]
     },
     {
-      "name": "mimalloc",
-      "buildsystem": "cmake-ninja",
-      "sources": [
-        {
-          "type": "git",
-          "url": "https://github.com/microsoft/mimalloc.git",
-          "tag": "v2.2.7"
-        },
-        {
-          "type": "patch",
-          "path": "../vcpkg/overlay-ports/mimalloc/reseed-heaps.diff"
-        }
-      ],
-      "config-opts": [
-        "-DCMAKE_BUILD_TYPE=Release",
-        "-DCMAKE_PREFIX_PATH=/app",
-        "-DMI_BUILD_OBJECT=OFF",
-        "-DMI_BUILD_TESTS=OFF",
-        "-DMI_BUILD_STATIC=OFF",
-        "-DMI_BUILD_SHARED=ON",
-        "-DMI_INSTALL_TOPLEVEL=ON",
-        "-DMI_NO_OPT_ARCH=ON",
-        "-DMI_OVERRIDE=OFF",
-        "-DMI_SECURE=ON",
-        "-DMI_USE_CXX=ON"
-      ]
-    },
-    {
       "name": "llvm-libc",
       "buildsystem": "simple",
       "build-commands": [
