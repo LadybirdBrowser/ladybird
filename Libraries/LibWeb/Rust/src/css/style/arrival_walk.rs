@@ -19,6 +19,7 @@ use super::dom_inputs::{self, ElementArrivals};
 use super::element_facts;
 use super::engine_calls::EngineWrite;
 use super::host_atoms;
+use super::identities::MintedElements;
 use super::index::StyleAtomID;
 use super::tree::{StyleNodeID, TextArrival, TreeScopeID};
 use crate::css::css_tokenizer::TokenizerInput;
@@ -146,16 +147,13 @@ pub(super) fn identified_host(element: &NodeRef) -> Option<&DocumentHost> {
     element.document_core().style_engine_host()
 }
 
-fn mint_elements(host: &DocumentHost, count: usize) -> Vec<u32> {
-    let mut nodes = vec![0; count];
-    if count != 0 {
-        let reused = super::engine_calls::mint_style_nodes(host, false, &mut nodes);
-        // The layout tree keys marks by identity alone. Clear the previous holders' marks
-        // before any element or shadow root takes one of their identities.
-        if reused != 0 && host.host_tables().has_layout_arena() {
-            for &node in &nodes[..reused] {
-                crate::layout::tree_update_marks::render_state_clear_layout_tree_update_marks(host, node);
-            }
+fn mint_elements(host: &DocumentHost, count: usize) -> MintedElements {
+    let nodes = super::engine_calls::mint_style_nodes(host, count);
+    // The layout tree keys marks by identity alone. Clear the previous holders' marks
+    // before any element or shadow root takes one of their identities.
+    if !nodes.reused.is_empty() && host.host_tables().has_layout_arena() {
+        for node in &nodes.reused {
+            crate::layout::tree_update_marks::render_state_clear_layout_tree_update_marks(host, node.raw());
         }
     }
     nodes
@@ -182,7 +180,7 @@ fn register(host: &DocumentHost, style_node: StyleNodeID, node: NodeRef) {
 pub(crate) fn identity_of_shadow_root(host: &DocumentHost, shadow_root: NodeRef) -> u32 {
     let tree_scope = || host.engine_memo().style_nodes.tree_scope_of(shadow_root);
     if shadow_root.style_node_id().is_none() {
-        let style_node = StyleNodeID::from_raw(mint_elements(host, 1)[0]).expect("a minted identity");
+        let style_node = mint_elements(host, 1).only();
         shadow_root.set_style_node_id(Some(style_node));
         register(host, style_node, shadow_root);
         set_tree_scope_root(host, tree_scope(), style_node);
@@ -936,16 +934,14 @@ fn record_subtree_arrivals_with(
 
                     if !arrival_list.is_empty() {
                         let identities = mint_elements(host, arrival_list.len());
-                        let mut next_element_identity = 0;
-                        let mut next_shadow_root_identity = element_count;
+                        let mut elements = identities.iter();
+                        let mut shadows = elements.clone().skip(element_count);
                         for (index, &node) in arrival_list.iter().enumerate() {
                             if let Some(&ahead) = arrival_list.get(index + NODES_AHEAD) {
                                 prefetch_node(ahead);
                             }
                             if node.is_element() {
-                                let style_node = StyleNodeID::from_raw(identities[next_element_identity])
-                                    .expect("a minted identity");
-                                next_element_identity += 1;
+                                let style_node = elements.next().unwrap();
                                 // Clear every cached language before publishing the first arrival. Its parent
                                 // may arrive later with a language cached from where the subtree stood.
                                 language::invalidate(main_thread, node);
@@ -972,9 +968,7 @@ fn record_subtree_arrivals_with(
                                     }
                                 }
                             } else {
-                                let style_node = StyleNodeID::from_raw(identities[next_shadow_root_identity])
-                                    .expect("a minted identity");
-                                next_shadow_root_identity += 1;
+                                let style_node = shadows.next().unwrap();
                                 node.set_style_node_id(Some(style_node));
                                 register(host, style_node, node);
                                 let tree_scope = super::dom_tree_relations::tree_scope_of(node.read(main_thread));
