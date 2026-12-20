@@ -21,7 +21,7 @@
 
 use core::cell::RefCell;
 use core::ffi::c_void;
-use core::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicPtr, AtomicU32, AtomicU64, Ordering};
 use std::collections::HashMap;
 
 use crate::bitmap::{self, CellBits};
@@ -220,7 +220,11 @@ impl Allocator {
         assert!((MIN_CELL_SIZE..BLOCK_SIZE).contains(&cell_size));
         if config.values_offset != 0 {
             assert!(config.has_write_barriers);
-            assert!(config.values_offset.is_multiple_of(8) && config.values_offset < config.cell_size);
+            assert!(config.values_offset.is_multiple_of(8));
+            // A large allocator's minimum size can be just the header. Each allocation adds its own array.
+            assert!(
+                config.values_offset < config.cell_size || (config.large && config.values_offset == config.cell_size)
+            );
         }
         if config.large {
             assert!(!config.movable, "large cells never move");
@@ -316,7 +320,8 @@ impl Allocator {
         unsafe {
             (*descriptor).type_info = self.config.type_info;
             (*descriptor).cell_size = cell_size;
-            (*descriptor).run_blocks = blocks as u32;
+            AtomicU32::from_ptr(&raw mut (*descriptor).run_blocks_or_head_distance)
+                .store(blocks as u32, Ordering::Relaxed);
             core::sync::atomic::AtomicU8::from_ptr(&raw mut (*descriptor).kind).store(kind, Ordering::Relaxed);
             (*descriptor).cell_index_magic = self.cell_index_magic;
             (*descriptor).traced_on_owner_thread_only = self.config.traced_on_owner_thread_only;
@@ -325,7 +330,7 @@ impl Allocator {
             (*descriptor).movable = self.config.movable;
             (*descriptor).kept_by_pins = false;
             (*descriptor).cell_count = self.cell_count as u16;
-            (*descriptor).first_cell_index = self.first_cell_index as u16;
+            (*descriptor).first_cell_index = u8::try_from(self.first_cell_index).unwrap();
             (*descriptor).pending_sweep = false;
             (*descriptor).has_young_cells = false;
             (*descriptor).usable = false;
@@ -355,7 +360,7 @@ impl Allocator {
             //         heaps may read the kind and the distance, which are written atomically.
             unsafe {
                 debug_assert!((*tail).heap.is_null());
-                core::sync::atomic::AtomicU32::from_ptr(&raw mut (*tail).head_distance)
+                AtomicU32::from_ptr(&raw mut (*tail).run_blocks_or_head_distance)
                     .store(distance as u32, Ordering::Relaxed);
                 core::sync::atomic::AtomicU8::from_ptr(&raw mut (*tail).kind)
                     .store(BLOCK_KIND_LARGE_CELL_TAIL, Ordering::Release);
@@ -431,7 +436,7 @@ impl Allocator {
         let blocks = bytes / BLOCK_SIZE;
         let descriptor = self.descriptor(block);
         // SAFETY: Only this thread changes the size of the run.
-        let old_blocks = unsafe { (*descriptor).run_blocks as usize };
+        let old_blocks = unsafe { (*descriptor).run_blocks_or_head_distance as usize };
         if blocks > old_blocks {
             // SAFETY: The pool outlives the allocator and the run came from it.
             if !unsafe { &*self.config.pool }.try_grow_run(block, old_blocks, blocks) {
@@ -445,7 +450,8 @@ impl Allocator {
         }
         // SAFETY: Only this thread writes the descriptor, and a collection cannot start during a resize.
         unsafe {
-            (*descriptor).run_blocks = blocks as u32;
+            AtomicU32::from_ptr(&raw mut (*descriptor).run_blocks_or_head_distance)
+                .store(blocks as u32, Ordering::Relaxed);
             (*descriptor).cell_size = u32::try_from(size).unwrap_or(u32::MAX);
         }
         self.block_bytes
@@ -457,7 +463,7 @@ impl Allocator {
     fn release_tails(&self, block: usize, keep: usize) -> usize {
         let descriptor = self.descriptor(block);
         // SAFETY: Only the thread that owns the heap writes the descriptors of its blocks.
-        let blocks = unsafe { (*descriptor).run_blocks } as usize;
+        let blocks = unsafe { (*descriptor).run_blocks_or_head_distance } as usize;
         for distance in keep.max(1)..blocks {
             let tail = self.descriptor(block + distance * BLOCK_SIZE);
             // SAFETY: As in create_run().
@@ -740,7 +746,7 @@ impl Allocator {
         // SAFETY: The block owns the cards of its entire run, which were committed with its descriptors. The callers
         //         only borrow one block's cards at a time, and only while nothing else accesses them.
         unsafe {
-            let count = (*self.descriptor(block)).run_blocks as usize * CARDS_PER_BLOCK;
+            let count = (*self.descriptor(block)).run_blocks_or_head_distance as usize * CARDS_PER_BLOCK;
             ak::slice_from_raw_parts_mut(rust_gc_card_table().add(start), count)
         }
     }
@@ -847,7 +853,7 @@ impl Allocator {
                     }
                     let from = card_start.max(cell + self.config.values_offset as usize);
                     let cell_end = if self.config.large {
-                        block + descriptor.run_blocks as usize * BLOCK_SIZE
+                        block + descriptor.run_blocks_or_head_distance as usize * BLOCK_SIZE
                     } else {
                         cell + descriptor.cell_size as usize
                     };
@@ -1382,14 +1388,14 @@ mod tests {
 
     impl TestHeap {
         fn new(cell_size: u32) -> Box<TestHeap> {
-            Self::with_kind(cell_size, false)
+            Self::with_kind(cell_size, false, 0)
         }
 
         fn new_large(cell_size: u32) -> Box<TestHeap> {
-            Self::with_kind(cell_size, true)
+            Self::with_kind(cell_size, true, 0)
         }
 
-        fn with_kind(cell_size: u32, large: bool) -> Box<TestHeap> {
+        fn with_kind(cell_size: u32, large: bool, values_offset: u32) -> Box<TestHeap> {
             let base = region_base();
             let mut heap = Box::new(TestHeap {
                 allocator: core::ptr::null_mut(),
@@ -1413,8 +1419,8 @@ mod tests {
                 traced_on_owner_thread_only: false,
                 movable: !large,
                 cache_external_memory_size: false,
-                has_write_barriers: false,
-                values_offset: 0,
+                has_write_barriers: values_offset != 0,
+                values_offset,
                 large,
                 context: &raw mut *heap as *mut c_void,
                 initialize_block,
@@ -1496,6 +1502,19 @@ mod tests {
     }
 
     #[test]
+    fn the_smallest_cells_use_the_last_bit_of_the_block() {
+        let heap = TestHeap::new(MIN_CELL_SIZE as u32);
+        let count = heap.allocator().cell_count;
+        let cells: Vec<_> = (0..count).map(|_| heap.allocate()).collect();
+        let last = cells[count - 1];
+        assert_eq!(last % BLOCK_SIZE, BLOCK_SIZE - MIN_CELL_SIZE);
+        assert_eq!(heap.collect(&[last]).collected_cells, count - 1);
+        assert_eq!(heap.allocated_count(), 1);
+        assert_eq!(heap.collect(&[]).collected_cells, 1);
+        assert_eq!(heap.freed.borrow().last(), Some(&(last, true)));
+    }
+
+    #[test]
     fn minor_sweeps_only_blocks_that_handed_out_young_cells() {
         let heap = TestHeap::new(64);
         let allocator = heap.allocator();
@@ -1516,7 +1535,7 @@ mod tests {
 
     #[test]
     fn dirty_cards_remember_each_overlapping_old_cell_once() {
-        for size in [24, 40, 128, 512, 800, 8192] {
+        for size in [16, 24, 40, 128, 512, 800, 8192] {
             let heap = TestHeap::new(size);
             // SAFETY: The test is the only user of the allocator and has not allocated anything yet.
             unsafe { (*heap.allocator).config.has_write_barriers = true };
@@ -1549,12 +1568,7 @@ mod tests {
 
     #[test]
     fn dirty_cards_in_large_value_arrays_only_visit_changed_ranges() {
-        let heap = TestHeap::new_large(24);
-        // SAFETY: The test is the only user of the allocator and has not allocated anything yet.
-        unsafe {
-            (*heap.allocator).config.has_write_barriers = true;
-            (*heap.allocator).config.values_offset = 16;
-        }
+        let heap = TestHeap::with_kind(16, true, 16);
         let allocator = heap.allocator();
         let size = 4 * BLOCK_SIZE - allocator.config.cells_offset as usize;
         let cell = allocator.allocate_large(size);
@@ -1600,7 +1614,7 @@ mod tests {
         unsafe {
             let tail = &*allocator.descriptor(block + 4 * BLOCK_SIZE);
             assert_eq!(tail.kind, BLOCK_KIND_LARGE_CELL_TAIL);
-            assert_eq!(tail.head_distance, 4);
+            assert_eq!(tail.run_blocks_or_head_distance, 4);
             assert!((*allocator.descriptor(block)).is_marked(cell));
         }
         assert_eq!(allocator.block_bytes.get(), 5 * BLOCK_SIZE);
@@ -1610,7 +1624,7 @@ mod tests {
             let head = &*allocator.descriptor(block);
             assert_eq!(head.kind, BLOCK_KIND_LARGE_CELL_HEAD);
             assert_eq!(head.cell_size as usize, size(2));
-            assert_eq!(head.run_blocks, 2);
+            assert_eq!(head.run_blocks_or_head_distance, 2);
             assert!(head.is_marked(cell));
             assert_eq!((*allocator.descriptor(block + 4 * BLOCK_SIZE)).kind, BLOCK_KIND_CELLS);
         }
@@ -1657,13 +1671,13 @@ mod tests {
         unsafe {
             let head = &*heap.allocator().descriptor(block);
             assert_eq!(head.kind, BLOCK_KIND_LARGE_CELL_HEAD);
-            assert_eq!(head.run_blocks, 6);
+            assert_eq!(head.run_blocks_or_head_distance, 6);
             assert_eq!(head.cell_size as usize, size);
             assert_eq!(heap.allocator().cell_index(cell + 4000), 0);
             for distance in 1..6 {
                 let tail = &*heap.allocator().descriptor(block + distance * BLOCK_SIZE);
                 assert_eq!(tail.kind, BLOCK_KIND_LARGE_CELL_TAIL);
-                assert_eq!(tail.head_distance as usize, distance);
+                assert_eq!(tail.run_blocks_or_head_distance as usize, distance);
                 assert!(tail.heap().is_null());
             }
         }

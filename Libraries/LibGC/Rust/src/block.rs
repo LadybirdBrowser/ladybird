@@ -30,13 +30,13 @@ pub const CARD_SIZE: usize = 1 << CARD_SHIFT;
 pub const CARDS_PER_BLOCK: usize = BLOCK_SIZE / CARD_SIZE;
 
 /// The smallest cell the allocated and marked bitmaps can accommodate.
-pub const MIN_CELL_SIZE: usize = 24;
+pub const MIN_CELL_SIZE: usize = 16;
 
 /// A cell's bit in the bitmaps of its block is its offset in the block divided by its size, which the smallest cells
 /// take the most bits for.
-pub const CELL_BITMAP_WORDS: usize = 11;
+pub const CELL_BITMAP_WORDS: usize = 16;
 
-const _: () = assert!(CELL_BITMAP_WORDS == (BLOCK_SIZE / MIN_CELL_SIZE + 1).div_ceil(64));
+const _: () = assert!(CELL_BITMAP_WORDS == (BLOCK_SIZE / MIN_CELL_SIZE).div_ceil(64));
 
 /// What the collector knows about a block. LibGC's C++ side fills it in when it creates the block, and empties it when
 /// the block goes away.
@@ -62,7 +62,9 @@ pub struct BlockDescriptor {
     /// How many cells fit in the block, after its header.
     pub cell_count: u16,
     /// The index of the first cell of the block, see cell_index(). Its cells have the indices from this one on.
-    pub first_cell_index: u16,
+    pub first_cell_index: u8,
+    /// Whether a change to the external memory of one of this block's cells dirties its card.
+    pub cache_external_memory_size: bool,
     /// What a collection that evacuates the block knows about its cells, and null in every other collection. Marking
     /// reads it for every cell it visits, to pin the cells of evacuated blocks that something visits by value.
     pub evacuation: *mut Evacuation,
@@ -83,19 +85,14 @@ pub struct BlockDescriptor {
     pub usable: bool,
     /// Whether this block stores an array of values whose owner traces them as slots.
     pub is_value_storage: bool,
-    /// For the first block of a large cell, how many blocks the cell takes. Otherwise 1.
-    pub run_blocks: u32,
-    /// For a later block of a large cell, how many blocks after the first one it is. Read atomically, as is the kind.
-    pub head_distance: u32,
-    /// The external memory of the marked cells of this block, for types with barriers for changes to it.
-    pub cached_external_bytes: UnsafeCell<usize>,
+    /// The number of blocks in the run, or 1 for an ordinary block. In a tail, the distance to the head instead.
+    /// A conservative scan in another heap may read the distance while a block changes hands, so all writes are atomic.
+    pub run_blocks_or_head_distance: u32,
     /// A large cell can release its blocks before a collection. Where its first block is in either the young
     /// or pending sweep list, if on one. A large cell can never be on both lists.
     pub large_list_index: u32,
-    /// Whether a change to the external memory of one of this block's cells dirties its card.
-    pub cache_external_memory_size: bool,
-    /// Rounds the descriptor up to 256 bytes, four whole cache lines in the table.
-    pub reserved2: [u8; 11],
+    /// The external memory of the marked cells of this block, for types with barriers for changes to it.
+    pub cached_external_bytes: UnsafeCell<usize>,
 }
 
 /// The kinds of block, see BlockDescriptor::kind. A block of cells of one size, or no block at all.
@@ -107,7 +104,7 @@ pub const BLOCK_KIND_LARGE_CELL_HEAD: u8 = 1;
 /// the cell from an address in the middle of it.
 pub const BLOCK_KIND_LARGE_CELL_TAIL: u8 = 2;
 
-const _: () = assert!(size_of::<BlockDescriptor>() == 256);
+const _: () = assert!(size_of::<BlockDescriptor>() == 320);
 
 impl BlockDescriptor {
     pub fn heap(&self) -> *mut c_void {

@@ -11,8 +11,9 @@ use core::ptr::NonNull;
 use std::collections::HashMap;
 
 use libgc_api::capi::{self, GCAllocator, GCGatherRootsCallback, GCHeap, GCLayout};
+use libgc_api::layout::MIN_CELL_SIZE;
 
-use super::class::{BLOCK_CLASS_OFFSET, BLOCK_CLASS_TAIL_TAG, BLOCK_SIZE, CellTypeInfo, Class, GcCell, MIN_CELL_SIZE};
+use super::class::{BLOCK_CLASS_OFFSET, BLOCK_CLASS_TAIL_TAG, BLOCK_SIZE, CellTypeInfo, Class, GcCell};
 use super::class_id::{CLASS_COUNT, ClassId};
 use super::defer_gc::DeferGc;
 use crate::build_configuration::HEAP_REGION_OFFSET_MASK;
@@ -780,8 +781,7 @@ impl Heap {
             "{} has large cells of its own",
             class.name
         );
-        // NB: The cell size of an allocator of large cells is the smallest size of its cells, which LibGC keeps at
-        //     least MIN_CELL_SIZE, the size of a free cell.
+        // NB: A large cell allocator's cell size is a minimum. Its fixed part can be smaller than MIN_CELL_SIZE.
         let type_info = Box::new(CellTypeInfo {
             cell_size: class.type_info.cell_size.max(MIN_CELL_SIZE as u32),
             ..class.type_info

@@ -24,7 +24,7 @@ pub const CELL_STATE_OFFSET: usize = 9;
 pub const CELL_KIND_OFFSET: usize = 10;
 
 /// The size of the smallest cell LibGC allocates.
-pub const MIN_CELL_SIZE: usize = 24;
+pub const MIN_CELL_SIZE: usize = 16;
 
 /// The bits of a cell's identity hash state, see gc_cell_identity_hash().
 pub const IDENTITY_HASH_HASHED: u8 = 1 << 0;

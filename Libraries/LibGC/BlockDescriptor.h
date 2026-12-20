@@ -87,12 +87,13 @@ ALWAYS_INLINE void* allocated_cell_containing(void const* heap, FlatPtr address,
     auto block = address & ~(HeapBlockBase::BLOCK_SIZE - 1);
     if (__atomic_load_n(&descriptor_pointer->heap, __ATOMIC_ACQUIRE) != heap) {
         // NB: An address in a later block of a large cell is in the cell that starts in its first block. The thread of
-        //     another heap may be setting up or letting go of the block, so the distance is only trusted as far as the
-        //     first block is in the region, and then only if that block is a large cell of this heap.
+        //     another heap may be reusing the block as a head, so we could read its length as the distance. Only look
+        //     as far back as the first block with a committed descriptor, and check that the head belongs to this heap.
         if (__atomic_load_n(&descriptor_pointer->kind, __ATOMIC_ACQUIRE) != FFI::BLOCK_KIND_LARGE_CELL_TAIL)
             return nullptr;
-        auto distance = static_cast<FlatPtr>(__atomic_load_n(&descriptor_pointer->head_distance, __ATOMIC_RELAXED));
-        auto block_index = (block - heap_region_base()) / HeapBlockBase::BLOCK_SIZE;
+        auto distance = static_cast<FlatPtr>(__atomic_load_n(&descriptor_pointer->run_blocks_or_head_distance, __ATOMIC_RELAXED));
+        auto first_block = heap_region_base() + HEAP_REGION_LOW_GUARD_SIZE;
+        auto block_index = (block - first_block) / HeapBlockBase::BLOCK_SIZE;
         if (distance == 0 || distance > block_index)
             return nullptr;
         descriptor_pointer -= distance;

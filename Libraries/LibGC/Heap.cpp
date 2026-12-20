@@ -713,7 +713,7 @@ bool Heap::try_resize_large_storage_cell(Cell& cell, size_t new_size)
     VERIFY(!allocator.type_info().destroy && !allocator.type_info().finalize && !allocator.type_info().external_memory_size);
 
     auto const& descriptor = block_descriptor_for(&cell);
-    auto const old_size = static_cast<size_t>(descriptor.run_blocks) * HeapBlock::BLOCK_SIZE - HeapBlock::cells_offset();
+    auto const old_size = static_cast<size_t>(descriptor.run_blocks_or_head_distance) * HeapBlock::BLOCK_SIZE - HeapBlock::cells_offset();
     auto const old_cell_size = descriptor.cell_size;
     auto const was_pending_sweep = descriptor.pending_sweep;
     auto const was_marked = is_marked(descriptor, &cell);
