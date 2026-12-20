@@ -42,9 +42,9 @@ VideoTrackEncoder::VideoTrackEncoder(Media::CodecID codec, NonnullRefPtr<VideoPi
     , m_on_frame(move(on_frame))
 {
     m_subscription.on_subscribe = [this](MediaClient::RemoteLivePictureSource const& remote_source) {
-        m_remote_encoder = MediaClient::RemoteVideoEncoder::create(remote_source, m_codec, [weak_self = make_weak_ptr()](bool is_keyframe, MonotonicTime captured_at, ByteBuffer data) {
+        m_remote_encoder = MediaClient::RemoteVideoEncoder::create(remote_source, m_codec, [weak_self = make_weak_ptr()](bool is_keyframe, MonotonicTime captured_at, ReadonlyBytes data) {
             if (auto self = weak_self.strong_ref())
-                self->m_on_frame(self->m_codec, is_keyframe, captured_at, move(data));
+                self->m_on_frame(self->m_codec, is_keyframe, captured_at, data);
         });
     };
     m_subscription.subscribe(*source);

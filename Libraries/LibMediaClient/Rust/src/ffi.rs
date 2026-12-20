@@ -890,7 +890,7 @@ pub extern "C" fn media_client_video_encoder_create(
         source,
         codec_id,
         Box::new(move |is_keyframe, captured_at, data| {
-            // SAFETY: The callback owns its context and C++ copies the bytes during the call.
+            // SAFETY: The callback owns its context and C++ reads the bytes only during the call.
             unsafe {
                 on_frame(
                     callback.get(),
