@@ -14,6 +14,7 @@ use crate::dom::hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::queries::flat_tree_parent;
 use crate::html::html_element::draggable;
 use crate::html::input_state::type_state;
 use crate::html::presentational_hints::{attribute, attribute_in_no_namespace};
@@ -25,7 +26,9 @@ crate::stage::main_thread_ffi_entries!(without_host);
 /// The first element, going up the ancestor chain, starting at `node`, that has the IDL attribute draggable set to true.
 /// https://html.spec.whatwg.org/multipage/dnd.html#drag-and-drop-processing-model
 pub(crate) fn first_draggable_inclusive_ancestor(main_thread: &MainThread<'_>, node: NodeRef) -> Option<NodeRef> {
-    core::iter::successors(Some(node), |node| node.parent())
+    // AD-HOC: HTML says to follow the ancestor chain. Use the flat tree so a handle can drag an element outside
+    // its shadow root or one that contains its slot. See https://github.com/whatwg/html/issues/10185.
+    core::iter::successors(Some(node), |node| flat_tree_parent(*node))
         .find(|&node| node.class_id().is_a(NodeClassId::HTMLElement) && draggable(main_thread, node))
 }
 
