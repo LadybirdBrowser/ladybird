@@ -42,6 +42,8 @@ pub(crate) static GET_FUNCTION: RawNativeFunctionPointer = raw_native!(MapProtot
 pub(crate) static HAS_FUNCTION: RawNativeFunctionPointer = raw_native!(MapPrototype::has);
 /// %Map.prototype.delete%, which JIT code calls through a runtime helper.
 pub(crate) static DELETE_FUNCTION: RawNativeFunctionPointer = raw_native!(MapPrototype::delete_);
+/// The getter of %Map.prototype.size%, which JIT code calls through a runtime helper.
+pub(crate) static SIZE_GETTER: RawNativeFunctionPointer = raw_native!(MapPrototype::size_getter);
 
 /// %Map.prototype%.
 #[repr(C)]
@@ -117,7 +119,7 @@ impl MapPrototype {
             vm,
             realm,
             &names.size,
-            raw_native!(MapPrototype::size_getter),
+            SIZE_GETTER,
             None,
             PropertyAttributes::new(Attribute::CONFIGURABLE),
         );

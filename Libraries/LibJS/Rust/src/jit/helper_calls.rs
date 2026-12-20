@@ -66,6 +66,8 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::WeakMapPrototypeSet => jit_function_address!(weak_map_set),
         Intrinsic::WeakSetPrototypeHas => jit_function_address!(weak_set_has),
         Intrinsic::WeakSetPrototypeAdd => jit_function_address!(weak_set_add),
+        Intrinsic::MapPrototypeSize => jit_function_address!(map_size),
+        Intrinsic::SetPrototypeSize => jit_function_address!(set_size),
         Intrinsic::FunctionPrototypeApply
         | Intrinsic::FunctionPrototypeCall
         | Intrinsic::ArrayIsArray
@@ -451,4 +453,22 @@ extern "C" fn weak_set_add(vm: &Vm, weak_set_value: u64, value: u64) -> u64 {
     preserve_identity_of_value_held_weakly(value);
     weak_set.weak_set_add(vm, value.as_cell());
     weak_set_value
+}
+
+/// `map.size`, or the empty value if the `this` value is no Map.
+#[jit_abi]
+extern "C" fn map_size(_vm: &Vm, map_value: u64) -> u64 {
+    let Some(map) = map(map_value) else {
+        return Value::EMPTY.0;
+    };
+    Value::from_f64(map.map_size() as f64).0
+}
+
+/// `set.size`, or the empty value if the `this` value is no Set.
+#[jit_abi]
+extern "C" fn set_size(_vm: &Vm, set_value: u64) -> u64 {
+    let Some(set) = this_object::<Set>(set_value) else {
+        return Value::EMPTY.0;
+    };
+    Value::from_f64(set.set_size() as f64).0
 }

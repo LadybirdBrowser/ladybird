@@ -42,6 +42,8 @@ pub(crate) static ADD_FUNCTION: RawNativeFunctionPointer = raw_native!(SetProtot
 pub(crate) static DELETE_FUNCTION: RawNativeFunctionPointer = raw_native!(SetPrototype::delete_);
 /// %Set.prototype.has%, which JIT code calls through a runtime helper.
 pub(crate) static HAS_FUNCTION: RawNativeFunctionPointer = raw_native!(SetPrototype::has);
+/// The getter of %Set.prototype.size%, which JIT code calls through a runtime helper.
+pub(crate) static SIZE_GETTER: RawNativeFunctionPointer = raw_native!(SetPrototype::size_getter);
 
 /// %Set.prototype%.
 #[repr(C)]
@@ -110,7 +112,7 @@ impl SetPrototype {
             vm,
             realm,
             &names.size,
-            raw_native!(SetPrototype::size_getter),
+            SIZE_GETTER,
             None,
             PropertyAttributes::new(Attribute::CONFIGURABLE),
         );

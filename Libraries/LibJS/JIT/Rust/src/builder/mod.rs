@@ -1944,6 +1944,9 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 if let Some(flow) = self.try_inline_polymorphic_accessor(instruction, dst, base, None, cache)? {
                     return Ok(Some(flow));
                 }
+                if self.try_build_helper_getter(dst, base, cache)? {
+                    return Ok(Some(Flow::Continue));
+                }
                 if self.try_build_native_getter(dst, base, cache)? {
                     return Ok(Some(Flow::Continue));
                 }

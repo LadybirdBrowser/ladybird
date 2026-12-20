@@ -39,4 +39,27 @@ jit.compile(remember);
 // CHECK: CallIntrinsic MapPrototypeDelete ({{v[0-9]+}}, [[KEY]])
 // CHECK: CallIntrinsic WeakMapPrototypeGet ([[WEAK_MAP]], [[KEY]])
 
-console.log(toggle(set, 2), remember(new WeakMap(), new WeakSet(), new Map(), keys[0]));
+// The size getters of Map and Set are called through their helpers too, after the checks of the receiver's shape and
+// of the getter. They are lookups, which exit where the helpers decline.
+
+function sizes(map, set) {
+    return map.size + set.size;
+}
+jit.prepare(sizes);
+for (let i = 0; i < 10; ++i) sizes(new Map([[i, i]]), new Set([i]));
+jit.compile(sizes);
+
+// CHECK-FUNCTION: sizes
+// CHECK-PASS: graph building
+// CHECK: CheckAccessorFunction
+// CHECK: [[MAP_SIZE:v[0-9]+]] = CallIntrinsic MapPrototypeSize ({{v[0-9]+}})
+// CHECK-NEXT: BranchTaggedEquals ([[MAP_SIZE]], #empty) -> [[MAP_COLD:b[0-9]+]], {{b[0-9]+}}
+// CHECK: [[MAP_COLD]] <- {{b[0-9]+}} cold:
+// CHECK-NEXT: Exit SlowPath
+// CHECK: CheckAccessorFunction
+// CHECK: [[SET_SIZE:v[0-9]+]] = CallIntrinsic SetPrototypeSize ({{v[0-9]+}})
+// CHECK-NEXT: BranchTaggedEquals ([[SET_SIZE]], #empty) -> [[SET_COLD:b[0-9]+]], {{b[0-9]+}}
+// CHECK: [[SET_COLD]] <- {{b[0-9]+}} cold:
+// CHECK-NEXT: Exit SlowPath
+
+console.log(toggle(set, 2), remember(new WeakMap(), new WeakSet(), new Map(), keys[0]), sizes(new Map(), set));

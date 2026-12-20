@@ -1,7 +1,7 @@
-// Compiled code calls the methods of Map, Set, WeakMap and WeakSet that look up, add and remove entries through
-// runtime helpers without a native frame. Their results and the entries they leave must be the interpreter's for
-// every kind of key, receivers that are no collection of the kind (or of a subclass) must throw like the builtins, and
-// replaced methods must be called.
+// Compiled code calls the methods of Map, Set, WeakMap and WeakSet that look up, add and remove entries, and the size
+// getters of Map and Set, through runtime helpers without a native frame. Their results and the entries they leave
+// must be the interpreter's for every kind of key, receivers that are no collection of the kind (or of a subclass)
+// must throw like the builtins, and replaced methods and getters must be called.
 
 const show = value => {
     if (Object.is(value, -0)) return "-0";
@@ -189,3 +189,38 @@ console.log(
     strongSet.size,
     liveKeys.map(key => weakMapForGc.get(key).name + "/" + weakSetForGc.has(key) + "/" + strongMap.has(key)).join()
 );
+
+// The sizes count what is in the collections when they are read, also between changes in one function.
+const sizes = (map, set) => {
+    const before = map.size + set.size;
+    map.set(before, 1);
+    set.add(before);
+    const middle = map.size * 100 + set.size;
+    map.delete(0);
+    set.delete(0);
+    return before + "/" + middle + "/" + map.size + "/" + set.size;
+};
+let sizesResult;
+for (let i = 0; i < 2000; ++i) sizesResult = sizes(new Map([[0, 0]]), new Set([0, 1]));
+console.log("sizes", sizesResult, sizes(new CountingMap(), new CountingSet([0])));
+
+const mapSize = collection => collection.size;
+const setSize = collection => collection.size;
+let sizeSum = 0;
+for (let i = 0; i < 2000; ++i) sizeSum += mapSize(new Map([[i, i]])) + setSize(new Set([i, i + 1]));
+console.log(
+    "size",
+    sizeSum,
+    receivers()
+        .map(receiver => call(mapSize, receiver) + "/" + call(setSize, receiver))
+        .join(" ")
+);
+
+// A getter replaced after the code was compiled is called.
+const sizeOf = map => map.size;
+for (let i = 0; i < 2000; ++i) sizeOf(map);
+const sizeGetter = Object.getOwnPropertyDescriptor(Map.prototype, "size");
+Object.defineProperty(Map.prototype, "size", { get: () => "replaced size", configurable: true });
+console.log("replaced size", sizeOf(map));
+Object.defineProperty(Map.prototype, "size", sizeGetter);
+console.log("restored size", sizeOf(map));

@@ -51,6 +51,8 @@ use crate::ir::ShapeCheck;
 use crate::ir::value;
 use crate::snapshot::CellId;
 use crate::snapshot::DirectGetter;
+use crate::snapshot::HelperOperand;
+use crate::snapshot::HelperResult;
 use crate::snapshot::Intrinsic;
 use crate::snapshot::NativeCallTarget;
 use crate::snapshot::PrimitiveReceiver;
@@ -615,6 +617,57 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             self.emit_native_accessor_call(AccessorPart::Getter, target, &[object], dst.raw(), inlined_frame_bytes)
         };
         self.write(dst, value)?;
+        Ok(true)
+    }
+
+    /// Builds `dst = base.property` for a property that holds an accessor
+    /// whose getter is a builtin that JIT code calls through its runtime
+    /// helper (see `Intrinsic::helper_call()`), like `Map.prototype.size`:
+    /// the checks of `try_build_native_getter()`, then a `CallIntrinsic` of
+    /// the receiver, without a native frame. The helper declines for
+    /// receivers the getter throws for, and the instruction's slow path
+    /// calls the getter then, or the code exits there for lookups (see
+    /// `HelperResult::Lookup`). Only getters of the realm of the calling
+    /// code are called that way, since helpers run in that realm.
+    pub(super) fn try_build_helper_getter(
+        &mut self,
+        dst: Operand,
+        base: Operand,
+        cache: u32,
+    ) -> Result<bool, CompileFailure> {
+        let Some((entries, target)) = self.native_accessor_entries(cache, AccessorPart::Getter) else {
+            return Ok(false);
+        };
+        let Some(intrinsic) = entries[0].accessor_function.and_then(|accessor| accessor.intrinsic) else {
+            return Ok(false);
+        };
+        let realm = self
+            .function
+            .executable
+            .function
+            .map_or(self.runtime.realm, |function| function.realm);
+        // NB: The getter takes the receiver as its `this` value, whatever it
+        //     is, and nothing else.
+        let Some(call) = intrinsic.helper_call() else {
+            return Ok(false);
+        };
+        if call.receiver != HelperOperand::Value
+            || !call.arguments.is_empty()
+            || !matches!(call.result, HelperResult::Value | HelperResult::Lookup)
+            || target.realm != realm
+        {
+            return Ok(false);
+        }
+        let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
+        if call.result == HelperResult::Lookup {
+            self.exit_instead_of_slow_path(&mut slow_paths);
+        }
+        let (object, getter) = self.check_accessor_call(base, entries, AccessorPart::Getter)?;
+        debug_assert!(getter.is_none(), "all entries have the same checked getter");
+        let value = self.emit(Op::CallIntrinsic { intrinsic }, &[object], Some(Repr::Tagged));
+        let value = self.branch_if_empty(&mut slow_paths, value);
+        let value = self.join_slow_paths(slow_paths, Some(value));
+        self.write(dst, value.expect("GetById has a value"))?;
         Ok(true)
     }
 

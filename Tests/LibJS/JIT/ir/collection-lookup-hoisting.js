@@ -44,3 +44,20 @@ if (countMembers(set, weakSet, weakMap, key, 4) !== 4) throw new Error("wrong me
 // CHECK: loop:
 // CHECK-NOT: CallIntrinsic
 // CHECK: Return
+
+function sumBelowSize(map) {
+    let sum = 0;
+    for (let i = 0; i < map.size; ++i) sum += i;
+    return sum;
+}
+jit.prepare(sumBelowSize);
+for (let i = 0; i < 10; ++i) sumBelowSize(map);
+jit.compile(sumBelowSize);
+if (sumBelowSize(new Map().set(1, 1).set(2, 2).set(3, 3)) !== 3) throw new Error("wrong sum");
+
+// CHECK-FUNCTION: sumBelowSize
+// CHECK-PASS: loop invariant code motion
+// CHECK: CallIntrinsic MapPrototypeSize
+// CHECK: loop:
+// CHECK-NOT: CallIntrinsic
+// CHECK: Return
