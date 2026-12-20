@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    div {
+        display: inline-block;
+        font: 20px/1 monospace;
+        white-space: pre;
+    }
+</style>
+<div id="reference">a b</div>
+<div id="host"></div>
+<script>
+    test(() => {
+        const host = document.getElementById("host");
+        const root = host.attachShadow({ mode: "open" });
+        const spaces = document.createTextNode("   ");
+
+        function check(label) {
+            const reference = document.getElementById("reference");
+            println(label + (host.offsetWidth > reference.offsetWidth ? " preserved" : " collapsed"));
+        }
+
+        root.append("a", spaces, "b");
+        check("Shadow text");
+        host.style.whiteSpace = "normal";
+        check("After changing the host");
+
+        const slot = document.createElement("slot");
+        slot.style.whiteSpace = "pre";
+        spaces.replaceWith(slot);
+        host.append(spaces);
+        check("Slotted text");
+        slot.style.display = "inline";
+        check("With an inline slot");
+        slot.style.whiteSpace = "normal";
+        check("After changing the slot");
+
+        host.style.whiteSpace = "pre";
+        check("Still slotted");
+        slot.replaceWith(spaces);
+        check("Back in the shadow root");
+    });
+</script>

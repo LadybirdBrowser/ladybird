@@ -1,0 +1,7 @@
+Shadow text preserved
+After changing the host collapsed
+Slotted text preserved
+With an inline slot preserved
+After changing the slot collapsed
+Still slotted collapsed
+Back in the shadow root preserved
