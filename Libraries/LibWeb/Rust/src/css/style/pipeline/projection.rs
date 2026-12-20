@@ -2104,11 +2104,17 @@ impl Projection {
             return self.text_assigned_slots.get(&node).copied();
         }
         let row = self.committed.get(node.element_slot())?;
-        if let Some(slot) = row.facts.assigned_slot() {
-            return Some(slot);
-        }
-        let parent = row.links.parent?;
-        Some(self.host_of(parent).unwrap_or(parent))
+        self.inheritance_parent_from_links(row.links.parent, row.facts.assigned_slot())
+    }
+
+    /// The inheritance parent when the caller already has an element's parent and slot.
+    #[must_use]
+    pub(super) fn inheritance_parent_from_links(
+        &self,
+        parent: Option<StyleNodeID>,
+        assigned_slot: Option<StyleNodeID>,
+    ) -> Option<StyleNodeID> {
+        assigned_slot.or_else(|| parent.map(|parent| self.host_of(parent).unwrap_or(parent)))
     }
 
     /// The parent an element has in the flat tree: its slot, the host of the shadow root it is a
