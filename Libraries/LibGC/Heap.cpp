@@ -61,6 +61,7 @@ static constexpr size_t GC_MIN_BYTES_THRESHOLD { 32 * MiB };
 static constexpr size_t GC_MIN_YOUNG_BUDGET { 8 * MiB };
 static constexpr size_t GC_INITIAL_YOUNG_BUDGET { 16 * MiB };
 static constexpr size_t GC_MAX_YOUNG_BUDGET { 32 * MiB };
+static constexpr size_t GC_MAX_IMMEDIATE_YOUNG_BUDGET { 64 * MiB };
 static constexpr size_t GC_MAX_YOUNG_BUDGET_WITH_PROMOTIONS { 128 * MiB };
 static constexpr size_t GC_SMALL_HEAP_BUDGET { 24 * MiB };
 static constexpr size_t GC_MIN_OLD_BUDGET { 16 * MiB };
@@ -809,7 +810,14 @@ void Heap::update_gc_bytes_threshold()
         // Little is gained by collecting early while the program is building up a live graph. Let the budget
         // grow further when more than half of it survives, and settle back down as objects start dying again.
         auto for_survivors = min(m_promoted_bytes, GC_MAX_YOUNG_BUDGET_WITH_PROMOTIONS / 2) * 2;
-        m_young_generation_budget = (m_young_generation_budget + max(static_cast<size_t>(budget), for_survivors)) / 2;
+        auto next_budget = (m_young_generation_budget + max(static_cast<size_t>(budget), for_survivors)) / 2;
+
+        // When most of the budget survives, averaging makes us collect the growing graph again
+        // too soon. Allow room for twice the survivors right away, but keep smoothing larger
+        // increases in case the program is about to drop the graph.
+        if (m_promoted_bytes > m_young_generation_budget * 2 / 3)
+            next_budget = max(next_budget, min(for_survivors, GC_MAX_IMMEDIATE_YOUNG_BUDGET));
+        m_young_generation_budget = next_budget;
         m_gc_bytes_threshold = m_young_generation_budget;
         m_sweep_duration_ns = 0;
         return;
