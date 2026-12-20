@@ -64,6 +64,70 @@ test("moving an element between cards and collecting during object initializatio
     expect(literal.b.x).toBe(23);
 });
 
+test("old Maps and Sets keep new entries and replacements across minor collections", () => {
+    const map = new Map();
+    const set = new Set();
+    gc();
+    for (let round = 0; round < 3; ++round) {
+        for (let i = 0; i < 2048; ++i) {
+            map.set(i, { round, i });
+            set.add({ round, i });
+        }
+        gcYoung();
+        gcYoung();
+        expect(map.size).toBe(2048);
+        expect(set.size).toBe(2048);
+        for (const [i, value] of map) {
+            expect(value.i).toBe(i);
+            expect(value.round).toBe(round);
+        }
+        let index = 0;
+        for (const value of set) {
+            expect(value.i).toBe(index++);
+            expect(value.round).toBe(round);
+        }
+        set.clear();
+    }
+    map.clear();
+    gcYoung();
+    expect(map.size).toBe(0);
+    expect(set.size).toBe(0);
+
+    // The map is the only owner of the young key.
+    map.set({ id: 17 }, 42);
+    gcYoung();
+    const key = map.keys().next().value;
+    expect(key.id).toBe(17);
+    expect(map.get(key)).toBe(42);
+});
+
+test("old shapes retain their new symbol keys, cached property names and prototype transitions", () => {
+    const object = { base: 1 };
+    const dictionary = { base: 1, removed: 2, extra: 3 };
+    delete dictionary.removed;
+    gc();
+
+    for (let i = 0; i < 32; ++i) {
+        object[Symbol("key" + i)] = i;
+        dictionary[Symbol("key" + i)] = i;
+        Object.setPrototypeOf(object, { i });
+        Object.keys(object);
+        Object.keys(dictionary);
+        gcYoung();
+    }
+    for (const value of [object, dictionary]) {
+        const keys = Object.getOwnPropertySymbols(value);
+        expect(keys).toHaveLength(32);
+        for (let i = 0; i < keys.length; ++i) {
+            expect(keys[i].description).toBe("key" + i);
+            expect(value[keys[i]]).toBe(i);
+        }
+    }
+    expect(object.i).toBe(31);
+    expect(Object.keys(object)).toEqual(["base"]);
+    expect(Object.keys(dictionary)).toEqual(["base", "extra"]);
+});
+
 test("every range of a large array is traced, including its partial last range", () => {
     // Large enough to use parallel marking, with objects on both sides of each range boundary.
     const array = new Array(1024 * 1024 + 17).fill(null);
