@@ -14,9 +14,6 @@ use libmedia_rust::codec_id::{CodecID, track_type_from_codec_id};
 use libmedia_rust::codec_parameters::{ParsedCodec, parsed_codec_of_annex_b_frame};
 use libmedia_rust::codecs::stream_format_tracker::StreamFormatTracker;
 use libmedia_rust::coded_frame::CodedFrame;
-use libmedia_rust::color::coding_independent_code_points::{
-    CodingIndependentCodePoints, ColorPrimaries, MatrixCoefficients, TransferCharacteristics, VideoFullRangeFlag,
-};
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
 use libmedia_rust::demuxer;
 use libmedia_rust::demuxer::{
@@ -28,7 +25,6 @@ use libmedia_rust::gfx::IntSize;
 use libmedia_rust::media_stream::{ReadBlocked, ReadBlockedChangeHandler};
 use libmedia_rust::media_time::{MediaTimeReader, TimeState};
 use libmedia_rust::seek_mode::SeekMode;
-use libmedia_rust::subsampling::Subsampling;
 use libmedia_rust::time_ranges::{TimeRanges, TrackBufferedRanges};
 use libmedia_rust::track::{AudioData, Kind, Track, VideoData};
 use libmedia_rust::track_type::TrackType;
@@ -637,19 +633,8 @@ impl LiveDemuxer {
         let Some(video_size) = state.video_size else {
             return;
         };
-        let format = RawYUVFormat {
-            size: video_size,
-            bit_depth: 8,
-            subsampling: Subsampling::yuv420(),
-            cicp: CodingIndependentCodePoints::new(
-                ColorPrimaries::BT709,
-                TransferCharacteristics::BT709,
-                MatrixCoefficients::BT709,
-                VideoFullRangeFlag::Studio,
-            ),
-        };
         state.black_frame_size = state.video_size;
-        let configuration: Arc<[u8]> = Arc::from(format.to_configuration());
+        let configuration: Arc<[u8]> = Arc::from(RawYUVFormat::of_black_picture(video_size).to_configuration());
         // A raw frame without data is black, which the decoder fills in. It lasts until another frame replaces it, so
         // that a seek or a display that has fallen behind can't pass it by while nothing comes after it. It isn't media
         // that the track gave, so the track's end doesn't wait for it.

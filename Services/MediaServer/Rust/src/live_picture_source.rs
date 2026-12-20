@@ -5,7 +5,7 @@
  */
 
 use crate::decoders::raw_yuv::RawYUVFormat;
-use crate::decoders::raw_yuv_video_decoder::VideoFramePool;
+use crate::decoders::raw_yuv_video_decoder::{AcquiredSlot, VideoFramePool};
 use crate::live_demuxer::LiveDemuxer;
 use crate::picture_feed::PictureFeed;
 use crate::video_encoder::VideoEncoder;
@@ -14,6 +14,7 @@ use libcore_rust::anonymous_buffer::{AnonymousBuffer, SharedMemoryMapping};
 use libcore_rust::event_loop_handle::{EventLoopHandle, LoopBoundWeak, Timer};
 use libipc_rust::TransportHandle;
 use libipc_rust::wire::Misbehavior;
+use libmedia_rust::gfx::IntSize;
 use libmedia_rust::video_frame_metadata::{FramePlaneLayout, VideoFrameMetadata, frame_plane_layout};
 use libmedia_rust::video_frame_pool::VideoFrameStorage;
 use std::cell::RefCell;
@@ -189,9 +190,7 @@ impl LivePictureSource {
             packing,
         } = picture;
         let size = layout.total_byte_count;
-        let slot = self.pool.as_ref().and_then(|pool| pool.try_acquire(size));
-        let encoders_only = slot.is_none();
-        let Some(mut slot) = slot.or_else(|| self.encoder_pool.as_ref()?.try_acquire(size)) else {
+        let Some((mut slot, encoders_only)) = self.try_acquire_slot(size) else {
             return;
         };
         if let PicturePacking::Bgra { pitch } = *packing {
@@ -215,11 +214,42 @@ impl LivePictureSource {
                 }
             }
         }
+        self.replace_latest_picture(slot, *format, captured_at, encoders_only);
+    }
+
+    pub(crate) fn add_black_picture(&self, size: IntSize) {
+        let format = RawYUVFormat::of_black_picture(size);
+        let Ok(layout) = frame_plane_layout(format.size, format.bit_depth, format.subsampling, false) else {
+            return;
+        };
+        let Some((mut slot, encoders_only)) = self.try_acquire_slot(layout.total_byte_count) else {
+            return;
+        };
+        // SAFETY: The slot's bytes are mapped for writing for as long as the slot is held.
+        unsafe { format.fill_with_black(slot.as_mut_ptr(), slot.size()) };
+        self.replace_latest_picture(slot, format, MonotonicTime::now(), encoders_only);
+    }
+
+    // Returns whether only encoders may use the slot, which is so once playbacks hold the rest.
+    fn try_acquire_slot(&self, byte_count: usize) -> Option<(AcquiredSlot, bool)> {
+        if let Some(slot) = self.pool.as_ref().and_then(|pool| pool.try_acquire(byte_count)) {
+            return Some((slot, false));
+        }
+        Some((self.encoder_pool.as_ref()?.try_acquire(byte_count)?, true))
+    }
+
+    fn replace_latest_picture(
+        &self,
+        slot: AcquiredSlot,
+        format: RawYUVFormat,
+        captured_at: MonotonicTime,
+        encoders_only: bool,
+    ) {
         let mut latest = self.latest.lock().unwrap();
         let sequence = latest.as_ref().map_or(1, |picture| picture.sequence.wrapping_add(1));
         *latest = Some(Picture {
             storage: slot.into_storage(),
-            format: *format,
+            format,
             captured_at,
             sequence,
             encoders_only,

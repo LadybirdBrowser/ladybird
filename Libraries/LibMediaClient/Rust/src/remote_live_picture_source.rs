@@ -9,6 +9,7 @@ use crate::ipc_types::media_server::messages;
 use ak::time::MonotonicTime;
 use libcore_rust::anonymous_buffer::AnonymousBuffer;
 use libipc_rust::TransportHandle;
+use libmedia_rust::gfx::IntSize;
 use libmedia_rust::video_frame_metadata::VideoFrameMetadata;
 use std::rc::Rc;
 
@@ -45,6 +46,13 @@ impl RemoteLivePictureSource {
         self.client.post(messages::SetLivePictureSourceFeed {
             picture_source_id: self.id,
             pictures,
+        });
+    }
+
+    pub fn add_black_picture(&self, size: IntSize) {
+        self.client.post(messages::AddBlackPictureToLivePictureSource {
+            picture_source_id: self.id,
+            size,
         });
     }
 

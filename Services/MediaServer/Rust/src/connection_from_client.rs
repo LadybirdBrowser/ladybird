@@ -1061,6 +1061,20 @@ impl media_server::Handler for Rc<ConnectionFromClient> {
         Ok(())
     }
 
+    fn add_black_picture_to_live_picture_source(
+        &mut self,
+        message: messages::AddBlackPictureToLivePictureSource,
+    ) -> Result<(), Misbehavior> {
+        let size = message.size;
+        if size.is_empty() || video_frame_exceeds_limits(size.width() as u64, size.height() as u64) {
+            return Err(Misbehavior("Invalid black picture size"));
+        }
+        if let Some(source) = self.picture_sources.borrow().get(&message.picture_source_id) {
+            source.add_black_picture(size);
+        }
+        Ok(())
+    }
+
     fn create_audio_encoder(&mut self, message: messages::CreateAudioEncoder) -> Result<(), Misbehavior> {
         let mut encoders = self.audio_encoders.borrow_mut();
         if encoders.contains_key(&message.encoder_id) {

@@ -100,7 +100,7 @@ void TrackMedia::notify_video_sinks_of_output_change()
 {
     if (m_video_picture_source) {
         if (m_track->output_is_disabled())
-            stop_video_encoders();
+            m_video_encoders.clear();
         else
             ensure_video_encoders();
     }
@@ -116,7 +116,7 @@ void TrackMedia::leave_source()
 {
     // NB: Every track of a device holds a stream of it, and the process keeps the device's capture open while any does.
     stop_audio_capture();
-    stop_video_encoders();
+    m_video_encoders.clear();
     if (auto source = move(m_video_picture_source)) {
         for (auto& sink : m_video_sinks)
             sink->picture_subscription.unsubscribe();
@@ -319,7 +319,7 @@ void TrackMedia::ensure_video_encoders()
         auto codec = codec_for(sink);
         if (sink->picture_subscription.on_subscribe || m_video_encoders.contains(codec))
             continue;
-        m_video_encoders.set(codec, VideoTrackEncoder::create(codec, m_video_picture_source, [weak_self = GC::Weak { *this }](Media::CodecID codec_id, bool is_key_frame, MonotonicTime captured_at, ByteBuffer data) {
+        m_video_encoders.set(codec, VideoTrackEncoder::create(codec, *m_video_picture_source, [weak_self = GC::Weak { *this }](Media::CodecID codec_id, bool is_key_frame, MonotonicTime captured_at, ByteBuffer data) {
             if (auto self = weak_self.ptr())
                 self->deliver_encoded_video_picture({ .codec_id = codec_id, .is_key_frame = is_key_frame, .captured_at = captured_at, .data = data.bytes() });
         }));
@@ -338,22 +338,9 @@ void TrackMedia::deliver_encoded_video_picture(EncodedVideoFrame const& frame)
 
 void TrackMedia::stop_unwanted_video_encoders()
 {
-    Vector<Media::CodecID> unwanted;
-    for (auto& [codec, _] : m_video_encoders) {
-        if (!m_video_sinks.contains([&](auto const& sink) { return encodes_for(sink, codec); }))
-            unwanted.append(codec);
-    }
-    for (auto codec : unwanted) {
-        if (auto encoder = m_video_encoders.take(codec); encoder.has_value())
-            (*encoder)->stop();
-    }
-}
-
-void TrackMedia::stop_video_encoders()
-{
-    for (auto& [_, encoder] : m_video_encoders)
-        encoder->stop();
-    m_video_encoders.clear();
+    m_video_encoders.remove_all_matching([&](auto codec, auto const&) {
+        return !m_video_sinks.contains([&](auto const& sink) { return encodes_for(sink, codec); });
+    });
 }
 
 void TrackMedia::start_audio_capture(GC::Ptr<GC::Function<void(ErrorOr<void>)>> on_started)
@@ -447,7 +434,7 @@ void TrackMedia::audio_source_ended()
 
 void TrackMedia::video_source_ended()
 {
-    stop_video_encoders();
+    m_video_encoders.clear();
     // A track that some MediaDevices made ends in a task, with its ended event; any other has nobody to tell.
     if (auto media_devices = m_media_devices.ptr())
         media_devices->track_source_ended({}, *m_track);

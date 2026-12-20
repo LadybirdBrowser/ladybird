@@ -186,7 +186,10 @@ commands and asks for a picture on the same connection. The Compositor reads the
 one of three shared buffers while handling that request. It lends at most two buffers at once and
 keeps the latest picture for a slow or late reader. Resizing replaces the buffers. The MediaServer
 converts the premultiplied sRGB pixels directly into I420 in a pool slot. The renderer still lends
-pictures of placeholder and bitmap renderer canvases, and black pictures before a context exists.
+pictures of placeholder and bitmap renderer canvases.
+
+The MediaServer makes black pictures itself. The renderer only gives their size, for a canvas without
+a context and for a WebRTC sender whose track is muted, disabled or ended.
 
 When the last subscriber leaves, the channel closes. The camera stays open for its live tracks,
 but the CameraServer skips conversion until another reader attaches. The renderer makes a new
