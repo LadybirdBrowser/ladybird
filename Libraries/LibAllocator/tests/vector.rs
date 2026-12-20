@@ -18,6 +18,20 @@ fn classification_follows_the_contents_and_the_handle_separately() {
 }
 
 #[test]
+fn append_directly_to_reserved_storage() {
+    let mut values = Vector::from([1u16, 2]);
+    values.reserve(2);
+    let len = values.len();
+    // SAFETY: There are two spare slots and we initialize both before extending the length.
+    unsafe {
+        values.as_mut_ptr().add(len).write(3);
+        values.as_mut_ptr().add(len + 1).write(4);
+        values.set_len(len + 2);
+    }
+    assert_eq!(values.as_slice(), &[1, 2, 3, 4]);
+}
+
+#[test]
 fn failed_reserve_leaves_the_allocation_untouched() {
     let mut values = Vector::from([1u32, 2, 3]);
     let saved = values.as_ptr();
