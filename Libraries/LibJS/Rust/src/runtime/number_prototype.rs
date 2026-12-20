@@ -5,6 +5,7 @@
  */
 
 use libgc_api::Trace;
+use libjs_abi::Builtin;
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
@@ -117,7 +118,7 @@ impl NumberPrototype {
             raw_native!(NumberPrototype::to_string),
             1,
             attr,
-            None,
+            Some(Builtin::NumberPrototypeToString),
         );
         object.define_native_function(
             vm,
@@ -268,24 +269,29 @@ impl NumberPrototype {
             return vm.throw_completion(ErrorKind::RangeError, ErrorType::InvalidRadix, &[]);
         }
 
+        Ok(Self::to_string_with_radix(vm, number_value, radix_mv as u32))
+    }
+
+    /// The rest of Number.prototype.toString, once the receiver and radix have been checked.
+    pub(crate) fn to_string_with_radix(vm: &Vm, number_value: Value, radix_mv: u32) -> Value {
+        debug_assert!(number_value.is_number() && (2..=36).contains(&radix_mv));
         // OPTIMIZATION: The VM already has a string for every single digit, in any radix.
-        let radix_mv = radix_mv as u32;
         if number_value.is_non_negative_int32() {
             let digit = number_value.as_i32() as u32;
             if digit < radix_mv {
                 let character = number_prototype_algorithms::DIGITS[digit as usize];
-                return Ok(Value::from_string(vm.single_ascii_character_string(character)));
+                return Value::from_string(vm.single_ascii_character_string(character));
             }
         }
 
         // 5. If radixMV = 10, return ! ToString(x).
         if radix_mv == 10 {
-            return Ok(number_to_string_value(vm, number_value));
+            return number_to_string_value(vm, number_value);
         }
 
         // 6. Return the String representation of this Number value using the radix specified by radixMV. Letters a-z are used for digits with values 10 through 35. The precise algorithm is implementation-defined, however the algorithm should be a generalization of that specified in 6.1.6.1.20.
         let result = number_prototype_algorithms::to_string_with_radix(number_value.as_f64(), radix_mv);
-        Ok(Value::from_string(PrimitiveString::create(vm, result)))
+        Value::from_string(PrimitiveString::create(vm, result))
     }
 
     // 21.1.3.7 Number.prototype.valueOf ( ), https://tc39.es/ecma262/#sec-number.prototype.valueof

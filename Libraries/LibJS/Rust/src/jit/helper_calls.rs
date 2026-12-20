@@ -17,6 +17,7 @@ use crate::layout::value::Value;
 use crate::runtime::completion::Must;
 use crate::runtime::keyed_collections::canonicalize_keyed_collection_key;
 use crate::runtime::map::Map;
+use crate::runtime::number_prototype::NumberPrototype;
 use crate::runtime::regexp_prototype::{RegExpPrototype, regexp_builtin_exec_running_no_code};
 use crate::runtime::string_prototype::{StringPrototype, trim_primitive_string};
 use crate::utf16::TrimMode;
@@ -42,6 +43,7 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::ArrayPrototypeShift => jit_function_address!(array_shift),
         Intrinsic::MapPrototypeGet => jit_function_address!(map_get),
         Intrinsic::NumberConstructor => jit_function_address!(number_constructor),
+        Intrinsic::NumberPrototypeToString => jit_function_address!(number_to_string),
         Intrinsic::ObjectIs => jit_function_address!(object_is),
         Intrinsic::ObjectKeys => jit_function_address!(object_keys),
         Intrinsic::ObjectKeysLength => jit_function_address!(object_keys_length),
@@ -262,6 +264,16 @@ extern "C" fn array_shift(_vm: &Vm, receiver: u64) -> u64 {
     crate::runtime::array_prototype::try_shift_array(receiver.as_object())
         .unwrap_or(Value::EMPTY)
         .0
+}
+
+/// Number.prototype.toString on a primitive number. Leave unboxing, coercion and errors to the builtin.
+#[jit_abi]
+extern "C" fn number_to_string(vm: &Vm, receiver: u64, radix: i32) -> u64 {
+    let number = Value::from_bits(receiver);
+    if !number.is_number() || !(2..=36).contains(&radix) {
+        return Value::EMPTY.0;
+    }
+    NumberPrototype::to_string_with_radix(vm, number, radix as u32).0
 }
 
 /// The Map a `this` value is, if it is one.

@@ -955,6 +955,8 @@ pub enum Intrinsic {
     ObjectConstructor,
     /// `Number`, the constructor, called as a function.
     NumberConstructor,
+    /// `Number.prototype.toString`.
+    NumberPrototypeToString,
     /// `isNaN`.
     GlobalIsNaN,
     /// `Number.isNaN`.
@@ -1132,6 +1134,13 @@ impl Intrinsic {
             Intrinsic::NumberConstructor => Some(HelperCall {
                 receiver: HelperOperand::Value,
                 arguments: &[HelperOperand::Value],
+                result: HelperResult::Value,
+                reads: Locations::NONE,
+                writes: Locations::NONE,
+            }),
+            Intrinsic::NumberPrototypeToString => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[Int32 { absent: Some(10) }],
                 result: HelperResult::Value,
                 reads: Locations::NONE,
                 writes: Locations::NONE,
