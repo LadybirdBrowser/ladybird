@@ -71,6 +71,7 @@ use crate::runtime::object::{ObjectMethods, PropertyKind};
 use crate::runtime::proxy_object::ProxyObject;
 use crate::runtime::string_object::StringObject;
 use crate::runtime::string_prototype::StringPrototype;
+use crate::runtime::value_storage;
 
 // JIT code compresses and decodes the compressed cell pointers of cells like the runtime does.
 const _: () =
@@ -199,6 +200,7 @@ fn runtime_layout() -> RuntimeLayout {
         indexed_storage_kind_none: IndexedStorageKind::None as u8,
         indexed_storage_kind_packed: IndexedStorageKind::Packed as u8,
         indexed_storage_kind_holey: IndexedStorageKind::Holey as u8,
+        indexed_elements_max_cell_capacity: value_storage::MAX_CELL_CAPACITY,
         object_flag_is_extensible: object_flag::IS_EXTENSIBLE,
         object_flag_has_magical_length: object_flag::HAS_MAGICAL_LENGTH_PROPERTY,
         object_class: core::ptr::from_ref(Object::CLASS) as u64,

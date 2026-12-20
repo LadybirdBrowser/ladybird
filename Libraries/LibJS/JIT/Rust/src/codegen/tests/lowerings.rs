@@ -1313,6 +1313,7 @@ fn fake_object_layout() -> RuntimeLayout {
         indexed_storage_kind_none: 0,
         indexed_storage_kind_packed: PACKED,
         indexed_storage_kind_holey: HOLEY,
+        indexed_elements_max_cell_capacity: 1024,
         object_flag_is_extensible: FLAG_IS_EXTENSIBLE,
         object_flag_has_magical_length: FLAG_HAS_MAGICAL_LENGTH,
         object_class: PLAIN_OBJECT_CLASS,

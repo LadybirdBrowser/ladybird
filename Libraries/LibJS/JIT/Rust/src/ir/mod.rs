@@ -1253,6 +1253,13 @@ define_ops! {
         /// element. The node's value is the new number of elements, as a
         /// `Repr::Int32`.
         AppendElement,
+        /// Takes the last element of the object at the `Repr::Pointer` input 0,
+        /// whose packed elements number one more than the `Repr::Int32` input 1,
+        /// which is below their capacity: stores the empty value in its place
+        /// and counts the elements as input 1, like the runtime does where it
+        /// keeps the elements (see `Object::truncate_indexed_elements()`). The
+        /// node's value is the element, as a tagged value.
+        PopElement,
         /// `Array.prototype.push` of the tagged input 1 to the array input 0, of
         /// a kind `CheckAppendableArray` accepts, through
         /// `RuntimeInfo::array_push`, which grows its elements. It saves the
