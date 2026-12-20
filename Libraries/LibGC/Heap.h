@@ -256,6 +256,10 @@ public:
     // the caller's stack.
     void did_abandon_object_graph();
 
+    // A subgraph such as a removed frame may be too small to warrant a collection of its own.
+    // If its root survived a collection, let the next allocation-triggered collection reclaim it.
+    void did_abandon_subgraph(Cell const& root);
+
 private:
     friend struct CAPI;
     friend class CellAllocator;
@@ -499,6 +503,7 @@ private:
     NonnullOwnPtr<CompactionStats> m_compaction_stats;
     // Whether the idle timer already let queued events go before a collection it decided on, see idle_gc_on_timer().
     bool m_idle_collection_postponed { false };
+    bool m_did_abandon_old_subgraph { false };
     void collect_garbage_from_timer(CollectionTrigger);
     enum class AbandonedObjectGraphState : u8 {
         None,

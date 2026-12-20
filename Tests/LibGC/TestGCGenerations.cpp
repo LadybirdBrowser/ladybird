@@ -251,6 +251,30 @@ TEST_CASE(cells_allocated_while_their_block_is_pending_sweep_are_young)
     EXPECT(!block.is_pending_sweep());
 }
 
+static bool prepare_for_minor_collections(GC::Heap& heap, GenerationCell& head, AK::JsonObject& stats)
+{
+    // Keep enough cells alive to collect the young generation separately.
+    auto* tail = &head;
+    for (size_t i = 0; i < 9000; ++i) {
+        tail->first = heap.allocate<GenerationCell>();
+        tail = tail->first.ptr();
+    }
+    heap.collect_garbage_without_scanning_the_stack();
+    heap.add_stats(stats);
+    if (stats.get_u64("gc.old_generation_budget"sv).value())
+        return true;
+    EXPECT(getenv("LIBGC_GENERATIONAL"));
+    return false;
+}
+
+static void collect_by_allocation(GC::Heap& heap, AK::JsonObject& stats)
+{
+    auto budget = stats.get_u64("gc.threshold_bytes"sv).value();
+    heap.did_allocate_external_memory(budget + 1);
+    heap.did_free_external_memory(budget + 1);
+    heap.add_stats(stats);
+}
+
 TEST_CASE(allocation_alternates_minor_and_full_collections_even_with_no_promotions)
 {
     GC::Heap heap([](auto&) { }, GC::Heap::BecomeThreadDefault::No);
@@ -264,32 +288,49 @@ TEST_CASE(allocation_alternates_minor_and_full_collections_even_with_no_promotio
     // Tiny graphs still get full collections.
     EXPECT_EQ(stats.get_u64("gc.old_generation_budget"sv), 0u);
 
-    // Keep enough cells alive to collect the young generation separately.
-    auto* tail = holder.ptr();
-    for (size_t i = 0; i < 9000; ++i) {
-        tail->first = heap.allocate<GenerationCell>();
-        tail = tail->first.ptr();
-    }
-    heap.collect_garbage_without_scanning_the_stack();
-    heap.add_stats(stats);
-    if (!stats.get_u64("gc.old_generation_budget"sv).value()) {
-        EXPECT(getenv("LIBGC_GENERATIONAL"));
+    if (!prepare_for_minor_collections(heap, *holder, stats))
         return;
-    }
 
-    auto collect_by_allocation = [&] {
-        auto budget = stats.get_u64("gc.threshold_bytes"sv).value();
-        heap.did_allocate_external_memory(budget + 1);
-        heap.did_free_external_memory(budget + 1);
-        heap.add_stats(stats);
-    };
-    collect_by_allocation();
+    collect_by_allocation(heap, stats);
     EXPECT_EQ(stats.get_u64("gc.minor_collections"sv), 1u);
     for (size_t i = 0; i < 32; ++i)
-        collect_by_allocation();
+        collect_by_allocation(heap, stats);
     EXPECT_EQ(stats.get_u64("gc.collections"sv), 35u);
     EXPECT(stats.get_u64("gc.minor_collections"sv).value() < 33);
     EXPECT(holder);
+}
+
+TEST_CASE(abandoning_an_old_subgraph_changes_only_the_next_collection_on_allocation)
+{
+    GC::Heap heap([](auto&) { }, GC::Heap::BecomeThreadDefault::No);
+    heap.set_moves_everything_for_testing(false);
+    heap.set_incremental_sweep_enabled(false);
+    heap.enable_stats();
+
+    auto holder = GC::make_root(heap.allocate<GenerationCell>());
+    AK::JsonObject stats;
+    if (!prepare_for_minor_collections(heap, *holder, stats))
+        return;
+
+    heap.did_abandon_subgraph(*heap.allocate<GenerationCell>());
+    collect_by_allocation(heap, stats);
+    EXPECT_EQ(stats.get_u64("gc.minor_collections"sv), 1u);
+
+    // Completing a pending sweep updates the budgets, but must preserve a hint received after marking.
+    heap.set_incremental_sweep_enabled(true);
+    heap.collect_garbage_without_scanning_the_stack();
+    EXPECT(heap.is_incremental_sweep_active());
+    heap.did_abandon_subgraph(*holder);
+    heap.did_abandon_subgraph(*holder->first);
+    heap.census();
+    heap.set_incremental_sweep_enabled(false);
+    heap.add_stats(stats);
+    EXPECT_EQ(stats.get_u64("gc.collections"sv), 3u);
+    collect_by_allocation(heap, stats);
+    EXPECT_EQ(stats.get_u64("gc.collections"sv), 4u);
+    EXPECT_EQ(stats.get_u64("gc.minor_collections"sv), 1u);
+    collect_by_allocation(heap, stats);
+    EXPECT_EQ(stats.get_u64("gc.minor_collections"sv), 2u);
 }
 
 TEST_CASE(deferred_full_collections_take_precedence_over_minor_ones)
