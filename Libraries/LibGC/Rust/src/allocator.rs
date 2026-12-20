@@ -1074,23 +1074,36 @@ impl Allocator {
         }
     }
 
-    /// Frees the slot of a cell that moved, without destroying it, since its copy lives on.
-    fn release_moved_cell(&self, cell: usize) {
-        let block = cell & !(BLOCK_SIZE - 1);
-        let index = self.cell_index(cell);
-        assert!(
-            bitmap::get(self.allocated(block), index),
-            "a cell that moved was allocated"
-        );
-        // SAFETY: The cell moved, so nothing uses its old slot.
-        unsafe { (self.config.free_cell)(self.config.context, cell as *mut c_void, false) };
-        bitmap::clear(self.allocated(block), index);
+    /// Frees the old slots without destroying their cells, since their copies live on.
+    fn release_moved_cells(&self, block: usize) {
+        // SAFETY: This thread owns the evacuated block. Copy the moving bits before clearing
+        //         any marks or allocated bits and before calling back into C++.
+        let descriptor = unsafe { &*self.descriptor(block) };
+        let evacuation = descriptor.evacuation().expect("the block is evacuated");
+        let (moving, _) = evacuation.moving_cells(descriptor);
+        for (word, moved) in moving.into_iter().enumerate() {
+            if moved == 0 {
+                continue;
+            }
+            assert_eq!(
+                self.allocated(block)[word] & moved,
+                moved,
+                "a cell that moved was allocated"
+            );
+            let mut bits = moved;
+            while bits != 0 {
+                let cell = self.cell_address(block, word * 64 + bits.trailing_zeros() as usize);
+                bits &= bits - 1;
+                // SAFETY: The cell moved, so nothing uses its old slot.
+                unsafe { (self.config.free_cell)(self.config.context, cell as *mut c_void, false) };
+            }
+            // NB: The destinations keep their marks. The old slots can hold young cells after the sweep.
+            self.allocated(block)[word] &= !moved;
+            self.mark_word(block, word).fetch_and(!moved, Ordering::Relaxed);
+        }
         if self.config.cache_external_memory_size {
             self.cards(block)[0] = 1;
         }
-        // NB: The destination keeps the mark. The old slot is free to hold a young cell after the sweep.
-        self.mark_word(block, index / 64)
-            .fetch_and(!bitmap::bit(index), Ordering::Relaxed);
     }
 }
 
@@ -1301,11 +1314,11 @@ pub unsafe extern "C" fn rust_gc_allocator_allocate_destination(allocator: *cons
 
 /// # Safety
 ///
-/// As for allocator_from(), and `cell` must be an allocated cell of the allocator that moved.
+/// As for allocator_from(), and `block` must be a block of the allocator whose moving cells were just copied.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_gc_allocator_release_moved_cell(allocator: *const Allocator, cell: *mut c_void) {
+pub unsafe extern "C" fn rust_gc_allocator_release_moved_cells(allocator: *const Allocator, block: *mut c_void) {
     // SAFETY: Forwarded from the caller.
-    abort_on_panic(|| unsafe { allocator_from(allocator) }.release_moved_cell(cell as usize));
+    abort_on_panic(|| unsafe { allocator_from(allocator) }.release_moved_cells(block.addr()));
 }
 
 /// # Safety
@@ -1321,6 +1334,7 @@ pub unsafe extern "C" fn rust_gc_allocator_keep_cells_pinned(allocator: *const A
 mod tests {
     use super::*;
     use crate::block_pool::CHUNK_SIZE;
+    use crate::evacuation::{Evacuation, PinReason};
     use core::cell::UnsafeCell;
     use std::sync::OnceLock;
 
@@ -1827,19 +1841,20 @@ mod tests {
             heap.mark(cell);
         }
         let evacuated = cells[0] & !(BLOCK_SIZE - 1);
-        let mut evacuation = 0u8;
+        // SAFETY: All zeros is an evacuation with nothing pinned or moved yet.
+        let mut evacuation: Evacuation = unsafe { core::mem::zeroed() };
         // SAFETY: Nothing else uses the descriptor while this test runs.
-        unsafe { (*heap.allocator().descriptor(evacuated)).evacuation = (&raw mut evacuation).cast() };
+        unsafe { (*heap.allocator().descriptor(evacuated)).evacuation = &raw mut evacuation };
         let mut destinations = Vec::new();
-        for &cell in marked.iter().filter(|&&cell| cell & !(BLOCK_SIZE - 1) == evacuated) {
+        for _ in marked.iter().filter(|&&cell| cell & !(BLOCK_SIZE - 1) == evacuated) {
             let destination = heap.allocator().allocate_destination();
             assert_ne!(destination & !(BLOCK_SIZE - 1), evacuated);
             // NB: The dead cells are not swept yet, so their slots are not free to take.
             assert!(!survivors.contains(&destination));
             heap.mark(destination);
             destinations.push(destination);
-            heap.allocator().release_moved_cell(cell);
         }
+        heap.allocator().release_moved_cells(evacuated);
         // SAFETY: As above.
         unsafe { (*heap.allocator().descriptor(evacuated)).evacuation = core::ptr::null_mut() };
 
@@ -1862,6 +1877,46 @@ mod tests {
                 .all(|cell| !marked.contains(cell) && !destinations.contains(cell))
         );
         assert_eq!(heap.allocated_count(), marked.len());
+    }
+
+    #[test]
+    fn releasing_a_block_of_moves_leaves_pinned_and_dead_cells_for_sweep() {
+        let heap = TestHeap::new(40);
+        let allocator = heap.allocator();
+        let cells: Vec<_> = (0..allocator.cell_count).map(|_| heap.allocate()).collect();
+        allocator.give_back_local_free_cells();
+        let block = cells[0] & !(BLOCK_SIZE - 1);
+        // SAFETY: All zeros is an evacuation with nothing pinned or moved yet.
+        let mut evacuation: Evacuation = unsafe { core::mem::zeroed() };
+        // SAFETY: The block belongs to this heap and the evacuation stays live until we detach it.
+        unsafe { (*allocator.descriptor(block)).evacuation = &raw mut evacuation };
+        // SAFETY: This thread owns the block. The descriptor is only borrowed until the release.
+        let descriptor = unsafe { &*allocator.descriptor(block) };
+
+        // The first cell has bit 1. Move cells on either side of a word boundary and in the last word.
+        let moving = [cells[0], cells[62], cells[63], *cells.last().unwrap()];
+        for cell in moving {
+            heap.mark(cell);
+        }
+        heap.mark(cells[1]);
+        heap.mark(cells[64]);
+        evacuation.pin(descriptor, cells[1], PinReason::Root);
+        evacuation.pin(descriptor, cells[1], PinReason::Edge);
+        evacuation.pin(descriptor, cells[64], PinReason::Edge);
+        let (_, pinned) = evacuation.moving_cells(descriptor);
+        assert_eq!((pinned.by_root, pinned.by_edge), (1, 1));
+
+        allocator.release_moved_cells(block);
+        // SAFETY: Nothing else accesses the evacuation.
+        unsafe { (*allocator.descriptor(block)).evacuation = core::ptr::null_mut() };
+        assert_eq!(*heap.freed.borrow(), moving.map(|cell| (cell, false)));
+        assert_eq!(heap.allocated_count(), cells.len() - moving.len());
+        allocator.start_sweep(false);
+        assert!(allocator.sweep_next_block(true, &mut SweepStats::default()));
+        assert_eq!(heap.allocated_count(), 2);
+        for cell in [cells[1], cells[64]] {
+            assert!(bitmap::get(allocator.allocated(block), allocator.cell_index(cell)));
+        }
     }
 
     #[test]
