@@ -11,7 +11,6 @@ namespace Camera {
 class CaptureStream;
 class ClientConnection;
 struct DeviceInfo;
-struct Frame;
 struct StreamRequest;
 
 }

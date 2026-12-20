@@ -89,11 +89,11 @@ A decoder sees the images of every process it serves, so a malicious image that 
 
 **MediaServer** plays the media of a renderer and encodes the audio and video it sends to peers. **WebContent** sends each live audio block once in its original format. **MediaServer** converts the samples for playback and runs an Opus encoder on a thread for each sender. **WebContent** handles RTP timing and script transforms, decodes received audio and resamples track audio for WebAudio.
 
-**WebContent** lends each camera or canvas picture once to **MediaServer**. **MediaServer** keeps the latest picture and shares it with the playbacks and encoders of that source. It plays these pictures as raw video. Its decoders for compressed video run in a **VideoDecoderServer**, which **Hub** launches on its request. **AudioServer** talks to the audio devices of the system, for both a renderer's **MediaServer** and its WebAudio output.
+**WebContent** lends each canvas picture once to **MediaServer** and connects it to **CameraServer** for camera pictures. **MediaServer** keeps the latest picture and shares it with the playbacks and encoders of that source. It plays these pictures as raw video. Its decoders for compressed video run in a **VideoDecoderServer**, which **Hub** launches on its request. **AudioServer** talks to the audio devices of the system, for both a renderer's **MediaServer** and its WebAudio output.
 
 ### Process: CameraServer
 
-**CameraServer** opens the cameras of the system for a renderer, which reads their pictures out of memory the two share. The renderer learns what the cameras are called only once **Hub** says its tab holds the camera permission, and **Hub** rules on every stream before a camera is opened for it. On Linux the cameras are those of PipeWire, whose socket the sandbox lets the process reach through **Hub** alone. A headless instance has one synthetic camera instead.
+**CameraServer** opens the cameras of the system for a renderer. The renderer owns the stream and connects it to **MediaServer**, which reads the pictures directly from buffers shared with **CameraServer**. The renderer learns what the cameras are called only once **Hub** says its tab holds the camera permission, and **Hub** rules on every stream before a camera is opened for it. On Linux the cameras are those of PipeWire, whose socket the sandbox lets the process reach through **Hub** alone. A headless instance has one synthetic camera instead.
 
 ### Process: WebRTCClient
 

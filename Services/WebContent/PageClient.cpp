@@ -2516,9 +2516,9 @@ void PageClient::rebind_media_playback_manager(MediaClient::RemotePlaybackManage
 }
 
 // The UI process takes the label of a camera stream for the ID of the page it captures for.
-NonnullRefPtr<Camera::CaptureStream::CreatePromise> PageClient::create_camera_capture_stream(StringView device_id, Camera::StreamRequest request, Camera::CaptureStream::FrameCallback callback)
+NonnullRefPtr<Camera::CaptureStream::CreatePromise> PageClient::create_camera_capture_stream(StringView device_id, Camera::StreamRequest request)
 {
-    return Camera::CaptureStream::create(device_id, m_id.value(), request, move(callback));
+    return Camera::CaptureStream::create(device_id, m_id.value(), request);
 }
 
 NonnullRefPtr<Audio::RecordStream::CreatePromise> PageClient::create_audio_record_stream(StringView device_id, Audio::RecordStream::RecordCallback callback)

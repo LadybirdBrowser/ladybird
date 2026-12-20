@@ -27,6 +27,8 @@ public:
     // camera would not open. The source keeps itself until then.
     void open(Page&, ByteString const& device_id, Camera::StreamRequest, Function<void(ErrorOr<void>)> on_opened);
 
+    virtual Optional<Gfx::IntSize> picture_size() const override;
+
     // What the camera gives, once it is open.
     u32 width() const { return m_stream ? m_stream->width() : 0; }
     u32 height() const { return m_stream ? m_stream->height() : 0; }
@@ -35,13 +37,13 @@ public:
 private:
     CameraVideoSource();
 
+    virtual void did_create_remote_source(MediaClient::RemoteLivePictureSource&) override;
     virtual void did_lose_last_track() override;
 
-    void deliver_frame(Camera::Frame const&);
     void camera_is_gone();
 
     RefPtr<Camera::CaptureStream> m_stream;
-    RefPtr<Media::VideoFramePool> m_frame_pool;
+    bool m_reported_channel_failure { false };
 };
 
 }
