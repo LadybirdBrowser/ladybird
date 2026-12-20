@@ -91,20 +91,39 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             scratch,
             &Address::new(object, layout.object_indexed_storage_kind as i32),
         );
-        let packed = i32::from(layout.indexed_storage_kind_packed);
-        if kind == ElementsKind::Packed {
-            self.masm.branch32_imm(Condition::NotEqual, scratch, packed, fail);
-        } else {
-            let ok = self.masm.new_label();
-            self.masm.branch32_imm(Condition::Equal, scratch, packed, ok);
+        let ok = self.masm.new_label();
+        self.masm.branch32_imm(
+            Condition::Equal,
+            scratch,
+            i32::from(layout.indexed_storage_kind_packed),
+            ok,
+        );
+        if kind == ElementsKind::Holey {
             self.masm.branch32_imm(
-                Condition::NotEqual,
+                Condition::Equal,
                 scratch,
                 i32::from(layout.indexed_storage_kind_holey),
-                fail,
+                ok,
             );
-            self.masm.bind(ok);
         }
+
+        // A hoisted check can run before the loop tests its length. Treat an empty array as packed
+        // with zero capacity. A plain object can use the elements pointer for a named property.
+        self.masm.branch32_imm(
+            Condition::NotEqual,
+            scratch,
+            i32::from(layout.indexed_storage_kind_none),
+            fail,
+        );
+        self.masm
+            .load16(scratch, &Address::new(object, self.runtime.offsets.object_flags as i32));
+        self.masm.branch_test32(
+            Condition::Zero,
+            scratch,
+            u32::from(layout.object_flag_has_magical_length),
+            fail,
+        );
+        self.masm.bind(ok);
     }
 
     pub(super) fn emit_check_elements(&mut self, node: NodeId, kind: ElementsKind) {

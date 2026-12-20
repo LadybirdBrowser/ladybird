@@ -153,3 +153,30 @@ describe("Appending stores in JIT code", () => {
         expect(fill(4)).toEqual([0, 1, 2, 3]);
     });
 });
+
+test("loop entry checks handle arrays with no indexed storage", () => {
+    function last(array, count) {
+        let value;
+        for (let i = 0; i < count; ++i) value = array[i];
+        return value;
+    }
+
+    for (let i = 0; i < 100; ++i) expect(last([1, 2], 2)).toBe(2);
+
+    const empty = [];
+    empty.name = 42;
+    expect(last(empty, 0)).toBeUndefined();
+    expect(last(empty, 1)).toBeUndefined();
+    const seen = [];
+    Object.setPrototypeOf(empty, {
+        get 0() {
+            seen.push(this);
+            return 17;
+        },
+    });
+    expect(last(empty, 0)).toBeUndefined();
+    expect(seen).toHaveLength(0);
+    expect(last(empty, 1)).toBe(17);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toBe(empty);
+});

@@ -71,7 +71,8 @@ pub struct Object {
     pub named_properties: Cell<*mut Value>,
     /// The packed or holey elements. A plain object has its inline storage start here instead, as long as
     /// `named_properties` points at this word, and moves it out of the way for its first indexed property. Nothing may
-    /// read this word without knowing that the object has packed, holey or dictionary indexed storage.
+    /// read this word of a plain object without knowing that the object has packed, holey or dictionary indexed
+    /// storage. An array always has a dedicated word here, null when it has no storage.
     pub indexed_elements: Cell<*mut Value>,
     pub inline_named_storage: [Cell<Value>; 0],
 }

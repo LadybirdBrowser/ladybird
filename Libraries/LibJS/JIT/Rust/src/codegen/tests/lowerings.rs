@@ -1611,6 +1611,45 @@ fn get_by_value_on_arrays() {
 }
 
 #[test]
+fn arrays_without_storage_pass_the_elements_check_but_have_no_capacity() {
+    use crate::code::SiteKind;
+
+    let program = assemble(|_| {
+        vec![
+            Instruction::Enter,
+            Instruction::GetByValue {
+                keyed_feedback: 0,
+                dst: r(5),
+                base: argument(0),
+                property: argument(1),
+                cache: 0,
+            },
+            Instruction::Return { value: r(5) },
+        ]
+    });
+    for kind in [keyed_feedback_bits::PACKED, keyed_feedback_bits::HOLEY] {
+        let (snapshot, compiled) = compile_program(&program, |snapshot| {
+            snapshot.executables[0].feedback.keyed = snapshot.add(&[KeyedFeedbackSnapshot {
+                bits: keyed_feedback_bits::INT32_INDEX | kind,
+            }]);
+        });
+        let exit = |flags| {
+            let mut array = FakeArray::new(flags, 0, 0, &[], 0);
+            array.object[2] = 0;
+            let (_, machine) = run_compiled_program(&snapshot, &compiled, &[array.value(), value::int32(0)], |_| {});
+            let site = machine.state.borrow().exits_taken[0];
+            compiled.artifact().site(site).kind()
+        };
+        assert_eq!(exit(FLAG_HAS_MAGICAL_LENGTH), SiteKind::Exit(ExitKind::OutOfBounds));
+        assert_eq!(exit(0), SiteKind::Exit(ExitKind::BadElements));
+        assert_eq!(
+            exit(FLAG_HAS_MAGICAL_LENGTH | FLAG_MAY_INTERFERE),
+            SiteKind::Exit(ExitKind::BadElements)
+        );
+    }
+}
+
+#[test]
 fn get_by_value_on_typed_arrays() {
     let bytes: Vec<u8> = (0..32u8).map(|byte| byte.wrapping_mul(37).wrapping_add(200)).collect();
     let word = |offset: usize, size: usize| {
