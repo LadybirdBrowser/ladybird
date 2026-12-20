@@ -142,10 +142,10 @@ pub mod ecmascript_function_flags {
 /// function in few bits.
 pub mod asm_call_metadata {
     pub const CAN_INLINE_CALL: u64 = 1 << 32;
-    pub const NEEDS_ENVIRONMENT_OR_THIS_VALUE_RESOLUTION: u64 = 1 << 33;
+    pub const FUNCTION_ENVIRONMENT_NEEDED: u64 = 1 << 33;
+    /// The function uses the receiver supplied by its caller. An arrow gets its `this` from the enclosing environment.
     pub const USES_THIS: u64 = 1 << 34;
     pub const STRICT: u64 = 1 << 35;
-    pub const FUNCTION_ENVIRONMENT_NEEDED: u64 = 1 << 36;
     pub const THIS_VALUE_NEEDS_ENVIRONMENT_RESOLUTION: u64 = 1 << 37;
     pub const CAN_INLINE_ASYNC_CALL: u64 = 1 << 38;
     pub const CONTAINS_DIRECT_CALL_TO_EVAL: u64 = 1 << 39;

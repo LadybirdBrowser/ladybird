@@ -4242,7 +4242,7 @@ mod direct_calls {
                 shared_data_executable: 0,
                 shared_data_asm_call_metadata: 8,
                 metadata_can_inline_call: CAN_INLINE_CALL,
-                metadata_needs_environment_or_this_value_resolution: NEEDS_ENVIRONMENT,
+                metadata_function_environment_needed: NEEDS_ENVIRONMENT,
                 metadata_uses_this: USES_THIS,
                 metadata_strict: STRICT,
                 executable_registers_and_locals_and_constants_count: (8 * EXECUTABLE_ARGUMENTS_BASE_WORD) as u32,

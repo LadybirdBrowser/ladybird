@@ -273,14 +273,6 @@ impl SharedFunctionInstanceData {
         if value {
             metadata |= bit;
         }
-        metadata &= !asm_call_metadata::NEEDS_ENVIRONMENT_OR_THIS_VALUE_RESOLUTION;
-        if metadata
-            & (asm_call_metadata::FUNCTION_ENVIRONMENT_NEEDED
-                | asm_call_metadata::THIS_VALUE_NEEDS_ENVIRONMENT_RESOLUTION)
-            != 0
-        {
-            metadata |= asm_call_metadata::NEEDS_ENVIRONMENT_OR_THIS_VALUE_RESOLUTION;
-        }
         self.asm_call_metadata.set(metadata);
         if let Some(executable) = self.executable() {
             executable.head.call_metadata.set(metadata);
@@ -709,7 +701,9 @@ impl SharedFunctionInstanceData {
     }
 
     pub fn set_uses_this(&self, uses_this: bool) {
-        self.set_metadata_bit(asm_call_metadata::USES_THIS, uses_this);
+        // NB: ResolveThisBinding in an arrow looks up the enclosing binding when it runs. Leave the frame's
+        //     this value empty even if the caller supplied a receiver.
+        self.set_metadata_bit(asm_call_metadata::USES_THIS, uses_this && !self.is_arrow_function());
     }
 
     pub fn this_value_needs_environment_resolution(&self) -> bool {

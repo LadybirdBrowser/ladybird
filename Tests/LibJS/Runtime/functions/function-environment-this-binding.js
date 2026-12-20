@@ -46,6 +46,23 @@ test("this read through arrow functions", () => {
     expect(object.method(1)()()).toEqual(["object", 1]);
 });
 
+test("the same arrow body with distinct lexical receivers", () => {
+    function makeCallback() {
+        return value => this.value + value;
+    }
+
+    const first = makeCallback.call({ value: 10 });
+    const second = makeCallback.call({ value: 20 });
+    const receiver = { value: 30 };
+    function invoke(callback) {
+        receiver.callback = callback;
+        return [receiver.callback(1), [1].map(callback, receiver)[0]];
+    }
+
+    expect(repeated(i => invoke(i % 2 ? first : second))).toEqual([11, 11]);
+    expect(invoke(second)).toEqual([21, 21]);
+});
+
 test("arrow functions with captured bindings of their own", () => {
     function method() {
         return value => {
@@ -118,10 +135,14 @@ test("super next to captured bindings", () => {
 
     class Uninitialized extends Base {
         constructor() {
-            const read = () => this;
+            const read = (enabled = true) => (enabled ? this : undefined);
+            const object = { read };
+            expect(object.read(false)).toBeUndefined();
             expect(read).toThrow(ReferenceError);
+            expect(() => object.read(true)).toThrow(ReferenceError);
             super(1);
             expect(read().base).toBe(1);
+            expect(object.read(true)).toBe(this);
         }
     }
     new Uninitialized();

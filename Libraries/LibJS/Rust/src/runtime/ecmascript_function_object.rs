@@ -880,26 +880,16 @@ impl EcmascriptFunctionObject {
 
     // 10.2.1.2 OrdinaryCallBindThis ( F, calleeContext, thisArgument ), https://tc39.es/ecma262/#sec-ordinarycallbindthis
     pub fn ordinary_call_bind_this(&self, vm: &Vm, callee_context: &ExecutionContext, this_argument: Value) {
-        if let Some(this_value) =
-            self.resolve_and_bind_this(vm, callee_context.lexical_environment.get(), this_argument)
-        {
-            callee_context.this_value.set(this_value);
-        }
+        let this_value = self.resolve_and_bind_this(vm, callee_context.lexical_environment.get(), this_argument);
+        callee_context.this_value.set(this_value);
     }
 
-    /// OrdinaryCallBindThis() for a call whose callee context has `local_env` as its LexicalEnvironment: binds and
-    /// returns the this value, or returns nothing if the function's this is lexical.
-    pub fn resolve_and_bind_this(
-        &self,
-        vm: &Vm,
-        local_env: Option<Gc<Environment>>,
-        this_argument: Value,
-    ) -> Option<Value> {
-        // 1. Let thisMode be F.[[ThisMode]].
-        // If thisMode is lexical, return unused.
-        if self.this_mode() == ThisMode::Lexical {
-            return None;
-        }
+    /// Binds and returns the this value for a call that uses its receiver and has `local_env` as its LexicalEnvironment.
+    pub fn resolve_and_bind_this(&self, vm: &Vm, local_env: Option<Gc<Environment>>, this_argument: Value) -> Value {
+        // 1. Let thisMode be func.[[ThisMode]].
+        // 2. If thisMode is lexical, return unused.
+        // NB: Callers skip OrdinaryCallBindThis for functions that do not use the supplied receiver, including arrows.
+        debug_assert!(self.uses_this() && self.this_mode() != ThisMode::Lexical);
 
         // 3. Let calleeRealm be F.[[Realm]].
         let callee_realm = self.realm().expect("an ECMAScript function has a realm");
@@ -944,7 +934,7 @@ impl EcmascriptFunctionObject {
         }
 
         // 10. Return unused.
-        Some(this_value)
+        this_value
     }
 
     /// The LexicalEnvironment and VariableEnvironment of a call of the function in an inline frame: a new function

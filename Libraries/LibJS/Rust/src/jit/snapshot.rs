@@ -807,8 +807,7 @@ impl SnapshotBuilder<'_> {
             function: self.cell(function),
             formal_parameter_count: function.formal_parameter_count(),
             strict: executable.is_strict_mode(),
-            // NB: Arrow functions resolve `this` through their environments.
-            uses_this: function.uses_this() && function.this_mode() != ThisMode::Lexical,
+            uses_this: function.uses_this(),
             global_this: self.cell(realm.global_environment().global_this_value()),
             realm: self.cell(realm),
             shared_data: self.cell(function.shared_data()),

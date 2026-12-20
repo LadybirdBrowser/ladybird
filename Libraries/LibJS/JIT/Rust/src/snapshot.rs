@@ -1490,7 +1490,7 @@ pub struct DynamicCallLayout {
     pub metadata_can_inline_async_call: u64,
     /// `ExecutionContext::NO_YIELD_CONTINUATION`: the `yield_continuation` of a frame that is not suspended.
     pub no_yield_continuation: u32,
-    pub metadata_needs_environment_or_this_value_resolution: u64,
+    pub metadata_function_environment_needed: u64,
     pub metadata_uses_this: u64,
     pub metadata_strict: u64,
     /// `Executable::registers_and_locals_and_constants_count` (u32).
