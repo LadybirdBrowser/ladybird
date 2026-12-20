@@ -1,0 +1,26 @@
+When Ladybird isn’t active, it leaves automatic update and restart
+offers on the toolbar and calls QApplication::alert() on the last
+active browser window. A check the user asks for still shows the
+popover. These offers are Ladybird’s own UI and have no counterpart
+in the rendering engines.
+
+The comparisons below come from reading the browser sources.
+
+In Chrome, UpgradeDetector::NotifyUpgradeRecommended() notifies
+observers. AppMenuIconController::GetTypeAndSeverity() uses the
+upgrade stage to decide when to badge the app menu. For relaunch
+prompts, RelaunchNotificationController::ShowRelaunchNotification()
+distinguishes a recommended relaunch from a required one.
+
+On desktop, RelaunchRecommendedBubbleView::ShowBubble() passes
+AUTOMATIC to ShowForReason(), which calls ShowInactive(). For a
+required relaunch, the desktop implementation waits for an active
+tabbed window in NotifyRelaunchRequired(). OnBrowserActivated()
+shows the dialog when such a window becomes active.
+
+In Firefox, AppUpdater reports READY_FOR_RESTART to the About dialog,
+where _onAppUpdateStatus() selects the “apply” panel. For background
+updates, UpdateListener.showRestartNotification() sends the restart
+offer to the app menu. PanelUI.updateNotifications() checks window
+focus before showing a doorhanger. An unfocused window can show a
+badge and a menu banner, and checks again when it gets focus.
