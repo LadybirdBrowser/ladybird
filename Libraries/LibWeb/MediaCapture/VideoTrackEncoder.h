@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <AK/ByteBuffer.h>
 #include <AK/Function.h>
 #include <AK/NonnullRefPtr.h>
 #include <AK/OwnPtr.h>
@@ -31,7 +30,8 @@ class VideoTrackEncoder final
     , public Weakable<VideoTrackEncoder> {
 public:
     // Called on the thread the encoder was created on, with each frame in turn.
-    using OnFrame = Function<void(Media::CodecID, bool is_key_frame, MonotonicTime captured_at, ByteBuffer)>;
+    // The bytes are only valid during the call.
+    using OnFrame = Function<void(Media::CodecID, bool is_key_frame, MonotonicTime captured_at, ReadonlyBytes)>;
 
     // Supported codecs, in preference order.
     static ReadonlySpan<Media::CodecID> supported_codecs();

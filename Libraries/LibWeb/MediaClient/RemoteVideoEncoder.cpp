@@ -14,7 +14,7 @@ NonnullOwnPtr<RemoteVideoEncoder> RemoteVideoEncoder::create(RemoteLivePictureSo
     auto const* encoder = RustFFI::media_client_video_encoder_create(
         &source.rust_source(), to_underlying(codec), new OnFrame(move(on_frame)),
         [](void* context, bool is_keyframe, i64 captured_at, ReadonlyBytes data) {
-            (*static_cast<OnFrame*>(context))(is_keyframe, MonotonicTime {} + AK::Duration::from_nanoseconds(captured_at), MUST(ByteBuffer::copy(data)));
+            (*static_cast<OnFrame*>(context))(is_keyframe, MonotonicTime {} + AK::Duration::from_nanoseconds(captured_at), data);
         },
         [](void* context) { delete static_cast<OnFrame*>(context); });
     VERIFY(encoder);
