@@ -34,6 +34,18 @@ describe("calls forwarded to inlined functions", () => {
         expect(add.call(3, 1, 1)).toBeNaN();
     });
 
+    test("forwarding an empty arguments object guards the count", () => {
+        function count() {
+            return arguments.length;
+        }
+        function forward() {
+            return count.apply(null, arguments);
+        }
+        for (let i = 0; i < iterations; ++i) expect(forward()).toBe(0);
+        expect(forward(1, 2)).toBe(2);
+        expect(forward()).toBe(0);
+    });
+
     test("Function.prototype.apply with the caller's arguments", () => {
         const target = {
             base: 1,
