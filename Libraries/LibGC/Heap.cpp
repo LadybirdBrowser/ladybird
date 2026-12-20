@@ -663,7 +663,7 @@ size_t Heap::old_generation_growth() const
 
 Heap::CollectionType Heap::collection_type_for_allocation() const
 {
-    if (!m_young_generation_budget || should_collect_on_every_allocation())
+    if (!m_young_generation_budget || should_collect_on_every_allocation() || m_did_abandon_old_subgraph)
         return CollectionType::CollectGarbage;
     if (m_minor_collections_since_full >= GC_MAX_MINOR_COLLECTIONS || old_generation_growth() >= m_old_generation_budget)
         return CollectionType::CollectGarbage;
@@ -2366,6 +2366,7 @@ void Heap::mark_live_cells_across(ReadonlySpan<Heap* const> heaps, HashMap<Cell*
             heap.m_cell_bytes_at_last_full_collection = marked_cell_bytes[i];
             heap.m_external_bytes_at_last_full_collection = marked_external_bytes[i];
             heap.m_minor_collections_since_full = 0;
+            heap.m_did_abandon_old_subgraph = false;
         }
         heap.m_marked_external_bytes = marked_external_bytes[i];
     }
@@ -2765,6 +2766,17 @@ void Heap::limit_gc_bytes_threshold_for_abandoned_object_graph()
     // The threshold came from a live size that still counts the abandoned objects. Left alone, whatever comes next
     // could allocate that whole budget on top of them.
     m_gc_bytes_threshold = min(m_gc_bytes_threshold, m_allocated_bytes_since_last_gc + GC_MIN_BYTES_THRESHOLD);
+}
+
+void Heap::did_abandon_subgraph(Cell const& root)
+{
+    VERIFY(is_on_owner_thread());
+    VERIFY(&root.heap() == this);
+
+    // A minor collection can already reclaim a young root. A temporary mark protecting a new cell from
+    // a pending sweep can also satisfy this check, in which case we just trace the whole heap once.
+    if (root.is_marked())
+        m_did_abandon_old_subgraph = true;
 }
 
 void Heap::did_abandon_object_graph()

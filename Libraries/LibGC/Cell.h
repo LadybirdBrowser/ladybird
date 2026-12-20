@@ -114,8 +114,8 @@ public:
 
     CellKind cell_kind() const { return m_cell_kind; }
 
-    // Whether the last collection marked the cell, which it keeps in the descriptor of the cell's block. Only meaningful
-    // from the end of marking until the cell's block is swept.
+    // Survivors keep their mark until the next full collection. A cell allocated in a block awaiting
+    // sweep can also carry a temporary mark to protect it from that sweep.
     bool is_marked() const;
 
     enum class State : bool {
