@@ -378,6 +378,15 @@ impl VideoDecoder for FFmpegVideoDecoder {
                         "FFmpeg codec has not been opened",
                     ));
                 }
+                FFmpegStatus::OtherError => {
+                    return Err(DecoderError::format(
+                        DecoderErrorCategory::Corrupted,
+                        format_args!(
+                            "FFmpeg codec failed to decode a frame with code {}",
+                            hexadecimal_with_sign(result.error_code())
+                        ),
+                    ));
+                }
                 _ => {
                     return Err(DecoderError::format(
                         DecoderErrorCategory::Unknown,

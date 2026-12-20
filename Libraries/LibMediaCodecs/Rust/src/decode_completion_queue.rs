@@ -14,9 +14,14 @@ use std::thread::JoinHandle;
 // Runs on the completion thread, without the queue's lock held.
 pub type Completer<Pending, Completed> = Box<dyn FnMut(&mut Pending) -> DecoderErrorOr<Completed> + Send>;
 
+enum EntryContents<Pending> {
+    Decode(Pending),
+    Failure(DecoderError),
+    EndOfStream,
+}
+
 struct Entry<Pending> {
-    // None marks the end of the stream.
-    pending: Option<Pending>,
+    contents: EntryContents<Pending>,
     generation: u64,
 }
 
@@ -24,7 +29,6 @@ struct State<Pending, Completed> {
     in_progress: VecDeque<Entry<Pending>>,
     entry_is_completing: bool,
     completed: ReadyOutputs<Completed>,
-    failure: Option<DecoderError>,
     caller_is_waiting: bool,
     should_stop: bool,
     generation: u64,
@@ -34,7 +38,9 @@ struct State<Pending, Completed> {
 impl<Pending, Completed> State<Pending, Completed> {
     fn decodes_in_progress_while_locked(&self) -> usize {
         self.in_progress
-            .len()
+            .iter()
+            .filter(|entry| !matches!(entry.contents, EntryContents::Failure(_)))
+            .count()
             .wrapping_add(usize::from(self.entry_is_completing))
     }
 }
@@ -65,7 +71,6 @@ impl<Pending: Send + 'static, Completed: Send + 'static> DecodeCompletionQueue<P
                     in_progress: VecDeque::new(),
                     entry_is_completing: false,
                     completed: ReadyOutputs::new(),
-                    failure: None,
                     caller_is_waiting: false,
                     should_stop: false,
                     generation: 0,
@@ -106,15 +111,14 @@ impl<Pending: Send + 'static, Completed: Send + 'static> DecodeCompletionQueue<P
 
     pub fn has_any_decode_in_progress(&self) -> bool {
         let state = self.shared.mutex.lock().unwrap();
-        state.decodes_in_progress_while_locked() > 0 || !state.completed.is_empty() || state.failure.is_some()
+        !state.in_progress.is_empty() || state.entry_is_completing || !state.completed.is_empty()
     }
 
     // The decodes still being completed, and those completed but not yet taken.
     pub fn uncollected_count(&self) -> usize {
         let state = self.shared.mutex.lock().unwrap();
-        state
-            .decodes_in_progress_while_locked()
-            .wrapping_add(state.completed.len())
+        let completed_count = state.completed.iter().filter(|completed| completed.is_ok()).count();
+        state.decodes_in_progress_while_locked().wrapping_add(completed_count)
     }
 
     pub fn wait_until_decodes_in_progress_are_fewer_than(&self, count: usize) {
@@ -130,12 +134,12 @@ impl<Pending: Send + 'static, Completed: Send + 'static> DecodeCompletionQueue<P
     }
 
     pub fn enqueue(&self, pending: Pending) {
-        self.enqueue_entry(Some(pending));
+        self.enqueue_entry(EntryContents::Decode(pending));
     }
 
     // Marks the end of the stream, after the decodes enqueued before it.
     pub fn enqueue_end_of_stream(&self) {
-        self.enqueue_entry(None);
+        self.enqueue_entry(EntryContents::EndOfStream);
     }
 
     // Waits for a decode still being completed only when told to, since only then would nothing else wake the caller.
@@ -143,10 +147,7 @@ impl<Pending: Send + 'static, Completed: Send + 'static> DecodeCompletionQueue<P
         let mut state = self.shared.mutex.lock().unwrap();
         loop {
             if let Some(completed) = state.completed.pop_front() {
-                return Ok(completed);
-            }
-            if let Some(failure) = state.failure.take() {
-                return Err(failure);
+                return completed;
             }
             if state.completed.reached_end_of_stream() {
                 return Err(DecoderError::with_description(
@@ -172,12 +173,26 @@ impl<Pending: Send + 'static, Completed: Send + 'static> DecodeCompletionQueue<P
         state.completed.return_to_front(completed);
     }
 
-    // Only the first failure is kept, since it is the one that says whether another decoder can take the stream over.
+    // The failure comes out after every decode enqueued so far, including those still being completed.
     pub fn record_failure(&self, error: DecoderError) {
         let mut state = self.shared.mutex.lock().unwrap();
-        if state.failure.is_none() {
-            state.failure = Some(error);
+        if state.in_progress.is_empty() && !state.entry_is_completing {
+            state.completed.push_failure(error);
+            return;
         }
+        let generation = state.generation;
+        state.in_progress.push_back(Entry {
+            contents: EntryContents::Failure(error),
+            generation,
+        });
+    }
+
+    pub fn record_failure_if_corrupted(&self, error: DecoderError) -> DecoderErrorOr<()> {
+        if error.category() != DecoderErrorCategory::Corrupted {
+            return Err(error);
+        }
+        self.record_failure(error);
+        Ok(())
     }
 
     // Forgets every decode, including the one being completed. Everything discarded is released after the queue's lock,
@@ -189,21 +204,20 @@ impl<Pending: Send + 'static, Completed: Send + 'static> DecodeCompletionQueue<P
             let mut state = self.shared.mutex.lock().unwrap();
             state.generation = state.generation.wrapping_add(1);
             while let Some(entry) = state.in_progress.pop_front() {
-                if let Some(pending) = entry.pending {
+                if let EntryContents::Decode(pending) = entry.contents {
                     discarded.push(pending);
                 }
             }
             discarded_completed = std::mem::take(&mut state.completed);
-            state.failure = None;
         }
         drop(discarded_completed);
         discarded
     }
 
-    fn enqueue_entry(&self, pending: Option<Pending>) {
+    fn enqueue_entry(&self, contents: EntryContents<Pending>) {
         let mut state = self.shared.mutex.lock().unwrap();
         let generation = state.generation;
-        state.in_progress.push_back(Entry { pending, generation });
+        state.in_progress.push_back(Entry { contents, generation });
         self.shared.condition.notify_all();
     }
 }
@@ -217,45 +231,37 @@ impl<Pending: Send + 'static, Completed: Send + 'static> Drop for DecodeCompleti
 impl<Pending, Completed> Shared<Pending, Completed> {
     fn complete_until_stopped(&self, mut completer: Completer<Pending, Completed>) {
         loop {
-            let mut entry;
-            {
-                let state = self.mutex.lock().unwrap();
-                let mut state = self
-                    .condition
-                    .wait_while(state, |state| state.in_progress.is_empty() && !state.should_stop)
-                    .unwrap();
-                if state.should_stop {
-                    return;
+            let state = self.mutex.lock().unwrap();
+            let mut state = self
+                .condition
+                .wait_while(state, |state| state.in_progress.is_empty() && !state.should_stop)
+                .unwrap();
+            if state.should_stop {
+                return;
+            }
+            let Entry { contents, generation } = state.in_progress.pop_front().unwrap();
+
+            let mut pending_to_release_after_unlocking = None;
+            let completed = match contents {
+                EntryContents::Decode(pending) => {
+                    state.entry_is_completing = true;
+                    drop(state);
+                    let pending = pending_to_release_after_unlocking.insert(pending);
+                    let completed = completer(pending);
+                    state = self.mutex.lock().unwrap();
+                    state.entry_is_completing = false;
+                    Some(completed)
                 }
-                entry = state.in_progress.pop_front().unwrap();
-                state.entry_is_completing = true;
-            }
+                EntryContents::Failure(error) => Some(Err(error)),
+                EntryContents::EndOfStream => None,
+            };
 
-            let mut completed = None;
-            if let Some(pending) = &mut entry.pending {
-                completed = Some(completer(pending));
-            }
-
-            let mut completed_after_failure = None;
-            let mut state = self.mutex.lock().unwrap();
-            state.entry_is_completing = false;
             let mut completion = DecodeCompletion::ProducedNothing;
-            if entry.generation == state.generation {
+            if generation == state.generation {
                 match completed {
                     None => state.completed.mark_end_of_stream(),
-                    Some(Err(error)) => {
-                        if state.failure.is_none() {
-                            state.failure = Some(error);
-                        }
-                    }
-                    Some(Ok(completed)) => {
-                        // Decodes after a failure would go out before it, skipping the failed one.
-                        if state.failure.is_none() {
-                            state.completed.push(completed);
-                        } else {
-                            completed_after_failure = Some(completed);
-                        }
-                    }
+                    Some(Ok(completed)) => state.completed.push(completed),
+                    Some(Err(error)) => state.completed.push_failure(error),
                 }
                 completion = DecodeCompletion::ProducedOutput;
             }
@@ -268,7 +274,6 @@ impl<Pending, Completed> Shared<Pending, Completed> {
             }
             self.condition.notify_all();
             drop(state);
-            drop(completed_after_failure);
         }
     }
 }

@@ -270,7 +270,12 @@ impl FFmpegHardwareVideoDecoder {
         {
             return Err(pixel_format_error);
         }
-        result?;
+        if let Err(error) = result {
+            if self.session.codec_context_must_be_replaced() {
+                return Err(error);
+            }
+            self.completion_queue.record_failure_if_corrupted(error)?;
+        }
 
         self.receive_decoded_frames(EndOfStreamIsFinal::Yes)
     }
@@ -303,6 +308,20 @@ impl FFmpegHardwareVideoDecoder {
                 _ => {
                     if let Some(pixel_format_error) = self.session.pixel_format_error() {
                         return Err(pixel_format_error);
+                    }
+                    if result.status() == FFmpegStatus::OtherError {
+                        let error = DecoderError::format(
+                            DecoderErrorCategory::Corrupted,
+                            format_args!(
+                                "FFmpeg codec failed to decode a frame with code {}",
+                                hexadecimal_with_sign(result.error_code())
+                            ),
+                        );
+                        if self.session.codec_context_must_be_replaced() {
+                            return Err(error);
+                        }
+                        self.completion_queue.record_failure(error);
+                        return Ok(());
                     }
                     return Err(DecoderError::format(
                         DecoderErrorCategory::Unknown,

@@ -766,7 +766,7 @@ impl WindowsMediaFoundationVideoDecoder {
             if let Some(index) = self.index_of_submitted_frame(sample_time) {
                 self.submitted_frames.remove(index);
             }
-            return Err(DecoderError::format(
+            return self.completion_queue.record_failure_if_corrupted(DecoderError::format(
                 DecoderErrorCategory::Corrupted,
                 format_args!(
                     "Media Foundation decoder rejected a frame with result {:#x}",
@@ -869,14 +869,15 @@ impl WindowsMediaFoundationVideoDecoder {
         if self.drained {
             return Ok(());
         }
-        let result = self.collect_outputs_from_transform();
-        if result.is_ok() {
+        let Err(error) = self.collect_outputs_from_transform() else {
             self.output_failure_was_reported = false;
-            return result;
-        }
-        // Nothing has gone in or come out since the last failure, so this is the same one.
-        if !std::mem::replace(&mut self.output_failure_was_reported, true) {
-            return result;
+            return Ok(());
+        };
+        // A corrupted output with nothing gone in or come out since the last one is the same failure.
+        if error.category() != DecoderErrorCategory::Corrupted
+            || !std::mem::replace(&mut self.output_failure_was_reported, true)
+        {
+            return self.completion_queue.record_failure_if_corrupted(error);
         }
         // The transform is stuck, so waiting on its drain would never end.
         if self.transform.pending_input_awaits_drain {
@@ -1391,7 +1392,10 @@ impl VideoDecoder for WindowsMediaFoundationVideoDecoder {
         let converted_access_unit;
         let mut access_unit = coded_frame.data();
         if let NALUnitFraming::LengthPrefixed(nal_unit_length_size) = self.nal_unit_framing {
-            converted_access_unit = self.annex_b_access_unit_for(coded_frame, nal_unit_length_size)?;
+            converted_access_unit = match self.annex_b_access_unit_for(coded_frame, nal_unit_length_size) {
+                Ok(converted_access_unit) => converted_access_unit,
+                Err(error) => return self.completion_queue.record_failure_if_corrupted(error),
+            };
             access_unit = &converted_access_unit;
         }
         // In software, a frame whose headers cannot all be read still goes to the transform.

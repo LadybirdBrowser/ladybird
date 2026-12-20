@@ -4,11 +4,12 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use libmedia_rust::decoder_error::{DecoderError, DecoderErrorOr};
 use std::collections::VecDeque;
 
 // The outputs a decoder may hand out now, in the order they are to come out in.
 pub struct ReadyOutputs<T> {
-    outputs: VecDeque<T>,
+    outputs: VecDeque<DecoderErrorOr<T>>,
     reached_end_of_stream: bool,
 }
 
@@ -27,26 +28,37 @@ impl<T> ReadyOutputs<T> {
     }
 
     pub fn push(&mut self, output: T) {
-        self.outputs.push_back(output);
+        self.outputs.push_back(Ok(output));
+    }
+
+    pub fn push_failure(&mut self, error: DecoderError) {
+        self.outputs.push_back(Err(error));
     }
 
     pub fn return_to_front(&mut self, output: T) {
-        self.outputs.push_front(output);
+        self.outputs.push_front(Ok(output));
     }
 
-    pub fn pop_front(&mut self) -> Option<T> {
+    pub fn pop_front(&mut self) -> Option<DecoderErrorOr<T>> {
         self.outputs.pop_front()
     }
 
-    pub fn front(&self) -> Option<&T> {
+    pub fn take_failure_at_front(&mut self) -> Option<DecoderError> {
+        if !matches!(self.outputs.front(), Some(Err(_))) {
+            return None;
+        }
+        self.outputs.pop_front()?.err()
+    }
+
+    pub fn front(&self) -> Option<&DecoderErrorOr<T>> {
         self.outputs.front()
     }
 
-    pub fn get(&self, index: usize) -> Option<&T> {
+    pub fn get(&self, index: usize) -> Option<&DecoderErrorOr<T>> {
         self.outputs.get(index)
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = &T> {
+    pub fn iter(&self) -> impl Iterator<Item = &DecoderErrorOr<T>> {
         self.outputs.iter()
     }
 

@@ -23,6 +23,9 @@ pub type VTDecodeInfoFlags = u32;
 pub type DispatchQueue = *mut c_void;
 
 pub const NO_ERR: OSStatus = 0;
+// kVTInvalidSessionErr and kVTVideoDecoderMalfunctionErr of VTErrors.h.
+pub const VT_INVALID_SESSION_ERR: OSStatus = -12903;
+pub const VT_VIDEO_DECODER_MALFUNCTION_ERR: OSStatus = -12911;
 
 const fn four_character_code(code: &[u8; 4]) -> u32 {
     u32::from_be_bytes(*code)
