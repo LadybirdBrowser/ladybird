@@ -25,6 +25,32 @@ test("minor collections trace stores to old objects, arrays and captured binding
     }
 });
 
+test("a polymorphic store to an old object through a setter or a data property", () => {
+    class Box {
+        set value(value) {
+            this.stored = value;
+        }
+    }
+
+    const box = new Box();
+    box.stored = null;
+    const plain = { value: null };
+    function store(object, i) {
+        object.value = { i };
+    }
+
+    jit.prepare(store);
+    for (let i = 0; i < 20; ++i) store(i % 2 ? box : plain, i);
+    gc();
+    expect(jit.compile(store)).toBe(jit.enabled);
+    store(box, 42);
+    gcYoung();
+    expect(box.stored.i).toBe(42);
+    store(plain, 43);
+    gcYoung();
+    expect(plain.value.i).toBe(43);
+});
+
 test("old owners acquire new property and element storage", () => {
     const object = {};
     const array = [];
@@ -90,6 +116,24 @@ test("every range of a large array is traced, including its partial last range",
     expect(array[2048].i).toBe(12);
     expect(array[last].i).toBe(123);
     expect(array.extra.i).toBe(42);
+});
+
+test("old WeakMaps keep a chain of young keys and values alive across minor collections", () => {
+    const first = new WeakMap();
+    const second = new WeakMap();
+    const key = {};
+    gc();
+    function replace(i) {
+        const intermediate = { index: i };
+        second.set(intermediate, { value: i + 1 });
+        first.set(key, intermediate);
+    }
+    for (let i = 0; i < 8; ++i) {
+        replace(i);
+        gcYoung();
+        expect(first.get(key).index).toBe(i);
+        expect(second.get(first.get(key)).value).toBe(i + 1);
+    }
 });
 
 test("minor collections trace updates to large indexed dictionaries", () => {
