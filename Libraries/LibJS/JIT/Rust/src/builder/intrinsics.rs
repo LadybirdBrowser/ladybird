@@ -232,11 +232,37 @@ impl<'a> GraphBuilder<'a, '_> {
         Ok(None)
     }
 
-    /// Builds `Math.<op>(argument)`, a `Call` of the builtin, for
-    /// numbers, if `callee` is the builtin of any realm. The instruction's
-    /// slow path, which calls the callee, handles everything else, or the code
-    /// exits there where that did not happen before. A site that only saw
-    /// the builtin checks that `callee` is the function it saw instead.
+    /// Starts building a `Call` of the `Math` function `builtin` for
+    /// numbers, which continues where `callee` is the builtin of any realm.
+    /// The instruction's slow path, which calls the callee, handles
+    /// everything else, or the code exits there where that did not happen
+    /// before. A site that only saw the builtin checks that `callee` is the
+    /// function it saw instead. Returns the callee's value and the slow
+    /// paths.
+    fn start_math_call(
+        &mut self,
+        builtin: Builtin,
+        callee: Operand,
+        call_feedback: u16,
+    ) -> Result<(NodeId, SlowPaths<'a>), CompileFailure> {
+        let target = self
+            .call_feedback(call_feedback)
+            .and_then(|feedback| feedback.monomorphic_builtin(builtin))
+            .filter(|_| self.may_speculate(ExitKind::BadCallTarget));
+        if let Some(target) = target {
+            self.check_callee(callee, target)?;
+        }
+        let callee = self.read(callee)?;
+        let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
+        self.exit_instead_of_slow_path(&mut slow_paths);
+        if target.is_none() {
+            self.branch_to_slow_path(&mut slow_paths, BranchCondition::Builtin(builtin), &[callee], true);
+        }
+        Ok((callee, slow_paths))
+    }
+
+    /// Builds `Math.<op>(argument)`, a `Call` of the builtin, for numbers
+    /// (see `start_math_call()`).
     pub(super) fn build_math_function(
         &mut self,
         builtin: Builtin,
@@ -246,20 +272,8 @@ impl<'a> GraphBuilder<'a, '_> {
         argument: Operand,
         call_feedback: u16,
     ) -> Result<Flow, CompileFailure> {
-        let target = self
-            .call_feedback(call_feedback)
-            .and_then(|feedback| feedback.monomorphic_builtin(builtin))
-            .filter(|_| self.may_speculate(ExitKind::BadCallTarget));
-        if let Some(target) = target {
-            self.check_callee(callee, target)?;
-        }
-        let callee = self.read(callee)?;
+        let (_, mut slow_paths) = self.start_math_call(builtin, callee, call_feedback)?;
         let argument = self.read(argument)?;
-        let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
-        self.exit_instead_of_slow_path(&mut slow_paths);
-        if target.is_none() {
-            self.branch_to_slow_path(&mut slow_paths, BranchCondition::Builtin(builtin), &[callee], true);
-        }
         let result = if let Some(integer) = self.int32_value_of(argument) {
             self.build_int32_math_function(&mut slow_paths, op, integer)
         } else if let Some(double) = self.float64_value_of(argument) {
@@ -292,11 +306,11 @@ impl<'a> GraphBuilder<'a, '_> {
     }
 
     /// Builds `Math.<function>(arguments...)`, a `Call` of the builtin, for
-    /// numbers, like `build_math_function()`: the code
-    /// calls the runtime's function of doubles for it, which only computes,
-    /// so nothing after the call forgets what it knew. `Math.random()` takes
-    /// no number: the code draws one from the generator of the callee's
-    /// realm, which changes nothing but the state of that generator.
+    /// numbers (see `start_math_call()`): the code calls the runtime's
+    /// function of doubles for it, which only computes, so nothing after
+    /// the call forgets what it knew. `Math.random()` takes no number: the
+    /// code draws one from the generator of the callee's realm, which
+    /// changes nothing but the state of that generator.
     pub(super) fn build_math_call(
         &mut self,
         builtin: Builtin,
@@ -306,25 +320,10 @@ impl<'a> GraphBuilder<'a, '_> {
         arguments: &[Operand],
         call_feedback: u16,
     ) -> Result<Flow, CompileFailure> {
-        let target = self
-            .call_feedback(call_feedback)
-            .and_then(|feedback| feedback.monomorphic_builtin(builtin))
-            .filter(|_| self.may_speculate(ExitKind::BadCallTarget));
-        if let Some(target) = target {
-            self.check_callee(callee, target)?;
-        }
-        let callee = self.read(callee)?;
-        let mut values = self.node_list();
-        for argument in arguments {
-            values.push(self.read(*argument)?);
-        }
-        let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
-        self.exit_instead_of_slow_path(&mut slow_paths);
-        if target.is_none() {
-            self.branch_to_slow_path(&mut slow_paths, BranchCondition::Builtin(builtin), &[callee], true);
-        }
+        let (callee, mut slow_paths) = self.start_math_call(builtin, callee, call_feedback)?;
         let mut numbers = self.node_list();
-        for &value in &values {
+        for argument in arguments {
+            let value = self.read(*argument)?;
             numbers.push(self.float64_of_number(&mut slow_paths, value));
         }
         if function == Float64Function::Random {
@@ -333,7 +332,6 @@ impl<'a> GraphBuilder<'a, '_> {
         }
         let result = self.emit(Op::CallFloat64Function { function }, &numbers, Some(Repr::Float64));
         self.release_node_list(numbers);
-        self.release_node_list(values);
         let result = self.emit(Op::BoxFloat64, &[result], Some(Repr::Tagged));
         let result = self
             .join_slow_paths(slow_paths, Some(result))
