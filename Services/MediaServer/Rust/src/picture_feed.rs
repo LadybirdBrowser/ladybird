@@ -98,6 +98,7 @@ impl picture_feed_client::Handler for FeedHandler {
                 },
                 SRGB_AS_BT601_LIMITED_RANGE,
             ),
+            2 if message.pitch == 0 => (PicturePacking::Adjacent, SRGB_AS_BT601_LIMITED_RANGE),
             _ => return Err(Misbehavior("Invalid picture format")),
         };
         let metadata = VideoFrameMetadata {

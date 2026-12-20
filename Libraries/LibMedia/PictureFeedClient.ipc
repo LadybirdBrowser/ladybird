@@ -4,6 +4,7 @@
 endpoint PictureFeedClient {
     // A new start replaces all the buffers. Format 0 is adjacent I420 planes with pitch 0.
     // Format 1 is premultiplied sRGB in BGRA order, with pitch in bytes.
+    // Format 2 is adjacent I420 planes with pitch 0, of sRGB by the BT.601 matrix in limited range.
     stream_started(u32 width, u32 height, u8 format, u32 pitch, Vector<Core::AnonymousBuffer> buffers) =|
 
     // A frame id names one loan, even across a change of buffers.
