@@ -10,7 +10,7 @@
 //! The state that the embed, frame, iframe and object elements share as navigable containers,
 //! https://html.spec.whatwg.org/multipage/document-sequences.html#navigable-container
 //!
-//! C++ keeps the navigables, and creates, swaps and destroys the content navigable of a container.
+//! C++ keeps the navigables, and swaps and destroys the content navigable of a container.
 
 use core::cell::{Cell, OnceCell, RefCell};
 use core::ffi::c_void;
@@ -23,7 +23,7 @@ use libwebcommon_rust::high_resolution_time::clocks::coarsened_shared_current_ti
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use super::event_loop::task::{TaskSource, queue_an_element_task};
-use super::navigable::is_in_a_destroyed_subtree;
+use super::navigable::{is_in_a_destroyed_subtree, set_container};
 use super::presentational_hints::{attribute, attribute_in_no_namespace};
 use super::script::web_dom_document_schedule_html_parser_end_check;
 use super::{embed, iframe, object};
@@ -56,12 +56,28 @@ unsafe extern "C" {
     fn web_html_navigable_container_document_is_svg(document: RawNodeRef) -> bool;
     /// Reports the state of `container`, which has a content navigable, to the UI process.
     fn web_html_navigable_container_report_state(container: RawNodeRef);
-    fn web_html_navigable_container_has_a_node_navigable(container: RawNodeRef) -> bool;
+    /// The node navigable of `document`, an HTML::Navigable, or null.
+    fn web_html_node_navigable(document: RawNodeRef) -> *mut c_void;
     /// Performs the URL and history update steps given the active document of the content navigable of `container` and
     /// `url`, a URL::FFI::RustUrl, for the creation of the navigable.
     fn web_html_navigable_container_perform_url_and_history_update_steps(container: RawNodeRef, url: *const c_void);
     fn web_html_navigable_container_navigate(container: RawNodeRef, navigation: &IFrameOrFrameNavigation);
-    fn web_html_navigable_container_create_new_child_navigable(container: RawNodeRef);
+    /// Creates a new browsing context and document given the node document of `embedder`, `embedder` and the group of its
+    /// top-level browsing context, and returns the document, which keeps the browsing context.
+    fn web_html_create_a_new_browsing_context_and_document(embedder: RawNodeRef) -> RawNodeRef;
+    /// Returns a new HTML::LocalNavigable, initialized given a new document state and `parent`. `target_name` is the raw
+    /// word of the navigable target name, or 0 for null.
+    fn web_html_create_and_initialize_a_child_navigable(
+        document: RawNodeRef,
+        target_name: usize,
+        parent: NonNull<c_void>,
+    ) -> NonNull<c_void>;
+    fn web_html_document_is_loading_for_a_history_traversal(document: RawNodeRef) -> bool;
+    /// Updates what `container` paints, for a change of its content navigable.
+    fn web_html_navigable_container_content_navigable_changed(container: RawNodeRef);
+    /// Has the UI process append the session history traversal steps for the creation of `navigable`, the content
+    /// navigable of `container`.
+    fn web_html_append_the_steps_for_creating_a_child_navigable(container: RawNodeRef, navigable: NonNull<c_void>);
     fn web_html_navigable_container_destroy_the_child_navigable(container: RawNodeRef);
     /// Navigates the content navigable of `container` to `url`, a URL::FFI::RustUrl, using its node document, with
     /// historyHandling set to "replace".
@@ -211,10 +227,72 @@ pub(super) fn content_navigable(container: NodeRef) -> Option<NonNull<c_void>> {
     state(container)?.content_navigable.get()
 }
 
+/// https://html.spec.whatwg.org/multipage/document-sequences.html#node-navigable
+fn node_navigable(node: NodeRef) -> Option<NonNull<c_void>> {
+    // SAFETY: The document is live.
+    NonNull::new(unsafe { web_html_node_navigable(node.document()) })
+}
+
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#create-a-new-child-navigable
-pub(super) fn create_new_child_navigable(_: &mut MainThread<'_>, container: NodeRef) {
-    // SAFETY: The container is live.
-    unsafe { web_html_navigable_container_create_new_child_navigable(container) };
+pub(super) fn create_new_child_navigable(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    // 1. Let parentNavigable be element's node navigable.
+    let parent_navigable = node_navigable(element).expect("the element has a node navigable");
+
+    // 2. Let group be element's node document's browsing context's top-level browsing context's group.
+    // NB: The UI process places documents in agents from its canonical browsing context group, so group is not resolved
+    //     here.
+
+    // 3. Let browsingContext and document be the result of creating a new browsing context and document given element's
+    //    node document, element, and group.
+    // SAFETY: The element is live.
+    let document = unsafe { web_html_create_a_new_browsing_context_and_document(element) };
+
+    // 4. Let targetName be null.
+    let mut target_name = None;
+
+    // 5. If element has a name content attribute, then set targetName to the value of that attribute.
+    if let Some(name) = attribute_in_no_namespace(as_element(main_thread, element), ak::fly_string_raw!("name")) {
+        target_name = Some(name.to_utf16_string());
+    }
+
+    // 6. Let documentState be a new document state, with
+    //    document: document
+    //    initiator origin: document's origin
+    //    origin: document's origin
+    //    navigable target name: targetName
+    //    about base URL: document's about base URL
+    // 7. Let navigable be a new navigable.
+    // 8. Initialize the navigable navigable given documentState and parentNavigable.
+    // SAFETY: The document, the navigable and the string live for the call.
+    let navigable = unsafe {
+        web_html_create_and_initialize_a_child_navigable(
+            document,
+            target_name.as_ref().map_or(0, ak::Utf16String::raw_identity),
+            parent_navigable,
+        )
+    };
+
+    // 9. Set element's content navigable to navigable.
+    let state = ensure_state(main_thread, element);
+    state.content_navigable.set(navigable);
+    forget_reports(element);
+    set_container(navigable, element);
+    // SAFETY: The element is live.
+    unsafe { web_html_navigable_container_content_navigable_changed(element) };
+
+    // AD-HOC: In a document created for a history traversal, completing this navigable's creation can restore its
+    //         session history, and the document's load event waits until then.
+    state
+        .content_navigable_may_be_restored
+        // SAFETY: The document is live.
+        .set(unsafe { web_html_document_is_loading_for_a_history_traversal(element.document()) });
+
+    // 10. Let historyEntry be navigable's active session history entry.
+    // 11. Let traversable be parentNavigable's traversable navigable.
+    // 12. Append the following session history traversal steps to traversable:
+    // NB: The UI process appends them once it has the navigable.
+    // SAFETY: The element is live, and keeps its content navigable alive.
+    unsafe { web_html_append_the_steps_for_creating_a_child_navigable(element, navigable) };
 }
 
 /// Can run script.
@@ -230,10 +308,7 @@ pub(super) fn shared_attribute_processing_steps(
     container: NodeRef,
     initial_insertion: InitialInsertion,
 ) -> Option<Url> {
-    // SAFETY: The container is live.
-    if !unsafe { web_html_navigable_container_has_a_node_navigable(container) } {
-        return None;
-    }
+    node_navigable(container)?;
 
     // AD-HOC: If the element was added and immediately removed, the content navigable will be null. Don't process the
     //         src attribute any further.
@@ -618,14 +693,7 @@ pub unsafe extern "C" fn rust_html_navigable_container_set_content_navigable(
 }
 
 /// Forgets what `container` reported to the UI process about its content navigable, so that it reports it again.
-///
-/// # Safety
-///
-/// As for [`rust_html_navigable_container_content_navigable`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_navigable_container_forget_reports(container: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, container) = unsafe { main_thread_and_node(container) };
+fn forget_reports(container: NodeRef) {
     if let Some(state) = state(container) {
         state.reported_viewport.set(None);
         state.reported_stats_displayed.set(None);
@@ -636,15 +704,10 @@ pub unsafe extern "C" fn rust_html_navigable_container_forget_reports(container:
 ///
 /// As for [`rust_html_navigable_container_content_navigable`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_navigable_container_set_content_navigable_may_be_restored(
-    container: &NodeCell,
-    value: bool,
-) {
+pub unsafe extern "C" fn rust_html_navigable_container_forget_reports(container: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, container) = unsafe { main_thread_and_node(container) };
-    ensure_state(&mut main_thread, container)
-        .content_navigable_may_be_restored
-        .set(value);
+    let (_, container) = unsafe { main_thread_and_node(container) };
+    forget_reports(container);
 }
 
 /// Whether the content navigable of `container` could still be restored until this call.
