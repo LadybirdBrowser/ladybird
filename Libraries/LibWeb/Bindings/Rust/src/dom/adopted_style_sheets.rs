@@ -144,9 +144,10 @@ impl ObservableArrayType for AdoptedStyleSheets {
     fn set_an_indexed_value(
         _vm: &Vm,
         array: Gc<HostArray>,
-        style_sheet: Self::Element,
+        style_sheet: &Self::Element,
         index: u32,
     ) -> ThrowCompletionOr<()> {
+        let style_sheet = *style_sheet;
         // Adopted sheets are not in any StyleSheetList, so nothing else announces them to the engine. Observable array
         // operations can write displaced entries before the insertion point, so preserve their final order by
         // attaching before the entry currently following this index.
@@ -185,13 +186,14 @@ impl ObservableArrayType for AdoptedStyleSheets {
         Ok(())
     }
 
-    fn backing_list_changed(array: Gc<HostArray>) {
+    fn backing_list_changed(array: Gc<HostArray>, appended: Option<Self::Element>) {
         let vm = Vm::of_this_thread();
         let main_array = adopted_style_sheets_of(document_or_shadow_root(array));
         update_other_arrays(vm, array, main_array);
         // SAFETY: The array keeps its document or shadow root alive, and the change runs on the main thread.
         let (node, cx) = unsafe { (document_or_shadow_root_cell(array), OnMainThreadByContract::new()) };
-        scope_sheets::adopted_sheets_changed(cx, node, |callback| {
+        let appended = appended.as_ref().map(|sheet| sheet.native());
+        scope_sheets::adopted_sheets_changed(cx, node, appended, |callback| {
             for (_, sheet) in sheets_from(main_array, 0) {
                 callback(sheet.native());
             }

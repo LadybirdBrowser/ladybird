@@ -1,0 +1,13 @@
+first
+rgb(255, 0, 0)
+first, second
+rgb(0, 128, 0)
+first, second, first
+rgb(255, 0, 0)
+first, second
+rgb(0, 128, 0)
+stop
+first, second
+rgb(0, 128, 0)
+first
+rgb(255, 0, 0)

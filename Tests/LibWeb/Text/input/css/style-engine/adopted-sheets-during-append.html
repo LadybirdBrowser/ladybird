@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<div id="host"></div>
+<script>
+    test(() => {
+        const host = document.getElementById("host");
+        const shadow = host.attachShadow({ mode: "open" });
+        const target = shadow.appendChild(document.createElement("span"));
+        const first = new CSSStyleSheet();
+        first.replaceSync("span { color: red }");
+        const second = new CSSStyleSheet();
+        second.replaceSync("span { color: green }");
+        const sheets = shadow.adoptedStyleSheets;
+
+        function check() {
+            println(sheets.map(sheet => sheet === first ? "first" : "second").join(", "));
+            println(getComputedStyle(target).color);
+        }
+
+        function* replacements() {
+            yield first;
+            check();
+            sheets.push(second);
+            check();
+            yield first;
+            check();
+            sheets.length = 1;
+            yield second;
+            check();
+            throw new Error("stop");
+        }
+
+        try {
+            shadow.adoptedStyleSheets = replacements();
+        } catch (error) {
+            println(error.message);
+        }
+
+        const style = shadow.appendChild(document.createElement("style"));
+        style.textContent = "span { color: blue }";
+        check();
+        sheets.pop();
+        check();
+    });
+</script>

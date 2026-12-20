@@ -29,13 +29,14 @@ pub(crate) trait ObservableArrayType {
     fn convert_to_idl_value(vm: &Vm, array: Gc<HostArray>, value: Value) -> ThrowCompletionOr<Self::Element>;
 
     /// The set an indexed value algorithm, given the value and the index.
-    fn set_an_indexed_value(vm: &Vm, array: Gc<HostArray>, value: Self::Element, index: u32) -> ThrowCompletionOr<()>;
+    fn set_an_indexed_value(vm: &Vm, array: Gc<HostArray>, value: &Self::Element, index: u32) -> ThrowCompletionOr<()>;
 
     /// The delete an indexed value algorithm, given the value and the index.
     fn delete_an_indexed_value(vm: &Vm, array: Gc<HostArray>, value: Value, index: u32) -> ThrowCompletionOr<()>;
 
     /// Runs after the backing list changed, once the algorithms for the change have run.
-    fn backing_list_changed(array: Gc<HostArray>);
+    /// For an append, pass along the converted element while it is still in hand.
+    fn backing_list_changed(array: Gc<HostArray>, appended: Option<Self::Element>);
 }
 
 /// The hooks of the host class of the observable arrays of the type.
@@ -58,12 +59,12 @@ pub(crate) fn element_value(array: Gc<HostArray>, index: u32) -> Option<Value> {
 /// Unlike CreateDataProperty, this also appends to an array that script has made non-extensible or frozen.
 pub(crate) fn append<T: ObservableArrayType>(vm: &Vm, array: Gc<HostArray>, value: Value) -> ThrowCompletionOr<()> {
     let idl_value = T::convert_to_idl_value(vm, array, value)?;
-    T::set_an_indexed_value(vm, array, idl_value, array.indexed_array_like_size())?;
+    T::set_an_indexed_value(vm, array, &idl_value, array.indexed_array_like_size())?;
     array.indexed_append(
         value,
         PropertyAttributes::new(Attribute::WRITABLE | Attribute::ENUMERABLE | Attribute::CONFIGURABLE),
     );
-    T::backing_list_changed(array);
+    T::backing_list_changed(array, Some(idl_value));
     Ok(())
 }
 
@@ -77,7 +78,7 @@ pub(crate) fn clear<T: ObservableArrayType>(vm: &Vm, array: Gc<HostArray>) {
             T::delete_an_indexed_value(vm, array, deleted_value, 0).must();
         }
         array.indexed_take_first();
-        T::backing_list_changed(array);
+        T::backing_list_changed(array, None);
     }
 }
 
@@ -325,7 +326,7 @@ fn delete_property_steps<T: ObservableArrayType>(
         if !remove_last_item(vm, array, index)? {
             return Ok(false);
         }
-        T::backing_list_changed(array);
+        T::backing_list_changed(array, None);
         return Ok(true);
     }
 
@@ -377,7 +378,7 @@ fn set_the_length<T: ObservableArrayType>(vm: &Vm, array: Gc<HostArray>, new_len
             return Ok(false);
         }
 
-        T::backing_list_changed(array);
+        T::backing_list_changed(array, None);
 
         // 3. Set indexToDelete to indexToDelete − 1.
     }
@@ -423,7 +424,7 @@ fn set_the_indexed_value<T: ObservableArrayType>(
     }
 
     // 6. Perform the algorithm steps given by handler.[[SetAlgorithm]], given idlValue and index.
-    T::set_an_indexed_value(vm, array, idl_value, index)?;
+    T::set_an_indexed_value(vm, array, &idl_value, index)?;
 
     // 7. If index = oldLen, then append idlValue to handler.[[BackingList]].
     // 8. Otherwise, set handler.[[BackingList]][index] to idlValue.
@@ -442,6 +443,6 @@ fn set_the_indexed_value<T: ObservableArrayType>(
     if !array.array_define_own_property(vm, &property_key, &mut descriptor, None)? {
         return Ok(false);
     }
-    T::backing_list_changed(array);
+    T::backing_list_changed(array, (index == old_length).then_some(idl_value));
     Ok(true)
 }
