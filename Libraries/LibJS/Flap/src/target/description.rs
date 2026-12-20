@@ -43,9 +43,9 @@
 //! These are the registers an `is_call=true` instruction kills (in addition
 //! to any explicitly listed clobbers). Pinned registers survive calls
 //! because they live in callee-saved slots. AArch64 pins its values base,
-//! x21 (ip cache), and x22-x23 (tag constants), plus x24 for the heap region
-//! base; x86-64 pins values and the heap region base, and derives exec_ctx
-//! from values.
+//! x21 (ip cache), x22 (int32 tag), x23 (primitive storage cage mask) and
+//! x24 (heap region base). x86-64 pins values and the heap region base, and
+//! derives exec_ctx from values.
 //!
 //! - x86_64: rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0-xmm5
 //! - aarch64: x0-x17, d0-d7
@@ -901,7 +901,7 @@ fn lookup_operation(operation: Operation) -> &'static InstructionDescription {
             }
         }
         Operation::LoadVm => &const { plain(&[GprOut]) },
-        Operation::AndCageOffsetMask => &const { plain(&[GprInOut]).scratches(&[], &[X9]) },
+        Operation::AndCageOffsetMask => &const { plain(&[GprInOut]) },
         Operation::LoadProgramCounter => &const { plain(&[GprOut]) },
         Operation::StoreOperand => {
             &const {

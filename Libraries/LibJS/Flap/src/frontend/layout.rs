@@ -55,7 +55,6 @@ macro_rules! define_known_layout_constants {
 define_known_layout_constants! {
     Int32TagShifted => "INT32_TAG_SHIFTED";
     Int32Tag => "INT32_TAG";
-    BooleanTag => "BOOLEAN_TAG";
     NanBaseTag => "NAN_BASE_TAG";
     UndefinedTag => "UNDEFINED_TAG";
     EmptyValue => "EMPTY_VALUE";

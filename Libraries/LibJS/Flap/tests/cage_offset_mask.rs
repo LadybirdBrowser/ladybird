@@ -87,24 +87,19 @@ fn masks_with_one_instruction_on_x86_64() {
 }
 
 #[test]
-fn masks_through_a_scratch_register_on_aarch64() {
-    for (object_format, page, page_offset) in [
-        (
-            ObjectFormat::Elf,
-            "adrp x9, asm_cage_offset_mask\n",
-            "ldr x9, [x9, :lo12:asm_cage_offset_mask]",
-        ),
-        (
-            ObjectFormat::MachO,
-            "adrp x9, asm_cage_offset_mask@PAGE\n",
-            "ldr x9, [x9, asm_cage_offset_mask@PAGEOFF]",
-        ),
-    ] {
+fn pins_the_cage_offset_mask_on_aarch64() {
+    for object_format in [ObjectFormat::Elf, ObjectFormat::MachO, ObjectFormat::Coff] {
         let assembly = compile(Architecture::Aarch64, object_format, false);
         let handler = check_handler(&assembly);
-        for instruction in [page, page_offset, ", x9\n"] {
-            assert_eq!(handler.matches(instruction).count(), 1, "{instruction}\n{handler}");
-        }
+        assert!(assembly.contains("    adrp x23, asm_cage_offset_mask"));
+        assert_eq!(assembly.matches("    ldr x23, [x23]").count(), 1);
+        assert!(!handler.contains("asm_cage_offset_mask"), "{handler}");
+        assert!(
+            handler
+                .lines()
+                .any(|line| line.starts_with("    and ") && line.ends_with(", x23")),
+            "{handler}"
+        );
     }
 }
 
