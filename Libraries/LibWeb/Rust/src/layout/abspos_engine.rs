@@ -912,22 +912,11 @@ impl AbsposEngine<'_> {
         entry_containing_block_geometry: &ContainingBlockGeometry,
         entry_coordinate_space_box: Node,
     ) -> (Option<formatting_context::ResolvedAnchorInsets>, AnchorResolutionState) {
-        let style = self.style(node);
-        if ![
-            style.inset_top(),
-            style.inset_right(),
-            style.inset_bottom(),
-            style.inset_left(),
-        ]
-        .into_iter()
-        .any(style_values::InsetValue::contains_anchor_function)
-        {
+        let facts = self.facts(node);
+        if containing_block.is_invalid() || !facts.insets_use_anchor_functions() {
             return (None, AnchorResolutionState::NO_SCROLL_SHIFT);
         }
-
-        if containing_block.is_invalid() {
-            return (None, AnchorResolutionState::NO_SCROLL_SHIFT);
-        }
+        let style = facts.style();
         let containing_block_geometry = *entry_containing_block_geometry;
         let default_anchor_box = self.default_anchor(node).unwrap_or(NodeSlotId::INVALID);
         let mut resolution_state = AnchorResolutionState {
@@ -2860,15 +2849,11 @@ impl<'pass> AbsposEngine<'pass> {
         let (available_space, constraints) = out_of_flow_root_space(inputs);
         let containing_block_inline_size = available_space.inline_size.to_px_or_zero();
         let resolved = inputs.resolved_anchor_insets.as_ref();
+        let facts = self.facts(node);
         debug_assert!(
-            resolved.is_some()
-                || !(self.style_of(sized).inset_top().contains_anchor_function()
-                    || self.style_of(sized).inset_right().contains_anchor_function()
-                    || self.style_of(sized).inset_bottom().contains_anchor_function()
-                    || self.style_of(sized).inset_left().contains_anchor_function()),
+            resolved.is_some() || !facts.insets_use_anchor_functions(),
             "an out-of-flow root with anchor() insets must arrive with their resolutions"
         );
-        let facts = self.facts(node);
         let style = facts
             .style()
             .with_anchor_resolved_values(sized.anchor_resolved_values)
@@ -4052,21 +4037,12 @@ impl<'pass> AbsposEngine<'pass> {
         percentage_basis: geometry::LogicalSize,
         percentage_block_insets_have_definite_basis: bool,
     ) -> InFlowBoxInsets {
-        // Most boxes are neither relatively positioned nor carry anchor()
-        // insets, and both facts come straight from the node's style payload.
-        let initial_style = self.style(node);
-        let has_anchor_insets = initial_style.inset_top().contains_anchor_function()
-            || initial_style.inset_right().contains_anchor_function()
-            || initial_style.inset_bottom().contains_anchor_function()
-            || initial_style.inset_left().contains_anchor_function();
-        if !has_anchor_insets && initial_style.position() != positioning::RELATIVE {
-            return InFlowBoxInsets::default();
-        }
+        let facts = self.facts(node);
         let mut insets = InFlowBoxInsets::default();
         // Anchor resolution also refreshes the box's default scroll shift, so
         // an anchor-bearing box resolves its insets even when it turns out not
         // to be relatively positioned.
-        let resolved = if has_anchor_insets {
+        let resolved = if facts.insets_use_anchor_functions() {
             let in_flow_containing_block = self.pass.in_flow_containing_block(node);
             let containing_block_geometry =
                 ContainingBlockGeometry::from_box_metrics(containing_block, FfiCssPixelPoint::default());
@@ -4082,10 +4058,11 @@ impl<'pass> AbsposEngine<'pass> {
         } else {
             None
         };
-        let style = initial_style.with_resolved_insets(resolved.as_ref());
+        let style = facts.style();
         if style.position() != positioning::RELATIVE {
             return insets;
         }
+        let style = style.with_resolved_insets(resolved.as_ref());
         formatting_context::propagate_percentage_block_size_dependency_to_containing_block(
             self.state, &self.pass, node, false,
         );
