@@ -2286,6 +2286,7 @@ GeometryReadConcern Document::pending_work_concerns(Layout::BegunRead const& rea
             break;
         case KnownLayoutStaleness::LayoutOutOfDate:
         case KnownLayoutStaleness::LayoutTreeNeedsBuild:
+        case KnownLayoutStaleness::TopLayerChangePending:
         case KnownLayoutStaleness::NoneKnown:
             // NB: With none known, the host learned of the work by reading the render state.
             concerns |= GeometryReadConcern::LayoutWork;
@@ -2759,7 +2760,7 @@ KnownLayoutStaleness Document::known_layout_staleness() const
     // NB: Joining or leaving the top layer rebuilds the element's box. The layout tree gets its marks after
     //     style update, but we already know that the layout will change.
     if (!m_elements_with_pending_top_layer_membership_change.is_empty())
-        return KnownLayoutStaleness::LayoutTreeNeedsBuild;
+        return KnownLayoutStaleness::TopLayerChangePending;
     switch (Layout::RustFFI::render_state_known_layout_staleness(m_layout_node_arena->host())) {
     case Layout::RustFFI::FfiKnownLayoutStaleness::NoneKnown:
         return KnownLayoutStaleness::NoneKnown;

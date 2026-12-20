@@ -1594,6 +1594,9 @@ bool EventHandler::update_hover_where_the_pointer_rests(HTML::HoverUpdatePoint h
         if (hover_update_point == HTML::HoverUpdatePoint::BetweenTasks)
             return true;
         break;
+    // NB: The rendering update gets to the top layer change after the hover, and fires the events that come with it,
+    //     such as fullscreenchange. The hover waits for the boxes that are displayed once their handlers ran.
+    case DOM::KnownLayoutStaleness::TopLayerChangePending:
     case DOM::KnownLayoutStaleness::FlownStyleUpdate:
     case DOM::KnownLayoutStaleness::FrameInFlight:
     case DOM::KnownLayoutStaleness::NoLayoutNodeArena:

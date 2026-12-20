@@ -2035,6 +2035,7 @@ Layout::Node const* Node::layout_node(Layout::BegunRead const& read) const
         VERIFY(staleness != KnownLayoutStaleness::FrameInFlight);
         VERIFY(staleness != KnownLayoutStaleness::LayoutOutOfDate);
         VERIFY(staleness != KnownLayoutStaleness::LayoutTreeNeedsBuild);
+        VERIFY(staleness != KnownLayoutStaleness::TopLayerChangePending);
     }
     return layout_node;
 }
