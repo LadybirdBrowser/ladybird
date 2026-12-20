@@ -371,6 +371,10 @@ fn split_superframe(coded_frame: &[u8]) -> Vec<&[u8]> {
     frames
 }
 
+pub fn frame_count(coded_frame: &[u8]) -> usize {
+    split_superframe(coded_frame).len()
+}
+
 fn parse_color_config(reader: &mut BitReader<'_>, profile: u8, bit_depth: &mut u8) -> Option<ColorParameters> {
     *bit_depth = 8;
     let profile_has_high_bit_depth = profile >= 2;

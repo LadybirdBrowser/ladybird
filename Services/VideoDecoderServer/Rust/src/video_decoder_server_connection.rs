@@ -104,7 +104,7 @@ impl DecoderSession {
             wait_state: wait_state.clone(),
             decoder: None,
             reported_decoder_name: String::new(),
-            failure: None,
+            session_failure: None,
             any_decode_was_reported_in_progress: false,
             generation: message.generation,
             output_target: None,
@@ -155,6 +155,12 @@ impl DecoderSession {
     }
 }
 
+#[derive(PartialEq)]
+enum TakenOutputs {
+    Exhausted,
+    Abandoned,
+}
+
 struct DecoderSessionThread {
     connection: ThreadSafeWeakRef<VideoDecoderServerConnection>,
     connection_event_loop: EventLoopHandle,
@@ -166,7 +172,7 @@ struct DecoderSessionThread {
     // Only the decoder thread uses these.
     decoder: Option<Box<dyn VideoDecoder>>,
     reported_decoder_name: String,
-    failure: Option<DecoderError>,
+    session_failure: Option<DecoderError>,
     any_decode_was_reported_in_progress: bool,
     generation: u32,
     // The latest submission's, which output the decoder finishes later is taken with as well.
@@ -197,7 +203,7 @@ impl DecoderSessionThread {
                 }
             }
             // Output the decoder finished on its own goes out before the next command, which it does not depend on.
-            if decode_completed && self.failure.is_none() {
+            if decode_completed && self.session_failure.is_none() {
                 self.take_outputs();
             }
             match command {
@@ -222,7 +228,7 @@ impl DecoderSessionThread {
         ) {
             Ok(decoder) => decoder,
             Err(error) => {
-                self.failure = Some(error.clone());
+                self.session_failure = Some(error.clone());
                 reply.send(CreateDecoderResponse {
                     result: crate::ipc_types::Media_DecoderCreationResult::Failed(error),
                 });
@@ -259,16 +265,20 @@ impl DecoderSessionThread {
     }
 
     fn fail(&mut self, error: DecoderError) {
-        self.failure = Some(error);
-        self.report_failure();
+        self.session_failure = Some(error);
+        self.report_session_failure();
     }
 
-    fn report_failure(&self) {
-        assert!(self.failure.is_some());
+    fn report_session_failure(&self) {
+        assert!(self.session_failure.is_some());
+        self.report_error(self.session_failure.clone().unwrap());
+    }
+
+    fn report_error(&self, error: DecoderError) {
         self.post(video_decoder_client::messages::DecoderFailed {
             decoder_id: self.decoder_id,
             generation: self.generation,
-            error: self.failure.clone().unwrap(),
+            error,
         });
     }
 
@@ -355,7 +365,7 @@ impl DecoderSessionThread {
     }
 
     fn decode_submission(&mut self, submission: &mut Submission) {
-        if self.failure.is_some() || self.is_superseded_by_flush(submission.generation) {
+        if self.session_failure.is_some() || self.is_superseded_by_flush(submission.generation) {
             self.acknowledge_submission();
             return;
         }
@@ -375,7 +385,12 @@ impl DecoderSessionThread {
             submission.intent,
         );
         if let Err(error) = receive_result {
-            self.fail(error);
+            // Only a frame's own failure leaves the decoder usable.
+            if error.category() == DecoderErrorCategory::Corrupted {
+                self.report_error(error);
+            } else {
+                self.fail(error);
+            }
         } else {
             self.report_decoder_name_if_changed();
             self.output_target = submission.output_target;
@@ -388,10 +403,10 @@ impl DecoderSessionThread {
         if self.is_superseded_by_flush(self.generation) {
             return;
         }
-        if self.failure.is_none() {
+        if self.session_failure.is_none() {
             self.decoder.as_mut().unwrap().signal_end_of_stream();
             self.output_target = None;
-            if !self.take_outputs() {
+            if self.take_outputs() == TakenOutputs::Abandoned {
                 return;
             }
         }
@@ -401,15 +416,14 @@ impl DecoderSessionThread {
     fn apply_flush(&mut self, generation: u32) {
         self.generation = generation;
         self.output_target = None;
-        if self.failure.is_some() {
-            self.report_failure();
+        if self.session_failure.is_some() {
+            self.report_session_failure();
             return;
         }
         self.decoder.as_mut().unwrap().flush();
     }
 
-    // Returns whether the decoder was drained or needs more input, rather than being abandoned or failing.
-    fn take_outputs(&mut self) -> bool {
+    fn take_outputs(&mut self) -> TakenOutputs {
         loop {
             let error = match self
                 .decoder
@@ -419,7 +433,7 @@ impl DecoderSessionThread {
             {
                 Ok(frame) => {
                     if !self.send_frame(frame) {
-                        return false;
+                        return TakenOutputs::Abandoned;
                     }
                     continue;
                 }
@@ -428,11 +442,15 @@ impl DecoderSessionThread {
 
             let category = error.category();
             if category == DecoderErrorCategory::NeedsMoreInput || category == DecoderErrorCategory::EndOfStream {
-                return true;
+                return TakenOutputs::Exhausted;
             }
             if category != DecoderErrorCategory::TryAgain {
+                if category == DecoderErrorCategory::Corrupted {
+                    self.report_error(error);
+                    continue;
+                }
                 self.fail(error);
-                return false;
+                return TakenOutputs::Exhausted;
             }
 
             // Every slot is held by the client, so wait for it to release one. A flush or exit means the frames
@@ -456,7 +474,7 @@ impl DecoderSessionThread {
             }
             wait_state.storage_was_freed = false;
             if wait_state.exit_requested || wait_state.newest_requested_generation != self.generation {
-                return false;
+                return TakenOutputs::Abandoned;
             }
         }
     }
