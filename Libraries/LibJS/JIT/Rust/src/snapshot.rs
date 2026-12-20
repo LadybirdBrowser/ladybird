@@ -975,6 +975,12 @@ pub enum Intrinsic {
     GlobalIsNaN,
     /// `Number.isNaN`.
     NumberIsNaN,
+    /// `parseInt`, which is also `Number.parseInt`.
+    GlobalParseInt,
+    /// Steps 2 to 16 of `parseInt(string, radix)`, of a string (the `this`
+    /// value) and an int32 radix, which parse the string. No call site
+    /// names it.
+    ParseIntOfString,
     /// `Boolean`, the constructor, called as a function.
     BooleanConstructor,
     /// The getter of `%TypedArray%.prototype.length`.
@@ -1204,6 +1210,14 @@ impl Intrinsic {
                 receiver: HelperOperand::Value,
                 arguments: &[Int32 { absent: Some(10) }],
                 result: HelperResult::Value,
+                reads: Locations::NONE,
+                writes: Locations::NONE,
+            }),
+            // NB: Parsing makes a number, without a cell, and never declines.
+            Intrinsic::ParseIntOfString => Some(HelperCall {
+                receiver: String,
+                arguments: &[Int32 { absent: Some(0) }],
+                result: HelperResult::Lookup,
                 reads: Locations::NONE,
                 writes: Locations::NONE,
             }),
