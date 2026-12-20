@@ -212,7 +212,7 @@ impl LayoutNodeArena {
     }
 
     /// A box that just gained its own row, with no geometry in an enclosing line root.
-    /// populate_paintable_row() already stamped every change, invalidated hit testing and
+    /// The commit already invalidated hit testing, stamped all the changes to the row and
     /// requested this box's ink overflow. Placement can now reach its containing block.
     pub(crate) fn note_new_box_placement(&mut self, row: NodeSlotId) {
         self.request_containing_block_ink_overflow_recalculation(row);

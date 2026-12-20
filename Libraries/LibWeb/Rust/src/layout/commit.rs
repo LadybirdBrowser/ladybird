@@ -288,7 +288,7 @@ struct Commit<'arena, 'tree> {
     recommitted: Vec<RecommittedBox>,
     broken_boxes: crate::fast_hash::FastMap<u32, BrokenBox<'tree>>,
     broken_box_order: Vec<Node>,
-    out_of_flow_boxes: Vec<(Node, std::sync::Arc<crate::layout::abspos_inputs::AbsposLayoutInputs>)>,
+    out_of_flow_boxes: Vec<(Node, &'tree crate::layout::abspos_inputs::AbsposLayoutInputs)>,
     pass_level_links: Vec<Node>,
     line_roots: Vec<(Node, LineRootChanges)>,
     pieces_only_moved_by_inline_box_slot_index: Vec<bool>,
@@ -355,7 +355,7 @@ impl<'tree> Commit<'_, 'tree> {
             self.pass_level_links.push(node);
         }
         if let Some(inputs) = link.placement.abspos_layout_inputs() {
-            self.out_of_flow_boxes.push((node, inputs.clone()));
+            self.out_of_flow_boxes.push((node, inputs));
         }
         let (containing_block_fragment, line_index_offset) = holder.placement_of(link);
         if link.fragment.breaks.box_is_broken() {
@@ -381,7 +381,11 @@ impl<'tree> Commit<'_, 'tree> {
         for child in &link.fragment.children {
             self.meet(child, &children_holder);
         }
-        self.finish_box(node, children_holder.line_root_changes);
+        // This is the box's only fragment. With no lines, commit_box() left the
+        // row without inline content, so it has no inline boxes to commit.
+        if link.fragment.line_data.is_some() {
+            self.finish_box(node, children_holder.line_root_changes);
+        }
     }
 
     /// Whether `link` is the committed link of its box already, placed the same way, in geometry still current, so
@@ -672,6 +676,11 @@ impl<'tree> Commit<'_, 'tree> {
         }
         // NB: A link can change what orders the painting of a box that keeps its fragment, such as whether collapsed
         //     columns hide it.
+        let inputs = crate::painting::paint_order_plan::PaintOrderInputs::gather_with_link(
+            &self.arena().paintable_rows(),
+            node,
+            Some(link),
+        );
         if new_parent.is_some_and(|parent| {
             !self
                 .arena()
@@ -683,14 +692,9 @@ impl<'tree> Commit<'_, 'tree> {
             // Both the box and its paint parent got new rows with current order stamps,
             // dirty ink overflow and invalidated hit testing. Neither has a line owner
             // or an old positioned subtree to notify.
-            let inputs = crate::painting::paint_order_plan::PaintOrderInputs::gather_with_link(
-                &self.arena().paintable_rows(),
-                node,
-                Some(link),
-            );
-            self.arena_mut().update_paint_order_inputs(node, inputs);
+            self.arena_mut().committed_side_data_mut(node).order_inputs = inputs;
         } else {
-            self.arena_mut().refresh_paint_order_inputs(node);
+            self.arena_mut().update_paint_order_inputs(node, inputs);
         }
         Some(Holder {
             node,
@@ -1373,7 +1377,7 @@ impl<'tree> Commit<'_, 'tree> {
             {
                 continue;
             }
-            self.arena_mut().note_committed_out_of_flow_box(node, &inputs);
+            self.arena_mut().note_committed_out_of_flow_box(node, inputs);
             self.arena_mut()
                 .set_position_option_in_use(node, inputs.position_option);
         }
