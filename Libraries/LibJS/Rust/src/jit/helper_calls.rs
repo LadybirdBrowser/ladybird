@@ -25,6 +25,7 @@ use crate::runtime::keyed_collections::canonicalize_keyed_collection_key;
 use crate::runtime::map::Map;
 use crate::runtime::map_iterator::MapIterator;
 use crate::runtime::number_prototype::NumberPrototype;
+use crate::runtime::realm_watchpoints;
 use crate::runtime::regexp_prototype::{RegExpPrototype, regexp_builtin_exec_running_no_code};
 use crate::runtime::set::Set;
 use crate::runtime::set_iterator::SetIterator;
@@ -62,6 +63,7 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::ObjectIs => jit_function_address!(object_is),
         Intrinsic::ParseIntOfString => jit_function_address!(parse_int_of_string),
         Intrinsic::NewStringObject => jit_function_address!(new_string_object),
+        Intrinsic::GetStringIterator => jit_function_address!(get_string_iterator),
         Intrinsic::ObjectKeys => jit_function_address!(object_keys),
         Intrinsic::ObjectKeysLength => jit_function_address!(object_keys_length),
         Intrinsic::MapPrototypeHas => jit_function_address!(map_has),
@@ -198,6 +200,19 @@ extern "C" fn new_string_object(vm: &Vm, constructor: u64, string_value: u64) ->
     let object =
         StringConstructor::create_string_object(vm, realm, string(string_value).as_string(), constructor).must();
     Value::from_object(object).0
+}
+
+/// The String iterator that GetIterator gets for `string`: what %String.prototype%[@@iterator] of the realm returns for
+/// it. Or the empty value, where strings are not iterated with the builtin iterators of the realm, or not without
+/// running code.
+#[jit_abi]
+extern "C" fn get_string_iterator(vm: &Vm, string_value: u64) -> u64 {
+    let realm = vm.current_realm().expect("JIT code runs in a realm");
+    if !realm_watchpoints::strings_are_iterated_with_builtin_iterators(vm, realm) {
+        return Value::EMPTY.0;
+    }
+    let string = string(string_value).as_string().utf16_string();
+    Value::from_object(StringIterator::create(vm, realm, string).upcast::<Object>()).0
 }
 
 /// `string.toLowerCase()`.

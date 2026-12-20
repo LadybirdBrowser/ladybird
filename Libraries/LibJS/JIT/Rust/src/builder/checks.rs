@@ -74,10 +74,12 @@ impl<'a> GraphBuilder<'a, '_> {
                 self.build_conversion(BranchCondition::Object, false, dst, value)
             }
             Instruction::ResolveThisBinding => self.build_resolve_this_binding(),
-            Instruction::GetIterator { iterable, mode, .. } => match self.try_build_get_iterator(iterable, mode)? {
-                Some(flow) => Ok(flow),
-                None => self.build_generic(instruction, info),
-            },
+            Instruction::GetIterator { iterable, mode, .. } => {
+                match self.try_build_get_iterator(instruction, iterable, mode)? {
+                    Some(flow) => Ok(flow),
+                    None => self.build_generic(instruction, info),
+                }
+            }
             Instruction::IteratorStep {
                 iterator_object,
                 iterator_next,

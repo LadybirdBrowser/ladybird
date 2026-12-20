@@ -231,6 +231,8 @@ pub(crate) static ENDS_WITH_FUNCTION: RawNativeFunctionPointer = raw_native!(Str
 pub(crate) static SLICE_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::slice);
 pub(crate) static SUBSTRING_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::substring);
 pub(crate) static SUBSTR_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::substr);
+/// %String.prototype%[@@iterator], which is_symbol_iterator_function() looks for.
+static SYMBOL_ITERATOR_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::symbol_iterator);
 pub(crate) static TRIM_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::trim);
 pub(crate) static TRIM_START_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::trim_start);
 pub(crate) static TRIM_END_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::trim_end);
@@ -250,6 +252,11 @@ impl StringPrototype {
     /// Whether `value` is %String.prototype.valueOf% of some realm.
     pub fn is_value_of_function(vm: &Vm, value: Value) -> bool {
         value.is_function() && is_raw_native_function_running(vm, value.as_function(), VALUE_OF_FUNCTION)
+    }
+
+    /// Whether `value` is %String.prototype%[@@iterator] of some realm.
+    pub fn is_symbol_iterator_function(vm: &Vm, value: Value) -> bool {
+        value.is_function() && is_raw_native_function_running(vm, value.as_function(), SYMBOL_ITERATOR_FUNCTION)
     }
 
     /// `S.indexOf(searchString, position)` of the string `S`, a string
@@ -386,7 +393,7 @@ impl StringPrototype {
         define(&names.valueOf, VALUE_OF_FUNCTION, 0, None);
         define(
             &PropertyKey::from(vm.well_known_symbols().iterator),
-            raw_native!(StringPrototype::symbol_iterator),
+            SYMBOL_ITERATOR_FUNCTION,
             0,
             None,
         );

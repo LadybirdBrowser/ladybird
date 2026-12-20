@@ -46,64 +46,99 @@ impl<'a> GraphBuilder<'a, '_> {
     }
 
     /// Builds `GetIterator` (`Handling::Expanded`) of a synchronous iterator
-    /// in fast array mode (see `Op::OpenArrayIteration`), where the
-    /// instruction allows it: the index 0, the array, and not done.
+    /// of strings, where the instruction got String iterators before, and in
+    /// fast array mode (see `Op::OpenArrayIteration`), where the instruction
+    /// allows it.
     ///
-    /// Arrays of the realm are iterated in that mode while they inherit
-    /// `%Array.prototype.values%` as their `@@iterator` and the realm's
-    /// array iterators have the builtin `next` method. The realm holds a
-    /// valid watchpoint set for each while it knows that they do, which the
-    /// code checks inline, like that the array has no named properties, of
-    /// which an own `@@iterator` would be one. Where that fails, the code
-    /// asks the runtime, which watches the intrinsics anew where unrelated
-    /// changes fired the sets. Returns `None`, having built nothing, where
-    /// the instruction does not allow fast array mode, and where the realm
-    /// held no valid set for one when the snapshot was taken: it never holds
-    /// one again then.
+    /// A string gets the String iterator that the runtime makes for it
+    /// (`Intrinsic::GetStringIterator`) while the realm knows that
+    /// `%String.prototype%[@@iterator]` and the next method of String
+    /// iterators are its builtins, which it watches. Its next method is then
+    /// that builtin, the one the snapshot has. The runtime declines
+    /// otherwise, and the slow path gets the iterator.
+    ///
+    /// In fast array mode, the iteration starts at the index 0, of the array,
+    /// and not done. Arrays of the realm are iterated in that mode while they
+    /// inherit `%Array.prototype.values%` as their `@@iterator` and the
+    /// realm's array iterators have the builtin `next` method. The realm
+    /// holds a valid watchpoint set for each while it knows that they do,
+    /// which the code checks inline, like that the array has no named
+    /// properties, of which an own `@@iterator` would be one. Where that
+    /// fails, the code asks the runtime, which watches the intrinsics anew
+    /// where unrelated changes fired the sets. Fast array mode is left out
+    /// where the realm held no valid set for one when the snapshot was
+    /// taken: it never holds one again then.
+    ///
+    /// Returns `None`, having built nothing, where neither applies.
     pub(super) fn try_build_get_iterator(
         &mut self,
+        instruction: &Instruction,
         iterable: Operand,
         mode: u8,
     ) -> Result<Option<Flow>, CompileFailure> {
-        if mode != GetIteratorMode::SyncAllowFastArray as u8 {
-            return Ok(None);
-        }
-        let (Some(next_watchpoint_set_address), Some(iterator_method_watchpoint_set_address)) = (
+        let string_iterator_next = self
+            .runtime
+            .string_iterator_next
+            .filter(|_| mode != GetIteratorMode::Async as u8 && self.iterator_kind_seen(instruction, STRING_ITERATOR));
+        let watchpoint_set_addresses = match (
             self.runtime.array_iterator_next_watchpoint_set_address,
             self.runtime.array_iterator_method_watchpoint_set_address,
-        ) else {
-            return Ok(None);
+        ) {
+            (Some(next), Some(method)) if mode == GetIteratorMode::SyncAllowFastArray as u8 => Some([next, method]),
+            _ => None,
         };
+        if string_iterator_next.is_none() && watchpoint_set_addresses.is_none() {
+            return Ok(None);
+        }
         let iterable = self.read(iterable)?;
         let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
-        let first_index = self.constant(value::int32(0));
         let not_done = self.constant(value::FALSE);
-        self.embed(self.runtime.realm);
-        for watchpoint_set_address in [next_watchpoint_set_address, iterator_method_watchpoint_set_address] {
-            let watchpoint_set_address = self.typed_constant(watchpoint_set_address, Repr::Pointer);
+        if let Some(next) = self.builtin_next(string_iterator_next) {
+            let string = self.branch_to_next_case(&mut slow_paths, BranchCondition::String, &[iterable], true);
+            let iterator = self.emit(
+                Op::CallIntrinsic {
+                    intrinsic: Intrinsic::GetStringIterator,
+                },
+                &[string],
+                Some(Repr::Tagged),
+            );
+            let iterator = self.branch_if_empty(&mut slow_paths, iterator);
+            self.end_hot_path(&mut slow_paths, &[iterator, next, not_done]);
+            if watchpoint_set_addresses.is_some() {
+                let started = self.start_next_case(&mut slow_paths);
+                debug_assert!(started, "values other than strings go on to the next case");
+            }
+        }
+        if let Some(watchpoint_set_addresses) = watchpoint_set_addresses {
+            let first_index = self.constant(value::int32(0));
+            self.embed(self.runtime.realm);
+            for watchpoint_set_address in watchpoint_set_addresses {
+                let watchpoint_set_address = self.typed_constant(watchpoint_set_address, Repr::Pointer);
+                self.branch_to_next_case(
+                    &mut slow_paths,
+                    BranchCondition::HoldsValidWatchpointSet,
+                    &[watchpoint_set_address],
+                    true,
+                );
+            }
+            let array = self.branch_to_next_case(&mut slow_paths, BranchCondition::Object, &[iterable], true);
+            let address = self.cell_address(array);
+            self.embed(self.runtime.array_prototype);
             self.branch_to_next_case(
                 &mut slow_paths,
-                BranchCondition::HoldsValidWatchpointSet,
-                &[watchpoint_set_address],
+                BranchCondition::ArrayWithRealmArrayPrototypeAndNoNamedProperties,
+                &[address],
                 true,
             );
-        }
-        let array = self.branch_to_next_case(&mut slow_paths, BranchCondition::Object, &[iterable], true);
-        let address = self.cell_address(array);
-        self.embed(self.runtime.array_prototype);
-        self.branch_to_next_case(
-            &mut slow_paths,
-            BranchCondition::ArrayWithRealmArrayPrototypeAndNoNamedProperties,
-            &[address],
-            true,
-        );
-        self.end_hot_path(&mut slow_paths, &[first_index, array, not_done]);
+            self.end_hot_path(&mut slow_paths, &[first_index, array, not_done]);
 
-        let started = self.start_next_case(&mut slow_paths);
-        debug_assert!(started, "values that fail the checks go on to the next case");
-        let array = self.emit(Op::OpenArrayIteration, &[iterable], Some(Repr::Tagged));
-        let array = self.branch_if_empty(&mut slow_paths, array);
-        let outputs = self.join_paths(slow_paths, &[first_index, array, not_done], |_, _| {});
+            let started = self.start_next_case(&mut slow_paths);
+            debug_assert!(started, "values that fail the checks go on to the next case");
+            let array = self.emit(Op::OpenArrayIteration, &[iterable], Some(Repr::Tagged));
+            let array = self.branch_if_empty(&mut slow_paths, array);
+            self.end_hot_path(&mut slow_paths, &[first_index, array, not_done]);
+        }
+        let outputs = self.join_hot_paths_with(slow_paths, |_, _| {});
         self.write_joined_outputs(outputs).map(Some)
     }
 
@@ -278,11 +313,12 @@ impl<'a> GraphBuilder<'a, '_> {
         });
     }
 
-    /// Whether `instruction` (an `IteratorStep` or `IteratorNextUnpack`)
-    /// stepped iterators of `kind`, a bit of `ITERATOR_KINDS_MASK`, as the
-    /// keyed feedback it shares with the `GetIterator` that got them tells.
-    /// An instruction without that feedback counts as one that stepped array
-    /// iterators. Iterators of kinds it did not step take the slow path,
+    /// Whether `instruction` (a `GetIterator`, or an `IteratorStep` or
+    /// `IteratorNextUnpack`) got or stepped iterators of `kind`, a bit of
+    /// `ITERATOR_KINDS_MASK`, as the keyed feedback that a `GetIterator`
+    /// shares with the instructions that step the iterators it got tells.
+    /// An instruction without that feedback counts as one that saw array
+    /// iterators. Iterators of kinds it did not see take the slow path,
     /// which only costs time.
     fn iterator_kind_seen(&self, instruction: &Instruction, kind: u32) -> bool {
         let kinds = self.keyed_feedback_bits(instruction).unwrap_or(0) & ITERATOR_KINDS_MASK;

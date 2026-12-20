@@ -1071,6 +1071,11 @@ pub enum Intrinsic {
     SetIteratorStep,
     /// The step of a String iterator, like `MapIteratorStep`.
     StringIteratorStep,
+    /// `GetIterator` of a string (the `this` value) whose iterator is the
+    /// String iterator that the builtin `%String.prototype%[@@iterator]`
+    /// of the realm makes, with the builtin next method of the realm, which
+    /// the runtime makes without calling any method. No call site names it.
+    GetStringIterator,
 }
 
 /// A `this` value or argument of a builtin whose runtime helper JIT code
@@ -1347,6 +1352,16 @@ impl Intrinsic {
                     writes: Locations::ITERATORS,
                 })
             }
+            // NB: The helper declines where %String.prototype%[@@iterator]
+            //     or the next method of String iterators is another
+            //     function, which the runtime watches.
+            Intrinsic::GetStringIterator => Some(HelperCall {
+                receiver: String,
+                arguments: &[],
+                result: HelperResult::Value,
+                reads: Locations::NAMED,
+                writes: Locations::NONE,
+            }),
             Intrinsic::MapPrototypeSet | Intrinsic::WeakMapPrototypeSet => Some(HelperCall {
                 receiver: HelperOperand::Value,
                 arguments: &[HelperOperand::Value, HelperOperand::Value],

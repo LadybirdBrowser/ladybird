@@ -30,6 +30,10 @@
 //!   neither it nor %Object.prototype%, which it inherits from, has a @@toPrimitive, so that ToPrimitive of a String
 //!   object that inherits from %String.prototype% without own such properties gives its [[StringData]]. It depends on
 //!   the sets that fire when either object changes, and when the values of those properties change.
+//! - `string_iteration`: %String.prototype%[@@iterator] is the builtin of the realm, and %StringIteratorPrototype% has
+//!   its own `next`, the builtin of the realm, so that GetIterator of a string makes a String iterator of the realm,
+//!   whose next method is that builtin, without running any code. It depends on the sets that fire when either object
+//!   changes, and when the values of those properties change.
 //! - `default_array_prototype_chain`: %Array.prototype% inherits from %Object.prototype%, which has no prototype, and
 //!   neither has indexed properties nor interferes with indexed property access, so that an array of the realm whose
 //!   prototype is its %Array.prototype% inherits no indexed property. It depends on the validity of the prototype chain
@@ -54,6 +58,7 @@ use crate::runtime::realm::Realm;
 use crate::runtime::regexp_prototype::RegExpPrototype;
 use crate::runtime::string_prototype::StringPrototype;
 use crate::runtime::watchpoint_set::WatchpointSet;
+use libjs_abi::Builtin;
 
 /// Starts watching the intrinsics of a realm whose intrinsics were just created. Until then, changes of the watched
 /// properties do not matter, since creating the intrinsics defines them.
@@ -399,6 +404,40 @@ fn watch_string_objects_convert_to_their_string_data(vm: &Vm, realm: Gc<Realm>) 
         &[
             (string_prototype, NAMES.valueOf.clone()),
             (string_prototype, NAMES.toString.clone()),
+        ],
+    )
+}
+
+/// Whether GetIterator of a string makes a String iterator of the realm, whose next method is the builtin
+/// %StringIteratorPrototype%.next of the realm, without running any code.
+pub fn strings_are_iterated_with_builtin_iterators(vm: &Vm, realm: Gc<Realm>) -> bool {
+    realm.storage.string_iteration.holds(vm, realm, watch_string_iteration)
+}
+
+/// The set that stays valid while %String.prototype%[@@iterator] is the builtin of the realm and %StringIteratorPrototype%
+/// has its own `next`, the builtin of the realm, if they are.
+fn watch_string_iteration(vm: &Vm, realm: Gc<Realm>) -> Option<Gc<WatchpointSet>> {
+    let string_prototype = realm.string_prototype(vm);
+    let string_iterator_prototype = realm.intrinsics().string_iterator_prototype();
+    let iterator_key = PropertyKey::from(vm.well_known_symbols().iterator);
+    // NB: An accessor property holds an accessor, which is not a function.
+    let own_function_of_realm = |object: Gc<Object>, key: &PropertyKey| {
+        let value = object.storage_get(vm, key)?.value;
+        (value.is_function() && value.as_function().realm() == Some(realm)).then_some(value)
+    };
+    if !own_function_of_realm(string_prototype, &iterator_key)
+        .is_some_and(|method| StringPrototype::is_symbol_iterator_function(vm, method))
+        || !own_function_of_realm(string_iterator_prototype, &NAMES.next)
+            .is_some_and(|next| next.as_function().builtin() == Some(Builtin::StringIteratorPrototypeNext))
+    {
+        return None;
+    }
+    watch_intrinsics(
+        vm,
+        &[string_prototype, string_iterator_prototype],
+        &[
+            (string_prototype, iterator_key),
+            (string_iterator_prototype, NAMES.next.clone()),
         ],
     )
 }
