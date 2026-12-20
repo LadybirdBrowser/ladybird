@@ -1818,10 +1818,21 @@ impl Navigation {
                     //   destination's URL, with serializedData set to event's classic history API state and historyHandling set to
                     //   event's navigationType.
                     NavigationType::Push | NavigationType::Replace => {
+                        // INTEROP: Without a classic history API state, the spec gives the pushed entry the state of the
+                        //          active entry. Other engines push it with a null state, as a push without
+                        //          interception does.
+                        let null_state;
+                        let serialized_data = match event.classic_history_api_state() {
+                            None if navigation_type == NavigationType::Push => {
+                                null_state = serialize_null_or_undefined_for_storage(vm, window.realm(), Value::NULL);
+                                Some(null_state.as_slice())
+                            }
+                            state => state,
+                        };
                         perform_url_and_history_update_steps(
                             &document,
                             &event.destination_object().raw_url(),
-                            event.classic_history_api_state(),
+                            serialized_data,
                             navigation_type == NavigationType::Push,
                         );
                     }
