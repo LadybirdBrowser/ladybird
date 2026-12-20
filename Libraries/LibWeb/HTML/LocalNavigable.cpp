@@ -2064,7 +2064,9 @@ void LocalNavigable::begin_navigation(PreparedNavigation navigation)
         // 1. If url equals navigable's active document's URL, and either userInvolvement is "browser UI" or
         //    initiatorOriginSnapshot is same origin with navigable's active document's origin, then set
         //    historyHandling to "replace".
+        // INTEROP: Other engines push a form submission that sends a body, so that each submission has an entry.
         if (url == active_document.url()
+            && !document_resource.has<POSTResource>()
             && (user_involvement == UserNavigationInvolvement::BrowserUI || initiator_origin_snapshot.is_same_origin(active_document.origin()))) {
             history_handling = Bindings::NavigationHistoryBehavior::Replace;
         }
