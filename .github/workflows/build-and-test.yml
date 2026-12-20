@@ -215,6 +215,14 @@ jobs:
           ASAN_OPTIONS: 'strict_string_checks=1:check_initialization_order=1:strict_init_order=1:detect_stack_use_after_return=1:allocator_may_return_null=1'
           UBSAN_OPTIONS: 'print_stacktrace=1:print_summary=1:halt_on_error=1'
 
+      # Exercise LibAllocator on 4 KiB and 16 KiB hosts independently of the browser build.
+      - name: Test LibAllocator
+        if: ${{ inputs.os_name == 'macOS' || (inputs.os_name == 'Linux' && inputs.build_preset == 'Release' && inputs.toolchain == 'Clang') }}
+        working-directory: ${{ github.workspace }}
+        run: |
+          cargo test --locked -p liballocator --features native-heap
+          cargo test --locked -p allocator_ffi --features native-heap
+
       # Cloning WPT normally takes well under a minute, but now and then a clone stalls. Cut a stalled clone off and
       # start over, in a step of its own, so it can't use up the time the smoke tests have.
       - name: Clone WPT
