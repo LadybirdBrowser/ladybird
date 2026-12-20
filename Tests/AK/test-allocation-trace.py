@@ -75,17 +75,21 @@ class TestAllocationTrace(unittest.TestCase):
 
     def test_replay(self):
         with tempfile.TemporaryDirectory() as directory:
-            env = dict(os.environ, LADYBIRD_ALLOC_TRACE_DIR=directory)
+            env = dict(os.environ, LADYBIRD_ALLOC_TRACE_DIR=directory, LADYBIRD_ALLOC_TRACE_STOP_FILE="")
             subprocess.run([CHILD], env=env, check=True, timeout=30)
             (trace,) = Path(directory).glob("*.aktrace")
+            result = subprocess.run([REPLAY, "time", trace], env=env, check=False, capture_output=True, timeout=30)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(b"Unset LADYBIRD_ALLOC_TRACE_DIR", result.stderr)
+            env["LADYBIRD_ALLOC_TRACE_DIR"] = ""
             for mode in ("inspect", "time"):
-                output = subprocess.check_output([REPLAY, mode, trace], text=True, timeout=30)
+                output = subprocess.check_output([REPLAY, mode, trace], env=env, text=True, timeout=30)
                 self.assertIn("cross-thread frees", output)
                 self.assertIn("peak requested bytes", output)
 
             # A truncated recording must fail validation before replay.
             trace.write_bytes(trace.read_bytes()[:-1])
-            result = subprocess.run([REPLAY, "time", trace], capture_output=True, timeout=30)
+            result = subprocess.run([REPLAY, "time", trace], env=env, check=False, capture_output=True, timeout=30)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn(b"truncated trace", result.stderr)
 

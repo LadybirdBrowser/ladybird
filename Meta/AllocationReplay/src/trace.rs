@@ -224,6 +224,27 @@ mod tests {
     }
 
     #[test]
+    fn only_successful_requests_occupy_slots() {
+        let data = trace(&[
+            event(0, 0, u64::MAX, 0),
+            event(1, 0, u64::MAX, 2),
+            event(3, 0, 1, 0),
+            event(3, 64, 13, 0),
+            event(3, 96, 0, 64),
+            event(4, 96, 0, 0),
+        ]);
+        let mut requests = Vec::new();
+        let summary = read(&data[..], |r| requests.push(r)).unwrap();
+        assert_eq!(summary.failures, 3);
+        assert_eq!(summary.operations, 3);
+        assert_eq!(summary.slots, 1);
+        assert_eq!(summary.peak_bytes, 13);
+        assert_eq!(summary.live_bytes, 0);
+        assert_eq!(requests.len(), 3);
+        assert!(requests.iter().all(|r| r.slot == 0));
+    }
+
+    #[test]
     fn rejects_inconsistent_lifetimes_and_sizes() {
         let allocate = event(0, 64, 17, 0);
         let free = event(4, 64, 0, 0);
