@@ -165,8 +165,7 @@ impl IndexedDictionary {
         if capacity != 0 && (self.used.get() + 1) * 4 <= capacity * 3 {
             return;
         }
-        // NB: The table never shrinks, so clearing tombstones always rebuilds it in place: a table that shrank and grew
-        //     again would leave a dead one behind each time, until the next collection.
+        // NB: The table never shrinks, so clearing tombstones can rebuild it in place.
         let mut new_capacity = capacity.max(MIN_CAPACITY);
         while (self.count.get() + 1) * 2 > new_capacity {
             new_capacity *= 2;
@@ -180,10 +179,8 @@ impl IndexedDictionary {
         let old_table = self.table.get();
         let old_capacity = self.capacity.get();
         if new_capacity == old_capacity {
-            // NB: A table of the same size is rebuilt in place, as a new one would leave the old one to the next
-            //     collection, which storage allocations never start: clearing tombstones or shifting indices again
-            //     and again would pile up dead tables. Nothing allocates meanwhile, so the elements need no tracing
-            //     while they wait outside the table.
+            // NB: Reuse the table when clearing tombstones or shifting indices. Nothing collects while the
+            //     elements are outside the table, so they need no tracing in the meantime.
             #[cfg_attr(
                 ladybird_gc_lints,
                 expect(
@@ -228,6 +225,8 @@ impl IndexedDictionary {
                 self.insert_new(new_index, value, attributes);
             }
         }
+        // SAFETY: Only this dictionary used the old table, and all its entries have been transferred.
+        unsafe { value_storage::release_indexed(vm.heap(), old_table) };
     }
 
     /// Adds an element for `index`, which the table does not hold and has room for.

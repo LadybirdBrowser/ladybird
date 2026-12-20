@@ -761,6 +761,18 @@ impl Heap {
         unsafe { Self::write_cell(storage, cell, initialize_tail) }
     }
 
+    /// Tries to grow or shrink a large storage cell in place. A size of zero releases it.
+    ///
+    /// # Safety
+    ///
+    /// The cell must belong to this heap and need no destruction, finalization or external memory accounting.
+    /// The size must be zero or a result of gc_large_cell_capacity(). The caller must initialize any new space
+    /// before a collection and never use the released portion again, even through interior pointers.
+    pub(crate) unsafe fn try_resize_large_storage<T: GcCell>(&self, storage: Gc<T>, new_size: usize) -> bool {
+        // SAFETY: Forwarded from the caller.
+        unsafe { capi::gc_heap_try_resize_large_storage_cell(self.raw.as_ptr(), storage.as_ptr().cast(), new_size) }
+    }
+
     #[cold]
     fn create_large_allocator(&self, class: &'static Class) -> LargeAllocator {
         assert!(

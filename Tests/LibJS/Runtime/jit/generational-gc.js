@@ -182,3 +182,116 @@ test("minor collections trace updates to large indexed dictionaries", () => {
     expect(array[0]).toBe(42);
     for (let i = 1; i < 4096; ++i) expect(array[i].i).toBe(i);
 });
+
+test("growing and replacing an array's large storage between collections", () => {
+    const array = [];
+    const marker = {};
+    for (let round = 0; round < 4; ++round) {
+        const size = 1600 << (2 * round);
+        while (array.length < size) {
+            const index = array.length;
+            array.push(index % 97 === 0 ? marker : index);
+        }
+        if (round % 2 === 0) gc();
+        else gcYoung();
+        for (let index = 0; index < size; index += 97) {
+            expect(array[index]).toBe(marker);
+            expect(array[index + 1]).toBe(index + 1);
+        }
+    }
+
+    // Converting the dense elements to a dictionary replaces the buffer one last time.
+    Object.defineProperty(array, 0, { writable: false });
+    gcYoung();
+    expect(array[0]).toBe(marker);
+    expect(array[97 * 1000]).toBe(marker);
+    expect(array.length).toBe(102400);
+    expect(array[102399]).toBe(102399);
+});
+
+test("truncating and regrowing old arrays preserves the prefix and clears removed values", () => {
+    const marker = {};
+    for (const holey of [false, true]) {
+        const array = Array(65536).fill(marker);
+        if (holey) delete array[5];
+        gc();
+
+        for (const length of [8193, 500, 0]) {
+            array.length = length;
+            gcYoung();
+            expect(array.length).toBe(length);
+            if (length !== 0) {
+                expect(array[length - 1]).toBe(marker);
+                expect(5 in array).toBe(!holey);
+            }
+
+            array.length = 65536;
+            expect(length in array).toBeFalse();
+            expect(length + 1 in array).toBeFalse();
+            expect(65535 in array).toBeFalse();
+            for (let i = length; i < array.length; ++i) array[i] = marker;
+            array[65000] = { length };
+            gcYoung();
+            expect(array[65000].length).toBe(length);
+            expect(array[65535]).toBe(marker);
+            gc();
+        }
+    }
+});
+
+test("popping and shifting old arrays preserves young values across shrinking storage", () => {
+    for (const shift of [false, true]) {
+        const array = Array.from({ length: 4096 }, (_, index) => index).slice();
+        gc();
+        array[shift ? 4095 : 0] = { kept: true };
+        for (let i = 0; i < 3840; ++i) {
+            const removed = shift ? array.shift() : array.pop();
+            if (removed !== (shift ? i : 4095 - i)) throw new Error("wrong element removed");
+        }
+        gcYoung();
+        expect(array.length).toBe(256);
+        expect(array[shift ? 255 : 0].kept).toBeTrue();
+        array.length = 4096;
+        expect(256 in array).toBeFalse();
+        expect(4095 in array).toBeFalse();
+    }
+});
+
+test("shifting a hole past the end of storage clears the last stored element", () => {
+    const array = Array.from({ length: 4096 }, (_, index) => index).slice();
+    array.length = 8192;
+    expect(array.shift()).toBe(0);
+    expect(array[4094]).toBe(4095);
+    expect(4095 in array).toBeFalse();
+    expect(array.length).toBe(8191);
+});
+
+test("appends across an in-place growth of old storage remember the new values", () => {
+    const array = Array(4096).fill(null);
+    gc();
+    for (let i = 4096; i < 24576; ++i) array.push({ i });
+    gcYoung();
+    for (let i = 4096; i < 24576; i += 83) expect(array[i].i).toBe(i);
+});
+
+test("indexed loads after a call use the replacement storage", () => {
+    function readAcrossCall(array, callback) {
+        const before = array[4095];
+        callback(array);
+        return before.value + array[4095].value;
+    }
+
+    function replace(array) {
+        array.length = 0;
+        gcYoung();
+        for (let i = 0; i < 4096; ++i) array.push({ value: i });
+    }
+
+    const array = Array(4096).fill({ value: 4095 });
+    jit.prepare(readAcrossCall);
+    for (let i = 0; i < 10; ++i) expect(readAcrossCall(array, replace)).toBe(8190);
+    gc();
+    expect(jit.compile(readAcrossCall)).toBe(jit.enabled);
+    array[4095] = { value: 1 };
+    expect(readAcrossCall(array, replace)).toBe(4096);
+});
