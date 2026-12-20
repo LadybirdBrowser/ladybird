@@ -4,10 +4,12 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibCore/File.h>
 #include <LibCore/MappedFile.h>
 #include <LibFileSystem/FileSystem.h>
 #include <LibGfx/Font/Font.h>
 #include <LibGfx/Font/FontCatalog.h>
+#include <LibTest/TemporaryDirectory.h>
 #include <LibTest/TestCase.h>
 #include <LibWebView/FontService.h>
 #include <sys/mman.h>
@@ -50,7 +52,7 @@ struct FontServiceTestAccess {
 static Gfx::SystemFontFile test_font_file(StringView name, u32 ttc_index = 0)
 {
     auto path = MUST(FileSystem::real_path(ByteString::formatted("../LibGfx/test-inputs/fonts/{}", name)));
-    return { .path = MUST(String::from_byte_string(path)), .ttc_index = ttc_index };
+    return { .path = move(path), .ttc_index = ttc_index };
 }
 
 TEST_CASE(dynamic_matches_of_one_face_share_its_id)
@@ -131,5 +133,40 @@ TEST_CASE(core_text_fonts_are_available_by_family_and_local_name)
     EXPECT(face_id.has_value());
     EXPECT_NE(service->match_local_font("PingFangSC-Regular"_string).face_id, 0u);
     EXPECT_EQ(service->match_local_font("PingFangSC-Nonexistent"_string).face_id, 0u);
+}
+#endif
+
+#ifndef AK_OS_WINDOWS
+TEST_CASE(font_service_opens_a_font_with_a_non_utf8_filename)
+{
+    Test::TemporaryDirectory directory { "TestFontService"sv };
+    auto path = directory.path().append("caf\xe9.ttf"sv);
+    auto result = Core::File::open(path.string(), Core::File::OpenMode::Write);
+    if (result.is_error() && result.error().code() == EILSEQ)
+        return;
+    auto file = TRY_OR_FAIL(move(result));
+    auto original = TRY_OR_FAIL(Core::MappedFile::map("../../Base/res/fonts/SerenitySans-Regular.ttf"sv));
+    TRY_OR_FAIL(file->write_until_depleted(original->bytes()));
+    file->close();
+
+    auto service = WebView::FontService::create({ TRY_OR_FAIL(String::from_byte_string(directory.path().string())) });
+    auto catalog = TRY_OR_FAIL(service->clone_catalog());
+    auto match = Gfx::SystemFontMatcher::loadable_file(path.string(), 0);
+    EXPECT(match.has_value());
+    if (!match.has_value())
+        return;
+    auto id = WebView::FontServiceTestAccess::catalog_face_id(*service, *match);
+    EXPECT(id.has_value());
+    if (!id.has_value())
+        return;
+    auto opened = service->open_font(catalog.generation, *id);
+    auto* source = opened.source.get_pointer<Gfx::BrokeredFontFile>();
+    EXPECT(source);
+    if (!source)
+        return;
+    auto mapping = TRY_OR_FAIL(Core::MappedFile::map_from_handle(source->file.take_handle(), "brokered font"sv));
+    auto face = TRY_OR_FAIL(Gfx::Typeface::try_load_from_mapped_file(move(mapping), source->ttc_index));
+    EXPECT_EQ(face->family(), "SerenitySans"_utf16_fly_string);
+    EXPECT(face->font(12)->horizontal_advance_of_code_point('A').value_or(0) > 0);
 }
 #endif

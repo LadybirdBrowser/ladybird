@@ -120,43 +120,38 @@ RefPtr<Typeface> FontDatabase::load_face(SystemFontFace const& face)
         [&](SystemFontIdentifier const& identifier) { return get_typeface_by_id(identifier.generation, identifier.face_id); });
 }
 
-ErrorOr<Vector<String>> FontDatabase::font_paths()
+Vector<ByteString> FontDatabase::font_paths()
 {
 #if defined(USE_FONTCONFIG)
-    Vector<String> paths;
+    Vector<ByteString> paths;
     FcConfig* config = Gfx::GlobalFontConfig::the().get();
     FcStrList* dirs = FcConfigGetFontDirs(config);
-    while (FcChar8* dir = FcStrListNext(dirs)) {
-        char const* dir_cstring = reinterpret_cast<char const*>(dir);
-        paths.append(TRY(String::from_utf8(StringView { dir_cstring, strlen(dir_cstring) })));
-    }
+    while (FcChar8* dir = FcStrListNext(dirs))
+        paths.append(reinterpret_cast<char const*>(dir));
     FcStrListDone(dirs);
     return paths;
 
 #elif defined(AK_OS_HAIKU)
-    Vector<String> paths_vector;
+    Vector<ByteString> paths_vector;
     char** paths;
     size_t paths_count;
     if (find_paths(B_FIND_PATH_FONTS_DIRECTORY, NULL, &paths, &paths_count) == B_OK) {
-        for (size_t i = 0; i < paths_count; ++i) {
-            StringBuilder builder;
-            builder.append(paths[i], strlen(paths[i]));
-            paths_vector.append(TRY(builder.to_string()));
-        }
+        for (size_t i = 0; i < paths_count; ++i)
+            paths_vector.append(paths[i]);
     }
     return paths_vector;
 
 #else
 #    if defined(AK_OS_SERENITY)
-    return Vector<String> { {
-        "/res/fonts"_string,
+    return Vector<ByteString> { {
+        "/res/fonts"sv,
     } };
 
 #    elif defined(AK_OS_MACOS)
-    Vector<String> paths {
-        "/System/Library/Fonts"_string,
-        "/Library/Fonts"_string,
-        TRY(String::formatted("{}/Library/Fonts"sv, Core::StandardPaths::home_directory())),
+    Vector<ByteString> paths {
+        "/System/Library/Fonts"sv,
+        "/Library/Fonts"sv,
+        ByteString::formatted("{}/Library/Fonts", Core::StandardPaths::home_directory()),
     };
     auto urls = CTFontManagerCopyAvailableFontURLs();
     if (!urls)
@@ -169,34 +164,34 @@ ErrorOr<Vector<String>> FontDatabase::font_paths()
             continue;
         auto file = StringView { path, strlen(path) };
         if (file.starts_with("/System/Library/AssetsV2/"sv))
-            paths.append(TRY(String::from_utf8(file)));
+            paths.append(file);
     }
     return paths;
 
 #    elif defined(AK_OS_ANDROID)
-    return Vector<String> { {
+    return Vector<ByteString> { {
         // FIXME: We should be using the ASystemFontIterator NDK API here.
         // There is no guarantee that this will continue to exist on future versions of Android.
-        "/system/fonts"_string,
+        "/system/fonts"sv,
     } };
 
 #    elif defined(AK_OS_WINDOWS)
-    return Vector<String> { {
-        TRY(String::formatted(R"({}\Fonts)"sv, getenv("WINDIR"))),
-        TRY(String::formatted(R"({}\Microsoft\Windows\Fonts)"sv, getenv("LOCALAPPDATA"))),
+    return Vector<ByteString> { {
+        ByteString::formatted(R"({}\Fonts)", getenv("WINDIR")),
+        ByteString::formatted(R"({}\Microsoft\Windows\Fonts)", getenv("LOCALAPPDATA")),
     } };
 
 #    else
-    Vector<String> paths;
+    Vector<ByteString> paths;
 
     auto user_data_directory = Core::StandardPaths::user_data_directory();
-    paths.append(TRY(String::formatted("{}/fonts", user_data_directory)));
-    paths.append(TRY(String::formatted("{}/X11/fonts", user_data_directory)));
+    paths.append(ByteString::formatted("{}/fonts", user_data_directory));
+    paths.append(ByteString::formatted("{}/X11/fonts", user_data_directory));
 
     auto data_directories = Core::StandardPaths::system_data_directories();
     for (auto& data_directory : data_directories) {
-        paths.append(TRY(String::formatted("{}/fonts", data_directory)));
-        paths.append(TRY(String::formatted("{}/X11/fonts", data_directory)));
+        paths.append(ByteString::formatted("{}/fonts", data_directory));
+        paths.append(ByteString::formatted("{}/X11/fonts", data_directory));
     }
 
     return paths;
