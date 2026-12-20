@@ -275,8 +275,10 @@ pub fn generate(configuration: &LayoutConfiguration) -> LayoutWriter {
     w.constant("JIT_COMPILE_STATE_INSTALLED", JIT_COMPILE_STATE_INSTALLED);
     w.constant("TIER_UP_FUNCTION_ENTRY_COST", tier_up_costs::FUNCTION_ENTRY);
     w.constant("TIER_UP_LOOP_ITERATION_COST", tier_up_costs::LOOP_ITERATION);
-    offset!(w, "EXECUTABLE_FEEDBACK", ExecutableHead, feedback);
-    w.line("field Executable.feedback ExecutableFeedback EXECUTABLE_FEEDBACK embedded scalar");
+    field!(w, "EXECUTABLE_FEEDBACK_ARITH_DATA", "Executable.arith_feedback", "u64", ExecutableHead, feedback.arith, 8, "nullable", "scalar");
+    field!(w, "EXECUTABLE_FEEDBACK_VALUE_BUCKETS_DATA", "Executable.value_feedback_buckets", "u64", ExecutableHead, feedback.value_buckets, 8, "nullable", "scalar");
+    field!(w, "EXECUTABLE_FEEDBACK_CALL_DATA", "Executable.call_feedback", "u64", ExecutableHead, feedback.call, 8, "nullable", "scalar");
+    field!(w, "EXECUTABLE_FEEDBACK_KEYED_DATA", "Executable.keyed_feedback", "u64", ExecutableHead, feedback.keyed, 8, "nullable", "scalar");
 
     w.section("Feedback layout");
     w.constant("ARITH_FEEDBACK_INT32", arith_feedback::INT32);
@@ -328,14 +330,6 @@ pub fn generate(configuration: &LayoutConfiguration) -> LayoutWriter {
         keyed_feedback_bits::STRING_KEY | keyed_feedback_bits::MULTIPLE_KEYS | keyed_feedback_bits::OTHER_ELEMENTS,
     );
     w.constant("KEYED_FEEDBACK_TYPED_ARRAY_SHIFT", keyed_feedback_bits::TYPED_ARRAY_SHIFT);
-    offset!(w, "EXECUTABLE_FEEDBACK_ARITH_DATA", ExecutableFeedbackHead, arith);
-    w.line("field ExecutableFeedback.arith u64 EXECUTABLE_FEEDBACK_ARITH_DATA nullable scalar");
-    offset!(w, "EXECUTABLE_FEEDBACK_VALUE_BUCKETS_DATA", ExecutableFeedbackHead, value_buckets);
-    w.line("field ExecutableFeedback.value_buckets u64 EXECUTABLE_FEEDBACK_VALUE_BUCKETS_DATA nullable scalar");
-    offset!(w, "EXECUTABLE_FEEDBACK_CALL_DATA", ExecutableFeedbackHead, call);
-    w.line("field ExecutableFeedback.call u64 EXECUTABLE_FEEDBACK_CALL_DATA nullable scalar");
-    offset!(w, "EXECUTABLE_FEEDBACK_KEYED_DATA", ExecutableFeedbackHead, keyed);
-    w.line("field ExecutableFeedback.keyed u64 EXECUTABLE_FEEDBACK_KEYED_DATA nullable scalar");
 
     w.section("ExecutionContext layout");
     assert_eq!(align_of::<ExecutionContext>(), value_size);

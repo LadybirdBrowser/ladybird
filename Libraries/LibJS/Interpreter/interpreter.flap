@@ -1141,24 +1141,18 @@ inline fn load_primitive_string_utf16_code_unit(
     }
 }
 
-# All feedback recording goes through this helper, so the feedback base can
-# later move into the frame without touching every handler.
-inline fn feedback_base() -> ExecutableFeedback {
-    let executable = exec_ctx.executable;
-    executable.feedback
-}
-
-# The address of the element `index` of `size` bytes of the feedback array at
-# `array` (an offset into the primitive storage cage), masked into the cage.
-inline fn feedback_address(cage_base: u64, array: u64, index: u32, size: u8) -> u64 {
+# The offset of a feedback entry in the primitive storage cage. Mask after
+# adding the array offset, and let the access itself add the cage base.
+inline fn feedback_offset(array: u64, index: u32, size: u8) -> u64 {
     let unmasked: u64 = array + alias(index) * alias(size);
-    cage_base + and_cage_offset_mask(unmasked)
+    and_cage_offset_mask(unmasked)
 }
 
 inline fn record_arith_feedback(slot: ArithFeedbackIndex, bits: i32) @profiling {
-    let feedback = feedback_base();
-    let arith = feedback_address(primitive_storage_cage_base(), feedback.arith, load(slot), 1);
-    or8_mem([arith, 0], bits);
+    let executable = exec_ctx.executable;
+    let offset = feedback_offset(executable.arith_feedback, load(slot), 1);
+    let cage_base = primitive_storage_cage_base();
+    or8_mem([cage_base, offset], bits);
 }
 
 inline fn record_identity_equality_feedback(slot: ArithFeedbackIndex, tag: ValueTag) @profiling {
@@ -1204,45 +1198,44 @@ inline fn record_arith_operands_feedback(slot: ArithFeedbackIndex, lhs: Value, r
 # Value feedback stores the bits of the produced value in the instruction's
 # bucket. The runtime classifies buckets into ValueFeedback bits later.
 inline fn record_value_feedback(slot: ValueFeedbackIndex, value: Value) @profiling {
-    let feedback = feedback_base();
-    let buckets: Sequence<Value> = alias(
-        feedback_address(primitive_storage_cage_base(), feedback.value_buckets, load(slot), 8)
-    );
-    buckets[0] = value;
+    let executable = exec_ctx.executable;
+    let offset = feedback_offset(executable.value_feedback_buckets, load(slot), 8);
+    let cage_base = primitive_storage_cage_base();
+    store64([cage_base, offset], value);
 }
 
 # The value buckets of the sites of property lookup caches lie before the
 # others, in reverse order: the bucket of cache 0 is the last of them.
 inline fn record_cache_value_feedback(cache: ProfiledPropertyLookupCacheIndex, value: Value) @profiling {
-    let feedback = feedback_base();
+    let executable = exec_ctx.executable;
     let index: u64 = alias(load(cache));
     # The complement of i is -(i + 1). Express the bucket address as a
     # base plus a scaled index so the assembler can fold the multiply.
     let bucket_index: u64 = index ^ 0xffffffffffffffff;
-    let unmasked: u64 = feedback.value_buckets + bucket_index * 8;
+    let unmasked: u64 = executable.value_feedback_buckets + bucket_index * 8;
+    let offset = and_cage_offset_mask(unmasked);
     let cage_base = primitive_storage_cage_base();
-    let buckets: Sequence<Value> = alias(
-        cage_base + and_cage_offset_mask(unmasked)
-    );
-    buckets[0] = value;
+    store64([cage_base, offset], value);
+}
+
+inline fn call_feedback_for(slot: CallFeedbackIndex) -> CallFeedback {
+    let executable = exec_ctx.executable;
+    let offset = feedback_offset(executable.call_feedback, load(slot), CALL_FEEDBACK_SIZE);
+    let address: u64 = primitive_storage_cage_base() + offset;
+    let entry: CallFeedback = alias(address);
+    entry
 }
 
 # A call site keeps the tag of the value a call returned in its call feedback,
 # which holds its value bucket.
 inline fn record_call_value_feedback(slot: CallFeedbackIndex, value: Value) @profiling {
-    let feedback = feedback_base();
-    let call_feedback: CallFeedback = alias(
-        feedback_address(primitive_storage_cage_base(), feedback.call, load(slot), CALL_FEEDBACK_SIZE)
-    );
+    let call_feedback = call_feedback_for(slot);
     call_feedback.value_bucket = truncate_u16(i32(extract_tag(value)));
 }
 
 # Record the target if it differs from the first one seen at this site.
 inline fn record_call_target(slot: CallFeedbackIndex, function: Object) @profiling {
-    let feedback = feedback_base();
-    let call_feedback: CallFeedback = alias(
-        feedback_address(primitive_storage_cage_base(), feedback.call, load(slot), CALL_FEEDBACK_SIZE)
-    );
+    let call_feedback = call_feedback_for(slot);
     let function_pointer: u64 = alias(function);
     if call_feedback.target != function_pointer {
         let mut flags: i32 = alias(call_feedback.flags);
@@ -1282,8 +1275,8 @@ inline fn record_keyed_feedback(slot: KeyedFeedbackIndex, bits: u32) @profiling 
 
 # For handlers that have the primitive storage cage base at hand already.
 inline fn record_keyed_feedback_with_cage_base(cage_base: u64, slot: KeyedFeedbackIndex, bits: u32) @profiling {
-    let feedback = feedback_base();
-    let keyed_feedback = feedback_address(cage_base, feedback.keyed, load(slot), KEYED_FEEDBACK_SIZE);
+    let executable = exec_ctx.executable;
+    let keyed_feedback: u64 = cage_base + feedback_offset(executable.keyed_feedback, load(slot), KEYED_FEEDBACK_SIZE);
     or32_mem([keyed_feedback, KEYED_FEEDBACK_BITS], bits);
 }
 
