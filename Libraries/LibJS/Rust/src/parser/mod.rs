@@ -42,11 +42,9 @@ use base::Mode;
 use base::OutOfStack;
 use base::Parser;
 use base::RegexCheckError;
-use base::SOURCE_PADDING;
 use columns::Ast;
 use columns::AstColumns;
 use columns::FunctionIndexBuilder;
-use columns::function_flag;
 use core::sync::atomic::AtomicBool;
 use core::sync::atomic::AtomicU8;
 use core::sync::atomic::AtomicU64;
@@ -272,10 +270,7 @@ impl ScriptData {
         }
     }
 
-    /// Bytes after a function are real source, so that it can be read in place. What the lexer sees of a function that
-    /// comes too close to the end of the source for that gets copied, with the padding that the end of the source has
-    /// to have.
-    fn reparse_code_units<'z, U: Unit + Default>(
+    fn reparse_code_units<'z, U: Unit>(
         &self,
         zone: &'z Zone,
         context: &mut ReparseContext,
@@ -291,7 +286,6 @@ impl ScriptData {
         let length = (self.index.end[row_index] - self.index.start[row_index]) as usize;
         let whole_function_nodes = length / 3 + 16;
         let estimated_nodes = whole_function_nodes.min(1 << 16);
-        let needs_padding = self.index.flags[row_index] & function_flag::REACHES_SOURCE_END != 0;
         let name_count = context.names.len();
         let mut parser = Parser::for_reparsing(
             zone,
@@ -300,7 +294,7 @@ impl ScriptData {
             &mut context.name_states,
             context.stamp,
             self.index.view(),
-            u32_from_usize(source.len()),
+            source,
             estimated_nodes,
             validate_regex,
         );
@@ -308,19 +302,6 @@ impl ScriptData {
         parser.tracks_scopes = false;
         parser.marks = true;
         parser.inline_argument_limit = inline_argument_limit;
-        // SAFETY: The source outlives the parse, and the first parse found out that the lexer stays clear of its end
-        //         unless the tail is what it reads.
-        unsafe {
-            if needs_padding {
-                let first_read = self.index.params_start[row_index] as usize;
-                let mut tail = ZoneVec::with_capacity_in(source.len() - first_read + SOURCE_PADDING, zone);
-                tail.extend_from_slice(&source[first_read..]);
-                tail.resize(tail.capacity(), U::default());
-                parser.set_reparse_source(tail.as_ptr(), u32_from_usize(first_read), u32_from_usize(source.len()));
-            } else {
-                parser.set_reparse_source(source.as_ptr(), 0, u32_from_usize(source.len()));
-            }
-        }
         parser.stack_limit = stack_limit;
         let node = parser.reparse_function(row.0);
         let error = parser.err.take();
@@ -591,9 +572,9 @@ fn parse_errors<U: Unit>(
     }]
 }
 
-/// Parses `units`, the code units of `source`, from a copy of them in `zone` that is followed by the padding the lexer
-/// needs. A parse for a compile runs `job` on the tree of the source and the rows of its top level, in the zone.
-fn parse_code_units<'z, U: Unit + Default, R>(
+/// Parses `units`, the code units of `source`. A parse for a compile runs `job` on the tree of the source and
+/// the rows of its top level, in the zone.
+fn parse_code_units<'z, U: Unit, R>(
     zone: &'z Zone,
     source: &ak::Utf16String,
     units: &[U],
@@ -601,26 +582,19 @@ fn parse_code_units<'z, U: Unit + Default, R>(
     purpose: ParsePurpose,
     job: impl FnOnce(&SyntaxTree<'z>, TopLevelRows<'z>) -> R,
 ) -> Result<Option<R>, Vec<ParseError>> {
-    let mut padded = ZoneVec::with_capacity_in(units.len() + SOURCE_PADDING, zone);
-    padded.extend_from_slice(units);
-    padded.resize(units.len() + SOURCE_PADDING, U::default());
-    let padded = padded.into_slice();
-    // SAFETY: The source is followed by the padding.
-    let mut parser = unsafe {
-        Parser::new(
-            zone,
-            &padded[..units.len()],
-            options.program_type == ProgramType::Module,
-            if options.keep_whole_tree {
-                Mode::Full
-            } else {
-                Mode::Lazy
-            },
-            &KeptNames::initial(zone).tables(),
-            validate_regex,
-            vm_stack_limit_of_this_thread(),
-        )
-    };
+    let mut parser = Parser::new(
+        zone,
+        units,
+        options.program_type == ProgramType::Module,
+        if options.keep_whole_tree {
+            Mode::Full
+        } else {
+            Mode::Lazy
+        },
+        &KeptNames::initial(zone).tables(),
+        validate_regex,
+        vm_stack_limit_of_this_thread(),
+    );
     parser.strict |= options.starts_in_strict_mode;
     parser.initiated_by_eval = options.initiated_by_eval;
     parser.add_context(options.program_context().context);

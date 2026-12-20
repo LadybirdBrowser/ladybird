@@ -1849,17 +1849,10 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
         } else {
             reserved_row
         };
-        let reaches_source_end = self.tok_end as usize + SOURCE_PADDING > self.len as usize;
         let index = &mut self.index;
         index.params_start[row as usize] = key;
         index.end[row as usize] = self.prev_end;
-        index.flags[row as usize] = flags
-            | function_flag::STRICT
-            | if reaches_source_end {
-                function_flag::REACHES_SOURCE_END
-            } else {
-                0
-            };
+        index.flags[row as usize] = flags | function_flag::STRICT;
         index.ctx[row as usize] = self.ctx as u16;
         index.name[row as usize] = name;
         row

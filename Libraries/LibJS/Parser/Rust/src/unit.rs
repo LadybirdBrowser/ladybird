@@ -9,17 +9,12 @@
 //! Every scan works on a block of code units narrowed to bytes, where anything above 0xFE saturates to 0xFF. ASCII stays
 //! exact, so the classification is the same for both widths, and an ASCII identifier's narrowed bytes are its interning
 //! key whatever the input width was. A block is 32 units with AVX2 and 16 units otherwise; the lexer only knows `BLOCK`.
-//!
-//! The source must be followed by at least 64 units of zero padding, so blocks may read past its end.
 
-pub trait Unit: Copy + Eq + 'static {
+pub trait Unit: Copy + Default + Eq + 'static {
     const WIDE: bool;
     fn code(self) -> u32;
     /// Loads a block of units as bytes.
-    ///
-    /// # Safety
-    /// A whole block of units must be readable at `p`.
-    unsafe fn load(p: *const Self) -> Block;
+    fn load(units: &[Self; BLOCK]) -> Block;
 }
 
 impl Unit for u8 {
@@ -29,8 +24,9 @@ impl Unit for u8 {
         self as u32
     }
     #[inline(always)]
-    unsafe fn load(p: *const u8) -> Block {
-        unsafe { block::load_narrow(p) }
+    fn load(units: &[u8; BLOCK]) -> Block {
+        // SAFETY: The array contains exactly one block of units.
+        unsafe { block::load_narrow(units.as_ptr()) }
     }
 }
 
@@ -41,8 +37,9 @@ impl Unit for u16 {
         self as u32
     }
     #[inline(always)]
-    unsafe fn load(p: *const u16) -> Block {
-        unsafe { block::load_wide(p) }
+    fn load(units: &[u16; BLOCK]) -> Block {
+        // SAFETY: The array contains exactly one block of units.
+        unsafe { block::load_wide(units.as_ptr()) }
     }
 }
 
