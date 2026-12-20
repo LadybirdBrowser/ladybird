@@ -26,7 +26,7 @@ use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
 use crate::svg::attribute_parser::parse_svg_number_percentage;
 use crate::svg::paint_servers::referenced_id;
-use crate::svg::svg_length_value::parse_css_length_value;
+use crate::svg::svg_length_value::{LengthValue, parse_css_length_value};
 
 /// A parsed `<number>`, `<length>` or `<percentage>` as layout reads it, or none for any other value, like one with a
 /// math function.
@@ -94,13 +94,16 @@ fn parse_length_list(input: &[u16]) -> Vec<FfiSvgLengthValue> {
     }
 }
 
-/// The values of a list of lengths, percentages and numbers that are separated by commas and/or whitespace, each as
-/// whether it is a number (0), a length (1) or a percentage (2), its `CSS::LengthUnit` where it is a length, and its
-/// value, or an empty list where any of them is invalid.
-pub fn parse_svg_length_list(input: ak::Utf16StringUnits<'_>) -> Vec<(u8, u8, f64)> {
+/// The values of a list of lengths, percentages and numbers that are separated by commas and/or whitespace, or an empty
+/// list where any of them is invalid.
+pub fn parse_svg_length_list(input: ak::Utf16StringUnits<'_>) -> Vec<LengthValue> {
     parse_length_list(&code_units(input))
         .into_iter()
-        .map(|length| (length.kind - SVG_LENGTH_KIND_NUMBER, length.unit, length.value))
+        .map(|FfiSvgLengthValue { value, kind, unit }| match kind {
+            SVG_LENGTH_KIND_NUMBER => LengthValue::Number(value),
+            SVG_LENGTH_KIND_LENGTH => LengthValue::Length { value, unit },
+            _ => LengthValue::Percentage(value),
+        })
         .collect()
 }
 

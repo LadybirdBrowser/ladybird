@@ -24,7 +24,7 @@ pub(crate) fn cx(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref
         this,
         "cx",
         Directionality::Horizontal,
-        LengthValue::number(0.0),
+        LengthValue::Number(0.0),
     ))
 }
 
@@ -34,7 +34,7 @@ pub(crate) fn cy(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref
         this,
         "cy",
         Directionality::Vertical,
-        LengthValue::number(0.0),
+        LengthValue::Number(0.0),
     ))
 }
 
@@ -44,6 +44,6 @@ pub(crate) fn r(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<
         this,
         "r",
         Directionality::Unspecified,
-        LengthValue::number(0.0),
+        LengthValue::Number(0.0),
     ))
 }
