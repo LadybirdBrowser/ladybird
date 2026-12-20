@@ -1314,9 +1314,9 @@ impl<'a> Planner<'a> {
         context: PlanContext<'a>,
         unit: Option<UnitPlanning>,
     ) -> SubtreePlan {
-        let mut fork_budget = None;
-        if crate::layout::parallel_layout::tree_build_forks_jobs(engine) {
-            let planned_elements = planned_element_count(
+        let forced = arena.forces_parallel_layout();
+        let threads = crate::layout::parallel_layout::tree_build_thread_count(engine, forced, || {
+            planned_element_count(
                 engine,
                 arena,
                 identity,
@@ -1324,24 +1324,17 @@ impl<'a> Planner<'a> {
                 unit.is_some(),
                 unit.and_then(|unit| unit.window)
                     .map(|window| (window.start, window.end)),
-            );
-            let threads = crate::layout::parallel_layout::tree_build_thread_count(
-                engine,
-                planned_elements,
-                arena.forces_parallel_layout(),
-            );
-            if threads > 1 {
-                fork_budget = Some(ForkBudget {
-                    jobs_left: std::sync::atomic::AtomicUsize::new(threads * ForkBudget::JOBS_PER_THREAD),
-                    threads,
-                    splits: if arena.forces_parallel_layout() {
-                        ListSplits::FORCED
-                    } else {
-                        ListSplits::DEFAULT
-                    },
-                });
-            }
-        }
+            )
+        });
+        let fork_budget = (threads > 1).then(|| ForkBudget {
+            jobs_left: std::sync::atomic::AtomicUsize::new(threads * ForkBudget::JOBS_PER_THREAD),
+            threads,
+            splits: if forced {
+                ListSplits::FORCED
+            } else {
+                ListSplits::DEFAULT
+            },
+        });
         let shared = JobShared {
             claims: super::ChunkClaims::new(arena.chunk_count(), context.free_slots),
             fork_budget,
