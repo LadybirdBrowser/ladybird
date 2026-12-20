@@ -82,6 +82,16 @@ impl<T: Element> Vector<T> {
         self.0.as_mut_ptr()
     }
 
+    /// Update the length after writing directly into the reserved storage.
+    ///
+    /// # Safety
+    /// The new length must fit within the capacity. Every newly exposed
+    /// element must already hold a valid, initialized value of T.
+    pub unsafe fn set_len(&mut self, length: usize) {
+        // SAFETY: The caller guarantees both conditions required by Vec::set_len.
+        unsafe { self.0.set_len(length) };
+    }
+
     pub fn push(&mut self, value: T) {
         self.0.push(value);
     }
