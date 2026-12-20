@@ -28,6 +28,7 @@ struct ClientContexts {
 }
 
 struct Context {
+    size: IntSize,
     state: Canvas2DState,
     drew_since_presenting: bool,
     /// A canvas that is not double buffered shows the surface its context draws into, and holds no other.
@@ -77,6 +78,7 @@ impl Canvas2DContexts {
             contexts.contexts.insert(
                 creation.canvas_id,
                 Context {
+                    size: creation.size,
                     state: Canvas2DState::default(),
                     drew_since_presenting: false,
                     // A canvas that draws in memory presents onto the GPU.
@@ -85,6 +87,10 @@ impl Canvas2DContexts {
             );
         }
         Ok(())
+    }
+
+    pub(crate) fn size(&self, client: WebContentClientId, canvas_id: CanvasId) -> Option<IntSize> {
+        Some(self.clients.get(&client)?.contexts.get(&canvas_id)?.size)
     }
 
     pub fn destroy(&mut self, client: WebContentClientId, raster: &RasterHost, canvas_id: CanvasId) {

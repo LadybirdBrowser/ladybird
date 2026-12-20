@@ -1,5 +1,6 @@
 #include <AK/NonnullRefPtr.h>
 #include <AK/Optional.h>
+#include <AK/Time.h>
 #include <LibCompositing/DisplayList/Canvas2DCommandStreamSegment.h>
 #include <LibCompositing/DisplayList/DisplayListResources.h>
 #include <LibCompositing/Forward.h>
@@ -69,6 +70,10 @@ endpoint CompositorWebContentServer
     // The pixels come back in the color space.
     // Unpremultiplied pixels are RGBA8888 and premultiplied ones BGRA8888, as rows of the size answered.
     [RustReceiver, RustSender] read_back_canvas_2d_pixels(Compositing::CanvasId canvas_id, Gfx::IntRect rect, Gfx::AlphaType alpha_type, Web::Bindings::PredefinedColorSpace color_space, Core::AnonymousBuffer pixels) => (Gfx::IntSize size)
+
+    [RustReceiver] capture_canvas(u64 capture_id, Compositing::CanvasId canvas_id, MonotonicTime captured_at) =|
+    [RustReceiver] attach_canvas_capture_reader(u64 capture_id, IPC::TransportHandle pictures) =|
+    [RustReceiver] stop_canvas_capture(u64 capture_id) =|
 
     allocate_placeholder_canvas() => (Compositing::CanvasId canvas_id, u64 secret)
     release_placeholder_canvas(Compositing::CanvasId canvas_id) =|

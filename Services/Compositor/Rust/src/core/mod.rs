@@ -64,6 +64,7 @@ pub struct CompositorCore {
     canvas_2d_contexts: RefCell<crate::canvas_2d_contexts::Canvas2DContexts>,
     webgl_contexts: RefCell<crate::webgl::WebGLContexts>,
     canvas_activity: RefCell<crate::canvas_activity::CanvasActivity>,
+    pub(crate) canvas_captures: RefCell<crate::canvas_capture::CanvasCaptures>,
     canvases_coming_to_rest_timer_is_set: Cell<bool>,
     snapshots: RefCell<HashMap<WebContentClientId, HashMap<u64, Rc<PaintingSurface>>>>,
 }
@@ -198,6 +199,7 @@ impl CompositorCore {
             canvas_2d_contexts: RefCell::default(),
             webgl_contexts: RefCell::default(),
             canvas_activity: RefCell::default(),
+            canvas_captures: RefCell::default(),
             canvases_coming_to_rest_timer_is_set: Cell::new(false),
             snapshots: RefCell::default(),
         }
