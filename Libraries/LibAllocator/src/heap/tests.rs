@@ -32,6 +32,86 @@ fn reserved_domains_exclude_side_metadata() {
 }
 
 #[test]
+fn querying_an_unused_heap_needs_no_reservation() {
+    let heap = Allocator::new();
+    let local = heap.uncached();
+    local.collect();
+    local.did_fork();
+    drop(local);
+    heap.collect();
+    assert_eq!(heap.statistics().live_bytes, 0);
+    assert!(heap.initialized().is_none());
+}
+
+#[test]
+fn local_collection_releases_newly_idle_slabs_and_runs() {
+    for size in [64, 65536] {
+        let heap = Allocator::new();
+        let local = heap.local();
+        let p = local.malloc(Domain::Data, size);
+        assert!(!p.is_null());
+        // SAFETY: This handle owns the allocation until free.
+        unsafe {
+            p.write_bytes(1, size);
+            local.free(p);
+        }
+        let before = heap.statistics().returned_bytes;
+        local.collect();
+        let after = heap.statistics();
+        assert_eq!(after.cached_bytes, 0);
+        assert!(after.returned_bytes >= before + size as u64);
+        local.collect();
+        assert_eq!(heap.statistics().returned_bytes, after.returned_bytes);
+    }
+}
+
+#[test]
+fn idle_threads_share_a_sweep_but_explicit_collection_always_runs() {
+    let heap = Allocator::new();
+    let state = heap.state().unwrap();
+    let p = heap.allocate(Domain::Data, 65536, 1);
+    assert!(!p.is_null());
+    state.collect_if_due(100);
+    // SAFETY: p is live and exclusively owned.
+    unsafe { heap.free(p) };
+    state.collect_if_due(100);
+    assert_eq!(heap.statistics().cached_bytes, 65536);
+    heap.collect();
+    assert_eq!(heap.statistics().cached_bytes, 0);
+}
+
+#[test]
+fn partial_slabs_survive_one_idle_sweep() {
+    let heap = Allocator::new();
+    let state = heap.state().unwrap();
+    // Touch enough slots to span two 4 KiB pages. Keep the first
+    // slot live throughout both sweeps.
+    let slots = [(); 5].map(|_| heap.allocate(Domain::Data, 1024, 1));
+    assert!(slots.iter().all(|p| !p.is_null()));
+    let keep = slots[0];
+    // SAFETY: Each successful request covers 1024 bytes.
+    unsafe {
+        keep.write_bytes(0x5a, 1024);
+        for &p in &slots[1..] {
+            p.write_bytes(0x5a, 1024);
+            heap.free(p);
+        }
+        state.collect_if_due(100);
+        assert_eq!(heap.statistics().returned_bytes, 0);
+        state.collect_if_due(101);
+        assert_eq!(heap.statistics().returned_bytes, 0);
+        state.collect_if_due(200);
+        let returned = heap.statistics().returned_bytes;
+        assert_eq!(returned, (bins::SLAB_SIZE - state.page) as u64);
+        state.collect_if_due(300);
+        assert_eq!(heap.statistics().returned_bytes, returned);
+        assert_eq!(keep.read(), 0x5a);
+        assert_eq!(keep.add(1023).read(), 0x5a);
+        heap.free(keep);
+    }
+}
+
+#[test]
 fn statistics_exclude_cached_and_delayed_slots() {
     let heap = Allocator::new();
     let a = heap.local();
@@ -62,6 +142,7 @@ fn statistics_exclude_cached_and_delayed_slots() {
     assert_eq!(heap.statistics().cached_bytes, 0);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn payload_regions_have_inaccessible_boundaries() {
     let heap = Allocator::new();
@@ -120,6 +201,33 @@ fn other_domains_cannot_advance_object_reuse() {
 }
 
 #[test]
+fn delayed_slots_and_forked_cache() {
+    let heap = Allocator::new();
+    let local = heap.local();
+    let p = local.malloc(Domain::General, 64);
+    assert!(!p.is_null());
+    // SAFETY: Each slot is returned just once. The cache and simulated
+    // single-threaded fork belong to this test alone.
+    unsafe {
+        local.free(p);
+        for _ in 0..cache::DELAY {
+            let q = local.malloc(Domain::General, 64);
+            assert!(!q.is_null() && q != p);
+            local.free(q);
+        }
+        let keep = local.malloc(Domain::ArrayBuffer, 96);
+        assert!(!keep.is_null());
+        keep.write(42);
+        local.did_fork();
+        assert_eq!(heap.statistics().live_bytes, 96);
+        assert_eq!(keep.read(), 42);
+        local.free(keep);
+    }
+    local.flush();
+    assert_eq!(heap.statistics().live_bytes, 0);
+}
+
+#[test]
 fn only_one_thread_can_claim_a_slot() {
     let heap = Allocator::new();
     let p = heap.allocate(Domain::General, 80, 1);
@@ -144,4 +252,134 @@ fn only_one_thread_can_claim_a_slot() {
         bins::activate(heap.state().unwrap().data, p);
         heap.free(p);
     }
+}
+
+#[test]
+fn merging_subpage_holes_keeps_both_shared_pages_live() {
+    let heap = Allocator::new();
+    let state = heap.state().unwrap();
+    let quarter = state.page / 4;
+    const MIDDLE: usize = 40 * 1024 * 1024 + 64;
+
+    // Request runs directly so the two small holes lie entirely in
+    // the pages shared with the outer allocations. Neither hole has
+    // any whole pages to discard on its own.
+    let [first, left, middle, right, last] =
+        [quarter, quarter, MIDDLE, quarter, quarter].map(|size| state.large(Domain::Data as usize, size, 8));
+    assert!(!first.is_null());
+    assert_eq!(left, first.wrapping_add(quarter));
+    assert_eq!(middle, left.wrapping_add(quarter));
+    assert_eq!(right, middle.wrapping_add(MIDDLE));
+    assert_eq!(last, right.wrapping_add(quarter));
+
+    // SAFETY: Each run remains live until its own free. Check the
+    // exact range as a lazy discard can leave the values intact.
+    unsafe {
+        first.add(quarter - 1).write(23);
+        last.write(41);
+        state.free_large(left);
+        state.free_large(right);
+        heap.collect();
+        assert_eq!(heap.statistics().returned_bytes, 0);
+        state.free_large(middle);
+        heap.collect();
+        assert_eq!(heap.statistics().returned_bytes, (MIDDLE - 64 - state.page) as u64);
+        assert_eq!(first.add(quarter - 1).read(), 23);
+        assert_eq!(last.read(), 41);
+        state.free_large(first);
+        state.free_large(last);
+    }
+}
+
+#[test]
+fn the_smallest_layout_keeps_all_domains_separate() {
+    let heap = Allocator::new();
+    let state = heap.initialize(Layout::MIN).unwrap();
+    let local = heap.local();
+    let bytes = state.layout.run_stride() - state.page;
+    let blocks = Domain::ALL.map(|domain| {
+        // Assign the only available slab to the densest class and take
+        // the entire usable run region. A different class must now fail.
+        let small = local.malloc(domain, 8);
+        let large = local.malloc(domain, bytes);
+        assert!(!small.is_null() && !large.is_null());
+        assert_eq!(heap.reserved_domain(small), Some(domain));
+        assert_eq!(heap.reserved_domain(large.wrapping_add(bytes - 1)), Some(domain));
+        assert!(local.malloc(domain, 64).is_null());
+        // SAFETY: Each allocation belongs to this thread until freed below.
+        unsafe {
+            small.write(domain as u8);
+            large.add(bytes - 1).write(domain as u8);
+        }
+        (domain, small, large)
+    });
+    local.collect();
+    for (domain, small, large) in blocks {
+        // SAFETY: Collection preserves both live allocations.
+        unsafe {
+            assert_eq!(local.domain_of(small), domain);
+            assert_eq!(local.domain_of(large), domain);
+            assert_eq!(small.read(), domain as u8);
+            assert_eq!(large.add(bytes - 1).read(), domain as u8);
+            local.free(small);
+            local.free(large);
+        }
+    }
+    assert_eq!(heap.statistics().live_bytes, 0);
+}
+
+#[test]
+fn exhausting_one_partition_does_not_consume_another() {
+    let heap = Allocator::new();
+    let state = heap.state().unwrap();
+    // Reserve, without touching, the whole usable large-object range.
+    let bytes = state.layout.run_stride() - state.page;
+    let p = heap.allocate(Domain::General, bytes, 1);
+    assert!(!p.is_null());
+    assert_eq!(state.run_partition(p), 0);
+    assert!(heap.allocate(Domain::General, state.page * 4, 1 << 22).is_null());
+    let q = heap.allocate(Domain::ArrayBuffer, state.page * 4, 1 << 22);
+    assert!(!q.is_null());
+    assert_eq!(state.run_partition(q), 1);
+    // SAFETY: Both allocations are live and belong to this heap.
+    unsafe {
+        assert!(heap.reallocate(Domain::General, p, bytes + 1).is_null());
+        assert_eq!(heap.usable_size(p), bytes);
+        heap.free(p);
+        heap.free(q);
+    }
+}
+
+#[test]
+fn storage_stays_in_its_partition_across_emptying_and_reuse() {
+    let heap = Allocator::new();
+    let state = heap.state().unwrap();
+    let local = heap.local();
+    for domain in Domain::ALL.into_iter().chain(Domain::ALL.into_iter().rev()) {
+        for (size, alignment) in [(16, 1), (704, 1), (8192, 1), (5001, 128), (42001, 1), (16, 1 << 22)] {
+            let p = local.allocate(domain, size, alignment);
+            assert!(!p.is_null());
+            let i = state.tag(p).index;
+            let owner = if i < classes::COUNT {
+                i / classes::CLASSES
+            } else {
+                state.run_partition(p)
+            };
+            assert_eq!(owner, domain as usize);
+            // SAFETY: p is live and exclusively owned.
+            unsafe { local.free(p) };
+        }
+        let p = local.calloc_in(domain, 32, 3);
+        assert!(!p.is_null());
+        assert_eq!(state.tag(p).index / classes::CLASSES, domain as usize);
+        // SAFETY: p includes the 96 zeroed bytes.
+        unsafe {
+            assert_eq!(p.cast::<[u8; 96]>().read(), [0u8; 96]);
+            local.free(p);
+        }
+        local.flush();
+        heap.collect();
+    }
+    assert!(local.calloc_in(Domain::ArrayBuffer, usize::MAX, 2).is_null());
+    assert_eq!(heap.statistics().live_bytes, 0);
 }
