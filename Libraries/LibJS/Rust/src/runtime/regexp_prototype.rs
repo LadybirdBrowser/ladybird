@@ -23,8 +23,8 @@ use crate::layout::property_lookup_cache::PropertyLookupCache;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::abstract_operations::{
-    CaptureText, SubstitutionCaptures, append_substitution, call_function_object, checked_js_string_length_sum,
-    construct, get_substitution, length_of_array_like, species_constructor,
+    TemplateMatch, append_replacement_part, append_substitution_with_captures, call_function_object,
+    checked_js_string_length_sum, construct, length_of_array_like, replace_with_template, species_constructor,
 };
 use crate::runtime::array::Array;
 use crate::runtime::common_property_names::NAMES;
@@ -1786,65 +1786,37 @@ impl RegExpPrototype {
             return Ok(Value::from_string(string));
         }
 
+        let string_data = string.utf16_string();
+        let string_view = Utf16View::of_string(&string_data);
+
+        // OPTIMIZATION: Steps 13 to 17 can read the matches and captures directly from the input when
+        //               matching ran natively and the replacement is a string.
+        if let Some(matches) = &native_matches
+            && let Some(template) = &replace_string
+        {
+            let matches = matches
+                .slots
+                .chunks_exact(matches.slots_per_match)
+                .map(|slots| TemplateMatch {
+                    start: slots[0] as usize,
+                    end: slots[1] as usize,
+                    capture_slots: &slots[2..],
+                });
+            let result = replace_with_template(vm, string_view, Utf16View::of_string(template), matches)?;
+            return Ok(Value::from_string(PrimitiveString::create(vm, result)));
+        }
+
         // 13. Let accumulatedResult be the empty String.
         // NB: Most results are about as long as S.
         let mut accumulated_result = Utf16StringBuilder::with_capacity(string.length_in_utf16_code_units());
-        let mut accumulated_result_length: usize = 0;
 
         // 14. Let nextSourcePosition be 0.
         let mut next_source_position: usize = 0;
-
-        let string_data = string.utf16_string();
-        let string_view = Utf16View::of_string(&string_data);
 
         // 15. For each element result of results, do
         let captures: MarkedVec<'_, Value> = MarkedVec::new(vm);
         let replacer_args = MarkedVec::new(vm);
         for result_index in 0..result_count {
-            // OPTIMIZATION: A replacement string reads the match and its captures where they are in the string, so the
-            //               results of matches that ran natively need no strings of their own, and GetSubstitution
-            //               appends its result to accumulatedResult directly.
-            if let Some(native_matches) = &native_matches
-                && let Some(replace_string) = &replace_string
-            {
-                let match_slots = &native_matches.slots[result_index * native_matches.slots_per_match
-                    ..(result_index + 1) * native_matches.slots_per_match];
-                let (start, end) = (match_slots[0] as usize, match_slots[1] as usize);
-                let position = start;
-                if position >= next_source_position {
-                    let substring = string_view.substring_view(next_source_position, position - next_source_position);
-                    accumulated_result_length = checked_js_string_length_sum(
-                        vm,
-                        accumulated_result_length,
-                        substring.length_in_code_units(),
-                        ErrorType::StringSizeMustNotOverflow,
-                    )?;
-                    accumulated_result.append(substring);
-                    let length_before_replacement = accumulated_result.len();
-                    append_substitution(
-                        vm,
-                        &mut accumulated_result,
-                        string_view.substring_view(start, end - start),
-                        string_view,
-                        position,
-                        &CapturePositions {
-                            string: string_view,
-                            slots: &match_slots[2..],
-                        },
-                        Value::UNDEFINED,
-                        Utf16View::of_string(replace_string),
-                    )?;
-                    accumulated_result_length = checked_js_string_length_sum(
-                        vm,
-                        accumulated_result_length,
-                        accumulated_result.len() - length_before_replacement,
-                        ErrorType::StringSizeMustNotOverflow,
-                    )?;
-                    next_source_position = position + (end - start);
-                }
-                continue;
-            }
-
             while captures.pop().is_some() {}
             let (matched, matched_length, position, mut named_captures) = if let Some(native_matches) = &native_matches
             {
@@ -1921,8 +1893,13 @@ impl RegExpPrototype {
                 (matched, matched_length, position, named_captures)
             };
 
+            // NB: Append the text for step m as part of steps k and l to account for the entire result
+            //     without building a separate replacement string. An overlapping match still runs user code.
+            let prefix = (position as usize >= next_source_position)
+                .then(|| string_view.substring_view(next_source_position, position as usize - next_source_position));
+
             // k. If functionalReplace is true, then
-            let replacement = if replace_value.is_function() {
+            if replace_value.is_function() {
                 // i. Let replacerArgs be the list-concatenation of « matched », captures, and « 𝔽(position), S ».
                 replacer_args.clear();
                 replacer_args.push(Value::from_string(matched));
@@ -1945,7 +1922,11 @@ impl RegExpPrototype {
                 )?;
 
                 // iv. Let replacement be ? ToString(replValue).
-                replace_result.to_utf16_string(vm)?
+                let replacement = replace_result.to_utf16_string(vm)?;
+                if let Some(prefix) = prefix {
+                    append_replacement_part(vm, &mut accumulated_result, prefix)?;
+                    append_replacement_part(vm, &mut accumulated_result, Utf16View::of_string(&replacement))?;
+                }
             }
             // l. Else,
             else {
@@ -1960,42 +1941,28 @@ impl RegExpPrototype {
                     .as_ref()
                     .expect("a replacement that is not a function was converted to a string");
                 let matched_data = matched.utf16_string();
-                get_substitution(
+                append_substitution_with_captures(
                     vm,
                     Utf16View::of_string(&matched_data),
                     string_view,
                     position as usize,
-                    &captures.to_vec(),
+                    &captures.values(),
                     named_captures,
                     Utf16View::of_string(replace_string),
-                )?
-            };
+                    &mut accumulated_result,
+                    prefix,
+                )?;
+            }
 
             // m. If position ≥ nextSourcePosition, then
-            if position >= next_source_position as f64 {
+            if prefix.is_some() {
                 // i. NOTE: position should not normally move backwards. If it does, it is an indication of an ill-behaving RegExp subclass or use of an access triggered side-effect to change the global flag or other characteristics of rx. In such cases, the corresponding substitution is ignored.
 
                 // ii. Set accumulatedResult to the string-concatenation of accumulatedResult, the substring of S from nextSourcePosition to position, and replacement.
-                let position = position as usize;
-                let substring = string_view.substring_view(next_source_position, position - next_source_position);
-                accumulated_result_length = checked_js_string_length_sum(
-                    vm,
-                    accumulated_result_length,
-                    substring.length_in_code_units(),
-                    ErrorType::StringSizeMustNotOverflow,
-                )?;
-                accumulated_result.append(substring);
-                let replacement_view = Utf16View::of_string(&replacement);
-                accumulated_result_length = checked_js_string_length_sum(
-                    vm,
-                    accumulated_result_length,
-                    replacement_view.length_in_code_units(),
-                    ErrorType::StringSizeMustNotOverflow,
-                )?;
-                accumulated_result.append(replacement_view);
+                // OPTIMIZATION: Done above as each part becomes available.
 
                 // iii. Set nextSourcePosition to position + matchLength.
-                next_source_position = position + matched_length;
+                next_source_position = position as usize + matched_length;
             }
         }
 
@@ -2012,13 +1979,7 @@ impl RegExpPrototype {
             next_source_position,
             string_view.length_in_code_units() - next_source_position,
         );
-        checked_js_string_length_sum(
-            vm,
-            accumulated_result_length,
-            substring.length_in_code_units(),
-            ErrorType::StringSizeMustNotOverflow,
-        )?;
-        accumulated_result.append(substring);
+        append_replacement_part(vm, &mut accumulated_result, substring)?;
 
         Ok(Value::from_string(PrimitiveString::create(
             vm,
@@ -2701,27 +2662,5 @@ impl RegExpPrototype {
 
         // 9. Return ? RegExpInitialize(O, P, F).
         Ok(Value::from_object(regexp_object.regexp_initialize(vm, pattern, flags)?))
-    }
-}
-
-/// The captures of a match that ran natively, as the start and end of each in the string, or -1 for undefined.
-struct CapturePositions<'a> {
-    string: Utf16View<'a>,
-    slots: &'a [i32],
-}
-
-impl SubstitutionCaptures for CapturePositions<'_> {
-    fn count(&self) -> usize {
-        self.slots.len() / 2
-    }
-
-    fn capture(&self, _: &Vm, index: usize) -> ThrowCompletionOr<Option<CaptureText<'_>>> {
-        let (start, end) = (self.slots[index * 2], self.slots[index * 2 + 1]);
-        if start < 0 || end < 0 {
-            return Ok(None);
-        }
-        Ok(Some(CaptureText::View(
-            self.string.substring_view(start as usize, (end - start) as usize),
-        )))
     }
 }

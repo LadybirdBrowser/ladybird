@@ -1932,84 +1932,265 @@ pub fn create_mapped_arguments_object(
     object.upcast()
 }
 
-// 22.1.3.19.1 GetSubstitution ( matched, str, position, captures, namedCaptures, replacementTemplate ), https://tc39.es/ecma262/#sec-getsubstitution
-pub fn get_substitution(
-    vm: &Vm,
-    matched: Utf16View<'_>,
-    str: Utf16View<'_>,
-    position: usize,
-    captures: &[Value],
-    named_captures: Value,
-    replacement_template: Utf16View<'_>,
-) -> ThrowCompletionOr<Utf16String> {
-    // 3. Let result be the empty String.
-    let mut result = Utf16StringBuilder::new();
-    append_substitution(
+/// Check each part as it becomes available when producing the replacement can run user code.
+pub fn append_replacement_part(vm: &Vm, result: &mut Utf16StringBuilder, part: Utf16View<'_>) -> ThrowCompletionOr<()> {
+    checked_js_string_length_sum(
         vm,
-        &mut result,
-        matched,
-        str,
-        position,
-        &CaptureValues(captures),
-        named_captures,
-        replacement_template,
+        result.len(),
+        part.length_in_code_units(),
+        ErrorType::StringSizeMustNotOverflow,
     )?;
-
-    // 6. Return result.
-    Ok(result.to_utf16_string())
+    result.append(part);
+    Ok(())
 }
 
 /// The captures GetSubstitution reads, as values or where they are in the string.
-pub trait SubstitutionCaptures {
+trait SubstitutionCaptures {
     fn count(&self) -> usize;
 
     /// The capture at `index`, or None for undefined.
-    fn capture(&self, vm: &Vm, index: usize) -> ThrowCompletionOr<Option<CaptureText<'_>>>;
+    fn capture(&self, vm: &Vm, index: usize) -> ThrowCompletionOr<Option<SubstitutionPart<'_>>>;
 }
 
-/// The text of a capture, borrowed from the string it was found in or made by ToString.
-pub enum CaptureText<'a> {
+/// A piece of a substitution, borrowed from the input or template, or made by ToString.
+enum SubstitutionPart<'a> {
     View(Utf16View<'a>),
     String(Utf16String),
 }
 
-impl CaptureText<'_> {
+impl SubstitutionPart<'_> {
     fn view(&self) -> Utf16View<'_> {
         match self {
-            CaptureText::View(view) => *view,
-            CaptureText::String(string) => Utf16View::of_string(string),
+            SubstitutionPart::View(view) => *view,
+            SubstitutionPart::String(string) => Utf16View::of_string(string),
         }
     }
 }
 
 /// Captures that are values, as GetSubstitution takes them.
-pub struct CaptureValues<'a>(pub &'a [Value]);
+struct CaptureValues<'a>(&'a [Value]);
 
 impl SubstitutionCaptures for CaptureValues<'_> {
     fn count(&self) -> usize {
         self.0.len()
     }
 
-    fn capture(&self, vm: &Vm, index: usize) -> ThrowCompletionOr<Option<CaptureText<'_>>> {
+    fn capture(&self, vm: &Vm, index: usize) -> ThrowCompletionOr<Option<SubstitutionPart<'_>>> {
         let capture = self.0[index];
         if capture.is_undefined() {
             return Ok(None);
         }
-        Ok(Some(CaptureText::String(capture.to_utf16_string(vm)?)))
+        Ok(Some(SubstitutionPart::String(capture.to_utf16_string(vm)?)))
     }
 }
 
-/// GetSubstitution, appending the result to `result` instead of returning it.
-#[allow(clippy::too_many_arguments)]
-pub fn append_substitution(
+/// The captures of a match that ran natively, as the start and end of each in the string, or -1 for undefined.
+struct CapturePositions<'a> {
+    string: Utf16View<'a>,
+    slots: &'a [i32],
+}
+
+impl SubstitutionCaptures for CapturePositions<'_> {
+    fn count(&self) -> usize {
+        self.slots.len() / 2
+    }
+
+    fn capture(&self, _: &Vm, index: usize) -> ThrowCompletionOr<Option<SubstitutionPart<'_>>> {
+        let (start, end) = (self.slots[index * 2], self.slots[index * 2 + 1]);
+        if start < 0 || end < 0 {
+            return Ok(None);
+        }
+        Ok(Some(SubstitutionPart::View(
+            self.string.substring_view(start as usize, (end - start) as usize),
+        )))
+    }
+}
+
+/// A match and its unnamed captures, all referring to the original input.
+#[derive(Clone)]
+pub struct TemplateMatch<'a> {
+    pub start: usize,
+    pub end: usize,
+    pub capture_slots: &'a [i32],
+}
+
+/// Apply a replacement string to non-observable matches. Only measure the exact result if it could exceed the string
+/// length limit. Reading these matches twice is safe because all captures are slices of the input and there are no
+/// named capture getters or replacer callbacks.
+pub fn replace_with_template<'a>(
     vm: &Vm,
-    result: &mut Utf16StringBuilder,
+    string: Utf16View<'_>,
+    template: Utf16View<'_>,
+    matches: impl ExactSizeIterator<Item = TemplateMatch<'a>> + Clone,
+) -> ThrowCompletionOr<Utf16String> {
+    // NB: Each template code unit contributes at most one copy of the input or a single literal unit.
+    let input_length = string.length_in_code_units();
+    let maximum_length = matches
+        .len()
+        .saturating_mul(template.length_in_code_units())
+        .saturating_mul(input_length.max(1))
+        .saturating_add(input_length);
+    let capacity = if maximum_length > max_js_string_length() {
+        let mut length = 0;
+        for_each_replacement_part(vm, string, template, matches.clone(), |part| {
+            length = checked_js_string_length_sum(
+                vm,
+                length,
+                part.length_in_code_units(),
+                ErrorType::StringSizeMustNotOverflow,
+            )?;
+            Ok(())
+        })?;
+        length
+    } else {
+        // A template can replace the entire input with a single character.
+        0
+    };
+
+    let mut result = Utf16StringBuilder::with_capacity(capacity);
+    for_each_replacement_part(vm, string, template, matches, |part| {
+        result.append(part);
+        Ok(())
+    })?;
+    Ok(result.to_utf16_string())
+}
+
+fn for_each_replacement_part<'a>(
+    vm: &Vm,
+    string: Utf16View<'_>,
+    template: Utf16View<'_>,
+    matches: impl Iterator<Item = TemplateMatch<'a>>,
+    mut append: impl FnMut(Utf16View<'_>) -> ThrowCompletionOr<()>,
+) -> ThrowCompletionOr<()> {
+    let mut next_source_position = 0;
+    for matched in matches {
+        if matched.start < next_source_position {
+            continue;
+        }
+        append(string.substring_view(next_source_position, matched.start - next_source_position))?;
+        get_substitution(
+            vm,
+            string.substring_view(matched.start, matched.end - matched.start),
+            string,
+            matched.start,
+            &CapturePositions {
+                string,
+                slots: matched.capture_slots,
+            },
+            Value::UNDEFINED,
+            template,
+            |part| append(part.view()),
+        )?;
+        next_source_position = matched.end;
+    }
+    append(string.substring_view(
+        next_source_position,
+        string.length_in_code_units() - next_source_position,
+    ))
+}
+
+// 22.1.3.19.1 GetSubstitution, steps 5.g.iii.3-6, https://tc39.es/ecma262/#sec-getsubstitution
+fn get_named_capture(vm: &Vm, named_captures: Value, group_name: Utf16View<'_>) -> ThrowCompletionOr<Utf16String> {
+    // 3. Assert: namedCaptures is an Object.
+    assert!(named_captures.is_object());
+
+    // 4. Let capture be ? Get(namedCaptures, groupName).
+    let capture = named_captures
+        .as_object()
+        .get(vm, &PropertyKey::from(&group_name.to_utf16_string()))?;
+
+    // 5. If capture is undefined, then
+    if capture.is_undefined() {
+        // a. Let refReplacement be the empty String.
+        Ok(Utf16String::default())
+    }
+    // 6. Else,
+    else {
+        // a. Let refReplacement be ? ToString(capture).
+        capture.to_utf16_string(vm)
+    }
+}
+
+/// Append the intervening text and the substitution to the result of @@replace.
+/// Even if the match is ignored or the result is too long, evaluate all named capture getters and conversions.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn append_substitution_with_captures(
+    vm: &Vm,
     matched: Utf16View<'_>,
-    str: Utf16View<'_>,
+    string: Utf16View<'_>,
     position: usize,
-    captures: &impl SubstitutionCaptures,
+    captures: &[Value],
     named_captures: Value,
-    replacement_template: Utf16View<'_>,
+    template: Utf16View<'_>,
+    result: &mut Utf16StringBuilder,
+    prefix: Option<Utf16View<'_>>,
+) -> ThrowCompletionOr<()> {
+    let captures = CaptureValues(captures);
+    let keep_replacement = prefix.is_some();
+    let prefix = prefix.unwrap_or(Utf16View::EMPTY);
+    let mut length = result.len() + prefix.length_in_code_units();
+    let mut deferred = Vec::new();
+    let mut pending = Utf16StringBuilder::new();
+    get_substitution(
+        vm,
+        matched,
+        string,
+        position,
+        &captures,
+        named_captures,
+        template,
+        |part| {
+            if !keep_replacement || length > max_js_string_length() {
+                return Ok(());
+            }
+            let view = part.view();
+            length += view.length_in_code_units();
+            if length > max_js_string_length() {
+                deferred.clear();
+                pending = Utf16StringBuilder::new();
+                return Ok(());
+            }
+
+            // Defer the prefix and large expansions until the getters succeed and the result fits.
+            // Collect the short runs between them in one buffer, with at most one entry in the
+            // list for every 1024 code units of output.
+            if view.length_in_code_units() >= 1024 {
+                deferred.push((pending.len(), part));
+            } else if prefix.is_empty() && deferred.is_empty() {
+                result.append(view);
+            } else {
+                pending.append(view);
+            }
+            Ok(())
+        },
+    )?;
+    if length > max_js_string_length() {
+        return vm.throw_completion(ErrorKind::RangeError, ErrorType::StringSizeMustNotOverflow, &[]);
+    }
+    result.append(prefix);
+    let pending = pending.as_view();
+    let mut start = 0;
+    for (end, part) in deferred {
+        result.append(pending.substring_view(start, end - start));
+        result.append(part.view());
+        start = end;
+    }
+    result.append(pending.substring_view(start, pending.length_in_code_units() - start));
+    Ok(())
+}
+
+// 22.1.3.19.1 GetSubstitution ( matched, str, position, captures, namedCaptures, replacementTemplate ), https://tc39.es/ecma262/#sec-getsubstitution
+// NB: Pass each part of the result to the caller as it is produced.
+#[allow(clippy::too_many_arguments)]
+fn get_substitution<'a>(
+    vm: &Vm,
+    matched: Utf16View<'a>,
+    str: Utf16View<'a>,
+    position: usize,
+    captures: &'a impl SubstitutionCaptures,
+    named_captures: Value,
+    replacement_template: Utf16View<'a>,
+    mut append: impl FnMut(SubstitutionPart<'a>) -> ThrowCompletionOr<()>,
 ) -> ThrowCompletionOr<()> {
     // 1. Let stringLength be the length of str.
     let string_length = str.length_in_code_units();
@@ -2018,7 +2199,7 @@ pub fn append_substitution(
     assert!(position <= string_length);
 
     // 3. Let result be the empty String.
-    // NB: The caller passes the builder of the result.
+    // NB: The caller accumulates the result.
 
     // 4. Let templateRemainder be replacementTemplate.
     let mut template_remainder = replacement_template;
@@ -2028,8 +2209,6 @@ pub fn append_substitution(
         // a. NOTE: The following steps isolate ref (a prefix of templateRemainder), determine refReplacement (its replacement), and then append that replacement to result.
 
         let ref_length;
-        let capture_string;
-        let capture_text;
 
         // b. If templateRemainder starts with "$$", then
         let ref_replacement = if template_remainder.starts_with(Utf16View::Ascii(b"$$")) {
@@ -2037,7 +2216,7 @@ pub fn append_substitution(
             ref_length = 2;
 
             // ii. Let refReplacement be "$".
-            Utf16View::Ascii(b"$")
+            SubstitutionPart::View(Utf16View::Ascii(b"$"))
         }
         // c. Else if templateRemainder starts with "$`", then
         else if template_remainder.starts_with(Utf16View::Ascii(b"$`")) {
@@ -2045,7 +2224,7 @@ pub fn append_substitution(
             ref_length = 2;
 
             // ii. Let refReplacement be the substring of str from 0 to position.
-            str.substring_view(0, position)
+            SubstitutionPart::View(str.substring_view(0, position))
         }
         // d. Else if templateRemainder starts with "$&", then
         else if template_remainder.starts_with(Utf16View::Ascii(b"$&")) {
@@ -2053,7 +2232,7 @@ pub fn append_substitution(
             ref_length = 2;
 
             // ii. Let refReplacement be matched.
-            matched
+            SubstitutionPart::View(matched)
         }
         // e. Else if templateRemainder starts with "$'" (0x0024 (DOLLAR SIGN) followed by 0x0027 (APOSTROPHE)), then
         else if template_remainder.starts_with(Utf16View::Ascii(b"$'")) {
@@ -2069,7 +2248,7 @@ pub fn append_substitution(
             // iv. Let refReplacement be the substring of str from min(tailPos, stringLength).
             // v. NOTE: tailPos can exceed stringLength only if this abstract operation was invoked by a call to the intrinsic @@replace method of %RegExp.prototype% on an object whose "exec" property is not the intrinsic %RegExp.prototype.exec%.
             let tail_start = tail_pos.min(string_length);
-            str.substring_view(tail_start, string_length - tail_start)
+            SubstitutionPart::View(str.substring_view(tail_start, string_length - tail_start))
         }
         // f. Else if templateRemainder starts with "$" followed by 1 or more decimal digits, then
         else if template_remainder.starts_with(Utf16View::Ascii(b"$"))
@@ -2117,21 +2296,19 @@ pub fn append_substitution(
             // viii. If 1 ≤ index ≤ captureLen, then
             if 1 <= index && index <= capture_length {
                 // 1. Let capture be captures[index - 1].
-                capture_text = captures.capture(vm, index - 1)?;
-
-                match &capture_text {
+                match captures.capture(vm, index - 1)? {
                     // 2. If capture is undefined, then
                     // a. Let refReplacement be the empty String.
-                    None => Utf16View::EMPTY,
+                    None => SubstitutionPart::View(Utf16View::EMPTY),
                     // 3. Else,
                     // a. Let refReplacement be capture.
-                    Some(capture) => capture.view(),
+                    Some(capture) => capture,
                 }
             }
             // ix. Else,
             else {
                 // 1. Let refReplacement be ref.
-                template_remainder.substring_view(0, ref_length)
+                SubstitutionPart::View(template_remainder.substring_view(0, ref_length))
             }
         }
         // g. Else if templateRemainder starts with "$<", then
@@ -2147,7 +2324,7 @@ pub fn append_substitution(
                     ref_length = 2;
 
                     // 2. Let refReplacement be ref.
-                    Utf16View::Ascii(b"$<")
+                    SubstitutionPart::View(Utf16View::Ascii(b"$<"))
                 }
                 // iii. Else,
                 Some(greater_than_position) => {
@@ -2155,27 +2332,9 @@ pub fn append_substitution(
                     ref_length = greater_than_position + 1;
 
                     // 2. Let groupName be the substring of templateRemainder from 2 to gtPos.
-                    let group_name = template_remainder
-                        .substring_view(2, greater_than_position - 2)
-                        .to_utf16_string();
+                    let group_name = template_remainder.substring_view(2, greater_than_position - 2);
 
-                    // 3. Assert: namedCaptures is an Object.
-                    assert!(named_captures.is_object());
-
-                    // 4. Let capture be ? Get(namedCaptures, groupName).
-                    let capture = named_captures.as_object().get(vm, &PropertyKey::from(&group_name))?;
-
-                    // 5. If capture is undefined, then
-                    if capture.is_undefined() {
-                        // a. Let refReplacement be the empty String.
-                        Utf16View::EMPTY
-                    }
-                    // 6. Else,
-                    else {
-                        // a. Let refReplacement be ? ToString(capture).
-                        capture_string = capture.to_utf16_string(vm)?;
-                        Utf16View::of_string(&capture_string)
-                    }
+                    SubstitutionPart::String(get_named_capture(vm, named_captures, group_name)?)
                 }
             }
         }
@@ -2185,13 +2344,13 @@ pub fn append_substitution(
             ref_length = 1;
 
             // ii. Let refReplacement be ref.
-            template_remainder.substring_view(0, 1)
+            SubstitutionPart::View(template_remainder.substring_view(0, 1))
         };
 
         // i. Let refLength be the length of ref.
 
         // k. Set result to the string-concatenation of result and refReplacement.
-        result.append(ref_replacement);
+        append(ref_replacement)?;
 
         // j. Set templateRemainder to the substring of templateRemainder from refLength.
         // NOTE: We do this step last because refReplacement may point to templateRemainder.

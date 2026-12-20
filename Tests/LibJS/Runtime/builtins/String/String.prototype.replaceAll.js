@@ -166,3 +166,9 @@ test("UTF-16", () => {
     expect("😀😀😀".replaceAll(/\ude00/gu, "")).toBe("😀😀😀");
     expect("😀😀😀".replaceAll(/\ud83d\ude00/gu, "")).toBe("");
 });
+
+test("the combined expansion of multiple replacement templates must fit in a string", () => {
+    const input = "a".repeat(65536);
+    expect(() => input.replaceAll("a", "$'")).toThrowWithMessage(RangeError, "string size must not overflow");
+    expect(input.replaceAll("a", "$&")).toBe(input);
+});

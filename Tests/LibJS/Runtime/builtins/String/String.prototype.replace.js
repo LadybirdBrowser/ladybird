@@ -274,3 +274,11 @@ test("Replace with unpaired surrogate", () => {
     expect("$ab".replace("$", "\ud83d")).toBe("\ud83dab");
     expect("\ud83d$ab".replace("\ud83d$", "ab")).toBe("abab");
 });
+
+test("check the result length before expanding a replacement template", () => {
+    const input = "a".repeat(65536);
+    expect(() => input.replace(input, "$&".repeat(16384))).toThrowWithMessage(
+        RangeError,
+        "string size must not overflow"
+    );
+});
