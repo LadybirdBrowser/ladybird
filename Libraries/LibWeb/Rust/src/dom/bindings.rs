@@ -3633,6 +3633,18 @@ pub fn element_directionality_is_rtl(cx: impl OnMainThread, this: &NodeCell) -> 
     crate::html::directionality::directionality(&mut main_thread, element) == crate::dom::hooks::DIRECTIONALITY_RTL
 }
 
+/// https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-width
+pub fn canvas_width(cx: impl OnMainThread, this: &NodeCell) -> u32 {
+    let (main_thread, canvas) = main_thread_and_node(cx, this);
+    crate::html::canvas::width(&main_thread, canvas)
+}
+
+/// https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-height
+pub fn canvas_height(cx: impl OnMainThread, this: &NodeCell) -> u32 {
+    let (main_thread, canvas) = main_thread_and_node(cx, this);
+    crate::html::canvas::height(&main_thread, canvas)
+}
+
 /// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-width
 pub fn image_width(cx: impl OnMainThread, this: &NodeCell) -> u32 {
     let (mut main_thread, img) = main_thread_and_node(cx, this);

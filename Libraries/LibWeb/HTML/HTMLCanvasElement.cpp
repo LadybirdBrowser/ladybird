@@ -19,7 +19,6 @@
 #include <LibWeb/HTML/HTMLCanvasElement.h>
 #include <LibWeb/HTML/ImageBitmapRenderingContext.h>
 #include <LibWeb/HTML/LocalNavigable.h>
-#include <LibWeb/HTML/Numbers.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Layout/Node.h>
@@ -31,7 +30,6 @@
 #include <LibWeb/WebGL/WebGL2RenderingContext.h>
 #include <LibWeb/WebGL/WebGLRenderingContext.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
-#include <LibWeb/WebIDL/DOMException.h>
 
 namespace Web::HTML {
 
@@ -77,33 +75,15 @@ void HTMLCanvasElement::visit_edges(Cell::Visitor& visitor)
 // https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-width
 WebIDL::UnsignedLong HTMLCanvasElement::width() const
 {
-    // The width and height IDL attributes must reflect the respective content attributes of the same name, with the same defaults.
-    // https://html.spec.whatwg.org/multipage/canvas.html#obtain-numeric-values
-    // The rules for parsing non-negative integers must be used to obtain their numeric values.
-    // If an attribute is missing, or if parsing its value returns an error, then the default value must be used instead.
-    // The width attribute defaults to 300
-    if (auto width_string = get_attribute(HTML::AttributeNames::width); width_string.has_value()) {
-        if (auto width = parse_non_negative_integer(*width_string); width.has_value() && *width <= 2147483647)
-            return *width;
-    }
-
-    return 300;
+    // NB: libweb_rust runs the algorithm, see Rust/src/html/canvas.rs.
+    return DOM::RustFFI::rust_html_canvas_width(this);
 }
 
 // https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-height
 WebIDL::UnsignedLong HTMLCanvasElement::height() const
 {
-    // The width and height IDL attributes must reflect the respective content attributes of the same name, with the same defaults.
-    // https://html.spec.whatwg.org/multipage/canvas.html#obtain-numeric-values
-    // The rules for parsing non-negative integers must be used to obtain their numeric values.
-    // If an attribute is missing, or if parsing its value returns an error, then the default value must be used instead.
-    // the height attribute defaults to 150
-    if (auto height_string = get_attribute(HTML::AttributeNames::height); height_string.has_value()) {
-        if (auto height = parse_non_negative_integer(*height_string); height.has_value() && *height <= 2147483647)
-            return *height;
-    }
-
-    return 150;
+    // NB: libweb_rust runs the algorithm, see Rust/src/html/canvas.rs.
+    return DOM::RustFFI::rust_html_canvas_height(this);
 }
 
 void HTMLCanvasElement::reset_context_to_default_state()
@@ -162,16 +142,8 @@ GC::Ptr<Bindings::Wrappable> HTMLCanvasElement::canvas_relevant_global_impl() co
 }
 
 // https://w3c.github.io/mediacapture-fromelement/#dom-htmlcanvaselement-capturestream
-WebIDL::ExceptionOr<GC::Ref<MediaCapture::MediaStream>> HTMLCanvasElement::capture_stream(Optional<double> frame_request_rate)
+GC::Ref<MediaCapture::MediaStream> HTMLCanvasElement::capture_stream(Optional<double> frame_request_rate)
 {
-    // If frameRequestRate is negative, then the User Agent MUST throw a NotSupportedError.
-    if (frame_request_rate.has_value() && (*frame_request_rate < 0 || isnan(*frame_request_rate)))
-        return WebIDL::NotSupportedError::create("The frame rate can't be negative"_utf16);
-
-    // If the origin-clean flag of the canvas is false, then the User Agent MUST throw a SecurityError.
-    if (!is_origin_clean())
-        return WebIDL::SecurityError::create("Canvas is not origin-clean"_utf16);
-
     // The resulting media stream has a single video CanvasCaptureMediaStreamTrack that matches the dimensions of
     // the canvas element.
     m_capture_sources.remove_all_matching([](auto const& source) { return !source->has_tracks(); });
@@ -302,30 +274,6 @@ void HTMLCanvasElement::notify_context_about_canvas_size_change()
             // Do nothing.
         });
     Painting::push_canvas_paint_facts(*this);
-}
-
-WebIDL::ExceptionOr<void> HTMLCanvasElement::set_width(unsigned value)
-{
-    if (m_is_placeholder)
-        return WebIDL::InvalidStateError::create("Cannot resize a placeholder canvas"_utf16);
-
-    if (value > 2147483647)
-        value = 300;
-
-    set_attribute_value(HTML::AttributeNames::width, Utf16String::number(value));
-    return {};
-}
-
-WebIDL::ExceptionOr<void> HTMLCanvasElement::set_height(WebIDL::UnsignedLong value)
-{
-    if (m_is_placeholder)
-        return WebIDL::InvalidStateError::create("Cannot resize a placeholder canvas"_utf16);
-
-    if (value > 2147483647)
-        value = 150;
-
-    set_attribute_value(HTML::AttributeNames::height, Utf16String::number(value));
-    return {};
 }
 
 void HTMLCanvasElement::attribute_changed(Utf16FlyString const& local_name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_)
@@ -590,6 +538,15 @@ extern "C" {
 void web_html_canvas_element_context(Web::DOM::Node*, CanvasElementContext* out_context);
 void web_html_canvas_element_set_context(Web::DOM::Node*, CanvasContextMode, Web::Bindings::RustInterfaceCell* context);
 bool web_html_canvas_element_become_placeholder(Web::DOM::Node*, u32* out_width, u32* out_height, PlaceholderLink* out_link);
+Web::Bindings::RustInterfaceCell* web_html_canvas_element_capture_stream(Web::DOM::Node*, bool has_frame_request_rate, double frame_request_rate);
+}
+
+Web::Bindings::RustInterfaceCell* web_html_canvas_element_capture_stream(Web::DOM::Node* node, bool has_frame_request_rate, double frame_request_rate)
+{
+    auto& canvas = static_cast<Web::HTML::HTMLCanvasElement&>(*node);
+    if (!canvas.is_origin_clean())
+        return nullptr;
+    return canvas.capture_stream(has_frame_request_rate ? Optional<double> { frame_request_rate } : Optional<double> {}).ptr();
 }
 
 void web_html_canvas_element_context(Web::DOM::Node* node, CanvasElementContext* out_context)
