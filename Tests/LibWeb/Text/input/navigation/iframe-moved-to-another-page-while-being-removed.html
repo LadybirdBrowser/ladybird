@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const popup = window.open("about:blank");
+        const iframe = document.createElement("iframe");
+        iframe.src = "../../data/blank.html";
+        await new Promise(resolve => {
+            iframe.onload = resolve;
+            document.body.append(iframe);
+        });
+
+        const childWindow = iframe.contentWindow;
+        childWindow.onpagehide = () => {
+            println("pagehide");
+            popup.close();
+            done();
+        };
+        childWindow.navigation.onnavigate = event => {
+            event.signal.onabort = () => {
+                popup.document.body.append(iframe);
+                println(`moved to the popup: ${iframe.ownerDocument === popup.document}`);
+            };
+            iframe.remove();
+        };
+        childWindow.navigation.navigate("#1").committed.catch(() => {});
+    });
+</script>
