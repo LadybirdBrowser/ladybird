@@ -52,7 +52,6 @@ use crate::html::microsyntaxes::code_units;
 use crate::html::microsyntaxes::parse_list_of_floating_point_numbers;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
-use crate::html::presentational_hints::equals_ignoring_case;
 use crate::layout::node_data::NodeSlotId;
 use crate::layout::row_reads::RowIdentities;
 use crate::painting::image_map_areas::{AreaCoverage, AreaShape, PublishedImageMapArea};
@@ -990,13 +989,13 @@ fn shape_state(area: Element<'_>) -> AreaShape {
     // rect, rectangle: Rectangle state
     if let Some(shape) = attribute(area, ak::fly_string_raw!("shape")) {
         let shape = shape.units();
-        if equals_ignoring_case(shape, "circle") || equals_ignoring_case(shape, "circ") {
+        if shape.eq_ignore_ascii_case("circle") || shape.eq_ignore_ascii_case("circ") {
             return AreaShape::Circle;
         }
-        if equals_ignoring_case(shape, "default") {
+        if shape.eq_ignore_ascii_case("default") {
             return AreaShape::Default;
         }
-        if equals_ignoring_case(shape, "poly") || equals_ignoring_case(shape, "polygon") {
+        if shape.eq_ignore_ascii_case("poly") || shape.eq_ignore_ascii_case("polygon") {
             return AreaShape::Polygon;
         }
     }

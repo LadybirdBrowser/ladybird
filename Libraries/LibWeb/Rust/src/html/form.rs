@@ -83,7 +83,6 @@ use crate::html::html_element;
 use crate::html::input_state;
 use crate::html::option::first_ancestor_of_class;
 use crate::html::presentational_hints::attribute_in_no_namespace;
-use crate::html::presentational_hints::equals_ignoring_case;
 use crate::html::presentational_hints::has_attribute;
 use crate::html::select;
 use crate::html::text_control;
@@ -475,13 +474,13 @@ fn action_of(main_thread: &MainThread<'_>, form: NodeRef, element: NodeRef) -> a
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#form-submission-attributes:attr-fs-method-2
 fn method_attribute_to_method_state(method: &StringField) -> u8 {
     let method = method.units();
-    if equals_ignoring_case(method, "get") {
+    if method.eq_ignore_ascii_case("get") {
         return FORM_METHOD_GET;
     }
-    if equals_ignoring_case(method, "post") {
+    if method.eq_ignore_ascii_case("post") {
         return FORM_METHOD_POST;
     }
-    if equals_ignoring_case(method, "dialog") {
+    if method.eq_ignore_ascii_case("dialog") {
         return FORM_METHOD_DIALOG;
     }
     // The method attribute's invalid value default and missing value default are both the GET state.
@@ -505,13 +504,13 @@ fn method_of(main_thread: &MainThread<'_>, form: NodeRef, element: NodeRef) -> u
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#form-submission-attributes:attr-fs-enctype-2
 fn encoding_type_attribute_to_encoding_type_state(encoding_type: &StringField) -> u8 {
     let encoding_type = encoding_type.units();
-    if equals_ignoring_case(encoding_type, "application/x-www-form-urlencoded") {
+    if encoding_type.eq_ignore_ascii_case("application/x-www-form-urlencoded") {
         return FORM_ENCTYPE_URLENCODED;
     }
-    if equals_ignoring_case(encoding_type, "multipart/form-data") {
+    if encoding_type.eq_ignore_ascii_case("multipart/form-data") {
         return FORM_ENCTYPE_FORM_DATA;
     }
-    if equals_ignoring_case(encoding_type, "text/plain") {
+    if encoding_type.eq_ignore_ascii_case("text/plain") {
         return FORM_ENCTYPE_TEXT_PLAIN;
     }
     // The enctype attribute's invalid value default and missing value default are both the

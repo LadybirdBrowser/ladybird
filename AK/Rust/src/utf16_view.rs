@@ -76,6 +76,7 @@ impl<'a> Utf16View<'a> {
         }
     }
 
+    #[inline]
     pub fn eq_ignore_ascii_case(self, other: &str) -> bool {
         self.len() == other.len() && self.starts_with_ignore_ascii_case(other)
     }
@@ -83,10 +84,17 @@ impl<'a> Utf16View<'a> {
     /// Whether this starts with `prefix`, which must be ASCII, in any mix of ASCII upper and lower case.
     pub fn starts_with_ignore_ascii_case(self, prefix: &str) -> bool {
         debug_assert!(prefix.is_ascii());
-        self.len() >= prefix.len()
-            && self.code_units().zip(prefix.bytes()).all(|(code_unit, byte)| {
-                u8::try_from(code_unit).is_ok_and(|code_unit| code_unit.eq_ignore_ascii_case(&byte))
-            })
+        let prefix = prefix.as_bytes();
+        match self {
+            Self::Latin1(code_units) => code_units
+                .get(..prefix.len())
+                .is_some_and(|code_units| code_units.eq_ignore_ascii_case(prefix)),
+            Self::Utf16(code_units) => code_units.get(..prefix.len()).is_some_and(|code_units| {
+                code_units.iter().zip(prefix).all(|(&code_unit, byte)| {
+                    u8::try_from(code_unit).is_ok_and(|code_unit| code_unit.eq_ignore_ascii_case(byte))
+                })
+            }),
+        }
     }
 
     pub fn len(&self) -> usize {

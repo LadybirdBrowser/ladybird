@@ -1356,10 +1356,6 @@ fn code_points(units: Utf16StringUnits<'_>) -> Vec<char> {
     }
 }
 
-fn is_ascii_case_insensitive_match(units: Utf16StringUnits<'_>, ascii: &str) -> bool {
-    equals_ignoring_ascii_case(units, Utf16StringUnits::Ascii(ascii.as_bytes()))
-}
-
 /// Whether the event and for attributes of `element`, an HTML script element whose type is "classic" that has both,
 /// keep it from running, as step 22 of preparing a script element says.
 fn event_and_for_attributes_block_script(element: NodeRef, main_thread: &mut MainThread<'_>) -> Option<bool> {
@@ -1374,13 +1370,13 @@ fn event_and_for_attributes_block_script(element: NodeRef, main_thread: &mut Mai
     let event = strip_leading_and_trailing_ascii_whitespace(event.units());
 
     // 4. If for is not an ASCII case-insensitive match for the string "window", then return.
-    if !is_ascii_case_insensitive_match(for_, "window") {
+    if !for_.eq_ignore_ascii_case("window") {
         return Some(true);
     }
 
     // 5. If event is not an ASCII case-insensitive match for either the string "onload" or the string "onload()", then
     //    return.
-    if !is_ascii_case_insensitive_match(event, "onload") && !is_ascii_case_insensitive_match(event, "onload()") {
+    if !event.eq_ignore_ascii_case("onload") && !event.eq_ignore_ascii_case("onload()") {
         return Some(true);
     }
 

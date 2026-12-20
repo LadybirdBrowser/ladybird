@@ -29,7 +29,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::units_equal_ascii;
 use crate::html::image_provider::natural_size_of_image_data;
 use crate::html::microsyntaxes::code_units;
-use crate::html::presentational_hints::{attribute_in_no_namespace, equals_ignoring_case};
+use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::layout::node_data::NodeSlotId;
 use crate::layout::svg_formatting_context::FfiSvgNumberPercentage;
 use crate::painting::host::visual_context::{
@@ -500,7 +500,7 @@ fn filter_primitive(element: Element<'_>, dest_width: i32, dest_height: i32) -> 
         // https://drafts.fxtf.org/filter-effects/#element-attrdef-femorphology-operator
         // NB: Erode is 1 and dilate is 2. A value other than erode, which matches without its case, dilates.
         values.morphology_operator = match attribute_in_no_namespace(element, ak::fly_string_raw!("operator")) {
-            Some(value) if !equals_ignoring_case(value.units(), "erode") => 2,
+            Some(value) if !value.units().eq_ignore_ascii_case("erode") => 2,
             _ => 1,
         };
         (values.radius_x, values.radius_y) =

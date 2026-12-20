@@ -129,6 +129,12 @@ impl Utf16StringUnits<'_> {
             Self::Utf16(units) => units[index],
         }
     }
+
+    /// `other` must be ASCII.
+    #[inline]
+    pub fn eq_ignore_ascii_case(self, other: &str) -> bool {
+        Utf16View::from(self).eq_ignore_ascii_case(other)
+    }
 }
 
 /// The storage of a long string: one byte per code unit, all of them ASCII or not, or two bytes per code unit.

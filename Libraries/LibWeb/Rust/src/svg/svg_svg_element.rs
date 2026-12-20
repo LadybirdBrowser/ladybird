@@ -24,7 +24,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
 use crate::html::microsyntaxes::code_units;
-use crate::html::presentational_hints::{attribute, equals_ignoring_case, in_quirks_mode};
+use crate::html::presentational_hints::{attribute, in_quirks_mode};
 use crate::html::speculative_html_parser::document_url;
 use crate::layout::svg_formatting_context::{
     FfiSvgLengthValue, FfiSvgViewBox, SVG_LENGTH_KIND_LENGTH, SvgAttributeFacts,
@@ -135,7 +135,7 @@ pub(crate) fn attribute_change_steps(
 ) {
     // NB: The fallback view box is resolved in the length context the document has as the width or height changes.
     let local_name = name.local_name().units();
-    if equals_ignoring_case(local_name, "width") || equals_ignoring_case(local_name, "height") {
+    if local_name.eq_ignore_ascii_case("width") || local_name.eq_ignore_ascii_case("height") {
         update_fallback_view_box_for_svg_as_image(main_thread, svg);
     }
 }

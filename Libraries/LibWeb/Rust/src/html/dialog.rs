@@ -55,7 +55,6 @@ use crate::html::inertness;
 use crate::html::popover;
 use crate::html::popover::LightDismissEventType;
 use crate::html::presentational_hints::attribute;
-use crate::html::presentational_hints::equals_ignoring_case;
 use crate::html::presentational_hints::has_attribute;
 use crate::stage::MainThread;
 
@@ -666,11 +665,11 @@ enum ClosedByState {
 fn computed_closed_by_state(main_thread: &MainThread<'_>, dialog: NodeRef) -> ClosedByState {
     let state = attribute(as_element(main_thread, dialog), ak::fly_string_raw!("closedby")).and_then(|closedby| {
         let closedby = closedby.units();
-        if equals_ignoring_case(closedby, "any") {
+        if closedby.eq_ignore_ascii_case("any") {
             Some(ClosedByState::Any)
-        } else if equals_ignoring_case(closedby, "closerequest") {
+        } else if closedby.eq_ignore_ascii_case("closerequest") {
             Some(ClosedByState::CloseRequest)
-        } else if equals_ignoring_case(closedby, "none") {
+        } else if closedby.eq_ignore_ascii_case("none") {
             Some(ClosedByState::None)
         } else {
             None

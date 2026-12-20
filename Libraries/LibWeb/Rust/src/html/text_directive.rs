@@ -28,7 +28,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::XML_NAMESPACE;
 use crate::dom::range::{RangeCell, range_boundary_points};
 use crate::dom::strings::{push_units, units_equal_ascii};
-use crate::html::presentational_hints::{attribute, equals_ignoring_case, has_attribute};
+use crate::html::presentational_hints::{attribute, has_attribute};
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MainThread;
@@ -357,7 +357,7 @@ fn has_block_level_display(element: Element<'_>) -> bool {
 fn is_hidden_until_found(element: Element<'_>) -> bool {
     element.node().class_id().is_a(NodeClassId::HTMLElement)
         && attribute(element, ak::fly_string_raw!("hidden"))
-            .is_some_and(|hidden| equals_ignoring_case(hidden.units(), "until-found"))
+            .is_some_and(|hidden| hidden.units().eq_ignore_ascii_case("until-found"))
 }
 
 /// https://wicg.github.io/scroll-to-text-fragment/#search-invisible

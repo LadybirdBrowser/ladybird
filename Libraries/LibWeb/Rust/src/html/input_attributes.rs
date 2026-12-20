@@ -46,7 +46,6 @@ use crate::html::input_state::facts;
 use crate::html::input_state::sanitize_value;
 use crate::html::input_state::type_state;
 use crate::html::presentational_hints::attribute_in_no_namespace;
-use crate::html::presentational_hints::equals_ignoring_case;
 use crate::html::presentational_hints::has_attribute;
 use crate::html::radio_button_group;
 use crate::html::text_control::INPUT_DIRTY_CHECKEDNESS;
@@ -97,7 +96,7 @@ fn parse_type_attribute(value: Option<Utf16StringUnits<'_>>) -> u8 {
         //               comparison.
         let length = value.len();
         for (state, keyword) in TYPE_KEYWORDS.iter().enumerate() {
-            if keyword.len() == length && equals_ignoring_case(value, keyword) {
+            if keyword.len() == length && value.eq_ignore_ascii_case(keyword) {
                 return u8::try_from(state).expect("there are fewer than 256 states");
             }
         }

@@ -16,7 +16,7 @@ use crate::dom::element::Element;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::html::microsyntaxes::code_units;
-use crate::html::presentational_hints::{attribute, equals_ignoring_case, in_quirks_mode};
+use crate::html::presentational_hints::{attribute, in_quirks_mode};
 use crate::layout::layout_changes::set_math_attribute_facts;
 use crate::layout::math_formatting_context::{MathAttributeFacts, MathLength, math_boolean, math_length_unit};
 use crate::render_state::DocumentHost;
@@ -61,8 +61,8 @@ fn math_length_attribute(element: Element<'_>, name: usize) -> MathLength {
 /// The value of the boolean attribute `name` of `element`.
 fn math_boolean_attribute(element: Element<'_>, name: usize) -> u8 {
     match attribute(element, name).map(|value| value.units()) {
-        Some(value) if equals_ignoring_case(value, "true") => math_boolean::TRUE,
-        Some(value) if equals_ignoring_case(value, "false") => math_boolean::FALSE,
+        Some(value) if value.eq_ignore_ascii_case("true") => math_boolean::TRUE,
+        Some(value) if value.eq_ignore_ascii_case("false") => math_boolean::FALSE,
         _ => 0,
     }
 }
@@ -75,13 +75,13 @@ fn math_form_attribute(element: Element<'_>) -> u8 {
     // The corresponding form attribute on the <mo> element, if present, must be an ASCII case-insensitive match to
     // one of these values.
     // NB: The published form is one plus OperatorForm.
-    if equals_ignoring_case(value, "infix") {
+    if value.eq_ignore_ascii_case("infix") {
         return 1;
     }
-    if equals_ignoring_case(value, "prefix") {
+    if value.eq_ignore_ascii_case("prefix") {
         return 2;
     }
-    if equals_ignoring_case(value, "postfix") {
+    if value.eq_ignore_ascii_case("postfix") {
         return 3;
     }
     0

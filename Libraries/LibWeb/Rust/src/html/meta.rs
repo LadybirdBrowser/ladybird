@@ -10,7 +10,6 @@ use ak::Utf16StringUnits;
 
 use super::presentational_hints::attribute;
 use super::presentational_hints::attribute_in_no_namespace;
-use super::presentational_hints::equals_ignoring_case;
 use crate::css::style::language_inputs;
 use crate::dom::cssom_view::document_element;
 use crate::dom::element::as_element;
@@ -36,11 +35,11 @@ enum MetadataName {
 
 impl MetadataName {
     fn from_units(name: Utf16StringUnits<'_>) -> Option<Self> {
-        if equals_ignoring_case(name, "theme-color") {
+        if name.eq_ignore_ascii_case("theme-color") {
             Some(Self::ThemeColor)
-        } else if equals_ignoring_case(name, "color-scheme") {
+        } else if name.eq_ignore_ascii_case("color-scheme") {
             Some(Self::ColorScheme)
-        } else if equals_ignoring_case(name, "referrer") {
+        } else if name.eq_ignore_ascii_case("referrer") {
             Some(Self::Referrer)
         } else {
             None
@@ -72,7 +71,7 @@ impl HttpEquivAttributeState {
             ("content-security-policy", Self::ContentSecurityPolicy),
         ]
         .into_iter()
-        .find(|(keyword, _)| equals_ignoring_case(value, keyword))
+        .find(|(keyword, _)| value.eq_ignore_ascii_case(keyword))
         .map(|(_, state)| state)
     }
 }

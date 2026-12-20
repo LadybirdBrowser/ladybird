@@ -21,7 +21,7 @@ use libgc_api::Trace;
 use liburl_rust::{BasicParseOptions, RustUrl, Url, basic_parse};
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
-use super::presentational_hints::{attribute, attribute_in_no_namespace, equals_ignoring_case};
+use super::presentational_hints::{attribute, attribute_in_no_namespace};
 use super::script::web_dom_document_schedule_html_parser_end_check;
 use super::{embed, iframe, object};
 use crate::dom::bindings::{cell_of, main_thread_and_node as main_thread_and_node_of_call};
@@ -672,7 +672,7 @@ pub(super) fn scrolling_attribute_changed(main_thread: &mut MainThread<'_>, cont
     let suppresses_scrolling = scrolling.is_some_and(|value| {
         ["no", "off", "noscroll"]
             .into_iter()
-            .any(|keyword| equals_ignoring_case(value.units(), keyword))
+            .any(|keyword| value.units().eq_ignore_ascii_case(keyword))
     });
     let state = ensure_state(main_thread, container);
     if state.suppresses_viewport_scrolling.replace(suppresses_scrolling) == suppresses_scrolling {

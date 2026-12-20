@@ -94,22 +94,6 @@ pub(crate) fn attribute_in_no_namespace(element: Element<'_>, local_name: usize)
         .map(|attribute| attribute.value())
 }
 
-/// Whether `value` is `ascii` when ASCII letters compare without their case, as AK's equals_ignoring_ascii_case() has
-/// it.
-pub(crate) fn equals_ignoring_case(value: Utf16StringUnits<'_>, ascii: &str) -> bool {
-    let ascii = ascii.as_bytes();
-    match value {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => units.eq_ignore_ascii_case(ascii),
-        Utf16StringUnits::Utf16(units) => {
-            units.len() == ascii.len()
-                && units
-                    .iter()
-                    .zip(ascii)
-                    .all(|(&unit, byte)| u8::try_from(unit).is_ok_and(|unit| unit.eq_ignore_ascii_case(byte)))
-        }
-    }
-}
-
 /// Whether `element`'s node document is in quirks mode, which the CSS it parses its attributes as depends on.
 pub(crate) fn in_quirks_mode(element: Element<'_>) -> bool {
     element.node().document_core().in_quirks_mode()
@@ -181,7 +165,7 @@ fn keyword_for(value: Utf16StringUnits<'_>, case: Case, table: &[(&str, u16)]) -
         .iter()
         .find(|(candidate, _)| match case {
             Case::Sensitive => units_equal_ascii(value, candidate),
-            Case::Insensitive => equals_ignoring_case(value, candidate),
+            Case::Insensitive => value.eq_ignore_ascii_case(candidate),
         })
         .map(|&(_, keyword)| keyword)
 }
@@ -412,11 +396,11 @@ fn hr_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints
         }
 
         if name == ak::fly_string_raw!("align") {
-            let margins = if equals_ignoring_case(value, "left") {
+            let margins = if value.eq_ignore_ascii_case("left") {
                 Some((px_value(0.0), keyword_value(keyword::AUTO)))
-            } else if equals_ignoring_case(value, "right") {
+            } else if value.eq_ignore_ascii_case("right") {
                 Some((keyword_value(keyword::AUTO), px_value(0.0)))
-            } else if equals_ignoring_case(value, "center") {
+            } else if value.eq_ignore_ascii_case("center") {
                 Some((keyword_value(keyword::AUTO), keyword_value(keyword::AUTO)))
             } else {
                 None
@@ -571,11 +555,11 @@ fn li_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints
         .find(|(candidate, _)| units_equal_ascii(value, candidate));
         if let Some((_, counter_style)) = counter_style {
             hints.set(property_id::LIST_STYLE_TYPE, counter_style_value(counter_style));
-        } else if equals_ignoring_case(value, "none") {
+        } else if value.eq_ignore_ascii_case("none") {
             hints.set(property_id::LIST_STYLE_TYPE, keyword_value(keyword::NONE));
         } else if let Some(&counter_style) = ["disc", "circle", "square"]
             .iter()
-            .find(|counter_style| equals_ignoring_case(value, counter_style))
+            .find(|counter_style| value.eq_ignore_ascii_case(counter_style))
         {
             hints.set(property_id::LIST_STYLE_TYPE, counter_style_value(counter_style));
         }
@@ -723,7 +707,7 @@ fn text_area_presentational_hints(element: Element<'_>, hints: &mut Presentation
     // For historical reasons, if the element has a wrap attribute whose value is an ASCII case-insensitive match
     // for the string "off", then the user agent is expected to treat the attribute as a presentational hint setting
     // the element's 'white-space' property to 'pre'.
-    if attribute(element, ak::fly_string_raw!("wrap")).is_some_and(|wrap| equals_ignoring_case(wrap.units(), "off")) {
+    if attribute(element, ak::fly_string_raw!("wrap")).is_some_and(|wrap| wrap.units().eq_ignore_ascii_case("off")) {
         let pre = b"pre".map(u16::from);
         let value = parse_attribute_as_css_value(in_quirks_mode(element), false, property_id::WHITE_SPACE, &pre)
             .expect("pre is a valid white-space value");
@@ -743,11 +727,11 @@ fn ulist_presentational_hints(element: Element<'_>, hints: &mut PresentationalHi
         if name != ak::fly_string_raw!("type") {
             continue;
         }
-        if equals_ignoring_case(value, "none") {
+        if value.eq_ignore_ascii_case("none") {
             hints.set(property_id::LIST_STYLE_TYPE, keyword_value(keyword::NONE));
         } else if let Some(&counter_style) = ["disc", "circle", "square"]
             .iter()
-            .find(|counter_style| equals_ignoring_case(value, counter_style))
+            .find(|counter_style| value.eq_ignore_ascii_case(counter_style))
         {
             hints.set(property_id::LIST_STYLE_TYPE, counter_style_value(counter_style));
         }
@@ -931,7 +915,7 @@ fn table_presentational_hints(element: Element<'_>, hints: &mut PresentationalHi
                 dimension_hint(hints, value, parse_dimension_value, &[property_id::HEIGHT]);
             }
             ak::fly_string_raw!("align") => {
-                if equals_ignoring_case(value, "center") {
+                if value.eq_ignore_ascii_case("center") {
                     hints.set(property_id::MARGIN_LEFT, keyword_value(keyword::AUTO));
                     hints.set(property_id::MARGIN_RIGHT, keyword_value(keyword::AUTO));
                 } else {
@@ -1253,7 +1237,7 @@ fn embedded_content_align_hint(hints: &mut PresentationalHints, value: Utf16Stri
     // state, has an align attribute whose value is an ASCII case-insensitive match for the string "center" or the
     // string "middle", the user agent is expected to act as if the element's 'vertical-align' property was set to a
     // value that aligns the vertical middle of the element with the parent element's baseline.
-    if equals_ignoring_case(value, "center") || equals_ignoring_case(value, "middle") {
+    if value.eq_ignore_ascii_case("center") || value.eq_ignore_ascii_case("middle") {
         hints.set(
             property_id::VERTICAL_ALIGN,
             keyword_value(keyword::_LIBWEB_BASELINE_MIDDLE),
@@ -1352,7 +1336,7 @@ const IMAGE_BUTTON_ATTRIBUTES: &[usize] = &[
 /// https://html.spec.whatwg.org/multipage/input.html#image-button-state-(type=image)
 fn is_image_button(input: Element<'_>) -> bool {
     attribute_in_no_namespace(input, ak::fly_string_raw!("type"))
-        .is_some_and(|value| equals_ignoring_case(value.units(), "image"))
+        .is_some_and(|value| value.units().eq_ignore_ascii_case("image"))
 }
 
 pub(crate) const INPUT: ElementSteps = ElementSteps {

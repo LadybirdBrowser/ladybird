@@ -40,7 +40,6 @@ use crate::html::input_state::type_state;
 use crate::html::microsyntaxes::code_units;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
-use crate::html::presentational_hints::equals_ignoring_case;
 use crate::stage::MainThread;
 use libwebcommon_rust::infra::strings::split_on_ascii_whitespace;
 
@@ -556,7 +555,7 @@ fn default_role(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<Ar
                 attribute_in_no_namespace(cell, ak::fly_string_raw!("scope")).is_some_and(|scope| {
                     keywords
                         .iter()
-                        .any(|keyword| equals_ignoring_case(scope.units(), keyword))
+                        .any(|keyword| scope.units().eq_ignore_ascii_case(keyword))
                 })
             };
             if scope_is_one_of(["col", "colgroup"]) {
@@ -878,7 +877,7 @@ pub(crate) fn role_name(role: AriaRole) -> &'static str {
 fn role_from_string(role_name: Utf16StringUnits<'_>) -> Option<AriaRole> {
     let index = ROLE_NAMES
         .iter()
-        .position(|name| equals_ignoring_case(role_name, name))?;
+        .position(|name| role_name.eq_ignore_ascii_case(name))?;
     // SAFETY: The names are in the order of the roles, which AriaRole numbers from zero.
     Some(unsafe { core::mem::transmute::<u8, AriaRole>(index as u8) })
 }
