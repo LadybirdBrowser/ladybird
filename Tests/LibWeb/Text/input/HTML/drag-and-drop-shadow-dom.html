@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<style>
+    body { margin: 0; }
+    #row { display: flex; }
+    #host { width: 300px; }
+    #target { width: 80px; height: 80px; }
+</style>
+<div id="row">
+    <div id="host"></div>
+    <div id="target"></div>
+</div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const root = host.attachShadow({ mode: "open" });
+        const handle = '<div id="handle" style="width: 60px; height: 60px"></div>';
+        const events = [
+            "pointerdown", "mousedown", "pointermove", "mousemove", "dragstart",
+            "drop", "dragend", "pointerup", "mouseup", "click",
+        ];
+        for (const type of events) {
+            document.addEventListener(
+                type,
+                event => {
+                    if (type.endsWith("move") && !event.buttons)
+                        return;
+                    println(`${type} ${event.composedPath()[0].id} (document sees ${event.target.id})`);
+                },
+                true
+            );
+        }
+        target.addEventListener("dragover", event => event.preventDefault());
+
+        function drag(description) {
+            println(description);
+            internals.mouseMove(30, 30);
+            internals.mouseDown(30, 30);
+            internals.mouseMove(31, 30, 0, 1);
+            internals.mouseMove(120, 30, 0, 1);
+            internals.mouseMove(340, 30, 0, 1);
+            internals.mouseUp(340, 30);
+        }
+
+        function nestedHandle() {
+            root.innerHTML = '<div id="inner"></div>';
+            const inner = root.firstChild.attachShadow({ mode: "open" });
+            inner.innerHTML = handle;
+            return inner.firstChild;
+        }
+
+        root.innerHTML = handle;
+        root.firstChild.draggable = true;
+        drag("Draggable in a shadow root");
+
+        nestedHandle().draggable = true;
+        drag("Draggable in nested shadow roots");
+
+        root.innerHTML = "<slot></slot>";
+        host.innerHTML = handle;
+        host.firstChild.draggable = true;
+        drag("Slotted draggable");
+
+        host.replaceChildren();
+        root.innerHTML = handle;
+        host.draggable = true;
+        drag("Draggable host");
+
+        nestedHandle();
+        drag("Draggable host with a nested handle");
+
+        host.draggable = false;
+        drag("No draggable");
+
+        root.innerHTML = '<div id="list"><div id="item" style="width: 60px; height: 60px"></div></div>';
+        const item = root.getElementById("item");
+        root.getElementById("list").addEventListener("pointerdown", () => {
+            item.draggable = true;
+        });
+        item.innerHTML = '<div style="width: 30px; height: 30px"></div>';
+        drag("List makes the item draggable on pointerdown");
+
+        item.draggable = false;
+        item.attachShadow({ mode: "open" }).innerHTML = handle;
+        drag("List makes the host of the pressed handle draggable on pointerdown");
+
+        println("Click an edit control inside a draggable item");
+        item.shadowRoot.innerHTML = `
+            <style>
+                #edit { position: absolute; inset: 0; opacity: 0; pointer-events: none; }
+                :host(:hover) #edit { opacity: 1; pointer-events: auto; }
+            </style>
+            <div id="edit" role="button" tabindex="0"></div>
+        `;
+        item.style.position = "relative";
+        item.shadowRoot.getElementById("edit").addEventListener("click", () => println("Activated"));
+        internals.mouseMove(25, 30);
+        internals.mouseMove(30, 30);
+        internals.mouseDown(30, 30);
+        internals.mouseMove(31, 30, 0, 1);
+        internals.mouseUp(31, 30);
+    });
+</script>
