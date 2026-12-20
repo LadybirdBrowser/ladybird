@@ -1,0 +1,48 @@
+Ladybird places the page and the hover label in the parent Wayland
+surface’s coordinates. In Qt 6.11.3, QWaylandScreen::output_scale()
+sets the integer scale that QScreen::devicePixelRatio() multiplies
+by Qt’s application scale. QWindowPrivate::updateDevicePixelRatio()
+uses the same multiplier with the window’s own platform scale.
+
+QWaylandWindow::updateScale() uses the preferred fractional scale
+when enabled. Otherwise it uses the preferred buffer scale with
+wl_surface v6 or later, and the screen scale with older versions.
+With a desktop scale of 150%, the integer output scale and the Qt
+screen ratio can both be 2 while the window reports 1.5. Ladybird
+gets an application scale of 1 from the screen and output, and a
+platform scale of 1.5 from the window. It multiplies the widget’s
+position by the first and divides device offsets by the second.
+
+With QT_SCALE_FACTOR=1.5, the reporter found --force-cpu-painting
+worked and QT_QPA_PLATFORM=xcb failed. We found the Wayland cause
+in the source and checked it with geometry tests. We didn’t reproduce
+the problem on a running Wayland or X11 desktop. The comparisons
+with other engines are from source too.
+
+QWindowContainerPrivate::updateGeometry() supplies a logical rect.
+QWindow::setGeometry() scales it for the native child. QVulkanWindow
+uses the surface extent or the child’s size times its device pixel
+ratio. Each Wayland window can have its own preferred scale. So,
+Ladybird converts swap chain pixels to view pixels for the shader,
+and clears overlay strips in the child window’s pixels. On X11,
+QWindow::setMask() scales the region’s edges. At 1.5x, a one-pixel
+inset on the right of a 1000px window starts at pixel 1499. Clearing
+from 1498 could leave a seam. The reporter didn’t describe the xcb
+failure, so we can’t attribute it to the overlay.
+
+Chromium’s WaylandSubsurface::ConfigureAndShowSurface() divides
+the child and parent pixel bounds by the full root surface scale, then
+rounds the relative origin up. For the viewport, WaylandFrameManager::
+ApplySurfaceConfigure() factors out the UI scale. WaylandSurface::
+GetWaylandScale() uses the fractional buffer scale with viewporter
+scaling and the rounded-up integer scale otherwise. Ladybird uses
+the same scale for both edges so adjacent rectangles share an edge.
+
+Firefox’s WaylandSurface::ConfigureFractionalScaleLocked() reads the
+preferred scale in 120ths. NativeLayerRootWayland::CommitToScreen()
+passes the root surface’s GetScale() to the layers. Without protocol
+coordinate scaling, NativeLayerWayland::UpdateLayerPlacementLocked()
+divides the clipped pixel bounds by that scale and rounds the result
+for MoveLocked() and SetViewPortDestLocked(). An application scale
+override in nsIWidget::GetDefaultScale() changes the CSS pixel size
+without changing the surface scale used to place the layer.
