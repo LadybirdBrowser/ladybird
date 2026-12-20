@@ -30,9 +30,6 @@ public:
 
     DOM::Document const* content_document_without_origin_check() const;
 
-    // https://html.spec.whatwg.org/multipage/document-sequences.html#create-a-new-child-navigable
-    void create_new_child_navigable();
-
     void destroy_the_child_navigable();
     static void continue_destroying_the_child_navigable(Navigable&);
 

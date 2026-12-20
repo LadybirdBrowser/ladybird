@@ -17,6 +17,7 @@ use libgc_api::Trace;
 use libgc_api::capi::GCVisitor;
 
 use crate::dom::node_core::NodeMember;
+use crate::dom::node_ref::NodeRef;
 use crate::dom::trace::WrappableMember;
 
 unsafe extern "C" {
@@ -46,6 +47,10 @@ pub struct NavigableCore {
 fn core_of<'a>(navigable: NonNull<c_void>) -> &'a NavigableCore {
     // SAFETY: The navigable is live, and keeps its core.
     unsafe { web_html_navigable_core(navigable).as_ref() }
+}
+
+pub(super) fn set_container(navigable: NonNull<c_void>, container: NodeRef) {
+    core_of(navigable).container.set(Some(container.pointer()));
 }
 
 /// `navigable` and its ancestors, from the innermost one out.
