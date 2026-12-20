@@ -5,7 +5,7 @@
  */
 
 #include <AK/WeakPtr.h>
-#include <LibMediaCodecs/VideoFrame.h>
+#include <LibWeb/MediaClient/HeldVideoPicture.h>
 #include <LibWeb/MediaClient/RemoteLiveSource.h>
 #include <LibWeb/MediaClient/RemotePlaybackManager.h>
 
@@ -80,30 +80,9 @@ void RemoteLiveSource::push_video_frame(Media::CodecID codec_id, bool is_keyfram
     RustFFI::media_client_live_source_push_video_frame(m_source, to_underlying(codec_id), is_keyframe, captured_at.nanoseconds(), data);
 }
 
-namespace {
-
-struct HeldPicture {
-    AK_ALLOC_WITH_KMALLOC;
-
-    Media::VideoFrame frame;
-    Function<void()> on_released;
-};
-
-intptr_t shared_memory_of(Core::AnonymousBuffer const& buffer)
-{
-#if defined(AK_OS_WINDOWS)
-    return reinterpret_cast<intptr_t>(buffer.handle().native());
-#else
-    return buffer.fd();
-#endif
-}
-
-}
-
 bool RemoteLiveSource::takes_picture(Media::VideoFrame const& picture)
 {
-    // FIXME: Hand over pictures that are held in surfaces.
-    return picture.storage().pixel_buffer().is_valid() && !picture.metadata().alpha_type.has_value();
+    return HeldVideoPicture::can_lend(picture);
 }
 
 void RemoteLiveSource::push_video_picture(Media::VideoFrame const& picture, MonotonicTime captured_at, Function<void()> on_released)
@@ -112,30 +91,9 @@ void RemoteLiveSource::push_video_picture(Media::VideoFrame const& picture, Mono
         on_released();
         return;
     }
-    auto const& metadata = picture.metadata();
-    auto buffer = picture.storage().pixel_buffer();
-    auto const& cicp = metadata.color_metadata.cicp;
-    RustFFI::FfiVideoPicture ffi_picture {
-        .width = metadata.size.width(),
-        .height = metadata.size.height(),
-        .bit_depth = metadata.bit_depth,
-        .subsampled_x = metadata.subsampling.x(),
-        .subsampled_y = metadata.subsampling.y(),
-        .color_primaries = to_underlying(cicp.color_primaries()),
-        .transfer_characteristics = to_underlying(cicp.transfer_characteristics()),
-        .matrix_coefficients = to_underlying(cicp.matrix_coefficients()),
-        .video_full_range_flag = to_underlying(cicp.video_full_range_flag()),
-        .shared_memory = shared_memory_of(buffer),
-        .shared_memory_size = buffer.size(),
-    };
-    RustFFI::media_client_live_source_push_video_picture(
-        m_source, captured_at.nanoseconds(), &ffi_picture, new HeldPicture { picture, move(on_released) },
-        [](void* context) {
-            auto* held_picture = static_cast<HeldPicture*>(context);
-            auto on_released = move(held_picture->on_released);
-            delete held_picture;
-            on_released();
-        });
+    auto* held = new HeldVideoPicture { picture, move(on_released) };
+    auto ffi_picture = held->to_ffi();
+    RustFFI::media_client_live_source_push_video_picture(m_source, captured_at.nanoseconds(), &ffi_picture, held, HeldVideoPicture::release);
 }
 
 void RemoteLiveSource::end()

@@ -1,0 +1,3 @@
+Both senders show red
+Both senders show blue after the canvas changes size
+The clone shows green after the original stops

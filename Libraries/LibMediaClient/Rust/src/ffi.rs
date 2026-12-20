@@ -13,6 +13,7 @@ use crate::client::Client;
 use crate::remote_live_source::RemoteLiveSource;
 use crate::remote_media_stream::RemoteMediaStream;
 use crate::remote_playback_manager::RemotePlaybackManager;
+use crate::remote_video_encoder::RemoteVideoEncoder;
 use ak::shared_memory_value::{DurationRepresentation, SharedMemoryCodec};
 use ak::time::Duration;
 use ak::time::MonotonicTime;
@@ -800,17 +801,7 @@ unsafe fn duplicate_shared_memory(shared_memory: isize, size: u64) -> std::io::R
     })
 }
 
-// C++ keeps the picture's memory unchanged until the context is destroyed, which happens on this thread, once the server
-// has taken the picture or can't anymore.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn media_client_live_source_push_video_picture(
-    source: &RemoteLiveSource,
-    captured_at_in_nanoseconds: i64,
-    picture: &FfiVideoPicture,
-    context: *mut c_void,
-    destroy: unsafe extern "C" fn(*mut c_void),
-) {
-    let held_picture = CppCallbackContext { context, destroy };
+unsafe fn video_picture_from_ffi(picture: &FfiVideoPicture) -> Option<(VideoFrameMetadata, AnonymousBuffer)> {
     let metadata = VideoFrameMetadata {
         size: IntSize::new(picture.width, picture.height),
         bit_depth: picture.bit_depth,
@@ -827,14 +818,98 @@ pub unsafe extern "C" fn media_client_live_source_push_video_picture(
         ..VideoFrameMetadata::default()
     };
     if !metadata.is_valid() {
-        return;
+        return None;
     }
     // SAFETY: C++ keeps the shared memory open for the call.
-    let Ok(pixels) = (unsafe { duplicate_shared_memory(picture.shared_memory, picture.shared_memory_size) }) else {
+    let pixels = unsafe { duplicate_shared_memory(picture.shared_memory, picture.shared_memory_size) }.ok()?;
+    Some((metadata, pixels))
+}
+
+// C++ keeps the picture's memory unchanged until the context is destroyed, which happens on this thread, once the server
+// has taken the picture or can't anymore.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn media_client_live_source_push_video_picture(
+    source: &RemoteLiveSource,
+    captured_at_in_nanoseconds: i64,
+    picture: &FfiVideoPicture,
+    context: *mut c_void,
+    destroy: unsafe extern "C" fn(*mut c_void),
+) {
+    let held_picture = CppCallbackContext { context, destroy };
+    // SAFETY: The held picture keeps the shared memory open.
+    let Some((metadata, pixels)) = (unsafe { video_picture_from_ffi(picture) }) else {
         return;
     };
     source.push_video_picture(
         MonotonicTime::from_nanoseconds(captured_at_in_nanoseconds),
+        metadata,
+        pixels,
+        Box::new(held_picture),
+    );
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn media_client_video_encoder_create(
+    client: *const Client,
+    codec_id: u8,
+    context: *mut c_void,
+    on_frame: unsafe extern "C" fn(*mut c_void, bool, i64, ak::Span<'_, u8>),
+    destroy: unsafe extern "C" fn(*mut c_void),
+) -> *const RemoteVideoEncoder {
+    let callback = CppCallbackContext { context, destroy };
+    let Some(codec_id) = codec_id_of(codec_id) else {
+        return std::ptr::null();
+    };
+    // SAFETY: C++ holds a reference to the client.
+    let client = unsafe { borrow_rc(client) };
+    let encoder = RemoteVideoEncoder::create(
+        client,
+        codec_id,
+        Box::new(move |is_keyframe, captured_at, data| {
+            // SAFETY: The callback owns its context and C++ copies the bytes during the call.
+            unsafe {
+                on_frame(
+                    callback.get(),
+                    is_keyframe,
+                    captured_at.nanoseconds(),
+                    ak::Span::new(data),
+                );
+            }
+        }),
+    );
+    Rc::into_raw(encoder)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn media_client_video_encoder_destroy(encoder: *const RemoteVideoEncoder) {
+    // SAFETY: The caller gives up its reference.
+    drop(unsafe { adopt_rc(encoder) });
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn media_client_video_encoder_has_lost_connection(encoder: &RemoteVideoEncoder) -> bool {
+    encoder.has_lost_connection()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn media_client_video_encoder_encode(
+    encoder: *const RemoteVideoEncoder,
+    captured_at_in_nanoseconds: i64,
+    as_keyframe: bool,
+    picture: &FfiVideoPicture,
+    context: *mut c_void,
+    destroy: unsafe extern "C" fn(*mut c_void),
+) {
+    let held_picture = CppCallbackContext { context, destroy };
+    // SAFETY: The held picture keeps the shared memory open.
+    let Some((metadata, pixels)) = (unsafe { video_picture_from_ffi(picture) }) else {
+        return;
+    };
+    // SAFETY: C++ holds a reference on entry. Releasing the picture can call back into C++.
+    let encoder = unsafe { borrow_rc(encoder) };
+    encoder.encode(
+        MonotonicTime::from_nanoseconds(captured_at_in_nanoseconds),
+        as_keyframe,
         metadata,
         pixels,
         Box::new(held_picture),

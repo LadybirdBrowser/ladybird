@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+// A track and its clone have separate encoders but lend pictures from the same canvas.
+asyncTest(async done => {
+    internals.setAutoplayPolicy("allow-audio-and-video");
+    await internals.setPermission("microphone", "granted");
+
+    const canvas = document.createElement("canvas");
+    canvas.width = 64;
+    canvas.height = 36;
+    const context = canvas.getContext("2d");
+    let color = "red";
+    const drawing = setInterval(() => {
+        context.fillStyle = color;
+        context.fillRect(0, 0, canvas.width, canvas.height);
+    }, 30);
+
+    const connections = [];
+    async function loopback(track) {
+        const a = new RTCPeerConnection();
+        const b = new RTCPeerConnection();
+        connections.push(a, b);
+        a.onicecandidate = event => event.candidate && b.addIceCandidate(event.candidate).catch(() => {});
+        b.onicecandidate = event => event.candidate && a.addIceCandidate(event.candidate).catch(() => {});
+        const video = document.createElement("video");
+        video.autoplay = true;
+        document.body.append(video);
+        b.ontrack = event => {
+            video.srcObject = new MediaStream([event.track]);
+        };
+        a.addTrack(track);
+        await a.setLocalDescription(await a.createOffer());
+        await b.setRemoteDescription(a.localDescription);
+        await b.setLocalDescription(await b.createAnswer());
+        await a.setRemoteDescription(b.localDescription);
+        return video;
+    }
+
+    const probe = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+    async function expectColor(videos, channel) {
+        const showsColor = video => {
+            if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || video.videoWidth !== canvas.width)
+                return false;
+            probe.drawImage(video, 0, 0, 1, 1);
+            return probe.getImageData(0, 0, 1, 1).data[channel] > 180;
+        };
+        if (!(await waitForCondition(() => videos.every(showsColor))))
+            throw new Error(`expected ${videos.length} videos showing ${color} at width ${canvas.width}`);
+    }
+
+    const [track] = canvas.captureStream().getVideoTracks();
+    const clone = track.clone();
+    try {
+        const videos = await Promise.all([loopback(track), loopback(clone)]);
+        await expectColor(videos, 0);
+        println("Both senders show red");
+
+        canvas.width = 96;
+        color = "blue";
+        await expectColor(videos, 2);
+        println("Both senders show blue after the canvas changes size");
+
+        track.stop();
+        color = "lime";
+        await expectColor([videos[1]], 1);
+        println("The clone shows green after the original stops");
+    } catch (error) {
+        println(`FAIL: ${error.message}`);
+    } finally {
+        clearInterval(drawing);
+        for (const connection of connections)
+            connection.close();
+        track.stop();
+        clone.stop();
+        done();
+    }
+});
+</script>

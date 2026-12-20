@@ -12,7 +12,7 @@
 namespace Web::MediaCapture {
 
 VideoPictureSource::VideoPictureSource()
-    : m_frame_copy_lock(VideoFrameCopyLock::create())
+    : m_frame_lending_queue(VideoFrameLendingQueue::create())
 {
 }
 
