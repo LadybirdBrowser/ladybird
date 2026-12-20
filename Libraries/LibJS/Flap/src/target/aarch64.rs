@@ -115,6 +115,7 @@ pub(crate) enum MemoryAddressing {
     Base,
     UnsignedImmediate,
     UnscaledImmediate,
+    PreIndexed,
     Register,
     ShiftedRegister(AddressIndexShift),
 }
@@ -559,7 +560,7 @@ fn memory_address_is_encodable(
                     .displacement
                     .is_some_and(|offset| unsigned_memory_offset_fits(width, offset))
         }
-        MemoryAddressing::UnscaledImmediate => {
+        MemoryAddressing::UnscaledImmediate | MemoryAddressing::PreIndexed => {
             address.index.is_none()
                 && address.scale.is_none()
                 && address
@@ -1175,11 +1176,16 @@ fn format_machine_memory_address(address: &MachineMemoryAddress, addressing: Mem
             };
             format!("[{}]", address.base)
         }
-        MemoryAddressing::UnsignedImmediate | MemoryAddressing::UnscaledImmediate => {
+        MemoryAddressing::UnsignedImmediate | MemoryAddressing::UnscaledImmediate | MemoryAddressing::PreIndexed => {
             let (None, None, Some(offset)) = (address.index, address.scale, address.displacement) else {
                 unreachable!("finalized AArch64 immediate address has invalid components")
             };
-            format!("[{}, #{offset}]", address.base)
+            let writeback = if addressing == MemoryAddressing::PreIndexed {
+                "!"
+            } else {
+                ""
+            };
+            format!("[{}, #{offset}]{writeback}", address.base)
         }
         MemoryAddressing::Register => {
             let (Some(index), None, None) = (address.index, address.scale, address.displacement) else {
@@ -1602,6 +1608,24 @@ mod tests {
         assert!(is_logical_immediate(IntegerWidth::U64, 0xffff));
         assert!(!is_logical_immediate(IntegerWidth::U64, 0));
         assert!(!is_logical_immediate(IntegerWidth::U64, u64::MAX));
+    }
+
+    #[test]
+    fn advances_the_instruction_pointer_in_the_opcode_load_when_the_size_fits() {
+        let dispatch = |size| {
+            let mut program = coff_program(vec![SourceInstruction {
+                opcode: opcode(Operation::Control(
+                    crate::target::description::ControlOperation::DispatchNext,
+                )),
+                operands: vec![],
+            }]);
+            program.handlers[0].size = Some(size);
+            generate(&program)
+        };
+        assert!(dispatch(255).contains("    ldrb w9, [x21, #255]!"));
+        let large = dispatch(256);
+        assert!(large.contains("    add x21, x21, #256"));
+        assert!(!large.contains("    ldrb w9, [x21, #256]!"));
     }
 
     #[test]
