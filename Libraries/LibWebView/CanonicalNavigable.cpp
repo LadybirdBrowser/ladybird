@@ -311,7 +311,9 @@ void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescripto
         // 1. If url equals navigable's active document's URL, and either userInvolvement is "browser UI" or
         //    initiatorOriginSnapshot is same origin with navigable's active document's origin, then set historyHandling
         //    to "replace".
+        // INTEROP: Other engines push a form submission that sends a body, so that each submission has an entry.
         if (url == active_document_url()
+            && !navigation.document_resource.has<Web::HTML::POSTResource>()
             && (user_involvement == Web::HTML::UserNavigationInvolvement::BrowserUI || navigation.initiator_origin_snapshot.is_same_origin(active_document().origin()))) {
             history_handling = Web::Bindings::NavigationHistoryBehavior::Replace;
         }
