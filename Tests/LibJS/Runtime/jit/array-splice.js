@@ -28,6 +28,25 @@ test("packed splices move both overlapping directions and return removed element
     }
 });
 
+test("shrinking old packed storage keeps inserted and moved elements alive", () => {
+    const splice = compiledSplice(1);
+    const array = Array.from({ length: 16384 }, (_, index) => index).slice();
+    gc();
+    array[16383] = { moved: true };
+    const removed = splice(array, 1, 15360, { inserted: true });
+    gcYoung();
+    expect(removed.length).toBe(15360);
+    expect(removed[0]).toBe(1);
+    expect(removed[15359]).toBe(15360);
+    expect(array.length).toBe(1025);
+    expect(array[1].inserted).toBeTrue();
+    expect(array[2]).toBe(15361);
+    expect(array[1024].moved).toBeTrue();
+    array.length = 16384;
+    expect(1025 in array).toBeFalse();
+    expect(16383 in array).toBeFalse();
+});
+
 test("empty and holey arrays keep their ordinary splice behavior", () => {
     const splice = compiledSplice(2);
     const empty = [];

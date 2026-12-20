@@ -4550,10 +4550,17 @@ impl Object {
         }
         if self.indexed_storage_kind() == IndexedStorageKind::Dictionary {
             self.free_indexed_elements_dictionary();
+        } else {
+            self.drop_indexed_storage();
         }
-        self.indexed_elements.set(core::ptr::null_mut());
         self.indexed_storage_kind.set(IndexedStorageKind::None);
         self.set_indexed_array_like_size_field(0);
+    }
+
+    fn drop_indexed_storage(&self) {
+        let elements = self.indexed_elements.replace(core::ptr::null_mut());
+        // SAFETY: Only the object keeps the buffer, and it cannot be replaced while borrowed.
+        unsafe { value_storage::release_indexed(self.vm().heap(), elements) };
     }
 
     /// Makes room for `capacity` elements in packed or holey indexed storage up front, so that filling them in does not
@@ -4583,16 +4590,29 @@ impl Object {
             .max(old_capacity.saturating_add(old_capacity.div_ceil(2)))
             .max(2);
 
-        let new_elements = self.allocate_indexed_elements(new_capacity);
+        self.resize_indexed_elements(new_capacity);
+    }
 
+    fn resize_indexed_elements(&self, new_capacity: u32) {
+        let old_capacity = self.indexed_elements_capacity();
         let old_elements = self.indexed_elements.get();
+        if old_capacity > value_storage::MAX_CELL_CAPACITY && new_capacity > value_storage::MAX_CELL_CAPACITY {
+            // SAFETY: Only this object holds the storage, and a borrower cannot resize it.
+            if unsafe { value_storage::try_resize_indexed(self.vm().heap(), old_elements, new_capacity) } {
+                return;
+            }
+        }
+
+        let new_elements = self.allocate_indexed_elements(new_capacity);
         if !old_elements.is_null() {
-            let copy_count = old_capacity.min(needed_capacity);
+            let copy_count = old_capacity.min(new_capacity);
             // SAFETY: Both buffers hold at least copy_count elements, and they do not overlap.
             unsafe { core::ptr::copy_nonoverlapping(old_elements, new_elements, copy_count as usize) };
         }
 
         value_storage::install(&self.indexed_elements, new_elements);
+        // SAFETY: The object was the only owner of the previous elements. Borrowers cannot grow the storage.
+        unsafe { value_storage::release_indexed(self.vm().heap(), old_elements) };
     }
 
     fn transition_to_dictionary(&self) {
@@ -4609,7 +4629,7 @@ impl Object {
                         dictionary.put(self.vm(), index, value, DEFAULT_ATTRIBUTES);
                     }
                 }
-                self.indexed_elements.set(core::ptr::null_mut());
+                self.drop_indexed_storage();
             }
 
             // Set the array_like_size on the dictionary
@@ -4908,16 +4928,26 @@ impl Object {
             return true;
         }
 
-        // Shrinking
-        if new_size < old_size {
-            let capacity = self.indexed_elements_capacity();
-            for index in new_size..old_size.min(capacity) {
+        self.truncate_indexed_elements(new_size);
+        true
+    }
+
+    fn truncate_indexed_elements(&self, new_size: u32) {
+        // Return outgrown blocks after a substantial truncation. Leave room for ordinary fluctuations
+        // in length without resizing on every push and pop.
+        let capacity = self.indexed_elements_capacity();
+        if capacity > value_storage::MAX_CELL_CAPACITY && new_size <= capacity / 3 {
+            if new_size == 0 {
+                self.free_indexed_elements();
+                return;
+            }
+            self.resize_indexed_elements(new_size);
+        } else {
+            for index in new_size..self.indexed_array_like_size().min(capacity) {
                 self.set_indexed_element(index, Value::EMPTY);
             }
-            self.set_indexed_array_like_size_field(new_size);
         }
-
-        true
+        self.set_indexed_array_like_size_field(new_size);
     }
 
     pub fn indexed_append(&self, value: Value, attributes: PropertyAttributes) {
@@ -5020,10 +5050,12 @@ impl Object {
             }
         }
 
-        self.set_indexed_array_like_size_field(self.indexed_array_like_size() - 1);
-        if available_elements > 0 {
+        let new_size = self.indexed_array_like_size() - 1;
+        if available_elements > 0 && available_elements <= new_size {
+            // The first hole beyond the buffer has shifted into its last slot.
             self.set_indexed_element(available_elements - 1, Value::EMPTY);
         }
+        self.truncate_indexed_elements(new_size);
 
         ValueAndAttributes::new(first, DEFAULT_ATTRIBUTES)
     }
@@ -5038,21 +5070,9 @@ impl Object {
 
         assert!(self.indexed_array_like_size() > 0);
         let new_size = self.indexed_array_like_size() - 1;
-        self.set_indexed_array_like_size_field(new_size);
-        if self.indexed_storage_kind() == IndexedStorageKind::None {
-            return ValueAndAttributes::default();
-        }
-        if new_size >= self.indexed_elements_capacity() {
-            return ValueAndAttributes::default();
-        }
-
-        let last = self.indexed_element(new_size);
-        self.set_indexed_element(new_size, Value::EMPTY);
-
-        if last.is_empty() {
-            return ValueAndAttributes::default();
-        }
-        ValueAndAttributes::new(last, DEFAULT_ATTRIBUTES)
+        let last = self.indexed_get(new_size).unwrap_or_default();
+        self.truncate_indexed_elements(new_size);
+        last
     }
 
     pub fn indexed_real_size(&self) -> usize {
@@ -5229,11 +5249,12 @@ impl Object {
             );
             core::ptr::copy_nonoverlapping(items.as_ptr(), elements.add(start as usize), items.len());
             value_storage::remember_range(elements.add(start as usize), (new_size - start) as usize);
-            for index in new_size..old_size {
-                elements.add(index as usize).write(Value::EMPTY);
-            }
         }
-        self.set_indexed_array_like_size_field(new_size);
+        if new_size < old_size {
+            self.truncate_indexed_elements(new_size);
+        } else {
+            self.set_indexed_array_like_size_field(new_size);
+        }
     }
 }
 
