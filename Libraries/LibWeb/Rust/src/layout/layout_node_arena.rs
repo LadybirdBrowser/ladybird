@@ -2951,10 +2951,12 @@ impl LayoutNodeArena {
         style_record: u64,
         payloads: Option<LayoutStyleRef>,
     ) -> bool {
-        self.write_shape(id).install_style_record(payloads);
+        let mut shape = self.write_shape(id);
+        let previous_payloads = shape.style.get();
+        shape.install_style_record(payloads);
         self.note_row_style(id);
         self.set_node_flag(id, NodeFlag::FollowsPrincipalStyle, false);
-        self.invalidate_overflow_after_style_change(id);
+        self.invalidate_overflow_after_style_change(id, previous_payloads);
         let previous = self.replace_style_record(id.slot_index() as usize, style_record);
         if std::mem::replace(
             &mut self.style_record_pins[id.slot_index() as usize],
@@ -3039,12 +3041,16 @@ impl LayoutNodeArena {
                 .expect("a derived style row holds its style"),
         };
         self.style_record_pins[index] = ArenaStylePin::None;
-        if self.derived_styles_shown_before_host_installs.contains_key(&slot) {
-            self.with_style_engine(|engine| engine.unpin_layout_style_record(shown.record));
-        } else {
+        // Keep the style the box shows through the overflow comparison. Only the first
+        // such style stays pinned for the later decision about relayout.
+        let already_held = self.derived_styles_shown_before_host_installs.contains_key(&slot);
+        if !already_held {
             self.derived_styles_shown_before_host_installs.insert(slot, shown);
         }
         self.install_style_record(slot, style_record, payloads, None);
+        if already_held {
+            self.with_style_engine(|engine| engine.unpin_layout_style_record(shown.record));
+        }
     }
 
     fn holds_derived_style_shown_before_host_install(&self, slot: NodeSlotId) -> bool {
@@ -3453,7 +3459,7 @@ impl LayoutNodeArena {
         shape.mark();
         self.note_row_style(row);
         self.refresh_style_flags(row);
-        self.invalidate_overflow_after_style_change(row);
+        self.invalidate_overflow_after_style_change(row, previous_payloads);
         self.enroll_text_children_for_content_sync(row);
         self.enroll_node_for_svg_paint_resources_sync(row);
         if self.style_move_keeps_layout_inputs(row, previous_payloads, Some(style.payloads)) {
@@ -5207,10 +5213,12 @@ impl LayoutNodeArena {
         ) != ArenaStylePin::None;
         assert!(derived.record != 0);
         let previous_style_record = self.replace_style_record(slot.slot_index() as usize, derived.record);
-        self.write_shape(slot).install_style_record(Some(derived.payloads));
+        let mut shape = self.write_shape(slot);
+        let previous_payloads = shape.style.get();
+        shape.install_style_record(Some(derived.payloads));
         self.note_row_style(slot);
         self.refresh_style_flags(slot);
-        self.invalidate_overflow_after_style_change(slot);
+        self.invalidate_overflow_after_style_change(slot, previous_payloads);
         self.enroll_text_children_for_content_sync(slot);
         self.enroll_node_for_replaced_content_facts_sync_if_eligible(slot);
         self.enroll_node_for_svg_paint_resources_sync(slot);

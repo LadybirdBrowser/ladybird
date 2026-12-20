@@ -204,23 +204,6 @@ pub(crate) fn compute_fragment_ownership_for_block(
     owners_with_filters
 }
 
-/// Takes the fragment ownership filter `paintable` was assigned, or the one it held before its recommit.
-fn take_previous_fragment_ownership(
-    layout_arena: &mut impl PaintableRowsWrite,
-    paintable: NodeSlotId,
-) -> Option<std::sync::Arc<FragmentOwnershipFilter>> {
-    let assigned = layout_arena
-        .committed_side_data_mut(paintable)
-        .fragment_ownership
-        .take();
-    assigned.or_else(|| {
-        layout_arena
-            .paintable_side_data_mut(paintable)
-            .fragment_ownership_before_recommit
-            .take()
-    })
-}
-
 fn assign_for_block(layout_arena: &mut impl PaintableRowsWrite, block: NodeSlotId) {
     use crate::painting::record::change_ticks::RowPaintChange;
     let owners_with_filters = compute_fragment_ownership_for_block(&*layout_arena, block);
@@ -235,12 +218,12 @@ fn assign_for_block(layout_arena: &mut impl PaintableRowsWrite, block: NodeSlotI
     let mut boxes_with_previous_filters = Vec::new();
     for node in piece_nodes {
         if let Some(paintable) = piece_paintable_of(&*layout_arena, node)
-            && let Some(previous) = take_previous_fragment_ownership(layout_arena, paintable)
+            && let Some(previous) = layout_arena.take_previous_fragment_ownership(paintable)
         {
             boxes_with_previous_filters.push((paintable, previous));
         }
     }
-    if let Some(previous) = take_previous_fragment_ownership(layout_arena, block) {
+    if let Some(previous) = layout_arena.take_previous_fragment_ownership(block) {
         boxes_with_previous_filters.push((block, previous));
     }
     for (owner, filter) in owners_with_filters {

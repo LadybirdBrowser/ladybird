@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    #scroller { width: 100px; height: 100px; overflow: hidden; }
+    table { border-spacing: 0; width: 50px; }
+    td { padding: 0; height: 50px; }
+</style>
+<div id="scroller"><table><tr><td></td></tr></table></div>
+<script>
+    test(() => {
+        const scroller = document.getElementById("scroller");
+        const table = document.querySelector("table");
+        const heights = [scroller.scrollHeight];
+
+        // The wrapper takes the transform from the table. Change the table's
+        // style again while an animation overrides that transform.
+        table.style.transform = "translateY(200px)";
+        heights.push(scroller.scrollHeight);
+        const animation = table.animate(
+            [{ transform: "translateY(300px)" }, { transform: "translateY(500px)" }],
+            { duration: 1000, fill: "both" }
+        );
+        animation.pause();
+        animation.currentTime = 500;
+        heights.push(scroller.scrollHeight);
+        table.style.transform = "translateY(150px)";
+        heights.push(scroller.scrollHeight);
+        animation.cancel();
+        heights.push(scroller.scrollHeight);
+        table.style.transform = "none";
+        heights.push(scroller.scrollHeight);
+        println(heights.join(", "));
+    });
+</script>
