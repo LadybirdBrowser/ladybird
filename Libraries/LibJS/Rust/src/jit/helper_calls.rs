@@ -28,6 +28,7 @@ use crate::runtime::number_prototype::NumberPrototype;
 use crate::runtime::regexp_prototype::{RegExpPrototype, regexp_builtin_exec_running_no_code};
 use crate::runtime::set::Set;
 use crate::runtime::set_iterator::SetIterator;
+use crate::runtime::string_constructor::StringConstructor;
 use crate::runtime::string_iterator::StringIterator;
 use crate::runtime::string_prototype::{StringPrototype, trim_primitive_string};
 use crate::runtime::weak_map::WeakMap;
@@ -60,6 +61,7 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::NumberPrototypeToString => jit_function_address!(number_to_string),
         Intrinsic::ObjectIs => jit_function_address!(object_is),
         Intrinsic::ParseIntOfString => jit_function_address!(parse_int_of_string),
+        Intrinsic::NewStringObject => jit_function_address!(new_string_object),
         Intrinsic::ObjectKeys => jit_function_address!(object_keys),
         Intrinsic::ObjectKeysLength => jit_function_address!(object_keys_length),
         Intrinsic::MapPrototypeHas => jit_function_address!(map_has),
@@ -185,6 +187,17 @@ extern "C" fn string_index_of(_vm: &Vm, string_value: u64, search_string: u64, p
 #[jit_abi]
 extern "C" fn parse_int_of_string(_vm: &Vm, string_value: u64, radix: i32) -> u64 {
     GlobalObject::parse_int_string(string(string_value).as_string().utf16_string_view(), radix).0
+}
+
+/// `new String(string)` of the String constructor `constructor`, which runs in its realm and is its own NewTarget.
+#[jit_abi]
+extern "C" fn new_string_object(vm: &Vm, constructor: u64, string_value: u64) -> u64 {
+    let constructor = Value::from_bits(constructor).as_function();
+    let realm = constructor.realm().expect("the String constructor has a realm");
+    // NB: The "prototype" property of the String constructor is a data property that cannot change.
+    let object =
+        StringConstructor::create_string_object(vm, realm, string(string_value).as_string(), constructor).must();
+    Value::from_object(object).0
 }
 
 /// `string.toLowerCase()`.
