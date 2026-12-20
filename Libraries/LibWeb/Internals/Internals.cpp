@@ -1817,7 +1817,7 @@ void Internals::deliver_audio_frames_while_main_thread_is_blocked(MediaCapture::
     (void)producer->join();
 }
 
-WebIDL::ExceptionOr<GC::Ref<MediaCapture::MediaStreamTrack>> Internals::create_encoded_video_track(ReadonlyBytes media)
+WebIDL::ExceptionOr<GC::Ref<MediaCapture::MediaStreamTrack>> Internals::create_encoded_video_track(ReadonlyBytes media, bool answers_key_frame_requests)
 {
     static constexpr AK::Duration DEFAULT_FRAME_DURATION = AK::Duration::from_milliseconds(33);
 
@@ -1842,7 +1842,9 @@ WebIDL::ExceptionOr<GC::Ref<MediaCapture::MediaStreamTrack>> Internals::create_e
         return invalid_media();
 
     // Whatever starts playing the track, or a clone of it, gets the frames from a key frame on.
-    auto source = MediaCapture::EncodedVideoSource::create([player] {
+    auto source = MediaCapture::EncodedVideoSource::create([player, answers_key_frame_requests] {
+        if (!answers_key_frame_requests)
+            return;
         while (!player->frames[player->next_frame_index].is_keyframe)
             player->next_frame_index = (player->next_frame_index + 1) % player->frames.size();
     });
@@ -4046,7 +4048,7 @@ void web_internals_wheel_through_ui_process(Internals&, double x, double y, doub
 void web_internals_wheel(Internals&, double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase scroll_gesture_phase, double const* ticks_x, double const* ticks_y, WebIDL::Promise& promise);
 void web_internals_deliver_audio_frames(Internals&, MediaCapture::MediaStreamTrack& track, u32 sample_rate, ReadonlySpan<float> samples, u32 channels);
 void web_internals_deliver_audio_frames_while_main_thread_is_blocked(Internals&, MediaCapture::MediaStreamTrack& track, u32 sample_rate, ReadonlySpan<float> samples, u32 channels);
-MediaCapture::MediaStreamTrack* web_internals_create_encoded_video_track(DOM::RustFFI::HookException*, Internals&, ReadonlyBytes media);
+MediaCapture::MediaStreamTrack* web_internals_create_encoded_video_track(DOM::RustFFI::HookException*, Internals&, ReadonlyBytes media, bool answers_key_frame_requests);
 GC::Cell* web_internals_connect_virtual_gamepad(Internals&);
 void web_internals_trigger_now_playing_action_for_testing(Internals&, Bindings::MediaSessionAction action, double const* seek_offset, double const* seek_time, bool const* fast_seek);
 void web_internals_trigger_media_session_action(Internals&, Bindings::MediaSessionAction action, double const* seek_offset, double const* seek_time, bool const* fast_seek);
@@ -5184,9 +5186,9 @@ void web_internals_deliver_audio_frames_while_main_thread_is_blocked(Internals& 
     internals.deliver_audio_frames_while_main_thread_is_blocked(track, sample_rate, samples, channels);
 }
 
-MediaCapture::MediaStreamTrack* web_internals_create_encoded_video_track(DOM::RustFFI::HookException* exception, Internals& internals, ReadonlyBytes media)
+MediaCapture::MediaStreamTrack* web_internals_create_encoded_video_track(DOM::RustFFI::HookException* exception, Internals& internals, ReadonlyBytes media, bool answers_key_frame_requests)
 {
-    auto result = internals.create_encoded_video_track(media);
+    auto result = internals.create_encoded_video_track(media, answers_key_frame_requests);
     if (!DOM::completed_normally(*exception, result))
         return nullptr;
     return result.release_value().ptr();

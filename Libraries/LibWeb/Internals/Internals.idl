@@ -445,8 +445,9 @@ interface Internals {
     // As deliverAudioFrames(), but another thread delivers the PCM, at the pace of a device, and this returns only then.
     undefined deliverAudioFramesWhileMainThreadIsBlocked(MediaStreamTrack track, unsigned long sampleRate, sequence<float> samples, optional unsigned long channels = 1);
     // A live video track that keeps delivering the encoded frames of the media's first video track, the way a track
-    // received from a peer does.
-    MediaStreamTrack createEncodedVideoTrack(BufferSource media);
+    // received from a peer does. When answersKeyFrameRequests is false, requests for key frames go unanswered, as with a
+    // peer that is slow to answer them.
+    MediaStreamTrack createEncodedVideoTrack(BufferSource media, optional boolean answersKeyFrameRequests = true);
     undefined releaseHeldPermissionPrompt(optional unsigned long waiters = 1);
     Promise<undefined> advancePermissionClock(unsigned long long milliseconds);
     sequence<DOMString> permissionCacheOrigins();

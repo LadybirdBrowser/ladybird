@@ -774,6 +774,7 @@ unsafe extern "C" {
         exception: *mut HookException,
         internals: *mut c_void,
         media: ak::Span<'_, u8>,
+        answers_key_frame_requests: bool,
     ) -> *mut c_void;
     fn web_internals_connect_virtual_gamepad(internals: *mut c_void) -> *mut c_void;
     fn web_internals_trigger_now_playing_action_for_testing(
@@ -5162,13 +5163,19 @@ pub(crate) fn create_encoded_video_track(
     this: &CppInterface,
     cx: &BrandedCallContext<'_>,
     media: BufferSource,
+    answers_key_frame_requests: bool,
 ) -> WebIdlResult<AnyMediaStreamTrack> {
     // SAFETY: Copying the bytes neither runs script nor allocates a cell.
     let media = unsafe { media.with_bytes(<[u8]>::to_vec) };
     let mut exception = HookException::new();
     // SAFETY: The Internals object is live, the slot holds no exception, and the media is lent for the call.
     let track = unsafe {
-        web_internals_create_encoded_video_track(&raw mut exception, this.cell().as_ptr(), ak::Span::new(&media))
+        web_internals_create_encoded_video_track(
+            &raw mut exception,
+            this.cell().as_ptr(),
+            ak::Span::new(&media),
+            answers_key_frame_requests,
+        )
     };
     if track.is_null() {
         return Err(hook_exception(cx.vm(), &mut exception));

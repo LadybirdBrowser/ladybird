@@ -1689,9 +1689,9 @@ void RTCPeerConnection::start_outgoing_video_for_sender(GC::Ref<RTCRtpSender> se
     video.codec = *codec;
     video.pipeline = m_next_outgoing_video_pipeline++;
     m_outgoing_video.set(sender_id, move(video));
-    // The track gives a new sink a key frame to begin with.
-    track->media().add_video_sink(sink);
+    // The sink is given the track's recent frames as it is added, so a disabled track must be sending black first.
     update_black_video_for_sender(sender_id);
+    track->media().add_video_sink(sink);
 }
 
 // https://w3c.github.io/webrtc-pc/#dom-rtcrtpsender-track

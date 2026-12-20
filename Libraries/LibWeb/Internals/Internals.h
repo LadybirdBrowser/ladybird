@@ -303,7 +303,7 @@ public:
     bool audio_capture_is_pending();
     void deliver_audio_frames(MediaCapture::MediaStreamTrack&, u32 sample_rate, ReadonlySpan<float> samples, u32 channels);
     void deliver_audio_frames_while_main_thread_is_blocked(MediaCapture::MediaStreamTrack&, u32 sample_rate, ReadonlySpan<float> samples, u32 channels);
-    WebIDL::ExceptionOr<GC::Ref<MediaCapture::MediaStreamTrack>> create_encoded_video_track(ReadonlyBytes media);
+    WebIDL::ExceptionOr<GC::Ref<MediaCapture::MediaStreamTrack>> create_encoded_video_track(ReadonlyBytes media, bool answers_key_frame_requests);
     GC::Ref<WebIDL::Promise> advance_permission_clock(WebIDL::UnsignedLongLong milliseconds);
     Vector<String> permission_cache_origins();
 

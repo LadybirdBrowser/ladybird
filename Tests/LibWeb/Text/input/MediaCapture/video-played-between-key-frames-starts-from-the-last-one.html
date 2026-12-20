@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A video that starts playing a track between two of its key frames starts at once, from the last one, rather than
+    // waiting for a source that doesn't answer requests for another.
+    promiseTest(async () => {
+        internals.setAutoplayPolicy("allow-audio-and-video");
+        // The media's second key frame is 9.6 seconds in.
+        const media = await (await fetch("../../../Assets/test-webm.webm")).arrayBuffer();
+        const track = internals.createEncodedVideoTrack(media, false);
+        await timeout(500);
+
+        const video = document.createElement("video");
+        document.body.append(video);
+        const start = performance.now();
+        video.srcObject = new MediaStream([track]);
+        await video.play();
+        await new Promise(resolve => {
+            const waitForFrames = () => {
+                if (video.getVideoPlaybackQuality().totalVideoFrames >= 5)
+                    resolve();
+                else
+                    video.requestVideoFrameCallback(waitForFrames);
+            };
+            waitForFrames();
+        });
+        println(`frames were presented before the next key frame: ${performance.now() - start < 5000}`);
+        println(`size: ${video.videoWidth}x${video.videoHeight}`);
+
+        track.stop();
+        video.srcObject = null;
+    });
+</script>
