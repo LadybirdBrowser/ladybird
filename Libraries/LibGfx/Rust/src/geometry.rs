@@ -14,7 +14,7 @@ pub struct IntPoint {
     pub y: i32,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Encode, Decode)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Encode, Decode, liballocator::Element)]
 #[repr(C)]
 pub struct FloatPoint {
     pub x: f32,

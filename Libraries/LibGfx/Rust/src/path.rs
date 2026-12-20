@@ -549,6 +549,28 @@ mod tests {
     }
 
     #[test]
+    fn path_storage_stays_data_across_reuse_and_decoding() {
+        use liballocator::{Element, Storage};
+
+        assert_eq!(PathVerb::STORAGE, Storage::Data);
+        assert_eq!(FloatPoint::STORAGE, Storage::Data);
+        let mut path = Path::new();
+        path.move_to(point(0.0, 0.0));
+        path.arc_to(point(20.0, 0.0), 10.0, false, true);
+        path.close();
+        assert!(!path.geometry.conic_weights().is_empty());
+        let original = path.clone();
+        let bytes = path.serialize_to_bytes();
+
+        path.clear();
+        path.move_to(point(1.0, 2.0));
+        path.line_to(point(3.0, 4.0));
+        assert_eq!(Path::from_serialized_bytes(&bytes), original);
+        assert_ne!(path, original);
+        assert!(path.geometry.conic_weights().is_empty());
+    }
+
+    #[test]
     fn point_at_length_along_a_line() {
         let mut path = Path::new();
         path.move_to(point(0.0, 0.0));

@@ -11,6 +11,8 @@
 //! points as pairs of f32, and the conic weights as f32. A path without geometry is written as an
 //! empty path.
 
+use liballocator::Vector;
+
 use super::geometry::{PathGeometry, PathVerb};
 use crate::geometry::FloatPoint;
 use crate::paint_enums::WindingRule;
@@ -86,7 +88,7 @@ pub fn decode(bytes: &[u8]) -> Option<PathGeometry> {
         return None;
     }
 
-    let mut verbs = Vec::with_capacity(verb_count);
+    let mut verbs = Vector::with_capacity(verb_count);
     let mut needed_points = 0usize;
     let mut needed_conic_weights = 0usize;
     for &byte in &bytes[HEADER_SIZE..HEADER_SIZE + verb_count] {
@@ -109,7 +111,7 @@ pub fn decode(bytes: &[u8]) -> Option<PathGeometry> {
     }
 
     let read_f32 = |offset: usize| f32::from_le_bytes(bytes[offset..offset + 4].try_into().expect("four bytes"));
-    let points: Vec<FloatPoint> = (0..point_count)
+    let points: Vector<FloatPoint> = (0..point_count)
         .map(|index| {
             let offset = verbs_end + index * 8;
             FloatPoint {
@@ -118,7 +120,7 @@ pub fn decode(bytes: &[u8]) -> Option<PathGeometry> {
             }
         })
         .collect();
-    let conic_weights: Vec<f32> = (0..conic_weight_count)
+    let conic_weights: Vector<f32> = (0..conic_weight_count)
         .map(|index| read_f32(points_end + index * 4))
         .collect();
     if !points.iter().all(|point| point.x.is_finite() && point.y.is_finite())
