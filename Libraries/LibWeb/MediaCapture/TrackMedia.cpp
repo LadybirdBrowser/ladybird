@@ -199,6 +199,7 @@ void TrackMedia::deliver_audio_frames(float const* samples, size_t frame_count, 
 
 void TrackMedia::add_video_sink(NonnullRefPtr<VideoFrameSink> sink)
 {
+    remove_detached_video_sinks();
     sink->needs_key_frame = true;
     m_video_sinks.append(sink);
     if (m_video_picture_source && sink->picture_subscription.on_subscribe) {
@@ -299,13 +300,6 @@ Optional<Gfx::IntSize> TrackMedia::video_picture_size() const
     if (!m_video_picture_source)
         return {};
     return m_video_picture_source->picture_size();
-}
-
-void TrackMedia::source_delivered_video_picture(bool size_changed)
-{
-    remove_detached_video_sinks();
-    if (!m_track->enabled() && size_changed)
-        notify_video_sinks_of_output_change();
 }
 
 // A sender takes a track's video encoded, and says which codec it sends.

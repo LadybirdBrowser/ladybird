@@ -96,8 +96,7 @@ struct VideoFrameSink final : public RefCounted<VideoFrameSink> {
     // The codec the sink takes frames in, from a track that encodes for its sinks; any, if there is none. Set before
     // the sink is added to a track. A track that carries frames as its source encoded them gives every sink those.
     Optional<Media::CodecID> codec;
-    // Called when the track's output is enabled or disabled, or it is muted, unmuted or ended, and while the track is
-    // disabled, when the size of its source's pictures changes.
+    // Called when the track's output is enabled or disabled, or it is muted, unmuted or ended.
     Function<void()> on_output_change;
 };
 
@@ -152,7 +151,6 @@ public:
     // The source has permanently stopped giving pictures.
     // https://w3c.github.io/mediacapture-main/#track-ended
     void video_source_ended();
-    void source_delivered_video_picture(bool size_changed);
 
     // Lets go of the source, for a track that ends or is destroyed.
     void leave_source();

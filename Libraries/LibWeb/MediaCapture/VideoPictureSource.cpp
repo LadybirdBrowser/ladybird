@@ -113,31 +113,12 @@ void VideoPictureSource::remove_track(MediaStreamTrack& track)
     }
 }
 
-Optional<Gfx::IntSize> VideoPictureSource::picture_size() const
-{
-    if (!m_latest_frame.has_value())
-        return {};
-    return m_latest_frame->size();
-}
-
 void VideoPictureSource::deliver(Media::VideoFrame frame, MonotonicTime captured_at)
 {
-    auto size_changed = !m_latest_frame.has_value() || m_latest_frame->size() != frame.size();
     m_latest_frame = move(frame);
     m_captured_at = captured_at;
     m_has_unsent_picture = !m_subscriptions.is_empty();
     ensure_remote_source();
-    notify_tracks_about_picture(size_changed);
-}
-
-void VideoPictureSource::notify_tracks_about_picture(bool size_changed)
-{
-    auto tracks = m_tracks;
-    // A track may stop, and so leave, while it is given the frame.
-    for (auto const& track : tracks) {
-        if (track)
-            track->media().source_delivered_video_picture(size_changed);
-    }
 }
 
 void VideoPictureSource::end_tracks_for_lost_source()
