@@ -686,16 +686,8 @@ pub unsafe extern "C" fn media_client_live_source_set_callbacks(
 #[unsafe(no_mangle)]
 pub extern "C" fn media_client_live_source_create_for_audio(
     playback_manager: &RemotePlaybackManager,
-    sample_rate: u32,
-    channel_count: u8,
-    label: ak::Span<'_, u16>,
 ) -> *const RemoteLiveSource {
-    Rc::into_raw(RemoteLiveSource::create_for_audio(
-        playback_manager,
-        sample_rate,
-        channel_count,
-        utf16_string_from(label),
-    ))
+    Rc::into_raw(RemoteLiveSource::create(playback_manager))
 }
 
 #[unsafe(no_mangle)]
@@ -721,18 +713,6 @@ pub unsafe extern "C" fn media_client_live_source_destroy(source: *const RemoteL
 #[unsafe(no_mangle)]
 pub extern "C" fn media_client_live_source_id(source: &RemoteLiveSource) -> u64 {
     source.id()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_live_source_push_audio(
-    source: &RemoteLiveSource,
-    captured_at_in_nanoseconds: i64,
-    interleaved_samples: ak::Span<'_, u8>,
-) {
-    source.push_audio(
-        MonotonicTime::from_nanoseconds(captured_at_in_nanoseconds),
-        interleaved_samples.as_slice(),
-    );
 }
 
 // Drops a frame whose codec ID is not one of CodecID's values.

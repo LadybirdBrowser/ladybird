@@ -313,18 +313,6 @@ impl PlaybackSession {
         Ok(())
     }
 
-    pub fn add_live_audio_source(
-        &self,
-        source_id: u64,
-        sample_specification: SampleSpecification,
-        label: Utf16String,
-    ) -> Result<(), Misbehavior> {
-        self.add_live_source(
-            source_id,
-            LiveDemuxer::create_for_audio(self.event_loop.clone(), source_id, sample_specification, label),
-        )
-    }
-
     pub fn add_live_video_source(&self, source_id: u64, label: Utf16String) -> Result<(), Misbehavior> {
         let live_source = LiveDemuxer::create_for_video(self.event_loop.clone(), source_id, label);
         live_source.set_on_keyframe_needed(Some(Box::new({
@@ -335,14 +323,6 @@ impl PlaybackSession {
             }
         })));
         self.add_live_source(source_id, live_source)
-    }
-
-    pub fn add_to_live_audio_source(&self, source_id: u64, captured_at: MonotonicTime, interleaved_samples: &[u8]) {
-        let live_source = self.live_sources.borrow().get(&source_id).cloned();
-        let Some(live_source) = live_source.filter(|live_source| live_source.track_type() == TrackType::Audio) else {
-            return;
-        };
-        live_source.push_audio(interleaved_samples, captured_at);
     }
 
     pub fn add_to_live_video_source(

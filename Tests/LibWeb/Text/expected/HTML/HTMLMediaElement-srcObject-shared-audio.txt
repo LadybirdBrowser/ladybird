@@ -1,0 +1,5 @@
+first element audible: true
+both muted: true
+second element audible: true
+silent after removing the second: true
+first still audible after removing the second: true

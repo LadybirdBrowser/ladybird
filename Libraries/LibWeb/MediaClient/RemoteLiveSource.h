@@ -29,8 +29,7 @@ class WEB_API RemoteLiveSource
     : public RefCounted<RemoteLiveSource>
     , public Weakable<RemoteLiveSource> {
 public:
-    // Audio is given as whole frames of interleaved 32-bit float samples in this format.
-    static NonnullRefPtr<RemoteLiveSource> create_for_audio(RemotePlaybackManager const&, u32 sample_rate, u8 channel_count, Utf16String const& label);
+    static NonnullRefPtr<RemoteLiveSource> create_for_audio(RemotePlaybackManager const&);
     static NonnullRefPtr<RemoteLiveSource> create_for_video(RemotePlaybackManager const&, Utf16String const& label);
     ~RemoteLiveSource();
 
@@ -42,8 +41,7 @@ public:
     // Settles once the playback has added the source's track, or has been unable to.
     AddedPromise& added() { return *m_added; }
 
-    // The first frame of the audio was captured at the given time.
-    void push_audio(MonotonicTime captured_at, ReadonlyBytes interleaved_samples);
+    void play_audio_source(RemoteLiveAudioSource const&, u32 sample_rate, u8 channel_count, Utf16String const& label);
     void push_video_frame(Media::CodecID, bool is_keyframe, MonotonicTime captured_at, ReadonlyBytes);
     void play_picture_source(RemoteLivePictureSource const&);
     // The track plays out what it has been given, and then has reached its end.

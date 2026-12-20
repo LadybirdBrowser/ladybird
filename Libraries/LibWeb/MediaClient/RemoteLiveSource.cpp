@@ -5,6 +5,7 @@
  */
 
 #include <AK/WeakPtr.h>
+#include <LibWeb/MediaClient/RemoteLiveAudioSource.h>
 #include <LibWeb/MediaClient/RemoteLivePictureSource.h>
 #include <LibWeb/MediaClient/RemoteLiveSource.h>
 #include <LibWeb/MediaClient/RemotePlaybackManager.h>
@@ -27,9 +28,9 @@ struct WeakSource {
     WeakPtr<RemoteLiveSource> source;
 };
 
-NonnullRefPtr<RemoteLiveSource> RemoteLiveSource::create_for_audio(RemotePlaybackManager const& playback_manager, u32 sample_rate, u8 channel_count, Utf16String const& label)
+NonnullRefPtr<RemoteLiveSource> RemoteLiveSource::create_for_audio(RemotePlaybackManager const& playback_manager)
 {
-    return adopt_ref(*new RemoteLiveSource(RustFFI::media_client_live_source_create_for_audio(&playback_manager.rust_playback_manager(), sample_rate, channel_count, code_units_of(label).span())));
+    return adopt_ref(*new RemoteLiveSource(RustFFI::media_client_live_source_create_for_audio(&playback_manager.rust_playback_manager())));
 }
 
 NonnullRefPtr<RemoteLiveSource> RemoteLiveSource::create_for_video(RemotePlaybackManager const& playback_manager, Utf16String const& label)
@@ -70,9 +71,9 @@ u64 RemoteLiveSource::id() const
     return RustFFI::media_client_live_source_id(m_source);
 }
 
-void RemoteLiveSource::push_audio(MonotonicTime captured_at, ReadonlyBytes interleaved_samples)
+void RemoteLiveSource::play_audio_source(RemoteLiveAudioSource const& source, u32 sample_rate, u8 channel_count, Utf16String const& label)
 {
-    RustFFI::media_client_live_source_push_audio(m_source, captured_at.nanoseconds(), interleaved_samples);
+    RustFFI::media_client_live_source_play_audio_source(m_source, &source.rust_source(), sample_rate, channel_count, code_units_of(label).span());
 }
 
 void RemoteLiveSource::push_video_frame(Media::CodecID codec_id, bool is_keyframe, MonotonicTime captured_at, ReadonlyBytes data)

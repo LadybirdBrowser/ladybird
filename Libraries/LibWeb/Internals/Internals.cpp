@@ -28,6 +28,7 @@
 #include <LibGfx/Cursor.h>
 #include <LibHTTP/Cache/Utilities.h>
 #include <LibHTTP/HSTS/ParsedHSTSPolicy.h>
+#include <LibMediaCodecs/Limits.h>
 #include <LibURL/Parser.h>
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/Bindings/Internals.h>
@@ -1842,6 +1843,13 @@ struct EncodedVideoFilePlayer final : public RefCounted<EncodedVideoFilePlayer> 
     }
 };
 
+}
+
+void Internals::deliver_audio_frames(MediaCapture::MediaStreamTrack& track, u32 sample_rate, Vector<float> const& samples)
+{
+    if (!track.is_audio() || track.media().device_id().has_value() || Media::audio_sample_rate_is_outside_limits(sample_rate) || samples.size() > sample_rate)
+        return;
+    track.media().deliver_audio_frames(samples.data(), samples.size(), 1, sample_rate, MonotonicTime::now());
 }
 
 WebIDL::ExceptionOr<GC::Ref<MediaCapture::MediaStreamTrack>> Internals::create_encoded_video_track(ErrorOr<ByteBuffer> media)

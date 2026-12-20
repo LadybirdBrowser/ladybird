@@ -49,26 +49,6 @@ impl RemoteLiveSource {
         source
     }
 
-    // Audio is given as whole frames of interleaved 32-bit float samples in this format.
-    pub fn create_for_audio(
-        playback_manager: &RemotePlaybackManager,
-        sample_rate: u32,
-        channel_count: u8,
-        label: Utf16String,
-    ) -> Rc<Self> {
-        let source = Self::create(playback_manager);
-        if source.can_send() {
-            source.send(media_server::messages::AddLiveAudioSource {
-                session_id: source.session_id,
-                source_id: source.id,
-                sample_rate,
-                channel_count,
-                label,
-            });
-        }
-        source
-    }
-
     pub fn create_for_video(playback_manager: &RemotePlaybackManager, label: Utf16String) -> Rc<Self> {
         let source = Self::create(playback_manager);
         if source.can_send() {
@@ -113,18 +93,6 @@ impl RemoteLiveSource {
         let client = self.client.borrow().clone();
         if let Some(client) = client {
             client.post(message);
-        }
-    }
-
-    // The first frame of the audio was captured at the given time.
-    pub fn push_audio(&self, captured_at: MonotonicTime, interleaved_samples: &[u8]) {
-        if self.can_send() {
-            self.send(media_server::messages::AddToLiveAudioSource {
-                session_id: self.session_id,
-                source_id: self.id,
-                captured_at,
-                interleaved_samples: interleaved_samples.to_vec(),
-            });
         }
     }
 

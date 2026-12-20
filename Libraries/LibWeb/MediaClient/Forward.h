@@ -12,6 +12,7 @@ namespace MediaClient {
 
 class Client;
 class DecoderError;
+class RemoteLiveAudioSource;
 class RemoteLivePictureSource;
 class RemoteLiveSource;
 class RemoteMediaStream;

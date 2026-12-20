@@ -126,7 +126,6 @@ struct DemuxedVideoFrames {
 }
 
 const MAXIMUM_AUDIO_SOURCES_PER_CLIENT: usize = 256;
-const MAXIMUM_LIVE_AUDIO_BYTES_PER_MESSAGE: usize = 1024 * 1024;
 const MAXIMUM_LIVE_VIDEO_FRAME_BYTES: usize = 32 * 1024 * 1024;
 
 // The audio decodes and video frame demuxes that a client may have queued or running at once.
@@ -914,27 +913,9 @@ impl media_server::Handler for Rc<ConnectionFromClient> {
         Ok(())
     }
 
-    fn add_live_audio_source(&mut self, message: messages::AddLiveAudioSource) -> Result<(), Misbehavior> {
-        let format = live_audio_format(message.sample_rate, message.channel_count)?;
-        if let Some(session) = self.find_playback_session(message.session_id) {
-            session.add_live_audio_source(message.source_id, format, message.label)?;
-        }
-        Ok(())
-    }
-
     fn add_live_video_source(&mut self, message: messages::AddLiveVideoSource) -> Result<(), Misbehavior> {
         if let Some(session) = self.find_playback_session(message.session_id) {
             session.add_live_video_source(message.source_id, message.label)?;
-        }
-        Ok(())
-    }
-
-    fn add_to_live_audio_source(&mut self, message: messages::AddToLiveAudioSource) -> Result<(), Misbehavior> {
-        if message.interleaved_samples.len() > MAXIMUM_LIVE_AUDIO_BYTES_PER_MESSAGE {
-            return Err(Misbehavior("Oversized live audio"));
-        }
-        if let Some(session) = self.find_playback_session(message.session_id) {
-            session.add_to_live_audio_source(message.source_id, message.captured_at, &message.interleaved_samples);
         }
         Ok(())
     }

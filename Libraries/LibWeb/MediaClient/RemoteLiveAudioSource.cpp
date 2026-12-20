@@ -1,0 +1,36 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#include <LibWeb/MediaClient/Client.h>
+#include <LibWeb/MediaClient/RemoteLiveAudioSource.h>
+
+namespace MediaClient {
+
+NonnullOwnPtr<RemoteLiveAudioSource> RemoteLiveAudioSource::create(Client const& client, Function<void()> on_connection_lost)
+{
+    auto* source = RustFFI::media_client_live_audio_source_create(
+        client.m_client, new Function<void()>(move(on_connection_lost)),
+        [](void* context) { (*static_cast<Function<void()>*>(context))(); },
+        [](void* context) { delete static_cast<Function<void()>*>(context); });
+    return adopt_own(*new RemoteLiveAudioSource(source));
+}
+
+RemoteLiveAudioSource::RemoteLiveAudioSource(RustFFI::RemoteLiveAudioSource const* source)
+    : m_source(source)
+{
+}
+
+RemoteLiveAudioSource::~RemoteLiveAudioSource()
+{
+    RustFFI::media_client_live_audio_source_destroy(m_source);
+}
+
+void RemoteLiveAudioSource::add_samples(MonotonicTime captured_at, AK::Duration start_time, u32 sample_rate, u8 channel_count, ReadonlyBytes samples)
+{
+    RustFFI::media_client_live_audio_source_add_samples(m_source, captured_at.nanoseconds(), start_time.to_nanoseconds(), sample_rate, channel_count, samples);
+}
+
+}
