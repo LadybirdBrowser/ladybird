@@ -41,6 +41,8 @@ pub enum StringCharacter {
     String,
     /// `String.prototype.codePointAt`: the code point that starts at the code unit.
     CodePoint,
+    /// `String.prototype.at`: the string of the code unit, counting negative indices from the end.
+    At,
 }
 
 impl StringCharacter {
@@ -50,6 +52,7 @@ impl StringCharacter {
             StringCharacter::CodeUnit => Builtin::StringPrototypeCharCodeAt,
             StringCharacter::String => Builtin::StringPrototypeCharAt,
             StringCharacter::CodePoint => Builtin::StringPrototypeCodePointAt,
+            StringCharacter::At => Builtin::StringPrototypeAt,
         }
     }
 }
@@ -105,10 +108,11 @@ const MATH_FUNCTIONS: [(Builtin, Float64Function); 22] = [
 ];
 
 /// What the functions of `String.prototype` that read a character return.
-const STRING_CHARACTERS: [StringCharacter; 3] = [
+const STRING_CHARACTERS: [StringCharacter; 4] = [
     StringCharacter::CodeUnit,
     StringCharacter::String,
     StringCharacter::CodePoint,
+    StringCharacter::At,
 ];
 
 impl<'a> GraphBuilder<'a, '_> {
@@ -565,10 +569,10 @@ impl<'a> GraphBuilder<'a, '_> {
             self.write(dst, result)?;
             return Ok(Flow::Continue);
         }
-        let code_unit = self.string_code_unit(&mut slow_paths, string, index);
+        let code_unit = self.string_code_unit(&mut slow_paths, string, index, character == StringCharacter::At);
         let result = match character {
             StringCharacter::CodeUnit => self.emit(Op::BoxInt32, &[code_unit], Some(Repr::Tagged)),
-            StringCharacter::String => self.ascii_character_string(&mut slow_paths, code_unit),
+            StringCharacter::String | StringCharacter::At => self.ascii_character_string(&mut slow_paths, code_unit),
             StringCharacter::CodePoint => unreachable!("code points are built above"),
         };
         let result = self
@@ -637,12 +641,34 @@ impl<'a> GraphBuilder<'a, '_> {
 
     /// The code unit at `index`, a `Repr::Int32`, of the tagged `string`,
     /// taking a slow path of `slow_paths` unless it is a string whose
-    /// characters can be read and the index is in its bounds.
-    pub(super) fn string_code_unit(&mut self, slow_paths: &mut SlowPaths<'a>, string: NodeId, index: NodeId) -> NodeId {
+    /// characters can be read and the index is in its bounds. Where
+    /// `relative`, a negative index counts from the end of the string, like
+    /// `String.prototype.at` takes it.
+    pub(super) fn string_code_unit(
+        &mut self,
+        slow_paths: &mut SlowPaths<'a>,
+        string: NodeId,
+        index: NodeId,
+        relative: bool,
+    ) -> NodeId {
         let string = self.branch_to_slow_path(slow_paths, BranchCondition::String, &[string], true);
         let address = self.emit(Op::StringAddress, &[string], Some(Repr::Pointer));
         let readable = self.branch_to_slow_path(slow_paths, BranchCondition::ResolvedString, &[address], true);
         let length = self.string_length_bounding_indices(slow_paths, address);
+        let index = if relative {
+            // NB: The length where the index is negative (all of whose bits its sign makes), and 0 otherwise. The sum
+            //     of a negative int32 and a length below 2^31 is an int32.
+            let thirty_one = self.int32_constant(31);
+            let sign = self.int32_binary(BinaryOp::RightShift, index, thirty_one);
+            let offset = self.int32_binary(BinaryOp::BitwiseAnd, sign, length);
+            self.emit(
+                Op::Int32WrappingBinary { op: BinaryOp::Add },
+                &[index, offset],
+                Some(Repr::Int32),
+            )
+        } else {
+            index
+        };
         let index = self.branch_to_slow_path(slow_paths, BranchCondition::IndexInBounds, &[index, length], true);
         self.emit(Op::LoadStringCodeUnit, &[readable, index], Some(Repr::Int32))
     }

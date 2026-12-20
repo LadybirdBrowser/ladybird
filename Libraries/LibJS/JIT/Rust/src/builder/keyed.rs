@@ -325,7 +325,7 @@ impl<'a> GraphBuilder<'a, '_> {
                     self.block = block;
                 }
                 // NB: The feedback counts the characters of strings as other keys.
-                let code_unit = self.string_code_unit(&mut slow_paths, object, index);
+                let code_unit = self.string_code_unit(&mut slow_paths, object, index, false);
                 let character = self.ascii_character_string(&mut slow_paths, code_unit);
                 self.end_hot_path(&mut slow_paths, &[character]);
             }
