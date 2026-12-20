@@ -73,6 +73,22 @@ test("old owners acquire new property and element storage", () => {
     }
 });
 
+test("filling old arrays remembers new values in existing and newly allocated storage", () => {
+    const packed = Array(8192).fill(null);
+    const holey = Array(8192);
+    gc();
+    packed.fill({ x: 1 });
+    holey.fill({ x: 2 });
+    gcYoung();
+    expect(packed[127].x).toBe(1);
+    expect(holey[4095].x).toBe(2);
+    packed.fill({ x: 3 });
+    holey.fill({ x: 4 });
+    gcYoung();
+    expect(packed[0].x).toBe(3);
+    expect(holey[8191].x).toBe(4);
+});
+
 test("moving an element between cards and collecting during object initialization", () => {
     const array = Array(2048).fill(null);
     gc();
