@@ -362,9 +362,26 @@ impl Marker {
                     if self.shared.get() {
                         self.wake_parked_markers();
                     }
-                    return self.visit_values_of::<false>(first);
+                    return self.visit_value_range(first);
                 }
+                return self.visit_value_range(values);
             }
+        }
+        self.visit_values_of::<false>(values);
+    }
+
+    /// Skip numbers at the start of a large array or one of its ranges. Once we find a cell, trace the rest as usual.
+    fn visit_value_range(&self, mut values: &[u64]) {
+        let pattern = self.job().layout.value_is_cell_pattern;
+        while let Some((group, tail)) = values.split_first_chunk::<32>() {
+            // OPTIMIZATION: Testing all the tags without short-circuiting lets the compiler vectorize the loop.
+            if group
+                .iter()
+                .fold(false, |found, bits| found | (bits & pattern == pattern))
+            {
+                break;
+            }
+            values = tail;
         }
         self.visit_values_of::<false>(values);
     }
@@ -497,7 +514,7 @@ impl Marker {
                     // SAFETY: Only visit_values() publishes these ranges, and only from a large storage
                     //         cell that stays alive and unchanged through the end of marking.
                     let start = core::ptr::with_exposed_provenance::<u64>(range.start);
-                    self.visit_values_of::<false>(unsafe { ak::slice_from_raw_parts(start, range.count) });
+                    self.visit_value_range(unsafe { ak::slice_from_raw_parts(start, range.count) });
                     continue;
                 }
                 Steal::Retry => retry = true,
