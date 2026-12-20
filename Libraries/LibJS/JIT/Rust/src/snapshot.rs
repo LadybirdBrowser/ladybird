@@ -1025,6 +1025,10 @@ pub enum Intrinsic {
     WeakSetPrototypeHas,
     /// `WeakSet.prototype.add`.
     WeakSetPrototypeAdd,
+    /// The getter of `Map.prototype.size`.
+    MapPrototypeSize,
+    /// The getter of `Set.prototype.size`.
+    SetPrototypeSize,
 }
 
 /// A `this` value or argument of a builtin whose runtime helper JIT code
@@ -1232,6 +1236,16 @@ impl Intrinsic {
             | Intrinsic::WeakSetPrototypeHas => Some(HelperCall {
                 receiver: HelperOperand::Value,
                 arguments: &[HelperOperand::Value],
+                result: HelperResult::Lookup,
+                reads: Locations::COLLECTIONS,
+                writes: Locations::NONE,
+            }),
+            // NB: The helpers decline for receivers that are no collection of
+            //     their kind, which the getters throw for, and count the
+            //     entries without making cells.
+            Intrinsic::MapPrototypeSize | Intrinsic::SetPrototypeSize => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[],
                 result: HelperResult::Lookup,
                 reads: Locations::COLLECTIONS,
                 writes: Locations::NONE,

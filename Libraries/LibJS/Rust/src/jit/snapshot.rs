@@ -292,6 +292,8 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
     (&weak_map_prototype::SET_FUNCTION, Intrinsic::WeakMapPrototypeSet),
     (&weak_set_prototype::HAS_FUNCTION, Intrinsic::WeakSetPrototypeHas),
     (&weak_set_prototype::ADD_FUNCTION, Intrinsic::WeakSetPrototypeAdd),
+    (&map_prototype::SIZE_GETTER, Intrinsic::MapPrototypeSize),
+    (&set_prototype::SIZE_GETTER, Intrinsic::SetPrototypeSize),
 ];
 
 /// The builtin `%ArrayIteratorPrototype%.next` of the realm, if `%ArrayIteratorPrototype%` holds it.
