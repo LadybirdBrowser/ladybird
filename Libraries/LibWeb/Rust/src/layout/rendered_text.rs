@@ -925,7 +925,7 @@ mod tests {
             arena.write_shape(node).set_kind(NodeKind::TextNode);
             node
         });
-        arena.enroll_built_text_rows_for_content_sync([detached, read, removed].into_iter());
+        arena.enroll_built_text_rows_for_content_sync(&[detached, read, removed]);
         let mut rendered = content("123", 0, 3, Vec::new());
         rendered.rendering_key = Some(rendering_key_for_three_digits());
         arena.set_text_content(read, rendered);
