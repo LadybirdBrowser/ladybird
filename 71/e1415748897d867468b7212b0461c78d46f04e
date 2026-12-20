@@ -1,0 +1,39 @@
+Ladybird clones extension messages into the receiving realm and
+copies buffers without transferring them. It uses the standalone
+storage record for the bytes and rejects shared buffers. Add-ons
+built for Firefox expect to receive typed arrays and cyclic objects.
+
+In headless Firefox 162.0.1, a request or a port message reads
+getters and fails on a function. Messenger.sendRuntimeMessage and
+Port.sendPortMessage pass the object to holdMessage, whose holder
+unwraps it before cloning. MessageEvent.emit and Port.recvPortMessage
+deserialize in the world of the recipient.
+
+Ladybird skips accessors and callable properties in replies. In
+Firefox, MessageEvent.wrapResponse takes either kind of reply. The
+actor clones the value through an Xray. JSXrayTraits::enumerateNames
+filters the keys, as seen with sendResponse and promises from a
+content script and from the background page, nested or in arrays.
+A function in a Map is still cloned and fails. If cloning fails,
+raceResponses ignores that reply so another document can answer.
+
+Ladybird matches the error types and text because extensions can
+inspect both. BaseContext.normalizeError preserves a local error
+but can return a plain Error for an object from another realm.
+A top-level symbol gave a plain Error on a one-time send and an
+InvalidStateError on a port.
+
+Ladybird keeps errors in the calling realm so scripts can test them
+with instanceof. Firefox used a different realm for the frame and
+for a DOM node sent on the content script’s port.
+
+Headless Chromium 149.0.7827.55 used MessageFromV8UsingJSON with
+the default manifest settings. WebKit checks the serialization mode
+in usesStructuredCloneMessageSerialization before encoding replies.
+
+The comparison for WebKit comes from reading source only.
+
+Ladybird still sends JSON to a native host. Firefox does too, in
+NativeMessaging.sys.mjs, and Chromium’s GetSerializationFormat picks
+JSON for a native channel. WebKit’s WebExtensionAPIPort leaves native
+targets out of structured cloning. This comes from reading source only.
