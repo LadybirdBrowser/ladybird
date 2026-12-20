@@ -13,7 +13,7 @@ use libjs_rust::api::Vm;
 
 use super::media_stream_constraints::{
     BooleanOrMediaTrackConstraints, ConstrainDOMString, ConstrainDouble, ConstrainULong, MediaStreamConstraints,
-    MediaTrackConstraints,
+    MediaTrackConstraints, MediaTrackSupportedConstraints,
 };
 use crate::bindings::conversions::{CppInterface, DOMStringOrDOMStringSequence};
 use crate::bindings::cpp_cell::CppCell;
@@ -49,6 +49,7 @@ struct VideoRequestAbi<'a> {
 }
 
 unsafe extern "C" {
+    fn web_media_devices_enumerate_devices(media_devices: *mut c_void, promise: *mut c_void);
     fn web_media_devices_get_user_media(
         media_devices: *mut c_void,
         audio_requested: bool,
@@ -214,6 +215,44 @@ fn with_device_id_constraint_abi<R>(
         device_ids: ak::Span::new(&device_ids),
         is_required: constraint.is_required,
     }))
+}
+
+/// https://w3c.github.io/mediacapture-main/#dom-mediadevices-enumeratedevices
+pub(crate) fn enumerate_devices(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    promise: StoredPromise,
+) -> WebIdlResult<()> {
+    let promise = promise.raw();
+    // SAFETY: The MediaDevices and the promise are live.
+    unsafe { web_media_devices_enumerate_devices(this.cell().as_ptr(), promise.as_ptr().cast()) };
+    Ok(())
+}
+
+/// https://w3c.github.io/mediacapture-main/#dom-mediadevices-getsupportedconstraints
+pub(crate) fn get_supported_constraints(
+    _: &CppInterface,
+    _: &BrandedCallContext<'_>,
+) -> WebIdlResult<MediaTrackSupportedConstraints> {
+    // Returns a dictionary whose members are the constrainable properties known to the User Agent.
+    Ok(MediaTrackSupportedConstraints {
+        aspect_ratio: true,
+        auto_gain_control: true,
+        background_blur: true,
+        channel_count: true,
+        device_id: true,
+        echo_cancellation: true,
+        facing_mode: true,
+        frame_rate: true,
+        group_id: true,
+        height: true,
+        latency: true,
+        noise_suppression: true,
+        resize_mode: true,
+        sample_rate: true,
+        sample_size: true,
+        width: true,
+    })
 }
 
 /// https://w3c.github.io/mediacapture-main/#dom-mediadevices-getusermedia

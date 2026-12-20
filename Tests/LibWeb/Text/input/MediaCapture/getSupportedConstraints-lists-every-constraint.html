@@ -1,0 +1,10 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const constraints = navigator.mediaDevices.getSupportedConstraints();
+        for (const [name, value] of Object.entries(constraints)) {
+            println(`${name}: ${value}`);
+        }
+    });
+</script>
