@@ -1,4 +1,5 @@
 set(SOURCES
+    AllocationTrace.cpp
     Assertions.cpp
     Base64.cpp
     ByteString.cpp
@@ -100,6 +101,13 @@ endif()
 configure_file(Backtrace.h.in Backtrace.h @ONLY)
 
 target_link_libraries(AK PRIVATE FastFloat::fast_float simdutf::simdutf zmij::zmij)
+
+if (ENABLE_ALLOCATION_TRACING)
+    if (WIN32 OR ENABLE_ADDRESS_SANITIZER OR ENABLE_THREAD_SANITIZER)
+        message(FATAL_ERROR "Allocation tracing requires a POSIX build using mimalloc")
+    endif()
+    target_compile_definitions(AK PRIVATE ENABLE_ALLOCATION_TRACING)
+endif()
 
 set(MIMALLOC_VISIBILITY PRIVATE)
 if (NOT BUILD_SHARED_LIBS)

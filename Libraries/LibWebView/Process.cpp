@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/AllocationTrace.h>
 #include <AK/AnyOf.h>
 #include <AK/Array.h>
 #include <AK/NeverDestroyed.h>
@@ -378,6 +379,10 @@ static Optional<Core::Process> fork_from_zygote(ProcessType type, Core::ProcessS
     static bool s_tried_to_start_zygote = false;
 
     if (type != ProcessType::WebContent || Application::browser_options().disable_zygote == DisableZygote::Yes)
+        return {};
+    // A trace must start before the renderer's first allocation. Forking
+    // would inherit both the zygote's live objects and its open trace file.
+    if (AK::AllocationTrace::is_requested())
         return {};
     // NB: A renderer that runs under another program, such as a profiler, is not a copy of anything.
     if (options.search_for_executable_in_path)

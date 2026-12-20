@@ -9,6 +9,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/AllocationTrace.h>
 #include <AK/Debug.h>
 #include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
@@ -173,6 +174,8 @@ void ConnectionFromClient::did_destroy_compositor_context(Web::CompositorContext
 
 void ConnectionFromClient::die()
 {
+    // Immediate termination skips atexit handlers.
+    AK::AllocationTrace::finish();
     Core::Process::terminate_immediately(0);
 }
 

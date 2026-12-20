@@ -1,5 +1,6 @@
 option(BUILD_SHARED_LIBS "Build shared libraries instead of static libraries" ON)
 
+option(ENABLE_ALLOCATION_TRACING "Record AK allocation lifetimes with mimalloc" OFF)
 option(ENABLE_COMPILETIME_FORMAT_CHECK "Enable compiletime format string checks" ON)
 option(ENABLE_UNDEFINED_SANITIZER "Enable undefined behavior sanitizer testing in gcc/clang" OFF)
 option(UNDEFINED_BEHAVIOR_IS_FATAL "Make undefined behavior sanitizer errors non-recoverable" OFF)
