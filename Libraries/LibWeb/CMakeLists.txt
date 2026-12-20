@@ -361,9 +361,11 @@ set(SOURCES
     MathML/MathMLElement.cpp
     MediaClient/AudioDecoder.cpp
     MediaClient/Client.cpp
+    MediaClient/HeldVideoPicture.cpp
     MediaClient/RemoteLiveSource.cpp
     MediaClient/RemoteMediaStream.cpp
     MediaClient/RemotePlaybackManager.cpp
+    MediaClient/RemoteVideoEncoder.cpp
     MediaClient/StreamFormatTracker.cpp
     MediaCapture/CameraVideoSource.cpp
     MediaCapture/CanvasCaptureMediaStreamTrack.cpp
