@@ -3390,11 +3390,7 @@ impl<'pass> FlexFormattingContext<'pass> {
                 metrics.margin_box_top(collapsed) + item.hypothetical_cross_size + metrics.border_box_bottom(collapsed),
             );
         }
-        let baseline_set = if self.item_aligns_by_last_baseline(index) {
-            formatting_context::BaselineSet::Last
-        } else {
-            formatting_context::BaselineSet::First
-        };
+        let baseline_set = self.item_baseline_set_in_frame(index);
         // NB: Where the measurement gives no baselines to go by, the item's laid-out baseline may still come from its
         //     contents (a size-contained box keeps them), so it sizes the line by its outer size. So does an item the
         //     measurement lays out at another block size than its hypothetical cross size (where a minimum size or an
@@ -3449,12 +3445,31 @@ impl<'pass> FlexFormattingContext<'pass> {
         let wrap_reverse = self.used_flex_wrap() == flex_wrap::WRAP_REVERSE
             && (!self.cross_axis_is_horizontal() || self.run.pass.frame.is_transposed());
         // NB: An item whose block flow runs against the container's has its first baselines at its cross-end side.
+        (self.item_aligns_by_last_baseline(index) != wrap_reverse) != self.item_block_flow_is_opposite(index)
+    }
+
+    /// Whether the item's block flow runs against the container's, which puts its first baselines at its cross-end side.
+    fn item_block_flow_is_opposite(&self, index: usize) -> bool {
         let block_flow_is_right_to_left =
             |writing_mode: u8| matches!(writing_mode, writing_mode::VERTICAL_RL | writing_mode::SIDEWAYS_RL);
-        let block_flow_is_opposite = !self.item_establishes_orthogonal_flow(index)
-            && block_flow_is_right_to_left(self.flex_item_details[index].inputs.style.writing_mode())
-                != block_flow_is_right_to_left(self.container.style.writing_mode());
-        (self.item_aligns_by_last_baseline(index) != wrap_reverse) != block_flow_is_opposite
+        // NB: Only an item whose writing mode is vertical, as the container's is, has a block flow that can run against
+        //     it.
+        let item_writing_mode = self.flex_item_details[index].inputs.style.writing_mode();
+        let container_writing_mode = self.container.style.writing_mode();
+        !self.item_establishes_orthogonal_flow(index)
+            && item_writing_mode != writing_mode::HORIZONTAL_TB
+            && container_writing_mode != writing_mode::HORIZONTAL_TB
+            && block_flow_is_right_to_left(item_writing_mode) != block_flow_is_right_to_left(container_writing_mode)
+    }
+
+    /// The baseline set that picks the item's baseline: its own, or for an item whose block flow runs against the
+    /// container's, whose lines are in the reverse order in the container's frame, the other one.
+    fn item_baseline_set_in_frame(&self, index: usize) -> formatting_context::BaselineSet {
+        if self.item_aligns_by_last_baseline(index) != self.item_block_flow_is_opposite(index) {
+            formatting_context::BaselineSet::Last
+        } else {
+            formatting_context::BaselineSet::First
+        }
     }
 
     fn item_establishes_orthogonal_flow(&self, index: usize) -> bool {
@@ -3538,11 +3553,7 @@ impl<'pass> FlexFormattingContext<'pass> {
                 + metrics.content_block_size()
                 + metrics.border_box_bottom(collapsed);
         }
-        let baseline_set = if self.item_aligns_by_last_baseline(index) {
-            formatting_context::BaselineSet::Last
-        } else {
-            formatting_context::BaselineSet::First
-        };
+        let baseline_set = self.item_baseline_set_in_frame(index);
         let box_ = self.flex_items[index].box_;
         let (baseline, source) = formatting_context::box_baseline_and_source(
             &self.run.pass,
@@ -5438,18 +5449,23 @@ impl<'pass> FlexFormattingContext<'pass> {
         // NB: The first baseline set comes from the first-baseline group if there is one, and the last baseline set
         //     from the last-baseline group. Only the first baseline set falls back to the other group. Either way,
         //     an item gives the baseline its group aligns by.
-        let participant_in_group = |aligns_by_last_baseline: bool| {
+        // NB: An item whose block flow runs against the container's belongs to the group of the other baseline set, as
+        //     its lines are in reverse order in the container's frame.
+        let participant_in_group = |set: formatting_context::BaselineSet| {
             items.iter().find(|&index| {
-                self.item_participates_in_baseline_alignment(index)
-                    && self.item_aligns_by_last_baseline(index) == aligns_by_last_baseline
+                self.item_participates_in_baseline_alignment(index) && self.item_baseline_set_in_frame(index) == set
             })
         };
         let participating = if baseline_set == formatting_context::BaselineSet::First {
-            participant_in_group(false)
+            participant_in_group(formatting_context::BaselineSet::First)
                 .map(|index| (index, formatting_context::BaselineSet::First))
-                .or_else(|| participant_in_group(true).map(|index| (index, formatting_context::BaselineSet::Last)))
+                .or_else(|| {
+                    participant_in_group(formatting_context::BaselineSet::Last)
+                        .map(|index| (index, formatting_context::BaselineSet::Last))
+                })
         } else {
-            participant_in_group(true).map(|index| (index, formatting_context::BaselineSet::Last))
+            participant_in_group(formatting_context::BaselineSet::Last)
+                .map(|index| (index, formatting_context::BaselineSet::Last))
         };
         // 2. Otherwise, the flex container's first (last) main-axis baseline set is generated from the alignment
         //    baseline of the startmost (endmost) flex item. If that item has no alignment baseline, then one is first
