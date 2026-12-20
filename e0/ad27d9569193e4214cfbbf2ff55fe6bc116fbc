@@ -1,0 +1,28 @@
+Ladybird requires PKCS#7, verifies COSE whenever present, and admits
+SHA-1 for PKCS#7 only with valid COSE. Both formats must authenticate
+the same extension ID and cover every payload file.
+
+In Firefox, VerifyPK7Signature selects the digest for ParseSF and
+ParseMF. VerifyCOSESignature checks SHA-256 entry digests, while
+CoseVerificationCallback verifies ES256, ES384 or ES512. The COSE
+input uses null for external data in get_sig_struct_bytes. Firefox’s
+hasStrongSignature counts COSE as a strong signature.
+
+Firefox’s verifySignedStateForRoot uses the first signer certificate.
+Ladybird checks every signer and rejects a lone COSE manifest even
+when the PKCS#7 signature covers it.
+
+Like VerifyCertificate and AppTrustDomain::FindIssuer, Ladybird
+ignores date errors only on leaves and tries the public issuers
+alongside those from the package. The DER certificates come from
+security/manager/ssl at Firefox revision 41db707342fe. Their SHA-256
+fingerprints, in order (addons-public-intermediate followed by the
+addons-public-2018-intermediate certificate), are
+
+16761bc97f84d14efb888f36fc923a971865ae001c9288fc4fa47212955bf4a2
+70c7fa72bc3c71b30e7d45762b9261b9d839544b35c43f27f7f39d9cea1e31d0
+
+Chromium’s VerifyCrx3 checks RSA and ECDSA SHA-256 proofs over CRX3.
+WebKit’s validateResourceData checks signed bundle resources on macOS.
+
+The comparisons come from reading the engines’ sources only.
