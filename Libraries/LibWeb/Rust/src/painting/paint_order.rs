@@ -5,7 +5,7 @@
  */
 
 use crate::layout::LayoutNodeArena;
-use crate::layout::node_data::NodeSlotId;
+use crate::layout::node_data::{DomPaintFact, NodeSlotId};
 use crate::layout::node_facts::NodeShape;
 use crate::painting::node_painting;
 use crate::painting::paint_read::{PaintRead, PaintRow};
@@ -17,6 +17,10 @@ pub(crate) fn order_for_painting(arena: &impl PaintRead, slot: NodeSlotId) -> i3
     let Some(row) = arena.node(slot).filter(|row| row.is_flex_or_grid_item()) else {
         return 0;
     };
+    // A placeholder follows the editor for layout, but must paint before it so it doesn't cover the caret.
+    if row.dom_paint_facts() & DomPaintFact::Placeholder as u8 != 0 {
+        return -1;
+    }
     let Some(style) = row.style() else {
         return 0;
     };

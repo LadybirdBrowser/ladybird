@@ -322,6 +322,7 @@ pub enum DomPaintFact {
     /// The node is an element HTML classifies as a devolvable widget.
     /// https://drafts.csswg.org/css-ui/#devolvable
     DevolvableWidget = 1 << 4,
+    Placeholder = 1 << 5,
 }
 
 #[cfg(test)]

@@ -42,8 +42,12 @@ u8 Node::dom_paint_facts_of(DOM::Node const* node)
         facts |= static_cast<u8>(RustFFI::DomPaintFact::InsideBlockingWheelEventHandler);
     if (auto const* navigable_container = as_if<HTML::NavigableContainer>(*node); navigable_container && navigable_container->content_navigable())
         facts |= static_cast<u8>(RustFFI::DomPaintFact::NestedNavigableContainer);
-    if (auto const* html_element = as_if<HTML::HTMLElement>(*node); html_element && html_element->is_devolvable_widget())
-        facts |= static_cast<u8>(RustFFI::DomPaintFact::DevolvableWidget);
+    if (auto const* html_element = as_if<HTML::HTMLElement>(*node)) {
+        if (html_element->is_devolvable_widget())
+            facts |= static_cast<u8>(RustFFI::DomPaintFact::DevolvableWidget);
+        if (html_element->associated_shadow_host_pseudo_element() == CSS::PseudoElement::Placeholder)
+            facts |= static_cast<u8>(RustFFI::DomPaintFact::Placeholder);
+    }
     return facts;
 }
 
