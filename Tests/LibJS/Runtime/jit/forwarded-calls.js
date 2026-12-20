@@ -34,6 +34,50 @@ describe("calls forwarded to inlined functions", () => {
         expect(add.call(3, 1, 1)).toBeNaN();
     });
 
+    test("apply forwards packed values and falls back before observable reads", () => {
+        function forward(target, args) {
+            return target.apply(10, args);
+        }
+        function add(first, last) {
+            "use strict";
+            return [this, arguments.length, first, last];
+        }
+        const values = [1, 2];
+        for (let i = 0; i < iterations; ++i) {
+            values[1] = i;
+            expect(forward(add, values)).toEqual([10, 2, 1, i]);
+        }
+        expect(forward(add, [])).toEqual([10, 0, undefined, undefined]);
+        function collect(...args) {
+            return args;
+        }
+        for (const length of [16, 17]) {
+            const args = Array.from({ length }, (_, i) => i);
+            expect(forward(collect, args)).toEqual(args);
+        }
+        expect(forward(Math.max, [4, 9])).toBe(9);
+        let reads = 0;
+        const holey = [, 1];
+        Object.setPrototypeOf(holey, {
+            get 0() {
+                ++reads;
+                holey[1] = 4;
+                return 3;
+            },
+        });
+        expect(forward(add, holey)).toEqual([10, 2, 3, 4]);
+        expect(reads).toBe(1);
+        const proxy = new Proxy(values, {
+            get(target, key) {
+                if (key === "length") throw new Error("length");
+                return target[key];
+            },
+        });
+        expect(() => forward(add, proxy)).toThrowWithMessage(Error, "length");
+        add.apply = (receiver, args) => receiver + args[0];
+        expect(forward(add, values)).toBe(11);
+    });
+
     test("forwarding an empty arguments object guards the count", () => {
         function count() {
             return arguments.length;

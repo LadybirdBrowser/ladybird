@@ -65,7 +65,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
 
     /// Continues where `value` is an object whose elements are of `kind`,
     /// with its address in `object`, and branches to `fail` otherwise.
-    fn branch_unless_elements_kind(&mut self, value: Gpr, object: Gpr, kind: ElementsKind, fail: Label) {
+    pub(super) fn branch_unless_elements_kind(&mut self, value: Gpr, object: Gpr, kind: ElementsKind, fail: Label) {
         let scratch = self.pinned.scratch;
         let layout = self.runtime.layout;
         if let ElementsKind::TypedArray(element) = kind {

@@ -4297,6 +4297,15 @@ mod direct_calls {
                     ..CallFeedbackSnapshot::default()
                 }]);
             });
+            run_dynamic_code(callee, arguments, &snapshot, &compiled)
+        }
+
+        fn run_dynamic_code(
+            callee: &mut DynamicCallee,
+            arguments: &[u64],
+            snapshot: &Snapshot,
+            compiled: &CompiledCode,
+        ) -> (JitResult, Machine) {
             let mut machine = Machine::new(caller_layout(), arguments);
             let stack = callee.callee.interpreter_stack.as_mut_ptr() as u64;
             machine.vm[3] = stack;
@@ -4306,7 +4315,7 @@ mod direct_calls {
                 std::ptr::from_ref::<RefCell<TestState>>(&machine.state) as u64;
             machine.state.borrow_mut().direct.callee_result = Some((value::int32(99), RETURNED));
             machine.state.borrow_mut().direct.finish_result = value::int32(6);
-            let result = machine.run(&snapshot, &compiled);
+            let result = machine.run(snapshot, compiled);
             (result, machine)
         }
 
@@ -4656,6 +4665,53 @@ mod direct_calls {
                 assert_eq!((frame[1], frame[120 / 8]), (0xe9e9_0000, value::int32(5)));
                 assert_eq!(heap[0], 100);
             }
+        }
+
+        #[test]
+        fn apply_copies_packed_arguments_within_capacity() {
+            let caller = assemble(|_| {
+                vec![
+                    Instruction::Enter,
+                    call(r(5), argument(0), argument(2), vec![c(1), argument(1)]),
+                    Instruction::Return { value: r(5) },
+                ]
+            });
+            let mut callee = DynamicCallee::new(1, CAN_INLINE_CALL | STRICT | USES_THIS);
+            let apply = fake_heap::cell(&[0]).as_ptr() as u64;
+            let (snapshot, compiled) = compile_program_with(&caller, caller_layout(), &[], |snapshot| {
+                dynamic_runtime(&mut snapshot.runtime, &callee);
+                let layout = &mut snapshot.runtime.layout;
+                layout.object_indexed_elements = 16;
+                layout.object_indexed_storage_kind = 24;
+                layout.object_indexed_array_like_size = 28;
+                layout.indexed_elements_capacity = -8;
+                layout.indexed_storage_kind_packed = 1;
+                layout.object_flag_has_magical_length = 2;
+                snapshot.executables[0].feedback.call = snapshot.add(&[CallFeedbackSnapshot {
+                    target: Some(CellId::from_address(apply)),
+                    target_intrinsic: Some(crate::snapshot::Intrinsic::FunctionPrototypeApply),
+                    ..CallFeedbackSnapshot::default()
+                }]);
+            });
+            let elements = [2, value::int32(11), value::int32(12)];
+            let array = fake_heap::cell(&[0, 2, elements[1..].as_ptr() as u64, 1 | (2 << 32)]);
+            let arguments = [
+                fake_heap::object_value(apply),
+                fake_heap::object_value(array.as_ptr() as u64),
+                callee.value(),
+            ];
+            let (result, machine) = run_dynamic_code(&mut callee, &arguments, &snapshot, &compiled);
+            assert_eq!(result, returned(value::int32(99)));
+            let state = machine.state.borrow();
+            let frame = &state.direct.callee_frames[0];
+            assert_eq!(frame[120 / 8], value::int32(10));
+            assert_eq!(frame[136 / 8] as u32, 2);
+            assert_eq!(frame[FRAME_HEADER_WORDS + 9..FRAME_HEADER_WORDS + 11], elements[1..]);
+
+            // A length beyond the buffer must take the generic path before copying.
+            array[3] = 1 | (3 << 32);
+            let (_, machine) = run_dynamic_code(&mut callee, &arguments, &snapshot, &compiled);
+            assert_eq!(machine.state.borrow().generic_calls, 1);
         }
 
         #[test]
