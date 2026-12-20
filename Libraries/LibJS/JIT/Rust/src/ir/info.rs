@@ -559,7 +559,7 @@ impl Op<'_> {
             Op::CallFloat64Function { function } => {
                 let inputs = match function {
                     Float64Function::Random => I::POINTER,
-                    Float64Function::Pow => I::FLOAT64_2,
+                    Float64Function::Pow | Float64Function::Atan2 => I::FLOAT64_2,
                     _ => I::FLOAT64,
                 };
                 let properties = match function {

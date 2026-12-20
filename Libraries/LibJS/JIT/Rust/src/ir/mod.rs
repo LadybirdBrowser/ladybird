@@ -1158,10 +1158,10 @@ define_ops! {
         /// `Repr::Float64`: NaN if either is NaN, and -0 below +0.
         Float64Min,
         Float64Max,
-        /// `Math.<function>` of the `Repr::Float64` inputs (two for Pow, one for
-        /// the others), as a `Repr::Float64`, through the runtime's function of
-        /// doubles for it (see `RuntimeInfo::float64_functions`), which only
-        /// computes.
+        /// `Math.<function>` of the `Repr::Float64` inputs (two for Pow and
+        /// Atan2, one for the others), as a `Repr::Float64`, through the
+        /// runtime's function of doubles for it (see
+        /// `RuntimeInfo::float64_functions`), which only computes.
         CallFloat64Function {
             function: Float64Function,
         },
@@ -1442,6 +1442,21 @@ pub enum Float64Function {
     Cos,
     Tan,
     Pow,
+    Acos,
+    Acosh,
+    Asin,
+    Asinh,
+    Atan,
+    Atanh,
+    Atan2,
+    Cbrt,
+    Cosh,
+    Expm1,
+    Log1p,
+    Log10,
+    Log2,
+    Sinh,
+    Tanh,
     /// `Math.random`, which takes no number and draws a new one each time,
     /// from the generator of the realm of the `Math.random` function whose
     /// address is in input 0.
@@ -1457,6 +1472,21 @@ impl Float64Function {
             Float64Function::Cos => "Cos",
             Float64Function::Tan => "Tan",
             Float64Function::Pow => "Pow",
+            Float64Function::Acos => "Acos",
+            Float64Function::Acosh => "Acosh",
+            Float64Function::Asin => "Asin",
+            Float64Function::Asinh => "Asinh",
+            Float64Function::Atan => "Atan",
+            Float64Function::Atanh => "Atanh",
+            Float64Function::Atan2 => "Atan2",
+            Float64Function::Cbrt => "Cbrt",
+            Float64Function::Cosh => "Cosh",
+            Float64Function::Expm1 => "Expm1",
+            Float64Function::Log1p => "Log1p",
+            Float64Function::Log10 => "Log10",
+            Float64Function::Log2 => "Log2",
+            Float64Function::Sinh => "Sinh",
+            Float64Function::Tanh => "Tanh",
             Float64Function::Random => "Random",
         }
     }
@@ -1464,7 +1494,7 @@ impl Float64Function {
     /// How many numbers the function takes.
     pub fn argument_count(self) -> usize {
         match self {
-            Float64Function::Pow => 2,
+            Float64Function::Pow | Float64Function::Atan2 => 2,
             Float64Function::Random => 0,
             _ => 1,
         }

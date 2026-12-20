@@ -147,6 +147,52 @@ jit.compile(trigonometry);
 
 console.log(bias(0.25, [0.5, 0.75]), trigonometry(0.5), trigonometry(2));
 
+// So do the other functions of Math that compute with numbers.
+
+function others(x, y) {
+    return (
+        Math.acos(x) +
+        Math.asin(x) +
+        Math.atan(x) +
+        Math.acosh(x) +
+        Math.asinh(x) +
+        Math.atanh(x) +
+        Math.cosh(x) +
+        Math.sinh(x) +
+        Math.tanh(x) +
+        Math.cbrt(x) +
+        Math.expm1(x) +
+        Math.log1p(x) +
+        Math.log10(x) +
+        Math.log2(x) +
+        Math.atan2(x, y)
+    );
+}
+jit.prepare(others);
+for (let i = 0; i < 10; ++i) others(i * 0.05, i + 1.5);
+jit.compile(others);
+
+// CHECK-FUNCTION: others
+// CHECK-PASS: dead code elimination
+// CHECK: CallFloat64Acos
+// CHECK: CallFloat64Asin
+// CHECK: CallFloat64Atan
+// CHECK: CallFloat64Acosh
+// CHECK: CallFloat64Asinh
+// CHECK: CallFloat64Atanh
+// CHECK: CallFloat64Cosh
+// CHECK: CallFloat64Sinh
+// CHECK: CallFloat64Tanh
+// CHECK: CallFloat64Cbrt
+// CHECK: CallFloat64Expm1
+// CHECK: CallFloat64Log1p
+// CHECK: CallFloat64Log10
+// CHECK: CallFloat64Log2
+// CHECK: CallFloat64Atan2
+// CHECK-NOT: CallSlowPath
+
+console.log(others(0.5, 2));
+
 // Calls that name the builtins otherwise are built from the callee that their
 // feedback saw.
 
