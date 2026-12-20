@@ -4042,15 +4042,11 @@ impl ChildRunsLaidOutAhead {
             &run.pass,
             jobs,
             |(_, job)| job.child(),
-            |pass, (index, job)| (index, lay_out_child_run_job(pass, job)),
+            |pass, (index, job)| (index, lay_out_child_run_job_noting_its_host_findings(pass, job)),
         ) {
             Ok(tasks) => {
-                for parallel_layout::ForkedTask {
-                    result: (index, layout),
-                    host_findings,
-                } in tasks
-                {
-                    laid_out.keep(index, LaidOutChildRun { layout, host_findings });
+                for (index, child) in tasks {
+                    laid_out.keep(index, child);
                 }
             }
             Err(jobs) => {
