@@ -2069,6 +2069,7 @@ dependencies = [
  "crossbeam-deque",
  "ladybird_allocator",
  "ladybird_build_support",
+ "liballocator",
  "libc",
  "rustc-demangle",
  "windows-sys 0.61.2",

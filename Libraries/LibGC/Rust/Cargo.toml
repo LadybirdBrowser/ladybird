@@ -16,6 +16,7 @@ allocator = ["dep:ladybird_allocator"]
 ak = { path = "../../../AK/Rust" }
 crossbeam-deque = "0.8"
 ladybird_allocator = { path = "../../RustAllocator", optional = true }
+liballocator = { path = "../../LibAllocator" }
 rustc-demangle = "0.1"
 
 [target.'cfg(unix)'.dependencies]
