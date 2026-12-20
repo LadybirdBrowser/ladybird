@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<style>
+    body { margin: 0; }
+    #outer { position: relative; margin-left: 120px; }
+    #inner { position: relative; margin-left: 30px; transform: translateX(5px); }
+    #absolute { position: absolute; left: 2px; }
+    #fixed { position: fixed; left: 5px; }
+    #inline { position: relative; margin-left: 24px; }
+    #child { position: absolute; left: 3px; }
+</style>
+<div id="outer">
+    <div id="inner">
+        <div id="absolute">absolute</div>
+        <div id="fixed">fixed</div>
+    </div>
+    <span id="inline">inline<span id="child">child</span></span>
+</div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        function showPositions() {
+            println([absolute, fixed, child].map(box => box.getBoundingClientRect().left).join(" "));
+        }
+
+        showPositions();
+        inner.style.transform = "none";
+        showPositions();
+        inner.style.position = "static";
+        inline.style.position = "static";
+        showPositions();
+        inner.style.transform = "translateX(10px)";
+        inline.style.position = "relative";
+        showPositions();
+
+        // Rebuild the boxes and change the containing blocks again.
+        outer.style.display = "none";
+        println(outer.offsetWidth);
+        outer.style.display = "block";
+        showPositions();
+        inner.style.transform = "none";
+        showPositions();
+    });
+</script>
