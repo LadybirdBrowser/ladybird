@@ -1,0 +1,8 @@
+["textarea","a","",true]
+["textarea","a","b",true]
+["input","a","",true]
+["input","a","b",true]
+["textarea","a","x\n",true]
+["textarea","a","x\nb",true]
+["input","a","x",true]
+["input","a","xb",true]
