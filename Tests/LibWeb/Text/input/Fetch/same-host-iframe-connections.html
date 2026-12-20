@@ -1,0 +1,15 @@
+<!doctype html>
+<script src="../include.js"></script>
+<body>
+<script>
+    promiseTest(async () => {
+        const counts = await Promise.all(Array.from({ length: 24 }, (_, i) => new Promise(resolve => {
+            const frame = document.createElement("iframe");
+            frame.onload = () => resolve(Number(frame.contentDocument.body.textContent));
+            frame.src = `/iframe-connection-count?${i}`;
+            document.body.append(frame);
+        })));
+        const peak = Math.max(...counts);
+        println(counts.every(count => count > 0) && peak <= 6 ? "PASS" : `FAIL: peak was ${peak}`);
+    });
+</script>

@@ -225,7 +225,7 @@ ErrorOr<RequestServerClientConnection> RequestServerSiteBindings::connect_client
     auto session = m_session.strong_ref();
     VERIFY(session);
 
-    auto connection = TRY(RequestServerManager::the().connect_new_client(instance, *session, RequestServer::SiteBinding::Bound));
+    auto connection = TRY(RequestServerManager::the().connect_new_client(instance, *session, RequestServer::SiteBinding::Bound, top_level_site));
     if (top_level_site.has_value()) {
         m_site_client_ids.set(*top_level_site, connection.client_id);
         for (auto const& site : m_sites) {

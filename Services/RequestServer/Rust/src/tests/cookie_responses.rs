@@ -83,7 +83,7 @@ fn websocket(websocket_id: u64, url: &str) -> request_server::messages::Websocke
     }
 }
 
-fn adopt(
+pub(super) fn adopt(
     adopter: &TestClient,
     source: &TestClient,
     source_request_id: u64,
@@ -100,7 +100,7 @@ fn adopt(
     });
 }
 
-async fn stop_request(client: &mut TestClient, request_id: u64) {
+pub(super) async fn stop_request(client: &mut TestClient, request_id: u64) {
     client.post(request_server::messages::StopRequest {
         request_id,
         follows_redirect: false,
@@ -128,7 +128,7 @@ async fn take_websocket_closed(client: &mut TestClient) -> u64 {
 
 /// Waits for the service to ask the UI process for the cookies of a request, as only the UI process may answer cookie
 /// lookups.
-async fn take_cookie_request(service: &mut TestService) -> CookieRequest {
+pub(super) async fn take_cookie_request(service: &mut TestService) -> CookieRequest {
     service
         .wait_for(|message| match message {
             request_server_control_client::Message::RetrieveHttpCookie(cookie_request) => Some(cookie_request),
@@ -156,7 +156,7 @@ fn retrieved_http_cookie(
 }
 
 /// Answers a cookie lookup as the UI process does, with no cookies.
-fn answer_cookie_request(service: &TestService, cookie_request: &CookieRequest) {
+pub(super) fn answer_cookie_request(service: &TestService, cookie_request: &CookieRequest) {
     retrieved_http_cookie(
         service,
         cookie_request.client_id,
@@ -193,7 +193,7 @@ fn stored_response_cookies_and_hsts_policy(
 
 /// Has the UI process designate the client that may adopt a leased request, and waits for the service to say that it
 /// has heard.
-async fn designate_request_adopter(
+pub(super) async fn designate_request_adopter(
     service: &mut TestService,
     source: &TestClient,
     source_request_id: u64,
@@ -235,7 +235,7 @@ async fn wait_until_reported_gone(service: &mut TestService, client_id: i32) {
 }
 
 /// Disconnects a client, and waits for the service to tell the UI process that it has gone.
-async fn disconnect(service: &mut TestService, client: TestClient) {
+pub(super) async fn disconnect(service: &mut TestService, client: TestClient) {
     let client_id = client.id;
     drop(client);
     wait_until_reported_gone(service, client_id).await;

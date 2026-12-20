@@ -106,7 +106,9 @@ ErrorOr<NonnullRefPtr<RequestServerInstance>> RequestServerManager::instance_for
         return browser_instance(session);
 
     for (auto& instance : m_instances) {
-        if (instance->m_session.ptr() == &session && instance->site() == top_level_site)
+        if (instance->m_session.ptr() != &session)
+            continue;
+        if (instance->site() == top_level_site || any_of(instance->m_fallback_client_sites, [&](auto const& client) { return client.value == top_level_site; }))
             return instance;
     }
 
@@ -207,7 +209,7 @@ ErrorOr<void> RequestServerManager::launch_process(RequestServerInstance& instan
     return {};
 }
 
-ErrorOr<RequestServerClientConnection> RequestServerManager::connect_new_client(RequestServerInstance& instance, BrowsingSession& session, RequestServer::SiteBinding site_binding)
+ErrorOr<RequestServerClientConnection> RequestServerManager::connect_new_client(RequestServerInstance& instance, BrowsingSession& session, RequestServer::SiteBinding site_binding, Optional<Utf16String> const& top_level_site)
 {
     auto is_private = session.is_private() == IsPrivate::Yes ? RequestServer::IsPrivate::Yes : RequestServer::IsPrivate::No;
 
@@ -224,6 +226,8 @@ ErrorOr<RequestServerClientConnection> RequestServerManager::connect_new_client(
         Application::the().did_connect_request_server_client(client_id, session, site_binding);
         if (site_binding != RequestServer::SiteBinding::Unrestricted) {
             instance.m_client_ids.set(client_id);
+            if (uses_site_request_servers() && !instance.site().has_value() && top_level_site.has_value())
+                instance.m_fallback_client_sites.set(client_id, *top_level_site);
             instance.m_idle_timer = nullptr;
         }
         return RequestServerClientConnection { .handle = response->take_handle(), .client_id = client_id };
@@ -234,12 +238,13 @@ ErrorOr<RequestServerClientConnection> RequestServerManager::connect_new_client(
 ErrorOr<RequestServerClientConnection> RequestServerManager::connect_navigation_client(BrowsingSession& session, Optional<NavigationRequestSites> const& sites, Optional<u64> performance_owner, Optional<NavigationFrame> frame)
 {
     auto instance = sites.has_value() ? TRY(instance_for_site(session, sites->top_level_site)) : TRY(browser_instance(session));
-    auto connection = TRY(connect_new_client(*instance, session, RequestServer::SiteBinding::Bound));
+    auto top_level_site = sites.map([](auto const& sites) { return sites.top_level_site; });
+    auto connection = TRY(connect_new_client(*instance, session, RequestServer::SiteBinding::Bound, top_level_site));
     // NB: The UI process builds the network isolation keys and same-site contexts of its navigation requests itself, so
     //     its navigation clients get every grant.
     if (sites.has_value() && !send_sync_to_helper<Messages::RequestServerControl::BindClientToSite>(instance->control_client(), connection.client_id, sites->top_level_site, sites->frame_site, true, true))
         return Error::from_string_literal("Failed to bind a navigation client to its sites");
-    instance->m_navigation_clients.set(connection.client_id, { sites.map([](auto const& sites) { return sites.top_level_site; }), performance_owner, frame });
+    instance->m_navigation_clients.set(connection.client_id, { move(top_level_site), performance_owner, frame });
     return connection;
 }
 
@@ -257,6 +262,7 @@ void RequestServerManager::client_disconnected(RequestServerInstance& instance, 
 {
     Application::the().did_disconnect_request_server_client(client_id);
     instance.m_client_ids.remove(client_id);
+    instance.m_fallback_client_sites.remove(client_id);
     instance.m_navigation_clients.remove(client_id);
     auto retires_without_delay = instance.m_client_ids_retiring_without_delay.remove(client_id);
 
@@ -282,6 +288,7 @@ void RequestServerManager::did_lose_process(RequestServerInstance& instance)
 
     // The process took every client with it; nothing will report their disconnection.
     auto lost_client_ids = move(instance.m_client_ids);
+    instance.m_fallback_client_sites.clear();
     for (auto client_id : lost_client_ids)
         Application::the().did_disconnect_request_server_client(client_id);
     if (instance.m_ui_client)
