@@ -4,17 +4,90 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use crate::camera_feed::CameraFeed;
 use crate::decoders::raw_yuv::RawYUVFormat;
 use crate::decoders::raw_yuv_video_decoder::VideoFramePool;
 use crate::live_demuxer::LiveDemuxer;
 use crate::video_encoder::VideoEncoder;
 use ak::time::{Duration, MonotonicTime};
-use libcore_rust::anonymous_buffer::SharedMemoryMapping;
+use libcore_rust::anonymous_buffer::{AnonymousBuffer, SharedMemoryMapping};
 use libcore_rust::event_loop_handle::{EventLoopHandle, LoopBoundWeak, Timer};
+use libipc_rust::TransportHandle;
+use libipc_rust::wire::Misbehavior;
+use libmedia_rust::video_frame_metadata::{FramePlaneLayout, VideoFrameMetadata, frame_plane_layout};
 use libmedia_rust::video_frame_pool::VideoFrameStorage;
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 use std::sync::{Arc, Mutex};
+
+pub(crate) enum PlanePacking {
+    Aligned,
+    Adjacent,
+}
+
+pub(crate) struct LivePictureBuffer {
+    format: RawYUVFormat,
+    layout: FramePlaneLayout,
+    pixels: AnonymousBuffer,
+}
+
+pub(crate) struct MappedPicture {
+    format: RawYUVFormat,
+    layout: FramePlaneLayout,
+    planes: SharedMemoryMapping,
+}
+
+impl LivePictureBuffer {
+    pub(crate) fn new(
+        metadata: &VideoFrameMetadata,
+        pixels: AnonymousBuffer,
+        packing: PlanePacking,
+    ) -> Result<Self, Misbehavior> {
+        if metadata.alpha_type.is_some() {
+            return Err(Misbehavior("Live video picture with alpha"));
+        }
+        let Ok(layout) = frame_plane_layout(metadata.size, metadata.bit_depth, metadata.subsampling, false) else {
+            return Err(Misbehavior("Live video picture without a plane layout"));
+        };
+        let Some((buffer_size, shared_memory)) = pixels.shared_memory else {
+            return Err(Misbehavior("Live video picture without a buffer"));
+        };
+        let byte_count = match packing {
+            PlanePacking::Aligned => layout.total_byte_count,
+            PlanePacking::Adjacent => [layout.y_size, layout.u_size, layout.v_size].into_iter().sum(),
+        } as u64;
+        if buffer_size < byte_count {
+            return Err(Misbehavior("Live video picture larger than its buffer"));
+        }
+
+        Ok(Self {
+            format: RawYUVFormat {
+                size: metadata.size,
+                bit_depth: metadata.bit_depth,
+                subsampling: metadata.subsampling,
+                cicp: metadata.color_metadata.cicp,
+            },
+            layout,
+            // Map only the planes, even in a larger buffer.
+            pixels: AnonymousBuffer {
+                shared_memory: Some((byte_count, shared_memory)),
+            },
+        })
+    }
+
+    pub(crate) fn map(self) -> Result<MappedPicture, Misbehavior> {
+        // Mapping checks the size and seals the buffer against shrinking.
+        let planes = self
+            .pixels
+            .map_read_only()
+            .map_err(|_| Misbehavior("Invalid live video picture buffer"))?;
+        Ok(MappedPicture {
+            format: self.format,
+            layout: self.layout,
+            planes,
+        })
+    }
+}
 
 #[derive(Clone)]
 pub(crate) struct Picture {
@@ -56,6 +129,7 @@ pub(crate) struct LivePictureSource {
     playbacks: RefCell<Vec<std::sync::Weak<Playback>>>,
     encoders: RefCell<Vec<Weak<VideoEncoder>>>,
     refresh_timer: Timer,
+    camera_feed: RefCell<Option<Rc<CameraFeed>>>,
 }
 
 impl LivePictureSource {
@@ -76,6 +150,7 @@ impl LivePictureSource {
                 playbacks: RefCell::default(),
                 encoders: RefCell::default(),
                 refresh_timer,
+                camera_feed: RefCell::default(),
             }
         })
     }
@@ -105,18 +180,41 @@ impl LivePictureSource {
         encoder.request_keyframe();
     }
 
-    pub(crate) fn add_picture(&self, format: RawYUVFormat, captured_at: MonotonicTime, planes: &SharedMemoryMapping) {
-        let slot = self.pool.as_ref().and_then(|pool| pool.try_acquire(planes.len()));
+    pub(crate) fn feed_from_camera(self: &Rc<Self>, event_loop: EventLoopHandle, pictures: TransportHandle) {
+        self.camera_feed
+            .replace(CameraFeed::connect(event_loop, pictures, Rc::downgrade(self)));
+    }
+
+    pub(crate) fn add_picture(&self, captured_at: MonotonicTime, picture: &MappedPicture) {
+        let MappedPicture { format, layout, planes } = picture;
+        let size = layout.total_byte_count;
+        let slot = self.pool.as_ref().and_then(|pool| pool.try_acquire(size));
         let encoders_only = slot.is_none();
-        let Some(mut slot) = slot.or_else(|| self.encoder_pool.as_ref()?.try_acquire(planes.len())) else {
+        let Some(mut slot) = slot.or_else(|| self.encoder_pool.as_ref()?.try_acquire(size)) else {
             return;
         };
-        slot.copy_from_mapping(planes);
+        if planes.len() == size {
+            slot.copy_from_mapping(planes);
+        } else {
+            // The camera packs the planes together. The pool aligns their starts.
+            let mut source = planes.as_ptr();
+            for (offset, length) in [
+                (0, layout.y_size),
+                (layout.u_offset, layout.u_size),
+                (layout.v_offset, layout.v_size),
+            ] {
+                // SAFETY: The mapping holds the three planes in order. The separate slot holds the full layout.
+                unsafe {
+                    std::ptr::copy_nonoverlapping(source, slot.as_mut_ptr().add(offset), length);
+                    source = source.add(length);
+                }
+            }
+        }
         let mut latest = self.latest.lock().unwrap();
         let sequence = latest.as_ref().map_or(1, |picture| picture.sequence.wrapping_add(1));
         *latest = Some(Picture {
             storage: slot.into_storage(),
-            format,
+            format: *format,
             captured_at,
             sequence,
             encoders_only,

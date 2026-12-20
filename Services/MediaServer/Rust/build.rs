@@ -10,11 +10,13 @@ use std::error::Error;
 use std::path::PathBuf;
 
 // Each endpoint's definition, by its directory under the source root and its name.
-const ENDPOINTS: [(&str, &str); 6] = [
+const ENDPOINTS: [(&str, &str); 8] = [
     ("Services/MediaServer", "MediaClient"),
     ("Services/MediaServer", "MediaServer"),
     ("Services/MediaServer", "MediaServerControl"),
     ("Services/MediaServer", "MediaServerControlClient"),
+    ("Libraries/LibCamera", "CameraPictureClient"),
+    ("Libraries/LibCamera", "CameraPictureServer"),
     ("Libraries/LibMediaCodecs", "VideoDecoderClient"),
     ("Libraries/LibMediaCodecs", "VideoDecoderServer"),
 ];

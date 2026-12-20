@@ -6,10 +6,12 @@
 
 #pragma once
 
+#include <AK/Error.h>
 #include <AK/Function.h>
 #include <AK/Noncopyable.h>
 #include <AK/NonnullOwnPtr.h>
 #include <AK/Time.h>
+#include <LibIPC/Forward.h>
 #include <LibWeb/MediaClient/Forward.h>
 
 namespace Media {
@@ -33,6 +35,7 @@ public:
     bool has_lost_connection() const;
 
     RustFFI::RemoteLivePictureSource const& rust_source() const { return *m_source; }
+    ErrorOr<void> feed_from_camera(IPC::TransportHandle);
     void add_picture(Media::VideoFrame const&, MonotonicTime captured_at, Function<void()> on_released);
 
 private:
