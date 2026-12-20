@@ -1634,18 +1634,19 @@ void TabBar::paintEvent(QPaintEvent*)
                 tabs_with_cut_titles.set(tab);
             if (title_size.width() > contents_rect.width()) {
                 QRect fade_rect(contents_rect.right() + 1 - TAB_TITLE_FADE_WIDTH, contents_rect.top(), TAB_TITLE_FADE_WIDTH, contents_rect.height());
-                // The fading end gets a clip of its own below, which intersects the tab's clip rather than this one.
-                painter.save();
-                painter.setClipRect(contents_rect.adjusted(0, 0, -TAB_TITLE_FADE_WIDTH, 0), Qt::IntersectClip);
-                painter.drawStaticText(title_position, title_text);
-                painter.restore();
+                if (contents_rect.width() > TAB_TITLE_FADE_WIDTH) {
+                    // The fading end gets a clip of its own below, which intersects the tab's clip rather than this one.
+                    painter.save();
+                    painter.setClipRect(contents_rect.adjusted(0, 0, -TAB_TITLE_FADE_WIDTH, 0), Qt::IntersectClip);
+                    painter.drawStaticText(title_position, title_text);
+                    painter.restore();
+                }
 
                 // NB: Qt draws text with a gradient pen far more slowly than with a solid one, so only the fading end is
                 //     drawn offscreen and faded out there.
-                auto device_pixel_ratio = devicePixelRatioF();
-                // NB: Round up, so the image covers all of the fade at a fractional pixel ratio. It is clipped to it.
-                QImage fade_image(QSize(ceil(fade_rect.width() * device_pixel_ratio), ceil(fade_rect.height() * device_pixel_ratio)), QImage::Format_ARGB32_Premultiplied);
-                fade_image.setDevicePixelRatio(device_pixel_ratio);
+                auto device_transform = painter.deviceTransform();
+                auto image_rect = device_transform.mapRect(QRectF(fade_rect)).toAlignedRect();
+                QImage fade_image(image_rect.size(), QImage::Format_ARGB32_Premultiplied);
                 // NB: An image takes Qt's default DPI, which can differ from this tab bar's, and a painter lays static
                 //     text out again for a font of another DPI. Give the image this tab bar's DPI, or the glyphs of the
                 //     fading end land at other places than those of the rest of the title.
@@ -1654,19 +1655,24 @@ void TabBar::paintEvent(QPaintEvent*)
                 fade_image.fill(Qt::transparent);
                 {
                     QPainter fade_painter(&fade_image);
+                    // Translate by whole device pixels. Converting the offset to logical pixels and back can change
+                    // which subpixel position Qt picks for a glyph.
+                    fade_painter.setTransform(device_transform * QTransform::fromTranslate(-image_rect.x(), -image_rect.y()));
                     fade_painter.setFont(title_font);
                     fade_painter.setPen(tab_text_color);
-                    fade_painter.drawStaticText(title_position - QPointF(fade_rect.topLeft()), title_text);
+                    fade_painter.drawStaticText(title_position, title_text);
 
-                    QLinearGradient fade(0, 0, fade_rect.width(), 0);
+                    QLinearGradient fade(fade_rect.left(), 0, fade_rect.left() + fade_rect.width(), 0);
                     fade.setColorAt(0.0, Qt::black);
                     fade.setColorAt(1.0, Qt::transparent);
                     fade_painter.setCompositionMode(QPainter::CompositionMode_DestinationIn);
-                    fade_painter.fillRect(QRect(QPoint(), fade_rect.size()), fade);
+                    fade_painter.fillRect(fade_rect, fade);
                 }
                 // NB: A title narrower than the fade starts fading at its start, never over the icon before it.
                 painter.setClipRect(fade_rect.intersected(contents_rect), Qt::IntersectClip);
-                painter.drawImage(fade_rect.topLeft(), fade_image);
+                fade_image.setDevicePixelRatio(device_transform.m11());
+                auto image_origin = device_transform.inverted().map(QPointF(image_rect.topLeft()));
+                painter.drawImage(image_origin, fade_image);
             } else {
                 painter.setClipRect(contents_rect, Qt::IntersectClip);
                 painter.drawStaticText(title_position, title_text);
