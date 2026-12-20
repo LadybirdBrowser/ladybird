@@ -56,7 +56,6 @@ unsafe extern "system" {
     fn VirtualUnlock(address: *mut c_void, size: usize) -> i32;
     fn GetSystemInfo(info: *mut SystemInfo);
     fn GetTickCount64() -> u64;
-    fn SwitchToThread() -> i32;
 }
 
 // The system's preferred random number generator, which cannot fail. Rust's
@@ -82,11 +81,24 @@ pub(super) fn random(bytes: &mut [u8; 256]) {
     }
 }
 
-pub(super) fn yield_now() {
-    // SAFETY: SwitchToThread has no arguments.
+#[link(name = "api-ms-win-core-synch-l1-2-0", kind = "raw-dylib")]
+unsafe extern "system" {
+    fn WaitOnAddress(address: *const c_void, compare: *const c_void, size: usize, milliseconds: u32) -> i32;
+    fn WakeByAddressSingle(address: *const c_void);
+}
+
+// Wait while the value is as expected, or until woken. May return early.
+pub(super) fn wait(value: &core::sync::atomic::AtomicU32, expected: u32) {
+    // SAFETY: Both addresses are valid for 4 bytes. WaitOnAddress does not
+    // allocate in this process.
     unsafe {
-        SwitchToThread();
+        WaitOnAddress(value.as_ptr().cast(), (&raw const expected).cast(), 4, u32::MAX);
     }
+}
+
+pub(super) fn wake_one(value: &core::sync::atomic::AtomicU32) {
+    // SAFETY: The address is valid.
+    unsafe { WakeByAddressSingle(value.as_ptr().cast()) }
 }
 
 /// Reserve inaccessible address space. Parts become usable through commit.

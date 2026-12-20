@@ -50,12 +50,45 @@ pub(super) unsafe fn commit(_base: *mut u8, _length: usize) -> bool {
     true
 }
 
-pub(super) fn yield_now() {
+// Wait while the value is as expected, or until woken. May return early.
+#[cfg(target_os = "linux")]
+pub(super) fn wait(value: &core::sync::atomic::AtomicU32, expected: u32) {
+    // SAFETY: The futex word is valid and private to this process.
+    unsafe {
+        libc::syscall(
+            libc::SYS_futex,
+            value.as_ptr(),
+            libc::FUTEX_WAIT | libc::FUTEX_PRIVATE_FLAG,
+            expected,
+            null_mut::<libc::timespec>(),
+        );
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn wake_one(value: &core::sync::atomic::AtomicU32) {
+    // SAFETY: The futex word is valid and private to this process.
+    unsafe {
+        libc::syscall(
+            libc::SYS_futex,
+            value.as_ptr(),
+            libc::FUTEX_WAKE | libc::FUTEX_PRIVATE_FLAG,
+            1,
+        );
+    }
+}
+
+// macOS has no public wait on an address before macOS 14.4. Yield instead.
+#[cfg(not(target_os = "linux"))]
+pub(super) fn wait(_value: &core::sync::atomic::AtomicU32, _expected: u32) {
     // SAFETY: sched_yield has no arguments.
     unsafe {
         libc::sched_yield();
     }
 }
+
+#[cfg(not(target_os = "linux"))]
+pub(super) fn wake_one(_value: &core::sync::atomic::AtomicU32) {}
 
 pub(super) fn map(length: usize) -> *mut u8 {
     map_anonymous(null_mut(), length, libc::PROT_READ | libc::PROT_WRITE)
