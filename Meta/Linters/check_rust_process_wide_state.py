@@ -27,6 +27,8 @@ import sys
 # `file:name` -> why a per-copy instance is harmless: a cache of a pure function, per-thread scratch,
 # or a stub in a test binary.
 ALLOWED = {
+    "Libraries/LibAllocator/src/process.rs:FREED_AFTER_TEARDOWN": "result of the thread-local destructor test in the allocator unit test binary",
+    "Libraries/LibAllocator/src/process.rs:OWNER": "allocation held past thread cache teardown in the allocator unit test binary",
     "Libraries/LibCore/Rust/src/event_loop_handle.rs:CURRENT_THREAD": "per-thread record of the running thread for the ThreadBound values of this copy of the crate, which only that copy's code makes, reaches and drops: no C function takes a ThreadBound or an EventLoopHandle, and a task posted to a Core::EventLoop is run and destroyed through function pointers of the copy that posted it",
     "Libraries/LibFetch/Rust/src/cpp.rs:HTTP_CACHE": "the HTTP memory cache of the agent on the thread, in the module that only LibFetch's copy of the crate has, under its `cpp` feature; LibWeb's copy leaves the module out",
     "Libraries/LibGfx/Rust/src/path.rs:GLYPH_OUTLINE_CACHE": "per-thread memo of a pure function keyed by process-unique FontId and glyph_id; a second copy costs memory, never an answer",

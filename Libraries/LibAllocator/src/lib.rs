@@ -19,6 +19,8 @@ pub use heap::{Allocator, Local, Statistics};
 #[cfg(feature = "std")]
 extern crate std;
 
+#[cfg(all(feature = "std", ladybird_native_heap))]
+pub mod process;
 #[cfg(feature = "std")]
 mod runtime;
 #[cfg(feature = "std")]

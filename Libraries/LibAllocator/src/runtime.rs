@@ -27,7 +27,11 @@ pub(crate) fn allocate(domain: Domain, layout: Layout) -> *mut u8 {
     unsafe {
         ladybird_heap_alloc(domain as u8, layout.size(), layout.align())
     }
-    #[cfg(not(ladybird_links_ak))]
+    #[cfg(ladybird_native_heap)]
+    {
+        crate::process::with(|heap| heap.allocate(domain, layout.size(), layout.align()))
+    }
+    #[cfg(not(any(ladybird_links_ak, ladybird_native_heap)))]
     {
         let _ = domain;
         // SAFETY: Standalone builds use the system allocator with a nonempty layout.
@@ -46,7 +50,9 @@ pub(crate) unsafe fn free(pointer: *mut u8, layout: Layout) {
     unsafe {
         #[cfg(ladybird_links_ak)]
         ladybird_heap_free(pointer);
-        #[cfg(not(ladybird_links_ak))]
+        #[cfg(ladybird_native_heap)]
+        crate::process::with(|heap| heap.free(pointer));
+        #[cfg(not(any(ladybird_links_ak, ladybird_native_heap)))]
         std::alloc::System.dealloc(pointer, layout);
     }
 }
@@ -76,7 +82,11 @@ pub(crate) unsafe fn resize(domain: Domain, pointer: *mut u8, old: Layout, new: 
         {
             ladybird_heap_realloc(domain as u8, pointer, new.size().max(new.align()))
         }
-        #[cfg(not(ladybird_links_ak))]
+        #[cfg(ladybird_native_heap)]
+        {
+            crate::process::with(|heap| heap.reallocate(domain, pointer, new.size()))
+        }
+        #[cfg(not(any(ladybird_links_ak, ladybird_native_heap)))]
         {
             std::alloc::System.realloc(pointer, old, new.size())
         }
