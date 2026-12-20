@@ -1,0 +1,7 @@
+Ladybird consumes a move once, on the render clock or on the host.
+A later layout change can still move the hover at the last known
+position. The other engines have no need for this particular handoff
+in the paths inspected. Blink clears the dirty flag at the start of
+MouseEventManager::RecomputeMouseHoverStateIfNeeded(). WebKit stops
+its timer in EventHandler::cancelFakeMouseMoveEvent(), and Gecko
+clears its request in PresShell::ProcessSynthMouseMoveEvent().
