@@ -300,7 +300,7 @@ pub extern "C" fn web_rust_shut_down_agent() {
 ///
 /// # Safety
 ///
-/// the origins and the bytes lent, `channel_name` an owned AK::Utf16String, and
+/// The caller hands over the files and lends the origins and the bytes, `channel_name` an owned AK::Utf16String, and
 /// `shared_store_lifeline` a descriptor that is open for the call, or NO_DESCRIPTOR.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_broadcast_channel_deliver_message_locally(
@@ -309,6 +309,7 @@ pub unsafe extern "C" fn web_rust_broadcast_channel_deliver_message_locally(
     source_origin: *const FfiOrigin,
     serialized_message: ak::Span<'_, u8>,
     shared_store_lifeline: RawDescriptor,
+    files: ak::Span<'_, RawDescriptor>,
 ) {
     let vm = Vm::of_this_thread();
     // SAFETY: The caller lends the origins.
@@ -326,7 +327,14 @@ pub unsafe extern "C" fn web_rust_broadcast_channel_deliver_message_locally(
         source_origin,
         // SAFETY: The caller keeps the descriptor open for the call.
         serialized: unsafe {
-            MessageRecord::received(defer_gc, serialized_message.as_slice(), &[], &[], shared_store_lifeline)
+            let mut record =
+                MessageRecord::received(defer_gc, serialized_message.as_slice(), &[], &[], shared_store_lifeline);
+            record.files = files
+                .as_slice()
+                .iter()
+                .map(|&fd| std::fs::File::from(libjs_rust::api::owned_from_raw_descriptor(fd)))
+                .collect();
+            record
         },
     });
     BroadcastChannel::deliver_message_locally(vm, message, None);

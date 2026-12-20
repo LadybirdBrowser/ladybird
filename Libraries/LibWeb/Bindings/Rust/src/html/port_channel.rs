@@ -125,10 +125,10 @@ impl PortChannelEnd {
 
     /// Adds the message to the queue of the peer. A message for a peer that is gone is dropped, and one that has to go
     /// over a transport comes back.
-    pub(crate) fn send(&self, message: PortMessage) -> Result<(), PortMessage> {
+    pub(crate) fn send(&self, message: PortMessage) -> Result<(), Box<PortMessage>> {
         let mut sides = lock(&self.sides);
         if sides[self.index].transport.is_some() {
-            return Err(message);
+            return Err(Box::new(message));
         }
         let peer = &mut sides[self.peer_index()];
         if peer.is_gone {

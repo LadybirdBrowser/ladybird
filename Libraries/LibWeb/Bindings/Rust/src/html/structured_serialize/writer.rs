@@ -42,6 +42,7 @@ pub(crate) struct StructuredSerializeWriter<'vm> {
     /// The immutable bytes of Blobs that a MessageRecord carries beside its bytes, which only a record that every route
     /// out of the process copies them from has.
     shared_bytes: Option<RefCell<Vec<SharedBytes>>>,
+    files: RefCell<Vec<(std::rc::Rc<std::fs::File>, std::fs::File)>>,
     /// The stores and the shared WebAssembly memories that a message names, which only a record that may reach an agent
     /// on another thread has.
     stores_of_message: Option<RefCell<Vec<SharedByMessage>>>,
@@ -57,6 +58,7 @@ impl<'vm> StructuredSerializeWriter<'vm> {
             shared_array_buffers: MarkedVec::new(vm),
             shared_memory: None,
             shared_bytes: None,
+            files: RefCell::default(),
             stores_of_message: None,
             shared_store_pin: RefCell::new(None),
         }
@@ -184,6 +186,23 @@ impl<'vm> StructuredSerializeWriter<'vm> {
         index
     }
 
+    pub(crate) fn carries_files(&self) -> bool {
+        self.stores_of_message.is_some()
+    }
+
+    pub(crate) fn append_file(&self, file: &std::rc::Rc<std::fs::File>) -> Result<u32, Exception> {
+        let mut files = self.files.borrow_mut();
+        if let Some(index) = files.iter().position(|(other, _)| std::rc::Rc::ptr_eq(other, file)) {
+            return Ok(index as u32);
+        }
+        let index = u32::try_from(files.len()).map_err(|_| super::data_clone_error("Too many files"))?;
+        let duplicate = file
+            .try_clone()
+            .map_err(|_| super::data_clone_error("Cannot duplicate file handle"))?;
+        files.push((file.clone(), duplicate));
+        Ok(index)
+    }
+
     pub(crate) fn shares_bytes(&self) -> bool {
         self.shared_bytes.is_some()
     }
@@ -257,6 +276,7 @@ impl<'vm> StructuredSerializeWriter<'vm> {
             bytes: self.encoder.into_inner().into_bytes(),
             shared_array_buffers: self.shared_array_buffers.values().to_vec(),
             shared_memory: shared_memory.into_inner(),
+            files: self.files.into_inner().into_iter().map(|(_, file)| file).collect(),
             shared_bytes: self.shared_bytes.map(RefCell::into_inner).unwrap_or_default(),
         }
     }

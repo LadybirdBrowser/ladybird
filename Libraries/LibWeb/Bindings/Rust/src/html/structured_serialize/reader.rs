@@ -16,6 +16,7 @@
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use ak::Utf16String;
@@ -51,6 +52,7 @@ pub(crate) struct StructuredSerializeReader<'a> {
     shared_array_buffers: SharedArrayBuffers<'a>,
     /// The immutable bytes of Blobs that a message carries, by index, until a Blob takes them over.
     shared_bytes: RefCell<Vec<Option<SharedBytes>>>,
+    files: RefCell<Vec<Option<Rc<std::fs::File>>>>,
 }
 
 impl<'a> StructuredSerializeReader<'a> {
@@ -60,6 +62,7 @@ impl<'a> StructuredSerializeReader<'a> {
             realm,
             shared_array_buffers: SharedArrayBuffers::Lent(record),
             shared_bytes: RefCell::default(),
+            files: RefCell::default(),
         }
     }
 
@@ -69,6 +72,7 @@ impl<'a> StructuredSerializeReader<'a> {
             realm,
             shared_array_buffers: SharedArrayBuffers::Message(record),
             shared_bytes: RefCell::default(),
+            files: RefCell::new(vec![None; record.files.len()]),
         }
     }
 
@@ -93,6 +97,7 @@ impl<'a> StructuredSerializeReader<'a> {
             realm,
             shared_array_buffers: SharedArrayBuffers::None,
             shared_bytes: RefCell::default(),
+            files: RefCell::default(),
         })
     }
 
@@ -237,6 +242,19 @@ impl<'a> StructuredSerializeReader<'a> {
         buffer_of_shared_memory(vm, self.realm, id, fixed_byte_length)
             .map(Value::from_object)
             .ok_or_else(|| data_clone_error_from_serialization_error(self.realm, "SharedArrayBuffer is out of reach"))
+    }
+
+    pub(crate) fn file(&self, index: u32) -> Option<Rc<std::fs::File>> {
+        let SharedArrayBuffers::Message(record) = &self.shared_array_buffers else {
+            return None;
+        };
+        let index = index as usize;
+        let mut files = self.files.borrow_mut();
+        let file = files.get_mut(index)?;
+        if file.is_none() {
+            *file = Some(Rc::new(record.files[index].try_clone().ok()?));
+        }
+        file.clone()
     }
 
     /// The immutable bytes at the index of those that the message carries, unless a Blob has taken them already.

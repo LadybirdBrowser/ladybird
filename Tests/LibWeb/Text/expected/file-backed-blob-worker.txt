@@ -1,0 +1,6 @@
+old.bin,2097152,1443210987123,2,text/plain,D,68,254
+68,254
+NotReadableError,68,254,NotReadableError
+68,254
+68,254
+NotReadableError

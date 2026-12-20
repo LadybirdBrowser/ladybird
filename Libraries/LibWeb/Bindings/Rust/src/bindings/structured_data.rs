@@ -126,6 +126,16 @@ impl<'a, 'memory> SerializationWriter<'a, 'memory> {
         self.serialized().shares_bytes()
     }
 
+    pub(crate) fn carries_files(&self) -> bool {
+        self.serialized().carries_files()
+    }
+
+    pub(crate) fn write_file(&mut self, file: &std::rc::Rc<std::fs::File>) -> WebIdlResult<()> {
+        let index = self.serialized().append_file(file)?;
+        self.write_u32(index);
+        Ok(())
+    }
+
     pub(crate) fn write_shared_bytes(&mut self, bytes: SharedBytes) {
         let index = self.serialized().append_shared_bytes(bytes);
         self.serialized().encode_u32(index);
@@ -254,6 +264,13 @@ impl<'a, 'vm, 'memory> SerializationReader<'a, 'vm, 'memory> {
 
     pub(crate) fn read_utf16_string(&mut self) -> WebIdlResult<Utf16String> {
         self.serialized().decode_utf16_string()
+    }
+
+    pub(crate) fn read_file(&mut self) -> WebIdlResult<std::rc::Rc<std::fs::File>> {
+        let index = self.read_u32()?;
+        self.serialized()
+            .file(index)
+            .ok_or_else(|| data_clone_error_from_serialization_error(self.serialized().realm(), "Missing file handle"))
     }
 
     /// Immutable bytes that the record carries, which the Blob being read takes over.

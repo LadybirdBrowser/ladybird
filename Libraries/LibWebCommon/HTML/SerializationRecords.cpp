@@ -143,6 +143,9 @@ ErrorOr<void> encode(Encoder& encoder, Web::HTML::SerializedTransferRecord const
         TRY(encoder.append(bytes.bytes().data(), bytes.size()));
     }
 
+    TRY(encoder.encode_size(record.files.size()));
+    for (auto const& file : record.files)
+        TRY(encoder.encode(TRY(file.clone())));
     TRY(encoder.encode(record.shared_store_lifeline));
     return {};
 }
@@ -159,9 +162,10 @@ ErrorOr<Web::HTML::SerializedTransferRecord> decode(Decoder& decoder)
     for (size_t i = 0; i < shared_blob_bytes_count; ++i)
         TRY(shared_blob_bytes.try_append(Core::ImmutableBytes::adopt(TRY(decoder.decode<ByteBuffer>()))));
 
+    auto files = TRY(decoder.decode<Vector<IPC::File>>());
     auto shared_store_lifeline = TRY(decoder.decode<Web::HTML::SharedStoreLifeline>());
 
-    return Web::HTML::SerializedTransferRecord { move(serialized), move(transfer_data_holders), move(shared_buffers), move(shared_blob_bytes), move(shared_store_lifeline) };
+    return Web::HTML::SerializedTransferRecord { move(serialized), move(transfer_data_holders), move(shared_buffers), move(shared_blob_bytes), move(files), move(shared_store_lifeline) };
 }
 
 template<>

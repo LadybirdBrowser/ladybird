@@ -1268,7 +1268,7 @@ impl MessagePortTransport {
         if let Connection::Channel(end) = &*self.connection.borrow() {
             match end.send(message) {
                 Ok(()) => return true,
-                Err(returned) => message = returned,
+                Err(returned) => message = *returned,
             }
         }
         // NB: The peer left the process, which the channel says only after everything that waits on it.

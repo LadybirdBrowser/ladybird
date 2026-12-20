@@ -25,6 +25,7 @@ struct WEBCOMMON_API BroadcastChannelMessage {
     URL::Origin source_origin;
     IPCSerializationRecord serialized_message;
     SharedStoreLifeline shared_store_lifeline;
+    Vector<IPC::File> files;
 };
 
 struct WEBCOMMON_API PostedBroadcastChannelMessage {
@@ -32,6 +33,7 @@ struct WEBCOMMON_API PostedBroadcastChannelMessage {
     Utf16FlyString channel_name;
     IPCSerializationRecord serialized_message;
     SharedStoreLifeline shared_store_lifeline;
+    Vector<IPC::File> files;
 };
 
 }

@@ -52,8 +52,9 @@ void web_structured_serialize_transfer_data_holder_take(TransferDataEncoder*, vo
 bool web_structured_serialize_validate_shared_memory(Core::Handle::NativeType, size_t);
 SerializedTransferRecord* web_structured_serialize_transfer_record_create(ReadonlyBytes, void* side_table, Core::Handle::NativeType const*, size_t const*, size_t, Core::Handle::NativeType, TransferDataEncoder* const*, size_t);
 void web_structured_serialize_transfer_record_append_shared_blob_bytes(SerializedTransferRecord*, void* owner);
+void web_structured_serialize_transfer_record_append_file(SerializedTransferRecord*, Core::Handle::NativeType);
 void web_structured_serialize_transfer_record_destroy(SerializedTransferRecord*);
-void web_structured_serialize_transfer_record_take(SerializedTransferRecord*, void*, void (*)(void*, ReadonlyBytes, void const* side_table, Core::Handle::NativeType const*, size_t const*, size_t, Core::Handle::NativeType), void (*)(void*, TransferDataEncoder*), void (*)(void*, void* owner));
+void web_structured_serialize_transfer_record_take(SerializedTransferRecord*, void*, void (*)(void*, ReadonlyBytes, void const* side_table, Core::Handle::NativeType const*, size_t const*, size_t, Core::Handle::NativeType), void (*)(void*, TransferDataEncoder*), void (*)(void*, void* owner), void (*)(void*, Core::Handle::NativeType));
 ReceivedImageBitmapSharedPixels* web_structured_serialize_shared_pixels_create(Core::Handle::NativeType const*, size_t const*, size_t);
 void web_structured_serialize_shared_pixels_destroy(ReceivedImageBitmapSharedPixels*);
 }
@@ -199,13 +200,18 @@ void web_structured_serialize_transfer_record_append_shared_blob_bytes(Serialize
     record->shared_blob_bytes.append(FileAPI::take_shared_blob_bytes(owner));
 }
 
+void web_structured_serialize_transfer_record_append_file(SerializedTransferRecord* record, Core::Handle::NativeType descriptor)
+{
+    record->files.append(IPC::File::adopt_handle(Core::Handle::adopt(descriptor)));
+}
+
 void web_structured_serialize_transfer_record_destroy(SerializedTransferRecord* record)
 {
     delete record;
 }
 
 // Rust copies the SharedArrayBuffers out of the side table before this returns.
-void web_structured_serialize_transfer_record_take(SerializedTransferRecord* record, void* context, void (*receive)(void*, ReadonlyBytes, void const*, Core::Handle::NativeType const*, size_t const*, size_t, Core::Handle::NativeType), void (*append_holder)(void*, TransferDataEncoder*), void (*append_shared_blob_bytes)(void*, void*))
+void web_structured_serialize_transfer_record_take(SerializedTransferRecord* record, void* context, void (*receive)(void*, ReadonlyBytes, void const*, Core::Handle::NativeType const*, size_t const*, size_t, Core::Handle::NativeType), void (*append_holder)(void*, TransferDataEncoder*), void (*append_shared_blob_bytes)(void*, void*), void (*append_file)(void*, Core::Handle::NativeType))
 {
     Vector<Core::Handle::NativeType> descriptors;
     Vector<size_t> sizes;
@@ -220,6 +226,9 @@ void web_structured_serialize_transfer_record_take(SerializedTransferRecord* rec
         append_shared_blob_bytes(context, FileAPI::hand_over_shared_blob_bytes(move(bytes)));
     record->shared_buffers.clear();
     record->shared_blob_bytes.clear();
+    for (auto& file : record->files)
+        append_file(context, file.take_handle().release());
+    record->files.clear();
 }
 
 ReceivedImageBitmapSharedPixels* web_structured_serialize_shared_pixels_create(Core::Handle::NativeType const* descriptors, size_t const* sizes, size_t count)

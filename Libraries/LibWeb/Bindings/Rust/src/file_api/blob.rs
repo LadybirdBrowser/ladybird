@@ -967,7 +967,7 @@ impl Blob {
     }
 
     pub(crate) fn serialize(&self, serialized: &mut SerializationWriter) -> WebIdlResult<()> {
-        // FIXME: 1. Set serialized.[[SnapshotState]] to value’s snapshot state.
+        // 1. Set serialized.[[SnapshotState]] to value's snapshot state.
 
         // NON-STANDARD: FileAPI spec doesn't specify that type should be serialized, although
         //               to be conformant with other browsers this needs to be serialized.
@@ -977,8 +977,20 @@ impl Blob {
         // NB: A message hands the Blobs it creates in this process the same immutable bytes. Its routes out of the
         //     process copy them.
         if !serialized.is_for_storage() {
+            if serialized.carries_files()
+                && let Some(range) = self.file_range()
+                && range.offset == 0
+                && range.length == range.size
+            {
+                serialized.write_u8(2);
+                serialized.write_file(&range.file)?;
+                serialized.write_u64(range.size);
+                serialized.write_i64(range.modified.0);
+                serialized.write_i64(range.modified.1);
+                return Ok(());
+            }
             let shared_bytes = serialized.shares_bytes().then(|| self.share_bytes()).flatten();
-            serialized.write_bool(shared_bytes.is_some());
+            serialized.write_u8(u8::from(shared_bytes.is_some()));
             if let Some(shared_bytes) = shared_bytes {
                 serialized.write_shared_bytes(shared_bytes);
                 return Ok(());
@@ -989,19 +1001,44 @@ impl Blob {
     }
 
     pub(crate) fn deserialize(serialized: &mut SerializationReader) -> WebIdlResult<Self> {
-        // FIXME: 1. Set value’s snapshot state to serialized.[[SnapshotState]].
+        // 1. Set value's snapshot state to serialized.[[SnapshotState]].
 
         // NON-STANDARD: FileAPI spec doesn't specify that type should be deserialized, although
         //               to be conformant with other browsers this needs to be deserialized.
         let r#type = serialized.read_utf16_string()?;
 
         // 2. Set value’s underlying byte sequence to serialized.[[ByteSequence]].
-        if !serialized.is_for_storage() && serialized.read_bool()? {
-            let shared_bytes = serialized.read_shared_bytes()?;
-            return Ok(Self {
-                byte_sequence: RefCell::new(ByteSequence::Foreign(shared_bytes.0)),
-                r#type,
-            });
+        if !serialized.is_for_storage() {
+            let invalid = || Exception::Dom("DataCloneError", Utf16String::from_utf8("Invalid Blob data"));
+            match serialized.read_u8()? {
+                0 => {}
+                1 => {
+                    let shared_bytes = serialized.read_shared_bytes()?;
+                    return Ok(Self {
+                        byte_sequence: RefCell::new(ByteSequence::Foreign(shared_bytes.0)),
+                        r#type,
+                    });
+                }
+                2 => {
+                    let file = serialized.read_file()?;
+                    let size = serialized.read_u64()?;
+                    let modified = (serialized.read_i64()?, serialized.read_i64()?);
+                    if size > i64::MAX as u64 {
+                        return Err(invalid());
+                    }
+                    return Ok(Self::from_range(
+                        FileRange {
+                            file,
+                            size,
+                            modified,
+                            offset: 0,
+                            length: size,
+                        },
+                        r#type,
+                    ));
+                }
+                _ => return Err(invalid()),
+            }
         }
         Ok(Self::new(serialized.read_bytes()?, r#type))
     }

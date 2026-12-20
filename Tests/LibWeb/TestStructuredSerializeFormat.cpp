@@ -7,6 +7,7 @@
 #include "StructuredSerializeTestHelpers.h"
 #include <AK/NumericLimits.h>
 #include <AK/ScopeGuard.h>
+#include <LibCore/File.h>
 #include <LibCore/System.h>
 #include <LibIPC/Limits.h>
 #include <LibWeb/Bindings/ImageData.h>
@@ -512,6 +513,21 @@ static TransferredThroughIPC transfer_through_ipc(Web::HTML::EnvironmentSettings
     return result;
 }
 
+TEST_CASE(only_whole_file_blobs_send_a_file_handle)
+{
+    auto& settings = test_settings();
+    auto handle = MUST(Core::File::open(MUST(Core::System::current_executable_path()), Core::File::OpenMode::Read));
+    Web::HTML::SelectedFile selected { "file"_utf16, IPC::File::adopt_file(move(handle)) };
+    auto file = Web::FileAPI::File::create_from_selected_file(selected);
+    VERIFY(file);
+    Web::Bindings::define_global_for_testing<Web::FileAPI::Blob>(settings, "file"_utf16_fly_string, *file);
+
+    EXPECT_EQ(transfer_through_ipc(settings, "file"_utf16, "[]"_utf16).attachment_count, 1u);
+    EXPECT_EQ(transfer_through_ipc(settings, "file.slice()"_utf16, "[]"_utf16).attachment_count, 1u);
+    auto slices = transfer_through_ipc(settings, "[file.slice(0, 3), file.slice(1, 3), file.slice(0, 0)]"_utf16, "[]"_utf16);
+    EXPECT_EQ(slices.attachment_count, 0u);
+}
+
 TEST_CASE(image_bitmap_transfer_keeps_pixels_out_of_the_message_payload)
 {
     auto& settings = test_settings();
@@ -609,8 +625,9 @@ static Web::HTML::SerializedTransferRecord decode_queued_message(IPC::Decoder& d
     Vector<Core::ImmutableBytes> shared_blob_bytes;
     for (auto count = MUST(decoder.decode_size()); count > 0; --count)
         shared_blob_bytes.append(Core::ImmutableBytes::adopt(MUST(decoder.decode<ByteBuffer>())));
+    auto files = MUST(decoder.decode<Vector<IPC::File>>());
     auto shared_store_lifeline = MUST(decoder.decode<Web::HTML::SharedStoreLifeline>());
-    return { move(serialized), move(data_holders), move(shared_buffers), move(shared_blob_bytes), move(shared_store_lifeline) };
+    return { move(serialized), move(data_holders), move(shared_buffers), move(shared_blob_bytes), move(files), move(shared_store_lifeline) };
 }
 
 TEST_CASE(image_bitmaps_queued_on_a_transferred_message_port_keep_their_pixels)

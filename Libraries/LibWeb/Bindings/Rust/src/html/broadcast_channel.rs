@@ -14,7 +14,8 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcWeak, MarkedVec, RawDescriptor, Realm, Trace, Vm,
+    AsSharedMemory, EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcWeak, MarkedVec, RawDescriptor, Realm, Trace, Vm,
+    raw_descriptor,
 };
 use liburl_rust::origin::Origin;
 
@@ -40,6 +41,7 @@ unsafe extern "C" {
         channel_name: usize,
         serialized_message: ak::Span<'_, u8>,
         shared_store_lifeline: RawDescriptor,
+        files: ak::Span<'_, RawDescriptor>,
     );
 }
 
@@ -253,7 +255,13 @@ impl BroadcastChannel {
         Self::deliver_message_locally(cx.vm(), message, Some(*this));
 
         let settings_object = settings_object_of_realm(cx.vm(), this.realm);
-        // SAFETY: The settings object is live, the name and the bytes are lent for the call, and the call takes over the
+        let files: Vec<_> = message
+            .serialized
+            .files
+            .iter()
+            .map(|file| raw_descriptor(file.as_shared_memory()))
+            .collect();
+        // SAFETY: The settings object is live, the name, bytes and files are lent for the call, and the call takes over the
         //         duplicated descriptor.
         unsafe {
             web_html_broadcast_channel_post_message_to_other_processes(
@@ -261,6 +269,7 @@ impl BroadcastChannel {
                 message.channel_name.raw_identity(),
                 ak::Span::new(&message.serialized.bytes),
                 message.serialized.duplicate_shared_store_lifeline(),
+                ak::Span::new(&files),
             );
         }
 

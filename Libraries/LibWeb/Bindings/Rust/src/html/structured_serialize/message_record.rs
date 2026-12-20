@@ -49,6 +49,8 @@ pub(crate) struct MessageRecord {
     #[gc(untraced)]
     pub(crate) shared_bytes: Vec<SharedBytes>,
     #[gc(untraced)]
+    pub(crate) files: Vec<std::fs::File>,
+    #[gc(untraced)]
     pub(crate) shared_store_pin: Option<SharedStorePin>,
 }
 
@@ -77,6 +79,7 @@ impl MessageRecord {
             shared_array_buffers: Vec::new(),
             shared_memory,
             shared_bytes: Vec::new(),
+            files: Vec::new(),
             // SAFETY: The caller keeps the descriptor open.
             shared_store_pin: (shared_store_lifeline != NO_DESCRIPTOR)
                 .then(|| unsafe { duplicate_lifeline_from_raw_descriptor(shared_store_lifeline) }.ok())

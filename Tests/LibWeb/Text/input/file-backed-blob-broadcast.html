@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<input type="file" id="picker" accept=".range">
+<script src="./include.js"></script>
+<script>
+    promiseTest(async () => {
+        const picked = new Promise(resolve => picker.onchange = resolve);
+        internals.dispatchUserActivatedEvent(picker, new Event("mousedown"));
+        picker.showPicker();
+        await picked;
+
+        const channel = new BroadcastChannel(uniqueID());
+        const url = URL.createObjectURL(new Blob([`
+            onconnect = ({ ports: [port] }) => {
+                const receiver = new BroadcastChannel(${JSON.stringify(channel.name)});
+                receiver.onmessage = async ({ data }) => {
+                    if (data instanceof File) {
+                        port.postMessage([data.name, await data.slice(2, 4).bytes()]);
+                        return;
+                    }
+                    port.postMessage([data.size, await data.bytes()]);
+                    receiver.close();
+                    port.onmessage = async () => {
+                        try {
+                            port.postMessage(await data.bytes());
+                        } catch (error) {
+                            port.postMessage(error.name);
+                        }
+                        close();
+                    };
+                };
+                port.postMessage("ready");
+            };
+        `], { type: "text/javascript" }));
+        const workers = [new SharedWorker(url, uniqueID()), new SharedWorker(url, uniqueID())];
+        const replies = () => Promise.all(workers.map(worker =>
+            new Promise(resolve => worker.port.onmessage = event => resolve(event.data))));
+        await replies();
+        for (const worker of workers)
+            println(internals.messagePortEntanglementKind(worker.port));
+        const file = picker.files[0];
+        for (const blob of [file, file.slice(0, 3)]) {
+            const results = replies();
+            channel.postMessage(blob);
+            for (const result of await results)
+                println(result);
+        }
+        picker.accept = ".truncate";
+        const canceled = new Promise(resolve => picker.oncancel = resolve);
+        internals.dispatchUserActivatedEvent(picker, new Event("mousedown"));
+        picker.showPicker();
+        await canceled;
+        const results = replies();
+        for (const worker of workers)
+            worker.port.postMessage("read");
+        for (const result of await results)
+            println(result);
+        channel.close();
+        URL.revokeObjectURL(url);
+    });
+</script>

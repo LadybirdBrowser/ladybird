@@ -157,6 +157,7 @@ struct SerializedTransferRecord {
     // AD-HOC: The bytes of Blobs, by index from the record. Agents in this process share them, and another process
     //         receives a copy.
     Vector<Core::ImmutableBytes> shared_blob_bytes;
+    Vector<IPC::File> files;
     SharedStoreLifeline shared_store_lifeline;
 };
 

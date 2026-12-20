@@ -598,6 +598,7 @@ void WorkerAgentManager::post_broadcast_channel_message(Web::HTML::PostedBroadca
         .source_origin = source_settings.origin(),
         .serialized_message = move(posted_message.serialized_message),
         .shared_store_lifeline = move(posted_message.shared_store_lifeline),
+        .files = move(posted_message.files),
     };
 
     WebContentClient::for_each_client([&](auto& client) {

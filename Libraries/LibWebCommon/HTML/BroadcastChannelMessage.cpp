@@ -19,6 +19,9 @@ ErrorOr<void> encode(Encoder& encoder, Web::HTML::BroadcastChannelMessage const&
     TRY(encoder.encode(message.source_origin));
     TRY(encoder.encode(message.serialized_message));
     TRY(encoder.encode(message.shared_store_lifeline));
+    TRY(encoder.encode_size(message.files.size()));
+    for (auto const& file : message.files)
+        TRY(encoder.encode(TRY(file.clone())));
     return {};
 }
 
@@ -37,6 +40,7 @@ ErrorOr<Web::HTML::BroadcastChannelMessage> decode(Decoder& decoder)
         .source_origin = move(source_origin),
         .serialized_message = move(serialized_message),
         .shared_store_lifeline = move(shared_store_lifeline),
+        .files = TRY(decoder.decode<Vector<IPC::File>>()),
     };
 }
 
@@ -47,6 +51,9 @@ ErrorOr<void> encode(Encoder& encoder, Web::HTML::PostedBroadcastChannelMessage 
     TRY(encoder.encode(message.channel_name));
     TRY(encoder.encode(message.serialized_message));
     TRY(encoder.encode(message.shared_store_lifeline));
+    TRY(encoder.encode_size(message.files.size()));
+    for (auto const& file : message.files)
+        TRY(encoder.encode(TRY(file.clone())));
     return {};
 }
 
@@ -63,6 +70,7 @@ ErrorOr<Web::HTML::PostedBroadcastChannelMessage> decode(Decoder& decoder)
         .channel_name = move(channel_name),
         .serialized_message = move(serialized_message),
         .shared_store_lifeline = move(shared_store_lifeline),
+        .files = TRY(decoder.decode<Vector<IPC::File>>()),
     };
 }
 

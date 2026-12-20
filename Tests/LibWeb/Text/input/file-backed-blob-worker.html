@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<input type="file" id="picker" accept=".range">
+<script src="./include.js"></script>
+<script>
+    promiseTest(async () => {
+        const worker = new Worker(URL.createObjectURL(new Blob([`
+            let saved;
+            onmessage = async ({ data }) => {
+                const reader = new FileReaderSync();
+                if (data) {
+                    saved = data;
+                    const [file, slice] = saved;
+                    postMessage([file.name, file.size, file.lastModified, slice.size, slice.type,
+                        reader.readAsText(file.slice(2, 3)), await slice.bytes()]);
+                    return;
+                }
+                const results = [];
+                for (const blob of saved) {
+                    try {
+                        results.push(new Uint8Array(reader.readAsArrayBuffer(blob.slice(0, 2))));
+                    } catch (error) {
+                        results.push(error.name);
+                    }
+                }
+                postMessage(results);
+            };
+        `], { type: "text/javascript" })));
+        function send(data) {
+            return new Promise(resolve => {
+                worker.onmessage = event => resolve(event.data);
+                worker.postMessage(data);
+            });
+        }
+        async function pick(event) {
+            const done = new Promise(resolve => picker.addEventListener(event, resolve, { once: true }));
+            internals.dispatchUserActivatedEvent(picker, new Event("mousedown"));
+            picker.showPicker();
+            await done;
+        }
+        await pick("change");
+        const file = picker.files[0];
+        const slice = file.slice(1, 5).slice(1, 3, "TEXT/PLAIN");
+        const clone = structuredClone(slice);
+        println(await send([file, slice, file.slice()]));
+        const sender = new BroadcastChannel("file-" + crypto.randomUUID());
+        const receiver = new BroadcastChannel(sender.name);
+        const message = new Promise(resolve => receiver.onmessage = event => resolve(event.data));
+        sender.postMessage(slice);
+        const broadcast = await message;
+        println(await broadcast.bytes());
+        sender.close();
+        receiver.close();
+        picker.accept = ".rewrite";
+        await pick("cancel");
+        println(await send(null));
+        println(await clone.bytes());
+        println(await broadcast.bytes());
+        try {
+            worker.postMessage(slice);
+            println("unexpected success");
+        } catch (error) {
+            println(error.name);
+        }
+        worker.terminate();
+    });
+</script>

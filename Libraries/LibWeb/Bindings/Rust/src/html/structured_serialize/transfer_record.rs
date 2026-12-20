@@ -35,6 +35,7 @@ unsafe extern "C" {
         holders: *const *mut c_void,
         holder_count: usize,
     ) -> *mut c_void;
+    fn web_structured_serialize_transfer_record_append_file(record: *mut c_void, descriptor: RawDescriptor);
     fn web_structured_serialize_transfer_record_append_shared_blob_bytes(record: *mut c_void, owner: *mut c_void);
     fn web_structured_serialize_transfer_record_take(
         record: *mut c_void,
@@ -50,6 +51,7 @@ unsafe extern "C" {
         ),
         append_holder: unsafe extern "C" fn(*mut c_void, *mut c_void),
         append_shared_bytes: unsafe extern "C" fn(*mut c_void, *mut c_void),
+        append_file: unsafe extern "C" fn(*mut c_void, RawDescriptor),
     );
 }
 
@@ -89,6 +91,7 @@ pub(crate) struct PortMessage {
     data_holders: Vec<TransferPayload>,
     shared_memory: Vec<SharedMemory>,
     shared_bytes: Vec<SharedBytes>,
+    files: Vec<std::fs::File>,
     shared_store_pin: Option<SharedStorePin>,
 }
 
@@ -105,6 +108,10 @@ impl PortMessage {
         encoder.encode_size(self.shared_bytes.len())?;
         for bytes in &self.shared_bytes {
             encoder.encode(bytes.as_slice())?;
+        }
+        encoder.encode_size(self.files.len())?;
+        for file in core::mem::take(&mut self.files) {
+            encoder.encode_owned(file_from_raw_descriptor(into_raw_descriptor(file.into())))?;
         }
         let shared_store_lifeline = self.shared_store_pin.take().and_then(SharedStorePin::into_lifeline);
         encoder.encode(&shared_store_lifeline.is_some())?;
@@ -162,6 +169,11 @@ impl PortMessage {
                     .ok_or(DecodeError::InvalidValue("the bytes of a Blob cannot be allocated"))?,
             );
         }
+        let mut files = Vec::new();
+        for _ in 0..decoder.decode_size()? {
+            let File(descriptor) = decoder.decode::<File>()?;
+            files.push(std::fs::File::from(descriptor));
+        }
         let shared_store_pin = decoder
             .decode::<bool>()?
             .then(|| decoder.decode::<File>())
@@ -179,6 +191,7 @@ impl PortMessage {
             data_holders,
             shared_memory,
             shared_bytes,
+            files,
             shared_store_pin,
         })
     }
@@ -247,6 +260,12 @@ impl TransferRecord {
                     web_structured_serialize_transfer_record_append_shared_blob_bytes(cpp_record, bytes.into_owner());
                 }
             }
+            for file in core::mem::take(&mut message.files) {
+                // SAFETY: The record takes ownership of the open descriptor.
+                unsafe {
+                    web_structured_serialize_transfer_record_append_file(cpp_record, into_raw_descriptor(file.into()));
+                };
+            }
             // SAFETY: C++ hands the record over.
             unsafe { OwnedSerializedTransferRecord::from_raw(cpp_record) }
         })
@@ -267,6 +286,7 @@ impl TransferRecord {
                 data_holders: core::mem::take(&mut *record.data_holders.borrow_mut()),
                 shared_memory: core::mem::take(&mut message.shared_memory),
                 shared_bytes: core::mem::take(&mut message.shared_bytes),
+                files: core::mem::take(&mut message.files),
                 shared_store_pin: message.shared_store_pin.take(),
             }
         })
@@ -282,6 +302,7 @@ impl TransferRecord {
                 shared_array_buffers: Vec::new(),
                 shared_memory: core::mem::take(&mut message.shared_memory),
                 shared_bytes: core::mem::take(&mut message.shared_bytes),
+                files: core::mem::take(&mut message.files),
                 shared_store_pin: message.shared_store_pin.take(),
             },
             holders,
@@ -339,6 +360,22 @@ impl TransferRecord {
             };
         }
 
+        unsafe extern "C" fn append_file(context: *mut c_void, descriptor: RawDescriptor) {
+            // SAFETY: C++ lends the receiver and hands over the descriptor.
+            let (received, file) = unsafe {
+                (
+                    &mut *context.cast::<Received<'_>>(),
+                    owned_from_raw_descriptor(descriptor),
+                )
+            };
+            received
+                .message
+                .as_mut()
+                .expect("the record precedes its files")
+                .files
+                .push(file.into());
+        }
+
         unsafe extern "C" fn append_shared_bytes(context: *mut c_void, owner: *mut c_void) {
             // SAFETY: from_cpp() lends the state.
             let received = unsafe { &mut *context.cast::<Received<'_>>() };
@@ -366,6 +403,7 @@ impl TransferRecord {
                     receive,
                     append,
                     append_shared_bytes,
+                    append_file,
                 );
             };
             Self {
