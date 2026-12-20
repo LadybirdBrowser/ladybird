@@ -10,16 +10,9 @@
 #include <AK/Function.h>
 #include <AK/Noncopyable.h>
 #include <AK/NonnullOwnPtr.h>
-#include <AK/Time.h>
 #include <LibGfx/Size.h>
 #include <LibIPC/Forward.h>
 #include <LibWeb/MediaClient/Forward.h>
-
-namespace Media {
-
-class VideoFrame;
-
-}
 
 namespace MediaClient {
 
@@ -39,7 +32,6 @@ public:
     // Makes a channel, gives one end to the picture source, and returns the other for what makes the pictures.
     ErrorOr<IPC::TransportHandle> create_feed();
     void add_black_picture(Gfx::IntSize);
-    void add_picture(Media::VideoFrame const&, MonotonicTime captured_at, Function<void()> on_released);
 
 private:
     RemoteLivePictureSource(RustFFI::RemoteLivePictureSource const*, u64 generation);

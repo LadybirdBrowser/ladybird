@@ -101,9 +101,4 @@ ErrorOr<void> write_bgra_as_i420(ReadonlyBytes pixels, size_t bytes_per_row, Gfx
     return write_colors_as_i420(pixels, bytes_per_row, 2, 0, destination);
 }
 
-ErrorOr<void> write_rgba_as_i420(ReadonlyBytes pixels, size_t bytes_per_row, Gfx::YUVData& destination)
-{
-    return write_colors_as_i420(pixels, bytes_per_row, 0, 2, destination);
-}
-
 }

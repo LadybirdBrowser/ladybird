@@ -4,13 +4,10 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::client::{Client, HeldPicture};
+use crate::client::Client;
 use crate::ipc_types::media_server::messages;
-use ak::time::MonotonicTime;
-use libcore_rust::anonymous_buffer::AnonymousBuffer;
 use libipc_rust::TransportHandle;
 use libmedia_rust::gfx::IntSize;
-use libmedia_rust::video_frame_metadata::VideoFrameMetadata;
 use std::rc::Rc;
 
 pub struct RemoteLivePictureSource {
@@ -54,26 +51,6 @@ impl RemoteLivePictureSource {
             picture_source_id: self.id,
             size,
         });
-    }
-
-    pub fn add_picture(
-        &self,
-        captured_at: MonotonicTime,
-        metadata: VideoFrameMetadata,
-        pixels: AnonymousBuffer,
-        held_picture: HeldPicture,
-    ) {
-        if self.has_lost_connection() {
-            return;
-        }
-        self.client
-            .post_held_picture(held_picture, |picture_id| messages::AddPictureToLivePictureSource {
-                picture_source_id: self.id,
-                picture_id,
-                captured_at,
-                metadata,
-                pixels,
-            });
     }
 }
 

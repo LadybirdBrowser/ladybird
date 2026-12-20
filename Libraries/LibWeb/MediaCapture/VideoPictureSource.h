@@ -16,7 +16,7 @@
 #include <AK/Vector.h>
 #include <AK/WeakPtr.h>
 #include <LibGC/Weak.h>
-#include <LibMediaCodecs/VideoFrame.h>
+#include <LibGfx/Size.h>
 #include <LibWeb/Forward.h>
 
 namespace MediaClient {
@@ -59,7 +59,6 @@ public:
     void remove_track(MediaStreamTrack&);
     bool has_tracks() const { return !m_tracks.is_empty(); }
 
-    void deliver(Media::VideoFrame, MonotonicTime captured_at);
     void end_tracks();
     void set_tracks_muted(bool);
     // End tracks for a lost source and notify their pages in a task.
@@ -78,16 +77,10 @@ protected:
 private:
     friend class VideoTrackEncoder;
     void ensure_remote_source(Subscription* joining = nullptr);
-    void send_latest_picture();
 
     Vector<GC::Weak<MediaStreamTrack>> m_tracks;
-    Optional<Media::VideoFrame> m_latest_frame;
     Vector<Subscription*> m_subscriptions;
     OwnPtr<MediaClient::RemoteLivePictureSource> m_remote_source;
-    MonotonicTime m_captured_at;
-    bool m_picture_in_flight { false };
-    bool m_has_unsent_picture { false };
-    bool m_reported_unlendable_picture { false };
     bool m_reported_connection_failure { false };
 };
 

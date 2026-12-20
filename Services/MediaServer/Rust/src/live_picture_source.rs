@@ -23,7 +23,6 @@ use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Copy)]
 pub(crate) enum PicturePacking {
-    Aligned,
     Adjacent,
     Bgra { pitch: usize },
 }
@@ -51,7 +50,6 @@ impl MappedPicture {
             return Err(Misbehavior("Live video picture without a buffer"));
         };
         let byte_count = match packing {
-            PicturePacking::Aligned => layout.total_byte_count,
             PicturePacking::Adjacent => [layout.y_size, layout.u_size, layout.v_size].into_iter().sum(),
             PicturePacking::Bgra { pitch } => {
                 if pitch < (metadata.size.width() as usize).saturating_mul(4) {
