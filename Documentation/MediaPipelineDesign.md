@@ -133,7 +133,7 @@ A `PlaybackManager` in `PlaybackMode::Live` plays media as it is captured, such 
 aim is to present what is happening now, a short fixed delay behind capture, rather than to present
 every piece of media that was captured.
 
-- Each source is a `LiveDemuxer`, which places media on the timeline by when it was captured. Audio
+- Each live track has a `LiveDemuxer`, which places media on the timeline by when it was captured. Audio
   and video from different sources line up with each other, and media that arrives too late for the
   current time is dropped.
 - The playback never waits for data. Its time follows the monotonic clock at a fixed rate, and
@@ -143,6 +143,18 @@ every piece of media that was captured.
 - Media that can't be decoded doesn't stop playback. The track goes on from its next keyframe.
 - Playback ends once every source has ended and their media has played out. Paused playback ends as soon as
   every source has ended, as resuming would go on from after all of their media.
+
+### Camera and Canvas Pictures
+
+The renderer lends each picture once to a `LivePictureSource` in the MediaServer. The source copies
+the planes into a pool slot before returning the buffer. A new subscriber gets the latest picture
+immediately. The source repeats that picture each second while idle, so playback can show a late
+last frame and a peer can tell the stream is still live.
+
+Each playback's `LiveDemuxer` passes the slot through the raw YUV decoder. A playback can hold up
+to sixteen pictures, including those already handed to the producer. Each encoder takes the latest
+picture when ready and skips any it missed. If the pool of 32 slots fills, two more slots serve
+only encoders so paused previews cannot stop a sender.
 
 ## Audio Pipeline
 

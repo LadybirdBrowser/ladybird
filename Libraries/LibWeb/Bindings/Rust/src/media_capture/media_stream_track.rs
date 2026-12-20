@@ -31,7 +31,6 @@ unsafe extern "C" {
     fn web_track_media_create() -> *mut c_void;
     fn web_track_media_set_track(media: *mut c_void, track: *mut c_void);
     fn web_track_media_set_silenced(media: *mut c_void, silenced: bool);
-    fn web_track_media_video_enabled_state_changed(media: *mut c_void);
     fn web_track_media_notify_video_sinks_of_output_change(media: *mut c_void);
     fn web_track_media_leave_source(media: *mut c_void);
     fn web_track_media_run_ended_callbacks(media: *mut c_void);
@@ -224,10 +223,6 @@ impl MediaStreamTrack {
         // NB: The source of a disabled track keeps running, so that enabling the track again is cheap.
         self.update_audio_silence_state();
         if self.kind == MediaStreamTrackKind::Video && was_enabled != value {
-            if self.is_live() {
-                // SAFETY: The media is live.
-                unsafe { web_track_media_video_enabled_state_changed(self.media.as_ptr()) };
-            }
             self.notify_video_sinks_of_output_change();
         }
         Ok(())

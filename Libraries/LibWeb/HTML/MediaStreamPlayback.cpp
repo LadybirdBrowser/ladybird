@@ -130,7 +130,8 @@ MediaStreamPlayback::~MediaStreamPlayback()
             subscription.audio_input->on_samples = nullptr;
         if (subscription.video_sink) {
             subscription.video_sink->on_frame = nullptr;
-            subscription.video_sink->on_picture = nullptr;
+            subscription.video_sink->picture_subscription.unsubscribe();
+            subscription.video_sink->picture_subscription.on_subscribe = nullptr;
             subscription.video_sink->on_output_change = nullptr;
         }
     }
@@ -291,11 +292,8 @@ void MediaStreamPlayback::subscribe(MediaCapture::MediaStreamTrack& track)
     sink->on_frame = [live_source](MediaCapture::EncodedVideoFrame const& frame) {
         live_source->push_video_frame(frame.codec_id, frame.is_key_frame, frame.captured_at, frame.data);
     };
-    sink->takes_picture = [](Media::VideoFrame const& picture) {
-        return MediaClient::RemoteLiveSource::takes_picture(picture);
-    };
-    sink->on_picture = [live_source](Media::VideoFrame const& picture, MonotonicTime captured_at, Function<void()> on_released) {
-        live_source->push_video_picture(picture, captured_at, move(on_released));
+    sink->picture_subscription.on_subscribe = [live_source](MediaClient::RemoteLivePictureSource const& source) {
+        live_source->play_picture_source(source);
     };
     // A disabled track is shown as black by its source in playback, from the frames that its track still gives.
     sink->on_output_change = [live_source, track = GC::Weak { track }] {
@@ -332,7 +330,8 @@ void MediaStreamPlayback::detach_sinks_from_track(Subscription& subscription)
         input->on_samples = nullptr;
     if (auto sink = move(subscription.video_sink)) {
         sink->on_frame = nullptr;
-        sink->on_picture = nullptr;
+        sink->picture_subscription.unsubscribe();
+        sink->picture_subscription.on_subscribe = nullptr;
         sink->on_output_change = nullptr;
         if (track)
             track->media().remove_video_sink(*sink);

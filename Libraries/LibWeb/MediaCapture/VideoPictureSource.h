@@ -29,15 +29,14 @@ namespace Web::MediaCapture {
 
 // Something that video comes from as pictures, like a camera or a canvas, and the tracks it is the source of. A track
 // and its clones share a source, which does its work for as long as any of them is live.
-// At most MAX_HELD_FRAME_COUNT frames are held across all tracks. These are the latest, one lent to the MediaServer
-// for encoding and one lent to sinks that take pictures. A producer lending frames from a pool needs that many,
-// plus those on their way and one to make.
+// The source holds its latest frame and one on its way to the MediaServer. A producer needs that many slots,
+// plus those on their way to the source and one to fill.
 // https://w3c.github.io/mediacapture-main/#track-source
 class VideoPictureSource
     : public RefCounted<VideoPictureSource>
     , public Weakable<VideoPictureSource> {
 public:
-    static constexpr size_t MAX_HELD_FRAME_COUNT = 3;
+    static constexpr size_t MAX_HELD_FRAME_COUNT = 2;
 
     class Subscription {
         AK_MAKE_NONCOPYABLE(Subscription);
@@ -72,12 +71,6 @@ public:
 
     Optional<Media::VideoFrame> const& latest_frame() const { return m_latest_frame; }
 
-    // The sinks that take pictures are lent the latest frame, and only while they hold no other.
-    bool may_lend_latest_frame() const { return m_lent_frame_count == 0 || m_latest_frame_is_lent; }
-    void did_lend_latest_frame();
-    // A sink let go of a frame it was lent. The sinks that want the latest are given it in a task.
-    void lent_frame_returned();
-
 protected:
     VideoPictureSource();
 
@@ -98,9 +91,6 @@ private:
     bool m_has_unsent_picture { false };
     bool m_reported_unlendable_picture { false };
     bool m_reported_connection_failure { false };
-    size_t m_lent_frame_count { 0 };
-    bool m_latest_frame_is_lent { false };
-    bool m_lending_is_scheduled { false };
 };
 
 }

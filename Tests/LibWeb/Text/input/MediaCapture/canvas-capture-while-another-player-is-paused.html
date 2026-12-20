@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script src="paused-preview.js"></script>
+<script>
+asyncTest(async done => {
+    try {
+        await checkPlaybackWithPausedPreview(async track => track);
+    } catch (error) {
+        println(`FAIL: ${error.message}`);
+    }
+    done();
+});
+</script>

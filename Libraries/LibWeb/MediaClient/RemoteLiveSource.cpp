@@ -5,7 +5,7 @@
  */
 
 #include <AK/WeakPtr.h>
-#include <LibWeb/MediaClient/HeldVideoPicture.h>
+#include <LibWeb/MediaClient/RemoteLivePictureSource.h>
 #include <LibWeb/MediaClient/RemoteLiveSource.h>
 #include <LibWeb/MediaClient/RemotePlaybackManager.h>
 
@@ -80,20 +80,9 @@ void RemoteLiveSource::push_video_frame(Media::CodecID codec_id, bool is_keyfram
     RustFFI::media_client_live_source_push_video_frame(m_source, to_underlying(codec_id), is_keyframe, captured_at.nanoseconds(), data);
 }
 
-bool RemoteLiveSource::takes_picture(Media::VideoFrame const& picture)
+void RemoteLiveSource::play_picture_source(RemoteLivePictureSource const& source)
 {
-    return HeldVideoPicture::can_lend(picture);
-}
-
-void RemoteLiveSource::push_video_picture(Media::VideoFrame const& picture, MonotonicTime captured_at, Function<void()> on_released)
-{
-    if (!takes_picture(picture)) {
-        on_released();
-        return;
-    }
-    auto* held = new HeldVideoPicture { picture, move(on_released) };
-    auto ffi_picture = held->to_ffi();
-    RustFFI::media_client_live_source_push_video_picture(m_source, captured_at.nanoseconds(), &ffi_picture, held, HeldVideoPicture::release);
+    RustFFI::media_client_live_source_play_picture_source(m_source, &source.rust_source());
 }
 
 void RemoteLiveSource::end()

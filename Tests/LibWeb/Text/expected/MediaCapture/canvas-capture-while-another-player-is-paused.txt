@@ -1,0 +1,2 @@
+the preview stayed paused: true
+the other video kept following the canvas

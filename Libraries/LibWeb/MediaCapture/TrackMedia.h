@@ -18,7 +18,6 @@
 #include <AK/RefPtr.h>
 #include <AK/Utf16String.h>
 #include <AK/Vector.h>
-#include <LibCore/Forward.h>
 #include <LibGC/Cell.h>
 #include <LibGC/Function.h>
 #include <LibGC/Ptr.h>
@@ -26,16 +25,11 @@
 #include <LibGfx/Size.h>
 #include <LibMediaCodecs/CodecID.h>
 #include <LibWeb/Forward.h>
+#include <LibWeb/MediaCapture/VideoPictureSource.h>
 
 namespace Audio {
 
 class RecordStream;
-
-}
-
-namespace Media {
-
-class VideoFrame;
 
 }
 
@@ -81,7 +75,6 @@ private:
 };
 
 class EncodedVideoSource;
-class VideoPictureSource;
 class VideoTrackEncoder;
 
 // One frame of a video track, as its source encoded it, or as the track encoded a picture its source gave.
@@ -96,13 +89,7 @@ struct EncodedVideoFrame {
 // from being decoded.
 struct VideoFrameSink final : public RefCounted<VideoFrameSink> {
     Function<void(EncodedVideoFrame const&)> on_frame;
-    // Set before the sink is added to a track, for a sink that takes the pictures of a source that gives pictures as
-    // they are, through on_picture. Says whether the sink takes this picture so. The sink takes any other picture
-    // encoded, as it takes the frames of a track that carries them as its source encoded them.
-    Function<bool(Media::VideoFrame const&)> takes_picture;
-    // Called with the latest picture. The sink keeps the frame until what reads its pixels has copied them, and then
-    // lets go of it and calls on_released. It is given no other picture until then.
-    Function<void(Media::VideoFrame const&, MonotonicTime captured_at, Function<void()> on_released)> on_picture;
+    VideoPictureSource::Subscription picture_subscription;
     // Set while the frames since the last key frame have not all been delivered.
     bool needs_key_frame { true };
     // The codec the sink takes frames in, from a track that encodes for its sinks; any, if there is none. Set before
@@ -111,10 +98,6 @@ struct VideoFrameSink final : public RefCounted<VideoFrameSink> {
     // Called when the track's output is enabled or disabled, or it is muted, unmuted or ended, and while the track is
     // disabled, when the size of its source's pictures changes.
     Function<void()> on_output_change;
-
-    // Kept by the track for a sink that takes pictures.
-    bool wants_picture { false };
-    bool holds_picture { false };
 };
 
 // Carries the media of a track from its source to its sinks. The track owns it.
@@ -158,23 +141,16 @@ public:
     void deliver_video_frame(EncodedVideoFrame const&);
     // Asks the source for a key frame, for a sink that can't decode what it is given without one.
     void request_video_key_frame();
-    void video_enabled_state_changed();
     void notify_video_sinks_of_output_change();
     // Makes the track one of a source that gives frames already encoded, which the track passes on to its sinks.
     void set_encoded_video_source(NonnullRefPtr<EncodedVideoSource>);
 
-    // Makes the track one of a source that gives pictures, which the track gives as they are to the sinks that take
-    // them so, and encodes for the others.
     void set_video_picture_source(NonnullRefPtr<VideoPictureSource>);
     VideoPictureSource* video_picture_source() const { return m_video_picture_source.ptr(); }
     // The source has permanently stopped giving pictures.
     // https://w3c.github.io/mediacapture-main/#track-ended
     void video_source_ended();
-    void source_delivered_video_picture(MonotonicTime captured_at, bool size_changed);
-    // Gives the source's latest picture to each sink that takes it as it is, wants one and holds none, as far as the
-    // source lends it. A picture is stamped with when it was captured only as the source gives it. One that a sink
-    // gets later, or again, is stamped with now.
-    void give_latest_video_picture_to_sinks(Optional<MonotonicTime> captured_at = {});
+    void source_delivered_video_picture(bool size_changed);
 
     // Lets go of the source, for a track that ends or is destroyed.
     void leave_source();
@@ -190,13 +166,9 @@ private:
     void stop_audio_capture();
     void audio_source_ended();
 
-    // Whether the sink is given the source's latest picture as it is. If not, the track encodes for the sink.
-    bool lends_pictures_to(VideoFrameSink const&) const;
     bool encodes_for(VideoFrameSink const&, Media::CodecID) const;
-    void want_latest_video_picture_in_sinks();
     void ensure_video_encoders();
     void deliver_encoded_video_picture(EncodedVideoFrame const&);
-    void start_video_refresh();
     // Each sink takes frames from a key frame on. Returns whether a sink is waiting for one.
     bool give_video_frame_to_sinks(EncodedVideoFrame const&, bool is_rendering, Optional<Media::CodecID> codec_of_sinks);
     void stop_unwanted_video_encoders();
@@ -214,12 +186,8 @@ private:
 
     Vector<NonnullRefPtr<VideoFrameSink>> m_video_sinks;
 
-    // Keeps its latest picture, so that a sink that needs a key frame gets one when the source has nothing new.
     RefPtr<VideoPictureSource> m_video_picture_source;
     RefPtr<EncodedVideoSource> m_encoded_video_source;
-    // When the source last gave a picture, or the track last repeated one.
-    MonotonicTime m_last_video_picture_time { MonotonicTime::now() };
-    RefPtr<Core::Timer> m_video_refresh_timer;
     // One for each codec that the track's sinks take its pictures in.
     HashMap<Media::CodecID, NonnullRefPtr<VideoTrackEncoder>> m_video_encoders;
 

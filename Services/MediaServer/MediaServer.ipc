@@ -47,9 +47,8 @@ endpoint MediaServer
     // Media plays at a fixed delay after it was captured. Audio's capture time is that of its first frame.
     add_to_live_audio_source(u64 session_id, u64 source_id, MonotonicTime captured_at, ByteBuffer interleaved_samples) =|
     add_to_live_video_source(u64 session_id, u64 source_id, Media::CodecID codec_id, bool is_keyframe, MonotonicTime captured_at, ByteBuffer data) =|
-    // A picture as it is, which plays as raw video. The server copies the planes out of the buffer, answers with
-    // live_video_picture_taken, and does not read the buffer after that.
-    add_picture_to_live_video_source(u64 session_id, u64 source_id, u64 picture_id, MonotonicTime captured_at, Media::VideoFrameMetadata metadata, Core::AnonymousBuffer pixels) =|
+    // Play raw video from the latest picture on.
+    play_live_picture_source(u64 session_id, u64 source_id, u64 picture_source_id) =|
     // The source's track plays out what it has been given, and then has reached its end.
     end_live_source(u64 session_id, u64 source_id) =|
     // A disabled video source shows black instead of what it is given.

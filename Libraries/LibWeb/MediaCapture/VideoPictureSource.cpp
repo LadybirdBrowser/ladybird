@@ -5,7 +5,6 @@
  */
 
 #include <AK/Debug.h>
-#include <LibCore/EventLoop.h>
 #include <LibGC/WeakInlines.h>
 #include <LibWeb/MediaCapture/MediaStreamTrack.h>
 #include <LibWeb/MediaCapture/VideoPictureSource.h>
@@ -103,7 +102,6 @@ void VideoPictureSource::remove_track(MediaStreamTrack& track)
     m_tracks.remove_all_matching([&](auto const& existing) { return !existing || existing.ptr().ptr() == &track; });
     if (had_tracks && m_tracks.is_empty()) {
         m_latest_frame = {};
-        m_latest_frame_is_lent = false;
         did_lose_last_track();
     }
 }
@@ -118,44 +116,17 @@ void VideoPictureSource::deliver(Media::VideoFrame frame, MonotonicTime captured
     m_captured_at = captured_at;
     m_has_unsent_picture = !m_subscriptions.is_empty();
     ensure_remote_source();
-    m_latest_frame_is_lent = false;
     // A track may stop, and so leave, while it is given the frame.
     for (auto const& track : tracks) {
         if (track)
-            track->media().source_delivered_video_picture(captured_at, size_changed);
+            track->media().source_delivered_video_picture(size_changed);
     }
-}
-
-void VideoPictureSource::did_lend_latest_frame()
-{
-    VERIFY(may_lend_latest_frame());
-    ++m_lent_frame_count;
-    m_latest_frame_is_lent = true;
-}
-
-void VideoPictureSource::lent_frame_returned()
-{
-    VERIFY(m_lent_frame_count > 0);
-    --m_lent_frame_count;
-    // NB: A sink can let go of a frame while it is given one.
-    if (m_lending_is_scheduled)
-        return;
-    m_lending_is_scheduled = true;
-    Core::deferred_invoke([self = NonnullRefPtr { *this }] {
-        self->m_lending_is_scheduled = false;
-        auto tracks = self->m_tracks;
-        for (auto const& track : tracks) {
-            if (track)
-                track->media().give_latest_video_picture_to_sinks();
-        }
-    });
 }
 
 void VideoPictureSource::end_tracks_for_lost_source()
 {
     // NB: The tracks leave the source as they end, which can be in a task. The frames go before that.
     m_latest_frame = {};
-    m_latest_frame_is_lent = false;
     auto tracks = m_tracks;
     for (auto const& track : tracks) {
         if (track)
@@ -175,7 +146,6 @@ void VideoPictureSource::set_tracks_muted(bool muted)
 void VideoPictureSource::end_tracks()
 {
     m_latest_frame = {};
-    m_latest_frame_is_lent = false;
     auto tracks = move(m_tracks);
     for (auto const& track : tracks) {
         if (track)
