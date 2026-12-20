@@ -258,7 +258,12 @@ void OpenGLContext::free_color_buffer([[maybe_unused]] ColorBuffer& color_buffer
 static EGLConfig get_egl_config(EGLDisplay display)
 {
     EGLint const config_attribs[] = {
+#    ifdef USE_VULKAN_DMABUF_IMAGES
+        // GBM can expose only window configs. We bind no EGL surface and import the drawing buffer as an EGLImage.
+        EGL_SURFACE_TYPE, EGL_DONT_CARE,
+#    else
         EGL_SURFACE_TYPE, EGL_PBUFFER_BIT,
+#    endif
         EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
         EGL_RED_SIZE, 8,
         EGL_GREEN_SIZE, 8,
