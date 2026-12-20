@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use crate::ready_outputs::ReadyOutputs;
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
 use libmedia_rust::video_decoder::{DecodeCompletedCallback, DecodeCompletion};
 use std::collections::VecDeque;
@@ -22,9 +23,8 @@ struct Entry<Pending> {
 struct State<Pending, Completed> {
     in_progress: VecDeque<Entry<Pending>>,
     entry_is_completing: bool,
-    completed: VecDeque<Completed>,
+    completed: ReadyOutputs<Completed>,
     failure: Option<DecoderError>,
-    completed_end_of_stream: bool,
     caller_is_waiting: bool,
     should_stop: bool,
     generation: u64,
@@ -64,9 +64,8 @@ impl<Pending: Send + 'static, Completed: Send + 'static> DecodeCompletionQueue<P
                 mutex: Mutex::new(State {
                     in_progress: VecDeque::new(),
                     entry_is_completing: false,
-                    completed: VecDeque::new(),
+                    completed: ReadyOutputs::new(),
                     failure: None,
-                    completed_end_of_stream: false,
                     caller_is_waiting: false,
                     should_stop: false,
                     generation: 0,
@@ -149,7 +148,7 @@ impl<Pending: Send + 'static, Completed: Send + 'static> DecodeCompletionQueue<P
             if let Some(failure) = state.failure.take() {
                 return Err(failure);
             }
-            if state.completed_end_of_stream {
+            if state.completed.reached_end_of_stream() {
                 return Err(DecoderError::with_description(
                     DecoderErrorCategory::EndOfStream,
                     "The decoder has been drained",
@@ -170,7 +169,7 @@ impl<Pending: Send + 'static, Completed: Send + 'static> DecodeCompletionQueue<P
     // Puts back a completed decode that could not be handed out yet, to be taken first next time.
     pub fn return_to_front(&self, completed: Completed) {
         let mut state = self.shared.mutex.lock().unwrap();
-        state.completed.push_front(completed);
+        state.completed.return_to_front(completed);
     }
 
     // Only the first failure is kept, since it is the one that says whether another decoder can take the stream over.
@@ -196,7 +195,6 @@ impl<Pending: Send + 'static, Completed: Send + 'static> DecodeCompletionQueue<P
             }
             discarded_completed = std::mem::take(&mut state.completed);
             state.failure = None;
-            state.completed_end_of_stream = false;
         }
         drop(discarded_completed);
         discarded
@@ -244,7 +242,7 @@ impl<Pending, Completed> Shared<Pending, Completed> {
             let mut completion = DecodeCompletion::ProducedNothing;
             if entry.generation == state.generation {
                 match completed {
-                    None => state.completed_end_of_stream = true,
+                    None => state.completed.mark_end_of_stream(),
                     Some(Err(error)) => {
                         if state.failure.is_none() {
                             state.failure = Some(error);
@@ -253,7 +251,7 @@ impl<Pending, Completed> Shared<Pending, Completed> {
                     Some(Ok(completed)) => {
                         // Decodes after a failure would go out before it, skipping the failed one.
                         if state.failure.is_none() {
-                            state.completed.push_back(completed);
+                            state.completed.push(completed);
                         } else {
                             completed_after_failure = Some(completed);
                         }

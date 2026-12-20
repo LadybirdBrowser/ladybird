@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use crate::ready_outputs::ReadyOutputs;
 use crate::video_bitstream_analysis::VideoBitstreamAnalysis;
 use crate::video_surface_budget::{VideoSurfaceBudget, VideoSurfaceContents};
 use crate::video_toolbox::frameworks::*;
@@ -35,7 +36,7 @@ use libmedia_rust::video_frame::VideoFrame;
 use libmedia_rust::video_surface::{
     IOSurfaceHandle, VideoSurface, video_surface_pixel_format, video_surface_pixel_formats_holding,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, OnceLock};
@@ -945,10 +946,11 @@ struct InFlightFrame {
 }
 
 struct OutputState {
-    reached_end_of_stream: bool,
     caller_is_waiting_for_output: bool,
     decode_completed_callback: Option<Arc<DecodeCompletedCallback>>,
-    outputs: Vec<DecodedOutput>,
+    // In presentation order, until no frame decoded later can precede them.
+    frames_held_for_reordering: VecDeque<DecodedOutput>,
+    ready_outputs: ReadyOutputs<DecodedOutput>,
     in_flight_frames: Vec<InFlightFrame>,
 
     // What the last frame to declare an alpha type declared, among those that have come out or been retired.
@@ -1016,15 +1018,39 @@ unsafe extern "C" fn decompression_output_callback(
     });
 }
 
-fn retire_frames_without_pictures_while_locked(state: &mut OutputState) {
-    while !state.outputs.is_empty()
-        && state.outputs[0].surface.is_none()
-        && may_pull_frame_from_reorder_queue_while_locked(state)
-    {
-        if let Some(declared_alpha_type) = state.outputs.remove(0).declared_alpha_type {
-            state.alpha_type_in_output_order = Some(declared_alpha_type);
-        }
+fn pop_ready_output_while_locked(state: &mut OutputState) -> DecodedOutput {
+    let output = state.ready_outputs.pop_front().unwrap();
+    if let Some(declared_alpha_type) = output.declared_alpha_type {
+        state.alpha_type_in_output_order = Some(declared_alpha_type);
     }
+    output
+}
+
+fn retire_frames_without_pictures_while_locked(state: &mut OutputState) {
+    while state
+        .ready_outputs
+        .front()
+        .is_some_and(|output| output.surface.is_none())
+    {
+        pop_ready_output_while_locked(state);
+    }
+}
+
+fn release_frames_beyond_reorder_window_while_locked(state: &mut OutputState) {
+    let mut frames_that_may_still_be_preceded = state.reorder_frame_count;
+    if state.ready_outputs.reached_end_of_stream() {
+        frames_that_may_still_be_preceded = 0;
+    }
+    while state.frames_held_for_reordering.len() > usize::from(frames_that_may_still_be_preceded) {
+        let frame = state.frames_held_for_reordering.pop_front().unwrap();
+        state.ready_outputs.push(frame);
+    }
+    retire_frames_without_pictures_while_locked(state);
+}
+
+fn set_reorder_frame_count_while_locked(state: &mut OutputState, reorder_frame_count: u8) {
+    state.reorder_frame_count = reorder_frame_count;
+    release_frames_beyond_reorder_window_while_locked(state);
 }
 
 // The image buffer must be null or live.
@@ -1111,12 +1137,13 @@ fn note_decode_failure_while_locked(state: &mut OutputState, status: OSStatus) {
 }
 
 fn insert_output_in_presentation_order_while_locked(state: &mut OutputState, output: DecodedOutput) {
-    let mut insertion_index = state.outputs.len();
-    while insertion_index > 0 && state.outputs[insertion_index.wrapping_sub(1)].timestamp > output.timestamp {
+    let held_frames = &mut state.frames_held_for_reordering;
+    let mut insertion_index = held_frames.len();
+    while insertion_index > 0 && held_frames[insertion_index.wrapping_sub(1)].timestamp > output.timestamp {
         insertion_index = insertion_index.wrapping_sub(1);
     }
-    state.outputs.insert(insertion_index, output);
-    retire_frames_without_pictures_while_locked(state);
+    held_frames.insert(insertion_index, output);
+    release_frames_beyond_reorder_window_while_locked(state);
 }
 
 // The image buffer must be live.
@@ -1177,12 +1204,20 @@ unsafe fn enqueue_decoded_output_while_locked(
     insert_output_in_presentation_order_while_locked(state, output);
 }
 
-fn may_pull_frame_from_reorder_queue_while_locked(state: &OutputState) -> bool {
-    let mut frames_that_may_still_be_preceded = state.reorder_frame_count;
-    if state.reached_end_of_stream {
-        frames_that_may_still_be_preceded = 0;
+// Nothing decoded later can precede the covering frame.
+fn ready_index_of_frame_covering_while_locked(state: &mut OutputState, target: Duration) -> Option<usize> {
+    let covers_target = |output: &DecodedOutput| {
+        output.surface.is_some() && output.timestamp <= target && target < output.timestamp + output.duration
+    };
+    if let Some(index) = state.ready_outputs.iter().position(covers_target) {
+        return Some(index);
     }
-    state.outputs.len() > usize::from(frames_that_may_still_be_preceded)
+    let held_index = state.frames_held_for_reordering.iter().position(covers_target)?;
+    for _ in 0..=held_index {
+        let frame = state.frames_held_for_reordering.pop_front().unwrap();
+        state.ready_outputs.push(frame);
+    }
+    Some(state.ready_outputs.len().wrapping_sub(1))
 }
 
 // Building a session to answer this costs enough that the answer is worth keeping.
@@ -1244,10 +1279,10 @@ impl VideoToolboxVideoDecoder {
             discarding_open_gop_leading_pictures: false,
             shared: Arc::new(SharedState {
                 output_mutex: Mutex::new(OutputState {
-                    reached_end_of_stream: false,
                     caller_is_waiting_for_output: false,
                     decode_completed_callback: None,
-                    outputs: Vec::new(),
+                    frames_held_for_reordering: VecDeque::new(),
+                    ready_outputs: ReadyOutputs::new(),
                     in_flight_frames: Vec::new(),
                     alpha_type_in_output_order: None,
                     reorder_frame_count: 0,
@@ -1281,8 +1316,7 @@ impl VideoToolboxVideoDecoder {
             } != 0
         {
             self.format_state.dirty = false;
-            let mut state = self.lock_outputs();
-            state.reorder_frame_count = format.reorder_frame_count;
+            set_reorder_frame_count_while_locked(&mut self.lock_outputs(), format.reorder_frame_count);
             return Ok(());
         }
 
@@ -1312,25 +1346,22 @@ impl VideoToolboxVideoDecoder {
         };
         self.name = format!("{kind} (VideoToolbox {})", self.codec_id);
 
-        {
-            let mut state = self.lock_outputs();
-            state.reorder_frame_count = format.reorder_frame_count;
-        }
         self.format_state.dirty = false;
         self.session = Some(session);
         drop(old_session);
+        set_reorder_frame_count_while_locked(&mut self.lock_outputs(), format.reorder_frame_count);
         self.awaiting_first_submitted_frame = true;
         Ok(())
     }
 
-    fn adopt_output_while_locked(
+    // Hands out the ready output at the index, dropping every output queued ahead of it.
+    fn take_output_while_locked(
         &self,
         state: &mut OutputState,
         container_color_metadata: &ColorMetadata,
-        index: usize,
+        ready_index: usize,
     ) -> DecoderErrorOr<Arc<VideoFrame>> {
-        let output = &state.outputs[index];
-
+        let output = state.ready_outputs.get(ready_index).unwrap();
         let Some(storage) = self
             .surface_budget
             .try_hold(output.surface.clone().unwrap(), output.contents.clone().unwrap())
@@ -1341,16 +1372,14 @@ impl VideoToolboxVideoDecoder {
             ));
         };
 
+        // Every output queued ahead of this one precedes it, whether or not it is handed out.
+        let mut output = pop_ready_output_while_locked(state);
+        for _ in 0..ready_index {
+            output = pop_ready_output_while_locked(state);
+        }
+
         let mut color_metadata = *container_color_metadata;
         color_metadata.adopt_specified_values(&output.color_metadata);
-
-        // Every output queued ahead of this one precedes it, whether or not it is handed out.
-        for preceding_index in 0..=index {
-            if let Some(declared_alpha_type) = state.outputs[preceding_index].declared_alpha_type {
-                state.alpha_type_in_output_order = Some(declared_alpha_type);
-            }
-        }
-        let output = &state.outputs[index];
         let mut alpha_type = None;
         if output.has_alpha {
             alpha_type = Some(
@@ -1359,6 +1388,7 @@ impl VideoToolboxVideoDecoder {
                     .unwrap_or(output.alpha_type_of_configuration),
             );
         }
+        retire_frames_without_pictures_while_locked(state);
 
         Ok(Arc::new(VideoFrame::new(
             output.timestamp,
@@ -1396,7 +1426,7 @@ impl VideoDecoder for VideoToolboxVideoDecoder {
             return true;
         }
         // Output held back for reordering waits for more coded data, so only output that can be taken now counts.
-        may_pull_frame_from_reorder_queue_while_locked(&state) || state.decode_failure.is_some()
+        !state.ready_outputs.is_empty() || state.decode_failure.is_some()
     }
 
     fn receive_coded_data(&mut self, coded_frame: &CodedFrame, intent: DecodeIntent) -> DecoderErrorOr<()> {
@@ -1410,7 +1440,7 @@ impl VideoDecoder for VideoToolboxVideoDecoder {
         bitstream_metadata: &VideoBitstreamMetadata,
         intent: DecodeIntent,
     ) -> DecoderErrorOr<()> {
-        if self.lock_outputs().reached_end_of_stream {
+        if self.lock_outputs().ready_outputs.reached_end_of_stream() {
             return Err(DecoderError::with_description(
                 DecoderErrorCategory::EndOfStream,
                 "VideoToolbox has been drained",
@@ -1565,8 +1595,8 @@ impl VideoDecoder for VideoToolboxVideoDecoder {
         }
 
         let mut state = self.lock_outputs();
-        state.reached_end_of_stream = true;
-        retire_frames_without_pictures_while_locked(&mut state);
+        state.ready_outputs.mark_end_of_stream();
+        release_frames_beyond_reorder_window_while_locked(&mut state);
     }
 
     fn take_next_output(
@@ -1576,36 +1606,20 @@ impl VideoDecoder for VideoToolboxVideoDecoder {
     ) -> DecoderErrorOr<Arc<VideoFrame>> {
         let mut state = self.lock_outputs();
         loop {
-            // The end of the stream lets every frame be pulled, those without pictures included.
-            retire_frames_without_pictures_while_locked(&mut state);
-
-            // The frame covering a target is the one the caller is after, and nothing decoded later can precede it, so
-            // it need not wait behind the reorder window.
-            if let Some(target) = target {
-                for index in 0..state.outputs.len() {
-                    let output = &state.outputs[index];
-                    if output.surface.is_none()
-                        || target < output.timestamp
-                        || target >= output.timestamp + output.duration
-                    {
-                        continue;
-                    }
-                    let frame = self.adopt_output_while_locked(&mut state, container_color_metadata, index)?;
-                    // Everything the covering frame was queued behind precedes the target.
-                    state.outputs.drain(..=index);
-                    retire_frames_without_pictures_while_locked(&mut state);
-                    return Ok(frame);
-                }
+            if let Some(target) = target
+                && let Some(ready_index) = ready_index_of_frame_covering_while_locked(&mut state, target)
+            {
+                return self.take_output_while_locked(&mut state, container_color_metadata, ready_index);
             }
 
-            if may_pull_frame_from_reorder_queue_while_locked(&state) {
-                break;
+            if !state.ready_outputs.is_empty() {
+                return self.take_output_while_locked(&mut state, container_color_metadata, 0);
             }
 
             if let Some(decode_failure) = state.decode_failure.take() {
                 return Err(decode_failure);
             }
-            if state.reached_end_of_stream {
+            if state.ready_outputs.reached_end_of_stream() {
                 return Err(DecoderError::with_description(
                     DecoderErrorCategory::EndOfStream,
                     "VideoToolbox has been drained",
@@ -1622,11 +1636,6 @@ impl VideoDecoder for VideoToolboxVideoDecoder {
             state = self.shared.output_arrived.wait(state).unwrap();
             state.caller_is_waiting_for_output = false;
         }
-
-        let frame = self.adopt_output_while_locked(&mut state, container_color_metadata, 0)?;
-        state.outputs.remove(0);
-        retire_frames_without_pictures_while_locked(&mut state);
-        Ok(frame)
     }
 
     fn flush(&mut self) {
@@ -1634,10 +1643,10 @@ impl VideoDecoder for VideoToolboxVideoDecoder {
         self.awaiting_first_submitted_frame = true;
 
         let mut state = self.lock_outputs();
-        state.reached_end_of_stream = false;
         // The media engine still hands back the frames it was decoding, which are discarded once nothing awaits them.
         state.in_flight_frames.clear();
-        state.outputs.clear();
+        state.frames_held_for_reordering.clear();
+        state.ready_outputs = ReadyOutputs::new();
         state.decode_failure = None;
         state.alpha_type_in_output_order = None;
     }
