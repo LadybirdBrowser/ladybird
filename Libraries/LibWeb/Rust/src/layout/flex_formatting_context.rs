@@ -3426,8 +3426,7 @@ impl<'pass> FlexFormattingContext<'pass> {
     //          bottom and its last-baseline items at the top, as in other engines.
     fn item_baseline_group_aligns_at_end(&self, index: usize) -> bool {
         let wrap_reverse = self.used_flex_wrap() == flex_wrap::WRAP_REVERSE
-            && !self.cross_axis_is_horizontal()
-            && !self.run.pass.frame.is_transposed();
+            && (!self.cross_axis_is_horizontal() || self.run.pass.frame.is_transposed());
         self.item_aligns_by_last_baseline(index) != wrap_reverse
     }
 
