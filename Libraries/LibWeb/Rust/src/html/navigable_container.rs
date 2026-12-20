@@ -10,7 +10,7 @@
 //! The state that the embed, frame, iframe and object elements share as navigable containers,
 //! https://html.spec.whatwg.org/multipage/document-sequences.html#navigable-container
 //!
-//! C++ keeps the navigables, and swaps and destroys the content navigable of a container.
+//! C++ keeps the navigables, swaps the content navigable of a container, and unloads the documents of a destroyed one.
 
 use crate::dom::entry_node::EntryNode;
 use core::cell::{Cell, OnceCell, RefCell};
@@ -26,7 +26,7 @@ use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 use super::event_loop::task::{TaskSource, queue_an_element_task};
 use super::navigable::{
     LocalNavigableRef, NavigableMember, NavigableRef, NavigateParams, NavigationHistoryBehavior, RawLocalNavigableRef,
-    RawNullableNavigableRef, inclusive_ancestor_navigables_with_url, navigate,
+    RawNavigableRef, RawNullableNavigableRef, inclusive_ancestor_navigables_with_url, navigate,
 };
 use super::presentational_hints::{attribute, attribute_in_no_namespace};
 use super::script::web_dom_document_schedule_html_parser_end_check;
@@ -73,7 +73,12 @@ unsafe extern "C" {
     /// Has the UI process append the session history traversal steps for the creation of `navigable`, the content
     /// navigable of `container`.
     fn web_html_append_the_steps_for_creating_a_child_navigable(container: RawNodeRef, navigable: RawLocalNavigableRef);
-    fn web_html_navigable_container_destroy_the_child_navigable(container: RawNodeRef);
+    /// Has the Hub process unload the documents of `navigable` and its descendants, after which C++ runs steps 6 to 9
+    /// of destroy a child navigable.
+    fn web_html_unload_the_child_navigable(navigable: RawNavigableRef);
+    /// Runs steps 6 to 9 of destroy a child navigable.
+    fn web_html_finish_destroying_the_child_navigable(navigable: RawNavigableRef);
+    fn web_html_invoke_webdriver_bidi_navigable_destroyed(container: RawNodeRef, navigable: RawNavigableRef);
     /// Returns a new DOM::DocumentObserver that calls rust_html_embed_or_object_document_activity_changed().
     fn web_html_embed_or_object_observe_document_activity(element: RawNodeRef) -> NonNull<c_void>;
     /// Has `observer`, a DOM::DocumentObserver, follow the node document of `element`.
@@ -248,7 +253,7 @@ pub(super) fn create_new_child_navigable(main_thread: &mut MainThread<'_>, eleme
     let state = ensure_state(main_thread, element);
     state.content_navigable.set(Some(*navigable));
     forget_reports(element);
-    navigable.set_container(element);
+    navigable.set_container(Some(element));
     // SAFETY: The element is live.
     unsafe { web_html_navigable_container_content_navigable_changed(element) };
 
@@ -269,9 +274,78 @@ pub(super) fn create_new_child_navigable(main_thread: &mut MainThread<'_>, eleme
 
 /// Can run script.
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#destroy-a-child-navigable
-pub(super) fn destroy_the_child_navigable(_: &mut MainThread<'_>, container: NodeRef) {
-    // SAFETY: The container is live.
-    unsafe { web_html_navigable_container_destroy_the_child_navigable(container) };
+pub(super) fn destroy_the_child_navigable(main_thread: &mut MainThread<'_>, container: NodeRef) {
+    // 1. Let navigable be container's content navigable.
+    let navigable = content_navigable(container);
+
+    // 2. If navigable is null, then return.
+    let Some(navigable) = navigable else {
+        return;
+    };
+
+    if navigable.has_been_destroyed() {
+        return;
+    }
+
+    // 3. Set container's content navigable to null.
+    if let Some(state) = state(container) {
+        state.content_navigable.set(None);
+    }
+    forget_reports(container);
+    navigable.set_container(None);
+    // SAFETY: The document and the container are live.
+    unsafe {
+        web_dom_document_schedule_html_parser_end_check(container.document().cell().into());
+        web_html_navigable_container_content_navigable_changed(container);
+    }
+
+    let local_navigable = navigable.as_local();
+    if let Some(local_navigable) = local_navigable {
+        // AD-HOC: Otherwise, the navigable's "is delaying load events" flag could delay the load event of container's
+        //         node document until the navigable is collected.
+        local_navigable.stop_delaying_load_events();
+
+        // 4. Inform the navigation API about child navigable destruction given navigable.
+        // INTEROP: Step 3 leaves navigable without a container, so its document is no longer fully active and the
+        //          listeners of the navigate event's abort signal, and of navigateerror, are skipped. Other engines run
+        //          them, so navigable is only marked destroyed, which is what makes its document not fully active
+        //          here, after this.
+        // NB: A navigable hosted by another process informs its navigation API there, when the Hub process's walk
+        //     reaches its document.
+        local_navigable.inform_the_navigation_api_about_child_navigable_destruction(main_thread);
+
+        // NB: The abort ran script, which may have destroyed the navigable already.
+        if navigable.has_been_destroyed() {
+            return;
+        }
+    }
+    navigable.set_has_been_destroyed();
+
+    // AD-HOC: The spec assumes the active document is non-null in step 5, but unloading an ancestor unloads the child
+    //         documents before it fires pagehide at the ancestor, whose handler can then remove this container.
+    if local_navigable.is_some_and(|local_navigable| local_navigable.active_document().is_none()) {
+        // SAFETY: The navigable is live.
+        unsafe { web_html_finish_destroying_the_child_navigable(navigable) };
+        return;
+    }
+
+    // 5. Destroy a document and its descendants given navigable's active document.
+    // AD-HOC: We unload the document and its descendants instead, which fires pagehide, visibilitychange and unload
+    //         before it destroys them. Other engines fire those events too.
+    //         See https://github.com/whatwg/html/issues/12288
+    // 6. Let parentDocState be container's node navigable's active session history entry's document state.
+    // 7. Remove the nested history from parentDocState's nested histories whose id equals navigable's id.
+    // 8. Let traversable be container's node navigable's traversable navigable.
+    // 9. Append the following session history traversal steps to traversable:
+    // NB: Steps 6 to 9 run once the documents are unloaded.
+    // SAFETY: The navigable is live.
+    unsafe { web_html_unload_the_child_navigable(navigable) };
+
+    // 10. Invoke WebDriver BiDi navigable destroyed with navigable.
+    // NB: The Hub process holds the navigable tree, whose navigables are removed once their documents are
+    //     destroyed. It reports navigable's destruction as the tree is now.
+    // SAFETY: The container and the navigable are live.
+    unsafe { web_html_invoke_webdriver_bidi_navigable_destroyed(container, navigable) };
 }
 
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#shared-attribute-processing-steps-for-iframe-and-frame-elements
@@ -650,12 +724,6 @@ fn forget_reports(container: NodeRef) {
         state.reported_viewport.set(None);
         state.reported_stats_displayed.set(None);
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_navigable_container_forget_reports(container: EntryNode<'_>) {
-    let (_, container) = container.enter();
-    forget_reports(container);
 }
 
 /// Whether the content navigable of `container` could still be restored until this call.

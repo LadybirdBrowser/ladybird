@@ -30,8 +30,9 @@ public:
 
     DOM::Document const* content_document_without_origin_check() const;
 
-    void destroy_the_child_navigable();
+    static void unload_the_child_navigable(Navigable&);
     static void continue_destroying_the_child_navigable(Navigable&);
+    static void finish_destroying_the_child_navigable(Navigable&);
 
     void swap_content_navigable_to_remote(Badge<Page>, ReplicatedNavigableState);
     void swap_content_navigable_to_local(Badge<Page>, LocalNavigable&);
@@ -69,8 +70,6 @@ protected:
     virtual ~NavigableContainer() override;
 
 private:
-    static void finish_destroying_the_child_navigable(Navigable&);
-
     void set_content_navigable(GC::Ptr<Navigable>);
 
     void report_stats_displayed(bool);
