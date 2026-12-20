@@ -1,0 +1,11 @@
+Ladybird sends content-script logs and exceptions to the host tab.
+The source URL identifies the extension. Object arguments get class
+names until the console can keep objects apart by world.
+
+Firefox’s ConsoleAPIListener checks innerID for a window and addonId
+for an extension target. Its console-messages resource includes the
+file, line and column. Chromium’s IsolatedWorldManager sets the world
+name, and V8ConsoleMessage reports the context and call stack. WebKit
+passes frame messages to the inspector in FrameConsoleClient.
+
+The comparisons come from reading source only.
