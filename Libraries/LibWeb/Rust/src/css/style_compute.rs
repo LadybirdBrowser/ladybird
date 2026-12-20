@@ -4672,6 +4672,7 @@ pub(crate) fn computes_directly(property_id: u16) -> bool {
 
 fn longhand_computes_directly(property_id: u16) -> bool {
     use crate::css::property_metadata::property_id as prop;
+    let property_id = map_logical_alias_to_physical(property_id, 0, 0);
     // The background layer longhands coordinate with the number of background-image layers, which
     // the direct computation checks for itself.
     if property_id == prop::BACKGROUND_IMAGE || BACKGROUND_LAYER_LONGHANDS.contains(&property_id) {
