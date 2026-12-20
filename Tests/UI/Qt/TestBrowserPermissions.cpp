@@ -74,7 +74,15 @@ TEST_CASE(late_permission_answer_after_same_origin_navigation)
     auto& window = Application::the().new_window({ URL::about_blank() });
     HubConnection::the().async_ui_did_start();
     auto& view = window.view();
-    auto current_prompt = [] { return as_if<PermissionPromptPopover>(QApplication::activePopupWidget()); };
+    // NB: Offscreen Qt on macOS does not register prompts as the active popup.
+    auto current_prompt = [&] {
+        PermissionPromptPopover* prompt = nullptr;
+        for (auto* widget : window.findChildren<QWidget*>()) {
+            if (auto* candidate = as_if<PermissionPromptPopover>(widget))
+                prompt = candidate;
+        }
+        return prompt;
+    };
 
     // Keep the first answer as if it were already on its way to the Hub when the page navigated.
     WebView::PermissionPromptCallback answer_first_prompt;
