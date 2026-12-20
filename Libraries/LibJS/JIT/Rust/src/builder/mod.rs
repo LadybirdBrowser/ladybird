@@ -1833,6 +1833,9 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 if let Some(flow) = self.try_build_array_pop(instruction)? {
                     return Ok(Some(flow));
                 }
+                if let Some(flow) = self.try_build_is_prototype_of(instruction)? {
+                    return Ok(Some(flow));
+                }
                 if let Some(flow) = self.try_build_array_splice(instruction)? {
                     return Ok(Some(flow));
                 }

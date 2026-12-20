@@ -964,6 +964,8 @@ pub enum Intrinsic {
     GetPrototypeOf,
     /// `Object.prototype.hasOwnProperty`.
     ObjectPrototypeHasOwnProperty,
+    /// `Object.prototype.isPrototypeOf`.
+    ObjectPrototypeIsPrototypeOf,
     /// `String.fromCharCode`.
     StringFromCharCode,
     /// `String`, the constructor, called as a function.

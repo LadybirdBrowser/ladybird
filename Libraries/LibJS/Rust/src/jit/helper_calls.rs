@@ -87,6 +87,7 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         | Intrinsic::ArrayPrototypeSlice
         | Intrinsic::ArrayPrototypeSplice
         | Intrinsic::ObjectPrototypeHasOwnProperty
+        | Intrinsic::ObjectPrototypeIsPrototypeOf
         | Intrinsic::StringFromCharCode
         | Intrinsic::StringConstructor
         | Intrinsic::ArrayConstructor

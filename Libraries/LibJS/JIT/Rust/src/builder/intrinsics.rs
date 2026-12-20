@@ -846,6 +846,54 @@ impl<'a> GraphBuilder<'a, '_> {
         Ok(Some(Flow::Continue))
     }
 
+    /// Builds `object.isPrototypeOf(value)`, a `Call` of
+    /// `Object.prototype.isPrototypeOf`, if the site saw only it, as a walk
+    /// of the prototype chain of `value` (see `Op::HasInPrototypeChain`):
+    /// false where `value` is no object, and whether `object` is in its
+    /// chain otherwise. The walk exits where the `this` value is no object,
+    /// and where an object of the chain does not have the ordinary
+    /// `[[GetPrototypeOf]]`. Returns `None`, having built nothing, if the
+    /// `Call` is no such call.
+    pub(super) fn try_build_is_prototype_of(
+        &mut self,
+        instruction: &Instruction,
+    ) -> Result<Option<Flow>, CompileFailure> {
+        let Instruction::Call {
+            call_feedback,
+            dst,
+            callee,
+            this_value,
+            arguments,
+            ..
+        } = *instruction
+        else {
+            return Ok(None);
+        };
+        let Some((target, Intrinsic::ObjectPrototypeIsPrototypeOf)) = self
+            .call_feedback(call_feedback)
+            .and_then(|feedback| feedback.monomorphic_intrinsic())
+        else {
+            return Ok(None);
+        };
+        let Some(&argument) = arguments.first() else {
+            return Ok(None);
+        };
+        if self.holds_virtual_arguments(this_value)
+            || self.holds_virtual_arguments(argument)
+            || !self.may_speculate(ExitKind::BadCallTarget)
+            || !self.may_speculate(ExitKind::BadType)
+        {
+            return Ok(None);
+        }
+        self.check_callee(callee, target)?;
+        let object = self.read(this_value)?;
+        let value = self.read(argument)?;
+        let result = self.emit_checked(Op::HasInPrototypeChain, &[value, object], Some(Repr::Bool));
+        let boolean = self.emit(Op::BoxBool, &[result], Some(Repr::Tagged));
+        self.write(dst, boolean)?;
+        Ok(Some(Flow::Continue))
+    }
+
     /// Builds `Math.min` and `Math.max` of up to `MAX_MIN_MAX_ARGUMENTS`
     /// arguments, `Call`s whose feedback saw `Math.min` or `Math.max` as
     /// their single callee, as `Int32Min` or `Int32Max` of int32 arguments
