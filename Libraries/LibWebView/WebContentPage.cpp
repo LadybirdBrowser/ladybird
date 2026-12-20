@@ -19,12 +19,10 @@
 #include <LibHTTP/ContentDisposition.h>
 #include <LibHTTP/Cookie/ParsedCookie.h>
 #include <LibHTTP/Method.h>
-#include <LibURL/Parser.h>
 #include <LibWakeLock/SystemSleepInhibitor.h>
 #include <LibWebCommon/Geolocation/GeolocationPositionErrorCode.h>
 #include <LibWebCommon/HTML/BrowsingContext.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>
-#include <LibWebCommon/HTML/RegistrableDomainSuffix.h>
 #include <LibWebCommon/HTML/URLRewriting.h>
 #include <LibWebCommon/Loader/DownloadFilename.h>
 #include <LibWebCommon/Page/InputEvent.h>
@@ -1690,45 +1688,6 @@ void WebContentPage::did_consume_user_activation(Web::HTML::UserActivationConsum
 // https://html.spec.whatwg.org/multipage/interaction.html#activation-notification
 // NB: The renderer ran the steps for input in the document with the given ID, and notified the windows this page hosts.
 //     The windows of the steps that other pages host are notified here.
-// https://html.spec.whatwg.org/multipage/browsers.html#dom-document-domain
-void WebContentPage::did_set_document_domain(Web::HTML::CrossProcessId document_id, URL::Host domain)
-{
-    CanonicalDocument* document = nullptr;
-    for_each_navigable_with_a_hosted_active_document([&](CanonicalNavigable const& navigable) {
-        if (navigable.active_document().id() != document_id)
-            return IterationDecision::Continue;
-        document = const_cast<CanonicalDocument*>(&navigable.active_document());
-        return IterationDecision::Break;
-    });
-    if (!document)
-        return;
-
-    // NB: The steps a navigation takes here compare origins by their domain, so the setter is checked again here. A
-    //     domain that the document could not have set leaves the origins as they are.
-    auto const origin = document->origin();
-    if (origin.is_opaque() || has_flag(document->active_sandboxing_flag_set(), Web::HTML::SandboxingFlagSet::SandboxedDocumentDomain))
-        return;
-    // NB: Only a host as parsing would give it can be one the document set.
-    auto serialized_domain = domain.serialize();
-    auto parsed_domain = URL::Parser::parse_host(serialized_domain);
-    if (!parsed_domain.has_value() || parsed_domain->serialize() != serialized_domain)
-        return;
-    if (!Web::DOM::is_a_registrable_domain_suffix_of_or_is_equal_to(*parsed_domain, origin.host()))
-        return;
-
-    // NB: Every document that shares the origin gets the domain, including sandboxed ones that inherited it.
-    client().for_each_page([&](WebContentPage& page) {
-        page.for_each_navigable_with_a_hosted_active_document([&](CanonicalNavigable const& navigable) {
-            auto& sharing_document = const_cast<CanonicalDocument&>(navigable.active_document());
-            auto const& sharing_origin = sharing_document.origin();
-            if (!sharing_origin.is_opaque() && sharing_origin.identity() == origin.identity())
-                sharing_document.set_origin_domain(*parsed_domain);
-            return IterationDecision::Continue;
-        });
-        return IterationDecision::Continue;
-    });
-}
-
 void WebContentPage::did_notify_about_user_activation(Web::HTML::CrossProcessId document_id)
 {
     // NB: The renderer runs the steps for input the view is delivering to it, and it sends this before it reports that
