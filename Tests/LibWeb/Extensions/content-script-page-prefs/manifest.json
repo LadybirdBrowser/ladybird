@@ -1,0 +1,15 @@
+{
+    "manifest_version": 2,
+    "name": "content-script-page-prefs",
+    "version": "1.0",
+    "content_scripts": [
+        {
+            "matches": ["http://content-script-page-prefs.localhost/*"],
+            "all_frames": true,
+            "run_at": "document_start",
+            "js": ["content.js"]
+        }
+    ],
+    "permissions": ["storage"],
+    "web_accessible_resources": ["resources/read.js"]
+}

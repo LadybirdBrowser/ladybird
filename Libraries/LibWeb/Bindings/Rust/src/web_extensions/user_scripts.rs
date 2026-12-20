@@ -58,22 +58,30 @@ const MAX_PROPERTIES: usize = 1 << 20;
 // INTEROP: As in other browsers, so that the user script learns nothing of the error of the API script.
 const UNEXPECTED_ERROR: &str = "An unexpected apiScript error occurred";
 
-/// The two worlds of a user script, and what stands in each for the objects of the other. The caches are weak, and
-/// each user script that runs has a membrane of its own.
+/// The API script is the content script. Its handles can refer to a user script's world or the page's world. Only
+/// the former gets copies of plain objects and callable functions without an explicit clone.
 #[derive(Clone, Copy, Trace)]
-struct Membrane {
-    api_script_realm: Gc<Realm>,
-    user_script_realm: Gc<Realm>,
+pub(super) struct Membrane {
+    page: Option<PageAccess>,
+    pub(super) api_script_realm: Gc<Realm>,
+    pub(super) user_script_realm: Gc<Realm>,
     /// The functions of the user script that stand for functions of the API script, by function.
     into_user_script: Gc<WeakMap>,
     /// The handles, and promises, of the API script that stand for objects of the user script, by object.
     into_api_script: Gc<WeakMap>,
     /// What each function or handle of the two caches stands for.
-    targets: Gc<WeakMap>,
+    pub(super) targets: Gc<WeakMap>,
     /// The object of the user script that the shadow target of each handle stands for.
     shadows: Gc<WeakMap>,
     /// The handler of the handles, an object that no script sees, with the traps.
     handler: Gc<Object>,
+}
+
+#[derive(Clone, Copy, Trace)]
+struct PageAccess {
+    opaque_handler: Gc<Object>,
+    native_views: Gc<WeakMap>,
+    view_handler: Gc<Object>,
 }
 
 /// The world that a value goes to.
@@ -90,6 +98,62 @@ struct Conversion {
 }
 
 impl Membrane {
+    pub(super) fn new(
+        vm: &Vm,
+        realm: Gc<Realm>,
+        user_script_realm: Gc<Realm>,
+        opaque_handler: Option<Gc<Object>>,
+    ) -> (Self, Gc<Object>) {
+        let membrane = Membrane {
+            page: opaque_handler.map(|opaque_handler| PageAccess {
+                opaque_handler,
+                native_views: WeakMap::create(vm, realm),
+                view_handler: Object::create(vm, realm, None),
+            }),
+            api_script_realm: realm,
+            user_script_realm,
+            into_user_script: WeakMap::create(vm, realm),
+            into_api_script: WeakMap::create(vm, realm),
+            targets: WeakMap::create(vm, realm),
+            shadows: WeakMap::create(vm, realm),
+            handler: Object::create(vm, realm, None),
+        };
+        membrane.install_traps(vm, membrane.handler, TRAPS);
+        if let Some(page) = membrane.page {
+            membrane.install_traps(vm, page.view_handler, VIEW_TRAPS);
+        }
+        let global = user_script_realm.global_environment().global_this_value();
+        let handle = membrane.handle(vm, global);
+        // NB: The global object of the user script is its WindowProxy to the API script too.
+        membrane.into_api_script.weak_map_set(
+            vm,
+            Value::from_object(user_script_realm.global_object()).as_cell(),
+            Value::from_object(handle),
+        );
+        (membrane, handle)
+    }
+
+    fn install_traps(self, vm: &Vm, handler: Gc<Object>, traps: &[(&str, Trap)]) {
+        let realm = self.api_script_realm;
+        for &(name, trap) in traps {
+            let captures = TrapOfHandles { membrane: self, trap };
+            let function = NativeFunction::create(
+                vm,
+                captures,
+                |vm: &Vm, captures: &TrapOfHandles| (captures.trap)(vm, &captures.membrane),
+                1,
+                &PropertyKey::from_utf8(name),
+                Some(realm),
+                None,
+                None,
+            );
+            let function = Value::from_object(function.upcast::<Object>());
+            handler
+                .create_data_property(vm, &PropertyKey::from_utf8(name), function, None, None)
+                .expect("an ordinary object that no script sees takes a property");
+        }
+    }
+
     fn realm_of(self, direction: Direction) -> Gc<Realm> {
         match direction {
             Direction::IntoUserScript => self.user_script_realm,
@@ -134,6 +198,24 @@ impl Membrane {
         if let Some(stand_in) = self.cache_of(direction).weak_map_get(value.as_cell()) {
             return Ok(stand_in);
         }
+        if let Some(page) = self.page {
+            return match direction {
+                Direction::IntoApiScript => Ok(Value::from_object(self.handle(vm, value.as_object()))),
+                Direction::IntoUserScript => {
+                    if let Some(target) = self.targets.weak_map_get(value.as_cell()) {
+                        return Ok(target);
+                    }
+                    // The target has no link to the content-script object, even through its prototype.
+                    let realm = self.user_script_realm;
+                    let target = Object::create(vm, realm, None);
+                    let opaque = Value::from_object(
+                        ProxyObject::create(vm, realm, target, page.opaque_handler).upcast::<Object>(),
+                    );
+                    self.into_user_script.weak_map_set(vm, value.as_cell(), opaque);
+                    Ok(opaque)
+                }
+            };
+        }
         // NB: What stands for an object of the world that the value goes to is that object again.
         if let Some(target) = self.targets.weak_map_get(value.as_cell()) {
             return Ok(target);
@@ -156,7 +238,7 @@ impl Membrane {
         }
         if object.is_function() {
             let stand_in = match direction {
-                Direction::IntoUserScript => self.exported_function(vm, object),
+                Direction::IntoUserScript => self.exported_function(vm, self.user_script_realm, object),
                 Direction::IntoApiScript => self.handle(vm, object),
             };
             return Ok(Value::from_object(stand_in));
@@ -247,7 +329,7 @@ impl Membrane {
     }
 
     /// The function of the user script that stands for a function of the API script.
-    fn exported_function(self, vm: &Vm, function: Gc<Object>) -> Gc<Object> {
+    pub(super) fn exported_function(self, vm: &Vm, realm: Gc<Realm>, function: Gc<Object>) -> Gc<Object> {
         let exported = ExportedFunction {
             membrane: self,
             target: function,
@@ -258,21 +340,50 @@ impl Membrane {
             call_exported_function,
             0,
             const { &PropertyKey::from_constant_string("") },
-            Some(self.user_script_realm),
+            Some(realm),
             None,
             None,
         )
         .upcast::<Object>();
-        self.remember(vm, function, stand_in, Direction::IntoUserScript);
+        if self.page.is_none() {
+            self.remember(vm, function, stand_in, Direction::IntoUserScript);
+        }
         stand_in
+    }
+
+    pub(super) fn page_value(self, vm: &Vm, value: Value) -> ThrowCompletionOr<Value> {
+        self.convert(vm, value, Direction::IntoApiScript)
+    }
+
+    pub(super) fn native_view(self, vm: &Vm, object: Gc<Object>) -> Gc<Object> {
+        let page = self.page.expect("only pages have native views");
+        let views = page.native_views;
+        let key = Value::from_object(object).as_cell();
+        if let Some(view) = views.weak_map_get(key) {
+            return view.as_object();
+        }
+        let view = self.make_handle(vm, object, page.view_handler);
+        views.weak_map_set(vm, key, Value::from_object(view));
+        view
     }
 
     /// The handle of the API script that stands for an object of the user script.
     fn handle(self, vm: &Vm, object: Gc<Object>) -> Gc<Object> {
+        let handle = self.make_handle(vm, object, self.handler);
+        self.into_api_script
+            .weak_map_set(vm, Value::from_object(object).as_cell(), Value::from_object(handle));
+        handle
+    }
+
+    fn make_handle(self, vm: &Vm, object: Gc<Object>, handler: Gc<Object>) -> Gc<Object> {
         let realm = self.api_script_realm;
         // NB: A Proxy calls and constructs as its target does, so the shadow of a function does too. Neither ever runs:
         //     the traps of the handle call or construct the function of the user script.
-        let shadow = if !object.is_function() {
+        let shadow = if self.page.is_some() && object.is::<Array>() {
+            Array::create(vm, realm, 0, None)
+                .expect("zero is a valid length")
+                .upcast::<Object>()
+        } else if !object.is_function() {
             Object::create(vm, realm, None)
         } else if Value::from_object(object).is_constructor() {
             let constructor = realm.intrinsics().object_constructor(vm).upcast::<FunctionObject>();
@@ -295,8 +406,9 @@ impl Membrane {
         };
         self.shadows
             .weak_map_set(vm, Value::from_object(shadow).as_cell(), Value::from_object(object));
-        let handle = ProxyObject::create(vm, realm, shadow, self.handler).upcast::<Object>();
-        self.remember(vm, object, handle, Direction::IntoApiScript);
+        let handle = ProxyObject::create(vm, realm, shadow, handler).upcast::<Object>();
+        self.targets
+            .weak_map_set(vm, Value::from_object(handle).as_cell(), Value::from_object(object));
         handle
     }
 
@@ -378,6 +490,9 @@ struct ExportedFunction {
 
 fn call_exported_function(vm: &Vm, exported: &ExportedFunction) -> ThrowCompletionOr<Value> {
     let ExportedFunction { membrane, target } = *exported;
+    if membrane.page.is_some() {
+        return super::page_access::invoke(vm, membrane, target);
+    }
     let this_value = membrane.convert(vm, vm.this_value(), Direction::IntoApiScript)?;
     let arguments = MarkedVec::with_capacity(vm, vm.argument_count());
     for index in 0..vm.argument_count() {
@@ -431,7 +546,16 @@ fn settle_mirror(vm: &Vm, captures: &PromiseMirror) {
 
 /// The shadow target that a trap of the handles is given as its first argument, and the object of the user script that
 /// it stands for.
+/// Throws if the membrane gives a content script access to the page, and its extension was unloaded or reloaded since.
+fn check_membrane_is_live(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<()> {
+    if membrane.page.is_some() {
+        super::page_access::check_page_access(vm, membrane.api_script_realm)?;
+    }
+    Ok(())
+}
+
 fn trap_target(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<(Gc<Object>, Gc<Object>)> {
+    check_membrane_is_live(vm, membrane)?;
     let shadow = vm.argument(0);
     match shadow
         .is_object()
@@ -461,10 +585,16 @@ fn converted_descriptor(
                     .map(|function| {
                         let converted =
                             membrane.convert(vm, Value::from_object(function.upcast::<Object>()), direction)?;
+                        if !converted.is_function() {
+                            return vm.throw_completion_with_message(
+                                ErrorKind::TypeError,
+                                "A page accessor must be a page function".to_owned(),
+                            );
+                        }
                         Ok(converted
                             .as_object()
                             .downcast::<FunctionObject>()
-                            .expect("a function stands for a function"))
+                            .expect("an accessor is callable"))
                     })
                     .transpose()
             })
@@ -773,7 +903,121 @@ struct TrapOfHandles {
     trap: Trap,
 }
 
-const TRAPS: [(&str, Trap); 13] = [
+fn view_descriptor(vm: &Vm, target: Gc<Object>, key: &PropertyKey) -> ThrowCompletionOr<Option<PropertyDescriptor>> {
+    if target.is::<ProxyObject>() || target.is_function() {
+        return Ok(None);
+    }
+    let descriptor = target.internal_get_own_property(vm, key)?;
+    Ok(descriptor.filter(|d| d.value.is_some_and(|v| !v.is_function())))
+}
+
+fn view_get(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value> {
+    let (_, target) = trap_target(vm, membrane)?;
+    let value = view_descriptor(vm, target, &trap_key(vm)?)?
+        .and_then(|d| d.value)
+        .unwrap_or(Value::UNDEFINED);
+    Ok(membrane.view_of(vm, value))
+}
+
+fn view_set(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value> {
+    let (_, target) = trap_target(vm, membrane)?;
+    if target.is::<ProxyObject>() || target.is_function() {
+        return Ok(Value::FALSE);
+    }
+    let key = trap_key(vm)?;
+    let value = vm.argument(2);
+    let value = if value.is_object() {
+        if let Some(target) = membrane.targets.weak_map_get(value.as_cell()) {
+            target
+        } else if let Some(wrapper) = same_platform_object_in_realm(vm, membrane.user_script_realm, value.as_object()) {
+            Value::from_object(wrapper)
+        } else {
+            return vm.throw_completion_with_message(
+                ErrorKind::Error,
+                "Not allowed to define cross-origin object as property on [Object] or [Array] XrayWrapper".to_owned(),
+            );
+        }
+    } else {
+        value
+    };
+    let success = if let Some(descriptor) = view_descriptor(vm, target, &key)? {
+        if descriptor.writable != Some(true) {
+            return Ok(Value::FALSE);
+        }
+        let mut update = PropertyDescriptor {
+            value: Some(value),
+            ..PropertyDescriptor::default()
+        };
+        membrane.into_api_script(vm, target.internal_define_own_property(vm, &key, &mut update, None))?
+    } else {
+        let realm = membrane.api_script_realm;
+        if realm.object_prototype().has_own_property(vm, &key)?
+            || (target.is::<Array>() && realm.intrinsics().array_prototype(vm).has_own_property(vm, &key)?)
+        {
+            return vm.throw_completion_with_message(
+                ErrorKind::Error,
+                "Not allowed to shadow non-own Xray-resolved property on [Object] or [Array] XrayWrapper".to_owned(),
+            );
+        }
+        membrane.into_api_script(vm, target.create_data_property(vm, &key, value, None, None))?
+    };
+    Ok(Value::from_bool(success))
+}
+
+fn view_has(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value> {
+    let (_, target) = trap_target(vm, membrane)?;
+    Ok(Value::from_bool(view_descriptor(vm, target, &trap_key(vm)?)?.is_some()))
+}
+
+fn view_get_own_property_descriptor(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value> {
+    let (shadow, target) = trap_target(vm, membrane)?;
+    let key = trap_key(vm)?;
+    let Some(mut descriptor) = view_descriptor(vm, target, &key)? else {
+        return Ok(Value::UNDEFINED);
+    };
+    descriptor.value = descriptor.value.map(|value| membrane.view_of(vm, value));
+    // Only an array's length is permanent on the shadow. Other properties can disappear from the view.
+    if shadow.is::<Array>() && key == PropertyKey::from_utf8("length") {
+        descriptor.writable = Some(true);
+    } else {
+        descriptor.configurable = Some(true);
+    }
+    Ok(from_property_descriptor(vm, &Some(descriptor)))
+}
+
+fn view_own_keys(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value> {
+    let (_, target) = trap_target(vm, membrane)?;
+    let visible = MarkedVec::new(vm);
+    if !target.is::<ProxyObject>() && !target.is_function() {
+        let keys = target.internal_own_property_keys(vm)?;
+        for key in keys.values().iter().copied() {
+            if view_descriptor(vm, target, &PropertyKey::from_value(vm, key)?)?.is_some() {
+                visible.push(key);
+            }
+        }
+    }
+    Ok(Value::from_object(
+        Array::create_from_list(vm, membrane.api_script_realm, &visible).upcast::<Object>(),
+    ))
+}
+
+const REFUSE: Trap = |_, _| Ok(Value::FALSE);
+
+const VIEW_TRAPS: &[(&str, Trap)] = &[
+    ("get", view_get),
+    ("has", view_has),
+    ("getOwnPropertyDescriptor", view_get_own_property_descriptor),
+    ("ownKeys", view_own_keys),
+    ("set", view_set),
+    ("defineProperty", REFUSE),
+    ("deleteProperty", REFUSE),
+    ("preventExtensions", REFUSE),
+    ("setPrototypeOf", REFUSE),
+    ("apply", trap_apply),
+    ("construct", trap_construct),
+];
+
+const TRAPS: &[(&str, Trap)] = &[
     ("getPrototypeOf", trap_get_prototype_of),
     ("setPrototypeOf", trap_set_prototype_of),
     ("isExtensible", trap_is_extensible),
@@ -826,18 +1070,22 @@ fn export(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value> {
 }
 
 /// A function of the realm of the API script that does the steps for the user script.
-fn native_function(
+pub(super) fn native_function(
     vm: &Vm,
     realm: Gc<Realm>,
     membrane: Membrane,
     behaviour: impl Fn(&Vm, &Membrane) -> ThrowCompletionOr<Value> + 'static,
     name: &str,
+    length: i32,
 ) -> Value {
     let function = NativeFunction::create(
         vm,
         membrane,
-        behaviour,
-        1,
+        move |vm: &Vm, membrane: &Membrane| {
+            check_membrane_is_live(vm, membrane)?;
+            behaviour(vm, membrane)
+        },
+        length,
         &PropertyKey::from_utf8(name),
         Some(realm),
         None,
@@ -867,49 +1115,15 @@ pub unsafe extern "C" fn web_extensions_call_handler_before_user_script(
     let realm = callback.callback_realm();
     // SAFETY: The caller passes a live realm.
     let user_script_realm: Gc<Realm> = unsafe { Gc::from_non_null(user_script_realm.cast()) };
-    let membrane = Membrane {
-        api_script_realm: realm,
-        user_script_realm,
-        into_user_script: WeakMap::create(vm, realm),
-        into_api_script: WeakMap::create(vm, realm),
-        targets: WeakMap::create(vm, realm),
-        shadows: WeakMap::create(vm, realm),
-        handler: Object::create(vm, realm, None),
-    };
-    for (name, trap) in TRAPS {
-        let captures = TrapOfHandles { membrane, trap };
-        let function = NativeFunction::create(
-            vm,
-            captures,
-            |vm: &Vm, captures: &TrapOfHandles| (captures.trap)(vm, &captures.membrane),
-            1,
-            &PropertyKey::from_utf8(name),
-            Some(realm),
-            None,
-            None,
-        );
-        let function = Value::from_object(function.upcast::<Object>());
-        membrane
-            .handler
-            .create_data_property(vm, &PropertyKey::from_utf8(name), function, None, None)
-            .expect("an ordinary object that no script sees takes a property");
-    }
-    let global = user_script_realm.global_environment().global_this_value();
-    let handle = membrane.handle(vm, global);
-    // NB: The global object of the user script is its WindowProxy to the API script too.
-    membrane.into_api_script.weak_map_set(
-        vm,
-        Value::from_object(user_script_realm.global_object()).as_cell(),
-        Value::from_object(handle),
-    );
+    let (membrane, handle) = Membrane::new(vm, realm, user_script_realm, None);
     let arguments = [
         Value::from_string(PrimitiveString::create(vm, Utf16String::from_utf8("userScript"))),
         Value::from_f64(0.0),
         Value::from_string(PrimitiveString::create(vm, metadata_json)),
         Value::NULL,
         Value::from_object(handle),
-        native_function(vm, realm, membrane, define_globals, "defineGlobals"),
-        native_function(vm, realm, membrane, export, "export"),
+        native_function(vm, realm, membrane, define_globals, "defineGlobals", 1),
+        native_function(vm, realm, membrane, export, "export", 1),
     ];
     callback.invoke_and_report(vm, (), &arguments[..]);
 }

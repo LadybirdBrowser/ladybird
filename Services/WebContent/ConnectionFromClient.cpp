@@ -3797,9 +3797,12 @@ void ConnectionFromClient::set_hosted_extension(String uuid, String bootstrap_js
     Web::WebExtensions::set_hosted_extension(move(uuid), move(bootstrap_json));
 }
 
-void ConnectionFromClient::hosted_extension_did_unload()
+void ConnectionFromClient::extension_did_unload(u64 extension_load_serial, bool hosted)
 {
-    Web::WebExtensions::hosted_extension_did_unload();
+    Web::WebExtensions::cancel_declared_content_scripts(extension_load_serial);
+    Web::WebExtensions::revoke_content_script_page_access(extension_load_serial);
+    if (hosted)
+        Web::WebExtensions::hosted_extension_did_unload();
 }
 
 void ConnectionFromClient::deliver_extension_api_response(Web::PageId, Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, u64 request_id, Optional<String> error, Optional<String> result_json)

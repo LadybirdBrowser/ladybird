@@ -501,6 +501,7 @@ pub unsafe extern "C" fn web_extensions_run_surface_script(
         .unwrap_or_else(|| vm.current_realm().expect("the caller runs the script in a realm"));
     if is_content_script {
         crate::html::devtools_console::attach_content_script_console(vm, realm);
+        super::page_access::install(vm, realm);
     }
     // SAFETY: The caller gives the string up.
     let bootstrap_json = unsafe { Utf16String::from_raw_owned(bootstrap_json) };
@@ -623,6 +624,18 @@ pub unsafe extern "C" fn web_extensions_run_surface_script(
     if let Err(throw) = result {
         report_the_exception(vm, throw.value(), realm);
     }
+}
+
+/// # Safety
+///
+/// `handler` must be a live WebIDL::CallbackType of the content script's handler.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_revoke_page_access(handler: NonNull<c_void>) {
+    // SAFETY: The caller passes a live callback function.
+    let handler = unsafe { CallbackFunction::from_raw(handler.as_ptr()) };
+    realm_data(Vm::of_this_thread(), handler.callback_realm())
+        .page_access_active
+        .set(false);
 }
 
 /// Calls the handler of a context with what the Hub sent: the kind of message, an ID, a string or null, and JSON or

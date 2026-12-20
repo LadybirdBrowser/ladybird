@@ -626,6 +626,7 @@ pub(crate) struct Serializer<'a, 'vm, 'memory> {
     realm: Option<Gc<Realm>>,
     serialized: &'a StructuredSerializeWriter<'memory>,
     memory: &'a SerializationMemory<'memory>, // JS value -> index
+    local: Option<&'a dyn Fn(Value) -> WebIdlResult<u32>>,
     for_storage: bool,
     allow_shared_array_buffers: AllowSharedArrayBuffers,
 }
@@ -675,6 +676,17 @@ impl<'memory> Serializer<'_, '_, 'memory> {
         if let Some(index) = self.memory.get(value) {
             self.encode_tag(ValueTag::ObjectReference);
             serialized.encode_u32(index);
+            return Ok(());
+        }
+
+        if let Some(local) = self.local
+            && value.is_object()
+            && (value.is_function() || (value.as_object().is_platform_object() && !is_blob(value.as_object())))
+        {
+            let index = local(value)?;
+            serialized.encode_u8(LOCAL_OBJECT);
+            serialized.encode_u32(index);
+            self.memory.set(value, self.memory.size());
             return Ok(());
         }
 
@@ -946,15 +958,7 @@ impl<'memory> Serializer<'_, '_, 'memory> {
                 for copied_value in copied_list.values().iter().copied() {
                     // 1. Let serializedKey be ? StructuredSerializeInternal(entry.[[Key]], forStorage, memory).
                     // 2. Let serializedValue be ? StructuredSerializeInternal(entry.[[Value]], forStorage, memory).
-                    structured_serialize_internal(
-                        vm,
-                        self.realm,
-                        serialized,
-                        copied_value,
-                        self.for_storage,
-                        self.memory,
-                        self.allow_shared_array_buffers,
-                    )?;
+                    self.serialize(copied_value)?;
 
                     // 3. Append { [[Key]]: serializedKey, [[Value]]: serializedValue } to serialized.[[MapData]].
                 }
@@ -975,15 +979,7 @@ impl<'memory> Serializer<'_, '_, 'memory> {
                 // 3. For each entry of copiedList:
                 for copied_value in copied_list.values().iter().copied() {
                     // 1. Let serializedEntry be ? StructuredSerializeInternal(entry, forStorage, memory).
-                    structured_serialize_internal(
-                        vm,
-                        self.realm,
-                        serialized,
-                        copied_value,
-                        self.for_storage,
-                        self.memory,
-                        self.allow_shared_array_buffers,
-                    )?;
+                    self.serialize(copied_value)?;
 
                     // 2. Append serializedEntry to serialized.[[SetData]].
                 }
@@ -1022,15 +1018,7 @@ impl<'memory> Serializer<'_, '_, 'memory> {
                     };
 
                     // 2. Let outputValue be ? StructuredSerializeInternal(inputValue, forStorage, memory).
-                    structured_serialize_internal(
-                        vm,
-                        self.realm,
-                        serialized,
-                        input_value,
-                        self.for_storage,
-                        self.memory,
-                        self.allow_shared_array_buffers,
-                    )?;
+                    self.serialize(input_value)?;
 
                     // 3. Append { [[Key]]: key, [[Value]]: outputValue } to serialized.[[Properties]].
                     serialized.encode_utf16_string(&key.as_string().utf16_string());
@@ -1107,6 +1095,7 @@ pub(crate) struct Deserializer<'a, 'vm, 'memory> {
     cx: &'a BrandedCallContext<'vm>,
     serialized: &'a StructuredSerializeReader<'a>,
     memory: &'a DeserializationMemory<'memory>,
+    local: Option<&'a MarkedVec<'memory, Value>>,
 }
 
 impl<'a> Deserializer<'a, '_, '_> {
@@ -1161,6 +1150,17 @@ impl Deserializer<'_, '_, '_> {
 
         // 1. If memory was not supplied, let memory be an empty map.
         // NB: Every caller supplies memory.
+
+        if raw_tag == LOCAL_OBJECT
+            && let Some(local) = self.local
+        {
+            let index = self.serialized.decode_u32()?;
+            let value = local
+                .get(index as usize)
+                .ok_or_else(|| data_clone_error("Invalid local object index"))?;
+            self.memory.append(value);
+            return Ok(value);
+        }
 
         let Some(tag) = ValueTag::decodable_from(raw_tag, self.serialized.serialization_type()) else {
             return Err(data_clone_error_from_serialization_error(
@@ -2096,6 +2096,54 @@ pub(crate) fn structured_deserialize_for_storage(
     })
 }
 
+// A stack-scoped clone copies a Blob or File like any structured clone, rather than treating it as a reflector.
+fn is_blob(object: Gc<Object>) -> bool {
+    serializable_interface_name(object)
+        .and_then(serializable_interface_storage_identifier)
+        .is_some_and(|identifier| matches!(identifier, b"Blob" | b"File"))
+}
+
+// Only a synchronous clone can refer to wrappers kept alive on the stack. No storage or IPC record accepts this tag.
+const LOCAL_OBJECT: u8 = 0;
+
+pub(crate) fn clone_with_local_objects(
+    vm: &Vm,
+    source: Gc<Realm>,
+    target: Gc<Realm>,
+    value: Value,
+    wrap: impl Fn(Value) -> WebIdlResult<Value>,
+) -> WebIdlResult<Value> {
+    let objects = MarkedVec::new(vm);
+    let writer = StructuredSerializeWriter::new(vm, SerializationType::Storage);
+    Serializer {
+        vm,
+        realm: Some(source),
+        serialized: &writer,
+        memory: &SerializationMemory::new(vm),
+        for_storage: true,
+        allow_shared_array_buffers: AllowSharedArrayBuffers::CrossOriginIsolatedOnly,
+        local: Some(&|value| {
+            let index = u32::try_from(objects.len()).map_err(|_| data_clone_error("Too many local objects"))?;
+            objects.push(wrap(value)?);
+            Ok(index)
+        }),
+    }
+    .serialize(value)?;
+    let bytes = writer.into_storage_bytes();
+    let reader = StructuredSerializeReader::new_storage(target, &bytes)?;
+    with_call_context(vm, target, |cx| {
+        with_temporary_execution_context(target, || {
+            Deserializer {
+                cx,
+                serialized: &reader,
+                memory: &DeserializationMemory::new(vm),
+                local: Some(&objects),
+            }
+            .deserialize()
+        })
+    })
+}
+
 // https://html.spec.whatwg.org/multipage/structured-data.html#structuredserializeinternal
 pub(crate) fn structured_serialize_internal<'memory>(
     vm: &Vm,
@@ -2107,6 +2155,7 @@ pub(crate) fn structured_serialize_internal<'memory>(
     allow_shared_array_buffers: AllowSharedArrayBuffers,
 ) -> WebIdlResult<()> {
     let serializer = Serializer {
+        local: None,
         vm,
         realm,
         serialized,
@@ -2123,7 +2172,12 @@ pub(crate) fn structured_deserialize_internal(
     memory: &DeserializationMemory,
     check_fully_consumed: bool,
 ) -> WebIdlResult<Value> {
-    let deserializer = Deserializer { cx, serialized, memory };
+    let deserializer = Deserializer {
+        cx,
+        serialized,
+        memory,
+        local: None,
+    };
     let value = deserializer.deserialize()?;
 
     // Nested sub-value decodes legitimately stop mid-record.

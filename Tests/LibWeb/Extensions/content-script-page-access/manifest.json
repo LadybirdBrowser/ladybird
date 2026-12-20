@@ -1,0 +1,19 @@
+{
+    "manifest_version": 2,
+    "name": "content-script-page-access",
+    "version": "1.0",
+    "content_scripts": [
+        {
+            "matches": ["http://content-script-page-access.localhost/*"],
+            "all_frames": true,
+            "run_at": "document_end",
+            "js": ["first.js", "content.js"]
+        },
+        {
+            "matches": ["http://content-script-page-access.localhost/*"],
+            "all_frames": true,
+            "run_at": "document_idle",
+            "js": ["idle.js"]
+        }
+    ]
+}

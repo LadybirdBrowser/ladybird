@@ -34,6 +34,7 @@ WEB_API void set_hosted_extension(String uuid, String bootstrap_json);
 // The extension that the process hosts the pages of was unloaded, and its documents that remain, such as its frames in
 // pages of other origins, get nothing more of its permissions.
 WEB_API void hosted_extension_did_unload();
+WEB_API void revoke_content_script_page_access(u64 extension_load_serial);
 
 // Whether the process hosts the pages of an extension.
 WEB_API bool process_hosts_extension_pages();

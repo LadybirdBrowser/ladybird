@@ -370,6 +370,16 @@ void inject_content(DOM::Document& document, ContentInjection injection, Content
         queue_idle_content_scripts(document);
 }
 
+void cancel_declared_content_scripts(u64 extension_load_serial)
+{
+    documents().remove_all_matching([&](auto const&, auto& entry) {
+        entry.scripts.remove_all_matching([&](auto const& scripts) {
+            return scripts.extension_load_serial == extension_load_serial;
+        });
+        return entry.scripts.is_empty();
+    });
+}
+
 void cancel_injections(String const& extension_uuid, u64 extension_load_serial)
 {
     pending_injections().remove_all_matching([&](auto const&, auto& entry) {

@@ -1,0 +1,109 @@
+typeof wrappedJSObject: object
+same object each time: true
+wrappedJSObject === window: false
+page global via wrapped: page value
+page global via plain window: undefined
+page function via wrapped: 3
+self.wrappedJSObject === window.wrappedJSObject: true
+document.wrappedJSObject is page document: true
+set raw object: ok
+clone plain: ok
+clone cyclic: ok
+clone with getter: getter calls 1
+clone function, default: threw Error: Permission denied to pass a Function via structured clone
+clone function, cloneFunctions: ok
+clone DOM node, default: threw Error: Encountered unsupported value type writing stack-scoped structured clone
+clone DOM node, wrapReflectors: ok
+clone Blob, default: 2 text/plain true
+clone Blob and File, wrapReflectors: 2 false a.txt 3
+clone class instance: v undefined
+clone error: TypeError bad
+clone into document: object
+clone result is page object: true
+clone primitive: 5
+clone array: true 2
+typeof XPCNativeWrapper: function
+XPCNativeWrapper(wrapped) === window: true
+XPCNativeWrapper(wrapped).pageValue: undefined
+XPCNativeWrapper(plain object): true
+XPCNativeWrapper(page object): false page prop
+XPCNativeWrapper.unwrap: function
+XPCNativeWrapper(document.wrappedJSObject) === document: true
+typeof exportFunction: undefined
+same handle across scripts: true
+assign through kept handle: ok
+waived getter: getter value
+getter runs after waived read: 1
+data: 2
+getter: undefined
+method: undefined
+keys: d,nested
+hidden getter descriptor: undefined
+hidden method membership: false
+nested data: nested
+nested getter: undefined
+nested view identity: true
+live data: true
+write data: true
+write own: true
+write inherited: true
+write missing: true
+write locked: false
+write hidden: true
+write function: threw Error: Not allowed to define cross-origin object as property on [Object] or [Array] XrayWrapper
+write page function: undefined,3
+write inherited builtin: threw Error: Not allowed to shadow non-own Xray-resolved property on [Object] or [Array] XrayWrapper
+write clone: 7
+class method: undefined
+class data: own
+array: true,2,1,undefined
+array length from page object: true,false
+getter runs after view reads: 1
+wrapped function: 3
+element expando: undefined
+waived expando: page expando
+plain expando: undefined
+native method: true
+unwrap page object: true
+unwrap window: true
+clone into document prototype: true
+clone into child window: true,true
+raw function: ok
+nested assignment: ok
+function argument: ok
+clone callbacks: ok
+idle kept handle: true
+== page ==
+page keptData.n: 1
+page idleData.n: 2
+page getter runs: 1
+page setter runs: 0
+page writes: 42,42,42,42,42
+page write keys: data,own,inherited,missing,pageFn,copy
+page sees csGlobalSecret: undefined
+page reads raw object: threw Error: Permission denied to access property "csSecret"
+page typeof raw object: object
+page clonedPlain: 1,2+3,true,0,true,ab+,gi,true,1+2+3,true,true
+page clonedPlain proto is page Object: true
+page clonedPlain mutable: 7
+page clonedCyclic: true
+page clonedGetter: 42 get=undefined
+page clonedFunction call: object,object,40
+page clonedFunction constructor reaches: true undefined undefined
+page clonedFunction prototype: true
+page clonedNode: true
+page API globals: undefined,undefined,undefined
+raw object constructor: threw Error: Permission denied to access property "constructor"
+raw object prototype: null
+raw function callable: false
+nested raw object: threw Error: Permission denied to access property "csSecret"
+raw argument: threw Error: Permission denied to access property "csSecret"
+cloned object globals: true,undefined,undefined,undefined
+cloned getter globals: true,undefined,undefined,undefined
+cloned function globals: true,undefined,undefined,undefined
+cloned function prototype globals: true,undefined,undefined,undefined
+cloned function arguments: true,true,2,1
+cloned function result globals: true,undefined,undefined,undefined
+cloned function exception globals: true,undefined,undefined,undefined
+map and set entries: 2,true
+clone after unload: threw TypeError: can't access dead object
