@@ -17,6 +17,7 @@ use crate::CompileFailure;
 use crate::asm::Address;
 use crate::asm::Architecture;
 use crate::asm::Condition;
+use crate::asm::FprSet;
 use crate::asm::Gpr;
 use crate::asm::GprSet;
 use crate::asm::Label;
@@ -69,6 +70,20 @@ pub(super) fn slow_path_saved_registers_of<M: PortableMacroAssembler>(allocation
     needed.intersection(slow_path_saved_registers::<M>()).iter().collect()
 }
 
+/// The floating point registers to save with `slow_path_saved_registers_of()`, for the same reasons.
+pub(super) fn slow_path_saved_floats_of<M: PortableMacroAssembler>(allocation: NodeAllocation) -> FprSet {
+    let mut needed = allocation.live_fprs;
+    let exit_values = allocation.exit_values.iter().map(|(_, location)| location);
+    for location in allocation.inputs.iter().chain(exit_values) {
+        if let Location::Register(register) = *location
+            && let Register::Float(register) = register_of(register)
+        {
+            needed = needed.with(register);
+        }
+    }
+    needed.intersection(M::CALLER_SAVED_FPRS)
+}
+
 impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// Registers to preserve around a helper that returns the node's result. The helper takes
     /// its arguments before the call and does not need to recover inputs or publish frames.
@@ -77,6 +92,54 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             .intersection(self.allocation.node(node).live_gprs)
             .iter()
             .collect()
+    }
+
+    /// The floating point registers the code of `node`, which declares `Clobbers::Unsaved`, saves around its runtime
+    /// calls.
+    pub(super) fn saved_floats_of(&self, node: NodeId) -> FprSet {
+        slow_path_saved_floats_of::<M>(self.allocation.node(node))
+    }
+
+    /// The address of the word of the saves area for float `index` of `saved_floats_of()`, after the words of the
+    /// general purpose registers.
+    pub(super) fn float_save_address(&self, index: usize) -> Address {
+        self.save_address(Self::float_saves_start() + index)
+    }
+
+    /// The word of the saves area where those of the floating point registers start.
+    pub(super) fn float_saves_start() -> usize {
+        slow_path_saved_registers::<M>().len()
+    }
+
+    /// Stores the floating point registers of `saved_floats_of()` into the saves area, in order.
+    pub(super) fn emit_save_floats(&mut self, node: NodeId) {
+        for (index, register) in self.saved_floats_of(node).iter().enumerate() {
+            let address = self.float_save_address(index);
+            self.masm.store_double(&address, register);
+        }
+    }
+
+    /// Loads the floating point registers `emit_save_floats()` stored: every one, or only the `live` ones.
+    pub(super) fn emit_restore_floats(&mut self, node: NodeId, live: Option<FprSet>) {
+        for (index, register) in self.saved_floats_of(node).iter().enumerate() {
+            if live.is_none_or(|live| live.contains(register)) {
+                let address = self.float_save_address(index);
+                self.masm.load_double(register, &address);
+            }
+        }
+    }
+
+    /// Before a runtime call in the code of `node`: stores `registers` into the saves area, in order, and after
+    /// them the floating point registers that hold values living across the node.
+    pub(super) fn emit_save_across_call(&mut self, node: NodeId, registers: &[Gpr]) {
+        self.emit_save_registers(registers);
+        self.emit_save_floats(node);
+    }
+
+    /// Loads what `emit_save_across_call()` stored.
+    pub(super) fn emit_restore_after_call(&mut self, node: NodeId, registers: &[Gpr]) {
+        self.emit_restore_registers(registers, None);
+        self.emit_restore_floats(node, None);
     }
 
     /// The out of line code of nodes, after the last block.
@@ -222,7 +285,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         }
         self.masm.jump(done);
         self.masm.bind(declined);
+        // NB: Publishing the frames reads the values of their headers where the allocation has them.
         self.emit_restore_registers(saved, None);
+        self.emit_restore_floats(node, None);
         Ok(Some(done))
     }
 
@@ -319,7 +384,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             _ => None,
         };
         let saved = slow_path_saved_registers_of::<M>(self.allocation.node(node));
-        self.emit_save_registers(&saved);
+        self.emit_save_across_call(node, &saved);
         if !inlined && self.graph.slow_paths_initializing_frame.contains(&node) {
             let initialized = self.masm.new_label();
             self.branch_if_frame_initialized(initialized);
@@ -336,6 +401,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                 .enumerate()
                 .map(|(index, register)| (*register, self.locals.saves + 8 * index as u32))
                 .collect(),
+            restore_floats: Some(node),
         });
         // NB: In an inlined callee, the slow path runs in the published
         //     frames of the inlined calls.
@@ -360,6 +426,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         }
         self.emit_pop_published_frames(published);
         self.emit_restore_registers(&saved, Some(self.allocation.node(node).live_gprs));
+        self.emit_restore_floats(node, Some(self.allocation.node(node).live_fprs));
         Ok(())
     }
 

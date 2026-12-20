@@ -820,6 +820,7 @@ fn exit_artifact(graph: &Graph, allocation: &Allocation, exit: NodeId) -> crate:
         kind: SiteKind::Exit(ExitKind::NoFeedback),
         stack_slot_offset: &|slot| -8 * (i32::try_from(slot).unwrap() + 1),
         saves: &[],
+        float_saves: &[],
         work,
         embedded: &crate::relocation::EmbeddedCells::new_in(
             &[],

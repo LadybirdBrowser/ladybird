@@ -2593,6 +2593,7 @@ fn slow_paths_save_live_registers_inputs_and_exit_values() {
         let clobbered: Vec<_> = slow_path_calls::slow_path_saved_registers::<M>().iter().collect();
         let allocation = crate::regalloc::NodeAllocation {
             live_gprs: crate::asm::GprSet::of(&[clobbered[0]]),
+            live_fprs: crate::asm::FprSet::EMPTY,
             moves_before: &[],
             inputs: &[Location::Register(clobbered[1].0), Location::Register(clobbered[1].0)],
             temps: &[],
@@ -2616,6 +2617,7 @@ fn slow_paths_save_no_more_registers_than_the_saves_area_holds() {
         for register in target_registers::<M>().0.allocatable_gprs.iter() {
             let allocation = crate::regalloc::NodeAllocation {
                 live_gprs: crate::asm::GprSet::EMPTY,
+                live_fprs: crate::asm::FprSet::EMPTY,
                 moves_before: &[],
                 inputs: &[Location::Register(register)],
                 temps: &[],

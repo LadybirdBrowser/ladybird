@@ -211,7 +211,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             let output = self.output(allocation.node);
             self.masm.bind(allocation.entry);
             let saved = self.registers_live_across_call(allocation.node);
-            self.emit_save_registers(&saved);
+            self.emit_save_across_call(allocation.node, &saved);
             let arguments = M::ARGUMENT_GPRS;
             match allocation.call {
                 AllocationCall::Object(shape, reserve) => {
@@ -272,7 +272,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                 AllocationCall::Rope => self.box_cell_with_tag(output, output, value::STRING_TAG),
                 _ => self.box_object(output),
             }
-            self.emit_restore_registers(&saved, None);
+            self.emit_restore_after_call(allocation.node, &saved);
             self.masm.jump(allocation.resume);
         }
     }

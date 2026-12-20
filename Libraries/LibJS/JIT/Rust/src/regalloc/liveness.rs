@@ -74,7 +74,7 @@ pub(super) struct ValueLiveness<'w> {
     /// For each value, the block (plus one) whose backwards walk has it live at the place it is at.
     live: ZoneVec<'w, u32>,
     /// The clobber counts where the backwards walk first found each live value.
-    live_since: ZoneVec<'w, Clobbers>,
+    live_since: ZoneVec<'w, u32>,
 }
 
 /// Whether a node is a value the register allocator tracks.
@@ -128,14 +128,6 @@ pub(super) fn phi_inputs_from<'g>(
         .map(move |phi| (*phi, graph.node(*phi).inputs[index]))
 }
 
-/// How many calls, and how many nodes that clobber the floating point registers (calls among them), the backwards walk
-/// of the liveness computation passed.
-#[derive(Clone, Copy, Default)]
-struct Clobbers {
-    calls: u32,
-    float_clobbers: u32,
-}
-
 fn pair(high: u32, low: u32) -> u64 {
     u64::from(high) << 32 | u64::from(low)
 }
@@ -170,7 +162,7 @@ impl<'w> ValueLiveness<'w> {
             frame_runs: ZoneVec::from_elem_in(NOT_LISTED, size.frame_states, work),
             frame_uses: ZoneVec::new_in(work),
             live: ZoneVec::from_elem_in(0, size.nodes, work),
-            live_since: ZoneVec::from_elem_in(Clobbers::default(), size.nodes, work),
+            live_since: ZoneVec::from_elem_in(0, size.nodes, work),
         };
         liveness.fill(graph, work)?;
         Ok(liveness)
@@ -345,16 +337,15 @@ impl<'w> ValueLiveness<'w> {
         }
         self.live_in.end_fill();
 
-        // OPTIMIZATION: Rather than marking every value live across each call or float clobbering slow path there,
-        //               which takes time quadratic in the size of code that keeps many values live past many of them
-        //               (like a large array literal of arrays), the walk counts those nodes, notes the counts where
-        //               each value becomes live, and compares them where the value is defined or the block starts.
+        // OPTIMIZATION: Rather than marking every value live across each call there, which takes time quadratic in
+        //               the size of code that keeps many values live past many of them (like a large array literal
+        //               of arrays), the walk counts the calls, notes the count where each value becomes live, and
+        //               compares it where the value is defined or the block starts.
         for (index, block) in graph.blocks.iter().enumerate() {
-            let mut clobbers = Clobbers::default();
+            let mut calls = 0u32;
             let block_id = BlockId::from_index(index);
-            let check_spill = |flags: &mut [u8], since: Clobbers, clobbers: Clobbers, value: usize| {
-                let is_float = graph.nodes[value].repr == Some(crate::code::Repr::Float64);
-                if clobbers.calls != since.calls || (is_float && clobbers.float_clobbers != since.float_clobbers) {
+            let check_spill = |flags: &mut [u8], since: u32, calls: u32, value: usize| {
+                if calls != since {
                     flags[value] |= NEEDS_SPILL;
                 }
             };
@@ -368,12 +359,12 @@ impl<'w> ValueLiveness<'w> {
             for &successor in graph.successors(block_id).iter() {
                 for &value in self.live_in.get(successor.index()) {
                     self.live[value.index()] = mark;
-                    self.live_since[value.index()] = clobbers;
+                    self.live_since[value.index()] = calls;
                 }
                 for (_, input) in phi_inputs_from(graph, block_id, successor) {
                     if is_allocated_value(graph, input) {
                         self.live[input.index()] = mark;
-                        self.live_since[input.index()] = clobbers;
+                        self.live_since[input.index()] = calls;
                     }
                 }
             }
@@ -384,22 +375,14 @@ impl<'w> ValueLiveness<'w> {
                     check_spill(
                         &mut self.flags,
                         self.live_since[node_id.index()],
-                        clobbers,
+                        calls,
                         node_id.index(),
                     );
                 } else if is_allocated_value(graph, *node_id) {
                     self.flags[node_id.index()] |= DEAD_OUTPUT;
                 }
-                let (is_call, clobbers_floats) = match lowering_info(node).clobbers {
-                    LoweringClobbers::CallerSaved => (true, false),
-                    // NB: Their slow paths clobber the floating point registers.
-                    LoweringClobbers::Floats => (false, true),
-                    LoweringClobbers::Nothing => (false, false),
-                };
-                if is_call || clobbers_floats {
-                    clobbers.float_clobbers += 1;
-                    clobbers.calls += u32::from(is_call);
-                }
+                let is_call = lowering_info(node).clobbers == LoweringClobbers::CallerSaved;
+                calls += u32::from(is_call);
 
                 // A use makes the value live immediately, so another use at this node (including
                 // in its frame state) cannot record a second death. A frame state can use the
@@ -413,7 +396,7 @@ impl<'w> ValueLiveness<'w> {
                     self.live[value.index()] = mark;
                     if value != *node_id || !output_was_live {
                         self.dying.push(value);
-                        self.live_since[value.index()] = clobbers;
+                        self.live_since[value.index()] = calls;
                     }
                 };
                 for &input in &node.inputs {
@@ -423,11 +406,7 @@ impl<'w> ValueLiveness<'w> {
                 }
                 if let Some(frame) = node.frame_state {
                     for &value in &self.frame_uses[self.frame_runs[frame.index()].range()] {
-                        if value != *node_id
-                            && (is_call
-                                || (clobbers_floats
-                                    && graph.nodes[value.index()].repr == Some(crate::code::Repr::Float64)))
-                        {
+                        if value != *node_id && is_call {
                             self.flags[value.index()] |= NEEDS_SPILL;
                         }
                         use_value(value);
@@ -440,13 +419,12 @@ impl<'w> ValueLiveness<'w> {
                     self.flags[phi.index()] |= DEAD_OUTPUT;
                 }
             }
-            // NB: Every call clobbers the floating-point registers too.
-            if clobbers.float_clobbers != 0 {
+            if calls != 0 {
                 // The values live at the start of the block are its live-ins and the phis
                 // that have a use in this block or are live out of it.
                 for value in self.live_in.get(index).iter().chain(&block.phis) {
                     if self.live[value.index()] == mark {
-                        check_spill(&mut self.flags, self.live_since[value.index()], clobbers, value.index());
+                        check_spill(&mut self.flags, self.live_since[value.index()], calls, value.index());
                     }
                 }
             }
