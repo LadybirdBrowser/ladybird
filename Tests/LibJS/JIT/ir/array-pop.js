@@ -1,0 +1,24 @@
+// Array.prototype.pop of a packed array takes its last element inline, and calls the builtin where the elements would
+// give memory back.
+
+function drain(array) {
+    let sum = 0;
+    while (array.length) sum += array.pop();
+    return sum;
+}
+jit.prepare(drain);
+for (let i = 0; i < 10; ++i) drain([1, 2, 3]);
+jit.compile(drain);
+if (drain([4, 5, 6]) !== 15) throw new Error("wrong pops");
+
+// CHECK-FUNCTION: drain
+// CHECK-PASS: frame initialization
+// CHECK: [[LENGTH:v[0-9]+]]:int32 = LoadElementsLength
+// CHECK: CheckAppendableArray
+// CHECK: BranchInt32StrictlyEquals ([[LENGTH]], #i32:0)
+// CHECK: [[INDEX:v[0-9]+]]:int32 = Int32WrappingSub ([[LENGTH]], #i32:1)
+// CHECK: [[CAPACITY:v[0-9]+]]:int32 = LoadElementsCapacity
+// CHECK: BranchIndexInBounds ([[INDEX]], [[CAPACITY]])
+// CHECK: BranchInt32LessThanEquals ([[CAPACITY]], #i32:1024)
+// CHECK: PopElement ({{v[0-9]+}}, [[INDEX]])
+// CHECK: CallSlowPath Call

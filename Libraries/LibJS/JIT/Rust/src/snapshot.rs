@@ -945,6 +945,8 @@ pub enum Intrinsic {
     ArrayPrototypeConcat,
     /// `Array.prototype.push`.
     ArrayPrototypePush,
+    /// `Array.prototype.pop`.
+    ArrayPrototypePop,
     /// `Array.prototype.shift`.
     ArrayPrototypeShift,
     /// `Array.prototype.slice`.
@@ -2421,6 +2423,11 @@ pub struct RuntimeLayout {
     pub indexed_storage_kind_none: u8,
     pub indexed_storage_kind_packed: u8,
     pub indexed_storage_kind_holey: u8,
+    /// `value_storage::MAX_CELL_CAPACITY`: packed and holey indexed storage
+    /// with a larger capacity gives memory back where a truncation leaves a
+    /// third of it or less in use (see `Object::truncate_indexed_elements()`
+    /// in the runtime).
+    pub indexed_elements_max_cell_capacity: u32,
     /// `Object::Flag::IsExtensible`.
     pub object_flag_is_extensible: u16,
     /// `Object::Flag::HasMagicalLengthProperty`, which only arrays have.

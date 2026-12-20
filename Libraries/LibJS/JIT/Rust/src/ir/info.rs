@@ -596,6 +596,11 @@ impl Op<'_> {
             Op::LoadElementsLength | Op::LoadElementsCapacity => {
                 OpInfo::pure(I::POINTER).with_properties(P::reading(Locations::ELEMENT_COUNTS))
             }
+            Op::PopElement => OpInfo::pure(I::Exactly(&[Repr::Pointer, Repr::Int32])).with_properties(P {
+                reads: Locations::ELEMENTS_AND_COUNTS,
+                writes: Locations::ELEMENTS_AND_COUNTS,
+                ..P::PURE
+            }),
             Op::AppendElement => {
                 OpInfo::pure(I::Exactly(&[Repr::Pointer, Repr::Int32, Repr::Tagged])).with_properties(P {
                     reads: Locations::ELEMENTS_AND_COUNTS,

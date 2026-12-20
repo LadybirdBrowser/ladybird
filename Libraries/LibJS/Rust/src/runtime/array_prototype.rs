@@ -124,8 +124,9 @@ fn clamp(value: f64, min: f64, max: f64) -> f64 {
     value
 }
 
-/// The native functions of Array.prototype.concat, push, shift, slice and splice, which JIT code knows.
+/// The native functions of Array.prototype.concat, pop, push, shift, slice and splice, which JIT code knows.
 pub(crate) static CONCAT_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::concat);
+pub(crate) static POP_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::pop);
 pub(crate) static PUSH_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::push);
 pub(crate) static SHIFT_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::shift);
 pub(crate) static SLICE_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::slice);
@@ -173,7 +174,7 @@ impl ArrayPrototype {
         define_native_function(&names.keys, raw_native!(ArrayPrototype::keys), 0);
         define_native_function(&names.lastIndexOf, raw_native!(ArrayPrototype::last_index_of), 1);
         define_native_javascript_backed_function(&names.map, intrinsics.map_array_prototype_function(vm));
-        define_native_function(&names.pop, raw_native!(ArrayPrototype::pop), 0);
+        define_native_function(&names.pop, POP_FUNCTION, 0);
         define_native_function(&names.push, PUSH_FUNCTION, 1);
         define_native_javascript_backed_function(&names.reduce, intrinsics.reduce_array_prototype_function(vm));
         define_native_javascript_backed_function(

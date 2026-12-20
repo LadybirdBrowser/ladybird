@@ -17,6 +17,7 @@ use crate::asm::Label;
 use crate::asm::PortableMacroAssembler;
 use crate::asm::Scale;
 use crate::ir::NodeId;
+use crate::ir::value;
 use crate::snapshot::CellId;
 
 impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
@@ -224,6 +225,28 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             .load64(elements, &Address::new(object, layout.object_indexed_elements as i32));
         self.masm.move32(scratch, index);
         self.store_value_in_cell(&Address::indexed(elements, scratch, Scale::Eight, 0), value);
+    }
+
+    /// `PopElement`: loads the element at the index of the object's new
+    /// number of elements, stores the empty value in its place, and counts
+    /// the elements as that number.
+    pub(in crate::codegen) fn emit_pop_element_node(&mut self, node: NodeId) {
+        let (object, new_size) = (self.input(node, 0), self.input(node, 1));
+        let (element, output) = (self.temp(node, 0), self.output(node));
+        let layout = self.runtime.layout;
+        self.masm
+            .load64(element, &Address::new(object, layout.object_indexed_elements as i32));
+        // NB: The output, which is in no input, holds the zero-extended index.
+        self.masm.move32(output, new_size);
+        self.masm
+            .load_effective_address(element, &Address::indexed(element, output, Scale::Eight, 0));
+        self.masm.store32(
+            &Address::new(object, layout.object_indexed_array_like_size as i32),
+            new_size,
+        );
+        self.masm.load64(output, &Address::new(element, 0));
+        // NB: The empty value is no cell, which needs no write barrier.
+        self.masm.store_imm64(&Address::new(element, 0), value::EMPTY);
     }
 
     /// Puts the prototype of `object` in `dst`, or branches to `fail`

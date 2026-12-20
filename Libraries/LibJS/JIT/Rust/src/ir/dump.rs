@@ -471,6 +471,7 @@ fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &
         | Op::LoadElementsLength
         | Op::LoadElementsCapacity
         | Op::AppendElement
+        | Op::PopElement
         | Op::CallArrayPush
         | Op::CallArraySplice
         | Op::CallStoreHoleyElement

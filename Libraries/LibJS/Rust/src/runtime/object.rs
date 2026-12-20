@@ -4428,14 +4428,16 @@ impl Object {
     }
 
     /// Sets the number of indexed properties the object looks like it has. Every write of the number in the runtime
-    /// goes through here. JIT code writes it too, but only in the objects it allocates and the arrays it appends to.
+    /// goes through here. JIT code writes it too, but only in the objects it allocates and the arrays it appends to or
+    /// pops from.
     #[inline(always)]
     fn set_indexed_array_like_size_field(&self, size: u32) {
         let had_none = self.indexed_array_like_size.get() == 0;
         self.indexed_array_like_size.set(size);
         // NB: Realms tell by this whether their %Array.prototype% and %Object.prototype%, which have prototype shapes
         //     while the realms rely on it, may have got indexed properties (see `runtime::realm_watchpoints`). Code the
-        //     JIT compiles appends elements only to arrays that inherit from %Array.prototype%, which are neither.
+        //     JIT compiles appends elements only to arrays that inherit from %Array.prototype%, which are neither, and
+        //     its pops never make the number non-zero.
         if had_none && size != 0 && self.shape().is_prototype_shape() {
             realm_watchpoints::note_first_indexed_property_of_prototype();
         }

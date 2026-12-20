@@ -755,6 +755,97 @@ impl<'a> GraphBuilder<'a, '_> {
         Ok(Some(Flow::Continue))
     }
 
+    /// Builds `array.pop()`, a `Call` whose callee is known to be
+    /// `Array.prototype.pop`, for arrays that `Array.prototype.push` appends
+    /// to without any observable step, and exits for anything else: an empty
+    /// array gives `undefined`, and packed elements give their last one,
+    /// which the code takes where the runtime keeps the elements. Where it
+    /// would give memory back, which it does for elements with a capacity
+    /// above `RuntimeLayout::indexed_elements_max_cell_capacity` that keep a
+    /// third of it or less in use, and for arrays without indexed storage
+    /// whose length is not 0, the call's slow path runs. Returns `None`,
+    /// having built nothing, if it is not such a call.
+    pub(super) fn try_build_array_pop(&mut self, instruction: &Instruction) -> Result<Option<Flow>, CompileFailure> {
+        let Instruction::Call {
+            dst,
+            callee,
+            this_value,
+            ..
+        } = *instruction
+        else {
+            return Ok(None);
+        };
+        if !self.may_speculate(ExitKind::SlowPath)
+            || self.holds_virtual_arguments(this_value)
+            || self.constant_intrinsic(callee) != Some(Intrinsic::ArrayPrototypePop)
+        {
+            return Ok(None);
+        }
+        let receiver = self.read(this_value)?;
+        let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
+        self.embed(self.runtime.array_prototype);
+        self.embed(self.runtime.object_prototype);
+        let receiver = self.emit_checked(Op::CheckAppendableArray, &[receiver], Some(Repr::Tagged));
+        let array = self.cell_address(receiver);
+        let length = self.emit(Op::LoadElementsLength, &[array], Some(Repr::Int32));
+        let zero = self.int32_constant(0);
+        let (empty, not_empty) =
+            self.branch_both_ways(BranchCondition::Int32(Comparison::StrictlyEquals), &[length, zero]);
+        self.block = empty;
+        let undefined = self.constant(crate::ir::value::UNDEFINED);
+        self.end_hot_path(&mut slow_paths, &[undefined]);
+
+        self.block = not_empty;
+        let one = self.int32_constant(1);
+        let new_length = self.emit(
+            Op::Int32WrappingBinary { op: BinaryOp::Sub },
+            &[length, one],
+            Some(Repr::Int32),
+        );
+        // NB: The last element is below the capacity of packed elements, which is 0 without indexed storage.
+        let capacity = self.emit(Op::LoadElementsCapacity, &[array], Some(Repr::Int32));
+        let new_length = self.branch_to_slow_path(
+            &mut slow_paths,
+            BranchCondition::IndexInBounds,
+            &[new_length, capacity],
+            true,
+        );
+        // NB: The runtime keeps elements whose capacity is at most the maximum capacity of a cell, and elements that
+        //     keep more than a third of their capacity (`new_length <= capacity / 3` is `capacity - 2 * new_length
+        //     >= new_length`, which cannot overflow, as `new_length` is below `capacity`).
+        let max_cell_capacity = self
+            .int32_constant(i32::try_from(self.runtime.layout.indexed_elements_max_cell_capacity).unwrap_or(i32::MAX));
+        let (small, large) = self.branch_both_ways(
+            BranchCondition::Int32(Comparison::LessThanEquals),
+            &[capacity, max_cell_capacity],
+        );
+        self.block = large;
+        let rest = self.emit(
+            Op::Int32WrappingBinary { op: BinaryOp::Sub },
+            &[capacity, new_length],
+            Some(Repr::Int32),
+        );
+        let rest = self.emit(
+            Op::Int32WrappingBinary { op: BinaryOp::Sub },
+            &[rest, new_length],
+            Some(Repr::Int32),
+        );
+        self.branch_to_slow_path(
+            &mut slow_paths,
+            BranchCondition::Int32(Comparison::LessThan),
+            &[rest, new_length],
+            true,
+        );
+        let large = self.block;
+        self.join_blocks(&[small, large]);
+        let element = self.emit(Op::PopElement, &[array, new_length], Some(Repr::Tagged));
+        let result = self
+            .join_slow_paths(slow_paths, Some(element))
+            .expect("the call has a value");
+        self.write(dst, result)?;
+        Ok(Some(Flow::Continue))
+    }
+
     /// Builds `Math.min` and `Math.max` of up to `MAX_MIN_MAX_ARGUMENTS`
     /// arguments, `Call`s whose feedback saw `Math.min` or `Math.max` as
     /// their single callee, as `Int32Min` or `Int32Max` of int32 arguments
