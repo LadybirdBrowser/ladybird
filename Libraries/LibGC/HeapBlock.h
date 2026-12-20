@@ -29,8 +29,8 @@ public:
     // Fills in the header of a block that an allocator just took.
     static void initialize(void* block, Heap&, CellAllocator&);
 
-    size_t cell_size() const { return m_cell_size; }
-    size_t cell_count() const { return m_cell_count; }
+    size_t cell_size() const;
+    size_t cell_count() const;
 
     // How far into a block its first cell is.
     static size_t cells_offset();
@@ -53,11 +53,6 @@ private:
     HeapBlock(Heap&, CellAllocator&);
 
     CellAllocator& m_cell_allocator;
-    u32 m_cell_size { 0 };
-    // NB: Computed once, since dividing by the cell size is slow.
-    u32 m_cell_count { 0 };
-    // NB: Pads the header to the size that sets how many cells of each size a block holds, see cells_offset().
-    [[maybe_unused]] u8 m_reserved[72];
     [[maybe_unused]] alignas(max_cell_alignment) u8 m_storage[];
 };
 
