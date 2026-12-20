@@ -1,0 +1,10 @@
+Ladybird reports the URL and position of a syntax error and keeps
+the failed file in the document’s sources. Firefox’s ExtensionContent
+loads the script by URL. AsyncScriptCompiler::Start sets the filename
+on its compile options, and Reject forwards the exception.
+
+Chromium’s V8DebuggerAgentImpl::didParseSource reports a failed parse
+with its script ID and URL. WebKit’s InspectorDebuggerAgent sends the
+URL and source text in failedToParseSource.
+
+The comparisons come from reading source only.
