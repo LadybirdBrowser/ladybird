@@ -513,7 +513,12 @@ struct FlowMemoSlot {
 }
 
 /// The keys of the latest two walks of a container over its children, with their stamps.
-type ChildrenKeys = [Option<(ContainerKey, u32)>; 2];
+#[derive(Clone)]
+struct ChildrenKeys {
+    latest: (ContainerKey, u32),
+    // Only a container walked with different inputs, such as a table cell, needs a second key.
+    previous: Option<Box<(ContainerKey, u32)>>,
+}
 
 /// The latest memo kept of a box, and the one whose layout the box committed.
 pub(super) type KeptMemos = [Option<Box<FlowMemo>>; 2];
@@ -532,13 +537,14 @@ impl InFlowBlockCacheStore {
     /// The bytes of the slots and of the memos and keys they hold.
     pub(crate) fn heap_size(&self, sizer: &mut crate::heap_size::HeapSizer) -> usize {
         self.entries.heap_size(|slot| {
-            slot.children_keys.as_deref().map_or(0, size_of_val)
-                + slot
-                    .memos
-                    .iter()
-                    .flatten()
-                    .map(|memo| size_of::<FlowMemo>() + crate::heap_size::HeapSize::heap_size(&**memo, sizer))
-                    .sum::<usize>()
+            slot.children_keys.as_deref().map_or(0, |keys| {
+                size_of_val(keys) + keys.previous.as_deref().map_or(0, size_of_val)
+            }) + slot
+                .memos
+                .iter()
+                .flatten()
+                .map(|memo| size_of::<FlowMemo>() + crate::heap_size::HeapSize::heap_size(&**memo, sizer))
+                .sum::<usize>()
         })
     }
 
@@ -564,15 +570,11 @@ impl InFlowBlockCacheStore {
     pub(super) fn stamp_for(&self, container: Node, key: ContainerKey) -> Option<u32> {
         let slot = container.slot_index() as usize;
         let kept = self.entries.with_row(slot, |row| {
-            row?.children_keys
-                .as_deref()?
-                .iter()
+            let keys = row?.children_keys.as_deref()?;
+            std::iter::once(&keys.latest)
+                .chain(keys.previous.as_deref())
                 .enumerate()
-                .find_map(|(index, kept)| {
-                    kept.as_ref()
-                        .filter(|(kept, _)| *kept == key)
-                        .map(|(_, stamp)| (index, *stamp))
-                })
+                .find_map(|(index, (kept, stamp))| (*kept == key).then_some((index, *stamp)))
         });
         let stamp = match kept {
             Some((0, stamp)) => return Some(stamp),
@@ -589,10 +591,17 @@ impl InFlowBlockCacheStore {
             }
         };
         self.entries.with_row_mut(slot, |row| {
-            let keys = row.children_keys.get_or_insert_default();
-            keys.swap(0, 1);
-            if kept.is_none() {
-                keys[0] = Some((key, stamp));
+            let latest = (key, stamp);
+            let Some(keys) = &mut row.children_keys else {
+                row.children_keys = Some(Box::new(ChildrenKeys { latest, previous: None }));
+                return;
+            };
+
+            // Whether we found a stamp or issued one, the former latest key now comes second.
+            let previous = std::mem::replace(&mut keys.latest, latest);
+            match &mut keys.previous {
+                Some(older) => **older = previous,
+                empty => *empty = Some(Box::new(previous)),
             }
         });
         Some(stamp)
