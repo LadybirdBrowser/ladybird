@@ -663,6 +663,9 @@ mod slot_state {
     pub(super) const OCCUPIED: u8 = 1 << 0;
     /// The row is in [`super::LayoutNodeArena::nodes_enrolled_for_replaced_content_facts_sync`].
     pub(super) const ENROLLED_FOR_REPLACED_CONTENT_FACTS_SYNC: u8 = 1 << 1;
+    /// The kinds of positioned boxes for which the last commit used this slot as a containing block.
+    pub(super) const CONTAINS_ABSOLUTE: u8 = 1 << 2;
+    pub(super) const CONTAINS_FIXED: u8 = 1 << 3;
 }
 
 impl SlotMetadata {
@@ -1472,7 +1475,6 @@ pub(crate) struct LayoutNodeArena {
     first_letter_parent_styles: CowMap<NodeSlotId, (u64, u64)>,
     first_letter_styles_derived: std::sync::Arc<std::sync::atomic::AtomicBool>,
     pub(crate) inline_boxes_lifted_out_of: CowMap<NodeSlotId, NodeSlotId>,
-    pub(crate) out_of_flow_positioning_contained: CowMap<NodeSlotId, u32>,
     /// Attribution of pending updates for partial relayout. Invariant: every update recorded
     /// since the last layout pass is either attributed to a boundary in the root set above, or
     /// this escape bit is set. Partial relayout may only run while the bit is clear; a full
@@ -1670,7 +1672,6 @@ impl LayoutNodeArena {
             first_letter_parent_styles: Default::default(),
             first_letter_styles_derived: std::sync::Arc::default(),
             inline_boxes_lifted_out_of: Default::default(),
-            out_of_flow_positioning_contained: Default::default(),
             pending_updates_escape_partial_relayout: false,
             text_nodes_enrolled_for_content_sync: Default::default(),
             built_text_rows_awaiting_sync: Default::default(),
@@ -2142,7 +2143,6 @@ impl LayoutNodeArena {
 
         self.free_paintable_row(id);
         self.inline_boxes_lifted_out_of.remove(&id);
-        self.out_of_flow_positioning_contained.remove(&id);
         if !self.rows_positioned_against_implicit_anchor.is_empty() {
             self.rows_positioned_against_implicit_anchor.remove(&id);
         }
@@ -4804,11 +4804,13 @@ impl LayoutNodeArena {
         let gained = current & !previous;
         let lost = previous & !current;
         let catches_escaping_boxes = gained != 0 && previous_flags & NodeFlag::AbsposDescendantEscapes as u32 != 0;
-        let releases_contained_boxes = lost != 0
-            && self
-                .out_of_flow_positioning_contained
-                .get(&node)
-                .is_some_and(|contained| contained & lost != 0);
+        let releases_contained_boxes = lost != 0 && {
+            let state = self.slot_metadata[node.slot_index() as usize].state;
+            (lost & NodeFlag::EstablishesAbsolutePositionContainingBlock as u32 != 0
+                && state & slot_state::CONTAINS_ABSOLUTE != 0)
+                || (lost & NodeFlag::EstablishesFixedPositionContainingBlock as u32 != 0
+                    && state & slot_state::CONTAINS_FIXED != 0)
+        };
         if !catches_escaping_boxes && !releases_contained_boxes {
             return;
         }
@@ -4851,24 +4853,27 @@ impl LayoutNodeArena {
 
     pub(crate) fn forget_committed_out_of_flow_facts(&mut self, node: NodeSlotId) {
         self.set_node_flag(node, NodeFlag::AbsposDescendantEscapes, false);
-        let contained = &mut self.out_of_flow_positioning_contained;
-        if !contained.is_empty() {
-            contained.remove(&node);
+        let index = node.slot_index();
+        let mask = slot_state::CONTAINS_ABSOLUTE | slot_state::CONTAINS_FIXED;
+        if self.slot_metadata[index as usize].state & mask != 0 {
+            self.metadata_mut(index).state &= !mask;
         }
     }
 
     pub(crate) fn note_committed_out_of_flow_box(&mut self, node: NodeSlotId, inputs: &AbsposLayoutInputs) {
-        let positioning = super::node_facts::containing_block_establishment_flag(
-            crate::painting::style_queries::is_fixed_position(self, node),
-        ) as u32;
-        {
-            let contained = &mut self.out_of_flow_positioning_contained;
-            *contained.entry(inputs.containing_block).or_default() |= positioning;
-            if !inputs.inline_containing_block.is_invalid() {
-                *contained.entry(inputs.inline_containing_block).or_default() |=
-                    NodeFlag::EstablishesAbsolutePositionContainingBlock as u32;
+        let positioning = if crate::painting::style_queries::is_fixed_position(self, node) {
+            slot_state::CONTAINS_FIXED
+        } else {
+            slot_state::CONTAINS_ABSOLUTE
+        };
+        // A saved layout input names a particular generation of the containing block.
+        let mut note = |container: NodeSlotId, flag| {
+            if self.slot_is_live(container) {
+                self.metadata_mut(container.slot_index()).state |= flag;
             }
-        }
+        };
+        note(inputs.containing_block, positioning);
+        note(inputs.inline_containing_block, slot_state::CONTAINS_ABSOLUTE);
         self.mark_nodes_escaped_by_out_of_flow_box(node, inputs.containing_block);
     }
 
