@@ -5,6 +5,8 @@
  */
 
 pub mod ffmpeg_audio_decoder;
+#[cfg(feature = "audio-encoder")]
+pub mod ffmpeg_audio_encoder;
 #[cfg(all(feature = "platform-decoders", windows))]
 pub mod ffmpeg_d3d12va_video_decoder;
 pub mod ffmpeg_decoder_shim;

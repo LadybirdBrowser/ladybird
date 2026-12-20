@@ -35,6 +35,8 @@ libmedia_rust = { path = "../../LibMedia/Rust", features = ["test-support"] }
 
 [features]
 default = ["platform-decoders"]
+# The renderer uses the audio decoder without the encoder.
+audio-encoder = []
 # The decoders of the platform's media frameworks, and the registrations that offer them beside FFmpeg's.
 platform-decoders = []
 # The helpers that the unit tests of the crates that depend on this one share with its own.
