@@ -147,6 +147,8 @@ enum class KnownLayoutStaleness : u8 {
     LayoutOutOfDate,
     // The layout tree's update marks ask for a build.
     LayoutTreeNeedsBuild,
+    // An element joins or leaves the top layer, which rebuilds its box once the rendering update gets to it.
+    TopLayerChangePending,
 };
 
 // The parts of the document's environment a style change moves, as the style engine's StyleEnvironment bits. Each
