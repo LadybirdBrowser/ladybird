@@ -35,7 +35,7 @@ use crate::html::aria_role::{AriaRole, is_abstract_role, role_name, role_or_defa
 use crate::html::form_controls::is_actually_disabled;
 use crate::html::input_state::{INPUT_FACT_SELECTION_APPLIES, facts, type_state};
 use crate::html::microsyntaxes::{table_cell_column_span, table_cell_row_span};
-use crate::html::presentational_hints::{attribute, equals_ignoring_case};
+use crate::html::presentational_hints::attribute;
 use crate::html::radio_button_group::{is_checked, is_indeterminate};
 use crate::html::text_control::{relevant_value, relevant_value_length, text_control_core, text_node};
 use crate::html::{gauges, hyperlink, input, input_shadow_tree, option, table, text_area};
@@ -2346,7 +2346,7 @@ impl Build<'_, '_> {
                     let qualified_name = child
                         .element_core()
                         .map(|core| core.qualified_name().as_string().units());
-                    if qualified_name.is_some_and(|name| equals_ignoring_case(name, "caption")) {
+                    if qualified_name.is_some_and(|name| name.eq_ignore_ascii_case("caption")) {
                         details.table_caption_id = unique_id(main_thread, child);
                         break;
                     }
@@ -2371,7 +2371,7 @@ impl Build<'_, '_> {
                     let cell_id = unique_id(main_thread, cell);
                     let is_th = cell
                         .element_core()
-                        .is_some_and(|core| equals_ignoring_case(core.qualified_name().as_string().units(), "th"));
+                        .is_some_and(|core| core.qualified_name().as_string().units().eq_ignore_ascii_case("th"));
                     let scope = attribute(as_element(main_thread, cell), ak::fly_string_raw!("scope"));
                     let scope_is = |value: &str| scope.is_some_and(|scope| units_equal_ascii(scope.units(), value));
                     let scope_is_empty = scope.is_none_or(|scope| scope.is_empty());

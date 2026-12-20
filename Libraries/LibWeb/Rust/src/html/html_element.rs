@@ -44,7 +44,6 @@ use crate::html::form_owner::form_owner;
 use crate::html::form_owner::is_form_associated_custom_element;
 use crate::html::microsyntaxes::parse_non_negative_integer_units;
 use crate::html::presentational_hints::attribute;
-use crate::html::presentational_hints::equals_ignoring_case;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -170,13 +169,13 @@ pub(crate) fn translation_mode(main_thread: &MainThread<'_>, element: NodeRef) -
         //       ASCII-case-insensitive match for "yes".
         let translate = attribute_units(main_thread, current, ak::fly_string_raw!("translate"));
         if let Some(translate) = translate {
-            if translate.is_empty() || equals_ignoring_case(translate, "yes") {
+            if translate.is_empty() || translate.eq_ignore_ascii_case("yes") {
                 return TranslationMode::TranslateEnabled;
             }
 
             // otherwise, if the element's translate attribute is in the No state, then the element's translation mode is
             // in the no-translate state.
-            if equals_ignoring_case(translate, "no") {
+            if translate.eq_ignore_ascii_case("no") {
                 return TranslationMode::NoTranslate;
             }
         }
@@ -209,7 +208,7 @@ fn dir(main_thread: &MainThread<'_>, this: NodeRef) -> &'static str {
     };
     ["ltr", "rtl", "auto"]
         .into_iter()
-        .find(|keyword| equals_ignoring_case(dir, keyword))
+        .find(|keyword| dir.eq_ignore_ascii_case(keyword))
         .unwrap_or("")
 }
 
@@ -239,7 +238,7 @@ pub(crate) fn set_document_dir(main_thread: &mut MainThread<'_>, document: NodeR
 pub(crate) fn hidden(main_thread: &MainThread<'_>, this: NodeRef) -> Hidden {
     let hidden = attribute_units(main_thread, this, ak::fly_string_raw!("hidden"));
     // 1. If the hidden attribute is in the hidden until found state, then return "until-found".
-    if hidden.is_some_and(|hidden| equals_ignoring_case(hidden, "until-found")) {
+    if hidden.is_some_and(|hidden| hidden.eq_ignore_ascii_case("until-found")) {
         return Hidden::UntilFound;
     }
     // 2. If the hidden attribute is set, then return true.
@@ -253,7 +252,7 @@ pub(crate) fn set_hidden(main_thread: &mut MainThread<'_>, this: NodeRef, given_
         HiddenValue::String(string) => {
             // 1. If the given value is a string that is an ASCII case-insensitive match for "until-found", then set the
             //    hidden attribute to "until-found".
-            if equals_ignoring_case(string.as_units(), "until-found") {
+            if string.as_units().eq_ignore_ascii_case("until-found") {
                 set_attribute_value(
                     main_thread,
                     this,
@@ -302,12 +301,12 @@ pub(crate) fn draggable(main_thread: &MainThread<'_>, this: NodeRef) -> bool {
     let draggable = attribute_units(main_thread, this, ak::fly_string_raw!("draggable"));
 
     // If an element's draggable content attribute has the state True, the draggable IDL attribute must return true.
-    if draggable.is_some_and(|value| equals_ignoring_case(value, "true")) {
+    if draggable.is_some_and(|value| value.eq_ignore_ascii_case("true")) {
         return true;
     }
 
     // If an element's draggable content attribute has the state False, the draggable IDL attribute must return false.
-    if draggable.is_some_and(|value| equals_ignoring_case(value, "false")) {
+    if draggable.is_some_and(|value| value.eq_ignore_ascii_case("false")) {
         return false;
     }
 
@@ -322,7 +321,7 @@ pub(crate) fn draggable(main_thread: &MainThread<'_>, this: NodeRef) -> bool {
     // If the element is an object element that represents an image, the draggable IDL attribute must return true.
     if class_id.is_a(NodeClassId::HTMLObjectElement)
         && attribute_units(main_thread, this, ak::fly_string_raw!("type"))
-            .is_some_and(|value| equals_ignoring_case(value, "image"))
+            .is_some_and(|value| value.eq_ignore_ascii_case("image"))
     {
         return true;
     }
@@ -371,11 +370,11 @@ pub(crate) fn spellcheck(main_thread: &mut MainThread<'_>, this: NodeRef) -> boo
 
         // The spellcheck IDL attribute, on getting, must return true if the element's spellcheck content attribute is
         // in the True state,
-        if spellcheck.is_some_and(|value| equals_ignoring_case(value, "true") || value.is_empty()) {
+        if spellcheck.is_some_and(|value| value.eq_ignore_ascii_case("true") || value.is_empty()) {
             return true;
         }
 
-        if spellcheck.is_some_and(|value| equals_ignoring_case(value, "false")) {
+        if spellcheck.is_some_and(|value| value.eq_ignore_ascii_case("false")) {
             return false;
         }
 
@@ -415,7 +414,7 @@ pub(crate) fn writing_suggestions(main_thread: &MainThread<'_>, this: NodeRef) -
     loop {
         // 1. If element's writingsuggestions content attribute is in the False state, return "false".
         let writing_suggestions = attribute_units(main_thread, current, ak::fly_string_raw!("writingsuggestions"));
-        if writing_suggestions.is_some_and(|value| equals_ignoring_case(value, "false")) {
+        if writing_suggestions.is_some_and(|value| value.eq_ignore_ascii_case("false")) {
             return "false";
         }
 
@@ -457,13 +456,13 @@ fn own_autocapitalization_hint(main_thread: &MainThread<'_>, element: NodeRef) -
     if let Some(value) =
         attribute_units(main_thread, element, ak::fly_string_raw!("autocapitalize")).filter(|value| !value.is_empty())
     {
-        if equals_ignoring_case(value, "off") || equals_ignoring_case(value, "none") {
+        if value.eq_ignore_ascii_case("off") || value.eq_ignore_ascii_case("none") {
             return AutocapitalizationHint::None;
         }
-        if equals_ignoring_case(value, "words") {
+        if value.eq_ignore_ascii_case("words") {
             return AutocapitalizationHint::Words;
         }
-        if equals_ignoring_case(value, "characters") {
+        if value.eq_ignore_ascii_case("characters") {
             return AutocapitalizationHint::Characters;
         }
         return AutocapitalizationHint::Sentences;
@@ -509,7 +508,7 @@ pub(crate) fn used_autocorrection_state(main_thread: &MainThread<'_>, element: N
 
     // The attribute's invalid value default and missing value default are both the On state.
     let autocorrect_attribute_state = |value: Option<Utf16StringUnits<'_>>| {
-        if value.is_some_and(|value| equals_ignoring_case(value, "off")) {
+        if value.is_some_and(|value| value.eq_ignore_ascii_case("off")) {
             AutocorrectionState::Off
         } else {
             AutocorrectionState::On
@@ -657,13 +656,13 @@ pub unsafe extern "C" fn rust_html_content_editable_state(value: usize) -> u8 {
     // SAFETY: Guaranteed by the caller.
     let value = unsafe { BorrowedString::from_raw(value) };
     let units = value.units();
-    if equals_ignoring_case(units, "") || equals_ignoring_case(units, "true") {
+    if units.eq_ignore_ascii_case("") || units.eq_ignore_ascii_case("true") {
         // "true", an empty string or a missing value map to the "true" state.
         CONTENT_EDITABLE_STATE_TRUE
-    } else if equals_ignoring_case(units, "false") {
+    } else if units.eq_ignore_ascii_case("false") {
         // "false" maps to the "false" state.
         CONTENT_EDITABLE_STATE_FALSE
-    } else if equals_ignoring_case(units, "plaintext-only") {
+    } else if units.eq_ignore_ascii_case("plaintext-only") {
         // "plaintext-only" maps to the "plaintext-only" state.
         CONTENT_EDITABLE_STATE_PLAINTEXT_ONLY
     } else {
@@ -689,13 +688,13 @@ pub(crate) fn set_content_editable(
     // is an ASCII case-insensitive match for the string "false", then the content attribute must be set to the string
     // "false", and otherwise the attribute setter must throw a "SyntaxError" DOMException.
     let units = value.as_units();
-    if equals_ignoring_case(units, "inherit") {
+    if units.eq_ignore_ascii_case("inherit") {
         remove_attribute(main_thread, this, &ak::fly_string!("contenteditable"));
         return Ok(());
     }
     let Some(keyword) = ["true", "plaintext-only", "false"]
         .into_iter()
-        .find(|keyword| equals_ignoring_case(units, keyword))
+        .find(|keyword| units.eq_ignore_ascii_case(keyword))
     else {
         return Err(InvalidContentEditableValue);
     };

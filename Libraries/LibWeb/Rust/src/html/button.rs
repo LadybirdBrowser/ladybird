@@ -43,7 +43,6 @@ use crate::html::form_owner::form_owner;
 use crate::html::form_owner::submit_button_state_changed;
 use crate::html::popover;
 use crate::html::presentational_hints::attribute;
-use crate::html::presentational_hints::equals_ignoring_case;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -71,11 +70,11 @@ fn parse_type_attribute(value: Option<Utf16StringUnits<'_>>) -> u8 {
         // The attribute's missing value default and invalid value default are both the Auto state.
         return BUTTON_TYPE_STATE_AUTO;
     };
-    if equals_ignoring_case(value, "submit") {
+    if value.eq_ignore_ascii_case("submit") {
         BUTTON_TYPE_STATE_SUBMIT
-    } else if equals_ignoring_case(value, "reset") {
+    } else if value.eq_ignore_ascii_case("reset") {
         BUTTON_TYPE_STATE_RESET
-    } else if equals_ignoring_case(value, "button") {
+    } else if value.eq_ignore_ascii_case("button") {
         BUTTON_TYPE_STATE_BUTTON
     } else {
         BUTTON_TYPE_STATE_AUTO
@@ -238,7 +237,7 @@ pub(crate) fn command(main_thread: &MainThread<'_>, button: NodeRef) -> ak::Utf1
     // NB: The attribute's invalid value default is the Unknown state, for which step 3 returns the empty string.
     COMMAND_KEYWORDS
         .iter()
-        .find(|keyword| equals_ignoring_case(command.units(), keyword))
+        .find(|keyword| command.units().eq_ignore_ascii_case(keyword))
         .map_or_else(ak::Utf16String::default, |keyword| {
             ak::Utf16String::from_ascii(keyword.as_bytes())
         })
@@ -518,8 +517,8 @@ pub(crate) fn popover_target_attribute_activation_behavior(
         ak::fly_string_raw!("popovertargetaction"),
     )
     .map(|value| value.units());
-    let is_show_action = action.is_some_and(|action| equals_ignoring_case(action, "show"));
-    let is_hide_action = action.is_some_and(|action| equals_ignoring_case(action, "hide"));
+    let is_show_action = action.is_some_and(|action| action.eq_ignore_ascii_case("show"));
+    let is_hide_action = action.is_some_and(|action| action.eq_ignore_ascii_case("hide"));
     let is_showing = popover::is_showing(popover);
     if is_show_action && is_showing {
         return;

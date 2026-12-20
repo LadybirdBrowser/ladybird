@@ -49,7 +49,6 @@ use crate::dom::strings::units_slice;
 use crate::html::body::changed_attribute_value;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
-use crate::html::presentational_hints::equals_ignoring_case;
 use crate::html::script;
 use crate::html::speculative_html_parser;
 use crate::stage::MainThread;
@@ -257,7 +256,7 @@ pub enum RequestDestination {
 }
 
 fn units_slice_equals_ignoring_case(units: Utf16StringUnits<'_>, start: usize, end: usize, ascii: &str) -> bool {
-    equals_ignoring_case(units_slice(units, start, end), ascii)
+    units_slice(units, start, end).eq_ignore_ascii_case(ascii)
 }
 
 /// The link types that apply to a link element whose rel attribute is `link_types`.

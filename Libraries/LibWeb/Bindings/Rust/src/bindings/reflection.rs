@@ -105,7 +105,7 @@ impl ReflectedEnumeration {
     fn keyword_or_invalid_value_default(&self, value: &Utf16StringUnits<'_>) -> &'static str {
         self.keywords
             .iter()
-            .find(|keyword| is_ascii_case_insensitive_match(value, keyword))
+            .find(|keyword| value.eq_ignore_ascii_case(keyword))
             .copied()
             .unwrap_or(self.invalid_value_default)
     }
@@ -1158,22 +1158,6 @@ fn keyword_to_js(vm: &Vm, keyword: &'static str) -> Value {
         return Value::from_string(PrimitiveString::create_from_fly_string(vm, &string));
     }
     Value::from_string(PrimitiveString::create_from_ascii(vm, keyword.as_bytes()))
-}
-
-/// Whether the string is an ASCII case-insensitive match for an ASCII keyword,
-/// https://infra.spec.whatwg.org/#ascii-case-insensitive
-fn is_ascii_case_insensitive_match(string: &Utf16StringUnits<'_>, keyword: &str) -> bool {
-    let keyword = keyword.as_bytes();
-    match string {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => units.eq_ignore_ascii_case(keyword),
-        Utf16StringUnits::Utf16(units) => {
-            units.len() == keyword.len()
-                && units
-                    .iter()
-                    .zip(keyword)
-                    .all(|(&unit, &byte)| u8::try_from(unit).is_ok_and(|unit| unit.eq_ignore_ascii_case(&byte)))
-        }
-    }
 }
 
 /// The shortest string that represents the integer as a valid integer, https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#valid-integer

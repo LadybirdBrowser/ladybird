@@ -44,7 +44,6 @@ use crate::editing::document_editing::WeakNode;
 use crate::html::body::changed_attribute_value;
 use crate::html::link::HeldSheet;
 use crate::html::presentational_hints::attribute;
-use crate::html::presentational_hints::equals_ignoring_case;
 use crate::html::script;
 use crate::html::script::DocumentLoadEventDelayer;
 use crate::stage::MainThread;
@@ -308,7 +307,7 @@ fn create_the_associated_css_style_sheet(
     // 4. If element's type attribute is present and its value is neither the empty string nor an ASCII
     //    case-insensitive match for "text/css", then return.
     if attribute(as_element(main_thread, element), ak::fly_string_raw!("type"))
-        .is_some_and(|value| !value.is_empty() && !equals_ignoring_case(value.units(), "text/css"))
+        .is_some_and(|value| !value.is_empty() && !value.units().eq_ignore_ascii_case("text/css"))
     {
         record_deferred_detachment();
         return false;

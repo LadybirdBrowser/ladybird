@@ -51,7 +51,6 @@ use crate::html::body::changed_attribute_value;
 use crate::html::image_provider::{image_data_of_shared_resource_request, shared_resource_request_is_fetching};
 use crate::html::microsyntaxes::parse_non_negative_integer_units;
 use crate::html::presentational_hints::attribute;
-use crate::html::presentational_hints::equals_ignoring_case;
 use crate::html::source_set;
 use crate::stage::MainThread;
 use core::ptr::NonNull;
@@ -619,7 +618,7 @@ fn loading_attribute_is_eager(main_thread: &MainThread<'_>, img: NodeRef) -> boo
         .read(main_thread)
         .as_element()
         .expect("an img element is an element");
-    !attribute(element, ak::fly_string_raw!("loading")).is_some_and(|value| equals_ignoring_case(value.units(), "lazy"))
+    !attribute(element, ak::fly_string_raw!("loading")).is_some_and(|value| value.units().eq_ignore_ascii_case("lazy"))
 }
 
 /// https://html.spec.whatwg.org/multipage/images.html#select-an-image-source
@@ -1542,8 +1541,8 @@ pub(crate) fn allows_auto_sizes(main_thread: &MainThread<'_>, img: NodeRef) -> b
         .expect("an img element is an element");
     attribute(element, ak::fly_string_raw!("sizes")).is_some_and(|sizes| {
         let sizes = sizes.units();
-        equals_ignoring_case(sizes, "auto")
-            || (sizes.len() >= 5 && equals_ignoring_case(units_slice(sizes, 0, 5), "auto,"))
+        sizes.eq_ignore_ascii_case("auto")
+            || (sizes.len() >= 5 && units_slice(sizes, 0, 5).eq_ignore_ascii_case("auto,"))
     })
 }
 
@@ -1657,7 +1656,7 @@ pub fn cors_setting_attribute_from_keyword(value: Option<Utf16StringUnits<'_>>) 
     match value {
         // its missing value default is the No CORS state
         None => CORS_SETTING_NO_CORS,
-        Some(value) if equals_ignoring_case(value, "use-credentials") => CORS_SETTING_USE_CREDENTIALS,
+        Some(value) if value.eq_ignore_ascii_case("use-credentials") => CORS_SETTING_USE_CREDENTIALS,
         // The attribute's invalid value default is the Anonymous state
         Some(_) => CORS_SETTING_ANONYMOUS,
     }
@@ -1682,14 +1681,14 @@ pub fn referrer_policy_attribute_state(value: Option<Utf16StringUnits<'_>>) -> u
         .and_then(|value| {
             REFERRER_POLICIES
                 .iter()
-                .position(|policy| equals_ignoring_case(value, policy))
+                .position(|policy| value.eq_ignore_ascii_case(policy))
         })
         .map_or(0, |index| index + 1)
 }
 
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#lazy-loading-attributes
 pub(super) fn is_lazy(value: Option<Utf16StringUnits<'_>>) -> bool {
-    value.is_some_and(|value| equals_ignoring_case(value, "lazy"))
+    value.is_some_and(|value| value.eq_ignore_ascii_case("lazy"))
 }
 
 /// Runs "update the image data" for `image` as a relevant mutation of its img element, with the
@@ -1777,7 +1776,7 @@ pub(crate) fn attribute_change_steps(
         }
         b"decoding" => {
             if changed_attribute_value(main_thread, img, name, |value| {
-                equals_ignoring_case(value.units(), "sync")
+                value.units().eq_ignore_ascii_case("sync")
             })
             .unwrap_or(false)
             {

@@ -31,7 +31,6 @@ use crate::dom::slots;
 use crate::html::input_state::type_state;
 use crate::html::option::next_in_subtree_skipping_children;
 use crate::html::presentational_hints::attribute_in_no_namespace;
-use crate::html::presentational_hints::equals_ignoring_case;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -61,11 +60,11 @@ fn dir_state(main_thread: &MainThread<'_>, element: NodeRef) -> u8 {
         return DIR_STATE_UNDEFINED;
     };
     let value = value.units();
-    if equals_ignoring_case(value, "ltr") {
+    if value.eq_ignore_ascii_case("ltr") {
         DIR_STATE_LTR
-    } else if equals_ignoring_case(value, "rtl") {
+    } else if value.eq_ignore_ascii_case("rtl") {
         DIR_STATE_RTL
-    } else if equals_ignoring_case(value, "auto") {
+    } else if value.eq_ignore_ascii_case("auto") {
         DIR_STATE_AUTO
     } else {
         DIR_STATE_UNDEFINED

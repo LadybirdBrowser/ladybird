@@ -16,7 +16,6 @@ use super::node_class::NodeClassId;
 use super::strings::units_equal_ascii;
 use crate::css::style::bridge::element_adjustment_fact as adjustment;
 use crate::css::style::bridge::element_construction_fact as construction;
-use crate::html::presentational_hints::equals_ignoring_case;
 use crate::layout::math_formatting_context::MathLayoutKind;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -318,7 +317,7 @@ fn html_element_facts(element: Element<'_>) -> Facts {
     }
     // NB: An HTML element by the name of th in another case is no table cell, but still takes the th style
     //     adjustments.
-    if equals_ignoring_case(name.units(), "th") {
+    if name.units().eq_ignore_ascii_case("th") {
         return Facts {
             adjustment: adjustment::IS_TH,
             construction: 0,
@@ -380,10 +379,10 @@ fn mathml_element_facts(element: Element<'_>) -> Facts {
     if element.local_name().raw_identity() == ak::fly_string_raw!("mtable") {
         adjustment |= adjustment::IS_MATHML_MTABLE;
     }
-    if equals_ignoring_case(name, "mtr") {
+    if name.eq_ignore_ascii_case("mtr") {
         adjustment |= adjustment::IS_MATHML_MTR;
     }
-    if equals_ignoring_case(name, "mtd") {
+    if name.eq_ignore_ascii_case("mtd") {
         adjustment |= adjustment::IS_MATHML_MTD;
     }
     // https://w3c.github.io/mathml-core/#new-display-math-value
