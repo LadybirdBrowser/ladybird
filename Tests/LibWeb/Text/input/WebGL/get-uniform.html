@@ -100,5 +100,25 @@
         for (const name of ["f", "i", "u"])
             println(`shared ${name}: ${show(gl2.getUniform(program3, at3(name)))}`);
         println(`shared error: ${gl2.getError()}`);
+
+        // Snapshot both a single matrix and a longer list, including an offset in a shared view.
+        const program4 = linkedProgram(gl2, `#version 300 es
+            uniform mat4 matrices[2];
+            void main() { gl_Position = matrices[0][0] + matrices[1][0]; }`, `#version 300 es
+            precision mediump float; out vec4 color; void main() { color = vec4(1.0); }`);
+        const first = gl2.getUniformLocation(program4, "matrices[0]");
+        const second = gl2.getUniformLocation(program4, "matrices[1]");
+        const matrices = new Float32Array(memory.buffer, 128, 34);
+        matrices.set([...Array(34).keys()]);
+        gl2.uniformMatrix4fv(first, false, matrices, 1, 32);
+        matrices.fill(-1);
+        println(show(gl2.getUniform(program4, first)));
+        println(show(gl2.getUniform(program4, second)));
+
+        const single = new Float32Array([...Array(16).keys()]);
+        gl2.uniformMatrix4fv(second, false, single);
+        single.fill(-1);
+        println(show(gl2.getUniform(program4, second)));
+        println(`matrix error: ${gl2.getError()}`);
     });
 </script>
