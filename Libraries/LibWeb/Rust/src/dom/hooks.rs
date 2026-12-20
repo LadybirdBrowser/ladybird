@@ -4534,6 +4534,10 @@ pub enum GeometryRead {
     HTMLImageElementX,
     /// Brings layout up to date for the element, as y of an image element reads it.
     HTMLImageElementY,
+    /// Brings layout up to date for the element, as width of an image element reads it.
+    HTMLImageElementWidth,
+    /// Brings layout up to date for the element, as height of an image element reads it.
+    HTMLImageElementHeight,
     /// Brings layout up to date for the element, as the SVG DOM text methods of a text content element read it.
     SVGTextContentElementTextQuery,
     /// Brings the whole layout of the node, a document, up to date, as a press that selects text reads it.

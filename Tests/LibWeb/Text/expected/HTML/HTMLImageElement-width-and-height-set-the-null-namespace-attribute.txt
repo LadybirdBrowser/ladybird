@@ -1,0 +1,4 @@
+width in urn:test: 10
+width in no namespace: 20
+height in urn:test: 10
+height in no namespace: 20

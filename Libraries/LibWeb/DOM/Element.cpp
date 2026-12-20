@@ -2734,6 +2734,12 @@ void Element::rust_prepare_geometry_read(Node* node, RustFFI::GeometryRead read,
     case RustFFI::GeometryRead::HTMLImageElementY:
         document.update_layout_if_needed_for_node(element(), UpdateLayoutReason::HTMLImageElementY);
         break;
+    case RustFFI::GeometryRead::HTMLImageElementWidth:
+        document.update_layout_if_needed_for_node(element(), UpdateLayoutReason::HTMLImageElementWidth);
+        break;
+    case RustFFI::GeometryRead::HTMLImageElementHeight:
+        document.update_layout_if_needed_for_node(element(), UpdateLayoutReason::HTMLImageElementHeight);
+        break;
     case RustFFI::GeometryRead::SVGTextContentElementTextQuery:
         document.update_layout_if_needed_for_node(element(), UpdateLayoutReason::SVGTextContentElementTextQuery);
         break;

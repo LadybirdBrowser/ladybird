@@ -3633,10 +3633,40 @@ pub fn element_directionality_is_rtl(cx: impl OnMainThread, this: &NodeCell) -> 
     crate::html::directionality::directionality(&mut main_thread, element) == crate::dom::hooks::DIRECTIONALITY_RTL
 }
 
+/// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-width
+pub fn image_width(cx: impl OnMainThread, this: &NodeCell) -> u32 {
+    let (mut main_thread, img) = main_thread_and_node(cx, this);
+    crate::html::image::width(&mut main_thread, img)
+}
+
+/// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-height
+pub fn image_height(cx: impl OnMainThread, this: &NodeCell) -> u32 {
+    let (mut main_thread, img) = main_thread_and_node(cx, this);
+    crate::html::image::height(&mut main_thread, img)
+}
+
+/// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-naturalwidth
+pub fn image_natural_width(cx: impl OnMainThread, this: &NodeCell) -> u32 {
+    let (main_thread, img) = main_thread_and_node(cx, this);
+    crate::html::image::natural_width(&main_thread, img)
+}
+
+/// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-naturalheight
+pub fn image_natural_height(cx: impl OnMainThread, this: &NodeCell) -> u32 {
+    let (main_thread, img) = main_thread_and_node(cx, this);
+    crate::html::image::natural_height(&main_thread, img)
+}
+
 /// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-complete
 pub fn image_complete(cx: impl OnMainThread, this: &NodeCell) -> bool {
     let (mut main_thread, img) = main_thread_and_node(cx, this);
     crate::html::image::complete(&mut main_thread, img)
+}
+
+/// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-currentsrc
+pub fn image_current_src(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
+    let (_, img) = main_thread_and_node(cx, this);
+    crate::html::image::current_src(img)
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-focus

@@ -7,7 +7,7 @@ enum Decoding {
 };
 
 // https://html.spec.whatwg.org/multipage/embedded-content.html#htmlimageelement
-[Exposed=Window, LegacyFactoryFunction=Image(optional unsigned long width, optional unsigned long height), RustBindings]
+[Exposed=Window, LegacyFactoryFunction=Image(optional unsigned long width, optional unsigned long height)]
 interface HTMLImageElement : HTMLElement {
 
     [HTMLConstructor] constructor();
@@ -19,12 +19,12 @@ interface HTMLImageElement : HTMLElement {
     [CEReactions, Enumerated=CORSSettingsAttribute, Reflect=crossorigin] attribute DOMString? crossOrigin;
     [CEReactions, Reflect=usemap] attribute DOMString useMap;
     [CEReactions, Reflect=ismap] attribute boolean isMap;
-    [CEReactions] attribute unsigned long width;
-    [CEReactions] attribute unsigned long height;
-    readonly attribute unsigned long naturalWidth;
-    readonly attribute unsigned long naturalHeight;
+    [CEReactions, ImplementedIn=Rust] attribute unsigned long width;
+    [CEReactions, ImplementedIn=Rust] attribute unsigned long height;
+    [ImplementedIn=Rust] readonly attribute unsigned long naturalWidth;
+    [ImplementedIn=Rust] readonly attribute unsigned long naturalHeight;
     [ImplementedIn=Rust] readonly attribute boolean complete;
-    readonly attribute USVString currentSrc;
+    [ImplementedIn=Rust] readonly attribute USVString currentSrc;
     [CEReactions, Reflect=referrerpolicy, Enumerated=ReferrerPolicy] attribute DOMString referrerPolicy;
     [CEReactions, Enumerated=Decoding, Reflect] attribute DOMString decoding;
     [CEReactions, Enumerated=LazyLoadingAttribute, Reflect] attribute DOMString loading;

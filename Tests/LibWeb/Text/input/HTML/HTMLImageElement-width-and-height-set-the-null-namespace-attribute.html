@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const name of ["width", "height"]) {
+            const image = document.createElement("img");
+            image.setAttributeNS("urn:test", name, "10");
+            image[name] = 20;
+            println(`${name} in urn:test: ${image.getAttributeNS("urn:test", name)}`);
+            println(`${name} in no namespace: ${image.getAttributeNS(null, name)}`);
+        }
+    });
+</script>
