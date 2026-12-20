@@ -14,6 +14,21 @@ function negated(value) {
 }
 
 describe("Truthiness in JIT code", () => {
+    test("truthiness and typeof handle mixed cell and non-cell values", () => {
+        function typeOf(value) {
+            return typeof value;
+        }
+
+        const cases = [false, true, 0, -1, null, undefined, {}, "", "x", Symbol(), 0n, 1n, NaN, -0, -1.5];
+        for (let i = 0; i < iterations; ++i) {
+            for (const value of cases) {
+                expect(truthy(value)).toBe(Boolean(value));
+                expect(negated(value)).toBe(!Boolean(value));
+                expect(typeOf(value)).toBe(typeof value);
+            }
+        }
+    });
+
     test("strings", () => {
         const long = "a long string, ".repeat(3);
         const cases = [

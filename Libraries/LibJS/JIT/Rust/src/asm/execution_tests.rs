@@ -437,6 +437,36 @@ fn evaluate_comparison(condition: Condition, width: Width, lhs: u64, rhs: u64) -
 }
 
 #[test]
+fn branches_on_the_high_word() {
+    for condition in [Condition::Equal, Condition::NotEqual] {
+        for tag in [0u16, 0x7ff9, 0xfffa, 0xffff] {
+            for temp in [RAX, RDI] {
+                let code = assemble(|masm| {
+                    let taken = masm.new_label();
+                    masm.branch_high16(condition, RDI, tag, temp, taken);
+                    masm.move_imm32(RAX, 0);
+                    masm.ret();
+                    masm.bind(taken);
+                    masm.move_imm32(RAX, 1);
+                    masm.ret();
+                });
+                // SAFETY: The function implements `Binary`.
+                let branch: Binary = unsafe { code.function() };
+                for bits in [
+                    0,
+                    u64::MAX,
+                    u64::from(tag) << 48,
+                    (u64::from(tag) << 48) | 0xffff_ffff_ffff,
+                ] {
+                    let expected = evaluate_comparison(condition, Width::W64, bits >> 48, u64::from(tag));
+                    assert_eq!(branch(bits, 0), u64::from(expected));
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn compares_and_branches() {
     for condition in ALL_CONDITIONS {
         assert_eq!(condition.invert().invert(), condition);

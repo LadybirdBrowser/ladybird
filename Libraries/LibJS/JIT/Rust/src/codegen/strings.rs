@@ -87,7 +87,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let done = self.masm.new_label();
 
         self.masm.branch64(Condition::Equal, lhs, rhs, equal);
-        self.branch_on_tag(Condition::Equal, lhs, value::OBJECT_TAG, scratch, different);
+        self.extract_and_branch_on_tag(Condition::Equal, lhs, value::OBJECT_TAG, scratch, different);
         self.masm
             .branch32_imm(Condition::NotEqual, scratch, i32::from(value::INT32_TAG), slow);
         self.branch_on_tag(Condition::NotEqual, rhs, value::INT32_TAG, scratch, slow);
@@ -340,7 +340,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let strings = self.runtime.layout.typeof_strings;
         let done = self.masm.new_label();
         let object = self.masm.new_label();
-        self.branch_on_tag(Condition::Equal, value, value::OBJECT_TAG, scratch, object);
+        self.extract_and_branch_on_tag(Condition::Equal, value, value::OBJECT_TAG, scratch, object);
         let tags = [
             (value::STRING_TAG, strings.string),
             (value::UNDEFINED_TAG, strings.undefined),

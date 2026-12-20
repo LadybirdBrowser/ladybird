@@ -954,6 +954,14 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.branch_compare_imm(W64, condition, lhs, imm, target);
     }
 
+    fn branch_high16(&mut self, condition: Condition, value: Gpr, imm: u16, _temp: Gpr, target: Label) {
+        // CMP can shift its right operand. Equality is symmetric, so put the constant on the left.
+        assert!(matches!(condition, Condition::Equal | Condition::NotEqual));
+        self.assembler.mov_imm(W32, VALUE_SCRATCH, u64::from(imm));
+        self.assembler.subs(W64, XZR, VALUE_SCRATCH, value, Shift::Lsr, 48);
+        self.assembler.b_cond(condition_code(condition), target);
+    }
+
     fn branch64_cell(&mut self, condition: Condition, lhs: Gpr, cell: CellConstant, target: Label) {
         self.move_cell(VALUE_SCRATCH, cell);
         self.branch64(condition, lhs, VALUE_SCRATCH, target);
