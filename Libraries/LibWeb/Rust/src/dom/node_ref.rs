@@ -293,7 +293,7 @@ impl NodeRef {
 
     /// https://dom.spec.whatwg.org/#concept-tree-child
     #[inline(always)]
-    pub fn children(self) -> impl Iterator<Item = NodeRef> {
+    pub fn children(self) -> impl Iterator<Item = NodeRef> + Clone {
         core::iter::successors(self.first_child(), |child| child.next_sibling())
     }
 

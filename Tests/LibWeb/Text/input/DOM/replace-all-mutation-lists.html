@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="target">initial</div>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        const observer = new MutationObserver(() => {});
+        observer.observe(target, { childList: true });
+
+        target.textContent = "replacement";
+        const fragment = document.createDocumentFragment();
+        for (const tag of ["b", "s", "i", "u", "em", "mark", "q", "span", "br"])
+            fragment.appendChild(document.createElement(tag));
+        target.replaceChildren(fragment);
+        target.textContent = "";
+        target.textContent = "final";
+        internals.gc();
+
+        const names = nodes => Array.from(nodes, node => node.localName ?? node.data).join(", ");
+        for (const record of observer.takeRecords()) {
+            println("removed [" + names(record.removedNodes) + "]");
+            println("added [" + names(record.addedNodes) + "]");
+        }
+    });
+</script>
