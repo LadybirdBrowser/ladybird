@@ -51,7 +51,7 @@ void CanvasCaptureSource::did_lose_last_track()
 
 static bool captures_in_compositor(HTML::HTMLCanvasElement const& canvas)
 {
-    return canvas.canvas_2d_context() || canvas.canvas_webgl_context();
+    return canvas.canvas_2d_context() || canvas.canvas_webgl_context() || canvas.is_placeholder();
 }
 
 // A canvas without a context is transparent black, which a video shows as black.
@@ -100,10 +100,12 @@ void CanvasCaptureSource::did_create_remote_source(MediaClient::RemoteLivePictur
 
 bool CanvasCaptureSource::capture_in_compositor(HTML::HTMLCanvasElement& canvas, MonotonicTime captured_at)
 {
-    auto size = canvas.bitmap_size_for_canvas();
-    if (size.is_empty() || Media::video_frame_exceeds_limits(size.width(), size.height()))
-        return false;
-    canvas.ensure_backing_storage();
+    if (!canvas.is_placeholder()) {
+        auto size = canvas.bitmap_size_for_canvas();
+        if (size.is_empty() || Media::video_frame_exceeds_limits(size.width(), size.height()))
+            return false;
+        canvas.ensure_backing_storage();
+    }
     auto canvas_id = canvas.canvas_id();
     auto* compositor = canvas.canvas_compositor();
     if (!canvas_id.has_value() || !compositor)
@@ -190,8 +192,9 @@ void CanvasCaptureSource::capture(bool requested)
     auto captured_at = MonotonicTime::now();
     m_last_capture_time = captured_at;
 
+    // NB: The size of a placeholder follows its frames a task later, so only the Compositor knows the size it has now.
     auto size = canvas->bitmap_size_for_canvas();
-    if (size.is_empty())
+    if (size.is_empty() && !canvas->is_placeholder())
         return;
 
     if (captures_in_compositor(*canvas)) {

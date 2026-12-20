@@ -381,6 +381,14 @@ pub struct FfiRasterHost {
     pub read_back_webgl_drawing_buffer:
         unsafe extern "C" fn(*mut c_void, u64, CanvasId, bool, IntRect, *mut u8, usize, *mut IntSize) -> bool,
     pub webgl_can_copy_images_into_textures: unsafe extern "C" fn(*mut c_void, u64, CanvasId) -> bool,
+    /// Arguments: the client, its placeholder canvas, and where the size of the frame a capture reads is written.
+    /// Answers false where there is no such placeholder or its frame is not origin-clean. The owner of the placeholder
+    /// hears of the next frame committed to it.
+    pub begin_placeholder_canvas_capture: unsafe extern "C" fn(*mut c_void, u64, CanvasId, *mut IntSize) -> bool,
+    /// Arguments: the client, its placeholder canvas, where the premultiplied sRGB pixels go, how many bytes fit there,
+    /// and where the size of what was read is written.
+    pub read_back_placeholder_canvas_for_capture:
+        unsafe extern "C" fn(*mut c_void, u64, CanvasId, *mut u8, usize, *mut IntSize) -> bool,
     /// Arguments: the client, the sink of the video, the generation of its frame, and where the frame and its size are
     /// written. Answers whether the client holds that frame, which it hands over with one reference.
     pub held_video_frame:
@@ -979,6 +987,38 @@ impl RasterHost {
         let mut size = IntSize::default();
         // SAFETY: The host outlives this and writes the size during the call.
         unsafe { (self.0.webgl_drawing_buffer_size)(self.host(), client.0, canvas_id, &raw mut size) }.then_some(size)
+    }
+
+    pub(crate) fn begin_placeholder_canvas_capture(
+        &self,
+        client: WebContentClientId,
+        canvas_id: CanvasId,
+    ) -> Option<IntSize> {
+        let mut size = IntSize::default();
+        // SAFETY: The host outlives this and writes the size during the call.
+        unsafe { (self.0.begin_placeholder_canvas_capture)(self.host(), client.0, canvas_id, &raw mut size) }
+            .then_some(size)
+    }
+
+    pub(crate) fn read_back_placeholder_canvas_for_capture(
+        &self,
+        client: WebContentClientId,
+        canvas_id: CanvasId,
+        pixels: &SharedMemory,
+    ) -> Option<IntSize> {
+        let mut size = IntSize::default();
+        // SAFETY: The host outlives this, the mapping holds as many writable bytes, and the host writes the size.
+        unsafe {
+            (self.0.read_back_placeholder_canvas_for_capture)(
+                self.host(),
+                client.0,
+                canvas_id,
+                pixels.as_ptr(),
+                pixels.len(),
+                &raw mut size,
+            )
+        }
+        .then_some(size)
     }
 
     pub fn read_back_canvas_2d_pixels(

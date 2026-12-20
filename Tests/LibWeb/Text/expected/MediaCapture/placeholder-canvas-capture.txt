@@ -1,0 +1,4 @@
+playing black at 64x36
+playing red at 64x36
+playing blue at 64x36
+playing red at 93x51

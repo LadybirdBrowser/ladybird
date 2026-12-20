@@ -295,9 +295,9 @@ Messages::CompositorWebContentServer::DragImageForTestingResponse ConnectionFrom
     return { rect, pixel_color };
 }
 
-Messages::CompositorWebContentServer::AllocatePlaceholderCanvasResponse ConnectionFromWebContent::allocate_placeholder_canvas()
+Messages::CompositorWebContentServer::AllocatePlaceholderCanvasResponse ConnectionFromWebContent::allocate_placeholder_canvas(Gfx::IntSize size)
 {
-    auto allocation = m_compositor_state->allocate_placeholder_canvas(*this);
+    auto allocation = m_compositor_state->allocate_placeholder_canvas(*this, size);
     return { allocation.canvas_id, allocation.secret };
 }
 
