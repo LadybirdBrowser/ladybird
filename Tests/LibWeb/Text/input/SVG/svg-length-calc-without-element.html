@@ -1,0 +1,19 @@
+<!doctype html>
+<script src="../include.js"></script>
+<svg id="svg"></svg>
+<script>
+    test(() => {
+        const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+        for (const text of ["calc(3)", "calc(1 + 2 * 3)"]) {
+            const lengths = { detached: document.getElementById("svg").createSVGLength(), disconnected: rect.x.baseVal };
+            for (const [name, length] of Object.entries(lengths)) {
+                length.valueAsString = text;
+                try {
+                    println(`${name} ${text}: ${length.value}`);
+                } catch (error) {
+                    println(`${name} ${text}: ${error.name}`);
+                }
+            }
+        }
+    });
+</script>

@@ -31,6 +31,9 @@ enum class ContainerRelativeAxis {
     Height,
 };
 
+static double ratio_between_font_relative_unit_and_px(LengthUnit, Length::FontMetrics const& font_metrics, Length::FontMetrics const& root_font_metrics);
+static double ratio_between_viewport_relative_unit_and_px(LengthUnit, CSSPixelRect const& viewport_rect, bool inline_axis_is_horizontal);
+
 static bool inline_axis_is_horizontal(WritingMode writing_mode)
 {
     return writing_mode == WritingMode::HorizontalTb;
@@ -320,7 +323,7 @@ Length Length::from_style_value(NonnullRefPtr<StyleValue const> const& style_val
     VERIFY_NOT_REACHED();
 }
 
-double ratio_between_font_relative_unit_and_px(LengthUnit font_relative_unit, Length::FontMetrics const& font_metrics, Length::FontMetrics const& root_font_metrics)
+static double ratio_between_font_relative_unit_and_px(LengthUnit font_relative_unit, Length::FontMetrics const& font_metrics, Length::FontMetrics const& root_font_metrics)
 {
     switch (font_relative_unit) {
     case LengthUnit::Em:
@@ -356,7 +359,7 @@ double ratio_between_font_relative_unit_and_px(LengthUnit font_relative_unit, Le
     VERIFY_NOT_REACHED();
 }
 
-double ratio_between_viewport_relative_unit_and_px(LengthUnit viewport_relative_unit, CSSPixelRect const& viewport_rect, bool inline_axis_is_horizontal)
+static double ratio_between_viewport_relative_unit_and_px(LengthUnit viewport_relative_unit, CSSPixelRect const& viewport_rect, bool inline_axis_is_horizontal)
 {
     switch (viewport_relative_unit) {
     case LengthUnit::Vw:

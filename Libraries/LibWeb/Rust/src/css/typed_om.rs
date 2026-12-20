@@ -30,7 +30,7 @@ use crate::css::parser::query_parser::{parse_supports_condition_handle, supports
 use crate::css::parser::syntax::{SyntaxNode, rust_parse_syntax, rust_syntax_is_universal};
 use crate::css::parser::value_parser::{
     ParseContext, RandomFunctionIndex, component_values_from_source, is_css_wide_keyword,
-    parse_standalone_property_value, round_to_nearest_integer, rust_parse_entire_css_primitive_from_source,
+    parse_entire_css_primitive_from_source, parse_standalone_property_value, round_to_nearest_integer,
 };
 pub use crate::css::property_metadata::property_is_shorthand;
 use crate::css::property_metadata::{
@@ -40,7 +40,7 @@ use crate::css::property_metadata::{
 };
 use crate::css::serialize::{SerializationMode, TextSink, serialize_style_value};
 use crate::css::style_compute::{
-    LENGTH_UNIT_CANONICAL_PX_RATIOS, LENGTH_UNIT_NAMES, rust_style_value_is_computationally_independent,
+    LENGTH_UNIT_CANONICAL_PX_RATIOS, LENGTH_UNIT_NAMES, value_is_computationally_independent,
 };
 use crate::css::style_value::style_value_create_grid_track_size_list;
 use crate::css::style_value::{
@@ -1008,18 +1008,14 @@ pub fn parse_a_numeric_value(css_text: &ak::Utf16String) -> Option<RetainedStyle
     ]
     .into_iter()
     .find_map(|value_type| {
-        // SAFETY: The context and the text are live through the call.
-        let value = unsafe {
-            rust_parse_entire_css_primitive_from_source(
-                Some(&context),
-                value_type,
-                FfiUtf16View::from_input(css_text.as_units().into()),
-                f32::MIN as f64,
-                f32::MAX as f64,
-            )
-        };
-        // SAFETY: A parsed value comes with a strong reference.
-        (!value.is_null()).then(|| unsafe { RetainedStyleValue::from_raw(value) })
+        parse_entire_css_primitive_from_source(
+            &context,
+            value_type,
+            css_text.as_units().into(),
+            f64::from(f32::MIN),
+            f64::from(f32::MAX),
+        )
+        .map(RetainedStyleValue::from_arc)
     })
 }
 
@@ -1107,7 +1103,8 @@ impl Drop for RegisteredSyntax {
 impl RetainedStyleValue {
     /// https://drafts.css-houdini.org/css-properties-values-api/#computationally-independent
     pub fn is_computationally_independent(&self) -> bool {
-        rust_style_value_is_computationally_independent(self.data())
+        value_is_computationally_independent(self.data())
+            .expect("computational independence requested for an unsupported value")
     }
 }
 

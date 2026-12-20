@@ -1,4 +1,6 @@
 /*
+ * Copyright (c) 2022, Tim Flynn <trflynn89@serenityos.org>
+ * Copyright (c) 2025, Jelle Raaijmakers <jelle@ladybird.org>
  * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
@@ -11,7 +13,11 @@ use core::ffi::c_void;
 
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{GcRefCell, Trace, Vm};
-use libweb_rust::typed_om::{DimensionType, dimension_for_unit, serialize_a_number_with_six_fraction_digits};
+use libweb_rust::svg_length_value::{
+    self, CssLengthValue, FfiElementFacts, FfiLengthResolutionContext, length_unit_is_container_relative,
+    parse_css_length_value, px_per_absolute_length_unit, px_per_length_unit, serialize_for_reparse,
+};
+pub(crate) use libweb_rust::svg_length_value::{LengthKind, LengthValue, length_unit};
 
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
@@ -22,22 +28,25 @@ use crate::svg::svg_list::reserialize_reflected_attribute;
 
 unsafe extern "C" {
     fn web_svg_animated_length(element: *mut c_void, name: usize) -> usize;
-    fn web_svg_length_parse(text: usize, out_value: *mut LengthValue, out_serialization: *mut usize) -> u8;
-    fn web_svg_length_value(
+    fn web_svg_length_viewport_size(element: *mut c_void, out_width: &mut f64, out_height: &mut f64);
+    fn web_svg_length_with_resolution_context(
         element: *mut c_void,
-        directionality: Directionality,
-        scalar_value: *const LengthValue,
-        text: usize,
-        out_value: *mut f32,
-    ) -> bool;
-    fn web_svg_length_convert_px_to_specified_units(
-        element: *mut c_void,
-        directionality: Directionality,
-        value: f32,
-        target: *const LengthValue,
-        out_value: *mut LengthValue,
-    ) -> bool;
-    fn web_svg_length_serialize_non_scalar_value(text: usize) -> usize;
+        update_layout: bool,
+        steps_context: *mut c_void,
+        steps: unsafe extern "C" fn(*mut c_void, &FfiLengthResolutionContext, &FfiElementFacts),
+    );
+}
+
+type LengthResolutionContextSteps<'a> = &'a mut dyn FnMut(&FfiLengthResolutionContext, &FfiElementFacts);
+
+unsafe extern "C" fn run_length_resolution_context_steps(
+    steps: *mut c_void,
+    length: &FfiLengthResolutionContext,
+    element_facts: &FfiElementFacts,
+) {
+    // SAFETY: The steps are those that with_length_resolution_context() lends.
+    let steps = unsafe { &mut *steps.cast::<LengthResolutionContextSteps>() };
+    steps(length, element_facts);
 }
 
 const SVG_LENGTHTYPE_UNKNOWN: u16 = 0;
@@ -48,84 +57,25 @@ const SVG_LENGTHTYPE_PC: u16 = 10;
 /// The units of the length unit type table, from SVG_LENGTHTYPE_EMS on.
 const LENGTH_UNIT_TYPE_UNITS: [&str; 8] = ["em", "ex", "px", "cm", "mm", "in", "pt", "pc"];
 
-/// The directionality of an SVGLength, as SVG::SVGLength::Directionality has it.
 #[derive(Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
 pub(crate) enum Directionality {
     Horizontal,
     Vertical,
     Unspecified,
 }
 
-/// What a scalar value is, as SVG::SVGLengthValue::Kind has it.
-#[derive(Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub(crate) enum LengthKind {
-    Number,
-    Length,
-    Percentage,
-}
-
-/// A plain <number> | <length> | <percentage> value, as LibWeb's SVG::SVGLengthValue has it. The unit is a
-/// CSS::LengthUnit, which only a <length> has.
-#[derive(Clone, Copy, PartialEq)]
-#[repr(C)]
-pub(crate) struct LengthValue {
-    kind: LengthKind,
-    unit: u8,
-    value: f64,
-}
-
-const _: () = assert!(
-    size_of::<LengthValue>() == 16
-        && core::mem::offset_of!(LengthValue, kind) == 0
-        && core::mem::offset_of!(LengthValue, unit) == 1
-        && core::mem::offset_of!(LengthValue, value) == 8
-);
-
-impl LengthValue {
-    pub(crate) fn new(kind: LengthKind, unit: u8, value: f64) -> Self {
-        Self { kind, unit, value }
-    }
-
-    /// The percentage `value`, as SVG::SVGLengthValue::percentage() makes it.
-    pub(crate) fn percentage(value: f64) -> Self {
-        Self::new(LengthKind::Percentage, length_unit("px"), value)
-    }
-
-    /// The number `value`, as SVG::SVGLengthValue::number() makes it.
-    pub(crate) fn number(value: f64) -> Self {
-        Self::new(LengthKind::Number, 0, value)
-    }
-
-    fn unit_name(self) -> &'static str {
-        DimensionType::Length.unit_name(self.unit)
-    }
-
-    /// Serializes exactly as the equivalent number, length or percentage style value would.
-    fn serialize(self) -> Utf16String {
-        let mut string = String::new();
-        // NB: The reflected attribute is parsed back into the length, so it keeps the precision of six fraction
-        //     digits.
-        serialize_a_number_with_six_fraction_digits(&mut string, self.value);
-        match self.kind {
-            LengthKind::Number => {}
-            LengthKind::Length => string.push_str(self.unit_name()),
-            LengthKind::Percentage => string.push('%'),
-        }
-        Utf16String::from_utf8(&string)
-    }
-}
-
-/// The value of an SVGLength: a scalar value, or the text of a non-scalar value (a math function or a tree counting
-/// function), which always parses.
+/// The value of an SVGLength: a scalar value, or a non-scalar value (a math function or a tree counting function).
 #[derive(Clone)]
 pub(crate) enum InternalValue {
     Scalar(LengthValue),
-    NonScalar(Utf16String),
+    NonScalar(CssLengthValue),
 }
 
 impl InternalValue {
+    fn from_style_value(value: CssLengthValue) -> Self {
+        LengthValue::from_style_value(&value).map_or(Self::NonScalar(value), Self::Scalar)
+    }
+
     fn scalar(&self) -> Option<LengthValue> {
         match self {
             Self::Scalar(value) => Some(*value),
@@ -136,51 +86,9 @@ impl InternalValue {
     fn serialize(&self) -> Utf16String {
         match self {
             Self::Scalar(value) => value.serialize(),
-            // SAFETY: The text is lent for the call, and the caller adopts the serialization.
-            Self::NonScalar(text) => unsafe {
-                Utf16String::from_raw_owned(web_svg_length_serialize_non_scalar_value(text.raw_identity()))
-            },
+            Self::NonScalar(value) => serialize_for_reparse(value),
         }
     }
-}
-
-/// The result of parsing a value using the CSS syntax [ <number> | <length> | <percentage> ], given whether to
-/// serialize a non-scalar value.
-enum Parsed {
-    Failure,
-    Scalar(LengthValue),
-    NonScalar(Option<Utf16String>),
-}
-
-fn parse(text: &Utf16String, serialize_non_scalar_value: bool) -> Parsed {
-    let mut value = LengthValue::number(0.0);
-    let mut serialization = 0;
-    let out_serialization = if serialize_non_scalar_value {
-        &raw mut serialization
-    } else {
-        core::ptr::null_mut()
-    };
-    // SAFETY: The text is lent for the call, and the value and the serialization outlive it.
-    match unsafe { web_svg_length_parse(text.raw_identity(), &raw mut value, out_serialization) } {
-        0 => Parsed::Failure,
-        1 => Parsed::Scalar(value),
-        // SAFETY: The caller adopts the serialization.
-        _ => {
-            Parsed::NonScalar(serialize_non_scalar_value.then(|| unsafe { Utf16String::from_raw_owned(serialization) }))
-        }
-    }
-}
-
-fn is_container_relative(unit: &str) -> bool {
-    // NB: Every container-relative unit, and only those, begins with "cq".
-    unit.starts_with("cq")
-}
-
-pub(crate) fn length_unit(name: &str) -> u8 {
-    let Some((DimensionType::Length, unit)) = dimension_for_unit(name) else {
-        unreachable!("{name} is a length unit");
-    };
-    unit
 }
 
 fn read_only_error() -> Exception {
@@ -217,8 +125,6 @@ enum Source {
     // NB: Such a length holds its value like a detached one, and additionally has the list it is an element of.
 
     // 4. be detached, which is the case for SVGLength objects created with createSVGLength.
-    // NB: Scalar values live here as plain data; non-scalar values (math functions, tree counting functions) as their
-    //     canonical serialization, reparsed on demand.
     Detached(#[gc(untraced)] RefCell<InternalValue>),
 }
 
@@ -276,11 +182,7 @@ impl SVGLength {
 
     /// Creates a detached, writable SVGLength that has the same value as this one.
     pub(crate) fn create_detached_copy(&self, vm: &Vm) -> Ref<Self> {
-        let value = match self.internal_value() {
-            InternalValue::Scalar(value) => InternalValue::Scalar(value),
-            value @ InternalValue::NonScalar(_) => InternalValue::NonScalar(value.serialize()),
-        };
-        Self::create_detached(vm, value)
+        Self::create_detached(vm, self.internal_value())
     }
 
     pub(crate) fn is_detached(&self) -> bool {
@@ -358,11 +260,8 @@ impl SVGLength {
                 let Some(attribute_value) = animated.or_else(|| element.get_attribute(name)) else {
                     return InternalValue::Scalar(*default_value);
                 };
-                match parse(&attribute_value, false) {
-                    Parsed::Failure => InternalValue::Scalar(*default_value),
-                    Parsed::Scalar(value) => InternalValue::Scalar(value),
-                    Parsed::NonScalar(_) => InternalValue::NonScalar(attribute_value),
-                }
+                parse_css_length_value(&attribute_value.to_utf16())
+                    .map_or(InternalValue::Scalar(*default_value), InternalValue::from_style_value)
             }
             Source::Detached(value) => value.borrow().clone(),
         }
@@ -393,64 +292,134 @@ impl SVGLength {
         }
     }
 
-    /// https://w3c.github.io/svgwg/svg2-draft/types.html#__svg__SVGLength__value, on getting.
+    fn percentage_resolution_basis(&self) -> f64 {
+        // AD-HOC: This is defined in the algorithms of both SVGLength::value and SVGLength::convertToSpecifiedUnits so
+        //         we factor it out here to avoid duplication.
+
+        // - has no associated element
+        let element = self.element_ptr();
+        if element.is_null() {
+            // size is 100
+            return 100.0;
+        }
+
+        let (mut width, mut height) = (0.0, 0.0);
+        // SAFETY: The element is live, and the width and the height outlive the call.
+        unsafe { web_svg_length_viewport_size(element, &mut width, &mut height) };
+
+        match self.directionality.get() {
+            // - has an associated element and horizontal directionality
+            //     size is the width of the associated element's SVG viewport
+            Directionality::Horizontal => width,
+            // - has an associated element and vertical directionality
+            //     size is the height of the associated element's SVG viewport
+            Directionality::Vertical => height,
+            // - has an associated element and unspecified directionality
+            //     size is the length of the associated element's SVG viewport diagonal (see Units)
+            Directionality::Unspecified => ((width * width + height * height) / 2.0).sqrt(),
+        }
+    }
+
+    fn with_length_resolution_context<R>(
+        &self,
+        update_layout: bool,
+        steps: impl Fn(&FfiLengthResolutionContext, &FfiElementFacts) -> R,
+    ) -> Option<R> {
+        // AD-HOC: This is defined in the algorithms of both SVGLength::value and SVGLength::convertToSpecifiedUnits so
+        //         we factor it out here to avoid duplication.
+
+        // - has no associated element
+        let element = self.element_ptr();
+        if element.is_null() {
+            // font size is the absolute length of the initial value of the font-size property
+            // AD-HOC: Browsers disagree on what we should actually do here, WebKit implements the spec, Gecko uses a
+            //         LRC with all zeros, and Blink throws an error. We return None and callers should throw an error
+            //         matching Blink's behavior since that's the easiest to implement.
+            return None;
+        }
+
+        // - has an associated element
+        //     size is the computed value of the associated element's font-size property
+        let mut result = None;
+        let mut steps = |length: &_, element_facts: &_| result = Some(steps(length, element_facts));
+        let mut steps: LengthResolutionContextSteps = &mut steps;
+        // SAFETY: The element is live, and the steps outlive the call.
+        unsafe {
+            web_svg_length_with_resolution_context(
+                element,
+                update_layout,
+                (&raw mut steps).cast(),
+                run_length_resolution_context_steps,
+            );
+        }
+        result
+    }
+
+    // https://w3c.github.io/svgwg/svg2-draft/types.html#__svg__SVGLength__value
     pub(crate) fn value_steps(&self) -> WebIdlResult<f32> {
+        // On getting value, the following steps are run:
+
         // 1. Let value be the SVGLength's value.
         let value = self.internal_value();
 
         // 2. If value is a <number>, return that number.
         // AD-HOC: We only return literal numbers here, non-literal values (e.g. math and tree counting functions) are
-        //         returned once they have been absolutized in step 4.
-        if let Some(scalar) = value.scalar()
-            && scalar.kind == LengthKind::Number
-        {
-            return Ok(scalar.value as f32);
-        }
+        //         returned once they have been absolutized in step 5.
+        let value = match value {
+            InternalValue::Scalar(scalar) if scalar.kind == LengthKind::Number => return Ok(scalar.value as f32),
+            InternalValue::Scalar(scalar) => scalar.to_style_value(),
+            InternalValue::NonScalar(value) => value,
+        };
 
-        // NB: LibWeb runs the remaining steps.
-        let scalar = value.scalar();
-        let text = match &value {
-            InternalValue::NonScalar(text) => text.raw_identity(),
-            InternalValue::Scalar(_) => 0,
-        };
-        let mut result = 0.0;
-        // SAFETY: The element is live, the text is lent for the call, and the result outlives it.
-        let converted = unsafe {
-            web_svg_length_value(
-                self.element_ptr(),
-                self.directionality.get(),
-                scalar.as_ref().map_or(core::ptr::null(), core::ptr::from_ref),
-                text,
-                &raw mut result,
-            )
-        };
-        if !converted {
-            // AD-HOC: Chrome raises an error rather than returning 0 so we do the same here.
-            return Err(Exception::Dom("NotSupportedError", Utf16String::default()));
-        }
-        Ok(result)
+        // 3. Let viewport size be a basis to resolve percentages against, based on the SVGLength's associated element
+        //    and directionality:
+        let viewport_size = self.percentage_resolution_basis();
+
+        // 4. Let font size be a basis to resolve font size values against, based on the SVGLength's associated element:
+        // AD-HOC: We need a full-fledged length resolution context here instead of just the font size so we can resolve
+        //         all relative lengths, not just em (e.g. ch, vw, etc).
+
+        // 5. Return the result of converting value to an absolute length, using viewport size and font size as
+        //    percentage and font size bases. If the conversion is not possible due to the lack of an associated
+        //    element, return 0.
+        self.with_length_resolution_context(true, |length, element_facts| {
+            // SAFETY: LibWeb lends a length context that tracks no viewport dependency, and the facts of a live element
+            //         with the context that their callbacks take.
+            unsafe { svg_length_value::resolve_for_element(&value, viewport_size, length, element_facts) }
+        })
+        .unwrap_or_else(|| svg_length_value::resolve_without_element(&value, viewport_size))
+        .map(|result| result as f32)
+        // AD-HOC: Chrome raises an error rather than returning 0 so we do the same here.
+        .ok_or_else(|| Exception::Dom("NotSupportedError", Utf16String::default()))
     }
 
-    /// The value of `value` px converted to the kind and unit of the target value.
     fn convert_px_to_specified_units(&self, value: f32, target: LengthValue) -> WebIdlResult<LengthValue> {
-        let mut new_value = LengthValue::number(0.0);
-        // SAFETY: The element is live, and the target and the new value outlive the call.
-        let converted = unsafe {
-            web_svg_length_convert_px_to_specified_units(
-                self.element_ptr(),
-                self.directionality.get(),
-                value,
-                &raw const target,
-                &raw mut new_value,
-            )
-        };
-        if !converted {
-            return Err(Exception::Dom(
-                "NotSupportedError",
-                Utf16String::from_ascii(b"Cannot convert to relative length without an associated element"),
-            ));
+        let value = f64::from(value);
+        match target.kind {
+            LengthKind::Number => Ok(LengthValue::number(value)),
+            LengthKind::Percentage => {
+                let percentage_resolution_basis = self.percentage_resolution_basis();
+                if percentage_resolution_basis == 0.0 {
+                    return Ok(LengthValue::percentage(0.0));
+                }
+                Ok(LengthValue::percentage(value / percentage_resolution_basis * 100.0))
+            }
+            LengthKind::Length => {
+                let px_per_unit = px_per_absolute_length_unit(target.unit).or_else(|| {
+                    self.with_length_resolution_context(false, |length, _| px_per_length_unit(target.unit, length))
+                        .flatten()
+                });
+                let Some(px_per_unit) = px_per_unit else {
+                    return Err(Exception::Dom(
+                        "NotSupportedError",
+                        Utf16String::from_ascii(b"Cannot convert to relative length without an associated element"),
+                    ));
+                };
+                let ratio = 1.0 / px_per_unit;
+                let ratio = if ratio.is_finite() { ratio } else { 0.0 };
+                Ok(LengthValue::new(LengthKind::Length, target.unit, value * ratio))
+            }
         }
-        Ok(new_value)
     }
 
     // https://w3c.github.io/svgwg/svg2-draft/types.html#__svg__SVGLength__value
@@ -458,8 +427,10 @@ impl SVGLength {
         self.value_steps()
     }
 
-    // https://svgwg.org/svg2-draft/types.html#__svg__SVGLength__value
+    // https://w3c.github.io/svgwg/svg2-draft/types.html#__svg__SVGLength__value
     pub(crate) fn set_value(&self, cx: &BrandedCallContext<'_>, value: f32) -> WebIdlResult<()> {
+        // On setting value, the following steps are run:
+
         // 1. If the SVGLength object is read only, then throw a NoModificationAllowedError.
         if self.read_only.get() {
             return Err(read_only_error());
@@ -468,11 +439,11 @@ impl SVGLength {
         // 2. Let value be the value being assigned to value.
 
         // AD-HOC: Other browsers set the value to the equivalent value using the existing value's unit (i.e. if the
-        //         existing value is 1em and the value is set to 32, with a font-size of 16px, the new value is 2em) - the
-        //         exception is if the old value is non-scalar (e.g. calc) or is a container unit in which case it is
-        //         always set to a number.
+        //         existing value is 1em and the value is set to 32, with a font-size of 16px, the new value is 2em) -
+        //         the exception is if the old value is non-scalar (e.g. calc) or is a container unit in which case it
+        //         is always set to a number.
         let target_unit = match self.internal_value().scalar() {
-            Some(scalar) if scalar.kind == LengthKind::Length && is_container_relative(scalar.unit_name()) => {
+            Some(scalar) if scalar.kind == LengthKind::Length && length_unit_is_container_relative(scalar.unit) => {
                 LengthValue::number(0.0)
             }
             Some(scalar) => scalar,
@@ -606,30 +577,21 @@ impl SVGLength {
         // 2. Let value be the value being assigned to valueAsString.
 
         // 3. Parse value using the CSS syntax [ <number> | <length> | <percentage> ].
-        let (new_value, serialization) = match parse(&value, true) {
+        let Some(new_value) = parse_css_length_value(&value.to_utf16()) else {
             // 4. If parsing failed, then throw a SyntaxError.
-            Parsed::Failure => {
-                return Err(Exception::syntax_error(Utf16String::from_ascii(
-                    b"Failed to parse value as a <number>, <length> or <percentage>",
-                )));
-            }
-            Parsed::Scalar(value) => (InternalValue::Scalar(value), None),
-            Parsed::NonScalar(serialization) => {
-                let serialization = serialization.expect("the serialization was asked for");
-                (InternalValue::NonScalar(serialization.clone()), Some(serialization))
-            }
+            return Err(Exception::syntax_error(Utf16String::from_ascii(
+                b"Failed to parse value as a <number>, <length> or <percentage>",
+            )));
         };
 
         // 5. Otherwise, parsing succeeded. Set SVGLength's value to the parsed value.
+        let new_value = InternalValue::from_style_value(new_value);
         self.set_internal_value(new_value.clone());
 
         // 6. If the SVGLength reflects the base value of a reflected attribute or reflects an element of the base value
         //    of a reflected attribute, then reserialize the reflected attribute.
         // FIXME: Should this also happen for "reflects a presentation attribute" as we do with set_value()?
-        self.reserialize_reflected_attribute(cx.vm(), || match (serialization, &new_value) {
-            (Some(serialization), _) => serialization,
-            (None, value) => value.serialize(),
-        });
+        self.reserialize_reflected_attribute(cx.vm(), || new_value.serialize());
         Ok(())
     }
 
@@ -674,8 +636,8 @@ impl SVGLength {
         // - SVG_LENGTHTYPE_PERCENTAGE
         //     a <percentage> whose numeric factor is valueInSpecifiedUnits
         // - anything else
-        //     a <length> whose numeric factor is valueInSpecifiedUnits and whose unit is as indicated by the length unit
-        //     type table above
+        //     a <length> whose numeric factor is valueInSpecifiedUnits and whose unit is as indicated by the length
+        //     unit type table above
         let new_value = Self::value_for_unit_type(unit_type, f64::from(value_in_specified_units));
         self.set_internal_value(InternalValue::Scalar(new_value));
 

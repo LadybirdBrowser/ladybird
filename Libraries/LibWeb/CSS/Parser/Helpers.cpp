@@ -52,13 +52,6 @@ RefPtr<CSS::StyleValue const> parse_css_value(CSS::Parser::ParsingParams const& 
     return CSS::Parser::Parser { context }.parse_as_css_value(string, property_id);
 }
 
-RefPtr<CSS::StyleValue const> parse_css_type(CSS::Parser::ParsingParams const& context, Utf16View string, CSS::ValueType value_type)
-{
-    if (string.is_empty())
-        return nullptr;
-    return CSS::Parser::Parser { context }.parse_primitive_value_from_source(value_type, string);
-}
-
 RefPtr<CSS::StyleValue const> parse_css_descriptor(CSS::Parser::ParsingParams const& parsing_params, CSS::AtRuleID at_rule_id, CSS::DescriptorID descriptor_id, Utf16View string)
 {
     if (string.is_empty())

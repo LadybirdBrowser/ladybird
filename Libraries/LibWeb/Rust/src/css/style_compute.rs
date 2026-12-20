@@ -304,7 +304,7 @@ pub(crate) fn length_unit_is_font_or_container_relative(unit: u8) -> bool {
     )
 }
 
-pub(crate) fn length_unit_is_container_relative(unit: u8) -> bool {
+pub fn length_unit_is_container_relative(unit: u8) -> bool {
     matches!(
         length_unit_kinds().get(unit as usize),
         Some(LengthUnitKind::ContainerRelative { .. })
@@ -1451,11 +1451,6 @@ pub(crate) fn collect_unfixed_random_sharings_in_value(
         }
         _ => value.for_each_child(&mut |child| collect_unfixed_random_sharings_in_value(child, sharings)),
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_value_is_computationally_independent(data: &StyleValueData) -> bool {
-    value_is_computationally_independent(data).expect("computational independence requested for an unsupported value")
 }
 
 /// Whether the color a value resolves to depends on where it applies: on the element's currentcolor or its color scheme.
