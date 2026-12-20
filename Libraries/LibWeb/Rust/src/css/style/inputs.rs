@@ -113,6 +113,16 @@ pub struct PublishedBoxFacts {
     pub content_visibility: u8,
 }
 
+/// Which pseudo-element styles the layout tree builder can use on one element.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct LayoutPseudoElements {
+    pub(crate) before: bool,
+    pub(crate) after: bool,
+    pub(crate) marker: bool,
+    pub(crate) first_letter: bool,
+    pub(crate) highlight: bool,
+}
+
 /// See [`RetainedState::element_layout_inputs`].
 #[derive(Clone, Copy)]
 pub(crate) struct ElementLayoutInputs<'a> {
@@ -742,10 +752,21 @@ impl RetainedState {
             .map(computed::FinalStyleRecordID::raw)
     }
 
-    /// Whether the element published a record for no pseudo-element at all, which spares asking for each kind.
+    /// A clock frame can temporarily show or hide a built-in pseudo-element's record.
     #[must_use]
-    pub(crate) fn publishes_no_pseudo_element_records(&self, node: StyleNodeID) -> bool {
-        !self.tick_shown.shows_any(node) && self.computed_group_sets.has_no_pseudo_rows(node)
+    pub(crate) fn layout_pseudo_elements(&self, node: StyleNodeID) -> LayoutPseudoElements {
+        use super::publication::pseudo_kind;
+        if !self.tick_shown.shows_any(node) {
+            return self.computed_group_sets.layout_pseudo_elements(node);
+        }
+        let has = |kind| self.published_pseudo_record(node, kind).is_some();
+        LayoutPseudoElements {
+            before: has(pseudo_kind::BEFORE),
+            after: has(pseudo_kind::AFTER),
+            marker: has(pseudo_kind::MARKER),
+            first_letter: has(pseudo_kind::FIRST_LETTER),
+            highlight: self.publishes_highlight_style(node),
+        }
     }
 
     /// Whether a highlight style is published, including one inherited from an ancestor.
