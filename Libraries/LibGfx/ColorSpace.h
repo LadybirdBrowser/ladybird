@@ -23,6 +23,7 @@ public:
     struct CICP {
         Media::ColorPrimaries color_primaries { Media::ColorPrimaries::Unspecified };
         Media::TransferCharacteristics transfer_characteristics { Media::TransferCharacteristics::Unspecified };
+        float maximum_content_light_level { 0 };
     };
 
     // The bytes of an ICC profile, as the image carries them. Only the compositor parses them, so that no other
@@ -47,7 +48,7 @@ public:
 
     ColorSpace() = default;
 
-    static ErrorOr<ColorSpace> from_cicp(Media::CodingIndependentCodePoints);
+    static ErrorOr<ColorSpace> from_cicp(Media::CodingIndependentCodePoints, float maximum_content_light_level = 0);
     static ErrorOr<ColorSpace> from_icc_bytes(ReadonlyBytes);
 
     Data const& data() const { return m_data; }

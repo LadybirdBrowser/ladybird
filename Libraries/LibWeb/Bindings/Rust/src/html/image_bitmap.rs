@@ -37,6 +37,7 @@ struct FrameColorSpace {
     kind: u8,
     color_primaries: u8,
     transfer_characteristics: u8,
+    maximum_content_light_level: f32,
     icc_profile: *const u8,
     icc_profile_size: usize,
 }
@@ -46,6 +47,7 @@ impl FrameColorSpace {
         kind: COLOR_SPACE_KIND_SRGB,
         color_primaries: 0,
         transfer_characteristics: 0,
+        maximum_content_light_level: 0.0,
         icc_profile: core::ptr::null(),
         icc_profile_size: 0,
     };
@@ -129,6 +131,7 @@ const BITMAP_KIND_WITH_COLOR_SPACE: u8 = 2;
 const COLOR_SPACE_KIND_SRGB: u8 = 0;
 const COLOR_SPACE_KIND_CICP: u8 = 1;
 const COLOR_SPACE_KIND_ICC_PROFILE: u8 = 2;
+const COLOR_SPACE_KIND_CICP_WITH_PEAK: u8 = 3;
 
 // NB: These are the values of Media::ColorPrimaries and Media::TransferCharacteristics.
 const COLOR_PRIMARIES_BT709: u8 = 1;
@@ -232,11 +235,20 @@ fn serialize_bitmap_data(serialized: &mut SerializationWriter, frame: Option<&Im
     if !has_color_space {
         return;
     }
-    serialized.write_u8(color_space.kind);
     if color_space.kind == COLOR_SPACE_KIND_CICP {
+        let has_peak = color_space.maximum_content_light_level > 0.0;
+        serialized.write_u8(if has_peak {
+            COLOR_SPACE_KIND_CICP_WITH_PEAK
+        } else {
+            COLOR_SPACE_KIND_CICP
+        });
         serialized.write_u8(color_space.color_primaries);
         serialized.write_u8(color_space.transfer_characteristics);
+        if has_peak {
+            serialized.write_u32(color_space.maximum_content_light_level.to_bits());
+        }
     } else {
+        serialized.write_u8(color_space.kind);
         // SAFETY: The bytes borrow from the frame, which lives for the call.
         serialized
             .write_bytes(unsafe { ak::slice_from_raw_parts(color_space.icc_profile, color_space.icc_profile_size) });
@@ -248,6 +260,7 @@ fn write_transferred_color_space(data_holder: &mut TransferDataWriter, color_spa
     if color_space.kind == COLOR_SPACE_KIND_CICP {
         data_holder.write(&color_space.color_primaries);
         data_holder.write(&color_space.transfer_characteristics);
+        data_holder.write(&color_space.maximum_content_light_level);
     } else if color_space.kind == COLOR_SPACE_KIND_ICC_PROFILE {
         // SAFETY: The bytes borrow from the frame, which lives for the call.
         data_holder.write(unsafe { ak::slice_from_raw_parts(color_space.icc_profile, color_space.icc_profile_size) });
@@ -311,6 +324,7 @@ fn read_transferred_color_space(
         COLOR_SPACE_KIND_CICP => {
             color_space.color_primaries = data_holder.read()?;
             color_space.transfer_characteristics = data_holder.read()?;
+            color_space.maximum_content_light_level = data_holder.read()?;
         }
         COLOR_SPACE_KIND_ICC_PROFILE => {
             let icc_profile = data_holder.read_bytes()?;
@@ -414,17 +428,25 @@ fn deserialize_bitmap_data(
     )?;
     let data = serialized.read_borrowed_bytes()?;
 
-    let (mut color_space_kind, mut color_primaries, mut transfer_characteristics) = (COLOR_SPACE_KIND_SRGB, 0, 0);
-    let mut icc_profile: &[u8] = &[];
+    let mut color_space = FrameColorSpace::SRGB;
     if kind == BITMAP_KIND_WITH_COLOR_SPACE {
-        color_space_kind = serialized.read_u8()?;
+        let color_space_kind = serialized.read_u8()?;
         match color_space_kind {
             COLOR_SPACE_KIND_SRGB => {}
-            COLOR_SPACE_KIND_CICP => {
-                color_primaries = serialized.read_u8()?;
-                transfer_characteristics = serialized.read_u8()?;
+            COLOR_SPACE_KIND_CICP | COLOR_SPACE_KIND_CICP_WITH_PEAK => {
+                color_space.kind = COLOR_SPACE_KIND_CICP;
+                color_space.color_primaries = serialized.read_u8()?;
+                color_space.transfer_characteristics = serialized.read_u8()?;
+                if color_space_kind == COLOR_SPACE_KIND_CICP_WITH_PEAK {
+                    color_space.maximum_content_light_level = f32::from_bits(serialized.read_u32()?);
+                }
             }
-            COLOR_SPACE_KIND_ICC_PROFILE => icc_profile = serialized.read_borrowed_bytes()?,
+            COLOR_SPACE_KIND_ICC_PROFILE => {
+                let icc_profile = serialized.read_borrowed_bytes()?;
+                color_space.kind = COLOR_SPACE_KIND_ICC_PROFILE;
+                color_space.icc_profile = icc_profile.as_ptr();
+                color_space.icc_profile_size = icc_profile.len();
+            }
             _ => return Err(data_clone_error(b"Invalid ImageBitmap color space")),
         }
     }
@@ -437,13 +459,7 @@ fn deserialize_bitmap_data(
         alpha_type,
         data: data.as_ptr(),
         data_size: data.len(),
-        color_space: FrameColorSpace {
-            kind: color_space_kind,
-            color_primaries,
-            transfer_characteristics,
-            icc_profile: icc_profile.as_ptr(),
-            icc_profile_size: icc_profile.len(),
-        },
+        color_space,
     };
     let mut frame = core::ptr::null_mut();
     let realm = cx.realm();
@@ -495,8 +511,7 @@ impl<'a> PixelView<'a> {
             kind: COLOR_SPACE_KIND_CICP,
             color_primaries,
             transfer_characteristics,
-            icc_profile: core::ptr::null(),
-            icc_profile_size: 0,
+            ..FrameColorSpace::SRGB
         };
         let color_space = match color_space {
             PredefinedColorSpace::Srgb => FrameColorSpace::SRGB,

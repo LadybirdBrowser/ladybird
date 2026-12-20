@@ -1,0 +1,3 @@
+createImageBitmap: matches the image
+structuredClone: matches the image
+transfer: matches the image

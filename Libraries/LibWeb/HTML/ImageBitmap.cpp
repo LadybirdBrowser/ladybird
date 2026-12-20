@@ -128,6 +128,7 @@ struct FrameColorSpace {
     u8 kind { 0 };
     u8 color_primaries { 0 };
     u8 transfer_characteristics { 0 };
+    float maximum_content_light_level { 0 };
     u8 const* icc_profile { nullptr };
     size_t icc_profile_size { 0 };
 };
@@ -173,6 +174,7 @@ void web_image_bitmap_frame_color_space(Gfx::DecodedImageFrame const* frame, Fra
             color_space->kind = to_underlying(SerializedColorSpaceKind::CICP);
             color_space->color_primaries = to_underlying(cicp.color_primaries);
             color_space->transfer_characteristics = to_underlying(cicp.transfer_characteristics);
+            color_space->maximum_content_light_level = cicp.maximum_content_light_level;
         },
         [&](NonnullRefPtr<Gfx::ColorSpace::ICCProfile const> const& icc_profile) {
             color_space->kind = to_underlying(SerializedColorSpaceKind::ICCProfile);
@@ -189,7 +191,7 @@ void web_image_bitmap_frame_color_space(Gfx::DecodedImageFrame const* frame, Fra
     case SerializedColorSpaceKind::CICP: {
         auto color_primaries = Media::color_primaries_from_code_point(color_space.color_primaries);
         auto transfer_characteristics = Media::transfer_characteristics_from_code_point(color_space.transfer_characteristics);
-        return Gfx::ColorSpace::from_cicp({ color_primaries, transfer_characteristics, Media::MatrixCoefficients::Identity, Media::VideoFullRangeFlag::Full });
+        return Gfx::ColorSpace::from_cicp({ color_primaries, transfer_characteristics, Media::MatrixCoefficients::Identity, Media::VideoFullRangeFlag::Full }, color_space.maximum_content_light_level);
     }
     case SerializedColorSpaceKind::ICCProfile: {
         auto icc_bytes = TRY(ByteBuffer::copy(color_space.icc_profile, color_space.icc_profile_size));

@@ -42,7 +42,8 @@ sk_sp<SkImage> image_of_canvas_image_frame(Gfx::DecodedImageFrame const& frame, 
         }
     }
 
-    cached_image = Gfx::sk_image_adopting_bitmap(frame.bitmap_sharing_pixels(), frame.color_space());
+    auto image = Gfx::sk_image_adopting_bitmap(frame.bitmap_sharing_pixels(), frame.color_space());
+    cached_image = Gfx::tone_mapped_image(frame.color_space(), move(image), skia_backend_context ? skia_backend_context->sk_context() : nullptr);
     return cached_image;
 }
 
