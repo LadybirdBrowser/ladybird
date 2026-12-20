@@ -21,6 +21,7 @@ use core::ops::{Deref, DerefMut, Index, IndexMut};
 
 use ak::{Column, RowBlock};
 
+use crate::ir::Builtin;
 use crate::ir::Float64Function;
 use crate::ir::Locations;
 
@@ -441,7 +442,7 @@ impl CallFeedbackSnapshot {
     }
 
     /// The site's single callee, if it is the builtin function `builtin`.
-    pub fn monomorphic_builtin(&self, builtin: u8) -> Option<CellId> {
+    pub fn monomorphic_builtin(&self, builtin: Builtin) -> Option<CellId> {
         if self.flags & call_feedback_flags::POLYMORPHIC != 0 || self.target_builtin != Some(builtin) {
             return None;
         }
@@ -523,9 +524,8 @@ pub struct CallFeedbackSnapshot {
     pub forwarded: Option<ForwardedCallSnapshot>,
     /// Which intrinsic `target` is, if it is one the compiler knows.
     pub target_intrinsic: Option<Intrinsic>,
-    /// The `Builtin` id of `target` (see `RuntimeLayout::builtin_math_abs`), if
-    /// it is a builtin function.
-    pub target_builtin: Option<u8>,
+    /// Which builtin function `target` is, if it is one.
+    pub target_builtin: Option<Builtin>,
     /// `target`, if JIT code can inline its constructs.
     pub construct: Option<ConstructTarget>,
 }
@@ -2404,25 +2404,6 @@ pub struct RuntimeLayout {
     /// `Object::class_bits` (u8): the builtin a function is plus one, if
     /// it is one.
     pub function_object_builtin: u32,
-    /// `Builtin` values.
-    pub builtin_string_prototype_char_code_at: u8,
-    pub builtin_string_prototype_char_at: u8,
-    pub builtin_string_prototype_code_point_at: u8,
-    /// `JS::Builtin::MathAbs`, `MathFloor`, `MathCeil`, `MathRound`,
-    /// `MathSqrt`, `MathExp`, `MathLog`, `MathSin`, `MathCos`, `MathTan` and
-    /// `MathPow`.
-    pub builtin_math_abs: u8,
-    pub builtin_math_floor: u8,
-    pub builtin_math_ceil: u8,
-    pub builtin_math_round: u8,
-    pub builtin_math_sqrt: u8,
-    pub builtin_math_exp: u8,
-    pub builtin_math_log: u8,
-    pub builtin_math_sin: u8,
-    pub builtin_math_cos: u8,
-    pub builtin_math_tan: u8,
-    pub builtin_math_pow: u8,
-    pub builtin_math_random: u8,
     /// The VM's empty string as a tagged value, or 0 for code without one.
     pub empty_string: u64,
     /// The strings `typeof` results in, as values, or all 0 for code

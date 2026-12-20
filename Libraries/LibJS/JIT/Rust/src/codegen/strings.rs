@@ -15,6 +15,7 @@ use crate::asm::Gpr;
 use crate::asm::Label;
 use crate::asm::PortableMacroAssembler;
 use crate::asm::Scale;
+use crate::ir::Builtin;
 use crate::ir::NodeId;
 use crate::ir::Op;
 use crate::ir::TypeofKind;
@@ -323,9 +324,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         }
     }
 
-    /// Jumps to `yes` if `value` is the function object of builtin `id`, like
+    /// Jumps to `yes` if `value` is the function object of `builtin`, like
     /// `validate_builtin` checks it. Other values branch to `no` or fall through.
-    pub(super) fn emit_builtin_test(&mut self, node: NodeId, value: Gpr, id: u8, yes: Label, no: Label) {
+    pub(super) fn emit_builtin_test(&mut self, node: NodeId, value: Gpr, builtin: Builtin, yes: Label, no: Label) {
         let (scratch, function) = (self.pinned.scratch, self.temp(node, 0));
         let layout = self.runtime.layout;
         self.unbox_object_or_branch(function, value, no);
@@ -342,7 +343,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm
             .load8(scratch, &Address::new(function, layout.function_object_builtin as i32));
         self.masm
-            .branch32_imm(Condition::Equal, scratch, i32::from(id) + 1, yes);
+            .branch32_imm(Condition::Equal, scratch, i32::from(builtin as u8) + 1, yes);
     }
 
     /// `StringLength`: the length of a string.

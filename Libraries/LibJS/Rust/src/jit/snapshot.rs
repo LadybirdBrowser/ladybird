@@ -1271,9 +1271,7 @@ impl SnapshotBuilder<'_> {
             flags,
             value: call.value.get(),
             target_intrinsic: intrinsic_of(self.vm, target),
-            target_builtin: target
-                .and_then(|target| target.downcast::<RawNativeFunction>()?.builtin())
-                .map(|builtin| builtin as u8),
+            target_builtin: target.and_then(|target| target.downcast::<RawNativeFunction>()?.builtin()),
             ..CallFeedbackSnapshot::default()
         };
         let direct_target = direct_call_target(call);

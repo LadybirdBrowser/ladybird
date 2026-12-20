@@ -10,7 +10,6 @@
 use core::mem::offset_of;
 use std::sync::OnceLock;
 
-use libjs_abi::Builtin;
 use libjs_abi::value as nan_box;
 use libjs_jit::bytecode::OpCode;
 use libjs_jit::codegen::{SlowPathCall, slow_path_call};
@@ -253,21 +252,6 @@ fn runtime_layout() -> RuntimeLayout {
         // NB: Filled in by runtime_info().
         single_ascii_character_strings: 0,
         function_object_builtin: offset(offset_of!(Object, class_bits)),
-        builtin_string_prototype_char_code_at: Builtin::StringPrototypeCharCodeAt as u8,
-        builtin_string_prototype_char_at: Builtin::StringPrototypeCharAt as u8,
-        builtin_string_prototype_code_point_at: Builtin::StringPrototypeCodePointAt as u8,
-        builtin_math_abs: Builtin::MathAbs as u8,
-        builtin_math_floor: Builtin::MathFloor as u8,
-        builtin_math_ceil: Builtin::MathCeil as u8,
-        builtin_math_round: Builtin::MathRound as u8,
-        builtin_math_sqrt: Builtin::MathSqrt as u8,
-        builtin_math_exp: Builtin::MathExp as u8,
-        builtin_math_log: Builtin::MathLog as u8,
-        builtin_math_sin: Builtin::MathSin as u8,
-        builtin_math_cos: Builtin::MathCos as u8,
-        builtin_math_tan: Builtin::MathTan as u8,
-        builtin_math_pow: Builtin::MathPow as u8,
-        builtin_math_random: Builtin::MathRandom as u8,
         // NB: Filled in by runtime_info().
         empty_string: 0,
         typeof_strings: TypeofStrings::default(),

@@ -12,6 +12,7 @@ use super::*;
 use crate::builder::OperationInput;
 use crate::bytecode::EnvironmentCoordinate;
 use crate::ir::BinaryOp;
+use crate::ir::Builtin;
 use crate::ir::Comparison;
 use crate::ir::Float64Function;
 use crate::snapshot::KeyedFeedbackSnapshot;
@@ -1361,21 +1362,6 @@ fn fake_object_layout() -> RuntimeLayout {
         utf16_string_data_storage: 24,
         single_ascii_character_strings: 0,
         function_object_builtin: 15,
-        builtin_string_prototype_char_code_at: 7,
-        builtin_string_prototype_char_at: 8,
-        builtin_string_prototype_code_point_at: 20,
-        builtin_math_abs: 9,
-        builtin_math_floor: 10,
-        builtin_math_ceil: 11,
-        builtin_math_round: 12,
-        builtin_math_sqrt: 13,
-        builtin_math_exp: 14,
-        builtin_math_log: 15,
-        builtin_math_sin: 16,
-        builtin_math_cos: 17,
-        builtin_math_tan: 18,
-        builtin_math_pow: 19,
-        builtin_math_random: 20,
         empty_string: 0,
         typeof_strings: crate::snapshot::TypeofStrings::default(),
         fly_string_cache: 0,
@@ -4140,7 +4126,7 @@ fn builtin_call(this_value: Operand, arguments: Vec<Operand>) -> Instruction<'st
 
 /// Makes the feedback of the `Call` of `builtin_call()` say it saw the
 /// builtin `builtin`.
-fn saw_builtin(snapshot: &mut Snapshot, builtin: u8) {
+fn saw_builtin(snapshot: &mut Snapshot, builtin: Builtin) {
     snapshot.executables[0].feedback.call = snapshot.add(&[crate::snapshot::CallFeedbackSnapshot {
         target_builtin: Some(builtin),
         ..Default::default()
@@ -4149,8 +4135,8 @@ fn saw_builtin(snapshot: &mut Snapshot, builtin: u8) {
 
 /// Fake function memory: its flags at byte 8, and the builtin it is plus one
 /// (if any) at byte 15, see `function_object_builtin` in the test layout.
-fn fake_function(builtin: Option<u8>) -> u64 {
-    let builtin = builtin.map_or(0, |builtin| u64::from(builtin) + 1);
+fn fake_function(builtin: Option<Builtin>) -> u64 {
+    let builtin = builtin.map_or(0, |builtin| builtin as u64 + 1);
     let memory: &'static mut [u64; 2] = Box::leak(Box::new([0, u64::from(FUNCTION_FLAG) | builtin << 56]));
     u64::from(value::OBJECT_TAG) << 48 | memory.as_ptr() as u64
 }
@@ -4174,7 +4160,14 @@ fn string_character_builtin_calls() {
             &[callee, this_value, index],
             |snapshot| {
                 snapshot.runtime.layout.single_ascii_character_strings = characters.as_ptr() as u64;
-                saw_builtin(snapshot, if code_unit { 7 } else { 8 });
+                saw_builtin(
+                    snapshot,
+                    if code_unit {
+                        Builtin::StringPrototypeCharCodeAt
+                    } else {
+                        Builtin::StringPrototypeCharAt
+                    },
+                );
             },
             |_| {},
         );
@@ -4182,7 +4175,10 @@ fn string_character_builtin_calls() {
         result.value
     };
     let character = |character: u8| u64::from(STRING_TAG) << 48 | (0x10_0000 + 64 * u64::from(character));
-    let (char_code_at, char_at) = (fake_function(Some(7)), fake_function(Some(8)));
+    let (char_code_at, char_at) = (
+        fake_function(Some(Builtin::StringPrototypeCharCodeAt)),
+        fake_function(Some(Builtin::StringPrototypeCharAt)),
+    );
     let units: Vec<u16> = "a\u{e9}".encode_utf16().collect();
     let string = with_length(fake_string_with_storage(fake_string_data(&units, true), false), 2);
 
@@ -4221,15 +4217,15 @@ fn js_round(number: f64) -> f64 {
 #[test]
 fn math_builtin_calls() {
     type Reference = fn(f64) -> f64;
-    let functions: [(u8, Reference); 5] = [
-        (9, f64::abs),
-        (10, f64::floor),
-        (11, f64::ceil),
-        (12, js_round),
-        (13, f64::sqrt),
+    let functions: [(Builtin, Reference); 5] = [
+        (Builtin::MathAbs, f64::abs),
+        (Builtin::MathFloor, f64::floor),
+        (Builtin::MathCeil, f64::ceil),
+        (Builtin::MathRound, js_round),
+        (Builtin::MathSqrt, f64::sqrt),
     ];
     // NB: Where the code exited before, it calls the slow path instead.
-    let call_with = |builtin: u8, callee: u64, argument_value: u64, exited: bool| {
+    let call_with = |builtin: Builtin, callee: u64, argument_value: u64, exited: bool| {
         let instruction = builtin_call(argument(2), vec![argument(1)]);
         let program = assemble(|_| {
             vec![
@@ -4298,13 +4294,13 @@ fn math_builtin_calls() {
                 assert_eq!(
                     call_with(builtin, callee, number.to_bits(), exited),
                     expected,
-                    "builtin {builtin} of {number:?}"
+                    "builtin {builtin:?} of {number:?}"
                 );
             }
             for integer in integers {
                 // NB: The absolute value of the smallest int32 is no int32;
                 //     the slow path makes it.
-                let expected = if builtin == 9 && integer == i32::MIN {
+                let expected = if builtin == Builtin::MathAbs && integer == i32::MIN {
                     slow
                 } else {
                     box_number(reference(f64::from(integer)))
@@ -4312,12 +4308,17 @@ fn math_builtin_calls() {
                 assert_eq!(
                     call_with(builtin, callee, value::int32(integer), exited),
                     expected,
-                    "builtin {builtin} of {integer}"
+                    "builtin {builtin:?} of {integer}"
                 );
             }
             // Other callees and arguments take the slow path.
             assert_eq!(
-                call_with(builtin, fake_function(Some(builtin + 1)), value::int32(1), exited),
+                call_with(
+                    builtin,
+                    fake_function(Some(Builtin::StringFromCharCode)),
+                    value::int32(1),
+                    exited
+                ),
                 slow
             );
             assert_eq!(call_with(builtin, fake_function(None), value::int32(1), exited), slow);
@@ -4388,7 +4389,7 @@ fn math_random_calls() {
     let realm = low_cell(&[0, 0, 0]);
     let function: &'static mut [u64; 3] = Box::leak(Box::new([
         0,
-        u64::from(FUNCTION_FLAG) | (20 + 1) << 56,
+        u64::from(FUNCTION_FLAG) | (Builtin::MathRandom as u64 + 1) << 56,
         compressed(realm),
     ]));
     let callee = u64::from(value::OBJECT_TAG) << 48 | function.as_ptr() as u64;
@@ -4401,7 +4402,12 @@ fn math_random_calls() {
                 Instruction::Return { value: r(5) },
             ]
         });
-        let (result, _) = run_program_with_snapshot(&program, &[callee], |snapshot| saw_builtin(snapshot, 20), |_| {});
+        let (result, _) = run_program_with_snapshot(
+            &program,
+            &[callee],
+            |snapshot| saw_builtin(snapshot, Builtin::MathRandom),
+            |_| {},
+        );
         assert_eq!(result.status, RETURNED);
         result.value
     };
@@ -4438,17 +4444,17 @@ fn math_random_calls() {
 #[test]
 fn math_function_calls() {
     type Reference = fn(f64, f64) -> f64;
-    let functions: [(u8, Reference); 6] = [
-        (14, |number, _| math::exp(number)),
-        (15, |number, _| math::log(number)),
-        (16, |number, _| math::sin(number)),
-        (17, |number, _| math::cos(number)),
-        (18, |number, _| math::tan(number)),
-        (19, f64::powf),
+    let functions: [(Builtin, Reference); 6] = [
+        (Builtin::MathExp, |number, _| math::exp(number)),
+        (Builtin::MathLog, |number, _| math::log(number)),
+        (Builtin::MathSin, |number, _| math::sin(number)),
+        (Builtin::MathCos, |number, _| math::cos(number)),
+        (Builtin::MathTan, |number, _| math::tan(number)),
+        (Builtin::MathPow, f64::powf),
     ];
     // NB: Where the code exited before, it calls the slow path instead.
-    let call_with = |builtin: u8, callee: u64, argument0: u64, argument1: u64, exited: bool| {
-        let arguments = if builtin == 19 {
+    let call_with = |builtin: Builtin, callee: u64, argument0: u64, argument1: u64, exited: bool| {
+        let arguments = if builtin == Builtin::MathPow {
             vec![argument(1), argument(2)]
         } else {
             vec![argument(1)]
@@ -4504,7 +4510,7 @@ fn math_function_calls() {
                     assert_eq!(
                         call_with(builtin, callee, number.to_bits(), exponent.to_bits(), exited),
                         expected,
-                        "builtin {builtin} of {number:?} and {exponent:?}"
+                        "builtin {builtin:?} of {number:?} and {exponent:?}"
                     );
                 }
             }
@@ -4513,13 +4519,19 @@ fn math_function_calls() {
                 assert_eq!(
                     call_with(builtin, callee, value::int32(integer), value::int32(2), exited),
                     expected,
-                    "builtin {builtin} of {integer}"
+                    "builtin {builtin:?} of {integer}"
                 );
             }
             // Other callees and arguments take the slow path.
             let one = value::int32(1);
             assert_eq!(
-                call_with(builtin, fake_function(Some(builtin - 1)), one, one, exited),
+                call_with(
+                    builtin,
+                    fake_function(Some(Builtin::StringFromCharCode)),
+                    one,
+                    one,
+                    exited
+                ),
                 slow
             );
             assert_eq!(call_with(builtin, fake_function(None), one, one, exited), slow);
@@ -4531,11 +4543,23 @@ fn math_function_calls() {
     // So does an exponent that is no number.
     let one = value::int32(1);
     assert_eq!(
-        call_with(19, fake_function(Some(19)), one, value::UNDEFINED, false),
+        call_with(
+            Builtin::MathPow,
+            fake_function(Some(Builtin::MathPow)),
+            one,
+            value::UNDEFINED,
+            false
+        ),
         EXITED
     );
     assert_eq!(
-        call_with(19, fake_function(Some(19)), one, value::UNDEFINED, true),
+        call_with(
+            Builtin::MathPow,
+            fake_function(Some(Builtin::MathPow)),
+            one,
+            value::UNDEFINED,
+            true
+        ),
         MARKER
     );
 }
