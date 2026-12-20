@@ -591,6 +591,11 @@ def ctest_executables(build_dir, deadline):
         for assignment in properties.get("ENVIRONMENT", []):
             name, _, value = assignment.partition("=")
             environment[name] = value
+        for modification in properties.get("ENVIRONMENT_MODIFICATION", []):
+            name, _, action = modification.partition("=")
+            operation, _, value = action.partition(":")
+            if operation == "string_append":
+                environment[name] = environment.get(name, "") + value
         working_directory = properties.get("WORKING_DIRECTORY", str(build_dir))
         yield test.get("name"), None if command is None else command[0], working_directory, environment
 
