@@ -55,7 +55,7 @@ pub struct MetaCharsetScanner {
 impl MetaCharsetScanner {
     pub fn new(scripting_enabled: bool) -> Self {
         // The bytes arrive in pieces, so the end of the ones so far isn't the end of the input until the caller says so.
-        let mut tokenizer = HtmlTokenizer::new(Vec::<u8>::new());
+        let mut tokenizer = HtmlTokenizer::new(crate::code_units::CodeUnits::new());
         tokenizer.set_input_stream_closed(false);
         Self {
             tokenizer,

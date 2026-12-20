@@ -661,7 +661,7 @@ mod spare_buffer_tests {
 
     fn attribute_with_value_capacity(capacity: usize) -> Attribute {
         Attribute {
-            value: CodeUnits::Latin1(Vec::with_capacity(capacity)),
+            value: CodeUnits::Latin1(liballocator::Vector::with_capacity(capacity)),
             ..Default::default()
         }
     }

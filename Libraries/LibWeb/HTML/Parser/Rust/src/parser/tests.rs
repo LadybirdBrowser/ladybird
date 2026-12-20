@@ -27,7 +27,7 @@ impl ScriptCreatedParser {
         test_host::reset();
         let mut parser = Self {
             parser: TreeConstruction::default(),
-            tokenizer: HtmlTokenizer::new(Vec::<u8>::new()),
+            tokenizer: HtmlTokenizer::new(Utf16View::Latin1(&[])),
         };
         parser.tokenizer().set_input_stream_closed(false);
         parser.tokenizer().update_insertion_point();
