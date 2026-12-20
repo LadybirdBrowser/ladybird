@@ -18,8 +18,8 @@
 
 namespace CameraServer {
 
-// One client's camera stream. The camera thread converts frames into buffers released by the client, dropping
-// frames when none are free so a slow client affects only its own stream.
+// One client's camera stream. The camera thread converts frames into buffers released by the reader, dropping
+// frames when none are free so a slow reader affects only its own stream.
 // Frames larger than requested are cropped and scaled down; excess frames are dropped to meet the requested rate.
 class CaptureSession final : public CameraStreamListener {
 public:
@@ -27,13 +27,18 @@ public:
 
     // These run on the event loop of the thread that made the session, and never after close().
     struct Callbacks {
-        Function<void(u32 width, u32 height, u32 frame_rate, Vector<Core::AnonymousBuffer> const&)> on_ready;
-        Function<void(u32 buffer_index, MonotonicTime captured_at)> on_frame;
+        Function<void(u32 width, u32 height, u32 frame_rate)> on_ready;
         Function<void(Camera::CaptureFailure)> on_ended;
     };
 
     static NonnullRefPtr<CaptureSession> create(Callbacks, Camera::StreamRequest = {});
 
+    // The size and buffers stay the same from on_ready until the session closes.
+    PictureSize size() const { return m_size; }
+    Vector<Core::AnonymousBuffer> const& buffers() const { return m_buffers; }
+
+    using FrameCallback = Function<void(u32 buffer_index, MonotonicTime captured_at)>;
+    void set_reader(FrameCallback);
     void release_frame(u32 buffer_index);
     void close();
 
@@ -51,11 +56,14 @@ private:
     Core::EventLoop& m_owner_loop;
     // Touched on the owner's thread only.
     Callbacks m_callbacks;
+    FrameCallback m_on_frame;
     bool m_closed { false };
 
     Mutex m_mutex;
     Vector<Core::AnonymousBuffer> m_buffers;
-    Vector<bool> m_buffer_is_with_client;
+    Vector<bool> m_buffer_is_with_reader;
+    bool m_has_reader { false };
+    u64 m_reader_generation { 0 };
     Camera::StreamRequest m_request;
     PictureSize m_camera_size;
     PictureSize m_size;

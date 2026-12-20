@@ -49,6 +49,8 @@ public:
     u32 height() const { return m_height; }
     u32 frame_rate() const { return m_frame_rate; }
 
+    void attach_reader(IPC::TransportHandle);
+
     // The server behind the stream is gone: nothing more is delivered, and the owner opens a new stream to carry on.
     Function<void()> on_capture_lost;
     // The camera is gone, or the permission to capture is: nothing more is delivered, and the owner ends.

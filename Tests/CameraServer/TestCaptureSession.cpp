@@ -29,18 +29,23 @@ struct SessionFixture {
 
     explicit SessionFixture(Camera::StreamRequest request = {}, u32 width = WIDTH, u32 height = HEIGHT)
         : session(CaptureSession::create({
-                                             .on_ready = [this](u32 width, u32 height, u32 frame_rate, Vector<Core::AnonymousBuffer> const& ready_buffers) {
+                                             .on_ready = [this](u32 width, u32 height, u32 frame_rate) {
                                                  ready_width = width;
                                                  ready_height = height;
                                                  ready_frame_rate = frame_rate;
-                                                 buffers = ready_buffers;
+                                                 buffers = session->buffers();
                                                  ++times_ready; },
-                                             .on_frame = [this](u32 buffer_index, MonotonicTime) { frames.append(buffer_index); },
                                              .on_ended = [this](Camera::CaptureFailure) { ++times_ended; },
                                          },
               request))
     {
         picture = MUST(ByteBuffer::create_zeroed(Camera::i420_size(width, height)));
+        attach_reader();
+    }
+
+    void attach_reader()
+    {
+        session->set_reader([this](u32 buffer_index, MonotonicTime) { frames.append(buffer_index); });
     }
 
     void deliver(u8 luma, u32 width = WIDTH, u32 height = HEIGHT, MonotonicTime captured_at = {})
@@ -95,6 +100,19 @@ TEST_CASE(a_picture_lands_in_a_buffer_the_client_is_not_reading)
 
     fixture.session->release_frame(CaptureSession::BUFFER_COUNT);
     fixture.session->release_frame(0xffff'ffff);
+
+    fixture.frames.clear();
+    fixture.session->release_frame(1);
+    fixture.deliver(11);
+    fixture.session->set_reader(nullptr);
+    fixture.deliver(12);
+    EXPECT_EQ(*fixture.buffers[0].data<u8>(), 1);
+
+    fixture.attach_reader();
+    fixture.deliver(13);
+    fixture.run();
+    EXPECT_EQ(fixture.frames, (Vector<u32> { 0 }));
+    EXPECT_EQ(*fixture.buffers[0].data<u8>(), 13);
 }
 
 TEST_CASE(a_picture_before_the_size_or_of_another_size_is_dropped)
