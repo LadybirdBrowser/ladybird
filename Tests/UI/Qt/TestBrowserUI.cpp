@@ -2861,6 +2861,24 @@ TEST_CASE(a_tab_cannot_be_pinned_until_it_refuses_to_close)
     EXPECT(tab->is_pinned());
 }
 
+TEST_CASE(a_hidden_tab_awaiting_a_close_decision_cannot_be_unloaded)
+{
+    auto& window = new_window_with_blank_tabs(3);
+    auto cleanup = delete_after_test(window);
+    auto dialog = load_page_that_asks_to_stay(window, 2);
+    auto* tab = window.current_tab();
+    window.activate_tab(0);
+    VERIFY(window.other_tabs_to_unload_with(*tab).has_value());
+    tab_menu_action(*window.current_tab(), "Close Other Tabs").trigger();
+    wait_for_close_prompt(dialog);
+
+    window.activate_tab(0);
+    EXPECT(!window.other_tabs_to_unload_with(*tab).has_value());
+    dialog->dismiss();
+    EXPECT(window.other_tabs_to_unload_with(*tab).has_value());
+    EXPECT(QTest::qWaitFor([&] { return window.tab_count() == 2; }));
+}
+
 TEST_CASE(close_other_tabs_continues_in_the_original_window_when_the_prompting_tab_moves)
 {
     auto& destination = new_window_with_blank_tabs(1);
