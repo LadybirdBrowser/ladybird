@@ -5,7 +5,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/AddOnlyAtomicSet.h>
 #include <AK/AllocationTrace.h>
 #include <AK/Assertions.h>
 #include <AK/Atomic.h>
@@ -362,26 +361,4 @@ extern "C" void* ladybird_heap_realloc(u8 domain, void* pointer, size_t size)
 extern "C" void ladybird_heap_free(void* pointer)
 {
     ak_kfree(pointer);
-}
-
-// NB: Each library that links a Rust crate with a per-thread pool has a copy of that pool, and each copy adds its own
-//     release function.
-static AddOnlyAtomicSet<void (*)(), 8> s_idle_thread_memory_releases;
-
-extern "C" void ladybird_add_idle_thread_memory_release(void (*release)())
-{
-    s_idle_thread_memory_releases.add(release);
-}
-
-void ak_release_idle_thread_memory()
-{
-    s_idle_thread_memory_releases.for_each([](auto* release) {
-        release();
-        return IterationDecision::Continue;
-    });
-}
-
-extern "C" void ladybird_release_idle_thread_memory()
-{
-    ak_release_idle_thread_memory();
 }
