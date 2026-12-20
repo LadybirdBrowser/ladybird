@@ -6,7 +6,10 @@
 
 use crate::ffi::{bytes_from_raw, catch_panic_or};
 use jxl::api::states::{Initialized, WithImageInfo};
-use jxl::api::{JxlDecoder, JxlDecoderOptions, JxlOutputBuffer, JxlPixelFormat, ProcessingResult, check_signature};
+use jxl::api::{
+    JxlColorEncoding, JxlColorProfile, JxlDecoder, JxlDecoderOptions, JxlOutputBuffer, JxlPixelFormat, JxlPrimaries,
+    JxlTransferFunction, JxlWhitePoint, ProcessingResult, check_signature,
+};
 use jxl::headers::extra_channels::ExtraChannel;
 use std::ffi::c_void;
 
@@ -17,6 +20,11 @@ pub struct JPEGXLImageInfo {
     pub is_animated: bool,
     pub alpha_premultiplied: bool,
     pub loop_count: u32,
+    pub cicp_color_primaries: u8,
+    pub cicp_transfer_function: u8,
+    /// The profile stays valid until jpegxl_rust_decoder_free(), including after decoding the frames.
+    pub icc_profile: *const u8,
+    pub icc_profile_len: usize,
 }
 
 type JPEGXLGetFrameBuffer =
@@ -26,6 +34,43 @@ type JPEGXLFrameDecoded = unsafe extern "C" fn(context: *mut c_void) -> bool;
 pub struct JPEGXLDecoder {
     decoder: Option<JxlDecoder<WithImageInfo>>,
     input_offset: usize,
+    _icc_profile: Vec<u8>,
+}
+
+fn cicp(profile: &JxlColorProfile) -> Option<(u8, u8)> {
+    use JxlPrimaries as Primaries;
+    use JxlTransferFunction as Transfer;
+    use JxlWhitePoint as White;
+
+    let JxlColorProfile::Simple(encoding) = profile else {
+        return None;
+    };
+    let primaries = match encoding {
+        JxlColorEncoding::RgbColorSpace {
+            white_point, primaries, ..
+        } => match (primaries, white_point) {
+            (Primaries::SRGB, White::D65) => 1,
+            (Primaries::BT2100, White::D65) => 9,
+            (Primaries::P3, White::DCI) => 11,
+            (Primaries::P3, White::D65) => 12,
+            _ => return None,
+        },
+        JxlColorEncoding::GrayscaleColorSpace {
+            white_point: White::D65,
+            ..
+        } => 1,
+        _ => return None,
+    };
+    let transfer = match profile.transfer_function()? {
+        Transfer::BT709 => 1,
+        Transfer::Linear => 8,
+        Transfer::SRGB => 13,
+        Transfer::PQ => 16,
+        Transfer::DCI => 17,
+        Transfer::HLG => 18,
+        Transfer::Gamma(_) => return None,
+    };
+    Some((primaries, transfer))
 }
 
 fn decode_header(input: &mut &[u8], options: JxlDecoderOptions) -> Option<JxlDecoder<WithImageInfo>> {
@@ -77,6 +122,20 @@ pub unsafe extern "C" fn jpegxl_rust_decoder_new(
         let Some(mut decoder) = decode_header(&mut input, options) else {
             return std::ptr::null_mut();
         };
+        if decoder
+            .set_pixel_format(JxlPixelFormat::rgba8(decoder.basic_info().extra_channels.len()))
+            .is_err()
+        {
+            return std::ptr::null_mut();
+        }
+
+        let profile = decoder.output_color_profile();
+        let codes = cicp(profile);
+        let icc_profile = if codes.is_none() {
+            profile.try_as_icc().map(|bytes| bytes.into_owned()).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         let basic_info = decoder.basic_info();
         let alpha_premultiplied = basic_info
             .extra_channels
@@ -90,16 +149,15 @@ pub unsafe extern "C" fn jpegxl_rust_decoder_new(
             is_animated: basic_info.animation.is_some(),
             alpha_premultiplied,
             loop_count: basic_info.animation.as_ref().map_or(0, |animation| animation.num_loops),
+            cicp_color_primaries: codes.map_or(0, |codes| codes.0),
+            cicp_transfer_function: codes.map_or(0, |codes| codes.1),
+            icc_profile: icc_profile.as_ptr(),
+            icc_profile_len: icc_profile.len(),
         };
-        if decoder
-            .set_pixel_format(JxlPixelFormat::rgba8(basic_info.extra_channels.len()))
-            .is_err()
-        {
-            return std::ptr::null_mut();
-        }
 
         Box::into_raw(Box::new(JPEGXLDecoder {
             decoder: Some(decoder),
+            _icc_profile: icc_profile,
             input_offset: data.len() - input.len(),
         }))
     })

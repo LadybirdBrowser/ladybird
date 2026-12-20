@@ -1,0 +1,9 @@
+<!DOCTYPE html>
+<title>JPEG XL: Adobe RGB gamut behavior</title>
+<link rel="help" href="https://github.com/web-platform-tests/interop-jpegxl/issues/10">
+<link rel="match" href="../../../expected/wpt-import/jpegxl/wide-gamut-adobe-rgb-ref.html">
+<meta name="fuzzy" content="maxDifference=0-1; totalPixels=0-4096">
+<meta name="assert" content="A JPEG XL image with an Adobe RGB ICC profile matches the equivalent CSS A98 RGB color.">
+<link rel="stylesheet" href="resources/jpegxl-reftest.css">
+
+<img src="resources/adobe-rgb.jxl">
