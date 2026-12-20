@@ -32,6 +32,7 @@ use crate::block::{
 use crate::block_pool::{self, BlockPool};
 use crate::identity_hash::{forget_identity_hash, has_cells_moved_since_hashed, has_moved_since_hashed};
 use crate::rust_panic::abort_on_panic;
+use crate::sanitizer;
 
 /// The free cells that code allocates from without calling into the allocator. C++ CellAllocator keeps these
 /// words and gc_get_layout describes them to LibJS and the JIT. A stride of one word (smaller than any cell)
@@ -368,21 +369,28 @@ impl Allocator {
         }
     }
 
+    fn blocks_for_large_cell(&self, size: usize) -> usize {
+        assert!(self.config.large && size >= self.config.cell_size as usize);
+        let bytes = (self.config.cells_offset as usize)
+            .checked_add(size)
+            .expect("a large cell fits the address space");
+        // NB: When the size doesn't fit in the descriptor, remember_values() uses the end of the run.
+        if self.config.values_offset != 0 && size >= u32::MAX as usize {
+            assert!(bytes.is_multiple_of(BLOCK_SIZE));
+        }
+        bytes.div_ceil(BLOCK_SIZE)
+    }
+
     /// Hands out a large cell of `size` bytes, in blocks of its own, which go back to the pool once it dies. Large cells
     /// never move and always start in fresh blocks, even when a sweep is in progress.
     fn allocate_large(&self, size: usize) -> usize {
-        assert!(self.config.large);
-        assert!(size >= self.config.cell_size as usize);
-        let blocks = (self.config.cells_offset as usize)
-            .checked_add(size)
-            .expect("a large cell fits the address space")
-            .div_ceil(BLOCK_SIZE);
-        // NB: The cell size of a large cell only goes into counts of bytes, so a cell of 4 GiB or more counts as one of
-        //     u32::MAX bytes rather than not being allocated at all.
+        let blocks = self.blocks_for_large_cell(size);
         let block = self.create_run(blocks, u32::try_from(size).unwrap_or(u32::MAX));
+        let cell = block + self.config.cells_offset as usize;
+        sanitizer::poison(cell + size, block + blocks * BLOCK_SIZE - (cell + size));
         bitmap::set(self.allocated(block), 0);
         self.note_allocation(block);
-        block + self.config.cells_offset as usize
+        cell
     }
 
     /// Takes a large cell off the list of young or pending blocks in constant time. Nothing else shares
@@ -426,14 +434,9 @@ impl Allocator {
             self.free_large_storage(cell);
             return true;
         }
-        assert!(self.config.large && size >= self.config.cell_size as usize);
+        let blocks = self.blocks_for_large_cell(size);
         let block = cell & !(BLOCK_SIZE - 1);
         assert_eq!(cell, block + self.config.cells_offset as usize);
-        let bytes = size
-            .checked_add(self.config.cells_offset as usize)
-            .expect("a run fits in the region");
-        assert!(bytes.is_multiple_of(BLOCK_SIZE));
-        let blocks = bytes / BLOCK_SIZE;
         let descriptor = self.descriptor(block);
         // SAFETY: Only this thread changes the size of the run.
         let old_blocks = unsafe { (*descriptor).run_blocks_or_head_distance as usize };
@@ -448,6 +451,14 @@ impl Allocator {
             // SAFETY: The caller has stopped using the tail of the run.
             unsafe { block_pool::shrink_run_of(self.config.pool, block, old_blocks, blocks, true) };
         }
+        // The pool handles whole blocks. On growth, make the old last block's padding accessible too.
+        // SAFETY: Only this thread changes the size of the run.
+        let old_size = unsafe { (*descriptor).cell_size };
+        if old_size != u32::MAX && size > old_size as usize {
+            let from = cell + old_size as usize;
+            sanitizer::unpoison(from, (cell + size).min(block + old_blocks * BLOCK_SIZE) - from);
+        }
+        sanitizer::poison(cell + size, block + blocks * BLOCK_SIZE - (cell + size));
         // SAFETY: Only this thread writes the descriptor, and a collection cannot start during a resize.
         unsafe {
             AtomicU32::from_ptr(&raw mut (*descriptor).run_blocks_or_head_distance)
@@ -455,7 +466,7 @@ impl Allocator {
             (*descriptor).cell_size = u32::try_from(size).unwrap_or(u32::MAX);
         }
         self.block_bytes
-            .set(self.block_bytes.get() - old_blocks * BLOCK_SIZE + bytes);
+            .set(self.block_bytes.get() - old_blocks * BLOCK_SIZE + blocks * BLOCK_SIZE);
         true
     }
 
@@ -791,7 +802,8 @@ impl Allocator {
                             stride: self.config.cell_size as usize,
                             mask: old >> first,
                         });
-                        bytes.cells += old.count_ones() as usize * descriptor.cell_size as usize;
+                        bytes.cells += old.count_ones() as usize
+                            * descriptor.accounted_cell_size(self.config.cells_offset as usize);
                     }
                 }
             };
@@ -852,7 +864,8 @@ impl Allocator {
                         continue;
                     }
                     let from = card_start.max(cell + self.config.values_offset as usize);
-                    let cell_end = if self.config.large {
+                    // The last card may extend past the initialized values, even after an in-place shrink.
+                    let cell_end = if descriptor.cell_size == u32::MAX {
                         block + descriptor.run_blocks_or_head_distance as usize * BLOCK_SIZE
                     } else {
                         cell + descriptor.cell_size as usize
@@ -949,7 +962,7 @@ impl Allocator {
         let kept = unsafe { (*descriptor).kept_by_pins }.then(|| self.lists.borrow().kept_by_pins[&block]);
         let mut kept_cell_died = false;
         // SAFETY: As above.
-        let cell_size = unsafe { (*descriptor).cell_size } as usize;
+        let cell_size = unsafe { (*descriptor).accounted_cell_size(self.config.cells_offset as usize) };
         let collected_before = stats.collected_cells;
         // The bitmaps have room for a block of the smallest cells. Only the
         // words up to the last cell of this allocator can hold allocated bits.
@@ -1586,6 +1599,23 @@ mod tests {
             [(cell + 16, CARD_SIZE - 80), (block + last * CARD_SIZE, CARD_SIZE)]
         );
         allocator.remember_values(|_| panic!("clean card"));
+
+        // Shrinking within the last block leaves one dirty card partly inside the cell and one entirely outside.
+        let shorter = size - CARD_SIZE - size_of::<u64>();
+        assert!(allocator.try_resize_large_storage(cell, shorter));
+        assert_eq!(allocator.block_bytes.get(), 4 * BLOCK_SIZE);
+        // SAFETY: The test is the only user of the allocator.
+        let descriptor = unsafe { &*allocator.descriptor(block) };
+        assert_eq!(descriptor.cell_size as usize, shorter);
+        assert_eq!(
+            descriptor.accounted_cell_size(allocator.config.cells_offset as usize),
+            size
+        );
+        allocator.cards(block)[last - 1..=last].fill(1);
+        ranges.clear();
+        allocator.remember_values(|values| ranges.push((values.as_ptr().addr(), size_of_val(values))));
+        assert_eq!(ranges, [(block + (last - 1) * CARD_SIZE, CARD_SIZE - size_of::<u64>())]);
+        assert_eq!(heap.collect(&[]).collected_bytes, size);
     }
 
     #[test]

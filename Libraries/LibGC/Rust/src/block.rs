@@ -107,6 +107,16 @@ pub const BLOCK_KIND_LARGE_CELL_TAIL: u8 = 2;
 const _: () = assert!(size_of::<BlockDescriptor>() == 320);
 
 impl BlockDescriptor {
+    /// The bytes a cell contributes to the heap's allocation and old-generation budgets.
+    /// Large cells occupy their whole run even when their initialized value array ends earlier.
+    pub(crate) fn accounted_cell_size(&self, cells_offset: usize) -> usize {
+        if self.kind == BLOCK_KIND_LARGE_CELL_HEAD {
+            self.run_blocks_or_head_distance as usize * BLOCK_SIZE - cells_offset
+        } else {
+            self.cell_size as usize
+        }
+    }
+
     pub fn heap(&self) -> *mut c_void {
         // SAFETY: A reference is a valid pointer.
         unsafe { heap_of_descriptor(self) }

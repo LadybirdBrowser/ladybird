@@ -192,7 +192,8 @@ GC_API void gc_allocator_set_has_write_barriers(GCAllocator*, uint32_t values_of
 // go back to the pool of the allocator's type once it dies, and never moves. It must be called before the allocator
 // allocates a cell, and never together with gc_allocator_set_movable().
 GC_API void gc_allocator_set_large(GCAllocator*);
-// How many bytes a large cell of at least `size` bytes has room for, as it takes whole blocks.
+// The size to allocate and initialize for a large storage cell. Only round up to the end of the last block
+// when the size is too large to record in its descriptor.
 GC_API size_t gc_large_cell_capacity(size_t size);
 
 // Returns uninitialized storage for one cell.
@@ -202,7 +203,7 @@ GC_API GCCell* gc_heap_allocate_cell(GCHeap*, GCAllocator*);
 // to anything across the growth. It still counts towards the next collection, which the next allocation that may
 // collect starts.
 GC_API GCCell* gc_heap_allocate_storage_cell(GCHeap*, GCAllocator*);
-// Like gc_heap_allocate_storage_cell(), for a large cell of `size` bytes from an allocator of large cells.
+// Like gc_heap_allocate_storage_cell(), for a large cell of the size returned by gc_large_cell_capacity().
 GC_API GCCell* gc_heap_allocate_large_storage_cell(GCHeap*, GCAllocator*, size_t size);
 // Tries to resize a large storage cell without moving it or collecting garbage. Both sizes must come from
 // gc_large_cell_capacity(), except that a new size of zero releases the cell. Shrinking always succeeds.
