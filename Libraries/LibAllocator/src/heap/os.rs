@@ -39,6 +39,24 @@ pub(super) fn random(bytes: &mut [u8; 256]) {
     }
 }
 
+pub(super) fn reserve(length: usize) -> *mut u8 {
+    // Anonymous pages are committed on first touch.
+    map(length)
+}
+
+// SAFETY: The caller owns the interval.
+#[inline(always)]
+pub(super) unsafe fn commit(_base: *mut u8, _length: usize) -> bool {
+    true
+}
+
+pub(super) fn yield_now() {
+    // SAFETY: sched_yield has no arguments.
+    unsafe {
+        libc::sched_yield();
+    }
+}
+
 pub(super) fn map(length: usize) -> *mut u8 {
     map_anonymous(null_mut(), length, libc::PROT_READ | libc::PROT_WRITE)
 }

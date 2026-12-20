@@ -29,6 +29,8 @@ pub(super) const fn metadata_size(layout: Layout) -> usize {
 // process that uses a few slabs in many partitions touches few pages. The
 // remaining slabs follow in address order, without gaps in a partition.
 const HEAD: usize = 64;
+// Slabs committed in one step have adjacent descriptors.
+const _: () = assert!(HEAD.is_multiple_of(os::DUMP_GRANULE / SLAB_SIZE));
 
 const fn metadata_count(layout: Layout) -> usize {
     PARTITIONS * HEAD + layout.slab_bytes() / SLAB_SIZE
@@ -56,6 +58,12 @@ fn tag_address(state: &Shared, n: usize) -> *mut AtomicU64 {
         .wrapping_sub(SLAB_SIZE)
         .cast::<AtomicU64>()
         .wrapping_sub(i + 1)
+}
+
+/// The tags of every slab in the heap, in any order.
+pub(super) fn tags(data: *mut u8, layout: Layout) -> (*mut u8, usize) {
+    let length = metadata_count(layout) * size_of::<AtomicU64>();
+    (data.wrapping_sub(SLAB_SIZE + length), length)
 }
 
 #[inline(always)]
@@ -217,10 +225,13 @@ impl Slab {
     }
 }
 
-// A single bump cursor per pool. Only assigning a new slab takes this
-// lock. Reusing an empty slab needs just its existing size-class lock.
+// Only assigning a new slab takes the pool lock. Reusing an empty
+// slab needs just its existing size-class lock.
 pub(super) struct Pool {
     count: u32,
+    // A Windows pool commits its own masks under the pool lock.
+    #[cfg(windows)]
+    mask_words: usize,
     // Slabs that core dumps include.
     dumped: u32,
 }
@@ -289,30 +300,63 @@ impl Pool {
         if self.count as usize == r.state.layout.slab_stride / SLAB_SIZE - 1 {
             return 0;
         }
-        self.count += 1;
-        let id = self.count;
+        let id = self.count + 1;
+        let cap = r.capacity();
+        let words = cap.div_ceil(64);
+        let shift = size(r.index).ilog2();
+        let groups = SLAB_SIZE >> shift;
+        let mask_words = words + groups / 8;
+        // A failed commit must leave both cursors unchanged. Give each
+        // Windows pool a disjoint range, sized for its densest slabs, so
+        // retrying never needs to roll back another pool's reservation.
+        #[cfg(windows)]
+        let mask = {
+            let words_per_slab = MASK_BYTES / size_of::<u64>();
+            let limit = r.state.layout.slab_stride / SLAB_SIZE * words_per_slab;
+            if mask_words > limit - self.mask_words {
+                return 0;
+            }
+            let mask = r.masks.wrapping_add(r.first * words_per_slab + self.mask_words);
+            // SAFETY: The pool lock protects the bounded range above.
+            if !unsafe { r.state.commit(mask.cast(), mask_words * size_of::<u64>()) } {
+                return 0;
+            }
+            mask
+        };
         if id > self.dumped {
             let last = (r.state.layout.slab_stride / SLAB_SIZE - 1) as u32;
             let dumped = (self.dumped + (os::DUMP_GRANULE / SLAB_SIZE) as u32).min(last);
-            let length = (dumped - self.dumped) as usize * SLAB_SIZE;
-            // SAFETY: These slabs lie inside the partition, before its guard page.
-            unsafe { os::set_dumpable(r.base(self.dumped + 1), length, true) };
+            let slabs = (dumped - self.dumped) as usize;
+            // SAFETY: These slabs lie inside the partition, before its guard
+            // page. Their descriptors lie in the side metadata, interleaved
+            // with those of the other partitions.
+            unsafe {
+                let first = r.slab(self.dumped + 1).cast::<u8>();
+                let end = r.slab(dumped).wrapping_add(1).cast::<u8>();
+                if !r.state.commit(first, end.addr() - first.addr())
+                    || !r.state.commit(r.base(self.dumped + 1), slabs * SLAB_SIZE)
+                {
+                    return 0;
+                }
+                os::set_dumpable(r.base(self.dumped + 1), slabs * SLAB_SIZE, true);
+            }
             self.dumped = dumped;
         }
+        #[cfg(windows)]
+        {
+            self.mask_words += mask_words;
+        }
+        #[cfg(not(windows))]
+        let mask = r
+            .masks
+            .wrapping_add(r.state.mask_words.fetch_add(mask_words, Ordering::Relaxed));
+        self.count = id;
         // SAFETY: id names a new slab. Both the pool and target bin
         // are locked and no slot is observable until the mask and tags agree.
         unsafe {
             let slab = &mut *r.slab(id);
-            let cap = r.capacity();
-            let words = cap.div_ceil(64);
             slab.words = u32::MAX >> (32 - words);
-            let shift = size(r.index).ilog2();
-            let groups = SLAB_SIZE >> shift;
-            // Masks are never freed. All partitions share one cursor so that
-            // their first masks share pages.
-            slab.mask = r
-                .masks
-                .add(r.state.mask_words.fetch_add(words + groups / 8, Ordering::Relaxed));
+            slab.mask = mask;
             slab.mask.write_bytes(0xff, words);
             *slab.mask.add(words - 1) >>= words * 64 - cap;
 
@@ -635,6 +679,36 @@ fn a_refill_only_reuses_the_pages_it_touches() {
         assert_eq!(discarded(), pages - 1);
         assert_eq!(bin.take(r, &mut slots), 1);
         assert_eq!(discarded(), pages - 1);
+    });
+}
+
+#[test]
+fn failed_slab_commits_leave_the_pool_ready_to_retry() {
+    let heap = super::Allocator::new();
+    let state = heap.initialize(Layout::MIN).unwrap();
+    let index = super::classes::index(0, 8, 8).unwrap();
+    state.bin(index, |_, r| {
+        r.pool.with(|pool| {
+            let failures = [
+                #[cfg(windows)]
+                r.masks.cast(),
+                r.slab(1).cast(),
+                r.base(1),
+            ];
+            for address in failures {
+                state.fail_commit_at.store(address, Ordering::Relaxed);
+                assert_eq!(pool.take(r), 0);
+                assert_eq!(pool.count, 0);
+                assert_eq!(pool.dumped, 0);
+                assert_eq!(state.payload_commits.load(Ordering::Relaxed), 0);
+                #[cfg(windows)]
+                assert_eq!(pool.mask_words, 0);
+            }
+            state.fail_commit_at.store(core::ptr::null_mut(), Ordering::Relaxed);
+            assert_eq!(pool.take(r), 1);
+            // SAFETY: The pool has initialized its first slab.
+            assert_eq!(unsafe { (*r.slab(1)).mask }, r.masks);
+        });
     });
 }
 

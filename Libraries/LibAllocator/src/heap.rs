@@ -11,6 +11,7 @@
 mod bins;
 mod cache;
 mod classes;
+#[cfg_attr(windows, path = "heap/os_windows.rs")]
 mod os;
 mod runs;
 
@@ -69,7 +70,7 @@ impl Layout {
     fn reserve(mut self) -> Option<(*mut u8, Self)> {
         while self.slab_stride >= Self::MIN.slab_stride {
             let length = self.length();
-            let base = os::map(length);
+            let base = os::reserve(length);
             if !base.is_null() {
                 // In a constrained address space, leave seven eighths for
                 // other mappings such as GC regions and parser work areas.
@@ -125,9 +126,7 @@ impl<T> Lock<T> {
                     spins += 1;
                 } else {
                     // A collection on this bin may be in the kernel.
-                    unsafe {
-                        libc::sched_yield();
-                    }
+                    os::yield_now();
                 }
             }
         }
@@ -144,7 +143,12 @@ struct Shared {
     layout: Layout,
     page: usize,
     last_collection: AtomicUsize,
-    // Words of slab masks handed out, for all partitions.
+    #[cfg(test)]
+    fail_commit_at: AtomicPtr<u8>,
+    #[cfg(test)]
+    payload_commits: AtomicUsize,
+    // Unix can pack the masks of all partitions together on demand.
+    #[cfg(not(windows))]
     mask_words: AtomicUsize,
     bins: [Lock<bins::Bin>; classes::COUNT],
     pools: [Lock<bins::Pool>; PARTITIONS],
@@ -158,6 +162,22 @@ struct Shared {
 const REPLACE_THRESHOLD: usize = 1024 * 1024;
 
 impl Shared {
+    // SAFETY: The caller owns the interval inside the heap reservation.
+    unsafe fn commit(&self, base: *mut u8, length: usize) -> bool {
+        #[cfg(test)]
+        {
+            if self.fail_commit_at.load(Ordering::Relaxed) == base {
+                return false;
+            }
+            let offset = base.addr().wrapping_sub(self.data.addr());
+            if offset < self.layout.slab_bytes() + PARTITIONS * self.layout.run_stride() {
+                self.payload_commits.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        // SAFETY: The caller keeps the contract.
+        unsafe { os::commit(base, length) }
+    }
+
     #[inline]
     fn tag(&self, p: *mut u8) -> bins::Tag {
         unsafe { bins::lookup(self, p) }
@@ -406,6 +426,13 @@ impl Allocator {
                         os::unmap(base, layout.length());
                         return None;
                     }
+                }
+                // Slab tags are read for any address in the slab regions,
+                // including that of a slab never handed out.
+                let (tags, tags_length) = bins::tags(data, layout);
+                if !os::commit(base, size_of::<Shared>()) || !os::commit(tags, tags_length) {
+                    os::unmap(base, layout.length());
+                    return None;
                 }
                 os::set_dumpable(base, layout.length(), false);
                 os::set_dumpable(base, size_of::<Shared>().next_multiple_of(page), true);

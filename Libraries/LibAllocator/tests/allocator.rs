@@ -8,6 +8,15 @@
 
 use liballocator::{Allocator, Domain, PARTITIONS};
 
+fn page_size() -> usize {
+    #[cfg(unix)]
+    // SAFETY: sysconf has no pointer arguments.
+    return unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as usize;
+    // x64 Windows always uses 4 KiB pages.
+    #[cfg(windows)]
+    return 4096;
+}
+
 #[test]
 fn alignment_capacity_and_reallocation() {
     let heap = Allocator::new();
@@ -431,7 +440,7 @@ fn small_aligned_allocations_use_the_next_matching_size_class() {
 #[test]
 fn collection_keeps_both_pages_of_a_straddling_slot() {
     let heap = Allocator::new();
-    let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as usize;
+    let page = page_size();
     const STRIDE: usize = 576;
     const SLAB: usize = 16384;
     let mut pointers = Vec::new();
@@ -470,7 +479,7 @@ fn collection_keeps_both_pages_of_a_straddling_slot() {
 #[test]
 fn collection_discards_only_free_runs_between_live_pages() {
     let heap = Allocator::new();
-    let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as usize;
+    let page = page_size();
     let count = 65536 / page;
     let mut pointers = Vec::new();
     for _ in 0..count {
@@ -506,7 +515,7 @@ fn collection_discards_only_free_runs_between_live_pages() {
 fn growing_whole_page_buffers_can_double_in_place() {
     let heap = Allocator::new();
     let local = heap.local();
-    let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as usize;
+    let page = page_size();
     let first = local.malloc(Domain::General, page / 2);
     assert!(!first.is_null());
     unsafe {
@@ -540,7 +549,7 @@ fn growing_whole_page_buffers_can_double_in_place() {
 fn collecting_a_run_preserves_both_shared_edge_pages() {
     let heap = Allocator::new();
     let local = heap.uncached();
-    let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as usize;
+    let page = page_size();
     // Both ends of the middle run share a page with a live neighbor.
     let size = 65536 + 64;
     let [left, middle, right] = [(); 3].map(|_| local.malloc(Domain::Data, size));
@@ -575,7 +584,7 @@ fn collecting_a_run_preserves_both_shared_edge_pages() {
 fn releasing_a_large_run_between_two_discarded_holes_preserves_live_edges() {
     let heap = Allocator::new();
     let local = heap.uncached();
-    let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as usize;
+    let page = page_size();
     const SIDE: usize = 65536 + 64;
     const MIDDLE: usize = 40 * 1024 * 1024 + 64;
     let [left, first, middle, last, right] =
@@ -618,7 +627,7 @@ fn releasing_a_large_run_between_two_discarded_holes_preserves_live_edges() {
 #[test]
 fn shrinking_an_unaligned_tail_releases_every_vacated_page() {
     let heap = Allocator::new();
-    let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as usize;
+    let page = page_size();
     let base = 32768;
     let steps = 8;
     // Leave one live byte of the last page, then move that boundary
