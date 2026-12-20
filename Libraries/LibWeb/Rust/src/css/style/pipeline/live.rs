@@ -30,8 +30,8 @@ use super::rule_changes::Restyled;
 use super::rule_store::RuleChanges;
 use super::rules::{IndexChanges, RuleIndex};
 use super::traversal::{
-    self, CONTAINERS_MOVED, DIRTY_DESCENDANTS, HintBits, InitialStyle, MATCH_DESCENDANTS, MATCH_SELF, PARENT_CHANGED,
-    PassContext, RECOMPUTE_SELF, RESTYLE_DESCENDANTS, RESTYLE_PSEUDO_ELEMENTS, RESTYLE_SELF, RESTYLES_SELF,
+    self, CONTAINERS_MOVED, DIRTY_DESCENDANTS, HintBits, InitialStyle, MATCH_SELF, PARENT_CHANGED, PassContext,
+    RECOMPUTE_SELF, REMATCH_SUBTREE, RESTYLE_DESCENDANTS, RESTYLE_PSEUDO_ELEMENTS, RESTYLE_SELF, RESTYLES_SELF,
     STYLES_SOMETHING,
 };
 use crate::cow_column::CowColumn;
@@ -2329,7 +2329,7 @@ impl Live {
             self.kept_hidden_records
                 .note_rule_index_update(state, &self.index, &self.records, &changes);
             if hinted && !changes.is_empty() {
-                let roots = rule_change_roots(state, root, &changes.scopes, &self.records);
+                let roots = rule_change_roots(state, root, &changes.scopes, &self.records, &self.hints);
                 let hints = &mut self.hints;
                 // NB: Entries numbered anew leave no entry to rematch an element for alone.
                 let renumbers_entries = self.index.wants_compaction() || changes.user_agent_moved;
@@ -2667,7 +2667,7 @@ enum RestyleScope {
     Everything,
 }
 
-/// The roots of the flat subtrees holding every element the rules of `scopes` can match: the
+/// The roots of the flat subtrees to check for changed matches of the rules of `scopes`: the
 /// document under `root`, or the hosts of the shadow trees. A shadow tree's rules reach out of it
 /// only through `:host`, `::slotted()` and `::part()`, to the host and the elements slotted into it.
 fn rule_change_roots(
@@ -2675,6 +2675,7 @@ fn rule_change_roots(
     root: StyleNodeID,
     scopes: &[TreeScopeID],
     records: &RetainedRecords,
+    hints: &Hints,
 ) -> Vec<StyleNodeID> {
     if scopes.contains(&TreeScopeID::DOCUMENT) {
         return vec![root];
@@ -2686,6 +2687,8 @@ fn rule_change_roots(
         .iter()
         .filter_map(|&scope| state.scope_root(scope).and_then(|scope_root| tree.host_of(scope_root)))
         .filter(|&host| tree.is_live(host))
+        // A full rematch covers even a newly slotted element that retained its old style.
+        .filter(|&host| hints.get(host) & REMATCH_SUBTREE != REMATCH_SUBTREE)
         // A newly connected shadow tree can adopt sheets with many others.
         // Only retained styles can need a rematch. Check descendants too, as
         // a new host can have an already styled node slotted into it.
@@ -3136,14 +3139,7 @@ impl Hints {
     /// Note `bits` in the hint of `node`, rematching it, and its descendants where they are
     /// restyled, against the whole rule index.
     fn add(&mut self, node: StyleNodeID, bits: HintBits) {
-        let mut bits = bits;
-        if bits & RESTYLE_SELF != 0 {
-            bits |= MATCH_SELF;
-        }
-        if bits & RESTYLE_DESCENDANTS != 0 {
-            bits |= MATCH_DESCENDANTS;
-        }
-        self.mark(node, bits);
+        self.mark(node, traversal::rematched_in_full(bits));
     }
 
     fn mark(&mut self, node: StyleNodeID, bits: HintBits) {
