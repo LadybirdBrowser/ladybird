@@ -5,20 +5,9 @@
  */
 
 use super::*;
-use libmedia_rust::color::coding_independent_code_points::{ColorPrimaries, TransferCharacteristics};
 
 pub(crate) fn format_of_size(width: i32, height: i32) -> RawYUVFormat {
-    RawYUVFormat {
-        size: IntSize::new(width, height),
-        bit_depth: 8,
-        subsampling: Subsampling::yuv420(),
-        cicp: CodingIndependentCodePoints::new(
-            ColorPrimaries::BT709,
-            TransferCharacteristics::BT709,
-            MatrixCoefficients::BT709,
-            VideoFullRangeFlag::Studio,
-        ),
-    }
+    RawYUVFormat::of_black_picture(IntSize::new(width, height))
 }
 
 #[test]

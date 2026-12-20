@@ -6,6 +6,7 @@
 
 #include <LibIPC/TransportHandle.h>
 #include <LibIPC/TransportHandleFFI.h>
+#include <LibMediaCodecs/Limits.h>
 #include <LibWeb/MediaClient/Client.h>
 #include <LibWeb/MediaClient/HeldVideoPicture.h>
 #include <LibWeb/MediaClient/RemoteLivePictureSource.h>
@@ -44,6 +45,13 @@ ErrorOr<IPC::TransportHandle> RemoteLivePictureSource::create_feed()
         RustFFI::media_client_live_picture_source_set_feed(m_source, handle);
     }));
     return move(channel.second);
+}
+
+void RemoteLivePictureSource::add_black_picture(Gfx::IntSize size)
+{
+    if (size.is_empty() || Media::video_frame_exceeds_limits(size.width(), size.height()))
+        return;
+    RustFFI::media_client_live_picture_source_add_black_picture(m_source, size.width(), size.height());
 }
 
 void RemoteLivePictureSource::add_picture(Media::VideoFrame const& picture, MonotonicTime captured_at, Function<void()> on_released)

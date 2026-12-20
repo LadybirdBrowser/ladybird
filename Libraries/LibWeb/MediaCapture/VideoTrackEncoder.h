@@ -36,17 +36,13 @@ public:
     // Supported codecs, in preference order.
     static ReadonlySpan<Media::CodecID> supported_codecs();
 
-    static NonnullRefPtr<VideoTrackEncoder> create(Media::CodecID, RefPtr<VideoPictureSource>, OnFrame);
+    static NonnullRefPtr<VideoTrackEncoder> create(Media::CodecID, NonnullRefPtr<VideoPictureSource>, OnFrame);
     ~VideoTrackEncoder();
 
-    // For the black pictures of a disabled sender, which has no track source to subscribe to.
-    void encode(Media::VideoFrame, MonotonicTime captured_at);
     void request_key_frame();
-    // Stops frame delivery. Call on the creating thread before releasing the last reference.
-    void stop();
 
 private:
-    VideoTrackEncoder(Media::CodecID, RefPtr<VideoPictureSource>, OnFrame);
+    VideoTrackEncoder(Media::CodecID, NonnullRefPtr<VideoPictureSource>, OnFrame);
 
     Media::CodecID const m_codec;
     VideoPictureSource::Subscription m_subscription;

@@ -175,7 +175,6 @@ private:
     bool give_video_frame_to_sinks(EncodedVideoFrame const&, bool is_rendering, Optional<Media::CodecID> codec_of_sinks);
     void stop_unwanted_video_encoders();
     void remove_detached_video_sinks();
-    void stop_video_encoders();
 
     GC::Ptr<MediaStreamTrack> m_track;
 

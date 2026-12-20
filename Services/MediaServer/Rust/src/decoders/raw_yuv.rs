@@ -6,8 +6,8 @@
 
 use ak::error::{Error, ErrorOr};
 use libmedia_rust::color::coding_independent_code_points::{
-    CodingIndependentCodePoints, MatrixCoefficients, VideoFullRangeFlag, color_primaries_from_code_point,
-    matrix_coefficients_from_code_point, transfer_characteristics_from_code_point,
+    CodingIndependentCodePoints, ColorPrimaries, MatrixCoefficients, TransferCharacteristics, VideoFullRangeFlag,
+    color_primaries_from_code_point, matrix_coefficients_from_code_point, transfer_characteristics_from_code_point,
     video_full_range_flag_from_code_point,
 };
 use libmedia_rust::gfx::IntSize;
@@ -38,6 +38,20 @@ impl Default for RawYUVFormat {
 const CONFIGURATION_SIZE: usize = 15;
 
 impl RawYUVFormat {
+    pub fn of_black_picture(size: IntSize) -> Self {
+        Self {
+            size,
+            bit_depth: 8,
+            subsampling: Subsampling::yuv420(),
+            cicp: CodingIndependentCodePoints::new(
+                ColorPrimaries::BT709,
+                TransferCharacteristics::BT709,
+                MatrixCoefficients::BT709,
+                VideoFullRangeFlag::Studio,
+            ),
+        }
+    }
+
     pub fn to_configuration(&self) -> Box<[u8]> {
         let mut configuration = Vec::with_capacity(CONFIGURATION_SIZE);
         configuration.extend_from_slice(&(self.size.width() as u32).to_le_bytes());

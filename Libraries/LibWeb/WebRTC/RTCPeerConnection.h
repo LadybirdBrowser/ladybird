@@ -309,7 +309,6 @@ private:
         // encoder starts once there is a size to send them at.
         bool sends_black { false };
         RefPtr<MediaCapture::VideoTrackEncoder> black_frame_encoder;
-        RefPtr<Core::Timer> black_frame_timer;
     };
     HashMap<u64, OutgoingVideo> m_outgoing_video;
     u64 m_next_outgoing_video_pipeline { 1 };
@@ -320,7 +319,6 @@ private:
     void route_outgoing_video_frame(u64 sender_id, MediaCapture::EncodedVideoFrame const&);
     void send_outgoing_video_frame(u64 sender_id, MediaCapture::EncodedVideoFrame const&);
     void update_black_video_for_sender(u64 sender_id);
-    static void stop_black_video(OutgoingVideo&);
     static void request_key_frame_for_outgoing_video(OutgoingVideo&);
 };
 

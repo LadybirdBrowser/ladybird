@@ -371,6 +371,7 @@ set(SOURCES
     MediaClient/RemoteVideoEncoder.cpp
     MediaClient/StreamFormatTracker.cpp
     MediaCapture/AudioTrackSource.cpp
+    MediaCapture/BlackVideoSource.cpp
     MediaCapture/CameraVideoSource.cpp
     MediaCapture/CanvasCaptureMediaStreamTrack.cpp
     MediaCapture/EncodedVideoSource.cpp

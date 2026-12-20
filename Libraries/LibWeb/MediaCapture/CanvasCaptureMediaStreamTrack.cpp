@@ -54,9 +54,15 @@ static bool captures_in_compositor(HTML::HTMLCanvasElement const& canvas)
     return canvas.canvas_2d_context() || canvas.canvas_webgl_context();
 }
 
+// A canvas without a context is transparent black, which a video shows as black.
+static bool has_no_bitmap(HTML::HTMLCanvasElement const& canvas)
+{
+    return canvas.context().has<Empty>() && !canvas.is_placeholder();
+}
+
 Optional<Gfx::IntSize> CanvasCaptureSource::picture_size() const
 {
-    if (auto canvas = m_canvas.ptr(); canvas && captures_in_compositor(*canvas))
+    if (auto canvas = m_canvas.ptr(); canvas && (captures_in_compositor(*canvas) || has_no_bitmap(*canvas)))
         return canvas->bitmap_size_for_canvas();
     return VideoPictureSource::picture_size();
 }
@@ -87,6 +93,8 @@ void CanvasCaptureSource::did_create_remote_source(MediaClient::RemoteLivePictur
     auto canvas = m_canvas.ptr();
     if (m_skipped_capture && canvas && has_tracks() && canvas->is_origin_clean())
         capture_in_compositor(*canvas, MonotonicTime::now());
+    if (canvas && has_no_bitmap(*canvas))
+        source.add_black_picture(canvas->bitmap_size_for_canvas());
     attach_reader(source);
 }
 
@@ -107,10 +115,6 @@ bool CanvasCaptureSource::capture_in_compositor(HTML::HTMLCanvasElement& canvas,
     if (!compositor->can_send_message_to_compositor())
         return false;
     compositor->async_capture_canvas(m_capture_id, *canvas_id, captured_at);
-    if (!m_compositor) {
-        forget_latest_picture();
-        m_frame_pool = nullptr;
-    }
     m_compositor = compositor;
     m_skipped_capture = false;
     return true;
@@ -207,8 +211,17 @@ void CanvasCaptureSource::capture(bool requested)
         return;
     }
 
+    if (has_no_bitmap(*canvas)) {
+        if (remote_source())
+            remote_source()->add_black_picture(size);
+        notify_tracks_about_picture(exchange(m_last_picture_size, size) != size);
+        return;
+    }
+
     auto srgb_frame = canvas->get_srgb_frame_from_surface();
-    if (srgb_frame.has_value() && !canvas->is_origin_clean()) {
+    if (!srgb_frame.has_value())
+        return;
+    if (!canvas->is_origin_clean()) {
         set_tracks_muted(*canvas, true);
         return;
     }
@@ -219,7 +232,7 @@ void CanvasCaptureSource::capture(bool requested)
             return;
         m_frame_pool = pool.release_value();
     }
-    auto picture_size = srgb_frame.has_value() ? Gfx::IntSize { srgb_frame->width(), srgb_frame->height() } : size;
+    Gfx::IntSize picture_size { srgb_frame->width(), srgb_frame->height() };
     auto to_fill = Media::acquire_video_frame_to_fill(*m_frame_pool, Media::i420_frame_metadata(picture_size, Media::SRGB_AS_BT601_LIMITED_RANGE));
     if (to_fill.is_error()) {
         dbgln("CanvasCaptureSource: Dropping a capture: {}", to_fill.error());
@@ -228,22 +241,17 @@ void CanvasCaptureSource::capture(bool requested)
 
     auto& planes = to_fill.value().planes;
     ErrorOr<void> written = Error::from_string_literal("Canvas has no bitmap");
-    if (srgb_frame.has_value()) {
-        switch (srgb_frame->format()) {
-        case Gfx::BitmapFormat::BGRx8888:
-        case Gfx::BitmapFormat::BGRA8888:
-            written = Media::write_bgra_as_i420(srgb_frame->pixels(), srgb_frame->pitch(), planes);
-            break;
-        case Gfx::BitmapFormat::RGBx8888:
-        case Gfx::BitmapFormat::RGBA8888:
-            written = Media::write_rgba_as_i420(srgb_frame->pixels(), srgb_frame->pitch(), planes);
-            break;
-        case Gfx::BitmapFormat::Invalid:
-            break;
-        }
-    } else {
-        // A canvas that has had nothing drawn to it is transparent black, which a video shows as black.
-        written = Media::fill_i420_with_black(planes);
+    switch (srgb_frame->format()) {
+    case Gfx::BitmapFormat::BGRx8888:
+    case Gfx::BitmapFormat::BGRA8888:
+        written = Media::write_bgra_as_i420(srgb_frame->pixels(), srgb_frame->pitch(), planes);
+        break;
+    case Gfx::BitmapFormat::RGBx8888:
+    case Gfx::BitmapFormat::RGBA8888:
+        written = Media::write_rgba_as_i420(srgb_frame->pixels(), srgb_frame->pitch(), planes);
+        break;
+    case Gfx::BitmapFormat::Invalid:
+        break;
     }
     if (written.is_error())
         return;

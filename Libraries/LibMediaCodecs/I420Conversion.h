@@ -34,7 +34,4 @@ MEDIACODECS_API ErrorOr<void> write_bgra_as_i420(ReadonlyBytes pixels, size_t by
 // The same, with the red first and the blue third.
 MEDIACODECS_API ErrorOr<void> write_rgba_as_i420(ReadonlyBytes pixels, size_t bytes_per_row, Gfx::YUVData& destination);
 
-// Black in limited range.
-MEDIACODECS_API ErrorOr<void> fill_i420_with_black(Gfx::YUVData& destination);
-
 }

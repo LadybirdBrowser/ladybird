@@ -911,6 +911,15 @@ pub unsafe extern "C" fn media_client_live_picture_source_set_feed(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn media_client_live_picture_source_add_black_picture(
+    source: &RemoteLivePictureSource,
+    width: i32,
+    height: i32,
+) {
+    source.add_black_picture(IntSize::new(width, height));
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn media_client_live_picture_source_add_picture(
     source: *const RemoteLivePictureSource,
     captured_at_in_nanoseconds: i64,

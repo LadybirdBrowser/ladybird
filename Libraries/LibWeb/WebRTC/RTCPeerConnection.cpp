@@ -8,12 +8,9 @@
 #include <AK/HashMap.h>
 #include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
-#include <LibCore/Timer.h>
 #include <LibGC/Heap.h>
 #include <LibMediaCodecs/AudioBlock.h>
 #include <LibMediaCodecs/CodecID.h>
-#include <LibMediaCodecs/I420Conversion.h>
-#include <LibMediaCodecs/VideoFrame.h>
 #include <LibWeb/Bindings/RTCIceCandidate.h>
 #include <LibWeb/Bindings/RTCPeerConnection.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
@@ -23,6 +20,7 @@
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
+#include <LibWeb/MediaCapture/BlackVideoSource.h>
 #include <LibWeb/MediaCapture/EncodedVideoSource.h>
 #include <LibWeb/MediaCapture/MediaStream.h>
 #include <LibWeb/MediaCapture/MediaStreamTrack.h>
@@ -208,10 +206,6 @@ RTCPeerConnection::RTCPeerConnection(GC::Ref<DOM::EventTarget> relevant_global_o
 
 void RTCPeerConnection::finalize()
 {
-    // The black frame encoders' threads run until they are stopped. The tracks may be collected along with this
-    // connection, so they are left alone.
-    for (auto& [_, video] : m_outgoing_video)
-        stop_black_video(video);
     auto& agent = WebRTCAgent::the();
     if (!m_is_closed) {
         if (auto* client = agent.existing_client())
@@ -1573,17 +1567,6 @@ void RTCPeerConnection::on_sender_transform_changed(RTCRtpSender& sender)
     });
 }
 
-static constexpr auto BLACK_FRAME_INTERVAL = AK::Duration::from_seconds(1);
-
-static ErrorOr<Media::VideoFrame> create_black_video_frame(Gfx::IntSize size)
-{
-    // NB: The frame is the only one its pool gives, and the pool goes with it.
-    auto pool = TRY(Media::VideoFramePool::create());
-    auto to_fill = TRY(Media::acquire_video_frame_to_fill(*pool, Media::i420_frame_metadata(size, Media::SRGB_AS_BT601_LIMITED_RANGE)));
-    TRY(Media::fill_i420_with_black(to_fill.planes));
-    return move(to_fill.frame);
-}
-
 void RTCPeerConnection::start_outgoing_video_for_sender(GC::Ref<RTCRtpSender> sender)
 {
     auto sender_id = sender->sender_id();
@@ -1616,14 +1599,6 @@ void RTCPeerConnection::start_outgoing_video_for_sender(GC::Ref<RTCRtpSender> se
     update_black_video_for_sender(sender_id);
 }
 
-void RTCPeerConnection::stop_black_video(OutgoingVideo& video)
-{
-    if (auto timer = move(video.black_frame_timer))
-        timer->stop();
-    if (auto encoder = move(video.black_frame_encoder))
-        encoder->stop();
-}
-
 // https://w3c.github.io/webrtc-pc/#dom-rtcrtpsender-track
 void RTCPeerConnection::update_black_video_for_sender(u64 sender_id)
 {
@@ -1635,12 +1610,13 @@ void RTCPeerConnection::update_black_video_for_sender(u64 sender_id)
     // If track is ended, or if the track's output is disabled, i.e. the track is disabled and/or muted, the
     // RTCRtpSender MUST send black frames (video) and MUST NOT send (audio). In the case of video, the RTCRtpSender
     // SHOULD send one black frame per second.
+    // NB: The MediaServer repeats a source's latest picture every second.
     auto sends_black = track.output_is_disabled() || track.track_ready_state() == Bindings::MediaStreamTrackState::Ended;
     if (!sends_black) {
         if (!video->sends_black)
             return;
         video->sends_black = false;
-        stop_black_video(video.value());
+        video->black_frame_encoder = nullptr;
         // NB: The track's own frames go out again from a key frame.
         video->sink->needs_key_frame = true;
         track.media().request_video_key_frame();
@@ -1657,22 +1633,12 @@ void RTCPeerConnection::update_black_video_for_sender(u64 sender_id)
         size = video->key_frame_format_tracker->picture_size();
     if (!size.has_value())
         size = track.media().video_picture_size();
-    if (!size.has_value())
+    if (!size.has_value() || size->is_empty())
         return;
-    auto black_frame = create_black_video_frame(size.value());
-    if (black_frame.is_error())
-        return;
-    auto encoder = MediaCapture::VideoTrackEncoder::create(video->codec.codec, nullptr, [weak_self = GC::Weak { *this }, sender_id](Media::CodecID codec_id, bool is_key_frame, MonotonicTime captured_at, ByteBuffer data) {
+    video->black_frame_encoder = MediaCapture::VideoTrackEncoder::create(video->codec.codec, MediaCapture::BlackVideoSource::create(*size), [weak_self = GC::Weak { *this }, sender_id](Media::CodecID codec_id, bool is_key_frame, MonotonicTime captured_at, ByteBuffer data) {
         if (auto self = weak_self.ptr())
             self->send_outgoing_video_frame(sender_id, { .codec_id = codec_id, .is_key_frame = is_key_frame, .captured_at = captured_at, .data = data });
     });
-    auto timer = Core::Timer::create_repeating(BLACK_FRAME_INTERVAL, [encoder, black_frame = black_frame.release_value()] {
-        encoder->encode(black_frame, MonotonicTime::now());
-    });
-    timer->start();
-    timer->on_timeout();
-    video->black_frame_encoder = move(encoder);
-    video->black_frame_timer = move(timer);
 }
 
 void RTCPeerConnection::stop_outgoing_video_for_sender(u64 sender_id)
@@ -1680,7 +1646,6 @@ void RTCPeerConnection::stop_outgoing_video_for_sender(u64 sender_id)
     auto video = m_outgoing_video.take(sender_id);
     if (!video.has_value())
         return;
-    stop_black_video(video.value());
     if (video->sink) {
         video->sink->on_frame = nullptr;
         video->sink->on_output_change = nullptr;

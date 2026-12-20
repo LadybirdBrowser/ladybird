@@ -26,17 +26,6 @@ static ErrorOr<void> require_i420(Gfx::YUVData const& destination)
     return {};
 }
 
-ErrorOr<void> fill_i420_with_black(Gfx::YUVData& destination)
-{
-    static constexpr u8 BLACK_LUMA = 16;
-    static constexpr u8 NEUTRAL_CHROMA = 128;
-    TRY(require_i420(destination));
-    destination.y_data().fill(BLACK_LUMA);
-    destination.u_data().fill(NEUTRAL_CHROMA);
-    destination.v_data().fill(NEUTRAL_CHROMA);
-    return {};
-}
-
 // The last row does not need trailing padding.
 static bool rows_fit(ReadonlyBytes pixels, u32 height, size_t bytes_per_row, size_t bytes_of_a_row)
 {
