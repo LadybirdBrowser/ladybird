@@ -71,8 +71,6 @@ void VideoPictureSource::ensure_remote_source(Subscription* joining)
 void VideoPictureSource::add_track(MediaStreamTrack& track)
 {
     m_tracks.append(track);
-    if (m_tracks.size() == 1)
-        did_gain_first_track();
 }
 
 void VideoPictureSource::remove_track(MediaStreamTrack& track)
@@ -100,17 +98,6 @@ void VideoPictureSource::set_tracks_muted(bool muted)
         if (track)
             track->set_muted(muted);
     }
-}
-
-void VideoPictureSource::end_tracks()
-{
-    auto tracks = move(m_tracks);
-    for (auto const& track : tracks) {
-        if (track)
-            track->end();
-    }
-    if (!tracks.is_empty())
-        did_lose_last_track();
 }
 
 }

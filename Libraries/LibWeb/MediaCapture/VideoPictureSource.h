@@ -59,7 +59,6 @@ public:
     void remove_track(MediaStreamTrack&);
     bool has_tracks() const { return !m_tracks.is_empty(); }
 
-    void end_tracks();
     void set_tracks_muted(bool);
     // End tracks for a lost source and notify their pages in a task.
     void end_tracks_for_lost_source();
@@ -70,8 +69,7 @@ protected:
     VideoPictureSource();
     MediaClient::RemoteLivePictureSource* remote_source() const { return m_remote_source.ptr(); }
 
-    virtual void did_create_remote_source(MediaClient::RemoteLivePictureSource&) { }
-    virtual void did_gain_first_track() { }
+    virtual void did_create_remote_source(MediaClient::RemoteLivePictureSource&) = 0;
     virtual void did_lose_last_track() { }
 
 private:
