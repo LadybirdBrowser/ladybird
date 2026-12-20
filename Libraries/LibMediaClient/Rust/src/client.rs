@@ -8,6 +8,7 @@ use crate::connection::{CancellableWait, ServerConnection, ServerDispatcherSlot,
 use crate::event_loop::current_event_loop;
 use crate::ipc_types::{media_client, media_server};
 use crate::promise::Promise;
+use crate::remote_live_audio_source::RemoteLiveAudioSource;
 use crate::remote_media_stream::RemoteMediaStream;
 use crate::remote_playback_manager::RemotePlaybackManager;
 use crate::remote_video_encoder::RemoteVideoEncoder;
@@ -157,6 +158,7 @@ pub struct Client {
     pending_decoder_capabilities_requests: RefCell<HashMap<u64, Rc<DecoderCapabilitiesPromise>>>,
     media_streams: RefCell<HashMap<u64, Weak<RemoteMediaStream>>>,
     playback_managers: RefCell<HashMap<u64, Weak<RemotePlaybackManager>>>,
+    live_audio_sources: RefCell<HashMap<u64, Weak<RemoteLiveAudioSource>>>,
     live_picture_source_count: Cell<usize>,
     video_encoders: RefCell<HashMap<u64, Weak<RemoteVideoEncoder>>>,
     // Pictures that the server reads from shared memory, until it says that it has taken them.
@@ -226,6 +228,7 @@ impl Client {
                 pending_decoder_capabilities_requests: RefCell::new(HashMap::new()),
                 media_streams: RefCell::new(HashMap::new()),
                 playback_managers: RefCell::new(HashMap::new()),
+                live_audio_sources: RefCell::default(),
                 live_picture_source_count: Cell::new(0),
                 video_encoders: RefCell::new(HashMap::new()),
                 held_pictures: RefCell::new(HashMap::new()),
@@ -269,7 +272,14 @@ impl Client {
     }
 
     pub(crate) fn post<M: EndpointMessage<Endpoint = media_server::Endpoint>>(&self, message: M) {
-        let _ = self.connection.post(message);
+        let _ = self.try_post(message);
+    }
+
+    pub(crate) fn try_post<M: EndpointMessage<Endpoint = media_server::Endpoint>>(
+        &self,
+        message: M,
+    ) -> Result<(), libipc_rust::PostError> {
+        self.connection.post(message)
     }
 
     // A server found gone during a wait ends the connection before the wait returns. A request that could not be sent
@@ -316,6 +326,10 @@ impl Client {
         let video_encoders = std::mem::take(&mut *self.video_encoders.borrow_mut());
         for encoder in video_encoders.values().filter_map(Weak::upgrade) {
             encoder.connection_lost();
+        }
+        let audio_sources = std::mem::take(&mut *self.live_audio_sources.borrow_mut());
+        for source in audio_sources.values().filter_map(Weak::upgrade) {
+            source.connection_lost();
         }
         let playback_managers = std::mem::take(&mut *self.playback_managers.borrow_mut());
         for playback_manager in playback_managers.values() {
@@ -638,6 +652,18 @@ impl Client {
         self.update_idle_timer();
     }
 
+    pub(crate) fn register_live_audio_source(&self, source: &Rc<RemoteLiveAudioSource>) {
+        self.live_audio_sources
+            .borrow_mut()
+            .insert(source.id, Rc::downgrade(source));
+        self.update_idle_timer();
+    }
+
+    pub(crate) fn unregister_live_audio_source(&self, id: u64) {
+        self.live_audio_sources.borrow_mut().remove(&id);
+        self.update_idle_timer();
+    }
+
     pub(crate) fn register_live_picture_source(&self) {
         self.live_picture_source_count.update(|count| count.wrapping_add(1));
         self.update_idle_timer();
@@ -664,6 +690,7 @@ impl Client {
         let is_idle = || {
             if !self.media_streams.borrow().is_empty()
                 || !self.playback_managers.borrow().is_empty()
+                || !self.live_audio_sources.borrow().is_empty()
                 || self.live_picture_source_count.get() != 0
                 || !self.video_encoders.borrow().is_empty()
             {
@@ -953,6 +980,22 @@ impl media_client::Handler for MessagesFromServer {
     ) -> Result<(), Misbehavior> {
         if let Some(playback_manager) = self.client.find_playback_manager(message.session_id) {
             playback_manager.live_source_keyframe_needed(message.source_id);
+        }
+        Ok(())
+    }
+
+    fn live_audio_samples_taken(
+        &mut self,
+        message: media_client::messages::LiveAudioSamplesTaken,
+    ) -> Result<(), Misbehavior> {
+        if let Some(source) = self
+            .client
+            .live_audio_sources
+            .borrow()
+            .get(&message.audio_source_id)
+            .and_then(Weak::upgrade)
+        {
+            source.samples_taken();
         }
         Ok(())
     }

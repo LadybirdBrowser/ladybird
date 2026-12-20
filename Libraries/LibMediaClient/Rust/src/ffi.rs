@@ -10,6 +10,7 @@
 #![allow(clippy::missing_safety_doc)]
 
 use crate::client::Client;
+use crate::remote_live_audio_source::RemoteLiveAudioSource;
 use crate::remote_live_picture_source::RemoteLivePictureSource;
 use crate::remote_live_source::RemoteLiveSource;
 use crate::remote_media_stream::RemoteMediaStream;
@@ -824,6 +825,60 @@ unsafe fn video_picture_from_ffi(picture: &FfiVideoPicture) -> Option<(VideoFram
     // SAFETY: C++ keeps the shared memory open for the call.
     let pixels = unsafe { duplicate_shared_memory(picture.shared_memory, picture.shared_memory_size) }.ok()?;
     Some((metadata, pixels))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn media_client_live_source_play_audio_source(
+    source: &RemoteLiveSource,
+    audio_source: &RemoteLiveAudioSource,
+    sample_rate: u32,
+    channel_count: u8,
+    label: ak::Span<'_, u16>,
+) {
+    source.play_audio_source(audio_source, sample_rate, channel_count, utf16_string_from(label));
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn media_client_live_audio_source_create(
+    client: *const Client,
+    context: *mut c_void,
+    on_connection_lost: unsafe extern "C" fn(*mut c_void),
+    destroy: unsafe extern "C" fn(*mut c_void),
+) -> *const RemoteLiveAudioSource {
+    let callback = CppCallbackContext { context, destroy };
+    // SAFETY: C++ holds a reference to the client.
+    let client = unsafe { borrow_rc(client) };
+    Rc::into_raw(RemoteLiveAudioSource::create(
+        client,
+        Box::new(move || {
+            // SAFETY: The callback owns its context.
+            unsafe { on_connection_lost(callback.get()) };
+        }),
+    ))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn media_client_live_audio_source_destroy(source: *const RemoteLiveAudioSource) {
+    // SAFETY: The caller gives up its reference.
+    drop(unsafe { adopt_rc(source) });
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn media_client_live_audio_source_add_samples(
+    source: &RemoteLiveAudioSource,
+    captured_at_in_nanoseconds: i64,
+    start_time_ns: i64,
+    sample_rate: u32,
+    channel_count: u8,
+    interleaved_samples: ak::Span<'_, u8>,
+) {
+    source.add_samples(
+        MonotonicTime::from_nanoseconds(captured_at_in_nanoseconds),
+        start_time_ns,
+        sample_rate,
+        channel_count,
+        interleaved_samples.as_slice(),
+    );
 }
 
 #[unsafe(no_mangle)]

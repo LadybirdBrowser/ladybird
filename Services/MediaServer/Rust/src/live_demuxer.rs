@@ -55,7 +55,7 @@ struct ClockAnchor {
 
 struct PendingAudio {
     captured_at: MonotonicTime,
-    samples: Vec<f32>,
+    samples: Arc<[f32]>,
     frames_taken: usize,
 }
 
@@ -262,7 +262,7 @@ impl LiveDemuxer {
         self.mutex.lock().unwrap()
     }
 
-    fn audio_data(&self) -> &AudioData {
+    pub(crate) fn audio_data(&self) -> &AudioData {
         self.audio_data.as_ref().unwrap()
     }
 
@@ -361,12 +361,25 @@ impl LiveDemuxer {
 
     // Takes whole frames of native-endian 32-bit float samples, the first of which was captured at the given time.
     pub fn push_audio(&self, interleaved_samples: &[u8], captured_at: MonotonicTime) {
-        assert!(self.track_type == TrackType::Audio);
-        let channel_count = usize::from(self.audio_data().sample_specification.channel_count());
-        let frame_count = interleaved_samples
+        let channels = usize::from(self.audio_data().sample_specification.channel_count());
+        if !interleaved_samples
             .len()
-            .checked_div(size_of::<f32>().wrapping_mul(channel_count))
-            .unwrap();
+            .is_multiple_of(channels.wrapping_mul(size_of::<f32>()))
+        {
+            return;
+        }
+        let samples = interleaved_samples
+            .as_chunks::<{ size_of::<f32>() }>()
+            .0
+            .iter()
+            .map(|bytes| f32::from_ne_bytes(*bytes))
+            .collect();
+        self.push_audio_samples(samples, captured_at);
+    }
+
+    pub(crate) fn push_audio_samples(&self, samples: Arc<[f32]>, captured_at: MonotonicTime) {
+        let channel_count = usize::from(self.audio_data().sample_specification.channel_count());
+        let frame_count = samples.len().checked_div(channel_count).unwrap();
         if frame_count == 0 {
             return;
         }
@@ -386,13 +399,13 @@ impl LiveDemuxer {
         );
         let pending = PendingAudio {
             captured_at,
-            samples: interleaved_samples.as_chunks::<{ size_of::<f32>() }>().0
-                [..frame_count.wrapping_mul(channel_count)]
-                .iter()
-                .map(|bytes| f32::from_ne_bytes(*bytes))
-                .collect(),
+            samples,
             frames_taken: 0,
         };
+        // Capture times alone do not bound the queue if the renderer repeats a timestamp.
+        if state.pending_audio.len() >= 512 {
+            state.pending_audio.pop_front();
+        }
         state.pending_audio.push_back(pending);
         self.drop_media_before_the_live_position_while_locked(&mut state);
         Self::set_read_is_blocked_while_locked(&mut state, false);
