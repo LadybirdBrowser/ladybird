@@ -960,32 +960,15 @@ impl media_server::Handler for Rc<ConnectionFromClient> {
         Ok(())
     }
 
-    fn add_picture_to_live_video_source(
-        &mut self,
-        message: messages::AddPictureToLiveVideoSource,
-    ) -> Result<(), Misbehavior> {
-        let messages::AddPictureToLiveVideoSource {
-            session_id,
-            source_id,
-            picture_id,
-            captured_at,
-            metadata,
-            pixels,
-        } = message;
-        let buffer = live_picture_buffer(&metadata, pixels)?;
-        // A picture for a source that isn't there isn't copied.
-        let live_source = self
-            .find_playback_session(session_id)
-            .and_then(|session| session.live_video_source(source_id));
-        if let Some(live_source) = live_source {
-            let (format, mapping) = map_live_picture(&metadata, buffer)?;
-            live_source.push_raw_video_picture(format, captured_at, &mapping);
-            // The renderer's memory is not read once it is told that the picture was taken.
-            drop(mapping);
+    fn play_live_picture_source(&mut self, message: messages::PlayLivePictureSource) -> Result<(), Misbehavior> {
+        let playback = self
+            .find_playback_session(message.session_id)
+            .and_then(|session| session.live_video_source(message.source_id));
+        if let Some(playback) = playback
+            && let Some(source) = self.picture_sources.borrow().get(&message.picture_source_id)
+        {
+            source.add_playback(&playback);
         }
-        let _ = self
-            .connection
-            .post(client_messages::LiveVideoPictureTaken { picture_id });
         Ok(())
     }
 

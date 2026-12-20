@@ -826,27 +826,12 @@ unsafe fn video_picture_from_ffi(picture: &FfiVideoPicture) -> Option<(VideoFram
     Some((metadata, pixels))
 }
 
-// C++ keeps the picture's memory unchanged until the context is destroyed, which happens on this thread, once the server
-// has taken the picture or can't anymore.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn media_client_live_source_push_video_picture(
+pub extern "C" fn media_client_live_source_play_picture_source(
     source: &RemoteLiveSource,
-    captured_at_in_nanoseconds: i64,
-    picture: &FfiVideoPicture,
-    context: *mut c_void,
-    destroy: unsafe extern "C" fn(*mut c_void),
+    picture_source: &RemoteLivePictureSource,
 ) {
-    let held_picture = CppCallbackContext { context, destroy };
-    // SAFETY: The held picture keeps the shared memory open.
-    let Some((metadata, pixels)) = (unsafe { video_picture_from_ffi(picture) }) else {
-        return;
-    };
-    source.push_video_picture(
-        MonotonicTime::from_nanoseconds(captured_at_in_nanoseconds),
-        metadata,
-        pixels,
-        Box::new(held_picture),
-    );
+    source.play_picture_source(picture_source);
 }
 
 #[unsafe(no_mangle)]
