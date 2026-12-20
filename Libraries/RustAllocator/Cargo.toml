@@ -7,7 +7,7 @@ edition = "2024"
 crate-type = ["rlib"]
 
 [dependencies]
-liballocator = { path = "../LibAllocator" }
+liballocator = { path = "../LibAllocator", default-features = false, features = ["std"] }
 
 [lints]
 workspace = true
