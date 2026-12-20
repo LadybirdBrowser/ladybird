@@ -1,0 +1,16 @@
+Ladybird decodes every row of a 32-bpp ICO bitmap whose height
+equals the ICO directory’s height, with no AND mask, and still reads
+a doubled height as color rows plus mask. Run with a 16x16 icon of
+that kind in an img element, WebKit 26.5 on macOS does the same: It
+fires load, reports 16x16, and draws all 16 rows. Chrome 159 fires
+load and reports 16x16, but draws nothing. Firefox 151 fires error,
+and decode() rejects with an EncodingError. So Ladybird matches
+WebKit on all three, and Chrome on the event and the size.
+
+From source: Blink’s BMPImageReader::ReadInfoHeader() halves the
+height for an ICO entry, and ICOImageDecoder::SetSize() then refuses
+the size that differs from the directory’s. Gecko’s nsBMPDecoder
+halves it too, and Decoder::PostSize() fails the check against the
+size nsICODecoder expected. WebKit’s own ICOImageDecoder works the
+way Blink’s does, but WebKit on macOS decodes ICO with ImageIO,
+which is what drew the whole icon.
