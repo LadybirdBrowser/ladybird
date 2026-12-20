@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/caret-over-placeholder-ref.html">
+<style>
+    @font-face {
+        font-family: Ahem;
+        src: url("../data/fonts/Ahem.ttf");
+    }
+    input {
+        appearance: none;
+        border: none;
+        outline: none;
+        padding: 0;
+        width: 120px;
+        font: 40px/1 Ahem;
+        text-align: center;
+        caret-color: red;
+    }
+    input::placeholder { color: blue; }
+</style>
+<input placeholder="X">
+<script>
+    document.querySelector("input").focus();
+</script>

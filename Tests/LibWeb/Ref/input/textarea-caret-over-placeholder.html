@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/caret-over-placeholder-ref.html">
+<style>
+    @font-face {
+        font-family: Ahem;
+        src: url("../data/fonts/Ahem.ttf");
+    }
+    textarea {
+        appearance: none;
+        border: none;
+        outline: none;
+        padding: 0;
+        resize: none;
+        width: 120px;
+        font: 40px/1 Ahem;
+        text-align: center;
+        caret-color: red;
+    }
+    textarea::placeholder { color: blue; }
+</style>
+<textarea dir="rtl" placeholder="X"></textarea>
+<script>
+    document.querySelector("textarea").focus();
+</script>
