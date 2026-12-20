@@ -6,12 +6,9 @@
 
 #pragma once
 
-#include <AK/AtomicRefCounted.h>
 #include <AK/HashMap.h>
 #include <AK/HashTable.h>
-#include <AK/Mutex.h>
 #include <AK/Utf16String.h>
-#include <LibAudio/Forward.h>
 #include <LibMedia/Forward.h>
 #include <LibWeb/Bindings/Forward.h>
 #include <LibWeb/Bindings/MediaStreamTrack.h>
@@ -22,6 +19,7 @@
 #include <LibWeb/Forward.h>
 #include <LibWeb/MediaCapture/MediaStreamTrack.h>
 #include <LibWeb/MediaClient/AudioDecoder.h>
+#include <LibWeb/MediaClient/RemoteAudioEncoder.h>
 #include <LibWeb/MediaClient/StreamFormatTracker.h>
 #include <LibWeb/WebIDL/Promise.h>
 #include <LibWeb/WebRTC/EncodedFrame.h>
@@ -268,24 +266,13 @@ private:
     void deliver_frames_written_by(RTCRtpScriptTransform&, u64 receiver_id, Function<void(RTCPeerConnection&, u64 receiver_id, EncodedFrame)>);
     void deliver_received_video_frame(u64 receiver_id, EncodedFrame);
 
-    // The track may outlive this connection, so its producer callback owns this state independently.
-    struct OutgoingAudioProducerState : public AtomicRefCounted<OutgoingAudioProducerState> {
-        OwnPtr<Media::FFmpeg::FFmpegAudioConverter> converter;
-        u64 source_frames { 0 };
-        Vector<float> float_accumulator;
-        Atomic<size_t> pending_frames { 0 };
-        // Frames that were dropped before reaching the main thread, whose time still passes on the wire.
-        Atomic<u32> dropped_frames { 0 };
-    };
-    // Main-thread state for encoding and routing the producer's 20 ms PCM frames.
     struct OutgoingAudioPipeline {
         AK_ALLOC_WITH_KMALLOC;
 
-        RefPtr<MediaCapture::AudioFrameSink> sink;
         GC::Ptr<MediaCapture::MediaStreamTrack> track;
-        OwnPtr<Media::FFmpeg::FFmpegAudioEncoder> encoder;
-        u64 generation { 0 };
-        u32 next_rtp_timestamp { 0 };
+        OwnPtr<MediaCapture::AudioTrackSource::Subscription> subscription;
+        OwnPtr<MediaClient::RemoteAudioEncoder> encoder;
+        Optional<u64> timestamp_origin;
         u16 next_sequence_number { 0 };
         Optional<u32> last_sent_rtp_timestamp;
     };
@@ -293,7 +280,7 @@ private:
     HashTable<u64> m_requested_senders;
     HashTable<u64> m_ready_senders;
     void start_outgoing_audio_for_sender(GC::Ref<RTCRtpSender>);
-    void encode_and_route_outgoing_pcm(u64 sender_id, ByteBuffer pcm_s16le);
+    void route_outgoing_audio(u64 sender_id, u64 first_sample_index, ByteBuffer);
     void on_outgoing_encrypted_frame(u64 sender_id, EncodedFrame);
 
     // The codec that each video sender was told to send in, and the payload type it goes out under.

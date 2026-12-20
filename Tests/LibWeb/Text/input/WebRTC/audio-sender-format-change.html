@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+asyncTest(async done => {
+    const context = new AudioContext();
+    await context.suspend();
+    const destination = context.createMediaStreamDestination();
+    const track = destination.stream.getAudioTracks()[0];
+    const connection = new RTCPeerConnection();
+    const worker = new Worker(URL.createObjectURL(new Blob([`
+        onrtctransform = async event => {
+            const reader = event.transformer.readable.getReader();
+            postMessage("ready");
+            const first = (await reader.read()).value.getMetadata().rtpTimestamp;
+            const second = (await reader.read()).value.getMetadata().rtpTimestamp;
+            const third = (await reader.read()).value.getMetadata().rtpTimestamp;
+            postMessage([(second - first) >>> 0, (third - second) >>> 0]);
+        };
+    `], { type: "text/javascript" })));
+    const ready = new Promise(resolve => worker.onmessage = resolve);
+    try {
+        const sender = connection.addTrack(track, destination.stream);
+        sender.transform = new RTCRtpScriptTransform(worker);
+        await ready;
+        let distance;
+        worker.onmessage = event => distance = event.data;
+        // Each 30 ms block leaves half an Opus frame behind. The next format starts a new
+        // packet 1440 samples later, counting the time of the discarded half.
+        const mono = new Float32Array(1440).fill(0.25);
+        const stereo = new Float32Array(1440 * 2).fill(0.5);
+        const resampled = new Float32Array(120 * 2).fill(0.25);
+        await waitForCondition(() => {
+            if (distance !== undefined)
+                return true;
+            internals.deliverAudioFrames(track, 48000, mono);
+            internals.deliverAudioFrames(track, 48000, stereo, 2);
+            internals.deliverAudioFrames(track, 4000, resampled, 2);
+            return false;
+        });
+        println(`sample distances across channel and rate changes: ${distance}`);
+    } finally {
+        connection.close();
+        worker.terminate();
+        await context.close();
+        done();
+    }
+});
+</script>

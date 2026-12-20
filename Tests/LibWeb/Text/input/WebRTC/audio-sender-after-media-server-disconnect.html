@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+asyncTest(async done => {
+    await internals.setPermission("microphone", "granted");
+    internals.setAutoplayPolicy("allow-audio-and-video");
+    const a = new RTCPeerConnection();
+    const b = new RTCPeerConnection();
+    a.onicecandidate = event => event.candidate && b.addIceCandidate(event.candidate).catch(() => {});
+    b.onicecandidate = event => event.candidate && a.addIceCandidate(event.candidate).catch(() => {});
+    const context = new AudioContext({ sampleRate: 4000 });
+    const destination = context.createMediaStreamDestination();
+    const oscillator = context.createOscillator();
+    oscillator.frequency.value = 500;
+    oscillator.connect(destination);
+    oscillator.start();
+    const remote = new Promise(resolve => b.ontrack = event => resolve(event.receiver));
+    try {
+        a.addTrack(destination.stream.getAudioTracks()[0], destination.stream);
+        await a.setLocalDescription(await a.createOffer());
+        await b.setRemoteDescription(a.localDescription);
+        await b.setLocalDescription(await b.createAnswer());
+        await a.setRemoteDescription(b.localDescription);
+        const receiver = await remote;
+        const analyser = new AnalyserNode(context, { fftSize: 512, smoothingTimeConstant: 0 });
+        const source = context.createMediaStreamSource(new MediaStream([receiver.track]));
+        source.connect(analyser);
+        analyser.connect(new GainNode(context, { gain: 0 })).connect(context.destination);
+        const bins = new Float32Array(analyser.frequencyBinCount);
+        const hears = frequency => {
+            analyser.getFloatFrequencyData(bins);
+            let peak = 0;
+            for (let i = 1; i < bins.length; ++i) {
+                if (bins[i] > bins[peak])
+                    peak = i;
+            }
+            return bins[peak] > -40 && Math.abs(peak * context.sampleRate / analyser.fftSize - frequency) < 30;
+        };
+        println(`received audio before disconnect: ${await waitForCondition(() => hears(500))}`);
+        internals.disconnectMediaServer();
+        // Only the replacement encoder can have received the new tone.
+        oscillator.frequency.value = 1000;
+        println(`received audio after disconnect: ${await waitForCondition(() => hears(1000))}`);
+    } catch (error) {
+        println(`FAIL: ${error.name}: ${error.message}`);
+    } finally {
+        oscillator.stop();
+        a.close();
+        b.close();
+        await context.close();
+        done();
+    }
+});
+</script>

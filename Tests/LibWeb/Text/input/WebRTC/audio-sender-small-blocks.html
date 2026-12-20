@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+asyncTest(async done => {
+    const context = new AudioContext();
+    await context.suspend();
+    const destination = context.createMediaStreamDestination();
+    const track = destination.stream.getAudioTracks()[0];
+    const connection = new RTCPeerConnection();
+    const worker = new Worker(URL.createObjectURL(new Blob([`
+        onrtctransform = async event => {
+            const reader = event.transformer.readable.getReader();
+            for (let count = 0; count < 3; ++count) {
+                const { value, done } = await reader.read();
+                if (done || !value.data.byteLength)
+                    return;
+            }
+            postMessage("encoded");
+        };
+    `], { type: "text/javascript" })));
+    let encoded = false;
+    worker.onmessage = () => encoded = true;
+    try {
+        const sender = connection.addTrack(track, destination.stream);
+        sender.transform = new RTCRtpScriptTransform(worker);
+        // A 20 ms burst at 192 kHz consists of thirty Web Audio render quanta.
+        const quantum = new Float32Array(128).fill(0.25);
+        const received = await waitForCondition(() => {
+            if (encoded)
+                return true;
+            for (let i = 0; i < 30; ++i)
+                internals.deliverAudioFrames(track, 192000, quantum);
+            return false;
+        });
+        println(`encoded successive bursts of small blocks: ${received}`);
+    } finally {
+        connection.close();
+        worker.terminate();
+        await context.close();
+        done();
+    }
+});
+</script>

@@ -1,0 +1,1 @@
+sample distances across channel and rate changes: 1440,1440

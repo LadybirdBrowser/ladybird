@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+asyncTest(async done => {
+    internals.setAutoplayPolicy("allow-audio-and-video");
+    const context = new AudioContext();
+    await context.suspend();
+    const connection = new RTCPeerConnection();
+    const destination = context.createMediaStreamDestination();
+    const track = destination.stream.getAudioTracks()[0];
+    const audio = new Audio();
+    const worker = new Worker(URL.createObjectURL(new Blob([`
+        onrtctransform = async event => {
+            const reader = event.transformer.readable.getReader();
+            const { value } = await reader.read();
+            postMessage(value.data.byteLength);
+        };
+    `], { type: "text/javascript" })));
+    let encoded = false;
+    worker.onmessage = event => encoded = event.data > 0;
+    try {
+        audio.srcObject = destination.stream;
+        await audio.play();
+        const sender = connection.addTrack(track, destination.stream);
+        sender.transform = new RTCRtpScriptTransform(worker);
+        // Exhaust the 64 encoders and ask for one more.
+        for (let i = 0; i < 64; ++i) {
+            const { stream } = context.createMediaStreamDestination();
+            connection.addTrack(stream.getAudioTracks()[0], stream);
+        }
+        await connection.createOffer();
+        const samples = Float32Array.from({ length: 960 }, (_, i) => Math.sin(2 * Math.PI * 440 * i / 48000));
+        await waitForCondition(() => {
+            if (audio.error || (encoded && internals.tabIsHeardPlayingAudio()))
+                return true;
+            internals.deliverAudioFrames(track, 48000, samples);
+            return false;
+        });
+        println(`first sender still encodes: ${encoded}`);
+        println(`existing playback still audible: ${!audio.error && internals.tabIsHeardPlayingAudio()}`);
+    } finally {
+        audio.srcObject = null;
+        connection.close();
+        worker.terminate();
+        await context.close();
+        done();
+    }
+});
+</script>
