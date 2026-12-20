@@ -135,6 +135,11 @@ ThreadEventQueue::ThreadEventQueue()
 
 ThreadEventQueue::~ThreadEventQueue()
 {
+    discard_pending_events();
+}
+
+void ThreadEventQueue::discard_pending_events()
+{
     // An event may post another to this queue as it is freed, so the queue empties until nothing is left.
     while (true) {
         Vector<Private::QueuedEvent> events;

@@ -74,3 +74,24 @@ TEST_CASE(events_posted_as_their_queue_frees_another_are_freed_with_the_queue)
 
     EXPECT(posted_events_freed);
 }
+
+TEST_CASE(discarded_events_are_freed_without_running_and_the_queue_stays)
+{
+    IGNORE_USE_IN_ESCAPING_LAMBDA Core::EventLoop event_loop;
+    auto& queue = Core::ThreadEventQueue::current();
+
+    IGNORE_USE_IN_ESCAPING_LAMBDA bool discarded_event_ran = false;
+    bool posted_events_freed = false;
+    event_loop.deferred_invoke([&, poster = make_ref_counted<PostsWhenFreed>(event_loop, make_ref_counted<Sentinel>(posted_events_freed))] { discarded_event_ran = true; });
+
+    queue.discard_pending_events();
+    EXPECT(posted_events_freed);
+    EXPECT(!queue.has_pending_events());
+    EXPECT_EQ(&Core::ThreadEventQueue::current(), &queue);
+
+    IGNORE_USE_IN_ESCAPING_LAMBDA bool later_event_ran = false;
+    event_loop.deferred_invoke([&] { later_event_ran = true; });
+    event_loop.pump(Core::EventLoop::WaitMode::PollForEvents);
+    EXPECT(later_event_ran);
+    EXPECT(!discarded_event_ran);
+}

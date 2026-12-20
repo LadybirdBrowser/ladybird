@@ -212,6 +212,7 @@ if (NOT WIN32)
         TestFullPageScreenshot.cpp
         TestGamepadExposure.cpp
         TestHTTPAuthentication.cpp
+        TestHeadlessTestEnvironment.cpp
         TestImageDecoderIsolation.cpp
         TestInputMethodState.cpp
         TestInspectDOMTree.cpp
