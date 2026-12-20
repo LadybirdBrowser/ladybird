@@ -37,7 +37,7 @@ elseif (APPLE)
 endif()
 target_include_directories(RequestServer PRIVATE ${LADYBIRD_SOURCE_DIR}/Services/)
 
-target_link_libraries(RequestServer PRIVATE LibCore LibMain LibSandbox requestserver_service CURL::libcurl OpenSSL::Crypto OpenSSL::SSL mimalloc)
+target_link_libraries(RequestServer PRIVATE LibCore LibMain LibSandbox requestserver_service CURL::libcurl OpenSSL::Crypto OpenSSL::SSL)
 
 if (WIN32)
     ladybird_windows_bin(RequestServer CONSOLE)

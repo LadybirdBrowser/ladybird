@@ -23,10 +23,6 @@
 
 #include <curl/curl.h>
 
-#if !__has_feature(address_sanitizer) && !defined(__SANITIZE_ADDRESS__) && !defined(HAS_THREAD_SANITIZER)
-#    include <mimalloc.h>
-#endif
-
 #if defined(__GLIBC__)
 #    if __GLIBC_PREREQ(2, 33)
 #        include <malloc.h>
@@ -41,11 +37,6 @@ struct RequestServerBytes {
 
 // What the allocators of the process say about themselves. The Rust side declares the same structure.
 struct RequestServerAllocatorStats {
-    bool has_mimalloc_stats { false };
-    size_t mimalloc_current_rss_bytes { 0 };
-    size_t mimalloc_peak_rss_bytes { 0 };
-    size_t mimalloc_current_commit_bytes { 0 };
-    size_t mimalloc_peak_commit_bytes { 0 };
     bool has_malloc_stats { false };
     size_t malloc_arena_bytes { 0 };
     size_t malloc_allocated_bytes { 0 };
@@ -91,10 +82,6 @@ static RequestServerBytes guess_mime_type(RequestServerBytes path)
 
 static void sample_allocators([[maybe_unused]] RequestServerAllocatorStats* stats)
 {
-#if !__has_feature(address_sanitizer) && !defined(__SANITIZE_ADDRESS__) && !defined(HAS_THREAD_SANITIZER)
-    stats->has_mimalloc_stats = true;
-    mi_process_info(nullptr, nullptr, nullptr, &stats->mimalloc_current_rss_bytes, &stats->mimalloc_peak_rss_bytes, &stats->mimalloc_current_commit_bytes, &stats->mimalloc_peak_commit_bytes, nullptr);
-#endif
 #ifdef HAVE_MALLINFO2
     auto info = mallinfo2();
     stats->has_malloc_stats = true;

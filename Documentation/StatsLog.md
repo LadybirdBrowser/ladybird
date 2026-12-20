@@ -47,10 +47,6 @@ Unsupported values are omitted, rather than reported as zero.
 
 | Key | Source |
 | --- | --- |
-| `mimalloc.current_rss_bytes` | `mi_process_info()` current RSS estimate. On Linux mimalloc 2.2 uses its committed-byte count as the estimate, not actual process RSS. |
-| `mimalloc.peak_rss_bytes` | `mi_process_info()` peak process RSS. On Linux this is `getrusage(RUSAGE_SELF).ru_maxrss`, converted to bytes. |
-| `mimalloc.current_commit_bytes` | `mi_process_info()` current commit result |
-| `mimalloc.peak_commit_bytes` | `mi_process_info()` peak commit result |
 | `malloc.arena_bytes` | glibc `mallinfo2().arena`, memory obtained for system malloc arenas |
 | `malloc.allocated_bytes` | glibc `mallinfo2().uordblks`, allocated arena bytes |
 | `malloc.free_bytes` | glibc `mallinfo2().fordblks`, free arena bytes |
@@ -92,11 +88,10 @@ unused type-isolated chunks, weak blocks, and blocks retained for reuse or await
 decommit. They are not a measurement of resident memory or committed memory. No heap walk is
 performed for a sample.
 
-AK uses mimalloc on supported platforms except address and thread sanitizer builds, where its sample
-keys are omitted. System malloc values are present on glibc 2.33 or newer and cover allocations
-served by glibc, not allocations served by mimalloc or the GC block allocator. The Skia key is
-omitted with CPU painting. Skia cache usage does not include every GPU allocation, driver
-allocation, or backing store.
+The `malloc.*` values are present on glibc 2.33 or newer. They cover only allocations
+served by glibc. LibAllocator and the GC block allocator manage their own mappings.
+The Skia key is omitted with CPU painting. Skia cache usage does not include every GPU
+allocation, driver allocation, or backing store.
 
 WebContent structural samples read existing container sizes in O(1) per registered document. They
 enumerate the document registry without sorting it, walking trees, creating wrappers, or forcing a

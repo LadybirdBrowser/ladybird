@@ -43,11 +43,6 @@ pub const SAMPLING_INTERVAL: Duration = Duration::from_millis(100);
 #[repr(C)]
 #[derive(Default)]
 pub struct AllocatorStats {
-    has_mimalloc_stats: bool,
-    mimalloc_current_rss_bytes: usize,
-    mimalloc_peak_rss_bytes: usize,
-    mimalloc_current_commit_bytes: usize,
-    mimalloc_peak_commit_bytes: usize,
     has_malloc_stats: bool,
     malloc_arena_bytes: usize,
     malloc_allocated_bytes: usize,
@@ -114,24 +109,6 @@ impl StatsLog {
             let mut stats = AllocatorStats::default();
             // SAFETY: The entry point gave a function that fills in the structure it is handed.
             unsafe { sample_allocators(&raw mut stats) };
-            if stats.has_mimalloc_stats {
-                values.insert(
-                    "mimalloc.current_rss_bytes".to_owned(),
-                    json!(stats.mimalloc_current_rss_bytes),
-                );
-                values.insert(
-                    "mimalloc.peak_rss_bytes".to_owned(),
-                    json!(stats.mimalloc_peak_rss_bytes),
-                );
-                values.insert(
-                    "mimalloc.current_commit_bytes".to_owned(),
-                    json!(stats.mimalloc_current_commit_bytes),
-                );
-                values.insert(
-                    "mimalloc.peak_commit_bytes".to_owned(),
-                    json!(stats.mimalloc_peak_commit_bytes),
-                );
-            }
             if stats.has_malloc_stats {
                 values.insert("malloc.arena_bytes".to_owned(), json!(stats.malloc_arena_bytes));
                 values.insert("malloc.allocated_bytes".to_owned(), json!(stats.malloc_allocated_bytes));
