@@ -362,6 +362,7 @@ set(SOURCES
     MediaClient/AudioDecoder.cpp
     MediaClient/Client.cpp
     MediaClient/HeldVideoPicture.cpp
+    MediaClient/RemoteAudioEncoder.cpp
     MediaClient/RemoteLiveAudioSource.cpp
     MediaClient/RemoteLivePictureSource.cpp
     MediaClient/RemoteLiveSource.cpp

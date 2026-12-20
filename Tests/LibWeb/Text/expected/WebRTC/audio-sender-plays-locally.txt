@@ -1,0 +1,2 @@
+local playback audible while sending: true
+peer continues to receive audio: true

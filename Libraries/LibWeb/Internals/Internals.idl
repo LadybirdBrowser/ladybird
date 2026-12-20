@@ -410,8 +410,8 @@ interface Internals {
     [ImplementedIn=Rust] DOMString cameraState();
     // Whether this process has a capture waiting on the AudioServer for its device.
     boolean audioCaptureIsPending();
-    // Supply mono PCM to a track with an idle producer.
-    undefined deliverAudioFrames(MediaStreamTrack track, unsigned long sampleRate, sequence<float> samples);
+    // Supply interleaved PCM to a track with an idle producer.
+    undefined deliverAudioFrames(MediaStreamTrack track, unsigned long sampleRate, sequence<float> samples, optional unsigned long channels = 1);
     // A live video track that keeps delivering the encoded frames of the media's first video track, the way a track
     // received from a peer does.
     MediaStreamTrack createEncodedVideoTrack(BufferSource media);

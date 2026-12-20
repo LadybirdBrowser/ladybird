@@ -313,8 +313,7 @@ NEVER_INLINE NO_STACK_PROTECTOR static ErrorOr<ProcessState> initialize_process(
         Web::Bindings::set_log_all_javascript_exceptions(true);
     }
 
-    // WebRTC and Web Audio encode and convert audio through FFmpeg, whose libraries load before the sandbox would keep
-    // them from reading their files.
+    // Load FFmpeg for received WebRTC audio and Web Audio track conversion before the sandbox blocks file access.
     TRY(Media::FFmpeg::load_bundled_ffmpeg());
 
     // Everything up to here is the same in every renderer of this Browser, and starts no thread. A zygote now waits to
