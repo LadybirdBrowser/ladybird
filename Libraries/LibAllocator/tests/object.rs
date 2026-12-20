@@ -79,3 +79,33 @@ fn native_objects_can_refer_to_other_instances_of_the_same_type() {
     assert_eq!(&*first.items, &[1, 2]);
     assert_eq!(&*second.items, &[3, 4]);
 }
+
+#[cfg(ladybird_native_heap)]
+#[test]
+fn equal_size_objects_pointers_and_bytes_have_disjoint_reservations() {
+    use liballocator::{Domain, process};
+
+    let node = NativeBox::new(Node {
+        drops: Arc::new(AtomicUsize::new(0)),
+        text: BoxedSlice::from([1; size_of::<Node>()]),
+    });
+    let address = (&raw const *node).cast::<u8>();
+    let entries = Vector::from([node]);
+    assert_eq!(process::reserved_domain(address), Some(Domain::Object));
+    assert_eq!(
+        process::reserved_domain(entries.as_ptr().cast()),
+        Some(Domain::Pointers)
+    );
+    assert_eq!(process::reserved_domain(entries[0].text.as_ptr()), Some(Domain::Data));
+
+    drop(entries);
+    process::collect();
+    let buffer = BoxedValue::new([0u8; size_of::<Node>()]);
+    let handles = BoxedValue::new([&1u32; size_of::<Node>() / size_of::<usize>()]);
+    assert_eq!(process::reserved_domain(address), Some(Domain::Object));
+    assert_eq!(process::reserved_domain(buffer.as_ptr()), Some(Domain::Data));
+    assert_eq!(
+        process::reserved_domain(handles.as_ptr().cast()),
+        Some(Domain::Pointers)
+    );
+}
