@@ -311,12 +311,8 @@ impl SubtreePlan {
 
     /// Replays what the walk found out about counters, once its jobs ran, see [`CounterPlan::replay`].
     fn replay_counters(&mut self) {
-        let job_plans: Vec<Option<&CounterPlan>> = self
-            .jobs
-            .iter()
-            .map(|job| job.plan.as_ref().map(|plan| &plan.counters))
-            .collect();
-        self.counters.replay(&job_plans);
+        self.counters
+            .replay(|job| self.jobs[job].plan.as_ref().map(|plan| &plan.counters));
     }
 
     /// Spells every text of the generated content of the plan and of its jobs that waits for the quote depth or counter

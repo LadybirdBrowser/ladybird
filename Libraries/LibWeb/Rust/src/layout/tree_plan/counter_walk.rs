@@ -192,7 +192,7 @@ struct Snapshot {
     set: Arc<Vec<WalkCounter>>,
     compare: Compare,
     /// The values of the counters of `set`, once the job replayed its tape.
-    values: Vec<Value>,
+    values: std::ops::Range<usize>,
 }
 
 /// A box below which a job's walk plans, as far as counters go.
@@ -236,7 +236,8 @@ pub(crate) struct CounterPlan {
     /// The set the owners at the top of the walk of each hole's root compare theirs with, where that root starts a run:
     /// the set of the owner whose child list the walk was in, in the order of the holes.
     hole_compares: Vec<Option<Compare>>,
-    hole_values: Vec<Value>,
+    /// The values saved when replay reaches a snapshot or a hole, in tape order.
+    replayed_values: Vec<Value>,
 }
 
 /// The sets of the owners a build resolved, for the arena to store.
@@ -425,26 +426,19 @@ impl<'a> CounterWalk<'a> {
         }
         let (counters, parent_count, parent_set) =
             crate::layout::counters::retained_inherited_counters(arena, engine, sets, owner);
-        let walk_counters: Vec<WalkCounter> = counters
-            .iter()
-            .map(|counter| WalkCounter {
-                name: counter.name().clone(),
-                creator: counter.originating_element(),
-                reversed: counter.reversed(),
-                id: self.new_id(),
-                scoped: counter.scoped(),
-            })
-            .collect();
+        let counters = counters.as_ref().map_or(&[][..], |set| set.as_slice());
+        let mut walk_counters = counters.iter().map(|counter| WalkCounter {
+            name: counter.name().clone(),
+            creator: counter.originating_element(),
+            reversed: counter.reversed(),
+            id: self.new_id(),
+            scoped: counter.scoped(),
+        });
+        let set = (parent_count != 0).then(|| Arc::new(walk_counters.by_ref().take(parent_count).collect()));
+        let layer = walk_counters.collect();
         let seed = counters.iter().map(Counter::value).collect();
-        let set = (parent_count != 0).then(|| Arc::new(walk_counters[..parent_count].to_vec()));
         // NB: The values are those of the owner immediately before, which the siblings before may have changed.
-        self.start_root_with(
-            set,
-            walk_counters[parent_count..].to_vec(),
-            Some(seed),
-            Vec::new(),
-            true,
-        );
+        self.start_root_with(set, layer, Some(seed), Vec::new(), true);
         self.plan
             .roots
             .last_mut()
@@ -529,7 +523,7 @@ impl<'a> CounterWalk<'a> {
                 owner,
                 set: set.clone().expect("a snapshot is of a set"),
                 compare: level.compare,
-                values: Vec::new(),
+                values: 0..0,
             });
             self.plan.tape.push(TapeEntry::Snapshot(snapshot));
             Compare::Snapshot(snapshot)
@@ -915,9 +909,8 @@ impl OwnStep<'_, '_> {
 }
 
 impl CounterPlan {
-    /// Replays the tape once the jobs of the walk ran: what each root's subtree changes of the counters it started
-    /// from, and the value of every snapshot's counters, in terms of those the roots started from.
-    pub(crate) fn replay(&mut self, job_plans: &[Option<&CounterPlan>]) {
+    /// After all jobs finish, express each root's changes and snapshot values in terms of its initial counters.
+    pub(crate) fn replay<'a>(&mut self, plan_for_job: impl Fn(usize) -> Option<&'a CounterPlan>) {
         let mut values: crate::css::style::fast_hash::FastMap<u32, Value> = Default::default();
         self.entry_values = vec![0; self.entries.len()];
         for root in 0..self.roots.len() {
@@ -943,14 +936,14 @@ impl CounterPlan {
                         *value = value.then(shift);
                     }
                     TapeEntry::Hole { job, root: job_root } => {
-                        let job_plan = job_plans[job as usize].expect("a job ran before its plan is replayed");
+                        let job_plan = plan_for_job(job as usize).expect("a job ran before its plan is replayed");
                         let job_root_counters = &job_plan.roots[job_root as usize];
-                        let start = self.hole_values.len();
+                        let start = self.replayed_values.len();
                         for &id in &job_plan.entries[job_root_counters.entries.clone()] {
                             let value = *values.get(&id).expect("a job starts from counters the walk holds");
-                            self.hole_values.push(value);
+                            self.replayed_values.push(value);
                         }
-                        self.holes.push((job, job_root, start..self.hole_values.len()));
+                        self.holes.push((job, job_root, start..self.replayed_values.len()));
                         for &(id, shift) in &job_root_counters.changes {
                             let value = values.get_mut(&id).expect("a job changes counters the walk holds");
                             *value = value.then(shift);
@@ -961,11 +954,14 @@ impl CounterPlan {
                     }
                     TapeEntry::Snapshot(snapshot) => {
                         let snapshot = &mut self.snapshots[snapshot as usize];
-                        snapshot.values = snapshot
-                            .set
-                            .iter()
-                            .map(|counter| *values.get(&counter.id).expect("a set holds counters the walk holds"))
-                            .collect();
+                        let start = self.replayed_values.len();
+                        self.replayed_values.extend(
+                            snapshot
+                                .set
+                                .iter()
+                                .map(|counter| *values.get(&counter.id).expect("a set holds counters the walk holds")),
+                        );
+                        snapshot.values = start..self.replayed_values.len();
                     }
                 }
             }
@@ -1051,20 +1047,21 @@ impl CounterPlan {
     fn resolve_into(
         &self,
         resolved: &mut Vec<(CounterOwner, Option<CountersSet>)>,
-    ) -> (Vec<Option<CountersSet>>, Vec<Option<Option<CountersSet>>>) {
-        let mut snapshot_sets: Vec<Option<CountersSet>> = Vec::with_capacity(self.snapshots.len());
+    ) -> (Vec<CountersSet>, Vec<Option<Option<CountersSet>>>) {
+        let mut snapshot_sets: Vec<CountersSet> = Vec::with_capacity(self.snapshots.len());
         let mut root_sets: Vec<Option<Option<CountersSet>>> = vec![None; self.roots.len()];
         for snapshot in &self.snapshots {
-            let set = self.resolve_set(&snapshot.set, snapshot.values.iter().copied());
-            let compared: Option<CountersSet> = match snapshot.compare {
-                Compare::Snapshot(index) => snapshot_sets[index as usize].clone(),
+            let values = &self.replayed_values[snapshot.values.clone()];
+            let set = self.resolve_set(&snapshot.set, values.iter().copied());
+            let compared = match snapshot.compare {
+                Compare::Snapshot(index) => Some(&snapshot_sets[index as usize]),
                 Compare::Root(root) => root_sets[root as usize]
                     .get_or_insert_with(|| self.compare_set_of_root(root as usize))
-                    .clone(),
+                    .as_ref(),
             };
-            let is_parent_set = compared.as_ref().is_some_and(|compared| **compared == *set);
+            let is_parent_set = compared.is_some_and(|compared| **compared == *set);
             resolved.push((snapshot.owner, (!is_parent_set).then(|| set.clone())));
-            snapshot_sets.push(Some(set));
+            snapshot_sets.push(set);
         }
         resolved.extend(self.removals.iter().map(|&owner| (owner, None)));
         (snapshot_sets, root_sets)
@@ -1081,7 +1078,7 @@ impl CounterPlan {
                 snapshot
                     .set
                     .iter()
-                    .zip(&snapshot.values)
+                    .zip(&self.replayed_values[snapshot.values.clone()])
                     .filter(|(counter, _)| counter.name.units() == name)
                     .map(|(_, value)| value.resolve(&self.entry_values))
                     .collect()
@@ -1147,13 +1144,13 @@ fn resolve_plan(
         // NB: The owners at the top of a run compare their sets with that of the owner whose child list it is.
         if let Some(compare) = counters.hole_compares[hole] {
             job_root.resolved_compare_set = Some(match compare {
-                Compare::Snapshot(index) => snapshot_sets[index as usize].clone(),
+                Compare::Snapshot(index) => Some(snapshot_sets[index as usize].clone()),
                 Compare::Root(own_root) => root_sets[own_root as usize]
                     .get_or_insert_with(|| counters.compare_set_of_root(own_root as usize))
                     .clone(),
             });
         }
-        for (offset, value) in counters.hole_values[values.clone()].iter().enumerate() {
+        for (offset, value) in counters.replayed_values[values.clone()].iter().enumerate() {
             job_counters.entry_values[start + offset] = value.resolve(&counters.entry_values);
         }
     }

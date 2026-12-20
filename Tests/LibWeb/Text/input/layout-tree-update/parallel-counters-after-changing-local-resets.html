@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script src="resources/layout-summaries.js"></script>
+<style>
+    #list { counter-reset: row; }
+    section { counter-increment: row; }
+    section::before { content: counter(row); }
+    section.local { counter-reset: left 3 right 15; }
+    section.local i::before { counter-increment: left 2; content: counter(left); }
+    section.local i::after { counter-increment: right 3; content: counter(right); }
+</style>
+<div id="list"></div>
+<script>
+    test(() => {
+        internals.forceParallelLayout();
+        const list = document.getElementById("list");
+        list.innerHTML = "<section><i></i><i></i></section>".repeat(64);
+
+        function check(name) {
+            const texts = childLayoutTexts(list);
+            for (const [index, section] of Array.from(list.children).entries()) {
+                const expected = String(index + 1) + (section.classList.contains("local") ? " 5 18 7 21" : "");
+                if (texts[index] !== expected) {
+                    println(`${name}, row ${index + 1} has "${texts[index]}"`);
+                    break;
+                }
+            }
+            printFullRebuildComparison(name);
+        }
+
+        check("one counter");
+        for (let index = 0; index < list.children.length; index += 3)
+            list.children[index].classList.add("local");
+        check("local counters in several subtrees");
+        list.children[31].classList.add("local");
+        list.children[33].classList.remove("local");
+        check("move a pair of resets between siblings");
+        for (const section of list.children)
+            section.classList.remove("local");
+        check("one counter again");
+    });
+</script>
