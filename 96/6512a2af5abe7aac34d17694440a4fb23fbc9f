@@ -1,0 +1,9 @@
+Ladybird lists the open popup as a separate target and keeps its
+owner attached. Firefox’s extension toolbox selects the popup from
+its frame list, as browser_aboutdebugging_addons_debug_popup.js
+checks. Chromium’s ExtensionPopup opens DevTools on the popup’s own
+WebContents, though InspectableViewsFinder skips it in the list of
+extension views. WebKit’s WebExtensionAction gives the popup its own
+inspectable view and labels it with the extension’s name.
+
+The comparisons come from reading source only.
