@@ -400,7 +400,7 @@ pub fn generate() -> LayoutHeader {
     offset!(w, "PRIMITIVE_STRING_DEFERRED_KIND_AND_FLAGS", PrimitiveString, deferred_kind_and_flags);
     w.define_hex("PRIMITIVE_STRING_DEFERRED_KIND_MASK", DEFERRED_KIND_MASK.into());
     w.define("PRIMITIVE_STRING_DEFERRED_KIND_NONE", DeferredKind::None as u8);
-    offset!(w, "PRIMITIVE_STRING_UTF16_STRING", PrimitiveString, utf16_string);
+    offset!(w, "PRIMITIVE_STRING_UTF16_STRING", PrimitiveString, storage);
 
     w.section("TypedArrayBase");
     offset!(w, "TYPED_ARRAY_KIND", TypedArrayBase, kind);

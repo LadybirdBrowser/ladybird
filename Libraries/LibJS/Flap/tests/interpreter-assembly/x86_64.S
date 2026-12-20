@@ -5437,16 +5437,16 @@ asm_handler_GetByValue:
     mov ecx, DWORD PTR [rsi + 12]
     cmp rcx, rax
     jbe .Lasm_GetByValue.ssa_block_7
-    lea rcx, [rsi + 24]
+    lea rcx, [rsi + 16]
     movzx edx, BYTE PTR [rcx + rax]
     jmp .Lasm_GetByValue.ssa_block_46
 .Lasm_GetByValue.ssa_block_45:
     cmp ecx, 0
     jne .Lasm_GetByValue.ssa_block_1
-    mov rcx, QWORD PTR [rsi + 16]
+    mov rcx, QWORD PTR [rsi]
     test rcx, rcx
     jz .Lasm_GetByValue.ssa_block_1
-    movzx edx, BYTE PTR [rsi + 16]
+    movzx edx, BYTE PTR [rsi]
     test edx, 1
     jnz .Lasm_GetByValue.ssa_block_52
     mov edx, DWORD PTR [rcx + 4]
@@ -5488,7 +5488,7 @@ asm_handler_GetByValue:
     shr edx, 2
     cmp rax, rdx
     jae .Lasm_GetByValue.ssa_block_7
-    lea rcx, [rsi + 17]
+    lea rcx, [rsi + 1]
     movzx edx, BYTE PTR [rcx + rax]
 .Lasm_GetByValue.ssa_block_46:
     cmp rdx, 128
@@ -5500,7 +5500,7 @@ asm_handler_GetByValue:
     mov r11, rax
     shr r11, 48
     cmp r11w, 65530
-    jne .Lasm_GetByValue.assert_predicate_failure_300
+    jne .Lasm_GetByValue.assert_predicate_failure_306
     movzx r11d, BYTE PTR [r14 + r13 + 3]
     mov QWORD PTR [rbx + r11 * 8], rax
     add r13d, 8
@@ -5525,7 +5525,7 @@ asm_handler_GetByValue:
     cmp rcx, 3
     je .Lasm_GetByValue.ssa_block_6
     test rax, rax
-    jz .Lasm_GetByValue.assert_predicate_failure_234
+    jz .Lasm_GetByValue.assert_predicate_failure_240
     mov rax, QWORD PTR [rax + 152]
     test rax, rax
     jz .Lasm_GetByValue.assert_failure_4
@@ -13746,7 +13746,11 @@ asm_handler_GetByValue_cold:
     movabs r11, 34359738367
     and rax, r11
     add rax, r15
-    mov rsi, QWORD PTR [rax + 16]
+    movzx ecx, BYTE PTR [rax + 11]
+    and ecx, 3
+    cmp ecx, 0
+    jne .Lasm_GetByValue.ssa_block_2
+    mov rsi, QWORD PTR [rax]
     mov eax, DWORD PTR [rdx + 20]
     test rax, rax
     jz .Lasm_GetByValue.assert_failure_7
@@ -19473,11 +19477,11 @@ asm_assertion_failure_traps:
     ud2
 .Lasm_GetByValue.assert_failure_2:
     ud2
-.Lasm_GetByValue.assert_predicate_failure_300:
+.Lasm_GetByValue.assert_predicate_failure_306:
     ud2
 .Lasm_GetByValue.assert_failure_3:
     ud2
-.Lasm_GetByValue.assert_predicate_failure_234:
+.Lasm_GetByValue.assert_predicate_failure_240:
     ud2
 .Lasm_GetByValue.assert_failure_4:
     ud2

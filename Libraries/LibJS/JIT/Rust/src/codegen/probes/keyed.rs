@@ -224,6 +224,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             KeyName::Value(key) => {
                 self.branch_on_tag(Condition::NotEqual, key, value::STRING_TAG, scratch, miss);
                 self.emit_unbox_cell(name, key);
+                self.branch_if_string_is_deferred(name, miss);
                 self.masm
                     .load64(name, &Address::new(name, layout.primitive_string_storage as i32));
             }

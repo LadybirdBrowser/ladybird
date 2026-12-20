@@ -5461,15 +5461,15 @@ asm_handler_GetByValue:
     ldr w1, [x3, #12]
     cmp x1, x0
     b.ls .Lasm_GetByValue.ssa_block_7
-    add x1, x3, #24
+    add x1, x3, #16
     ldrb w1, [x1, x0]
     b .Lasm_GetByValue.ssa_block_46
 .Lasm_GetByValue.ssa_block_45:
     cmp w1, #0
     b.ne .Lasm_GetByValue.ssa_block_1
-    ldr x1, [x3, #16]
+    ldr x1, [x3]
     cbz x1, .Lasm_GetByValue.ssa_block_1
-    ldrb w2, [x3, #16]
+    ldrb w2, [x3]
     tbnz x2, #0, .Lasm_GetByValue.ssa_block_52
     ldr w2, [x1, #4]
     cmp x2, x0
@@ -5506,7 +5506,7 @@ asm_handler_GetByValue:
     lsr w2, w2, #2
     cmp x0, x2
     b.hs .Lasm_GetByValue.ssa_block_7
-    add x1, x3, #17
+    add x1, x3, #1
     ldrb w1, [x1, x0]
 .Lasm_GetByValue.ssa_block_46:
     cmp x1, #128
@@ -5516,7 +5516,7 @@ asm_handler_GetByValue:
     lsr x9, x0, #48
     mov w10, #65530
     cmp x9, x10
-    b.ne .Lasm_GetByValue.assert_predicate_failure_300
+    b.ne .Lasm_GetByValue.assert_predicate_failure_306
     ldrb w9, [x21, #3]
     str x0, [x27, x9, lsl #3]
     ldrb w9, [x21, #8]
@@ -5539,7 +5539,7 @@ asm_handler_GetByValue:
     add x2, x2, x24
     cmp x1, #3
     b.eq .Lasm_GetByValue.ssa_block_6
-    cbz x0, .Lasm_GetByValue.assert_predicate_failure_234
+    cbz x0, .Lasm_GetByValue.assert_predicate_failure_240
     ldr x0, [x0, #152]
     cbz x0, .Lasm_GetByValue.assert_failure_4
     ldrh w1, [x21, #6]
@@ -14031,7 +14031,11 @@ asm_handler_GetByValue_cold:
 .Lasm_GetByValue.ssa_block_37:
     and x0, x0, #0x7ffffffff
     add x0, x0, x24
-    ldr x3, [x0, #16]
+    ldrb w1, [x0, #11]
+    and w1, w1, #0x3
+    cmp w1, #0
+    b.ne .Lasm_GetByValue.ssa_block_2
+    ldr x3, [x0]
     ldr w0, [x2, #20]
     cbz x0, .Lasm_GetByValue.assert_failure_7
     add x0, x24, w0, uxtw #3
@@ -19978,11 +19982,11 @@ asm_assertion_failure_traps:
     brk #0
 .Lasm_GetByValue.assert_failure_2:
     brk #0
-.Lasm_GetByValue.assert_predicate_failure_300:
+.Lasm_GetByValue.assert_predicate_failure_306:
     brk #0
 .Lasm_GetByValue.assert_failure_3:
     brk #0
-.Lasm_GetByValue.assert_predicate_failure_234:
+.Lasm_GetByValue.assert_predicate_failure_240:
     brk #0
 .Lasm_GetByValue.assert_failure_4:
     brk #0
