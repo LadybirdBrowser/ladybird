@@ -1,0 +1,19 @@
+Ladybird drops an older hover when newer mouse input takes over,
+so a click can hide a link without a stale move restoring its URL.
+In the sources, Blink builds the move from the last known position
+in MouseEventManager::RecomputeMouseHoverStateIfNeeded(). WebKit
+cancels a scheduled move with EventHandler::cancelFakeMouseMoveEvent().
+Gecko records the mouse location on press and release in PresShell
+and uses PresShell::ProcessSynthMouseMoveEvent() for a later move.
+
+Ladybird keeps the boundary events of a pending pointer move when
+a newer wheel event follows it. In Blink, MouseWheelEventManager::
+HandleWheelEvent() resets the wheel target on cancellation. WebKit’s
+EventHandler::handleWheelEventInternal() can clear the scroll latch
+when the page prevents the default action. In Gecko, EventStateManager::
+PostHandleEvent() inactivates the wheel scrollbars on cancellation.
+PreHandleEvent() calls GenerateMouseEnterExit() for mouse moves.
+
+In all three, canceling the wheel doesn’t dispatch the boundary events
+of a move. Ladybird leaves that to the pointer’s own hover update.
+These comparisons are from source only.
