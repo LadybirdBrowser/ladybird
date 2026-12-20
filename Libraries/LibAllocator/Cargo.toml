@@ -9,11 +9,13 @@ default = ["collections"]
 collections = ["std", "derive", "dep:allocator-api2", "dep:arrayvec"]
 std = []
 derive = ["dep:allocator_derive"]
+native-heap = ["dep:libc"]
 
 [dependencies]
 allocator-api2 = { version = "0.2.21", optional = true }
 allocator_derive = { path = "Derive", optional = true }
 arrayvec = { version = "0.7.6", default-features = false, optional = true }
+libc = { version = "0.2", default-features = false, optional = true }
 
 [lints]
 workspace = true

@@ -1964,6 +1964,7 @@ dependencies = [
  "allocator-api2",
  "allocator_derive",
  "arrayvec",
+ "libc",
 ]
 
 [[package]]
