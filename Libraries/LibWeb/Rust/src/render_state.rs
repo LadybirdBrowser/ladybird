@@ -1084,9 +1084,13 @@ mod tests {
     fn a_mint_stays_ahead_of_what_is_written_of_its_nodes_as_writes_are_set_aside() {
         use crate::css::style::engine_calls::EngineWrite;
         use crate::css::style::tree::StyleNodeID;
-        let text = StyleNodeID::text(1);
-        let mint = || ArenaChange::Engine(EngineWrite::MintStyleNodes(Box::new([text.raw()])));
-        let retire = || ArenaChange::Engine(EngineWrite::RetireTexts(Box::new([text])));
+        let mint = || ArenaChange::Engine(EngineWrite::mint_element_for_test());
+        let write = || {
+            ArenaChange::Engine(EngineWrite::ElementUniqueNodeIds(Box::new([(
+                StyleNodeID::element(1),
+                42,
+            )])))
+        };
         let is_mint = |changes: Vec<ArenaChange>| changes.iter().map(ArenaChange::is_mint).collect::<Vec<_>>();
         let drained = |queue: &ChangeQueue| queue.drain(|changes| changes.collect::<Vec<_>>());
 
@@ -1094,7 +1098,7 @@ mod tests {
         let queue = ChangeQueue::default();
         queue.push(mint(), |_| {});
         queue.set_aside();
-        queue.push(retire(), |_| {});
+        queue.push(write(), |_| {});
         assert_eq!(is_mint(drained(&queue)), [true, false]);
         assert!(!queue.queue_set_aside());
         assert!(queue.queued.borrow().is_empty());
@@ -1102,7 +1106,7 @@ mod tests {
         // Nor does the mint wait with the writes set aside, which a publication can take ahead of those that stay.
         let queue = ChangeQueue::default();
         queue.push(mint(), |_| {});
-        queue.push(retire(), |_| {});
+        queue.push(write(), |_| {});
         queue.set_aside();
         let aside: Vec<_> = queue.set_aside.borrow().iter().map(ArenaChange::is_mint).collect();
         assert_eq!(aside, [false]);
@@ -1120,7 +1124,7 @@ mod tests {
             host.engine_memo().note_backing_element(StyleNodeID::element(1));
             host.publish_element_writes();
         };
-        host.queue_change(ArenaChange::Engine(EngineWrite::MintStyleNodes(Box::new([text.raw()]))));
+        host.queue_change(ArenaChange::Engine(EngineWrite::text_arrival_for_test(text)));
         host.queue_change(ArenaChange::Engine(EngineWrite::RetireTexts(Box::new([text]))));
         publish();
         host.set_writes_aside();

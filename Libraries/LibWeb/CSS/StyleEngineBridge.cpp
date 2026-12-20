@@ -88,9 +88,7 @@ void StyleEngine::trim_scratch()
 
 StyleNodeID StyleEngine::mint_style_node()
 {
-    u32 node = 0;
-    StyleEngineFFI::style_engine_mint_style_nodes(m_render_document->host(), false, { &node, 1 });
-    return StyleNodeID { node };
+    return StyleNodeID { StyleEngineFFI::style_engine_mint_style_node(m_render_document->host()) };
 }
 
 void StyleEngine::note_element_awaiting_preparation_for_style_computation(DOM::Element& element)
