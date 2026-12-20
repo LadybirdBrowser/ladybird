@@ -69,9 +69,7 @@ pub(crate) type StackingContextEntryColumn = CowColumn<Option<Arc<StackingContex
 
 /// A root's table, for writing. It copies the table, and its row's chunk, only if a published
 /// frame shares them and the table changes.
-struct TableMut<'a>(
-    RowMut<&'a mut StackingContextEntryColumn, Option<Arc<StackingContextEntries>>, PAINTABLE_SLOTS_PER_CHUNK>,
-);
+struct TableMut<'a>(RowMut<'a, Option<Arc<StackingContextEntries>>, PAINTABLE_SLOTS_PER_CHUNK>);
 
 impl Deref for TableMut<'_> {
     type Target = StackingContextEntries;
