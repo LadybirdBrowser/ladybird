@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const name of ["width", "height"]) {
+            const canvas = document.createElement("canvas");
+            canvas.setAttributeNS("urn:test", name, "10");
+            canvas[name] = 20;
+            println(`${name} in urn:test: ${canvas.getAttributeNS("urn:test", name)}`);
+            println(`${name} in no namespace: ${canvas.getAttributeNS(null, name)}`);
+        }
+    });
+</script>

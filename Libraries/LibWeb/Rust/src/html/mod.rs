@@ -19,6 +19,7 @@ pub mod bitmap_image;
 pub(crate) mod body;
 pub(crate) mod box_kinds;
 pub(crate) mod button;
+pub(crate) mod canvas;
 pub(crate) mod close_watcher;
 pub(crate) mod color_well;
 pub(crate) mod constraint_validation;

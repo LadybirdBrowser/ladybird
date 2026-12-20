@@ -14,6 +14,7 @@ use ak::{Base64Alphabet, Utf16String, Utf16StringUnits, encode_base64};
 use libgfx_rust::IntSize;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libjs_rust::api::{ThrowCompletionOr, Trace, Value, Vm};
+use libweb_rust::dom::bindings::{self as dom_bindings, ReflectedAttribute};
 use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::callback::CallbackFunction;
@@ -22,7 +23,7 @@ use crate::bindings::conversions::FromJs;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::interface::{Ref, allocate, cell_if_abi, cell_into_abi};
+use crate::bindings::interface::{Ref, allocate, cell_from_abi, cell_if_abi, cell_into_abi};
 use crate::bindings::promise::{deferred_invoke, pending_steps, run_pending_steps};
 use crate::bindings::services::web_bindings_relevant_settings_object_of_node_document;
 use crate::bindings::world::{self, BrandedCallContext};
@@ -36,6 +37,7 @@ use crate::html::image_bitmap_rendering_context::ImageBitmapRenderingContext;
 use crate::html::image_bitmap_rendering_context_settings::ImageBitmapRenderingContextSettings;
 use crate::html::offscreen_canvas::{OffscreenCanvas, PlaceholderLink, serialize_bitmap};
 use crate::html::predefined_color_space::PredefinedColorSpace;
+use crate::media_capture::media_stream::MediaStream;
 use crate::web_gl::canvas::Canvas as WebGLCanvas;
 use crate::web_gl::exports::create_context;
 use crate::web_gl::state::{ContextRef, WebGLVersion};
@@ -83,6 +85,14 @@ unsafe extern "C" {
         out_height: *mut u32,
         out_link: *mut PlaceholderLink,
     ) -> bool;
+
+    /// The MediaStream of a new capture of the canvas element at the frame request rate, if it has one, or null if
+    /// the bitmap of the canvas element is not origin-clean.
+    fn web_html_canvas_element_capture_stream(
+        canvas: *mut c_void,
+        has_frame_request_rate: bool,
+        frame_request_rate: f64,
+    ) -> *mut c_void;
 }
 
 /// https://html.spec.whatwg.org/multipage/canvas.html#renderingcontext
@@ -207,6 +217,99 @@ pub(crate) fn convert_rendering_context_options(
     })
 }
 
+fn element_context(this: &DomNode) -> CanvasElementContext {
+    let mut state = CanvasElementContext {
+        mode: CanvasContextMode::None,
+        host: core::ptr::null_mut(),
+        context: core::ptr::null_mut(),
+        width: 0,
+        height: 0,
+    };
+    // SAFETY: The node is a live canvas element.
+    unsafe { web_html_canvas_element_context(this.as_ptr(), &raw mut state) };
+    state
+}
+
+/// https://html.spec.whatwg.org/multipage/canvas.html#attr-canvas-width
+fn set_dimension(
+    this: &DomNode,
+    cx: &BrandedCallContext<'_>,
+    attribute: ReflectedAttribute,
+    value: u32,
+    default_value: u32,
+) -> WebIdlResult<()> {
+    // When setting the value of the width or height attribute, if the context mode of the canvas element is set to
+    // placeholder, the user agent must throw an "InvalidStateError" DOMException and leave the attribute's value
+    // unchanged.
+    if element_context(this).mode == CanvasContextMode::Placeholder {
+        return Err(Exception::Dom(
+            "InvalidStateError",
+            Utf16String::from_ascii(b"Cannot resize a placeholder canvas"),
+        ));
+    }
+
+    // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes
+    let value = if value > 2147483647 { default_value } else { value };
+    dom_bindings::set_reflected_attribute(cx, this.cell(), attribute, Utf16String::from_utf8(&value.to_string()));
+    Ok(())
+}
+
+/// https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-width
+pub(crate) fn width(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
+    Ok(dom_bindings::canvas_width(cx, this.cell()))
+}
+
+/// https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-width
+pub(crate) fn set_width(this: &DomNode, cx: &BrandedCallContext<'_>, value: u32) -> WebIdlResult<()> {
+    const WIDTH: ReflectedAttribute = ReflectedAttribute::new("width");
+    set_dimension(this, cx, WIDTH, value, 300)
+}
+
+/// https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-height
+pub(crate) fn height(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
+    Ok(dom_bindings::canvas_height(cx, this.cell()))
+}
+
+/// https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-height
+pub(crate) fn set_height(this: &DomNode, cx: &BrandedCallContext<'_>, value: u32) -> WebIdlResult<()> {
+    const HEIGHT: ReflectedAttribute = ReflectedAttribute::new("height");
+    set_dimension(this, cx, HEIGHT, value, 150)
+}
+
+/// https://w3c.github.io/mediacapture-fromelement/#dom-htmlcanvaselement-capturestream
+pub(crate) fn capture_stream(
+    this: &DomNode,
+    _: &BrandedCallContext<'_>,
+    frame_request_rate: Option<f64>,
+) -> WebIdlResult<Ref<MediaStream>> {
+    // This method throws a NotSupportedError if frameRequestRate is negative.
+    if frame_request_rate.is_some_and(|rate| rate < 0.0 || rate.is_nan()) {
+        return Err(Exception::Dom(
+            "NotSupportedError",
+            Utf16String::from_ascii(b"The frame rate can't be negative"),
+        ));
+    }
+
+    // This method throws a SecurityError exception if the canvas is not origin-clean.
+    // SAFETY: The node is a live canvas element.
+    let stream = unsafe {
+        web_html_canvas_element_capture_stream(
+            this.as_ptr(),
+            frame_request_rate.is_some(),
+            frame_request_rate.unwrap_or_default(),
+        )
+    };
+    if stream.is_null() {
+        return Err(Exception::Dom(
+            "SecurityError",
+            Utf16String::from_ascii(b"Canvas is not origin-clean"),
+        ));
+    }
+
+    // SAFETY: LibWeb returns the live cell of a MediaStream.
+    Ok(unsafe { cell_from_abi(stream) })
+}
+
 /// https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-getcontext
 pub(crate) fn get_context(
     this: &DomNode,
@@ -251,15 +354,7 @@ pub(crate) fn get_context(
     // 2. Run the steps in the cell of the following table whose column header matches this's context mode and whose
     //    row header matches contextId:
     // NB: See the spec for the full table.
-    let mut state = CanvasElementContext {
-        mode: CanvasContextMode::None,
-        host: core::ptr::null_mut(),
-        context: core::ptr::null_mut(),
-        width: 0,
-        height: 0,
-    };
-    // SAFETY: The node is a live canvas element.
-    unsafe { web_html_canvas_element_context(this.as_ptr(), &raw mut state) };
+    let state = element_context(this);
     if state.mode == CanvasContextMode::Placeholder {
         return Err(Exception::Dom(
             "InvalidStateError",
@@ -358,15 +453,7 @@ pub(crate) fn transfer_control_to_offscreen(
     cx: &BrandedCallContext<'_>,
 ) -> WebIdlResult<Ref<OffscreenCanvas>> {
     // 1. If this canvas element's context mode is not set to none, throw an "InvalidStateError" DOMException.
-    let mut state = CanvasElementContext {
-        mode: CanvasContextMode::None,
-        host: core::ptr::null_mut(),
-        context: core::ptr::null_mut(),
-        width: 0,
-        height: 0,
-    };
-    // SAFETY: The node is a live canvas element.
-    unsafe { web_html_canvas_element_context(this.as_ptr(), &raw mut state) };
+    let state = element_context(this);
     if state.mode != CanvasContextMode::None {
         return Err(Exception::Dom(
             "InvalidStateError",
@@ -425,15 +512,7 @@ pub(crate) fn transfer_control_to_offscreen(
 pub extern "C" fn web_html_canvas_element_create_2d_context(canvas: &NodeCell) {
     // SAFETY: C++ lends a live canvas element.
     let this = unsafe { DomNode::from_cell(canvas) };
-    let mut state = CanvasElementContext {
-        mode: CanvasContextMode::None,
-        host: core::ptr::null_mut(),
-        context: core::ptr::null_mut(),
-        width: 0,
-        height: 0,
-    };
-    // SAFETY: The node is a live canvas element.
-    unsafe { web_html_canvas_element_context(this.as_ptr(), &raw mut state) };
+    let state = element_context(&this);
     assert!(
         state.mode == CanvasContextMode::None,
         "C++ creates the context of a canvas element without one"
