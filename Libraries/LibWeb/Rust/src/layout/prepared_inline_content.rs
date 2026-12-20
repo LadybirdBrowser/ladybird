@@ -25,6 +25,8 @@ pub(crate) struct PreparedInlineContent {
     pub(super) soft_wraps: Box<[(u32, std::ops::Range<u32>)]>,
     pub(super) has_soft_hyphen: bool,
     pub(super) bidi: Option<Box<PreparedBidi>>,
+    /// The spaces that text-autospace inserts before text items, ordered by item.
+    pub(super) autospace_gaps: Box<[AutospaceGap]>,
 }
 
 #[derive(PartialEq, Eq)]
@@ -245,6 +247,15 @@ pub(super) struct PreparedTabStop {
 
 const _: () = assert!(size_of::<PreparedTabStop>() == 24);
 
+/// The space that text-autospace inserts before a text item, after the text item `previous_item_index` ends.
+// https://drafts.csswg.org/css-text-4/#text-autospace-property
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct AutospaceGap {
+    pub(super) item_index: u32,
+    pub(super) previous_item_index: u32,
+    pub(super) inline_size: CssPixels,
+}
+
 #[derive(Default)]
 pub(crate) struct InlineContentPreparationBuffers {
     pub(super) items: Vec<PreparedItem>,
@@ -257,6 +268,9 @@ pub(crate) struct InlineContentPreparationBuffers {
     pub(super) soft_wraps: Vec<(u32, std::ops::Range<u32>)>,
     pub(super) has_soft_hyphen: bool,
     pub(super) box_stack: Vec<Node>,
+    pub(super) autospace_gaps: Vec<AutospaceGap>,
+    /// Whether text-autospace applies to any text node prepared so far.
+    pub(super) has_autospace: bool,
 }
 
 impl InlineContentPreparationBuffers {
@@ -294,6 +308,7 @@ impl InlineContentPreparationBuffers {
             soft_wraps: self.soft_wraps.drain(..).collect(),
             has_soft_hyphen: std::mem::take(&mut self.has_soft_hyphen),
             bidi: None,
+            autospace_gaps: self.autospace_gaps.drain(..).collect(),
         }
     }
 }
@@ -320,6 +335,47 @@ impl PreparedInlineContent {
             .binary_search_by_key(&item, |stop| stop.item_index)
             .ok()?;
         self.tab_stops.get(index)
+    }
+
+    /// The space that text-autospace inserts before the text item `item`, which goes before its first line fragment
+    /// unless that starts a line.
+    pub(super) fn autospace_gap_before_item(&self, item: usize) -> Option<&AutospaceGap> {
+        if self.autospace_gaps.is_empty() {
+            return None;
+        }
+        let item = u32::try_from(item).ok()?;
+        let index = self
+            .autospace_gaps
+            .binary_search_by_key(&item, |gap| gap.item_index)
+            .ok()?;
+        self.autospace_gaps.get(index)
+    }
+
+    /// Whether the space that text-autospace inserts before a text item goes on the left of its text.
+    // https://drafts.csswg.org/css-text-4/#text-autospace-property
+    // "Spacing introduced by 'text-autospace' is inserted after bidi reordering."
+    // NB: The space goes between the item and the text before it, wherever the bidi reordering puts them. Of the two
+    //     bidi levels, the lower one is the run that holds them both, so its direction decides which side that is.
+    pub(super) fn autospace_gap_is_on_left(&self, gap: &AutospaceGap) -> bool {
+        let level_at = |item_index: u32, at_end: bool| {
+            let bidi = self.bidi.as_ref()?;
+            let position = (*bidi.positions.get(item_index as usize)?)?;
+            let paragraph = bidi.paragraphs.get(position.paragraph)?;
+            let item = &self.items[item_index as usize];
+            let offset = position.offset
+                + if at_end {
+                    item.length_in_node().saturating_sub(1)
+                } else {
+                    0
+                };
+            Some(paragraph.level_at(offset))
+        };
+        match (level_at(gap.item_index, false), level_at(gap.previous_item_index, true)) {
+            (Some(level), Some(previous_level)) => {
+                bidi::direction_of_level(level.min(previous_level)) != direction::RTL
+            }
+            _ => self.items[gap.item_index as usize].text_type() != line_box_fragment::GLYPH_TEXT_TYPE_RTL,
+        }
     }
 
     pub(super) fn soft_wrap_offsets(
@@ -480,6 +536,7 @@ impl PreparedInlineContent {
             .or_else(|| first_difference("font", &self.fonts, &fresh.fonts))
             .or_else(|| first_difference("tab stop", &self.tab_stops, &fresh.tab_stops))
             .or_else(|| first_difference("soft wrap", &self.soft_wraps, &fresh.soft_wraps))
+            .or_else(|| first_difference("autospace gap", &self.autospace_gaps, &fresh.autospace_gaps))
             .or_else(|| {
                 (self.has_soft_hyphen != fresh.has_soft_hyphen).then(|| "different soft hyphen presence".to_owned())
             })
@@ -507,6 +564,7 @@ impl PreparedInlineContentMemos {
                     + crate::heap_size::small_vec_bytes(&content.fonts)
                     + size_of_val(&*content.tab_stops)
                     + size_of_val(&*content.soft_wraps)
+                    + size_of_val(&*content.autospace_gaps)
                     + content.bidi.as_deref().map_or(0, |bidi| {
                         size_of::<PreparedBidi>()
                             + size_of_val(&*bidi.positions)

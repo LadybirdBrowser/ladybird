@@ -82,6 +82,7 @@ tab-size: 8
 text-align: start
 text-align-last: auto
 text-anchor: start
+text-autospace: no-autospace
 text-box-edge: auto
 text-decoration-skip-ink: auto
 text-emphasis-position: over

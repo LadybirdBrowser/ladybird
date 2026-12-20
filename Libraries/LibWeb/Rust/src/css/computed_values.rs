@@ -263,6 +263,7 @@ impl_computed_payload_clone_and_eq!(InheritedTextValues {
     letter_spacing_style_value,
     orphans,
     widows,
+    text_autospace,
 });
 impl_computed_payload_clone_and_eq!(BorderValues {
     border_left => border_side_layout_inputs_equal,
@@ -2720,6 +2721,7 @@ fn group_field_descriptors(group: usize) -> &'static [GroupFieldDescriptor] {
             _WEBKIT_TEXT_SECURITY @ text_security => EnumKeyword(enums::keyword_to_text_security),
             TEXT_TRANSFORM @ text_transform => EnumKeyword(enums::keyword_to_text_transform),
             TEXT_WRAP_STYLE @ text_wrap_style => EnumKeyword(enums::keyword_to_text_wrap_style),
+            TEXT_AUTOSPACE => RequireKeyword(k::NO_AUTOSPACE),
             TEXT_DECORATION_SKIP_INK @ text_decoration_skip_ink => EnumKeyword(enums::keyword_to_text_decoration_skip_ink),
             TEXT_UNDERLINE_POSITION => RequireKeyword(k::AUTO),
             TEXT_BOX_EDGE => RequireKeyword(k::AUTO),
@@ -6531,6 +6533,7 @@ impl InheritedTextValues {
             letter_spacing_style_value: ComputedStyleValueHandle::empty(),
             orphans: 2,
             widows: 2,
+            text_autospace: 0,
         }
     }
 }

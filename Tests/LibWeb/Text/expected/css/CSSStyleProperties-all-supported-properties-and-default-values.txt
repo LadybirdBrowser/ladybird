@@ -1189,6 +1189,8 @@ All supported properties and their default values exposed from CSSStylePropertie
 'text-align-last': 'auto'
 'textAnchor': 'start'
 'text-anchor': 'start'
+'textAutospace': 'no-autospace'
+'text-autospace': 'no-autospace'
 'textBox': 'normal'
 'text-box': 'normal'
 'textBoxEdge': 'auto'

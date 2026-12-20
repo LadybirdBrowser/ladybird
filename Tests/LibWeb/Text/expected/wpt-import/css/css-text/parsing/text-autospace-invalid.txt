@@ -1,0 +1,20 @@
+Harness status: OK
+
+Found 15 tests
+
+15 Pass
+Pass	e.style['text-autospace'] = "punctuation normal" should not set the property value
+Pass	e.style['text-autospace'] = "punctuation normal insert" should not set the property value
+Pass	e.style['text-autospace'] = "insert punctuation normal" should not set the property value
+Pass	e.style['text-autospace'] = "punctuation normal replace" should not set the property value
+Pass	e.style['text-autospace'] = "replace punctuation normal" should not set the property value
+Pass	e.style['text-autospace'] = "normal ideograph-alpha" should not set the property value
+Pass	e.style['text-autospace'] = "normal ideograph-alpha ideograph-numeric" should not set the property value
+Pass	e.style['text-autospace'] = "normal punctuation" should not set the property value
+Pass	e.style['text-autospace'] = "auto ideograph-alpha" should not set the property value
+Pass	e.style['text-autospace'] = "auto ideograph-alpha ideograph-numeric" should not set the property value
+Pass	e.style['text-autospace'] = "auto punctuation" should not set the property value
+Pass	e.style['text-autospace'] = "normal insert" should not set the property value
+Pass	e.style['text-autospace'] = "normal replace" should not set the property value
+Pass	e.style['text-autospace'] = "auto insert" should not set the property value
+Pass	e.style['text-autospace'] = "auto replace" should not set the property value

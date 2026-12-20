@@ -301,6 +301,7 @@ fn property_uses_special_keyword_parser(property: u16) -> bool {
             | property_id::TRANSITION_PROPERTY
             | property_id::TRANSLATE
             | property_id::VIEW_TRANSITION_CLASS
+            | property_id::TEXT_AUTOSPACE
             | property_id::WHITE_SPACE
             | property_id::WHITE_SPACE_TRIM
             | property_id::WILL_CHANGE
@@ -1583,6 +1584,43 @@ fn parse_keyword_combination_property(property: u16, values: &[ComponentValue]) 
                     }
                 });
                 keyword_value_list(keywords)
+            }
+        }
+        // https://drafts.csswg.org/css-text-4/#text-autospace-property
+        // normal | <autospace> | auto
+        // <autospace> = no-autospace | [ ideograph-alpha || ideograph-numeric || punctuation ] || [ insert | replace ]
+        property_id::TEXT_AUTOSPACE => {
+            if keywords.len() == 1 && matches!(keywords[0], keyword::NORMAL | keyword::AUTO | keyword::NO_AUTOSPACE) {
+                StyleValueData::Keyword { keyword: keywords[0] }
+            } else {
+                let order = [
+                    keyword::IDEOGRAPH_ALPHA,
+                    keyword::IDEOGRAPH_NUMERIC,
+                    keyword::PUNCTUATION,
+                    keyword::INSERT,
+                    keyword::REPLACE,
+                ];
+                let is_mode = |value: &u16| matches!(*value, keyword::INSERT | keyword::REPLACE);
+                // NB: The spacing classes form one operand of the outer ||, so a mode can only come before or after
+                //     all of them.
+                let mode_splits_classes = keywords.len() > 2 && keywords[1..keywords.len() - 1].iter().any(is_mode);
+                if keywords.iter().any(|value| !order.contains(value))
+                    || keywords.iter().filter(|value| is_mode(value)).count() > 1
+                    || mode_splits_classes
+                {
+                    return ParseOutcome::Invalid;
+                }
+                let original_length = keywords.len();
+                keywords.sort_by_key(|value| order.iter().position(|candidate| candidate == value));
+                keywords.dedup();
+                if keywords.len() != original_length {
+                    return ParseOutcome::Invalid;
+                }
+                if keywords.len() == 1 {
+                    StyleValueData::Keyword { keyword: keywords[0] }
+                } else {
+                    keyword_value_list(keywords)
+                }
             }
         }
         property_id::WHITE_SPACE_TRIM => {
@@ -6532,6 +6570,7 @@ fn parse_css_value_after_substitution_scan(
         property_id::CONTAIN
             | property_id::CONTAINER_TYPE
             | property_id::POSITION_VISIBILITY
+            | property_id::TEXT_AUTOSPACE
             | property_id::TEXT_DECORATION_LINE
             | property_id::TOUCH_ACTION
             | property_id::WHITE_SPACE_TRIM

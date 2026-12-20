@@ -235,6 +235,8 @@ impl LineBoxData {
         }
         if let Some(glyphs) = glyphs.as_ref()
             && !text_align_is_justify
+            && leading_margin == CssPixels::default()
+            && leading_size == CssPixels::default()
             && let Some(last) = self.fragments.last_mut()
             && !last.has_soft_wrap_opportunity_after
             && last.layout_node == layout_node

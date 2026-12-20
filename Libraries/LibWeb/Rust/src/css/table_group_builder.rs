@@ -2510,6 +2510,29 @@ fn build_inherited_text_group(
     };
     let word_spacing = spacing(property_id::WORD_SPACING);
     let letter_spacing = spacing(property_id::LETTER_SPACING);
+
+    // https://drafts.csswg.org/css-text-4/#text-autospace-property
+    // normal behaves as ideograph-alpha ideograph-numeric, and auto as the user agent chooses, which is the same here.
+    let text_autospace = {
+        use crate::css::computed_value_types::text_autospace as flags;
+        let flag_of = |keyword| match keyword {
+            keyword::NORMAL | keyword::AUTO => flags::IDEOGRAPH_ALPHA | flags::IDEOGRAPH_NUMERIC,
+            keyword::IDEOGRAPH_ALPHA => flags::IDEOGRAPH_ALPHA,
+            keyword::IDEOGRAPH_NUMERIC => flags::IDEOGRAPH_NUMERIC,
+            keyword::PUNCTUATION => flags::PUNCTUATION,
+            keyword::REPLACE => flags::REPLACE,
+            _ => 0,
+        };
+        match values.value(property_id::TEXT_AUTOSPACE) {
+            Some(StyleValueData::Keyword { keyword: code }) => flag_of(*code),
+            Some(StyleValueData::ValueList { values: list, .. }) => list
+                .as_slice()
+                .iter()
+                .filter_map(|item| keyword_of(item.data()))
+                .fold(0, |flags, code| flags | flag_of(code)),
+            _ => unreachable!("a computed text-autospace is a keyword or a keyword list"),
+        }
+    };
     let underline_offset_used = if underline_offset_is_auto {
         CssPixels::from_integer(2)
     } else {
@@ -2519,6 +2542,7 @@ fn build_inherited_text_group(
     builder.finish_with(
         |payload: &mut InheritedTextValues| {
             payload.text_shadow = RetainedComputedShadowList::from_vec(text_shadows);
+            payload.text_autospace = text_autospace;
             payload.text_underline_position = ComputedTextUnderlinePosition {
                 horizontal: *horizontal,
                 vertical: *vertical,

@@ -1021,6 +1021,9 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         style: StyleValues,
     ) {
         self.prepare_to_append_inline_content();
+        if self.current_line_is_empty() {
+            item.take_autospace_gap_at_line_start(prepared);
+        }
         let line_index = self.ensure_last_line_index();
         let mut line = self.line_mut(line_index);
         let glyphs = item.take_glyph_run(prepared);

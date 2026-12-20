@@ -1,0 +1,38 @@
+Harness status: OK
+
+Found 32 tests
+
+31 Pass
+1 Fail
+Fail	Property text-autospace value 'initial'
+Pass	Property text-autospace value 'normal'
+Pass	Property text-autospace value 'no-autospace'
+Pass	Property text-autospace value 'auto'
+Pass	Property text-autospace value 'ideograph-alpha'
+Pass	Property text-autospace value 'ideograph-numeric'
+Pass	Property text-autospace value 'ideograph-alpha ideograph-numeric'
+Pass	Property text-autospace value 'punctuation'
+Pass	Property text-autospace value 'punctuation ideograph-alpha'
+Pass	Property text-autospace value 'punctuation ideograph-alpha ideograph-numeric'
+Pass	Property text-autospace value 'ideograph-alpha insert'
+Pass	Property text-autospace value 'ideograph-numeric insert'
+Pass	Property text-autospace value 'ideograph-alpha ideograph-numeric insert'
+Pass	Property text-autospace value 'punctuation insert'
+Pass	Property text-autospace value 'punctuation ideograph-alpha insert'
+Pass	Property text-autospace value 'insert ideograph-alpha'
+Pass	Property text-autospace value 'insert ideograph-numeric'
+Pass	Property text-autospace value 'insert ideograph-alpha ideograph-numeric'
+Pass	Property text-autospace value 'insert punctuation'
+Pass	Property text-autospace value 'insert punctuation ideograph-alpha'
+Pass	Property text-autospace value 'insert punctuation ideograph-alpha ideograph-numeric'
+Pass	Property text-autospace value 'ideograph-alpha replace'
+Pass	Property text-autospace value 'ideograph-numeric replace'
+Pass	Property text-autospace value 'ideograph-alpha ideograph-numeric replace'
+Pass	Property text-autospace value 'punctuation replace'
+Pass	Property text-autospace value 'punctuation ideograph-alpha replace'
+Pass	Property text-autospace value 'replace ideograph-alpha'
+Pass	Property text-autospace value 'replace ideograph-numeric'
+Pass	Property text-autospace value 'replace ideograph-alpha ideograph-numeric'
+Pass	Property text-autospace value 'replace punctuation'
+Pass	Property text-autospace value 'replace punctuation ideograph-alpha'
+Pass	Property text-autospace value 'replace punctuation ideograph-alpha ideograph-numeric'

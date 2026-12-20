@@ -428,6 +428,13 @@ listing, plaintext, pre, xmp {
     white-space: pre;
 }
 
+/* https://drafts.csswg.org/css-text-4/#text-autospace-property
+ * NB: Code and preformatted text keep their spacing as written, as the spec suggests for the UA stylesheet.
+ */
+code, kbd, listing, plaintext, pre, samp, tt, xmp {
+    text-autospace: no-autospace;
+}
+
 dialog:not([open]) {
     display: none;
 }

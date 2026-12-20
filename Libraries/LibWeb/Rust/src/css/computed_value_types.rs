@@ -638,11 +638,22 @@ pub struct InheritedTextValues {
     pub text_box_edge: ComputedTextBoxEdge,
     pub text_underline_offset: ComputedTextUnderlineOffset,
     pub overflow_wrap: u8,
+    /// The text-autospace flags, see [`text_autospace`].
+    pub text_autospace: u8,
     pub block_ellipsis: ComputedStyleValueHandle,
     pub word_spacing_style_value: ComputedStyleValueHandle,
     pub letter_spacing_style_value: ComputedStyleValueHandle,
     pub orphans: u64,
     pub widows: u64,
+}
+
+/// The flags of a computed text-autospace value. No flags is no-autospace.
+/// https://drafts.csswg.org/css-text-4/#text-autospace-property
+pub mod text_autospace {
+    pub const IDEOGRAPH_ALPHA: u8 = 1 << 0;
+    pub const IDEOGRAPH_NUMERIC: u8 = 1 << 1;
+    pub const PUNCTUATION: u8 = 1 << 2;
+    pub const REPLACE: u8 = 1 << 3;
 }
 
 /// The animation and transition computed values. Each handle retains the
