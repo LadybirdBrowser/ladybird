@@ -14,7 +14,6 @@
 #include <LibWeb/CSS/ElementBoxKind.h>
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/PropertyID.h>
-#include <LibWeb/CSS/Sizing.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/Document.h>
@@ -390,80 +389,6 @@ void HTMLImageElement::prepare_for_style_computation()
         create_alt_text_shadow_tree();
 }
 
-// https://html.spec.whatwg.org/multipage/embedded-content.html#img-dimensions
-HTMLImageElement::Dimensions HTMLImageElement::dimensions(DOM::UpdateLayoutReason update_layout_reason) const
-{
-    // 1. Let naturalDimensions be null.
-    Optional<CSSPixelSize> natural_dimensions;
-
-    // 2. If image is available, then set naturalDimensions to image's density-corrected natural width and height.
-    if (current_request_is_available())
-        natural_dimensions = density_corrected_natural_width_and_height();
-
-    // 3. Return the result of determining the dimensions of image given naturalDimensions.
-    return determine_the_dimensions(natural_dimensions, update_layout_reason);
-}
-
-// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#determine-dimensions
-HTMLImageElement::Dimensions HTMLImageElement::determine_the_dimensions(Optional<CSSPixelSize> natural_dimensions, DOM::UpdateLayoutReason update_layout_reason) const
-{
-    Layout::ForcedReadScope read { document() };
-    const_cast<DOM::Document&>(document()).update_layout_if_needed_for_node(*this, update_layout_reason);
-
-    // 1. If element is being rendered, then return the width and height of element's content box, in CSS pixels. [CSS]
-    if (auto const* layout_node = this->layout_node(read); layout_node && Painting::has_committed_box(*layout_node)) {
-        auto content_size = Painting::content_size(*layout_node);
-        return { content_size.width().to_double(), content_size.height().to_double() };
-    }
-
-    // 2. Let width and height be 0.
-    // NB: These are doubles, as attribute values can exceed the range of CSSPixels.
-    double width = 0;
-    double height = 0;
-
-    // 3. If naturalDimensions is not null, then set width to naturalDimensions's width and height to naturalDimensions's
-    //    height.
-    if (natural_dimensions.has_value()) {
-        width = natural_dimensions->width().to_double();
-        height = natural_dimensions->height().to_double();
-    }
-
-    // 4. If element has a width attribute:
-    // 5. If element has a height attribute:
-    DOM::RustFFI::rust_html_image_apply_dimension_attributes(this, &width, &height);
-
-    // 6. Return a width of width and a height of height, in CSS pixels.
-    return { width, height };
-}
-
-// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-width
-WebIDL::UnsignedLong HTMLImageElement::width() const
-{
-    // The width getter steps are to return the width of this's dimensions.
-    return static_cast<WebIDL::UnsignedLong>(dimensions(DOM::UpdateLayoutReason::HTMLImageElementWidth).width);
-}
-
-void HTMLImageElement::set_width(WebIDL::UnsignedLong width)
-{
-    if (width > 2147483647)
-        width = 0;
-    set_attribute_value(HTML::AttributeNames::width, Utf16String::number(width));
-}
-
-// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-height
-WebIDL::UnsignedLong HTMLImageElement::height() const
-{
-    // The height getter steps are to return the height of this's dimensions.
-    return static_cast<WebIDL::UnsignedLong>(dimensions(DOM::UpdateLayoutReason::HTMLImageElementHeight).height);
-}
-
-void HTMLImageElement::set_height(WebIDL::UnsignedLong height)
-{
-    if (height > 2147483647)
-        height = 0;
-    set_attribute_value(HTML::AttributeNames::height, Utf16String::number(height));
-}
-
 // NB: Before the img element has its current request, it has one with the initial state.
 static DOM::RustFFI::ImageRequestFacts const s_initial_request {
     .image_data = nullptr,
@@ -497,48 +422,30 @@ GC::Ptr<SharedResourceRequest> HTMLImageElement::current_shared_resource_request
 // https://html.spec.whatwg.org/multipage/images.html#density-corrected-intrinsic-width-and-height
 CSSPixelSize HTMLImageElement::density_corrected_natural_width_and_height() const
 {
-    // 1. Let density be img's current request's current pixel density.
-    // 2. Let dimensions be img's current request's preferred density-corrected dimensions.
-    // 3. If dimensions is not null, then return a struct with its width set to dimensions's width divided by density
-    //    and its height set to dimensions's height divided by density.
-    // 4. Let intrinsicWidth, intrinsicHeight, and intrinsicRatio be img's intrinsic width, intrinsic height, and
-    //    intrinsic aspect ratio, if any, respectively.
-    // 5. If intrinsicWidth is not absent, then set intrinsicWidth to intrinsicWidth divided by density.
-    // 6. If intrinsicHeight is not absent, then set intrinsicHeight to intrinsicHeight divided by density.
-    // NB: The image an img element shows is corrected for the current pixel density, see shown_image_of().
-    auto [intrinsic_width, intrinsic_height, intrinsic_ratio] = shown_image_of(*this)->natural_size;
-
-    // 7. Return the result of applying the default sizing algorithm with intrinsicWidth, intrinsicHeight, and
-    //    intrinsicRatio, using a default object size of 300 by 150.
-    return CSS::run_default_sizing_algorithm({}, {}, { intrinsic_width, intrinsic_height, intrinsic_ratio }, { 300, 150 });
+    // NB: libweb_rust runs the algorithm, see Rust/src/html/image.rs.
+    CSSPixelSize size;
+    DOM::RustFFI::rust_html_image_density_corrected_natural_width_and_height(this, &size);
+    return size;
 }
 
 // https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-naturalwidth
 unsigned HTMLImageElement::natural_width() const
 {
-    // 1. If the image is not available, then return 0.
-    if (!current_request_is_available())
-        return 0;
-
-    // 2. Return the respective component of the image's density-corrected natural width and height, in CSS pixels. [CSS]
-    return density_corrected_natural_width_and_height().width().to_int();
+    // NB: libweb_rust runs the algorithm, see Rust/src/html/image.rs.
+    return DOM::RustFFI::rust_html_image_natural_width(this);
 }
 
 // https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-naturalheight
 unsigned HTMLImageElement::natural_height() const
 {
-    // 1. If the image is not available, then return 0.
-    if (!current_request_is_available())
-        return 0;
-
-    // 2. Return the respective component of the image's density-corrected natural width and height, in CSS pixels. [CSS]
-    return density_corrected_natural_width_and_height().height().to_int();
+    // NB: libweb_rust runs the algorithm, see Rust/src/html/image.rs.
+    return DOM::RustFFI::rust_html_image_natural_height(this);
 }
 
 // https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-currentsrc
 Utf16String HTMLImageElement::current_src() const
 {
-    // The currentSrc IDL attribute must return the img element's current request's current URL.
+    // NB: libweb_rust runs the algorithm, see Rust/src/html/image.rs.
     return Utf16String::adopt_raw(DOM::RustFFI::rust_html_image_current_src(&m_image_core));
 }
 

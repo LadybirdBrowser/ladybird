@@ -64,12 +64,6 @@ public:
 
     Utf16String alt() const { return get_attribute_value(HTML::AttributeNames::alt); }
 
-    WebIDL::UnsignedLong width() const;
-    void set_width(WebIDL::UnsignedLong);
-
-    WebIDL::UnsignedLong height() const;
-    void set_height(WebIDL::UnsignedLong);
-
     unsigned natural_width() const;
     unsigned natural_height() const;
 
@@ -126,12 +120,6 @@ private:
     bool current_request_is_available() const;
 
     CSSPixelSize density_corrected_natural_width_and_height() const;
-    struct Dimensions {
-        double width { 0 };
-        double height { 0 };
-    };
-    Dimensions dimensions(DOM::UpdateLayoutReason) const;
-    Dimensions determine_the_dimensions(Optional<CSSPixelSize> natural_dimensions, DOM::UpdateLayoutReason) const;
 
     explicit HTMLImageElement(DOM::RustMadePrefix);
 

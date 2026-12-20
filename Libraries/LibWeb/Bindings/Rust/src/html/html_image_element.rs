@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The legacy factory function and the decode() method of HTMLImageElement, which the Rust bindings of the interface
-//! run, https://html.spec.whatwg.org/multipage/embedded-content.html#htmlimageelement
+//! The legacy factory function, the decode() method and the attributes of HTMLImageElement, which the Rust bindings of
+//! the interface run, https://html.spec.whatwg.org/multipage/embedded-content.html#htmlimageelement
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -13,12 +13,13 @@ use libweb_rust::dom::bindings::OnMainThreadByContract;
 
 use ak::Utf16String;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Realm, Trace, Value, Vm};
-use libweb_rust::dom::bindings as dom_bindings;
+use libweb_rust::dom::bindings::{self as dom_bindings, ReflectedAttribute};
 use libweb_rust::dom::cssom_view::LayoutMetric;
 use libweb_rust::dom::hooks::{IMAGE_CONTINUATION_DELAYS_LOAD_EVENT, ImageContinuation, ImageContinuationState};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::html::image::{ImageCore, continue_image};
 
+use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::dom_node::{
     DomNode, HTMLElementLocalName, create_an_html_element, current_global_object_associated_document,
@@ -701,9 +702,59 @@ fn await_the_fetch(vm: &Vm, captures: &ImageContinuationCaptures) -> u64 {
     )
 }
 
+/// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-width
+pub(crate) fn width(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
+    Ok(dom_bindings::image_width(cx, this.cell()))
+}
+
+/// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-width
+pub(crate) fn set_width(this: &DomNode, cx: &BrandedCallContext<'_>, value: u32) -> WebIdlResult<()> {
+    const WIDTH: ReflectedAttribute = ReflectedAttribute::new("width");
+
+    // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#xattr-reflectsetter
+    // NB: width is [ReflectSetter], whose setter steps are those of a reflected unsigned long.
+    let value = if value > 2147483647 { 0 } else { value };
+    dom_bindings::set_reflected_attribute(cx, this.cell(), WIDTH, Utf16String::from_utf8(&value.to_string()));
+    Ok(())
+}
+
+/// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-height
+pub(crate) fn height(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
+    Ok(dom_bindings::image_height(cx, this.cell()))
+}
+
+/// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-height
+pub(crate) fn set_height(this: &DomNode, cx: &BrandedCallContext<'_>, value: u32) -> WebIdlResult<()> {
+    const HEIGHT: ReflectedAttribute = ReflectedAttribute::new("height");
+
+    // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#xattr-reflectsetter
+    // NB: height is [ReflectSetter], whose setter steps are those of a reflected unsigned long.
+    let value = if value > 2147483647 { 0 } else { value };
+    dom_bindings::set_reflected_attribute(cx, this.cell(), HEIGHT, Utf16String::from_utf8(&value.to_string()));
+    Ok(())
+}
+
+/// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-naturalwidth
+pub(crate) fn natural_width(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
+    Ok(dom_bindings::image_natural_width(cx, this.cell()))
+}
+
+/// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-naturalheight
+pub(crate) fn natural_height(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
+    Ok(dom_bindings::image_natural_height(cx, this.cell()))
+}
+
 /// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-complete
 pub(crate) fn complete(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
     Ok(dom_bindings::image_complete(cx, this.cell()))
+}
+
+/// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-currentsrc
+pub(crate) fn current_src(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
+    Ok(UsvString::from_utf16_string(&dom_bindings::image_current_src(
+        cx,
+        this.cell(),
+    )))
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-htmlimageelement-x

@@ -24,8 +24,11 @@ use std::rc::Rc;
 
 use ak::Utf16StringUnits;
 
+use crate::css::css_pixels::{CssPixelSize, CssPixels};
+use crate::dom::cssom_view::{forced_read, host_of, layout_node};
 use crate::dom::element_objects::HTML_ELEMENT_PAYLOAD_OFFSET;
 use crate::dom::hooks;
+use crate::dom::hooks::GeometryRead;
 use crate::dom::hooks::IMAGE_CONTINUATION_DELAYS_LOAD_EVENT;
 use crate::dom::hooks::IMAGE_CONTINUATION_INITIATOR_IS_IMAGESET;
 use crate::dom::hooks::IMAGE_CONTINUATION_MAYBE_OMIT_EVENTS;
@@ -48,7 +51,9 @@ use crate::dom::strings::units_equal;
 use crate::dom::strings::units_slice;
 use crate::html::available_images::{AvailableImageKey, AvailableImages};
 use crate::html::body::changed_attribute_value;
-use crate::html::image_provider::{image_data_of_shared_resource_request, shared_resource_request_is_fetching};
+use crate::html::image_provider::{
+    image_data_of_shared_resource_request, shared_resource_request_is_fetching, shown_image_of,
+};
 use crate::html::lazy_loading_element::{
     is_lazy, start_intersection_observing_a_lazy_loading_element, stop_intersection_observing_a_lazy_loading_element,
     will_lazy_load_element,
@@ -56,6 +61,10 @@ use crate::html::lazy_loading_element::{
 use crate::html::microsyntaxes::parse_non_negative_integer_units;
 use crate::html::presentational_hints::attribute;
 use crate::html::source_set;
+use crate::layout::replaced_sizing::{SizeWithAspectRatio, run_default_sizing_algorithm};
+use crate::layout::used_values::FfiCssPixelSize;
+use crate::painting::paint_read::GeometryRead as _;
+use crate::painting::paintable_geometry;
 use crate::stage::MainThread;
 use core::ptr::NonNull;
 
@@ -307,6 +316,15 @@ impl ImageCore {
 
     fn pending_request(&self) -> Option<Rc<ImageRequest>> {
         borrow_request(self.pending_request.get())
+    }
+
+    fn current_request_is_available(&self) -> bool {
+        borrow_request(self.current_request.get()).is_some_and(|request| request.is_available())
+    }
+
+    fn current_src(&self) -> ak::Utf16String {
+        borrow_request(self.current_request.get())
+            .map_or_else(ak::Utf16String::default, |request| request.current_url())
     }
 
     fn replace_current_request(&self, request: Rc<ImageRequest>) {
@@ -1590,31 +1608,167 @@ pub(crate) fn allows_auto_sizes(main_thread: &MainThread<'_>, img: NodeRef) -> b
     })
 }
 
-/// Steps 4 and 5 of determining the dimensions of `img`, which set `width` and `height` to its width and height
-/// attributes where these parse.
-/// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#determine-dimensions
-fn apply_dimension_attributes(main_thread: &MainThread<'_>, img: NodeRef, width: &mut f64, height: &mut f64) {
-    let element = img
-        .read(main_thread)
-        .as_element()
-        .expect("an img element is an element");
-    for (name, dimension) in [
-        (ak::fly_string_raw!("width"), width),
-        (ak::fly_string_raw!("height"), height),
-    ] {
-        // 4. If element has a width attribute:
-        // 5. If element has a height attribute:
-        if let Some(value) = attribute(element, name) {
-            // 1. Let attributeWidth be the result of parsing that attribute's value.
-            // 2. If attributeWidth is not an error, then set width to attributeWidth.
-            // AD-HOC: Like the reflection of an unsigned long, a value above 2147483647 counts as an error.
-            if let Some(parsed) = parse_non_negative_integer_units(value.units())
-                && parsed <= 2147483647
-            {
-                *dimension = f64::from(parsed);
-            }
+/// https://html.spec.whatwg.org/multipage/images.html#density-corrected-intrinsic-width-and-height
+fn density_corrected_natural_width_and_height(_: &MainThread<'_>, img: NodeRef) -> CssPixelSize {
+    // 1. Let density be img's current request's current pixel density.
+    // 2. Let dimensions be img's current request's preferred density-corrected dimensions.
+    // 3. If dimensions is not null, then return a struct with its width set to dimensions's width divided by density
+    //    and its height set to dimensions's height divided by density.
+    // 4. Let intrinsicWidth, intrinsicHeight, and intrinsicRatio be img's intrinsic width, intrinsic height, and
+    //    intrinsic aspect ratio, if any, respectively.
+    // 5. If intrinsicWidth is not absent, then set intrinsicWidth to intrinsicWidth divided by density.
+    // 6. If intrinsicHeight is not absent, then set intrinsicHeight to intrinsicHeight divided by density.
+    // NB: The image an img element shows is corrected for the current pixel density, see shown_image_of().
+    // SAFETY: The img element is live, and the caller holds the token of the main thread.
+    let (_, natural_size) = unsafe { shown_image_of(img.cell()) }.expect("an img element shows an image");
+
+    // 7. Return the result of applying the default sizing algorithm with intrinsicWidth, intrinsicHeight, and
+    //    intrinsicRatio, using a default object size of 300 by 150.
+    run_default_sizing_algorithm(
+        None,
+        None,
+        &SizeWithAspectRatio::from_ffi(&natural_size),
+        CssPixelSize::new(CssPixels::from_integer(300), CssPixels::from_integer(150)),
+    )
+}
+
+struct Dimensions {
+    width: f64,
+    height: f64,
+}
+
+/// https://html.spec.whatwg.org/multipage/embedded-content.html#img-dimensions
+fn dimensions(main_thread: &mut MainThread<'_>, image: NodeRef, read: GeometryRead) -> Dimensions {
+    // 1. Let naturalDimensions be null.
+    let mut natural_dimensions = None;
+
+    // 2. If image is available, then set naturalDimensions to image's density-corrected natural width and height.
+    if image_of(image).core.current_request_is_available() {
+        natural_dimensions = Some(density_corrected_natural_width_and_height(main_thread, image));
+    }
+
+    // 3. Return the result of determining the dimensions of image given naturalDimensions.
+    determine_the_dimensions(main_thread, image, natural_dimensions, read)
+}
+
+/// https://html.spec.whatwg.org/multipage/embedded-content-other.html#determine-dimensions
+fn determine_the_dimensions(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    natural_dimensions: Option<CssPixelSize>,
+    read: GeometryRead,
+) -> Dimensions {
+    hooks::prepare_geometry_read(main_thread, element, read);
+
+    // 1. If element is being rendered, then return the width and height of element's content box, in CSS pixels. [CSS]
+    if let Some(host) = host_of(main_thread, element)
+        && let Some(slot) = layout_node(main_thread, host, element)
+    {
+        let content_size = host.read_rows(forced_read(), false, |rows| {
+            rows.paintable_row_is_populated(slot)
+                .then(|| paintable_geometry::unbroken_content_size(rows, slot))
+        });
+        if let Some(content_size) = content_size {
+            return Dimensions {
+                width: content_size.width.to_double(),
+                height: content_size.height.to_double(),
+            };
         }
     }
+
+    // 2. Let width and height be 0.
+    // NB: These are doubles, as attribute values can exceed the range of CSSPixels.
+    let mut width = 0.0;
+    let mut height = 0.0;
+
+    // 3. If naturalDimensions is not null, then set width to naturalDimensions's width and height to
+    //    naturalDimensions's height.
+    if let Some(natural_dimensions) = natural_dimensions {
+        width = natural_dimensions.width.to_double();
+        height = natural_dimensions.height.to_double();
+    }
+
+    let element = element
+        .read(main_thread)
+        .as_element()
+        .expect("an img or input element is an element");
+
+    // 4. If element has a width attribute:
+    if let Some(value) = attribute(element, ak::fly_string_raw!("width")) {
+        // 1. Let attributeWidth be the result of parsing that attribute's value.
+        let attribute_width = parse_non_negative_integer_units(value.units());
+
+        // 2. If attributeWidth is not an error, then set width to attributeWidth.
+        // AD-HOC: Like the reflection of an unsigned long, a value above 2147483647 counts as an error.
+        if let Some(attribute_width) = attribute_width
+            && attribute_width <= 2147483647
+        {
+            width = f64::from(attribute_width);
+        }
+    }
+
+    // 5. If element has a height attribute:
+    if let Some(value) = attribute(element, ak::fly_string_raw!("height")) {
+        // 1. Let attributeHeight be the result of parsing that attribute's value.
+        let attribute_height = parse_non_negative_integer_units(value.units());
+
+        // 2. If attributeHeight is not an error, then set height to attributeHeight.
+        // AD-HOC: Like the reflection of an unsigned long, a value above 2147483647 counts as an error.
+        if let Some(attribute_height) = attribute_height
+            && attribute_height <= 2147483647
+        {
+            height = f64::from(attribute_height);
+        }
+    }
+
+    // 6. Return a width of width and a height of height, in CSS pixels.
+    Dimensions { width, height }
+}
+
+/// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-width
+pub(crate) fn width(main_thread: &mut MainThread<'_>, img: NodeRef) -> u32 {
+    // The width getter steps are to return the width of this's dimensions.
+    dimensions(main_thread, img, GeometryRead::HTMLImageElementWidth).width as u32
+}
+
+/// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-height
+pub(crate) fn height(main_thread: &mut MainThread<'_>, img: NodeRef) -> u32 {
+    // The height getter steps are to return the height of this's dimensions.
+    dimensions(main_thread, img, GeometryRead::HTMLImageElementHeight).height as u32
+}
+
+/// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-naturalwidth
+pub(crate) fn natural_width(main_thread: &MainThread<'_>, img: NodeRef) -> u32 {
+    // 1. If the image is not available, then return 0.
+    if !image_of(img).core.current_request_is_available() {
+        return 0;
+    }
+
+    // 2. Return the respective component of the image's density-corrected natural width and height, in CSS pixels.
+    //    [CSS]
+    density_corrected_natural_width_and_height(main_thread, img)
+        .width
+        .to_int() as u32
+}
+
+/// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-naturalheight
+pub(crate) fn natural_height(main_thread: &MainThread<'_>, img: NodeRef) -> u32 {
+    // 1. If the image is not available, then return 0.
+    if !image_of(img).core.current_request_is_available() {
+        return 0;
+    }
+
+    // 2. Return the respective component of the image's density-corrected natural width and height, in CSS pixels.
+    //    [CSS]
+    density_corrected_natural_width_and_height(main_thread, img)
+        .height
+        .to_int() as u32
+}
+
+/// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-currentsrc
+pub(crate) fn current_src(img: NodeRef) -> ak::Utf16String {
+    // The currentSrc IDL attribute must return the img element's current request's current URL.
+    image_of(img).core.current_src()
 }
 
 /// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-a-hash-name-reference
@@ -1958,25 +2112,56 @@ pub unsafe extern "C" fn rust_html_image_finalize(core: &ImageCore) {
 /// The core must be the one a live img element embeds, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_image_current_src(core: &ImageCore) -> usize {
-    borrow_request(core.current_request.get())
-        .map_or_else(ak::Utf16String::default, |request| request.current_url())
-        .into_raw()
+    core.current_src().into_raw()
 }
 
-/// Sets `width` and `height`, the width and height of `img` so far, to its width and height attributes where these
-/// parse, as steps 4 and 5 of determining its dimensions do. Runs no script.
-/// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#determine-dimensions
+/// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-naturalwidth
 ///
 /// # Safety
 ///
 /// The img element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_image_apply_dimension_attributes(img: &NodeCell, width: &mut f64, height: &mut f64) {
+pub unsafe extern "C" fn rust_html_image_natural_width(img: &NodeCell) -> u32 {
     // SAFETY: Guaranteed by the caller.
     let main_thread = unsafe { main_thread() };
     // SAFETY: Guaranteed by the caller.
     let img = unsafe { NodeRef::from_cell(img, &main_thread) };
-    apply_dimension_attributes(&main_thread, img, width, height);
+    natural_width(&main_thread, img)
+}
+
+/// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-naturalheight
+///
+/// # Safety
+///
+/// The img element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_image_natural_height(img: &NodeCell) -> u32 {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: Guaranteed by the caller.
+    let img = unsafe { NodeRef::from_cell(img, &main_thread) };
+    natural_height(&main_thread, img)
+}
+
+/// https://html.spec.whatwg.org/multipage/images.html#density-corrected-intrinsic-width-and-height
+///
+/// # Safety
+///
+/// The img element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_image_density_corrected_natural_width_and_height(
+    img: &NodeCell,
+    size: &mut FfiCssPixelSize,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: Guaranteed by the caller.
+    let img = unsafe { NodeRef::from_cell(img, &main_thread) };
+    let natural = density_corrected_natural_width_and_height(&main_thread, img);
+    *size = FfiCssPixelSize {
+        width: natural.width,
+        height: natural.height,
+    };
 }
 
 /// Whether `img` allows auto-sizes. Runs no script.
