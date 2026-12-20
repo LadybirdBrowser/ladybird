@@ -5135,6 +5135,30 @@ impl Object {
         }
     }
 
+    /// Fills every element of an array whose indexed writes the caller established have no observable effects.
+    pub(crate) fn fill_indexed_elements(&self, value: Value) {
+        let length = self.indexed_array_like_size();
+        assert!(length != 0 && !value.is_empty());
+        let needs_storage = self.indexed_elements_capacity() < length;
+        let elements = if needs_storage {
+            self.initialize_indexed_storage(length as usize)
+                .expect("a nonempty array")
+        } else {
+            self.indexed_elements.get()
+        };
+        // SAFETY: Both new and existing storage have room for the entire array. Fresh storage is young,
+        //         and installing it already dirtied the owner's card.
+        unsafe {
+            for index in 0..length as usize {
+                elements.add(index).write(value);
+            }
+            if value.is_cell() && !needs_storage {
+                value_storage::remember_range(elements, length as usize);
+            }
+        }
+        self.indexed_storage_kind.set(IndexedStorageKind::Packed);
+    }
+
     /// Replaces the indexed storage with `size` packed undefined elements, which the caller overwrites with
     /// set_packed_indexed_element().
     pub fn set_indexed_property_elements_to_undefined(&self, size: u32) {

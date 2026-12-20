@@ -510,6 +510,22 @@ impl ArrayPrototype {
             min(relative_end, length as f64)
         } as u64;
 
+        // OPTIMIZATION: A whole-array fill can allocate its final storage once and dirty the cards of
+        //               existing storage in one go. Check after coercing the bounds, which can run JavaScript.
+        // NB: A holey array can have billions of elements without any backing storage. Limit the amount
+        //     we allocate up front for it to 128 MiB of values.
+        const MAX_FILL_CAPACITY: u64 = 1 << 24;
+        if from == 0
+            && to == length
+            && (1..=MAX_FILL_CAPACITY).contains(&length)
+            && let Some(array) = this_object.downcast::<Array>()
+            && u64::from(array.indexed_array_like_size()) == length
+            && can_write_array_elements_directly(&array)
+        {
+            array.fill_indexed_elements(vm.argument(0));
+            return Ok(Value::from_object(this_object));
+        }
+
         for i in from..to {
             this_object.set(vm, &property_key(i), vm.argument(0), ShouldThrowExceptions::Yes)?;
         }
@@ -1932,7 +1948,7 @@ fn can_spread_in_concat(vm: &Vm, array: &Array, concat_spreadable_key: &Property
 /// Shift an array without invoking user code, or decline before changing anything.
 pub(crate) fn try_shift_array(object: Gc<Object>) -> Option<Value> {
     let array = object.downcast::<Array>()?;
-    if !can_use_packed_shift_fast_path(&array) && !can_use_holey_shift_fast_path(&array) {
+    if !array.length_is_writable() || !can_write_array_elements_directly(&array) {
         return None;
     }
     if array.indexed_array_like_size() == 0 {
@@ -1942,22 +1958,15 @@ pub(crate) fn try_shift_array(object: Gc<Object>) -> Option<Value> {
     Some(if first.is_empty() { Value::UNDEFINED } else { first })
 }
 
-fn can_use_packed_shift_fast_path(array: &Array) -> bool {
-    // Packed: every index in [0, size) is an own property, so memmove semantics match the spec even if the prototype
-    // chain has indexed properties (HasProperty never escapes to the proto) and even if the array is non-extensible
-    // (no new own properties are created).
-    array.is_simple_packed_array() && array.length_is_writable()
-}
-
-fn can_use_holey_shift_fast_path(array: &Array) -> bool {
-    // Holey: the spec path uses HasProperty + Get on every index, so a poisoned prototype changes the outcome on holes.
-    // A set() on a hole slot also creates a new own property, which a non-extensible array rejects with TypeError.
-    !array.is_proxy_target()
-        && !array.may_interfere_with_indexed_property_access()
-        && array.indexed_storage_kind() == IndexedStorageKind::Holey
-        && array.default_prototype_chain_intact()
-        && array.extensible()
-        && array.length_is_writable()
+/// A packed array already has an own data property at every index below its length.
+/// Writing into a hole can invoke an inherited setter or fail on a non-extensible array.
+fn can_write_array_elements_directly(array: &Array) -> bool {
+    array.is_simple_packed_array()
+        || (array.indexed_storage_kind() == IndexedStorageKind::Holey
+            && !array.is_proxy_target()
+            && !array.may_interfere_with_indexed_property_access()
+            && array.extensible()
+            && array.default_prototype_chain_intact())
 }
 
 fn fast_array_species_result(object: Gc<Object>) -> Option<Gc<Array>> {
