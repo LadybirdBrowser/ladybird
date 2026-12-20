@@ -298,10 +298,7 @@ Optional<Gfx::IntSize> TrackMedia::video_picture_size() const
 {
     if (!m_video_picture_source)
         return {};
-    auto const& frame = m_video_picture_source->latest_frame();
-    if (!frame.has_value())
-        return {};
-    return frame->size();
+    return m_video_picture_source->picture_size();
 }
 
 void TrackMedia::source_delivered_video_picture(bool size_changed)
@@ -331,6 +328,7 @@ void TrackMedia::ensure_video_encoders()
 
 void TrackMedia::deliver_encoded_video_picture(EncodedVideoFrame const& frame)
 {
+    remove_detached_video_sinks();
     auto is_rendering = m_track->track_ready_state() == MediaStreamTrackState::Live;
     if (!give_video_frame_to_sinks(frame, is_rendering, frame.codec_id))
         return;

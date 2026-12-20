@@ -128,7 +128,7 @@ public:
     void set_media_devices(Badge<MediaDevices>, MediaDevices&, Utf16String platform_device_id);
     Optional<Utf16String> const& device_id() const { return m_platform_device_id; }
 
-    // The size of the latest picture from a source that gives pictures, which it does whether or not it is enabled.
+    // The size of the source's pictures, if known, even while the track is disabled.
     Optional<Gfx::IntSize> video_picture_size() const;
 
     void set_silenced(bool silenced) { m_audio_fanout->set_silenced(silenced); }
