@@ -169,13 +169,6 @@ pub(crate) fn include_links_held_beside_their_containing_blocks(
     }
 }
 
-pub(crate) fn holds_links_of_outer_containing_blocks(node: NodeSlotId, children: &[FragmentLink]) -> bool {
-    children
-        .iter()
-        .any(|link| !link.placement.containing_block.is_invalid() && link.placement.containing_block != node)
-}
-
-// NB: The nearest line-clamp container among a hidden box's ancestors is the one whose formatting context hid it.
 fn hidden_content_is_scrollable_overflow(
     arena: &LayoutNodeArena,
     fragment_being_built: &Fragment,

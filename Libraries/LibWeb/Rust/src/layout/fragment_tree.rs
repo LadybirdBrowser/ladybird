@@ -1628,11 +1628,17 @@ pub(crate) struct FragmentGeometry {
     pub(crate) line_data: Option<std::sync::Arc<inline_content::InlineContent>>,
 }
 
+struct PhysicalFragmentGeometry {
+    sides: BoxSides,
+    line_data: Option<std::sync::Arc<inline_content::InlineContent>>,
+}
+
 impl FragmentGeometry {
-    /// Whether `fragment` shows the box as these cells, which `frame` holds, and lines do.
-    pub(crate) fn shows_box_of_fragment(&self, fragment: &Fragment, frame: geometry::Frame) -> bool {
-        fragment.sides == self.cells.box_sides().in_frame(frame, geometry::Frame::PHYSICAL)
-            && same_allocation(self.line_data.as_ref(), fragment.line_data.as_ref())
+    fn into_physical(self, frame: geometry::Frame) -> PhysicalFragmentGeometry {
+        PhysicalFragmentGeometry {
+            sides: self.cells.box_sides().in_frame(frame, geometry::Frame::PHYSICAL),
+            line_data: self.line_data,
+        }
     }
 }
 
@@ -1723,18 +1729,27 @@ fn links_moved_to_content_size(
     children
 }
 
-/// The links `children` of a fragment of `node` whose content box has the physical size `content_size`, where the
-/// fragments of the boxes it contains place the links of its other boxes that awaited its size.
-fn place_links_awaiting_size_of(
+/// Place the links that awaited the size of `node`, and note any links this fragment holds for other containing blocks.
+fn place_outer_links(
     pass: &LayoutPass<'_>,
     node: crate::layout::node_data::NodeSlotId,
     content_size: FfiCssPixelSize,
-    mut children: Vec<FragmentLink>,
-) -> Vec<FragmentLink> {
-    for link in &mut children {
-        if link.placement.containing_block != node
-            || link.fragment.outer_links != OuterLinks::AwaitingContainingBlockSize
-        {
+    children: &mut [FragmentLink],
+    awaits_containing_block_size: bool,
+) -> OuterLinks {
+    let mut outer_links = OuterLinks::None;
+    for link in children {
+        if link.placement.containing_block != node {
+            if !link.placement.containing_block.is_invalid() {
+                outer_links = if awaits_containing_block_size {
+                    OuterLinks::AwaitingContainingBlockSize
+                } else {
+                    OuterLinks::Placed
+                };
+            }
+            continue;
+        }
+        if link.fragment.outer_links != OuterLinks::AwaitingContainingBlockSize {
             continue;
         }
         let shift = shift_of_contents(
@@ -1744,7 +1759,7 @@ fn place_links_awaiting_size_of(
         );
         link.fragment = fragment_with_contained_links_moved(pass, &link.fragment, node, shift, OuterLinks::Placed);
     }
-    children
+    outer_links
 }
 
 /// Builds the fragment of `node` around `children`, whose offsets are physical. Where `awaits_containing_block_size`,
@@ -1752,16 +1767,21 @@ fn place_links_awaiting_size_of(
 fn snapshot_fragment(
     pass: &LayoutPass<'_>,
     node: crate::layout::node_data::NodeSlotId,
-    children: Vec<FragmentLink>,
-    geometry: FragmentGeometry,
+    mut children: Vec<FragmentLink>,
+    geometry: PhysicalFragmentGeometry,
     breaks: BreakFacts,
     payload: PendingPayload,
     awaits_containing_block_size: bool,
 ) -> std::sync::Arc<Fragment> {
-    let FragmentGeometry { cells, line_data } = geometry;
+    let PhysicalFragmentGeometry { sides, line_data } = geometry;
     let PendingPayload { payload, line_clamp } = payload;
-    let sides = cells.box_sides().in_frame(pass.frame, geometry::Frame::PHYSICAL);
-    let mut children = place_links_awaiting_size_of(pass, node, sides.content_size, children);
+    let outer_links = place_outer_links(
+        pass,
+        node,
+        sides.content_size,
+        &mut children,
+        awaits_containing_block_size,
+    );
     if line_clamp.has_line_clamp_point() && !breaks.continues_in_next {
         line_clamp_edge::clip_floats_at_block_end_content_edge(
             pass,
@@ -1771,13 +1791,6 @@ fn snapshot_fragment(
             &mut children,
         );
     }
-    let outer_links = if !fragment_overflow::holds_links_of_outer_containing_blocks(node, &children) {
-        OuterLinks::None
-    } else if awaits_containing_block_size {
-        OuterLinks::AwaitingContainingBlockSize
-    } else {
-        OuterLinks::Placed
-    };
     let mut fragment = Fragment {
         identity: 0,
         node,
@@ -1865,11 +1878,8 @@ fn fragment_of_placed_box(
     payload: PendingPayload,
     contents_shift: FfiCssPixelPoint,
 ) -> std::sync::Arc<Fragment> {
-    let content_size = geometry
-        .cells
-        .box_sides()
-        .in_frame(pass.frame, geometry::Frame::PHYSICAL)
-        .content_size;
+    let geometry = geometry.into_physical(pass.frame);
+    let content_size = geometry.sides.content_size;
     let placed_children = |children: Vec<PendingLink>| {
         children.into_iter().map(move |child| {
             debug_assert!(
@@ -1888,12 +1898,15 @@ fn fragment_of_placed_box(
     };
     let shows_box_as_placed = children.is_empty()
         && contents_shift == FfiCssPixelPoint::default()
-        && geometry.shows_box_of_fragment(&arrived, pass.frame)
+        && geometry.sides == arrived.sides
+        && same_allocation(geometry.line_data.as_ref(), arrived.line_data.as_ref())
         && arrived.breaks == breaks;
     if shows_box_as_placed {
         return arrived;
     }
     let mut all_children = links_moved_to_content_size(pass, node, &mut arrived, content_size, contents_shift);
+    // Reserve exactly what we need so converting back to a boxed slice won't shrink the allocation.
+    all_children.reserve_exact(children.len());
     all_children.extend(placed_children(children));
     snapshot_fragment(
         pass,
@@ -1976,11 +1989,8 @@ impl RunContents {
             holds_links_beside_their_sealed_containing_blocks,
             payloads_past_run,
         } = self;
-        let content_size = geometry
-            .cells
-            .box_sides()
-            .in_frame(pass.frame, geometry::Frame::PHYSICAL)
-            .content_size;
+        let geometry = geometry.into_physical(pass.frame);
+        let content_size = geometry.sides.content_size;
         let mut awaits_containing_block_size = false;
         // OPTIMIZATION: Collected into an allocation of their exact count rather than in place, as the fragment keeps
         //               them for as long as it lives, and the pending links are larger.
@@ -2199,7 +2209,7 @@ struct RunFragmentBuilderInner {
     holds_pending_abspos_below_root: bool,
 }
 
-/// Keep the child's allocation when these are the first contributions to a fragment.
+/// Reuse the first contributor's allocation.
 fn append_payloads<T>(destination: &mut Vec<T>, incoming: Vec<T>) {
     if destination.capacity() == 0 {
         *destination = incoming;
@@ -2595,7 +2605,6 @@ impl RunFragmentBuilder {
             };
             if let Some(fragment) = pending_fragments.get_mut(&placed.slot_index()) {
                 let pending = &mut fragment.pending_abspos;
-                // When all the children are ready together, keep them in the vector we collected them in.
                 if taken.is_empty() && pending.iter().all(containing_block_is_owned_and_placed) {
                     return std::mem::take(pending);
                 }
