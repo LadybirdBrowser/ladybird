@@ -722,16 +722,12 @@ impl<'tree> Commit<'_, 'tree> {
         reuses_committed_subtree: bool,
         enclosing_line_root_changes: LineRootChanges,
     ) -> PreparedRow {
-        let (wants_paintable, node_kind) = {
-            let data = self.arena().data(node);
-            let is_fragmented_inline = node_facts::node_is_fragmented_inline(data, node_facts::node_style_view(data));
-            let has_dom_node = !node_facts::has_flag(data, NodeFlag::Anonymous);
-            (
-                (has_used_values || (is_fragmented_inline && has_dom_node))
-                    && node_painting::has_paintable(data.kind.get()),
-                data.kind.get(),
-            )
-        };
+        let data = self.arena().data(node);
+        let node_kind = data.kind.get();
+        let wants_paintable = node_painting::has_paintable(node_kind)
+            && (has_used_values
+                || (!node_facts::has_flag(data, NodeFlag::Anonymous)
+                    && node_facts::node_is_fragmented_inline(data, node_facts::node_style_view(data))));
         if !wants_paintable {
             self.arena_mut().clear_committed_box(node);
             return PreparedRow::None;
