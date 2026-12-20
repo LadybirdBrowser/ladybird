@@ -180,9 +180,11 @@ Linux uses `MADV_DONTNEED`. macOS uses `MADV_FREE_REUSABLE`, which takes
 a page out of the process footprint at once but can leave it resident
 until the kernel needs it. A bitmap with one bit per page records the
 discarded pages, and the heap calls `MADV_FREE_REUSE` on them before it
-hands them out again, so the kernel counts them again. Code requiring
-zeroes must initialize the bytes. Reclaiming a page never changes its
-domain.
+hands them out again, so the kernel counts them again. That call counts
+every resident page in the range, written or not, so macOS replaces
+ranges of 1 MiB or more with fresh anonymous memory instead. Code
+requiring zeroes must initialize the bytes. Reclaiming a page never
+changes its domain.
 
 Different types within one domain can reuse the same address. The live
 mark cannot distinguish a stale pointer from a new allocation at that

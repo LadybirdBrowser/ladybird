@@ -31,11 +31,11 @@ pub(super) fn random(bytes: &mut [u8; 256]) {
 }
 
 pub(super) fn map(length: usize) -> *mut u8 {
-    map_anonymous(length, libc::PROT_READ | libc::PROT_WRITE)
+    map_anonymous(null_mut(), length, libc::PROT_READ | libc::PROT_WRITE)
 }
 
 pub(super) fn can_reserve(length: usize) -> bool {
-    let base = map_anonymous(length, libc::PROT_NONE);
+    let base = map_anonymous(null_mut(), length, libc::PROT_NONE);
     if base.is_null() {
         return false;
     }
@@ -44,16 +44,22 @@ pub(super) fn can_reserve(length: usize) -> bool {
     true
 }
 
-fn map_anonymous(length: usize, protection: libc::c_int) -> *mut u8 {
+// A non-null address replaces the pages already mapped there.
+fn map_anonymous(address: *mut u8, length: usize, protection: libc::c_int) -> *mut u8 {
     let flags = libc::MAP_PRIVATE | libc::MAP_ANON;
+    let flags = if address.is_null() {
+        flags
+    } else {
+        flags | libc::MAP_FIXED
+    };
     #[cfg(target_os = "linux")]
     let (flags, fd) = (flags | libc::MAP_NORESERVE, -1);
     // Tag anonymous mappings so vmmap distinguishes AK from OS graphics allocations.
     #[cfg(target_os = "macos")]
     #[allow(deprecated)]
     let fd = unsafe { libc::VM_MAKE_TAG(libc::VM_MEMORY_APPLICATION_SPECIFIC_1 as u8) } as libc::c_int;
-    // SAFETY: Anonymous private mapping, no file or fixed address.
-    let p = unsafe { libc::mmap(null_mut(), length, protection, flags, fd, 0) };
+    // SAFETY: Anonymous private mapping. A fixed address is owned by the caller.
+    let p = unsafe { libc::mmap(address.cast(), length, protection, flags, fd, 0) };
     if p == libc::MAP_FAILED { null_mut() } else { p.cast() }
 }
 
@@ -107,6 +113,18 @@ pub(super) unsafe fn discard(base: *mut u8, length: usize) -> usize {
     let advice = libc::MADV_FREE_REUSABLE;
     let result = unsafe { libc::madvise(base.cast(), length, advice) };
     if result == 0 { length } else { 0 }
+}
+
+// Replace the pages with fresh anonymous memory. Unlike reusable pages,
+// they only count toward the footprint again once they are written.
+// SAFETY: base and length delimit an owned, unused, page-aligned interval.
+#[cfg(target_os = "macos")]
+pub(super) unsafe fn replace(base: *mut u8, length: usize) -> usize {
+    if map_anonymous(base, length, libc::PROT_READ | libc::PROT_WRITE) == base {
+        length
+    } else {
+        0
+    }
 }
 
 // SAFETY: base and length delimit owned, page-aligned pages that the

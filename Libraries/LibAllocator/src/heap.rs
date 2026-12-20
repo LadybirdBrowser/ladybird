@@ -149,6 +149,12 @@ struct Shared {
     runs: [Lock<runs::Runs>; PARTITIONS],
 }
 
+// MADV_FREE_REUSE charges every resident page in its range to the
+// process again, even pages the new owner never writes. Replace large
+// ranges instead, so a reused buffer only costs the pages it touches.
+#[cfg(target_os = "macos")]
+const REPLACE_THRESHOLD: usize = 1024 * 1024;
+
 impl Shared {
     #[inline]
     fn tag(&self, p: *mut u8) -> bins::Tag {
@@ -215,6 +221,17 @@ impl Shared {
 
     // SAFETY: The caller owns the unused, page-aligned interval.
     unsafe fn discard(&self, base: *mut u8, length: usize) -> usize {
+        // Fresh pages need no reuse advice.
+        #[cfg(target_os = "macos")]
+        if length >= REPLACE_THRESHOLD {
+            let returned = unsafe { os::replace(base, length) };
+            if returned != 0 {
+                self.for_each_map_word(base, length, |word, mask| {
+                    word.fetch_and(!mask, Ordering::Relaxed);
+                });
+            }
+            return returned;
+        }
         let returned = unsafe { os::discard(base, length) };
         #[cfg(target_os = "macos")]
         if returned != 0 {
