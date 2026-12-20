@@ -27,6 +27,7 @@ If you have any questions that are not answered here or in the [FAQ](FAQ.md), yo
 * [Guidelines for Text in UI](HumanInterfaceGuidelines/Text.md)
 * [EventLoop](EventLoop.md)
 * [Smart Pointers](SmartPointers.md)
+* [Garbage Collection](GarbageCollection.md)
 * [String Formatting](StringFormatting.md)
 
 ## Browser/LibWeb
