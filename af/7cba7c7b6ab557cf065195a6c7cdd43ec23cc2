@@ -1,0 +1,14 @@
+Ladybird sends the error message of a listener that throws back to
+the sender. The promise rejects, or the callback sees the message
+in runtime.lastError. An earlier reply still wins.
+
+Gecko rejects in MessageEvent.wrapResponse and sanitizes the error
+in MessageEvent.emit. Chromium passes the exception from EventEmitter
+to OneTimeMessageHandler::OnListenerThrowsError, which closes the
+channel with an error unless a reply already closed it. Ladybird
+follows Chromium when the same listener replies before throwing.
+Gecko discards that reply in the catch in wrapResponse. WebKit’s
+dispatchRuntimeMessageEventOnceBackgroundServiceWorkerIsActive
+collects replies without a separate channel for a thrown error.
+
+The comparison comes from reading the engine sources only.
