@@ -19,6 +19,16 @@ static Core::EventLoop& never_destroyed_event_loop()
     return *s_event_loop;
 }
 
+static void suspend_and_wait(Audio::PlaybackStream& stream)
+{
+    // The output thread is detached. Wait for it to finish any pending data request before the
+    // variables captured by the callback go out of scope.
+    stream.discard_buffer_and_suspend()
+        ->when_resolved([] { })
+        .when_rejected([](Error const&) { VERIFY_NOT_REACHED(); })
+        .await();
+}
+
 TEST_CASE(null_playback_stream_completes_interleaved_controls_in_order)
 {
     Mutex mutex;
@@ -80,11 +90,7 @@ TEST_CASE(null_playback_stream_pulls_only_while_playing)
     poll_timer->start();
     event_loop.spin_until([&] { return request_count.load() > 0; });
 
-    Atomic<bool> suspended { false };
-    stream->discard_buffer_and_suspend()
-        ->when_resolved([&] { suspended.store(true); })
-        .when_rejected([](Error const&) { VERIFY_NOT_REACHED(); });
-    event_loop.spin_until([&] { return suspended.load(); });
+    suspend_and_wait(*stream);
     poll_timer->stop();
     auto request_count_when_suspended = request_count.load();
 
@@ -121,9 +127,9 @@ TEST_CASE(null_playback_stream_dates_each_buffer_by_what_it_holds)
     auto poll_timer = Core::Timer::create_repeating(AK::Duration::from_milliseconds(1), [] { });
     poll_timer->start();
     event_loop.spin_until([&] { return request_count.load() > 2; });
-    EXPECT(every_buffer_dated_by_what_it_holds.load());
     poll_timer->stop();
-    stream->discard_buffer_and_suspend()->when_rejected([](Error const&) { VERIFY_NOT_REACHED(); });
+    suspend_and_wait(*stream);
+    EXPECT(every_buffer_dated_by_what_it_holds.load());
 }
 
 TEST_CASE(null_playback_stream_recovers_from_underrun)
@@ -144,6 +150,7 @@ TEST_CASE(null_playback_stream_recovers_from_underrun)
     poll_timer->start();
     event_loop.spin_until([&] { return request_count.load() > 1; });
     poll_timer->stop();
+    suspend_and_wait(*stream);
 }
 
 TEST_CASE(null_playback_stream_resume_completes_pending_drain)
@@ -175,4 +182,5 @@ TEST_CASE(null_playback_stream_resume_completes_pending_drain)
     timer->start();
     event_loop.spin_until([&] { return checked_drain; });
     poll_timer->stop();
+    suspend_and_wait(*stream);
 }
