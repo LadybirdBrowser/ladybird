@@ -107,6 +107,23 @@ jit.compile(absAndSqrt);
 
 console.log(absAndSqrt(-9), absAndSqrt(16));
 
+// The sign of an int32 is the int32 clamped to -1 and 1.
+
+function signs(n, x) {
+    return Math.sign(n | 0) + Math.sign(x * 0.5);
+}
+jit.prepare(signs);
+for (let i = 0; i < 10; ++i) signs(i - 5, i - 4.5);
+jit.compile(signs);
+
+// CHECK-FUNCTION: signs
+// CHECK-PASS: graph building
+// CHECK: [[AT_MOST_ONE:v[0-9]+]]:int32 = Int32Min ({{v[0-9]+}}, #i32:1)
+// CHECK-NEXT: Int32Max ([[AT_MOST_ONE]], #i32:-1)
+// CHECK: Float64Sign
+
+console.log(signs(-7, 0.5), signs(0, -0), signs(3, NaN));
+
 // Math.exp, log, sin, cos, tan and pow of numbers call the runtime's functions
 // of doubles, which only compute: the code after them keeps what it knew, and
 // a call of loop invariant numbers moves out of the loop.

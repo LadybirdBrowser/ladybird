@@ -4214,15 +4214,25 @@ fn js_round(number: f64) -> f64 {
     }
 }
 
+/// `Math.sign`: -1 or 1, but NaN and the zeros for themselves.
+fn js_sign(number: f64) -> f64 {
+    if number.is_nan() || number == 0.0 {
+        number
+    } else {
+        1.0f64.copysign(number)
+    }
+}
+
 #[test]
 fn math_builtin_calls() {
     type Reference = fn(f64) -> f64;
-    let functions: [(Builtin, Reference); 6] = [
+    let functions: [(Builtin, Reference); 7] = [
         (Builtin::MathAbs, f64::abs),
         (Builtin::MathFloor, f64::floor),
         (Builtin::MathCeil, f64::ceil),
         (Builtin::MathRound, js_round),
         (Builtin::MathTrunc, f64::trunc),
+        (Builtin::MathSign, js_sign),
         (Builtin::MathSqrt, f64::sqrt),
     ];
     // NB: Where the code exited before, it calls the slow path instead.

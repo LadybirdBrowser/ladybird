@@ -163,7 +163,7 @@ impl MathObject {
             1,
             Some(Builtin::MathExpm1),
         );
-        define(&names.sign, raw_native!(MathObject::sign), 1, None);
+        define(&names.sign, raw_native!(MathObject::sign), 1, Some(Builtin::MathSign));
         define(&names.clz32, raw_native!(MathObject::clz32), 1, None);
         define(&names.acos, raw_native!(MathObject::acos), 1, Some(Builtin::MathAcos));
         define(
