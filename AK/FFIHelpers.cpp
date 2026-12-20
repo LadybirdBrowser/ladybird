@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/AddOnlyAtomicSet.h>
 #include <AK/AssertionFailure.h>
 #include <AK/Base64.h>
 #include <AK/ByteString.h>
@@ -158,6 +159,28 @@ extern "C" void ladybird_convert_to_decimal_exponential_form_with_trailing_zeroe
     *sign = form.sign;
     *fraction = form.fraction;
     *exponent = form.exponent;
+}
+
+// NB: Each library that links a Rust crate with a per-thread pool has a copy of that pool, and each copy adds its own
+//     release function.
+static AddOnlyAtomicSet<void (*)(), 8> s_idle_thread_memory_releases;
+
+extern "C" void ladybird_add_idle_thread_memory_release(void (*release)())
+{
+    s_idle_thread_memory_releases.add(release);
+}
+
+void ak_release_idle_thread_memory()
+{
+    s_idle_thread_memory_releases.for_each([](auto* release) {
+        release();
+        return IterationDecision::Continue;
+    });
+}
+
+extern "C" void ladybird_release_idle_thread_memory()
+{
+    ak_release_idle_thread_memory();
 }
 
 extern "C" void ladybird_release_unused_allocator_memory()
