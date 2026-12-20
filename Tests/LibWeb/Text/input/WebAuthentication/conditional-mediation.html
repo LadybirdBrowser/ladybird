@@ -13,20 +13,27 @@
     }
 
     asyncTest(async done => {
-        // With no authenticator to offer credentials from, the request waits until it is aborted.
+        const capabilities = await PublicKeyCredential.getClientCapabilities();
+        const hasAuthenticator = await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
+        const supportsConditionalGet = await PublicKeyCredential.isConditionalMediationAvailable();
+        println(`isUserVerifyingPlatformAuthenticatorAvailable: ${hasAuthenticator}`);
+        println(`passkeyPlatformAuthenticator: ${capabilities.passkeyPlatformAuthenticator}`);
+        println(`isConditionalMediationAvailable without an authenticator: ${supportsConditionalGet}`);
+        println(`conditionalGet: ${capabilities.conditionalGet}`);
+
         const controller = new AbortController();
-        const pending = navigator.credentials.get({
+        const request = navigator.credentials.get({
             mediation: "conditional",
             signal: controller.signal,
             publicKey: { challenge: new Uint8Array(16) },
         });
+        const result = request.then(
+            () => "resolved",
+            error => error.name
+        );
+        println(`Before abort: ${await Promise.race([result, timeout(100).then(() => "pending")])}`);
         controller.abort();
-        try {
-            await pending;
-            println("FAIL: The aborted request resolved");
-        } catch (error) {
-            println(`Aborted request rejects with: ${error.name}`);
-        }
+        println(`After abort: ${await result}`);
 
         const authenticatorId = command("addVirtualAuthenticator", {
             protocol: "ctap2",
