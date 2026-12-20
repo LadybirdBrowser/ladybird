@@ -73,20 +73,19 @@ void PathFontProvider::for_each_typeface_in_uri(StringView uri, HashTable<String
     auto root = root_or_error.release_value();
 
     auto load_file = [&](Core::Resource& resource) -> IterationDecision {
-        auto uri = resource.uri();
-        auto path = LexicalPath(uri.bytes_as_string_view());
+        auto path = LexicalPath(resource.uri());
         auto is_truetype = path.has_extension(".ttf"sv) || path.has_extension(".ttc"sv) || path.has_extension(".otf"sv);
         auto is_woff = path.has_extension(".woff"sv);
         if (!is_truetype && !is_woff)
             return IterationDecision::Continue;
 
-        auto filesystem_path = resource.filesystem_path();
-        auto canonical_path = FileSystem::real_path(filesystem_path.bytes_as_string_view());
+        auto path_bytes = resource.filesystem_path();
+        auto canonical_path = FileSystem::real_path(path_bytes);
         if (canonical_path.is_error()) {
-            dbgln("PathFontProvider: Unable to canonicalize '{}': {}", filesystem_path, canonical_path.error());
+            dbgln("PathFontProvider: Unable to canonicalize '{}': {}", path_bytes, canonical_path.error());
             return IterationDecision::Continue;
         }
-        filesystem_path = MUST(String::from_byte_string(canonical_path.release_value()));
+        auto filesystem_path = MUST(String::from_byte_string(canonical_path.release_value()));
         if (loaded_paths.set(filesystem_path, AK::HashSetExistingEntryBehavior::Keep) != AK::HashSetResult::InsertedNewEntry)
             return IterationDecision::Continue;
 
