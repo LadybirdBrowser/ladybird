@@ -69,11 +69,12 @@ public:
     // End tracks for a lost source and notify their pages in a task.
     void end_tracks_for_lost_source();
 
-    Optional<Media::VideoFrame> const& latest_frame() const { return m_latest_frame; }
+    virtual Optional<Gfx::IntSize> picture_size() const;
 
 protected:
     VideoPictureSource();
 
+    virtual void did_create_remote_source(MediaClient::RemoteLivePictureSource&) { }
     virtual void did_gain_first_track() { }
     virtual void did_lose_last_track() { }
 

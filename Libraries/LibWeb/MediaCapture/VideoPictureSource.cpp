@@ -63,6 +63,7 @@ void VideoPictureSource::ensure_remote_source(Subscription* joining)
                     self->ensure_remote_source();
             });
         });
+        did_create_remote_source(*m_remote_source);
         for (auto* subscription : m_subscriptions)
             subscription->on_subscribe(*m_remote_source);
         if (!m_has_unsent_picture)
@@ -110,6 +111,13 @@ void VideoPictureSource::remove_track(MediaStreamTrack& track)
         m_latest_frame = {};
         did_lose_last_track();
     }
+}
+
+Optional<Gfx::IntSize> VideoPictureSource::picture_size() const
+{
+    if (!m_latest_frame.has_value())
+        return {};
+    return m_latest_frame->size();
 }
 
 void VideoPictureSource::deliver(Media::VideoFrame frame, MonotonicTime captured_at)
