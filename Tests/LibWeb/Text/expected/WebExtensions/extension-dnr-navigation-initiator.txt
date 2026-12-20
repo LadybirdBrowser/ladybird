@@ -1,0 +1,14 @@
+initiatorDomains about:blank _self: onErrorOccurred, webRequest true
+initiatorDomains about:blank _top: onErrorOccurred, webRequest true
+initiatorDomains srcdoc _self: onErrorOccurred, webRequest true
+initiatorDomains srcdoc _top: onErrorOccurred, webRequest true
+initiatorDomains ordinary _self: onErrorOccurred, webRequest true
+initiatorDomains ordinary _top: onErrorOccurred, webRequest true
+initiatorDomains opaque: onCompleted
+excludedInitiatorDomains about:blank _self: onCompleted, webRequest true
+excludedInitiatorDomains about:blank _top: onCompleted, webRequest true
+excludedInitiatorDomains srcdoc _self: onCompleted, webRequest true
+excludedInitiatorDomains srcdoc _top: onCompleted, webRequest true
+excludedInitiatorDomains ordinary _self: onCompleted, webRequest true
+excludedInitiatorDomains ordinary _top: onCompleted, webRequest true
+excludedInitiatorDomains opaque: onErrorOccurred

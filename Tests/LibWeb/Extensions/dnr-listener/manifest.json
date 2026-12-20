@@ -1,0 +1,7 @@
+{
+    "manifest_version": 2,
+    "name": "Declarative rules and blocking listeners",
+    "version": "1.0",
+    "permissions": ["declarativeNetRequest", "webRequest", "webRequestBlocking", "tabs", "*://a.dnr.localhost/*", "http://*.shared.localhost/*", "http://excluded.dnr.localhost/*"],
+    "web_accessible_resources": ["test.html", "target.html", "hold.html"]
+}

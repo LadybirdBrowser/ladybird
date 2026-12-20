@@ -1,0 +1,10 @@
+updateDynamicRules for a.dnr.localhost: a=blocked, b=10
+updateDynamicRules for b.dnr.localhost: a=10, b=blocked
+updateSessionRules for a.dnr.localhost: a=blocked, b=10
+updateSessionRules for b.dnr.localhost: a=10, b=blocked
+initiatorDomains: page=blocked, blob=blocked, opaque=10
+excludedInitiatorDomains: page=10, blob=10, opaque=blocked
+page.svg: 20
+image.svg: blocked
+private.svg: blocked
+server redirect: blocked

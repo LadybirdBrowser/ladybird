@@ -1,0 +1,11 @@
+extension page: true
+a redirect: target
+a allow: blocked
+a block: blocked
+b block: blocked
+excluded redirect: redirect
+ws redirect: open
+ws navigate: open
+ws cancel/control: error
+ws cancel/redirect: error
+ws cancel/navigate: error

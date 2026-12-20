@@ -1,0 +1,62 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="dnr-rules.js"></script>
+<script>
+    promiseTest(async () => {
+        const a = await loadRulesExtension();
+        const b = await loadRulesExtension();
+        const server = httpTestServer();
+        const token = crypto.randomUUID();
+        const condition = { urlFilter: token, resourceTypes: ["xmlhttprequest"] };
+        const echo = method => server.createEcho(method, `/${token}/${method}`, {
+            status: 200,
+            headers: { "Cache-Control": "no-store" },
+            body: "loaded",
+        });
+        const get = await echo("GET");
+        const propfind = await echo("PROPFIND");
+        const block = methods => ({ id: 1, condition: { ...condition, ...methods }, action: { type: "block" } });
+        const update = (extension, rule) => extension.update("updateDynamicRules", [rule]);
+        const modify = headers => ({ id: 1, condition, action: { type: "modifyHeaders", ...headers } });
+
+        await update(a, modify({ requestHeaders: [{ header: "X-Empty", operation: "set", value: "" }] }));
+        await fetch(get);
+        const recorded = await (await fetch(server.recordedRequestHeadersURL(get), { cache: "no-store" })).json();
+        println(`request set: ${JSON.stringify(new Headers(recorded).get("X-Empty"))}`);
+
+        await update(a, modify({ responseHeaders: [{ header: "X-Empty-Append", operation: "append", value: "" }] }));
+        const response = await fetch(get);
+        println(`response append: ${JSON.stringify(response.headers.get("X-Empty-Append"))}`);
+
+        const load = () => fetch(propfind, { method: "PROPFIND" }).then(
+            response => response.text(),
+            () => "blocked"
+        );
+        println(`PROPFIND without a block: ${await load()}`);
+        await update(a, block({ requestMethods: ["other"] }));
+        println(`other with PROPFIND: ${await load()}`);
+        println(`other with GET: ${await (await fetch(get)).text()}`);
+        for (const field of ["requestMethods", "excludedRequestMethods"]) {
+            try {
+                await update(a, block({ [field]: ["propfind"] }));
+                println(`${field}: accepted propfind`);
+            } catch (error) {
+                println(`${field}: ${error.message}`);
+            }
+        }
+
+        const responseHeaders = (operation, value) => modify({
+            responseHeaders: [
+                { header: "X-App", operation: "append", value },
+                { header: "X-Set", operation, value },
+            ],
+        });
+        await update(a, responseHeaders("set", "a"));
+        await update(b, responseHeaders("append", "b"));
+        const { headers } = await fetch(get);
+        println(`append + append: ${headers.get("X-App")}`);
+        println(`set + append: ${headers.get("X-Set")}`);
+        await b.unload();
+        await a.unload();
+    });
+</script>

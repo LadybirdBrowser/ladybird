@@ -1796,6 +1796,8 @@ RedirectHopPreparation prepare_redirect_hop(Infrastructure::FetchParams const& f
 
     // 18. Append locationURL to request’s URL list.
     request->url_list().append(location_url);
+    auto const& transport = internal_response->network_transport();
+    request->set_redirected_by_extension(transport.has_value() && transport->handle->request()->redirected_by_extension());
 
     // 19. Invoke set request’s referrer policy on redirect on request and internalResponse.
     ReferrerPolicy::set_request_referrer_policy_on_redirect(request, internal_response);
@@ -2688,7 +2690,12 @@ NonnullRefPtr<PendingResponse> nonstandard_resource_loader_file_or_http_network_
 
     Engine::NetworkLoadRequest load_request { move(load_request_headers) };
     load_request.set_url(request->current_url());
-    if (auto const& url_list = request->url_list(); request->redirect_count() > 0 && url_list.size() >= 2)
+    // When an extension redirects a page's request to its own file, only the page asked for the file. A server
+    // redirect requires access for the redirecting origin too.
+    bool extension_redirect = request->redirected_by_extension() && URL::is_extension_scheme(request->current_url().scheme())
+        && !request->is_navigation_request() && request->client_snapshot()
+        && Infrastructure::is_http_or_https_scheme(request->client_snapshot()->content_blocker_source_url.scheme());
+    if (auto const& url_list = request->url_list(); !extension_redirect && request->redirect_count() > 0 && url_list.size() >= 2)
         load_request.set_url_that_redirected(url_list[url_list.size() - 2]);
     load_request.set_originating_page_id(fetch_params.originating_page_id());
     load_request.set_method(request->method());

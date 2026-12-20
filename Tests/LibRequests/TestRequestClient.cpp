@@ -137,7 +137,7 @@ TEST_CASE(a_thread_that_read_a_response_body_can_exit)
         auto body = "body"sv;
         auto send = [&](IPC::MessageBuffer message) { MUST(message.transfer_message(*request_server)); };
         send(MUST(Messages::RequestClient::RequestStarted::static_encode(request->id(), response_pipe_holding(body).reader)));
-        send(MUST(Messages::RequestClient::HeadersBecameAvailable::static_encode(request->id(), URL::about_blank(), Vector<HTTP::Header> {}, 200, Optional<String> {}, Requests::CacheState::NotCached, ByteString {})));
+        send(MUST(Messages::RequestClient::HeadersBecameAvailable::static_encode(request->id(), URL::about_blank(), Vector<HTTP::Header> {}, 200, Optional<String> {}, Requests::CacheState::NotCached, ByteString {}, false)));
         send(MUST(Messages::RequestClient::RequestFinished::static_encode(request->id(), body.length(), Requests::RequestTimingInfo {}, Optional<Requests::NetworkError> {})));
 
         event_loop.spin_until([&] { return finished; });
@@ -219,7 +219,7 @@ TEST_CASE(a_request_stopped_by_its_data_callback_reports_nothing_more)
     auto body = "body"sv;
     auto send = [&](IPC::MessageBuffer message) { MUST(message.transfer_message(*request_server)); };
     send(MUST(Messages::RequestClient::RequestStarted::static_encode(request->id(), response_pipe_holding(body).reader)));
-    send(MUST(Messages::RequestClient::HeadersBecameAvailable::static_encode(request->id(), URL::about_blank(), Vector<HTTP::Header> {}, 200, Optional<String> {}, Requests::CacheState::NotCached, ByteString {})));
+    send(MUST(Messages::RequestClient::HeadersBecameAvailable::static_encode(request->id(), URL::about_blank(), Vector<HTTP::Header> {}, 200, Optional<String> {}, Requests::CacheState::NotCached, ByteString {}, false)));
     send(MUST(Messages::RequestClient::RequestFinished::static_encode(request->id(), body.length(), Requests::RequestTimingInfo {}, Optional<Requests::NetworkError> {})));
 
     event_loop.spin_until([&] { return received_data; });
@@ -244,7 +244,7 @@ TEST_CASE(a_buffered_request_finishes_once_its_body_is_read_while_its_pipe_stays
     auto pipe = response_pipe_holding(body);
     auto send = [&](IPC::MessageBuffer message) { MUST(message.transfer_message(*request_server)); };
     send(MUST(Messages::RequestClient::RequestStarted::static_encode(request->id(), move(pipe.reader))));
-    send(MUST(Messages::RequestClient::HeadersBecameAvailable::static_encode(request->id(), URL::about_blank(), Vector<HTTP::Header> {}, 200, Optional<String> {}, Requests::CacheState::NotCached, ByteString {})));
+    send(MUST(Messages::RequestClient::HeadersBecameAvailable::static_encode(request->id(), URL::about_blank(), Vector<HTTP::Header> {}, 200, Optional<String> {}, Requests::CacheState::NotCached, ByteString {}, false)));
     send(MUST(Messages::RequestClient::RequestFinished::static_encode(request->id(), body.length(), Requests::RequestTimingInfo {}, Optional<Requests::NetworkError> {})));
 
     event_loop.spin_until([&] { return finished; });

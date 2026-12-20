@@ -1,0 +1,66 @@
+async function checkRules() {
+    const api = browser.declarativeNetRequest;
+    if (!api) return ["missing namespace"];
+    const lines = [];
+    const ids = rules => rules.map(rule => rule.id).join(",");
+    if (location.hash === "#reload") {
+        await new Promise(resolve => browser.runtime.connect({ name: "reload" }).onDisconnect.addListener(resolve));
+        return [];
+    }
+    if (location.hash === "#read") {
+        return [
+            `dynamic: ${ids(await api.getDynamicRules()) || "none"}, session: ${ids(await api.getSessionRules()) || "none"}`,
+        ];
+    }
+    lines.push(
+        `limits: ${api.MAX_NUMBER_OF_DYNAMIC_RULES}, ${chrome.declarativeNetRequest.MAX_NUMBER_OF_SESSION_RULES}`
+    );
+    const token = location.hash.slice(1);
+    const rule = {
+        id: 1,
+        action: {
+            type: "modifyHeaders",
+            requestHeaders: [
+                { header: "X-Test", operation: "set", value: "one" },
+                { header: "X-Test", operation: "append", value: "two" },
+                { header: "Accept-Language", operation: "remove" },
+            ],
+            responseHeaders: [
+                { header: "X-Response", operation: "set", value: "one" },
+                { header: "X-Response", operation: "append", value: "two" },
+                { header: "X-Remove", operation: "remove" },
+            ],
+        },
+        condition: { urlFilter: `||dnr.localhost^*/dnr-*-${token}|`, resourceTypes: ["xmlhttprequest"] },
+    };
+    await api.updateDynamicRules({ removeRuleIds: [1], addRules: [rule] });
+    for (const addRules of [[rule, rule], [{ ...rule, condition: { tabIds: [1] } }]]) {
+        try {
+            await api.updateDynamicRules({ removeRuleIds: [1], addRules });
+            lines.push("accepted invalid update");
+        } catch (error) {
+            lines.push(error.message);
+        }
+    }
+    const dynamic = await api.getDynamicRules({ ruleIds: [1, 2] });
+    lines.push(`retained: ${ids(dynamic)}, priority: ${dynamic[0].priority}`);
+    const block = { id: 2, action: { type: "block" }, condition: { urlFilter: `/dnr-block-*-${token}|` } };
+    await api.updateSessionRules({
+        addRules: [
+            block,
+            {
+                ...block,
+                id: 3,
+                priority: 2,
+                action: { type: "allow" },
+                condition: { urlFilter: `/dnr-block-allowed-${token}|` },
+            },
+        ],
+    });
+    lines.push(`filtered: ${ids(await api.getSessionRules({ ruleIds: [3] }))}`);
+    return lines;
+}
+checkRules().then(
+    lines => parent.postMessage(lines, "*"),
+    error => parent.postMessage([String(error)], "*")
+);

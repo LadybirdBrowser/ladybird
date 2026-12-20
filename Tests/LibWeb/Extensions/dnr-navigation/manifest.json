@@ -1,0 +1,9 @@
+{
+    "manifest_version": 3,
+    "name": "Declarative navigation headers",
+    "version": "1.0",
+    "incognito": "spanning",
+    "permissions": ["declarativeNetRequestWithHostAccess"],
+    "host_permissions": ["http://a.dnr.localhost/*"],
+    "web_accessible_resources": [{ "resources": ["rules.html"], "matches": ["<all_urls>"] }]
+}

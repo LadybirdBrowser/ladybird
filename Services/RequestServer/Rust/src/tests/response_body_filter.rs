@@ -172,6 +172,7 @@ async fn fetch_filtered(
         headers_received: true,
         finished: false,
         request_body_url_patterns: Vec::new(),
+        observed_url_patterns: Vec::new(),
     });
     let mut client = service.connect_client(RequestServer_SiteBinding::Unrestricted).await;
     client.post(filtered_request(1, url));
@@ -289,6 +290,7 @@ fn adopt_after_filter_close(from_cache: bool) {
             headers_received: true,
             finished: false,
             request_body_url_patterns: Vec::new(),
+            observed_url_patterns: Vec::new(),
         });
         let mut source = service.connect_client(RequestServer_SiteBinding::Unrestricted).await;
         let mut adopter = service.connect_client(RequestServer_SiteBinding::Unrestricted).await;
@@ -397,6 +399,7 @@ fn a_filter_is_fed_no_faster_than_the_client_reads_what_it_writes() {
             headers_received: true,
             finished: false,
             request_body_url_patterns: Vec::new(),
+            observed_url_patterns: Vec::new(),
         });
         let mut client = service.connect_client(RequestServer_SiteBinding::Unrestricted).await;
         client.never_read_response_of(2);
@@ -460,6 +463,7 @@ fn the_filter_of_a_response_that_fails_ends_while_a_transfer_lease_keeps_the_req
             headers_received: true,
             finished: false,
             request_body_url_patterns: Vec::new(),
+            observed_url_patterns: Vec::new(),
         });
         let mut client = service.connect_client(RequestServer_SiteBinding::Unrestricted).await;
         client.post(request_server::messages::StartRequest {
@@ -504,6 +508,7 @@ fn a_filter_that_writes_far_more_than_the_client_reads_fails_with_the_request() 
             headers_received: true,
             finished: false,
             request_body_url_patterns: Vec::new(),
+            observed_url_patterns: Vec::new(),
         });
         let mut client = service.connect_client(RequestServer_SiteBinding::Unrestricted).await;
         client.never_read_response_of(1);

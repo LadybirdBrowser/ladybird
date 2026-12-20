@@ -164,6 +164,7 @@ pub struct Server {
 
     next_cookie_request_id: Cell<u64>,
     web_request_interception: Cell<WebRequestInterception>,
+    observed_urls: RefCell<Option<MatchPatternSet>>,
     /// The URLs of the requests whose body goes along with the start of the request, if any.
     request_body_urls: RefCell<Option<MatchPatternSet>>,
     next_web_request_id: Cell<u64>,
@@ -365,8 +366,27 @@ impl Server {
         *self.disk_cache_size_report_timer.borrow_mut() = Some(timer);
     }
 
-    pub fn web_request_interception(&self) -> WebRequestInterception {
-        self.web_request_interception.get()
+    pub fn web_request_interception(&self, url: &Url) -> WebRequestInterception {
+        let events = self.web_request_interception.get();
+        if (events.before_request || events.before_send_headers || events.headers_received || events.finished)
+            && self
+                .observed_urls
+                .borrow()
+                .as_ref()
+                .is_some_and(|patterns| !patterns.matches(url))
+        {
+            return WebRequestInterception::default();
+        }
+        events
+    }
+
+    pub fn websocket_interception(&self, url: &URL_URL) -> WebRequestInterception {
+        if self.observed_urls.borrow().is_none() {
+            return self.web_request_interception.get();
+        }
+        parse_url(url).map_or_else(WebRequestInterception::default, |url| {
+            self.web_request_interception(&url)
+        })
     }
 
     /// Whether the body of a request for the URL goes along with the start of the request.
@@ -931,13 +951,23 @@ impl request_server_control::Handler for Rc<Server> {
         Ok(())
     }
 
-    fn set_web_request_interception(&mut self, message: control::SetWebRequestInterception) -> Result<(), Misbehavior> {
+    fn set_web_request_interception(
+        &mut self,
+        message: control::SetWebRequestInterception,
+    ) -> Result<control::SetWebRequestInterceptionResponse, Misbehavior> {
         self.web_request_interception.set(WebRequestInterception {
             before_request: message.before_request,
             before_send_headers: message.before_send_headers,
             headers_received: message.headers_received,
             finished: message.finished,
         });
+        // A filter that can't represent the whole list must still send every possible match to the Hub.
+        let observed = &message.observed_url_patterns;
+        *self.observed_urls.borrow_mut() = if observed.is_empty() {
+            None
+        } else {
+            MatchPatternSet::parse(observed.iter().map(|pattern| pattern.as_str().unwrap_or("<all_urls>"))).ok()
+        };
         // NB: A list that does not parse matches nothing, so that no body is copied that nothing asked for.
         let patterns: Vec<&str> = message
             .request_body_url_patterns
@@ -947,7 +977,7 @@ impl request_server_control::Handler for Rc<Server> {
         *self.request_body_urls.borrow_mut() = (!patterns.is_empty())
             .then(|| MatchPatternSet::parse(patterns).ok())
             .flatten();
-        Ok(())
+        Ok(control::SetWebRequestInterceptionResponse)
     }
 
     fn filter_response_body(&mut self, message: control::FilterResponseBody) -> Result<(), Misbehavior> {
@@ -2199,6 +2229,7 @@ pub async fn run(control: Transport, options: Options) {
         event_loop_watch: Rc::default(),
         next_cookie_request_id: Cell::new(0),
         web_request_interception: Cell::new(WebRequestInterception::default()),
+        observed_urls: RefCell::new(None),
         request_body_urls: RefCell::new(None),
         next_web_request_id: Cell::new(0),
         web_requests_awaiting_decision: RefCell::new(HashMap::new()),

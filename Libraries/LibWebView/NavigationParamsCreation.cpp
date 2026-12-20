@@ -446,7 +446,7 @@ void NavigationParamsCreation::handle_fetch(NonnullRefPtr<Web::Fetch::Infrastruc
     // NB: The session's service worker registry runs the steps that follow.
     m_service_worker_response_body = nullptr;
     auto weak_this = make_weak_ptr();
-    m_navigation_fetch_event = m_session->service_worker_registry->handle_fetch_of_navigation(*reserved_client, *request, m_navigable.navigation_frame(), [weak_this, on_complete = move(on_complete)](Web::ServiceWorker::FetchEventResult result) {
+    m_navigation_fetch_event = m_session->service_worker_registry->handle_fetch_of_navigation(*reserved_client, *request, m_network_loader->navigation_frame(), [weak_this, on_complete = move(on_complete)](Web::ServiceWorker::FetchEventResult result) {
         auto self = weak_this.strong_ref();
         if (!self || self->m_cancelled)
             return;

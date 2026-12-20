@@ -1,0 +1,61 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    promiseTest(async () => {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("dnr-active-tab"));
+        const { nextMessage } = messageQueue();
+        const host = uniqueLocalhostHostname("dnr");
+        const echo = async (body, type = "text/html") => {
+            const url = new URL(await httpTestServer().createEcho("GET", `/${crypto.randomUUID()}`, {
+                status: 200,
+                headers: { "Cache-Control": "no-store", "Content-Type": type },
+                body,
+            }));
+            url.hostname = host;
+            return url.href;
+        };
+        const urls = { header: await echo("header"), redirect: await echo("original"), target: await echo("redirected") };
+        const frame = document.createElement("iframe");
+        frame.src = `moz-extension://${uuid}/rules.html#${encodeURIComponent(JSON.stringify(urls))}`;
+        document.body.appendChild(frame);
+        const ready = await nextMessage(() => true);
+        if (ready !== "ready") throw new Error(ready);
+
+        const probe = `async function probe() {
+            const response = await fetch("${urls.header}");
+            const body = await (await fetch("${urls.redirect}")).text();
+            return "header=" + response.headers.get("X-Active-Tab") + ", body=" + body;
+        }`;
+        const workerUrl = await echo(`${probe} probe().then(result => postMessage(result));`, "text/javascript");
+        const page = await echo(`<script>
+            ${probe}
+            (async () => {
+                if (location.hash === "#grant") {
+                    const error = await internals.clickExtensionAction("${id}");
+                    if (error) return opener.postMessage(error, "*");
+                }
+                opener.postMessage(await probe(), "*");
+                if (location.hash === "#grant") {
+                    const worker = new Worker("${workerUrl}");
+                    worker.onmessage = event => opener.postMessage(event.data, "*");
+                }
+            })();
+        <\/script>`);
+        const away = new URL(await echo(`<script>location.href = "${page}#back";<\/script>`));
+        away.hostname = "other.localhost";
+        const tab = window.open(page + "#grant");
+        try {
+            println(`granted tab: ${await nextMessage(() => true)}`);
+            println(`worker: ${await nextMessage(() => true)}`);
+            const other = window.open(page);
+            println(`other tab: ${await nextMessage(() => true)}`);
+            other.close();
+            tab.location.href = away.href;
+            println(`after navigating away and back: ${await nextMessage(() => true)}`);
+        } finally {
+            tab.close();
+            await internals.unloadExtension(id);
+        }
+    });
+</script>

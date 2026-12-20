@@ -1,0 +1,9 @@
+request set: ""
+response append: ""
+PROPFIND without a block: loaded
+other with PROPFIND: blocked
+other with GET: loaded
+requestMethods: Error: Expected a request method from this list: connect, delete, get, head, options, other, patch, post, put
+excludedRequestMethods: Error: Expected a request method from this list: connect, delete, get, head, options, other, patch, post, put
+append + append: b, a
+set + append: b

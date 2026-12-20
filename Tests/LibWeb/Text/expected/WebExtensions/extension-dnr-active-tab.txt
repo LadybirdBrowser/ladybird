@@ -1,0 +1,4 @@
+granted tab: header=granted, body=redirected
+worker: header=null, body=original
+other tab: header=null, body=original
+after navigating away and back: header=null, body=original

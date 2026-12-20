@@ -204,6 +204,8 @@ struct ExtensionWebRequest {
     // The type of the request, as the webRequest API names it.
     ByteString resource_type;
     Optional<URL::URL> document_url;
+    Optional<URL::Origin> document_origin {};
+    Optional<URL::URL> parent_document_url {};
     // The headers of the request, for onBeforeSendHeaders.
     Vector<HTTP::Header> request_headers;
     // The status code and the headers of the response, for onHeadersReceived and the events after it.
@@ -541,6 +543,7 @@ public:
     // the documents of the extension.
     void schedule_alarms();
 
+    static ExtensionBlockingResponse evaluate_request_rules(StringView event_name, ExtensionWebRequest const&, Extension const* unloading = nullptr);
     bool uses_web_requests() const { return m_uses_web_requests; }
     // Whether a page of the extension has a listener of the webRequest event.
     bool has_web_request_listeners(StringView event_name) const;
@@ -652,6 +655,7 @@ private:
     String m_version;
     String m_content_security_policy;
     bool m_uses_web_requests { false };
+    bool m_uses_request_rules { false };
     bool m_uses_web_navigation { false };
     bool m_is_new_to_profile { false };
     bool m_private_browsing_allowed { false };

@@ -306,6 +306,13 @@ impl TestService {
         self.connection.wait_until_closed().await;
     }
 
+    pub async fn set_web_request_interception(
+        &mut self,
+        events: request_server_control::messages::SetWebRequestInterception,
+    ) {
+        self.connection.request(events).await;
+    }
+
     /// Waits until the service has handled every message that the UI process posted so far, which shows that the
     /// service still listens to the UI process. Whatever the service sends before then is dropped.
     pub async fn wait_until_messages_are_handled(&mut self) {

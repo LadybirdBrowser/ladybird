@@ -1,0 +1,42 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("dnr-listener"));
+        const server = httpTestServer();
+        const token = crypto.randomUUID();
+        const echo = async (name, host = "a") => {
+            const url = new URL(await server.createEcho("GET", `/${name}/${token}`, {
+                status: 200,
+                headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store", "Content-Type": "text/plain" },
+                body: name,
+            }));
+            url.hostname = `${host}.dnr.localhost`;
+            return url.href;
+        };
+        const urls = { target: await echo("target", "b"), navigation: await echo("navigate") };
+        const frame = document.createElement("iframe");
+        const report = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+        frame.src = `moz-extension://${uuid}/test.html`;
+        frame.onload = () => frame.contentWindow.postMessage(urls, "*");
+        document.body.appendChild(frame);
+        println(await report);
+        for (const [name, host] of [["redirect", "a"], ["allow", "a"], ["block", "a"], ["block", "b"], ["redirect", "excluded"]]) {
+            const url = await echo(name, host);
+            const result = await fetch(url).then(response => response.text(), () => "blocked");
+            println(`${host} ${name}: ${result}`);
+        }
+        const connect = path => new Promise(resolve => {
+            const socket = new WebSocket(`ws://a.dnr.localhost:${internals.getEchoServerPort()}/${path}/${token}`);
+            socket.onopen = () => {
+                socket.close();
+                resolve("open");
+            };
+            socket.onerror = () => resolve("error");
+        });
+        for (const path of ["redirect", "navigate", "cancel/control", "cancel/redirect", "cancel/navigate"])
+            println(`ws ${path}: ${await connect(path)}`);
+        frame.remove();
+        await internals.unloadExtension(id);
+    });
+</script>

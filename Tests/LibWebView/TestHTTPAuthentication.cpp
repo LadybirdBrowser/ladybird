@@ -12,6 +12,7 @@
 #include <LibCore/EventLoop.h>
 #include <LibCore/File.h>
 #include <LibCore/Timer.h>
+#include <LibFileSystem/FileSystem.h>
 #include <LibGfx/SystemTheme.h>
 #include <LibTest/TestCase.h>
 #include <LibWebView/AuthenticationStore.h>
@@ -218,6 +219,22 @@ TEST_CASE(a_navigation_prompts_for_credentials_and_keeps_them)
     test.wait_for_title("/protected/deeper/page"sv);
     EXPECT_EQ(server.unauthenticated_request_count, unauthenticated_request_count);
     EXPECT_EQ(test.prompt_count, 1u);
+}
+
+TEST_CASE(a_navigation_still_prompts_when_no_auth_listener_matches)
+{
+    Test::HeadlessTestEnvironment environment { "TestHTTPAuthenticationUnobserved"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto path = TRY_OR_FAIL(FileSystem::real_path("../LibWeb/Extensions/auth-required"sv));
+    auto extension = TRY_OR_FAIL(app->load_extension(path));
+    spin_until("onAuthRequired listener"sv, [&] { return extension->has_web_request_listeners("onAuthRequired"sv); });
+
+    ProtectedServer server;
+    TestView test { load_theme() };
+    test.load(server.url("/protected/cancel"sv));
+    test.wait_for_prompt(1);
+    test.sign_in();
+    test.wait_for_title("/protected/cancel"sv);
 }
 
 TEST_CASE(a_navigation_that_signs_in_may_be_redirected_to_a_page_of_an_extension)

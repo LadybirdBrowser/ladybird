@@ -1,0 +1,11 @@
+{
+    "manifest_version": 3,
+    "name": "Declarative rules for different hosts",
+    "version": "1.0",
+    "permissions": ["declarativeNetRequest", "webNavigation", "webRequest"],
+    "host_permissions": ["http://*.shared.localhost/*", "http://a.dnr.localhost/*", "http://b.dnr.localhost/*"],
+    "web_accessible_resources": [
+        { "resources": ["rules.html", "observe.html", "page.svg"], "matches": ["http://*.shared.localhost/*"] },
+        { "resources": ["image.svg"], "matches": ["http://a.dnr.localhost/*"] }
+    ]
+}
