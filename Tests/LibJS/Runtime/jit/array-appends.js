@@ -27,6 +27,25 @@ describe("Appending stores in JIT code", () => {
         expect(array).toEqual(["0", "1", "2", "3", "4", "5", "6", "7"]);
     });
 
+    test("a non-writable length allows filling a hole but prevents the next append", () => {
+        function put(array, index, value) {
+            "use strict";
+            array[index] = value;
+        }
+
+        for (let i = 0; i < iterations; ++i) {
+            const array = new Array(1);
+            put(array, 1, i);
+            expect(array.length).toBe(2);
+            expect(0 in array).toBeFalse();
+            Object.defineProperty(array, "length", { writable: false });
+            put(array, 0, "filled");
+            expect(array).toEqual(["filled", i]);
+            expect(() => put(array, 2, i)).toThrow(TypeError);
+            expect(array.length).toBe(2);
+        }
+    });
+
     test("stores past the length leave holes", () => {
         for (let i = 0; i < iterations; ++i) fill(4);
         const array = fill(2);
