@@ -356,8 +356,10 @@ impl CascadedValues for WinnerView<'_> {
         Some((
             declaration.value(self.engine),
             declaration.important,
-            u32::try_from(index).unwrap(),
-            self.resource_context(declaration).is_some(),
+            // drive_resource_contexts uses declaration order and skips the list when no value needs it.
+            self.store
+                .needs_resource_contexts
+                .then(|| u32::try_from(index).unwrap()),
             unpack_dependencies(declaration.dependencies),
         ))
     }
@@ -416,6 +418,13 @@ mod tests {
             };
             let first = store(property_id::FILL, url_value());
             assert_eq!(first.reads_no_resource_contexts(), can_reuse, "{url}");
+            let slot = first.view(&engine).winning_declaration(property_id::FILL).unwrap().2;
+            assert_eq!(slot, (!can_reuse).then_some(0));
+            let contexts = first.drive_resource_contexts(&engine);
+            assert!(
+                slot.and_then(|slot| contexts.get(slot as usize))
+                    .is_none_or(|context| !context.has_value)
+            );
         }
 
         let image_value = |base_url: &str, origin_clean| {
@@ -480,12 +489,13 @@ mod tests {
                 .collect(),
         );
         let view = store.view(&engine);
-        for property in properties {
+        for (index, property) in properties.into_iter().enumerate() {
+            assert_eq!(store.declaration(property).unwrap().0, index);
             let actual = view.winning_declaration(property).unwrap();
             let expected = owned.winning_declaration(property).unwrap();
             assert_eq!(
-                (actual.0.pointer(), actual.1, actual.2, actual.3),
-                (expected.0.pointer(), expected.1, expected.2, expected.3)
+                (actual.0.pointer(), actual.1, actual.2),
+                (expected.0.pointer(), expected.1, expected.2)
             );
             assert!(matches!(view.winning_origin(property), Some(CascadeOrigin::Author)));
         }

@@ -3474,23 +3474,16 @@ pub(crate) unsafe fn drive_property_computation(
         }
 
         let mut value: Option<&RetainedStyleValueData> = None;
-        let mut source_slot = -1;
-        let mut has_style_sheet_context = false;
+        let mut resource_slot = None;
         let mut external_dependencies = None;
         let winning_declaration = store.winning_declaration(cascaded_property_id);
         let has_winning_declaration = winning_declaration.is_some();
-        if let Some((
-            value_data,
-            important,
-            cascaded_source_slot,
-            cascaded_has_style_sheet_context,
-            cascaded_external_dependencies,
-        )) = winning_declaration
+        if let Some((value_data, important, cascaded_resource_slot, cascaded_external_dependencies)) =
+            winning_declaration
         {
             // An empty winning value cascades nothing, as no declaration would.
             value = Some(value_data).filter(|value| value.optional_data().is_some());
-            source_slot = i64::from(cascaded_source_slot);
-            has_style_sheet_context = cascaded_has_style_sheet_context;
+            resource_slot = cascaded_resource_slot;
             external_dependencies = Some(cascaded_external_dependencies);
             if important {
                 set_longhand_bit(&mut important_words, property_id);
@@ -3568,8 +3561,7 @@ pub(crate) unsafe fn drive_property_computation(
             decision.should_inherit && has_inheritance_parent
         };
         if inherit_fetch_attempted {
-            source_slot = -1;
-            has_style_sheet_context = false;
+            resource_slot = None;
             external_dependencies = None;
             let snapshot = highlight_parent_snapshot.or(snapshot).unwrap();
             set_longhand_bit(&mut inherited_words, property_id);
@@ -3592,8 +3584,7 @@ pub(crate) unsafe fn drive_property_computation(
             decision.use_initial_without_inherit
         };
         if use_initial {
-            source_slot = -1;
-            has_style_sheet_context = false;
+            resource_slot = None;
             external_dependencies = Some(initial_value_dependencies(property_id));
             value = Some(initial_value_handle(property_id));
             required_level = REQUIRES_COMPUTATION_NON_INHERITED;
@@ -3676,24 +3667,20 @@ pub(crate) unsafe fn drive_property_computation(
         let inheritance_dependent = external_dependencies.inheritance_dependent
             || value_depends_on_inherited_info_for_property(value_data, property_id);
 
-        let style_sheet_resource_context = if has_style_sheet_context && source_slot >= 0 {
-            style_sheet_resource_contexts
-                .get(source_slot as usize)
-                .filter(|context| context.has_value)
-                .map(|context| {
-                    let base_url = if context.base_url_length == 0 {
-                        &[][..]
-                    } else {
-                        unsafe { ak::slice_from_raw_parts(context.base_url, context.base_url_length) }
-                    };
-                    crate::css::absolutize::StyleSheetResourceContext {
-                        base_url,
-                        origin_clean: context.origin_clean,
-                    }
-                })
-        } else {
-            None
-        };
+        let style_sheet_resource_context = resource_slot
+            .and_then(|slot| style_sheet_resource_contexts.get(slot as usize))
+            .filter(|context| context.has_value)
+            .map(|context| {
+                let base_url = if context.base_url_length == 0 {
+                    &[][..]
+                } else {
+                    unsafe { ak::slice_from_raw_parts(context.base_url, context.base_url_length) }
+                };
+                crate::css::absolutize::StyleSheetResourceContext {
+                    base_url,
+                    origin_clean: context.origin_clean,
+                }
+            });
         // https://www.w3.org/TR/css-color-4/#resolving-other-colors
         // In the color property, the used value of currentcolor is the resolved inherited value.
         let current_color = (inherited_property_id == prop::COLOR).then(|| {

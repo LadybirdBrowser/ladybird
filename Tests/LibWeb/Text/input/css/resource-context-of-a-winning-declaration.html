@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="target"></div>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        const sheet = directory => new CSSStyleSheet({ baseURL: new URL(directory, location.href).href });
+        const first = sheet("first/");
+        const second = sheet("second/");
+        first.replaceSync("#target { width: 10px; stroke: url(line.svg#paint); fill: url(shape.svg#paint); }");
+        second.replaceSync("#target { color: red; --paint: url(shape.svg#paint); fill: var(--paint); }");
+
+        function show() {
+            const style = getComputedStyle(target);
+            const directory = new URL(".", location.href).href;
+            println(style.fill.replace(directory, "") + " " + style.stroke.replace(directory, ""));
+        }
+
+        document.adoptedStyleSheets = [first, second];
+        show();
+        document.adoptedStyleSheets = [second, first];
+        show();
+        target.style.stroke = "url(local.svg#paint)";
+        show();
+        first.deleteRule(0);
+        show();
+        target.style.removeProperty("stroke");
+        show();
+    });
+</script>
