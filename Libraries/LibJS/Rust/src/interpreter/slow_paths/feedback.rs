@@ -23,9 +23,13 @@ use crate::layout::cell::CellHeader;
 use crate::layout::cell::Gc;
 use crate::layout::execution_context::ExecutionContext;
 use crate::layout::feedback::{CallFeedbackForwarding, KeyedFeedback};
-use crate::layout::object::IndexedStorageKind;
+use crate::layout::object::{IndexedStorageKind, Object};
 use crate::layout::value::Value;
+use crate::runtime::array_iterator::ArrayIterator;
 use crate::runtime::byte_length::ByteLength;
+use crate::runtime::map_iterator::MapIterator;
+use crate::runtime::set_iterator::SetIterator;
+use crate::runtime::string_iterator::StringIterator;
 use crate::runtime::typed_array::TypedArrayBase;
 
 /// Calls `record` with the feedback of the running executable, if the interpreter collects it.
@@ -95,6 +99,32 @@ pub fn record_call(vm: &Vm, slot: u16, callee: Value, mut flags: u8) {
 /// ORs `bits` into keyed feedback slot `slot`.
 pub fn record_keyed_bits(vm: &Vm, slot: u16, bits: u32) {
     record_for_running_executable(vm, |feedback| {
+        let keyed = &feedback.keyed()[usize::from(slot)];
+        keyed.bits.set(keyed.bits.get() | bits);
+    });
+}
+
+/// Records what GetIterator got for the IteratorStep and IteratorNextUnpack instructions that step it, in their keyed
+/// feedback slot `slot`: the kind of `iterator`, or fast array mode where it is None.
+#[inline(always)]
+pub fn record_iterator_kind(vm: &Vm, slot: u16, iterator: Option<Gc<Object>>) {
+    // OPTIMIZATION: Array destructuring gets an iterator for each array. Without feedback, it only tests that.
+    if vm.jit.collects_feedback() {
+        record_iterator_kind_of(vm, slot, iterator);
+    }
+}
+
+#[inline(never)]
+fn record_iterator_kind_of(vm: &Vm, slot: u16, iterator: Option<Gc<Object>>) {
+    record_for_running_executable(vm, |feedback| {
+        let bits = match iterator {
+            None => keyed_feedback_bits::FAST_ARRAY_MODE,
+            Some(iterator) if iterator.downcast::<ArrayIterator>().is_some() => keyed_feedback_bits::ARRAY_ITERATOR,
+            Some(iterator) if iterator.downcast::<MapIterator>().is_some() => keyed_feedback_bits::MAP_ITERATOR,
+            Some(iterator) if iterator.downcast::<SetIterator>().is_some() => keyed_feedback_bits::SET_ITERATOR,
+            Some(iterator) if iterator.downcast::<StringIterator>().is_some() => keyed_feedback_bits::STRING_ITERATOR,
+            Some(_) => keyed_feedback_bits::OTHER_ITERATOR,
+        };
         let keyed = &feedback.keyed()[usize::from(slot)];
         keyed.bits.set(keyed.bits.get() | bits);
     });

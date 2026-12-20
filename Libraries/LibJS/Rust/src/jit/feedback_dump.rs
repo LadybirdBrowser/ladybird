@@ -174,11 +174,28 @@ fn append_keyed_feedback(out: &mut String, feedback: &KeyedFeedback) {
     }
     append_bits(
         out,
-        bits & !keyed_feedback_bits::KEY_KINDS_MASK & !keyed_feedback_bits::OUT_OF_BOUNDS,
+        bits & !keyed_feedback_bits::KEY_KINDS_MASK
+            & !keyed_feedback_bits::OUT_OF_BOUNDS
+            & !keyed_feedback_bits::ITERATOR_KINDS_MASK,
         &element_names,
     );
     if bits & keyed_feedback_bits::OUT_OF_BOUNDS != 0 {
         out.push_str(" out-of-bounds");
+    }
+    if bits & keyed_feedback_bits::ITERATOR_KINDS_MASK != 0 {
+        out.push_str(" iterators=");
+        append_bits(
+            out,
+            bits & keyed_feedback_bits::ITERATOR_KINDS_MASK,
+            &[
+                (keyed_feedback_bits::ARRAY_ITERATOR, "Array"),
+                (keyed_feedback_bits::MAP_ITERATOR, "Map"),
+                (keyed_feedback_bits::SET_ITERATOR, "Set"),
+                (keyed_feedback_bits::STRING_ITERATOR, "String"),
+                (keyed_feedback_bits::OTHER_ITERATOR, "Other"),
+                (keyed_feedback_bits::FAST_ARRAY_MODE, "FastArrayMode"),
+            ],
+        );
     }
     if feedback.last_key().is_some() {
         out.push_str(" last_key=");

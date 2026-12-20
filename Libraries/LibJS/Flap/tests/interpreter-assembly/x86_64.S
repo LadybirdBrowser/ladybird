@@ -6448,7 +6448,7 @@ asm_handler_IteratorNextUnpack:
     mov QWORD PTR [rbx + rax * 8], r11
     movabs r11, 9221401712017801217
     mov QWORD PTR [rbx + rsi * 8], r11
-    add r13d, 5
+    add r13d, 7
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_IteratorNextUnpack.ssa_block_7:
@@ -6476,14 +6476,14 @@ asm_handler_IteratorNextUnpack:
     movabs r11, 9221683186994511872
     or rax, r11
     mov QWORD PTR [rbx + rdx * 8], rax
-    add r13d, 5
+    add r13d, 7
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_IteratorNextUnpack.ssa_block_2:
     movabs r11, 9222809086901354496
     movzx eax, BYTE PTR [r14 + r13 + 1]
     mov QWORD PTR [rbx + rax * 8], r11
-    add r13d, 5
+    add r13d, 7
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 asm_handler_IteratorNextUnpack_hot_end:

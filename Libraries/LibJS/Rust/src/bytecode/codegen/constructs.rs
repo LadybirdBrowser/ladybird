@@ -1228,6 +1228,8 @@ impl Generator<'_> {
             .local_for_loop_values(target)
             .unwrap_or_else(|| self.held_register());
         let cache = self.next_property_lookup_cache();
+        // NB: GetIterator records the kind of iterator it got where IteratorNextUnpack reads it.
+        let keyed_feedback = self.next_keyed_feedback();
         self.put(op::GetIterator {
             dst_iterator_object: object,
             dst_iterator_next: next,
@@ -1239,6 +1241,7 @@ impl Generator<'_> {
                 GetIteratorMode::SyncAllowFastArray
             } as u8,
             cache,
+            keyed_feedback,
         });
 
         let outer_handler = self.handler();
@@ -1282,6 +1285,7 @@ impl Generator<'_> {
                 iterator_object: object,
                 iterator_next: next,
                 iterator_done,
+                keyed_feedback,
             });
             self.jump_if(iterator_done, end_label);
         }
@@ -1794,6 +1798,8 @@ impl Generator<'_> {
         let next = self.held_register();
         let done = self.held_register();
         let cache = self.next_property_lookup_cache();
+        // NB: GetIterator records the kind of iterator it got where the steps below read it.
+        let keyed_feedback = self.next_keyed_feedback();
         self.put(op::GetIterator {
             dst_iterator_object: object,
             dst_iterator_next: next,
@@ -1801,6 +1807,7 @@ impl Generator<'_> {
             iterable: value,
             mode: GetIteratorMode::SyncAllowFastArray as u8,
             cache,
+            keyed_feedback,
         });
 
         let outer_handler = self.handler();
@@ -1847,6 +1854,7 @@ impl Generator<'_> {
                     iterator_object: object,
                     iterator_next: next,
                     iterator_done: done,
+                    keyed_feedback,
                 });
                 self.set_handler(element_handler);
                 self.bind_label(after_step);
@@ -1875,6 +1883,7 @@ impl Generator<'_> {
                 iterator_object: object,
                 iterator_next: next,
                 iterator_done: done,
+                keyed_feedback,
             });
             self.set_handler(element_handler);
             self.bind_pattern_element(item, row, element_value, mode)?;

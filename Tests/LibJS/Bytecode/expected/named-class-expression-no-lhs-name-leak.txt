@@ -1,4 +1,4 @@
-$7604b252 named-class-expression-no-lhs-name-leak.js:1:1
+$3817a71e named-class-expression-no-lhs-name-leak.js:1:1
   Registers: 13
   Blocks:    10
   Environment layout 0:
@@ -11,41 +11,41 @@ block0:
   [   1] GetLexicalEnvironment dst:reg4
   [   3] Mov dst:reg5, src:Undefined
   [   6] NewArray dst:reg6
-  [   9] GetIterator dst_iterator_object:reg7, dst_iterator_next:reg8, dst_iterator_done:reg9, iterable:reg6, mode:SyncAllowFastArray
-  [  11] IteratorNextUnpack dst_value:reg10, iterator_object:reg7, iterator_next:reg8, iterator_done:reg9
+  [   9] GetIterator dst_iterator_object:reg7, dst_iterator_next:reg8, dst_iterator_done:reg9, iterable:reg6, mode:SyncAllowFastArray, keyed_feedback:0
+  [  13] IteratorNextUnpack dst_value:reg10, iterator_object:reg7, iterator_next:reg8, iterator_done:reg9, keyed_feedback:0
 
 block1:
-  [  16] JumpUndefined condition:reg10, true_target:block2, false_target:block3
+  [  1a] JumpUndefined condition:reg10, true_target:block2, false_target:block3
 
 block2:
-  [  20] CreateLexicalEnvironment dst:reg12, parent:reg4, layout:0
-  [  27] SetLexicalEnvironment environment:reg4
-  [  29] NewClass dst:reg11, class_environment:reg12, class_blueprint_index:0, element_keys_are_in_array:false
-  [  37] Mov dst:reg10, src:reg11
+  [  24] CreateLexicalEnvironment dst:reg12, parent:reg4, layout:0
+  [  2b] SetLexicalEnvironment environment:reg4
+  [  2d] NewClass dst:reg11, class_environment:reg12, class_blueprint_index:0, element_keys_are_in_array:false
+  [  3b] Mov dst:reg10, src:reg11
 
 block3:
-  [  3a] SetGlobal `C`, src:reg10
+  [  3e] SetGlobal `C`, src:reg10
 
 block4:
-  [  40] JumpTrue condition:reg9, target:block9
+  [  44] JumpTrue condition:reg9, target:block9
 
 block5:
-  [  46] IteratorClose iterator_object:reg7, iterator_next:reg8
-  [  4c] Jump target:block9
+  [  4a] IteratorClose iterator_object:reg7, iterator_next:reg8
+  [  50] Jump target:block9
 
 block6:
-  [  51] Catch value_feedback:0, dst:reg10
-  [  55] SetLexicalEnvironment environment:reg4
-  [  57] JumpTrue condition:reg9, target:block8
+  [  55] Catch value_feedback:0, dst:reg10
+  [  59] SetLexicalEnvironment environment:reg4
+  [  5b] JumpTrue condition:reg9, target:block8
 
 block7:
-  [  5d] IteratorClose iterator_object:reg7, iterator_next:reg8, exception:reg10
+  [  61] IteratorClose iterator_object:reg7, iterator_next:reg8, exception:reg10
 
 block8:
-  [  63] Throw src:reg10
+  [  67] Throw src:reg10
 
 block9:
-  [  65] End value:reg5
+  [  69] End value:reg5
 
 Exception handlers:
-  [  16 ..   40] => handler block6
+  [  1a ..   44] => handler block6

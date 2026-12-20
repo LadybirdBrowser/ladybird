@@ -3630,7 +3630,8 @@ handler GetIterator(
     dst_iterator_done: out Operand,
     iterable: Operand,
     mode: GetIteratorMode,
-    cache: PropertyLookupCacheIndex
+    cache: PropertyLookupCacheIndex,
+    keyed_feedback: KeyedFeedbackIndex
 ) @cold = call_slow_path(get_iterator);
 
 handler GetGlobal(
@@ -4212,11 +4213,13 @@ handler IteratorClose(
     dispatch_next;
 }
 
-# IteratorStep, which unlike IteratorNextUnpack does not read the value of the result.
+# IteratorStep, which unlike IteratorNextUnpack does not read the value of the result. Both share the keyed feedback
+# slot of the GetIterator that got their iterator, whose slow path records the kind of iterator it got there.
 handler IteratorStep(
     iterator_object: inout Operand,
     iterator_next: Operand,
-    iterator_done: inout Operand
+    iterator_done: inout Operand,
+    keyed_feedback: KeyedFeedbackIndex
 ) @cold = call_slow_path(asm_slow_path_iterator_step);
 
 # Only an array has a magical length. For indexed accesses, also exclude objects that can intercept them.
@@ -4245,7 +4248,8 @@ handler IteratorNextUnpack(
     dst_value: out Operand,
     iterator_object: inout Operand,
     iterator_next: Operand,
-    iterator_done: inout Operand
+    iterator_done: inout Operand,
+    keyed_feedback: KeyedFeedbackIndex
 ) {
     let slow = || @cold {
         call_slow_path(iterator_next_unpack);

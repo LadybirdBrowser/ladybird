@@ -82,15 +82,22 @@ impl<'a> GraphBuilder<'a, '_> {
                 iterator_object,
                 iterator_next,
                 iterator_done,
-            } => self.build_iterator_step(iterator_object, iterator_next, iterator_done, |[_, iterator, done]| {
-                [iterator, done]
-            }),
+                ..
+            } => self.build_iterator_step(
+                instruction,
+                iterator_object,
+                iterator_next,
+                iterator_done,
+                |[_, iterator, done]| [iterator, done],
+            ),
             Instruction::IteratorNextUnpack {
                 iterator_object,
                 iterator_next,
                 iterator_done,
                 ..
-            } => self.build_iterator_step(iterator_object, iterator_next, iterator_done, |outputs| outputs),
+            } => self.build_iterator_step(instruction, iterator_object, iterator_next, iterator_done, |outputs| {
+                outputs
+            }),
             Instruction::GetObjectPropertyIterator { object, .. } => self.build_get_object_property_iterator(object),
             Instruction::ObjectPropertyIteratorNext {
                 dst_value,

@@ -17,7 +17,7 @@ block0:
   [  50] End value:reg5
 
 
-forOfBreak$12a55699 for-of-iterator-close.js:2:16
+forOfBreak$535652dd for-of-iterator-close.js:2:16
   Registers: 9
   Blocks:    7
   Locals:    x~0
@@ -29,36 +29,36 @@ block0:
   [   0] Enter
   [   1] Mov dst:x~0, src:<Empty>
   [   4] NewPrimitiveArray dst:reg5, elements:[1, 2, 3]
-  [  22] GetIterator dst_iterator_object:reg5, dst_iterator_next:reg6, dst_iterator_done:reg7, iterable:reg5, mode:SyncAllowFastArray
+  [  22] GetIterator dst_iterator_object:reg5, dst_iterator_next:reg6, dst_iterator_done:reg7, iterable:reg5, mode:SyncAllowFastArray, keyed_feedback:0
 
 block1:
-  [  2a] IteratorNextUnpack dst_value:x~0, iterator_object:reg5, iterator_next:reg6, iterator_done:reg7
-  [  2f] JumpTrue condition:reg7, target:block6
+  [  2c] IteratorNextUnpack dst_value:x~0, iterator_object:reg5, iterator_next:reg6, iterator_done:reg7, keyed_feedback:0
+  [  33] JumpTrue condition:reg7, target:block6
 
 block2:
-  [  35] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:x~0, rhs:2, true_target:block3, false_target:block4
+  [  39] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:x~0, rhs:2, true_target:block3, false_target:block4
 
 block3:
-  [  45] IteratorClose iterator_object:reg5, iterator_next:reg6
-  [  4b] Jump target:block6
+  [  49] IteratorClose iterator_object:reg5, iterator_next:reg6
+  [  4f] Jump target:block6
 
 block4:
-  [  50] JumpLoop target:block1
+  [  54] JumpLoop target:block1
 
 block5:
-  [  55] Catch value_feedback:0, dst:reg8
-  [  59] IteratorClose iterator_object:reg5, iterator_next:reg6, exception:reg8
-  [  5f] Throw src:reg8
+  [  59] Catch value_feedback:0, dst:reg8
+  [  5d] IteratorClose iterator_object:reg5, iterator_next:reg6, exception:reg8
+  [  63] Throw src:reg8
 
 block6:
-  [  61] End value:Undefined
+  [  65] End value:Undefined
 
 Exception handlers:
-  [  35 ..   45] => handler block5
-  [  50 ..   55] => handler block5
+  [  39 ..   49] => handler block5
+  [  54 ..   59] => handler block5
 
 
-forOfReturn$b11cd077 for-of-iterator-close.js:9:16
+forOfReturn$706bd433 for-of-iterator-close.js:9:16
   Registers: 9
   Blocks:    4
   Locals:    x~0
@@ -70,24 +70,24 @@ block0:
   [   0] Enter
   [   1] Mov dst:x~0, src:<Empty>
   [   4] NewPrimitiveArray dst:reg5, elements:[1, 2, 3]
-  [  22] GetIterator dst_iterator_object:reg5, dst_iterator_next:reg6, dst_iterator_done:reg7, iterable:reg5, mode:SyncAllowFastArray
-  [  2a] IteratorNextUnpack dst_value:x~0, iterator_object:reg5, iterator_next:reg6, iterator_done:reg7
-  [  2f] JumpTrue condition:reg7, target:block3
+  [  22] GetIterator dst_iterator_object:reg5, dst_iterator_next:reg6, dst_iterator_done:reg7, iterable:reg5, mode:SyncAllowFastArray, keyed_feedback:0
+  [  2c] IteratorNextUnpack dst_value:x~0, iterator_object:reg5, iterator_next:reg6, iterator_done:reg7, keyed_feedback:0
+  [  33] JumpTrue condition:reg7, target:block3
 
 block1:
-  [  35] IteratorClose iterator_object:reg5, iterator_next:reg6
-  [  3b] Return value:x~0
+  [  39] IteratorClose iterator_object:reg5, iterator_next:reg6
+  [  3f] Return value:x~0
 
 block2:
-  [  3d] Catch value_feedback:0, dst:reg8
-  [  41] IteratorClose iterator_object:reg5, iterator_next:reg6, exception:reg8
-  [  47] Throw src:reg8
+  [  41] Catch value_feedback:0, dst:reg8
+  [  45] IteratorClose iterator_object:reg5, iterator_next:reg6, exception:reg8
+  [  4b] Throw src:reg8
 
 block3:
-  [  49] End value:Undefined
+  [  4d] End value:Undefined
 
 
-forAwaitOfBreak$91910941 for-of-iterator-close.js:16:22
+forAwaitOfBreak$31e98763 for-of-iterator-close.js:16:22
   Registers: 11
   Blocks:    23
   Locals:    x~0
@@ -99,82 +99,82 @@ block0:
   [   0] Enter
   [   1] Mov dst:x~0, src:<Empty>
   [   4] Mov dst:reg5, src:arg0
-  [   7] GetIterator dst_iterator_object:reg5, dst_iterator_next:reg6, dst_iterator_done:reg7, iterable:reg5, mode:Async
+  [   7] GetIterator dst_iterator_object:reg5, dst_iterator_next:reg6, dst_iterator_done:reg7, iterable:reg5, mode:Async, keyed_feedback:0
 
 block1:
-  [   f] Call call_feedback:0, dst:reg8, callee:reg6, this_value:reg5
-  [  16] Await argument:reg8
+  [  11] Call call_feedback:0, dst:reg8, callee:reg6, this_value:reg5
+  [  18] Await argument:reg8
 
 block2:
-  [  18] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg0, rhs:1, true_target:block4, false_target:block3
+  [  1a] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg0, rhs:1, true_target:block4, false_target:block3
 
 block3:
-  [  28] Throw src:reg3
+  [  2a] Throw src:reg3
 
 block4:
-  [  2a] ThrowIfNotObject src:reg3
-  [  2c] GetById dst:reg9, base:reg3, `done`
-  [  33] JumpTrue condition:reg9, target:block22
+  [  2c] ThrowIfNotObject src:reg3
+  [  2e] GetById dst:reg9, base:reg3, `done`
+  [  35] JumpTrue condition:reg9, target:block22
 
 block5:
-  [  39] GetById dst:x~0, base:reg3, `value`
+  [  3b] GetById dst:x~0, base:reg3, `value`
 
 block6:
-  [  40] JumpStrictlyEqualsRhsInt32 arith_feedback:1, lhs:x~0, rhs:2, true_target:block7, false_target:block13
+  [  42] JumpStrictlyEqualsRhsInt32 arith_feedback:1, lhs:x~0, rhs:2, true_target:block7, false_target:block13
 
 block7:
-  [  50] GetMethod dst:reg8, object:reg5, `return`
-  [  57] JumpUndefined condition:reg8, true_target:block12, false_target:block8
+  [  52] GetMethod dst:reg8, object:reg5, `return`
+  [  59] JumpUndefined condition:reg8, true_target:block12, false_target:block8
 
 block8:
-  [  61] Call call_feedback:1, dst:reg9, callee:reg8, this_value:reg5
-  [  68] Await argument:reg9
+  [  63] Call call_feedback:1, dst:reg9, callee:reg8, this_value:reg5
+  [  6a] Await argument:reg9
 
 block9:
-  [  6a] JumpStrictlyEqualsRhsInt32 arith_feedback:2, lhs:reg0, rhs:1, true_target:block11, false_target:block10
+  [  6c] JumpStrictlyEqualsRhsInt32 arith_feedback:2, lhs:reg0, rhs:1, true_target:block11, false_target:block10
 
 block10:
-  [  7a] Throw src:reg3
+  [  7c] Throw src:reg3
 
 block11:
-  [  7c] ThrowIfNotObject src:reg3
+  [  7e] ThrowIfNotObject src:reg3
 
 block12:
-  [  7e] Jump target:block22
+  [  80] Jump target:block22
 
 block13:
-  [  83] JumpLoop target:block1
+  [  85] JumpLoop target:block1
 
 block14:
-  [  88] Catch value_feedback:0, dst:reg8
+  [  8a] Catch value_feedback:0, dst:reg8
 
 block15:
-  [  8c] GetMethod dst:reg9, object:reg5, `return`
-  [  93] JumpUndefined condition:reg9, true_target:block21, false_target:block16
+  [  8e] GetMethod dst:reg9, object:reg5, `return`
+  [  95] JumpUndefined condition:reg9, true_target:block21, false_target:block16
 
 block16:
-  [  9d] Call call_feedback:2, dst:reg10, callee:reg9, this_value:reg5
-  [  a4] Await argument:reg10
+  [  9f] Call call_feedback:2, dst:reg10, callee:reg9, this_value:reg5
+  [  a6] Await argument:reg10
 
 block17:
-  [  a6] JumpStrictlyEqualsRhsInt32 arith_feedback:3, lhs:reg0, rhs:1, true_target:block19, false_target:block18
+  [  a8] JumpStrictlyEqualsRhsInt32 arith_feedback:3, lhs:reg0, rhs:1, true_target:block19, false_target:block18
 
 block18:
-  [  b6] Throw src:reg3
+  [  b8] Throw src:reg3
 
 block19:
-  [  b8] Jump target:block21
+  [  ba] Jump target:block21
 
 block20:
-  [  bd] Catch value_feedback:1, dst:reg9
+  [  bf] Catch value_feedback:1, dst:reg9
 
 block21:
-  [  c1] Throw src:reg8
+  [  c3] Throw src:reg8
 
 block22:
-  [  c3] End value:Undefined
+  [  c5] End value:Undefined
 
 Exception handlers:
-  [  40 ..   50] => handler block14
-  [  83 ..   88] => handler block14
-  [  8c ..   bd] => handler block20
+  [  42 ..   52] => handler block14
+  [  85 ..   8a] => handler block14
+  [  8e ..   bf] => handler block20

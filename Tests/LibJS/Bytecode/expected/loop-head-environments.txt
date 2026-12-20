@@ -20,7 +20,7 @@ block0:
   [  4e] End value:reg5
 
 
-loops$aae46f86 loop-head-environments.js:2:21
+loops$6a337342 loop-head-environments.js:2:21
   Registers: 12
   Blocks:    8
   Locals:    readers~0, n~1
@@ -57,29 +57,29 @@ block2:
 block3:
   [  70] SetLexicalEnvironment environment:reg4
   [  72] GetById dst:reg5, base:this, `items`
-  [  79] GetIterator dst_iterator_object:reg5, dst_iterator_next:reg6, dst_iterator_done:reg7, iterable:reg5, mode:SyncAllowFastArray
+  [  79] GetIterator dst_iterator_object:reg5, dst_iterator_next:reg6, dst_iterator_done:reg7, iterable:reg5, mode:SyncAllowFastArray, keyed_feedback:1
 
 block4:
-  [  81] IteratorNextUnpack dst_value:reg8, iterator_object:reg5, iterator_next:reg6, iterator_done:reg7
-  [  86] JumpTrue condition:reg7, target:block7
+  [  83] IteratorNextUnpack dst_value:reg8, iterator_object:reg5, iterator_next:reg6, iterator_done:reg7, keyed_feedback:1
+  [  8a] JumpTrue condition:reg7, target:block7
 
 block5:
-  [  8c] CreateLexicalEnvironment dst:reg9, parent:reg4, layout:1
-  [  93] InitializeLexicalBinding `item`, src:reg8
-  [  98] GetById dst:reg10, base:readers~0, `push`
-  [  9f] NewFunction dst:reg11, shared_function_data_index:1
-  [  a4] Call call_feedback:1, dst:reg10, callee:reg10, this_value:readers~0, arguments:[reg11]
-  [  ac] SetLexicalEnvironment environment:reg4
-  [  ae] JumpLoop target:block4
+  [  90] CreateLexicalEnvironment dst:reg9, parent:reg4, layout:1
+  [  97] InitializeLexicalBinding `item`, src:reg8
+  [  9c] GetById dst:reg10, base:readers~0, `push`
+  [  a3] NewFunction dst:reg11, shared_function_data_index:1
+  [  a8] Call call_feedback:1, dst:reg10, callee:reg10, this_value:readers~0, arguments:[reg11]
+  [  b0] SetLexicalEnvironment environment:reg4
+  [  b2] JumpLoop target:block4
 
 block6:
-  [  b3] Catch value_feedback:3, dst:reg9
-  [  b7] SetLexicalEnvironment environment:reg4
-  [  b9] IteratorClose iterator_object:reg5, iterator_next:reg6, exception:reg9
-  [  bf] Throw src:reg9
+  [  b7] Catch value_feedback:3, dst:reg9
+  [  bb] SetLexicalEnvironment environment:reg4
+  [  bd] IteratorClose iterator_object:reg5, iterator_next:reg6, exception:reg9
+  [  c3] Throw src:reg9
 
 block7:
-  [  c1] Return value:readers~0
+  [  c5] Return value:readers~0
 
 Exception handlers:
-  [  8c ..   b3] => handler block6
+  [  90 ..   b7] => handler block6

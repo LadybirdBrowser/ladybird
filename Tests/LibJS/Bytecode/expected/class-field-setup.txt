@@ -1,4 +1,4 @@
-$f68dc9b0 class-field-setup.js:1:7
+$373ec5f4 class-field-setup.js:1:7
   Registers: 14
   Blocks:    5
   Locals:    A~0
@@ -66,35 +66,35 @@ block0:
   [  fa] GetGlobal value_feedback:8, dst:reg11, `DerivedWithArrow`
   [ 102] NewArray dst:reg6, elements:[reg7, reg8, reg9, reg10, reg11]
   [ 10a] Mov dst:reg5, src:Undefined
-  [ 10d] GetIterator dst_iterator_object:reg6, dst_iterator_next:reg7, dst_iterator_done:reg8, iterable:reg6, mode:SyncAllowFastArray
+  [ 10d] GetIterator dst_iterator_object:reg6, dst_iterator_next:reg7, dst_iterator_done:reg8, iterable:reg6, mode:SyncAllowFastArray, keyed_feedback:0
 
 block1:
-  [ 115] IteratorNextUnpack dst_value:A~0, iterator_object:reg6, iterator_next:reg7, iterator_done:reg8
-  [ 11a] JumpTrue condition:reg8, target:block4
+  [ 117] IteratorNextUnpack dst_value:A~0, iterator_object:reg6, iterator_next:reg7, iterator_done:reg8, keyed_feedback:0
+  [ 11e] JumpTrue condition:reg8, target:block4
 
 block2:
-  [ 120] GetGlobal value_feedback:9, dst:reg9, `console`
-  [ 128] GetById dst:reg10, base:reg9, `log`
-  [ 12f] GetGlobal value_feedback:10, dst:reg11, `Object`
-  [ 137] GetById dst:reg12, base:reg11, `keys`
-  [ 13e] CallConstruct call_feedback:0, dst:reg13, callee:A~0, arguments:[Int32(5)]
-  [ 145] Call call_feedback:1, dst:reg11, callee:reg12, this_value:reg11, arguments:[reg13]
-  [ 14d] GetById dst:reg12, base:reg11, `join`
-  [ 154] Call call_feedback:2, dst:reg11, callee:reg12, this_value:reg11
-  [ 15b] Call call_feedback:3, dst:reg5, callee:reg10, this_value:reg9, arguments:[reg11]
-  [ 163] JumpLoop target:block1
+  [ 124] GetGlobal value_feedback:9, dst:reg9, `console`
+  [ 12c] GetById dst:reg10, base:reg9, `log`
+  [ 133] GetGlobal value_feedback:10, dst:reg11, `Object`
+  [ 13b] GetById dst:reg12, base:reg11, `keys`
+  [ 142] CallConstruct call_feedback:0, dst:reg13, callee:A~0, arguments:[Int32(5)]
+  [ 149] Call call_feedback:1, dst:reg11, callee:reg12, this_value:reg11, arguments:[reg13]
+  [ 151] GetById dst:reg12, base:reg11, `join`
+  [ 158] Call call_feedback:2, dst:reg11, callee:reg12, this_value:reg11
+  [ 15f] Call call_feedback:3, dst:reg5, callee:reg10, this_value:reg9, arguments:[reg11]
+  [ 167] JumpLoop target:block1
 
 block3:
-  [ 168] Catch value_feedback:11, dst:reg9
-  [ 16c] SetLexicalEnvironment environment:reg4
-  [ 16e] IteratorClose iterator_object:reg6, iterator_next:reg7, exception:reg9
-  [ 174] Throw src:reg9
+  [ 16c] Catch value_feedback:11, dst:reg9
+  [ 170] SetLexicalEnvironment environment:reg4
+  [ 172] IteratorClose iterator_object:reg6, iterator_next:reg7, exception:reg9
+  [ 178] Throw src:reg9
 
 block4:
-  [ 176] End value:reg5
+  [ 17a] End value:reg5
 
 Exception handlers:
-  [ 120 ..  168] => handler block3
+  [ 124 ..  16c] => handler block3
 
 
 Base$c6b372f8 class-field-setup.js:10:5

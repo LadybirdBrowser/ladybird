@@ -452,6 +452,34 @@ const _: () = {
         libjs_jit::snapshot::keyed_feedback_bits::TYPED_ARRAY_SHIFT
             == crate::layout::feedback::keyed_feedback_bits::TYPED_ARRAY_SHIFT
     );
+    assert!(
+        libjs_jit::snapshot::keyed_feedback_bits::ARRAY_ITERATOR
+            == crate::layout::feedback::keyed_feedback_bits::ARRAY_ITERATOR
+    );
+    assert!(
+        libjs_jit::snapshot::keyed_feedback_bits::MAP_ITERATOR
+            == crate::layout::feedback::keyed_feedback_bits::MAP_ITERATOR
+    );
+    assert!(
+        libjs_jit::snapshot::keyed_feedback_bits::SET_ITERATOR
+            == crate::layout::feedback::keyed_feedback_bits::SET_ITERATOR
+    );
+    assert!(
+        libjs_jit::snapshot::keyed_feedback_bits::STRING_ITERATOR
+            == crate::layout::feedback::keyed_feedback_bits::STRING_ITERATOR
+    );
+    assert!(
+        libjs_jit::snapshot::keyed_feedback_bits::OTHER_ITERATOR
+            == crate::layout::feedback::keyed_feedback_bits::OTHER_ITERATOR
+    );
+    assert!(
+        libjs_jit::snapshot::keyed_feedback_bits::FAST_ARRAY_MODE
+            == crate::layout::feedback::keyed_feedback_bits::FAST_ARRAY_MODE
+    );
+    assert!(
+        libjs_jit::snapshot::keyed_feedback_bits::ITERATOR_KINDS_MASK
+            == crate::layout::feedback::keyed_feedback_bits::ITERATOR_KINDS_MASK
+    );
 };
 
 // NB: JIT code reads the cells of the fly string cache as words, null if empty.

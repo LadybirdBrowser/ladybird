@@ -204,6 +204,17 @@ pub mod keyed_feedback_bits {
     pub const MAGICAL_LENGTH: u32 = 1 << 24;
     pub const DIRECT_INDEXED_GETTER: u32 = 1 << 25;
 
+    // The kinds of iterators that GetIterator got, in the keyed feedback slot it shares with the IteratorStep and
+    // IteratorNextUnpack instructions that step them, and arrays it iterates in fast array mode without an iterator.
+    pub const ARRAY_ITERATOR: u32 = 1 << 26;
+    pub const MAP_ITERATOR: u32 = 1 << 27;
+    pub const SET_ITERATOR: u32 = 1 << 28;
+    pub const STRING_ITERATOR: u32 = 1 << 29;
+    pub const OTHER_ITERATOR: u32 = 1 << 30;
+    pub const FAST_ARRAY_MODE: u32 = 1 << 31;
+    pub const ITERATOR_KINDS_MASK: u32 =
+        ARRAY_ITERATOR | MAP_ITERATOR | SET_ITERATOR | STRING_ITERATOR | OTHER_ITERATOR | FAST_ARRAY_MODE;
+
     pub const fn typed_array_bit(kind: u8) -> u32 {
         1 << (TYPED_ARRAY_SHIFT + kind as u32)
     }
