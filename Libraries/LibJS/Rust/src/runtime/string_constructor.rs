@@ -90,7 +90,7 @@ impl StringConstructor {
             raw_native!(StringConstructor::from_code_point),
             1,
             attributes,
-            None,
+            Some(Builtin::StringFromCodePoint),
         );
 
         object.define_direct_property(
