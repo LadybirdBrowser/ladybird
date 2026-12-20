@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/Atomic.h>
 #include <AK/Random.h>
 #include <LibURL/Origin.h>
 #include <LibURL/Parser.h>
@@ -17,36 +16,14 @@ Origin Origin::create_opaque(OpaqueData::Type type)
     return Origin { OpaqueData { get_random<OpaqueData::Nonce>(), type } };
 }
 
-static u64 create_origin_identity()
-{
-    // NB: Identities cross process boundaries, so each process numbers them under a random prefix of its own.
-    static u64 const prefix = static_cast<u64>(get_random<u32>()) << 32;
-    static Atomic<u32> next_number { 0 };
-    return prefix | (next_number.fetch_add(1) + 1);
-}
-
 Origin::Origin(Optional<String> const& scheme, Host const& host, Optional<u16> port, Optional<Host> domain)
     : m_state(Tuple {
           .scheme = scheme,
           .host = host,
           .port = move(port),
           .domain = move(domain),
-          .identity = create_origin_identity(),
       })
 {
-}
-
-Origin Origin::create_tuple_with_identity(Optional<String> const& scheme, Host const& host, Optional<u16> port, Optional<Host> domain, u64 identity)
-{
-    Origin origin { scheme, host, port, move(domain) };
-    origin.m_state.get<Tuple>().identity = identity;
-    return origin;
-}
-
-Origin Origin::with_domain(Host domain) const
-{
-    auto const& tuple = m_state.get<Tuple>();
-    return create_tuple_with_identity(tuple.scheme, tuple.host, tuple.port, move(domain), tuple.identity);
 }
 // https://html.spec.whatwg.org/multipage/origin.html#same-origin
 bool Origin::is_same_origin(Origin const& other) const
