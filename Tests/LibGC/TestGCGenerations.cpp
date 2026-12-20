@@ -300,6 +300,32 @@ TEST_CASE(allocation_alternates_minor_and_full_collections_even_with_no_promotio
     EXPECT(holder);
 }
 
+TEST_CASE(a_minor_collection_grows_the_budget_promptly_when_most_cells_survive)
+{
+    GC::Heap heap([](auto&) { }, GC::Heap::BecomeThreadDefault::No);
+    heap.set_moves_everything_for_testing(false);
+    heap.set_incremental_sweep_enabled(false);
+    heap.enable_stats();
+    auto holder = GC::make_root(heap.allocate<GenerationCell>());
+    AK::JsonObject stats;
+    if (!prepare_for_minor_collections(heap, *holder, stats))
+        return;
+
+    // Keep seven eighths of the initial young budget alive. Even the fastest allocation rate
+    // would leave less than twice this much room if we averaged the target with the old budget.
+    auto budget = stats.get_u64("gc.threshold_bytes"sv).value();
+    auto count = budget * 7 / 8 / sizeof(GenerationCell);
+    auto* tail = holder.ptr();
+    for (size_t i = 0; i < count; ++i) {
+        tail->last = heap.allocate<GenerationCell>();
+        tail = tail->last.ptr();
+    }
+    heap.collect_garbage_without_scanning_the_stack(CollectYoungGarbage);
+    heap.add_stats(stats);
+    EXPECT_EQ(stats.get_u64("gc.minor_collections"sv), 1u);
+    EXPECT_EQ(stats.get_u64("gc.threshold_bytes"sv), 2 * count * sizeof(GenerationCell));
+}
+
 TEST_CASE(abandoning_an_old_subgraph_changes_only_the_next_collection_on_allocation)
 {
     GC::Heap heap([](auto&) { }, GC::Heap::BecomeThreadDefault::No);
