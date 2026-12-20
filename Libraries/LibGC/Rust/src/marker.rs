@@ -159,6 +159,8 @@ pub struct Marker {
     shared: Cell<bool>,
     /// Verification must visit every slot immediately, even those on clean cards.
     verifying: Cell<bool>,
+    /// Keep the next cell on this marker. Publish the rest for other markers to steal.
+    next_cell: Cell<Option<u32>>,
     queue: Worker<u32>,
     /// The owner's cells that only it may visit, which no other marker can steal. Once helpers mark too, the owner
     /// visits these first: they are what only it can do, while the other markers take the rest.
@@ -328,8 +330,8 @@ impl Marker {
                 } else {
                     job.owner_queue.push(compressed);
                 }
-            } else {
-                self.queue.push(compressed);
+            } else if let Some(previous) = self.next_cell.replace(Some(compressed)) {
+                self.queue.push(previous);
             }
         }
         newly_marked
@@ -490,7 +492,7 @@ impl Marker {
                     Steal::Empty => {}
                 }
             }
-            if let Some(cell) = self.queue.pop() {
+            if let Some(cell) = self.pop_cell() {
                 return Some(cell);
             }
             match job.value_ranges.steal() {
@@ -517,6 +519,11 @@ impl Marker {
                 return None;
             }
         }
+    }
+
+    #[inline(always)]
+    fn pop_cell(&self) -> Option<u32> {
+        self.next_cell.take().or_else(|| self.queue.pop())
     }
 
     fn has_visible_work(&self) -> bool {
@@ -622,7 +629,8 @@ impl Marker {
             self.visit_edges_of(cell);
             limit -= 1;
         }
-        self.queue.is_empty()
+        self.next_cell.get().is_none()
+            && self.queue.is_empty()
             && self.owner_only_queue.is_empty()
             && self.job().owner_queue.is_empty()
             && self.job().value_ranges.is_empty()
@@ -727,7 +735,8 @@ impl Marker {
         let job = self.job();
         fence(Ordering::SeqCst);
         let owner_parked = job.owner_parked.load(Ordering::Relaxed);
-        let has_work_to_spare = self.queue.len() > 1 || !job.value_ranges.is_empty();
+        let queued_cells = self.queue.len() + usize::from(self.next_cell.get().is_some());
+        let has_work_to_spare = queued_cells > 1 || !job.value_ranges.is_empty();
         let wake_helper = has_work_to_spare && job.parked_helpers.load(Ordering::Relaxed) != 0;
         let wake_owner = owner_parked && ((has_work_to_spare && !wake_helper) || !job.owner_queue.is_empty());
         if !wake_helper && !wake_owner {
@@ -1036,6 +1045,7 @@ fn mark(request: &mut MarkRequest, heaps: &[*const c_void], roots: &[*const c_vo
             is_owner: index == 0,
             verifying: Cell::new(false),
             shared: Cell::new(false),
+            next_cell: Cell::new(None),
             queue,
             owner_only_queue: Worker::new_lifo(),
             visitor: Cell::new(core::ptr::null_mut()),
@@ -1129,7 +1139,7 @@ fn mark(request: &mut MarkRequest, heaps: &[*const c_void], roots: &[*const c_vo
             allocator.remember_cells::<true>(|cells| {
                 cells.visit(|address| {
                     owner.visit_edges_of(job.compress(address));
-                    if let Some(target) = owner.queue.pop() {
+                    if let Some(target) = owner.pop_cell() {
                         // SAFETY: Both cells are still allocated, as sweeping has not started yet.
                         unsafe { report(address as *const c_void, job.decompress(target) as *const c_void) };
                     }
