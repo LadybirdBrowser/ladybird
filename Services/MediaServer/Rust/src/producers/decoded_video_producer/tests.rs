@@ -7,14 +7,17 @@
 use super::*;
 use crate::decoders::registry::install_video_decoders;
 use crate::decoders::registry::tests::lock_installed_decoders_for_test;
+use crate::live_demuxer::LiveDemuxer;
 use crate::tests::streams::load_test_file;
 use crate::tests::withholding_video_decoder::{WithheldOutputs, WithholdingVideoDecoder};
 use crate::tests::*;
 use ak::ScopeGuard;
+use libipc_rust::wire::Utf16String;
 use libmedia_rust::decoder_capabilities::DecoderCapabilities;
 use libmedia_rust::demuxer::ScanStateChangeHandler;
 use libmedia_rust::demuxer_scan_state::DemuxerScanState;
 use libmedia_rust::media_stream::{MediaStream, ReadBlockedChangeHandler};
+use libmedia_rust::media_time::MediaTimeProgression;
 use libmedia_rust::seek_mode::SeekMode;
 use libmedia_rust::track_type::TrackType;
 use libmedia_rust::video_decoder_registry::{VideoDecoderRegistration, VideoDecoderSet};
@@ -1092,23 +1095,24 @@ enum HandlerCall {
 }
 
 // A consumer woken by the error status must not get to act on it before the owner hears of the error.
+static CORRUPTING_DECODER: [VideoDecoderRegistration; 1] = [VideoDecoderRegistration::Functions {
+    capabilities: |_| {
+        Some(DecoderCapabilities {
+            smooth: true,
+            power_efficient: true,
+        })
+    },
+    create: |_, _| {
+        Err(DecoderError::with_description(
+            DecoderErrorCategory::Corrupted,
+            "This decoder refuses every stream",
+        ))
+    },
+}];
+
 #[test]
 fn a_decoding_error_is_dispatched_before_the_wake_that_reports_it() {
     let _installed_decoders = install_test_video_decoders();
-    static CORRUPTING_DECODER: [VideoDecoderRegistration; 1] = [VideoDecoderRegistration::Functions {
-        capabilities: |_| {
-            Some(DecoderCapabilities {
-                smooth: true,
-                power_efficient: true,
-            })
-        },
-        create: |_, _| {
-            Err(DecoderError::with_description(
-                DecoderErrorCategory::Corrupted,
-                "This decoder refuses every stream",
-            ))
-        },
-    }];
     install_video_decoders(vec![VideoDecoderSet::Registrations(&CORRUPTING_DECODER)]);
     let _restore_decoders = ScopeGuard::new(restore_test_video_decoders);
 
@@ -1133,6 +1137,75 @@ fn a_decoding_error_is_dispatched_before_the_wake_that_reports_it() {
         [HandlerCall::Error, HandlerCall::Wake]
     );
     assert_eq!(producer.peek().status, PipelineStatus::Error);
+}
+
+static REFUSED_DECODER_CREATIONS: AtomicUsize = AtomicUsize::new(0);
+
+static COUNTING_REFUSING_DECODER: [VideoDecoderRegistration; 1] = [VideoDecoderRegistration::Functions {
+    capabilities: |_| {
+        Some(DecoderCapabilities {
+            smooth: true,
+            power_efficient: true,
+        })
+    },
+    create: |_, _| {
+        REFUSED_DECODER_CREATIONS.fetch_add(1, Ordering::SeqCst);
+        Err(DecoderError::with_description(
+            DecoderErrorCategory::Memory,
+            "This decoder can't be created",
+        ))
+    },
+}];
+
+#[test]
+fn a_live_track_whose_keyframe_no_decoder_takes_asks_for_each_next_one_without_failing() {
+    let _installed_decoders = install_test_video_decoders();
+    install_video_decoders(vec![VideoDecoderSet::Registrations(&COUNTING_REFUSING_DECODER)]);
+    REFUSED_DECODER_CREATIONS.store(0, Ordering::SeqCst);
+    let _restore_decoders = ScopeGuard::new(restore_test_video_decoders);
+
+    let event_loop = ManuallyPumpedEventLoop::create();
+    let clock = AnchoredClock::new(Duration::zero(), MediaTimeProgression::Stopped);
+    let live_demuxer = LiveDemuxer::create_for_video(event_loop.handle(), 1, Utf16String::default());
+    live_demuxer.set_time_reader(clock.reader());
+    let keyframe_requests = Arc::new(AtomicUsize::new(0));
+    live_demuxer.set_on_keyframe_needed(Some(Box::new({
+        let keyframe_requests = keyframe_requests.clone();
+        move || {
+            keyframe_requests.fetch_add(1, Ordering::SeqCst);
+        }
+    })));
+    // RFC 6386, 9.1: A VP8 keyframe header for 320x240.
+    let keyframe: [u8; 10] = [0x10, 0x02, 0x00, 0x9d, 0x01, 0x2a, 0x40, 0x01, 0xf0, 0x00];
+    live_demuxer.push_video_frame(CodecID::VP8, FrameFlags::Keyframe, clock.anchor, Box::new(keyframe));
+
+    let track = live_demuxer.track();
+    let demuxer: Arc<dyn Demuxer> = live_demuxer.clone();
+    let producer = try_create_producer(&event_loop, demuxer, &track);
+    producer.set_keeps_decoding_past_corrupted_frames(true);
+    let error_count = Arc::new(AtomicUsize::new(0));
+    producer.set_error_handler(Some(Box::new({
+        let error_count = error_count.clone();
+        move |_| {
+            error_count.fetch_add(1, Ordering::SeqCst);
+        }
+    })));
+    producer.start();
+    let time_limit = Duration::from_seconds(5);
+    assert!(event_loop.pump_until(|| keyframe_requests.load(Ordering::SeqCst) >= 1, time_limit));
+
+    assert_eq!(REFUSED_DECODER_CREATIONS.load(Ordering::SeqCst), 1);
+
+    // The demuxer doesn't give this keyframe the configuration again, since it hasn't changed.
+    let requests_before = keyframe_requests.load(Ordering::SeqCst);
+    live_demuxer.push_video_frame(CodecID::VP8, FrameFlags::Keyframe, clock.anchor, Box::new(keyframe));
+    assert!(event_loop.pump_until(
+        || keyframe_requests.load(Ordering::SeqCst) > requests_before,
+        time_limit
+    ));
+    assert_eq!(REFUSED_DECODER_CREATIONS.load(Ordering::SeqCst), 2);
+    assert_eq!(error_count.load(Ordering::SeqCst), 0);
+    live_demuxer.end();
 }
 
 #[cfg(cpp_media_libraries)]
