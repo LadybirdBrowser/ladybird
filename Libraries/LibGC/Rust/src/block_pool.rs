@@ -95,17 +95,25 @@ impl Region {
         chunk
     }
 
-    /// Takes `count` blocks in a row that were never used.
-    fn take_unused_run(&self, count: usize) -> usize {
+    /// Takes `count` blocks in a row that were never used. To grow an existing run, only take the
+    /// blocks immediately following it.
+    fn take_unused_run(&self, count: usize, at: Option<usize>) -> Option<usize> {
         assert!(count > 0);
         let run;
         let mut took_chunk = false;
         {
             let mut chunks = lock(&self.chunks);
-            if count == 1
+            if let Some(start) = at {
+                // NB: Even if there is no more space at this address, the caller might still find a
+                //     free run big enough for a replacement elsewhere in the pool.
+                let end = self.base + self.last_chunk_offset + CHUNK_SIZE;
+                if start != chunks.next_unused_block || count > (end - start) / BLOCK_SIZE {
+                    return None;
+                }
+            } else if count == 1
                 && let Some(block) = chunks.leftover_blocks.pop()
             {
-                return block;
+                return Some(block);
             }
             if chunks.next_unused_block + count * BLOCK_SIZE <= chunks.unused_blocks_end {
                 run = chunks.next_unused_block;
@@ -135,6 +143,7 @@ impl Region {
                 chunks.unused_blocks_end = end;
                 took_chunk = true;
             }
+            assert!(at.is_none_or(|address| address == run));
             chunks.next_unused_block = run + count * BLOCK_SIZE;
         }
         // NB: Preparing a chunk only pays off where its pages can be faulted in ahead of time. And only a worker that
@@ -146,7 +155,7 @@ impl Region {
         {
             worker.request_prepared_chunk();
         }
-        run
+        Some(run)
     }
 
     /// Commits the next chunk and faults its pages in, so that the first touches of its blocks take no page faults on
@@ -221,14 +230,23 @@ impl FreeRuns {
         self.single_blocks.len() + self.by_start.values().sum::<usize>()
     }
 
-    /// Takes a run of `count` blocks, splitting the shortest run that is long enough, and keeps the rest of it.
-    fn take(&mut self, count: usize) -> Option<usize> {
-        if count == 1
-            && let Some(block) = self.single_blocks.pop()
-        {
-            return Some(block);
-        }
-        let &(blocks, start) = self.by_length.range((count, 0)..).next()?;
+    /// Splits off `count` blocks from a run starting at the requested address, or the shortest run that
+    /// fits if any address will do.
+    fn take(&mut self, count: usize, at: Option<usize>) -> Option<usize> {
+        let (blocks, start) = if let Some(start) = at {
+            let &blocks = self.by_start.get(&start)?;
+            if blocks < count {
+                return None;
+            }
+            (blocks, start)
+        } else {
+            if count == 1
+                && let Some(block) = self.single_blocks.pop()
+            {
+                return Some(block);
+            }
+            *self.by_length.range((count, 0)..).next()?
+        };
         self.remove(Run { start, blocks });
         if blocks > count {
             self.insert(Run {
@@ -380,37 +398,63 @@ impl BlockPool {
 
     /// Takes `count` blocks in a row, which only ever go back to this pool, as a run of as many blocks.
     pub(crate) fn allocate_run(&self, count: usize) -> usize {
+        let start = self.take_run(count, None).expect("a run at any address");
+        sanitizer::register_root_region(start, count * BLOCK_SIZE);
+        start
+    }
+
+    /// Tries to extend an existing run without moving it or touching its contents.
+    pub(crate) fn try_grow_run(&self, start: usize, blocks: usize, new_blocks: usize) -> bool {
+        assert!(new_blocks > blocks);
+        if self
+            .take_run(new_blocks - blocks, Some(start + blocks * BLOCK_SIZE))
+            .is_none()
+        {
+            return false;
+        }
+        sanitizer::unregister_root_region(start, blocks * BLOCK_SIZE);
+        sanitizer::register_root_region(start, new_blocks * BLOCK_SIZE);
+        true
+    }
+
+    fn take_run(&self, count: usize, at: Option<usize>) -> Option<usize> {
         let (run, needs_reuse) = {
             let mut state = lock(&self.state);
             debug_assert!(
                 count == 1 || state.joins_runs,
                 "only pools of large cells hand out runs"
             );
-            if let Some(run) = state.freshly_freed.take(count) {
+            if let Some(run) = state.freshly_freed.take(count, at) {
                 (Some(run), false)
-            } else if let Some(run) = state.blocks.take(count) {
+            } else if let Some(run) = state.blocks.take(count, at) {
                 (Some(run), true)
-            } else if let Some(run) = state.returned_blocks.take(count) {
+            } else if let Some(run) = state.returned_blocks.take(count, at) {
                 (Some(run), true)
             } else {
                 (None, false)
             }
         };
-        let run = run.unwrap_or_else(|| region().take_unused_run(count));
+        let run = run.or_else(|| region().take_unused_run(count, at))?;
         let size = count * BLOCK_SIZE;
         if needs_reuse {
             // SAFETY: The blocks were discarded or returned to the system after they were freed.
             unsafe { os::reuse(block_pointer(run), size) };
         }
         sanitizer::unpoison(run, size);
-        sanitizer::register_root_region(run, size);
-        run
+        Some(run)
     }
 
-    fn deallocate_run(self: &Arc<Self>, start: usize, blocks: usize, defer_decommit: bool) {
-        let run = Run { start, blocks };
-        sanitizer::poison(start, run.size());
-        sanitizer::unregister_root_region(start, run.size());
+    fn shrink_run(self: &Arc<Self>, start: usize, blocks: usize, keep: usize, defer_decommit: bool) {
+        assert!(keep < blocks);
+        sanitizer::unregister_root_region(start, blocks * BLOCK_SIZE);
+        if keep != 0 {
+            sanitizer::register_root_region(start, keep * BLOCK_SIZE);
+        }
+        let run = Run {
+            start: start + keep * BLOCK_SIZE,
+            blocks: blocks - keep,
+        };
+        sanitizer::poison(run.start, run.size());
         let needs_registering = {
             let mut state = lock(&self.state);
             let join = state.joins_runs;
@@ -642,18 +686,25 @@ pub unsafe extern "C" fn rust_gc_block_pool_destroy(pool: *const BlockPool) {
 pub(crate) unsafe fn deallocate_block_of(pool: *const BlockPool, block: usize, defer_decommit: bool) {
     // SAFETY: The caller passes a live pool, whose reference count the Arc it came from keeps up.
     let pool = core::mem::ManuallyDrop::new(unsafe { Arc::from_raw(pool) });
-    pool.deallocate_run(block, 1, defer_decommit);
+    pool.shrink_run(block, 1, 0, defer_decommit);
 }
 
-/// Puts a run of `blocks` blocks back into the pool it came from.
+/// Puts all but the first `keep` blocks of a run back into the pool it came from.
 ///
 /// # Safety
 ///
-/// `pool` must be a live pool from rust_gc_block_pool_create(), and the run one that it handed out that nothing uses.
-pub(crate) unsafe fn deallocate_run_of(pool: *const BlockPool, start: usize, blocks: usize, defer_decommit: bool) {
+/// `pool` must be a live pool from rust_gc_block_pool_create(), and the run one that it handed out.
+/// Nothing may still use the blocks being returned.
+pub(crate) unsafe fn shrink_run_of(
+    pool: *const BlockPool,
+    start: usize,
+    blocks: usize,
+    keep: usize,
+    defer_decommit: bool,
+) {
     // SAFETY: The caller passes a live pool, whose reference count the Arc it came from keeps up.
     let pool = core::mem::ManuallyDrop::new(unsafe { Arc::from_raw(pool) });
-    pool.deallocate_run(start, blocks, defer_decommit);
+    pool.shrink_run(start, blocks, keep, defer_decommit);
 }
 
 /// # Safety
@@ -763,5 +814,30 @@ mod tests {
         for_each_contiguous_range(&mut runs, |range| ranges.push(range));
         assert_eq!(ranges, [run(1, 2), run(4, 4)]);
         assert_eq!(runs, [run(1, 1), run(2, 1), run(4, 2), run(6, 1), run(7, 1)]);
+    }
+
+    #[test]
+    fn extending_a_run_only_takes_adjacent_free_blocks() {
+        let mut runs = FreeRuns::default();
+        runs.add(
+            Run {
+                start: BLOCK_SIZE,
+                blocks: 2,
+            },
+            true,
+        );
+        runs.add(
+            Run {
+                start: 5 * BLOCK_SIZE,
+                blocks: 4,
+            },
+            true,
+        );
+        assert_eq!(runs.take(3, Some(BLOCK_SIZE)), None);
+        assert_eq!(runs.take(2, Some(4 * BLOCK_SIZE)), None);
+        assert_eq!(runs.take(2, Some(5 * BLOCK_SIZE)), Some(5 * BLOCK_SIZE));
+        assert_eq!(runs.take(2, None), Some(BLOCK_SIZE));
+        assert_eq!(runs.take(2, None), Some(7 * BLOCK_SIZE));
+        assert!(runs.is_empty());
     }
 }

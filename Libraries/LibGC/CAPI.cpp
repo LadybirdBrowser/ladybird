@@ -129,10 +129,14 @@ struct CAPI {
         return heap.allocate_cell(descriptor, Heap::TriggersCollection::No);
     }
 
-    // NB: A large cell has blocks of its own, which the incremental sweep never has pending, so it needs no marking.
     static Cell* allocate_large_storage_cell(Heap& heap, CellAllocatorDescriptorBase& descriptor, size_t size)
     {
         return heap.allocate_large_cell(descriptor, size, Heap::TriggersCollection::No);
+    }
+
+    static bool try_resize_large_storage_cell(Heap& heap, Cell& cell, size_t new_size)
+    {
+        return heap.try_resize_large_storage_cell(cell, new_size);
     }
 
     static_assert(sizeof(Heap::m_allocated_bytes_since_last_gc) == sizeof(size_t));
@@ -424,6 +428,11 @@ GCCell* gc_heap_allocate_large_storage_cell(GCHeap* heap, GCAllocator* allocator
 {
     auto& descriptor = *reinterpret_cast<CAPICellAllocator*>(allocator);
     return as_gc_cell(CAPI::allocate_large_storage_cell(as_heap(heap), descriptor, size));
+}
+
+bool gc_heap_try_resize_large_storage_cell(GCHeap* heap, GCCell* cell, size_t new_size)
+{
+    return CAPI::try_resize_large_storage_cell(as_heap(heap), *from_gc_cell(cell), new_size);
 }
 
 void* gc_heap_allocator_local_free_list(GCHeap* heap, GCAllocator* allocator)

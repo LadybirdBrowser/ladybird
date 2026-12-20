@@ -326,6 +326,7 @@ private:
         return cell_allocator_for(descriptor).allocate_large_cell(*this, size);
     }
 
+    bool try_resize_large_storage_cell(Cell&, size_t);
     void prepare_for_marking(CollectionType);
     bool is_minor_collection() const { return m_current_collection_type == CollectionType::CollectYoungGarbage; }
 

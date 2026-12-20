@@ -704,6 +704,42 @@ void Heap::will_allocate(size_t size, TriggersCollection triggers_collection)
         start_idle_gc_timer();
 }
 
+bool Heap::try_resize_large_storage_cell(Cell& cell, size_t new_size)
+{
+    VERIFY(is_on_owner_thread() && &cell.heap() == this);
+    VERIFY(!m_collecting_garbage);
+    auto& allocator = HeapBlock::from_cell(&cell)->cell_allocator();
+    VERIFY(allocator.is_large());
+    VERIFY(!allocator.type_info().destroy && !allocator.type_info().finalize && !allocator.type_info().external_memory_size);
+
+    auto const& descriptor = block_descriptor_for(&cell);
+    auto const old_size = static_cast<size_t>(descriptor.run_blocks) * HeapBlock::BLOCK_SIZE - HeapBlock::cells_offset();
+    auto const old_cell_size = descriptor.cell_size;
+    auto const was_pending_sweep = descriptor.pending_sweep;
+    auto const was_marked = is_marked(descriptor, &cell);
+    VERIFY(was_marked || descriptor.has_young_cells);
+    if (!FFI::rust_gc_allocator_try_resize_large_storage(allocator.rust_allocator({}), &cell, new_size))
+        return false;
+
+    // NB: Only the first block of a large cell's run can be on the sweep list.
+    if (!new_size && was_pending_sweep)
+        did_sweep(1, 0);
+    if (new_size > old_size)
+        will_allocate(new_size - old_size, TriggersCollection::No);
+    else if (!was_marked)
+        m_allocated_bytes_since_last_gc = AK::saturating_sub(m_allocated_bytes_since_last_gc, old_size - new_size);
+
+    // NB: The cell keeps its generation. Charge growth of an old cell against the old generation's
+    //     budget too, using the same capped size as the marker.
+    if (was_marked) {
+        VERIFY(m_marked_cell_bytes >= old_cell_size);
+        m_marked_cell_bytes -= old_cell_size;
+        if (new_size)
+            m_marked_cell_bytes += descriptor.cell_size;
+    }
+    return true;
+}
+
 void Heap::did_allocate_external_memory(size_t size)
 {
     will_allocate(size);

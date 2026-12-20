@@ -204,6 +204,11 @@ GC_API GCCell* gc_heap_allocate_cell(GCHeap*, GCAllocator*);
 GC_API GCCell* gc_heap_allocate_storage_cell(GCHeap*, GCAllocator*);
 // Like gc_heap_allocate_storage_cell(), for a large cell of `size` bytes from an allocator of large cells.
 GC_API GCCell* gc_heap_allocate_large_storage_cell(GCHeap*, GCAllocator*, size_t size);
+// Tries to resize a large storage cell without moving it or collecting garbage. Both sizes must come from
+// gc_large_cell_capacity(), except that a new size of zero releases the cell. Shrinking always succeeds.
+// The cell must not need destruction, finalization or external memory accounting. The owner must initialize
+// any new space before a collection and never use the released portion again, even through interior pointers.
+GC_API bool gc_heap_try_resize_large_storage_cell(GCHeap*, GCCell*, size_t new_size);
 // Each allocator reserves a batch of cells from one block so code like LibJS's JIT can allocate inline.
 // - The cursor, end and stride are pointer-sized words at local_cursor_offset, local_end_offset and
 //   local_stride_offset relative to the returned address. While the cursor is below the end, taking a cell
