@@ -8,6 +8,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -405,26 +406,40 @@ def make_takes_jobserver_fifo(make: str) -> bool:
     return version is not None and version >= FIFO_JOBSERVER_MAKE_VERSION
 
 
-def jobserver_make_directory(deps_dir: Path) -> Optional[Path]:
+def configure_jobserver_make(deps_dir: Path, environment: dict[str, str], *, warn: bool = True):
     make = shutil.which("make")
     if make and make_takes_jobserver_fifo(make):
-        return None
+        return
+
+    directory = deps_dir / "gnu-make"
+    directory.mkdir(exist_ok=True)
+    for name in ("make", "gmake"):
+        (directory / name).unlink(missing_ok=True)
 
     # vcpkg's make helpers look for plain `make` in PATH, so offer a newer gmake (e.g. Homebrew's) under that name.
     gmake = shutil.which("gmake")
     if gmake and make_takes_jobserver_fifo(gmake):
-        directory = deps_dir / "gnu-make"
-        directory.mkdir(exist_ok=True)
-        link = directory / "make"
-        link.unlink(missing_ok=True)
-        link.symlink_to(gmake)
-        return directory
+        (directory / "make").symlink_to(os.path.abspath(gmake))
+    else:
+        if warn:
+            print(
+                f"warning: GNU Make 4.4 or newer wasn't found, so ports built with make are limited to {UNPOOLED_JOBS} jobs."
+                " On macOS, install it with `brew install make`."
+            )
 
-    print(
-        f"warning: GNU Make 4.4 or newer wasn't found, so ports built with make are limited to {UNPOOLED_JOBS} jobs."
-        " On macOS, install it with `brew install make`."
-    )
-    return None
+        # Make 4.3 aborts on FIFO auth without an explicit -j, but Ninja needs it even when Make can't use it.
+        for name, executable in (("make", make), ("gmake", gmake)):
+            if not executable:
+                continue
+            wrapper = directory / name
+            wrapper.write_text(
+                "#!/bin/sh\n"
+                'case "$MAKEFLAGS" in *--jobserver-auth=fifo:*) unset MAKEFLAGS ;; esac\n'
+                f'exec {shlex.quote(os.path.abspath(executable))} "$@"\n'
+            )
+            wrapper.chmod(0o755)
+
+    environment["PATH"] = os.pathsep.join([str(directory), environment.get("PATH", "")])
 
 
 def warn_if_ninja_lacks_jobserver(vcpkg: Path, environment: dict[str, str]):
@@ -483,6 +498,7 @@ def run_node(arguments: argparse.Namespace):
         fifo_fd = os.open(token_fifo, os.O_RDWR)
     else:
         warn_once_about_private_pools(node_dir.parent)
+        configure_jobserver_make(node_dir, environment, warn=False)
         pool = PRIVATE_POOL_SIZE
         private_fifo = node_dir / ".tokens"
         private_fifo.unlink(missing_ok=True)
@@ -632,8 +648,7 @@ def build_dependencies(
             ninja_environment = os.environ.copy()
             # Only the nodes take jobs from the pool; ninja joining it as well would count each node twice.
             ninja_environment.pop("MAKEFLAGS", None)
-            if make_directory := jobserver_make_directory(deps_dir):
-                ninja_environment["PATH"] = os.pathsep.join([str(make_directory), ninja_environment.get("PATH", "")])
+            configure_jobserver_make(deps_dir, ninja_environment)
             warn_if_ninja_lacks_jobserver(vcpkg, environment)
             ninja_environment["LADYBIRD_VCPKG_TOKEN_FIFO"] = str(token_fifo)
             ninja_environment["LADYBIRD_VCPKG_TOKEN_POOL"] = str(tokens)
