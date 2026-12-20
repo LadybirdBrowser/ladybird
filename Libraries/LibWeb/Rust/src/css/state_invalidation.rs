@@ -10,8 +10,8 @@
 use std::collections::HashSet;
 
 use crate::css::element_states::{
-    ValidityState, element_matches_state, element_range_state, elements_that_have_the_focus, indicates_focus,
-    user_validity_state, validity_state,
+    ValidityState, element_matches_state, element_range_state, elements_that_have_the_focus, focus_within_chain,
+    indicates_focus, matches_focus_within, user_validity_state, validity_state,
 };
 use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
@@ -22,9 +22,8 @@ use crate::dom::hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
-use crate::dom::queries::flat_tree_parent;
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
-use crate::dom::top_layer::rendered_in_top_layer;
+use crate::dom::slots::is_slot;
 use crate::html::form_owner::is_form_associated_custom_element;
 use crate::html::input::InputRangeState;
 use crate::html::input_state::{INPUT_FACT_CHECKED_APPLIES, INPUT_FACT_READONLY_APPLIES, facts, type_state};
@@ -65,16 +64,11 @@ pub(crate) fn record_focus_of_elements_that_have_the_focus(focused_area: NodeRef
 
 /// Pushes the elements `:focus-within` holds on while `start` is the focused area: `start` and its flat tree ancestors
 /// that are elements, up to and including the first one rendered in the top layer.
-fn push_focus_within_chain(start: Option<NodeRef>, chain: &mut RootedNodes<'_>) {
-    let mut node = start;
-    while let Some(current) = node {
-        if current.is_element() {
-            chain.push(current);
-            if rendered_in_top_layer(current) {
-                return;
-            }
+pub(crate) fn push_focus_within_chain(start: Option<NodeRef>, chain: &mut RootedNodes<'_>) {
+    for node in focus_within_chain(start) {
+        if node.is_element() {
+            chain.push(node);
         }
-        node = flat_tree_parent(current);
     }
 }
 
@@ -275,6 +269,27 @@ fn record_states_implied_by_attribute(
     }
 }
 
+/// Whether moving `subtree` would move the `:focus-within` chain of `source`.
+/// A shadow root does not itself occur on the path from its children to its host.
+///
+/// # Safety
+///
+/// Both nodes must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn style_engine_subtree_holds_focus_within_source(subtree: &NodeCell, source: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let (main_thread, subtree) = unsafe { main_thread_and_node(subtree) };
+    // SAFETY: Guaranteed by the caller.
+    let source = unsafe { NodeRef::from_cell(source, &main_thread) };
+    // A slot can acquire assigned nodes and a host can take the children of its shadow root.
+    // No other childless node can be above the source in the flat tree.
+    if subtree.first_child().is_none() && subtree.shadow_root().is_none() && !is_slot(subtree) {
+        return subtree == source;
+    }
+    let shadow_root = subtree.is_shadow_root();
+    focus_within_chain(Some(source)).any(|node| node == subtree || (shadow_root && node.parent() == Some(subtree)))
+}
+
 /// Has the style engine hear whether each element `:focus-within` would hold on with `from` as the focused area matches
 /// `:focus-within` now, for C++.
 ///
@@ -284,16 +299,17 @@ fn record_states_implied_by_attribute(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn style_engine_republish_focus_within_chain(from: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let (main_thread, from) = unsafe { main_thread_and_node(from) };
-    let mut node = Some(from);
-    while let Some(current) = node {
-        if current.is_element() {
-            record_current_state(&main_thread, current, FfiStateFact::FocusWithin);
-            if rendered_in_top_layer(current) {
-                return;
-            }
+    let (_, from) = unsafe { main_thread_and_node(from) };
+    republish_focus_within(from);
+}
+
+/// Ask the elements on this chain for their current match. A change to a slot
+/// may have taken them off the focused area's chain.
+pub(crate) fn republish_focus_within(from: NodeRef) {
+    for node in focus_within_chain(Some(from)) {
+        if node.is_element() {
+            record_element_state_changed(node, FfiStateFact::FocusWithin, matches_focus_within(node));
         }
-        node = flat_tree_parent(current);
     }
 }
 

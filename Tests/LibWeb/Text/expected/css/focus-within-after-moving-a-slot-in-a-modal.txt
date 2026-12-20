@@ -1,0 +1,3 @@
+dialog host left
+dialog host right
+outside dialog host right

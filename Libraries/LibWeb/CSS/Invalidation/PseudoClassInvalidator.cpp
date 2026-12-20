@@ -4,65 +4,28 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/StdLibExtras.h>
-#include <AK/Vector.h>
 #include <LibWeb/CSS/Invalidation/PseudoClassInvalidator.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
-#include <LibWeb/DOM/ShadowRoot.h>
 
 namespace Web::CSS::Invalidation {
 
-struct PropagatingState {
-    CSS::PseudoClass pseudo_class;
-    GC::Ptr<DOM::Node> source;
-};
-
-// The style engine moves `:hover` with the elements that hold it itself (see `record_subtree_disconnecting()`).
-static Array<PropagatingState, 1> propagating_states(DOM::Document& document)
-{
-    return { {
-        { CSS::PseudoClass::FocusWithin, document.focused_area() },
-    } };
-}
-
-static bool subtree_holds_propagating_state_source(DOM::Node const& subtree, CSS::PseudoClass pseudo_class, DOM::Node const& source)
-{
-    // NB: The only propagating state is `:focus-within`, which propagates along the flat tree.
-    VERIFY(pseudo_class == CSS::PseudoClass::FocusWithin);
-    for (auto const* node = &source; node; node = node->flat_tree_parent()) {
-        if (node == &subtree)
-            return true;
-        if (is<DOM::ShadowRoot>(subtree) && node->parent() == &subtree)
-            return true;
-        if (auto const* element = as_if<DOM::Element>(*node); element && element->rendered_in_top_layer())
-            break;
-    }
-    return false;
-}
-
+// Only :focus-within needs this walk. The style engine moves :hover with the elements that hold it.
 bool descendants_hold_a_propagating_state_source(DOM::Node& node)
 {
-    for (auto const& [pseudo_class, source] : propagating_states(node.document())) {
-        if (source && source.ptr() != &node && subtree_holds_propagating_state_source(node, pseudo_class, *source))
-            return true;
-    }
-    return false;
+    auto source = node.document().focused_area();
+    return source && source.ptr() != &node && StyleEngineFFI::style_engine_subtree_holds_focus_within_source(&node, source.ptr());
 }
 
 bool holds_a_propagating_state_source(DOM::Node& node)
 {
-    for (auto const& [pseudo_class, source] : propagating_states(node.document())) {
-        if (source && subtree_holds_propagating_state_source(node, pseudo_class, *source))
-            return true;
-    }
-    return false;
+    auto source = node.document().focused_area();
+    return source && StyleEngineFFI::style_engine_subtree_holds_focus_within_source(&node, source.ptr());
 }
 
-static void republish_propagating_state(CSS::PseudoClass pseudo_class, GC::Ptr<DOM::Node> from)
+static void republish_focus_within(GC::Ptr<DOM::Node> from)
 {
-    VERIFY(pseudo_class == CSS::PseudoClass::FocusWithin);
     if (from)
         StyleEngineFFI::style_engine_republish_focus_within_chain(from.ptr());
 }
@@ -74,31 +37,26 @@ static void republish_propagating_state(CSS::PseudoClass pseudo_class, GC::Ptr<D
 // than being told a transition.
 void invalidate_style_after_subtree_place_changed(DOM::Node& subtree, GC::Ptr<DOM::Node> old_parent)
 {
-    for (auto const& [pseudo_class, source] : propagating_states(subtree.document())) {
-        if (!source || !subtree_holds_propagating_state_source(subtree, pseudo_class, *source))
-            continue;
-        republish_propagating_state(pseudo_class, source);
-        republish_propagating_state(pseudo_class, old_parent);
-    }
+    auto source = subtree.document().focused_area();
+    if (!source || !StyleEngineFFI::style_engine_subtree_holds_focus_within_source(&subtree, source.ptr()))
+        return;
+    republish_focus_within(source);
+    republish_focus_within(old_parent);
 }
 
 // The same for a subtree that has just joined a connected parent from a tree of its own, before any of its nodes is
 // connected.
 void invalidate_style_after_subtree_connecting(DOM::Node& subtree)
 {
-    for (auto const& [pseudo_class, source] : propagating_states(subtree.document())) {
-        if (!source)
-            continue;
-        // OPTIMIZATION: A connected source is none of the subtree's nodes, which are not connected yet. Nor can a slot
-        //               of the subtree take it, unless the subtree is in a shadow tree whose host is outside of it, as
-        //               a slot only takes children of its shadow root's host. So no chain of the source passes through
-        //               the subtree, which spares the walk up from the source for each subtree.
-        if (source->is_connected() && !subtree.is_connected() && !subtree.root().is_shadow_root())
-            continue;
-        if (!subtree_holds_propagating_state_source(subtree, pseudo_class, *source))
-            continue;
-        republish_propagating_state(pseudo_class, source);
-    }
+    auto source = subtree.document().focused_area();
+    if (!source)
+        return;
+    // OPTIMIZATION: A connected source cannot be in the disconnected subtree. A slot in the subtree
+    //               can only take the source if its host is outside the subtree.
+    if (source->is_connected() && !subtree.is_connected() && !subtree.root().is_shadow_root())
+        return;
+    if (StyleEngineFFI::style_engine_subtree_holds_focus_within_source(&subtree, source.ptr()))
+        republish_focus_within(source);
 }
 
 // Whether the focused element takes keyboard input decides whether it indicates focus, which then moves without focus
@@ -113,13 +71,12 @@ void invalidate_style_after_focused_element_keyboard_input_change(DOM::Document&
 // that the source stands in no chain through the subtree by the time the subtree has left.
 void invalidate_style_after_subtree_holding_a_state_source_left(DOM::Node& subtree, GC::Ptr<DOM::Node> old_parent)
 {
-    for (auto const& [pseudo_class, source] : propagating_states(subtree.document())) {
-        if (!source)
-            continue;
-        republish_propagating_state(pseudo_class, source);
-        republish_propagating_state(pseudo_class, &subtree);
-        republish_propagating_state(pseudo_class, old_parent);
-    }
+    auto source = subtree.document().focused_area();
+    if (!source)
+        return;
+    republish_focus_within(source);
+    republish_focus_within(&subtree);
+    republish_focus_within(old_parent);
 }
 
 }

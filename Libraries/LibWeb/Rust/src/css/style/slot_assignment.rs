@@ -6,13 +6,11 @@
 
 //! What a slot's assigned nodes tell the style engine, and the `:focus-within` chains they move.
 
-use super::bridge::FfiStateFact;
-use super::dom_inputs;
 use super::engine_calls::EngineWrite;
 use super::tree::StyleNodeID;
+use crate::css::state_invalidation::republish_focus_within;
 use crate::dom::node_ref::NodeRef;
-use crate::dom::queries::flat_tree_parent;
-use crate::dom::{slots, top_layer};
+use crate::dom::slots;
 use crate::html::focus;
 use crate::render_state::ArenaChange;
 use crate::stage::MainThread;
@@ -49,41 +47,4 @@ fn invalidate_style_after_slot_assignment_changed(slot: NodeRef) {
     };
     republish_focus_within(source);
     republish_focus_within(slot);
-}
-
-/// The nearest ancestor of `node` in the flat tree that is an element.
-fn flat_tree_parent_element(node: NodeRef) -> Option<NodeRef> {
-    std::iter::successors(flat_tree_parent(node), |&parent| flat_tree_parent(parent)).find(|parent| parent.is_element())
-}
-
-/// Each element `:focus-within` holds on in its document is asked its own answer, from `from` up the flat tree.
-fn republish_focus_within(from: NodeRef) {
-    let mut element = match from.is_element() {
-        true => Some(from),
-        false => flat_tree_parent_element(from),
-    };
-    while let Some(current) = element {
-        dom_inputs::record_element_state_changed(current, FfiStateFact::FocusWithin, matches_focus_within(current));
-        if top_layer::rendered_in_top_layer(current) {
-            return;
-        }
-        element = flat_tree_parent_element(current);
-    }
-}
-
-/// https://drafts.csswg.org/selectors-4/#useraction-pseudos
-/// Specifically, if these match on a given element, they also match on the element's flat tree ancestors, up to and
-/// including the first top layer element or the root element, whichever is encountered first.
-fn matches_focus_within(element: NodeRef) -> bool {
-    let mut node = focus::focused_area(element.document());
-    while let Some(current) = node {
-        if current == element {
-            return true;
-        }
-        if current.is_element() && top_layer::rendered_in_top_layer(current) {
-            return false;
-        }
-        node = flat_tree_parent(current);
-    }
-    false
 }

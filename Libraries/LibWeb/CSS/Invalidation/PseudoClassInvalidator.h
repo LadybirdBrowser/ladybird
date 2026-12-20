@@ -7,7 +7,6 @@
 #pragma once
 
 #include <LibGC/Ptr.h>
-#include <LibWeb/CSS/PseudoClass.h>
 #include <LibWeb/Forward.h>
 
 namespace Web::CSS::Invalidation {

@@ -430,7 +430,7 @@ fn assigned_slot_changed(
 
 /// Whether `node` is a slot: an HTML slot element.
 #[inline(always)]
-pub(super) fn is_slot(node: NodeRef) -> bool {
+pub(crate) fn is_slot(node: NodeRef) -> bool {
     node.class_id().is_a(NodeClassId::HTMLSlotElement)
 }
 
