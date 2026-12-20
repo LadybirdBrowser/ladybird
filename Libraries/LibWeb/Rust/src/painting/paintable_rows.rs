@@ -546,10 +546,12 @@ impl PaintableRowStore {
     pub(crate) fn report_memory(&self, report: &mut crate::layout::memory_report::LayoutMemoryReport) {
         use crate::layout::memory_report::LayoutMemoryOwner;
         let mut links = Vec::new();
-        let committed_links = self.committed_fragment_links.heap_size(&mut report.sizer, |slot, _| {
-            links.extend(slot.link.as_ref().map(|link| link.fragment.clone()));
-            slot.link.as_ref().map_or(0, |link| link.placement.heap_bytes())
-        });
+        let committed_links = self
+            .committed_fragment_links
+            .heap_size(&mut report.sizer, |slot, sizer| {
+                links.extend(slot.link.as_ref().map(|link| link.fragment.clone()));
+                slot.link.as_ref().map_or(0, |link| link.placement.heap_bytes(sizer))
+            });
         report.add(LayoutMemoryOwner::CommittedLinks, committed_links);
         for fragment in &links {
             report.add_fragment_tree(fragment);

@@ -519,8 +519,8 @@ pub(crate) struct ShownAs {
 ///
 /// OPTIMIZATION: A fragment holds a link for each of its children, and each box's row holds the link it committed, so
 ///               a link holds only what many boxes have: margins, a containing block, the block-end margin that
-///               collapsed through, and a place on a line box. What few boxes have is boxed: see
-///               [`RareLinkPlacement`].
+///               collapsed through, and a place on a line box. The two links share any [`RareLinkPlacement`]
+///               until one of them changes it.
 #[derive(Clone)]
 pub(crate) struct LinkPlacement {
     margins: geometry::Sides,
@@ -533,7 +533,7 @@ pub(crate) struct LinkPlacement {
     /// The index of the line box the box is on, or [`NOT_ON_A_LINE_BOX`]: every box of a document of inline-level
     /// boxes has one.
     containing_line_box_index: u32,
-    rare: Option<Box<RareLinkPlacement>>,
+    rare: Option<std::sync::Arc<RareLinkPlacement>>,
 }
 
 const NOT_ON_A_LINE_BOX: u32 = u32::MAX;
@@ -575,7 +575,7 @@ impl LinkPlacement {
             && match (&self.rare, &other.rare) {
                 (None, None) => true,
                 (Some(rare), Some(other_rare)) => rare == other_rare,
-                // NB: A placement that was given a rare part and then lost it again keeps the box.
+                // NB: A placement can still have a rare part after its last rare value has gone.
                 (Some(rare), None) | (None, Some(rare)) => **rare == RareLinkPlacement::default(),
             }
     }
@@ -609,7 +609,7 @@ impl LinkPlacement {
             item_sizing: shown_as.facts.item_sizing,
             containing_block,
             containing_line_box_index: containing_line_box_index.unwrap_or(NOT_ON_A_LINE_BOX),
-            rare: (rare != RareLinkPlacement::default()).then(|| Box::new(rare)),
+            rare: (rare != RareLinkPlacement::default()).then(|| std::sync::Arc::new(rare)),
         }
     }
 
@@ -629,7 +629,7 @@ impl LinkPlacement {
     }
 
     fn rare_mut(&mut self) -> &mut RareLinkPlacement {
-        self.rare.get_or_insert_with(Box::default)
+        std::sync::Arc::make_mut(self.rare.get_or_insert_with(Default::default))
     }
 
     pub(crate) fn margins(&self) -> geometry::Sides {
@@ -647,9 +647,18 @@ impl LinkPlacement {
         self.rare_mut().insets = insets;
     }
 
-    /// The bytes the placement holds on the heap: its rare part, without the layout inputs that part shares.
-    pub(crate) fn heap_bytes(&self) -> usize {
-        self.rare.as_ref().map_or(0, |_| size_of::<RareLinkPlacement>())
+    /// Count the shared placement and its layout inputs once across all fragment links.
+    pub(crate) fn heap_bytes(&self, sizer: &mut crate::heap_size::HeapSizer) -> usize {
+        let Some(rare) = &self.rare else { return 0 };
+        let bytes = sizer.arc_shallow(rare);
+        if bytes == 0 {
+            return 0;
+        }
+        bytes
+            + rare
+                .abspos_layout_inputs
+                .as_ref()
+                .map_or(0, |inputs| sizer.arc_shallow(inputs))
     }
 
     /// What the parent decided about how the box shows.
@@ -694,7 +703,7 @@ impl LinkPlacement {
     }
 
     pub(crate) fn set_clip_decided_by_parent(&mut self, clip: Option<CssPixelRect>) {
-        if clip.is_some() || self.rare.is_some() {
+        if self.clip_decided_by_parent() != clip {
             self.rare_mut().clip_decided_by_parent = clip;
         }
     }
