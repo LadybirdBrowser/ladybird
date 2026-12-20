@@ -95,88 +95,19 @@ DOM::Document const* NavigableContainer::content_document_without_origin_check()
     return local_navigable->active_document().ptr();
 }
 
-// https://html.spec.whatwg.org/multipage/document-sequences.html#destroy-a-child-navigable
-void NavigableContainer::destroy_the_child_navigable()
+// https://html.spec.whatwg.org/multipage/document-lifecycle.html#unload-a-document-and-its-descendants
+// NB: The Hub process runs the walk over the navigable's subtree, unloading each document in the page hosting it, and
+//     the navigable's own document too when another page hosts it. It then has
+//     continue_destroying_the_child_navigable() run.
+void NavigableContainer::unload_the_child_navigable(Navigable& navigable)
 {
-    // 1. Let navigable be container's content navigable.
-    auto navigable = content_navigable();
-
-    // 2. If navigable is null, then return.
-    if (!navigable)
-        return;
-
-    if (navigable->has_been_destroyed())
-        return;
-
-    // 3. Set container's content navigable to null.
-    set_content_navigable(nullptr);
-    DOM::RustFFI::rust_html_navigable_container_forget_reports(this);
-    navigable->set_container({}, nullptr);
-    document().schedule_html_parser_end_check();
-    publish_dom_paint_facts();
-    set_needs_repaint();
-
-    // The load-event delays and navigation API of the navigable's document are where the document is.
-    if (auto* local_navigable = as_if<LocalNavigable>(*navigable)) {
-        // AD-HOC: Clear the navigable's "is delaying load events" flag.
-        //         This removes the DocumentLoadEventDelayer on the parent document that was
-        //         created when the navigable started loading (navigate, step 17).
-        //         Without this, the delayer lingers until GC collects the LocalNavigable, which can
-        //         block the parent document's load event indefinitely.
-        local_navigable->set_delaying_load_events(false);
-
-        // 4. Inform the navigation API about child navigable destruction given navigable.
-        // INTEROP: Step 3 leaves navigable without a container, so its document is no longer fully active and the
-        //          listeners of the navigate event's abort signal, and of navigateerror, are skipped. Other engines run
-        //          them, so navigable is only marked destroyed, which is what makes its document not fully active
-        //          here, after this.
-        local_navigable->inform_the_navigation_api_about_child_navigable_destruction();
-
-        // NB: The abort ran script, which may have destroyed the navigable already.
-        if (navigable->has_been_destroyed())
-            return;
-    }
-    navigable->set_has_been_destroyed();
-
-    if (auto* local_navigable = as_if<LocalNavigable>(*navigable)) {
-        // AD-HOC: The spec assumes the active document is non-null in step 5, but during an ancestor
-        //         unload the child documents are unloaded (and destroyed) before the ancestor's
-        //         pagehide fires. If that pagehide handler then removes a subtree containing this
-        //         container, we reach step 5 with navigable's active document already null. We
-        //         treat the unload step as a no-op in that case and proceed with the remaining
-        //         post-destruction cleanup.
-        if (!local_navigable->active_document()) {
-            finish_destroying_the_child_navigable(*navigable);
-            return;
-        }
-    }
-    // NB: A navigable hosted by another process informs its navigation API there, when the UI process's walk reaches
-    //     its document.
-
-    // 5. Destroy a document and its descendants given navigable's active document.
-    // AD-HOC: We unload the document and its descendants, instead of just destroying. Unloading fires pagehide at the
-    //         document's relevant global object, updates its visibility state to "hidden" (firing visibilitychange),
-    //         and fires unload — before destroying the document. The spec as written would leave a removed container's
-    //         content documents reporting a "visible" visibility state — with no events fired; Gecko/WebKit/Blink all
-    //         fire those events, and report such documents as hidden. This also means starting a view transition in a
-    //         removed document skips the transition — since startViewTransition() skips transitions for hidden docs.
-    //         See https://github.com/whatwg/html/issues/12288
-    // NB: The UI process runs the walk over the navigable's subtree, unloading each document in the page hosting it,
-    //     and the navigable's own document too when another page hosts it. It then continues the destruction here.
-    // NB: The abort above can move the container to a document of another page.
-    navigable->page().hold_navigable_being_destroyed({}, *navigable);
-    navigable->page().client().page_did_request_child_navigable_unload(navigable->id());
-
-    // 10. Invoke WebDriver BiDi navigable destroyed with navigable.
-    // NB: The browser process holds the navigable tree, whose navigables are removed once their documents are
-    //     destroyed. It reports navigable's destruction as the tree is now, and ignores the URL given.
-    if (WebDriver::BiDi::is_active())
-        WebDriver::BiDi::navigation_event(*navigable, "browsingContext.contextDestroyed"sv, {}, document().url());
+    navigable.page().hold_navigable_being_destroyed({}, navigable);
+    navigable.page().client().page_did_request_child_navigable_unload(navigable.id());
 }
 
 // https://html.spec.whatwg.org/multipage/document-lifecycle.html#unload-a-document-and-its-descendants
-// NB: The UI process continues the unload of destroy_the_child_navigable() here, once it has unloaded the documents of
-//     navigable's descendants where they are hosted.
+// NB: The Hub process continues unload_the_child_navigable() here, once it has unloaded the documents of navigable's
+//     descendants where they are hosted.
 void NavigableContainer::continue_destroying_the_child_navigable(Navigable& navigable)
 {
     // 6. Queue a global task on the navigation and traversal task source given document's relevant global object to
@@ -207,7 +138,7 @@ void NavigableContainer::finish_destroying_the_child_navigable(Navigable& naviga
     if (!parent_navigable.has_been_destroyed())
         parent_document_state_id = parent_navigable.active_session_history_entry()->document_state()->cross_process_id();
 
-    // The Hub runs steps 7-10 while removing the child from the canonical tree.
+    // NB: The Hub process runs steps 7 to 9 while removing the child from the canonical tree.
     navigable.page().client().page_did_destroy_child_frame(navigable.id(), parent_document_state_id);
     if (auto* local_navigable = as_if<LocalNavigable>(navigable)) {
         local_navigable->remove_from_all_local_navigables();
@@ -607,9 +538,20 @@ void web_html_append_the_steps_for_creating_a_child_navigable(Node* node, HTML::
     run_preload_scripts();
 }
 
-void web_html_navigable_container_destroy_the_child_navigable(Node* container)
+void web_html_unload_the_child_navigable(HTML::Navigable* navigable)
 {
-    as<HTML::NavigableContainer>(*container).destroy_the_child_navigable();
+    HTML::NavigableContainer::unload_the_child_navigable(*navigable);
+}
+
+void web_html_finish_destroying_the_child_navigable(HTML::Navigable* navigable)
+{
+    HTML::NavigableContainer::finish_destroying_the_child_navigable(*navigable);
+}
+
+void web_html_invoke_webdriver_bidi_navigable_destroyed(Node* container, HTML::Navigable* navigable)
+{
+    if (WebDriver::BiDi::is_active())
+        WebDriver::BiDi::navigation_event(*navigable, "browsingContext.contextDestroyed"sv, {}, container->document().url());
 }
 
 void* web_html_embed_or_object_observe_document_activity(Node* element)

@@ -282,6 +282,21 @@ bool web_html_navigable_is_local(HTML::Navigable* navigable)
     return is<HTML::LocalNavigable>(*navigable);
 }
 
+void web_html_navigable_set_has_been_destroyed(HTML::Navigable* navigable)
+{
+    navigable->set_has_been_destroyed();
+}
+
+void web_html_local_navigable_stop_delaying_load_events(HTML::LocalNavigable* navigable)
+{
+    navigable->set_delaying_load_events(false);
+}
+
+void web_html_inform_the_navigation_api_about_child_navigable_destruction(HTML::LocalNavigable* navigable)
+{
+    navigable->inform_the_navigation_api_about_child_navigable_destruction();
+}
+
 Node* web_html_local_navigable_active_document(HTML::LocalNavigable* navigable)
 {
     return navigable->active_document().ptr();

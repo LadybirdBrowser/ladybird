@@ -42,6 +42,9 @@ unsafe extern "C" {
     fn web_html_navigable_core(navigable: RawNavigableRef) -> NonNull<NavigableCore>;
     /// Whether `navigable` is an HTML::LocalNavigable.
     fn web_html_navigable_is_local(navigable: RawNavigableRef) -> bool;
+    fn web_html_navigable_set_has_been_destroyed(navigable: RawNavigableRef);
+    fn web_html_local_navigable_stop_delaying_load_events(navigable: RawLocalNavigableRef);
+    fn web_html_inform_the_navigation_api_about_child_navigable_destruction(navigable: RawLocalNavigableRef);
     /// The active document of `navigable`, or null.
     fn web_html_local_navigable_active_document(navigable: RawLocalNavigableRef) -> RawNullableNodeRef;
     /// The active HTML::WindowProxy of `navigable`, or null.
@@ -270,8 +273,19 @@ impl NavigableRef {
     }
 
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-container
-    pub(super) fn set_container(self, container: NodeRef) {
-        self.core().container.set(Some(container.pointer()));
+    pub(super) fn set_container(self, container: Option<NodeRef>) {
+        self.core().container.set(container.map(NodeRef::pointer));
+    }
+
+    /// https://github.com/whatwg/html/issues/9690
+    pub(super) fn has_been_destroyed(self) -> bool {
+        self.core().has_been_destroyed.get()
+    }
+
+    /// https://github.com/whatwg/html/issues/9690
+    pub(super) fn set_has_been_destroyed(self) {
+        // SAFETY: The navigable is live.
+        unsafe { web_html_navigable_set_has_been_destroyed(self) };
     }
 
     /// The navigable and its ancestors, from the innermost one out.
@@ -288,8 +302,7 @@ impl NavigableRef {
     //         documents from a queued task, so the node navigable of a removed iframe's documents stays non-null — leaving
     //         them reporting their child navigables long after the removal. Other engines detach the whole subtree at once.
     pub fn is_in_a_destroyed_subtree(self) -> bool {
-        self.inclusive_ancestors()
-            .any(|navigable| navigable.core().has_been_destroyed.get())
+        self.inclusive_ancestors().any(NavigableRef::has_been_destroyed)
     }
 
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#top-level-traversable
@@ -331,6 +344,19 @@ impl LocalNavigableRef {
     pub(super) fn active_document(self) -> Option<NodeRef> {
         // SAFETY: The navigable is live, and keeps its active document alive.
         unsafe { web_html_local_navigable_active_document(self) }.into()
+    }
+
+    /// Clears the "is delaying load events" flag of the navigable.
+    pub(super) fn stop_delaying_load_events(self) {
+        // SAFETY: The navigable is live.
+        unsafe { web_html_local_navigable_stop_delaying_load_events(self) };
+    }
+
+    /// Can run script.
+    /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#inform-the-navigation-api-about-child-navigable-destruction
+    pub(super) fn inform_the_navigation_api_about_child_navigable_destruction(self, _: &mut MainThread<'_>) {
+        // SAFETY: The navigable is live.
+        unsafe { web_html_inform_the_navigation_api_about_child_navigable_destruction(self) };
     }
 }
 
