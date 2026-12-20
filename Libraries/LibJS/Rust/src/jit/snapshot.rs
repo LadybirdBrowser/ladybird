@@ -282,6 +282,7 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
         &string_prototype::SUBSTRING_FUNCTION,
         Intrinsic::StringPrototypeSubstring,
     ),
+    (&string_prototype::SUBSTR_FUNCTION, Intrinsic::StringPrototypeSubstr),
     (&string_prototype::TRIM_FUNCTION, Intrinsic::StringPrototypeTrim),
     (
         &string_prototype::TRIM_START_FUNCTION,

@@ -1011,6 +1011,8 @@ pub enum Intrinsic {
     StringPrototypeSlice,
     /// `String.prototype.substring`.
     StringPrototypeSubstring,
+    /// `String.prototype.substr`.
+    StringPrototypeSubstr,
     /// `String.prototype.trim`.
     StringPrototypeTrim,
     /// `String.prototype.trimStart`.
@@ -1236,9 +1238,11 @@ impl Intrinsic {
                 call(&[String, START], HelperResult::Bool)
             }
             Intrinsic::StringPrototypeEndsWith => call(&[String, END], HelperResult::Bool),
-            Intrinsic::StringPrototypeSlice | Intrinsic::StringPrototypeSubstring => {
-                call(&[START, END], HelperResult::String)
-            }
+            // NB: A length past the end of the string clamps to the rest of
+            //     it, like the undefined length that an absent one is.
+            Intrinsic::StringPrototypeSlice
+            | Intrinsic::StringPrototypeSubstring
+            | Intrinsic::StringPrototypeSubstr => call(&[START, END], HelperResult::String),
             Intrinsic::StringPrototypeToLowerCase
             | Intrinsic::StringPrototypeToUpperCase
             | Intrinsic::StringPrototypeTrim
