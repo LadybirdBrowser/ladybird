@@ -274,6 +274,10 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
         Intrinsic::ObjectPrototypeHasOwnProperty,
     ),
     (
+        &object_prototype::IS_PROTOTYPE_OF_FUNCTION,
+        Intrinsic::ObjectPrototypeIsPrototypeOf,
+    ),
+    (
         &typed_array_prototype::LENGTH_GETTER,
         Intrinsic::TypedArrayPrototypeLength,
     ),
