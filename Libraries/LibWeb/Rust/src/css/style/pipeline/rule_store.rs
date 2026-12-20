@@ -409,6 +409,9 @@ impl PartialEq for RuleDeclarations {
     }
 }
 
+/// Sheets in cascade order. Most shadow trees can keep the whole list inline.
+pub(in crate::css::style) type ScopeSheets = smallvec::SmallVec<[SheetID; 4]>;
+
 /// The document's stylesheet program: identities, versions, order, and attachment.
 #[derive(Clone, Default)]
 pub struct RuleStore {
@@ -432,7 +435,7 @@ pub struct RuleStore {
     ///
     /// A constructed sheet commonly has thousands of attachments. Recovering one scope's sheets
     /// by scanning every sheet and every attachment would make adding those scopes quadratic.
-    sheets_by_scope: Column<Vec<SheetID>>,
+    sheets_by_scope: Column<ScopeSheets>,
     /// Qualified layer-name ranks in each tree scope. Important declarations reverse the rank
     /// through the cascade-priority operator rather than maintaining a second order.
     layer_ranks: Column<Option<HashMap<CascadeLayerID, u32>>>,
@@ -545,8 +548,12 @@ impl RuleStore {
                 .flatten()
                 .map(OrderMaintenance::heap_size)
                 .sum::<usize>();
-        let sheets_by_scope =
-            self.sheets_by_scope.heap_size() + self.sheets_by_scope.iter().map(vec_bytes).sum::<usize>();
+        let sheets_by_scope = self.sheets_by_scope.heap_size()
+            + self
+                .sheets_by_scope
+                .iter()
+                .map(crate::heap_size::small_vec_bytes)
+                .sum::<usize>();
         let layer_ranks =
             self.layer_ranks.heap_size() + self.layer_ranks.iter().flatten().map(map_bytes).sum::<usize>();
         sheets
@@ -728,7 +735,7 @@ impl RuleStore {
     pub fn sheets_in_scope(&self, tree_scope: TreeScopeID) -> &[SheetID] {
         self.sheets_by_scope
             .get(tree_scope.0 as usize)
-            .map_or(&[], Vec::as_slice)
+            .map_or(&[], ScopeSheets::as_slice)
     }
 
     /// The tree scopes with sheets attached, the document first.
@@ -740,52 +747,13 @@ impl RuleStore {
             .map(|(index, _)| TreeScopeID(u32::try_from(index).expect("tree scope identity space exhausted")))
     }
 
-    pub(crate) fn set_sheets_in_scope(&mut self, tree_scope: TreeScopeID, sheets: Vec<SheetID>) {
+    pub(crate) fn set_sheets_in_scope(&mut self, tree_scope: TreeScopeID, sheets: ScopeSheets) {
         let index = tree_scope.0 as usize;
         self.sheet_order.ensure(index);
         self.sheets_by_scope.ensure(index);
         let previous_sheets = std::mem::replace(&mut self.sheets_by_scope[index], sheets);
 
-        // The sheets that stay keep their positions where they keep their order, so that a sheet
-        // arriving or leaving moves the rank of no other: only a reordering ranks them anew.
-        let previous: HashSet<SheetID> = previous_sheets.iter().copied().collect();
-        let current: HashSet<SheetID> = self.sheets_by_scope[index].iter().copied().collect();
-        let kept_before = previous_sheets.iter().filter(|sheet| current.contains(sheet));
-        let kept_after = self.sheets_by_scope[index]
-            .iter()
-            .filter(|sheet| previous.contains(sheet));
-        if self.sheet_order[index].is_some() && kept_before.eq(kept_after) {
-            let order = self.sheet_order[index].as_mut().expect("the scope has an order");
-            for sheet in previous_sheets.iter().filter(|sheet| !current.contains(sheet)) {
-                let attachments = &mut self.sheets[sheet.0 as usize].attachments;
-                if let Some(position) = attachments
-                    .iter()
-                    .position(|attachment| attachment.tree_scope == tree_scope)
-                {
-                    order.remove(attachments.remove(position).order);
-                }
-            }
-            let mut next: Option<OrderToken> = None;
-            for position in (0..self.sheets_by_scope[index].len()).rev() {
-                let sheet = self.sheets_by_scope[index][position];
-                let attachments = &mut self.sheets[sheet.0 as usize].attachments;
-                if previous.contains(&sheet) {
-                    next = attachments
-                        .iter()
-                        .find(|attachment| attachment.tree_scope == tree_scope)
-                        .map(|attachment| attachment.order);
-                    continue;
-                }
-                let token = match next {
-                    Some(before) => order.insert_before(before),
-                    None => order.insert_last(),
-                };
-                attachments.push(Attachment {
-                    tree_scope,
-                    order: token,
-                });
-                next = Some(token);
-            }
+        if self.try_update_sheet_order(tree_scope, &previous_sheets) {
             return;
         }
 
@@ -806,6 +774,54 @@ impl RuleStore {
         }
 
         self.sheet_order[index] = Some(order);
+    }
+
+    /// Keep the ranks of the sheets that stay in the same relative order.
+    /// A new scope, or one where those sheets moved, needs a fresh order.
+    fn try_update_sheet_order(&mut self, tree_scope: TreeScopeID, previous_sheets: &[SheetID]) -> bool {
+        let index = tree_scope.0 as usize;
+        let Some(order) = self.sheet_order[index].as_mut() else {
+            return false;
+        };
+        let sheets = &self.sheets_by_scope[index];
+        let previous: HashSet<SheetID> = previous_sheets.iter().copied().collect();
+        let current: HashSet<SheetID> = sheets.iter().copied().collect();
+        let kept_before = previous_sheets.iter().filter(|sheet| current.contains(sheet));
+        let kept_after = sheets.iter().filter(|sheet| previous.contains(sheet));
+        if kept_before.ne(kept_after) {
+            return false;
+        }
+
+        for sheet in previous_sheets.iter().filter(|sheet| !current.contains(sheet)) {
+            let attachments = &mut self.sheets[sheet.0 as usize].attachments;
+            if let Some(position) = attachments
+                .iter()
+                .position(|attachment| attachment.tree_scope == tree_scope)
+            {
+                order.remove(attachments.remove(position).order);
+            }
+        }
+        let mut next: Option<OrderToken> = None;
+        for &sheet in sheets.iter().rev() {
+            let attachments = &mut self.sheets[sheet.0 as usize].attachments;
+            if previous.contains(&sheet) {
+                next = attachments
+                    .iter()
+                    .find(|attachment| attachment.tree_scope == tree_scope)
+                    .map(|attachment| attachment.order);
+                continue;
+            }
+            let token = match next {
+                Some(before) => order.insert_before(before),
+                None => order.insert_last(),
+            };
+            attachments.push(Attachment {
+                tree_scope,
+                order: token,
+            });
+            next = Some(token);
+        }
+        true
     }
 
     // -- Rules -------------------------------------------------------------------------------
