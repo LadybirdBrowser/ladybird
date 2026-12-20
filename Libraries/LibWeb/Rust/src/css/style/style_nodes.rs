@@ -56,11 +56,17 @@ pub(crate) struct StyleNodes {
     tree_scopes_after_last_prune: Cell<usize>,
 }
 
-fn ensure_slot(nodes: &mut Vec<NodeMember>, index: usize) -> &NodeMember {
-    if index >= nodes.len() {
+fn register_node(nodes: &mut Vec<NodeMember>, index: usize, node: NodeRef) {
+    // Fresh identities normally arrive in order. Only fill a gap if a later
+    // identity arrives first, as a shadow root can before an element.
+    if index == nodes.len() {
+        nodes.push(NodeMember::new(node.pointer()));
+        return;
+    }
+    if index > nodes.len() {
         nodes.resize_with(index + 1, NodeMember::null);
     }
-    &nodes[index]
+    nodes[index].set(Some(node.pointer()));
 }
 
 /// Whether the root a scope numbered no longer holds it in `document`. An adopted root gives its scope up, and the
@@ -77,14 +83,13 @@ fn tree_scope_is_retired(document: NodeRef, tree_scope: TreeScopeID, shadow_root
 impl StyleNodes {
     /// Makes `node` the node `style_node` names.
     pub(crate) fn register(&self, style_node: StyleNodeID, node: NodeRef) {
-        let slot_node = Some(node.pointer());
-        match style_node.text_index() {
-            Some(index) => ensure_slot(&mut self.texts.borrow_mut(), index as usize).set(slot_node),
-            None => ensure_slot(&mut self.elements.borrow_mut(), style_node.element_slot()).set(slot_node),
+        if let Some(index) = style_node.text_index() {
+            register_node(&mut self.texts.borrow_mut(), index as usize, node);
+            return;
         }
+        register_node(&mut self.elements.borrow_mut(), style_node.element_slot(), node);
         // NB: An HTML element is neither of the kinds that publish facts here, which most elements are spared asking.
-        if style_node.text_index().is_some()
-            || node.class_id().is_a(NodeClassId::HTMLElement)
+        if node.class_id().is_a(NodeClassId::HTMLElement)
             || !(node.class_id().is_a(NodeClassId::SVGElement) || node.class_id().is_a(NodeClassId::MathMLElement))
         {
             return;
@@ -354,4 +359,29 @@ pub unsafe extern "C" fn style_engine_visit_style_nodes(host: &DocumentHost, vis
     host.engine_memo()
         .style_nodes
         .trace(&mut unsafe { Visitor::from_raw(visitor.cast::<GCVisitor>()) });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dom::node_core::NodeType;
+    use crate::dom::test_tree::node;
+    use crate::stage::MainThread;
+
+    #[test]
+    fn registration_can_leave_a_gap_and_fill_it_later() {
+        let main_thread = MainThread::for_test();
+        let mut nodes = Vec::new();
+        let first = NodeRef::from(node(&main_thread, NodeType::ELEMENT_NODE));
+        let next = NodeRef::from(node(&main_thread, NodeType::ELEMENT_NODE));
+        let later = NodeRef::from(node(&main_thread, NodeType::ELEMENT_NODE));
+        register_node(&mut nodes, 0, first);
+        register_node(&mut nodes, 2, later);
+        assert!(nodes[1].get().is_none());
+        register_node(&mut nodes, 1, next);
+        assert_eq!(nodes.len(), 3);
+        for (slot, expected) in nodes.iter().zip([first, next, later]) {
+            assert!(slot.get() == Some(expected.pointer()));
+        }
+    }
 }
