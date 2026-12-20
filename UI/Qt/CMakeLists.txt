@@ -109,7 +109,7 @@ if (TARGET Qt6::Positioning)
 endif()
 
 if (LINUX AND NOT ANDROID)
-    target_sources(ladybird_impl PRIVATE DefaultBrowserLinux.cpp ExternalURLActivationToken.cpp ExternalURLHandler.cpp X11Window.cpp X11Window.h)
+    target_sources(ladybird_impl PRIVATE DefaultBrowserLinux.cpp ExternalURLActivationToken.cpp ExternalURLHandler.cpp VerticalTextCursorLinux.cpp X11Window.cpp X11Window.h)
     target_link_libraries(ladybird_impl PRIVATE LibThreading Qt::DBus PkgConfig::GIO PkgConfig::XCB_ICCCM)
     if (WAYLAND_CLIENT_FOUND)
         target_sources(ladybird_impl PRIVATE WaylandWindow.cpp WaylandWindow.h)
@@ -190,6 +190,7 @@ if (APPLE)
         SpellCheckerMac.mm
         SystemAppearanceMac.mm
         TranslateIconMac.mm
+        VerticalTextCursorMac.mm
         WebContentViewAccessibility.mm
         WebContentViewMac.mm
     )
@@ -204,6 +205,7 @@ if (APPLE)
         SpellCheckerMac.mm
         TranslateIconMac.mm
         TranslatorMac.mm
+        VerticalTextCursorMac.mm
         WebContentViewAccessibility.mm
         PROPERTIES COMPILE_FLAGS "-fobjc-arc"
     )

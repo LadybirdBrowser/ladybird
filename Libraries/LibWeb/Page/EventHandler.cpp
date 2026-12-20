@@ -4553,24 +4553,20 @@ void EventHandler::dispatch_chrome_widget_pointer_event(Optional<Compositing::Ru
         m_resize_capture_document = document;
 }
 
-static Gfx::Cursor resolve_cursor(Layout::NodeWithStyle const& layout_node, Layout::NodeWithStyle const* cursor_values_owner, ReadonlySpan<CSS::ComputedValuesFFI::ComputedCursor> cursor_data, Gfx::StandardCursor auto_cursor)
+static Gfx::Cursor resolve_cursor(Layout::NodeWithStyle const& layout_node, Layout::NodeWithStyle const* cursor_values_owner, ReadonlySpan<CSS::ComputedValuesFFI::ComputedCursor> cursor_data, CSS::WritingMode writing_mode, bool shows_text = false)
 {
     ReadonlySpan<RefPtr<CSS::CursorStyleValue const>> cursor_style_values;
     if (cursor_values_owner)
         cursor_style_values = cursor_values_owner->cursor_style_values();
+    auto const& host_node = cursor_values_owner ? *cursor_values_owner : layout_node;
     for (size_t index = 0; index < cursor_data.size(); ++index) {
         auto const& cursor = cursor_data[index];
-        if (!cursor.is_cursor_value) {
-            auto predefined = static_cast<CSS::CursorPredefined>(cursor.predefined);
-            if (predefined == CSS::CursorPredefined::Auto)
-                return auto_cursor;
-            return static_cast<Gfx::StandardCursor>(Layout::RustFFI::render_state_standard_cursor_for_css_cursor(to_underlying(predefined)));
-        }
+        if (!cursor.is_cursor_value)
+            return static_cast<Gfx::StandardCursor>(Layout::RustFFI::render_state_standard_cursor_for_css_cursor(cursor.predefined, shows_text, to_underlying(writing_mode)));
         auto cursor_style_value = index < cursor_style_values.size() ? cursor_style_values[index] : nullptr;
         if (!cursor_style_value)
             cursor_style_value = CSS::ComputedValues::InheritedUIValues::cursor_style_value(cursor);
         VERIFY(cursor_style_value);
-        auto const& host_node = cursor_values_owner ? *cursor_values_owner : layout_node;
         auto slot = cursor_values_owner ? Layout::Node::slot_id(cursor_values_owner) : Compositing::RustFFI::NodeSlotId_INVALID;
         auto image = Layout::RustFFI::layout_style_cursor_image(host_node.document_host(), slot, index, cursor_style_value->rust_style_value_data());
         if (auto image_cursor = cursor_style_value->make_image_cursor(layout_node, image); image_cursor.has_value())
@@ -4621,20 +4617,18 @@ void EventHandler::update_cursor(Layout::BegunRead const& read, Layout::Node con
                 && host_layout_node
                 && static_cast<CSS::UserSelect>(DOM::RustFFI::rust_layout_user_select_used_value(&host_layout_node->document(), host_layout_node->document_host(), &read, Layout::Node::slot_id(host_layout_node))) != CSS::UserSelect::None;
 
-            if (is_selectable_text_fragment || host_element->is_editable_or_editing_host() || is_over_text_control(*host_element)) {
-                if (host_node_with_style)
-                    return resolve_cursor(*host_node_with_style, cursor_values_owner, cursor_data, Gfx::StandardCursor::IBeam);
-                return resolve_cursor(*node_with_style.parent(), cursor_values_owner, cursor_data, Gfx::StandardCursor::IBeam);
+            auto shows_text = is_selectable_text_fragment || (host_element && (host_element->is_editable_or_editing_host() || is_over_text_control(*host_element)));
+            if (shows_text || (host_element && host_element->is_element() && host_node_with_style)) {
+                auto const& cursor_node = host_node_with_style ? *host_node_with_style : *node_with_style.parent();
+                return resolve_cursor(cursor_node, cursor_values_owner, cursor_data, cursor_values_owner->writing_mode(), shows_text);
             }
-            if (host_element && host_element->is_element() && host_node_with_style)
-                return resolve_cursor(*host_node_with_style, cursor_values_owner, cursor_data, Gfx::StandardCursor::Arrow);
 
             // AD-HOC: Area elements are never rendered, so they have no layout node of their own to resolve a cursor
             //         from. Resolve the cursor from the area's computed values instead, falling back to the layout
             //         node of the image that renders the area's image map for image cursors.
             if (auto const* area_element = as_if<HTML::HTMLAreaElement>(host_element.ptr())) {
                 if (auto area_computed_values = area_element->computed_style(); area_computed_values)
-                    return resolve_cursor(node_with_style, nullptr, area_computed_values->cursor(), Gfx::StandardCursor::Arrow);
+                    return resolve_cursor(node_with_style, nullptr, area_computed_values->cursor(), area_computed_values->writing_mode());
             }
         }
 

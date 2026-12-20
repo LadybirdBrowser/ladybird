@@ -30,10 +30,13 @@
 #include <UI/Qt/Popover.h>
 #include <UI/Qt/RemoteDownloads.h>
 #include <UI/Qt/StringUtils.h>
+#include <UI/Qt/VerticalTextCursor.h>
 #include <UI/Qt/WebContentView.h>
 
 #include <QAction>
+#include <QBitmap>
 #include <QCheckBox>
+#include <QCursor>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFileInfo>
@@ -48,6 +51,7 @@
 #include <QMoveEvent>
 #include <QPointer>
 #include <QPushButton>
+#include <QRegion>
 #include <QResizeEvent>
 #include <QScreen>
 #include <QScrollArea>
@@ -672,6 +676,73 @@ static void send_input_from_user(QWidget& widget, QEvent& event)
 {
     QSpontaneKeyEvent::set_spontaneous(event);
     QApplication::instance()->notify(&widget, &event);
+}
+
+TEST_CASE(vertical_text_cursor)
+{
+    auto x11_fallback = draw_vertical_text_cursor(2, true);
+    EXPECT(x11_fallback.pixmap().size() == QSize(48, 48));
+    EXPECT(x11_fallback.hotSpot() == QPoint(24, 24));
+    EXPECT(draw_vertical_text_cursor(2, false).hotSpot() == QPoint(12, 12));
+#if defined(AK_OS_LINUX) && !defined(AK_OS_ANDROID)
+    if (auto native = system_vertical_text_cursor(1, true, 24); native.has_value()) {
+        auto scaled = system_vertical_text_cursor(2, true, 24);
+        VERIFY(scaled.has_value());
+        EXPECT(scaled->pixmap().size() == native->pixmap().size());
+        EXPECT(scaled->hotSpot() == native->hotSpot());
+        EXPECT_EQ(scaled->pixmap().devicePixelRatio(), 2);
+    }
+#endif
+
+    auto& view = Application::the().new_window({ URL::about_blank() }).view();
+    view.load_html("<title>Vertical cursor</title><style>html { cursor: vertical-text }</style>"sv);
+    VERIFY(QTest::qWaitFor([&] { return view.title() == "Vertical cursor"_utf16 && !view.is_loading(); }));
+
+    auto position = view.rect().center();
+    QMouseEvent move(QEvent::MouseMove, position, view.mapToGlobal(position), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    send_input_from_user(view, move);
+    if (!QTest::qWaitFor([&] { return view.cursor().shape() == Qt::BitmapCursor; })) {
+        FAIL("Expected a bitmap cursor for vertical text");
+        return;
+    }
+    auto cursor = view.cursor();
+    auto pixmap = cursor.pixmap();
+    EXPECT_EQ(pixmap.devicePixelRatio(), view.devicePixelRatioF());
+#ifdef AK_OS_MACOS
+    Test::check_vertical_text_cursor(cursor);
+#else
+    EXPECT(QRectF(QPointF(), pixmap.deviceIndependentSize()).contains(cursor.hotSpot()));
+#endif
+    auto bounds = QRegion(pixmap.mask()).boundingRect();
+    EXPECT(bounds.width() > bounds.height());
+
+    auto scale = view.device_pixel_ratio() == 1 ? 2 : 1;
+    view.set_device_pixel_ratio(scale);
+    EXPECT_EQ(view.cursor().pixmap().devicePixelRatio(), scale);
+#ifdef AK_OS_MACOS
+    Test::check_vertical_text_cursor(view.cursor());
+#else
+    VERIFY(QTest::qWaitFor([&] { return view.hasFocus(); }));
+    view.on_pointer_lock_change(true, "example.com"_string);
+    view.set_device_pixel_ratio(pixmap.devicePixelRatio());
+    EXPECT_EQ(view.cursor().shape(), Qt::BlankCursor);
+    view.on_pointer_lock_change(false, {});
+    EXPECT_EQ(view.cursor().pixmap().devicePixelRatio(), pixmap.devicePixelRatio());
+
+    view.on_pointer_lock_change(true, "example.com"_string);
+    view.on_cursor_change(Gfx::StandardCursor::Hand);
+    view.set_device_pixel_ratio(scale);
+    view.on_pointer_lock_change(false, {});
+    EXPECT_EQ(view.cursor().shape(), Qt::PointingHandCursor);
+#endif
+
+    for (auto zoom : { Gfx::StandardCursor::ZoomIn, Gfx::StandardCursor::ZoomOut }) {
+        view.on_cursor_change(zoom);
+        EXPECT_EQ(view.cursor().pixmap().devicePixelRatio(), view.device_pixel_ratio());
+        auto new_scale = view.device_pixel_ratio() == 1 ? 2 : 1;
+        view.set_device_pixel_ratio(new_scale);
+        EXPECT_EQ(view.cursor().pixmap().devicePixelRatio(), new_scale);
+    }
 }
 
 static void send_mouse_event(QWidget& widget, QEvent::Type type, Qt::MouseButtons buttons)

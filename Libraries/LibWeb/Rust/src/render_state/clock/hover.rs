@@ -101,6 +101,7 @@ pub enum StandardCursor {
     Eyedropper,
     ZoomIn,
     ZoomOut,
+    VerticalIBeam,
 }
 
 /// The cursor the client shows for the CSS predefined cursor `css_cursor`, or None for `auto` and `context-menu`.
@@ -114,7 +115,8 @@ pub(crate) fn standard_cursor_for_css_cursor(css_cursor: u8) -> StandardCursor {
         cursor_predefined::HELP => StandardCursor::Help,
         cursor_predefined::NONE => StandardCursor::Hidden,
         cursor_predefined::NOT_ALLOWED | cursor_predefined::NO_DROP => StandardCursor::Disallowed,
-        cursor_predefined::TEXT | cursor_predefined::VERTICAL_TEXT => StandardCursor::IBeam,
+        cursor_predefined::TEXT => StandardCursor::IBeam,
+        cursor_predefined::VERTICAL_TEXT => StandardCursor::VerticalIBeam,
         cursor_predefined::MOVE | cursor_predefined::ALL_SCROLL => StandardCursor::Move,
         cursor_predefined::PROGRESS => StandardCursor::Progress,
         cursor_predefined::WAIT => StandardCursor::Wait,
@@ -143,10 +145,28 @@ pub(crate) fn standard_cursor_for_css_cursor(css_cursor: u8) -> StandardCursor {
     }
 }
 
-/// See standard_cursor_for_css_cursor().
+fn resolve_predefined_cursor(cursor: u8, shows_text: bool, writing_mode: u8) -> u8 {
+    use crate::css::css_enums::{cursor_predefined, writing_mode};
+    match cursor {
+        cursor_predefined::AUTO if !shows_text => cursor_predefined::DEFAULT,
+        cursor_predefined::AUTO | cursor_predefined::TEXT => {
+            if writing_mode == writing_mode::HORIZONTAL_TB {
+                cursor_predefined::TEXT
+            } else {
+                cursor_predefined::VERTICAL_TEXT
+            }
+        }
+        _ => cursor,
+    }
+}
+
 #[unsafe(no_mangle)]
-pub extern "C" fn render_state_standard_cursor_for_css_cursor(css_cursor: u8) -> StandardCursor {
-    standard_cursor_for_css_cursor(css_cursor)
+pub extern "C" fn render_state_standard_cursor_for_css_cursor(
+    css_cursor: u8,
+    shows_text: bool,
+    writing_mode: u8,
+) -> StandardCursor {
+    standard_cursor_for_css_cursor(resolve_predefined_cursor(css_cursor, shows_text, writing_mode))
 }
 
 /// The cursor of a page, which the host hands a hover with its plan: what the page asks its client to show, and the
@@ -1510,11 +1530,10 @@ impl Lane {
             } else {
                 frame.cursors.text_may_be_selected(cursor_target)?
             };
-            let cursor = match cursor.predefined {
-                _ if !shows_text && !boxed => cursor_predefined::DEFAULT,
-                cursor_predefined::AUTO if shows_text => cursor_predefined::TEXT,
-                cursor_predefined::AUTO => cursor_predefined::DEFAULT,
-                predefined => predefined,
+            let cursor = if !shows_text && !boxed {
+                cursor_predefined::DEFAULT
+            } else {
+                resolve_predefined_cursor(cursor.predefined, shows_text, style.writing_mode())
             };
             if let Some(page_cursor) = &plan.page_cursor {
                 page_cursor.request(cursor);
@@ -1806,11 +1825,11 @@ fn cursor_for_hit(state: &mut RenderState, hit: CursorHit) -> Option<u8> {
     if !shows_text && !boxed {
         return Some(cursor_predefined::DEFAULT);
     }
-    Some(match cursor.predefined {
-        cursor_predefined::AUTO if shows_text => cursor_predefined::TEXT,
-        cursor_predefined::AUTO => cursor_predefined::DEFAULT,
-        predefined => predefined,
-    })
+    Some(resolve_predefined_cursor(
+        cursor.predefined,
+        shows_text,
+        style.writing_mode(),
+    ))
 }
 
 /// Hands the clock lanes of `host`'s document that the pointer rests where the compositor's animations move what is

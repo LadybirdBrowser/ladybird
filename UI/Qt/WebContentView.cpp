@@ -59,6 +59,7 @@
 #include <UI/Qt/StringUtils.h>
 #include <UI/Qt/SystemAppearance.h>
 #include <UI/Qt/Theme.h>
+#include <UI/Qt/VerticalTextCursor.h>
 #include <UI/Qt/WaylandPointerLock.h>
 #include <UI/Qt/WebContentView.h>
 #include <UI/Qt/WheelInput.h>
@@ -79,6 +80,7 @@
 #include <QEvent>
 #include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QHash>
 #include <QInputDevice>
 #include <QInputMethod>
 #include <QKeySequence>
@@ -2312,8 +2314,11 @@ void WebContentView::push_viewport_size()
 
 void WebContentView::set_device_pixel_ratio(double device_pixel_ratio)
 {
+    auto scale_changed = device_pixel_ratio != this->device_pixel_ratio();
     set_device_pixel_ratio_and_viewport(device_pixel_ratio, viewport_size());
     update_viewport_size();
+    if (scale_changed && m_scale_dependent_cursor.has_value() && !m_cursor_requested_while_pointer_locked.has_value())
+        on_cursor_change(*m_scale_dependent_cursor);
 #ifdef LADYBIRD_QT_USE_IOSURFACE_LAYER
     schedule_repaint();
 #endif
@@ -3100,8 +3105,45 @@ static QCursor make_zoom_cursor(bool zoom_in, qreal device_pixel_ratio)
     return QCursor { pixmap, qRound(lens_center.x()), qRound(lens_center.y()) };
 }
 
+static QCursor make_vertical_text_cursor(qreal device_pixel_ratio)
+{
+    auto is_x11 = QGuiApplication::platformName() == "xcb";
+#ifdef AK_OS_MACOS
+    if (auto cursor = system_vertical_text_cursor(device_pixel_ratio); cursor.has_value())
+        return cursor.release_value();
+#elif defined(AK_OS_LINUX) && !defined(AK_OS_ANDROID)
+    if (auto cursor = system_vertical_text_cursor(device_pixel_ratio, is_x11, qEnvironmentVariableIntValue("XCURSOR_SIZE")); cursor.has_value())
+        return cursor.release_value();
+#endif
+    return draw_vertical_text_cursor(device_pixel_ratio, is_x11);
+}
+
+QCursor draw_vertical_text_cursor(qreal device_pixel_ratio, bool is_x11)
+{
+    static constexpr int size = 24;
+    QPixmap pixmap { qRound(size * device_pixel_ratio), qRound(size * device_pixel_ratio) };
+    pixmap.setDevicePixelRatio(device_pixel_ratio);
+    pixmap.fill(Qt::transparent);
+
+    QPainter painter { &pixmap };
+    painter.setRenderHint(QPainter::Antialiasing);
+    auto draw_beam = [&](QColor const& color, qreal width) {
+        painter.setPen(QPen { color, width });
+        painter.drawLine(QPointF { 4, 12 }, QPointF { 20, 12 });
+        painter.drawLine(QPointF { 4, 9 }, QPointF { 4, 15 });
+        painter.drawLine(QPointF { 20, 9 }, QPointF { 20, 15 });
+    };
+    draw_beam(Qt::white, 4);
+    draw_beam(Qt::black, 2);
+    painter.end();
+
+    auto hotspot = is_x11 ? pixmap.width() / 2 : size / 2;
+    return QCursor { pixmap, hotspot, hotspot };
+}
+
 void WebContentView::update_cursor(Gfx::Cursor cursor)
 {
+    m_scale_dependent_cursor.clear();
     cursor.visit([this](Gfx::StandardCursor standard_cursor) {
         switch (standard_cursor) {
         case Gfx::StandardCursor::Hidden:
@@ -3116,6 +3158,15 @@ void WebContentView::update_cursor(Gfx::Cursor cursor)
         case Gfx::StandardCursor::IBeam:
             setCursor(Qt::IBeamCursor);
             break;
+        case Gfx::StandardCursor::VerticalIBeam: {
+            m_scale_dependent_cursor = standard_cursor;
+            static QHash<qreal, QCursor> cursors;
+            auto scale = device_pixel_ratio();
+            if (!cursors.contains(scale))
+                cursors.insert(scale, make_vertical_text_cursor(scale));
+            setCursor(cursors.value(scale));
+            break;
+        }
         case Gfx::StandardCursor::ResizeHorizontal:
             setCursor(Qt::SizeHorCursor);
             break;
@@ -3170,10 +3221,9 @@ void WebContentView::update_cursor(Gfx::Cursor cursor)
             setCursor(Qt::ForbiddenCursor);
             break;
         case Gfx::StandardCursor::ZoomIn:
-            setCursor(make_zoom_cursor(true, devicePixelRatioF()));
-            break;
         case Gfx::StandardCursor::ZoomOut:
-            setCursor(make_zoom_cursor(false, devicePixelRatioF()));
+            m_scale_dependent_cursor = standard_cursor;
+            setCursor(make_zoom_cursor(standard_cursor == Gfx::StandardCursor::ZoomIn, device_pixel_ratio()));
             break;
         case Gfx::StandardCursor::Eyedropper:
             // FIXME: No corresponding Qt cursor, default to Arrow
@@ -3206,6 +3256,7 @@ void WebContentView::start_compositor_layer_picker(CompositorLayerPicker picker)
 {
     stop_compositor_layer_picker();
     m_compositor_layer_picker = AK::move(picker);
+    m_scale_dependent_cursor.clear();
     setCursor(Qt::CrossCursor);
     // The page takes the Escape key that cancels the picking.
     window()->activateWindow();

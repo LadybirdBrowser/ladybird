@@ -15,6 +15,10 @@
 
 namespace Test {
 
+#ifdef AK_OS_MACOS
+void check_vertical_text_cursor(QCursor const&);
+#endif
+
 inline ErrorOr<int> run_browser_tests(Main::Arguments arguments, Span<StringView> argument_strings)
 {
     QTemporaryDir directory;
