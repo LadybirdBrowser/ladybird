@@ -56,3 +56,60 @@ describe("keyed accesses by known keys in JIT code", () => {
         expect(read({})).toBeUndefined();
     });
 });
+
+test("cached keyed getters keep their receiver and exception handler", () => {
+    const symbol = Symbol();
+    const seen = [];
+    const prototype = {
+        get [symbol]() {
+            seen.push(this.id);
+            return this.id;
+        },
+        get x() {
+            if (this.fail) throw this;
+            return this.id + 1;
+        },
+    };
+    function read(object, key) {
+        try {
+            return object[key];
+        } catch (error) {
+            return error === object ? -1 : -2;
+        }
+    }
+
+    const a = { __proto__: prototype, id: 1, fail: false };
+    const b = { __proto__: prototype, id: 2, fail: true };
+    for (let i = 0; i < iterations; ++i) {
+        expect(read(a, "x")).toBe(2);
+        expect(read(b, symbol)).toBe(2);
+        expect(read(b, "x")).toBe(-1);
+    }
+    expect(seen).toHaveLength(iterations);
+    expect(seen.every(id => id === 2)).toBeTrue();
+    Object.defineProperty(prototype, symbol, { value: 42 });
+    expect(read(a, symbol)).toBe(42);
+    Object.defineProperty(b, "x", { set() {} });
+    expect(read(b, "x")).toBeUndefined();
+});
+
+test("a typed array intercepts numeric keys before an inherited getter", () => {
+    const prototype = {
+        get "-1"() {
+            return 42;
+        },
+        get x() {
+            return 43;
+        },
+    };
+    const object = Object.create(prototype);
+    const array = Object.setPrototypeOf(new Uint8Array(1), prototype);
+    function read(receiver, key) {
+        return receiver[key];
+    }
+    for (let i = 0; i < iterations; ++i) {
+        expect(read(object, "-1")).toBe(42);
+        expect(read(array, "-1")).toBeUndefined();
+        expect(read(array, "x")).toBe(43);
+    }
+});

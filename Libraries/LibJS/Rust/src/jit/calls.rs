@@ -25,7 +25,7 @@ use crate::bytecode::property_access::{
     cached_property_slot, call_cached_getter, get_after_property_cache_miss, remember_vm_cache_get,
 };
 use crate::gc::root::MarkedVec;
-use crate::interpreter::runtime_functions::{SlowPathControl, handle_asm_exception};
+use crate::interpreter::runtime_functions::{SlowPathControl, asm_try, handle_asm_exception};
 use crate::interpreter::slow_paths::calls::{
     ArgumentStorage, CallType, call_with_spread_of_rest_parameter, execute_call_with_arguments, field_initializer,
     record_callback, super_call_with_arguments, throw_if_needed_for_call,
@@ -1606,25 +1606,46 @@ pub fn get_by_id_from_jit(
     if !value.is_accessor() {
         return finish(Ok(value));
     }
+    Some(call_getter_from_jit(
+        vm,
+        pc,
+        pc + op::GetById::LENGTH,
+        instruction.dst,
+        values.base,
+        value,
+        &mut values.dst,
+    ))
+}
+
+/// Call a getter cached by GetById or GetByValue. Use an inline frame for eligible getters in the current realm.
+pub fn call_getter_from_jit(
+    vm: &Vm,
+    pc: u32,
+    return_pc: u32,
+    dst: Operand,
+    receiver: Value,
+    value: Value,
+    result: &mut Value,
+) -> SlowPathControl {
     let getter = value.as_accessor().getter(vm);
     let Some(function) = getter
         .and_then(as_ecmascript_function_object)
         .filter(|function| function.can_inline_call() && vm.is_in_current_realm(function.as_function_object_gc()))
     else {
-        // OPTIMIZATION: Other getters, like the native ones of host objects, are called here as well, rather than by
-        //               the full slow path after it has found the same accessor through the same cache again.
-        return finish(call_cached_getter(vm, getter, values.base));
+        *result = asm_try!(vm, pc, call_cached_getter(vm, getter, receiver));
+        return SlowPathControl::continue_at(return_pc);
     };
     let frame = vm.running_execution_context().expect("a frame is running");
     let site = JitCallSite {
         frame,
         pc,
-        return_pc: pc + op::GetById::LENGTH,
-        dst: instruction.dst.0.into(),
+        return_pc,
+        dst: dst.0.into(),
     };
-    let control = call_ecmascript_function_from_jit(vm, &site, function, values.base, &[]);
+    let receiver = crate::runtime::object::accessor_this_value(&function.as_function_object_gc(), receiver);
+    let control = call_ecmascript_function_from_jit(vm, &site, function, receiver, &[]);
     if control.continues_in_frame() {
-        values.dst = frame_of(frame).slots()[instruction.dst.0 as usize].get();
+        *result = frame_of(frame).slots()[site.dst as usize].get();
     }
-    Some(control)
+    control
 }
