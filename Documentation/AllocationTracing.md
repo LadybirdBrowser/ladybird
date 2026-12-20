@@ -6,8 +6,8 @@ SPDX-License-Identifier: BSD-2-Clause
 
 # Recording AK allocations
 
-An opt-in mimalloc build can record the allocation requests that reach
-AK, including requests from Rust through AK. The recorder observes each
+An opt-in build can record the allocation requests that reach AK,
+including requests from Rust through AK. The recorder observes each
 process separately. It does not see memory allocated directly by another
 library, page residency, or which bytes the caller touched.
 
@@ -17,8 +17,9 @@ directory on a local disk and allow 48 MB per million events.
 
 ## Recording a visit
 
-Start from an existing POSIX mimalloc build. The recorder is off by
-default and incompatible with the address and thread sanitizers.
+Start from a POSIX build using either LibAllocator or the system allocator.
+The recorder is off by default and incompatible with the address, memory
+and thread sanitizers.
 
 ```sh
 cmake -S . -B Build/release -DENABLE_ALLOCATION_TRACING=ON
@@ -60,7 +61,7 @@ records. Each record occupies 48 bytes, with the layout
 | Time | 8 | Nanoseconds from CLOCK_MONOTONIC |
 | Address | 8 | Allocation result or address being freed |
 | Size | 8 | Requested size, or element size for calloc |
-| Usable size | 8 | Capacity reported by mimalloc for a successful allocation |
+| Usable size | 8 | Capacity of a successful allocation, or the requested size if unavailable |
 | Argument | 8 | Count for calloc, alignment for aligned allocation, old address for realloc |
 | Thread | 4 | Sequential thread ID within this process image, starting at 1 |
 | Operation | 1 | 0 malloc, 1 calloc, 2 aligned, 3 realloc, 4 free, 5 collect, 6 end |
