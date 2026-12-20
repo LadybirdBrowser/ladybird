@@ -360,11 +360,18 @@ test("shifting a hole past the end of storage clears the last stored element", (
 });
 
 test("appends across an in-place growth of old storage remember the new values", () => {
-    const array = Array(4096).fill(null);
-    gc();
-    for (let i = 4096; i < 24576; ++i) array.push({ i });
-    gcYoung();
-    for (let i = 4096; i < 24576; i += 83) expect(array[i].i).toBe(i);
+    for (const [start, end] of [
+        [4096, 24576],
+        [98304, 196608],
+    ]) {
+        const array = Array(start).fill(null);
+        gc();
+        for (let i = start; i < end; ++i) array.push({ i });
+        gcYoung();
+        expect(array[start - 1]).toBeNull();
+        for (let i = start; i < end; i += 83) expect(array[i].i).toBe(i);
+        expect(array[end - 1].i).toBe(end - 1);
+    }
 });
 
 test("indexed loads after a call use the replacement storage", () => {
