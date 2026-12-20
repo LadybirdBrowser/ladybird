@@ -65,6 +65,7 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::NewStringObject => jit_function_address!(new_string_object),
         Intrinsic::GetStringIterator => jit_function_address!(get_string_iterator),
         Intrinsic::ObjectKeys => jit_function_address!(object_keys),
+        Intrinsic::GetPrototypeOf => jit_function_address!(get_prototype_of),
         Intrinsic::ObjectKeysLength => jit_function_address!(object_keys_length),
         Intrinsic::MapPrototypeHas => jit_function_address!(map_has),
         Intrinsic::MapPrototypeSet => jit_function_address!(map_set),
@@ -136,6 +137,17 @@ extern "C" fn object_keys(vm: &Vm, _receiver: u64, argument: u64) -> u64 {
     crate::runtime::object_constructor::try_keys_from_shape(vm, realm, argument.as_object())
         .unwrap_or(Value::EMPTY)
         .0
+}
+
+/// Object.getPrototypeOf(value) and Reflect.getPrototypeOf(value), for an object with the ordinary [[GetPrototypeOf]],
+/// or the empty value.
+#[jit_abi]
+extern "C" fn get_prototype_of(_vm: &Vm, _receiver: u64, value: u64) -> u64 {
+    let value = Value::from_bits(value);
+    if !value.is_object() || !value.as_object().has_ordinary_get_prototype_of() {
+        return Value::EMPTY.0;
+    }
+    value.as_object().prototype().map_or(Value::NULL, Value::from_object).0
 }
 
 /// Object.keys(argument).length, or -1 to resume at the call without running any user code.

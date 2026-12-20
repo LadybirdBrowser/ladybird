@@ -959,6 +959,9 @@ pub enum Intrinsic {
     ObjectKeys,
     /// `Object.keys` when only the length of the result is needed.
     ObjectKeysLength,
+    /// `Object.getPrototypeOf` and `Reflect.getPrototypeOf`, which agree
+    /// for objects.
+    GetPrototypeOf,
     /// `Object.prototype.hasOwnProperty`.
     ObjectPrototypeHasOwnProperty,
     /// `String.fromCharCode`.
@@ -1116,7 +1119,9 @@ pub enum HelperResult {
     Value,
     /// A tagged value that the helper looked up without making a cell or
     /// writing anything, like `Map.prototype.get`, or the empty value where
-    /// it declined, which it only does for calls the builtin throws for.
+    /// it declined, which it only does for calls the builtin throws for,
+    /// and for rare ones whose steps it does not take, like
+    /// `Object.getPrototypeOf` of a primitive or a proxy.
     /// The code exits there instead of running the slow path, unless such
     /// an exit happened before, so that no call of other code keeps the
     /// lookup in its loop.
@@ -1220,6 +1225,17 @@ impl Intrinsic {
                     HelperResult::Value
                 },
                 reads: Locations::SHAPES.union(Locations::ELEMENTS_AND_COUNTS),
+                writes: Locations::NONE,
+            }),
+            // NB: The helper declines for values that are no objects, for
+            //     which one builtin throws and the other converts them, and
+            //     for objects without the ordinary [[GetPrototypeOf]], whose
+            //     builtins run other code.
+            Intrinsic::GetPrototypeOf => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[HelperOperand::Value],
+                result: HelperResult::Lookup,
+                reads: Locations::SHAPES,
                 writes: Locations::NONE,
             }),
             Intrinsic::NumberConstructor => Some(HelperCall {

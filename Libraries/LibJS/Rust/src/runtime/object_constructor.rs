@@ -50,6 +50,8 @@ define_native_function_class!(
 
 pub(crate) static IS_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::is);
 pub(crate) static KEYS_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::keys);
+pub(crate) static GET_PROTOTYPE_OF_FUNCTION: RawNativeFunctionPointer =
+    raw_native!(ObjectConstructor::get_prototype_of);
 
 impl ObjectConstructor {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<ObjectConstructor> {
@@ -110,11 +112,7 @@ impl ObjectConstructor {
             raw_native!(ObjectConstructor::get_own_property_symbols),
             1,
         );
-        define_native_function(
-            &names.getPrototypeOf,
-            raw_native!(ObjectConstructor::get_prototype_of),
-            1,
-        );
+        define_native_function(&names.getPrototypeOf, GET_PROTOTYPE_OF_FUNCTION, 1);
         define_native_function(&names.groupBy, raw_native!(ObjectConstructor::group_by), 2);
         define_native_function(
             &names.setPrototypeOf,
