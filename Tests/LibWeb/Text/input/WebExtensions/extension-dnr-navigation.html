@@ -1,0 +1,38 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="dnr-navigation-helpers.js"></script>
+<script>
+    promiseTest(async () => {
+        const header = "X-Test-Authorization";
+        const extension = await installNavigationRule(header);
+        const url = new URL(
+            await httpTestServer().createEcho("GET", "/navigation", {
+                status: 200,
+                headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+                body: '<script>(opener || parent).postMessage(location.href, "*");<\/script>',
+            })
+        );
+        const loaded = () => new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+        const navigate = async label => {
+            const result = loaded();
+            const tab = window.open(url.href);
+            if ((await result) !== url.href) throw new Error("Unexpected navigation");
+            println(`${label}: ${(await navigationHeaders(url)).get(header)}`);
+            tab.close();
+        };
+
+        url.hostname = "a.dnr.localhost";
+        await navigate("main frame");
+        const frame = document.createElement("iframe");
+        const result = loaded();
+        frame.src = url.href;
+        document.body.appendChild(frame);
+        if ((await result) !== url.href) throw new Error("Unexpected frame URL");
+        println(`subframe: ${(await navigationHeaders(url)).get(header)}`);
+        frame.remove();
+
+        url.hostname = "b.dnr.localhost";
+        await navigate("main frame without host permission");
+        await extension.unload();
+    });
+</script>

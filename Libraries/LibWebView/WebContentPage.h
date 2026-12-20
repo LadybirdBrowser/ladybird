@@ -114,6 +114,7 @@ public:
     struct SourceOfNavigation {
         NonnullRefPtr<WebContentPage> page;
         NonnullRefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> client_context;
+        Optional<URL::URL> inherited_url;
         String content_script_precursor;
         bool allows_downloading;
         Web::HTML::EmbedderPolicy embedder_policy;

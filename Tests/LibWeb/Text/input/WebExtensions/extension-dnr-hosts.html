@@ -1,0 +1,71 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="dnr-rules.js"></script>
+<script>
+    promiseTest(async () => {
+        const { uuid, update, unload } = await loadRulesExtension();
+        const token = crypto.randomUUID();
+        const url = async (host, redirect) => {
+            const target = new URL(
+                await httpTestServer().createEcho("GET", `/dnr-${token}-${crypto.randomUUID()}`, {
+                    status: redirect ? 307 : 200,
+                    headers: {
+                        "Cache-Control": "no-store",
+                        "Content-Type": "image/svg+xml",
+                        ...(redirect ? { Location: redirect } : {}),
+                    },
+                    body: '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>',
+                })
+            );
+            target.hostname = host;
+            return target.href;
+        };
+        const width = async (host, redirect) => {
+            const image = new Image();
+            image.src = await url(host, redirect);
+            return image.decode().then(() => image.naturalWidth, () => "blocked");
+        };
+        const a = "a.dnr.localhost";
+        const b = "b.dnr.localhost";
+        const condition = host => ({ requestDomains: [host], urlFilter: token, resourceTypes: ["image"] });
+        for (const method of ["updateDynamicRules", "updateSessionRules"]) {
+            for (const host of [a, b]) {
+                await update(method, [{ id: 1, condition: condition(host), action: { type: "block" } }]);
+                println(`${method} for ${host}: a=${await width(a)}, b=${await width(b)}`);
+            }
+            await update(method, []);
+        }
+
+        const fromBlob = async sandbox => {
+            const frame = document.createElement("iframe");
+            if (sandbox) frame.sandbox = "allow-scripts";
+            const html = `<script>
+                const image = new Image();
+                image.src = "${await url(a)}";
+                image.decode().then(() => image.naturalWidth, () => "blocked").then(result => parent.postMessage(result, "*"));
+            <\/script>`;
+            frame.src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+            const reply = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+            document.body.appendChild(frame);
+            const result = await reply;
+            URL.revokeObjectURL(frame.src);
+            frame.remove();
+            return result;
+        };
+        for (const field of ["initiatorDomains", "excludedInitiatorDomains"]) {
+            await update("updateSessionRules", [
+                { id: 1, condition: { ...condition(a), [field]: [location.hostname] }, action: { type: "block" } },
+            ]);
+            println(`${field}: page=${await width(a)}, blob=${await fromBlob(false)}, opaque=${await fromBlob(true)}`);
+        }
+
+        for (const file of ["page.svg", "image.svg", "private.svg"]) {
+            const action = { type: "redirect", redirect: { extensionPath: `/${file}` } };
+            await update("updateSessionRules", [{ id: 1, condition: condition(a), action }]);
+            println(`${file}: ${await width(a)}`);
+        }
+        await update("updateSessionRules", []);
+        println(`server redirect: ${await width(a, `moz-extension://${uuid}/page.svg`)}`);
+        await unload();
+    });
+</script>

@@ -89,7 +89,7 @@ impl WebSocketWebRequest {
         step: WebSocketWebRequestStep,
         headers: &[Header],
     ) -> Option<u64> {
-        let interception = server.web_request_interception();
+        let interception = server.websocket_interception(&self.url);
         let is_intercepted = match step {
             WebSocketWebRequestStep::BeforeRequest => interception.before_request,
             WebSocketWebRequestStep::BeforeSendHeaders => interception.before_send_headers,
@@ -183,7 +183,7 @@ impl WebSocketWebRequest {
         //     with no listener of its end, so that it tells no listener of a later step.
         if std::mem::replace(&mut self.is_finish_reported, true)
             || (was_stopped && !self.was_seen)
-            || (!server.web_request_interception().finished && awaited_web_request_id == 0)
+            || (!server.websocket_interception(&self.url).finished && awaited_web_request_id == 0)
         {
             return;
         }

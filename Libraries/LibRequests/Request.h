@@ -102,6 +102,7 @@ public:
 
     u64 id() const { return m_request_id; }
     int request_server_client_id() const;
+    bool redirected_by_extension() const { return m_redirected_by_extension; }
     ByteString const& http_version() const { return m_http_version; }
     // The URL that RequestServer requested, which is the response's URL, as RequestServer follows no redirects. It is
     // known once the response's headers have been received.
@@ -148,7 +149,7 @@ public:
     Function<void(TeardownReason)> on_teardown;
 
     void did_finish(Badge<RequestClient>, u64 total_size, RequestTimingInfo const& timing_info, Optional<NetworkError> const& network_error);
-    void did_receive_headers(Badge<RequestClient>, URL::URL url, NonnullRefPtr<HTTP::HeaderList> response_headers, Optional<u32> response_code, Optional<String> const& reason_phrase, CacheState cache_state, ByteString http_version);
+    void did_receive_headers(Badge<RequestClient>, URL::URL url, NonnullRefPtr<HTTP::HeaderList> response_headers, Optional<u32> response_code, Optional<String> const& reason_phrase, CacheState cache_state, ByteString http_version, bool redirected_by_extension);
     void did_transfer(Badge<RequestClient>);
 
     void set_response_pipe(Badge<RequestClient>, IPC::File);
@@ -232,6 +233,7 @@ private:
     bool m_finished { false };
     u32 m_callback_depth { 0 };
     bool m_teardown_pending { false };
+    bool m_redirected_by_extension { false };
     ByteString m_http_version;
     Optional<URL::URL> m_response_url;
 };

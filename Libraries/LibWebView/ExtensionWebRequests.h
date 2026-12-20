@@ -35,8 +35,6 @@ struct DecisionID {
     bool operator==(DecisionID const&) const = default;
 };
 
-// The events of requests that the RequestServers of a session ask the Hub about: those that a page of an extension has a
-// webRequest listener for, and none in a private session.
 struct ObservedEvents {
     bool before_request { false };
     bool before_send_headers { false };
@@ -44,12 +42,11 @@ struct ObservedEvents {
     bool finished { false };
     // The match patterns of the URLs of the requests whose body an onBeforeRequest listener reads, or of more URLs.
     Vector<String> request_body_url_patterns;
+    Vector<String> observed_url_patterns;
 
     bool operator==(ObservedEvents const&) const = default;
 };
 WEBVIEW_API ObservedEvents observed_events(IsPrivate);
-// The match patterns of the URLs whose requests a webRequest listener of an extension may see, whose responses the
-// processes of a session take from no memory cache. None in a private session.
 WEBVIEW_API ReadonlySpan<String> urls_that_extensions_observe(IsPrivate);
 // A page of an extension may have added or removed a webRequest listener, or registered or unregistered content scripts
 // with contentScripts, or gone away.
@@ -73,6 +70,8 @@ Optional<URL::URL> document_url_of_request(int client_id, Optional<u64> page_id,
 struct RequestFrame {
     u64 frame_id { 0 };
     i64 parent_frame_id { -1 };
+    Optional<URL::Origin> document_origin {};
+    Optional<URL::URL> parent_document_url {};
 };
 RequestFrame frame_of_request(int client_id, Optional<u64> page_id, Optional<u64> document_namespace_id, Optional<u64> document_local_id);
 

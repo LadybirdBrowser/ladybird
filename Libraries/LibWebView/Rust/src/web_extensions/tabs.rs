@@ -707,11 +707,19 @@ impl TabAccess {
         true
     }
 
-    /// The tab shows a page with the URL now, or with none, is gone.
-    pub fn tab_did_change(&mut self, tab_id: u64, url: Option<&str>) {
-        if self.active_tabs.get(&tab_id) != url.and_then(web_origin).as_ref() {
+    /// Returns whether the tab lost its activeTab grant on navigation or close.
+    pub fn tab_did_change(&mut self, tab_id: u64, url: Option<&str>) -> bool {
+        if let Some(origin) = self.active_tabs.get(&tab_id)
+            && url.and_then(web_origin).as_ref() != Some(origin)
+        {
             self.active_tabs.remove(&tab_id);
+            return true;
         }
+        false
+    }
+
+    pub fn active_tab_origins(&self) -> impl Iterator<Item = &String> {
+        self.active_tabs.values()
     }
 
     /// Whether the user granted activeTab for the tab while it shows the page with the URL, see grant_active_tab().

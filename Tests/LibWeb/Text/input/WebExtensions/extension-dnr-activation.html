@@ -1,0 +1,36 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="dnr-rules.js"></script>
+<script>
+    promiseTest(async () => {
+        const extension = await loadRulesExtension();
+        const enabled = internals.setHttpMemoryCacheEnabled(true);
+        const token = crypto.randomUUID();
+        const server = httpTestServer();
+        const host = uniqueLocalhostHostname("activation");
+        const echo = async name => {
+            const url = new URL(
+                await server.createEcho("GET", `/${token}/${name}`, {
+                    status: 200,
+                    headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "max-age=3600" },
+                    body: "loaded",
+                })
+            );
+            url.hostname = host;
+            return url.href;
+        };
+        const cached = await echo("cached");
+        const fresh = await echo("fresh");
+        const load = url => fetch(url).then(response => response.text(), () => "blocked");
+        println(await load(cached));
+        for (const url of [fresh, cached]) {
+            await extension.update("updateDynamicRules", [
+                { id: 1, condition: { requestDomains: [host], urlFilter: token }, action: { type: "block" } },
+            ]);
+            println(await load(url));
+            await extension.update("updateDynamicRules", []);
+        }
+        internals.setHttpMemoryCacheEnabled(enabled);
+        await extension.unload();
+    });
+</script>

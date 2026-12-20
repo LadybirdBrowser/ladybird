@@ -85,6 +85,14 @@ struct PendingEvent {
     };
     Vector<Answer> answers;
     Decision decision;
+    Optional<ExtensionWebRequest> original_request;
+    Optional<Vector<HTTP::Header>> rule_headers;
+
+    void refresh_rule_headers(Extension const* unloading = nullptr)
+    {
+        if (original_request.has_value())
+            rule_headers = Extension::evaluate_request_rules(event_name, *original_request, unloading).headers;
+    }
 
     void decide_from_answers()
     {
@@ -193,6 +201,7 @@ static bool listened_events_may_have_changed(IsPrivate is_private)
     observed_urls_may_have_changed(is_private);
 
     ObservedEvents listened_events;
+    listened_events.observed_url_patterns = observed_urls(is_private);
     for (auto const& extension : Application::extension_registry().extensions()) {
         if (!extension->may_run_in(is_private))
             continue;
@@ -257,7 +266,9 @@ RequestFrame frame_of_request(int client_id, Optional<u64> page_id, Optional<u64
 {
     if (auto instance = RequestServerManager::the().instance_for_client(client_id); instance && instance->has_navigation_client(client_id)) {
         auto frame = instance->navigation_client_frame(client_id);
-        return frame.has_value() ? RequestFrame { frame->frame_id, frame->parent_frame_id } : RequestFrame {};
+        if (!frame.has_value())
+            return {};
+        return { frame->frame_id, frame->parent_frame_id, move(frame->document_origin), move(frame->parent_document_url) };
     }
     if (!page_id.has_value() || !document_namespace_id.has_value() || !document_local_id.has_value())
         return {};
@@ -281,7 +292,7 @@ RequestFrame frame_of_document(WebContentPage const& page, Web::HTML::CrossProce
         if (!document || document->host() != &page)
             return IterationDecision::Continue;
         auto const* parent = navigable.parent();
-        request_frame = { navigable.extension_frame_id(), parent ? static_cast<i64>(parent->extension_frame_id()) : -1 };
+        request_frame = { navigable.extension_frame_id(), parent ? static_cast<i64>(parent->extension_frame_id()) : -1, document->origin() };
         return IterationDecision::Break;
     });
     return request_frame;
@@ -357,8 +368,13 @@ Optional<URL::URL> document_url_of_request(int client_id, Optional<u64> page_id,
         auto session = Application::the().session_for_request_server_client(client_id);
         (void)rebind_blob_url_entry(session ? session->blob_url_store.ptr() : nullptr, *document_url);
     }
-    if (auto instance = RequestServerManager::the().instance_for_client(client_id); instance && instance->has_navigation_client(client_id))
+    if (auto instance = RequestServerManager::the().instance_for_client(client_id); instance && instance->has_navigation_client(client_id)) {
+        if (document_url.has_value() && document_url->scheme() == "about"sv) {
+            if (auto frame = instance->navigation_client_frame(client_id); frame.has_value() && frame->inherited_url.has_value())
+                return move(frame->inherited_url);
+        }
         return document_url;
+    }
     if (auto document = hosted_document(client_id, page_id, document_namespace_id, document_local_id)) {
         if (document_url.has_value() && document_url->origin().is_same_origin(document->origin()))
             return document_url;
@@ -553,6 +569,8 @@ static void decide(u64 token)
     // NB: RequestServer learns of the filter whatever the decision, so that it ends the filter of a request that does
     //     not get a response, which frees the filters of the extensions.
     pending.decision.response_body_filter_id = pending.response_body_filter_id;
+    if (!pending.decision.cancel && !pending.decision.headers.has_value())
+        pending.decision.headers = move(pending.rule_headers);
     pending.on_decided(move(pending.decision));
 }
 
@@ -625,26 +643,40 @@ static void dispatch(StringView event_name, ExtensionWebRequest const& request, 
         }
     }
 
+    ExtensionBlockingResponse rules;
+    if (event_name.is_one_of("onBeforeRequest"sv, "onBeforeSendHeaders"sv, "onHeadersReceived"sv))
+        rules = Extension::evaluate_request_rules(event_name, request);
+    bool decided = rules.cancel || rules.redirect_url.has_value();
+    Optional<ExtensionWebRequest> modified;
+    if (rules.headers.has_value()) {
+        modified = request;
+        if (event_name == "onBeforeSendHeaders"sv)
+            modified->request_headers = *rules.headers;
+        else
+            modified->response_headers = *rules.headers;
+    }
     auto token = Extension::allocate_event_token();
     auto pending = make<PendingEvent>(event_name, web_request_id, request, move(on_decided));
     pending->requester = requester;
     auto event_type = MUST(String::formatted("webRequest.{}", event_name));
 
+    bool checked_documents = false;
     for (auto const& extension : Application::extension_registry().extensions()) {
         if (!extension->uses_web_requests() || !extension->may_run_in(is_private))
             continue;
+        checked_documents = true;
         Vector<Web::HTML::CrossProcessId> documents;
         HashMap<Web::HTML::CrossProcessId, NonnullRefPtr<WebContentPage>> pages;
         WebContentPage::for_each_extension_document(*extension, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) {
             documents.append(document_id);
             pages.set(document_id, page); }, WebContentPage::IncludeDocumentsToCommit::Yes);
-        extension->for_each_web_request_recipient(event_name, request, documents, [&](Web::HTML::CrossProcessId document_id, bool blocking, String arguments_json) {
+        extension->for_each_web_request_recipient(event_name, modified.has_value() ? *modified : request, documents, [&](Web::HTML::CrossProcessId document_id, bool blocking, String arguments_json) {
             auto page = pages.get(document_id);
             if (!page.has_value())
                 return;
             // NB: A listener that only sees the request has nothing to answer.
             u64 delivery_token = 0;
-            if (blocking) {
+            if (blocking && !decided) {
                 delivery_token = Extension::allocate_event_token();
                 auto& awaited = pending->awaited_documents.ensure(document_id, [&] {
                     auto watch = ResponsivenessWatch::create(**page, [process = NonnullRefPtr { (*page)->client() }] { process_stopped_responding(process); });
@@ -669,11 +701,20 @@ static void dispatch(StringView event_name, ExtensionWebRequest const& request, 
         });
     }
     // NB: Finding the recipients forgot the listeners of the documents that went away.
-    listeners_may_have_changed();
+    if (checked_documents)
+        listeners_may_have_changed();
 
     if (pending->awaited_documents.is_empty()) {
-        pending->on_decided({});
+        Decision decision;
+        decision.cancel = rules.cancel;
+        decision.redirect_url = move(rules.redirect_url);
+        decision.headers = move(rules.headers);
+        pending->on_decided(move(decision));
         return;
+    }
+    if (rules.headers.has_value()) {
+        pending->original_request = request;
+        pending->rule_headers = move(rules.headers);
     }
     pending_events().set(token, move(pending));
 }
@@ -1057,6 +1098,8 @@ static void stop_awaiting(Function<bool(Web::HTML::CrossProcessId, AwaitedDocume
             retire_deliveries(document_id, awaited);
             return true;
         });
+        if (unloaded_extension)
+            pending->refresh_rule_headers(unloaded_extension);
         if (unloaded_extension && pending->answers.remove_all_matching([&](auto const& answer) { return answer.extension.ptr() == unloaded_extension; }))
             pending->decide_from_answers();
         if (pending->awaited_documents.is_empty())
@@ -1106,6 +1149,7 @@ void extension_permissions_did_change(Extension const& extension)
 {
     Vector<u64> decided_tokens;
     for (auto& [token, pending] : pending_events()) {
+        pending->refresh_rule_headers();
         if (extension.web_request_may_block(pending->event_name, pending->url, pending->resource_type, pending->document_url))
             continue;
         pending->awaited_documents.remove_all_matching([&](auto document_id, auto const& awaited) {

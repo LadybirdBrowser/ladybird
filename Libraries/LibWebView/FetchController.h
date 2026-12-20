@@ -95,6 +95,7 @@ public:
 
     void set_uses_proxy_autoconfig() { m_uses_proxy_autoconfig = true; }
 
+    NavigationFrame const& navigation_frame() const { return m_extension_access.frame; }
     void set_extension_access(ExtensionNavigationAccess access) { m_extension_access = move(access); }
     // The fetch of the loader ended, so a load that starts after it waits for nothing.
     void requester_did_close();

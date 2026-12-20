@@ -15,6 +15,7 @@ use super::action;
 use super::alarms::{self, ExtensionAlarms};
 use super::bookmarks;
 use super::browser_settings::{self, UserSettings};
+use super::declarative_net_request::{self, Rules};
 use super::dns;
 use super::downloads;
 use super::history;
@@ -114,6 +115,7 @@ pub fn bootstrap(extension: &Extension, base_url: &str, browser: &BrowserInfo, i
         "uiLanguage": extension.messages.ui_locale(),
         "storage": storage,
         "tabQueryKeys": tabs::QUERY_KEYS,
+        "declarativeNetRequest": declarative_net_request::permitted(permissions).then(declarative_net_request::constants),
         "webRequest": permissions.has("webRequest"),
         "alarms": permissions.has("alarms"),
         "webNavigation": permissions.has("webNavigation"),
@@ -183,6 +185,7 @@ pub struct Context<'a> {
     /// extension in its own process, as the Hub knows from the process that sent it.
     pub is_content_script: bool,
     pub storage: Option<&'a mut ExtensionStorage>,
+    pub rules: Option<&'a mut Rules>,
     pub web_requests: Option<&'a mut WebRequestListeners>,
     pub alarms: Option<&'a mut ExtensionAlarms>,
     pub menus: Option<&'a mut ExtensionMenus>,
@@ -260,6 +263,15 @@ pub fn handle_request(context: Context, namespace: &str, function: &str, argumen
             return Answer::Error("The extension does not have the menus permission".to_owned());
         };
         return match menus.handle(context.document, function, &arguments) {
+            Ok(result) => Answer::Result(result.to_string()),
+            Err(error) => Answer::Error(error),
+        };
+    }
+    if namespace == "declarativeNetRequest" {
+        let Some(rules) = context.rules.filter(|_| !context.is_content_script) else {
+            return Answer::Error("The extension does not have the declarativeNetRequest permission".into());
+        };
+        return match rules.handle(function, &arguments) {
             Ok(result) => Answer::Result(result.to_string()),
             Err(error) => Answer::Error(error),
         };
@@ -431,6 +443,10 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
             Some(SMALL_ARGUMENTS_LENGTH)
         }
         // NB: The filter of a listener may have many URL patterns.
+        (
+            "declarativeNetRequest",
+            "getSessionRules" | "getDynamicRules" | "updateSessionRules" | "updateDynamicRules",
+        ) => Some(MAX_ARGUMENTS_LENGTH),
         ("webRequest", "addListener") => Some(MAX_WEB_REQUEST_FILTER_LENGTH),
         ("webRequest", "removeListener") => Some(SMALL_ARGUMENTS_LENGTH),
         // NB: The filter of a listener may have many URL filters.
@@ -749,6 +765,7 @@ mod tests {
             document: (1, 1),
             is_content_script: false,
             storage,
+            rules: None,
             web_requests: None,
             alarms: None,
             menus: None,

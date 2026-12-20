@@ -452,6 +452,80 @@ fn stale_cookie_response_cannot_target_replacement_request() {
     });
 }
 
+async fn intercept_start(service: &mut TestService) {
+    service
+        .set_web_request_interception(request_server_control::messages::SetWebRequestInterception {
+            before_request: true,
+            before_send_headers: false,
+            headers_received: false,
+            finished: false,
+            request_body_url_patterns: Vec::new(),
+            observed_url_patterns: Vec::new(),
+        })
+        .await;
+}
+
+async fn redirect_start(service: &mut TestService, target: &str) {
+    let web_request_id = service
+        .wait_for(|message| match message {
+            request_server_control_client::Message::WebRequestWillStart(start) => Some(start.web_request_id),
+            _ => None,
+        })
+        .await;
+    service.post(request_server_control::messages::DecidedWebRequest {
+        web_request_id,
+        cancel: false,
+        redirect_url: Some(wire_url(target)),
+        response_body: None,
+        response_content_type: Default::default(),
+        replaces_headers: false,
+        headers: Vec::new(),
+        extension_request_id: 1,
+        supplied_username: None,
+        supplied_password: Default::default(),
+    });
+}
+
+#[test]
+fn extension_redirect_survives_adoption_after_completion() {
+    run_test(default_options(), async |mut service| {
+        intercept_start(&mut service).await;
+        let mut source = connect_ui_client(&mut service).await;
+        let mut target = connect(&mut service).await;
+        source.post(request_server::messages::StartRequest {
+            web_request_type: ByteString(b"main_frame".to_vec()),
+            include_credentials: HTTP_Cookie_IncludeCredentials::No,
+            ..request(0, DEFAULT_URL)
+        });
+        redirect_start(&mut service, "https://localhost/").await;
+        assert!(source.wait_for_headers(0).await.redirected_by_extension);
+        assert_eq!(source.wait_for_request_finished(0).await.network_error, None);
+        designate_request_adopter(&mut service, &source, 0, target.id).await;
+        adopt(&target, &source, 0, 1, false, None);
+        assert!(target.wait_for_headers(1).await.redirected_by_extension);
+    });
+}
+
+#[test]
+fn websocket_handshake_ignores_extension_redirects() {
+    for target in [
+        "wss://localhost:8080/",
+        "wss://localhost:8080/other",
+        "https://localhost:8080/",
+    ] {
+        run_test(default_options(), async |mut service| {
+            intercept_start(&mut service).await;
+            let client = connect_ui_client(&mut service).await;
+            client.post(request_server::messages::WebsocketConnect {
+                web_request_type: ByteString(b"websocket".to_vec()),
+                ..websocket(1, WEBSOCKET_URL)
+            });
+            redirect_start(&mut service, target).await;
+            assert_eq!(take_cookie_request(&mut service).await.url, wire_url(WEBSOCKET_URL));
+        });
+    }
+}
+
 #[test]
 fn live_transfer_lease_request_id_cannot_be_reused() {
     run_test(default_options(), async |mut service| {
@@ -1668,6 +1742,7 @@ fn cookies_stored_after_listener(
             headers_received: true,
             finished: false,
             request_body_url_patterns: Vec::new(),
+            observed_url_patterns: Vec::new(),
         });
         client.post(cacheable_request(1));
         let finished = client.wait_for_request_finished(1);

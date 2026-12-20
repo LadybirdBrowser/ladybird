@@ -60,7 +60,7 @@ endpoint RequestServerControl
     // headers that it goes out with, and the headers of its response; and whether to tell it how each finished.
     // request_body_url_patterns: the match patterns of the URLs of the requests whose body goes along with the start of
     // the request, as listeners read it. None if empty.
-    set_web_request_interception(bool before_request, bool before_send_headers, bool headers_received, bool finished, Vector<String> request_body_url_patterns) =|
+    set_web_request_interception(bool before_request, bool before_send_headers, bool headers_received, bool finished, Vector<String> request_body_url_patterns, Vector<String> observed_url_patterns) => ()
     // What the webRequest listeners of extensions decided for a request: to go on, to fail, or to be redirected, and
     // whether to replace the headers of the request, before it starts, or of its response. response_body: the body, of
     // the MIME type response_content_type, that answers a request redirected to a data: URL in place of the network.

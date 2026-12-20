@@ -1,0 +1,69 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="dnr-rules.js"></script>
+<script>
+    promiseTest(async () => {
+        const extension = await loadRulesExtension();
+        const page = async (host, body) => {
+            const url = new URL(await httpTestServer().createEcho("GET", `/${crypto.randomUUID()}`, {
+                status: 200,
+                headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+                body,
+            }));
+            url.hostname = host;
+            return url;
+        };
+        const source = "b.dnr.localhost";
+        const destination = await page("a.dnr.localhost", "loaded");
+        const ordinary = await page(source, "<body>ordinary");
+        const sandboxed = await page(source, `<script>location.href = "${destination}";<\/script>`);
+        const observer = document.createElement("iframe");
+        const ready = new Promise(resolve => (observer.onload = resolve));
+        observer.src = `moz-extension://${extension.uuid}/observe.html#${encodeURIComponent(destination.href)}`;
+        document.body.appendChild(observer);
+        await ready;
+        const navigate = async start => {
+            const result = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+            const tab = window.open(start.href);
+            const report = await result;
+            tab.close();
+            return report;
+        };
+
+        for (const field of ["initiatorDomains", "excludedInitiatorDomains"]) {
+            const condition = { urlFilter: destination.pathname, resourceTypes: ["main_frame", "sub_frame"], [field]: [source] };
+            await extension.update("updateSessionRules", [{ id: 1, action: { type: "block" }, condition }]);
+            for (const kind of ["about:blank", "srcdoc", "ordinary"]) {
+                for (const target of ["_self", "_top"]) {
+                    const src = kind === "srcdoc" ? 'srcdoc="<body>srcdoc"' : `src="${kind === "ordinary" ? ordinary : kind}"`;
+                    const start = await page(source, `<iframe ${src}></iframe>
+                        <script>
+                            addEventListener("load", () => {
+                                const doc = document.querySelector("iframe").contentDocument;
+                                const link = doc.createElement("a");
+                                link.href = "${destination}";
+                                link.target = "${target}";
+                                doc.body.appendChild(link);
+                                link.click();
+                            });
+                        <\/script>`);
+                    const { event, requests } = await navigate(start);
+                    const type = target === "_top" ? "main_frame" : "sub_frame";
+                    const originUrl = kind === "ordinary" ? ordinary.href : start.href;
+                    const documentUrl = target === "_top" ? undefined : start.href;
+                    const correct = requests.every(r => r.type === type && r.initiator === start.origin &&
+                        r.originUrl === originUrl && r.documentUrl === documentUrl);
+                    const events = requests.map(r => r.event).join(",");
+                    const expected = event === "onCompleted"
+                        ? "onBeforeRequest,onBeforeSendHeaders,onHeadersReceived,onCompleted"
+                        : "onBeforeRequest,onErrorOccurred";
+                    println(`${field} ${kind} ${target}: ${event}, webRequest ${correct && events === expected}`);
+                }
+            }
+            const start = await page(source, `<iframe sandbox="allow-scripts" src="${sandboxed}"></iframe>`);
+            println(`${field} opaque: ${(await navigate(start)).event}`);
+        }
+        observer.remove();
+        await extension.unload();
+    });
+</script>

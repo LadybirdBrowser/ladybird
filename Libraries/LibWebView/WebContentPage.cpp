@@ -2214,7 +2214,7 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
     }
 
     auto answer = extension->handle_api_request(document_id, Extension::APIRequester::ExtensionPage, namespace_name, function_name, arguments_json);
-    if (namespace_name.is_one_of("webRequest"sv, "contentScripts"sv))
+    if (namespace_name.is_one_of("webRequest"sv, "contentScripts"sv, "declarativeNetRequest"sv))
         ExtensionWebRequests::listeners_may_have_changed();
     if (auto* background_page = extension->background_page(); background_page && namespace_name == "webRequest"sv)
         background_page->web_request_listeners_did_change(document_id);
@@ -4314,9 +4314,14 @@ Optional<WebContentPage::SourceOfNavigation> WebContentPage::source_of_navigatio
 {
     if (navigable.active_document().relevant_global_object().relevant_settings_object().id() != fetch_client.id || !page.hosts_active_document_of(navigable))
         return {};
+    auto const& url = navigable.active_document_url();
+    Optional<URL::URL> inherited_url;
+    if (Web::HTML::url_matches_about_blank(url) || Web::HTML::url_matches_about_srcdoc(url))
+        inherited_url = ExtensionContentScripts::principal_url_of(navigable, navigable.active_document().origin());
     return SourceOfNavigation {
         .page = page,
         .client_context = navigation_source_client_context(navigable, fetch_client),
+        .inherited_url = move(inherited_url),
         .content_script_precursor = navigable.active_document().content_script_precursor(),
         .allows_downloading = navigable.active_document().allows_downloading(),
         .embedder_policy = navigable.active_document().embedder_policy(),
@@ -4444,10 +4449,17 @@ RefPtr<NavigationParamsCreation> WebContentPage::start_creating_navigation_param
 
     auto& session = client().session();
     // NB: The requests of the navigation are for the navigable, which the Hub names to extensions by its frame ID.
-    auto network_loader = create_network_loader_for(*this, may_read_local_file, navigable.navigation_frame(), navigable.active_document().navigation_client());
+    auto frame = navigable.navigation_frame();
+    if (source.has_value()) {
+        frame.document_origin = source->client_context->origin;
+        frame.inherited_url = source->inherited_url;
+    }
+    if (auto const* parent = navigable.parent())
+        frame.parent_document_url = parent->active_document_url();
+    auto network_loader = create_network_loader_for(*this, may_read_local_file, frame, navigable.active_document().navigation_client());
     auto extension_access = extension_navigation_access(client(), started_in_browser_ui, source, held_extension_uuid);
     extension_access.tab_id = ExtensionTabs::tab_of_page(*this);
-    extension_access.frame = navigable.navigation_frame();
+    extension_access.frame = move(frame);
     network_loader->set_extension_access(move(extension_access));
     NavigationParamsCreation::OtherProcessSteps other_process_steps;
     if (source.has_value()) {

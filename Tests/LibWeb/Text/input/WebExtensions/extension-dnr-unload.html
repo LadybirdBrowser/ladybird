@@ -1,0 +1,40 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="dnr-rules.js"></script>
+<script>
+    promiseTest(async () => {
+        const extension = await loadRulesExtension();
+        const server = httpTestServer();
+        const token = crypto.randomUUID();
+        const url = new URL(
+            await server.createEcho("GET", `/${token}`, {
+                status: 200,
+                headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" },
+                body: "loaded",
+            })
+        );
+        url.hostname = "a.dnr.localhost";
+        await extension.update("updateSessionRules", [{
+            id: 1,
+            condition: { urlFilter: token },
+            action: { type: "modifyHeaders", requestHeaders: [{ header: "X-Test", operation: "set", value: "a" }] },
+        }]);
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("dnr-listener"));
+        const frame = document.createElement("iframe");
+        const message = () => new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+        const ready = message();
+        frame.src = `moz-extension://${uuid}/hold.html#${token}`;
+        document.body.appendChild(frame);
+        await ready;
+        const seen = message();
+        const pending = fetch(url);
+        println(`listener saw header: ${await seen}`);
+        await extension.unload();
+        frame.contentWindow.postMessage("resume", "*");
+        await (await pending).text();
+        const recorded = await (await fetch(server.recordedRequestHeadersURL(url), { cache: "no-store" })).json();
+        println(`server saw header: ${new Headers(recorded).has("X-Test")}`);
+        frame.remove();
+        await internals.unloadExtension(id);
+    });
+</script>

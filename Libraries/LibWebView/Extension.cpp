@@ -22,6 +22,7 @@
 #include <LibWebView/ExtensionBackgroundPage.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionTabs.h>
+#include <LibWebView/ExtensionWebRequests.h>
 #include <LibWebView/ViewImplementation.h>
 #include <LibWebView/WebContentPage.h>
 #include <RustFFI.h>
@@ -106,6 +107,7 @@ void Extension::read_permission_state()
     auto info = FFI::web_extensions_extension_info(m_extension);
     m_has_side_panel_permission = info.has_side_panel_permission;
     m_uses_web_requests = info.uses_web_requests;
+    m_uses_request_rules = info.uses_request_rules;
     m_uses_web_navigation = info.uses_web_navigation;
     for (auto* bootstrap_json : { &m_api_bootstrap_json, &m_private_api_bootstrap_json }) {
         FFI::web_extensions_extension_api_bootstrap(m_extension, bytes_of(BROWSER_NAME ""sv), bytes_of(BROWSER_VERSION ""sv), bootstrap_json == &m_private_api_bootstrap_json, bootstrap_json, [](void* context, FFI::FfiBytes json) {
@@ -139,6 +141,8 @@ Optional<String> Extension::click_menu_item(StringView item_id_json, StringView 
             *static_cast<Optional<String>*>(context) = string_of(json);
         });
     }
+    if (info.has_value() && m_uses_request_rules)
+        ExtensionWebRequests::listeners_may_have_changed();
     return info;
 }
 
@@ -1028,6 +1032,7 @@ void Extension::for_each_web_request_recipient(StringView event_name, ExtensionW
     }
     auto url = request.url.serialize().to_byte_string();
     auto document_url = request.document_url.has_value() ? request.document_url->serialize().to_byte_string() : ByteString {};
+    auto parent_document_url = request.parent_document_url.has_value() ? request.parent_document_url->serialize().to_byte_string() : ByteString {};
     auto redirect_url = request.redirect_url.has_value() ? request.redirect_url->serialize().to_byte_string() : ByteString {};
     auto headers_of = [](Vector<HTTP::Header> const& headers) {
         Vector<FFI::FfiHeader> ffi_headers;
@@ -1055,6 +1060,7 @@ void Extension::for_each_web_request_recipient(StringView event_name, ExtensionW
         .method = bytes_of(request.method),
         .resource_type = bytes_of(request.resource_type),
         .document_url = bytes_of(document_url),
+        .parent_document_url = bytes_of(parent_document_url),
         .request_headers = request_headers.data(),
         .request_header_count = request_headers.size(),
         .status_code = request.status_code.value_or(0),
@@ -1151,6 +1157,51 @@ ExtensionAPIAnswer Extension::handle_web_navigation_frames_request(StringView fu
         answer = { is_error ? ExtensionAPIAnswer::Kind::Error : ExtensionAPIAnswer::Kind::Result, string_of(string) };
     });
     return answer;
+}
+
+ExtensionBlockingResponse Extension::evaluate_request_rules(StringView event_name, ExtensionWebRequest const& request, Extension const* unloading)
+{
+    Vector<FFI::FfiExtension const*> extensions;
+    auto is_private = request.is_private ? IsPrivate::Yes : IsPrivate::No;
+    for (auto const& extension : Application::extension_registry().extensions()) {
+        if (extension.ptr() != unloading && extension->m_extension && extension->m_uses_request_rules && extension->may_run_in(is_private))
+            extensions.append(extension->m_extension);
+    }
+    if (extensions.is_empty())
+        return {};
+
+    auto url = request.url.serialize().to_byte_string();
+    ByteString initiator;
+    if (request.document_origin.has_value())
+        initiator = request.document_origin->serialize().to_byte_string();
+    else if (request.document_url.has_value())
+        initiator = request.document_url->serialize().to_byte_string();
+    Vector<FFI::FfiHeader> headers;
+    if (event_name != "onBeforeRequest"sv) {
+        auto const& source = event_name == "onBeforeSendHeaders"sv ? request.request_headers : request.response_headers;
+        for (auto const& header : source)
+            headers.append({ .name = bytes_of(header.name), .value = bytes_of(header.value) });
+    }
+
+    ExtensionBlockingResponse result;
+    FFI::web_extensions_evaluate_rules(
+        extensions.data(), extensions.size(), bytes_of(event_name), bytes_of(url), bytes_of(request.method), bytes_of(request.resource_type), bytes_of(initiator),
+        request.tab_id.has_value() ? static_cast<i64>(*request.tab_id) : -1, headers.data(), headers.size(), &result,
+        [](void* context, FFI::FfiBytes name, FFI::FfiBytes value) {
+            auto& result = *static_cast<ExtensionBlockingResponse*>(context);
+            if (!result.headers.has_value())
+                result.headers.emplace();
+            result.headers->append({ string_view_of(name), string_view_of(value) });
+        },
+        [](void* context, bool cancel, FFI::FfiBytes redirect_url, bool has_headers) {
+            auto& result = *static_cast<ExtensionBlockingResponse*>(context);
+            result.cancel = cancel;
+            if (redirect_url.length)
+                result.redirect_url = URL::Parser::basic_parse(string_view_of(redirect_url));
+            if (has_headers && !result.headers.has_value())
+                result.headers.emplace();
+        });
+    return result;
 }
 
 ExtensionBlockingResponse Extension::parse_blocking_response(StringView json, StringView event_name, URL::URL const& request_url, StringView resource_type, Optional<URL::URL> const& document_url) const
@@ -1526,7 +1577,8 @@ void Extension::grant_active_tab(ViewImplementation const& tab) const
     if (!m_extension || !ExtensionTabs::is_tab_of(*this, tab))
         return;
     auto url = tab.url().serialize();
-    (void)FFI::web_extensions_extension_grant_active_tab(m_extension, tab.view_id(), bytes_of(url));
+    if (FFI::web_extensions_extension_grant_active_tab(m_extension, tab.view_id(), bytes_of(url)) && m_uses_request_rules)
+        ExtensionWebRequests::listeners_may_have_changed();
 }
 
 void Extension::tab_did_change(u64 tab_id, Optional<URL::URL> const& url) const
@@ -1534,7 +1586,8 @@ void Extension::tab_did_change(u64 tab_id, Optional<URL::URL> const& url) const
     if (!m_extension)
         return;
     auto serialized_url = url.has_value() ? url->serialize() : String {};
-    FFI::web_extensions_extension_tab_did_change(m_extension, tab_id, bytes_of(serialized_url), !url.has_value());
+    if (FFI::web_extensions_extension_tab_did_change(m_extension, tab_id, bytes_of(serialized_url), !url.has_value()) && m_uses_request_rules)
+        ExtensionWebRequests::listeners_may_have_changed();
 }
 
 String const& Extension::api_bootstrap_json(IsPrivate is_private) const

@@ -350,6 +350,9 @@ public:
     [[nodiscard]] Vector<URL::URL>& url_list() { return m_url_list; }
     void set_url_list(Vector<URL::URL> url_list) { m_url_list = move(url_list); }
 
+    [[nodiscard]] bool redirected_by_extension() const { return m_redirected_by_extension; }
+    void set_redirected_by_extension(bool value) { m_redirected_by_extension = value; }
+
     [[nodiscard]] u8 redirect_count() const { return m_redirect_count; }
     void set_redirect_count(u8 redirect_count) { m_redirect_count = redirect_count; }
 
@@ -627,6 +630,7 @@ private:
     // A request has an associated redirect count. Unless stated otherwise, it is zero.
     // NOTE: '4.4. HTTP-redirect fetch' infers a limit of 20.
     u8 m_redirect_count { 0 };
+    bool m_redirected_by_extension { false };
 
     // https://fetch.spec.whatwg.org/#concept-request-response-tainting
     // A request has an associated response tainting, which is "basic", "cors", or "opaque". Unless stated otherwise,

@@ -14,6 +14,7 @@ pub mod browser_settings;
 pub mod commands;
 pub mod content_scripts;
 pub mod cookies;
+mod declarative_net_request;
 pub mod dns;
 pub mod downloads;
 pub mod extension_files;

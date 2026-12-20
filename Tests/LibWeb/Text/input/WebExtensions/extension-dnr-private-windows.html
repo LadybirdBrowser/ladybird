@@ -1,0 +1,35 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="dnr-navigation-helpers.js"></script>
+<script>
+    promiseTest(async () => {
+        const allowed = await installNavigationRule("X-Allowed", true);
+        const denied = await installNavigationRule("X-Denied");
+        const server = httpTestServer();
+        for (const isPrivate of [true, false]) {
+            const name = isPrivate ? "private" : "ordinary";
+            const reported = JSON.parse(
+                await internals.reportWindowForTesting(
+                    JSON.stringify({ private: isPrivate, tabs: [isPrivate ? "private" : "new"], current: 0 })
+                )
+            );
+            const url = new URL(
+                await server.createEcho("GET", `/${name}`, {
+                    status: 200,
+                    headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+                    body: "<!doctype html>",
+                })
+            );
+            url.hostname = "a.dnr.localhost";
+            await allowed.navigate(reported.tabs[0], url.href);
+            await server.waitForRequest(url);
+            const headers = await navigationHeaders(url);
+            println(`${name}: allowed ${headers.get("X-Allowed")}, denied ${headers.get("X-Denied")}`);
+            await internals.reportWindowForTesting(
+                JSON.stringify({ window: reported.window, closing: true, tabs: [], close: reported.tabs })
+            );
+        }
+        await allowed.unload();
+        await denied.unload();
+    });
+</script>

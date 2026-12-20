@@ -144,7 +144,7 @@ public:
 
     void send_headers(u64 request_id, u32 status_code, Vector<HTTP::Header> headers = {})
     {
-        send(MUST(Messages::RequestClient::HeadersBecameAvailable::static_encode(request_id, URL::about_blank(), move(headers), status_code, Optional<String> {}, Requests::CacheState::NotCached, ByteString {})));
+        send(MUST(Messages::RequestClient::HeadersBecameAvailable::static_encode(request_id, URL::about_blank(), move(headers), status_code, Optional<String> {}, Requests::CacheState::NotCached, ByteString {}, false)));
     }
 
     void send_finished(u64 request_id)

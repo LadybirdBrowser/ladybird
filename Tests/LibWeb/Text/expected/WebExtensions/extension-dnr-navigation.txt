@@ -1,0 +1,3 @@
+main frame: test-token
+subframe: null
+main frame without host permission: null

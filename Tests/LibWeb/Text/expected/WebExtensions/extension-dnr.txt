@@ -1,0 +1,21 @@
+limits: 5000, 5000
+Duplicate rule ID: 1
+tabIds and excludedTabIds can only be specified in session rules
+retained: 1, priority: 1
+filtered: 3
+permitted: one, two, undefined
+response: one, two, null
+denied: undefined, en
+response: null, original
+outside: undefined, en
+response: null, original
+loaded
+blocked
+dynamic: 1, session: none
+restarted: one, two, undefined
+response: one, two, null
+loaded
+dynamic: 1, session: none
+dynamic: none, session: none
+unloaded: undefined, en
+response: null, original

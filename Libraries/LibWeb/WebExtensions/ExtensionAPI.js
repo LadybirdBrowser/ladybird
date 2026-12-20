@@ -2995,6 +2995,18 @@
                 webNavigation[webNavigationEventNames[i]] = webNavigationEvents[webNavigationEventNames[i]];
             api.webNavigation = webNavigation;
         }
+        if (bootstrap.declarativeNetRequest) {
+            const method = hubFunctions("declarativeNetRequest");
+            // FIXME: Implement manifest rulesets, updateEnabledRulesets, getEnabledRulesets and updateStaticRules.
+            // FIXME: Implement getMatchedRules, onRuleMatchedDebug, testMatchOutcome and setExtensionActionOptions.
+            api.declarativeNetRequest = {
+                ...bootstrap.declarativeNetRequest,
+                getDynamicRules: method("getDynamicRules"),
+                getSessionRules: method("getSessionRules"),
+                updateDynamicRules: method("updateDynamicRules", firstArgument, nothing),
+                updateSessionRules: method("updateSessionRules", firstArgument, nothing),
+            };
+        }
         // NB: Only an extension with the webRequest permission has the webRequest API.
         if (bootstrap.webRequest === true) {
             const webRequest = {

@@ -1,0 +1,61 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("dnr"));
+        const report = async hash => {
+            const frame = document.createElement("iframe");
+            const result = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+            frame.src = `moz-extension://${uuid}/rules.html#${hash}`;
+            document.body.appendChild(frame);
+            for (const line of await result) println(line);
+            frame.remove();
+        };
+        const server = httpTestServer();
+        const token = crypto.randomUUID();
+        await report(token);
+        const echo = async (name, host) => {
+            const url = new URL(await server.createEcho("GET", `/dnr-${name}-${token}`, {
+                status: 200,
+                headers: {
+                    "Access-Control-Allow-Origin": "*",
+                    "Access-Control-Expose-Headers": "X-Response, X-Remove",
+                    "Cache-Control": "no-store",
+                    "X-Remove": "original",
+                    "Content-Type": "text/plain",
+                },
+                body: "loaded",
+            }));
+            url.hostname = host;
+            return url.href;
+        };
+        const check = async (name, host) => {
+            const url = await echo(name, host);
+            const response = await fetch(url, { headers: { "Accept-Language": "en" } });
+            await response.text();
+            const recorded = await (await fetch(server.recordedRequestHeadersURL(url), { cache: "no-store" })).json();
+            const header = key => Object.entries(recorded).find(([field]) => field.toLowerCase() === key)?.[1]?.join(", ");
+            println(`${name}: ${header("x-test")}, ${header("accept-language")}`);
+            println(`response: ${response.headers.get("X-Response")}, ${response.headers.get("X-Remove")}`);
+        };
+        await check("permitted", "a.dnr.localhost");
+        await check("denied", "b.dnr.localhost");
+        await check("outside", "localhost");
+        const load = async name => fetch(await echo(name, "a.dnr.localhost")).then(response => response.text(), () => "blocked");
+        println(await load("block-allowed"));
+        println(await load("block-other"));
+        await internals.restartExtensionAsAtBrowserStart(id);
+        await report("read");
+        await check("restarted", "a.dnr.localhost");
+        println(await load("block-after"));
+        await internals.startExtensionBackgroundPage(id);
+        await internals.extensionBackgroundPageLoaded(id);
+        await report("reload");
+        await internals.extensionBackgroundPageLoaded(id);
+        await report("read");
+        await internals.forgetExtensionAndLoadAgain(id);
+        await report("read");
+        await internals.unloadExtension(id);
+        await check("unloaded", "a.dnr.localhost");
+    });
+</script>

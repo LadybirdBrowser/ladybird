@@ -1,0 +1,2 @@
+private: allowed test-token, denied null
+ordinary: allowed test-token, denied test-token

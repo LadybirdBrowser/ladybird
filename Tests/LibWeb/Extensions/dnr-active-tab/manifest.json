@@ -1,0 +1,8 @@
+{
+    "manifest_version": 3,
+    "name": "Declarative rules with temporary host access",
+    "version": "1.0",
+    "action": {},
+    "permissions": ["declarativeNetRequest", "activeTab"],
+    "web_accessible_resources": [{ "resources": ["rules.html"], "matches": ["<all_urls>"] }]
+}

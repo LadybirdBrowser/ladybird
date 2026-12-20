@@ -24,6 +24,7 @@ use super::bookmarks;
 use super::browser_settings;
 use super::content_scripts::{ContentScriptInjection, ContentScripts};
 use super::cookies::{self, CookieAccess, CookieToSet, JarCookie, JarRules, Outcome};
+use super::declarative_net_request::{self, Rules};
 use super::dns;
 use super::downloads::{self, ExtensionDownloads};
 use super::extension_files::FileReader;
@@ -64,6 +65,7 @@ pub struct FfiExtension {
     sidebar_icon_url_path: Option<String>,
     options_url_path: Option<String>,
     storage: Option<ExtensionStorage>,
+    rules: Option<Rules>,
     web_requests: Option<WebRequestListeners>,
     alarms: Option<ExtensionAlarms>,
     web_navigation: Option<WebNavigationListeners>,
@@ -289,6 +291,7 @@ fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut 
         sidebar_icon_url_path,
         options_url_path,
         storage: None,
+        rules: None,
         web_requests: None,
         alarms: None,
         web_navigation: None,
@@ -329,6 +332,14 @@ fn permissions_did_change(registry: &ExtensionRegistry, ffi_extension: &mut FfiE
     });
     if let Some(storage) = &mut ffi_extension.storage {
         storage.set_has_unlimited_storage(permissions.has("unlimitedStorage"));
+    }
+    update(
+        &mut ffi_extension.rules,
+        declarative_net_request::permitted(permissions),
+        || Some(Rules::new(registry.storage_directory(&extension.uuid))),
+    );
+    if let Some(rules) = &mut ffi_extension.rules {
+        rules.permissions_did_change();
     }
     let has_web_request = match &mut ffi_extension.web_requests {
         Some(listeners) => listeners.permissions_did_change(&extension.manifest),
@@ -1206,6 +1217,7 @@ pub struct FfiExtensionInfo {
     /// The path of the extension URL of the options page, or empty if it has none.
     pub options_url_path: FfiBytes,
     pub uses_web_requests: bool,
+    pub uses_request_rules: bool,
     pub uses_web_navigation: bool,
     pub is_new_to_profile: bool,
     pub was_updated: bool,
@@ -1237,6 +1249,7 @@ pub unsafe extern "C" fn web_extensions_extension_info(extension: &FfiExtension)
             sidebar_icon_url_path: bytes(extension.sidebar_icon_url_path.as_deref().unwrap_or("")),
             options_url_path: bytes(extension.options_url_path.as_deref().unwrap_or("")),
             uses_web_requests: extension.web_requests.is_some(),
+            uses_request_rules: extension.rules.is_some(),
             uses_web_navigation: extension.web_navigation.is_some(),
             is_new_to_profile: inner.is_new_to_profile,
             was_updated: inner.previous_version.is_some(),
@@ -1321,6 +1334,17 @@ pub struct FfiResourceRequester {
     pub extension_id: FfiBytes,
 }
 
+fn resource_requester(origin: &str, extension_id: Option<String>) -> Requester {
+    match origin {
+        "" => Requester::Unknown,
+        "null" => Requester::OpaqueOrigin,
+        origin => match parse_url(origin) {
+            Some(url) => Requester::Origin { url, extension_id },
+            None => Requester::Unknown,
+        },
+    }
+}
+
 /// Calls `on_located` with a reader of the file, which the callee owns, or with the contents of a resource that the
 /// browser makes and a null reader. Returns false if there is no file that the access allows.
 ///
@@ -1346,17 +1370,7 @@ pub unsafe extern "C" fn web_extensions_extension_locate_resource(
                 requester.extension_id.to_string_lossy(),
             )
         };
-        let requester = match origin.as_str() {
-            "" => Requester::Unknown,
-            "null" => Requester::OpaqueOrigin,
-            origin => match parse_url(origin) {
-                Some(url) => Requester::Origin {
-                    url,
-                    extension_id: (!extension_id.is_empty()).then_some(extension_id),
-                },
-                None => Requester::Unknown,
-            },
-        };
+        let requester = resource_requester(&origin, (!extension_id.is_empty()).then_some(extension_id));
         let Ok(located) = extension.extension.locate_resource_for(&url_path, access, &requester) else {
             return false;
         };
@@ -1709,7 +1723,7 @@ pub unsafe extern "C" fn web_extensions_extension_menu_click(
         if let Some(tab_id) = json.get("tabId").and_then(Value::as_u64)
             && web_origin(&tab_url).is_some_and(|origin| web_origin(context.page_url) == Some(origin))
         {
-            extension.tabs.grant_active_tab(tab_id, context.page_url);
+            extension.grant_active_tab(tab_id, context.page_url);
         }
         let access = access_to_menu(extension, &json, &context);
         let Some(menus) = extension.menus.as_mut() else {
@@ -2257,6 +2271,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
             document: (document_namespace_id, document_local_id),
             is_content_script,
             storage: extension.storage.as_mut(),
+            rules: extension.rules.as_mut(),
             web_requests: extension.web_requests.as_mut(),
             alarms: extension.alarms.as_mut(),
             menus: extension.menus.as_mut(),
@@ -2555,6 +2570,7 @@ pub struct FfiWebRequest {
     pub resource_type: FfiBytes,
     /// Empty if the request is for no document.
     pub document_url: FfiBytes,
+    pub parent_document_url: FfiBytes,
     /// The headers of the request, for onBeforeSendHeaders, as `request_header_count` names and values each.
     pub request_headers: *const FfiHeader,
     pub request_header_count: usize,
@@ -2618,6 +2634,128 @@ unsafe fn headers_of(headers: *const FfiHeader, count: usize) -> Vec<web_request
 }
 
 /// # Safety
+/// Each of the `count` extension pointers and the bytes and headers are live through the call. Both callbacks take `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_evaluate_rules(
+    extensions: *const *const FfiExtension,
+    count: usize,
+    event: FfiBytes,
+    url: FfiBytes,
+    method: FfiBytes,
+    resource_type: FfiBytes,
+    initiator: FfiBytes,
+    tab_id: i64,
+    headers: *const FfiHeader,
+    header_count: usize,
+    ctx: *mut c_void,
+    on_header: unsafe extern "C" fn(ctx: *mut c_void, name: FfiBytes, value: FfiBytes),
+    on_response: unsafe extern "C" fn(ctx: *mut c_void, cancel: bool, redirect_url: FfiBytes, has_headers: bool),
+) {
+    use declarative_net_request::{Action, Evaluation, Request};
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the pointers and bytes.
+        let (extensions, event, url, method, kind, initiator) = unsafe {
+            (
+                ak::slice_from_raw_parts(extensions, count),
+                event.to_string_lossy(),
+                url.to_string_lossy(),
+                method.to_string_lossy(),
+                resource_type.to_string_lossy(),
+                initiator.to_string_lossy(),
+            )
+        };
+        let Some(request) = Request::new(
+            &url,
+            &method,
+            &kind,
+            (!initiator.is_empty()).then_some(initiator.as_str()),
+            tab_id,
+        ) else {
+            return;
+        };
+        let mut result = if event == "onBeforeRequest" {
+            Evaluation::default()
+        } else {
+            // SAFETY: The caller lends the headers.
+            Evaluation::with_headers(
+                unsafe { headers_of(headers, header_count) },
+                event == "onHeadersReceived",
+            )
+        };
+        let tab_id = u64::try_from(tab_id).ok();
+        for &pointer in extensions.iter().rev() {
+            // SAFETY: The registry keeps the extension alive until evaluation finishes.
+            let extension = unsafe { &*pointer };
+            let Some(rules) = &extension.rules else { continue };
+            let base = &extension.base_url;
+            let own = initiator == base.trim_end_matches('/') || initiator.starts_with(base);
+            if !own
+                && request
+                    .initiator
+                    .as_ref()
+                    .is_some_and(|url| liburl_rust::url::is_extension_scheme(url.scheme()))
+            {
+                continue;
+            }
+            let can_modify = extension.tabs.has_host_access(&request.url, tab_id)
+                && (matches!(kind.as_str(), "main_frame" | "sub_frame")
+                    || own
+                    || initiator.is_empty()
+                    || request
+                        .initiator
+                        .as_ref()
+                        .is_some_and(|source| extension.tabs.has_host_access(source, tab_id)));
+            let can_block = extension.extension.manifest.permissions.has("declarativeNetRequest");
+            let had_action = result.action.is_some();
+            rules.evaluate(&request, can_block, can_modify, &mut result);
+            if !had_action && let Some(Action::Redirect(target)) = &mut result.action {
+                if target.starts_with('/') {
+                    target.insert_str(0, extension.base_url.trim_end_matches('/'));
+                }
+                let allowed = parse_url(target).is_some_and(|url| {
+                    if matches!(url.scheme(), "http" | "https") {
+                        return url.as_str() != request.url.as_str();
+                    }
+                    let requester = request.initiator.as_ref().map_or(Requester::Unknown, |initiator| {
+                        resource_requester(
+                            &initiator.origin().serialize(),
+                            own.then(|| extension.extension.id.clone()),
+                        )
+                    });
+                    url.scheme() == extension.extension.flavor.scheme()
+                        && url.serialized_host() == Some(extension.extension.uuid.as_str())
+                        && extension
+                            .extension
+                            .locate_resource_for(url.serialize_path(), ResourceAccess::WebAccessibleOnly, &requester)
+                            .is_ok()
+                });
+                if !allowed {
+                    result.action = Some(Action::Block);
+                }
+            }
+        }
+        let mut cancel = false;
+        let mut redirect = "";
+        if event == "onBeforeRequest" {
+            match &result.action {
+                Some(Action::Block) => cancel = true,
+                Some(Action::Redirect(target)) => redirect = target,
+                None => return,
+            }
+        } else if result.changed {
+            for (name, value) in result.final_headers() {
+                // SAFETY: The callback copies each header during the call.
+                unsafe { on_header(ctx, FfiBytes::from_slice(name), FfiBytes::from_slice(value)) };
+            }
+        } else {
+            return;
+        }
+        // SAFETY: The callback copies the URL during the call.
+        unsafe { on_response(ctx, cancel, FfiBytes::from_slice(redirect.as_bytes()), result.changed) };
+    });
+}
+
+/// # Safety
 /// `extension` must be live, and `event` must lend its bytes for the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_extension_has_web_request_listeners(
@@ -2628,9 +2766,12 @@ pub unsafe extern "C" fn web_extensions_extension_has_web_request_listeners(
         // SAFETY: The caller lends the bytes.
         let event = unsafe { event.to_string_lossy() };
         extension
-            .web_requests
-            .as_ref()
-            .is_some_and(|web_requests| web_requests.has_listeners(&event))
+            .rule_observations()
+            .is_some_and(|rules| rules.observes(&event))
+            || extension
+                .web_requests
+                .as_ref()
+                .is_some_and(|web_requests| web_requests.has_listeners(&event))
     })
 }
 
@@ -2841,6 +2982,11 @@ pub unsafe extern "C" fn web_extensions_extension_web_request_url_patterns(
     on_pattern: OnString,
 ) {
     abort_on_panic(|| {
+        if let Some(observed) = extension.rule_observations() {
+            for pattern in &observed.patterns {
+                report(ctx, on_pattern, pattern);
+            }
+        }
         let Some(web_requests) = extension.web_requests.as_ref() else {
             return;
         };
@@ -2921,13 +3067,26 @@ pub unsafe extern "C" fn web_extensions_extension_web_request_recipients(
             return;
         };
         // SAFETY: The caller lends the bytes and the pairs.
-        let (event, url, method, resource_type, document_url, status_line, ip, redirect_url, error, documents) = unsafe {
+        let (
+            event,
+            url,
+            method,
+            resource_type,
+            document_url,
+            parent_document_url,
+            status_line,
+            ip,
+            redirect_url,
+            error,
+            documents,
+        ) = unsafe {
             (
                 event.to_string_lossy(),
                 request.url.to_string_lossy(),
                 request.method.to_string_lossy(),
                 request.resource_type.to_string_lossy(),
                 request.document_url.to_string_lossy(),
+                request.parent_document_url.to_string_lossy(),
                 request.status_line.to_string_lossy(),
                 request.ip.to_string_lossy(),
                 request.redirect_url.to_string_lossy(),
@@ -2962,6 +3121,7 @@ pub unsafe extern "C" fn web_extensions_extension_web_request_recipients(
             method: &method,
             resource_type: &resource_type,
             document_url: (!document_url.is_empty()).then_some(document_url.as_str()),
+            parent_document_url: (!parent_document_url.is_empty()).then_some(parent_document_url.as_str()),
             request_headers: &request_headers,
             status_code: (request.status_code != 0).then_some(request.status_code),
             status_line: &status_line,
@@ -4363,6 +4523,23 @@ pub unsafe extern "C" fn web_extensions_extension_may_inject_into(
     })
 }
 
+impl FfiExtension {
+    fn rule_observations(&self) -> Option<&declarative_net_request::Observations> {
+        let rules = self.rules.as_ref()?;
+        Some(rules.observations(&self.extension.manifest.permissions, self.tabs.active_tab_origins()))
+    }
+
+    fn grant_active_tab(&mut self, tab_id: u64, url: &str) -> bool {
+        if !self.tabs.grant_active_tab(tab_id, url) {
+            return false;
+        }
+        if let Some(rules) = &mut self.rules {
+            rules.permissions_did_change();
+        }
+        true
+    }
+}
+
 /// The user acted on the UI of the extension for the tab, which shows a page with the URL, see
 /// TabAccess::grant_active_tab(). Returns whether the extension got host access to the tab.
 ///
@@ -4377,7 +4554,7 @@ pub unsafe extern "C" fn web_extensions_extension_grant_active_tab(
     abort_on_panic(|| {
         // SAFETY: The caller lends the bytes.
         let url = unsafe { url.to_string_lossy() };
-        extension.tabs.grant_active_tab(tab_id, &url)
+        extension.grant_active_tab(tab_id, &url)
     })
 }
 
@@ -4391,17 +4568,21 @@ pub unsafe extern "C" fn web_extensions_extension_tab_did_change(
     tab_id: u64,
     url: FfiBytes,
     is_gone: bool,
-) {
+) -> bool {
     abort_on_panic(|| {
         // SAFETY: The caller lends the bytes.
         let url = unsafe { url.to_string_lossy() };
         if is_gone && let Some(sidebar) = &mut extension.sidebar {
             sidebar.clear_tab(tab_id);
         }
-        extension
+        let revoked = extension
             .tabs
             .tab_did_change(tab_id, (!is_gone).then_some(url.as_str()));
-    });
+        if revoked && let Some(rules) = &mut extension.rules {
+            rules.permissions_did_change();
+        }
+        revoked
+    })
 }
 
 #[unsafe(no_mangle)]

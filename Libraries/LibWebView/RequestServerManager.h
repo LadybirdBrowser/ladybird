@@ -20,6 +20,8 @@
 #include <LibRequests/CacheSizes.h>
 #include <LibRequests/RequestClient.h>
 #include <LibRequests/RequestControlClient.h>
+#include <LibURL/Origin.h>
+#include <LibURL/URL.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/Forward.h>
 #include <RequestServer/SiteBinding.h>
@@ -39,6 +41,9 @@ struct NavigationRequestSites {
 struct NavigationFrame {
     u64 frame_id { 0 };
     i64 parent_frame_id { -1 };
+    Optional<URL::Origin> document_origin {};
+    Optional<URL::URL> inherited_url {};
+    Optional<URL::URL> parent_document_url {};
 
     bool operator==(NavigationFrame const&) const = default;
 };
