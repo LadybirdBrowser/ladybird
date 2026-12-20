@@ -27,7 +27,6 @@ set(SOURCES
     I420Conversion.cpp
     PlatformFeaturesFFI.cpp
     RustProcessState.cpp
-    VideoFrame.cpp
     VideoFrameMetadata.cpp
     VideoFramePool.cpp
     VideoSurface.cpp

@@ -14,7 +14,7 @@
 #include <LibMediaCodecs/DecoderError.h>
 #include <LibMediaCodecs/Export.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegForward.h>
-#include <LibMediaCodecs/VideoFrame.h>
+#include <LibMediaCodecs/VideoFrameMetadata.h>
 
 namespace Media::FFmpeg {
 
@@ -37,7 +37,6 @@ public:
     u32 height() const;
 
     // Copies the picture into the encoder's own memory, so that the frame need not be held while it is encoded.
-    DecoderErrorOr<void> load_picture(VideoFrame const&);
     DecoderErrorOr<void> load_picture(VideoFrameMetadata const&, ReadonlyBytes planes);
     // Timestamps must increase. Returns no frame when the encoder drops a picture to meet its bitrate.
     DecoderErrorOr<Optional<Frame>> encode_loaded_picture(AK::Duration timestamp, bool as_keyframe);

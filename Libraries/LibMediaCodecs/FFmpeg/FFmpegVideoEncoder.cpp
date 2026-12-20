@@ -108,14 +108,6 @@ static void copy_plane(u8* destination, int destination_bytes_per_row, u8 const*
         __builtin_memcpy(destination + static_cast<size_t>(row) * destination_bytes_per_row, source + static_cast<size_t>(row) * width, width);
 }
 
-DecoderErrorOr<void> FFmpegVideoEncoder::load_picture(VideoFrame const& frame)
-{
-    auto buffer = frame.storage().pixel_buffer();
-    if (!buffer.is_valid())
-        return DecoderError::with_description(DecoderErrorCategory::NotImplemented, "Can't encode frames in a surface"sv);
-    return load_picture(frame.metadata(), buffer.bytes());
-}
-
 DecoderErrorOr<void> FFmpegVideoEncoder::load_picture(VideoFrameMetadata const& metadata, ReadonlyBytes planes)
 {
     auto size = metadata.size;

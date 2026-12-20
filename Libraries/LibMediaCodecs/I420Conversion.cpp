@@ -9,16 +9,6 @@
 
 namespace Media {
 
-VideoFrameMetadata i420_frame_metadata(Gfx::IntSize size, CodingIndependentCodePoints const& cicp)
-{
-    VideoFrameMetadata metadata;
-    metadata.size = size;
-    metadata.bit_depth = 8;
-    metadata.subsampling = Subsampling::yuv420();
-    metadata.color_metadata.cicp = cicp;
-    return metadata;
-}
-
 static ErrorOr<void> require_i420(Gfx::YUVData const& destination)
 {
     if (destination.bit_depth() != 8 || destination.subsampling() != Subsampling::yuv420())
