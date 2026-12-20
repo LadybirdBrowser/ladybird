@@ -1,0 +1,25 @@
+Ladybird lets a command, action or menu listener request an optional
+permission during dispatch. The Hub records which documents got the
+event. One request consumes the gesture across all of them, and an
+unanswered delivery expires after 30 seconds.
+
+Firefox sets inputHandling for commands and actions. The menu API
+wraps both onclick and onClicked in withHandlingUserInput, which
+recvRunListener also uses for commands and actions. The input check
+in callAsyncFunction reads isHandlingUserInput for each call. We
+keep its observable rejection text so extensions can compare it.
+
+Chromium marks these events in DispatchCommandEvent, the action
+dispatcher and the menu manager. Dispatcher::DispatchEvent gives
+transient activation to a listening background page, excluding other
+frames such as popups. ServiceWorkerData::DispatchEventToListeners
+scopes a worker interaction to dispatch. PermissionsRequestFunction
+checks user_gesture() and uses different rejection text.
+
+WebKit’s WebExtensionContextProxy sets a UserGestureIndicator for
+each of these events. WebExtensionAPIPermissions::request checks
+processingUserGesture(). Ladybird follows the listener scope even
+in a popup. Its one-request limit is stricter than the input checks
+in Firefox and Chromium, which don’t consume the gesture.
+
+This comparison comes from reading the engines’ sources only.
