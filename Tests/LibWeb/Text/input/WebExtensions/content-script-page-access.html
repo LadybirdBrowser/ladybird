@@ -55,7 +55,7 @@
             say("page setter runs", () => setters);
             say("page writes", () => [writes.data, writes.own, writes.inherited, writes.missing, writes.hidden].join(","));
             say("page write keys", () => Object.keys(writes).join(","));
-            const saved = { clone: clonedFunction.f };
+            const saved = { clone: clonedFunction.f, export: e1 };
             addEventListener("message", event => {
                 if (event.source !== parent || event.data !== "unloaded") return;
                 out.length = 0;
@@ -133,6 +133,80 @@
                 }
             });
             say("map and set entries", () => clonedPlain.m.get(1) + "," + clonedPlain.s.has(1));
+            say("page exportFunction", () => typeof exportFunction);
+            say("page local export", () => typeof localOnly);
+            say("named export", () => [typeof e1, e1(3), e1.name, e1.length].join(","));
+            try {
+                for (const mode of ["gecko", "chrome"]) {
+                    internals.setNavigatorCompatibilityMode(mode);
+                    say(`export source in ${mode}`, () => String(e1) === String(Function.prototype.call).replace("call", "e1"));
+                }
+            } finally {
+                internals.setNavigatorCompatibilityMode("chrome");
+            }
+            say("export prototype", () => Object.getPrototypeOf(e1) === Function.prototype);
+            say("export constructor globals", () => globals(e1.constructor("return this")()));
+            say("export prototype globals", () => realm(Object.getPrototypeOf(e1)));
+            say("constructed export", () => typeof new e1(1));
+            say("constructed unnamed export", () => typeof new e2());
+            say("bound export", () => [boundSum.length, boundSum(2, 3), typeof new boundSum()].join(","));
+            say("cloned bound function", () => [clonedSum.length, clonedSum(2, 3), typeof new clonedSum()].join(","));
+            say("own length only", () => [customLength.length, inheritedLength.length].join(","));
+            say("call and construction arguments", () => argTypes());
+            say("arrow construction", () => {
+                try {
+                    return new arrow();
+                } catch (e) {
+                    return e.name;
+                }
+            });
+            say("other scopes", () => [e2(), pageObject.m(), document.docFn(), arrow(1)].join(","));
+            say("read argument", () => readArg({ a: 1 }));
+            say("page callback", () => callsBack(x => x * 3));
+            function returnData() {
+                return data;
+            }
+            say("callback result getter", () => readCallbackResult(returnData));
+            say("getter runs after callback", () => runs);
+            say("constructed result getter", () => readConstructedResult(returnData));
+            say("getter runs after construction", () => runs);
+            const arg = {};
+            say("write raw object", () => mutateArg(arg));
+            say("write argument", () => arg.injected);
+            say("argument raw property", () => Object.hasOwn(arg, "raw"));
+            say("callback raw argument", () => {
+                let received;
+                passRaw(o => {
+                    received = o;
+                });
+                return received.csSecret;
+            });
+            say("raw result type", () => typeof retRaw());
+            say("raw result property", () => retRaw().b);
+            say("cloned result", () => retClone().b);
+            say("result globals", () => realm(retClone()));
+            say("export exception", () => thrower());
+            say("exception globals", () => {
+                try {
+                    thrower();
+                } catch (e) {
+                    return realm(e);
+                }
+            });
+            say("export this", () => window.thisCheck());
+            say("returned this globals", () => globals(window.giveThis()));
+            say("receiver identity", () => giveThis.call(arg) === arg);
+            say("page cross-origin read", () => {
+                try {
+                    return typeof parent.document;
+                } catch (e) {
+                    return e.name;
+                }
+            });
+            say("default cross-origin read", () => strict(parent));
+            say("allowed cross-origin read", () => lenient(parent));
+            say("same-origin objects", () => [strict({}), lenient({})].join(","));
+            say("same-origin reads", () => [strict(window), lenient(window)].join(","));
             parent.postMessage([document.getElementById("cs").textContent, "== page ==", ...out].join("\n"), "*");
         });
     }

@@ -186,20 +186,59 @@ impl NativeFunction {
             behaviour,
         );
 
-        function.unsafe_set_shape(realm.native_function_shape());
+        function.initialize_name_and_length(vm, realm, Value::from_i32(length), name, prefix)
+    }
+
+    pub fn create_with_constructor<C: Trace + 'static>(
+        vm: &Vm,
+        realm: Gc<Realm>,
+        captures: C,
+        call: fn(&Vm, &C) -> ThrowCompletionOr<Value>,
+        construct: Option<NativeConstructor<C>>,
+        length: f64,
+        name: &PropertyKey,
+    ) -> Gc<NativeFunction> {
+        let function = allocate_object(vm, |_| CapturingNativeFunction {
+            base: Self::new_with_realm(
+                vm,
+                CapturingNativeFunction::CLASS,
+                Some(realm.function_prototype()),
+                realm,
+                None,
+            ),
+            native_function: Box::new(ConstructorBehaviour {
+                captures,
+                call,
+                construct,
+            }),
+        });
+        function
+            .base
+            .initialize_name_and_length(vm, realm, Value::from_f64(length), name, None)
+    }
+
+    fn initialize_name_and_length(
+        &self,
+        vm: &Vm,
+        realm: Gc<Realm>,
+        length: Value,
+        name: &PropertyKey,
+        prefix: Option<&str>,
+    ) -> Gc<NativeFunction> {
+        self.unsafe_set_shape(realm.native_function_shape());
 
         // 10. Perform SetFunctionLength(func, length).
-        function.initialize_direct(realm.native_function_length_offset(), Value::from_i32(length));
+        self.initialize_direct(realm.native_function_length_offset(), length);
 
         // 11. If prefix is not present, then
         //     a. Perform SetFunctionName(func, name).
         // 12. Else,
         //     a. Perform SetFunctionName(func, name, prefix).
-        let function_name = function.make_function_name(vm, &ClassElementName::PropertyKey(name.clone()), prefix);
-        function.initialize_direct(realm.native_function_name_offset(), Value::from_string(function_name));
+        let function_name = self.make_function_name(vm, &ClassElementName::PropertyKey(name.clone()), prefix);
+        self.initialize_direct(realm.native_function_name_offset(), Value::from_string(function_name));
 
         // 13. Return func.
-        function
+        self.as_native_function_gc()
     }
 
     /// CreateBuiltinFunction(behaviour, length, "", « »).
@@ -460,6 +499,14 @@ impl FunctionObject {
 pub trait NativeFunctionBehaviour: Trace + 'static {
     fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value>;
 
+    fn has_constructor(&self) -> bool {
+        false
+    }
+
+    fn construct(&self, _vm: &Vm, _new_target: Gc<FunctionObject>) -> ThrowCompletionOr<Gc<Object>> {
+        unreachable!("this behaviour has no constructor")
+    }
+
     /// The state the behaviour captures.
     fn captures(&self) -> &dyn core::any::Any;
 }
@@ -492,6 +539,35 @@ where
     }
 }
 
+type NativeConstructor<C> = fn(&Vm, &C, Gc<FunctionObject>) -> ThrowCompletionOr<Gc<Object>>;
+
+#[derive(Trace)]
+struct ConstructorBehaviour<C: Trace> {
+    captures: C,
+    #[gc(untraced)]
+    call: fn(&Vm, &C) -> ThrowCompletionOr<Value>,
+    #[gc(untraced)]
+    construct: Option<NativeConstructor<C>>,
+}
+
+impl<C: Trace + 'static> NativeFunctionBehaviour for ConstructorBehaviour<C> {
+    fn call(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
+        (self.call)(vm, &self.captures)
+    }
+
+    fn has_constructor(&self) -> bool {
+        self.construct.is_some()
+    }
+
+    fn construct(&self, vm: &Vm, new_target: Gc<FunctionObject>) -> ThrowCompletionOr<Gc<Object>> {
+        self.construct.expect("the function is a constructor")(vm, &self.captures, new_target)
+    }
+
+    fn captures(&self) -> &dyn core::any::Any {
+        &self.captures
+    }
+}
+
 /// A native function whose behaviour captures state.
 #[repr(C)]
 #[derive(Trace)]
@@ -502,10 +578,18 @@ struct CapturingNativeFunction {
 
 static CAPTURING_NATIVE_FUNCTION_VIRTUAL_METHODS: NativeFunctionMethods = NativeFunctionMethods {
     call: CapturingNativeFunction::call,
+    construct: |function, vm, new_target| {
+        let function: &CapturingNativeFunction = cast_ref(function);
+        function.native_function.construct(vm, new_target)
+    },
     ..NATIVE_FUNCTION_VIRTUAL_METHODS
 };
 
 static CAPTURING_NATIVE_FUNCTION_METHODS: ObjectMethods = ObjectMethods {
+    has_constructor: |object| {
+        let function: &CapturingNativeFunction = cast_ref(object);
+        function.native_function.has_constructor()
+    },
     native_function: Some(&CAPTURING_NATIVE_FUNCTION_VIRTUAL_METHODS),
     ..NATIVE_FUNCTION_METHODS
 };

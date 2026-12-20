@@ -3,6 +3,7 @@ reload: ""
 timer-reload result: {"event":"TypeError: can't access dead object","mutation":"TypeError: can't access dead object","promise":"TypeError: can't access dead object","frame":"TypeError: can't access dead object","timer":"TypeError: can't access dead object"}
 timer-control armed: yes
 timer-control result: {"event":"1, 2, 3, 3, undefined, [object Object], 1, object, 3, cloned","mutation":"1, 2, 3, 3, undefined, [object Object], 1, object, 3, cloned","promise":"1, 2, 3, 3, undefined, [object Object], 1, object, 3, cloned","frame":"1, 2, 3, 3, undefined, [object Object], 1, object, 3, cloned","timer":"1, 2, 3, 3, undefined, [object Object], 1, object, 3, cloned","idle":"entered","copy":5}
+clone-result: {"clone":"TypeError: can't access dead object","ran":"no"}
 timer-unload armed: yes
 idle-only armed: no
 batch-result: {"batch":"not run"}

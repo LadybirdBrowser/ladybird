@@ -42,9 +42,10 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    Array, BoundFunction, ErrorKind, FunctionObject, Gc, MarkedVec, NativeFunction, Object, PrimitiveString, Promise,
-    PropertyDescriptor, PropertyKey, PropertyLookupPhase, ProxyObject, Realm, Throw, ThrowCompletionOr, Trace, Value,
-    Vm, WeakMap, call, construct, create_list_from_array_like, from_property_descriptor, to_property_descriptor,
+    Array, BoundFunction, EcmascriptFunctionObject, ErrorKind, FunctionObject, Gc, MarkedVec, NativeFunction, Object,
+    PrimitiveString, Promise, PropertyDescriptor, PropertyKey, PropertyLookupPhase, ProxyObject, Realm, Throw,
+    ThrowCompletionOr, Trace, Value, Vm, WeakMap, call, construct, create_list_from_array_like,
+    from_property_descriptor, to_property_descriptor,
 };
 
 use crate::bindings::callback::CallbackFunction;
@@ -173,6 +174,10 @@ impl Membrane {
             .weak_map_set(vm, Value::from_object(object).as_cell(), Value::from_object(stand_in));
         self.targets
             .weak_map_set(vm, Value::from_object(stand_in).as_cell(), Value::from_object(object));
+    }
+
+    pub(super) fn into_page(self, vm: &Vm, value: Value) -> ThrowCompletionOr<Value> {
+        self.convert(vm, value, Direction::IntoUserScript)
     }
 
     /// The value as script of the world that it goes to may see it.
@@ -329,7 +334,7 @@ impl Membrane {
     }
 
     /// The function of the user script that stands for a function of the API script.
-    pub(super) fn exported_function(self, vm: &Vm, realm: Gc<Realm>, function: Gc<Object>) -> Gc<Object> {
+    fn exported_function(self, vm: &Vm, realm: Gc<Realm>, function: Gc<Object>) -> Gc<Object> {
         let exported = ExportedFunction {
             membrane: self,
             target: function,
@@ -345,10 +350,43 @@ impl Membrane {
             None,
         )
         .upcast::<Object>();
-        if self.page.is_none() {
-            self.remember(vm, function, stand_in, Direction::IntoUserScript);
-        }
+        self.remember(vm, function, stand_in, Direction::IntoUserScript);
         stand_in
+    }
+
+    pub(super) fn page_function(
+        self,
+        vm: &Vm,
+        page: Gc<Realm>,
+        target: Gc<Object>,
+        export_name: Option<&PropertyKey>,
+    ) -> Value {
+        // The arity of the function's own code, whatever its length property says.
+        let length = target
+            .downcast::<EcmascriptFunctionObject>()
+            .map_or(0.0, |f| f64::from(f.function_length()));
+        let exported = ExportedFunction { membrane: self, target };
+        let (function, name) = match export_name {
+            Some(name) => (PageFunction::Export(exported), name),
+            None => (
+                PageFunction::Clone(exported),
+                const { &PropertyKey::from_constant_string("") },
+            ),
+        };
+        let function = NativeFunction::create_with_constructor(
+            vm,
+            page,
+            function,
+            |vm, f| f.invoke(vm, false),
+            if target.has_constructor() {
+                Some(|vm, f, _| f.invoke(vm, true).map(Value::as_object))
+            } else {
+                None
+            },
+            length,
+            name,
+        );
+        Value::from_object(function.upcast::<Object>())
     }
 
     pub(super) fn page_value(self, vm: &Vm, value: Value) -> ThrowCompletionOr<Value> {
@@ -488,11 +526,23 @@ struct ExportedFunction {
     target: Gc<Object>,
 }
 
+#[derive(Trace)]
+enum PageFunction {
+    Export(ExportedFunction),
+    Clone(ExportedFunction),
+}
+
+impl PageFunction {
+    fn invoke(&self, vm: &Vm, constructing: bool) -> ThrowCompletionOr<Value> {
+        match self {
+            Self::Export(f) => super::page_access::invoke_export(vm, f.membrane, f.target, constructing),
+            Self::Clone(f) => super::page_access::invoke_clone(vm, f.membrane, f.target, constructing),
+        }
+    }
+}
+
 fn call_exported_function(vm: &Vm, exported: &ExportedFunction) -> ThrowCompletionOr<Value> {
     let ExportedFunction { membrane, target } = *exported;
-    if membrane.page.is_some() {
-        return super::page_access::invoke(vm, membrane, target);
-    }
     let this_value = membrane.convert(vm, vm.this_value(), Direction::IntoApiScript)?;
     let arguments = MarkedVec::with_capacity(vm, vm.argument_count());
     for index in 0..vm.argument_count() {
@@ -867,16 +917,15 @@ fn converted_arguments(vm: &Vm, membrane: Membrane, arguments: Value) -> ThrowCo
     Ok(converted)
 }
 
-fn trap_apply(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value> {
+fn apply_target(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value> {
     let (_, target) = trap_target(vm, membrane)?;
     let this_value = membrane.convert(vm, vm.argument(1), Direction::IntoUserScript)?;
     let arguments = converted_arguments(vm, *membrane, vm.argument(2))?;
     let result = call(vm, Value::from_object(target), this_value, &arguments.values());
-    let result = membrane.into_api_script(vm, result)?;
-    membrane.convert(vm, result, Direction::IntoApiScript)
+    membrane.into_api_script(vm, result)
 }
 
-fn trap_construct(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value> {
+fn construct_target(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value> {
     let (_, target) = trap_target(vm, membrane)?;
     // NB: Only the shadow of a constructor constructs.
     let target = target
@@ -890,8 +939,15 @@ fn trap_construct(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value> {
         .flatten()
         .filter(|new_target| Value::from_object(new_target.upcast::<Object>()).is_constructor());
     let result = construct(vm, target, &arguments.values(), new_target);
-    let result = membrane.into_api_script(vm, result)?;
-    membrane.convert(vm, Value::from_object(result), Direction::IntoApiScript)
+    membrane.into_api_script(vm, result).map(Value::from_object)
+}
+
+fn trap_apply(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value> {
+    membrane.convert(vm, apply_target(vm, membrane)?, Direction::IntoApiScript)
+}
+
+fn trap_construct(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value> {
+    membrane.convert(vm, construct_target(vm, membrane)?, Direction::IntoApiScript)
 }
 
 type Trap = fn(&Vm, &Membrane) -> ThrowCompletionOr<Value>;
@@ -1001,6 +1057,14 @@ fn view_own_keys(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value> {
     ))
 }
 
+fn view_apply(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value> {
+    Ok(membrane.view_of(vm, apply_target(vm, membrane)?))
+}
+
+fn view_construct(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value> {
+    Ok(membrane.view_of(vm, construct_target(vm, membrane)?))
+}
+
 const REFUSE: Trap = |_, _| Ok(Value::FALSE);
 
 const VIEW_TRAPS: &[(&str, Trap)] = &[
@@ -1013,8 +1077,8 @@ const VIEW_TRAPS: &[(&str, Trap)] = &[
     ("deleteProperty", REFUSE),
     ("preventExtensions", REFUSE),
     ("setPrototypeOf", REFUSE),
-    ("apply", trap_apply),
-    ("construct", trap_construct),
+    ("apply", view_apply),
+    ("construct", view_construct),
 ];
 
 const TRAPS: &[(&str, Trap)] = &[
