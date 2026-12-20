@@ -338,6 +338,7 @@ private:
 
     void will_allocate(size_t, TriggersCollection = TriggersCollection::Yes);
     void update_allocation_rate();
+    void did_start_collection();
     CollectionType collection_type_for_allocation() const;
     size_t old_generation_growth() const;
     double next_growth_factor(size_t live_cell_bytes);
@@ -520,12 +521,21 @@ private:
     size_t m_external_bytes_at_last_full_collection { 0 };
     size_t m_promoted_bytes { 0 };
     size_t m_minor_collections_since_full { 0 };
+    // Whether the last minor collection promoted most of what was allocated before it, so that the next collection on
+    // allocation is a full one, and whether the cycle before the last full collection ended that way.
+    bool m_minor_collections_are_unproductive { false };
+    bool m_should_probe_minor_collections { false };
+    // What a cycle may allocate before its full collection when minor collections do not pay.
+    size_t m_full_collection_budget { 0 };
+    u64 m_total_allocated_bytes_at_last_full_collection { 0 };
     i64 m_last_full_mark_duration_ns { 0 };
 
     // What decides the next collection budget. See next_growth_factor().
     double m_allocation_bytes_per_second { 0 };
     Optional<double> m_wanted_growth_factor;
     u64 m_total_allocated_bytes_at_last_collection { 0 };
+    u64 m_allocated_bytes_before_last_collection { 0 };
+    u64 m_total_allocated_bytes_at_start_of_last_collection { 0 };
     i64 m_last_collection_end_ns { 0 };
     i64 m_mark_duration_ns { 0 };
     i64 m_sweep_duration_ns { 0 };

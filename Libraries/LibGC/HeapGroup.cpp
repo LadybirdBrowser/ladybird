@@ -60,6 +60,7 @@ void HeapGroup::run_collection(ReadonlySpan<FlatPtr> callee_saved_registers, boo
         heap->finish_pending_incremental_sweep();
     for (auto* heap : m_heaps) {
         VERIFY(!heap->is_incremental_sweep_active());
+        heap->did_start_collection();
         heap->give_back_local_free_lists();
         heap->m_collecting_garbage = true;
         heap->prepare_for_marking(Heap::CollectionType::CollectGarbage);

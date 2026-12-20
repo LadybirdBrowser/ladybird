@@ -300,30 +300,39 @@ TEST_CASE(allocation_alternates_minor_and_full_collections_even_with_no_promotio
     EXPECT(holder);
 }
 
-TEST_CASE(a_minor_collection_grows_the_budget_promptly_when_most_cells_survive)
+TEST_CASE(minor_collections_stop_until_the_next_full_collection_while_most_young_cells_survive)
 {
     GC::Heap heap([](auto&) { }, GC::Heap::BecomeThreadDefault::No);
     heap.set_moves_everything_for_testing(false);
-    heap.set_incremental_sweep_enabled(false);
     heap.enable_stats();
+    heap.set_incremental_sweep_enabled(false);
     auto holder = GC::make_root(heap.allocate<GenerationCell>());
     AK::JsonObject stats;
     if (!prepare_for_minor_collections(heap, *holder, stats))
         return;
 
-    // Keep seven eighths of the initial young budget alive. Even the fastest allocation rate
-    // would leave less than twice this much room if we averaged the target with the old budget.
-    auto budget = stats.get_u64("gc.threshold_bytes"sv).value();
-    auto count = budget * 7 / 8 / sizeof(GenerationCell);
+    // Keep every new cell alive until allocation starts a collection, which promotes all of them.
     auto* tail = holder.ptr();
-    for (size_t i = 0; i < count; ++i) {
-        tail->last = heap.allocate<GenerationCell>();
-        tail = tail->last.ptr();
+    while (tail->first)
+        tail = tail->first.ptr();
+    while (stats.get_u64("gc.collections"sv) == 1u) {
+        tail->first = heap.allocate<GenerationCell>();
+        tail = tail->first.ptr();
+        heap.add_stats(stats);
     }
-    heap.collect_garbage_without_scanning_the_stack(CollectYoungGarbage);
-    heap.add_stats(stats);
     EXPECT_EQ(stats.get_u64("gc.minor_collections"sv), 1u);
-    EXPECT_EQ(stats.get_u64("gc.threshold_bytes"sv), 2 * count * sizeof(GenerationCell));
+
+    // Another minor collection would promote as much, so a full collection ends the cycle.
+    collect_by_allocation(heap, stats);
+    EXPECT_EQ(stats.get_u64("gc.collections"sv), 3u);
+    EXPECT_EQ(stats.get_u64("gc.minor_collections"sv), 1u);
+
+    // The next cycle promotes nothing, and so its minor collections go on.
+    collect_by_allocation(heap, stats);
+    collect_by_allocation(heap, stats);
+    EXPECT_EQ(stats.get_u64("gc.collections"sv), 5u);
+    EXPECT_EQ(stats.get_u64("gc.minor_collections"sv), 3u);
+    EXPECT(holder);
 }
 
 TEST_CASE(abandoning_an_old_subgraph_changes_only_the_next_collection_on_allocation)
