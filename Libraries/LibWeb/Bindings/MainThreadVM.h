@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <LibURL/Origin.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/MutationObserver.h>
 #include <LibWeb/Export.h>
@@ -82,7 +83,8 @@ WEB_API GC::Ref<GC::Cell> realm_execution_context_of_wrapper_world_for_window(HT
 
 // For tests and tools that do not need a full Document: sets up the window agent if there is none yet, creates a new
 // window, whose principal realm is backed by a Page and a window environment settings object, pushes the realm
-// execution context of the realm, which stays on the execution context stack, and returns the window.
-WEB_API HTML::Window& create_a_window_for_testing();
+// execution context of the realm, which stays on the execution context stack, and returns the window. The top-level
+// creation URL of the window is about:blank, so the top-level origin decides whether its realm is a secure context.
+WEB_API HTML::Window& create_a_window_for_testing(URL::Origin top_level_origin = URL::Origin::create_opaque());
 
 }

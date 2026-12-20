@@ -20,4 +20,8 @@ WEBCOMMON_API bool url_matches_about_blank(URL::URL const& url);
 WEBCOMMON_API bool url_matches_about_srcdoc(URL::URL const& url);
 WEBCOMMON_API bool is_url_of_an_about_page_of_the_browser(URL::URL const& url);
 
+// NB: The steps of https://whatpr.org/html/13110/webappapis.html#secure-context after those for workers and worklets,
+//     given environment's top-level creation URL and top-level origin.
+[[nodiscard]] WEBCOMMON_API bool is_secure_context(URL::URL const& top_level_creation_url, Optional<URL::Origin> const& top_level_origin);
+
 }

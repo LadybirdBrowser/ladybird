@@ -139,8 +139,7 @@ BrowsingContext::BrowsingContextAndDocument BrowsingContext::create_a_new_browsi
             return relevant_settings_object(*embedder).top_level_creation_url.value();
 
         // 2. If creator is non-null, then return creator's relevant settings object's top-level creation URL.
-        if (creator)
-            return creator->relevant_settings_object().top_level_creation_url.value();
+        // AD-HOC: A popup does not take its creator's top-level creation URL: https://github.com/whatwg/html/pull/13110
 
         // 3. Return about:blank.
         return URL::about_blank();

@@ -65,6 +65,15 @@ pub enum OpaqueOriginKind {
 
 pub type Nonce = [u8; 16];
 
+// https://html.spec.whatwg.org/multipage/browsers.html#concept-origin-tuple
+#[derive(Clone, Debug)]
+pub struct Tuple {
+    pub scheme: String,
+    pub host: Host,
+    pub port: Option<u16>,
+    pub domain: Option<Host>,
+}
+
 // https://html.spec.whatwg.org/multipage/browsers.html#concept-origin
 #[derive(Clone, Debug)]
 pub enum Origin {
@@ -72,6 +81,8 @@ pub enum Origin {
     Opaque {
         nonce: Nonce,
         kind: OpaqueOriginKind,
+        // https://whatpr.org/html/13110/browsers.html#concept-origin-precursor
+        precursor: Option<Tuple>,
     },
     // https://html.spec.whatwg.org/multipage/browsers.html#concept-origin-tuple
     Tuple {
@@ -92,7 +103,11 @@ impl Origin {
     pub fn new_opaque(kind: OpaqueOriginKind) -> Self {
         let mut nonce = Nonce::default();
         getrandom::fill(&mut nonce).expect("the platform CSPRNG fills buffers");
-        Self::Opaque { nonce, kind }
+        Self::Opaque {
+            nonce,
+            kind,
+            precursor: None,
+        }
     }
 
     fn new_tuple(scheme: &str, host: Host, port: Option<u16>) -> Self {

@@ -402,7 +402,14 @@ inline TestWindow& principal_test_window()
     static TestWindow* principal_test_window;
     if (!principal_test_window) {
         (void)test_window();
-        principal_test_window = new TestWindow { create_test_window() };
+
+        // A FileSystemHandle is only deserialized in an environment of the origin that it was serialized in.
+        auto origin = URL::Origin { "https"_string, URL::Host { "example.com"_string }, {} };
+
+        // The realm is a secure context because its top-level origin is potentially trustworthy: its top-level
+        // creation URL is about:blank, so that origin decides. The window is created with it, as the interfaces that
+        // are [SecureContext] are exposed on the global object only if the realm is a secure context then.
+        principal_test_window = new TestWindow { create_test_window(origin) };
 
         // The Content Security Policy requires a document.
         static Web::Platform::FontPlugin font_plugin { false };
@@ -414,8 +421,7 @@ inline TestWindow& principal_test_window()
         window.set_associated_document(document);
         document->set_window(window);
 
-        // A FileSystemHandle is only deserialized in an environment of the origin that it was serialized in.
-        document->set_origin(URL::Origin { "https"_string, URL::Host { "example.com"_string }, {} });
+        document->set_origin(move(origin));
     }
     return *principal_test_window;
 }
