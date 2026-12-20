@@ -86,12 +86,8 @@ pub(super) struct SharingKey {
     last_class: StyleAtomID,
     class_prefix_len: usize,
     tag: StyleAtomID,
-    namespace: StyleAtomID,
     states: StateSet,
-    directionality: StyleAtomID,
-    language: StyleAtomID,
     heading_level: u8,
-    part_exposure: StyleAtomID,
     adjustment_facts: u32,
     assigned_slot: Option<StyleNodeID>,
     /// The records of the highlight pseudo-elements of the inheritance parent, which those of the
@@ -191,7 +187,10 @@ pub(super) fn key_of(
     {
         return None;
     }
-    let inheritance_parent = state.projection.inheritance_parent(node)?;
+    let assigned_slot = facts.assigned_slot();
+    let inheritance_parent = state
+        .projection
+        .inheritance_parent_from_links(Some(parent), assigned_slot)?;
     let parents = parents_of(context, node, parent, inheritance_parent)?;
     // Ignore trailing classes no selector tests for. Selectors on the class attribute
     // revalidate separately. Keep the last tested class in the key to rule out most
@@ -213,14 +212,10 @@ pub(super) fn key_of(
         last_class,
         class_prefix_len,
         tag: facts.tag(),
-        namespace: facts.namespace(),
         states: facts.states(),
-        directionality: facts.directionality(),
-        language: facts.language(),
         heading_level: facts.heading_level(),
-        part_exposure: facts.part_exposure(),
         adjustment_facts,
-        assigned_slot: facts.assigned_slot(),
+        assigned_slot,
         // The pass generates built-in highlights only where the host shows one. A style
         // read elsewhere computes the highlight on demand, with its own inheritance parent.
         highlight_parents: if state.highlight_observers.observes_any_kind() {
@@ -279,6 +274,22 @@ impl SharingKey {
         self.host_group.is_some() || self.assigned_slot.is_some()
     }
 
+    /// Lists interned together also hold the namespace, language, directionality and part exposure.
+    /// The tag and last tested class are in the key already to select a bucket.
+    fn same_lists(&self, state: &RetainedState, left: &ElementFacts, right: &ElementFacts) -> bool {
+        if left.lists_identity() == right.lists_identity() {
+            return true;
+        }
+        left.namespace() == right.namespace()
+            && left.directionality() == right.directionality()
+            && left.language() == right.language()
+            && left.part_exposure() == right.part_exposure()
+            && left.classes()[..self.class_prefix_len] == right.classes()[..self.class_prefix_len]
+            && same_attributes(state, left, right)
+            && left.custom_states() == right.custom_states()
+            && left.parts() == right.parts()
+    }
+
     /// Avoid looking through all the candidates with other parents, tags or classes.
     /// A collision just makes us check more keys.
     fn bucket(&self) -> usize {
@@ -335,7 +346,7 @@ impl SharingCache {
             .iter()
             .flat_map(|table| table.slots(bucket).map_while(OnceLock::get));
         for candidate in recent.chain(parallel) {
-            if candidate.key != *key || !state.element_declarations.same_declarations(node, candidate.identity) {
+            if candidate.key != *key {
                 continue;
             }
             let Some(held) = projection.facts(candidate.identity) else {
@@ -348,11 +359,8 @@ impl SharingCache {
             if candidate.names_shadow_tree && (key.host_group.is_some() || facts.tree_scope() != held.tree_scope()) {
                 continue;
             }
-            if held.lists_identity() != facts.lists_identity()
-                && (held.classes()[..key.class_prefix_len] != facts.classes()[..key.class_prefix_len]
-                    || !same_attributes(state, held, facts)
-                    || held.custom_states() != facts.custom_states()
-                    || held.parts() != facts.parts())
+            if !key.same_lists(state, held, facts)
+                || !state.element_declarations.same_declarations(node, candidate.identity)
             {
                 continue;
             }
