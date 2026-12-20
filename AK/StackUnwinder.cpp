@@ -66,11 +66,7 @@ bool StackFrameWalk::move_to_caller()
     if (!walker_knows_frame && !read_frame_record(caller))
         return false;
 
-    auto return_address = caller.return_address;
-#if defined(AK_OS_MACOS) && ARCH(AARCH64)
-    // Return addresses in system libraries may be pointer-authenticated.
-    return_address = strip_pointer_authentication(return_address);
-#endif
+    auto return_address = strip_pointer_authentication(caller.return_address);
     if (!return_address)
         return false;
 

@@ -37,6 +37,23 @@ static void put_frame_record(Stack& stack, FlatPtr frame_pointer, FlatPtr caller
 static constexpr FlatPtr generated_code = 0x1000;
 static constexpr FlatPtr native_code = 0x2000;
 
+#if ARCH(AARCH64)
+TEST_CASE(strip_pointer_authentication_from_return_addresses)
+{
+    register FlatPtr link_register asm("x30") = native_code;
+    asm("paciasp" : "+r"(link_register));
+    auto signed_address = link_register;
+    EXPECT_EQ(AK::strip_pointer_authentication(signed_address), native_code);
+    EXPECT_EQ(AK::strip_pointer_authentication(native_code), native_code);
+
+    Stack stack;
+    put_frame_record(stack, 0x8000, 0, signed_address);
+    AK::StackFrameWalk walk { native_code, 0x8000, read_stack, &stack };
+    EXPECT(walk.move_to_caller());
+    EXPECT_EQ(walk.program_counter(), native_code - 1);
+}
+#endif
+
 static void put_frame_record_of_generated_code(Stack& stack, FlatPtr frame_pointer, FlatPtr caller_frame_pointer, FlatPtr return_address)
 {
     stack.set(frame_pointer - 4 * sizeof(FlatPtr), caller_frame_pointer);

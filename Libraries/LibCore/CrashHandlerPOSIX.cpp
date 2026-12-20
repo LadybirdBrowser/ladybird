@@ -290,7 +290,7 @@ static CrashHandler::NativeContext native_context(int signal, siginfo_t const* i
         return state;
 #if defined(AK_OS_MACOS) && ARCH(AARCH64)
     auto const& registers = static_cast<ucontext_t*>(context)->uc_mcontext->__ss;
-    state.program_counter = registers.__pc;
+    state.program_counter = AK::strip_pointer_authentication(registers.__pc);
     state.frame_pointer = registers.__fp;
     state.return_address = AK::strip_pointer_authentication(registers.__lr);
 #elif defined(AK_OS_MACOS) && ARCH(X86_64)
@@ -305,10 +305,10 @@ static CrashHandler::NativeContext native_context(int signal, siginfo_t const* i
     state.stack_pointer = registers.gregs[REG_RSP];
 #elif defined(AK_OS_LINUX) && ARCH(AARCH64)
     auto const& registers = static_cast<ucontext_t*>(context)->uc_mcontext;
-    state.program_counter = registers.pc;
+    state.program_counter = AK::strip_pointer_authentication(registers.pc);
     state.frame_pointer = registers.regs[29];
     state.stack_pointer = registers.sp;
-    state.return_address = registers.regs[30];
+    state.return_address = AK::strip_pointer_authentication(registers.regs[30]);
 #elif defined(AK_OS_LINUX) && ARCH(RISCV64)
     auto const& registers = static_cast<ucontext_t*>(context)->uc_mcontext;
     state.program_counter = registers.__gregs[REG_PC];
@@ -360,7 +360,7 @@ u32 CrashHandler::capture_native_stack(NativeContext* context)
         if (bytes_read >= static_cast<ssize_t>(sizeof(FlatPtr))) {
             auto words_read = static_cast<size_t>(bytes_read) / sizeof(FlatPtr);
             for (auto address : stack_words.span().slice(0, words_read)) {
-                auto frame = frame_for_address(address);
+                auto frame = frame_for_address(AK::strip_pointer_authentication(address));
                 if (frame.binary.size == 0)
                     continue;
                 // A full chain of unavailable frames must still leave room for binary identity.
