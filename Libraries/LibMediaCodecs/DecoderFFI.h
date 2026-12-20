@@ -14,6 +14,12 @@
 #include <LibMediaCodecs/Export.h>
 #include <LibMediaCodecs/VideoFramePool.h>
 
+namespace Media::FFmpeg {
+
+class FFmpegVideoEncoder;
+
+}
+
 // What Rust calls in LibMediaCodecs. Libraries/LibMediaCodecs/Rust/src/ffi.rs declares the same structures and functions.
 
 extern "C" {
@@ -88,6 +94,12 @@ MEDIACODECS_API void ladybird_media_video_frame_pool_set_slot_freed_callback(Med
 MEDIACODECS_API bool ladybird_media_video_frame_pool_try_acquire(Media::VideoFramePool*, size_t byte_count, LadybirdMediaVideoFramePoolSlot*);
 MEDIACODECS_API void ladybird_media_video_frame_pool_shed_storage(Media::VideoFramePool*);
 MEDIACODECS_API u32 ladybird_media_video_frame_pool_held_slot_count(Media::VideoFramePool const*);
+
+MEDIACODECS_API Media::DecoderError* ladybird_media_video_encoder_create(Media::CodecID, u32 width, u32 height, int bitrate, Media::FFmpeg::FFmpegVideoEncoder**);
+MEDIACODECS_API Media::DecoderError* ladybird_media_video_encoder_load_picture(Media::FFmpeg::FFmpegVideoEncoder*, i32 width, i32 height, u8 bit_depth, bool subsampled_x, bool subsampled_y, u8 const* planes, size_t size);
+// Calls receive_frame only if the encoder produced a frame.
+MEDIACODECS_API Media::DecoderError* ladybird_media_video_encoder_encode(Media::FFmpeg::FFmpegVideoEncoder*, LadybirdMediaDuration, bool as_keyframe, void* context, void (*receive_frame)(void*, bool is_keyframe, LadybirdMediaBytes));
+MEDIACODECS_API void ladybird_media_video_encoder_destroy(Media::FFmpeg::FFmpegVideoEncoder*);
 }
 
 namespace Media {
