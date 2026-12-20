@@ -15,8 +15,10 @@ There is no age field in the cell and promotion needs no copy.
 A full collection clears all the marks, traces from the roots, and sweeps all the blocks.
 A minor collection keeps the old marks. It traces the roots and follows references from old
 cells to young ones. It sweeps only blocks that have handed out cells since the last collection.
-The block goes on that list when the allocator hands out a run of slots, so allocations in the
-interpreter and JIT can still use a bump pointer.
+The block goes on that list when the allocator hands out a batch of slots. The interpreter and
+JIT advance a cursor through a run of free cells. When the block only has short runs, the
+allocator gathers the addresses of free cells in an array outside the heap and the cursor
+advances through that array instead. Unused slots go back to the block before marking.
 
 A minor collection can therefore keep an unreachable old object and its children alive.
 The allocation policy limits both growth since the last full collection and the number of

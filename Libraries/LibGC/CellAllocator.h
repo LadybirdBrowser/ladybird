@@ -13,7 +13,6 @@
 #include <LibGC/CellTypeInfo.h>
 #include <LibGC/Forward.h>
 #include <LibGC/HeapBlock.h>
-#include <LibGC/Ptr.h>
 
 #ifdef HAS_ADDRESS_SANITIZER
 #    include <sanitizer/asan_interface.h>
@@ -121,33 +120,24 @@ public:
     CellTypeInfo const& type_info() const { return m_descriptor.type_info(); }
     void const* foreign_type() const { return m_descriptor.foreign_type(); }
 
-    // Cells come from a run of free cells that the allocator took from one
-    // of its blocks (the local block) at once, so allocating is usually just
-    // bumping a cursor.
-    //
-    // Invariants of the local free cells:
-    // - They are free cells of the local block, whose allocated bits are set
-    //   while they are out, see BlockDescriptor.h.
-    // - The local block is never pending incremental sweep: they come from
-    //   swept or new blocks only, and are handed back to their block whenever
-    //   a collection starts. So cells from them never need marking.
-    // - The list is always empty, which its head being null says. It is only
-    //   there for code that allocates from it itself, which still checks it,
-    //   see gc_heap_allocator_local_free_list().
-    // - The cells from the cursor up to the end are cell_size apart. There
-    //   are none when the cursor is at the end.
+    // The local free cells come from a single swept or new block. Their allocated bits
+    // are set while they are out and any unused cells go back before marking starts.
+    // The cursor advances through contiguous cells by their size, or through an array
+    // of addresses outside the heap region by one word. No cell is that small.
     struct LocalFreeCells {
-        Ptr<Cell> free_list;
         FlatPtr cursor { 0 };
         FlatPtr end { 0 };
-        FlatPtr cell_size { 0 };
+        FlatPtr stride { 0 };
     };
 
     ALWAYS_INLINE Cell* allocate_cell(Heap& heap)
     {
         if (m_local.cursor < m_local.end) [[likely]] {
-            auto* cell = bit_cast<Cell*>(m_local.cursor);
-            m_local.cursor += m_local.cell_size;
+            auto address = m_local.cursor;
+            m_local.cursor += m_local.stride;
+            if (m_local.stride == sizeof(FlatPtr))
+                address = *bit_cast<FlatPtr const*>(address);
+            auto* cell = bit_cast<Cell*>(address);
             ASAN_UNPOISON_MEMORY_REGION(cell, cell_size());
             return cell;
         }

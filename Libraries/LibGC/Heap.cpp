@@ -563,7 +563,7 @@ Heap::Heap(AK::Function<void(HashMap<Cell*, GC::HeapRoot>&)> gather_embedder_roo
         s_the = this;
     m_gc_bytes_threshold = GC_MIN_BYTES_THRESHOLD;
     m_last_collection_end_ns = MonotonicTime::now().nanoseconds();
-    static_assert(HeapBlock::min_possible_cell_size <= 32, "Heap Cell tracking uses too much data!");
+    static_assert(min_cell_size <= 32, "Heap Cell tracking uses too much data!");
 }
 
 Heap::~Heap()
@@ -1737,9 +1737,8 @@ void Heap::stabilize_for_walk()
             heap->finish_pending_incremental_sweep();
     }
 
-    // NB: While an allocator has a block's never-allocated cells out, the block counts them as cells, and the
-    //     conservative scan in gather_roots() would take a possible pointer into one for a live cell. Give them back,
-    //     as a collection does, so that they are the block's lazy region again.
+    // NB: Give back the unused local cells before gather_roots(). Their allocated bits are set while
+    //     they are out, so the conservative scan could mistake a pointer into one for a live cell.
     for (auto* heap : heaps)
         heap->give_back_local_free_lists();
 }

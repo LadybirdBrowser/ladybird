@@ -118,6 +118,31 @@ test("every range of a large array is traced, including its partial last range",
     expect(array.extra.i).toBe(42);
 });
 
+test("allocating into gaps between old objects across collections", () => {
+    const objects = [];
+    function fillGaps(start, end) {
+        for (let i = start; i < end; ++i) {
+            if (!objects[i]) objects[i] = { index: i, next: objects[i - 1] };
+        }
+    }
+    jit.prepare(fillGaps);
+    for (let i = 0; i < 32; ++i) fillGaps(i * 128, (i + 1) * 128);
+    expect(jit.compile(fillGaps)).toBe(jit.enabled);
+    for (let i = 0; i < objects.length; ++i) {
+        if (i % 4 === 3) objects[i].next = null;
+        else objects[i] = null;
+    }
+    gc();
+    fillGaps(0, 511);
+    gcYoung();
+    fillGaps(511, objects.length);
+    gcYoung();
+    for (let i = 0; i < objects.length; ++i) {
+        expect(objects[i].index).toBe(i);
+        expect(objects[i].next).toBe(i % 4 === 3 ? null : objects[i - 1]);
+    }
+});
+
 test("old WeakMaps keep a chain of young keys and values alive across minor collections", () => {
     const first = new WeakMap();
     const second = new WeakMap();

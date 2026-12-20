@@ -7,9 +7,9 @@
 //! The cell allocators of a heap, one for each type of cell, and the sweep of their blocks.
 //!
 //! Which cells of a block are free is in the allocated bitmap of the block's descriptor, never in the cells. An
-//! allocator hands out the free cells of a block in runs: it takes the first run of free cells of a block at once, sets
-//! their bits, and gives the code that allocates (C++, LibJS's Rust code and the JIT) the run as a cursor and an end to
-//! bump through, see LocalFreeCells. Whatever is left of the run when a collection starts goes back to the block.
+//! allocator hands out a run of free cells, or a batch of their addresses when there are only short runs. It sets
+//! their bits, and gives the code that allocates (C++, LibJS's Rust code and the JIT) a cursor and an end to bump
+//! through, see LocalFreeCells. Whatever is left when a collection starts goes back to the block.
 //!
 //! A collection promotes the cells that survive it in place, by leaving their mark bits set. The next collection
 //! can then stop at them and sweep just the blocks that handed out cells since. A block can hold both generations:
@@ -33,15 +33,32 @@ use crate::block_pool::{self, BlockPool};
 use crate::identity_hash::{forget_identity_hash, has_cells_moved_since_hashed, has_moved_since_hashed};
 use crate::rust_panic::abort_on_panic;
 
-/// The free cells that code allocates from without calling into the allocator, which C++ `CellAllocator` keeps and
-/// which `gc_get_layout` describes to LibJS's Rust code and the JIT. The allocator only ever hands out runs, so the free
-/// list is always empty: null, which ends a free list as an address at the start of a block does.
+/// The free cells that code allocates from without calling into the allocator. C++ CellAllocator keeps these
+/// words and gc_get_layout describes them to LibJS and the JIT. A stride of one word (smaller than any cell)
+/// means the cursor advances through an array of addresses outside the heap region, otherwise through cells.
 #[repr(C)]
 pub struct LocalFreeCells {
-    pub free_list: *mut c_void,
     pub cursor: usize,
     pub end: usize,
-    pub cell_size: usize,
+    pub stride: usize,
+}
+
+const _: () = assert!(MIN_CELL_SIZE > size_of::<usize>());
+
+impl LocalFreeCells {
+    fn take(&mut self) -> Option<usize> {
+        if self.cursor == self.end {
+            return None;
+        }
+        let current = self.cursor;
+        self.cursor += self.stride;
+        Some(if self.stride == size_of::<usize>() {
+            // SAFETY: take_batch() keeps the addresses in the allocator until this batch is used up or returned.
+            unsafe { core::ptr::with_exposed_provenance::<usize>(current).read() }
+        } else {
+            current
+        })
+    }
 }
 
 /// Fills in the header of a block that is about to hold cells.
@@ -115,8 +132,10 @@ struct Lists {
     pending_sweep: Vec<usize>,
     /// The few cells allocated in blocks still pending sweep. Their marks protect them from that sweep only.
     allocated_during_sweep: Vec<usize>,
-    /// The block of the run the local free cells come from, or 0.
+    /// The block the local free cells come from, or 0.
     local_block: usize,
+    /// Storage for a batch of free cells from a fragmented block. Only allocated on first use.
+    free_cell_addresses: Vec<usize>,
     /// The cells of the blocks that a collection could not empty because of pins, see BlockDescriptor::kept_by_pins.
     kept_by_pins: HashMap<usize, CellBits>,
 }
@@ -419,10 +438,9 @@ impl Allocator {
             let local = self.local();
             debug_assert!(local.cursor == local.end);
             *local = LocalFreeCells {
-                free_list: core::ptr::null_mut(),
                 cursor: 0,
                 end: 0,
-                cell_size: self.config.cell_size as usize,
+                stride: self.config.cell_size as usize,
             };
             self.lists.borrow_mut().local_block = 0;
         }
@@ -430,9 +448,7 @@ impl Allocator {
             // NB: A destructor that a sweep below ran may have allocated a cell of this type, which took a new run.
             //     Its cells count as allocated, so they have to be handed out rather than dropped.
             let local = self.local();
-            if local.cursor < local.end {
-                let cell = local.cursor;
-                local.cursor += local.cell_size;
+            if let Some(cell) = local.take() {
                 return cell;
             }
             let next = {
@@ -533,6 +549,10 @@ impl Allocator {
         let (begin, end) = self.cells();
         let (first, run_end) =
             bitmap::first_clear_run(self.allocated(block), begin, end).expect("the block has a free cell");
+        // Avoid coming back through the slow path for each small hole among survivors.
+        if run_end - first < 8 && run_end < end {
+            return self.take_batch(block, first, end);
+        }
         bitmap::set_range(self.allocated(block), first, run_end);
         self.forget_usable_if_full(block);
         let cell = self.cell_address(block, first);
@@ -540,11 +560,47 @@ impl Allocator {
         let local = self.local();
         local.cursor = cell + cell_size;
         local.end = cell + (run_end - first) * cell_size;
+        local.stride = cell_size;
         self.lists.borrow_mut().local_block = block;
         cell
     }
 
-    /// Gives the cells of the local run that were not handed out back to their block.
+    /// Hand out several short runs at once. Keep the addresses in the allocator so that no
+    /// allocation path has to follow links in the heap or write to the free cells.
+    fn take_batch(&self, block: usize, first: usize, end: usize) -> usize {
+        const BATCH_SIZE: usize = 64;
+        let mut lists = self.lists.borrow_mut();
+        lists.local_block = block;
+        let cells = &mut lists.free_cell_addresses;
+        cells.clear();
+        cells.reserve(BATCH_SIZE);
+        let allocated = self.allocated(block);
+        for (word, bits) in allocated[..end.div_ceil(64)].iter_mut().enumerate().skip(first / 64) {
+            let available = !*bits & bitmap::word_mask(word, first, end);
+            let mut remaining = available;
+            while remaining != 0 && cells.len() < BATCH_SIZE {
+                let index = word * 64 + remaining.trailing_zeros() as usize;
+                cells.push(self.cell_address(block, index));
+                remaining &= remaining - 1;
+            }
+            *bits |= available ^ remaining;
+            if cells.len() == BATCH_SIZE {
+                break;
+            }
+        }
+
+        let cell = cells[0];
+        let start = cells.as_ptr().expose_provenance();
+        let local = self.local();
+        local.cursor = start + size_of::<usize>();
+        local.end = start + cells.len() * size_of::<usize>();
+        local.stride = size_of::<usize>();
+        drop(lists);
+        self.forget_usable_if_full(block);
+        cell
+    }
+
+    /// Gives the local cells that were not handed out back to their block.
     fn give_back_local_free_cells(&self) {
         let block = core::mem::take(&mut self.lists.borrow_mut().local_block);
         let local = self.local();
@@ -554,9 +610,18 @@ impl Allocator {
         if block == 0 || cursor == end {
             return;
         }
-        let cell_size = self.config.cell_size as usize;
-        let first = self.cell_index(cursor);
-        bitmap::clear_range(self.allocated(block), first, first + (end - cursor) / cell_size);
+        let count = (end - cursor) / local.stride;
+        let allocated = self.allocated(block);
+        if local.stride == size_of::<usize>() {
+            let lists = self.lists.borrow();
+            let cells = &lists.free_cell_addresses;
+            for &cell in &cells[cells.len() - count..] {
+                bitmap::clear(allocated, self.cell_index(cell));
+            }
+        } else {
+            let first = self.cell_index(cursor);
+            bitmap::clear_range(allocated, first, first + count);
+        }
         self.make_usable(block);
     }
 
@@ -1205,10 +1270,9 @@ mod tests {
             let mut heap = Box::new(TestHeap {
                 allocator: core::ptr::null_mut(),
                 local: Box::new(UnsafeCell::new(LocalFreeCells {
-                    free_list: core::ptr::null_mut(),
                     cursor: 0,
                     end: 0,
-                    cell_size: cell_size as usize,
+                    stride: cell_size as usize,
                 })),
                 freed: RefCell::new(Vec::new()),
                 allocations_in_destructor: core::cell::Cell::new(0),
@@ -1254,9 +1318,7 @@ mod tests {
                 // SAFETY: Only this thread uses the local free cells, and the allocator does not run while this
                 //         reference lives.
                 let local = unsafe { &mut *self.local.get() };
-                if local.cursor < local.end {
-                    let cell = local.cursor;
-                    local.cursor += local.cell_size;
+                if let Some(cell) = local.take() {
                     return cell;
                 }
             }
@@ -1498,6 +1560,34 @@ mod tests {
     }
 
     #[test]
+    fn batches_of_scattered_cells_return_unused_slots_before_marking() {
+        let heap = TestHeap::new(32);
+        let allocator = heap.allocator();
+        let cells: Vec<_> = (0..allocator.cell_count).map(|_| heap.allocate()).collect();
+        let survivors: Vec<_> = cells.iter().step_by(2).copied().collect();
+        heap.collect(&survivors);
+        assert_eq!(heap.allocate(), cells[1]);
+        assert_eq!(heap.local().stride, size_of::<usize>());
+        assert!(heap.local().cursor < heap.local().end);
+        assert_eq!(heap.allocate(), cells[3]);
+        allocator.give_back_local_free_cells();
+        assert_eq!(heap.allocated_count(), survivors.len() + 2);
+
+        // A minor collection must distinguish the two new cells from the old survivors.
+        allocator.prepare_for_marking(true);
+        heap.mark(cells[3]);
+        assert_eq!(allocator.start_sweep(true), 1);
+        assert!(allocator.sweep_next_block(true, &mut SweepStats::default()));
+        assert_eq!(heap.allocated_count(), survivors.len() + 1);
+        // Exhaust several batches, including the last partial one, without taking another block.
+        for &cell in cells.iter().skip(1).step_by(2).filter(|&&cell| cell != cells[3]) {
+            assert_eq!(heap.allocate(), cell);
+        }
+        assert_eq!(heap.allocated_count(), cells.len());
+        assert_eq!(allocator.lists.borrow().blocks.len(), 1);
+    }
+
+    #[test]
     fn a_destructor_may_allocate_while_its_block_is_swept() {
         let heap = TestHeap::new(64);
         let cell_count = heap.allocator().cell_count;
@@ -1511,7 +1601,7 @@ mod tests {
         // The destructor allocated cell_count + 3 cells, which a new block and the slots the sweep freed already took.
         let allocated_by_destructor = heap.allocated_count() - 1;
         // NB: The cells of the local run that were not handed out yet count as allocated.
-        let local_left = (heap.local().end - heap.local().cursor) / 64;
+        let local_left = (heap.local().end - heap.local().cursor) / heap.local().stride;
         assert_eq!(allocated_by_destructor - local_left, cell_count + 3);
         // No slot that a destructor ran for was handed out before its destructor returned.
         let freed: Vec<usize> = heap.freed.borrow().iter().map(|&(cell, _)| cell).collect();
@@ -1533,7 +1623,7 @@ mod tests {
         heap.allocations_in_destructor.set(1);
         let cell = heap.allocate();
         // NB: Every allocated cell is the destructor's, this one, or the survivor, or is still in the local run.
-        let local_left = (heap.local().end - heap.local().cursor) / 64;
+        let local_left = (heap.local().end - heap.local().cursor) / heap.local().stride;
         assert_eq!(heap.allocated_count(), 3 + local_left);
         assert_ne!(cell, cells[0]);
     }

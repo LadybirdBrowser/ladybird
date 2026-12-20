@@ -5,10 +5,9 @@
  */
 
 //! Allocation in JIT code, per the allocation contract (see
-//! `ObjectAllocationInfo`): a cell from the size class's local free list or
-//! its never-allocated cells, entirely inline, and a call of the runtime out
-//! of line when there is no local free cell or the heap wants to collect
-//! garbage.
+//! `ObjectAllocationInfo`). Take one of the size class's local free cells
+//! inline and call the runtime when there is none or the heap wants to
+//! collect garbage.
 
 use ak::ZoneVec;
 
@@ -356,33 +355,22 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.emit_pop_free_list_of(scratch, cell, temp, slow);
     }
 
-    /// Takes a local free cell of the allocator in `allocator` into `cell`:
-    /// the head of its local free list, or else its next never-allocated
-    /// cell, or branches to `slow` if there is neither. Clobbers `temp`.
+    /// Takes a local free cell of the allocator in `allocator` into `cell`,
+    /// or branches to `slow` if there is none. Clobbers `temp`.
     pub(super) fn emit_pop_free_list_of(&mut self, allocator: Gpr, cell: Gpr, temp: Gpr, slow: Label) {
         let info = &self.runtime.object_allocation;
-        let head = Address::new(allocator, info.local_free_list_offset as i32);
-        let (next, link_mask) = (info.freelist_next_offset as i32, u64::from(info.freelist_link_mask));
         let cursor = Address::new(allocator, info.local_cursor_offset as i32);
         let end = Address::new(allocator, info.local_end_offset as i32);
-        let cell_size = Address::new(allocator, info.local_cell_size_offset as i32);
-        let (bump, done) = (self.masm.new_label(), self.masm.new_label());
-        self.masm.load64(cell, &head);
-        self.masm.branch_test64(Condition::Zero, cell, link_mask, bump);
-        // NB: The next cell is the cell's address with the link's bits under
-        //     the mask, so it is in the cell's block whatever the link is.
-        self.masm.load64(temp, &Address::new(cell, next));
-        self.masm.xor64(temp, temp, cell);
-        self.masm.and64_imm(temp, temp, link_mask);
-        self.masm.xor64(temp, temp, cell);
-        self.masm.store64(&head, temp);
-        self.masm.jump(done);
-        self.masm.bind(bump);
+        let stride = Address::new(allocator, info.local_stride_offset as i32);
+        let done = self.masm.new_label();
         self.masm.load64(cell, &cursor);
         self.masm.branch64_memory(Condition::BelowOrEqual, &end, cell, slow);
-        self.masm.load64(temp, &cell_size);
+        self.masm.load64(temp, &stride);
         self.masm.add64(temp, temp, cell);
         self.masm.store64(&cursor, temp);
+        // A word stride steps through addresses instead of cells.
+        self.masm.branch64_memory_imm(Condition::NotEqual, &stride, 8, done);
+        self.masm.load64(cell, &Address::new(cell, 0));
         self.masm.bind(done);
     }
 
@@ -390,16 +378,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// free cell. Clobbers `temp`.
     fn emit_branch_if_no_local_free_cell(&mut self, allocator: Gpr, temp: Gpr, slow: Label) {
         let info = &self.runtime.object_allocation;
-        let head = Address::new(allocator, info.local_free_list_offset as i32);
         let cursor = Address::new(allocator, info.local_cursor_offset as i32);
         let end = Address::new(allocator, info.local_end_offset as i32);
-        let has_cell = self.masm.new_label();
-        self.masm.load64(temp, &head);
-        self.masm
-            .branch_test64(Condition::NonZero, temp, u64::from(info.freelist_link_mask), has_cell);
         self.masm.load64(temp, &cursor);
         self.masm.branch64_memory(Condition::BelowOrEqual, &end, temp, slow);
-        self.masm.bind(has_cell);
     }
 
     /// The array of `count` packed elements, all undefined (see

@@ -54,21 +54,16 @@ struct SizeClassTable {
     _type_infos: Box<[CellTypeInfo]>,
 }
 
-/// What code that allocates cells from the local free lists of a heap itself, like JIT code, needs to know besides the
-/// address of the list: where the heap's allocation counters are, and where a free cell keeps the link to the next free
-/// cell and which bits of it count. See gc_heap_allocator_local_free_list() for how to allocate with them.
+/// The heap counters and offsets needed to allocate directly from an allocator's local free cells.
+/// See gc_heap_allocator_local_free_list() for the allocation protocol.
 #[derive(Clone, Copy, Debug)]
 pub struct InlineAllocationInfo {
     pub allocated_bytes_since_last_gc: NonNull<usize>,
     pub gc_bytes_threshold: NonNull<usize>,
     pub total_allocated_bytes: NonNull<usize>,
-    pub free_cell_next_offset: usize,
-    pub free_cell_link_mask: usize,
-    /// Where an allocator keeps the cursor, the end and the cell size of the never-allocated cells it bumps through
-    /// once its local free list is empty, relative to the head of the list.
     pub local_cursor_offset: usize,
     pub local_end_offset: usize,
-    pub local_cell_size_offset: usize,
+    pub local_stride_offset: usize,
 }
 
 /// An allocator of a heap, with the address of its local free list in the heap, which is null if every cell has to be
@@ -76,11 +71,11 @@ pub struct InlineAllocationInfo {
 #[derive(Clone, Copy)]
 struct HeapAllocator {
     raw: NonNull<GCAllocator>,
-    local_free_list: *mut *mut c_void,
+    local_free_list: *mut c_void,
 }
 
 impl HeapAllocator {
-    fn local_free_list(self) -> Option<NonNull<*mut c_void>> {
+    fn local_free_list(self) -> Option<NonNull<c_void>> {
         NonNull::new(self.local_free_list)
     }
 }
@@ -101,8 +96,8 @@ impl RuntimeClassAllocator {
         self.class
     }
 
-    /// Where the head of the allocator's local free list is, for code that allocates its cells itself.
-    pub fn local_free_list(&self) -> Option<NonNull<*mut c_void>> {
+    /// The allocator's local free cells, for code that allocates its cells itself.
+    pub fn local_free_list(&self) -> Option<NonNull<c_void>> {
         self.allocator.local_free_list()
     }
 }
@@ -142,8 +137,8 @@ impl SizeClassAllocator {
         self.cell_size
     }
 
-    /// Where the head of the allocator's local free list is, for code that allocates its cells itself.
-    pub fn local_free_list(&self) -> Option<NonNull<*mut c_void>> {
+    /// The allocator's local free cells, for code that allocates its cells itself.
+    pub fn local_free_list(&self) -> Option<NonNull<c_void>> {
         self.allocator.local_free_list()
     }
 }
@@ -196,11 +191,9 @@ impl Heap {
                 allocated_bytes_since_last_gc: counter(layout.heap_allocated_bytes_since_last_gc_offset),
                 gc_bytes_threshold: counter(layout.heap_gc_bytes_threshold_offset),
                 total_allocated_bytes: counter(layout.heap_total_allocated_bytes_offset),
-                free_cell_next_offset: layout.free_cell_next_offset as usize,
-                free_cell_link_mask: layout.free_cell_link_mask as usize,
                 local_cursor_offset: layout.local_cursor_offset as usize,
                 local_end_offset: layout.local_end_offset as usize,
-                local_cell_size_offset: layout.local_cell_size_offset as usize,
+                local_stride_offset: layout.local_stride_offset as usize,
             },
             deferrals: NonNull::new(deferrals).expect("LibGC counts deferrals"),
             deferred_work: NonNull::new(deferred_work).expect("LibGC tracks deferred work"),
@@ -211,8 +204,8 @@ impl Heap {
         self.inline_allocation_info
     }
 
-    /// Where the head of the local free list of the allocator of `class` is, for code that allocates its cells itself.
-    pub fn local_free_list_of(&self, class: &'static Class) -> Option<NonNull<*mut c_void>> {
+    /// The local free cells of the allocator of `class`, for code that allocates its cells itself.
+    pub fn local_free_list_of(&self, class: &'static Class) -> Option<NonNull<c_void>> {
         assert!(
             !class.shares_allocator(),
             "a {} keeps its class after it, which only Heap::allocate() writes",
@@ -490,9 +483,8 @@ impl Heap {
         }
     }
 
-    /// Takes a cell from the allocator's local free list, or else from its never-allocated cells, unless LibGC has to
-    /// collect garbage first or there is no local free cell, with the bookkeeping gc_heap_allocator_local_free_list()
-    /// describes. These cells are in blocks that are swept already, so they never need marking.
+    /// Takes a local free cell unless LibGC has to collect garbage first or refill the allocator.
+    /// These cells are in blocks that are swept already, so they never need marking.
     ///
     /// # Safety
     ///
@@ -506,24 +498,14 @@ impl Heap {
     ) -> Option<NonNull<c_void>> {
         let local_free_list = allocator.local_free_list()?;
         let info = &self.inline_allocation_info;
-        let link_mask = info.free_cell_link_mask;
-        // SAFETY: The list, the cursor, the end and the counters are fields of the live heap, and every cell on the list
-        //         is a free cell that keeps the link to the next one at free_cell_next_offset.
+        // SAFETY: The cursor, end, stride and counters are fields of the live heap. A word stride
+        //         means the cursor points into the allocator's array of free cell addresses.
         unsafe {
-            let cursor = local_free_list.byte_add(info.local_cursor_offset).cast::<*mut c_void>();
-            let head = local_free_list.read();
-            let from_list = head.addr() & link_mask != 0;
-            let cell = if from_list {
-                head
-            } else {
-                let cursor_cell = cursor.read();
-                let end = local_free_list.byte_add(info.local_end_offset).cast::<usize>().read();
-                if cursor_cell.addr() >= end {
-                    return None;
-                }
-                cursor_cell
-            };
-            let cell = NonNull::new_unchecked(cell);
+            let cursor = local_free_list.byte_add(info.local_cursor_offset).cast::<usize>();
+            let current = cursor.read();
+            if current >= local_free_list.byte_add(info.local_end_offset).cast::<usize>().read() {
+                return None;
+            }
             let allocated_bytes = info.allocated_bytes_since_last_gc.read() + cell_size;
             if matches!(kind, AllocationKind::Cell(_)) && allocated_bytes > info.gc_bytes_threshold.read() {
                 return None;
@@ -531,18 +513,17 @@ impl Heap {
             info.allocated_bytes_since_last_gc.write(allocated_bytes);
             info.total_allocated_bytes
                 .write(info.total_allocated_bytes.read() + cell_size);
-            if from_list {
-                // NB: Only the bits of the link under the mask count, so that the next cell is in the block of this one
-                //     whatever the link was overwritten with.
-                let link = cell.byte_add(info.free_cell_next_offset).cast::<usize>().read();
-                local_free_list.write(
-                    cell.as_ptr()
-                        .map_addr(|address| (address & !link_mask) | (link & link_mask)),
-                );
+            let stride = local_free_list
+                .byte_add(info.local_stride_offset)
+                .cast::<usize>()
+                .read();
+            cursor.write(current + stride);
+            let address = if stride == size_of::<usize>() {
+                core::ptr::with_exposed_provenance::<usize>(current).read()
             } else {
-                cursor.write(cell.as_ptr().byte_add(cell_size));
-            }
-            Some(cell)
+                current
+            };
+            Some(NonNull::new_unchecked(core::ptr::with_exposed_provenance_mut(address)))
         }
     }
 

@@ -12,6 +12,9 @@
 
 namespace GC {
 
+// The block bitmaps have enough bits for cells of this size or larger.
+constexpr size_t min_cell_size = 24;
+
 // NB: Cells defined outside C++ keep 16-byte values in them, which some platforms align to less than 16 bytes.
 constexpr size_t max_cell_alignment = max<size_t>(16, __BIGGEST_ALIGNMENT__);
 
@@ -78,9 +81,7 @@ struct CellTypeThunks {
     static constexpr CellTypeInfo info()
     {
         static_assert(alignof(T) <= max_cell_alignment);
-        // A free cell holds a link to the next one, so a cell that can be allocated must have room for that after its
-        // header.
-        static_assert(__is_abstract(T) || sizeof(T) >= sizeof(Cell) + sizeof(FlatPtr), "A cell must be at least as large as a free cell");
+        static_assert(__is_abstract(T) || sizeof(T) >= min_cell_size, "Cell is smaller than the block bitmaps allow");
         return {
             .cell_size = static_cast<u32>(sizeof(T)),
             .alignment = static_cast<u32>(alignof(T)),
