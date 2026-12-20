@@ -61,6 +61,8 @@ static constexpr size_t GC_MIN_BYTES_THRESHOLD { 32 * MiB };
 static constexpr size_t GC_MIN_YOUNG_BUDGET { 8 * MiB };
 static constexpr size_t GC_INITIAL_YOUNG_BUDGET { 16 * MiB };
 static constexpr size_t GC_MAX_YOUNG_BUDGET { 32 * MiB };
+// A large heap has more old cells for a minor collection to visit again, so the limit grows with the live size.
+static constexpr double GC_MAX_YOUNG_BUDGET_LIVE_SHARE { 0.5 };
 static constexpr size_t GC_SMALL_HEAP_BUDGET { 24 * MiB };
 static constexpr size_t GC_MIN_OLD_BUDGET { 16 * MiB };
 // NB: Even a workload that promotes almost nothing can drop all its old objects. After this many minor collections, a
@@ -817,7 +819,8 @@ void Heap::update_gc_bytes_threshold()
     }
     if (is_minor_collection() && m_young_generation_budget) {
         auto wanted = allocation_budget_for_gc_cost(m_allocation_bytes_per_second, m_mark_duration_ns + m_sweep_duration_ns);
-        auto budget = clamp(wanted, static_cast<double>(GC_MIN_YOUNG_BUDGET), static_cast<double>(GC_MAX_YOUNG_BUDGET));
+        auto max_budget = max(static_cast<double>(GC_MAX_YOUNG_BUDGET), static_cast<double>(live_cell_bytes) * GC_MAX_YOUNG_BUDGET_LIVE_SHARE);
+        auto budget = clamp(wanted, static_cast<double>(GC_MIN_YOUNG_BUDGET), max_budget);
 
         m_young_generation_budget = (m_young_generation_budget + static_cast<size_t>(budget)) / 2;
         m_gc_bytes_threshold = m_young_generation_budget;
