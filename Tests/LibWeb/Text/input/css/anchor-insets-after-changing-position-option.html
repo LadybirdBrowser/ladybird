@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<style>
+    #container { position: relative; width: 140px; height: 60px; }
+    #anchor { position: absolute; anchor-name: --a; left: 16px; width: 19px; height: 10px; }
+    #target { position: absolute; left: 130px; top: 10px; width: 25px; height: 10px; position-try-fallbacks: --fit; }
+    @position-try --fit { left: anchor(--a right); }
+</style>
+<div id="container">
+    <div id="anchor"></div>
+    <div id="target"></div>
+</div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        println(target.offsetLeft);
+        anchor.style.width = "29px";
+        println(target.offsetLeft);
+        target.style.left = "anchor(--a left)";
+        println(target.offsetLeft);
+        target.style.left = "calc(anchor(--a right) + 2px)";
+        println(target.offsetLeft);
+        target.style.left = "8px";
+        println(target.offsetLeft);
+    });
+</script>

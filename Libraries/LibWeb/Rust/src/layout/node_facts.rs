@@ -1096,6 +1096,14 @@ impl<'pass> NodeFacts<'pass> {
         self.style
     }
 
+    pub(super) fn insets_use_anchor_functions(&self) -> bool {
+        // The row describes the installed style. A position option can supply different insets.
+        if self.pass.lays_out_with_position_option() {
+            return self.style.is_some_and(style_insets_use_anchor_functions);
+        }
+        has_flag(self.data(), NodeFlag::InsetsUseAnchorFunctions)
+    }
+
     /// The writing mode of the box's parent box, which it lays out its contents in if it has another one.
     pub(crate) fn parent_writing_mode(&self) -> Option<u8> {
         self.parent_data()

@@ -762,28 +762,8 @@ impl LayoutNodeArena {
         {
             return None;
         }
-        // Anchor functions resolve against anchors this path does not look up.
-        let side_contains_anchor_function = |side: &crate::layout::ComputedLengthPercentageOrAuto| {
-            side.length_percentage()
-                .is_some_and(|length_percentage| length_percentage.contains_anchor_function())
-        };
-        let surround = style.surround();
-        if [
-            style.width(),
-            style.min_width(),
-            style.max_width(),
-            style.height(),
-            style.min_height(),
-            style.max_height(),
-        ]
-        .into_iter()
-        .any(crate::layout::ComputedSize::contains_anchor_function)
-            || [&surround.inset, &surround.margin].into_iter().any(|sides| {
-                [&sides.top, &sides.right, &sides.bottom, &sides.left]
-                    .into_iter()
-                    .any(side_contains_anchor_function)
-            })
-        {
+        // This path cannot resolve anchors. The row flag already ruled out anchor functions in the insets.
+        if node_facts::style_sizes_use_anchor_functions(style) {
             return None;
         }
         // A static position depends on where the box would have been in flow.
