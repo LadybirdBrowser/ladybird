@@ -11,7 +11,7 @@
 
 namespace Core {
 
-Resource::Resource(String path, Scheme scheme, NonnullOwnPtr<Core::MappedFile> file, time_t modified_time)
+Resource::Resource(ByteString path, Scheme scheme, NonnullOwnPtr<Core::MappedFile> file, time_t modified_time)
     : m_path(move(path))
     , m_scheme(scheme)
     , m_data(move(file))
@@ -19,7 +19,7 @@ Resource::Resource(String path, Scheme scheme, NonnullOwnPtr<Core::MappedFile> f
 {
 }
 
-Resource::Resource(String path, Scheme scheme, DirectoryTag, time_t modified_time)
+Resource::Resource(ByteString path, Scheme scheme, DirectoryTag, time_t modified_time)
     : m_path(move(path))
     , m_scheme(scheme)
     , m_data(DirectoryTag {})
@@ -32,22 +32,14 @@ ErrorOr<NonnullRefPtr<Resource>> Resource::load_from_uri(StringView uri)
     return ResourceImplementation::the().load_from_uri(uri);
 }
 
-String Resource::uri() const
+ByteString Resource::uri() const
 {
-    return MUST(String::formatted("{}://{}", m_scheme == Scheme::Resource ? "resource"sv : "file"sv, m_path));
+    return ByteString::formatted("{}://{}", m_scheme == Scheme::Resource ? "resource"sv : "file"sv, m_path);
 }
 
-String Resource::filesystem_path() const
+ByteString Resource::filesystem_path() const
 {
     return ResourceImplementation::the().filesystem_path(*this);
-}
-
-String Resource::file_url() const
-{
-    if (m_scheme == Scheme::File)
-        return uri();
-
-    return MUST(String::formatted("file://{}", filesystem_path()));
 }
 
 Optional<time_t> Resource::modified_time() const
@@ -55,12 +47,12 @@ Optional<time_t> Resource::modified_time() const
     return m_modified_time;
 }
 
-String Resource::filename() const
+ByteString Resource::filename() const
 {
-    return MUST(String::from_utf8(LexicalPath(m_path.bytes_as_string_view()).basename()));
+    return LexicalPath::basename(m_path);
 }
 
-Vector<String> Resource::children() const
+Vector<ByteString> Resource::children() const
 {
     return ResourceImplementation::the().child_names(*this);
 }
