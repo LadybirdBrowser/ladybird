@@ -111,6 +111,27 @@
                 println(`${name}result: ${JSON.stringify(await result)}`);
             };
         }
+        const clone = await blocked(
+            "clone-",
+            `const argument = {
+                get value() {
+                    parent.postMessage("spinning", "*");
+                    const request = new XMLHttpRequest();
+                    request.open("GET", location.pathname.replace(/[^/]*$/, "block-$&"), false);
+                    request.send();
+                    return 1;
+                },
+            };
+            let outcome = "returned";
+            try {
+                callback(argument);
+            } catch (error) {
+                outcome = \`\${error.name}: \${error.message}\`;
+            }
+            parent.postMessage({ clone: outcome, ran: document.documentElement.dataset.ran ?? "no" }, "*");`
+        );
+        await internals.setExtensionPrivateBrowsingAllowed(id, false);
+        await clone();
         const timer = await start("timer-unload");
         const idle = await start("idle-only");
         const batch = await blocked(

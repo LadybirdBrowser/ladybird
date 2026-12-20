@@ -36,6 +36,16 @@
         },
         {
             "matches": [
+                "http://content-script-page-unload.localhost/*clone-*"
+            ],
+            "all_frames": true,
+            "run_at": "document_start",
+            "js": [
+                "clone.js"
+            ]
+        },
+        {
+            "matches": [
                 "http://content-script-page-unload.localhost/*"
             ],
             "all_frames": true,

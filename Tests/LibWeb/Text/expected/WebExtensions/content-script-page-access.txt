@@ -29,7 +29,7 @@ XPCNativeWrapper(plain object): true
 XPCNativeWrapper(page object): false page prop
 XPCNativeWrapper.unwrap: function
 XPCNativeWrapper(document.wrappedJSObject) === document: true
-typeof exportFunction: undefined
+typeof exportFunction: function
 same handle across scripts: true
 assign through kept handle: ok
 waived getter: getter value
@@ -72,6 +72,15 @@ raw function: ok
 nested assignment: ok
 function argument: ok
 clone callbacks: ok
+named export: function,false
+unnamed export: function
+bound export: ok
+export length getter: 0
+page object export: function
+document export: function
+export non-function: threw Error: First argument must be a function
+local export: function,10
+export callbacks: ok
 idle kept handle: true
 == page ==
 page keptData.n: 1
@@ -106,4 +115,45 @@ cloned function arguments: true,true,2,1
 cloned function result globals: true,undefined,undefined,undefined
 cloned function exception globals: true,undefined,undefined,undefined
 map and set entries: 2,true
+page exportFunction: undefined
+page local export: undefined
+named export: function,6,e1,1
+export source in gecko: true
+export source in chrome: true
+export prototype: true
+export constructor globals: true,undefined,undefined,undefined
+export prototype globals: true,undefined,undefined,undefined
+constructed export: object
+constructed unnamed export: object
+bound export: 0,6,object
+cloned bound function: 0,6,object
+own length only: 0,0
+call and construction arguments: number,number
+arrow construction: TypeError
+other scopes: 7,8,9,101
+read argument: 2
+page callback: 15
+callback result getter: undefined
+getter runs after callback: 1
+constructed result getter: undefined
+getter runs after construction: 1
+write raw object: threw InvalidStateError: An exception was thrown
+write argument: from cs
+argument raw property: false
+callback raw argument: threw Error: Permission denied to access property "csSecret"
+raw result type: object
+raw result property: threw Error: Permission denied to access property "b"
+cloned result: 2
+result globals: true,undefined,undefined,undefined
+export exception: threw InvalidStateError: An exception was thrown
+exception globals: true,undefined,undefined,undefined
+export this: true/false
+returned this globals: true,undefined,undefined,undefined
+receiver identity: true
+page cross-origin read: SecurityError
+default cross-origin read: SecurityError
+allowed cross-origin read: SecurityError
+same-origin objects: object/undefined,object/undefined
+same-origin reads: object/object,object/object
 clone after unload: threw TypeError: can't access dead object
+export after unload: threw TypeError: can't access dead object

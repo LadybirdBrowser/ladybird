@@ -4,10 +4,13 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use ak::Utf16String;
 use libjs_rust::api::{
-    Array, Attribute, DEFAULT_ATTRIBUTES, ErrorKind, Gc, MarkedVec, NativeFunction, Object, PropertyAttributes,
-    PropertyKey, Realm, ThrowCompletionOr, Value, Vm, call,
+    Array, Attribute, DEFAULT_ATTRIBUTES, EcmascriptFunctionObject, ErrorKind, Gc, MarkedVec, NativeFunction, Object,
+    PropertyAttributes, PropertyKey, Realm, ThrowCompletionOr, Value, Vm, call, construct,
 };
+
+use libweb_rust::dom::node_class::NodeClassId;
 
 use super::user_scripts::{Membrane, native_function};
 use crate::bindings::Exception;
@@ -18,7 +21,6 @@ use crate::bindings::realm_data::{realm_data, wrapper_world_if_set_up};
 use crate::bindings::world::same_platform_object_in_realm;
 use crate::bindings::wrapper::web_bindings_node_interface_names;
 use crate::html::structured_serialize::clone_with_local_objects;
-use libweb_rust::dom::node_class::NodeClassId;
 
 impl Membrane {
     fn target(self, value: Value) -> Option<Value> {
@@ -132,14 +134,12 @@ pub(super) fn install(vm: &Vm, realm: Gc<Realm>) {
     define(vm, realm.global_object(), "XPCNativeWrapper", wrapper);
     let clone = native_function(vm, realm, membrane, clone_into, "cloneInto", 3);
     define(vm, realm.global_object(), "cloneInto", clone);
+    let export = native_function(vm, realm, membrane, export_function, "exportFunction", 3);
+    define(vm, realm.global_object(), "exportFunction", export);
 }
 
-fn clone_into(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value> {
+fn page_realm(vm: &Vm, membrane: &Membrane, target: Value) -> ThrowCompletionOr<Gc<Realm>> {
     let source = membrane.api_script_realm;
-    let scope = membrane.unwrap(vm, vm.argument(1))?;
-    let Some(target) = membrane.target(scope) else {
-        return vm.throw_completion_with_message(ErrorKind::TypeError, "Expected a page scope".to_owned());
-    };
     let page = target.as_object().shape().realm();
     if page != membrane.user_script_realm
         && (page == vm.empty_realm()
@@ -150,6 +150,98 @@ fn clone_into(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value> {
     {
         return vm.throw_completion_with_message(ErrorKind::Error, "Expected a same-origin page scope".to_owned());
     }
+    Ok(page)
+}
+
+fn export_function(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value> {
+    let function = vm.argument(0);
+    if !function.is_function() {
+        return vm.throw_completion_with_message(ErrorKind::Error, "First argument must be a function".to_owned());
+    }
+    let scope = vm.argument(1);
+    if !scope.is_object() {
+        return vm.throw_completion_with_message(
+            ErrorKind::TypeError,
+            "Expected an object as the target scope".to_owned(),
+        );
+    }
+    let options = vm.argument(2);
+    let mut define_as = Value::UNDEFINED;
+    if options.is_object() {
+        define_as = options.as_object().get(vm, &PropertyKey::from_utf8("defineAs"))?;
+        // Both settings accept a WindowProxy. Its wrapper enforces the origin checks on each access.
+        options
+            .as_object()
+            .get(vm, &PropertyKey::from_utf8("allowCrossOriginArguments"))?;
+    }
+    let name = if define_as.is_undefined() {
+        function
+            .as_object()
+            .downcast::<EcmascriptFunctionObject>()
+            .map_or_else(|| PropertyKey::from_utf8(""), |f| PropertyKey::from(f.name()))
+    } else if define_as.is_string() {
+        PropertyKey::from_value(vm, define_as)?
+    } else {
+        return vm.throw_completion_with_message(ErrorKind::Error, "defineAs must be a string".to_owned());
+    };
+    let Some(target) = membrane.target(membrane.unwrap(vm, scope)?) else {
+        if !define_as.is_undefined() {
+            scope.as_object().create_data_property_or_throw(vm, &name, function)?;
+        }
+        return Ok(function);
+    };
+    let page = page_realm(vm, membrane, target)?;
+    let exported = membrane.page_function(vm, page, function.as_object(), Some(&name));
+    if !define_as.is_undefined() {
+        target
+            .as_object()
+            .create_data_property_or_throw(vm, &name, exported)
+            .map_err(|error| Exception::from(error).throw_in_current_realm(vm))?;
+    }
+    Ok(membrane.view_of(vm, exported))
+}
+
+pub(super) fn invoke_export(
+    vm: &Vm,
+    membrane: Membrane,
+    function: Gc<Object>,
+    constructing: bool,
+) -> ThrowCompletionOr<Value> {
+    check_page_access(vm, membrane.api_script_realm)?;
+    let arguments = MarkedVec::with_capacity(vm, vm.argument_count());
+    for index in 0..vm.argument_count() {
+        arguments.push(membrane.view_of(vm, vm.argument(index)));
+    }
+    let function = Value::from_object(function);
+    let result = if constructing {
+        construct(vm, function.as_function(), &arguments.values(), None).map(Value::from_object)
+    } else {
+        let this = if vm.this_value().is_nullish() {
+            Value::from_object(membrane.api_script_realm.global_environment().global_this_value())
+        } else {
+            membrane.view_of(vm, vm.this_value())
+        };
+        call(vm, function, this, &arguments.values())
+    };
+    let result = result.map_err(|_| {
+        Exception::Dom("InvalidStateError", Utf16String::from_utf8("An exception was thrown"))
+            .throw_in_current_realm(vm)
+    })?;
+    if result.is_object()
+        && let Some(wrapper) = same_platform_object_in_realm(vm, membrane.user_script_realm, result.as_object())
+    {
+        return Ok(Value::from_object(wrapper));
+    }
+    membrane.into_page(vm, result)
+}
+
+fn clone_into(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value> {
+    let source = membrane.api_script_realm;
+    let scope = membrane.unwrap(vm, vm.argument(1))?;
+    let Some(target) = membrane.target(scope) else {
+        return vm.throw_completion_with_message(ErrorKind::TypeError, "Expected a page scope".to_owned());
+    };
+    let page = page_realm(vm, membrane, target)?;
     let options = vm.argument(2);
     let option = |name| -> ThrowCompletionOr<bool> {
         Ok(options.is_object() && options.as_object().get(vm, &PropertyKey::from_utf8(name))?.to_boolean())
@@ -166,11 +258,7 @@ fn clone_into(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value> {
                     )
                     .map_err(Exception::from);
             }
-            return Ok(Value::from_object(membrane.exported_function(
-                vm,
-                page,
-                value.as_object(),
-            )));
+            return Ok(membrane.page_function(vm, page, value.as_object(), None));
         }
         if reflectors && let Some(wrapper) = same_platform_object_in_realm(vm, page, value.as_object()) {
             return Ok(Value::from_object(wrapper));
@@ -185,7 +273,12 @@ fn clone_into(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value> {
     membrane.page_value(vm, clone)
 }
 
-pub(super) fn invoke(vm: &Vm, membrane: Membrane, function: Gc<Object>) -> ThrowCompletionOr<Value> {
+pub(super) fn invoke_clone(
+    vm: &Vm,
+    membrane: Membrane,
+    function: Gc<Object>,
+    constructing: bool,
+) -> ThrowCompletionOr<Value> {
     let source = membrane.api_script_realm;
     check_page_access(vm, source)?;
     let page = vm.current_realm().expect("a native function runs in a realm");
@@ -202,7 +295,14 @@ pub(super) fn invoke(vm: &Vm, membrane: Membrane, function: Gc<Object>) -> Throw
     for index in 0..arguments.len() {
         args.push(cloned.as_object().get(vm, &PropertyKey::from_number(index as u64))?);
     }
-    let result = call(vm, Value::from_object(function), Value::UNDEFINED, &args.values());
+    // Cloning runs page getters, which can spin the event loop long enough for the extension to unload.
+    check_page_access(vm, source)?;
+    let function = Value::from_object(function);
+    let result = if constructing {
+        construct(vm, function.as_function(), &args.values(), None).map(Value::from_object)
+    } else {
+        call(vm, function, Value::UNDEFINED, &args.values())
+    };
     if let Ok(value) = result
         && let Ok(clone) = clone_with_local_objects(vm, source, page, value, reject)
     {

@@ -243,5 +243,88 @@
         );
         return "ok";
     });
+    const publish = (defineAs, f) => exportFunction(f, window, { defineAs });
+    say("named export", () => {
+        const seen = [];
+        publish("argTypes", () => seen.join(","));
+        const f = publish("e1", function (x) {
+            seen.push(typeof x);
+            return x * 2;
+        });
+        return [typeof f, f === page.e1].join(",");
+    });
+    say("unnamed export", () => {
+        const f = exportFunction(function () {
+            return 7;
+        }, window);
+        page.e2 = f;
+        return typeof f;
+    });
+    say("bound export", () => {
+        function add(x, y, z) {
+            return x + y + z;
+        }
+        const bound = add.bind(null, 1);
+        publish("boundSum", bound);
+        page.clonedSum = cloneInto(bound, window, { cloneFunctions: true });
+        return "ok";
+    });
+    say("export length getter", () => {
+        const f = () => {};
+        let reads = 0;
+        Object.defineProperty(f, "length", {
+            configurable: true,
+            get() {
+                ++reads;
+                return 4.5;
+            },
+        });
+        publish("customLength", f);
+        delete f.length;
+        Object.setPrototypeOf(f, { length: 5 });
+        publish("inheritedLength", f);
+        return reads;
+    });
+    say("page object export", () => typeof exportFunction(() => 8, page.pageObject, { defineAs: "m" }));
+    say("document export", () => typeof exportFunction(() => 9, document, { defineAs: "docFn" }));
+    say("export non-function", () => exportFunction({}, window));
+    say("local export", () => {
+        const local = {};
+        const f = exportFunction(() => 10, local, { defineAs: "localOnly" });
+        return [typeof f, local.localOnly()].join(",");
+    });
+    say("export callbacks", () => {
+        publish("readArg", o => o.a + 1);
+        publish("callsBack", cb => cb(5));
+        publish("readCallbackResult", cb => cb().g);
+        publish("readConstructedResult", C => new C().g);
+        publish("mutateArg", o => {
+            o.injected = "from cs";
+            o.raw = secret;
+        });
+        publish("passRaw", cb => cb(secret));
+        publish("retRaw", () => ({ b: 2 }));
+        publish("retClone", () => cloneInto({ b: 2 }, window));
+        publish("thrower", () => {
+            throw new Error("cs secret error");
+        });
+        publish("thisCheck", function () {
+            return [this === window, this === page].join("/");
+        });
+        publish("giveThis", function () {
+            return this;
+        });
+        publish("arrow", x => x + 100);
+        const inspect = w => {
+            try {
+                return [typeof w, typeof w.document].join("/");
+            } catch (e) {
+                return e.name;
+            }
+        };
+        publish("strict", inspect);
+        exportFunction(inspect, window, { defineAs: "lenient", allowCrossOriginArguments: true });
+        return "ok";
+    });
     document.getElementById("cs").textContent = out.join("\n");
 })();
