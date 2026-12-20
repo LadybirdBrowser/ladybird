@@ -2009,7 +2009,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 let exit = self.exit_site(node_id);
                 let scratch = self.pinned.scratch;
                 let object = self.masm.new_label();
-                self.branch_on_tag(
+                self.extract_and_branch_on_tag(
                     Condition::Equal,
                     self.input(node_id, 0),
                     value::OBJECT_TAG,
@@ -2913,7 +2913,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             (self.label(if_true), self.label(if_false), self.label(fallback));
         let boolean = self.masm.new_label();
         let other = self.masm.new_label();
-        self.branch_on_tag(Condition::Equal, input, value::BOOLEAN_TAG, scratch, boolean);
+        self.extract_and_branch_on_tag(Condition::Equal, input, value::BOOLEAN_TAG, scratch, boolean);
         self.masm
             .branch32_imm(Condition::NotEqual, scratch, i32::from(value::INT32_TAG), other);
         self.masm.branch_test32(Condition::NonZero, input, u32::MAX, true_label);
