@@ -9,6 +9,7 @@
 #include <AK/Atomic.h>
 #include <AK/AtomicRefCounted.h>
 #include <AK/Badge.h>
+#include <AK/ByteBuffer.h>
 #include <AK/Function.h>
 #include <AK/HashMap.h>
 #include <AK/Mutex.h>
@@ -183,6 +184,8 @@ private:
     void deliver_encoded_video_picture(EncodedVideoFrame const&);
     // Each sink takes frames from a key frame on. Returns whether a sink is waiting for one.
     bool give_video_frame_to_sinks(EncodedVideoFrame const&, bool is_rendering, Optional<Media::CodecID> codec_of_sinks);
+    void keep_video_frame_for_new_sinks(EncodedVideoFrame const&, bool is_rendering);
+    void forget_kept_video_frames();
     void stop_unwanted_video_encoders();
     void remove_detached_video_sinks();
 
@@ -200,6 +203,13 @@ private:
 
     RefPtr<VideoPictureSource> m_video_picture_source;
     RefPtr<EncodedVideoSource> m_encoded_video_source;
+    struct KeptVideoFrame {
+        Media::CodecID codec_id;
+        MonotonicTime captured_at;
+        ByteBuffer data;
+    };
+    Vector<KeptVideoFrame> m_video_frames_since_key_frame;
+    size_t m_video_byte_count_since_key_frame { 0 };
     // One for each codec that the track's sinks take its pictures in.
     HashMap<Media::CodecID, NonnullRefPtr<VideoTrackEncoder>> m_video_encoders;
 

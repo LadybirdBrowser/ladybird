@@ -1,0 +1,2 @@
+frames were presented before the next key frame: true
+size: 854x480

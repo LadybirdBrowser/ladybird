@@ -22,6 +22,9 @@ namespace Web::MediaCapture {
 
 GC_DEFINE_ALLOCATOR(TrackMedia);
 
+static constexpr size_t MAXIMUM_KEPT_VIDEO_FRAMES = 120;
+static constexpr size_t MAXIMUM_KEPT_VIDEO_BYTES = 8 * MiB;
+
 // A single make-up gain point for audio delivered by this track's source.
 // FIXME: This is where the autoGainControl constraint belongs once constraint processing can
 //        negotiate it; until then the track source applies unity gain.
@@ -117,6 +120,7 @@ void TrackMedia::leave_source()
     // NB: Every track of a device holds a stream of it, and the process keeps the device's capture open while any does.
     stop_audio_capture();
     m_video_encoders.clear();
+    forget_kept_video_frames();
     if (auto source = move(m_video_picture_source)) {
         for (auto& sink : m_video_sinks)
             sink->picture_subscription.unsubscribe();
@@ -208,7 +212,18 @@ void TrackMedia::add_video_sink(NonnullRefPtr<VideoFrameSink> sink)
         sink->picture_subscription.subscribe(*m_video_picture_source);
         return;
     }
-    request_video_key_frame();
+
+    auto is_rendering = !m_track->muted() && m_track->track_ready_state() == MediaStreamTrackState::Live;
+    if (!is_rendering || m_video_frames_since_key_frame.is_empty()) {
+        request_video_key_frame();
+        return;
+    }
+    sink->needs_key_frame = false;
+    auto const kept_frames = m_video_frames_since_key_frame;
+    for (size_t i = 0; i < kept_frames.size() && sink->on_frame; i++) {
+        auto const& frame = kept_frames[i];
+        sink->on_frame({ .codec_id = frame.codec_id, .is_key_frame = i == 0, .captured_at = frame.captured_at, .data = frame.data.bytes() });
+    }
 }
 
 void TrackMedia::remove_video_sink(VideoFrameSink const& sink)
@@ -238,8 +253,34 @@ void TrackMedia::deliver_video_frame(EncodedVideoFrame const& frame)
 {
     remove_detached_video_sinks();
     auto is_rendering = !m_track->muted() && m_track->track_ready_state() == MediaStreamTrackState::Live;
+    keep_video_frame_for_new_sinks(frame, is_rendering);
     if (give_video_frame_to_sinks(frame, is_rendering, {}))
         request_video_key_frame();
+}
+
+void TrackMedia::keep_video_frame_for_new_sinks(EncodedVideoFrame const& frame, bool is_rendering)
+{
+    if (frame.is_key_frame || !is_rendering)
+        forget_kept_video_frames();
+    if (!is_rendering || (!frame.is_key_frame && m_video_frames_since_key_frame.is_empty()))
+        return;
+    if (m_video_frames_since_key_frame.size() >= MAXIMUM_KEPT_VIDEO_FRAMES || m_video_byte_count_since_key_frame + frame.data.size() > MAXIMUM_KEPT_VIDEO_BYTES) {
+        forget_kept_video_frames();
+        return;
+    }
+    auto data = ByteBuffer::copy(frame.data);
+    if (data.is_error()) {
+        forget_kept_video_frames();
+        return;
+    }
+    m_video_frames_since_key_frame.append({ .codec_id = frame.codec_id, .captured_at = frame.captured_at, .data = data.release_value() });
+    m_video_byte_count_since_key_frame += frame.data.size();
+}
+
+void TrackMedia::forget_kept_video_frames()
+{
+    m_video_frames_since_key_frame.clear();
+    m_video_byte_count_since_key_frame = 0;
 }
 
 bool TrackMedia::give_video_frame_to_sinks(EncodedVideoFrame const& frame, bool is_rendering, Optional<Media::CodecID> codec_of_sinks)
@@ -285,6 +326,7 @@ void TrackMedia::set_encoded_video_source(NonnullRefPtr<EncodedVideoSource> sour
         return;
     if (auto previous_source = move(m_encoded_video_source))
         previous_source->remove_track(*m_track);
+    forget_kept_video_frames();
     m_encoded_video_source = source;
     source->add_track(*m_track);
 }
