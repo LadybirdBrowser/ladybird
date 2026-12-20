@@ -7113,6 +7113,15 @@ void Document::shared_declarative_refresh_steps(Utf16View input, GC::Ptr<HTML::H
             if (!navigable || navigable->has_been_destroyed())
                 return;
 
+            // INTEROP: Other engines reload the document where the refresh is to its own URL. A reload of a document that a
+            //          POST request fetched would send that request again, so such a document navigates instead.
+            auto active_entry = navigable->active_session_history_entry();
+            auto fetched_by_post = active_entry && active_entry->document_state()->resource().template has<HTML::POSTResource>();
+            if (url_record == document->url() && !fetched_by_post) {
+                navigable->reload();
+                return;
+            }
+
             MUST(navigable->navigate({ .url = url_record, .source_document = document, .history_handling = HTML::NavigationHistoryBehavior::Replace }));
         }));
     });
