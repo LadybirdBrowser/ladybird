@@ -44,6 +44,17 @@ public:
     u64 panel_id { 0 };
 };
 
+ErrorOr<void> wait_for_extension_page(WebView::ViewImplementation& view)
+{
+    auto weak_view = view.make_weak_ptr();
+    Core::EventLoop::current().spin_until([&] {
+        return !weak_view || (weak_view->url().scheme() == "moz-extension"sv && !weak_view->is_loading());
+    });
+    if (!weak_view)
+        return Error::from_string_literal("The extension view closed before its page loaded");
+    return {};
+}
+
 bool press(WebView::ViewImplementation& view, Web::UIEvents::KeyCode key, bool repeat = false)
 {
     bool released = false;
@@ -122,11 +133,13 @@ TEST_CASE(extension_commands_use_the_active_tab_and_check_private_access)
         app->extension_sidebar_opened(app->panel_id);
         auto panel = WebView::ViewImplementation::find_view_by_id(app->panel_id);
         VERIFY(panel.has_value());
+        TRY_OR_FAIL(wait_for_extension_page(*panel));
         press(*panel, Web::UIEvents::Key_P);
         EXPECT(!app->extension_popup_of_tab(first->view_id()));
         auto* popup = app->extension_popup_of_tab(active->view_id());
         EXPECT(popup);
         if (popup) {
+            TRY_OR_FAIL(wait_for_extension_page(popup->view()));
             press(popup->view(), Web::UIEvents::Key_S);
             EXPECT(!app->extension_sidebar_is_open(WebView::ExtensionTabs::window_id_of(*active).value(), extension->id()));
         }
@@ -139,7 +152,7 @@ TEST_CASE(extension_commands_use_the_active_tab_and_check_private_access)
     auto* popup = app->extension_popup_of_tab(private_tab->view_id());
     EXPECT(popup);
     if (popup) {
-        Core::EventLoop::current().spin_until([&] { auto* current = app->extension_popup_of_tab(private_tab->view_id()); return !current || (current->view().url().scheme() == "moz-extension"sv && !current->view().is_loading()); });
+        TRY_OR_FAIL(wait_for_extension_page(popup->view()));
         app->close_extension_popup(private_tab->view_id());
     }
 }
