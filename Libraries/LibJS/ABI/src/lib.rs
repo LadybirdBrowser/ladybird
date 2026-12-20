@@ -101,6 +101,7 @@ define_builtins! {
     MapIteratorPrototypeNext,
     SetIteratorPrototypeNext,
     StringIteratorPrototypeNext,
+    NumberPrototypeToString,
     StringFromCharCode,
     StringPrototypeCharCodeAt,
     StringPrototypeCharAt,

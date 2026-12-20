@@ -394,6 +394,43 @@ test("Number calls convert primitive values and fall back before observable coer
     expect(convert(() => "replacement", 1)).toBe("replacement");
 });
 
+test("Number.prototype.toString checks the receiver before converting the radix", () => {
+    let argumentsEvaluated = 0;
+    function convert(value, radix) {
+        return value.toString(radix, ++argumentsEvaluated);
+    }
+    function decimal(value) {
+        return value.toString();
+    }
+
+    for (let i = 0; i < iterations; ++i) {
+        expect(convert(35, 36)).toBe("z");
+        expect(convert(-42, 16)).toBe("-2a");
+        expect(convert(2.5, 2)).toBe("10.1");
+        expect(decimal(-0)).toBe("0");
+        expect(decimal(12.5)).toBe("12.5");
+    }
+    expect(argumentsEvaluated).toBe(3 * iterations);
+    expect(convert(Infinity, 8)).toBe("Infinity");
+    expect(convert(NaN, 16)).toBe("NaN");
+    expect(() => convert(1, 37)).toThrow(RangeError);
+    expect(convert(new Number(10), 2)).toBe("1010");
+    expect(convert(42, undefined)).toBe("42");
+
+    let conversions = 0;
+    const radix = {
+        valueOf() {
+            ++conversions;
+            return 8;
+        },
+    };
+    expect(convert(16, radix)).toBe("20");
+    expect(conversions).toBe(1);
+    expect(() => convert({ toString: Number.prototype.toString }, radix)).toThrow(TypeError);
+    expect(convert({ toString: () => "replacement" }, radix)).toBe("replacement");
+    expect(conversions).toBe(1);
+});
+
 test("isNaN coerces once and Number.isNaN never coerces", () => {
     function globalCheck(fn, value) {
         return fn(value);
