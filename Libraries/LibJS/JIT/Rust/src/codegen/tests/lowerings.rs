@@ -4236,7 +4236,7 @@ fn js_clz32(number: f64) -> f64 {
 #[test]
 fn math_builtin_calls() {
     type Reference = fn(f64) -> f64;
-    let functions: [(Builtin, Reference); 8] = [
+    let functions: [(Builtin, Reference); 9] = [
         (Builtin::MathAbs, f64::abs),
         (Builtin::MathFloor, f64::floor),
         (Builtin::MathCeil, f64::ceil),
@@ -4244,6 +4244,7 @@ fn math_builtin_calls() {
         (Builtin::MathTrunc, f64::trunc),
         (Builtin::MathSign, js_sign),
         (Builtin::MathClz32, js_clz32),
+        (Builtin::MathFround, |number| f64::from(number as f32)),
         (Builtin::MathSqrt, f64::sqrt),
     ];
     // NB: Where the code exited before, it calls the slow path instead.

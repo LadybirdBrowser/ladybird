@@ -1113,6 +1113,11 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.assembler.roundsd(dst, src, 0b1011);
     }
 
+    fn round_double_to_float(&mut self, dst: Fpr, src: Fpr) {
+        self.assembler.cvtsd2ss(dst, src);
+        self.assembler.cvtss2sd(dst, dst);
+    }
+
     fn neg_double(&mut self, dst: Fpr, src: Fpr) {
         let label = self.constant(1 << 63);
         self.assembler.movsd_r_label(FP_SCRATCH, label);

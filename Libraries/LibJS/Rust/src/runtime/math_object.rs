@@ -204,7 +204,12 @@ impl MathObject {
             2,
             Some(Builtin::MathAtan2),
         );
-        define(&names.fround, raw_native!(MathObject::fround), 1, None);
+        define(
+            &names.fround,
+            raw_native!(MathObject::fround),
+            1,
+            Some(Builtin::MathFround),
+        );
         define(&names.f16round, raw_native!(MathObject::f16round), 1, None);
         define(&names.hypot, raw_native!(MathObject::hypot), 2, None);
         define(&names.imul, IMUL_FUNCTION, 2, Some(Builtin::MathImul));
