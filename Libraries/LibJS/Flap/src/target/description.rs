@@ -1122,14 +1122,7 @@ fn lookup_operation(operation: Operation) -> &'static InstructionDescription {
             width: U16 | U32 | U64, ..
         }) => &const { scalar_equality_branch() },
         Operation::Branch(BranchOperation::Ordered { width: U32 | U64, .. }) => &const { scalar_ordered_branch() },
-        Operation::Branch(BranchOperation::Tag(_)) => {
-            &const {
-                plain(&[GprIn, Imm])
-                    .trailing(&[Label])
-                    .pre_scratches(&[R11], &[X9, X10])
-            }
-        }
-        Operation::Branch(BranchOperation::Singleton(_)) => {
+        Operation::Branch(BranchOperation::Tag(_) | BranchOperation::Singleton(_)) => {
             &const { plain(&[GprIn, Imm]).trailing(&[Label]).pre_scratches(&[R11], &[X9]) }
         }
         Operation::Branch(BranchOperation::Memory { .. }) => {

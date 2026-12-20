@@ -1781,9 +1781,8 @@ asm_handler_EnterCoercingThis_hot_end:
 .p2align 4
 asm_handler_EnterWithOwnEnvironments:
     ldr x0, [x27, #16]
-    lsr x9, x0, #48
-    mov w10, #65529
-    cmp x9, x10
+    mov w9, #65529
+    cmp x9, x0, lsr #48
     b.eq .Lasm_EnterWithOwnEnvironments.ssa_block_2
     ldr x0, [x28]
     cbz x0, .Lasm_EnterWithOwnEnvironments.ssa_block_2
@@ -2924,8 +2923,7 @@ asm_handler_JumpStrictlyEqualsLoop_hot_end:
 asm_handler_Increment:
     ldrb w0, [x21, #3]
     ldr x1, [x27, x0, lsl #3]
-    lsr x9, x1, #48
-    cmp x9, x22
+    cmp x22, x1, lsr #48
     b.ne .Lasm_Increment.ssa_block_2
     adds w1, w1, #1
     b.vs .Lasm_Increment.ssa_block_1
@@ -2941,8 +2939,7 @@ asm_handler_Increment_hot_end:
 asm_handler_Decrement:
     ldrb w0, [x21, #3]
     ldr x1, [x27, x0, lsl #3]
-    lsr x9, x1, #48
-    cmp x9, x22
+    cmp x22, x1, lsr #48
     b.ne .Lasm_Decrement.ssa_block_2
     subs w1, w1, #1
     b.vs .Lasm_Decrement.ssa_block_1
@@ -3074,9 +3071,8 @@ asm_handler_Return:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_Return.ssa_block_9:
-    lsr x9, x1, #48
-    mov w10, #65529
-    cmp x9, x10
+    mov w9, #65529
+    cmp x9, x1, lsr #48
     b.eq .Lasm_Return.ssa_block_7
     ldrb w9, [x28, #126]
     cbz w9, .Lasm_Return.ssa_block_13
@@ -3123,9 +3119,8 @@ asm_handler_Return_hot_end:
 asm_handler_End:
     ldrb w0, [x21, #1]
     ldr x1, [x27, x0, lsl #3]
-    lsr x9, x1, #48
-    mov w10, #32763
-    cmp x9, x10
+    mov w9, #32763
+    cmp x9, x1, lsr #48
     b.eq .Lasm_End.assert_predicate_failure_3
     ldr x0, [x28, #96]
     cbz x0, .Lasm_End.ssa_block_1
@@ -3152,9 +3147,8 @@ asm_handler_End:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_End.ssa_block_7:
-    lsr x9, x1, #48
-    mov w10, #65529
-    cmp x9, x10
+    mov w9, #65529
+    cmp x9, x1, lsr #48
     b.eq .Lasm_End.ssa_block_5
     ldrb w9, [x28, #126]
     cbz w9, .Lasm_End.ssa_block_11
@@ -3592,8 +3586,7 @@ asm_handler_DynamicSetLexicalBinding_hot_end:
 asm_handler_PostfixIncrement:
     ldrb w0, [x21, #4]
     ldr x1, [x27, x0, lsl #3]
-    lsr x9, x1, #48
-    cmp x9, x22
+    cmp x22, x1, lsr #48
     b.ne .Lasm_PostfixIncrement.ssa_block_2
     ldrb w9, [x21, #3]
     str x1, [x27, x9, lsl #3]
@@ -3814,8 +3807,7 @@ asm_handler_BitwiseXor:
     lsr x2, x1, #48
     cmp w2, w22
     b.ne .Lasm_BitwiseXor.ssa_block_2
-    lsr x9, x0, #48
-    cmp x9, x22
+    cmp x22, x0, lsr #48
     b.ne .Lasm_BitwiseXor.ssa_block_2
     eor w1, w1, w0
     movk x1, #0x7ffa, lsl #48
@@ -3859,9 +3851,8 @@ asm_handler_ThrowIfTDZ_hot_end:
 asm_handler_ThrowIfNotObject:
     ldrb w0, [x21, #1]
     ldr x0, [x27, x0, lsl #3]
-    lsr x9, x0, #48
-    mov w10, #65529
-    cmp x9, x10
+    mov w9, #65529
+    cmp x9, x0, lsr #48
     b.ne .Lasm_ThrowIfNotObject.ssa_block_1
     ldrb w9, [x21, #2]
     add x21, x21, #2
@@ -3900,8 +3891,7 @@ asm_handler_GetArgumentCount_hot_end:
 asm_handler_GetArgument:
     ldrb w0, [x21, #2]
     ldr x0, [x27, x0, lsl #3]
-    lsr x9, x0, #48
-    cmp x9, x22
+    cmp x22, x0, lsr #48
     b.ne .Lasm_GetArgument.ssa_block_1
     sxtw x0, w0
     tbz w0, #31, 1f
@@ -3926,9 +3916,8 @@ asm_handler_GetArgument_hot_end:
 asm_handler_ToPrimitiveWithStringHint:
     ldrb w0, [x21, #2]
     ldr x0, [x27, x0, lsl #3]
-    lsr x9, x0, #48
-    mov w10, #65529
-    cmp x9, x10
+    mov w9, #65529
+    cmp x9, x0, lsr #48
     b.eq .Lasm_ToPrimitiveWithStringHint.ssa_block_1
     ldrb w9, [x21, #1]
     str x0, [x27, x9, lsl #3]
@@ -3942,8 +3931,7 @@ asm_handler_ToPrimitiveWithStringHint_hot_end:
 asm_handler_BitwiseNot:
     ldrb w0, [x21, #4]
     ldr x0, [x27, x0, lsl #3]
-    lsr x9, x0, #48
-    cmp x9, x22
+    cmp x22, x0, lsr #48
     b.ne .Lasm_BitwiseNot.ssa_block_2
     mvn w0, w0
     movk x0, #0x7ffa, lsl #48
@@ -3964,8 +3952,7 @@ asm_handler_BitwiseAnd:
     lsr x2, x1, #48
     cmp w2, w22
     b.ne .Lasm_BitwiseAnd.ssa_block_2
-    lsr x9, x0, #48
-    cmp x9, x22
+    cmp x22, x0, lsr #48
     b.ne .Lasm_BitwiseAnd.ssa_block_2
     and w1, w1, w0
     movk x1, #0x7ffa, lsl #48
@@ -3986,8 +3973,7 @@ asm_handler_BitwiseOr:
     lsr x2, x1, #48
     cmp w2, w22
     b.ne .Lasm_BitwiseOr.ssa_block_2
-    lsr x9, x0, #48
-    cmp x9, x22
+    cmp x22, x0, lsr #48
     b.ne .Lasm_BitwiseOr.ssa_block_2
     orr w1, w1, w0
     movk x1, #0x7ffa, lsl #48
@@ -4005,11 +3991,9 @@ asm_handler_LeftShift:
     ldrb w1, [x21, #5]
     ldr x0, [x27, x0, lsl #3]
     ldr x1, [x27, x1, lsl #3]
-    lsr x9, x0, #48
-    cmp x9, x22
+    cmp x22, x0, lsr #48
     b.ne .Lasm_LeftShift.ssa_block_1
-    lsr x9, x1, #48
-    cmp x9, x22
+    cmp x22, x1, lsr #48
     b.ne .Lasm_LeftShift.ssa_block_1
     lsl w0, w0, w1
     movk x0, #0x7ffa, lsl #48
@@ -4027,11 +4011,9 @@ asm_handler_RightShift:
     ldrb w1, [x21, #5]
     ldr x0, [x27, x0, lsl #3]
     ldr x1, [x27, x1, lsl #3]
-    lsr x9, x0, #48
-    cmp x9, x22
+    cmp x22, x0, lsr #48
     b.ne .Lasm_RightShift.ssa_block_1
-    lsr x9, x1, #48
-    cmp x9, x22
+    cmp x22, x1, lsr #48
     b.ne .Lasm_RightShift.ssa_block_1
     asr w0, w0, w1
     movk x0, #0x7ffa, lsl #48
@@ -4049,11 +4031,9 @@ asm_handler_UnsignedRightShift:
     ldrb w1, [x21, #5]
     ldr x0, [x27, x0, lsl #3]
     ldr x1, [x27, x1, lsl #3]
-    lsr x9, x0, #48
-    cmp x9, x22
+    cmp x22, x0, lsr #48
     b.ne .Lasm_UnsignedRightShift.ssa_block_1
-    lsr x9, x1, #48
-    cmp x9, x22
+    cmp x22, x1, lsr #48
     b.ne .Lasm_UnsignedRightShift.ssa_block_1
     lsr w0, w0, w1
     tbz x0, #31, 1f
@@ -4072,13 +4052,11 @@ asm_handler_UnsignedRightShift_hot_end:
 asm_handler_Mod:
     ldrb w0, [x21, #4]
     ldr x0, [x27, x0, lsl #3]
-    lsr x9, x0, #48
-    cmp x9, x22
+    cmp x22, x0, lsr #48
     b.ne .Lasm_Mod.ssa_block_2
     ldrb w1, [x21, #5]
     ldr x1, [x27, x1, lsl #3]
-    lsr x9, x1, #48
-    cmp x9, x22
+    cmp x22, x1, lsr #48
     b.ne .Lasm_Mod.ssa_block_2
     cbz w1, .Lasm_Mod.ssa_block_1
     tbz w0, #31, 1f
@@ -4624,8 +4602,7 @@ asm_handler_UnaryMinus_hot_end:
 asm_handler_PostfixDecrement:
     ldrb w0, [x21, #4]
     ldr x1, [x27, x0, lsl #3]
-    lsr x9, x1, #48
-    cmp x9, x22
+    cmp x22, x1, lsr #48
     b.ne .Lasm_PostfixDecrement.ssa_block_2
     ldrb w9, [x21, #3]
     str x1, [x27, x9, lsl #3]
@@ -4643,8 +4620,7 @@ asm_handler_PostfixDecrement_hot_end:
 asm_handler_ToInt32:
     ldrb w0, [x21, #4]
     ldr x0, [x27, x0, lsl #3]
-    lsr x9, x0, #48
-    cmp x9, x22
+    cmp x22, x0, lsr #48
     b.ne .Lasm_ToInt32.ssa_block_2
     ldrb w9, [x21, #3]
     str x0, [x27, x9, lsl #3]
@@ -4660,14 +4636,12 @@ asm_handler_PutByValue:
     cbnz w9, .Lasm_PutByValue.ssa_block_1
     ldrb w0, [x21, #4]
     ldr x4, [x27, x0, lsl #3]
-    lsr x9, x4, #48
-    cmp x9, x22
+    cmp x22, x4, lsr #48
     b.ne .Lasm_PutByValue.ssa_block_4
     ldrb w0, [x21, #3]
     ldr x3, [x27, x0, lsl #3]
-    lsr x9, x3, #48
-    mov w10, #65529
-    cmp x9, x10
+    mov w9, #65529
+    cmp x9, x3, lsr #48
     b.ne .Lasm_PutByValue.ssa_block_1
     and x3, x3, #0x7ffffffff
     add x3, x3, x24
@@ -4968,9 +4942,8 @@ asm_handler_PutByValue:
     and x0, x0, #0xfffffffffffffffc
     ldrb w1, [x21, #3]
     ldr x3, [x27, x1, lsl #3]
-    lsr x9, x3, #48
-    mov w10, #65529
-    cmp x9, x10
+    mov w9, #65529
+    cmp x9, x3, lsr #48
     b.ne .Lasm_PutByValue.ssa_block_1
     ldr x9, [x0, #48]
     cmp x9, x4
@@ -4993,9 +4966,8 @@ asm_handler_PutByValue:
     ldr x0, [x3, #24]
     cbz x0, .Lasm_PutByValue.assert_failure_5
     ldr x1, [x0, x2, lsl #3]
-    lsr x9, x1, #48
-    mov w10, #65532
-    cmp x9, x10
+    mov w9, #65532
+    cmp x9, x1, lsr #48
     b.eq .Lasm_PutByValue.ssa_block_3
     ldrb w1, [x21, #5]
     ldr x1, [x27, x1, lsl #3]
@@ -5025,9 +4997,8 @@ asm_handler_PutByValue_hot_end:
 asm_handler_GetById:
     ldrb w0, [x21, #2]
     ldr x3, [x27, x0, lsl #3]
-    lsr x9, x3, #48
-    mov w10, #65529
-    cmp x9, x10
+    mov w9, #65529
+    cmp x9, x3, lsr #48
     b.ne .Lasm_GetById.ssa_block_17
     and x3, x3, #0x7ffffffff
     add x3, x3, x24
@@ -5082,9 +5053,8 @@ asm_handler_GetById:
     cbz x0, .Lasm_GetById.assert_failure_3
     ldr w1, [x2, #4]
     ldr x0, [x0, x1, lsl #3]
-    lsr x9, x0, #48
-    mov w10, #65532
-    cmp x9, x10
+    mov w9, #65532
+    cmp x9, x0, lsr #48
     b.eq .Lasm_GetById.ssa_block_16
     ldrb w9, [x21, #1]
     str x0, [x27, x9, lsl #3]
@@ -5107,9 +5077,8 @@ asm_handler_GetById:
     ldr x0, [x1, #24]
     cbz x0, .Lasm_GetById.assert_failure_4
     ldr x0, [x0, x4, lsl #3]
-    lsr x9, x0, #48
-    mov w10, #65532
-    cmp x9, x10
+    mov w9, #65532
+    cmp x9, x0, lsr #48
     b.eq .Lasm_GetById.ssa_block_4
     ldrb w9, [x21, #1]
     str x0, [x27, x9, lsl #3]
@@ -5123,9 +5092,8 @@ asm_handler_GetById_hot_end:
 asm_handler_GetByIdWithThis:
     ldrb w0, [x21, #2]
     ldr x2, [x27, x0, lsl #3]
-    lsr x9, x2, #48
-    mov w10, #65529
-    cmp x9, x10
+    mov w9, #65529
+    cmp x9, x2, lsr #48
     b.ne .Lasm_GetByIdWithThis.ssa_block_1
     and x2, x2, #0x7ffffffff
     add x2, x2, x24
@@ -5157,9 +5125,8 @@ asm_handler_GetByIdWithThis:
     cbz x1, .Lasm_GetByIdWithThis.assert_failure_2
     ldr w0, [x0, #4]
     ldr x0, [x1, x0, lsl #3]
-    lsr x9, x0, #48
-    mov w10, #65532
-    cmp x9, x10
+    mov w9, #65532
+    cmp x9, x0, lsr #48
     b.eq .Lasm_GetByIdWithThis.ssa_block_1
     ldrb w9, [x21, #1]
     str x0, [x27, x9, lsl #3]
@@ -5173,9 +5140,8 @@ asm_handler_GetByIdWithThis_hot_end:
 asm_handler_PutById:
     ldrb w0, [x21, #1]
     ldr x2, [x27, x0, lsl #3]
-    lsr x9, x2, #48
-    mov w10, #65529
-    cmp x9, x10
+    mov w9, #65529
+    cmp x9, x2, lsr #48
     b.ne .Lasm_PutById.ssa_block_1
     and x2, x2, #0x7ffffffff
     add x2, x2, x24
@@ -5205,9 +5171,8 @@ asm_handler_PutById:
     cbz x0, .Lasm_PutById.assert_failure_2
     ldr w1, [x1, #4]
     ldr x2, [x0, x1, lsl #3]
-    lsr x9, x2, #48
-    mov w10, #65532
-    cmp x9, x10
+    mov w9, #65532
+    cmp x9, x2, lsr #48
     b.eq .Lasm_PutById.ssa_block_2
     ldrb w2, [x21, #4]
     ldr x2, [x27, x2, lsl #3]
@@ -5237,8 +5202,7 @@ asm_handler_PutById_hot_end:
 asm_handler_GetByValue:
     ldrb w0, [x21, #5]
     ldr x4, [x27, x0, lsl #3]
-    lsr x9, x4, #48
-    cmp x9, x22
+    cmp x22, x4, lsr #48
     b.ne .Lasm_GetByValue.ssa_block_5
     ldrb w0, [x21, #4]
     ldr x3, [x27, x0, lsl #3]
@@ -5492,9 +5456,8 @@ asm_handler_GetByValue:
     b.hs .Lasm_GetByValue.ssa_block_1
     mov x0, x20
     bl CSYM(asm_helper_single_ascii_character_string)
-    lsr x9, x0, #48
-    mov w10, #65530
-    cmp x9, x10
+    mov w9, #65530
+    cmp x9, x0, lsr #48
     b.ne .Lasm_GetByValue.assert_predicate_failure_306
     ldrb w9, [x21, #3]
     str x0, [x27, x9, lsl #3]
@@ -5505,9 +5468,8 @@ asm_handler_GetByValue:
 .Lasm_GetByValue.ssa_block_5:
     ldrb w0, [x21, #4]
     ldr x2, [x27, x0, lsl #3]
-    lsr x9, x2, #48
-    mov w10, #65529
-    cmp x9, x10
+    mov w9, #65529
+    cmp x9, x2, lsr #48
     b.ne .Lasm_GetByValue.ssa_block_1
     ldr x0, [x28, #88]
     ldr x1, [x0, #152]
@@ -5548,9 +5510,8 @@ asm_handler_GetByValue:
     cbz x1, .Lasm_GetByValue.assert_failure_6
     ldr w0, [x0, #4]
     ldr x0, [x1, x0, lsl #3]
-    lsr x9, x0, #48
-    mov w10, #65532
-    cmp x9, x10
+    mov w9, #65532
+    cmp x9, x0, lsr #48
     b.eq .Lasm_GetByValue.ssa_block_1
     ldrb w9, [x21, #3]
     str x0, [x27, x9, lsl #3]
@@ -5610,9 +5571,8 @@ asm_handler_GetLength:
     ldr x0, [x2, #24]
     cbz x0, .Lasm_GetLength.assert_failure_2
     ldr x0, [x0, x3, lsl #3]
-    lsr x9, x0, #48
-    mov w10, #65532
-    cmp x9, x10
+    mov w9, #65532
+    cmp x9, x0, lsr #48
     b.eq .Lasm_GetLength.ssa_block_1
     ldrb w9, [x21, #3]
     str x0, [x27, x9, lsl #3]
@@ -5670,9 +5630,8 @@ asm_handler_GetGlobal:
     ldr x0, [x3, #24]
     cbz x0, .Lasm_GetGlobal.assert_failure_2
     ldr x0, [x0, x4, lsl #3]
-    lsr x9, x0, #48
-    mov w10, #65532
-    cmp x9, x10
+    mov w9, #65532
+    cmp x9, x0, lsr #48
     b.eq .Lasm_GetGlobal.ssa_block_1
     ldrb w9, [x21, #3]
     str x0, [x27, x9, lsl #3]
@@ -5778,9 +5737,8 @@ asm_handler_SetGlobal:
     ldr x1, [x4, #24]
     cbz x1, .Lasm_SetGlobal.assert_failure_2
     ldr x3, [x1, x2, lsl #3]
-    lsr x9, x3, #48
-    mov w10, #65532
-    cmp x9, x10
+    mov w9, #65532
+    cmp x9, x3, lsr #48
     b.eq .Lasm_SetGlobal.ssa_block_1
     ldrb w9, [x0, #13]
     cbz w9, .Lasm_SetGlobal.ssa_block_1
@@ -5844,9 +5802,8 @@ asm_handler_SetGlobal_hot_end:
 asm_handler_Call:
     ldrb w0, [x21, #4]
     ldr x2, [x27, x0, lsl #3]
-    lsr x9, x2, #48
-    mov w10, #65529
-    cmp x9, x10
+    mov w9, #65529
+    cmp x9, x2, lsr #48
     b.ne .Lasm_Call.ssa_block_1
     and x2, x2, #0x7ffffffff
     add x2, x2, x24
@@ -6003,11 +5960,9 @@ asm_handler_Call:
     ldr x0, [x27, x0, lsl #3]
     ldrb w1, [x21, #5]
     ldr x1, [x27, x1, lsl #3]
-    lsr x9, x1, #48
-    cmp x9, x22
+    cmp x22, x1, lsr #48
     b.ne .Lasm_Call.ssa_block_3
-    lsr x9, x0, #48
-    cmp x9, x22
+    cmp x22, x0, lsr #48
     b.ne .Lasm_Call.ssa_block_3
     cmp w0, #2
     b.lt .Lasm_Call.ssa_block_3
@@ -6218,9 +6173,8 @@ asm_handler_Call_hot_end:
 asm_handler_ObjectPropertyIteratorNext:
     ldrb w0, [x21, #3]
     ldr x3, [x27, x0, lsl #3]
-    lsr x9, x3, #48
-    mov w10, #65529
-    cmp x9, x10
+    mov w9, #65529
+    cmp x9, x3, lsr #48
     b.ne .Lasm_ObjectPropertyIteratorNext.ssa_block_1
     and x3, x3, #0x7ffffffff
     add x3, x3, x24
@@ -6272,8 +6226,7 @@ asm_handler_ObjectPropertyIteratorNext:
 .Lasm_ObjectPropertyIteratorNext.ssa_block_8:
     ldrb w2, [x21, #5]
     ldr x1, [x27, x2, lsl #3]
-    lsr x9, x1, #48
-    cmp x9, x22
+    cmp x22, x1, lsr #48
     b.ne .Lasm_ObjectPropertyIteratorNext.ssa_block_1
     sxtw x1, w1
     tbz w1, #31, 1f
@@ -6315,8 +6268,7 @@ asm_handler_ObjectPropertyIteratorNext_hot_end:
 asm_handler_IteratorClose:
     ldrb w0, [x21, #1]
     ldr x0, [x27, x0, lsl #3]
-    lsr x9, x0, #48
-    cmp x9, x22
+    cmp x22, x0, lsr #48
     b.ne .Lasm_IteratorClose.ssa_block_3
     mov x0, x20
     ldr x0, [x0, #216]
@@ -6354,8 +6306,7 @@ asm_handler_IteratorNextUnpack:
     tbnz x0, #0, .Lasm_IteratorNextUnpack.ssa_block_2
     ldrb w2, [x21, #2]
     ldr x0, [x27, x2, lsl #3]
-    lsr x9, x0, #48
-    cmp x9, x22
+    cmp x22, x0, lsr #48
     b.ne .Lasm_IteratorNextUnpack.ssa_block_1
     sxtw x0, w0
     tbz w0, #31, 1f
@@ -6363,9 +6314,8 @@ asm_handler_IteratorNextUnpack:
 1:
     ldrb w1, [x21, #3]
     ldr x1, [x27, x1, lsl #3]
-    lsr x9, x1, #48
-    mov w10, #65529
-    cmp x9, x10
+    mov w9, #65529
+    cmp x9, x1, lsr #48
     b.ne .Lasm_IteratorNextUnpack.ssa_block_1
     and x1, x1, #0x7ffffffff
     add x1, x1, x24
@@ -6472,8 +6422,7 @@ asm_handler_InitObjectLiteralProperty_hot_end:
 asm_handler_In:
     ldrb w0, [x21, #2]
     ldr x0, [x27, x0, lsl #3]
-    lsr x9, x0, #48
-    cmp x9, x22
+    cmp x22, x0, lsr #48
     b.ne .Lasm_In.ssa_block_1
     sxtw x0, w0
     tbz w0, #31, 1f
@@ -6481,9 +6430,8 @@ asm_handler_In:
 1:
     ldrb w1, [x21, #3]
     ldr x1, [x27, x1, lsl #3]
-    lsr x9, x1, #48
-    mov w10, #65529
-    cmp x9, x10
+    mov w9, #65529
+    cmp x9, x1, lsr #48
     b.ne .Lasm_In.ssa_block_1
     and x1, x1, #0x7ffffffff
     add x1, x1, x24
@@ -6526,9 +6474,8 @@ asm_handler_In_hot_end:
 asm_handler_IsCallable:
     ldrb w0, [x21, #2]
     ldr x0, [x27, x0, lsl #3]
-    lsr x9, x0, #48
-    mov w10, #65529
-    cmp x9, x10
+    mov w9, #65529
+    cmp x9, x0, lsr #48
     b.ne .Lasm_IsCallable.ssa_block_1
     and x0, x0, #0x7ffffffff
     add x0, x0, x24
@@ -6556,17 +6503,15 @@ asm_handler_IsCallable_hot_end:
 asm_handler_CreateDataPropertyOrThrow:
     ldrb w0, [x21, #2]
     ldr x0, [x27, x0, lsl #3]
-    lsr x9, x0, #48
-    cmp x9, x22
+    cmp x22, x0, lsr #48
     b.ne .Lasm_CreateDataPropertyOrThrow.ssa_block_1
     sxtw x0, w0
     cmp w0, #0
     b.le .Lasm_CreateDataPropertyOrThrow.ssa_block_1
     ldrb w1, [x21, #1]
     ldr x1, [x27, x1, lsl #3]
-    lsr x9, x1, #48
-    mov w10, #65529
-    cmp x9, x10
+    mov w9, #65529
+    cmp x9, x1, lsr #48
     b.ne .Lasm_CreateDataPropertyOrThrow.ssa_block_1
     and x1, x1, #0x7ffffffff
     add x1, x1, x24
@@ -6653,9 +6598,8 @@ asm_handler_ResolveThisBinding_hot_end:
 asm_handler_GetPrivateById:
     ldrb w0, [x21, #2]
     ldr x2, [x27, x0, lsl #3]
-    lsr x9, x2, #48
-    mov w10, #65529
-    cmp x9, x10
+    mov w9, #65529
+    cmp x9, x2, lsr #48
     b.ne .Lasm_GetPrivateById.ssa_block_1
     ldr x0, [x28, #88]
     cbz x0, .Lasm_GetPrivateById.assert_predicate_failure_9
@@ -6711,9 +6655,8 @@ asm_handler_GetPrivateById_hot_end:
 asm_handler_PutPrivateById:
     ldrb w0, [x21, #1]
     ldr x2, [x27, x0, lsl #3]
-    lsr x9, x2, #48
-    mov w10, #65529
-    cmp x9, x10
+    mov w9, #65529
+    cmp x9, x2, lsr #48
     b.ne .Lasm_PutPrivateById.ssa_block_1
     ldr x0, [x28, #88]
     cbz x0, .Lasm_PutPrivateById.assert_predicate_failure_8
@@ -6784,9 +6727,8 @@ asm_handler_PutPrivateById_hot_end:
 asm_handler_DefineField:
     ldrb w0, [x21, #1]
     ldr x2, [x27, x0, lsl #3]
-    lsr x9, x2, #48
-    mov w10, #65529
-    cmp x9, x10
+    mov w9, #65529
+    cmp x9, x2, lsr #48
     b.ne .Lasm_DefineField.ssa_block_1
     ldr x0, [x28, #88]
     cbz x0, .Lasm_DefineField.assert_predicate_failure_9
@@ -7022,8 +6964,7 @@ asm_handler_BitwiseXorRhsInt32:
     ldrb w0, [x21, #4]
     ldr x0, [x27, x0, lsl #3]
     ldur w1, [x21, #5]
-    lsr x9, x0, #48
-    cmp x9, x22
+    cmp x22, x0, lsr #48
     b.ne .Lasm_BitwiseXorRhsInt32.ssa_block_2
     eor w0, w0, w1
     movk x0, #0x7ffa, lsl #48
@@ -7040,8 +6981,7 @@ asm_handler_BitwiseAndRhsInt32:
     ldrb w0, [x21, #4]
     ldr x0, [x27, x0, lsl #3]
     ldur w1, [x21, #5]
-    lsr x9, x0, #48
-    cmp x9, x22
+    cmp x22, x0, lsr #48
     b.ne .Lasm_BitwiseAndRhsInt32.ssa_block_2
     and w0, w0, w1
     movk x0, #0x7ffa, lsl #48
@@ -7058,8 +6998,7 @@ asm_handler_BitwiseOrRhsInt32:
     ldrb w0, [x21, #4]
     ldr x0, [x27, x0, lsl #3]
     ldur w1, [x21, #5]
-    lsr x9, x0, #48
-    cmp x9, x22
+    cmp x22, x0, lsr #48
     b.ne .Lasm_BitwiseOrRhsInt32.ssa_block_2
     orr w0, w0, w1
     movk x0, #0x7ffa, lsl #48
@@ -7076,8 +7015,7 @@ asm_handler_LeftShiftRhsInt32:
     ldrb w0, [x21, #4]
     ldr x0, [x27, x0, lsl #3]
     ldur w1, [x21, #5]
-    lsr x9, x0, #48
-    cmp x9, x22
+    cmp x22, x0, lsr #48
     b.ne .Lasm_LeftShiftRhsInt32.ssa_block_1
     lsl w0, w0, w1
     movk x0, #0x7ffa, lsl #48
@@ -7094,8 +7032,7 @@ asm_handler_RightShiftRhsInt32:
     ldrb w0, [x21, #4]
     ldr x0, [x27, x0, lsl #3]
     ldur w1, [x21, #5]
-    lsr x9, x0, #48
-    cmp x9, x22
+    cmp x22, x0, lsr #48
     b.ne .Lasm_RightShiftRhsInt32.ssa_block_1
     asr w0, w0, w1
     movk x0, #0x7ffa, lsl #48
@@ -7112,8 +7049,7 @@ asm_handler_UnsignedRightShiftRhsInt32:
     ldrb w0, [x21, #4]
     ldr x0, [x27, x0, lsl #3]
     ldur w1, [x21, #5]
-    lsr x9, x0, #48
-    cmp x9, x22
+    cmp x22, x0, lsr #48
     b.ne .Lasm_UnsignedRightShiftRhsInt32.ssa_block_1
     lsr w0, w0, w1
     tbz x0, #31, 1f
@@ -7132,8 +7068,7 @@ asm_handler_UnsignedRightShiftRhsInt32_hot_end:
 asm_handler_ModRhsInt32:
     ldrb w0, [x21, #4]
     ldr x0, [x27, x0, lsl #3]
-    lsr x9, x0, #48
-    cmp x9, x22
+    cmp x22, x0, lsr #48
     b.ne .Lasm_ModRhsInt32.ssa_block_2
     ldur w1, [x21, #5]
     cbz w1, .Lasm_ModRhsInt32.ssa_block_1
@@ -7649,9 +7584,8 @@ asm_handler_LooselyEqualsRhsInt32:
     tbz x0, #13, .Lasm_LooselyEqualsRhsInt32.ssa_block_3
     b .Lasm_LooselyEqualsRhsInt32.ssa_block_2
 .Lasm_LooselyEqualsRhsInt32.ssa_block_7:
-    lsr x9, x1, #48
-    mov w10, #65529
-    cmp x9, x10
+    mov w9, #65529
+    cmp x9, x1, lsr #48
     b.ne .Lasm_LooselyEqualsRhsInt32.ssa_block_3
     and x1, x1, #0x7ffffffff
     add x1, x1, x24
@@ -7766,9 +7700,8 @@ asm_handler_LooselyInequalsRhsInt32:
     tbz x0, #13, .Lasm_LooselyInequalsRhsInt32.ssa_block_2
     b .Lasm_LooselyInequalsRhsInt32.ssa_block_3
 .Lasm_LooselyInequalsRhsInt32.ssa_block_7:
-    lsr x9, x1, #48
-    mov w10, #65529
-    cmp x9, x10
+    mov w9, #65529
+    cmp x9, x1, lsr #48
     b.ne .Lasm_LooselyInequalsRhsInt32.ssa_block_2
     and x1, x1, #0x7ffffffff
     add x1, x1, x24
@@ -7980,9 +7913,8 @@ asm_handler_JumpLooselyEqualsRhsInt32:
     tbz x0, #13, .Lasm_JumpLooselyEqualsRhsInt32.ssa_block_3
     b .Lasm_JumpLooselyEqualsRhsInt32.ssa_block_2
 .Lasm_JumpLooselyEqualsRhsInt32.ssa_block_7:
-    lsr x9, x1, #48
-    mov w10, #65529
-    cmp x9, x10
+    mov w9, #65529
+    cmp x9, x1, lsr #48
     b.ne .Lasm_JumpLooselyEqualsRhsInt32.ssa_block_3
     and x1, x1, #0x7ffffffff
     add x1, x1, x24
@@ -8287,9 +8219,8 @@ asm_handler_JumpLooselyEqualsLoopRhsInt32:
     tbz x0, #13, .Lasm_JumpLooselyEqualsLoopRhsInt32.ssa_block_3
     b .Lasm_JumpLooselyEqualsLoopRhsInt32.ssa_block_2
 .Lasm_JumpLooselyEqualsLoopRhsInt32.ssa_block_7:
-    lsr x9, x1, #48
-    mov w10, #65529
-    cmp x9, x10
+    mov w9, #65529
+    cmp x9, x1, lsr #48
     b.ne .Lasm_JumpLooselyEqualsLoopRhsInt32.ssa_block_3
     and x1, x1, #0x7ffffffff
     add x1, x1, x24
@@ -14192,9 +14123,8 @@ asm_handler_GetByValue_cold:
     cbz x0, .Lasm_GetByValue.assert_failure_9
     ldr w1, [x1, #4]
     ldr x0, [x0, x1, lsl #3]
-    lsr x9, x0, #48
-    mov w10, #65532
-    cmp x9, x10
+    mov w9, #65532
+    cmp x9, x0, lsr #48
     b.eq .Lasm_GetByValue.ssa_block_2
     ldrb w9, [x21, #3]
     str x0, [x27, x9, lsl #3]
@@ -14295,9 +14225,8 @@ asm_handler_GetByValue_cold:
 .Lasm_GetByValue.ssa_block_6:
     ldrb w0, [x21, #5]
     ldr x0, [x27, x0, lsl #3]
-    lsr x9, x0, #48
-    mov w10, #65530
-    cmp x9, x10
+    mov w9, #65530
+    cmp x9, x0, lsr #48
     b.eq .Lasm_GetByValue.ssa_block_37
 .Lasm_GetByValue.ssa_block_2:
     mov x0, x20
@@ -19254,9 +19183,8 @@ asm_handler_JumpGreaterThanEqualsRhsInt32_cold_end:
 asm_handler_StrictlyEqualsRhsInt32_cold:
 // Cold paths for StrictlyEqualsRhsInt32
 .Lasm_StrictlyEqualsRhsInt32.ssa_block_36:
-    lsr x9, x1, #48
-    mov w10, #65530
-    cmp x9, x10
+    mov w9, #65530
+    cmp x9, x1, lsr #48
     b.ne .Lasm_StrictlyEqualsRhsInt32.ssa_block_3
     and x2, x0, #0x7ffffffff
     add x2, x2, x24
@@ -19272,9 +19200,8 @@ asm_handler_StrictlyEqualsRhsInt32_cold:
     b.eq .Lasm_StrictlyEqualsRhsInt32.ssa_block_3
     b .Lasm_StrictlyEqualsRhsInt32.ssa_block_2
 .Lasm_StrictlyEqualsRhsInt32.ssa_block_29:
-    lsr x9, x0, #48
-    mov w10, #65530
-    cmp x9, x10
+    mov w9, #65530
+    cmp x9, x0, lsr #48
     b.eq .Lasm_StrictlyEqualsRhsInt32.ssa_block_36
 .Lasm_StrictlyEqualsRhsInt32.ssa_block_3:
     bl CSYM(asm_helper_strictly_equals)
@@ -19293,9 +19220,8 @@ asm_handler_StrictlyEqualsRhsInt32_cold_end:
 asm_handler_StrictlyInequalsRhsInt32_cold:
 // Cold paths for StrictlyInequalsRhsInt32
 .Lasm_StrictlyInequalsRhsInt32.ssa_block_36:
-    lsr x9, x1, #48
-    mov w10, #65530
-    cmp x9, x10
+    mov w9, #65530
+    cmp x9, x1, lsr #48
     b.ne .Lasm_StrictlyInequalsRhsInt32.ssa_block_3
     and x2, x0, #0x7ffffffff
     add x2, x2, x24
@@ -19311,9 +19237,8 @@ asm_handler_StrictlyInequalsRhsInt32_cold:
     b.eq .Lasm_StrictlyInequalsRhsInt32.ssa_block_3
     b .Lasm_StrictlyInequalsRhsInt32.ssa_block_2
 .Lasm_StrictlyInequalsRhsInt32.ssa_block_29:
-    lsr x9, x0, #48
-    mov w10, #65530
-    cmp x9, x10
+    mov w9, #65530
+    cmp x9, x0, lsr #48
     b.eq .Lasm_StrictlyInequalsRhsInt32.ssa_block_36
 .Lasm_StrictlyInequalsRhsInt32.ssa_block_3:
     bl CSYM(asm_helper_strictly_equals)
@@ -19332,9 +19257,8 @@ asm_handler_StrictlyInequalsRhsInt32_cold_end:
 asm_handler_LooselyEqualsRhsInt32_cold:
 // Cold paths for LooselyEqualsRhsInt32
 .Lasm_LooselyEqualsRhsInt32.ssa_block_38:
-    lsr x9, x1, #48
-    mov w10, #65530
-    cmp x9, x10
+    mov w9, #65530
+    cmp x9, x1, lsr #48
     b.ne .Lasm_LooselyEqualsRhsInt32.ssa_block_1
     and x2, x0, #0x7ffffffff
     add x2, x2, x24
@@ -19350,9 +19274,8 @@ asm_handler_LooselyEqualsRhsInt32_cold:
     b.eq .Lasm_LooselyEqualsRhsInt32.ssa_block_1
     b .Lasm_LooselyEqualsRhsInt32.ssa_block_3
 .Lasm_LooselyEqualsRhsInt32.ssa_block_31:
-    lsr x9, x0, #48
-    mov w10, #65530
-    cmp x9, x10
+    mov w9, #65530
+    cmp x9, x0, lsr #48
     b.eq .Lasm_LooselyEqualsRhsInt32.ssa_block_38
 .Lasm_LooselyEqualsRhsInt32.ssa_block_1:
     ldrb w2, [x21, #3]
@@ -19412,9 +19335,8 @@ asm_handler_LooselyEqualsRhsInt32_cold_end:
 asm_handler_LooselyInequalsRhsInt32_cold:
 // Cold paths for LooselyInequalsRhsInt32
 .Lasm_LooselyInequalsRhsInt32.ssa_block_38:
-    lsr x9, x1, #48
-    mov w10, #65530
-    cmp x9, x10
+    mov w9, #65530
+    cmp x9, x1, lsr #48
     b.ne .Lasm_LooselyInequalsRhsInt32.ssa_block_1
     and x2, x0, #0x7ffffffff
     add x2, x2, x24
@@ -19430,9 +19352,8 @@ asm_handler_LooselyInequalsRhsInt32_cold:
     b.eq .Lasm_LooselyInequalsRhsInt32.ssa_block_1
     b .Lasm_LooselyInequalsRhsInt32.ssa_block_2
 .Lasm_LooselyInequalsRhsInt32.ssa_block_31:
-    lsr x9, x0, #48
-    mov w10, #65530
-    cmp x9, x10
+    mov w9, #65530
+    cmp x9, x0, lsr #48
     b.eq .Lasm_LooselyInequalsRhsInt32.ssa_block_38
 .Lasm_LooselyInequalsRhsInt32.ssa_block_1:
     ldrb w2, [x21, #3]
@@ -19492,9 +19413,8 @@ asm_handler_LooselyInequalsRhsInt32_cold_end:
 asm_handler_JumpStrictlyEqualsRhsInt32_cold:
 // Cold paths for JumpStrictlyEqualsRhsInt32
 .Lasm_JumpStrictlyEqualsRhsInt32.ssa_block_36:
-    lsr x9, x1, #48
-    mov w10, #65530
-    cmp x9, x10
+    mov w9, #65530
+    cmp x9, x1, lsr #48
     b.ne .Lasm_JumpStrictlyEqualsRhsInt32.ssa_block_3
     and x2, x0, #0x7ffffffff
     add x2, x2, x24
@@ -19510,9 +19430,8 @@ asm_handler_JumpStrictlyEqualsRhsInt32_cold:
     b.eq .Lasm_JumpStrictlyEqualsRhsInt32.ssa_block_3
     b .Lasm_JumpStrictlyEqualsRhsInt32.ssa_block_2
 .Lasm_JumpStrictlyEqualsRhsInt32.ssa_block_29:
-    lsr x9, x0, #48
-    mov w10, #65530
-    cmp x9, x10
+    mov w9, #65530
+    cmp x9, x0, lsr #48
     b.eq .Lasm_JumpStrictlyEqualsRhsInt32.ssa_block_36
 .Lasm_JumpStrictlyEqualsRhsInt32.ssa_block_3:
     bl CSYM(asm_helper_strictly_equals)
@@ -19531,9 +19450,8 @@ asm_handler_JumpStrictlyEqualsRhsInt32_cold_end:
 asm_handler_JumpLooselyEqualsRhsInt32_cold:
 // Cold paths for JumpLooselyEqualsRhsInt32
 .Lasm_JumpLooselyEqualsRhsInt32.ssa_block_38:
-    lsr x9, x1, #48
-    mov w10, #65530
-    cmp x9, x10
+    mov w9, #65530
+    cmp x9, x1, lsr #48
     b.ne .Lasm_JumpLooselyEqualsRhsInt32.ssa_block_1
     and x2, x0, #0x7ffffffff
     add x2, x2, x24
@@ -19549,9 +19467,8 @@ asm_handler_JumpLooselyEqualsRhsInt32_cold:
     b.eq .Lasm_JumpLooselyEqualsRhsInt32.ssa_block_1
     b .Lasm_JumpLooselyEqualsRhsInt32.ssa_block_3
 .Lasm_JumpLooselyEqualsRhsInt32.ssa_block_31:
-    lsr x9, x0, #48
-    mov w10, #65530
-    cmp x9, x10
+    mov w9, #65530
+    cmp x9, x0, lsr #48
     b.eq .Lasm_JumpLooselyEqualsRhsInt32.ssa_block_38
 .Lasm_JumpLooselyEqualsRhsInt32.ssa_block_1:
     ldr w2, [x21, #8]
@@ -19782,9 +19699,8 @@ asm_handler_JumpGreaterThanEqualsLoopRhsInt32_cold_end:
 asm_handler_JumpStrictlyEqualsLoopRhsInt32_cold:
 // Cold paths for JumpStrictlyEqualsLoopRhsInt32
 .Lasm_JumpStrictlyEqualsLoopRhsInt32.ssa_block_36:
-    lsr x9, x1, #48
-    mov w10, #65530
-    cmp x9, x10
+    mov w9, #65530
+    cmp x9, x1, lsr #48
     b.ne .Lasm_JumpStrictlyEqualsLoopRhsInt32.ssa_block_3
     and x2, x0, #0x7ffffffff
     add x2, x2, x24
@@ -19800,9 +19716,8 @@ asm_handler_JumpStrictlyEqualsLoopRhsInt32_cold:
     b.eq .Lasm_JumpStrictlyEqualsLoopRhsInt32.ssa_block_3
     b .Lasm_JumpStrictlyEqualsLoopRhsInt32.ssa_block_2
 .Lasm_JumpStrictlyEqualsLoopRhsInt32.ssa_block_29:
-    lsr x9, x0, #48
-    mov w10, #65530
-    cmp x9, x10
+    mov w9, #65530
+    cmp x9, x0, lsr #48
     b.eq .Lasm_JumpStrictlyEqualsLoopRhsInt32.ssa_block_36
 .Lasm_JumpStrictlyEqualsLoopRhsInt32.ssa_block_3:
     bl CSYM(asm_helper_strictly_equals)
@@ -19821,9 +19736,8 @@ asm_handler_JumpStrictlyEqualsLoopRhsInt32_cold_end:
 asm_handler_JumpLooselyEqualsLoopRhsInt32_cold:
 // Cold paths for JumpLooselyEqualsLoopRhsInt32
 .Lasm_JumpLooselyEqualsLoopRhsInt32.ssa_block_38:
-    lsr x9, x1, #48
-    mov w10, #65530
-    cmp x9, x10
+    mov w9, #65530
+    cmp x9, x1, lsr #48
     b.ne .Lasm_JumpLooselyEqualsLoopRhsInt32.ssa_block_1
     and x2, x0, #0x7ffffffff
     add x2, x2, x24
@@ -19839,9 +19753,8 @@ asm_handler_JumpLooselyEqualsLoopRhsInt32_cold:
     b.eq .Lasm_JumpLooselyEqualsLoopRhsInt32.ssa_block_1
     b .Lasm_JumpLooselyEqualsLoopRhsInt32.ssa_block_3
 .Lasm_JumpLooselyEqualsLoopRhsInt32.ssa_block_31:
-    lsr x9, x0, #48
-    mov w10, #65530
-    cmp x9, x10
+    mov w9, #65530
+    cmp x9, x0, lsr #48
     b.eq .Lasm_JumpLooselyEqualsLoopRhsInt32.ssa_block_38
 .Lasm_JumpLooselyEqualsLoopRhsInt32.ssa_block_1:
     ldr w2, [x21, #8]

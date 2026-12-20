@@ -130,6 +130,24 @@ fn aarch64_bit_assertions_fall_through_on_success() {
 }
 
 #[test]
+fn folds_the_tag_shift_into_comparisons_on_aarch64() {
+    for (tag, register) in [("INT32_TAG", "x22"), ("OBJECT_TAG", "x9")] {
+        let assembly = compile(
+            &format!("assert(extract_tag(load(input)) == {tag});"),
+            Architecture::Aarch64,
+            true,
+        );
+        let compare = format!("    cmp {register}, ");
+        assert!(
+            assembly
+                .lines()
+                .any(|line| line.starts_with(&compare) && line.ends_with(", lsr #48")),
+            "{assembly}"
+        );
+    }
+}
+
+#[test]
 fn folds_layout_value_tags_into_immediate_comparisons() {
     let assembly = compile(
         "assert(extract_tag(load(input)) != extract_tag(Value<Empty>));",
@@ -168,15 +186,11 @@ fn reuses_tag_extractions_across_assertions() {
         ] {
             let assembly = compile(body, architecture, true);
             assert_eq!(traps(&assembly, architecture), expected_traps, "{body}\n{assembly}");
-            let shift = match architecture {
-                Architecture::X86_64 => "    shr ",
-                Architecture::Aarch64 => "    lsr ",
+            let extracts_tag = |line: &&str| match architecture {
+                Architecture::X86_64 => line.starts_with("    shr "),
+                Architecture::Aarch64 => line.starts_with("    lsr ") || line.ends_with(", lsr #48"),
             };
-            assert_eq!(
-                assembly.lines().filter(|line| line.starts_with(shift)).count(),
-                1,
-                "{body}\n{assembly}"
-            );
+            assert_eq!(assembly.lines().filter(extracts_tag).count(), 1, "{body}\n{assembly}");
         }
     }
 }

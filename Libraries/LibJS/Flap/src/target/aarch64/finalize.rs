@@ -71,37 +71,6 @@ pub(crate) fn compare(
     }
 }
 
-struct ValueRepresentationBranch {
-    value: PhysicalRegister,
-    representation: i64,
-    scratch: PhysicalRegister,
-    condition: EqualityCondition,
-    target: Label,
-}
-
-fn branch_tag(emit: &mut Emit<'_>, operands: ValueRepresentationBranch, compare_scratch: PhysicalRegister) {
-    emit!(emit.output, Aarch64;
-        Opcode::ShiftImmediate {
-        operation: ShiftOperation::RightLogical,
-        width: IntegerWidth::U64,
-    } => [register operands.scratch, register operands.value, immediate 48];
-    );
-    compare(
-        emit,
-        operands.scratch,
-        &AllocatedOperand::Immediate(operands.representation),
-        compare_scratch,
-        IntegerWidth::U64,
-    );
-    push_equality_branch(emit, operands.condition, &operands.target);
-}
-
-fn branch_singleton(emit: &mut Emit<'_>, operands: ValueRepresentationBranch) {
-    move_immediate(emit, operands.scratch, operands.representation, IntegerWidth::U64);
-    emit!(emit.output, Aarch64; Opcode::CompareRegister(IntegerWidth::U64) => [register operands.value, register operands.scratch];);
-    push_equality_branch(emit, operands.condition, &operands.target);
-}
-
 fn push_equality_branch(emit: &mut Emit<'_>, condition: EqualityCondition, target: &Label) {
     use super::Condition;
 
@@ -1998,29 +1967,27 @@ impl Backend for Aarch64Backend {
         operation: Operation,
         operands: &[AllocatedOperand],
     ) {
-        let (condition, compare_scratch, target) = match operation {
+        let value = operands.physical_register(0);
+        let representation = operands.immediate(1);
+        let scratch = operands.physical_register(2);
+        let condition = match operation {
             Operation::Branch(BranchOperation::Tag(condition)) => {
-                (condition, Some(operands.physical_register(3)), operands.label(4))
+                // Put the value on the right so cmp can extract its tag with a shift.
+                let tag = pinned_constant(emit.runtime, representation).unwrap_or_else(|| {
+                    move_immediate(emit, scratch, representation, IntegerWidth::U64);
+                    scratch
+                });
+                emit!(emit.output, Aarch64; Opcode::CompareTag => [register tag, register value];);
+                condition
             }
-            Operation::Branch(BranchOperation::Singleton(condition)) => (condition, None, operands.label(3)),
+            Operation::Branch(BranchOperation::Singleton(condition)) => {
+                move_immediate(emit, scratch, representation, IntegerWidth::U64);
+                emit!(emit.output, Aarch64; Opcode::CompareRegister(IntegerWidth::U64) => [register value, register scratch];);
+                condition
+            }
             _ => unreachable!("allocated operation and operands were verified"),
         };
-        let operands = ValueRepresentationBranch {
-            value: operands.physical_register(0),
-            representation: operands.immediate(1),
-            scratch: operands.physical_register(2),
-            condition,
-            target,
-        };
-        match operation {
-            Operation::Branch(BranchOperation::Tag(_)) => branch_tag(
-                emit,
-                operands,
-                compare_scratch.expect("AArch64 tag branch must have two scratches"),
-            ),
-            Operation::Branch(BranchOperation::Singleton(_)) => branch_singleton(emit, operands),
-            _ => unreachable!(),
-        }
+        push_equality_branch(emit, condition, &operands.label(3));
     }
 
     fn branch_memory(
