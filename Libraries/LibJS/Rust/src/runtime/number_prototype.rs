@@ -256,10 +256,11 @@ impl NumberPrototype {
 
         // 2. If radix is undefined, let radixMV be 10.
         // 3. Else, let radixMV be ? ToIntegerOrInfinity(radix).
-        let radix_mv = if vm.argument(0).is_undefined() {
+        let radix = vm.argument(0);
+        let radix_mv = if radix.is_undefined() {
             10.0
         } else {
-            vm.argument(0).to_integer_or_infinity(vm)?
+            radix.to_integer_or_infinity(vm)?
         };
 
         // 4. If radixMV < 2 or radixMV > 36, throw a RangeError exception.
@@ -267,13 +268,23 @@ impl NumberPrototype {
             return vm.throw_completion(ErrorKind::RangeError, ErrorType::InvalidRadix, &[]);
         }
 
+        // OPTIMIZATION: The VM already has a string for every single digit, in any radix.
+        let radix_mv = radix_mv as u32;
+        if number_value.is_non_negative_int32() {
+            let digit = number_value.as_i32() as u32;
+            if digit < radix_mv {
+                let character = number_prototype_algorithms::DIGITS[digit as usize];
+                return Ok(Value::from_string(vm.single_ascii_character_string(character)));
+            }
+        }
+
         // 5. If radixMV = 10, return ! ToString(x).
-        if radix_mv == 10.0 {
+        if radix_mv == 10 {
             return Ok(number_to_string_value(vm, number_value));
         }
 
         // 6. Return the String representation of this Number value using the radix specified by radixMV. Letters a-z are used for digits with values 10 through 35. The precise algorithm is implementation-defined, however the algorithm should be a generalization of that specified in 6.1.6.1.20.
-        let result = number_prototype_algorithms::to_string_with_radix(number_value.as_f64(), radix_mv as u32);
+        let result = number_prototype_algorithms::to_string_with_radix(number_value.as_f64(), radix_mv);
         Ok(Value::from_string(PrimitiveString::create(vm, result)))
     }
 

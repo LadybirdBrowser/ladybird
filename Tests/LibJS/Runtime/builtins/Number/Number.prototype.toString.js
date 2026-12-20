@@ -22,6 +22,22 @@ describe("correct behavior", () => {
         });
     });
 
+    test("a single digit still converts and checks the radix", () => {
+        let calls = 0;
+        const radix = {
+            valueOf() {
+                ++calls;
+                return 36.5;
+            },
+        };
+        expect(new Number(35).toString(radix)).toBe("z");
+        expect(calls).toBe(1);
+        expect((36).toString(radix)).toBe("10");
+        expect(calls).toBe(2);
+        expect((9).toString()).toBe("9");
+        expect(() => (1).toString({ valueOf: () => 1.5 })).toThrow(RangeError);
+    });
+
     test("radix", () => {
         let number = 7857632;
 

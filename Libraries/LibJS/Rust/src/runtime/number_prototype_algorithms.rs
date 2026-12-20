@@ -14,7 +14,7 @@ use num_traits::{FromPrimitive, One, ToPrimitive};
 
 use crate::runtime::string_conversions::{BinaryDecomposition, convert_to_decimal_exponential_form, decompose_double};
 
-const DIGITS: [u8; 36] = *b"0123456789abcdefghijklmnopqrstuvwxyz";
+pub(super) const DIGITS: [u8; 36] = *b"0123456789abcdefghijklmnopqrstuvwxyz";
 
 /// 2^64, the smallest double too large for a u64.
 const U64_LIMIT: f64 = 18_446_744_073_709_551_616.0;
