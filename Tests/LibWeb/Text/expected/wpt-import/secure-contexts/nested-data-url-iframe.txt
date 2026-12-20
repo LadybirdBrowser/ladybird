@@ -1,0 +1,11 @@
+Harness status: OK
+
+Found 6 tests
+
+6 Pass
+Pass	Test document is not a secure context
+Pass	isSecureContext in a data: URL iframe
+Pass	isSecureContext in a srcdoc iframe nested in a data: URL iframe
+Pass	isSecureContext in a data: URL iframe nested in a data: URL iframe
+Pass	isSecureContext in a sandboxed srcdoc iframe nested in a data: URL iframe
+Pass	isSecureContext in the initial about:blank of a popup opened by a data: URL iframe

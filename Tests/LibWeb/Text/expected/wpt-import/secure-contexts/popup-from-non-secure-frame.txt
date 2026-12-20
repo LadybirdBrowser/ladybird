@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Fail
+Fail	a popup opened by an https: frame
+Fail	a popup opened by an https: frame and navigated by it to about:blank
+Fail	frames in a popup opened by an https: frame
+Fail	a popup opened by a non-secure https: frame to an https: URL

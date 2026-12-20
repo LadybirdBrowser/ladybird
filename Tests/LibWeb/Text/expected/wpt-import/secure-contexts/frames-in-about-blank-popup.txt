@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	frames in an about:blank popup
+Pass	an https: frame in an about:blank popup

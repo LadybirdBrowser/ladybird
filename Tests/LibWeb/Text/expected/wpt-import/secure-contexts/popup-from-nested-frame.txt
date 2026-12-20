@@ -1,0 +1,13 @@
+Harness status: OK
+
+Found 7 tests
+
+1 Pass
+6 Fail
+Fail	a popup opened by a srcdoc frame in an https: frame
+Fail	a popup opened by a sandboxed srcdoc frame in an https: frame
+Fail	a popup opened by a data: frame in an https: frame
+Fail	a popup opened by a sandboxed data: frame in an https: frame
+Fail	a popup opened by a srcdoc frame in a data: frame in an https: frame
+Fail	a popup opened by a sandboxed srcdoc frame in a data: frame in an https: frame
+Pass	a popup opened by a frame in an https: frame that this page navigated to a data: URL

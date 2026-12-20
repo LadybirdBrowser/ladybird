@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<meta charset=utf-8>
+<title>isSecureContext of frames in an about:blank popup of an http: page</title>
+<link rel=help href="https://html.spec.whatwg.org/multipage/webappapis.html#secure-context">
+<script src=../resources/testharness.js></script>
+<script src=../resources/testharnessreport.js></script>
+<script src=server-locations.sub.js></script>
+<script src=support/frames-in-popup.js></script>
+<body>
+<script>
+promise_test(async t => {
+  const popup = window.open();
+  t.add_cleanup(() => popup.close());
+
+  const { blank, srcdoc } = await frames_in_popup(popup);
+  assert_equals(popup.isSecureContext, isSecureContext, "popup");
+  assert_equals(blank, isSecureContext, "about:blank frame");
+  assert_equals(srcdoc, isSecureContext, "srcdoc frame");
+}, "frames in an about:blank popup");
+
+promise_test(async t => {
+  const popup = window.open();
+  t.add_cleanup(() => popup.close());
+
+  const iframe = popup.document.createElement("iframe");
+  iframe.src = https_dir + "postMessage-helper.https.html";
+  const message = new Promise(resolve => popup.addEventListener("message", e => resolve(e.data), { once: true }));
+  popup.document.body.append(iframe);
+  assert_false(await message);
+}, "an https: frame in an about:blank popup");
+</script>
