@@ -172,7 +172,9 @@ sweep when requests arrive within 64 ms of each other. A partial slab
 with newly freed slots waits one sweep before returning whole unused
 pages. `Allocator::collect` forces a sweep immediately. Neither operation
 flushes other threads' caches. Bins and runs also bound the empty storage
-they retain between sweeps.
+they retain between sweeps. On macOS, where reusing a discarded page is
+cheap, a bin keeps at most two empty slabs and each domain at most
+256 KiB of dirty runs.
 
 Linux uses `MADV_DONTNEED`. macOS uses `MADV_FREE_REUSABLE`, which takes
 a page out of the process footprint at once but can leave it resident
