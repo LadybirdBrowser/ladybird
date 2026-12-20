@@ -5,6 +5,7 @@
  */
 
 #include <AK/Debug.h>
+#include <LibCore/EventLoop.h>
 #include <LibGC/WeakInlines.h>
 #include <LibWeb/MediaCapture/MediaStreamTrack.h>
 #include <LibWeb/MediaCapture/VideoPictureSource.h>
@@ -56,7 +57,12 @@ void VideoPictureSource::ensure_remote_source(Subscription* joining)
     }
 
     if (!m_remote_source || m_remote_source->has_lost_connection() || m_remote_source->generation() != client.value()->generation()) {
-        m_remote_source = MediaClient::RemoteLivePictureSource::create(*client.value());
+        m_remote_source = MediaClient::RemoteLivePictureSource::create(*client.value(), [weak_self = make_weak_ptr()] {
+            Core::EventLoop::current().deferred_invoke([weak_self] {
+                if (auto self = weak_self.strong_ref())
+                    self->ensure_remote_source();
+            });
+        });
         for (auto* subscription : m_subscriptions)
             subscription->on_subscribe(*m_remote_source);
         if (!m_has_unsent_picture)

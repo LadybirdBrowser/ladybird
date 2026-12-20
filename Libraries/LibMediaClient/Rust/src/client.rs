@@ -10,6 +10,7 @@ use crate::ipc_types::{media_client, media_server};
 use crate::promise::Promise;
 use crate::remote_audio_encoder::RemoteAudioEncoder;
 use crate::remote_live_audio_source::RemoteLiveAudioSource;
+use crate::remote_live_picture_source::RemoteLivePictureSource;
 use crate::remote_media_stream::RemoteMediaStream;
 use crate::remote_playback_manager::RemotePlaybackManager;
 use crate::remote_video_encoder::RemoteVideoEncoder;
@@ -160,7 +161,7 @@ pub struct Client {
     media_streams: RefCell<HashMap<u64, Weak<RemoteMediaStream>>>,
     playback_managers: RefCell<HashMap<u64, Weak<RemotePlaybackManager>>>,
     live_audio_sources: RefCell<HashMap<u64, Weak<RemoteLiveAudioSource>>>,
-    live_picture_source_count: Cell<usize>,
+    live_picture_sources: RefCell<HashMap<u64, Weak<RemoteLivePictureSource>>>,
     audio_encoders: RefCell<HashMap<u64, Weak<RemoteAudioEncoder>>>,
     video_encoders: RefCell<HashMap<u64, Weak<RemoteVideoEncoder>>>,
     // Pictures that the server reads from shared memory, until it says that it has taken them.
@@ -231,7 +232,7 @@ impl Client {
                 media_streams: RefCell::new(HashMap::new()),
                 playback_managers: RefCell::new(HashMap::new()),
                 live_audio_sources: RefCell::default(),
-                live_picture_source_count: Cell::new(0),
+                live_picture_sources: RefCell::default(),
                 audio_encoders: RefCell::default(),
                 video_encoders: RefCell::new(HashMap::new()),
                 held_pictures: RefCell::new(HashMap::new()),
@@ -333,6 +334,10 @@ impl Client {
         self.audio_encoders.borrow_mut().clear();
         let audio_sources = std::mem::take(&mut *self.live_audio_sources.borrow_mut());
         for source in audio_sources.values().filter_map(Weak::upgrade) {
+            source.connection_lost();
+        }
+        let picture_sources = self.live_picture_sources.take();
+        for source in picture_sources.values().filter_map(Weak::upgrade) {
             source.connection_lost();
         }
         let playback_managers = std::mem::take(&mut *self.playback_managers.borrow_mut());
@@ -668,13 +673,15 @@ impl Client {
         self.update_idle_timer();
     }
 
-    pub(crate) fn register_live_picture_source(&self) {
-        self.live_picture_source_count.update(|count| count.wrapping_add(1));
+    pub(crate) fn register_live_picture_source(&self, source: &Rc<RemoteLivePictureSource>) {
+        self.live_picture_sources
+            .borrow_mut()
+            .insert(source.id, Rc::downgrade(source));
         self.update_idle_timer();
     }
 
-    pub(crate) fn unregister_live_picture_source(&self) {
-        self.live_picture_source_count.update(|count| count.wrapping_sub(1));
+    pub(crate) fn unregister_live_picture_source(&self, id: u64) {
+        self.live_picture_sources.borrow_mut().remove(&id);
         self.update_idle_timer();
     }
 
@@ -707,7 +714,7 @@ impl Client {
             if !self.media_streams.borrow().is_empty()
                 || !self.playback_managers.borrow().is_empty()
                 || !self.live_audio_sources.borrow().is_empty()
-                || self.live_picture_source_count.get() != 0
+                || !self.live_picture_sources.borrow().is_empty()
                 || !self.audio_encoders.borrow().is_empty()
                 || !self.video_encoders.borrow().is_empty()
             {

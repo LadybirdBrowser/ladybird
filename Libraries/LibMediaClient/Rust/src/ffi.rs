@@ -873,9 +873,20 @@ pub extern "C" fn media_client_live_source_play_picture_source(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn media_client_live_picture_source_create(
     client: *const Client,
+    context: *mut c_void,
+    on_connection_lost: unsafe extern "C" fn(*mut c_void),
+    destroy: unsafe extern "C" fn(*mut c_void),
 ) -> *const RemoteLivePictureSource {
+    let callback = CppCallbackContext { context, destroy };
     // SAFETY: C++ holds a reference to the client.
-    Rc::into_raw(RemoteLivePictureSource::create(unsafe { borrow_rc(client) }))
+    let client = unsafe { borrow_rc(client) };
+    Rc::into_raw(RemoteLivePictureSource::create(
+        client,
+        Box::new(move || {
+            // SAFETY: The callback owns its context.
+            unsafe { on_connection_lost(callback.get()) };
+        }),
+    ))
 }
 
 #[unsafe(no_mangle)]

@@ -10,9 +10,12 @@
 
 namespace MediaClient {
 
-NonnullOwnPtr<RemoteLivePictureSource> RemoteLivePictureSource::create(Client const& client)
+NonnullOwnPtr<RemoteLivePictureSource> RemoteLivePictureSource::create(Client const& client, Function<void()> on_connection_lost)
 {
-    auto* source = RustFFI::media_client_live_picture_source_create(client.m_client);
+    auto* source = RustFFI::media_client_live_picture_source_create(
+        client.m_client, new Function<void()>(move(on_connection_lost)),
+        [](void* context) { (*static_cast<Function<void()>*>(context))(); },
+        [](void* context) { delete static_cast<Function<void()>*>(context); });
     return adopt_own(*new RemoteLivePictureSource(source, client.generation()));
 }
 
