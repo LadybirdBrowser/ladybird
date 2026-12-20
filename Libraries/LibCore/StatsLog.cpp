@@ -15,10 +15,6 @@
 #include <LibCore/System.h>
 #include <LibCore/Timer.h>
 
-#if !__has_feature(address_sanitizer) && !defined(__SANITIZE_ADDRESS__) && !defined(HAS_THREAD_SANITIZER)
-#    include <mimalloc.h>
-#endif
-
 #if defined(__GLIBC__)
 #    if __GLIBC_PREREQ(2, 33)
 #        include <malloc.h>
@@ -90,14 +86,6 @@ void StatsLog::sample()
 {
     AK::AllocationTrace::poll_stop_request();
     JsonObject values;
-#if !__has_feature(address_sanitizer) && !defined(__SANITIZE_ADDRESS__) && !defined(HAS_THREAD_SANITIZER)
-    size_t current_rss = 0, peak_rss = 0, current_commit = 0, peak_commit = 0;
-    mi_process_info(nullptr, nullptr, nullptr, &current_rss, &peak_rss, &current_commit, &peak_commit, nullptr);
-    values.set("mimalloc.current_rss_bytes"sv, current_rss);
-    values.set("mimalloc.peak_rss_bytes"sv, peak_rss);
-    values.set("mimalloc.current_commit_bytes"sv, current_commit);
-    values.set("mimalloc.peak_commit_bytes"sv, peak_commit);
-#endif
 #ifdef HAVE_MALLINFO2
     auto info = mallinfo2();
     values.set("malloc.arena_bytes"sv, info.arena);
