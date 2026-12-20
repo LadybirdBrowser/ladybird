@@ -57,52 +57,40 @@ fn select(candidates: &mut [CompactionCandidate], budget_bytes: usize) -> Compac
     // The blocks that fit, of all allocators, by index into the candidates.
     let mut fitting = Vec::new();
     let mut start = 0;
-    while start < candidates.len() {
-        let allocator = candidates[start].allocator;
-        let end = start
-            + candidates[start..]
-                .iter()
-                .take_while(|candidate| candidate.allocator == allocator)
-                .count();
-        let blocks = &candidates[start..end];
-        debug_assert!(blocks.iter().all(|block| block.cell_count == blocks[0].cell_count));
-        let cell_count = blocks[0].cell_count as usize;
-
-        let live_cells: usize = blocks.iter().map(|block| block.live_cells as usize).sum();
-        let fewest_blocks = live_cells.div_ceil(cell_count);
-        selection.recoverable_bytes += (blocks.len() - fewest_blocks) * BLOCK_SIZE;
-
-        let mut by_live_cells: Vec<usize> = (start..end).collect();
-        by_live_cells.sort_by_key(|&index| candidates[index].live_cells);
-        let mut free_cells_elsewhere = blocks.len() * cell_count - live_cells;
-        let mut cells_to_move = 0;
-        for index in by_live_cells {
-            let block = &candidates[index];
-            let live = block.live_cells as usize;
-            // NB: A full block frees nothing that its cells would not take elsewhere.
-            if live >= cell_count {
-                break;
+    for blocks in candidates.chunk_by(|a, b| a.allocator == b.allocator) {
+        let cell_count = blocks[0].cell_count;
+        let mut free_cells = 0;
+        let mut movable = 0;
+        let first = fitting.len();
+        for (index, block) in blocks.iter().enumerate() {
+            debug_assert_eq!(block.cell_count, cell_count);
+            free_cells += (cell_count - block.live_cells) as usize;
+            if block.live_cells < cell_count && !block.kept_by_pins {
+                movable += 1;
+                if budget_bytes != 0 {
+                    fitting.push(start + index);
+                }
             }
-            if block.kept_by_pins {
-                continue;
-            }
-            let free = cell_count - live;
-            if cells_to_move + live > free_cells_elsewhere - free {
-                break;
-            }
-            cells_to_move += live;
-            free_cells_elsewhere -= free;
-            fitting.push(index);
         }
-        start = end;
+        start += blocks.len();
+
+        // Each evacuated block costs exactly cell_count free slots: its live cells move into other
+        // blocks and its own free slots go away. Count the free slots of pinned blocks as well.
+        let recoverable = free_cells / cell_count as usize;
+        selection.recoverable_bytes += recoverable * BLOCK_SIZE;
+        selection.fitting_blocks += movable.min(recoverable);
+
+        // A zero budget just asks what would fit. Only choose the emptiest blocks when actually moving cells.
+        if budget_bytes != 0 {
+            if recoverable != 0 && movable > recoverable {
+                fitting[first..].sort_by_key(|&index| candidates[index].live_cells);
+            }
+            fitting.truncate(selection.fitting_blocks);
+        }
     }
 
     let bytes_of = |candidate: &CompactionCandidate| candidate.live_cells as usize * candidate.cell_size as usize;
-    selection.fitting_blocks = fitting.len();
-    if budget_bytes == 0 {
-        return selection;
-    }
-    // NB: A stable sort keeps the blocks of an allocator emptiest first, so the ones within budget fit as well.
+    // Keep the original order for ties, including at the cutoff within each allocator.
     fitting.sort_by_key(|&index| bytes_of(&candidates[index]));
     for index in fitting {
         let bytes = bytes_of(&candidates[index]);
@@ -181,6 +169,35 @@ mod tests {
         assert_eq!(selection.fitting_blocks, 2);
         let selected: Vec<bool> = candidates.iter().map(|candidate| candidate.selected).collect();
         assert_eq!(selected, [false, true, true]);
+    }
+
+    #[test]
+    fn estimates_only_blocks_that_can_be_emptied_without_selecting_any() {
+        let mut candidates = [
+            candidate(0, 0),
+            candidate(0, 10),
+            candidate(0, 20),
+            candidate(0, 30),
+            candidate(1, 50),
+            candidate(1, 50),
+            candidate(2, 60),
+            candidate(2, 41),
+        ];
+        candidates[1].kept_by_pins = true;
+        candidates[2].kept_by_pins = true;
+        let estimate = select(&mut candidates, 0);
+        // Three blocks' worth of free slots in allocator 0, but only two blocks can move.
+        assert_eq!(estimate.recoverable_bytes, 4 * BLOCK_SIZE);
+        assert_eq!(estimate.fitting_blocks, 3);
+        assert_eq!(estimate.selected_blocks, 0);
+        assert_eq!(estimate.bytes_to_move, 0);
+        assert!(candidates.iter().all(|block| !block.selected));
+
+        let selection = select(&mut candidates, usize::MAX);
+        assert_eq!(selection.fitting_blocks, estimate.fitting_blocks);
+        assert_eq!(selection.selected_blocks, estimate.fitting_blocks);
+        let selected: Vec<bool> = candidates.iter().map(|block| block.selected).collect();
+        assert_eq!(selected, [true, false, false, true, true, false, false, false]);
     }
 
     #[test]
