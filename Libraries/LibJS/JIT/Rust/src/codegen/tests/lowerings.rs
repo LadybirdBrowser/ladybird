@@ -4572,6 +4572,14 @@ fn strict_equality_of_strings_by_length_and_storage() {
         equals(fake_string_of_length(20, 0), fake_string_of_length(20, 0)),
         MARKER
     );
+    // The parts of a deferred string can look like the storage word of a short string.
+    let deferred = with_length(fake_string_with_storage(short_string_word(b"abc"), true), 3);
+    assert_eq!(equals(deferred, short(b"abc")), MARKER);
+    assert_eq!(equals(short(b"abc"), deferred), MARKER);
+    // They can also look like the address of the other string's storage.
+    let deferred = with_length(fake_string_with_storage(storage, true), 20);
+    assert_eq!(equals(deferred, same_storage()), MARKER);
+    assert_eq!(equals(same_storage(), deferred), MARKER);
 }
 
 #[test]
@@ -4650,6 +4658,14 @@ fn short_string_concatenations_through_the_fly_string_cache() {
     };
     let short = |bytes: &[u8]| fake_string_of_length(bytes.len() as u32, short_string_word(bytes));
     assert_eq!(concatenate(short(b"a"), short(b"b")), cached);
+    let deferred = |bytes: &[u8]| {
+        with_length(
+            fake_string_with_storage(short_string_word(bytes), true),
+            bytes.len() as u32,
+        )
+    };
+    assert_eq!(concatenate(deferred(b"a"), short(b"b")), MARKER);
+    assert_eq!(concatenate(short(b"a"), deferred(b"b")), MARKER);
     // Results the cache does not have, and strings that are not short, take
     // the slow path.
     assert_eq!(concatenate(short(b"b"), short(b"a")), MARKER);
@@ -4755,6 +4771,7 @@ fn named_and_keyed_loads_through_the_vm_keyed_lookup_cache() {
     entry[2] = shape;
     entry[5] = NAME;
     assert_eq!(get(&fake, key.value()), value::int32(11));
+    assert_eq!(get(&fake, fake_string_with_storage(NAME, true)), MARKER);
     // A named load that misses both megamorphic tables must find the same VM entry.
     let tables = vec![0u64; ENTRY_WORDS * (1 + 2 * 16)];
     fake.caches[1] = tables.as_ptr() as u64 | 2;
@@ -4827,6 +4844,7 @@ fn put_by_value_through_the_vm_keyed_store_cache() {
     entry[2] = shape;
     entry[5] = NAME;
     assert_eq!(put(&fake, key.value(), value::int32(21)), 0);
+    assert_eq!(put(&fake, fake_string_with_storage(NAME, true), value::int32(22)), 1);
     assert_eq!(fake.properties[2], value::int32(21));
     // Other names, keys that are not strings, other generations, other
     // kinds of entries and accessors miss.

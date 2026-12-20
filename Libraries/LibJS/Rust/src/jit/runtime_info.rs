@@ -236,7 +236,7 @@ fn runtime_layout() -> RuntimeLayout {
         typed_array_kind_float64: typed_array_kind::FLOAT64,
         primitive_storage_cage_offset_mask: crate::gc::primitive_storage::cage_offset_mask() as u64,
         primitive_string_length: offset(offset_of!(PrimitiveString, length_in_utf16_code_units)),
-        primitive_string_storage: offset(offset_of!(PrimitiveString, utf16_string)),
+        primitive_string_storage: offset(offset_of!(PrimitiveString, storage)),
         primitive_string_is_interned: offset(offset_of!(PrimitiveString, deferred_kind_and_flags)),
         primitive_string_interned_mask: INTERNED_FLAG,
         primitive_string_deferred_kind_mask: DEFERRED_KIND_MASK,

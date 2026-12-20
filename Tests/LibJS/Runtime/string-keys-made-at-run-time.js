@@ -28,6 +28,20 @@ function makeKeys() {
 }
 
 describe("string keys made at run time", () => {
+    test("strings first used as keys after promotion", () => {
+        const keys = Object.values(makeKeys()).flat();
+        gc();
+
+        const object = {};
+        for (let i = 0; i < keys.length; ++i) write(object, keys[i], i);
+        gcYoung();
+
+        const copies = Object.values(makeKeys()).flat();
+        for (let i = 0; i < keys.length; ++i) expect(read(object, copies[i])).toBe(i);
+        gc();
+        expect(Object.keys(object)).toEqual(keys);
+    });
+
     for (const [kind, keys] of Object.entries(makeKeys())) {
         test(`${kind} strings`, () => {
             const expected = keys.map(key => Array.from(key, character => character.codePointAt(0)));

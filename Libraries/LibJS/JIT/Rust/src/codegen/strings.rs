@@ -21,6 +21,22 @@ use crate::ir::TypeofKind;
 use crate::ir::value;
 
 impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
+    /// Deferred strings use the storage word for their parts until they resolve.
+    pub(in crate::codegen) fn branch_if_string_is_deferred(&mut self, string: Gpr, slow: Label) {
+        let scratch = self.pinned.scratch;
+        let layout = self.runtime.layout;
+        self.masm.load8(
+            scratch,
+            &Address::new(string, layout.primitive_string_is_interned as i32),
+        );
+        self.masm.branch_test32(
+            Condition::NonZero,
+            scratch,
+            u32::from(layout.primitive_string_deferred_kind_mask),
+            slow,
+        );
+    }
+
     /// Strings with the same bits are equal. Other strings are unequal if both
     /// are interned or if their lengths differ. Compare short strings by their
     /// storage words. For longer strings, check for shared storage or a mismatch
@@ -55,6 +71,8 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             .branch_test32(Condition::NonZero, scratch, interned_mask, different);
 
         self.masm.bind(contents);
+        self.branch_if_string_is_deferred(left, slow);
+        self.branch_if_string_is_deferred(right, slow);
         let length = layout.primitive_string_length as i32;
         self.masm.load32(scratch, &Address::new(left, length));
         self.masm
@@ -71,7 +89,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.move_imm64(output, u64::from(equal));
         self.masm.jump(done);
 
-        // A deferred string's storage word is zero. Only nonzero words without the short flag are pointers.
+        // Only nonzero words without the short flag are pointers.
         self.masm.bind(long);
         self.masm.branch64_imm(Condition::Equal, left, 0, slow);
         self.masm.branch64(Condition::Equal, left, right, same);

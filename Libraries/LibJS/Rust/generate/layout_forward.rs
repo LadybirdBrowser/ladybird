@@ -24,7 +24,7 @@ pub struct FlyStringSlot(usize);
 pub struct ForeignCellSlot(usize);
 
 #[repr(transparent)]
-pub struct Utf16StringSlot(usize);
+pub struct StringStorage(u64);
 
 #[repr(transparent)]
 pub struct RawNativeFunctionPointer(usize);

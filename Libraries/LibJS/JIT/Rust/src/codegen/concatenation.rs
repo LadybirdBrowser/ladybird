@@ -277,11 +277,12 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let short_flag = u32::from(layout.utf16_short_string_flag);
         let count_shift = layout.utf16_short_string_byte_count_shift;
 
-        // NB: Strings without storage yet (deferred ones) have no short flag.
         self.emit_unbox_cell(word, lhs);
+        self.branch_if_string_is_deferred(word, slow);
         self.masm.load64(word, &Address::new(word, storage));
         self.masm.branch_test32(Condition::Zero, word, short_flag, slow);
         self.emit_unbox_cell(other, rhs);
+        self.branch_if_string_is_deferred(other, slow);
         self.masm.load64(other, &Address::new(other, storage));
         self.masm.branch_test32(Condition::Zero, other, short_flag, slow);
 

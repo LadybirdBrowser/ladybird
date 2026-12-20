@@ -3338,6 +3338,8 @@ handler GetByValue(
     # identity of the name, the word of the storage of a fly string.
     let try_vm_keyed_property_lookup_cache = |keyed_object: Object| @cold {
         guard let Value<PrimitiveString>(name_string) = load(property) else slow_without_cache;
+        let name_flags: u32 = alias(name_string.deferred_kind_and_flags);
+        guard (name_flags & PRIMITIVE_STRING_DEFERRED_KIND_MASK) == PRIMITIVE_STRING_DEFERRED_KIND_NONE else slow_without_cache;
         let keyed_name: u64 = alias(name_string.utf16_data);
         let keyed_shape = keyed_object.shape;
         let keyed_shape_bits: u64 = alias(keyed_shape);
