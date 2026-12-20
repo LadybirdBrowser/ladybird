@@ -1757,26 +1757,34 @@ fn put_by_value_on_arrays() {
 #[test]
 fn storing_a_cell_dirties_only_the_card_of_the_array_slot() {
     let packed = FakeArray::new(0, PACKED, 129, &[value::TRUE; 129], 129);
+    let buffer = super::fake_heap::cell(&packed.buffer);
+    let array = super::fake_heap::cell(&packed.object);
+    let elements = buffer.as_mut_ptr().wrapping_add(1) as u64;
+    array[2] = elements;
+    let array_value = super::fake_heap::object_value(array.as_ptr() as u64);
     let mut cards = [0u8; 3];
     let (snapshot, compiled) = compile_program(&put_by_value_program(), |snapshot| {
         // NB: Make the card containing element zero the first byte of our test table.
+        super::fake_heap::use_in(&mut snapshot.runtime);
         snapshot.runtime.card_shift = 9;
-        let first = packed.buffer.as_ptr().wrapping_add(1) as u64 >> 9;
+        let first = (elements - snapshot.runtime.heap_region_base) >> snapshot.runtime.card_shift;
         snapshot.runtime.card_table = cards.as_mut_ptr() as u64 - first;
     });
     let store = |index, value| {
-        let arguments = [packed.value(), value::int32(index), value];
+        let arguments = [array_value, value::int32(index), value];
         let (result, machine) = run_compiled_program(&snapshot, &compiled, &arguments, |_| {});
         assert_eq!(result.status, RETURNED);
         assert_eq!(machine.vm[VM_SLOW_PUTS_WORD], 0);
-        assert_eq!(packed.buffer[index as usize + 1], value);
+        assert_eq!(buffer[index as usize + 1], value);
     };
     store(0, value::NULL);
     assert_eq!(cards, [0, 0, 0]);
-    store(128, packed.value());
+    store(128, array_value);
     assert_eq!(cards, [0, 0, 1]);
-    store(64, packed.value());
+    store(64, array_value);
     assert_eq!(cards, [0, 1, 1]);
+    store(0, array_value);
+    assert_eq!(cards, [1, 1, 1]);
 }
 
 #[test]

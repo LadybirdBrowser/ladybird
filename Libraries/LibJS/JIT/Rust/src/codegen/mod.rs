@@ -1142,13 +1142,15 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         }
         let scratch = self.pinned.scratch;
         self.masm.load_effective_address(scratch, slot);
-        // NB: The region is aligned to its size. Shift off the high bits and the offset within a card.
-        let mask = self.runtime.heap_region_offset_mask;
-        debug_assert_eq!(mask.leading_zeros() + mask.trailing_ones(), 64);
-        let shift = mask.leading_zeros() as u8;
-        self.masm.shl64_imm(scratch, scratch, shift);
-        self.masm.shr64_imm(scratch, scratch, shift + self.runtime.card_shift);
-        self.masm.add64_imm(scratch, scratch, self.runtime.card_table as i64);
+        // NB: Every slot is in the heap region, whose base is card-aligned. Fold the base's card
+        //     index into the address of the table so the barrier needs only one shift.
+        let shift = self.runtime.card_shift;
+        let table = self
+            .runtime
+            .card_table
+            .wrapping_sub(self.runtime.heap_region_base >> shift);
+        self.masm.shr64_imm(scratch, scratch, shift);
+        self.masm.add64_imm(scratch, scratch, table as i64);
         self.masm.store_imm8(&Address::new(scratch, 0), 1);
     }
 
