@@ -226,7 +226,7 @@ pub(crate) fn move_node(
     // 23. If newParent’s root is a shadow root, and newParent is a slot whose assigned nodes is empty, then run signal
     //     a slot change for newParent.
     // 24. Run assign slottables for a tree with node’s root.
-    assign_slots_after_linking(main_thread, new_parent, node);
+    assign_slots_after_linking(main_thread, new_parent, node, links::SubtreeRoots::All);
 
     // 25. For each shadow-including inclusive descendant inclusiveDescendant of node, in shadow-including tree order:
     for_each_shadow_including_inclusive_descendant(node, &mut |inclusive_descendant| {
