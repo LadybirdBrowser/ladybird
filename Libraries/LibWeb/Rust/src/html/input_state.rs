@@ -429,12 +429,27 @@ pub(crate) fn set_relevant_value(main_thread: &mut MainThread<'_>, input: NodeRe
     input_shadow_tree::update_text_input_decorations(main_thread, input);
 }
 
+enum ValueSetter {
+    Internal,
+    Binding,
+}
+
 /// Sets the value of `input` to `value`, as the setter of its value IDL attribute does.
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-value
 pub(crate) fn set_value(
     main_thread: &mut MainThread<'_>,
     input: NodeRef,
     value: ak::Utf16String,
+) -> Result<(), InputException> {
+    set_value_impl(main_thread, input, value, ValueSetter::Internal)
+}
+
+/// https://html.spec.whatwg.org/multipage/input.html#dom-input-value
+fn set_value_impl(
+    main_thread: &mut MainThread<'_>,
+    input: NodeRef,
+    value: ak::Utf16String,
+    setter: ValueSetter,
 ) -> Result<(), InputException> {
     let facts = facts(type_state(input));
 
@@ -460,6 +475,10 @@ pub(crate) fn set_value(
         // NB: The cursor moves as the new value shows, see html/input_shadow_tree.rs.
         let changed = core.value != old_value;
         drop(old_value);
+        // INTEROP: Browsers forget the undo history of a text control when a script changes its value.
+        if changed && matches!(setter, ValueSetter::Binding) {
+            forget_steps_for(main_thread, input);
+        }
         if !changed && date_time_fields::has_fields(input) {
             // NB: Setting the value replaces what the user typed into the date and time fields, even when the value
             //     stays the same, as it does for fields that do not yet make a value.
@@ -501,9 +520,7 @@ pub(crate) fn set_value_binding(
     input: NodeRef,
     value: ak::Utf16String,
 ) -> Result<(), InputException> {
-    // INTEROP: Browsers forget the undo history of a text control when a script sets its value.
-    forget_steps_for(main_thread, input);
-    set_value(main_thread, input, value)
+    set_value_impl(main_thread, input, value, ValueSetter::Binding)
 }
 
 /// Sets the checkedness of `input` to that of its checked content attribute, and its dirty checkedness flag back to

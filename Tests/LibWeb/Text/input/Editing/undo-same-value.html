@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        function check(tag, initialValue, rewrite) {
+            const first = document.createElement("textarea");
+            const second = document.createElement(tag);
+            document.body.append(first, second);
+            second.value = initialValue;
+            second.addEventListener("input", () => {
+                const caret = second.selectionStart;
+                second.value = rewrite(second.value);
+                second.setSelectionRange(caret, caret);
+            });
+
+            first.focus();
+            internals.sendText(first, "a");
+            second.focus();
+            internals.sendText(second, "b");
+            for (const modifiers of [internals.MOD_PLATFORM_CTRL, internals.MOD_PLATFORM_CTRL | internals.MOD_SHIFT]) {
+                internals.sendKey(second, "Z", modifiers);
+                println(JSON.stringify([tag, first.value, second.value, document.activeElement === second]));
+            }
+
+            first.remove();
+            second.remove();
+        }
+
+        check("textarea", "", value => value);
+        check("input", "", value => value);
+        check("textarea", "x\n", value => value.replace("\n", "\r\n"));
+        check("input", "x", value => value + "\r\n");
+    });
+</script>

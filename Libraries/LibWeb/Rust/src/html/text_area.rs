@@ -418,13 +418,12 @@ pub(crate) fn replace_range_of_api_value(
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-value
 pub(crate) fn set_value(main_thread: &mut MainThread<'_>, text_area: NodeRef, value: ak::Utf16String) {
-    // INTEROP: Browsers forget the undo history of a text control when a script sets its value.
-    forget_steps_for(main_thread, text_area);
-
     set_value_was_last_changed_by_user_edit(main_thread, text_area, false);
     if !replace_value(main_thread, text_area, value, CarriageReturns::Possible) {
         return;
     }
+    // INTEROP: Browsers forget the undo history of a text control when a script changes its value.
+    forget_steps_for(main_thread, text_area);
 
     // 4. If the new API value is different from oldAPIValue, then move the text entry cursor position to the end of
     //    the text control, unselecting any selected text and resetting the selection direction to "none".
