@@ -61,7 +61,6 @@ pub enum URL_Origin {
         host: URL_Host,
         port: Option<u16>,
         domain: Option<URL_Host>,
-        identity: u64,
     },
 }
 
@@ -78,14 +77,12 @@ impl Encode for URL_Origin {
                 host,
                 port,
                 domain,
-                identity,
             } => {
                 encoder.encode(&false)?;
                 encoder.encode(scheme)?;
                 encoder.encode(host)?;
                 encoder.encode(port)?;
-                encoder.encode(domain)?;
-                encoder.encode(identity)
+                encoder.encode(domain)
             }
         }
     }
@@ -106,7 +103,6 @@ impl Decode for URL_Origin {
             host: decoder.decode()?,
             port: decoder.decode()?,
             domain: decoder.decode()?,
-            identity: decoder.decode()?,
         })
     }
 }

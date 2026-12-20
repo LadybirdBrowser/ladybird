@@ -166,9 +166,8 @@ ErrorOr<URL::Origin> decode(Decoder& decoder)
     auto host = TRY(decoder.decode<URL::Host>());
     auto port = TRY(decoder.decode<Optional<u16>>());
     auto domain = TRY(decoder.decode<Optional<URL::Host>>());
-    auto identity = TRY(decoder.decode<u64>());
 
-    return URL::Origin::create_tuple_with_identity(move(scheme), move(host), port, move(domain), identity);
+    return URL::Origin { move(scheme), move(host), port, move(domain) };
 }
 
 template<>
