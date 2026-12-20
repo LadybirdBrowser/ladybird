@@ -322,13 +322,7 @@ private:
         return cell_allocator_for(descriptor).allocate_cell(*this);
     }
 
-    Cell* allocate_large_cell(CellAllocatorDescriptorBase& descriptor, size_t size, TriggersCollection triggers_collection = TriggersCollection::Yes)
-    {
-        VERIFY(!m_collecting_garbage);
-        VERIFY(descriptor.is_large());
-        will_allocate(size, triggers_collection);
-        return cell_allocator_for(descriptor).allocate_large_cell(*this, size);
-    }
+    Cell* allocate_large_cell(CellAllocatorDescriptorBase&, size_t, TriggersCollection triggers_collection = TriggersCollection::Yes);
 
     bool try_resize_large_storage_cell(Cell&, size_t);
     void prepare_for_marking(CollectionType);

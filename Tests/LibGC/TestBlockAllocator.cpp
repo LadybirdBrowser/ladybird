@@ -9,6 +9,7 @@
 #include <AK/Vector.h>
 #include <LibCore/System.h>
 #include <LibGC/BlockAllocator.h>
+#include <LibGC/CAPI.h>
 #include <LibGC/HeapBlock.h>
 #include <LibGC/HeapRegion.h>
 #include <LibTest/TestCase.h>
@@ -66,6 +67,16 @@ TEST_CASE(blocks_stay_out_of_the_region_guards)
 
     for (auto* block : blocks)
         allocator.deallocate_block(block, GC::DeferDecommit::No);
+}
+
+TEST_CASE(large_storage_only_fills_its_blocks_when_the_size_overflows_the_descriptor)
+{
+    constexpr size_t four_gib = 4ull * GiB;
+    EXPECT_EQ(gc_large_cell_capacity(four_gib - 8), four_gib - 8);
+    auto full_run = four_gib + GC::HeapBlock::BLOCK_SIZE - GC::HeapBlock::cells_offset();
+    EXPECT_EQ(gc_large_cell_capacity(four_gib - 1), full_run);
+    EXPECT_EQ(gc_large_cell_capacity(four_gib), full_run);
+    EXPECT_EQ(gc_large_cell_capacity(full_run), full_run);
 }
 
 TEST_CASE(decommitted_block_can_be_reused)

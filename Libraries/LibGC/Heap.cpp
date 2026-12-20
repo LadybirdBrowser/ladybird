@@ -704,6 +704,16 @@ void Heap::will_allocate(size_t size, TriggersCollection triggers_collection)
         start_idle_gc_timer();
 }
 
+Cell* Heap::allocate_large_cell(CellAllocatorDescriptorBase& descriptor, size_t size, TriggersCollection triggers_collection)
+{
+    VERIFY(!m_collecting_garbage);
+    VERIFY(descriptor.is_large());
+    VERIFY(size <= NumericLimits<size_t>::max() - HeapBlock::cells_offset() - HeapBlock::BLOCK_SIZE);
+    auto block_capacity = round_up_to_power_of_two(HeapBlock::cells_offset() + size, HeapBlock::BLOCK_SIZE) - HeapBlock::cells_offset();
+    will_allocate(block_capacity, triggers_collection);
+    return cell_allocator_for(descriptor).allocate_large_cell(*this, size);
+}
+
 bool Heap::try_resize_large_storage_cell(Cell& cell, size_t new_size)
 {
     VERIFY(is_on_owner_thread() && &cell.heap() == this);
@@ -713,8 +723,7 @@ bool Heap::try_resize_large_storage_cell(Cell& cell, size_t new_size)
     VERIFY(!allocator.type_info().destroy && !allocator.type_info().finalize && !allocator.type_info().external_memory_size);
 
     auto const& descriptor = block_descriptor_for(&cell);
-    auto const old_size = static_cast<size_t>(descriptor.run_blocks_or_head_distance) * HeapBlock::BLOCK_SIZE - HeapBlock::cells_offset();
-    auto const old_cell_size = descriptor.cell_size;
+    auto const old_block_capacity = static_cast<size_t>(descriptor.run_blocks_or_head_distance) * HeapBlock::BLOCK_SIZE - HeapBlock::cells_offset();
     auto const was_pending_sweep = descriptor.pending_sweep;
     auto const was_marked = is_marked(descriptor, &cell);
     VERIFY(was_marked || descriptor.has_young_cells);
@@ -724,18 +733,20 @@ bool Heap::try_resize_large_storage_cell(Cell& cell, size_t new_size)
     // NB: Only the first block of a large cell's run can be on the sweep list.
     if (!new_size && was_pending_sweep)
         did_sweep(1, 0);
-    if (new_size > old_size)
-        will_allocate(new_size - old_size, TriggersCollection::No);
+    auto const new_block_capacity = new_size
+        ? static_cast<size_t>(descriptor.run_blocks_or_head_distance) * HeapBlock::BLOCK_SIZE - HeapBlock::cells_offset()
+        : 0;
+    if (new_block_capacity > old_block_capacity)
+        will_allocate(new_block_capacity - old_block_capacity, TriggersCollection::No);
     else if (!was_marked)
-        m_allocated_bytes_since_last_gc = AK::saturating_sub(m_allocated_bytes_since_last_gc, old_size - new_size);
+        m_allocated_bytes_since_last_gc = AK::saturating_sub(m_allocated_bytes_since_last_gc, old_block_capacity - new_block_capacity);
 
     // NB: The cell keeps its generation. Charge growth of an old cell against the old generation's
-    //     budget too, using the same capped size as the marker.
+    //     budget too, using the same block capacity as the marker.
     if (was_marked) {
-        VERIFY(m_marked_cell_bytes >= old_cell_size);
-        m_marked_cell_bytes -= old_cell_size;
-        if (new_size)
-            m_marked_cell_bytes += descriptor.cell_size;
+        VERIFY(m_marked_cell_bytes >= old_block_capacity);
+        m_marked_cell_bytes -= old_block_capacity;
+        m_marked_cell_bytes += new_block_capacity;
     }
     return true;
 }
@@ -2306,6 +2317,7 @@ void Heap::mark_live_cells_across(ReadonlySpan<Heap* const> heaps, HashMap<Cell*
     FFI::MarkRequest request {
         .layout = {
             .heap_region_base = heap_region_base(),
+            .block_cells_offset = static_cast<u32>(HeapBlock::cells_offset()),
             .cell_state_offset = static_cast<u32>(offsetof(Cell, m_state)),
             .cell_state_live = to_underlying(Cell::State::Live),
             .type_info_visit_edges_offset = static_cast<u32>(offsetof(CellTypeInfo, visit_edges)),

@@ -408,6 +408,8 @@ void gc_allocator_set_large(GCAllocator* allocator)
 
 size_t gc_large_cell_capacity(size_t size)
 {
+    if (size < NumericLimits<u32>::max())
+        return size;
     VERIFY(size <= NumericLimits<size_t>::max() - HeapBlock::cells_offset() - HeapBlock::BLOCK_SIZE);
     return round_up_to_power_of_two(HeapBlock::cells_offset() + size, HeapBlock::BLOCK_SIZE) - HeapBlock::cells_offset();
 }

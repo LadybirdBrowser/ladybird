@@ -215,8 +215,8 @@ pub unsafe fn try_resize_indexed(heap: &Heap, values: *mut Value, new_capacity: 
     if !unsafe { heap.try_resize_large_storage(storage, size) } {
         return false;
     }
-    // NB: Dirty cards can cover values past the logical capacity. Clear the rest of the last block
-    //     when shrinking too, so no reference to a removed element remains.
+    // NB: For cells too large to record their exact size, a dirty card can still cover the rest of
+    //     the last block. Clear those slots when shrinking too.
     let end = (size - VALUES_OFFSET) / size_of::<Value>();
     for index in old_capacity.min(new_capacity) as usize..end {
         // SAFETY: The resized cell contains exactly this many values.

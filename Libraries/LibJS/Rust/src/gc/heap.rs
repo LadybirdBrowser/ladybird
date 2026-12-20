@@ -723,8 +723,8 @@ impl Heap {
         }
     }
 
-    /// Allocates a large cell of `T`'s class, with `size` bytes, a size that gc_large_cell_capacity() gave, so that the
-    /// cell takes all of its blocks. Fills the space after `cell` with copies of `tail`. It never collects
+    /// Allocates a large cell of `T`'s class, with `size` bytes as returned by gc_large_cell_capacity().
+    /// Fills the space after `cell` with copies of `tail`. It never collects
     /// garbage, as gc_heap_allocate_large_storage_cell() says, and never moves.
     pub fn allocate_large_storage<T: GcCell, E: Copy>(&self, size: usize, cell: T, tail: E) -> Gc<T> {
         const {
@@ -734,10 +734,7 @@ impl Heap {
             );
         }
         let class = T::CLASS;
-        assert!(
-            capi::gc_large_cell_capacity(size) == size,
-            "a large cell takes all of its blocks"
-        );
+        assert_eq!(capi::gc_large_cell_capacity(size), size);
         let tail_size = size - size_of::<T>();
         assert!(
             size_of::<T>().is_multiple_of(8) && tail_size.is_multiple_of(size_of::<E>()),

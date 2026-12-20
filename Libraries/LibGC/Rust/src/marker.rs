@@ -48,6 +48,7 @@ const VISITS_BETWEEN_WAKE_CHECKS: u32 = 64;
 #[derive(Clone, Copy)]
 pub struct MarkerLayout {
     pub heap_region_base: usize,
+    pub block_cells_offset: u32,
     /// The state of a cell, a u8 that is cell_state_live while the cell is live.
     pub cell_state_offset: u32,
     pub cell_state_live: u8,
@@ -586,7 +587,8 @@ impl Marker {
             }
         }
         let marked_cell_bytes = &self.marked_cell_bytes[heap_index];
-        marked_cell_bytes.set(marked_cell_bytes.get() + descriptor.cell_size as usize);
+        marked_cell_bytes
+            .set(marked_cell_bytes.get() + descriptor.accounted_cell_size(layout.block_cells_offset as usize));
         // SAFETY: The type info of a block outlives it, and the layout says where its functions are.
         let (external_memory_size, visit_edges) = unsafe {
             (
