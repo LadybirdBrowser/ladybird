@@ -929,18 +929,23 @@ pub unsafe extern "C" fn rust_style_scope_for_each_injected_sheet_handle(
     }
 }
 
-/// The adopted sheets of `scope` changed to the sheets `for_each_sheet` calls back with, those the array of the main
-/// world now holds.
+/// Keep the adopted sheets in the order of the main world's array. An append adds one entry to the
+/// list we already hold. For other changes ask for the new contents of the array.
 pub fn adopted_sheets_changed(
     cx: impl OnMainThread,
     scope: &NodeCell,
+    appended: Option<&NativeStyleSheet>,
     for_each_sheet: impl FnOnce(&mut dyn FnMut(&NativeStyleSheet)),
 ) {
     let scope = crate::dom::bindings::node(cx, scope);
     {
         let mut adopted = data_of(scope).adopted.borrow_mut();
-        adopted.clear();
-        for_each_sheet(&mut |sheet| adopted.push(sheet.retained()));
+        if let Some(sheet) = appended {
+            adopted.push(sheet.retained());
+        } else {
+            adopted.clear();
+            for_each_sheet(&mut |sheet| adopted.push(sheet.retained()));
+        }
     }
     // The indexed algorithms run before the backing list changes. Font matching needs the resulting sheet order.
     if scope.is_document() {
