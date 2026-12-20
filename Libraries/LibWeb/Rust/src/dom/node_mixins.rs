@@ -64,6 +64,15 @@ impl NodeOrString {
             NodeOrStringKind::String => None,
         }
     }
+
+    /// The argument as a node, replacing a string with a new Text node.
+    fn to_node(self, main_thread: &mut MainThread<'_>, document: NodeRef) -> NodeRef {
+        self.node().unwrap_or_else(|| {
+            // SAFETY: The value of a string argument is the raw word of a live string.
+            let data = unsafe { BorrowedString::from_raw(self.value) }.to_utf16_string();
+            create_text(main_thread, document, data)
+        })
+    }
 }
 
 /// The method of the ParentNode or ChildNode mixin that insert_nodes_or_strings() runs.
@@ -94,7 +103,7 @@ pub(super) fn pre_insert_collecting(
 
 /// https://dom.spec.whatwg.org/#convert-nodes-into-a-node
 ///
-/// `list` holds the nodes the strings are replaced with, and the nodes of inserting each node into the fragment. Answers
+/// `list` holds the arguments while appending them to a fragment, and the nodes of each insertion. Answers
 /// which DOMException to throw where appending a node to the fragment throws one.
 fn convert_nodes_into_a_node(
     main_thread: &mut MainThread<'_>,
@@ -105,22 +114,16 @@ fn convert_nodes_into_a_node(
     // To convert nodes into a node, given nodes and document, run these steps:
 
     // 1. Replace each string of nodes with a new Text node whose data is the string and node document is document.
-    let start = list.len();
-    for argument in nodes {
-        let node = match argument.node() {
-            Some(node) => node,
-            None => {
-                // SAFETY: The value of a string argument is the raw word of a live string.
-                let data = unsafe { BorrowedString::from_raw(argument.value) }.to_utf16_string();
-                create_text(main_thread, document, data)
-            }
-        };
-        list.push(node);
+    // 2. If nodes’s size is 1, then return nodes[0].
+    // NB: A single NodeRef stays rooted on the stack.
+    if let [argument] = nodes {
+        return Ok(argument.to_node(main_thread, document));
     }
 
-    // 2. If nodes’s size is 1, then return nodes[0].
-    if nodes.len() == 1 {
-        return Ok(list.get(start));
+    let start = list.len();
+    list.reserve(nodes.len());
+    for argument in nodes {
+        list.push(argument.to_node(main_thread, document));
     }
 
     // 3. Let fragment be a new DocumentFragment node whose node document is document.
