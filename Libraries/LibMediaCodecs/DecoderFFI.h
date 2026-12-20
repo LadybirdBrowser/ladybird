@@ -96,6 +96,7 @@ MEDIACODECS_API void ladybird_media_video_frame_pool_set_slot_freed_callback(Med
 MEDIACODECS_API bool ladybird_media_video_frame_pool_try_acquire(Media::VideoFramePool*, size_t byte_count, LadybirdMediaVideoFramePoolSlot*);
 MEDIACODECS_API void ladybird_media_video_frame_pool_shed_storage(Media::VideoFramePool*);
 MEDIACODECS_API u32 ladybird_media_video_frame_pool_held_slot_count(Media::VideoFramePool const*);
+MEDIACODECS_API bool ladybird_media_write_bgra_as_i420(i32 width, i32 height, u8 const* pixels, size_t byte_count, size_t pitch, u8* slot, size_t slot_size);
 
 MEDIACODECS_API Media::DecoderError* ladybird_media_audio_encoder_create(Media::CodecID, Audio::SampleSpecification const*, int bitrate, Media::FFmpeg::FFmpegAudioEncoder**, int* frame_size);
 MEDIACODECS_API Media::DecoderError* ladybird_media_audio_encoder_encode(Media::FFmpeg::FFmpegAudioEncoder*, Media::AudioBlock const*, void* context, void (*receive_packet)(void*, LadybirdMediaBytes));

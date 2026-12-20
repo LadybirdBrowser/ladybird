@@ -97,6 +97,15 @@ unsafe extern "C" {
     fn ladybird_media_video_frame_pool_shed_storage(pool: *mut CppVideoFramePool);
     fn ladybird_media_video_frame_pool_held_slot_count(pool: *const CppVideoFramePool) -> u32;
 
+    fn ladybird_media_write_bgra_as_i420(
+        width: i32,
+        height: i32,
+        pixels: *const u8,
+        byte_count: usize,
+        pitch: usize,
+        slot: *mut u8,
+        slot_size: usize,
+    ) -> bool;
     fn ladybird_media_video_encoder_create(
         codec_id: CodecID,
         width: u32,
@@ -245,8 +254,7 @@ fn storage_freed_callback_to_ffi(callback: Option<StorageFreedCallback>) -> FfiS
     }
 }
 
-// A slot of a VideoFramePool. Another process may still have the slot's memory mapped from an earlier frame, so the
-// bytes are only reached through a pointer and by copying.
+// Another process may still have the slot mapped from an earlier frame. Access its bytes only through pointers.
 pub struct AcquiredSlot {
     storage: Arc<VideoFrameStorage>,
     bytes: *mut u8,
@@ -268,6 +276,21 @@ impl AcquiredSlot {
 
     pub fn size(&self) -> usize {
         self.size
+    }
+
+    pub fn write_bgra_as_i420(&mut self, size: IntSize, pixels: &SharedMemoryMapping, pitch: usize) -> bool {
+        // SAFETY: Both mappings live through the call. C++ checks the rows and planes against their lengths.
+        unsafe {
+            ladybird_media_write_bgra_as_i420(
+                size.width(),
+                size.height(),
+                pixels.as_ptr(),
+                pixels.len(),
+                pitch,
+                self.bytes,
+                self.size,
+            )
+        }
     }
 
     pub fn copy_from(&mut self, offset: usize, source: &[u8]) {
