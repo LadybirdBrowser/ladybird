@@ -94,6 +94,7 @@ check("tanh", x => Math.tanh(x));
 check("trunc", x => Math.trunc(x));
 check("sign", x => Math.sign(x));
 check("clz32", x => Math.clz32(x));
+check("fround", x => Math.fround(x));
 
 // Math.atan2 takes two numbers.
 function checkBinary(name, f) {
@@ -129,5 +130,14 @@ Math.tanh = x => "replaced " + x;
 check("tanh replaced", tanhOf);
 Math.tanh = tanh;
 check("tanh restored", tanhOf);
+
+// A NaN that compiled code makes itself can have other bits than the NaN of a boxed value. The functions computed
+// inline pass such a NaN on, and their results are numbers all the same.
+const kind = value => typeof value + " " + show(value);
+check("sign(x - x)", x => kind(Math.sign(x - x)));
+check("trunc(x - x)", x => kind(Math.trunc(x - x)));
+check("fround(x - x)", x => kind(Math.fround(x - x)));
+check("sign(x * 0)", x => kind(Math.sign(x * 0)));
+check("fround(sqrt(-x * x))", x => kind(Math.fround(Math.sqrt(-x * x))));
 
 console.log("conversions", conversions, "evaluated", evaluated);

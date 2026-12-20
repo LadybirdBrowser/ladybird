@@ -111,6 +111,7 @@ define_builtins! {
     MathTrunc,
     MathSign,
     MathClz32,
+    MathFround,
     RegExpPrototypeExec,
     RegExpPrototypeReplace,
     RegExpPrototypeSplit,

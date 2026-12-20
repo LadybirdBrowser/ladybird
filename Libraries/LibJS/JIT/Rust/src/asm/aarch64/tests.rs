@@ -786,6 +786,7 @@ mod macro_assembler {
             "ldr x16, 0x8; blr x16" => |m| m.call_absolute(0x1234_5678_9abc);
             "frintz d0, d1" => |m| m.trunc_double(D0, D1);
             "clz w0, w1" => |m| m.count_leading_zeros32(X0, X1);
+            "fcvt s0, d1; fcvt d0, s0" => |m| m.round_double_to_float(D0, D1);
             "fmov d0, #1.0" => |m| m.move_double_imm(D0, 1.0);
             "fmov d0, xzr" => |m| m.move_double_imm(D0, 0.0);
             "ldr d0, 0x8" => |m| m.move_double_imm(D0, -0.0);

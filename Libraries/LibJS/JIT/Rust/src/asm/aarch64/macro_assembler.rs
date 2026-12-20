@@ -1150,6 +1150,11 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
             .float_unary(FloatUnary::RoundTowardZero, FloatSize::Double, dst, src);
     }
 
+    fn round_double_to_float(&mut self, dst: Fpr, src: Fpr) {
+        self.assembler.fcvt_single_from_double(dst, src);
+        self.assembler.fcvt_double_from_single(dst, dst);
+    }
+
     fn neg_double(&mut self, dst: Fpr, src: Fpr) {
         self.assembler.fneg(dst, src);
     }

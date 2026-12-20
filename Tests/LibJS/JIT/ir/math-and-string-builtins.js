@@ -144,6 +144,24 @@ jit.compile(leadingZeros);
 
 console.log(leadingZeros(-1, 3e9), leadingZeros(0, -0.5));
 
+// Math.fround rounds a double to a float and back, and an int32 as its double.
+
+function floats(n, x) {
+    return Math.fround(n | 0) + Math.fround(x * 0.1);
+}
+jit.prepare(floats);
+for (let i = 0; i < 10; ++i) floats(i - 5, i + 0.5);
+jit.compile(floats);
+
+// CHECK-FUNCTION: floats
+// CHECK-PASS: dead code elimination
+// CHECK: [[N:v[0-9]+]]:float64 = Int32ToFloat64
+// CHECK-NEXT: Float64Fround ([[N]])
+// CHECK: [[PRODUCT:v[0-9]+]]:float64 = Float64Mul
+// CHECK-NEXT: Float64Fround ([[PRODUCT]])
+
+console.log(floats(16777217, 0.1), floats(-1, 1e300));
+
 // Math.exp, log, sin, cos, tan and pow of numbers call the runtime's functions
 // of doubles, which only compute: the code after them keeps what it knew, and
 // a call of loop invariant numbers moves out of the loop.

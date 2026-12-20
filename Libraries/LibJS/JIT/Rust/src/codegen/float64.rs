@@ -74,9 +74,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     }
 
     /// `Float64Unary`: `op` of a double. Floor, ceil and trunc are machine
-    /// instructions. Round rounds up from the floor for fractions of at
-    /// least a half, and a zero result of it has the sign of the input,
-    /// which makes -0 where `Math` does. Sign compares the input with zero.
+    /// instructions, and fround converts to a float and back. Round rounds
+    /// up from the floor for fractions of at least a half, and a zero
+    /// result of it has the sign of the input, which makes -0 where `Math`
+    /// does. Sign compares the input with zero.
     pub(in crate::codegen) fn emit_float64_unary(&mut self, node: NodeId, op: Float64UnaryOp) {
         let (input, output) = (self.float_input(node, 0), self.float_output(node));
         match op {
@@ -86,6 +87,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             Float64UnaryOp::Floor => self.masm.floor_double(output, input),
             Float64UnaryOp::Ceil => self.masm.ceil_double(output, input),
             Float64UnaryOp::Trunc => self.masm.trunc_double(output, input),
+            Float64UnaryOp::Fround => self.masm.round_double_to_float(output, input),
             Float64UnaryOp::Sign => {
                 let zero = Self::lowering_fpr(0);
                 let (negative, done) = (self.masm.new_label(), self.masm.new_label());

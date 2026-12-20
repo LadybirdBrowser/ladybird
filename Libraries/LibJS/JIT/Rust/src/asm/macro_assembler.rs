@@ -346,6 +346,8 @@ pub trait PortableMacroAssembler: Sized {
     fn ceil_double(&mut self, dst: Fpr, src: Fpr);
     /// The integral part of `src`: the integral double nearest it toward zero.
     fn trunc_double(&mut self, dst: Fpr, src: Fpr);
+    /// `src` rounded to the nearest float, ties to even, as a double.
+    fn round_double_to_float(&mut self, dst: Fpr, src: Fpr);
     fn neg_double(&mut self, dst: Fpr, src: Fpr);
     fn abs_double(&mut self, dst: Fpr, src: Fpr);
     fn convert_int32_to_double(&mut self, dst: Fpr, src: Gpr);

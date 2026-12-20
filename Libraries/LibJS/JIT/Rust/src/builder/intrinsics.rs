@@ -66,13 +66,14 @@ const MAX_MIN_MAX_ARGUMENTS: usize = 8;
 
 /// The functions of `Math` that compiled code computes inline as a
 /// `Float64Unary`.
-const MATH_UNARY_OPS: [(Builtin, Float64UnaryOp); 7] = [
+const MATH_UNARY_OPS: [(Builtin, Float64UnaryOp); 8] = [
     (Builtin::MathAbs, Float64UnaryOp::Abs),
     (Builtin::MathFloor, Float64UnaryOp::Floor),
     (Builtin::MathCeil, Float64UnaryOp::Ceil),
     (Builtin::MathRound, Float64UnaryOp::Round),
     (Builtin::MathTrunc, Float64UnaryOp::Trunc),
     (Builtin::MathSign, Float64UnaryOp::Sign),
+    (Builtin::MathFround, Float64UnaryOp::Fround),
     (Builtin::MathSqrt, Float64UnaryOp::Sqrt),
 ];
 
@@ -508,6 +509,7 @@ impl<'a> GraphBuilder<'a, '_> {
                 self.tagged(result)
             }
             Float64UnaryOp::Sqrt
+            | Float64UnaryOp::Fround
             | Float64UnaryOp::Negate
             | Float64UnaryOp::Floor
             | Float64UnaryOp::Ceil
