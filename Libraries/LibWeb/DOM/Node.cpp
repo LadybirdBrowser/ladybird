@@ -3059,11 +3059,11 @@ public:
             facts.offset_y = CSSPixels { mouse_event->offset_y }.raw_value();
         }
         facts.is_editable_or_editing_host = as<Element>(*element).is_editable_or_editing_host();
-        facts.user_involvement = static_cast<u8>(HTML::user_navigation_involvement(*event));
+        facts.user_involvement = static_cast<RustFFI::UserNavigationInvolvement>(HTML::user_navigation_involvement(*event));
         return facts;
     }
 
-    static void follow_the_hyperlink(Node* element, size_t hyperlink_suffix, u8 user_involvement, u8 in_new_top_level_traversable)
+    static void follow_the_hyperlink(Node* element, size_t hyperlink_suffix, RustFFI::UserNavigationInvolvement user_involvement, u8 in_new_top_level_traversable)
     {
         Optional<Utf16String> suffix;
         if (hyperlink_suffix)
@@ -3071,7 +3071,7 @@ public:
         as<Element>(*element).follow_the_hyperlink(move(suffix), static_cast<HTML::UserNavigationInvolvement>(user_involvement), static_cast<Element::InNewTopLevelTraversable>(in_new_top_level_traversable));
     }
 
-    static void download_the_hyperlink(Node* element, size_t hyperlink_suffix, u8 user_involvement)
+    static void download_the_hyperlink(Node* element, size_t hyperlink_suffix, RustFFI::UserNavigationInvolvement user_involvement)
     {
         Optional<Utf16String> suffix;
         if (hyperlink_suffix)

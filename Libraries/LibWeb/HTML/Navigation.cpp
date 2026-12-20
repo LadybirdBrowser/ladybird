@@ -59,7 +59,6 @@ bool web_html_session_history_entry_origin_is_same_origin_with(SessionHistoryEnt
 
 // Called by Bindings/Rust/src/html/navigation.rs and Bindings/Rust/src/html/navigate_event.rs.
 void* web_html_window_navigation(Window*);
-bool web_html_navigation_is_too_deeply_nested_to_load(DOM::Document*, URL::FFI::RustUrl const*);
 bool web_html_navigation_must_be_a_replace(DOM::Document*, URL::FFI::RustUrl const*);
 bool web_html_navigation_can_have_its_url_rewritten(DOM::Document*, URL::FFI::RustUrl const*);
 bool web_html_navigation_navigate(DOM::RustFFI::HookException*, DOM::Document*, URL::FFI::RustUrl const*, u8 history_handling, ReadonlyBytes navigation_api_state, NavigationAPIMethodTracker*);
@@ -290,11 +289,6 @@ bool web_html_session_history_entry_origin_is_same_origin_with(SessionHistoryEnt
 void* web_html_window_navigation(Window* window)
 {
     return window->navigation().ptr();
-}
-
-bool web_html_navigation_is_too_deeply_nested_to_load(DOM::Document* document, URL::FFI::RustUrl const* url)
-{
-    return document->navigable()->is_too_deeply_nested_to_load(url_from_rust(url));
 }
 
 bool web_html_navigation_must_be_a_replace(DOM::Document* document, URL::FFI::RustUrl const* url)

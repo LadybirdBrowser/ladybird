@@ -4,8 +4,10 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibURL/Origin.h>
+#include <LibURL/RustIntegration.h>
+#include <LibURL/URL.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Navigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
@@ -15,7 +17,6 @@
 #include <LibWeb/HTML/UserNavigationInvolvement.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/WebIDL/DOMException.h>
-#include <LibWebCommon/HTML/SandboxingFlagSet.h>
 
 namespace Web::HTML {
 
@@ -176,152 +177,42 @@ GC::Ref<Navigable> Navigable::top_level_traversable()
     return navigable;
 }
 
-// INTEROP: The spec only stops a frame from loading the URL of an ancestor, so a page that gives each copy of itself a
-//          new URL nests without end. Like other engines, we limit how deep frames can load documents. URLs that fetch
-//          nothing stay allowed at any depth.
-bool Navigable::is_too_deeply_nested_to_load(URL::URL const& url, MayNavigateToAFragment may_navigate_to_a_fragment) const
-{
-    static constexpr size_t maximum_depth = 10;
-
-    if (url_matches_about_blank(url) || url_matches_about_srcdoc(url) || url.scheme() == "javascript"sv)
-        return false;
-
-    // A navigation to a fragment of the active document stays in that document.
-    if (auto active_url = active_document_url(); may_navigate_to_a_fragment == MayNavigateToAFragment::Yes && url.fragment().has_value() && active_url.has_value() && url.equals(*active_url, URL::ExcludeFragment::Yes))
-        return false;
-
-    size_t depth = 1;
-    for (auto ancestor = parent(); ancestor; ancestor = ancestor->parent())
-        ++depth;
-    return depth > maximum_depth;
-}
-
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
 WebIDL::ExceptionOr<void> Navigable::navigate(NavigateParams params)
 {
-    auto source_document = params.source_document;
+    auto url = params.url.to_rust();
+    DOM::RustFFI::NavigateParams rust_params {
+        .cxx_params = &params,
+        .srcdoc = 0,
+        .navigation_id = params.navigation_id.has_value() ? params.navigation_id->raw_identity() : 0,
+        .referrer_policy = static_cast<size_t>(params.referrer_policy),
+        .history_handling = static_cast<DOM::RustFFI::NavigationHistoryBehavior>(params.history_handling),
+        .user_involvement = static_cast<DOM::RustFFI::UserNavigationInvolvement>(params.user_involvement),
+        .is_initial_insertion = params.initial_insertion == InitialInsertion::Yes,
+        .exceptions_enabled = params.exceptions_enabled,
+        .has_cxx_document_resource = !params.document_resource.has<Empty>(),
+        .has_response = params.response != nullptr,
+        .has_form_data_entry_list = params.form_data_entry_list.has_value(),
+    };
+    if (!DOM::RustFFI::rust_html_navigate(this, &url, params.source_document.ptr(), &rust_params))
+        return WebIDL::SecurityError::create("Source document's node navigable is not allowed to navigate"_utf16);
+    return {};
+}
 
-    // 1. Let cspNavigationType be "form-submission" if formDataEntryList is non-null; otherwise "other".
-    auto csp_navigation_type = params.form_data_entry_list.has_value()
-        ? ContentSecurityPolicy::Directives::Directive::NavigationType::FormSubmission
-        : ContentSecurityPolicy::Directives::Directive::NavigationType::Other;
-
-    // Steps 2 to 4, 6.3, 6.4, and 7.
-    auto snapshots = snapshot_navigation_source(source_document, params.navigation_id);
-
-    // 5. If sourceDocument is null:
-    if (!source_document) {
-        // 1. Assert: userInvolvement is "browser UI".
-        VERIFY(params.user_involvement == UserNavigationInvolvement::BrowserUI);
-
-        // 2. If url's scheme is "javascript", then set initiatorOriginSnapshot to navigable's active document's origin.
-        if (params.url.scheme() == "javascript"sv) {
-            auto origin = active_document_origin();
-            if (!origin.has_value())
-                return {};
-            snapshots.initiator_origin_snapshot = origin.release_value();
-        }
-    }
-    // 6. Otherwise:
-    else {
-        // 1. Assert: userInvolvement is not "browser UI".
-        VERIFY(params.user_involvement != UserNavigationInvolvement::BrowserUI);
-
-        // AD-HOC: sourceDocument can have no node navigable, e.g. a document without a browsing context that a form
-        //         moved into after it planned a navigation. There is nothing to navigate from.
-        auto source_navigable = source_document->navigable();
-        if (!source_navigable)
-            return {};
-
-        // 2. If sourceDocument's node navigable is not allowed by sandboxing to navigate navigable given
-        //    sourceSnapshotParams:
-        if (!source_navigable->allowed_by_sandboxing_to_navigate(*this, snapshots.source_snapshot_params)) {
-            // 1. If exceptionsEnabled is true, then throw a "SecurityError" DOMException.
-            if (params.exceptions_enabled)
-                return WebIDL::SecurityError::create("Source document's node navigable is not allowed to navigate"_utf16);
-
-            // 2. Return.
-            return {};
-        }
-    }
-
-    // AD-HOC: See is_too_deeply_nested_to_load(). Only a navigation without a document resource or response can be one
-    //         to a fragment; a POST to a URL with a fragment still loads a document.
-    auto may_navigate_to_a_fragment = params.document_resource.has<Empty>() && !params.response ? MayNavigateToAFragment::Yes : MayNavigateToAFragment::No;
-    if (is_too_deeply_nested_to_load(params.url, may_navigate_to_a_fragment))
-        return {};
-
-    // AD-HOC: Nothing the browser process can see names this URL's blob URL entry until the navigation commits, so
-    //         ask it to keep the entry until then.
-    if (auto const& blob_url_entry = params.url.blob_url_entry(); blob_url_entry.has_value() && source_document) {
-        if (auto const* blob = blob_url_entry->object.get_pointer<URL::BlobURLEntry::Blob>())
-            source_document->page().client().page_did_retain_blob_url_token(id(), blob->token);
-    }
-
-    // 9. If the surrounding agent is equal to navigable's active document's relevant agent, then continue these
-    //    steps. Otherwise, queue a global task on the navigation and traversal task source given navigable's active
-    //    window to continue these steps.
-    // NB: Steps 1 to 7 took everything the remaining steps need from sourceDocument, so they carry no reference to it.
-    return continue_navigation_in_active_document_agent({
-        .url = move(params.url),
-        .document_resource = move(params.document_resource),
-        .response = params.response,
-        .history_handling = params.history_handling,
-        .navigation_api_state = move(params.navigation_api_state),
-        .form_data_entry_list = move(params.form_data_entry_list),
-        .referrer_policy = params.referrer_policy,
-        .user_involvement = params.user_involvement,
-        .navigation_id = move(snapshots.navigation_id),
-        .source_element = params.source_element,
-        .initial_insertion = params.initial_insertion,
-        .api_method_tracker = params.api_method_tracker,
-        .csp_navigation_type = csp_navigation_type,
-        .source_snapshot_params = snapshots.source_snapshot_params,
-        .initiator_origin_snapshot = move(snapshots.initiator_origin_snapshot),
-        .initiator_base_url_snapshot = move(snapshots.initiator_base_url_snapshot),
-    });
+static DOM::RustFFI::SourceSnapshotParams source_snapshot_params_to_rust(SourceSnapshotParams const& params)
+{
+    return {
+        .cell = const_cast<SourceSnapshotParams*>(&params),
+        .has_transient_activation = params.has_transient_activation,
+        .sandboxing_flags = to_underlying(params.sandboxing_flags),
+    };
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#allowed-to-navigate
 bool Navigable::allowed_by_sandboxing_to_navigate(Navigable const& target, SourceSnapshotParams const& source_snapshot_params) const
 {
-    auto& source = *this;
-
-    // A navigable source is allowed by sandboxing to navigate a second navigable target,
-    // given a source snapshot params sourceSnapshotParams, if the following steps return true:
-
-    // 1. If source is target, then return true.
-    if (&source == &target)
-        return true;
-
-    // 2. If source is an ancestor of target, then return true.
-    if (source.is_ancestor_of(target))
-        return true;
-
-    // 3. If target is a top-level traversable and is an ancestor of source:
-    if (target.is_top_level_traversable() && target.is_ancestor_of(source)) {
-        // 1. If sourceSnapshotParams's has transient activation is true, and sourceSnapshotParams's sandboxing flags's
-        //    sandboxed top-level navigation with user activation browsing context flag is set, then return false.
-        if (source_snapshot_params.has_transient_activation && has_flag(source_snapshot_params.sandboxing_flags, SandboxingFlagSet::SandboxedTopLevelNavigationWithUserActivation))
-            return false;
-
-        // 2. If sourceSnapshotParams's has transient activation is false, and sourceSnapshotParams's sandboxing flags's
-        //    sandboxed top-level navigation without user activation browsing context flag is set, then return false.
-        if (!source_snapshot_params.has_transient_activation && has_flag(source_snapshot_params.sandboxing_flags, SandboxingFlagSet::SandboxedTopLevelNavigationWithoutUserActivation))
-            return false;
-
-        // 3. Return true.
-        return true;
-    }
-
-    // 4. If target is a top-level traversable and source is the one permitted sandboxed navigator of target, then return
-    //    true.
-    if (target.is_top_level_traversable() && target.active_browsing_context_one_permitted_sandboxed_navigator().ptr() == &source)
-        return true;
-
-    // 5. If sourceSnapshotParams's sandboxing flags's sandboxed navigation browsing context flag is set, then return false.
-    // 6. Return true.
-    return !has_flag(source_snapshot_params.sandboxing_flags, SandboxingFlagSet::SandboxedNavigation);
+    auto rust_source_snapshot_params = source_snapshot_params_to_rust(source_snapshot_params);
+    return DOM::RustFFI::rust_html_navigable_allowed_by_sandboxing_to_navigate(const_cast<Navigable*>(this), const_cast<Navigable*>(&target), &rust_source_snapshot_params);
 }
 
 GC::Ptr<Navigable> navigable_with_id_in_any_page(Page const& preferred_page, CrossProcessId id)
@@ -384,6 +275,79 @@ namespace Web::DOM::RustFFI {
 NavigableCore* web_html_navigable_core(void* navigable)
 {
     return &static_cast<HTML::Navigable*>(navigable)->core();
+}
+
+static_assert(to_underlying(NavigationHistoryBehavior::Auto) == to_underlying(Bindings::NavigationHistoryBehavior::Auto));
+static_assert(to_underlying(NavigationHistoryBehavior::Push) == to_underlying(Bindings::NavigationHistoryBehavior::Push));
+static_assert(to_underlying(NavigationHistoryBehavior::Replace) == to_underlying(Bindings::NavigationHistoryBehavior::Replace));
+static_assert(to_underlying(CspNavigationType::FormSubmission) == to_underlying(ContentSecurityPolicy::Directives::NavigationType::FormSubmission));
+static_assert(to_underlying(CspNavigationType::Other) == to_underlying(ContentSecurityPolicy::Directives::NavigationType::Other));
+static_assert(to_underlying(UserNavigationInvolvement::BrowserUI) == to_underlying(HTML::UserNavigationInvolvement::BrowserUI));
+static_assert(to_underlying(UserNavigationInvolvement::Activation) == to_underlying(HTML::UserNavigationInvolvement::Activation));
+static_assert(to_underlying(UserNavigationInvolvement::None) == to_underlying(HTML::UserNavigationInvolvement::None));
+
+void web_html_navigable_active_document_url(void* navigable, void* context, ReceiveLentValue receive)
+{
+    if (auto url = static_cast<HTML::Navigable*>(navigable)->active_document_url(); url.has_value()) {
+        auto rust_url = url->to_rust();
+        receive(context, &rust_url);
+    }
+}
+
+void web_html_navigable_active_document_origin(void* navigable, void* context, ReceiveLentValue receive)
+{
+    if (auto origin = static_cast<HTML::Navigable*>(navigable)->active_document_origin(); origin.has_value())
+        URL::RustIntegration::lend_origin_to_ffi(*origin, [&](auto const& ffi_origin) { receive(context, &ffi_origin); });
+}
+
+void* web_html_navigable_one_permitted_sandboxed_navigator(void* navigable)
+{
+    return static_cast<HTML::Navigable*>(navigable)->active_browsing_context_one_permitted_sandboxed_navigator().ptr();
+}
+
+SourceSnapshotParams web_html_snapshot_source_snapshot_params(Node* source_document)
+{
+    return HTML::source_snapshot_params_to_rust(HTML::snapshot_source_snapshot_params(static_cast<Document*>(source_document)));
+}
+
+void web_html_retain_blob_url_entry(Node* source_document, void* navigable, void const* raw_url)
+{
+    URL::URL url;
+    url.set_from_rust(*static_cast<URL::FFI::RustUrl const*>(raw_url));
+    if (auto const* blob = url.blob_url_entry()->object.get_pointer<URL::BlobURLEntry::Blob>())
+        as<Document>(*source_document).page().client().page_did_retain_blob_url_token(static_cast<HTML::Navigable*>(navigable)->id(), blob->token);
+}
+
+void web_html_continue_navigation(void* navigable, void const* raw_url, NavigateParams const* params, NavigationSnapshots const* snapshots)
+{
+    URL::URL url;
+    url.set_from_rust(*static_cast<URL::FFI::RustUrl const*>(raw_url));
+    URL::URL initiator_base_url;
+    initiator_base_url.set_from_rust(*static_cast<URL::FFI::RustUrl const*>(snapshots->initiator_base_url));
+
+    HTML::NavigateParams params_of_rust_caller;
+    if (params->srcdoc != 0)
+        params_of_rust_caller.document_resource = Utf16String::from_raw(params->srcdoc);
+    auto& cxx_params = params->cxx_params ? *static_cast<HTML::NavigateParams*>(params->cxx_params) : params_of_rust_caller;
+
+    static_cast<HTML::Navigable*>(navigable)->continue_navigation_in_active_document_agent({
+        .url = move(url),
+        .document_resource = move(cxx_params.document_resource),
+        .response = cxx_params.response,
+        .history_handling = static_cast<Bindings::NavigationHistoryBehavior>(params->history_handling),
+        .navigation_api_state = move(cxx_params.navigation_api_state),
+        .form_data_entry_list = move(cxx_params.form_data_entry_list),
+        .referrer_policy = static_cast<ReferrerPolicy::ReferrerPolicy>(params->referrer_policy),
+        .user_involvement = static_cast<HTML::UserNavigationInvolvement>(params->user_involvement),
+        .navigation_id = Utf16String::from_raw(snapshots->navigation_id),
+        .source_element = cxx_params.source_element,
+        .initial_insertion = params->is_initial_insertion ? HTML::InitialInsertion::Yes : HTML::InitialInsertion::No,
+        .api_method_tracker = cxx_params.api_method_tracker,
+        .csp_navigation_type = static_cast<ContentSecurityPolicy::Directives::NavigationType>(snapshots->csp_navigation_type),
+        .source_snapshot_params = *static_cast<HTML::SourceSnapshotParams*>(snapshots->source_snapshot_params),
+        .initiator_origin_snapshot = URL::RustIntegration::origin_from_ffi(*static_cast<URL::FFI::FfiOrigin const*>(snapshots->initiator_origin)),
+        .initiator_base_url_snapshot = move(initiator_base_url),
+    });
 }
 
 }

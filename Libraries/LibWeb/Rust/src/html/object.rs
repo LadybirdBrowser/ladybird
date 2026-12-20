@@ -24,10 +24,11 @@ use super::embed;
 use super::event_loop::task::{TaskSource, queue_an_element_task, queue_an_element_task_with_discard_steps};
 use super::image_provider::{ElementImage, absent_natural_size, shared_resource_request_for_url};
 use super::link::code_points;
+use super::navigable::{NavigateParams, NavigationHistoryBehavior, inclusive_ancestor_navigables_with_url};
 use super::navigable_container::{
     self, can_load_document_with_type, content_navigable, content_navigable_completely_finished_loading,
-    create_new_child_navigable, destroy_the_child_navigable, inclusive_ancestor_navigables_with_url,
-    navigate_content_navigable_with_replace, observe_document_activity, url_matches_about_blank,
+    create_new_child_navigable, destroy_the_child_navigable, navigate_content_navigable, observe_document_activity,
+    url_matches_about_blank,
 };
 use super::presentational_hints::{attribute, attribute_in_no_namespace, has_attribute};
 use crate::css::style::bridge::ElementBoxKind;
@@ -581,7 +582,7 @@ fn run_object_representation_handler_steps(
         //         ends and the load event never fires. Matching other engines, allow one level of self-reference and
         //         show the fallback content at the second.
         if let Some(url) = url_to_navigate_to
-            && inclusive_ancestor_navigables_with_url(main_thread, object, url) >= 2
+            && inclusive_ancestor_navigables_with_url(object, url) >= 2
         {
             run_object_representation_fallback_steps(main_thread, object);
             return;
@@ -607,7 +608,15 @@ fn run_object_representation_handler_steps(
         // If response's URL does not match about:blank, then navigate the element's content navigable to response's URL
         // using the element's node document, with historyHandling set to "replace".
         if let Some(url) = url_to_navigate_to {
-            navigate_content_navigable_with_replace(main_thread, object, url);
+            navigate_content_navigable(
+                main_thread,
+                object,
+                url,
+                &NavigateParams {
+                    history_handling: NavigationHistoryBehavior::Replace,
+                    ..NavigateParams::default()
+                },
+            );
         } else if response_url.is_some() {
             content_navigable_completely_finished_loading(main_thread, object);
         }

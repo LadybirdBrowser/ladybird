@@ -17,8 +17,10 @@ use core::ffi::c_void;
 use std::collections::HashSet;
 
 use ak::Utf16View;
+use liburl_rust::FfiOrigin;
 use liburl_rust::RustUrl;
 use liburl_rust::Url;
+use liburl_rust::origin::Origin;
 use liburl_rust::url::BasicParseOptions;
 use liburl_rust::url::UrlInput;
 use libweb_html_tokenizer::preload_scanner::PreloadScanner;
@@ -41,6 +43,12 @@ unsafe extern "C" {
         document: &NodeCell,
         url: *mut c_void,
         on_url: unsafe extern "C" fn(url: *mut c_void, base_url: *const RustUrl),
+    );
+    /// Calls `on_origin` with `origin` and the origin of `document`, which lives for the call.
+    fn web_bindings_document_origin(
+        document: &NodeCell,
+        origin: *mut c_void,
+        on_origin: unsafe extern "C" fn(origin: *mut c_void, document_origin: *const FfiOrigin),
     );
     /// The URL of `document`, which the document keeps.
     fn web_bindings_document_url(document: &NodeCell) -> RustUrl;
@@ -66,6 +74,18 @@ pub(crate) fn document_base_url(document: &NodeCell) -> Url {
     // SAFETY: The document is live, and C++ calls on_url once, with a live URL, before it returns.
     unsafe { web_bindings_document_base_url(document, (&raw mut result).cast(), on_url) };
     result.expect("a document has a base URL")
+}
+
+/// https://dom.spec.whatwg.org/#concept-document-origin
+pub(crate) fn document_origin(document: &NodeCell) -> Origin {
+    unsafe extern "C" fn on_origin(context: *mut c_void, origin: *const FfiOrigin) {
+        // SAFETY: The context is the result below, and C++ lends a live origin for the call.
+        unsafe { *context.cast::<Option<Origin>>() = Some((*origin).to_origin()) };
+    }
+    let mut result: Option<Origin> = None;
+    // SAFETY: The document is live, and C++ calls on_origin once, with a live origin, before it returns.
+    unsafe { web_bindings_document_origin(document, (&raw mut result).cast(), on_origin) };
+    result.expect("a document has an origin")
 }
 
 /// https://dom.spec.whatwg.org/#concept-document-url
