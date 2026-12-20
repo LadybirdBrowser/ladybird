@@ -241,6 +241,19 @@ test("old WeakMaps keep a chain of young keys and values alive across minor coll
     }
 });
 
+test("a single cell anywhere in a group of numbers keeps its value alive", () => {
+    // Each range starts with numbers, then has a cell in a different position in a group of 32 values.
+    const array = new Array(32 * 2048 + 35).fill(-1.5);
+    for (let i = 0; i < 32; ++i) array[i * 2048 + 1024 + i] = { i };
+    array[array.length - 1] = { i: 32 };
+
+    gcYoung();
+    gc();
+
+    for (let i = 0; i < 32; ++i) expect(array[i * 2048 + 1024 + i].i).toBe(i);
+    expect(array[array.length - 1].i).toBe(32);
+});
+
 test("minor collections trace updates to large indexed dictionaries", () => {
     const array = [];
     // A non-default property keeps the elements in dictionary storage.
