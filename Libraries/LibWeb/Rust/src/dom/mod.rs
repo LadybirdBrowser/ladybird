@@ -71,6 +71,7 @@ pub mod shadow_root;
 pub mod slots;
 mod steps;
 pub mod strings;
+pub mod svg_geometry_element;
 pub mod svg_graphics_element;
 #[cfg(test)]
 pub(crate) mod test_tree;

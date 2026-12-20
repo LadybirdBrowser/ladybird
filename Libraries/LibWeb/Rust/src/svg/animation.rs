@@ -16,6 +16,7 @@ use std::sync::Arc;
 use ak::Utf16StringUnits;
 use libcompositing_rust::easing::Easing;
 use libgc_api::Trace;
+use libgfx_rust::path::PathVertex;
 use libwebcommon_rust::infra::strings::strip_leading_and_trailing_ascii_whitespace;
 
 use super::attribute_parser::{
@@ -60,22 +61,14 @@ use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
 use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::strings::{BorrowedString, units_equal_ascii};
+use crate::dom::svg_geometry_element::equivalent_path_vertices;
 use crate::dom::svg_graphics_element::{outermost_svg_element, owner_svg_element};
 use crate::html::hyperlink::xlink_href_value;
 use crate::html::microsyntaxes::code_units;
 use crate::html::presentational_hints::{attribute, attribute_in_no_namespace, in_quirks_mode};
-use crate::layout::svg_formatting_context::{FfiPathVertex, path_vertices};
 use crate::stage::{MainThread, OnMainThread};
 
 crate::stage::main_thread_ffi_entries!(without_host);
-
-unsafe extern "C" {
-    fn web_svg_geometry_element_equivalent_path_vertices(
-        element: NonNull<NodeCell>,
-        context: *mut c_void,
-        push: unsafe extern "C" fn(*mut c_void, *const FfiPathVertex, usize),
-    );
-}
 
 /// The field of the rarer extras of a node that holds the state of an animation element, the timeline of an outermost
 /// svg element, or what a document does for them.
@@ -102,7 +95,7 @@ struct AnimationElementState {
     time_events_begin_time: Cell<Option<f64>>,
     time_events_iteration: Cell<f64>,
     time_events_last_checked_time: Cell<Option<f64>>,
-    referenced_motion_path_vertices: RefCell<Option<Vec<FfiPathVertex>>>,
+    referenced_motion_path_vertices: RefCell<Option<Vec<PathVertex>>>,
 }
 
 impl Drop for AnimationElementState {
@@ -1944,7 +1937,7 @@ fn motion_rotation(main_thread: &MainThread<'_>, element: NodeRef) -> MotionRota
 fn keyframes_along_motion_path(
     main_thread: &MainThread<'_>,
     element: NodeRef,
-    vertices: &[FfiPathVertex],
+    vertices: &[PathVertex],
 ) -> Vec<ProcessedKeyframe> {
     // NB: Follow polylines through the motion path, with enough points along its curves to stay as close to them as the
     //     length of the motion path is measured.
@@ -1964,7 +1957,7 @@ fn keyframes_along_motion_path(
         rotation,
         previous_degrees: None,
     };
-    let mut keyframe_at = |offset: f64, vertex: &FfiPathVertex| {
+    let mut keyframe_at = |offset: f64, vertex: &PathVertex| {
         let mut declarations = vec![(property_id::TRANSLATE, translation(vertex.point.x, vertex.point.y))];
         if !rotation.is_none() {
             declarations.push((
@@ -2004,7 +1997,7 @@ fn motion_keyframes(main_thread: &MainThread<'_>, element: NodeRef, target: Node
     }
     if let Some(path) = attribute_value(main_thread, element, ak::fly_string_raw!("path")) {
         let vertices = parse_utf16_path(&code_units(path), true)
-            .map(|path| path_vertices(&path.to_gfx_path()))
+            .map(|path| path.to_gfx_path().vertices())
             .unwrap_or_default();
         return keyframes_along_motion_path(main_thread, element, &vertices);
     }
@@ -2085,23 +2078,6 @@ fn schedule_referenced_motion_path_update(main_thread: &mut MainThread<'_>, elem
     }
 }
 
-fn equivalent_path_vertices(element: NodeRef) -> Vec<FfiPathVertex> {
-    unsafe extern "C" fn push(context: *mut c_void, vertices: *const FfiPathVertex, count: usize) {
-        // SAFETY: The context is the vertices below, and C++ lends `count` live vertices for the call.
-        unsafe { *context.cast::<Vec<FfiPathVertex>>() = ak::slice_from_raw_parts(vertices, count).to_vec() };
-    }
-    let mut vertices = Vec::new();
-    // SAFETY: The element is a live SVG geometry element, and the callback writes the vertices it is lent.
-    unsafe {
-        web_svg_geometry_element_equivalent_path_vertices(
-            NonNull::from(element.cell()),
-            (&raw mut vertices).cast(),
-            push,
-        );
-    }
-    vertices
-}
-
 // https://svgwg.org/specs/animations/#AnimateMotionElement
 fn update_referenced_motion_path(main_thread: &mut MainThread<'_>, element: NodeRef) {
     // If the ‘mpath’ sub-element refers to a shape element, the motion path is defined by the equivalent path of the
@@ -2114,7 +2090,7 @@ fn update_referenced_motion_path(main_thread: &mut MainThread<'_>, element: Node
         .find(|child| element.is_connected() && child.class_id() == NodeClassId::SVGMPathElement)
         .and_then(|mpath| referenced_element(main_thread, mpath))
         .filter(|referenced| referenced.class_id().is_a(NodeClassId::SVGGeometryElement))
-        .map(equivalent_path_vertices);
+        .map(|referenced| equivalent_path_vertices(main_thread, referenced));
     *ensure_element_state(main_thread, element)
         .referenced_motion_path_vertices
         .borrow_mut() = vertices;
