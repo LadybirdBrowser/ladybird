@@ -19,7 +19,7 @@ use core::cell::UnsafeCell;
 use core::ptr::{self, null_mut};
 #[cfg(target_os = "macos")]
 use core::sync::atomic::AtomicU64;
-use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicPtr, AtomicU32, AtomicUsize, Ordering};
 
 use crate::{Domain, PARTITIONS};
 use cache::Cache;
@@ -103,36 +103,70 @@ pub struct Statistics {
 // Only a slab bin may nest a second lock, for its own pool.
 #[repr(align(64))]
 struct Lock<T> {
-    held: AtomicBool,
+    // Unlocked, locked, or locked with a thread waiting in the OS.
+    state: AtomicU32,
     value: UnsafeCell<T>,
 }
+
+const UNLOCKED: u32 = 0;
+const LOCKED: u32 = 1;
+const CONTENDED: u32 = 2;
 
 // SAFETY: Only the thread holding the lock can access the value.
 unsafe impl<T: Send> Sync for Lock<T> {}
 
 impl<T> Lock<T> {
+    #[inline]
     fn with<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
-        struct Guard<'a>(&'a AtomicBool);
+        struct Guard<'a>(&'a AtomicU32);
         impl Drop for Guard<'_> {
+            #[inline]
             fn drop(&mut self) {
-                self.0.store(false, Ordering::Release);
-            }
-        }
-        while self.held.swap(true, Ordering::Acquire) {
-            let mut spins = 0;
-            while self.held.load(Ordering::Relaxed) {
-                if spins < 64 {
-                    core::hint::spin_loop();
-                    spins += 1;
-                } else {
-                    // A collection on this bin may be in the kernel.
-                    os::yield_now();
+                if self.0.swap(UNLOCKED, Ordering::Release) == CONTENDED {
+                    os::wake_one(self.0);
                 }
             }
         }
-        let _guard = Guard(&self.held);
+        if self
+            .state
+            .compare_exchange(UNLOCKED, LOCKED, Ordering::Acquire, Ordering::Relaxed)
+            .is_err()
+        {
+            self.lock_contended();
+        }
+        let _guard = Guard(&self.state);
         // SAFETY: Exclusively held until the guard drops.
         f(unsafe { &mut *self.value.get() })
+    }
+
+    // Spin briefly, as critical sections are short. A thread that keeps
+    // spinning would take a core from the holder, which may be in the
+    // kernel, so wait in the OS until the holder releases the lock.
+    #[cold]
+    fn lock_contended(&self) {
+        let mut spins = 0;
+        loop {
+            let state = self.state.load(Ordering::Relaxed);
+            if state == UNLOCKED {
+                if self
+                    .state
+                    .compare_exchange_weak(UNLOCKED, LOCKED, Ordering::Acquire, Ordering::Relaxed)
+                    .is_ok()
+                {
+                    return;
+                }
+            } else if state == LOCKED && spins < 128 {
+                core::hint::spin_loop();
+                spins += 1;
+            } else {
+                break;
+            }
+        }
+        // Once a thread has waited, others may still wait. Take the lock
+        // as contended, so that its release wakes the next one.
+        while self.state.swap(CONTENDED, Ordering::Acquire) != UNLOCKED {
+            os::wait(&self.state, CONTENDED);
+        }
     }
 }
 
@@ -378,7 +412,7 @@ impl Allocator {
         Self {
             state: AtomicPtr::new(null_mut()),
             initialization: Lock {
-                held: AtomicBool::new(false),
+                state: AtomicU32::new(UNLOCKED),
                 value: UnsafeCell::new(()),
             },
         }
