@@ -1833,24 +1833,22 @@ impl Backend for Aarch64Backend {
             return finalize_error(emit.handler, "AArch64 next-dispatch size exceeds its immediate range");
         }
         let size = i64::from(size);
-        load(
-            emit,
-            MemoryWidth::Byte,
-            false,
-            opcode_scratch,
-            MachineMemoryAddress::offset(X21, size),
-            &[opcode_scratch],
-        )
-        .map_err(|error| memory_address_compile_error(emit.handler, error))?;
-        emit!(emit.output, Aarch64;
-            Opcode::AddSubtractImmediate {
-            operation: AddSubtractOperation::Add,
-            shift: super::ImmediateShift::None,
-            flags: FlagUpdate::Preserve,
-        } => [register X21, register X21, immediate size];
-        );
-        dispatch_tail(emit, opcode_scratch, target_scratch)
-            .map_err(|error| memory_address_compile_error(emit.handler, error))
+        // A pre-indexed load advances the instruction pointer as it reads the next opcode.
+        let result = if (1..=255).contains(&size) {
+            let address = MachineMemoryAddress::offset(X21, size);
+            emit!(emit.output, Aarch64;
+                Opcode::Load {
+                    width: MemoryWidth::Byte,
+                    signed: false,
+                    addressing: MemoryAddressing::PreIndexed,
+                } => [register opcode_scratch, address address];
+            );
+            dispatch_tail(emit, opcode_scratch, target_scratch)
+        } else {
+            address_offset(emit, X21, X21, size, opcode_scratch);
+            dispatch_from_instruction_pointer(emit, opcode_scratch, target_scratch)
+        };
+        result.map_err(|error| memory_address_compile_error(emit.handler, error))
     }
 
     fn finalize_nonzero_assertion(
