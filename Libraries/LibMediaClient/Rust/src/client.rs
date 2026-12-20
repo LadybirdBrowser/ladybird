@@ -10,6 +10,7 @@ use crate::ipc_types::{media_client, media_server};
 use crate::promise::Promise;
 use crate::remote_media_stream::RemoteMediaStream;
 use crate::remote_playback_manager::RemotePlaybackManager;
+use crate::remote_video_encoder::RemoteVideoEncoder;
 use ak::error::Error;
 use ak::time::{Duration, MonotonicTime};
 use libaudio_rust::channel_map::ChannelMap;
@@ -156,6 +157,7 @@ pub struct Client {
     pending_decoder_capabilities_requests: RefCell<HashMap<u64, Rc<DecoderCapabilitiesPromise>>>,
     media_streams: RefCell<HashMap<u64, Weak<RemoteMediaStream>>>,
     playback_managers: RefCell<HashMap<u64, Weak<RemotePlaybackManager>>>,
+    video_encoders: RefCell<HashMap<u64, Weak<RemoteVideoEncoder>>>,
     // Pictures that the server reads from shared memory, until it says that it has taken them.
     held_pictures: RefCell<HashMap<u64, HeldPicture>>,
     idle_timer: RefCell<Option<Timer>>,
@@ -223,6 +225,7 @@ impl Client {
                 pending_decoder_capabilities_requests: RefCell::new(HashMap::new()),
                 media_streams: RefCell::new(HashMap::new()),
                 playback_managers: RefCell::new(HashMap::new()),
+                video_encoders: RefCell::new(HashMap::new()),
                 held_pictures: RefCell::new(HashMap::new()),
                 idle_timer: RefCell::new(None),
             }
@@ -308,6 +311,10 @@ impl Client {
         drop(forgotten_client);
 
         let _media_streams = std::mem::take(&mut *self.media_streams.borrow_mut());
+        let video_encoders = std::mem::take(&mut *self.video_encoders.borrow_mut());
+        for encoder in video_encoders.values().filter_map(Weak::upgrade) {
+            encoder.connection_lost();
+        }
         let playback_managers = std::mem::take(&mut *self.playback_managers.borrow_mut());
         for playback_manager in playback_managers.values() {
             if let Some(playback_manager) = playback_manager.upgrade() {
@@ -588,10 +595,10 @@ impl Client {
 
     // Holds the picture until the server says that it has taken it. A picture that the server can't be told of is let go
     // of at once.
-    pub(crate) fn post_held_picture(
+    pub(crate) fn post_held_picture<M: EndpointMessage<Endpoint = media_server::Endpoint>>(
         &self,
         picture: HeldPicture,
-        message_for: impl FnOnce(u64) -> media_server::messages::AddPictureToLiveVideoSource,
+        message_for: impl FnOnce(u64) -> M,
     ) {
         let picture_id = self.allocate_id();
         self.held_pictures.borrow_mut().insert(picture_id, picture);
@@ -629,9 +636,24 @@ impl Client {
         self.update_idle_timer();
     }
 
+    pub(crate) fn register_video_encoder(&self, encoder: &Rc<RemoteVideoEncoder>) {
+        self.video_encoders
+            .borrow_mut()
+            .insert(encoder.id(), Rc::downgrade(encoder));
+        self.update_idle_timer();
+    }
+
+    pub(crate) fn unregister_video_encoder(&self, encoder_id: u64) {
+        self.video_encoders.borrow_mut().remove(&encoder_id);
+        self.update_idle_timer();
+    }
+
     fn update_idle_timer(&self) {
         let is_idle = || {
-            if !self.media_streams.borrow().is_empty() || !self.playback_managers.borrow().is_empty() {
+            if !self.media_streams.borrow().is_empty()
+                || !self.playback_managers.borrow().is_empty()
+                || !self.video_encoders.borrow().is_empty()
+            {
                 return false;
             }
             if !self.pending_audio_data_decodes.borrow().is_empty() {
@@ -927,6 +949,22 @@ impl media_client::Handler for MessagesFromServer {
         message: media_client::messages::LiveVideoPictureTaken,
     ) -> Result<(), Misbehavior> {
         self.client.live_video_picture_taken(message.picture_id);
+        Ok(())
+    }
+
+    fn video_encoder_frame_encoded(
+        &mut self,
+        message: media_client::messages::VideoEncoderFrameEncoded,
+    ) -> Result<(), Misbehavior> {
+        let encoder = self
+            .client
+            .video_encoders
+            .borrow()
+            .get(&message.encoder_id)
+            .and_then(Weak::upgrade);
+        if let Some(encoder) = encoder {
+            encoder.frame_encoded(message.is_keyframe, message.captured_at, &message.data);
+        }
         Ok(())
     }
 

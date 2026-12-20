@@ -57,6 +57,12 @@ endpoint MediaServer
     // Takes the source's track out of playback, and forgets the source.
     remove_live_source(u64 session_id, u64 seek_request_id, u64 source_id) =|
 
+    // Each encoder takes pictures of a live video track in capture order.
+    create_video_encoder(u64 encoder_id, Media::CodecID codec_id) =|
+    destroy_video_encoder(u64 encoder_id) =|
+    // The server answers with live_video_picture_taken before encoding its copy of the picture.
+    encode_video_picture(u64 encoder_id, u64 picture_id, MonotonicTime captured_at, bool as_keyframe, Media::VideoFrameMetadata metadata, Core::AnonymousBuffer pixels) =|
+
     create_source_buffer(u64 session_id, u64 source_buffer_id) =|
     destroy_source_buffer(u64 session_id, u64 source_buffer_id) =|
     remove_source_buffer_media_source(u64 session_id, u64 seek_request_id, u64 source_buffer_id) =|
