@@ -88,6 +88,29 @@ test("UTF-16 string values with the same first and last four code units", () => 
     expect(JSON.parse(JSON.stringify(values))).toEqual(values);
 });
 
+test("long strings with common prefixes and suffixes", () => {
+    for (const unit of ["A", "質"]) {
+        for (const length of [17, 33, 255, 256, 257]) {
+            const word = unit.repeat(length);
+            const other = word.slice(0, 9) + "b" + word.slice(10);
+            const values = [word, word, other, other, word];
+            expect(JSON.parse(JSON.stringify(values))).toEqual(values);
+        }
+    }
+});
+
+test("escaped values are compared after decoding and checked for malformed escapes", () => {
+    const padding = "a".repeat(32);
+    const quoted = escape => '"' + padding + escape + padding + '"';
+    const text = "[" + [quoted("\\uDC00"), quoted("\\uDC01"), quoted("\\udc00")].join() + "]";
+    const first = padding + "\udc00" + padding;
+    const second = padding + "\udc01" + padding;
+    expect(JSON.parse(text)).toEqual([first, second, first]);
+    gc();
+    expect(JSON.parse(text)).toEqual([first, second, first]);
+    expect(() => JSON.parse(quoted("\\uDC0x"))).toThrow(SyntaxError);
+});
+
 test("ASCII bytes can match the sampled UTF-16 code units of a different string", () => {
     // The UTF-16 code unit U+4141 packs the same way as two ASCII A's.
     const ascii = "A".repeat(16);
