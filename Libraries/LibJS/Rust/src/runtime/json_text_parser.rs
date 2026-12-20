@@ -228,6 +228,18 @@ pub struct JsonParseCache {
 }
 
 impl JsonParseCache {
+    /// Give back the buffers that can be as large as the largest array or object parsed by this VM.
+    pub(crate) fn release_idle_memory(&self) {
+        // NB: A parser takes its tables out of the cache until it finishes. Its values stay in the cache so the
+        //     collector can trace them, and the parser may have borrowed them when the collection started.
+        self.tables.set(None);
+        if let Ok(mut values) = self.values.try_borrow_mut()
+            && values.is_empty()
+        {
+            *values = Vec::new();
+        }
+    }
+
     /// Takes the string values that died in this collection out of the cache of them.
     pub(crate) fn remove_dead_strings(&self, sweep: &Sweep<'_>) {
         self.strings.remove_dead_strings(sweep);
