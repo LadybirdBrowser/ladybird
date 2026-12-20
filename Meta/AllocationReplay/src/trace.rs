@@ -85,7 +85,10 @@ pub fn read(mut input: impl Read, mut emit: impl FnMut(Request)) -> io::Result<S
         let operation = match tag {
             0 if argument == 0 => Operation::Allocate,
             1 if partition == 0 => Operation::Calloc,
-            2 if argument.is_power_of_two() && argument <= isize::MAX as u64 && address.is_multiple_of(argument) => {
+            2 if argument.is_power_of_two()
+                && address.is_multiple_of(argument)
+                && (address == 0 || argument <= isize::MAX as u64) =>
+            {
                 Operation::Aligned {
                     log2_alignment: argument.trailing_zeros() as u8,
                 }
@@ -230,6 +233,7 @@ mod tests {
         let data = trace(&[
             event(0, 0, u64::MAX, 0),
             event(1, 0, u64::MAX, 2),
+            event(2, 0, u64::MAX, 1 << 63),
             event(3, 0, 1, 0),
             event(3, 64, 13, 0),
             event(3, 96, 0, 64),
@@ -237,7 +241,7 @@ mod tests {
         ]);
         let mut requests = Vec::new();
         let summary = read(&data[..], |r| requests.push(r)).unwrap();
-        assert_eq!(summary.failures, 3);
+        assert_eq!(summary.failures, 4);
         assert_eq!(summary.operations, 3);
         assert_eq!(summary.slots, 1);
         assert_eq!(summary.peak_bytes, 13);
@@ -258,8 +262,10 @@ mod tests {
             vec![event(3, 0, 1, 64)],
             vec![allocate, event(0, 96, 1, 0), event(3, 96, 1, 64)],
             vec![event(1, 64, u64::MAX, 2)],
+            vec![event(2, 0, 4, 3)],
             vec![event(2, 64, 4, 3)],
             vec![event(2, 64, 4, 128)],
+            vec![event(2, 1 << 63, 4, 1 << 63)],
             vec![event(0, u64::MAX, 2, 0)],
             vec![event(4, 0, 0, 0)],
             vec![event(5, 7, 0, 0)],
