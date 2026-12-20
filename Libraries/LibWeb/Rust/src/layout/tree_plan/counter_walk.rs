@@ -913,6 +913,8 @@ impl CounterPlan {
     pub(crate) fn replay<'a>(&mut self, plan_for_job: impl Fn(usize) -> Option<&'a CounterPlan>) {
         let mut values: crate::css::style::fast_hash::FastMap<u32, Value> = Default::default();
         self.entry_values = vec![0; self.entries.len()];
+        // The common case is one value per snapshot, with more for nested counters and job boundaries.
+        self.replayed_values.reserve_exact(self.snapshots.len());
         for root in 0..self.roots.len() {
             values.clear();
             let entries = self.roots[root].entries.clone();
