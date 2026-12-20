@@ -29,15 +29,11 @@ namespace Web::MediaCapture {
 
 // Something that video comes from as pictures, like a camera or a canvas, and the tracks it is the source of. A track
 // and its clones share a source, which does its work for as long as any of them is live.
-// The source holds its latest frame and one on its way to the MediaServer. A producer needs that many slots,
-// plus those on their way to the source and one to fill.
 // https://w3c.github.io/mediacapture-main/#track-source
 class VideoPictureSource
     : public RefCounted<VideoPictureSource>
     , public Weakable<VideoPictureSource> {
 public:
-    static constexpr size_t MAX_HELD_FRAME_COUNT = 2;
-
     class Subscription {
         AK_MAKE_NONCOPYABLE(Subscription);
         AK_MAKE_NONMOVABLE(Subscription);
@@ -69,12 +65,11 @@ public:
     // End tracks for a lost source and notify their pages in a task.
     void end_tracks_for_lost_source();
 
-    virtual Optional<Gfx::IntSize> picture_size() const;
+    virtual Optional<Gfx::IntSize> picture_size() const = 0;
 
 protected:
     VideoPictureSource();
     MediaClient::RemoteLivePictureSource* remote_source() const { return m_remote_source.ptr(); }
-    void notify_tracks_about_picture(bool size_changed);
 
     virtual void did_create_remote_source(MediaClient::RemoteLivePictureSource&) { }
     virtual void did_gain_first_track() { }

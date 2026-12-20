@@ -62,9 +62,9 @@ static bool has_no_bitmap(HTML::HTMLCanvasElement const& canvas)
 
 Optional<Gfx::IntSize> CanvasCaptureSource::picture_size() const
 {
-    if (auto canvas = m_canvas.ptr(); canvas && (captures_in_compositor(*canvas) || has_no_bitmap(*canvas)))
+    if (auto canvas = m_canvas.ptr())
         return canvas->bitmap_size_for_canvas();
-    return VideoPictureSource::picture_size();
+    return {};
 }
 
 void CanvasCaptureSource::attach_reader(MediaClient::RemoteLivePictureSource& source)
@@ -195,7 +195,6 @@ void CanvasCaptureSource::capture(bool requested)
         return;
 
     if (captures_in_compositor(*canvas)) {
-        NonnullRefPtr protector { *this };
         if (!requested && !remote_source()) {
             m_skipped_capture = true;
         } else {
@@ -206,15 +205,12 @@ void CanvasCaptureSource::capture(bool requested)
                 attach_reader(*remote_source());
         }
         set_tracks_muted(*canvas, false);
-        if (has_tracks())
-            notify_tracks_about_picture(exchange(m_last_picture_size, size) != size);
         return;
     }
 
     if (has_no_bitmap(*canvas)) {
         if (remote_source())
             remote_source()->add_black_picture(size);
-        notify_tracks_about_picture(exchange(m_last_picture_size, size) != size);
         return;
     }
 
@@ -256,9 +252,9 @@ void CanvasCaptureSource::capture(bool requested)
     if (written.is_error())
         return;
 
-    // Delivering the picture can stop the last of the tracks that keep this source going.
+    // NB: Content that is origin-clean again is captured again, and its tracks are unmuted, whose handlers may stop the
+    //     last of the tracks that keep this source going.
     NonnullRefPtr protector { *this };
-    // NB: Content that is origin-clean again is captured again, and its tracks are unmuted, whose handlers may stop them.
     set_tracks_muted(*canvas, false);
     if (!has_tracks())
         return;

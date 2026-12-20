@@ -42,7 +42,6 @@ private:
     GC::Weak<HTML::HTMLCanvasElement> m_canvas;
     u64 const m_capture_id;
     RefPtr<Compositor::CompositorConnection> m_compositor;
-    Optional<Gfx::IntSize> m_last_picture_size;
     bool m_skipped_capture { false };
     Optional<double> m_frame_request_rate;
     RefPtr<Media::VideoFramePool> m_frame_pool;
