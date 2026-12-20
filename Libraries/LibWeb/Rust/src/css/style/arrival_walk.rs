@@ -252,19 +252,18 @@ pub(super) fn assign_slottables_if_needed(main_thread: &mut MainThread<'_>, slot
     }
 }
 
-/// The elements and shadow roots taking their identities, the text nodes, and the elements
+/// The elements and shadow roots taking their identities, and the elements
 /// and text nodes in tree order, which is the order their places in the DOM child sequence can be taken in.
-struct Collected<'r, 'a, 'b, 'c, 'd> {
+struct Collected<'r, 'a, 'b, 'c> {
     arrivals: &'r mut RootedNodes<'a>,
-    texts: &'r mut RootedNodes<'b>,
-    dom_order: &'r mut RootedNodes<'c>,
+    dom_order: &'r mut RootedNodes<'b>,
     /// The slottables that had an identity before this take-in, which a slot taking its identity now was published to
     /// as no slot at all.
-    slottables_identified_earlier: &'r mut RootedNodes<'d>,
+    slottables_identified_earlier: &'r mut RootedNodes<'c>,
     element_count: usize,
 }
 
-impl Collected<'_, '_, '_, '_, '_> {
+impl Collected<'_, '_, '_, '_> {
     fn collect(
         &mut self,
         main_thread: &mut MainThread<'_>,
@@ -293,7 +292,6 @@ impl Collected<'_, '_, '_, '_, '_> {
             style_nodes.tree_scope_of(node);
             self.arrivals.push(node);
         } else if node.class_id().is_a(NodeClassId::Text) {
-            self.texts.push(node);
             self.dom_order.push(node);
         }
     }
@@ -863,193 +861,187 @@ fn record_subtree_arrivals_with(
     mut publication: Option<&mut ElementPublication<'_, '_, '_, '_>>,
 ) -> bool {
     with_rooted_nodes(main_thread, |main_thread, arrival_list| {
-        with_rooted_nodes(main_thread, |main_thread, texts| {
-            with_rooted_nodes(main_thread, |main_thread, dom_order| {
-                with_rooted_nodes(main_thread, |main_thread, slottables_identified_earlier| {
-                    let mut collected = Collected {
-                        arrivals: arrival_list,
-                        texts,
-                        dom_order,
-                        slottables_identified_earlier,
-                        element_count: 0,
-                    };
-                    let style_nodes = &host.engine_memo().style_nodes;
-                    for (index, &children_wait) in children_wait.iter().enumerate() {
-                        let root = roots.get(index);
-                        ensure_dom_order_parent_identity(host, root.parent());
-                        // Number a shadow tree as we enter it. Its root keeps its scope for every element in it.
-                        style_nodes.tree_scope_of(root.root());
-                        if children_wait {
-                            collected.collect(main_thread, style_nodes, root);
-                            arrivals::set(root, CPP_NODE_CHILD_STYLE_ARRIVALS_WAIT, true);
-                        } else {
-                            // Collecting a slot can settle its assignments, but leaves the tree in place.
-                            for node in shadow_including_inclusive_descendants(root) {
-                                collected.collect(main_thread, style_nodes, node);
-                            }
+        with_rooted_nodes(main_thread, |main_thread, dom_order| {
+            with_rooted_nodes(main_thread, |main_thread, slottables_identified_earlier| {
+                let mut collected = Collected {
+                    arrivals: arrival_list,
+                    dom_order,
+                    slottables_identified_earlier,
+                    element_count: 0,
+                };
+                let style_nodes = &host.engine_memo().style_nodes;
+                for (index, &children_wait) in children_wait.iter().enumerate() {
+                    let root = roots.get(index);
+                    ensure_dom_order_parent_identity(host, root.parent());
+                    // Number a shadow tree as we enter it. Its root keeps its scope for every element in it.
+                    style_nodes.tree_scope_of(root.root());
+                    if children_wait {
+                        collected.collect(main_thread, style_nodes, root);
+                        arrivals::set(root, CPP_NODE_CHILD_STYLE_ARRIVALS_WAIT, true);
+                    } else {
+                        // Collecting a slot can settle its assignments, but leaves the tree in place.
+                        for node in shadow_including_inclusive_descendants(root) {
+                            collected.collect(main_thread, style_nodes, node);
                         }
                     }
-                    let Collected {
-                        arrivals: arrival_list,
-                        texts,
-                        dom_order,
-                        slottables_identified_earlier,
-                        element_count,
-                    } = collected;
-                    let arrival_list = arrival_list.as_slice();
-                    let dom_order = dom_order.as_slice();
+                }
+                let Collected {
+                    arrivals: arrival_list,
+                    dom_order,
+                    slottables_identified_earlier,
+                    element_count,
+                } = collected;
+                let arrival_list = arrival_list.as_slice();
+                let dom_order = dom_order.as_slice();
 
-                    if let Some(publication) = publication.as_deref_mut() {
-                        publication.begin();
-                    }
+                if let Some(publication) = publication.as_deref_mut() {
+                    publication.begin();
+                }
 
-                    if !texts.is_empty() {
-                        // Text nodes have no selector projection. Their first write can carry
-                        // both the identity and everything the engine needs from the text.
-                        let mut identities = host.engine_memo().identities.borrow_mut();
-                        let reused = identities.reusable_text_count();
-                        let mut arrivals = Vec::with_capacity(texts.len());
-                        for (index, &text) in texts.as_slice().iter().enumerate() {
-                            let node = identities.mint_text();
-                            text.set_style_node_id(Some(node));
-                            // An identity never issued before cannot carry marks from a previous holder.
-                            if index < reused && host.host_tables().has_layout_arena() {
-                                host.write_marks(crate::layout::tree_update_marks::LayoutTreeUpdateMarkWrite::Clear(
-                                    node,
-                                ));
-                            }
-                            register(host, node, text);
-                            arrivals.push(TextArrival {
-                                node,
-                                data: text.read(main_thread).data().to_utf16_string(),
-                                is_in_user_agent_shadow_tree: text.root().is_user_agent_internal_shadow_root(),
-                                is_password_input: text.is_password_input_text(),
-                            });
+                // The DOM order list holds just the elements and text nodes. It roots the texts
+                // in the order they arrived in, even across a shadow root.
+                let text_count = dom_order.len() - element_count;
+                if text_count != 0 {
+                    // Text nodes have no selector projection. Their first write can carry
+                    // both the identity and everything the engine needs from the text.
+                    let mut identities = host.engine_memo().identities.borrow_mut();
+                    let reused = identities.reusable_text_count();
+                    let mut arrivals = Vec::with_capacity(text_count);
+                    let texts = dom_order.iter().filter(|node| !node.is_element());
+                    for (index, &text) in texts.enumerate() {
+                        let node = identities.mint_text();
+                        text.set_style_node_id(Some(node));
+                        // An identity never issued before cannot carry marks from a previous holder.
+                        if index < reused && host.host_tables().has_layout_arena() {
+                            host.write_marks(crate::layout::tree_update_marks::LayoutTreeUpdateMarkWrite::Clear(node));
                         }
-                        drop(identities);
-                        host.queue_change(ArenaChange::Engine(EngineWrite::TextArrivals(
-                            arrivals.into_boxed_slice(),
-                        )));
+                        register(host, node, text);
+                        arrivals.push(TextArrival {
+                            node,
+                            data: text.read(main_thread).data().to_utf16_string(),
+                            is_in_user_agent_shadow_tree: text.root().is_user_agent_internal_shadow_root(),
+                            is_password_input: text.is_password_input_text(),
+                        });
                     }
+                    drop(identities);
+                    host.queue_change(ArenaChange::Engine(EngineWrite::TextArrivals(
+                        arrivals.into_boxed_slice(),
+                    )));
+                }
 
-                    if !arrival_list.is_empty() {
-                        let identities = mint_elements(host, arrival_list.len());
-                        let mut elements = identities.iter();
-                        let mut shadows = elements.clone().skip(element_count);
-                        for (index, &node) in arrival_list.iter().enumerate() {
-                            if let Some(&ahead) = arrival_list.get(index + NODES_AHEAD) {
-                                prefetch_node(ahead);
-                            }
-                            if node.is_element() {
-                                let style_node = elements.next().unwrap();
-                                // Clear every cached language before publishing the first arrival. Its parent
-                                // may arrive later with a language cached from where the subtree stood.
-                                language::invalidate(main_thread, node);
-                                let size_container_facts = set_element_style_node_id(node, style_node);
-                                register(host, style_node, node);
-                                let class = node.class_id();
-                                if class.is_a(NodeClassId::HTMLTableCellElement)
-                                    || class.is_a(NodeClassId::HTMLTableColElement)
-                                {
-                                    table::publish_spans(main_thread, node);
-                                }
-                                if class.is_a(NodeClassId::HTMLFrameSetElement) {
-                                    frameset::publish_layout_data(main_thread, node);
-                                }
-                                if size_container_facts != 0 {
-                                    // SAFETY: The values are plain.
-                                    unsafe {
-                                        boundary::set_element_size_container_query_facts(
-                                            host,
-                                            style_node.raw(),
-                                            size_container_facts & SIZE_CONTAINER_IS_QUERIED != 0,
-                                            size_container_facts & SIZE_CONTAINER_DEPENDENT != 0,
-                                        );
-                                    }
-                                }
-                            } else {
-                                let style_node = shadows.next().unwrap();
-                                node.set_style_node_id(Some(style_node));
-                                register(host, style_node, node);
-                                let tree_scope = super::dom_tree_relations::tree_scope_of(node.read(main_thread));
-                                set_tree_scope_root(host, tree_scope, style_node);
-                            }
+                if !arrival_list.is_empty() {
+                    let identities = mint_elements(host, arrival_list.len());
+                    let mut elements = identities.iter();
+                    let mut shadows = elements.clone().skip(element_count);
+                    for (index, &node) in arrival_list.iter().enumerate() {
+                        if let Some(&ahead) = arrival_list.get(index + NODES_AHEAD) {
+                            prefetch_node(ahead);
                         }
-
-                        // The elements of the subtrees arrive in the engine's tree in one write, each standing in no
-                        // tree before.
-                        let mut arriving_elements = Vec::new();
-                        for (index, &element) in arrival_list.iter().enumerate() {
-                            prefetch_publication_ahead(index, arrival_list.len(), |index| Some(arrival_list[index]));
-                            if !element.is_element() {
-                                continue;
-                            }
-                            // A shadow root that took its identity before its host had one is still waiting to be
-                            // linked to it.
-                            if let Some(shadow_root) = element.shadow_root()
-                                && let Some(root) = shadow_root.style_node_id()
+                        if node.is_element() {
+                            let style_node = elements.next().unwrap();
+                            // Clear every cached language before publishing the first arrival. Its parent
+                            // may arrive later with a language cached from where the subtree stood.
+                            language::invalidate(main_thread, node);
+                            let size_container_facts = set_element_style_node_id(node, style_node);
+                            register(host, style_node, node);
+                            let class = node.class_id();
+                            if class.is_a(NodeClassId::HTMLTableCellElement)
+                                || class.is_a(NodeClassId::HTMLTableColElement)
                             {
-                                set_shadow_root(
-                                    host,
-                                    element.style_node_id().expect("an arriving element has an identity"),
-                                    root,
-                                );
+                                table::publish_spans(main_thread, node);
                             }
-                            identify_style_tree_parent_of(host, element);
-                            let unique_node_id = node_directory::unique_id(main_thread, element) as u64;
-                            let assigned_slot = assigned_slot_identity_of(element);
-                            match publication.as_deref_mut() {
-                                Some(publication) if element.is_connected() => {
-                                    note_element_awaiting_preparation(host, element);
-                                    publication.publish_arrival(
-                                        main_thread,
-                                        element,
-                                        Some((unique_node_id, assigned_slot)),
+                            if class.is_a(NodeClassId::HTMLFrameSetElement) {
+                                frameset::publish_layout_data(main_thread, node);
+                            }
+                            if size_container_facts != 0 {
+                                // SAFETY: The values are plain.
+                                unsafe {
+                                    boundary::set_element_size_container_query_facts(
+                                        host,
+                                        style_node.raw(),
+                                        size_container_facts & SIZE_CONTAINER_IS_QUERIED != 0,
+                                        size_container_facts & SIZE_CONTAINER_DEPENDENT != 0,
                                     );
                                 }
-                                _ => {
-                                    arriving_elements.push((element, unique_node_id, assigned_slot));
-                                    defer_element_initial_features(host, element);
-                                }
+                            }
+                        } else {
+                            let style_node = shadows.next().unwrap();
+                            node.set_style_node_id(Some(style_node));
+                            register(host, style_node, node);
+                            let tree_scope = super::dom_tree_relations::tree_scope_of(node.read(main_thread));
+                            set_tree_scope_root(host, tree_scope, style_node);
+                        }
+                    }
+
+                    // The elements of the subtrees arrive in the engine's tree in one write, each standing in no
+                    // tree before.
+                    let mut arriving_elements = Vec::new();
+                    for (index, &element) in arrival_list.iter().enumerate() {
+                        prefetch_publication_ahead(index, arrival_list.len(), |index| Some(arrival_list[index]));
+                        if !element.is_element() {
+                            continue;
+                        }
+                        // A shadow root that took its identity before its host had one is still waiting to be
+                        // linked to it.
+                        if let Some(shadow_root) = element.shadow_root()
+                            && let Some(root) = shadow_root.style_node_id()
+                        {
+                            set_shadow_root(
+                                host,
+                                element.style_node_id().expect("an arriving element has an identity"),
+                                root,
+                            );
+                        }
+                        identify_style_tree_parent_of(host, element);
+                        let unique_node_id = node_directory::unique_id(main_thread, element) as u64;
+                        let assigned_slot = assigned_slot_identity_of(element);
+                        match publication.as_deref_mut() {
+                            Some(publication) if element.is_connected() => {
+                                note_element_awaiting_preparation(host, element);
+                                publication.publish_arrival(
+                                    main_thread,
+                                    element,
+                                    Some((unique_node_id, assigned_slot)),
+                                );
+                            }
+                            _ => {
+                                arriving_elements.push((element, unique_node_id, assigned_slot));
+                                defer_element_initial_features(host, element);
                             }
                         }
-                        if let Some(publication) = &mut publication {
-                            publication.finish_block(main_thread);
-                        }
-                        record_element_arrivals(main_thread, host, document, &arriving_elements);
-                        for &slottable in slottables_identified_earlier.as_slice() {
-                            record_element_assigned_slot_changed(main_thread, slottable, None);
-                        }
                     }
-
-                    if dom_order.is_empty() {
-                        return false;
+                    if let Some(publication) = &mut publication {
+                        publication.finish_block(main_thread);
                     }
-                    dom_inputs::link_nodes_in_dom_order(host, main_thread, dom_order);
-
-                    republish_assigned_slots_of(main_thread, dom_order);
-
-                    // What the insertion steps publish about a node under its identity waited for the identity.
-                    // SAFETY: The document is live, and the list roots the nodes.
-                    unsafe {
-                        web_css_publish_dom_paint_facts_of_arrivals(
-                            document.cell(),
-                            dom_order.as_ptr(),
-                            dom_order.len(),
-                        );
+                    record_element_arrivals(main_thread, host, document, &arriving_elements);
+                    for &slottable in slottables_identified_earlier.as_slice() {
+                        record_element_assigned_slot_changed(main_thread, slottable, None);
                     }
+                }
 
-                    // The top layer is published whole, naming only the members that have arrived.
-                    if top_layer::top_layer_len(document) != 0
-                        && arrival_list.iter().any(|node| {
-                            node.element_core()
-                                .is_some_and(|core| core.extra_flags() & ELEMENT_EXTRA_IN_TOP_LAYER != 0)
-                        })
-                    {
-                        record_top_layer_changed(document);
-                    }
-                    true
-                })
+                if dom_order.is_empty() {
+                    return false;
+                }
+                dom_inputs::link_nodes_in_dom_order(host, main_thread, dom_order);
+
+                republish_assigned_slots_of(main_thread, dom_order);
+
+                // What the insertion steps publish about a node under its identity waited for the identity.
+                // SAFETY: The document is live, and the list roots the nodes.
+                unsafe {
+                    web_css_publish_dom_paint_facts_of_arrivals(document.cell(), dom_order.as_ptr(), dom_order.len());
+                }
+
+                // The top layer is published whole, naming only the members that have arrived.
+                if top_layer::top_layer_len(document) != 0
+                    && arrival_list.iter().any(|node| {
+                        node.element_core()
+                            .is_some_and(|core| core.extra_flags() & ELEMENT_EXTRA_IN_TOP_LAYER != 0)
+                    })
+                {
+                    record_top_layer_changed(document);
+                }
+                true
             })
         })
     })
