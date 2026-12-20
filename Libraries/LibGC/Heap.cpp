@@ -2901,6 +2901,11 @@ void Heap::gap_collection_on_timer()
     m_last_gap_check_was_quiet = false;
     m_allocated_bytes_since_last_gc = 0;
     collect_garbage_from_timer(CollectionTrigger::EventLoopGap, collection_type);
+
+    // OPTIMIZATION: The sweep would otherwise wait for its timer, and whatever the program does next would pay for it
+    //               as it allocates. If the gap is still open, the first slice of the sweep comes right away.
+    if (!event_queue.has_pending_events())
+        sweep_on_timer();
 }
 
 void Heap::limit_gc_bytes_threshold_for_abandoned_object_graph()
