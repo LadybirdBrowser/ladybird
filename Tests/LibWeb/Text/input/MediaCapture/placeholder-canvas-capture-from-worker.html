@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script src="canvas-capture.js"></script>
+<canvas width="64" height="36"></canvas>
+<script id="workerSource" type="text/worker">
+    let canvas;
+    onmessage = ({ data }) => {
+        canvas ??= data.canvas;
+        const context = canvas.getContext("2d");
+        context.fillStyle = data.color;
+        context.fillRect(0, 0, canvas.width, canvas.height);
+    };
+</script>
+<script>
+    promiseTest(async () => {
+        const source = document.getElementById("workerSource").textContent;
+        const url = URL.createObjectURL(new Blob([source], { type: "application/javascript" }));
+        const worker = new Worker(url);
+        const placeholder = document.querySelector("canvas");
+        const stream = placeholder.captureStream();
+        const canvas = placeholder.transferControlToOffscreen();
+        worker.postMessage({ canvas, color: "red" }, [canvas]);
+        const video = await playCanvas(stream);
+        await checkCanvasPicture(video, "red");
+        worker.postMessage({ color: "blue" });
+        await checkCanvasPicture(video, "blue");
+        worker.postMessage({ color: "red" });
+        await checkCanvasPicture(video, "red");
+        stream.getVideoTracks()[0].stop();
+        worker.terminate();
+        URL.revokeObjectURL(url);
+    });
+</script>

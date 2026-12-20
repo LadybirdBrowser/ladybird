@@ -112,8 +112,9 @@ impl CanvasCaptures {
         if buffers.latest.is_some_and(|(latest, _)| index == latest) {
             buffers.latest = None;
         }
-        // Only read while handling capture_canvas. The renderer checked origin-clean for the drawing
-        // before this message. Later drawing may taint the canvas or need another requestFrame().
+        // Only read while handling capture_canvas. The renderer checked origin-clean for the drawing before this
+        // message, and the Compositor for a placeholder's frame. Later drawing may taint the canvas or need another
+        // requestFrame().
         if read_back(&buffers.pixels[index].mapping) != Some(size) {
             return;
         }

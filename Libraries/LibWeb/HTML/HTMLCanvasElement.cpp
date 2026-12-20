@@ -462,9 +462,12 @@ bool HTMLCanvasElement::become_placeholder(u64& out_canvas_id, u64& out_secret)
     m_is_placeholder = true;
     if (!document().page().has_compositor_host())
         return false;
-    auto placeholder_link = document().page().compositor_host().allocate_placeholder_canvas();
+    auto& compositor_host = document().page().compositor_host();
+    auto placeholder_link = compositor_host.allocate_placeholder_canvas(bitmap_size_for_canvas());
     if (!placeholder_link.has_value())
         return false;
+    if (auto* connection = compositor_host.compositor_connection())
+        m_canvas_connection_serial = connection->serial();
     m_placeholder_canvas_id = placeholder_link->canvas_id;
     placeholder_canvas_elements().set(placeholder_link->canvas_id, unique_id());
     out_canvas_id = placeholder_link->canvas_id.value();

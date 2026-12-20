@@ -185,8 +185,13 @@ For a 2D or WebGL canvas the renderer checks that the canvas is origin-clean, fl
 commands and asks for a picture on the same connection. The Compositor reads the pixels into
 one of three shared buffers while handling that request. It lends at most two buffers at once and
 keeps the latest picture for a slow or late reader. Resizing replaces the buffers. The MediaServer
-converts the premultiplied sRGB pixels directly into I420 in a pool slot. The renderer still lends
-pictures of placeholder and bitmap renderer canvases.
+converts the premultiplied sRGB pixels directly into I420 in a pool slot.
+
+A placeholder canvas shows frames that its OffscreenCanvas commits, possibly from a worker in
+another process. The Compositor captures the last committed frame and checks that it is
+origin-clean itself, since a commit can taint it after the renderer checked. Each capture asks
+the Compositor to tell the renderer of the next commit, so that automatic captures follow the
+frames. The renderer still lends pictures of bitmap renderer canvases.
 
 The MediaServer makes black pictures itself. The renderer only gives their size, for a canvas without
 a context and for a WebRTC sender whose track is muted, disabled or ended.
