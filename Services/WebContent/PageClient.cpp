@@ -2163,11 +2163,6 @@ void PageClient::page_did_notify_about_user_activation(Web::HTML::CrossProcessId
     client().async_did_notify_about_user_activation(m_id, document_id);
 }
 
-void PageClient::page_did_set_document_domain(Web::HTML::CrossProcessId document_id, URL::Host const& domain)
-{
-    client().async_did_set_document_domain(m_id, document_id, domain);
-}
-
 void PageClient::send_current_needs_beforeunload_check()
 {
     client().async_did_change_needs_beforeunload_check(m_id, page().needs_beforeunload_check());

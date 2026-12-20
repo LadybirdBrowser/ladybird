@@ -1,8 +1,0 @@
-Harness status: OK
-
-Found 3 tests
-
-3 Pass
-Pass	srcdoc can access with no 'document.domain' modification.
-Pass	srcdoc can access with valid 'document.domain'.
-Pass	srcdoc can access when parent modifies 'document.domain'.
