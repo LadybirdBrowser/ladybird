@@ -313,8 +313,6 @@ WebIDL::ExceptionOr<void> HTMLCanvasElement::set_width(unsigned value)
         value = 300;
 
     set_attribute_value(HTML::AttributeNames::width, Utf16String::number(value));
-    notify_context_about_canvas_size_change();
-    reset_context_to_default_state();
     return {};
 }
 
@@ -327,8 +325,6 @@ WebIDL::ExceptionOr<void> HTMLCanvasElement::set_height(WebIDL::UnsignedLong val
         value = 150;
 
     set_attribute_value(HTML::AttributeNames::height, Utf16String::number(value));
-    notify_context_about_canvas_size_change();
-    reset_context_to_default_state();
     return {};
 }
 
