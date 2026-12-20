@@ -3545,7 +3545,7 @@ pub unsafe fn clone_node<'a>(
 
     // 2. Return the result of cloning a node given this with subtree set to subtree.
     // NB: Cloning a node without a document clones it into node's node document, with a null parent and a null
-    //     fallbackRegistry. The list holds the nodes whose children it clones, and their copies.
+    //     fallbackRegistry. Deeper walks use the list to root suspended parents and their copies.
     let mut cloning = Cloning {
         exception,
         fallback_registry: RawCustomElementRegistry::null(),

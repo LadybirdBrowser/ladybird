@@ -13,9 +13,9 @@
 //! HookException slot of the caller of the clone.
 //!
 //! The spec clones the descendants by recursing into each child, and into the children of each clonable shadow root.
-//! The walk here keeps the current node and its copy in local variables. For each suspended step it saves
-//! the pair in a list rooted by C++ (see rooted_nodes.rs). This keeps the order of the recursion without growing
-//! the call stack with the depth of the tree or the nesting of shadow trees.
+//! The walk keeps the current node and its copy in local variables. It saves suspended pairs on the stack
+//! and, for deeper trees, in a list rooted by C++ (see rooted_nodes.rs). This keeps the order of the recursion
+//! without growing the call stack with the depth of the tree or the nesting of shadow trees.
 
 use smallvec::SmallVec;
 
@@ -201,9 +201,8 @@ pub(crate) enum CloneError {
 }
 
 /// "Clone a node" given `node`, the document of `cloning`, `subtree`, `parent`, and the fallback registry of `cloning`
-/// where `uses_fallback_registry` says so, or null. `copies` holds the nodes whose children the walk
-/// clones and their copies, above the nodes it holds as the call starts, which it holds again as it returns where
-/// nothing throws.
+/// where `uses_fallback_registry` says so, or null. Deeper walks save suspended pairs above the nodes
+/// already in `copies` and restore the original length on success.
 /// https://dom.spec.whatwg.org/#concept-node-clone
 pub(crate) fn clone_a_node(
     main_thread: &mut MainThread<'_>,
@@ -344,6 +343,40 @@ struct CloneFrame {
     uses_fallback_registry: bool,
 }
 
+/// Suspended parents and their copies must remain visible to the collector. Keep the first
+/// four pairs on the stack and deeper pairs in the rooted list. Only CloneFrame can spill
+/// into the SmallVec's heap storage.
+#[derive(Default)]
+struct ClonePath {
+    frames: SmallVec<[CloneFrame; 8]>,
+    parents: [Option<(NodeRef, NodeRef)>; 4],
+}
+
+impl ClonePath {
+    fn push(&mut self, frame: CloneFrame, parent: NodeRef, copy: NodeRef, roots: &mut RootedNodes<'_>) {
+        if let Some(pair) = self.parents.get_mut(self.frames.len()) {
+            *pair = Some((parent, copy));
+        } else {
+            roots.push(parent);
+            roots.push(copy);
+        }
+        self.frames.push(frame);
+    }
+
+    fn pop(&mut self, roots: &mut RootedNodes<'_>) -> Option<(CloneFrame, NodeRef, NodeRef)> {
+        let frame = self.frames.pop()?;
+        let (parent, copy) = if let Some(pair) = self.parents.get_mut(self.frames.len()) {
+            pair.take().expect("each frame has a parent and its copy")
+        } else {
+            let length = roots.len();
+            let pair = (roots.get(length - 2), roots.get(length - 1));
+            roots.truncate(length - 2);
+            pair
+        };
+        Some((frame, parent, copy))
+    }
+}
+
 /// Steps 5 and 6 of cloning `node`, whose copy is `copy`, as the recursion of steps 5 and 6.7 runs them: clones the
 /// descendants of `node` where `subtree` says so, and the children of each clonable shadow root of `node` and of those
 /// descendants, in the same order, with subtree set to true.
@@ -364,7 +397,7 @@ fn clone_children_and_shadow_roots(
     }
 
     let base = copies.len();
-    let mut frames = SmallVec::<[CloneFrame; 8]>::new();
+    let mut path = ClonePath::default();
     let (mut parent, mut parent_copy) = (node, copy);
     let mut frame = CloneFrame {
         step: CloneStep::Children,
@@ -387,9 +420,7 @@ fn clone_children_and_shadow_roots(
                 child = current.next_sibling();
                 continue;
             }
-            frames.push(frame);
-            copies.push(parent);
-            copies.push(parent_copy);
+            path.push(frame, parent, parent_copy, copies);
             frame = CloneFrame {
                 step: CloneStep::Children,
                 uses_fallback_registry: children_use_fallback_registry(current, frame.uses_fallback_registry),
@@ -421,9 +452,7 @@ fn clone_children_and_shadow_roots(
                 //    document set to document, subtree set to true, and parent set to copy's shadow root.
                 // NB: These leave fallbackRegistry at its default, null.
                 frame.step = CloneStep::Done;
-                frames.push(frame);
-                copies.push(parent);
-                copies.push(parent_copy);
+                path.push(frame, parent, parent_copy, copies);
                 frame = CloneFrame {
                     step: CloneStep::ShadowRootChildren,
                     uses_fallback_registry: false,
@@ -436,15 +465,12 @@ fn clone_children_and_shadow_roots(
 
         // NB: Steps 5 and 6 are done for parent, or step 6.7 for the host of parent, a shadow root, which has no
         //     siblings, so the walk goes on with the host's frame.
-        let Some(saved) = frames.pop() else {
+        let Some(saved) = path.pop(copies) else {
             debug_assert_eq!(copies.len(), base);
             return Ok(());
         };
         child = parent.next_sibling();
-        let length = copies.len();
-        (parent, parent_copy) = (copies.get(length - 2), copies.get(length - 1));
-        copies.truncate(length - 2);
-        frame = saved;
+        (frame, parent, parent_copy) = saved;
     }
 }
 
