@@ -32,12 +32,13 @@ list(JOIN RUSTC_TARGET_FLAGS " " RUSTC_BINARY_TARGET_FLAGS)
 list(APPEND RUSTC_TARGET_FLAGS ${RUSTC_TARGET_PGO_FLAGS})
 list(JOIN RUSTC_TARGET_FLAGS " " RUSTC_TARGET_FLAGS)
 
-# import_rust_crate(MANIFEST_PATH path/to/Cargo.toml CRATE_NAME name [PANIC_UNWIND] [NO_DEFAULT_FEATURES]
+# import_rust_crate(MANIFEST_PATH path/to/Cargo.toml CRATE_NAME name [PANIC_UNWIND] [NO_AK] [NO_DEFAULT_FEATURES]
 #                   [SEPARATE_TARGET_DIR] [FEATURES feature...] [KEEP_SYMBOLS symbol...]
 #                   [ENVIRONMENT VARIABLE=value...] [GENERATED_SOURCES file...])
 #
 # Builds a Rust static library crate using cargo and creates an IMPORTED target.
 # MANIFEST_PATH is relative to CMAKE_CURRENT_SOURCE_DIR.
+# NO_AK imports a crate used by AK itself, without the usual AK dependency and startup hooks.
 # NO_DEFAULT_FEATURES builds the crate with only the FEATURES given, without its default ones.
 # SEPARATE_TARGET_DIR builds the crate in a separate target directory, outside the cargo job pool.
 # ENVIRONMENT sets variables in the environment of cargo, for the build script of the crate to read.
@@ -50,7 +51,7 @@ list(JOIN RUSTC_TARGET_FLAGS " " RUSTC_TARGET_FLAGS)
 # https://github.com/corrosion-rs/corrosion/issues/206
 # https://github.com/corrosion-rs/corrosion/issues/624
 function(import_rust_crate)
-    cmake_parse_arguments(PARSE_ARGV 0 ARG "PANIC_UNWIND;NO_DEFAULT_FEATURES;SEPARATE_TARGET_DIR" "MANIFEST_PATH;CRATE_NAME;FFI_OUTPUT_DIR;FFI_HEADER" "FEATURES;FFI_HEADERS;KEEP_SYMBOLS;ENVIRONMENT;GENERATED_SOURCES")
+    cmake_parse_arguments(PARSE_ARGV 0 ARG "PANIC_UNWIND;NO_AK;NO_DEFAULT_FEATURES;SEPARATE_TARGET_DIR" "MANIFEST_PATH;CRATE_NAME;FFI_OUTPUT_DIR;FFI_HEADER" "FEATURES;FFI_HEADERS;KEEP_SYMBOLS;ENVIRONMENT;GENERATED_SOURCES")
 
     if (NOT ARG_FFI_OUTPUT_DIR)
         set(ARG_FFI_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}")
@@ -68,6 +69,7 @@ function(import_rust_crate)
         MANIFEST_PATH "${ARG_MANIFEST_PATH}"
         CRATE_NAME ${ARG_CRATE_NAME}
         LIBRARY_TARGET_DIR "${library_target_dir}"
+        NO_AK "${ARG_NO_AK}"
     )
 
     # Rust's release profile normally aborts on panic. Crates that parse untrusted input may opt
@@ -130,9 +132,6 @@ function(import_rust_crate)
         endif()
     endforeach()
 
-    add_rust_crate_initializer(${ARG_CRATE_NAME})
-    target_link_libraries(${ARG_CRATE_NAME} INTERFACE $<TARGET_OBJECTS:${ARG_CRATE_NAME}_init>)
-
     if ((LINUX OR BSD) AND BUILD_SHARED_LIBS)
         # Otherwise ELF interposition binds the Rust symbols of every binary to the copy that was loaded first.
         target_link_options(${ARG_CRATE_NAME} INTERFACE "LINKER:--version-script=${CMAKE_CURRENT_FUNCTION_LIST_DIR}/rust_crate_symbols.map")
@@ -147,6 +146,13 @@ function(import_rust_crate)
         endif()
     endif()
 
+    if (ARG_NO_AK)
+        add_dependencies(${ARG_CRATE_NAME} ${ARG_CRATE_NAME}-build)
+        return()
+    endif()
+
+    add_rust_crate_initializer(${ARG_CRATE_NAME})
+    target_link_libraries(${ARG_CRATE_NAME} INTERFACE $<TARGET_OBJECTS:${ARG_CRATE_NAME}_init>)
     _rust_crate_link_runtime_libraries(${ARG_CRATE_NAME})
 
     # The archive on its own, without the initializer and the kept symbols of the library that imports the crate, for a
@@ -405,7 +411,7 @@ endfunction()
 
 # Shared cargo setup for Rust build and test targets.
 function(_rust_crate_common_setup)
-    cmake_parse_arguments(PARSE_ARGV 0 ARG "BINARY" "MANIFEST_PATH;CRATE_NAME;TARGET_DIR;LIBRARY_TARGET_DIR" "")
+    cmake_parse_arguments(PARSE_ARGV 0 ARG "BINARY" "MANIFEST_PATH;CRATE_NAME;TARGET_DIR;LIBRARY_TARGET_DIR;NO_AK" "")
 
     set(manifest_path "${CMAKE_CURRENT_SOURCE_DIR}/${ARG_MANIFEST_PATH}")
 
@@ -482,9 +488,11 @@ function(_rust_crate_common_setup)
         )
     endif()
 
-    # The crates of the shared target directory link into libraries that link AK, so the ak crate leaves the math
-    # functions to AK rather than compiling a copy of its own.
-    if (NOT ARG_TARGET_DIR)
+    if (ARG_NO_AK)
+        # A crate linked into AK must not call back into the process heap.
+        list(APPEND cargo_env --unset=LADYBIRD_LINKS_AK)
+    elseif (NOT ARG_TARGET_DIR)
+        # Crates linked against AK use its math functions and process heap.
         list(APPEND cargo_env "LADYBIRD_LINKS_AK=1")
     endif()
     if (Python3_EXECUTABLE)
