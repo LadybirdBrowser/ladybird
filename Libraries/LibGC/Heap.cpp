@@ -1573,83 +1573,72 @@ void Heap::evacuate()
     //     Nothing has allocated since the collection gave them back, see allocate_cell(), so this only makes sure.
     give_back_local_free_lists();
 
-    struct AllocatorMoves {
-        CellAllocator* allocator;
-        Vector<FFI::CellMove> moves;
+    struct SourceBlock {
+        HeapBlock* block;
+        size_t count;
     };
-    Vector<AllocatorMoves> all_moves;
-    Array<void*, FFI::MAX_CELLS_PER_BLOCK> cells;
+    Vector<SourceBlock> sources;
     Vector<HeapBlock*> blocks_kept_by_pins;
 
     auto copy_start_ns = MonotonicTime::now().nanoseconds();
-    // NB: The blocks of an allocator come one after another, see begin_evacuation().
-    for (size_t first_block_of_allocator = 0; first_block_of_allocator < m_evacuated_blocks.size();) {
-        auto& allocator = m_evacuated_blocks[first_block_of_allocator]->cell_allocator();
+    for (auto* block : m_evacuated_blocks) {
+        auto& allocator = block->cell_allocator();
         auto cell_size = allocator.cell_size();
-        auto end = first_block_of_allocator;
-        while (end < m_evacuated_blocks.size() && &m_evacuated_blocks[end]->cell_allocator() == &allocator)
-            ++end;
-
-        Vector<FFI::CellMove> moves;
-        for (size_t i = exchange(first_block_of_allocator, end); i < end; ++i) {
-            auto& block = *m_evacuated_blocks[i];
-            auto& descriptor = block_descriptor_for(&block);
-            // NB: The cells that stay are the marked ones that do not move. The allocated cells that are not marked died,
-            //     and the sweep frees them.
-            size_t staying_cells = 0;
-            if (count_by_type || !allocator.descriptor().is_movable()) {
-                for_each_allocated_cell(block, [&](Cell* cell) {
-                    if (!is_marked(descriptor, cell))
-                        return;
-                    if (!allocator.descriptor().is_movable()) {
-                        count_pinned(cell, cell_size, CompactionStats::NonMovableAllocator);
-                        ++staying_cells;
-                    } else if (auto reason = FFI::rust_gc_evacuation_pin_reason(m_evacuation, cell); reason != FFI::PinReason::Unpinned) {
-                        stats.pinned_by_type.ensure(class_name_of(*cell))[reason == FFI::PinReason::Root ? CompactionStats::ByValueRoot : CompactionStats::ByValueEdge].add(cell_size);
-                    }
-                });
-            }
-            if (allocator.descriptor().is_movable()) {
-                FFI::PinnedCells pinned {};
-                auto count = FFI::rust_gc_evacuation_cells_to_move(m_evacuation, &block, cells.data(), &pinned);
-                moves.grow_capacity(moves.size() + count);
-                for (size_t j = 0; j < count; ++j)
-                    moves.unchecked_append({ .from = cells[j], .to = nullptr });
-                auto& by_edge = stats.pinned[CompactionStats::ByValueEdge];
-                by_edge.cells += pinned.by_edge;
-                by_edge.bytes += pinned.by_edge * cell_size;
-                auto& by_root = stats.pinned[CompactionStats::ByValueRoot];
-                by_root.cells += pinned.by_root;
-                by_root.bytes += pinned.by_root * cell_size;
-                staying_cells = pinned.by_edge + pinned.by_root;
-                if (staying_cells > 0)
-                    blocks_kept_by_pins.append(&block);
-            }
-            if (staying_cells == 0)
-                ++stats.freed_blocks;
+        auto& descriptor = block_descriptor_for(block);
+        // NB: The cells that stay are the marked ones that do not move. The allocated cells that are not marked died,
+        //     and the sweep frees them.
+        size_t staying_cells = 0;
+        if (count_by_type || !allocator.descriptor().is_movable()) {
+            for_each_allocated_cell(*block, [&](Cell* cell) {
+                if (!is_marked(descriptor, cell))
+                    return;
+                if (!allocator.descriptor().is_movable()) {
+                    count_pinned(cell, cell_size, CompactionStats::NonMovableAllocator);
+                    ++staying_cells;
+                } else if (auto reason = FFI::rust_gc_evacuation_pin_reason(m_evacuation, cell); reason != FFI::PinReason::Unpinned) {
+                    stats.pinned_by_type.ensure(class_name_of(*cell))[reason == FFI::PinReason::Root ? CompactionStats::ByValueRoot : CompactionStats::ByValueEdge].add(cell_size);
+                }
+            });
         }
-        if (moves.is_empty())
-            continue;
-
-        // NB: Every destination is taken before any cell moves, so no cell moves twice, and no old slot is free yet. A
-        //     cell that moves is marked where it goes, so that the sweep that follows keeps it.
-        for (auto& cell_move : moves) {
-            cell_move.to = allocate_destination_for_moved_cell(allocator);
-            set_marked(cell_move.to);
-            stats.moved.add(cell_size);
+        if (allocator.descriptor().is_movable()) {
+            FFI::PinnedCells pinned {};
+            auto count = FFI::rust_gc_evacuation_cells_to_move(m_evacuation, block, &pinned);
+            if (count)
+                sources.append({ block, count });
+            auto& by_edge = stats.pinned[CompactionStats::ByValueEdge];
+            by_edge.cells += pinned.by_edge;
+            by_edge.bytes += pinned.by_edge * cell_size;
+            auto& by_root = stats.pinned[CompactionStats::ByValueRoot];
+            by_root.cells += pinned.by_root;
+            by_root.bytes += pinned.by_root * cell_size;
+            staying_cells = pinned.by_edge + pinned.by_root;
+            if (staying_cells > 0)
+                blocks_kept_by_pins.append(block);
         }
-        all_moves.append({ &allocator, move(moves) });
+        if (staying_cells == 0)
+            ++stats.freed_blocks;
     }
 
-    // NB: Find all the cells that move before sizing the forwarding table, which needs one entry per move.
-    for (auto& [allocator, moves] : all_moves)
-        FFI::rust_gc_evacuation_forward_cells(m_evacuation, moves.data(), moves.size(), allocator->cell_size());
+    // The mark and pin bits identify the sources until we release them. Keep just one block's
+    // destinations here, as the forwarding table already holds them for the copy.
+    Array<void*, FFI::MAX_CELLS_PER_BLOCK> destinations;
+    for (auto const& [block, count] : sources) {
+        auto& allocator = block->cell_allocator();
+        for (size_t i = 0; i < count; ++i) {
+            auto* destination = allocate_destination_for_moved_cell(allocator);
+            set_marked(destination);
+            destinations[i] = destination;
+        }
+        stats.moved.cells += count;
+        stats.moved.bytes += count * allocator.cell_size();
+        FFI::rust_gc_evacuation_forward_cells(m_evacuation, block, destinations.data(), count);
+    }
     auto fix_up_start_ns = MonotonicTime::now().nanoseconds();
     stats.copy_us = (fix_up_start_ns - copy_start_ns) / 1000;
 
     // NB: The slots are rewritten where they are, before any cell is copied, so a cell that moves takes its rewritten
     //     slots along.
-    if (!all_moves.is_empty()) {
+    if (!sources.is_empty()) {
         stats.rewritten_slots = FFI::rust_gc_evacuation_fix_up_slots(m_evacuation);
         auto forwarding_address = [this](void* cell) {
             return FFI::rust_gc_evacuation_forwarding_address(m_evacuation, cell);
@@ -1662,15 +1651,13 @@ void Heap::evacuate()
     auto copy_start_again_ns = MonotonicTime::now().nanoseconds();
     stats.fix_up_us = (copy_start_again_ns - fix_up_start_ns) / 1000;
 
-    for (auto& [allocator, moves] : all_moves)
-        FFI::rust_gc_evacuation_move_cells(m_evacuation, moves.data(), moves.size(), allocator->cell_size());
+    for (auto const& source : sources)
+        FFI::rust_gc_evacuation_move_cells(m_evacuation, source.block);
     auto release_start_ns = MonotonicTime::now().nanoseconds();
     stats.copy_us += (release_start_ns - copy_start_again_ns) / 1000;
 
-    for (auto& [allocator, moves] : all_moves) {
-        for (auto& cell_move : moves)
-            FFI::rust_gc_allocator_release_moved_cell(allocator->rust_allocator({}), cell_move.from);
-    }
+    for (auto const& source : sources)
+        FFI::rust_gc_allocator_release_moved_cells(source.block->cell_allocator().rust_allocator({}), source.block);
 
     // NB: What is left in these blocks is what pins kept there, and evacuating them again would not free them, see
     //     rust_gc_compaction_select().
