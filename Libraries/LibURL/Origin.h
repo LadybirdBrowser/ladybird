@@ -38,6 +38,9 @@ public:
 
     Origin(Optional<String> const& scheme, Host const&, Optional<u16> port, Optional<Host> domain = {});
 
+    // A tuple origin as it was before it crossed a process boundary, with its identity.
+    static Origin create_tuple_with_identity(Optional<String> const& scheme, Host const&, Optional<u16> port, Optional<Host> domain, u64 identity);
+
     // https://html.spec.whatwg.org/multipage/origin.html#concept-origin-opaque
     bool is_opaque() const { return m_state.has<OpaqueData>(); }
 
@@ -45,6 +48,15 @@ public:
     Host const& host() const { return m_state.get<Tuple>().host; }
     Optional<u16> port() const { return m_state.get<Tuple>().port; }
     Optional<Host> domain() const { return m_state.get<Tuple>().domain; }
+
+    // Which tuple origin this is. The spec shares an origin between the documents that inherit it, such as an
+    // about:blank or about:srcdoc document and the document it inherits its origin from, and setting document.domain
+    // changes the domain of all of them. Copies of an origin keep its identity, and a newly created one gets a new
+    // identity.
+    u64 identity() const { return m_state.get<Tuple>().identity; }
+
+    // This origin with its domain set to the given one, keeping its identity.
+    Origin with_domain(Host domain) const;
 
     OpaqueData const& opaque_data() const { return m_state.get<OpaqueData>(); }
 
@@ -83,6 +95,7 @@ private:
         Host host;
         Optional<u16> port;
         Optional<Host> domain;
+        u64 identity { 0 };
     };
 
     Variant<Tuple, OpaqueData> m_state;

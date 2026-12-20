@@ -176,6 +176,7 @@ ErrorOr<void> encode(Encoder& encoder, URL::Origin const& origin)
         TRY(encoder.encode(origin.host()));
         TRY(encoder.encode(origin.port()));
         TRY(encoder.encode(origin.domain()));
+        TRY(encoder.encode(origin.identity()));
     }
 
     return {};
