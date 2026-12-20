@@ -1444,6 +1444,21 @@ pub fn float64_function_address(function: Float64Function) -> u64 {
         Float64Function::Cos => jit_function_address!(libjs_jit_math_cos),
         Float64Function::Tan => jit_function_address!(libjs_jit_math_tan),
         Float64Function::Pow => jit_function_address!(libjs_jit_math_pow),
+        Float64Function::Acos => jit_function_address!(libjs_jit_math_acos),
+        Float64Function::Acosh => jit_function_address!(libjs_jit_math_acosh),
+        Float64Function::Asin => jit_function_address!(libjs_jit_math_asin),
+        Float64Function::Asinh => jit_function_address!(libjs_jit_math_asinh),
+        Float64Function::Atan => jit_function_address!(libjs_jit_math_atan),
+        Float64Function::Atanh => jit_function_address!(libjs_jit_math_atanh),
+        Float64Function::Atan2 => jit_function_address!(libjs_jit_math_atan2),
+        Float64Function::Cbrt => jit_function_address!(libjs_jit_math_cbrt),
+        Float64Function::Cosh => jit_function_address!(libjs_jit_math_cosh),
+        Float64Function::Expm1 => jit_function_address!(libjs_jit_math_expm1),
+        Float64Function::Log1p => jit_function_address!(libjs_jit_math_log1p),
+        Float64Function::Log10 => jit_function_address!(libjs_jit_math_log10),
+        Float64Function::Log2 => jit_function_address!(libjs_jit_math_log2),
+        Float64Function::Sinh => jit_function_address!(libjs_jit_math_sinh),
+        Float64Function::Tanh => jit_function_address!(libjs_jit_math_tanh),
         Float64Function::Random => jit_function_address!(libjs_jit_math_random),
     }
 }
@@ -1484,6 +1499,81 @@ extern "C" fn libjs_jit_math_tan(number: f64) -> f64 {
 #[jit_abi]
 extern "C" fn libjs_jit_math_pow(base: f64, exponent: f64) -> f64 {
     value_conversions::exp_double(base, exponent)
+}
+
+#[jit_abi]
+extern "C" fn libjs_jit_math_acos(number: f64) -> f64 {
+    math_object::acos_of_number(number)
+}
+
+#[jit_abi]
+extern "C" fn libjs_jit_math_acosh(number: f64) -> f64 {
+    math_object::acosh_of_number(number)
+}
+
+#[jit_abi]
+extern "C" fn libjs_jit_math_asin(number: f64) -> f64 {
+    math_object::asin_of_number(number)
+}
+
+#[jit_abi]
+extern "C" fn libjs_jit_math_asinh(number: f64) -> f64 {
+    math_object::asinh_of_number(number)
+}
+
+#[jit_abi]
+extern "C" fn libjs_jit_math_atan(number: f64) -> f64 {
+    math_object::atan_of_number(number)
+}
+
+#[jit_abi]
+extern "C" fn libjs_jit_math_atanh(number: f64) -> f64 {
+    math_object::atanh_of_number(number)
+}
+
+#[jit_abi]
+extern "C" fn libjs_jit_math_atan2(y: f64, x: f64) -> f64 {
+    math_object::atan2_of_numbers(y, x)
+}
+
+#[jit_abi]
+extern "C" fn libjs_jit_math_cbrt(number: f64) -> f64 {
+    math_object::cbrt_of_number(number)
+}
+
+#[jit_abi]
+extern "C" fn libjs_jit_math_cosh(number: f64) -> f64 {
+    math_object::cosh_of_number(number)
+}
+
+#[jit_abi]
+extern "C" fn libjs_jit_math_expm1(number: f64) -> f64 {
+    math_object::expm1_of_number(number)
+}
+
+#[jit_abi]
+extern "C" fn libjs_jit_math_log1p(number: f64) -> f64 {
+    math_object::log1p_of_number(number)
+}
+
+#[jit_abi]
+extern "C" fn libjs_jit_math_log10(number: f64) -> f64 {
+    math_object::log10_of_number(number)
+}
+
+#[jit_abi]
+extern "C" fn libjs_jit_math_log2(number: f64) -> f64 {
+    math_object::log2_of_number(number)
+}
+
+#[jit_abi]
+extern "C" fn libjs_jit_math_sinh(number: f64) -> f64 {
+    math_object::sinh_of_number(number)
+}
+
+#[jit_abi]
+extern "C" fn libjs_jit_math_tanh(number: f64) -> f64 {
+    math_object::tanh_of_number(number)
 }
 
 /// `u64 libjs_jit_to_object(VM*, u64 primitive, u64 function)`: ToObject of a primitive other than undefined and

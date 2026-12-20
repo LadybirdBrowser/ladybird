@@ -76,13 +76,28 @@ const MATH_UNARY_OPS: [(Builtin, Float64UnaryOp); 5] = [
 
 /// The functions of `Math` that compiled code calls the runtime's function of
 /// doubles for, as a `CallFloat64Function`.
-const MATH_FUNCTIONS: [(Builtin, Float64Function); 7] = [
+const MATH_FUNCTIONS: [(Builtin, Float64Function); 22] = [
     (Builtin::MathExp, Float64Function::Exp),
     (Builtin::MathLog, Float64Function::Log),
     (Builtin::MathSin, Float64Function::Sin),
     (Builtin::MathCos, Float64Function::Cos),
     (Builtin::MathTan, Float64Function::Tan),
     (Builtin::MathPow, Float64Function::Pow),
+    (Builtin::MathAcos, Float64Function::Acos),
+    (Builtin::MathAcosh, Float64Function::Acosh),
+    (Builtin::MathAsin, Float64Function::Asin),
+    (Builtin::MathAsinh, Float64Function::Asinh),
+    (Builtin::MathAtan, Float64Function::Atan),
+    (Builtin::MathAtanh, Float64Function::Atanh),
+    (Builtin::MathAtan2, Float64Function::Atan2),
+    (Builtin::MathCbrt, Float64Function::Cbrt),
+    (Builtin::MathCosh, Float64Function::Cosh),
+    (Builtin::MathExpm1, Float64Function::Expm1),
+    (Builtin::MathLog1p, Float64Function::Log1p),
+    (Builtin::MathLog10, Float64Function::Log10),
+    (Builtin::MathLog2, Float64Function::Log2),
+    (Builtin::MathSinh, Float64Function::Sinh),
+    (Builtin::MathTanh, Float64Function::Tanh),
     (Builtin::MathRandom, Float64Function::Random),
 ];
 

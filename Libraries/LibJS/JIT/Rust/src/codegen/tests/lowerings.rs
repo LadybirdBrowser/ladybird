@@ -4360,6 +4360,81 @@ extern "C" fn fake_pow(base: f64, exponent: f64) -> f64 {
 }
 
 #[jit_abi]
+extern "C" fn fake_acos(number: f64) -> f64 {
+    math::acos(number)
+}
+
+#[jit_abi]
+extern "C" fn fake_acosh(number: f64) -> f64 {
+    math::acosh(number)
+}
+
+#[jit_abi]
+extern "C" fn fake_asin(number: f64) -> f64 {
+    math::asin(number)
+}
+
+#[jit_abi]
+extern "C" fn fake_asinh(number: f64) -> f64 {
+    math::asinh(number)
+}
+
+#[jit_abi]
+extern "C" fn fake_atan(number: f64) -> f64 {
+    math::atan(number)
+}
+
+#[jit_abi]
+extern "C" fn fake_atanh(number: f64) -> f64 {
+    math::atanh(number)
+}
+
+#[jit_abi]
+extern "C" fn fake_atan2(y: f64, x: f64) -> f64 {
+    math::atan2(y, x)
+}
+
+#[jit_abi]
+extern "C" fn fake_cbrt(number: f64) -> f64 {
+    math::cbrt(number)
+}
+
+#[jit_abi]
+extern "C" fn fake_cosh(number: f64) -> f64 {
+    math::cosh(number)
+}
+
+#[jit_abi]
+extern "C" fn fake_expm1(number: f64) -> f64 {
+    math::expm1(number)
+}
+
+#[jit_abi]
+extern "C" fn fake_log1p(number: f64) -> f64 {
+    math::log1p(number)
+}
+
+#[jit_abi]
+extern "C" fn fake_log10(number: f64) -> f64 {
+    math::log10(number)
+}
+
+#[jit_abi]
+extern "C" fn fake_log2(number: f64) -> f64 {
+    math::log2(number)
+}
+
+#[jit_abi]
+extern "C" fn fake_sinh(number: f64) -> f64 {
+    math::sinh(number)
+}
+
+#[jit_abi]
+extern "C" fn fake_tanh(number: f64) -> f64 {
+    math::tanh(number)
+}
+
+#[jit_abi]
 extern "C" fn fake_random(_function: *const u8) -> f64 {
     0.25
 }
@@ -4372,6 +4447,21 @@ fn fake_float64_function(function: Float64Function) -> u64 {
         Float64Function::Cos => fake_cos as *const (),
         Float64Function::Tan => fake_tan as *const (),
         Float64Function::Pow => fake_pow as *const (),
+        Float64Function::Acos => fake_acos as *const (),
+        Float64Function::Acosh => fake_acosh as *const (),
+        Float64Function::Asin => fake_asin as *const (),
+        Float64Function::Asinh => fake_asinh as *const (),
+        Float64Function::Atan => fake_atan as *const (),
+        Float64Function::Atanh => fake_atanh as *const (),
+        Float64Function::Atan2 => fake_atan2 as *const (),
+        Float64Function::Cbrt => fake_cbrt as *const (),
+        Float64Function::Cosh => fake_cosh as *const (),
+        Float64Function::Expm1 => fake_expm1 as *const (),
+        Float64Function::Log1p => fake_log1p as *const (),
+        Float64Function::Log10 => fake_log10 as *const (),
+        Float64Function::Log2 => fake_log2 as *const (),
+        Float64Function::Sinh => fake_sinh as *const (),
+        Float64Function::Tanh => fake_tanh as *const (),
         Float64Function::Random => fake_random as *const (),
     };
     function as u64
@@ -4444,17 +4534,32 @@ fn math_random_calls() {
 #[test]
 fn math_function_calls() {
     type Reference = fn(f64, f64) -> f64;
-    let functions: [(Builtin, Reference); 6] = [
+    let functions: [(Builtin, Reference); 21] = [
         (Builtin::MathExp, |number, _| math::exp(number)),
         (Builtin::MathLog, |number, _| math::log(number)),
         (Builtin::MathSin, |number, _| math::sin(number)),
         (Builtin::MathCos, |number, _| math::cos(number)),
         (Builtin::MathTan, |number, _| math::tan(number)),
         (Builtin::MathPow, f64::powf),
+        (Builtin::MathAcos, |number, _| math::acos(number)),
+        (Builtin::MathAcosh, |number, _| math::acosh(number)),
+        (Builtin::MathAsin, |number, _| math::asin(number)),
+        (Builtin::MathAsinh, |number, _| math::asinh(number)),
+        (Builtin::MathAtan, |number, _| math::atan(number)),
+        (Builtin::MathAtanh, |number, _| math::atanh(number)),
+        (Builtin::MathAtan2, math::atan2),
+        (Builtin::MathCbrt, |number, _| math::cbrt(number)),
+        (Builtin::MathCosh, |number, _| math::cosh(number)),
+        (Builtin::MathExpm1, |number, _| math::expm1(number)),
+        (Builtin::MathLog1p, |number, _| math::log1p(number)),
+        (Builtin::MathLog10, |number, _| math::log10(number)),
+        (Builtin::MathLog2, |number, _| math::log2(number)),
+        (Builtin::MathSinh, |number, _| math::sinh(number)),
+        (Builtin::MathTanh, |number, _| math::tanh(number)),
     ];
     // NB: Where the code exited before, it calls the slow path instead.
     let call_with = |builtin: Builtin, callee: u64, argument0: u64, argument1: u64, exited: bool| {
-        let arguments = if builtin == Builtin::MathPow {
+        let arguments = if matches!(builtin, Builtin::MathPow | Builtin::MathAtan2) {
             vec![argument(1), argument(2)]
         } else {
             vec![argument(1)]
