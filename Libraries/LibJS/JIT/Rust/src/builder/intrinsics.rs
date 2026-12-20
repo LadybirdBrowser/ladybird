@@ -66,11 +66,12 @@ const MAX_MIN_MAX_ARGUMENTS: usize = 8;
 
 /// The functions of `Math` that compiled code computes inline as a
 /// `Float64Unary`.
-const MATH_UNARY_OPS: [(Builtin, Float64UnaryOp); 5] = [
+const MATH_UNARY_OPS: [(Builtin, Float64UnaryOp); 6] = [
     (Builtin::MathAbs, Float64UnaryOp::Abs),
     (Builtin::MathFloor, Float64UnaryOp::Floor),
     (Builtin::MathCeil, Float64UnaryOp::Ceil),
     (Builtin::MathRound, Float64UnaryOp::Round),
+    (Builtin::MathTrunc, Float64UnaryOp::Trunc),
     (Builtin::MathSqrt, Float64UnaryOp::Sqrt),
 ];
 
@@ -449,7 +450,7 @@ impl<'a> GraphBuilder<'a, '_> {
         integer: NodeId,
     ) -> NodeId {
         match op {
-            Float64UnaryOp::Floor | Float64UnaryOp::Ceil | Float64UnaryOp::Round
+            Float64UnaryOp::Floor | Float64UnaryOp::Ceil | Float64UnaryOp::Round | Float64UnaryOp::Trunc
                 if crate::passes::may_stand_for_result(&self.graph, integer) =>
             {
                 self.tagged(integer)
@@ -476,7 +477,8 @@ impl<'a> GraphBuilder<'a, '_> {
             | Float64UnaryOp::Negate
             | Float64UnaryOp::Floor
             | Float64UnaryOp::Ceil
-            | Float64UnaryOp::Round => {
+            | Float64UnaryOp::Round
+            | Float64UnaryOp::Trunc => {
                 let double = self.int32_to_float64(integer);
                 let result = self.emit(Op::Float64Unary { op }, &[double], Some(Repr::Float64));
                 self.emit(Op::BoxFloat64, &[result], Some(Repr::Tagged))

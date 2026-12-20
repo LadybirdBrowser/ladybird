@@ -91,6 +91,7 @@ check("log10", x => Math.log10(x));
 check("log2", x => Math.log2(x));
 check("sinh", x => Math.sinh(x));
 check("tanh", x => Math.tanh(x));
+check("trunc", x => Math.trunc(x));
 
 // Math.atan2 takes two numbers.
 function checkBinary(name, f) {

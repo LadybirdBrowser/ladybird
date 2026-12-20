@@ -1407,8 +1407,8 @@ define_ops! {
     }
 }
 
-/// What `Op::Float64Unary` computes. Floor, Ceil and Round are those of
-/// `Math`: Round rounds halves up, and zeros keep the sign of the input.
+/// What `Op::Float64Unary` computes. Floor, Ceil, Round and Trunc are those
+/// of `Math`: Round rounds halves up, and zeros keep the sign of the input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Float64UnaryOp {
     Abs,
@@ -1416,6 +1416,7 @@ pub enum Float64UnaryOp {
     Floor,
     Ceil,
     Round,
+    Trunc,
     Sqrt,
 }
 
@@ -1427,6 +1428,7 @@ impl Float64UnaryOp {
             Float64UnaryOp::Floor => "Floor",
             Float64UnaryOp::Ceil => "Ceil",
             Float64UnaryOp::Round => "Round",
+            Float64UnaryOp::Trunc => "Trunc",
             Float64UnaryOp::Sqrt => "Sqrt",
         }
     }

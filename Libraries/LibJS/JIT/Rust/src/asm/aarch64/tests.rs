@@ -784,6 +784,7 @@ mod macro_assembler {
             "cmp w1, #0x1, lsl #0xc; cset w0, hi" => |m| m.compare32_imm_set(Condition::Above, X0, X1, 4096);
             "cmp w0, w1; csel w2, w3, w4, lt" => |m| m.select32(Condition::LessThan, X0, X1, X2, X3, X4);
             "ldr x16, 0x8; blr x16" => |m| m.call_absolute(0x1234_5678_9abc);
+            "frintz d0, d1" => |m| m.trunc_double(D0, D1);
             "fmov d0, #1.0" => |m| m.move_double_imm(D0, 1.0);
             "fmov d0, xzr" => |m| m.move_double_imm(D0, 0.0);
             "ldr d0, 0x8" => |m| m.move_double_imm(D0, -0.0);

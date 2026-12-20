@@ -974,7 +974,7 @@ fn double_arithmetic() {
     type DoubleBinary = extern "sysv64" fn(f64, f64) -> f64;
     type Emit = fn(&mut MacroAssembler, Fpr, Fpr, Fpr);
     type Reference = fn(f64, f64) -> f64;
-    let operations: [(&str, Emit, Reference); 12] = [
+    let operations: [(&str, Emit, Reference); 13] = [
         ("add", |m, d, l, r| m.add_double(d, l, r), |a, b| a + b),
         ("sub", |m, d, l, r| m.sub_double(d, l, r), |a, b| a - b),
         ("mul", |m, d, l, r| m.mul_double(d, l, r), |a, b| a * b),
@@ -982,6 +982,7 @@ fn double_arithmetic() {
         ("sqrt", |m, d, l, _| m.sqrt_double(d, l), |a, _| a.sqrt()),
         ("floor", |m, d, l, _| m.floor_double(d, l), |a, _| a.floor()),
         ("ceil", |m, d, l, _| m.ceil_double(d, l), |a, _| a.ceil()),
+        ("trunc", |m, d, l, _| m.trunc_double(d, l), |a, _| a.trunc()),
         ("neg", |m, d, l, _| m.neg_double(d, l), |a, _| -a),
         ("abs", |m, d, l, _| m.abs_double(d, l), |a, _| a.abs()),
         (

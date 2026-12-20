@@ -4217,11 +4217,12 @@ fn js_round(number: f64) -> f64 {
 #[test]
 fn math_builtin_calls() {
     type Reference = fn(f64) -> f64;
-    let functions: [(Builtin, Reference); 5] = [
+    let functions: [(Builtin, Reference); 6] = [
         (Builtin::MathAbs, f64::abs),
         (Builtin::MathFloor, f64::floor),
         (Builtin::MathCeil, f64::ceil),
         (Builtin::MathRound, js_round),
+        (Builtin::MathTrunc, f64::trunc),
         (Builtin::MathSqrt, f64::sqrt),
     ];
     // NB: Where the code exited before, it calls the slow path instead.
