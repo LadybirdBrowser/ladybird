@@ -1,0 +1,14 @@
+Ladybird directs each message to the content script of the frame
+the popup named. With no listener the call fails. A listener that
+returns false or nothing leaves the sender with undefined, even
+when the sender passed a callback.
+
+In Gecko, ConduitsParent filters by frameId and raceResponses in
+ExtensionParent distinguishes delivery without a response from a
+missing receiver. In Chromium, MessageTarget::ForTab selects the
+frame. OneTimeMessageHandler::DisconnectOpener sets lastError for
+a callback if the listener gave no response. Ladybird follows Gecko
+for that case and both engines for the promise. WebKit takes the
+frame ID in WebExtensionAPITabs::parseSendMessageOptions.
+
+The comparison comes from reading the engine sources only.
