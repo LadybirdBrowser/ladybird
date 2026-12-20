@@ -44,6 +44,27 @@ function changeThroughAlias(map, alias, key, n) {
     return results.join();
 }
 
+// The same for Set, WeakSet and WeakMap lookups, where a collection of garbage
+// in the loop drops the weak entries of keys that died.
+function memberships(set, weakSet, weakMap, aliases, key, n) {
+    const results = [];
+    for (let i = 0; i < n; ++i) {
+        results.push(set.has(key) + ":" + weakSet.has(key) + ":" + weakMap.get(key));
+        if (i % 3 === 0) change(aliases.map, key, i);
+        else if (i % 3 === 1) {
+            aliases.set.delete(key);
+            aliases.weakSet.delete(key);
+            aliases.weakMap.delete(key);
+        } else {
+            aliases.set.add(key);
+            aliases.weakSet.add(key);
+            aliases.weakMap.set(key, i);
+            gc();
+        }
+    }
+    return results.join();
+}
+
 // Lookups exit where the receiver is no Map, and the builtin throws then. After
 // such an exit the code is compiled again with a call of the builtin there.
 function hasOf(map, key) {
@@ -61,6 +82,11 @@ for (let i = 0; i < 2000; ++i) {
     checksum += changeInLoop(map, "key", 4).length;
     checksum += changeInCall(map, "key", 4).length;
     checksum += changeThroughAlias(map, map, "key", 4).length;
+    if (i % 100 === 0) {
+        const key = { name: "key" };
+        const [set, weakSet, weakMap] = [new Set([key]), new WeakSet([key]), new WeakMap([[key, "value"]])];
+        checksum += memberships(set, weakSet, weakMap, { map, set, weakSet, weakMap }, key, 6).length;
+    }
 }
 const map = new Map([["key", "value"]]);
 console.log(checksum);
@@ -68,6 +94,9 @@ console.log(lookups(map, "key", 3));
 console.log(changeInLoop(map, "key", 3));
 console.log(changeInCall(map, "key", 4));
 console.log(changeThroughAlias(map, map, "key", 4));
+const key = { name: "key" };
+const [set, weakSet, weakMap] = [new Set([key]), new WeakSet([key]), new WeakMap([[key, "value"]])];
+console.log(memberships(set, weakSet, weakMap, { map, set, weakSet, weakMap }, key, 6));
 
 const notMaps = [Object.create(Map.prototype), new Set(["key"]), {}];
 for (const notMap of notMaps) Object.setPrototypeOf(notMap, Map.prototype);

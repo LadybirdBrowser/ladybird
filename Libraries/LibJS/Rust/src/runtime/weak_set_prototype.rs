@@ -11,6 +11,7 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
+use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::abstract_operations::{can_be_held_weakly, preserve_identity_of_value_held_weakly};
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
@@ -24,6 +25,11 @@ use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
 use crate::runtime::weak_set::WeakSet;
+
+/// %WeakSet.prototype.add%, which JIT code calls through a runtime helper.
+pub(crate) static ADD_FUNCTION: RawNativeFunctionPointer = raw_native!(WeakSetPrototype::add);
+/// %WeakSet.prototype.has%, which JIT code calls through a runtime helper.
+pub(crate) static HAS_FUNCTION: RawNativeFunctionPointer = raw_native!(WeakSetPrototype::has);
 
 /// %WeakSet.prototype%.
 #[repr(C)]
@@ -61,9 +67,9 @@ impl WeakSetPrototype {
             object.define_native_function(vm, realm, name, function, length, attr, None);
         };
 
-        define_native_function(&names.add, raw_native!(WeakSetPrototype::add), 1);
+        define_native_function(&names.add, ADD_FUNCTION, 1);
         define_native_function(&names.delete_, raw_native!(WeakSetPrototype::delete_), 1);
-        define_native_function(&names.has, raw_native!(WeakSetPrototype::has), 1);
+        define_native_function(&names.has, HAS_FUNCTION, 1);
 
         // 24.4.3.5 WeakSet.prototype [ @@toStringTag ], https://tc39.es/ecma262/#sec-weakset.prototype-@@tostringtag
         object.define_direct_property(
