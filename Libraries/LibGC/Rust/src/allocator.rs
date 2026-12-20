@@ -305,18 +305,7 @@ impl Allocator {
         // SAFETY: The pool outlives every allocator that takes blocks from it.
         let block = unsafe { &*self.config.pool }.allocate_run(blocks);
         let descriptor = self.descriptor(block);
-        for distance in 1..blocks {
-            let tail = self.descriptor(block + distance * BLOCK_SIZE);
-            // SAFETY: The blocks are not anyone's, so nothing else writes their descriptors. Conservative scans of other
-            //         heaps may read the kind and the distance, which are written atomically.
-            unsafe {
-                debug_assert!((*tail).heap.is_null());
-                core::sync::atomic::AtomicU32::from_ptr(&raw mut (*tail).head_distance)
-                    .store(distance as u32, Ordering::Relaxed);
-                core::sync::atomic::AtomicU8::from_ptr(&raw mut (*tail).kind)
-                    .store(BLOCK_KIND_LARGE_CELL_TAIL, Ordering::Release);
-            }
-        }
+        self.initialize_tails(block, 1, blocks);
         let kind = if self.config.large {
             BLOCK_KIND_LARGE_CELL_HEAD
         } else {
@@ -359,8 +348,23 @@ impl Allocator {
         block
     }
 
+    fn initialize_tails(&self, block: usize, first: usize, blocks: usize) {
+        for distance in first..blocks {
+            let tail = self.descriptor(block + distance * BLOCK_SIZE);
+            // SAFETY: The blocks are not anyone's, so nothing else writes their descriptors. Conservative scans of other
+            //         heaps may read the kind and the distance, which are written atomically.
+            unsafe {
+                debug_assert!((*tail).heap.is_null());
+                core::sync::atomic::AtomicU32::from_ptr(&raw mut (*tail).head_distance)
+                    .store(distance as u32, Ordering::Relaxed);
+                core::sync::atomic::AtomicU8::from_ptr(&raw mut (*tail).kind)
+                    .store(BLOCK_KIND_LARGE_CELL_TAIL, Ordering::Release);
+            }
+        }
+    }
+
     /// Hands out a large cell of `size` bytes, in blocks of its own, which go back to the pool once it dies. Large cells
-    /// never move, and the incremental sweep never has their blocks pending, so they need no marking.
+    /// never move and always start in fresh blocks, even when a sweep is in progress.
     fn allocate_large(&self, size: usize) -> usize {
         assert!(self.config.large);
         assert!(size >= self.config.cell_size as usize);
@@ -376,12 +380,85 @@ impl Allocator {
         block + self.config.cells_offset as usize
     }
 
-    /// Lets go of the later blocks of the run that starts at `block`, and returns how many blocks the run has.
-    fn release_tails(&self, block: usize) -> usize {
+    /// Takes a large cell off the list of young or pending blocks in constant time. Nothing else shares
+    /// the blocks of a large cell, so no allocation can add one back to the young list during a sweep.
+    fn remove_large_block(&self, list: &mut Vec<usize>, block: usize) {
+        // SAFETY: Only this thread writes the list indices of the allocator's blocks.
+        let index = unsafe { (*self.descriptor(block)).large_list_index } as usize;
+        assert_eq!(list.swap_remove(index), block);
+        if let Some(&moved) = list.get(index) {
+            // SAFETY: As above.
+            unsafe { (*self.descriptor(moved)).large_list_index = index as u32 };
+        }
+    }
+
+    /// The owner of a large storage cell has replaced it. Recycle the whole run without waiting for a sweep.
+    fn free_large_storage(&self, cell: usize) {
+        assert!(self.config.large);
+        let block = cell & !(BLOCK_SIZE - 1);
+        assert_eq!(cell, block + self.config.cells_offset as usize);
+        let descriptor = self.descriptor(block);
+        {
+            let mut lists = self.lists.borrow_mut();
+            // SAFETY: Only this thread changes the lists or the flags. The cell has no destructor.
+            unsafe {
+                if (*descriptor).pending_sweep {
+                    self.remove_large_block(&mut lists.pending_sweep, block);
+                    (*descriptor).pending_sweep = false;
+                } else if (*descriptor).has_young_cells {
+                    self.remove_large_block(&mut lists.young, block);
+                    (*descriptor).has_young_cells = false;
+                }
+            }
+        }
+        self.release_block(block, true);
+    }
+
+    /// Resizes a cell that takes whole blocks, keeping its address and its generation. A size of zero
+    /// releases the cell. Shrinking always succeeds.
+    fn try_resize_large_storage(&self, cell: usize, size: usize) -> bool {
+        if size == 0 {
+            self.free_large_storage(cell);
+            return true;
+        }
+        assert!(self.config.large && size >= self.config.cell_size as usize);
+        let block = cell & !(BLOCK_SIZE - 1);
+        assert_eq!(cell, block + self.config.cells_offset as usize);
+        let bytes = size
+            .checked_add(self.config.cells_offset as usize)
+            .expect("a run fits in the region");
+        assert!(bytes.is_multiple_of(BLOCK_SIZE));
+        let blocks = bytes / BLOCK_SIZE;
+        let descriptor = self.descriptor(block);
+        // SAFETY: Only this thread changes the size of the run.
+        let old_blocks = unsafe { (*descriptor).run_blocks as usize };
+        if blocks > old_blocks {
+            // SAFETY: The pool outlives the allocator and the run came from it.
+            if !unsafe { &*self.config.pool }.try_grow_run(block, old_blocks, blocks) {
+                return false;
+            }
+            self.initialize_tails(block, old_blocks, blocks);
+        } else if blocks < old_blocks {
+            self.release_tails(block, blocks);
+            // SAFETY: The caller has stopped using the tail of the run.
+            unsafe { block_pool::shrink_run_of(self.config.pool, block, old_blocks, blocks, true) };
+        }
+        // SAFETY: Only this thread writes the descriptor, and a collection cannot start during a resize.
+        unsafe {
+            (*descriptor).run_blocks = blocks as u32;
+            (*descriptor).cell_size = u32::try_from(size).unwrap_or(u32::MAX);
+        }
+        self.block_bytes
+            .set(self.block_bytes.get() - old_blocks * BLOCK_SIZE + bytes);
+        true
+    }
+
+    /// Lets go of all but the first `keep` blocks of a run. Returns its original length.
+    fn release_tails(&self, block: usize, keep: usize) -> usize {
         let descriptor = self.descriptor(block);
         // SAFETY: Only the thread that owns the heap writes the descriptors of its blocks.
         let blocks = unsafe { (*descriptor).run_blocks } as usize;
-        for distance in 1..blocks {
+        for distance in keep.max(1)..blocks {
             let tail = self.descriptor(block + distance * BLOCK_SIZE);
             // SAFETY: As in create_run().
             unsafe {
@@ -389,10 +466,12 @@ impl Allocator {
                     .store(BLOCK_KIND_CELLS, Ordering::Release);
             }
         }
-        // SAFETY: As above.
-        unsafe {
-            core::sync::atomic::AtomicU8::from_ptr(&raw mut (*descriptor).kind)
-                .store(BLOCK_KIND_CELLS, Ordering::Relaxed);
+        if keep == 0 {
+            // SAFETY: As above.
+            unsafe {
+                core::sync::atomic::AtomicU8::from_ptr(&raw mut (*descriptor).kind)
+                    .store(BLOCK_KIND_CELLS, Ordering::Relaxed);
+            }
         }
         blocks
     }
@@ -418,10 +497,10 @@ impl Allocator {
             debug_assert!(!(*descriptor).usable && !(*descriptor).pending_sweep);
             AtomicPtr::from_ptr(&raw mut (*descriptor).heap).store(core::ptr::null_mut(), Ordering::Release);
         }
-        let blocks = self.release_tails(block);
+        let blocks = self.release_tails(block, 0);
         self.block_bytes.set(self.block_bytes.get() - blocks * BLOCK_SIZE);
         // SAFETY: The blocks came from this pool, and nothing uses them any more.
-        unsafe { block_pool::deallocate_run_of(self.config.pool, block, blocks, defer_decommit) };
+        unsafe { block_pool::shrink_run_of(self.config.pool, block, blocks, 0, defer_decommit) };
         blocks
     }
 
@@ -500,7 +579,11 @@ impl Allocator {
         unsafe {
             if !(*descriptor).has_young_cells {
                 (*descriptor).has_young_cells = true;
-                self.lists.borrow_mut().young.push(block);
+                let mut lists = self.lists.borrow_mut();
+                if self.config.large {
+                    (*descriptor).large_list_index = lists.young.len() as u32;
+                }
+                lists.young.push(block);
             }
         }
     }
@@ -801,10 +884,13 @@ impl Allocator {
         }
         // NB: Blocks are swept from the end of the list, so this sweeps them in the order of the list.
         pending_sweep.reverse();
-        for &block in pending_sweep.iter() {
+        for (index, &block) in pending_sweep.iter().enumerate() {
             // SAFETY: Only this thread accesses the flags of the allocator's blocks.
             unsafe {
                 let descriptor = self.descriptor(block);
+                if self.config.large {
+                    (*descriptor).large_list_index = index as u32;
+                }
                 (*descriptor).pending_sweep = true;
                 (*descriptor).has_young_cells = false;
                 (*descriptor).usable = false;
@@ -832,10 +918,18 @@ impl Allocator {
     fn sweep_pending_block(&self, block: usize, stats: &mut SweepStats) {
         {
             let mut lists = self.lists.borrow_mut();
-            let Some(index) = lists.pending_sweep.iter().position(|&pending| pending == block) else {
-                return;
-            };
-            lists.pending_sweep.remove(index);
+            if self.config.large {
+                // SAFETY: Only this thread sweeps the block.
+                if !unsafe { (*self.descriptor(block)).pending_sweep } {
+                    return;
+                }
+                self.remove_large_block(&mut lists.pending_sweep, block);
+            } else {
+                let Some(index) = lists.pending_sweep.iter().position(|&pending| pending == block) else {
+                    return;
+                };
+                lists.pending_sweep.remove(index);
+            }
         }
         self.sweep_block(block, true, stats);
     }
@@ -1011,9 +1105,9 @@ impl Drop for Allocator {
                 (*descriptor).usable = false;
                 (*descriptor).pending_sweep = false;
                 AtomicPtr::from_ptr(&raw mut (*descriptor).heap).store(core::ptr::null_mut(), Ordering::Release);
-                let blocks = self.release_tails(block);
+                let blocks = self.release_tails(block, 0);
                 // NB: Another heap may not come along to use the blocks of this type for a long time.
-                block_pool::deallocate_run_of(self.config.pool, block, blocks, false);
+                block_pool::shrink_run_of(self.config.pool, block, blocks, 0, false);
             }
         }
         // SAFETY: The pool outlives every allocator that takes blocks from it.
@@ -1075,6 +1169,22 @@ pub unsafe extern "C" fn rust_gc_allocator_allocate(
 pub unsafe extern "C" fn rust_gc_allocator_allocate_large(allocator: *const Allocator, size: usize) -> *mut c_void {
     // SAFETY: Forwarded from the caller.
     abort_on_panic(|| unsafe { allocator_from(allocator) }.allocate_large(size) as *mut c_void)
+}
+
+/// Resizes a large storage cell in place, or releases it for a size of zero.
+///
+/// # Safety
+///
+/// As for allocator_from(). The cell must belong to this allocator and need no destruction or finalization.
+/// The caller will initialize any new tail and must never access the released part again.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_gc_allocator_try_resize_large_storage(
+    allocator: *const Allocator,
+    cell: *mut c_void,
+    size: usize,
+) -> bool {
+    // SAFETY: Forwarded from the caller.
+    abort_on_panic(|| unsafe { allocator_from(allocator) }.try_resize_large_storage(cell.addr(), size))
 }
 
 /// How many bytes the blocks of the allocator take.
@@ -1448,6 +1558,77 @@ mod tests {
             [(cell + 16, CARD_SIZE - 80), (block + last * CARD_SIZE, CARD_SIZE)]
         );
         allocator.remember_values(|_| panic!("clean card"));
+    }
+
+    #[test]
+    fn resizing_large_storage_keeps_marks_and_updates_interior_pointer_lookups() {
+        let heap = TestHeap::new_large(24);
+        let allocator = heap.allocator();
+        let size = |blocks: usize| blocks * BLOCK_SIZE - allocator.config.cells_offset as usize;
+
+        // Put six contiguous blocks in this pool, independent of allocations in other tests.
+        allocator.allocate_large(size(6));
+        heap.collect_with(&[], false);
+        // SAFETY: The test heap owns this pool for the lifetime of the allocator.
+        let pool = unsafe { &*heap.pool };
+        pool.return_freed_blocks_to_system();
+        let cell = allocator.allocate_large(size(1));
+        let next = allocator.allocate_large(size(2));
+        // The returned blocks after `next` cannot be used to extend `cell` until `next` is free too.
+        assert!(!allocator.try_resize_large_storage(cell, size(3)));
+        assert_eq!(allocator.block_bytes.get(), 3 * BLOCK_SIZE);
+        assert_eq!(heap.collect_with(&[cell], false).freed_blocks, 2);
+        assert_eq!(next, cell + BLOCK_SIZE);
+        pool.return_freed_blocks_to_system();
+        assert!(allocator.try_resize_large_storage(cell, size(5)));
+        let block = cell & !(BLOCK_SIZE - 1);
+        // SAFETY: Only this thread uses these descriptors.
+        unsafe {
+            let tail = &*allocator.descriptor(block + 4 * BLOCK_SIZE);
+            assert_eq!(tail.kind, BLOCK_KIND_LARGE_CELL_TAIL);
+            assert_eq!(tail.head_distance, 4);
+            assert!((*allocator.descriptor(block)).is_marked(cell));
+        }
+        assert_eq!(allocator.block_bytes.get(), 5 * BLOCK_SIZE);
+        assert!(allocator.try_resize_large_storage(cell, size(2)));
+        // SAFETY: Only this thread uses these descriptors.
+        unsafe {
+            let head = &*allocator.descriptor(block);
+            assert_eq!(head.kind, BLOCK_KIND_LARGE_CELL_HEAD);
+            assert_eq!(head.cell_size as usize, size(2));
+            assert_eq!(head.run_blocks, 2);
+            assert!(head.is_marked(cell));
+            assert_eq!((*allocator.descriptor(block + 4 * BLOCK_SIZE)).kind, BLOCK_KIND_CELLS);
+        }
+        assert_eq!(allocator.block_bytes.get(), 2 * BLOCK_SIZE);
+        assert_eq!(heap.collect(&[]).collected_bytes, size(2));
+        assert_eq!(allocator.block_bytes.get(), 0);
+    }
+
+    #[test]
+    fn large_storage_can_be_replaced_before_during_and_after_a_sweep() {
+        let heap = TestHeap::new_large(24);
+        let allocator = heap.allocator();
+        let size = 2 * BLOCK_SIZE - allocator.config.cells_offset as usize;
+        let cells = [(); 6].map(|()| allocator.allocate_large(size));
+        allocator.free_large_storage(cells[1]);
+        allocator.free_large_storage(cells[5]);
+        assert_eq!(heap.allocated_count(), 4);
+        allocator.prepare_for_marking(true);
+        for index in [0, 2, 3, 4] {
+            heap.mark(cells[index]);
+        }
+        assert_eq!(allocator.start_sweep(true), 4);
+        allocator.free_large_storage(cells[2]);
+        allocator.free_large_storage(cells[0]);
+        let mut stats = SweepStats::default();
+        while allocator.sweep_next_block(false, &mut stats) {}
+        assert_eq!(stats.swept_blocks, 2);
+        allocator.free_large_storage(cells[4]);
+        assert_eq!(heap.allocated_count(), 1);
+        assert_eq!(allocator.block_bytes.get(), 2 * BLOCK_SIZE);
+        assert_eq!(heap.collect(&[]).freed_blocks, 2);
+        assert_eq!(allocator.block_bytes.get(), 0);
     }
 
     #[test]

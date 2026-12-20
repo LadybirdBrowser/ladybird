@@ -159,6 +159,7 @@ unsafe extern "C" {
         allocator: *mut GCAllocator,
         size: usize,
     ) -> *mut c_void;
+    pub fn gc_heap_try_resize_large_storage_cell(heap: *mut GCHeap, cell: *mut c_void, new_size: usize) -> bool;
     pub fn gc_heap_allocate_cell(heap: *mut GCHeap, allocator: *mut GCAllocator) -> *mut c_void;
     pub fn gc_heap_allocate_storage_cell(heap: *mut GCHeap, allocator: *mut GCAllocator) -> *mut c_void;
     pub fn gc_heap_allocator_local_free_list(heap: *mut GCHeap, allocator: *mut GCAllocator) -> *mut c_void;

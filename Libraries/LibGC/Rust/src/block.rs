@@ -89,10 +89,13 @@ pub struct BlockDescriptor {
     pub head_distance: u32,
     /// The external memory of the marked cells of this block, for types with barriers for changes to it.
     pub cached_external_bytes: UnsafeCell<usize>,
+    /// A large cell can release its blocks before a collection. Where its first block is in either the young
+    /// or pending sweep list, if on one. A large cell can never be on both lists.
+    pub large_list_index: u32,
     /// Whether a change to the external memory of one of this block's cells dirties its card.
     pub cache_external_memory_size: bool,
     /// Rounds the descriptor up to 256 bytes, four whole cache lines in the table.
-    pub reserved2: [u8; 15],
+    pub reserved2: [u8; 11],
 }
 
 /// The kinds of block, see BlockDescriptor::kind. A block of cells of one size, or no block at all.
