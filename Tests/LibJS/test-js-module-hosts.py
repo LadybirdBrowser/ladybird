@@ -62,6 +62,28 @@ class ModuleHostTests(unittest.TestCase):
         self.assertEqual(len(results), 1, process.stdout)
         return results[0]
 
+    def test_cli_module_source_encodings(self):
+        path = self.directory / "module.mjs"
+        for encoding, encoded, code_unit in [
+            ("UTF-8", "λ".encode(), 0x03BB),
+            ("Windows-1252", b"\x80", 0x20AC),
+            ("WTF-8", b"\xed\xa0\x80", 0xD800),
+        ]:
+            with self.subTest(encoding=encoding):
+                path.write_bytes(b'export const text = "' + encoded + b'"; console.log(text.charCodeAt(0));')
+                process = self.run_process([str(self.js), "--as-module", "--disable-ansi-colors", str(path)])
+                self.assertEqual(process.returncode, 0, process.stderr)
+                self.assertEqual(process.stdout.strip(), str(code_unit))
+
+    def test_cli_combines_module_sources_before_parsing(self):
+        first = self.directory / "begin.mjs"
+        second = self.directory / "end.mjs"
+        first.write_bytes(b'export const text = "')
+        second.write_bytes(b'\x80"; console.log(text.charCodeAt(0));')
+        process = self.run_process([str(self.js), "--as-module", "--disable-ansi-colors", str(first), str(second)])
+        self.assertEqual(process.returncode, 0, process.stderr)
+        self.assertEqual(process.stdout.strip(), "8364")
+
     def test_cli_rejection_stops_an_unrelated_infinite_wait(self):
         process = self.run_cli_module(REJECT_AFTER_WAIT)
         self.assertEqual(process.returncode, 1, process.stderr)
