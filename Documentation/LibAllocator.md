@@ -6,10 +6,51 @@ SPDX-License-Identifier: BSD-2-Clause
 
 # LibAllocator
 
-[LibAllocator](../Libraries/LibAllocator/src/lib.rs) supplies the Rust allocation
-interface. Browser clients share the same AK heap across dynamic
-libraries. Ladybird uses mimalloc in ordinary builds. Standalone Rust
-tools use the system allocator unless they link AK.
+[LibAllocator](../Libraries/LibAllocator/src/lib.rs) supplies the Rust
+allocation interface and Ladybird's default heap on 64-bit Linux and
+macOS with 4 or 16 KiB pages.
+
+## Building
+
+In a configured build directory, run the following commands.
+
+```sh
+cmake -S . -B Build/release -DENABLE_LADYBIRD_ALLOCATOR=ON
+cmake --build Build/release --target ladybird TestAK
+ctest --test-dir Build/release -R '^TestAK$'
+```
+
+Set `ENABLE_LADYBIRD_ALLOCATOR=OFF` and rebuild to use the system
+allocator without heap separation. CMake selects the system allocator
+for ASan, MSan, TSan and unsupported platforms. On Linux, AK checks
+the page size at runtime and uses the system allocator on kernels
+with unsupported page sizes.
+
+The switch covers AK and the Rust crates that link it.
+[Tracing](AllocationTracing.md) works with either allocator. Direct OS
+mappings, garbage-collected heaps and third-party allocators can have
+independent lifetimes and accounting.
+
+## Ownership
+
+* A standalone Rust client can create an `Allocator` and borrow a `Local`
+  for each worker. Keep the allocator alive until all of its allocations
+  are freed. A block can be freed on another thread of the same heap.
+* With the `std` feature, `Global` implements `GlobalAlloc`. It uses
+  opaque [partitions](HeapPartitioning.md) for layouts without type
+  information. Standalone tools use the system allocator unless they
+  select `native-heap` on a supported platform.
+* Browser crates share a heap across dynamic libraries. An allocation
+  can outlive the thread that made it and be dropped by another library.
+  `LADYBIRD_LINKS_AK` selects the shared interface even when Cargo unifies
+  features with a standalone client. Only the [archive linked into AK](../Libraries/LibAllocator/FFI)
+  owns the Rust process heap in a browser build. It must never
+  call back into the shared interface.
+* The compatibility boundary accepts a checked partition ID, size and
+  alignment. Resize preserves the original allocation on failure. Rust
+  explicitly allocates and copies when a resize needs extended alignment.
+  After a single-threaded zygote fork, the child discards inherited refill
+  state before starting threads. Forking with an active peer is unsupported.
 
 ## Choosing Rust storage
 
@@ -64,9 +105,93 @@ partitions when their representation is unknown. A safe typed container
 must never expose its allocator for reuse with an unrelated layout.
 Return raw ownership only to the same owner type that released it.
 
+## How the heap works
+
+An [allocator](../Libraries/LibAllocator/src/heap.rs) chooses a layout
+on first use. Each of the 13 domains gets up to 1 GiB for slabs and
+4 GiB for runs, including guards. The largest layout occupies about
+68 GiB of virtual address space including side metadata. The OS supplies
+physical pages on demand.
+
+The heap leaves room for other large mappings, including LibGC's object
+region, the primitive storage cage and the JavaScript parser's work area.
+It briefly reserves a second range of seven times the layout size,
+capped at twice the largest heap. If either mapping fails, it halves
+every region and its metadata and retries, down to one usable slab per
+domain.
+
+Every layout separates all regions from each other and from the side
+metadata with inaccessible pages. The heap publishes the layout only
+after all guards are in place. A later request can retry a failed
+initialization.
+
+The address of an allocation determines its domain for the lifetime of
+the heap. Changing domains requires a move. An exhausted slab pool can
+use a run in the same domain. If the reservation or allocation fails,
+the raw interface returns null. A failed resize leaves the old block
+live. If a thread cannot create its cache, it uses the shared lists
+directly, as it does during thread-local teardown.
+
+### Slabs and thread caches
+
+Requests up to 1 KiB with alignment up to 1 KiB use the same
+[size classes](../Libraries/LibAllocator/src/heap/classes.rs) in every
+domain. Each [16 KiB slab](../Libraries/LibAllocator/src/heap/bins.rs)
+belongs permanently to one domain and class. A bin groups those slabs
+by occupancy and refills from the fullest available group first.
+
+Two pieces of metadata track a slot independently.
+
+* The bin's free bitmap records which slots it can hand out. A slot in a
+  thread cache stays assigned so a sweep cannot reclaim its pages.
+* An atomic mark records the exact start of a live allocation. Freeing
+  a slot must clear that mark before the slot can enter any cache.
+
+Each [thread cache](../Libraries/LibAllocator/src/heap/cache.rs) has one
+stack per bin. It shuffles refills within each page using OS randomness.
+The last 16 slots freed to a cache in each domain wait in a separate
+queue before they can return to a stack. Frees in other domains cannot
+advance this queue. Collection and thread exit can shorten the delay.
+
+### Runs and synchronization
+
+Larger or more strictly aligned requests use [runs](../Libraries/LibAllocator/src/heap/runs.rs)
+of 64-byte units. The allocator coalesces adjacent holes on free and can
+grow into a neighboring hole. Boundary tags, free lists and the bitmap
+of live starts all reside outside client storage.
+
+Each domain has a lock for its runs, a lock for assigning new slabs
+and one lock per bin. Only the bin lock can nest another lock, and only
+to obtain a slab from its own pool. Thread-local stack operations and
+shuffling need no lock.
+
+### Reclamation and limits
+
+`Local::collect` flushes the calling cache. Idle workers share a global
+sweep when requests arrive within 64 ms of each other. A partial slab
+with newly freed slots waits one sweep before returning whole unused
+pages. `Allocator::collect` forces a sweep immediately. Neither operation
+flushes other threads' caches. Bins and runs also bound the empty storage
+they retain between sweeps.
+
+Linux uses `MADV_DONTNEED`. macOS uses `MADV_FREE`, so a page can remain
+resident until the kernel needs it. Code requiring zeroes must initialize
+the bytes. Reclaiming a page never changes its domain.
+
+Different types within one domain can reuse the same address. The live
+mark cannot distinguish a stale pointer from a new allocation at that
+address.
+
 ## Tests
 
 ```sh
 cargo test --locked -p liballocator --no-default-features
-cargo test --locked -p liballocator
+cargo test --locked -p liballocator --features native-heap
+cargo test --locked -p allocator_ffi --features native-heap
 ```
+
+The size-class tests cover both page sizes on every supported host.
+Run the heap tests on kernels with each page size to exercise actual
+mapping, protection and reclamation. The Linux address-space test
+changes its own soft `RLIMIT_AS` to exercise a failed reservation and
+a successful retry under a tight limit.
