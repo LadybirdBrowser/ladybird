@@ -1007,6 +1007,24 @@ pub enum Intrinsic {
     MapPrototypeHas,
     /// `Map.prototype.set`.
     MapPrototypeSet,
+    /// `Map.prototype.delete`.
+    MapPrototypeDelete,
+    /// `Set.prototype.has`.
+    SetPrototypeHas,
+    /// `Set.prototype.add`.
+    SetPrototypeAdd,
+    /// `Set.prototype.delete`.
+    SetPrototypeDelete,
+    /// `WeakMap.prototype.get`.
+    WeakMapPrototypeGet,
+    /// `WeakMap.prototype.has`.
+    WeakMapPrototypeHas,
+    /// `WeakMap.prototype.set`.
+    WeakMapPrototypeSet,
+    /// `WeakSet.prototype.has`.
+    WeakSetPrototypeHas,
+    /// `WeakSet.prototype.add`.
+    WeakSetPrototypeAdd,
 }
 
 /// A `this` value or argument of a builtin whose runtime helper JIT code
@@ -1200,17 +1218,38 @@ impl Intrinsic {
                 reads: Locations::ELEMENTS_AND_COUNTS.union(Locations::SHAPES),
                 writes: Locations::ELEMENTS_AND_COUNTS,
             }),
-            // NB: The helpers decline for receivers that are no Map, which
-            //     the builtins throw for. They hash and compare keys without
-            //     making cells.
-            Intrinsic::MapPrototypeGet | Intrinsic::MapPrototypeHas => Some(HelperCall {
+            // NB: The helpers decline for receivers that are no collection of
+            //     their kind, which the builtins throw for. They hash and
+            //     compare keys without making cells. A collection of garbage
+            //     drops only the entries of weak collections whose keys died,
+            //     which no code can look up anymore, so a lookup stays right
+            //     across allocations.
+            Intrinsic::MapPrototypeGet
+            | Intrinsic::MapPrototypeHas
+            | Intrinsic::SetPrototypeHas
+            | Intrinsic::WeakMapPrototypeGet
+            | Intrinsic::WeakMapPrototypeHas
+            | Intrinsic::WeakSetPrototypeHas => Some(HelperCall {
                 receiver: HelperOperand::Value,
                 arguments: &[HelperOperand::Value],
                 result: HelperResult::Lookup,
                 reads: Locations::COLLECTIONS,
                 writes: Locations::NONE,
             }),
-            Intrinsic::MapPrototypeSet => Some(HelperCall {
+            // NB: Like the lookups, these decline for receivers of other
+            //     kinds, and the setters of weak collections also for keys
+            //     that cannot be held weakly, which the builtins throw for.
+            Intrinsic::MapPrototypeDelete
+            | Intrinsic::SetPrototypeAdd
+            | Intrinsic::SetPrototypeDelete
+            | Intrinsic::WeakSetPrototypeAdd => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[HelperOperand::Value],
+                result: HelperResult::Value,
+                reads: Locations::COLLECTIONS,
+                writes: Locations::COLLECTIONS,
+            }),
+            Intrinsic::MapPrototypeSet | Intrinsic::WeakMapPrototypeSet => Some(HelperCall {
                 receiver: HelperOperand::Value,
                 arguments: &[HelperOperand::Value, HelperOperand::Value],
                 result: HelperResult::Value,

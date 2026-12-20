@@ -72,6 +72,7 @@ use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
 use crate::runtime::regexp_prototype;
+use crate::runtime::set_prototype;
 use crate::runtime::shape::{Shape, ShapeKey};
 use crate::runtime::shared_function_instance_data::ClosureCount;
 use crate::runtime::shared_function_instance_data::ConstructorKind;
@@ -81,6 +82,8 @@ use crate::runtime::source_text_module::SourceTextModule;
 use crate::runtime::string_constructor::StringConstructor;
 use crate::runtime::string_prototype;
 use crate::runtime::typed_array_prototype;
+use crate::runtime::weak_map_prototype;
+use crate::runtime::weak_set_prototype;
 
 /// Candidates with at most this many bytecode instructions are always inlined, without counting against the inlining
 /// budget.
@@ -280,6 +283,15 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
     (&map_prototype::GET_FUNCTION, Intrinsic::MapPrototypeGet),
     (&map_prototype::HAS_FUNCTION, Intrinsic::MapPrototypeHas),
     (&map_prototype::SET_FUNCTION, Intrinsic::MapPrototypeSet),
+    (&map_prototype::DELETE_FUNCTION, Intrinsic::MapPrototypeDelete),
+    (&set_prototype::HAS_FUNCTION, Intrinsic::SetPrototypeHas),
+    (&set_prototype::ADD_FUNCTION, Intrinsic::SetPrototypeAdd),
+    (&set_prototype::DELETE_FUNCTION, Intrinsic::SetPrototypeDelete),
+    (&weak_map_prototype::GET_FUNCTION, Intrinsic::WeakMapPrototypeGet),
+    (&weak_map_prototype::HAS_FUNCTION, Intrinsic::WeakMapPrototypeHas),
+    (&weak_map_prototype::SET_FUNCTION, Intrinsic::WeakMapPrototypeSet),
+    (&weak_set_prototype::HAS_FUNCTION, Intrinsic::WeakSetPrototypeHas),
+    (&weak_set_prototype::ADD_FUNCTION, Intrinsic::WeakSetPrototypeAdd),
 ];
 
 /// The builtin `%ArrayIteratorPrototype%.next` of the realm, if `%ArrayIteratorPrototype%` holds it.

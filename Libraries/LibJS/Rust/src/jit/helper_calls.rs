@@ -12,14 +12,21 @@
 use libjs_jit::snapshot::Intrinsic;
 use libjs_runtime_macros::{jit_abi, jit_function_address};
 
+use crate::gc::class::{Extends, GcCell};
 use crate::interpreter::vm::Vm;
+use crate::layout::cell::Gc;
+use crate::layout::object::Object;
 use crate::layout::value::Value;
+use crate::runtime::abstract_operations::{can_be_held_weakly, preserve_identity_of_value_held_weakly};
 use crate::runtime::completion::Must;
 use crate::runtime::keyed_collections::canonicalize_keyed_collection_key;
 use crate::runtime::map::Map;
 use crate::runtime::number_prototype::NumberPrototype;
 use crate::runtime::regexp_prototype::{RegExpPrototype, regexp_builtin_exec_running_no_code};
+use crate::runtime::set::Set;
 use crate::runtime::string_prototype::{StringPrototype, trim_primitive_string};
+use crate::runtime::weak_map::WeakMap;
+use crate::runtime::weak_set::WeakSet;
 use crate::utf16::TrimMode;
 
 /// The address of the runtime helper of `intrinsic`, or 0 if JIT code calls it in another way. Every intrinsic with a
@@ -50,6 +57,15 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::ObjectKeysLength => jit_function_address!(object_keys_length),
         Intrinsic::MapPrototypeHas => jit_function_address!(map_has),
         Intrinsic::MapPrototypeSet => jit_function_address!(map_set),
+        Intrinsic::MapPrototypeDelete => jit_function_address!(map_delete),
+        Intrinsic::SetPrototypeHas => jit_function_address!(set_has),
+        Intrinsic::SetPrototypeAdd => jit_function_address!(set_add),
+        Intrinsic::SetPrototypeDelete => jit_function_address!(set_delete),
+        Intrinsic::WeakMapPrototypeGet => jit_function_address!(weak_map_get),
+        Intrinsic::WeakMapPrototypeHas => jit_function_address!(weak_map_has),
+        Intrinsic::WeakMapPrototypeSet => jit_function_address!(weak_map_set),
+        Intrinsic::WeakSetPrototypeHas => jit_function_address!(weak_set_has),
+        Intrinsic::WeakSetPrototypeAdd => jit_function_address!(weak_set_add),
         Intrinsic::FunctionPrototypeApply
         | Intrinsic::FunctionPrototypeCall
         | Intrinsic::ArrayIsArray
@@ -286,13 +302,19 @@ extern "C" fn number_to_string(vm: &Vm, receiver: u64, radix: i32) -> u64 {
     NumberPrototype::to_string_with_radix(vm, number, radix as u32).0
 }
 
-/// The Map a `this` value is, if it is one.
-fn map(value: u64) -> Option<crate::layout::cell::Gc<Map>> {
+/// The object of class `T` (a Map, a Set, ...) a `this` value is, if it is one. The builtins throw for other `this`
+/// values.
+fn this_object<T: GcCell + Extends<Object>>(value: u64) -> Option<Gc<T>> {
     let value = Value::from_bits(value);
     if !value.is_object() {
         return None;
     }
-    value.as_object().downcast::<Map>()
+    value.as_object().downcast::<T>()
+}
+
+/// The Map a `this` value is, if it is one.
+fn map(value: u64) -> Option<Gc<Map>> {
+    this_object::<Map>(value)
 }
 
 /// `map.get(key)`, or the empty value if the `this` value is no Map.
@@ -327,4 +349,106 @@ extern "C" fn map_set(vm: &Vm, map_value: u64, key: u64, value: u64) -> u64 {
         Value::from_bits(value),
     );
     map_value
+}
+
+/// `map.delete(key)`, or the empty value if the `this` value is no Map.
+#[jit_abi]
+extern "C" fn map_delete(vm: &Vm, map_value: u64, key: u64) -> u64 {
+    let Some(map) = map(map_value) else {
+        return Value::EMPTY.0;
+    };
+    Value::from_bool(map.map_remove(vm, canonicalize_keyed_collection_key(Value::from_bits(key)))).0
+}
+
+/// `set.has(value)`, or the empty value if the `this` value is no Set.
+#[jit_abi]
+extern "C" fn set_has(_vm: &Vm, set_value: u64, value: u64) -> u64 {
+    let Some(set) = this_object::<Set>(set_value) else {
+        return Value::EMPTY.0;
+    };
+    Value::from_bool(set.set_has(canonicalize_keyed_collection_key(Value::from_bits(value)))).0
+}
+
+/// `set.add(value)`, or the empty value if the `this` value is no Set.
+#[jit_abi]
+extern "C" fn set_add(vm: &Vm, set_value: u64, value: u64) -> u64 {
+    let Some(set) = this_object::<Set>(set_value) else {
+        return Value::EMPTY.0;
+    };
+    set.set_add(vm, canonicalize_keyed_collection_key(Value::from_bits(value)));
+    set_value
+}
+
+/// `set.delete(value)`, or the empty value if the `this` value is no Set.
+#[jit_abi]
+extern "C" fn set_delete(vm: &Vm, set_value: u64, value: u64) -> u64 {
+    let Some(set) = this_object::<Set>(set_value) else {
+        return Value::EMPTY.0;
+    };
+    Value::from_bool(set.set_remove(vm, canonicalize_keyed_collection_key(Value::from_bits(value)))).0
+}
+
+/// `weak_map.get(key)`, or the empty value if the `this` value is no WeakMap.
+#[jit_abi]
+extern "C" fn weak_map_get(_vm: &Vm, weak_map_value: u64, key: u64) -> u64 {
+    let Some(weak_map) = this_object::<WeakMap>(weak_map_value) else {
+        return Value::EMPTY.0;
+    };
+    let key = Value::from_bits(key);
+    if !can_be_held_weakly(key) {
+        return Value::UNDEFINED.0;
+    }
+    weak_map.weak_map_get(key.as_cell()).unwrap_or(Value::UNDEFINED).0
+}
+
+/// `weak_map.has(key)`, or the empty value if the `this` value is no WeakMap.
+#[jit_abi]
+extern "C" fn weak_map_has(_vm: &Vm, weak_map_value: u64, key: u64) -> u64 {
+    let Some(weak_map) = this_object::<WeakMap>(weak_map_value) else {
+        return Value::EMPTY.0;
+    };
+    let key = Value::from_bits(key);
+    Value::from_bool(can_be_held_weakly(key) && weak_map.weak_map_has(key.as_cell())).0
+}
+
+/// `weak_map.set(key, value)`, or the empty value if the `this` value is no WeakMap or the key cannot be held weakly,
+/// which the builtin throws for.
+#[jit_abi]
+extern "C" fn weak_map_set(vm: &Vm, weak_map_value: u64, key: u64, value: u64) -> u64 {
+    let Some(weak_map) = this_object::<WeakMap>(weak_map_value) else {
+        return Value::EMPTY.0;
+    };
+    let key = Value::from_bits(key);
+    if !can_be_held_weakly(key) {
+        return Value::EMPTY.0;
+    }
+    preserve_identity_of_value_held_weakly(key);
+    weak_map.weak_map_set(vm, key.as_cell(), Value::from_bits(value));
+    weak_map_value
+}
+
+/// `weak_set.has(value)`, or the empty value if the `this` value is no WeakSet.
+#[jit_abi]
+extern "C" fn weak_set_has(_vm: &Vm, weak_set_value: u64, value: u64) -> u64 {
+    let Some(weak_set) = this_object::<WeakSet>(weak_set_value) else {
+        return Value::EMPTY.0;
+    };
+    let value = Value::from_bits(value);
+    Value::from_bool(can_be_held_weakly(value) && weak_set.weak_set_has(value.as_cell())).0
+}
+
+/// `weak_set.add(value)`, or the empty value if the `this` value is no WeakSet or the value cannot be held weakly, which
+/// the builtin throws for.
+#[jit_abi]
+extern "C" fn weak_set_add(vm: &Vm, weak_set_value: u64, value: u64) -> u64 {
+    let Some(weak_set) = this_object::<WeakSet>(weak_set_value) else {
+        return Value::EMPTY.0;
+    };
+    let value = Value::from_bits(value);
+    if !can_be_held_weakly(value) {
+        return Value::EMPTY.0;
+    }
+    preserve_identity_of_value_held_weakly(value);
+    weak_set.weak_set_add(vm, value.as_cell());
+    weak_set_value
 }
