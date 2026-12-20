@@ -45,3 +45,34 @@ fn allocations_can_outlive_their_thread() {
     let value = std::thread::spawn(|| Box::new(Aligned([0x7b; 257]))).join().unwrap();
     assert_eq!(value.0, [0x7b; 257]);
 }
+
+#[cfg(ladybird_native_heap)]
+#[test]
+fn standard_containers_stay_in_unclassified_domains() {
+    use liballocator::{Domain, process};
+
+    let mut text = String::from("unknown");
+    let mut words = Vec::from([0usize; 16]);
+    for _ in 0..15 {
+        assert_eq!(
+            process::reserved_domain(text.as_ptr()),
+            Some(Domain::OpaqueLowAlignment)
+        );
+        assert_eq!(process::reserved_domain(words.as_ptr().cast()), Some(Domain::Opaque));
+        text.push_str("example");
+        words.extend(1..10);
+    }
+
+    let text = std::thread::spawn(move || {
+        drop(words);
+        process::collect();
+        text
+    })
+    .join()
+    .unwrap();
+    assert_eq!(
+        process::reserved_domain(text.as_ptr()),
+        Some(Domain::OpaqueLowAlignment)
+    );
+    assert!(text.starts_with("unknown"));
+}
