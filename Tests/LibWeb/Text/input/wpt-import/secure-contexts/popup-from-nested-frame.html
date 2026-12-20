@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<meta charset=utf-8>
+<title>isSecureContext of a popup opened by a frame nested in a non-secure frame with a potentially trustworthy origin</title>
+<link rel=help href="https://html.spec.whatwg.org/multipage/webappapis.html#secure-context">
+<script src=../resources/testharness.js></script>
+<script src=../resources/testharnessreport.js></script>
+<script src=../common/get-host-info.sub.js></script>
+<body>
+<script>
+// This is embedded in a double-quoted srcdoc attribute, so it can't contain double quotes.
+const open_popup = `<script>
+const popup = window.open();
+top.postMessage({ frame: isSecureContext, popup: popup.isSecureContext }, '*');
+popup.close();
+<\/script>`;
+const sandbox = "allow-scripts allow-popups allow-popups-to-escape-sandbox";
+
+const data_url = html => "data:text/html," + encodeURIComponent(html);
+const next_message = () => new Promise(resolve => addEventListener("message", e => resolve(e.data), { once: true }));
+
+function append_https_frame(t, html) {
+  const iframe = document.createElement("iframe");
+  iframe.src = get_host_info().HTTPS_ORIGIN + "/common/echo.py?content=" + encodeURIComponent(html);
+  document.body.append(iframe);
+  t.add_cleanup(() => iframe.remove());
+  return iframe;
+}
+
+function nested_frame_test(nested_frame, name) {
+  promise_test(async t => {
+    const message = next_message();
+    append_https_frame(t, nested_frame);
+    const { frame, popup } = await message;
+    assert_false(frame, "nested frame");
+    assert_true(popup, "popup");
+  }, `a popup opened by ${name} in an https: frame`);
+}
+
+const srcdoc_frame = `<iframe srcdoc="${open_popup}"></iframe>`;
+const sandboxed_srcdoc_frame = `<iframe sandbox="${sandbox}" srcdoc="${open_popup}"></iframe>`;
+
+nested_frame_test(srcdoc_frame, "a srcdoc frame");
+nested_frame_test(sandboxed_srcdoc_frame, "a sandboxed srcdoc frame");
+nested_frame_test(`<iframe src="${data_url(open_popup)}"></iframe>`, "a data: frame");
+nested_frame_test(`<iframe sandbox="${sandbox}" src="${data_url(open_popup)}"></iframe>`, "a sandboxed data: frame");
+nested_frame_test(`<iframe src="${data_url(srcdoc_frame)}"></iframe>`, "a srcdoc frame in a data: frame");
+nested_frame_test(`<iframe src="${data_url(sandboxed_srcdoc_frame)}"></iframe>`, "a sandboxed srcdoc frame in a data: frame");
+
+promise_test(async t => {
+  const iframe = append_https_frame(t, "<iframe></iframe>");
+  await new Promise(resolve => iframe.onload = resolve);
+
+  const message = next_message();
+  iframe.contentWindow[0].location = data_url(open_popup);
+  const { frame, popup } = await message;
+  assert_false(frame, "nested frame");
+  // This page initiated the navigation, so its origin is the precursor.
+  assert_false(popup, "popup");
+}, "a popup opened by a frame in an https: frame that this page navigated to a data: URL");
+</script>

@@ -1,0 +1,13 @@
+Harness status: OK
+
+Found 7 tests
+
+4 Pass
+3 Fail
+Pass	a popup opened by a srcdoc frame
+Pass	a popup opened by a data: frame
+Pass	a popup opened by a data: frame that is reloaded
+Pass	a popup opened by a data: frame that is navigated back to
+Fail	a popup opened by an https: frame
+Fail	a popup opened by an https: frame and navigated by it to about:blank
+Fail	frames in a popup opened by an https: frame
