@@ -23,6 +23,7 @@ use libwebcommon_rust::high_resolution_time::clocks::coarsened_shared_current_ti
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use super::event_loop::task::{TaskSource, queue_an_element_task};
+use super::navigable::is_in_a_destroyed_subtree;
 use super::presentational_hints::{attribute, attribute_in_no_namespace};
 use super::script::web_dom_document_schedule_html_parser_end_check;
 use super::{embed, iframe, object};
@@ -47,7 +48,6 @@ unsafe extern "C" {
     fn web_html_content_navigable_active_document(navigable: NonNull<c_void>) -> RawNullableNodeRef;
     /// The active HTML::WindowProxy of `navigable`, or null.
     fn web_html_content_navigable_active_window_proxy(navigable: NonNull<c_void>) -> *mut c_void;
-    fn web_html_content_navigable_is_in_a_destroyed_subtree(navigable: NonNull<c_void>) -> bool;
     fn web_html_content_navigable_delays_the_load_event_of_its_container(navigable: NonNull<c_void>) -> bool;
     /// Lays the content document of `container` out again, and reports the state of `container` to the UI process.
     fn web_html_navigable_container_viewport_scrolling_changed(container: RawNodeRef);
@@ -570,12 +570,11 @@ pub fn content_window(cx: impl OnMainThread, container: &NodeCell) -> *mut c_voi
 
     // INTEROP: Browsers discard the navigables of a removed navigable container right away, while the spec only
     //          destroys their documents in a later task. So a navigable in a destroyed subtree has no WindowProxy here.
-    // SAFETY: The container keeps its content navigable alive.
-    if unsafe { web_html_content_navigable_is_in_a_destroyed_subtree(content_navigable) } {
+    if is_in_a_destroyed_subtree(content_navigable) {
         return core::ptr::null_mut();
     }
 
-    // SAFETY: As above.
+    // SAFETY: The container keeps its content navigable alive.
     unsafe { web_html_content_navigable_active_window_proxy(content_navigable) }
 }
 

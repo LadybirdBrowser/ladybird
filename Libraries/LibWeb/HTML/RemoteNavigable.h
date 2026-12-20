@@ -38,9 +38,6 @@ public:
     GC::Ptr<LocalNavigable> provisional_navigable() const { return m_provisional_navigable; }
     void set_provisional_navigable(GC::Ptr<LocalNavigable> navigable) { m_provisional_navigable = navigable; }
 
-    virtual bool has_been_destroyed() const override { return m_has_been_destroyed; }
-    virtual void set_has_been_destroyed() override;
-
     Optional<Web::CompositorContextId> compositor_context_id() const { return m_replicated_state.compositor_context_id; }
 
     // The WindowProxy standing for the navigable, which the page keeps across changes of the hosting process.
@@ -104,8 +101,6 @@ private:
 
     // Set by window.close() here, before the process hosting the navigable replicates its own.
     bool m_closing { false };
-
-    bool m_has_been_destroyed { false };
 };
 
 WEB_API GC::WeakHashSet<RemoteNavigable>& all_remote_navigables();

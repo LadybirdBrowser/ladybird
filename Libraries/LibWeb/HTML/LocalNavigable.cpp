@@ -233,8 +233,7 @@ void LocalNavigable::set_has_been_destroyed()
         web_navigable_scrolling_tear_down(*m_scrolling, ScrollingTeardown::HoverUpdate);
     m_event_handler.drop_drag_image({});
     destroy_compositor_context();
-    m_has_been_destroyed = true;
-    DOM::Document::invalidate_full_activity();
+    Base::set_has_been_destroyed();
     if (m_scrolling)
         web_navigable_scrolling_tear_down(*m_scrolling, ScrollingTeardown::Destroyed);
 }
