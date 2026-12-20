@@ -6,13 +6,14 @@ publish = false
 
 [features]
 default = ["collections"]
-collections = ["std", "derive", "dep:allocator-api2"]
+collections = ["std", "derive", "dep:allocator-api2", "dep:arrayvec"]
 std = []
 derive = ["dep:allocator_derive"]
 
 [dependencies]
 allocator-api2 = { version = "0.2.21", optional = true }
 allocator_derive = { path = "Derive", optional = true }
+arrayvec = { version = "0.7.6", default-features = false, optional = true }
 
 [lints]
 workspace = true

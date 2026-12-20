@@ -4,9 +4,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+mod inline_vector;
 mod object;
 mod vector;
 
+pub use inline_vector::InlineVector;
 pub use object::{BoxedValue, NativeBox};
 pub use vector::{BoxedSlice, IntoIter, Vector};
 
