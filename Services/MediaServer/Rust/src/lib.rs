@@ -17,6 +17,7 @@ mod rust_panic;
 
 pub mod audio;
 mod audio_encoder;
+mod camera_feed;
 pub mod connection_from_client;
 pub mod connection_from_controller;
 #[cfg(all(test, cpp_media_libraries))]

@@ -8,6 +8,7 @@ use crate::client::{Client, HeldPicture};
 use crate::ipc_types::media_server::messages;
 use ak::time::MonotonicTime;
 use libcore_rust::anonymous_buffer::AnonymousBuffer;
+use libipc_rust::TransportHandle;
 use libmedia_rust::video_frame_metadata::VideoFrameMetadata;
 use std::rc::Rc;
 
@@ -38,6 +39,13 @@ impl RemoteLivePictureSource {
 
     pub fn has_lost_connection(&self) -> bool {
         !self.client.is_open()
+    }
+
+    pub fn feed_from_camera(&self, pictures: TransportHandle) {
+        self.client.post(messages::FeedLivePictureSourceFromCamera {
+            picture_source_id: self.id,
+            pictures,
+        });
     }
 
     pub fn add_picture(

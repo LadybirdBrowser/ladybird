@@ -24,6 +24,7 @@ use core::ffi::c_void;
 use libaudio_rust::playback_group_id::PlaybackGroupId;
 use libaudio_rust::sample_specification::SampleSpecification;
 use libcore_rust::anonymous_buffer::AnonymousBuffer;
+use libipc_rust::transport_handle_ffi::{FfiTransportHandle, transport_handle_from_ffi};
 use libipc_rust::wire::{Decoder, Utf16String};
 use libmedia_rust::audio_block::AudioBlock;
 use libmedia_rust::audio_decoder::AudioDecoder;
@@ -898,6 +899,15 @@ pub unsafe extern "C" fn media_client_live_picture_source_destroy(source: *const
 #[unsafe(no_mangle)]
 pub extern "C" fn media_client_live_picture_source_has_lost_connection(source: &RemoteLivePictureSource) -> bool {
     source.has_lost_connection()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn media_client_live_picture_source_feed_from_camera(
+    source: &RemoteLivePictureSource,
+    pictures: FfiTransportHandle,
+) {
+    // SAFETY: C++ hands over the handle and lends its bytes and attachments for the call.
+    source.feed_from_camera(unsafe { transport_handle_from_ffi(pictures) });
 }
 
 #[unsafe(no_mangle)]

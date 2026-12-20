@@ -6,13 +6,12 @@
 
 use crate::audio_encoder::AudioEncoder;
 use crate::decode_audio_stream::decode_entire_audio_stream;
-use crate::decoders::raw_yuv::RawYUVFormat;
 use crate::decoders::registry::decoder_capabilities;
 use crate::ipc_types::media_client::messages as client_messages;
 use crate::ipc_types::media_server::{self, messages};
 use crate::ipc_types::{media_client, media_server as media_server_endpoint};
 use crate::live_audio_source::LiveAudioSource;
-use crate::live_picture_source::LivePictureSource;
+use crate::live_picture_source::{LivePictureBuffer, LivePictureSource, PlanePacking};
 use crate::media_source_extensions::source_buffer_processor::{Command, commands};
 use crate::media_support::{file_media_support, trim_whitespace};
 use crate::playback_manager::{PlaybackManager, PlaybackManagerVideoEdgeRegistry};
@@ -45,7 +44,6 @@ use libmedia_rust::limits::{
 use libmedia_rust::media_stream::MediaStream;
 use libmedia_rust::media_support::{MediaSupportInfo, MimeTypeView};
 use libmedia_rust::track_type::TrackType;
-use libmedia_rust::video_frame_metadata::{VideoFrameMetadata, frame_plane_layout};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
@@ -488,44 +486,6 @@ fn live_audio_format(sample_rate: u32, channel_count: u8) -> Result<SampleSpecif
         _ => return Err(Misbehavior("Invalid live audio channel count")),
     };
     Ok(SampleSpecification::new(sample_rate, channels))
-}
-
-fn live_picture_buffer(metadata: &VideoFrameMetadata, pixels: AnonymousBuffer) -> Result<AnonymousBuffer, Misbehavior> {
-    // Metadata that no frame could have fails to decode. A live picture has no alpha.
-    if metadata.alpha_type.is_some() {
-        return Err(Misbehavior("Live video picture with alpha"));
-    }
-    let Ok(layout) = frame_plane_layout(metadata.size, metadata.bit_depth, metadata.subsampling, false) else {
-        return Err(Misbehavior("Live video picture without a plane layout"));
-    };
-    let Some((buffer_size, shared_memory)) = pixels.shared_memory else {
-        return Err(Misbehavior("Live video picture without a buffer"));
-    };
-    if buffer_size < layout.total_byte_count as u64 {
-        return Err(Misbehavior("Live video picture larger than its buffer"));
-    }
-
-    // Map only the planes, even if the renderer lent a larger buffer.
-    Ok(AnonymousBuffer {
-        shared_memory: Some((layout.total_byte_count as u64, shared_memory)),
-    })
-}
-
-fn map_live_picture(
-    metadata: &VideoFrameMetadata,
-    buffer: AnonymousBuffer,
-) -> Result<(RawYUVFormat, SharedMemoryMapping), Misbehavior> {
-    // Mapping also checks the size and seals the buffer against shrinking, so the renderer can't make the copy fault.
-    let mapping = buffer
-        .map_read_only()
-        .map_err(|_| Misbehavior("Invalid live video picture buffer"))?;
-    let format = RawYUVFormat {
-        size: metadata.size,
-        bit_depth: metadata.bit_depth,
-        subsampling: metadata.subsampling,
-        cicp: metadata.color_metadata.cicp,
-    };
-    Ok((format, mapping))
 }
 
 impl media_server::Handler for Rc<ConnectionFromClient> {
@@ -1074,6 +1034,16 @@ impl media_server::Handler for Rc<ConnectionFromClient> {
         Ok(())
     }
 
+    fn feed_live_picture_source_from_camera(
+        &mut self,
+        message: messages::FeedLivePictureSourceFromCamera,
+    ) -> Result<(), Misbehavior> {
+        if let Some(source) = self.picture_sources.borrow().get(&message.picture_source_id) {
+            source.feed_from_camera(self.event_loop.clone(), message.pictures);
+        }
+        Ok(())
+    }
+
     fn destroy_live_picture_source(&mut self, message: messages::DestroyLivePictureSource) -> Result<(), Misbehavior> {
         self.picture_sources.borrow_mut().remove(&message.picture_source_id);
         Ok(())
@@ -1083,10 +1053,9 @@ impl media_server::Handler for Rc<ConnectionFromClient> {
         &mut self,
         message: messages::AddPictureToLivePictureSource,
     ) -> Result<(), Misbehavior> {
-        let buffer = live_picture_buffer(&message.metadata, message.pixels)?;
+        let buffer = LivePictureBuffer::new(&message.metadata, message.pixels, PlanePacking::Aligned)?;
         if let Some(source) = self.picture_sources.borrow().get(&message.picture_source_id) {
-            let (format, mapping) = map_live_picture(&message.metadata, buffer)?;
-            source.add_picture(format, message.captured_at, &mapping);
+            source.add_picture(message.captured_at, &buffer.map()?);
         }
         // The renderer may reuse its buffer as soon as it gets the answer.
         let _ = self.connection.post(client_messages::LiveVideoPictureTaken {

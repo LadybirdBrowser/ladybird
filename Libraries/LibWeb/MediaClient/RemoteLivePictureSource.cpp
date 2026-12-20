@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibIPC/TransportHandleFFI.h>
 #include <LibWeb/MediaClient/Client.h>
 #include <LibWeb/MediaClient/HeldVideoPicture.h>
 #include <LibWeb/MediaClient/RemoteLivePictureSource.h>
@@ -33,6 +34,13 @@ RemoteLivePictureSource::~RemoteLivePictureSource()
 bool RemoteLivePictureSource::has_lost_connection() const
 {
     return RustFFI::media_client_live_picture_source_has_lost_connection(m_source);
+}
+
+ErrorOr<void> RemoteLivePictureSource::feed_from_camera(IPC::TransportHandle pictures)
+{
+    return pictures.hand_over_to_rust([this](LadybirdIPCTransportHandle handle) {
+        RustFFI::media_client_live_picture_source_feed_from_camera(m_source, handle);
+    });
 }
 
 void RemoteLivePictureSource::add_picture(Media::VideoFrame const& picture, MonotonicTime captured_at, Function<void()> on_released)
