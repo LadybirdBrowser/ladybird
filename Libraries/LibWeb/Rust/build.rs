@@ -4351,6 +4351,11 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         .export
         .rename
         .insert("NodeRef".to_string(), "GC::Ref<Web::DOM::Node>".to_string());
+    layout_config.export.exclude.push("RawNodeRef".to_string());
+    layout_config
+        .export
+        .rename
+        .insert("RawNodeRef".to_string(), "Web::DOM::Node*".to_string());
     layout_config.export.exclude.push("NullableNodeRef".to_string());
     layout_config
         .export
@@ -4417,6 +4422,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/svg/filter.rs"),
             manifest_dir.join("src/svg/geometry.rs"),
             manifest_dir.join("src/svg/animation.rs"),
+            manifest_dir.join("src/dom/svg_geometry_element.rs"),
             manifest_dir.join("src/dom/svg_graphics_element.rs"),
             manifest_dir.join("src/svg/paint_servers.rs"),
             manifest_dir.join("src/svg/resources.rs"),

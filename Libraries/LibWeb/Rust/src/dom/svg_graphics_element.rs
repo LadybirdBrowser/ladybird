@@ -17,7 +17,6 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::layout::node_data::NodeKind;
-use crate::layout::svg_formatting_context::FfiAffineTransform;
 pub use crate::layout::svg_formatting_context::FfiSvgTextCharacterCell;
 use crate::painting::paint_read::GeometryRead as _;
 use crate::painting::paintable_geometry::{
@@ -239,7 +238,7 @@ fn screen_ctm(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<Affi
 }
 
 /// https://svgwg.org/svg2-draft/types.html#__svg__SVGGraphicsElement__getCTM
-fn ctm(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<AffineTransform> {
+pub(crate) fn ctm(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<AffineTransform> {
     // 1. If the current element is not in the document, then return null.
     if !element.is_connected() {
         return None;
@@ -355,21 +354,4 @@ pub fn svg_text_content_element_character_cells(
             .flatten()
             .map_or_else(Vec::new, |cells| cells.to_vec())
     })
-}
-
-/// Writes the matrix that getCTM() answers for `element` to `out`, for C++, if it answers one.
-///
-/// # Safety
-///
-/// The element must be a live SVG graphics element, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_svg_graphics_element_get_ctm(element: &NodeCell, out: &mut FfiAffineTransform) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let Some(ctm) =
-        (unsafe { svg_graphics_element_get_ctm(crate::dom::bindings::OnMainThreadByContract::new(), element) })
-    else {
-        return false;
-    };
-    *out = ctm.into();
-    true
 }

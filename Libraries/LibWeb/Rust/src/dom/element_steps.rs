@@ -45,6 +45,7 @@ use super::rooted_nodes::RootedNodes;
 use super::slots;
 use super::strings::BorrowedString;
 use super::strings::StringField;
+use super::svg_geometry_element;
 use crate::css::style::bridge::ElementBoxKind;
 use crate::css::style_value_arc::StyleValueArc;
 use crate::html::attribute_change_steps;
@@ -891,7 +892,9 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     ),
     (
         NodeClassId::SVGGeometryElement,
-        ElementSteps::box_kind(ElementBoxKind::SvgGeometry),
+        ElementSteps::box_kind(ElementBoxKind::SvgGeometry)
+            .with_attribute_change_steps(svg_geometry_element::attribute_change_steps)
+            .ignoring_id_and_class(),
     ),
     (
         NodeClassId::SVGImageElement,
