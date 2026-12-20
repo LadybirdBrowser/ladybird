@@ -11,6 +11,9 @@
 mod domain;
 pub use domain::{Domain, PARTITIONS};
 
+#[cfg(all(test, ladybird_native_heap))]
+mod heap;
+
 #[cfg(feature = "std")]
 extern crate std;
 
