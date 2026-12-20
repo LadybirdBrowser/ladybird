@@ -1,0 +1,10 @@
+Ladybird reports F13 through F19 by name and uses 124 through 130
+for keyCode. From macOS source only, Chromium’s KeyboardCodeFromKeyCode
+and WebKit’s windowsKeyCodeForKeyCode map those keys to the same
+virtual key codes. Chromium lists the names in dom_code_data.inc
+and WebKit returns them in codeForKeyEvent.
+
+Firefox’s TISInputSourceWrapper::ComputeGeckoKeyCode agrees for F16
+through F19. On macOS the first three share native codes with Print
+Screen, Scroll Lock and Pause. Firefox uses those keys’ codes there.
+Ladybird follows the function key Qt reports for all seven keys.
