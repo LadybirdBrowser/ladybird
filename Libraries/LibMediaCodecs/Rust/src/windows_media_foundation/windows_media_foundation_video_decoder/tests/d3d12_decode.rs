@@ -13,7 +13,7 @@ use crate::tests::hardware_decode_test_harness::{
 };
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_NV12, DXGI_FORMAT_P010};
 
-fn create_process_device() -> bool {
+pub(super) fn create_process_device() -> bool {
     if D3D12VideoDevice::the().is_some() {
         return true;
     }

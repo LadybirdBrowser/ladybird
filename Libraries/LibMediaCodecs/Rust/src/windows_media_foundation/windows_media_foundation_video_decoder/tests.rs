@@ -13,6 +13,7 @@ use crate::tests::{
 use libmedia_rust::track_type::TrackType;
 
 mod d3d12_decode;
+mod output_failures;
 
 fn create_demuxer_and_video_track(path: &str) -> DemuxedTrack {
     demux_preferred_track(path, TrackType::Video)
