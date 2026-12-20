@@ -157,6 +157,7 @@ pub struct Client {
     pending_decoder_capabilities_requests: RefCell<HashMap<u64, Rc<DecoderCapabilitiesPromise>>>,
     media_streams: RefCell<HashMap<u64, Weak<RemoteMediaStream>>>,
     playback_managers: RefCell<HashMap<u64, Weak<RemotePlaybackManager>>>,
+    live_picture_source_count: Cell<usize>,
     video_encoders: RefCell<HashMap<u64, Weak<RemoteVideoEncoder>>>,
     // Pictures that the server reads from shared memory, until it says that it has taken them.
     held_pictures: RefCell<HashMap<u64, HeldPicture>>,
@@ -225,6 +226,7 @@ impl Client {
                 pending_decoder_capabilities_requests: RefCell::new(HashMap::new()),
                 media_streams: RefCell::new(HashMap::new()),
                 playback_managers: RefCell::new(HashMap::new()),
+                live_picture_source_count: Cell::new(0),
                 video_encoders: RefCell::new(HashMap::new()),
                 held_pictures: RefCell::new(HashMap::new()),
                 idle_timer: RefCell::new(None),
@@ -636,6 +638,16 @@ impl Client {
         self.update_idle_timer();
     }
 
+    pub(crate) fn register_live_picture_source(&self) {
+        self.live_picture_source_count.update(|count| count.wrapping_add(1));
+        self.update_idle_timer();
+    }
+
+    pub(crate) fn unregister_live_picture_source(&self) {
+        self.live_picture_source_count.update(|count| count.wrapping_sub(1));
+        self.update_idle_timer();
+    }
+
     pub(crate) fn register_video_encoder(&self, encoder: &Rc<RemoteVideoEncoder>) {
         self.video_encoders
             .borrow_mut()
@@ -652,6 +664,7 @@ impl Client {
         let is_idle = || {
             if !self.media_streams.borrow().is_empty()
                 || !self.playback_managers.borrow().is_empty()
+                || self.live_picture_source_count.get() != 0
                 || !self.video_encoders.borrow().is_empty()
             {
                 return false;

@@ -10,6 +10,7 @@
 #![allow(clippy::missing_safety_doc)]
 
 use crate::client::Client;
+use crate::remote_live_picture_source::RemoteLivePictureSource;
 use crate::remote_live_source::RemoteLiveSource;
 use crate::remote_media_stream::RemoteMediaStream;
 use crate::remote_playback_manager::RemotePlaybackManager;
@@ -849,8 +850,50 @@ pub unsafe extern "C" fn media_client_live_source_push_video_picture(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn media_client_video_encoder_create(
+pub unsafe extern "C" fn media_client_live_picture_source_create(
     client: *const Client,
+) -> *const RemoteLivePictureSource {
+    // SAFETY: C++ holds a reference to the client.
+    Rc::into_raw(RemoteLivePictureSource::create(unsafe { borrow_rc(client) }))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn media_client_live_picture_source_destroy(source: *const RemoteLivePictureSource) {
+    // SAFETY: The caller gives up its reference.
+    drop(unsafe { adopt_rc(source) });
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn media_client_live_picture_source_has_lost_connection(source: &RemoteLivePictureSource) -> bool {
+    source.has_lost_connection()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn media_client_live_picture_source_add_picture(
+    source: *const RemoteLivePictureSource,
+    captured_at_in_nanoseconds: i64,
+    picture: &FfiVideoPicture,
+    context: *mut c_void,
+    destroy: unsafe extern "C" fn(*mut c_void),
+) {
+    let held_picture = CppCallbackContext { context, destroy };
+    // SAFETY: The held picture keeps the shared memory open.
+    let Some((metadata, pixels)) = (unsafe { video_picture_from_ffi(picture) }) else {
+        return;
+    };
+    // SAFETY: C++ holds a reference on entry. Releasing the picture can call back into C++.
+    let source = unsafe { borrow_rc(source) };
+    source.add_picture(
+        MonotonicTime::from_nanoseconds(captured_at_in_nanoseconds),
+        metadata,
+        pixels,
+        Box::new(held_picture),
+    );
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn media_client_video_encoder_create(
+    source: &RemoteLivePictureSource,
     codec_id: u8,
     context: *mut c_void,
     on_frame: unsafe extern "C" fn(*mut c_void, bool, i64, ak::Span<'_, u8>),
@@ -860,10 +903,8 @@ pub unsafe extern "C" fn media_client_video_encoder_create(
     let Some(codec_id) = codec_id_of(codec_id) else {
         return std::ptr::null();
     };
-    // SAFETY: C++ holds a reference to the client.
-    let client = unsafe { borrow_rc(client) };
     let encoder = RemoteVideoEncoder::create(
-        client,
+        source,
         codec_id,
         Box::new(move |is_keyframe, captured_at, data| {
             // SAFETY: The callback owns its context and C++ copies the bytes during the call.
@@ -887,33 +928,8 @@ pub unsafe extern "C" fn media_client_video_encoder_destroy(encoder: *const Remo
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn media_client_video_encoder_has_lost_connection(encoder: &RemoteVideoEncoder) -> bool {
-    encoder.has_lost_connection()
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn media_client_video_encoder_encode(
-    encoder: *const RemoteVideoEncoder,
-    captured_at_in_nanoseconds: i64,
-    as_keyframe: bool,
-    picture: &FfiVideoPicture,
-    context: *mut c_void,
-    destroy: unsafe extern "C" fn(*mut c_void),
-) {
-    let held_picture = CppCallbackContext { context, destroy };
-    // SAFETY: The held picture keeps the shared memory open.
-    let Some((metadata, pixels)) = (unsafe { video_picture_from_ffi(picture) }) else {
-        return;
-    };
-    // SAFETY: C++ holds a reference on entry. Releasing the picture can call back into C++.
-    let encoder = unsafe { borrow_rc(encoder) };
-    encoder.encode(
-        MonotonicTime::from_nanoseconds(captured_at_in_nanoseconds),
-        as_keyframe,
-        metadata,
-        pixels,
-        Box::new(held_picture),
-    );
+pub extern "C" fn media_client_video_encoder_request_keyframe(encoder: &RemoteVideoEncoder) {
+    encoder.request_keyframe();
 }
 
 #[unsafe(no_mangle)]

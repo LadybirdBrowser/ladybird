@@ -4,12 +4,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::client::{Client, HeldPicture};
+use crate::client::Client;
 use crate::ipc_types::media_server::messages;
+use crate::remote_live_picture_source::RemoteLivePictureSource;
 use ak::time::MonotonicTime;
-use libcore_rust::anonymous_buffer::AnonymousBuffer;
 use libmedia_rust::codec_id::CodecID;
-use libmedia_rust::video_frame_metadata::VideoFrameMetadata;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -22,7 +21,8 @@ pub struct RemoteVideoEncoder {
 }
 
 impl RemoteVideoEncoder {
-    pub fn create(client: Rc<Client>, codec_id: CodecID, on_frame: FrameCallback) -> Rc<Self> {
+    pub fn create(source: &RemoteLivePictureSource, codec_id: CodecID, on_frame: FrameCallback) -> Rc<Self> {
+        let client = &source.client;
         let id = client.allocate_id();
         let encoder = Rc::new(Self {
             client: RefCell::new(Some(client.clone())),
@@ -33,6 +33,7 @@ impl RemoteVideoEncoder {
         client.post(messages::CreateVideoEncoder {
             encoder_id: id,
             codec_id,
+            picture_source_id: source.id,
         });
         encoder
     }
@@ -41,26 +42,10 @@ impl RemoteVideoEncoder {
         self.id
     }
 
-    pub fn encode(
-        &self,
-        captured_at: MonotonicTime,
-        as_keyframe: bool,
-        metadata: VideoFrameMetadata,
-        pixels: AnonymousBuffer,
-        held_picture: HeldPicture,
-    ) {
-        let client = self.client.borrow().clone();
-        let Some(client) = client.filter(|client| client.is_open()) else {
-            return;
-        };
-        client.post_held_picture(held_picture, |picture_id| messages::EncodeVideoPicture {
-            encoder_id: self.id,
-            picture_id,
-            captured_at,
-            as_keyframe,
-            metadata,
-            pixels,
-        });
+    pub fn request_keyframe(&self) {
+        if let Some(client) = self.client.borrow().as_ref() {
+            client.post(messages::RequestVideoEncoderKeyframe { encoder_id: self.id });
+        }
     }
 
     pub(crate) fn frame_encoded(&self, is_keyframe: bool, captured_at: MonotonicTime, data: &[u8]) {
@@ -69,10 +54,6 @@ impl RemoteVideoEncoder {
 
     pub(crate) fn connection_lost(&self) {
         self.client.borrow_mut().take();
-    }
-
-    pub fn has_lost_connection(&self) -> bool {
-        self.client.borrow().as_ref().is_none_or(|client| !client.is_open())
     }
 }
 

@@ -10,6 +10,7 @@ use crate::decoders::registry::decoder_capabilities;
 use crate::ipc_types::media_client::messages as client_messages;
 use crate::ipc_types::media_server::{self, messages};
 use crate::ipc_types::{media_client, media_server as media_server_endpoint};
+use crate::live_picture_source::LivePictureSource;
 use crate::media_source_extensions::source_buffer_processor::{Command, commands};
 use crate::media_support::{file_media_support, trim_whitespace};
 use crate::playback_manager::{PlaybackManager, PlaybackManagerVideoEdgeRegistry};
@@ -87,7 +88,8 @@ pub struct ConnectionFromClient {
     video_presentation_connection: RefCell<Option<VideoPresentationChannel>>,
     media_streams: RefCell<HashMap<u64, Arc<IncrementallyPopulatedStream>>>,
     playback_sessions: RefCell<HashMap<u64, Rc<PlaybackSession>>>,
-    video_encoders: RefCell<HashMap<u64, VideoEncoder>>,
+    picture_sources: RefCell<HashMap<u64, Rc<LivePictureSource>>>,
+    video_encoders: RefCell<HashMap<u64, Rc<VideoEncoder>>>,
 
     thread_pool_work_limit: thread_pool::WorkLimit,
 
@@ -129,6 +131,7 @@ const MAXIMUM_THREAD_POOL_WORK_PER_CLIENT: usize = 64;
 
 const MAXIMUM_PLAYBACK_SESSIONS_PER_CLIENT: usize = 1024;
 const MAXIMUM_MEDIA_STREAMS_PER_CLIENT: usize = 1024;
+const MAXIMUM_PICTURE_SOURCES_PER_CLIENT: usize = 256;
 const MAXIMUM_VIDEO_ENCODERS_PER_CLIENT: usize = 64;
 
 impl ConnectionFromClient {
@@ -154,6 +157,7 @@ impl ConnectionFromClient {
                 dispatcher,
                 thread_pool_work_limit: thread_pool::WorkLimit::new(MAXIMUM_THREAD_POOL_WORK_PER_CLIENT),
                 playback_sessions: RefCell::new(HashMap::new()),
+                picture_sources: RefCell::new(HashMap::new()),
                 video_encoders: RefCell::new(HashMap::new()),
                 media_streams: RefCell::new(HashMap::new()),
                 video_presentation_connection: RefCell::new(None),
@@ -179,6 +183,7 @@ impl ConnectionFromClient {
 
     fn die(&self) {
         self.video_encoders.borrow_mut().clear();
+        self.picture_sources.borrow_mut().clear();
         let connection = CONNECTIONS.with_borrow_mut(|connections| connections.remove(&self.client_id));
         // A renderer can be connected while the previous one is going away, and the server must stay up for it.
         let a_renderer_remains = CONNECTIONS.with_borrow(|connections| !connections.is_empty());
@@ -1010,6 +1015,42 @@ impl media_server::Handler for Rc<ConnectionFromClient> {
         Ok(())
     }
 
+    fn create_live_picture_source(&mut self, message: messages::CreateLivePictureSource) -> Result<(), Misbehavior> {
+        let mut sources = self.picture_sources.borrow_mut();
+        if sources.contains_key(&message.picture_source_id) {
+            return Err(Misbehavior("Duplicate live picture source ID"));
+        }
+        if sources.len() >= MAXIMUM_PICTURE_SOURCES_PER_CLIENT {
+            return Err(Misbehavior("Too many live picture sources"));
+        }
+        sources.insert(
+            message.picture_source_id,
+            LivePictureSource::new(self.event_loop.clone()),
+        );
+        Ok(())
+    }
+
+    fn destroy_live_picture_source(&mut self, message: messages::DestroyLivePictureSource) -> Result<(), Misbehavior> {
+        self.picture_sources.borrow_mut().remove(&message.picture_source_id);
+        Ok(())
+    }
+
+    fn add_picture_to_live_picture_source(
+        &mut self,
+        message: messages::AddPictureToLivePictureSource,
+    ) -> Result<(), Misbehavior> {
+        let buffer = live_picture_buffer(&message.metadata, message.pixels)?;
+        if let Some(source) = self.picture_sources.borrow().get(&message.picture_source_id) {
+            let (format, mapping) = map_live_picture(&message.metadata, buffer)?;
+            source.add_picture(format, message.captured_at, &mapping);
+        }
+        // The renderer may reuse its buffer as soon as it gets the answer.
+        let _ = self.connection.post(client_messages::LiveVideoPictureTaken {
+            picture_id: message.picture_id,
+        });
+        Ok(())
+    }
+
     fn create_video_encoder(&mut self, message: messages::CreateVideoEncoder) -> Result<(), Misbehavior> {
         let mut encoders = self.video_encoders.borrow_mut();
         if encoders.contains_key(&message.encoder_id) {
@@ -1021,9 +1062,12 @@ impl media_server::Handler for Rc<ConnectionFromClient> {
         if message.codec_id != CodecID::VP8 {
             return Err(Misbehavior("Unsupported video encoder codec"));
         }
+        let sources = self.picture_sources.borrow();
+        let source = sources.get(&message.picture_source_id);
         let encoder = VideoEncoder::new(
             message.encoder_id,
             message.codec_id,
+            source,
             self.connection.clone(),
             self.event_loop.clone(),
         );
@@ -1036,23 +1080,13 @@ impl media_server::Handler for Rc<ConnectionFromClient> {
         Ok(())
     }
 
-    fn encode_video_picture(&mut self, message: messages::EncodeVideoPicture) -> Result<(), Misbehavior> {
-        let encoders = self.video_encoders.borrow();
-        let Some(encoder) = encoders.get(&message.encoder_id) else {
-            let _ = self.connection.post(client_messages::LiveVideoPictureTaken {
-                picture_id: message.picture_id,
-            });
-            return Ok(());
-        };
-        let buffer = live_picture_buffer(&message.metadata, message.pixels)?;
-        let (format, mapping) = map_live_picture(&message.metadata, buffer)?;
-        encoder.encode(
-            message.picture_id,
-            message.captured_at,
-            message.as_keyframe,
-            format,
-            mapping,
-        );
+    fn request_video_encoder_keyframe(
+        &mut self,
+        message: messages::RequestVideoEncoderKeyframe,
+    ) -> Result<(), Misbehavior> {
+        if let Some(encoder) = self.video_encoders.borrow().get(&message.encoder_id) {
+            encoder.request_keyframe();
+        }
         Ok(())
     }
 

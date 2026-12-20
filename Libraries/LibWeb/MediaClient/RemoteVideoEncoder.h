@@ -14,12 +14,6 @@
 #include <LibMediaCodecs/CodecID.h>
 #include <LibWeb/MediaClient/Forward.h>
 
-namespace Media {
-
-class VideoFrame;
-
-}
-
 namespace MediaClient {
 
 class RemoteVideoEncoder {
@@ -30,20 +24,15 @@ class RemoteVideoEncoder {
 public:
     using OnFrame = Function<void(bool is_keyframe, MonotonicTime captured_at, ByteBuffer)>;
 
-    static NonnullOwnPtr<RemoteVideoEncoder> create(Client const&, Media::CodecID, OnFrame);
+    static NonnullOwnPtr<RemoteVideoEncoder> create(RemoteLivePictureSource const&, Media::CodecID, OnFrame);
     ~RemoteVideoEncoder();
 
-    u64 generation() const { return m_generation; }
-    bool has_lost_connection() const;
-
-    static bool takes_picture(Media::VideoFrame const&);
-    void encode(Media::VideoFrame const&, MonotonicTime captured_at, bool as_keyframe, Function<void()> on_released);
+    void request_keyframe();
 
 private:
-    RemoteVideoEncoder(RustFFI::RemoteVideoEncoder const*, u64 generation);
+    explicit RemoteVideoEncoder(RustFFI::RemoteVideoEncoder const*);
 
     RustFFI::RemoteVideoEncoder const* m_encoder;
-    u64 m_generation;
 };
 
 }

@@ -5,29 +5,22 @@
  */
 
 use crate::connection_from_client::ClientConnection;
-use crate::decoders::raw_yuv::RawYUVFormat;
-use crate::ipc_types::media_client::messages;
+use crate::live_picture_source::{LatestPicture, LivePictureSource, Picture};
 use ak::time::MonotonicTime;
-use libcore_rust::anonymous_buffer::SharedMemoryMapping;
 use libcore_rust::event_loop_handle::EventLoopHandle;
 use libmedia_rust::codec_id::CodecID;
-use std::sync::{Arc, Condvar, Mutex};
-
-struct Picture {
-    id: u64,
-    captured_at: MonotonicTime,
-    as_keyframe: bool,
-    format: RawYUVFormat,
-    planes: SharedMemoryMapping,
-}
+use std::rc::Rc;
+use std::sync::{Arc, Condvar, Mutex, Weak};
 
 #[derive(Default)]
 struct State {
-    pending: Option<Picture>,
+    picture_available: bool,
+    keyframe_requested: bool,
     stopped: bool,
 }
 
 struct Queue {
+    source: Weak<LatestPicture>,
     state: Mutex<State>,
     wake: Condvar,
     connection: Arc<ClientConnection>,
@@ -42,15 +35,22 @@ impl VideoEncoder {
     pub(crate) fn new(
         id: u64,
         codec_id: CodecID,
+        source: Option<&Rc<LivePictureSource>>,
         connection: Arc<ClientConnection>,
         event_loop: EventLoopHandle,
-    ) -> Self {
+    ) -> Rc<Self> {
         let queue = Arc::new(Queue {
+            source: source.map(|source| Arc::downgrade(source.latest())).unwrap_or_default(),
             state: Mutex::default(),
             wake: Condvar::new(),
             connection,
             event_loop,
         });
+        let encoder = Rc::new(Self { queue: queue.clone() });
+        let Some(source) = source else {
+            return encoder;
+        };
+        source.add_encoder(&encoder);
         let worker = queue.clone();
         if let Err(error) = std::thread::Builder::new()
             .name("VideoEncoder".into())
@@ -59,85 +59,64 @@ impl VideoEncoder {
             ak::dbgln!("VideoEncoder: Unable to start encoder thread: {error}");
             queue.state.lock().unwrap().stopped = true;
         }
-        Self { queue }
+        encoder
     }
 
-    pub(crate) fn encode(
-        &self,
-        id: u64,
-        captured_at: MonotonicTime,
-        as_keyframe: bool,
-        format: RawYUVFormat,
-        planes: SharedMemoryMapping,
-    ) {
-        let mut state = self.queue.state.lock().unwrap();
-        let picture = Picture {
-            id,
-            captured_at,
-            as_keyframe: as_keyframe || state.pending.as_ref().is_some_and(|picture| picture.as_keyframe),
-            format,
-            planes,
-        };
-        let discarded = if state.stopped {
-            Some(picture)
-        } else {
-            self.queue.wake.notify_one();
-            state.pending.replace(picture)
-        };
-        drop(state);
-        if let Some(discarded) = discarded {
-            self.queue.picture_taken(discarded);
-        }
+    pub(crate) fn picture_available(&self) {
+        self.queue.state.lock().unwrap().picture_available = true;
+        self.queue.wake.notify_one();
+    }
+
+    pub(crate) fn request_keyframe(&self) {
+        self.queue.state.lock().unwrap().keyframe_requested = true;
+        self.queue.wake.notify_one();
     }
 }
 
 impl Drop for VideoEncoder {
     fn drop(&mut self) {
-        let mut state = self.queue.state.lock().unwrap();
-        state.stopped = true;
-        let pending = state.pending.take();
-        drop(state);
+        self.queue.state.lock().unwrap().stopped = true;
         self.queue.wake.notify_one();
-        if let Some(pending) = pending {
-            self.queue.picture_taken(pending);
-        }
     }
 }
 
 impl Queue {
-    fn next_picture(&self) -> Option<Picture> {
+    fn next_picture(&self, last_sequence: &mut Option<u64>) -> Option<(Picture, bool)> {
         let mut state = self.state.lock().unwrap();
-        while state.pending.is_none() && !state.stopped {
-            state = self.wake.wait(state).unwrap();
-        }
-        state.pending.take()
-    }
-
-    fn picture_taken(&self, picture: Picture) {
-        let picture_id = picture.id;
-        // The renderer may reuse the buffer as soon as it gets the answer.
-        drop(picture);
-        let connection = self.connection.clone();
-        let answer = move || {
-            let _ = connection.post(messages::LiveVideoPictureTaken { picture_id });
-        };
-        if self.event_loop.is_current() {
-            answer();
-        } else {
-            self.event_loop.deferred_invoke(answer);
+        loop {
+            while !state.stopped && !state.picture_available && !state.keyframe_requested {
+                state = self.wake.wait(state).unwrap();
+            }
+            if state.stopped {
+                return None;
+            }
+            state.picture_available = false;
+            let as_keyframe = std::mem::take(&mut state.keyframe_requested);
+            let Some(mut picture) = self.source.upgrade()?.lock().unwrap().clone() else {
+                continue;
+            };
+            // The source may have advanced again before the thread woke up.
+            if as_keyframe {
+                picture.captured_at = MonotonicTime::now();
+            } else if Some(picture.sequence) == *last_sequence {
+                continue;
+            }
+            *last_sequence = Some(picture.sequence);
+            return Some((picture, as_keyframe));
         }
     }
 
     #[cfg(all(test, not(cpp_media_libraries)))]
     fn run(self: Arc<Self>, _: u64, _: CodecID) {
-        while let Some(picture) = self.next_picture() {
-            let _ = (picture.captured_at, picture.format, &picture.planes);
-            self.picture_taken(picture);
+        let mut last_sequence = None;
+        while let Some((picture, _)) = self.next_picture(&mut last_sequence) {
+            let _ = (picture.format, picture.storage, &self.connection, &self.event_loop);
         }
     }
 
     #[cfg(any(not(test), cpp_media_libraries))]
     fn run(self: Arc<Self>, encoder_id: u64, codec_id: CodecID) {
+        use crate::ipc_types::media_client::messages;
         use ak::time::Duration;
         use libmediadecoders_rust::ffi::FFmpegVideoEncoder;
 
@@ -148,13 +127,13 @@ impl Queue {
         let mut reported_load_error = false;
         let mut reported_encode_error = false;
 
-        while let Some(picture) = self.next_picture() {
+        let mut last_sequence = None;
+        while let Some((picture, as_keyframe)) = self.next_picture(&mut last_sequence) {
             let format = picture.format;
             let size = format.size;
             let mut captured_at = picture.captured_at;
-            keyframe_wanted |= picture.as_keyframe;
+            keyframe_wanted |= as_keyframe;
             if failed_size == Some(size) {
-                self.picture_taken(picture);
                 continue;
             }
             failed_size = None;
@@ -173,15 +152,22 @@ impl Queue {
                         );
                         failed_size = Some(size);
                         encoder = None;
-                        self.picture_taken(picture);
                         continue;
                     }
                 }
             }
 
             let current = encoder.as_mut().unwrap();
-            let loaded = current.load_picture(size, format.bit_depth, format.subsampling, &picture.planes);
-            self.picture_taken(picture);
+            let Ok(planes) = picture.storage.pixel_buffer().unwrap().map_read_only() else {
+                if !reported_load_error {
+                    ak::dbgln!("VideoEncoder: Unable to map the picture");
+                    reported_load_error = true;
+                }
+                continue;
+            };
+            let loaded = current.load_picture(size, format.bit_depth, format.subsampling, &planes);
+            drop(planes);
+            drop(picture);
             if let Err(error) = loaded {
                 if !reported_load_error {
                     ak::dbgln!(
@@ -217,7 +203,7 @@ impl Queue {
             let queue = self.clone();
             self.event_loop.deferred_invoke(move || {
                 // A new encoder may already have the same ID.
-                if queue.state.lock().unwrap().stopped {
+                if queue.state.lock().unwrap().stopped || queue.source.strong_count() == 0 {
                     return;
                 }
                 let _ = queue.connection.post(messages::VideoEncoderFrameEncoded {

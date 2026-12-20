@@ -1675,7 +1675,7 @@ void RTCPeerConnection::update_black_video_for_sender(u64 sender_id)
     auto black_frame = create_black_video_frame(size.value());
     if (black_frame.is_error())
         return;
-    auto encoder = MediaCapture::VideoTrackEncoder::create(video->codec.codec, MediaCapture::VideoFrameLendingQueue::create(), [weak_self = GC::Weak { *this }, sender_id](Media::CodecID codec_id, bool is_key_frame, MonotonicTime captured_at, ByteBuffer data) {
+    auto encoder = MediaCapture::VideoTrackEncoder::create(video->codec.codec, nullptr, [weak_self = GC::Weak { *this }, sender_id](Media::CodecID codec_id, bool is_key_frame, MonotonicTime captured_at, ByteBuffer data) {
         if (auto self = weak_self.ptr())
             self->send_outgoing_video_frame(sender_id, { .codec_id = codec_id, .is_key_frame = is_key_frame, .captured_at = captured_at, .data = data });
     });
