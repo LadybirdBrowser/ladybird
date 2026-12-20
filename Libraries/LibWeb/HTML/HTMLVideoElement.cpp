@@ -701,6 +701,36 @@ static_assert(offsetof(VideoPlaybackQualityValues, presented_frames) == 8 && siz
 extern "C" {
 // Called by Bindings/Rust/src/html/html_video_element.rs.
 WEB_API VideoPlaybackQualityValues web_html_video_element_playback_quality_values(HTMLVideoElement*);
+u32 web_html_video_element_video_width(HTMLVideoElement*);
+u32 web_html_video_element_video_height(HTMLVideoElement*);
+u32 web_html_video_element_request_video_frame_callback(HTMLVideoElement*, WebIDL::CallbackType*);
+void web_html_video_element_cancel_video_frame_callback(HTMLVideoElement*, u32 handle);
+void web_html_video_element_request_picture_in_picture(HTMLVideoElement*, WebIDL::Promise*);
+}
+
+u32 web_html_video_element_video_width(HTMLVideoElement* video)
+{
+    return video->video_width();
+}
+
+u32 web_html_video_element_video_height(HTMLVideoElement* video)
+{
+    return video->video_height();
+}
+
+u32 web_html_video_element_request_video_frame_callback(HTMLVideoElement* video, WebIDL::CallbackType* callback)
+{
+    return video->request_video_frame_callback(*callback);
+}
+
+void web_html_video_element_cancel_video_frame_callback(HTMLVideoElement* video, u32 handle)
+{
+    video->cancel_video_frame_callback(handle);
+}
+
+void web_html_video_element_request_picture_in_picture(HTMLVideoElement* video, WebIDL::Promise* promise)
+{
+    video->request_picture_in_picture(*promise);
 }
 
 VideoPlaybackQualityValues web_html_video_element_playback_quality_values(HTMLVideoElement* video)
