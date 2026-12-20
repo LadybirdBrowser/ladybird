@@ -3153,17 +3153,23 @@ fn aarch64_property_access_disassembles() {
     });
     let mut snapshot = crate::builder::tests::snapshot_for(&program, test_layout());
     snapshot.runtime = runtime();
-    let mut prototype_entry = own(GetPropertyInPrototypeChain, 0x1_2345_6780, 3);
-    prototype_entry.prototype = Some(CellId::from_address(0x2_0000_1000));
-    prototype_entry.prototype_chain_validity = Some(CellId::from_address(0x2_0000_2000));
+    const BASE: u64 = 1 << 39;
+    snapshot.runtime.heap_region_base = BASE;
+    snapshot.runtime.heap_region_offset_mask = (1 << 35) - 1;
+    let mut prototype_entry = own(GetPropertyInPrototypeChain, BASE + 0x1_2345_6780, 3);
+    prototype_entry.prototype = Some(CellId::from_address(BASE + 0x2_0000_1000));
+    prototype_entry.prototype_chain_validity = Some(CellId::from_address(BASE + 0x2_0000_2000));
     prototype_entry.shape_dictionary_generation = 9;
     prototype_entry.shape_is_dictionary = true;
     snapshot.executables[0].property_caches = add_caches(
         &mut snapshot,
         &[
-            cache(vec![own(GetOwnProperty, 0x1000, 1), own(GetOwnProperty, 0x2000, 4)]),
+            cache(vec![
+                own(GetOwnProperty, BASE + 0x1000, 1),
+                own(GetOwnProperty, BASE + 0x2000, 4),
+            ]),
             cache(vec![prototype_entry]),
-            cache(vec![own(ChangeOwnProperty, 0x3000, 2)]),
+            cache(vec![own(ChangeOwnProperty, BASE + 0x3000, 2)]),
         ],
     );
     let compiled =
@@ -3171,6 +3177,11 @@ fn aarch64_property_access_disassembles() {
             .unwrap();
     let text = crate::asm::disassembler::aarch64(&compiled.code[..compiled.data_offset as usize]).join("\n");
     assert!(text.contains("ldrb"), "{text}");
+    assert!(
+        text.lines()
+            .any(|line| line.contains("orr ") && line.contains("#0x8000000000")),
+        "{text}"
+    );
     // Object check, shape switch and two loads; object, shape, chain and
     // holder load checks; object, shape and store checks.
     assert_eq!(compiled.artifact().site_count(), 11, "{text}");
