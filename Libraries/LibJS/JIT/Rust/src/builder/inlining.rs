@@ -736,6 +736,13 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 .build_generic_node_with_inputs(instruction, info, op, &inputs, None)
                 .map(Some);
         }
+        if arguments.len() == 2
+            && let Some((function, Intrinsic::FunctionPrototypeApply)) = feedback.monomorphic_intrinsic()
+        {
+            // NB: The generic call checks for this function before copying packed elements.
+            self.embed(function);
+            return Ok(None);
+        }
         if let Some(function) = feedback.function_prototype_call_target() {
             if let Some(flow) = self.try_native_call_through_call(instruction, function, &feedback)? {
                 return Ok(Some(flow));
