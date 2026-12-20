@@ -1,0 +1,8 @@
+ltr corner-top-left-shape: superellipse(-1)
+ltr corner-top-right-shape: superellipse(0)
+ltr corner-bottom-left-shape: superellipse(2)
+ltr corner-bottom-right-shape: superellipse(3)
+rtl corner-top-left-shape: superellipse(0)
+rtl corner-top-right-shape: superellipse(-1)
+rtl corner-bottom-left-shape: superellipse(3)
+rtl corner-bottom-right-shape: superellipse(2)
