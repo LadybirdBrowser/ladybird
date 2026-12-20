@@ -2588,6 +2588,28 @@ fn slow_paths_share_initialization_of_large_frames() {
 }
 
 #[test]
+fn slow_paths_save_live_registers_inputs_and_exit_values() {
+    fn check<M: PortableMacroAssembler>() {
+        let clobbered: Vec<_> = slow_path_calls::slow_path_saved_registers::<M>().iter().collect();
+        let allocation = crate::regalloc::NodeAllocation {
+            live_gprs: crate::asm::GprSet::of(&[clobbered[0]]),
+            moves_before: &[],
+            inputs: &[Location::Register(clobbered[1].0), Location::Register(clobbered[1].0)],
+            temps: &[],
+            output: Some(Location::Register(clobbered[1].0)),
+            spill_slot: None,
+            exit_values: &[(0, Location::Register(clobbered[2].0))],
+        };
+        assert_eq!(
+            &*slow_path_calls::slow_path_saved_registers_of::<M>(allocation),
+            &clobbered[..3]
+        );
+    }
+    check::<crate::asm::x86_64::MacroAssembler>();
+    check::<crate::asm::aarch64::MacroAssembler>();
+}
+
+#[test]
 fn slow_paths_save_no_more_registers_than_the_saves_area_holds() {
     fn check<M: PortableMacroAssembler>() {
         let words = slow_path_calls::slow_path_saved_registers::<M>().len();

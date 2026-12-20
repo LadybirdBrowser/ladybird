@@ -29,6 +29,60 @@ test("slow paths that read and write their output", () => {
     expect(failures).toEqual([]);
 });
 
+test("a slow property lookup can reenter JS or throw with values live in its caller", () => {
+    const failures = compareCompiledWithInterpreter(
+        () => {
+            function lookup(object, key) {
+                return object[key];
+            }
+            return (object, key, a, b) => {
+                const before = a + b;
+                const onError = { value: b - a };
+                let result = a * b;
+                try {
+                    result = lookup(object, key);
+                } catch (error) {
+                    return [before, onError.value, result, error.message];
+                }
+                return [before, result, a - b];
+            };
+        },
+        {
+            warmUp: (log, i) => [new Proxy({ x: i }, {}), "x", i, i + 1],
+            probes: {
+                getter: log => [
+                    {
+                        get x() {
+                            log.push("get");
+                            gc();
+                            return 42;
+                        },
+                    },
+                    "x",
+                    7,
+                    11,
+                ],
+                throwing: log => [
+                    new Proxy(
+                        {},
+                        {
+                            get(target, key) {
+                                log.push(key);
+                                gc();
+                                throw new Error("lookup");
+                            },
+                        }
+                    ),
+                    "other",
+                    3,
+                    8,
+                ],
+            },
+        }
+    );
+    expect(failures).toEqual([]);
+});
+
 test("a call that throws leaves its destination's old value for the handler", () => {
     const failures = compareCompiledWithInterpreter(
         () => {
