@@ -1,0 +1,9 @@
+Ladybird attributes a rejected extension API call to the content
+script that made it. Firefox’s BaseContext.wrapPromise passes the
+caller to normalizeError, which can use the caller’s location.
+
+Chromium’s APIRequestHandler creates the error when rejecting the
+promise. Ladybird keeps that behavior for the error itself and uses
+the caller’s stack for the DevTools diagnostic.
+
+The comparisons come from reading source only.
