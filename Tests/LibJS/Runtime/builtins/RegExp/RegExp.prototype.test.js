@@ -248,3 +248,15 @@ test("a non-ASCII code unit cannot match an ASCII class through its low byte", (
         }
     }
 });
+
+test("an ASCII class selects the first matching lane across all high nibbles", () => {
+    const member = /[\x01\x11!1AQaq]/;
+    const nonMember = /[^\x01\x11!1AQaq]/;
+    for (let i = 0; i < 16; ++i) {
+        const unit = String.fromCharCode(16 * i + 1);
+        const text = "0".repeat(i) + unit + "A".repeat(17);
+        expect(member.exec(text).index).toBe(i < 8 ? i : i + 1);
+        const complement = "a".repeat(i) + unit + "\u0101".repeat(17);
+        expect(nonMember.exec(complement).index).toBe(i < 8 ? i + 1 : i);
+    }
+});

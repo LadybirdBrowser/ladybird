@@ -380,7 +380,10 @@ impl CharRanges {
     #[inline(always)]
     pub(crate) fn find<T: Copy + Into<u16>>(&self, units: &[T], negated: bool) -> Option<usize> {
         if self.last().is_none_or(|range| range.end < 128) {
-            #[cfg(all(target_arch = "x86_64", target_feature = "ssse3"))]
+            #[cfg(any(
+                all(target_arch = "x86_64", target_feature = "ssse3"),
+                all(target_arch = "aarch64", target_feature = "neon")
+            ))]
             if units.len() >= 16 {
                 return self.find_ascii(units, negated);
             }
@@ -394,39 +397,73 @@ impl CharRanges {
             .position(|&unit| self.contains(u32::from(unit.into())) != negated)
     }
 
-    #[cfg(all(target_arch = "x86_64", target_feature = "ssse3"))]
+    #[cfg(any(
+        all(target_arch = "x86_64", target_feature = "ssse3"),
+        all(target_arch = "aarch64", target_feature = "neon")
+    ))]
     #[inline(always)]
     fn find_ascii<T: Copy + Into<u16>>(&self, units: &[T], negated: bool) -> Option<usize> {
-        use core::arch::x86_64::*;
-
         debug_assert!(self.last().is_none_or(|range| range.end < 128));
         let last = units.len().checked_sub(16)?;
+        let mut offset = 0;
+        loop {
+            // SAFETY: The final block can overlap its predecessor. The offset never exceeds
+            //         len - 16, so there are 16 units to read with the alignment of [T; 16].
+            let block = unsafe { units.as_ptr().add(offset).cast::<[T; 16]>().read() };
+            // Saturate non-Latin-1 code units so their low bytes can't match an ASCII character.
+            let bytes = block.map(|unit| unit.into().min(0xff) as u8);
+            if let Some(first) = self.first_matching_lane(&bytes, negated) {
+                return Some(offset + first);
+            }
+            if offset == last {
+                return None;
+            }
+            offset = (offset + 16).min(last);
+        }
+    }
+
+    #[cfg(all(target_arch = "x86_64", target_feature = "ssse3"))]
+    #[inline(always)]
+    fn first_matching_lane(&self, bytes: &[u8; 16], negated: bool) -> Option<usize> {
+        use core::arch::x86_64::*;
+
         // SAFETY: SSSE3 is enabled. The bitmap and `bytes` each hold 16 bytes.
-        // `offset` never exceeds `last`, so there are at least 16 code units to read,
-        // with the same alignment as [T; 16]. The last block can overlap its predecessor.
         unsafe {
             let table = _mm_loadu_si128(self.ascii.as_ptr().cast());
             let bits = _mm_setr_epi8(1, 2, 4, 8, 16, 32, 64, -128, 0, 0, 0, 0, 0, 0, 0, 0);
-            let mut offset = 0;
-            loop {
-                // Saturate non-Latin-1 code units so their low bytes can't match an ASCII character.
-                let block = units.as_ptr().add(offset).cast::<[T; 16]>().read();
-                let bytes = block.map(|unit| unit.into().min(0xff) as u8);
-                let input = _mm_loadu_si128(bytes.as_ptr().cast());
-                // PSHUFB yields zero for a non-ASCII byte, which is outside this class.
-                let masks = _mm_shuffle_epi8(table, input);
-                let high = _mm_and_si128(_mm_srli_epi16::<4>(input), _mm_set1_epi8(15));
-                let selected = _mm_and_si128(masks, _mm_shuffle_epi8(bits, high));
-                let absent = _mm_movemask_epi8(_mm_cmpeq_epi8(selected, _mm_setzero_si128())) as u16;
-                let matches = if negated { absent } else { !absent };
-                if matches != 0 {
-                    return Some(offset + matches.trailing_zeros() as usize);
-                }
-                if offset == last {
-                    return None;
-                }
-                offset = (offset + 16).min(last);
-            }
+            let input = _mm_loadu_si128(bytes.as_ptr().cast());
+            // PSHUFB yields zero for a non-ASCII byte, which is outside this class.
+            let masks = _mm_shuffle_epi8(table, input);
+            let high = _mm_and_si128(_mm_srli_epi16::<4>(input), _mm_set1_epi8(15));
+            let selected = _mm_and_si128(masks, _mm_shuffle_epi8(bits, high));
+            let absent = _mm_movemask_epi8(_mm_cmpeq_epi8(selected, _mm_setzero_si128())) as u16;
+            let matches = if negated { absent } else { !absent };
+            (matches != 0).then(|| matches.trailing_zeros() as usize)
+        }
+    }
+
+    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+    #[inline(always)]
+    fn first_matching_lane(&self, bytes: &[u8; 16], negated: bool) -> Option<usize> {
+        use core::arch::aarch64::*;
+
+        // SAFETY: NEON is enabled. Each load reads a 16-byte array.
+        unsafe {
+            let table = vld1q_u8(self.ascii.as_ptr());
+            let input = vld1q_u8(bytes.as_ptr());
+            let masks = vqtbl1q_u8(table, vandq_u8(input, vdupq_n_u8(15)));
+            // A non-ASCII unit shifts the bit out of the byte, even after saturation.
+            let high = vreinterpretq_s8_u8(vshrq_n_u8::<4>(input));
+            let members = vtstq_u8(masks, vshlq_u8(vdupq_n_u8(1), high));
+            // Replace non-matching lane indices with 255 and take the first match.
+            let indices = vld1q_u8([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].as_ptr());
+            let positions = if negated {
+                vorrq_u8(indices, members)
+            } else {
+                vornq_u8(indices, members)
+            };
+            let first = vminvq_u8(positions);
+            (first != u8::MAX).then_some(usize::from(first))
         }
     }
 
