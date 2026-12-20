@@ -35,3 +35,26 @@ jit.compile(substrings);
 // CHECK: CallIntrinsic StringPrototypeSubstr ({{v[0-9]+}}, {{v[0-9]+}}, #i32:2147483647)
 
 console.log(substrings("hello world", -5, 3));
+
+// String.prototype.at of an int32 index reads the code unit like charAt, at the index plus the length where the index
+// is negative, which the bounds check then checks.
+
+function last(s, i) {
+    return s.at(-1) + s.at(i);
+}
+jit.prepare(last);
+for (let i = 0; i < 10; ++i) last("hello", i - 5);
+jit.compile(last);
+
+// CHECK-FUNCTION: last
+// CHECK-PASS: graph building
+// CHECK: [[LENGTH:v[0-9]+]]:int32 = RefineInt32GreaterThanEquals
+// CHECK-NEXT: [[SIGN:v[0-9]+]]:int32 = Int32RightShift ([[I:v[0-9]+]], #i32:31)
+// CHECK-NEXT: [[OFFSET:v[0-9]+]]:int32 = Int32BitwiseAnd ([[SIGN]], [[LENGTH]])
+// CHECK-NEXT: [[INDEX:v[0-9]+]]:int32 = Int32WrappingAdd ([[I]], [[OFFSET]])
+// CHECK-NEXT: BranchIndexInBounds ([[INDEX]], [[LENGTH]])
+// CHECK: LoadStringCodeUnit
+// CHECK: SingleCharacterString
+// CHECK: Int32RightShift
+
+console.log(last("hello", -2), last("\u00e9", 0));

@@ -305,7 +305,12 @@ impl StringPrototype {
         };
 
         // 22.1.3 Properties of the String Prototype Object, https://tc39.es/ecma262/#sec-properties-of-the-string-prototype-object
-        define(&names.at, raw_native!(StringPrototype::at), 1, None);
+        define(
+            &names.at,
+            raw_native!(StringPrototype::at),
+            1,
+            Some(Builtin::StringPrototypeAt),
+        );
         define(
             &names.charAt,
             raw_native!(StringPrototype::char_at),

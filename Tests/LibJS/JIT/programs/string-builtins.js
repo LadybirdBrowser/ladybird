@@ -135,4 +135,27 @@ checkSubstr("substr replaced", substrOf);
 String.prototype.substr = substr;
 checkSubstr("substr restored", substrOf);
 
+// String.prototype.at of int32 indices, which count from the end of the string where they are negative.
+function checkAt(name, f) {
+    let result = "";
+    for (let i = 0; i < 2000; ++i) result = f(strings[i % strings.length], (i % 13) - 6);
+    const results = [];
+    for (const string of strings) for (const index of positions) results.push(call(f, string, index));
+    log(name, show(result), results);
+}
+checkAt("at", (s, index) => s.at(index));
+checkAt("at()", s => s.at());
+checkAt("at(index, extra)", (s, index) => s.at(index, ++evaluated));
+checkAt("at of objects", (s, index) => String.prototype.at.call(s.length & 1 ? new String(s) : s, index));
+checkAt("at or charAt", (s, index) => (s.length & 1 ? s.at : s.charAt).call(s, index));
+const atOf = (s, index) => s.at(index);
+checkAt("at before", atOf);
+const at = String.prototype.at;
+String.prototype.at = function (index) {
+    return "replaced " + index;
+};
+checkAt("at replaced", atOf);
+String.prototype.at = at;
+checkAt("at restored", atOf);
+
 console.log("conversions", conversions, "evaluated", evaluated);
