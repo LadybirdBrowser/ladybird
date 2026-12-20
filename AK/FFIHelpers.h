@@ -19,7 +19,7 @@ StringView ffi_string_view(u8 const* ptr, size_t len);
 extern "C" {
 
 // The Rust caller selects the domain and handles changes of alignment.
-// Realloc keeps the allocation in its original domain. Any thread can free it.
+// A resize stays in the same domain unless the caller changes it. Any thread can free it.
 void* ladybird_heap_alloc(u8 domain, size_t size, size_t alignment);
 void* ladybird_heap_realloc(u8 domain, void*, size_t new_size);
 void ladybird_heap_free(void*);
@@ -34,11 +34,6 @@ void ladybird_add_idle_thread_memory_release(void (*)());
 
 // Calls ak_release_idle_thread_memory().
 void ladybird_release_idle_thread_memory();
-
-// For a thread that frees all of its memory when it ends: while one runs, what the allocator purges goes back to the
-// system right away.
-void ladybird_did_start_short_lived_thread();
-void ladybird_did_end_short_lived_thread();
 
 // As AK::report_main_returned_error(), for a message that is not null-terminated.
 void ladybird_report_main_returned_error(u8 const* message, size_t length);

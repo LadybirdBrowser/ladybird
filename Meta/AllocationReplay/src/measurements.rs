@@ -35,7 +35,7 @@ impl Metric {
 }
 
 unsafe extern "C" {
-    fn replay_usable_size(pointer: *const c_void) -> usize;
+    fn replay_usable_size(pointer: *const c_void, requested_size: usize) -> usize;
 }
 
 // Count references to each page spanned by a live allocation. Pages can
@@ -84,7 +84,7 @@ pub(super) fn fragmentation(requests: &[Request], end_ns: u64, slots: &mut Slots
             let old = slots.0[slot];
             if !old.is_null() {
                 // SAFETY: Look up the old capacity before realloc or free can invalidate this slot.
-                let capacity = unsafe { replay_usable_size(old) };
+                let capacity = unsafe { replay_usable_size(old, sizes[slot]) };
                 coverage.update(old.addr(), sizes[slot], capacity, page_size, false);
             }
         }
@@ -92,7 +92,7 @@ pub(super) fn fragmentation(requests: &[Request], end_ns: u64, slots: &mut Slots
         if !matches!(request.operation, Operation::Free | Operation::Collect) {
             let pointer = slots.0[slot];
             // SAFETY: The successful request just installed a live pointer.
-            let capacity = unsafe { replay_usable_size(pointer) };
+            let capacity = unsafe { replay_usable_size(pointer, request.size) };
             if capacity < request.size {
                 return Err(io::Error::other("allocation smaller than request"));
             }

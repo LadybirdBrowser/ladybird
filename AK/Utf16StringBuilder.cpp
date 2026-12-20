@@ -142,7 +142,7 @@ void Utf16StringBuilder::Buffer::ensure_capacity_slowpath(size_t new_capacity)
         m_outline_buffer = new_buffer;
     }
 
-    m_outline_capacity = kmalloc_usable_size(m_outline_buffer);
+    m_outline_capacity = kmalloc_usable_size(m_outline_buffer, new_capacity);
     m_inline = false;
 }
 

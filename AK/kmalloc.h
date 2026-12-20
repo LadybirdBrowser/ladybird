@@ -31,6 +31,10 @@ enum class HeapPartition {
     Count,
 };
 
+#ifdef ENABLE_LADYBIRD_ALLOCATOR
+bool ak_kmalloc_uses_ladybird_allocator();
+#endif
+
 [[nodiscard]] void* ak_kcalloc(size_t count, size_t size);
 [[nodiscard]] void* ak_kcalloc(HeapPartition, size_t count, size_t size);
 void ak_kfree(void* ptr);
@@ -40,7 +44,7 @@ void ak_kfree(void* ptr);
 [[nodiscard]] void* ak_kmalloc_aligned(HeapPartition, size_t size, size_t alignment);
 [[nodiscard]] void* ak_krealloc(void* ptr, size_t size);
 [[nodiscard]] void* ak_krealloc(HeapPartition, void* ptr, size_t size);
-[[nodiscard]] size_t ak_kmalloc_usable_size(void const* ptr);
+[[nodiscard]] size_t ak_kmalloc_usable_size(void const* ptr, size_t requested_size);
 void ak_kmalloc_collect();
 // To be called in a process that was made with fork(), by its one thread, before that thread allocates much.
 void ak_kmalloc_did_fork();
@@ -93,9 +97,9 @@ inline void kfree(void* ptr)
     return ak_krealloc(partition, ptr, size);
 }
 
-[[nodiscard]] inline size_t kmalloc_usable_size(void const* ptr)
+[[nodiscard]] inline size_t kmalloc_usable_size(void const* ptr, size_t requested_size)
 {
-    return ak_kmalloc_usable_size(ptr);
+    return ak_kmalloc_usable_size(ptr, requested_size);
 }
 
 using std::nothrow;

@@ -71,12 +71,11 @@ TEST_CASE(classified_array_allocation)
     }
 }
 
+#ifdef ENABLE_LADYBIRD_ALLOCATOR
+
 // A struct freed from the general heap must never be handed back as ByteBuffer or Vector storage, or a dangling
 // pointer to the struct would read bytes a web page chose. Free one block from the middle of a batch (so its page
 // stays with the general heap) and check that no buffer allocation of the same size lands on it.
-
-// Sanitizer builds use the system allocator, which has no partitions and quarantines freed blocks.
-#if !(__has_feature(address_sanitizer) || defined(__SANITIZE_ADDRESS__) || defined(HAS_THREAD_SANITIZER))
 
 static constexpr size_t block_size = 64;
 static constexpr size_t batch_size = 64;
@@ -109,8 +108,23 @@ static void release(FreedBlock& block)
     }
 }
 
+TEST_CASE(heap_selection_matches_the_running_kernel)
+{
+    auto page_size = PAGE_SIZE;
+    EXPECT_EQ(ak_kmalloc_uses_ladybird_allocator(), page_size == 4096 || page_size == 16384);
+    auto* pointer = ak_kcalloc(4, 16);
+    VERIFY(pointer);
+    EXPECT_EQ(*static_cast<u8*>(pointer), 0);
+    pointer = ak_krealloc(pointer, 128);
+    VERIFY(pointer);
+    EXPECT(ak_kmalloc_usable_size(pointer, 128) >= 128);
+    ak_kfree(pointer);
+}
+
 TEST_CASE(general_block_is_reused_by_general_allocations)
 {
+    if (!ak_kmalloc_uses_ladybird_allocator())
+        return;
     auto block = free_one_block(HeapPartition::General);
     Vector<void*> reclaimed;
     bool found = false;
@@ -126,6 +140,8 @@ TEST_CASE(general_block_is_reused_by_general_allocations)
 
 TEST_CASE(general_block_is_never_reused_by_byte_buffer_storage)
 {
+    if (!ak_kmalloc_uses_ladybird_allocator())
+        return;
     auto block = free_one_block(HeapPartition::General);
     Vector<ByteBuffer> buffers;
     for (size_t i = 0; i < attempts; ++i) {
@@ -138,6 +154,8 @@ TEST_CASE(general_block_is_never_reused_by_byte_buffer_storage)
 
 TEST_CASE(pointer_vector_storage_has_its_own_partition)
 {
+    if (!ak_kmalloc_uses_ladybird_allocator())
+        return;
     auto block = free_one_block(HeapPartition::PointerArray);
     auto general = free_one_block(HeapPartition::General);
     auto buffer = free_one_block(HeapPartition::Buffer);
@@ -159,6 +177,8 @@ TEST_CASE(pointer_vector_storage_has_its_own_partition)
 
 TEST_CASE(general_block_is_never_reused_by_byte_vector_storage)
 {
+    if (!ak_kmalloc_uses_ladybird_allocator())
+        return;
     auto block = free_one_block(HeapPartition::General);
     Vector<Vector<u8>> vectors;
     for (size_t i = 0; i < attempts; ++i) {
@@ -172,6 +192,8 @@ TEST_CASE(general_block_is_never_reused_by_byte_vector_storage)
 
 TEST_CASE(fixed_array_uses_the_element_partition)
 {
+    if (!ak_kmalloc_uses_ladybird_allocator())
+        return;
     auto block = free_one_block(HeapPartition::Buffer);
     auto general = free_one_block(HeapPartition::General);
     Vector<FixedArray<u8>> arrays;
@@ -189,9 +211,7 @@ TEST_CASE(fixed_array_uses_the_element_partition)
 
 #endif
 
-// mimalloc frees thread-owned heaps from a pthread key destructor. Another
-// pthread key may still run after that and make an allocation in the same
-// partition. Neither path may use a heap that mimalloc has already deleted.
+// A pthread key destructor may allocate after the thread's heap cache has been destroyed.
 #if defined(AK_OS_LINUX) || defined(AK_OS_MACOS)
 TEST_CASE(partition_allocation_during_late_thread_cleanup)
 {

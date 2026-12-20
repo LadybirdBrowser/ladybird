@@ -150,11 +150,12 @@ def measure(webdriver_binary, server_port, frame_count, kind="link"):
                     break
                 time.sleep(0.2)
             assert payload["value"] is True, f"The {frame_count} frames never finished loading the sheet"
+            # Collect before sampling the RSS: the sample must not count garbage from loading the frames.
             status, payload, raw = helpers["request"](
                 port,
                 "POST",
                 f"/session/{session}/execute/sync",
-                {"script": "return internals.styleMemoryOfFrames();", "args": []},
+                {"script": "const bytes = internals.styleMemoryOfFrames(); internals.gc(); return bytes;", "args": []},
             )
             assert status == 200, raw
             style_bytes = payload["value"]
