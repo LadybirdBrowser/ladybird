@@ -41,7 +41,7 @@ ErrorOr<void> convert_to_i420(RawFrame const& frame, Bytes destination)
     size_t height = frame.height;
     if (width == 0 || height == 0 || width > Camera::MAXIMUM_PICTURE_DIMENSION || height > Camera::MAXIMUM_PICTURE_DIMENSION)
         return Error::from_string_literal("A camera frame has an unusable size");
-    if (destination.size() < Camera::i420_size(frame.width, frame.height))
+    if (destination.size() < i420_size(frame.width, frame.height))
         return Error::from_string_literal("No room for a camera frame");
     // NB: The sizes are small enough for the library's ints; the rows have to be as well.
     if (frame.bytes_per_row > NumericLimits<int>::max() / 2)
@@ -151,8 +151,8 @@ ErrorOr<PictureScaler> PictureScaler::create(PictureSize source, PictureSize des
 
 void PictureScaler::scale(ReadonlyBytes source, Bytes destination) const
 {
-    VERIFY(source.size() >= Camera::i420_size(m_source.width, m_source.height));
-    VERIFY(destination.size() >= Camera::i420_size(m_destination.width, m_destination.height));
+    VERIFY(source.size() >= i420_size(m_source.width, m_source.height));
+    VERIFY(destination.size() >= i420_size(m_destination.width, m_destination.height));
 
     auto half = [](u32 length) { return (length + 1) / 2; };
     auto source_chroma_width = half(m_source.width);

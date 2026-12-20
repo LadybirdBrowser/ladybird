@@ -94,14 +94,14 @@ void CaptureSession::format_decided(u32 width, u32 height, u32 frame_rate)
         size = output_size_for(camera_size, m_request);
         if (size != camera_size) {
             m_scaler = TRY(PictureScaler::create(camera_size, size));
-            m_camera_picture = TRY(ByteBuffer::create_uninitialized(Camera::i420_size(width, height)));
+            m_camera_picture = TRY(ByteBuffer::create_uninitialized(i420_size(width, height)));
         }
         if (update_frame_interval_while_locked(frame_rate))
             frame_rate = m_request.frame_rate;
 
         Vector<Core::AnonymousBuffer> buffers;
         for (size_t i = 0; i < BUFFER_COUNT; ++i)
-            buffers.append(TRY(Core::AnonymousBuffer::create_with_size(Camera::i420_size(size.width, size.height))));
+            buffers.append(TRY(Core::AnonymousBuffer::create_with_size(i420_size(size.width, size.height))));
         m_buffers = move(buffers);
         m_buffer_is_with_reader.resize(BUFFER_COUNT);
         m_camera_size = camera_size;

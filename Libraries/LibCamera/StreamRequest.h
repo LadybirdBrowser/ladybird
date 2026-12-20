@@ -20,14 +20,6 @@ struct StreamRequest {
 
 static constexpr u32 MAXIMUM_PICTURE_DIMENSION = 4096;
 
-// The size of an I420 picture: a plane of luma and two of chroma at half the resolution each way.
-constexpr size_t i420_size(u32 width, u32 height)
-{
-    auto chroma_width = (static_cast<size_t>(width) + 1) / 2;
-    auto chroma_height = (static_cast<size_t>(height) + 1) / 2;
-    return static_cast<size_t>(width) * height + 2 * chroma_width * chroma_height;
-}
-
 }
 
 namespace IPC {

@@ -39,7 +39,7 @@ struct Picture {
 
     explicit Picture(PictureSize picture_size)
         : size(picture_size)
-        , data(MUST(ByteBuffer::create_zeroed(Camera::i420_size(picture_size.width, picture_size.height))))
+        , data(MUST(ByteBuffer::create_zeroed(i420_size(picture_size.width, picture_size.height))))
     {
     }
 
