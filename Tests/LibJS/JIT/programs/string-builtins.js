@@ -158,4 +158,51 @@ checkAt("at replaced", atOf);
 String.prototype.at = at;
 checkAt("at restored", atOf);
 
+// new String(string) makes a String object of the realm's String.prototype, which other arguments, other argument
+// counts and subclasses make too.
+const describe = object =>
+    typeof object === "object"
+        ? `${Object.getPrototypeOf(object) === String.prototype} ${object.length} ${JSON.stringify(String(object))}`
+        : show(object);
+function checkNew(name, f, inputs = [...strings, ...numbers]) {
+    let result;
+    for (let i = 0; i < 2000; ++i) result = f(strings[i % strings.length]);
+    log(
+        name,
+        describe(result),
+        inputs.map(x => call(x => describe(f(x)), x))
+    );
+}
+checkNew("new String", s => new String(s));
+checkNew("new String()", () => new String());
+checkNew("new String(s, extra)", s => new String(s, ++evaluated));
+checkNew("new String of others", s => new String(s), [
+    Symbol("s"),
+    { toString: () => "from toString" },
+    { valueOf: () => 42, toString: undefined },
+    { valueOf: () => 42 },
+    {
+        toString: () => {
+            throw new Error("from toString");
+        },
+    },
+    [1, 2],
+    null,
+    undefined,
+    true,
+    10n,
+]);
+class MyString extends String {}
+checkNew("new MyString", s => new MyString(s));
+checkNew("new String or MyString", s => new (s.length & 1 ? String : MyString)(s));
+const newString = s => new String(s);
+checkNew("String before", newString);
+const OriginalString = String;
+globalThis.String = function (s) {
+    return { replaced: s };
+};
+checkNew("String replaced", newString);
+globalThis.String = OriginalString;
+checkNew("String restored", newString);
+
 console.log("conversions", conversions, "evaluated", evaluated);

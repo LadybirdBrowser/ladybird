@@ -139,6 +139,16 @@ impl StringConstructor {
             value.to_primitive_string(vm)?
         };
 
+        Self::create_string_object(vm, realm, primitive_string, new_target)
+    }
+
+    /// Step 4 of `new String(value)`, for the string `s` and NewTarget, in the realm of the constructor.
+    pub(crate) fn create_string_object(
+        vm: &Vm,
+        realm: Gc<Realm>,
+        primitive_string: Gc<PrimitiveString>,
+        new_target: Gc<FunctionObject>,
+    ) -> ThrowCompletionOr<Gc<Object>> {
         // 4. Return StringCreate(s, ? GetPrototypeFromConstructor(NewTarget, "%String.prototype%")).
         let prototype = get_prototype_from_constructor(vm, new_target, Intrinsics::string_prototype)?;
         Ok(StringObject::create(vm, realm, primitive_string, prototype).upcast())

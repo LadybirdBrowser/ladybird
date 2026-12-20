@@ -965,6 +965,10 @@ pub enum Intrinsic {
     StringFromCodePoint,
     /// `String`, the constructor, called as a function.
     StringConstructor,
+    /// `new String(string)` of a string: the String object of the string,
+    /// as the String constructor (the `this` value) makes it in its realm,
+    /// being its own NewTarget. No call site names it.
+    NewStringObject,
     /// `Array`, the constructor, called as a function.
     ArrayConstructor,
     /// `Object`, the constructor, called as a function.
@@ -1213,6 +1217,14 @@ impl Intrinsic {
             Intrinsic::NumberPrototypeToString => Some(HelperCall {
                 receiver: HelperOperand::Value,
                 arguments: &[Int32 { absent: Some(10) }],
+                result: HelperResult::Value,
+                reads: Locations::NONE,
+                writes: Locations::NONE,
+            }),
+            // NB: The helper never declines.
+            Intrinsic::NewStringObject => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[String],
                 result: HelperResult::Value,
                 reads: Locations::NONE,
                 writes: Locations::NONE,

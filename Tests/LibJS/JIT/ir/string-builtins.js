@@ -58,3 +58,20 @@ jit.compile(last);
 // CHECK: Int32RightShift
 
 console.log(last("hello", -2), last("\u00e9", 0));
+
+// new String(string) makes the String object through the runtime's helper.
+
+function box(s) {
+    return new String(s);
+}
+jit.prepare(box);
+for (let i = 0; i < 10; ++i) box("x" + i);
+jit.compile(box);
+
+// CHECK-FUNCTION: box
+// CHECK-PASS: graph building
+// CHECK: [[STRING:v[0-9]+]] = RefineString
+// CHECK-NEXT: CallIntrinsic NewStringObject ({{.*}}, [[STRING]])
+// CHECK: CallSlowPath CallConstruct
+
+console.log(box("abc").length);

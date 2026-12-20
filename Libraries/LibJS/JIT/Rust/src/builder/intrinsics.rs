@@ -1291,6 +1291,51 @@ impl<'a> GraphBuilder<'a, '_> {
         Ok(Some(Flow::Continue))
     }
 
+    /// Builds `new String(string)` of the `String` constructor, if the site
+    /// saw only it, through the runtime helper that makes the String object
+    /// (`Intrinsic::NewStringObject`). The constructor is its own NewTarget,
+    /// so the object gets the `%String.prototype%` of its realm. Other
+    /// arguments take the cold slow path of the construct. Returns `None`,
+    /// having built nothing, if the construct is no such construct.
+    pub(super) fn try_build_string_construct(
+        &mut self,
+        instruction: &Instruction,
+    ) -> Result<Option<Flow>, CompileFailure> {
+        let Instruction::CallConstruct {
+            call_feedback,
+            dst,
+            callee,
+            arguments: &[argument],
+            ..
+        } = *instruction
+        else {
+            return Ok(None);
+        };
+        if self.peek_intrinsic_callee(call_feedback) != Some(Intrinsic::StringConstructor)
+            || self.holds_virtual_arguments(argument)
+            || self.checked_intrinsic_callee(call_feedback, callee)?.is_none()
+        {
+            return Ok(None);
+        }
+        let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
+        let constructor = self.read(callee)?;
+        let value = self.read(argument)?;
+        let string = self.branch_to_slow_path(&mut slow_paths, BranchCondition::String, &[value], true);
+        let object = self.emit(
+            Op::CallIntrinsic {
+                intrinsic: Intrinsic::NewStringObject,
+            },
+            &[constructor, string],
+            Some(Repr::Tagged),
+        );
+        let object = self.branch_if_empty(&mut slow_paths, object);
+        let object = self
+            .join_slow_paths(slow_paths, Some(object))
+            .expect("constructs have a value");
+        self.write(dst, object)?;
+        Ok(Some(Flow::Continue))
+    }
+
     /// Builds calls of the `String`, `Array`, `Object` and `Boolean`
     /// constructors with at most one argument, if the site saw only that
     /// constructor: `Boolean(x)` is the truthiness of `x`, `String(x)` is a
