@@ -70,6 +70,7 @@ public:
     void present_drawing_buffer(bool preserve_drawing_buffer);
 
     void set_size(Gfx::IntSize const&);
+    Gfx::IntSize size() const { return m_size; }
 
     RefPtr<Gfx::PaintingSurface> drawing_buffer_surface();
     RefPtr<Gfx::PaintingSurface> presented_surface();

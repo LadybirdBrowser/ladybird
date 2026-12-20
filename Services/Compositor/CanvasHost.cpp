@@ -376,6 +376,14 @@ void CanvasHost::forget_video_sink(Media::VideoSinkHandle handle)
     m_video_frame_images.remove(handle);
 }
 
+Optional<Gfx::IntSize> CanvasHost::webgl_drawing_buffer_size(Compositing::CanvasId canvas_id)
+{
+    auto* context = this->context(canvas_id);
+    if (!context || !context->has<WebGLContext>())
+        return {};
+    return context->get<WebGLContext>()->size();
+}
+
 OpenGLContext& CanvasHost::webgl_context(Compositing::CanvasId canvas_id)
 {
     auto* context = this->context(canvas_id);

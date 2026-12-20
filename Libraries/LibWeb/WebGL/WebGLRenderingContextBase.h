@@ -34,6 +34,7 @@ public:
 
     void set_size(Gfx::IntSize const&);
     void reset_to_default_state() { }
+    void flush_commands();
     void prepare_for_compositing();
     void clear_drawing_buffer();
     Optional<Gfx::DecodedImageFrame> read_back_drawing_buffer(Gfx::IntRect const&);

@@ -120,6 +120,11 @@ pub extern "C" fn web_webgl_context_set_size(context: &InterfaceCell, width: i32
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn web_webgl_context_flush_commands(context: &InterfaceCell) {
+    with_context(context, |context| context.proxy.flush_commands());
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn web_webgl_context_present_for_compositing(context: &InterfaceCell) {
     with_context(context, |context| {
         let preserve_drawing_buffer = context.context_creation_parameters.preserve_drawing_buffer;

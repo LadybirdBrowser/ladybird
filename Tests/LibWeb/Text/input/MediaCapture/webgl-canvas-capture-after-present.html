@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script src="canvas-capture.js"></script>
+<body>
+<script>
+    promiseTest(async () => {
+        for (const preserveDrawingBuffer of [true, false]) {
+            const canvas = document.createElement("canvas");
+            canvas.width = 64;
+            canvas.height = 36;
+            document.body.append(canvas);
+            const gl = canvas.getContext("webgl", { preserveDrawingBuffer });
+            gl.clearColor(1, 0, 0, 1);
+            gl.clear(gl.COLOR_BUFFER_BIT);
+            // Present the drawing before asking for the first picture.
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            const stream = canvas.captureStream(0);
+            const video = await playCanvas(stream);
+            const probe = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+            const showsPicture = () => {
+                if (!video.videoWidth || !video.currentTime)
+                    return false;
+                probe.drawImage(video, 0, 0);
+                return probe.getImageData(32, 18, 1, 1).data[3] === 255;
+            };
+            if (!(await waitForCondition(showsPicture)))
+                throw new Error("The video never showed a picture");
+            println(`preserveDrawingBuffer = ${preserveDrawingBuffer}: ${probe.getImageData(32, 18, 1, 1).data}`);
+            stream.getVideoTracks()[0].stop();
+            video.srcObject = null;
+        }
+    });
+</script>

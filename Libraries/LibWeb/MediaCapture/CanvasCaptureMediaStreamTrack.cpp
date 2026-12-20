@@ -18,6 +18,7 @@
 #include <LibWeb/MediaCapture/CanvasCaptureMediaStreamTrack.h>
 #include <LibWeb/MediaClient/RemoteLivePictureSource.h>
 #include <LibWeb/Page/Page.h>
+#include <LibWeb/WebGL/WebGLRenderingContextBase.h>
 
 namespace Web::MediaCapture {
 
@@ -50,7 +51,7 @@ void CanvasCaptureSource::did_lose_last_track()
 
 static bool captures_in_compositor(HTML::HTMLCanvasElement const& canvas)
 {
-    return canvas.canvas_2d_context();
+    return canvas.canvas_2d_context() || canvas.canvas_webgl_context();
 }
 
 Optional<Gfx::IntSize> CanvasCaptureSource::picture_size() const
@@ -99,7 +100,10 @@ bool CanvasCaptureSource::capture_in_compositor(HTML::HTMLCanvasElement& canvas,
     auto* compositor = canvas.canvas_compositor();
     if (!canvas_id.has_value() || !compositor)
         return false;
-    canvas.canvas_page().compositor_host().flush_canvas_2d_stream();
+    if (auto* webgl = canvas.canvas_webgl_context())
+        webgl->flush_commands();
+    else
+        canvas.canvas_page().compositor_host().flush_canvas_2d_stream();
     if (!compositor->can_send_message_to_compositor())
         return false;
     compositor->async_capture_canvas(m_capture_id, *canvas_id, captured_at);
