@@ -1,0 +1,38 @@
+<!doctype html>
+<script src="../include.js"></script>
+<main id="list">before<div id="host"></div><!-- after --></main>
+<script>
+    test(() => {
+        const list = document.getElementById("list");
+        const host = document.getElementById("host");
+        const root = host.attachShadow({ mode: "open" });
+        root.innerHTML = `
+            <style>
+                :host(:first-child) { margin-top: 1px; }
+                :host(:last-child) { margin-right: 2px; }
+                :host(:nth-child(2)) { margin-bottom: 3px; }
+                :host(:nth-last-child(2)) { margin-left: 4px; }
+                :host(:nth-of-type(2)) { padding-top: 5px; }
+            </style>
+        `;
+
+        function report() {
+            const style = getComputedStyle(host);
+            println([style.marginTop, style.marginRight, style.marginBottom, style.marginLeft, style.paddingTop].join(" "));
+        }
+
+        report();
+        const span = document.createElement("span");
+        const div = document.createElement("div");
+        list.prepend(span);
+        report();
+        list.append(div);
+        report();
+        list.prepend(div);
+        report();
+        span.remove();
+        report();
+        div.remove();
+        report();
+    });
+</script>
