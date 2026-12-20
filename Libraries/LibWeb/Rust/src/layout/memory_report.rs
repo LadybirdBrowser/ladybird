@@ -96,10 +96,7 @@ impl LayoutMemoryReport {
             }
             let mut placements = 0;
             for link in &fragment.children {
-                placements += link.placement.heap_bytes();
-                if let Some(inputs) = link.placement.abspos_layout_inputs() {
-                    placements += self.sizer.arc_shallow(inputs);
-                }
+                placements += link.placement.heap_bytes(&mut self.sizer);
             }
             // NB: A payload counts as its own allocation. What its kind holds beyond that is not walked.
             let payload = fragment

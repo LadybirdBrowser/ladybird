@@ -425,6 +425,23 @@ mod tests {
     use std::cell::RefCell;
 
     #[test]
+    fn copied_links_share_placement_data_until_a_parent_changes_the_clip() {
+        let mut arena = LayoutNodeArena::new();
+        let mut link = fragment_tree::FragmentLink::for_test(arena.allocate_for_test().slot);
+        let mut sizer = crate::heap_size::HeapSizer::default();
+        assert_eq!(link.placement.heap_bytes(&mut sizer), 0);
+        link.placement.set_clip_decided_by_parent(Some(Default::default()));
+        let mut copy = link.clone();
+        let bytes = link.placement.heap_bytes(&mut sizer);
+        assert_ne!(bytes, 0);
+        assert_eq!(copy.placement.heap_bytes(&mut sizer), 0);
+        copy.placement.set_clip_decided_by_parent(None);
+        assert_eq!(copy.placement.heap_bytes(&mut sizer), bytes);
+        assert!(copy.placement.clip_decided_by_parent().is_none());
+        assert!(link.placement.clip_decided_by_parent().is_some());
+    }
+
+    #[test]
     fn published_rows_keep_their_generation_after_a_later_write() {
         let mut arena = LayoutNodeArena::new();
         let node = arena.allocate_for_test().slot;
