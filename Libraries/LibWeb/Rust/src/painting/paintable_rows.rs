@@ -8,6 +8,7 @@ use crate::cow_column::{CowColumn, CowVec, RowMut};
 use crate::layout::LayoutNodeArena;
 use crate::layout::fragment_tree;
 use crate::layout::node_data::{NodeFlag, NodeSlotId};
+use crate::painting::fragment_ownership::FragmentOwnershipFilter;
 use crate::painting::node_painting;
 use crate::painting::paint_read::{GeometryRead, PaintRead};
 use crate::painting::paintable_data::*;
@@ -126,6 +127,31 @@ mod tests {
         arena.populate_paintable_row(node);
         assert!(arena.committed_side_data(node) == &CommittedSideData::default());
         assert!(arena.stacking_context_entries(node).is_none());
+    }
+
+    #[test]
+    fn only_a_recommitted_box_keeps_its_previous_fragment_filter() {
+        let mut arena = LayoutNodeArena::new();
+        let node = arena.allocate_for_test().slot;
+        arena
+            .write_shape(node)
+            .set_kind(crate::layout::node_data::NodeKind::BlockContainer);
+        arena.populate_paintable_row(node);
+        let filter = Arc::new(FragmentOwnershipFilter::default());
+        arena.committed_side_data_mut(node).fragment_ownership = Some(filter.clone());
+        arena.paintable_rows_mut().begin_paintable_row_recommit(node);
+        assert!(arena.committed_side_data(node).fragment_ownership.is_none());
+        assert!(Arc::ptr_eq(
+            &arena.take_previous_fragment_ownership(node).unwrap(),
+            &filter
+        ));
+        assert!(arena.take_previous_fragment_ownership(node).is_none());
+
+        arena.committed_side_data_mut(node).fragment_ownership = Some(filter);
+        arena.paintable_rows_mut().begin_paintable_row_recommit(node);
+        arena.clear_committed_box(node);
+        arena.populate_paintable_row(node);
+        assert!(arena.take_previous_fragment_ownership(node).is_none());
     }
 
     #[test]
@@ -274,8 +300,9 @@ pub(crate) struct PaintableRowStore {
     pub(crate) ink_overflow_audit_sequence: u64,
     pub(crate) ink_overflow_dirty: crate::fork_vec::ForkVec<bool>,
     pub(crate) ink_overflow_requests: Vec<NodeSlotId>,
-    /// In chunks a fork of the arena shares until either side writes one, so forking does not copy every row's.
-    side_data: CowVec<PaintableSideData, PAINTABLE_SLOTS_PER_CHUNK>,
+    /// Filters withdrawn during recommit, for comparison when assigning ownership again.
+    /// The column shares its empty chunks until a box with a filter recommits.
+    previous_fragment_ownership: CowVec<Option<Arc<FragmentOwnershipFilter>>, PAINTABLE_SLOTS_PER_CHUNK>,
     committed_side_data: CowColumn<CommittedSideData, PAINTABLE_SLOTS_PER_CHUNK>,
     pub(crate) paint_change_stamps: CowColumn<PaintChangeStamps, PAINTABLE_SLOTS_PER_CHUNK>,
     pub(crate) paint_generations: PaintGenerations,
@@ -470,11 +497,7 @@ where
             return;
         }
         let filter = self.arena.committed_side_data_mut(id).fragment_ownership.take();
-        if filter.is_some() {
-            self.arena
-                .paintable_side_data_mut(id)
-                .fragment_ownership_before_recommit = filter;
-        }
+        self.arena.paintable_rows.previous_fragment_ownership[id.slot_index() as usize] = filter;
     }
 }
 
@@ -525,8 +548,8 @@ impl PaintableRowStore {
         let first = first_slot / PAINTABLE_SLOTS_PER_CHUNK;
         for chunk in first..first + count / PAINTABLE_SLOTS_PER_CHUNK {
             self.rows.release_chunk_if_default(chunk);
-            self.side_data
-                .release_chunk_if_all(chunk, PaintableSideData::is_default);
+            self.previous_fragment_ownership
+                .release_chunk_if_all(chunk, Option::is_none);
             self.ink_overflow.release_chunk_if_default(chunk);
             self.committed_side_data.release_chunk_if_default(chunk);
             self.paint_change_stamps.release_chunk_if_default(chunk);
@@ -555,7 +578,7 @@ impl PaintableRowStore {
         let rows = self.rows.heap_size(&mut report.sizer, |_, _| 0)
             + self.ink_overflow.heap_size(&mut report.sizer, |_, _| 0)
             + self.ink_overflow_dirty.row_bytes()
-            + self.side_data.heap_size(&mut report.sizer, |_, _| 0)
+            + self.previous_fragment_ownership.heap_size(&mut report.sizer, |_, _| 0)
             + self.committed_side_data.heap_size(&mut report.sizer, |row, _| {
                 contents.extend(row.inline_content.clone());
                 row.svg_filter_bounds.as_deref().map_or(0, size_of_val)
@@ -829,13 +852,10 @@ impl LayoutNodeArena {
     }
 
     pub(crate) fn paintable_row_count(&self) -> usize {
-        self.paintable_rows.side_data.len()
+        self.paintable_rows.previous_fragment_ownership.len()
     }
 
     pub(crate) fn populate_paintable_row(&mut self, layout_node: NodeSlotId) {
-        let overflow_style = self
-            .node_style_if_live(layout_node)
-            .map(crate::painting::scrollable_overflow::OverflowStyle::new);
         let store = &mut self.paintable_rows;
         let index = layout_node.slot_index() as usize;
         // All six columns grow here in chunks of PAINTABLE_SLOTS_PER_CHUNK.
@@ -847,8 +867,8 @@ impl LayoutNodeArena {
             store.stacking_context_entries.grow_to(index + 1);
             store.paint_change_stamps.grow_to(index + 1);
         }
-        if store.side_data.len() <= index {
-            store.side_data.resize_with_default(index + 1);
+        if store.previous_fragment_ownership.len() <= index {
+            store.previous_fragment_ownership.resize_with_default(index + 1);
         }
 
         // Growing the columns gives us default rows. Reused slots are just as empty:
@@ -866,10 +886,6 @@ impl LayoutNodeArena {
                 ..PaintableData::default()
             },
         );
-        store.side_data[index] = PaintableSideData {
-            overflow_style,
-            ..Default::default()
-        };
         store.paint_change_stamps.set(
             index,
             PaintChangeStamps::of_a_row_new_to_the_document(store.paint_generations.generation_writes_stamp_with()),
@@ -922,8 +938,8 @@ impl LayoutNodeArena {
         store.population_writes += 1;
         store.rows.set(index, PaintableData::default());
         // OPTIMIZATION: A write copies the chunk a snapshot shares, and makes one where the column stores none.
-        if store.side_data.get(index).is_some_and(|row| !row.is_default()) {
-            store.side_data[index] = PaintableSideData::default();
+        if store.previous_fragment_ownership[index].is_some() {
+            store.previous_fragment_ownership[index] = None;
         }
         store.committed_side_data.set(index, CommittedSideData::default());
         store.paint_change_stamps.set(index, PaintChangeStamps::default());
@@ -1000,7 +1016,7 @@ impl LayoutNodeArena {
     }
 
     pub(crate) fn drop_all_visual_context_records(&mut self) {
-        let rows = self.paintable_rows.side_data.len();
+        let rows = self.paintable_rows.previous_fragment_ownership.len();
         let records = &mut self.paintable_rows.visual_context_records;
         for index in 0..rows {
             records.set(index, None);
@@ -1236,14 +1252,15 @@ impl LayoutNodeArena {
             .expect("a populated row has side data")
     }
 
-    pub(crate) fn paintable_side_data(&self, id: NodeSlotId) -> &PaintableSideData {
-        debug_assert!(self.paintable_row_is_populated(id));
-        &self.paintable_rows.side_data[id.slot_index() as usize]
-    }
-
-    pub(crate) fn paintable_side_data_mut(&mut self, id: NodeSlotId) -> &mut PaintableSideData {
-        debug_assert!(self.paintable_row_is_populated(id));
-        &mut self.paintable_rows.side_data[id.slot_index() as usize]
+    /// Takes the filter a row was assigned or the one it held before its recommit.
+    pub(crate) fn take_previous_fragment_ownership(&mut self, id: NodeSlotId) -> Option<Arc<FragmentOwnershipFilter>> {
+        if self.committed_side_data(id).fragment_ownership.is_some() {
+            return self.committed_side_data_mut(id).fragment_ownership.take();
+        }
+        let index = id.slot_index() as usize;
+        let previous = &mut self.paintable_rows.previous_fragment_ownership;
+        previous[index].as_ref()?;
+        previous[index].take()
     }
 }
 
