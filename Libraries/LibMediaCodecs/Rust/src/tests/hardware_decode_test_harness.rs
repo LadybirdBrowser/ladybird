@@ -8,6 +8,8 @@ use crate::ffmpeg::ffmpeg_video_decoder::tests::{DemuxedTrack, demux_preferred_t
 use crate::tests::skip_unless_decoders_are_required;
 use ak::time::Duration;
 use libmedia_rust::codec_id::CodecID;
+use libmedia_rust::coded_frame::CodedFrame;
+use libmedia_rust::color::color_metadata::ColorMetadata;
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
 use libmedia_rust::gfx::{IntSize, Size};
 #[cfg(target_os = "linux")]
@@ -292,6 +294,206 @@ pub(crate) fn expect_an_inter_frame_size_change_to_need_another_decoder(
     for frame in &frames {
         assert_eq!(frame.size, Size::<u32>::new(1280, 720));
     }
+}
+
+#[derive(Debug, PartialEq)]
+pub(crate) enum DecoderEvent {
+    Frame(Duration),
+    Failure(DecoderErrorCategory),
+}
+
+pub(crate) fn copy_of(sample: &CodedFrame, data: &[u8], offset: Duration) -> CodedFrame {
+    CodedFrame::new(
+        sample.codec_id(),
+        sample.presentation_timestamp() + offset,
+        sample.decode_timestamp() + offset,
+        sample.duration(),
+        sample.flags(),
+        Box::from(data),
+        None,
+    )
+}
+
+// Takes outputs until the decoder needs more input or has ended. Each frame given makes one event at most, so a decoder
+// that repeats a failure runs into the limit instead of spinning.
+pub(crate) fn take_available_outputs(
+    decoder: &mut dyn VideoDecoder,
+    events: &mut Vec<DecoderEvent>,
+    event_limit: usize,
+) -> bool {
+    loop {
+        assert!(
+            events.len() <= event_limit,
+            "The decoder made more events than frames: {events:?}"
+        );
+        match decoder.take_next_output(&ColorMetadata::default(), None) {
+            Ok(frame) => events.push(DecoderEvent::Frame(frame.timestamp())),
+            Err(error) => match error.category() {
+                DecoderErrorCategory::NeedsMoreInput => return true,
+                DecoderErrorCategory::EndOfStream => return false,
+                category => events.push(DecoderEvent::Failure(category)),
+            },
+        }
+    }
+}
+
+pub(crate) fn expect_a_corrupted_frame_to_be_reported_once(
+    acceleration_name: &str,
+    create_decoder: HardwareDecoderFactory,
+) {
+    let path = "./vp9_in_webm.webm";
+    let Some(mut decoding) = open_hardware_decoding(acceleration_name, path, CodecID::VP9, create_decoder) else {
+        return;
+    };
+    let mut demuxed = open_video_track(path);
+    let samples: Vec<CodedFrame> = (0..sample_count_of(path)).map(|_| demuxed.next_sample()).collect();
+    assert!(samples[0].is_keyframe());
+
+    // The keyframe has gone in already. The inter frame after it is cut off in its compressed header, and the rest of
+    // the stream follows, then all of it again from the keyframe.
+    let offset = Duration::from_seconds(100);
+    let mut frames_to_give = vec![copy_of(&samples[1], &samples[1].data()[..24], Duration::zero())];
+    frames_to_give.extend(
+        samples
+            .iter()
+            .skip(2)
+            .map(|sample| copy_of(sample, sample.data(), Duration::zero())),
+    );
+    frames_to_give.extend(samples.iter().map(|sample| copy_of(sample, sample.data(), offset)));
+
+    let decoder = &mut *decoding.decoder;
+    let event_limit = frames_to_give.len() + 1;
+    let mut events = Vec::new();
+    for frame in &frames_to_give {
+        take_available_outputs(decoder, &mut events, event_limit);
+        if let Err(error) = decoder.receive_coded_data(frame, DecodeIntent::Output) {
+            events.push(DecoderEvent::Failure(error.category()));
+        }
+    }
+    decoder.signal_end_of_stream();
+    assert!(!take_available_outputs(decoder, &mut events, event_limit));
+    assert_eq!(
+        decoder
+            .take_next_output(&ColorMetadata::default(), None)
+            .map_err(|error| error.category())
+            .err(),
+        Some(DecoderErrorCategory::EndOfStream)
+    );
+
+    let failures: Vec<&DecoderEvent> = events
+        .iter()
+        .filter(|event| matches!(event, DecoderEvent::Failure(_)))
+        .collect();
+    if failures.contains(&&DecoderEvent::Failure(DecoderErrorCategory::NotImplemented)) {
+        skip_unless_decoders_are_required(format_args!("The driver cannot export the frames"));
+        return;
+    }
+    assert_eq!(failures, [&DecoderEvent::Failure(DecoderErrorCategory::Corrupted)]);
+
+    let frames: Vec<Duration> = events
+        .iter()
+        .filter_map(|event| match event {
+            DecoderEvent::Frame(timestamp) => Some(*timestamp),
+            DecoderEvent::Failure(_) => None,
+        })
+        .collect();
+    let restarted_timestamps: Vec<Duration> = samples
+        .iter()
+        .map(|sample| sample.presentation_timestamp() + offset)
+        .collect();
+    assert!(
+        frames.ends_with(&restarted_timestamps),
+        "{} frames came out, of {} given",
+        frames.len(),
+        frames_to_give.len() + 1
+    );
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum FailingDecodeStep {
+    // FFmpeg refuses the frame as it is sent.
+    Sending,
+    // FFmpeg fails the frame while receiving the shown frame before it in the same superframe.
+    Receiving,
+}
+
+// Puts the frames in one VP9 superframe, whose index gives each frame's size in four bytes.
+fn vp9_superframe_of(frames: &[&[u8]]) -> Vec<u8> {
+    let marker = 0b1100_0000 | (3 << 3) | (frames.len() as u8 - 1);
+    let mut data: Vec<u8> = frames.concat();
+    data.push(marker);
+    for frame in frames {
+        data.extend_from_slice(&(frame.len() as u32).to_le_bytes());
+    }
+    data.push(marker);
+    data
+}
+
+pub(crate) fn expect_a_corrupted_frame_to_come_out_in_decode_order(
+    acceleration_name: &str,
+    create_decoder: HardwareDecoderFactory,
+    failing_step: FailingDecodeStep,
+) {
+    let path = "./vp9_in_webm.webm";
+    let Some(mut decoding) = open_hardware_decoding(acceleration_name, path, CodecID::VP9, create_decoder) else {
+        return;
+    };
+    let mut demuxed = open_video_track(path);
+    let samples: Vec<CodedFrame> = (0..sample_count_of(path)).map(|_| demuxed.next_sample()).collect();
+    assert!(samples[0].is_keyframe());
+
+    // The keyframe and the four frames after it wait in the decoder while the fifth fails, cut off in its compressed
+    // header. Then the rest of the stream follows.
+    let failing_index = 5;
+    let failing_frame = match failing_step {
+        FailingDecodeStep::Sending => copy_of(
+            &samples[failing_index],
+            &samples[failing_index].data()[..24],
+            Duration::zero(),
+        ),
+        FailingDecodeStep::Receiving => copy_of(
+            &samples[failing_index - 1],
+            &vp9_superframe_of(&[samples[failing_index - 1].data(), &samples[failing_index].data()[..24]]),
+            Duration::zero(),
+        ),
+    };
+    let mut frames_to_give: Vec<&CodedFrame> = samples[1..failing_index].iter().collect();
+    if matches!(failing_step, FailingDecodeStep::Receiving) {
+        frames_to_give.pop();
+    }
+    let given_before_failure = frames_to_give.len();
+    frames_to_give.push(&failing_frame);
+    frames_to_give.extend(&samples[failing_index + 1..]);
+
+    let decoder = &mut *decoding.decoder;
+    let event_limit = samples.len();
+    let mut events = Vec::new();
+    for (index, frame) in frames_to_give.iter().enumerate() {
+        if index > given_before_failure {
+            take_available_outputs(decoder, &mut events, event_limit);
+        }
+        if let Err(error) = decoder.receive_coded_data(frame, DecodeIntent::Output) {
+            events.push(DecoderEvent::Failure(error.category()));
+        }
+    }
+    decoder.signal_end_of_stream();
+    assert!(!take_available_outputs(decoder, &mut events, event_limit));
+
+    if events.contains(&DecoderEvent::Failure(DecoderErrorCategory::NotImplemented)) {
+        skip_unless_decoders_are_required(format_args!("The driver cannot export the frames"));
+        return;
+    }
+    let mut expected_events: Vec<DecoderEvent> = samples[..failing_index]
+        .iter()
+        .map(|sample| DecoderEvent::Frame(sample.presentation_timestamp()))
+        .collect();
+    expected_events.push(DecoderEvent::Failure(DecoderErrorCategory::Corrupted));
+    expected_events.extend(
+        samples[failing_index + 1..]
+            .iter()
+            .map(|sample| DecoderEvent::Frame(sample.presentation_timestamp())),
+    );
+    assert_eq!(events, expected_events);
 }
 
 // The file's mastering display and content light levels are only in metadata OBUs, which must survive the decoder.

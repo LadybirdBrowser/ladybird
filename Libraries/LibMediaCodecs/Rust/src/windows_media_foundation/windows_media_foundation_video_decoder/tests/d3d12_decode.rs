@@ -8,8 +8,8 @@ use super::*;
 use crate::direct3d12::d3d12_video_device::create_d3d12_video_device_for_testing;
 use crate::platform_features::initialize_video_decoder_server_features;
 use crate::tests::hardware_decode_test_harness::{
-    HardwareDecodedFrame, expect_every_frame_across_a_size_change, expect_every_frame_exported, open_hardware_decoding,
-    sample_count_of,
+    DecoderEvent, HardwareDecodedFrame, copy_of, expect_every_frame_across_a_size_change, expect_every_frame_exported,
+    open_hardware_decoding, open_video_track, sample_count_of, take_available_outputs,
 };
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_NV12, DXGI_FORMAT_P010};
 
@@ -42,6 +42,70 @@ fn create_media_foundation_decoder(
         codec_initialization_data,
         Mode::Direct3D12,
     )?))
+}
+
+// A frame whose first NAL unit runs past its end is refused before it reaches the transform, so it must come out after
+// the frames that the transform had already handed out, and ahead of those it still held.
+#[test]
+fn an_h264_frame_failing_as_it_is_given_comes_out_after_the_frames_before_it() {
+    if !create_process_device() {
+        skip_unless_decoders_are_required(format_args!("No Direct3D 12 device can decode video"));
+        return;
+    }
+    let path = "./avc.mp4";
+    let mut demuxed = open_video_track(path);
+    let samples: Vec<CodedFrame> = (0..sample_count_of(path)).map(|_| demuxed.next_sample()).collect();
+    let codec_initialization_data = samples[0].new_codec_configuration().unwrap_or_default();
+    let mut decoder = match WindowsMediaFoundationVideoDecoder::try_create(
+        CodecID::H264,
+        codec_initialization_data,
+        Mode::Direct3D12,
+    ) {
+        Ok(decoder) => decoder,
+        Err(error) => {
+            assert_eq!(error.category(), DecoderErrorCategory::NotImplemented);
+            skip_unless_decoders_are_required(format_args!("Media Foundation has no decoder for H.264"));
+            return;
+        }
+    };
+
+    // A B-frame that no other frame refers to, so the frames after it decode as they would have.
+    let failing_index = 20;
+    let failing_sample = &samples[failing_index];
+    let mut overrunning_data = failing_sample.data().to_vec();
+    overrunning_data[..4].copy_from_slice(&u32::MAX.to_be_bytes());
+    let failing_frame = copy_of(failing_sample, &overrunning_data, Duration::zero());
+
+    let event_limit = samples.len();
+    let mut events = Vec::new();
+    let mut failure_position = 0;
+    for (index, sample) in samples.iter().enumerate() {
+        let mut frame = sample;
+        if index == failing_index {
+            // The frames that the transform handed out for the frame before are still waiting to be taken.
+            let frames_ready = decoder.completion_queue.uncollected_count();
+            assert!(frames_ready > 0);
+            failure_position = events.len() + frames_ready;
+            frame = &failing_frame;
+        } else {
+            take_available_outputs(&mut decoder, &mut events, event_limit);
+        }
+        if let Err(error) = decoder.receive_coded_data(frame, DecodeIntent::Output) {
+            events.push(DecoderEvent::Failure(error.category()));
+        }
+    }
+    decoder.signal_end_of_stream();
+    assert!(!take_available_outputs(&mut decoder, &mut events, event_limit));
+
+    let mut timestamps: Vec<Duration> = samples
+        .iter()
+        .map(CodedFrame::presentation_timestamp)
+        .filter(|timestamp| *timestamp != failing_sample.presentation_timestamp())
+        .collect();
+    timestamps.sort();
+    let mut expected_events: Vec<DecoderEvent> = timestamps.into_iter().map(DecoderEvent::Frame).collect();
+    expected_events.insert(failure_position, DecoderEvent::Failure(DecoderErrorCategory::Corrupted));
+    assert_eq!(events, expected_events);
 }
 
 #[test]

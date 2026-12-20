@@ -8,8 +8,10 @@ use super::*;
 use crate::direct3d12::d3d12_video_device::create_d3d12_video_device_for_testing;
 use crate::platform_features::initialize_video_decoder_server_features;
 use crate::tests::hardware_decode_test_harness::{
-    expect_an_inter_frame_size_change_to_need_another_decoder, expect_every_frame_across_a_size_change,
-    expect_every_frame_exported, expect_the_high_dynamic_range_metadata_in_the_bitstream, open_video_track,
+    FailingDecodeStep, expect_a_corrupted_frame_to_be_reported_once,
+    expect_a_corrupted_frame_to_come_out_in_decode_order, expect_an_inter_frame_size_change_to_need_another_decoder,
+    expect_every_frame_across_a_size_change, expect_every_frame_exported,
+    expect_the_high_dynamic_range_metadata_in_the_bitstream, open_video_track,
 };
 use crate::tests::skip_unless_decoders_are_required;
 use libmedia_rust::gfx::Size;
@@ -102,6 +104,25 @@ fn vp9_keyframe_size_change_continues_in_a_new_codec_context() {
         2,
         Size::new(320, 240),
         Size::new(640, 480),
+    );
+}
+
+#[test]
+fn a_corrupted_vp9_frame_is_reported_once() {
+    expect_a_corrupted_frame_to_be_reported_once("D3D12VA", create_d3d12va_decoder);
+}
+
+#[test]
+fn a_vp9_frame_failing_as_it_is_sent_comes_out_after_the_frames_before_it() {
+    expect_a_corrupted_frame_to_come_out_in_decode_order("D3D12VA", create_d3d12va_decoder, FailingDecodeStep::Sending);
+}
+
+#[test]
+fn a_vp9_frame_failing_as_it_is_received_comes_out_after_the_frames_before_it() {
+    expect_a_corrupted_frame_to_come_out_in_decode_order(
+        "D3D12VA",
+        create_d3d12va_decoder,
+        FailingDecodeStep::Receiving,
     );
 }
 
