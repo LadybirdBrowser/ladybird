@@ -8,6 +8,7 @@ use crate::connection::{CancellableWait, ServerConnection, ServerDispatcherSlot,
 use crate::event_loop::current_event_loop;
 use crate::ipc_types::{media_client, media_server};
 use crate::promise::Promise;
+use crate::remote_audio_encoder::RemoteAudioEncoder;
 use crate::remote_live_audio_source::RemoteLiveAudioSource;
 use crate::remote_media_stream::RemoteMediaStream;
 use crate::remote_playback_manager::RemotePlaybackManager;
@@ -160,6 +161,7 @@ pub struct Client {
     playback_managers: RefCell<HashMap<u64, Weak<RemotePlaybackManager>>>,
     live_audio_sources: RefCell<HashMap<u64, Weak<RemoteLiveAudioSource>>>,
     live_picture_source_count: Cell<usize>,
+    audio_encoders: RefCell<HashMap<u64, Weak<RemoteAudioEncoder>>>,
     video_encoders: RefCell<HashMap<u64, Weak<RemoteVideoEncoder>>>,
     // Pictures that the server reads from shared memory, until it says that it has taken them.
     held_pictures: RefCell<HashMap<u64, HeldPicture>>,
@@ -230,6 +232,7 @@ impl Client {
                 playback_managers: RefCell::new(HashMap::new()),
                 live_audio_sources: RefCell::default(),
                 live_picture_source_count: Cell::new(0),
+                audio_encoders: RefCell::default(),
                 video_encoders: RefCell::new(HashMap::new()),
                 held_pictures: RefCell::new(HashMap::new()),
                 idle_timer: RefCell::new(None),
@@ -327,6 +330,7 @@ impl Client {
         for encoder in video_encoders.values().filter_map(Weak::upgrade) {
             encoder.connection_lost();
         }
+        self.audio_encoders.borrow_mut().clear();
         let audio_sources = std::mem::take(&mut *self.live_audio_sources.borrow_mut());
         for source in audio_sources.values().filter_map(Weak::upgrade) {
             source.connection_lost();
@@ -674,6 +678,18 @@ impl Client {
         self.update_idle_timer();
     }
 
+    pub(crate) fn register_audio_encoder(&self, encoder: &Rc<RemoteAudioEncoder>) {
+        self.audio_encoders
+            .borrow_mut()
+            .insert(encoder.id, Rc::downgrade(encoder));
+        self.update_idle_timer();
+    }
+
+    pub(crate) fn unregister_audio_encoder(&self, id: u64) {
+        self.audio_encoders.borrow_mut().remove(&id);
+        self.update_idle_timer();
+    }
+
     pub(crate) fn register_video_encoder(&self, encoder: &Rc<RemoteVideoEncoder>) {
         self.video_encoders
             .borrow_mut()
@@ -692,6 +708,7 @@ impl Client {
                 || !self.playback_managers.borrow().is_empty()
                 || !self.live_audio_sources.borrow().is_empty()
                 || self.live_picture_source_count.get() != 0
+                || !self.audio_encoders.borrow().is_empty()
                 || !self.video_encoders.borrow().is_empty()
             {
                 return false;
@@ -1005,6 +1022,36 @@ impl media_client::Handler for MessagesFromServer {
         message: media_client::messages::LiveVideoPictureTaken,
     ) -> Result<(), Misbehavior> {
         self.client.live_video_picture_taken(message.picture_id);
+        Ok(())
+    }
+
+    fn audio_encoder_refused(
+        &mut self,
+        message: media_client::messages::AudioEncoderRefused,
+    ) -> Result<(), Misbehavior> {
+        let encoder = self.client.audio_encoders.borrow_mut().remove(&message.encoder_id);
+        if let Some(encoder) = encoder.and_then(|encoder| encoder.upgrade()) {
+            encoder.refused();
+        }
+        Ok(())
+    }
+
+    fn audio_frame_encoded(&mut self, message: media_client::messages::AudioFrameEncoded) -> Result<(), Misbehavior> {
+        let encoder = self
+            .client
+            .audio_encoders
+            .borrow()
+            .get(&message.encoder_id)
+            .and_then(Weak::upgrade);
+        if let Some(encoder) = encoder {
+            self.client.post(media_server::messages::AudioFrameTaken {
+                encoder_id: message.encoder_id,
+            });
+            // A stalled page can leave packets waiting even after the encoder has sent them.
+            if MonotonicTime::now() - message.encoded_at <= Duration::from_milliseconds(100) {
+                encoder.frame_encoded(message.first_sample_index, &message.data);
+            }
+        }
         Ok(())
     }
 

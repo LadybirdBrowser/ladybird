@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use crate::audio_encoder::AudioEncoder;
 use crate::decode_audio_stream::decode_entire_audio_stream;
 use crate::decoders::raw_yuv::RawYUVFormat;
 use crate::decoders::registry::decoder_capabilities;
@@ -90,6 +91,7 @@ pub struct ConnectionFromClient {
     video_presentation_connection: RefCell<Option<VideoPresentationChannel>>,
     media_streams: RefCell<HashMap<u64, Arc<IncrementallyPopulatedStream>>>,
     playback_sessions: RefCell<HashMap<u64, Rc<PlaybackSession>>>,
+    audio_encoders: RefCell<HashMap<u64, Rc<AudioEncoder>>>,
     audio_sources: RefCell<HashMap<u64, LiveAudioSource>>,
     picture_sources: RefCell<HashMap<u64, Rc<LivePictureSource>>>,
     video_encoders: RefCell<HashMap<u64, Rc<VideoEncoder>>>,
@@ -126,6 +128,7 @@ struct DemuxedVideoFrames {
 }
 
 const MAXIMUM_AUDIO_SOURCES_PER_CLIENT: usize = 256;
+const MAXIMUM_AUDIO_ENCODERS_PER_CLIENT: usize = 64;
 const MAXIMUM_LIVE_VIDEO_FRAME_BYTES: usize = 32 * 1024 * 1024;
 
 // The audio decodes and video frame demuxes that a client may have queued or running at once.
@@ -159,6 +162,7 @@ impl ConnectionFromClient {
                 dispatcher,
                 thread_pool_work_limit: thread_pool::WorkLimit::new(MAXIMUM_THREAD_POOL_WORK_PER_CLIENT),
                 playback_sessions: RefCell::new(HashMap::new()),
+                audio_encoders: RefCell::default(),
                 audio_sources: RefCell::new(HashMap::new()),
                 picture_sources: RefCell::new(HashMap::new()),
                 video_encoders: RefCell::new(HashMap::new()),
@@ -184,8 +188,20 @@ impl ConnectionFromClient {
         self.dispatcher.dispatch_arrived(&mut handler);
     }
 
+    fn refuse_audio_encoder(&self, encoder_id: u64) {
+        let _ = self
+            .connection
+            .post(client_messages::AudioEncoderRefused { encoder_id });
+    }
+
+    pub(crate) fn audio_encoder_failed(&self, encoder_id: u64) {
+        self.audio_encoders.borrow_mut().remove(&encoder_id);
+        self.refuse_audio_encoder(encoder_id);
+    }
+
     fn die(&self) {
         self.video_encoders.borrow_mut().clear();
+        self.audio_encoders.borrow_mut().clear();
         self.audio_sources.borrow_mut().clear();
         self.picture_sources.borrow_mut().clear();
         let connection = CONNECTIONS.with_borrow_mut(|connections| connections.remove(&self.client_id));
@@ -1076,6 +1092,39 @@ impl media_server::Handler for Rc<ConnectionFromClient> {
         let _ = self.connection.post(client_messages::LiveVideoPictureTaken {
             picture_id: message.picture_id,
         });
+        Ok(())
+    }
+
+    fn create_audio_encoder(&mut self, message: messages::CreateAudioEncoder) -> Result<(), Misbehavior> {
+        let mut encoders = self.audio_encoders.borrow_mut();
+        if encoders.contains_key(&message.encoder_id) {
+            return Err(Misbehavior("Duplicate audio encoder ID"));
+        }
+        if message.codec_id != CodecID::Opus {
+            return Err(Misbehavior("Unsupported audio encoder codec"));
+        }
+        if encoders.len() < MAXIMUM_AUDIO_ENCODERS_PER_CLIENT
+            && let Some(source) = self.audio_sources.borrow_mut().get_mut(&message.audio_source_id)
+            && let Some(encoder) =
+                AudioEncoder::try_create(message.encoder_id, self.connection.clone(), self.weak_self.clone())
+        {
+            source.add_encoder(&encoder);
+            encoders.insert(message.encoder_id, encoder);
+        } else {
+            self.refuse_audio_encoder(message.encoder_id);
+        }
+        Ok(())
+    }
+
+    fn destroy_audio_encoder(&mut self, message: messages::DestroyAudioEncoder) -> Result<(), Misbehavior> {
+        self.audio_encoders.borrow_mut().remove(&message.encoder_id);
+        Ok(())
+    }
+
+    fn audio_frame_taken(&mut self, message: messages::AudioFrameTaken) -> Result<(), Misbehavior> {
+        if let Some(encoder) = self.audio_encoders.borrow().get(&message.encoder_id) {
+            encoder.frame_taken();
+        }
         Ok(())
     }
 

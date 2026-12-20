@@ -16,10 +16,11 @@ const ENDPOINTS: [(&str, &str); 2] = [
 
 // The files that declare the C ABI and its types: the client's, the shared vocabulary that crosses as it is, and the
 // decoder that C++ holds by a handle.
-const FFI_SOURCES: [&str; 18] = [
+const FFI_SOURCES: [&str; 19] = [
     "src/ffi.rs",
     "src/client.rs",
     "src/connection.rs",
+    "src/remote_audio_encoder.rs",
     "src/remote_live_audio_source.rs",
     "src/remote_live_picture_source.rs",
     "src/remote_live_source.rs",

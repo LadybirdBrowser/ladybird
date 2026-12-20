@@ -16,6 +16,7 @@ mod rust_demangle;
 mod rust_panic;
 
 pub mod audio;
+mod audio_encoder;
 pub mod connection_from_client;
 pub mod connection_from_controller;
 #[cfg(all(test, cpp_media_libraries))]
