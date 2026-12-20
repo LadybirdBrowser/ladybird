@@ -646,6 +646,8 @@ impl Shape {
 
     fn with_property_table<R>(&self, vm: &Vm, callback: impl FnOnce(&mut PropertyTable) -> R) -> R {
         let property_table = self.dictionary_property_table();
+        // SAFETY: New keys in the table are traced by its own cell, including symbols.
+        unsafe { libgc_api::member::remember(property_table.as_ptr()) };
         callback(&mut property_table.table.borrow_mut(vm))
     }
 
@@ -671,6 +673,9 @@ impl Shape {
 
     /// The extra of this shape, which it gets now if it had none, and which takes over its forward transition.
     fn ensure_extra(&self) -> &ShapeExtra {
+        // SAFETY: The extra, including its Members, lives outside the heap. Changes to its caches,
+        //         transition keys and rare data need a barrier on the shape that owns it.
+        unsafe { libgc_api::member::remember(self) };
         #[cfg_attr(
             ladybird_gc_lints,
             expect(gc_container_on_stack, reason = "nothing is allocated before the shape owns the map")
@@ -708,7 +713,10 @@ impl Shape {
 
     fn with_existing_rare_data<R>(&self, vm: &Vm, callback: impl FnOnce(&mut RareData) -> R) -> Option<R> {
         let mut rare_data = self.extra()?.rare_data.borrow_mut(vm);
-        Some(callback(rare_data.as_deref_mut()?))
+        let rare_data = rare_data.as_deref_mut()?;
+        // SAFETY: As in ensure_extra(), for changes that skip creating the extra.
+        unsafe { libgc_api::member::remember(self) };
+        Some(callback(rare_data))
     }
 
     fn with_rare_data<R>(&self, vm: &Vm, callback: impl FnOnce(&mut RareData) -> R) -> R {

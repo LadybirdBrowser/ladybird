@@ -164,6 +164,9 @@ impl<V: StoredValue> Storage<V> {
 
     /// Changes the storage of a collection, and tells the heap how much the memory of the storage changed.
     pub(crate) fn modify<R>(storage: &GcRefCell<Self>, vm: &Vm, modify: impl FnOnce(&mut Self) -> R) -> R {
+        // SAFETY: The storage is part of the Map or Set. Both its references and its external memory
+        //         can change here, before the next collection.
+        unsafe { libgc_api::member::remember(storage) };
         let mut storage = storage.borrow_mut(vm);
         let old_size = storage.external_memory_size();
         let result = modify(&mut storage);

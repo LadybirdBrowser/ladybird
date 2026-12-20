@@ -174,6 +174,11 @@ impl Class {
                     | ClassId::InlineString
                     | ClassId::ValueStorage
                     | ClassId::IndexedDictionary
+                    | ClassId::Map
+                    | ClassId::Set
+                    | ClassId::Shape
+                    | ClassId::DescriptorArray
+                    | ClassId::DictionaryPropertyTable
                     | ClassId::Object
                     | ClassId::Array
                     | ClassId::EcmascriptFunctionObject

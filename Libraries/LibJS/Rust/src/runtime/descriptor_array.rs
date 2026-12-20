@@ -237,6 +237,8 @@ impl DescriptorArray {
     }
 
     pub fn set(&self, vm: &Vm, property_key: &PropertyKey, metadata: PropertyMetadata, enum_index: u32) {
+        // SAFETY: The entries belong to this descriptor array. A new key may be a symbol.
+        unsafe { libgc_api::member::remember(self) };
         set_entry(
             &mut self.entries.borrow_mut(vm),
             &mut self.entry_indices_by_enum_index.borrow_mut(),
