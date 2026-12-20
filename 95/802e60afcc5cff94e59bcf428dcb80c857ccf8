@@ -1,0 +1,52 @@
+Ladybird asks for text/plain;charset=utf-8 even if Qt lists only
+text/plain. If that fails, it tries other UTF-8 spellings, then
+UTF8_STRING, then text it can decode from a declared charset, and
+finally unlabeled text as UTF-8. These comparisons are from source.
+
+In Qt 6.12’s qwaylanddataoffer.cpp, QWaylandMimeData::formats_sys()
+folds the UTF-8 type into text/plain. But retrieveData_sys() honors
+an exact request for either type. In qmimedata.cpp, QMimeData::text()
+asks for the UTF-8 type first and falls back on a null result. We
+also try the next type on an empty answer. On X11 the Qt backend
+prefers UTF8_STRING for text/plain in QXcbMime::mimeAtomForFormat()
+and decodes STRING and TEXT as Latin-1 in mimeConvertToFormat().
+
+GTK 4’s gdkcontentserializer.c registers string_serializer() for
+UTF-8, the locale charset if different, and bare text/plain as
+ASCII. For “á”, the UTF-8 type gives C3 A1. GLib’s converter in
+gcharsetconverter.c escapes each unrepresentable byte in ASCII,
+giving the six characters “\C3\A1”. In gdkclipboard-wayland.c,
+gdk_wayland_clipboard_claim() offers those MIME types directly.
+On X11, gdkselectionoutputstream-x11.c also maps UTF8_STRING to
+the UTF-8 serializer in handle_utf8(). For STRING and TEXT, the
+handle_text_list() path in GTK main uses the text-list converter in
+gdktextlistconverter-x11.c in the decode direction. It reads C3 A1
+as Latin-1 and writes C3 83 C2 A1 00. For COMPOUND_TEXT it passes
+the bytes to Xlib as compound text.
+
+In GTK 3’s gtkselection.c, gtk_target_list_add_text_targets() adds
+UTF8_STRING, COMPOUND_TEXT, TEXT and STRING before the MIME types.
+On X11, gtk_selection_data_set_text() gives UTF8_STRING C3 A1 and
+STRING E1. TEXT tries compound text, then STRING. The MIME types
+get CRLF line endings and selection_set_text_plain() converts bare
+text/plain to ASCII with a Unicode escape (“\u00e1” for “á”).
+
+On Wayland, gdkselection-wayland.c also offers the MIME types as
+aliases of UTF8_STRING and STRING. The first matching target wins
+in gdk_wayland_selection_source_handles_target(), so the request
+for bare text/plain gets STRING’s E1. Firefox’s nsClipboard.cpp
+uses that GTK 3 list in SetNativeClipboardData(). SelectionGetEvent()
+sends UTF-8 directly for the explicit type and uses GTK otherwise.
+
+Firefox’s RetrievalContextWayland::GetClipboardText() tries the
+UTF-8 MIME type, UTF8_STRING, text/plain and STRING in that order.
+Chromium’s ClipboardImpl::GetMimeTypeForRequest() on Wayland also
+prefers the first two, then TEXT and STRING before bare text/plain.
+On X11, Chromium’s GetTextAtomsFrom() puts UTF8_STRING first, then
+STRING, TEXT, text/plain and the UTF-8 MIME type last.
+
+Firefox on X11 and WebKit’s Clipboard::readText() on GTK 3 use
+gtk_clipboard_request_text(). In gtkclipboard.c that tries the
+UTF-8 MIME type, UTF8_STRING, COMPOUND_TEXT and STRING. On GTK 4,
+WebKit uses gdk_clipboard_read_text_async(), which prefers UTF-8
+through the registrations in gdkcontentdeserializer.c.
