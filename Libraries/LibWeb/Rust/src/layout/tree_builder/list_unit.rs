@@ -1155,16 +1155,34 @@ fn reconcile(
     };
     commit_plan(host, state, root, &plan, descendant_count, false, Some(&unit));
 
-    // A kept box that moved into another box of the list derives what it takes from it, as an attached box does.
+    // Visit each child that its parent gained, whether the child is new or moved from another parent.
     let mut kept_moved = false;
+    let mut new_top_rows = Vec::new();
+    let mut changed_wrappers: HashSet<NodeSlotId> = HashSet::default();
     for row in &planned {
-        if row.role != PlannedRole::Kept {
-            continue;
-        }
-        let parent = map(row.parent);
-        if row.old_parent != parent {
+        let reused_parent = taken_over.get(&row.parent).copied();
+        let parent = reused_parent.unwrap_or(row.parent);
+        if row.role == PlannedRole::Kept {
+            if row.old_parent == parent {
+                continue;
+            }
             kept_moved = true;
             host.arena_mut().note_kept_child_moved(parent, row.slot);
+        } else {
+            // A reused anonymous wrapper stays under the same parent.
+            if taken_over.contains_key(&row.slot) {
+                continue;
+            }
+            if row.parent == root || reused_parent.is_some() {
+                new_top_rows.push(row.slot);
+            }
+        }
+        if taken.contains(&parent) {
+            changed_wrappers.insert(parent);
+        }
+        // A move also changes the wrapper the child left.
+        if row.role == PlannedRole::Kept && taken.contains(&row.old_parent) {
+            changed_wrappers.insert(row.old_parent);
         }
     }
     let first_labeled = if before_start.is_invalid() {
@@ -1189,15 +1207,6 @@ fn reconcile(
     }
 
     // What the change invalidates: the new boxes of a list that only gained boxes, or the whole list.
-    let new_top_rows: Vec<NodeSlotId> = planned
-        .iter()
-        .filter(|row| {
-            row.role != PlannedRole::Kept
-                && !taken_over.contains_key(&row.slot)
-                && (row.parent == root || taken_over.contains_key(&row.parent))
-        })
-        .map(|row| row.slot)
-        .collect();
     let children_are_inline_changed =
         (root_flags_before ^ host.data(root).flags.get()) & NodeFlag::ChildrenAreInline as u32 != 0;
     let change = if kept_moved || children_are_inline_changed {
@@ -1236,23 +1245,6 @@ fn reconcile(
     host.arena_mut()
         .note_new_layout_subtrees_attached(state.fresh_subtree_roots[first_fresh..].iter().copied());
     // An anonymous box that took another over and whose children changed lays out again, as its list's box does.
-    let mut changed_wrappers: HashSet<NodeSlotId> = HashSet::default();
-    for row in &planned {
-        let parent = map(row.parent);
-        // NB: An anonymous box takes another over only under the same parent.
-        let changed = match row.role {
-            PlannedRole::Kept => row.old_parent != parent,
-            PlannedRole::Wrapper => !taken_over.contains_key(&row.slot),
-            PlannedRole::New => true,
-        };
-        if changed && taken.contains(&parent) {
-            changed_wrappers.insert(parent);
-        }
-        // NB: An anonymous box a kept box moved out of lost a child.
-        if row.role == PlannedRole::Kept && row.old_parent != parent && taken.contains(&row.old_parent) {
-            changed_wrappers.insert(row.old_parent);
-        }
-    }
     for row in &dropped {
         if taken.contains(&row.parent) {
             changed_wrappers.insert(row.parent);
