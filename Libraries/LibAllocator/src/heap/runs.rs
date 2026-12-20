@@ -1,0 +1,509 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! Large or unusually aligned allocations. Each domain has an independent
+//! region with a bump pointer and a size-indexed set of holes. Adjacent
+//! holes merge at free time. An allocation can grow in place at the end
+//! of the region or into the next hole. All bookkeeping is out of line.
+
+use super::{Layout, PARTITIONS, Shared, Statistics, os};
+use core::ptr::null_mut;
+
+// One-based indices leave zero for a missing neighbor or empty list.
+// A partition has its own payload, tags, live bitmap and free lists.
+const UNIT: usize = 64;
+const MIN: u32 = 16;
+
+const fn metadata_stride(layout: Layout) -> usize {
+    let units = layout.run_stride() / UNIT;
+    units + units / 8
+}
+
+pub(super) const fn metadata_size(layout: Layout) -> usize {
+    PARTITIONS * metadata_stride(layout)
+}
+
+// Store the same boundary tag at both ends of a run. One byte per unit
+// covers the common case. A long run has plenty of room for two copies of
+// the full length. This lets free inspect either neighbor in constant time.
+const FREE: u8 = 0x80;
+const LONG: u8 = 0x7f;
+
+// A hole can borrow space *between its tags* for links. No allocator
+// pointers, sizes or list links are stored in the user's writable memory.
+#[repr(C, packed)]
+struct Links {
+    prev: u32,
+    next: u32,
+    dirty: u32,
+}
+const LENGTH_OFFSET: usize = 1 + size_of::<Links>();
+const _: () = assert!(MIN as usize > LENGTH_OFFSET);
+const _: () = assert!(LONG as usize > LENGTH_OFFSET + 2 * size_of::<u32>());
+const _: () = assert!(Layout::MAX.run_stride() / UNIT * 3 < u32::MAX as usize);
+
+// Each bit in active covers 64 buckets. The last bucket also holds runs
+// over 256 KiB. Only that bucket and unusual alignments require a search.
+const BUCKETS: usize = 64 * 64;
+const LAST: usize = BUCKETS - 1;
+pub(super) struct Runs {
+    heads: [u32; BUCKETS],
+    available: [u64; BUCKETS / 64],
+    active: u64,
+    end: u32,
+    high: u32,
+    // Payload bytes that core dumps include.
+    dumped: usize,
+    dirty: u32,
+    live: usize,
+    returned: u64,
+}
+
+pub(super) struct Region {
+    data: *mut u8,
+    tags: *mut u8,
+    stride: usize,
+    page: usize,
+}
+
+impl Region {
+    /// # Safety
+    /// Only use this region under the matching partition lock for
+    /// the lifetime of the heap.
+    pub unsafe fn new(state: &Shared, partition: usize) -> Self {
+        debug_assert!(partition < PARTITIONS);
+        let layout = state.layout;
+        let base = state.data.wrapping_add(layout.slab_bytes());
+        let stride = layout.run_stride();
+        Self {
+            data: base.wrapping_add(partition * stride),
+            tags: base.wrapping_add(PARTITIONS * stride + partition * metadata_stride(layout)),
+            stride,
+            page: state.page,
+        }
+    }
+
+    // Include the payload before the unit `end` in core dumps.
+    fn include_in_dumps(&self, dumped: &mut usize, end: u32) {
+        let bytes = (end as usize - 1) * UNIT;
+        if bytes <= *dumped {
+            return;
+        }
+        let new = bytes.next_multiple_of(os::DUMP_GRANULE).min(self.stride - self.page);
+        // SAFETY: The interval lies inside the partition, before its guard page.
+        unsafe { os::set_dumpable(self.data.add(*dumped), new - *dumped, true) };
+        *dumped = new;
+    }
+
+    fn limit(&self) -> u32 {
+        // A whole OS page at the far end of each partition stays protected.
+        ((self.stride - self.page) / UNIT + 1) as u32
+    }
+
+    fn aligned(&self, start: u32, multiple: u32) -> u32 {
+        let address = self.data.addr() / UNIT + start as usize - 1;
+        start + (address.wrapping_neg() & (multiple as usize - 1)) as u32
+    }
+
+    fn tag(&self, i: u32) -> *mut u8 {
+        debug_assert!((i as usize) < self.stride / UNIT);
+        self.tags.wrapping_add(i as usize)
+    }
+
+    unsafe fn length(&self, i: u32, last: bool) -> u32 {
+        // SAFETY: i is a boundary. Long runs reserve extra bytes inside it.
+        unsafe {
+            let tag = self.tag(i);
+            let short = *tag & !FREE;
+            if short < LONG {
+                short as u32
+            } else {
+                let p = if last {
+                    tag.sub(size_of::<u32>())
+                } else {
+                    tag.add(LENGTH_OFFSET)
+                };
+                p.cast::<u32>().read_unaligned()
+            }
+        }
+    }
+
+    unsafe fn mark(&self, start: u32, units: u32, free: bool) {
+        debug_assert!(units != 0 && start + units <= self.limit());
+        // SAFETY: Caller owns both ends of the interval. The extra lengths
+        // in long runs overlap neither the links nor the opposite boundary.
+        unsafe {
+            let first = self.tag(start);
+            let last = self.tag(start + units - 1);
+            let value = units.min(LONG as u32) as u8 | if free { FREE } else { 0 };
+            *first = value;
+            *last = value;
+            if units >= LONG as u32 {
+                first.add(LENGTH_OFFSET).cast::<u32>().write_unaligned(units);
+                last.sub(size_of::<u32>()).cast::<u32>().write_unaligned(units);
+            }
+        }
+    }
+
+    fn links(&self, i: u32) -> *mut Links {
+        self.tag(i).wrapping_add(1).cast()
+    }
+
+    fn bit(&self, i: u32) -> (*mut u64, u64) {
+        let bitmap = self.tags.wrapping_add(self.stride / UNIT).cast::<u64>();
+        (bitmap.wrapping_add(i as usize / 64), 1 << (i % 64))
+    }
+
+    fn index(&self, p: *mut u8) -> u32 {
+        let offset = p.addr().wrapping_sub(self.data.addr());
+        assert!(offset < self.stride - self.page && offset.is_multiple_of(UNIT));
+        let i = (offset / UNIT + 1) as u32;
+        // A stale boundary inside a merged run is never proof of liveness.
+        // SAFETY: i is within this partition and its lock protects the bit.
+        let (word, mask) = self.bit(i);
+        assert!(unsafe { *word } & mask != 0);
+        i
+    }
+
+    // Only advise complete OS pages. Live objects may share a page with
+    // either edge of a hole, especially on 16 KiB hosts.
+    unsafe fn discard(&self, start: u32, end: usize) -> u64 {
+        let lo = ((start as usize - 1) * UNIT).next_multiple_of(self.page);
+        let hi = end & !(self.page - 1);
+        if hi <= lo {
+            return 0;
+        }
+        // SAFETY: The caller owns the unused range. Rounding is inward.
+        unsafe { os::discard(self.data.add(lo), hi - lo) as u64 }
+    }
+}
+
+impl Runs {
+    fn insert(&mut self, r: &Region, start: u32, units: u32, dirty: u32) {
+        // SAFETY: Both ends are in the free interval owned by this lock.
+        unsafe { r.mark(start, units, true) };
+        if units < MIN {
+            // A sliver cannot service a request or contain a whole page.
+            // Its tags allow it to merge when either neighbor is freed.
+            return;
+        }
+        // A split may leave the dirty part on either side. Track an upper
+        // bound until we discard the whole hole or allocate it again.
+        let dirty = dirty.min(units);
+        self.dirty += dirty;
+        let i = LAST.min(units as usize);
+        let head = self.heads[i];
+        // SAFETY: Listed holes have room for a Links record after the tag.
+        unsafe {
+            r.links(start).write(Links {
+                prev: 0,
+                next: head,
+                dirty,
+            });
+            if head != 0 {
+                (*r.links(head)).prev = start;
+            }
+        }
+        self.heads[i] = start;
+        self.available[i / 64] |= 1 << (i % 64);
+        self.active |= 1 << (i / 64);
+    }
+
+    fn remove(&mut self, r: &Region, start: u32) -> (u32, u32) {
+        // SAFETY: start came from a locked list or a free boundary tag.
+        unsafe {
+            let units = r.length(start, false);
+            if units < MIN {
+                return (units, units);
+            }
+            let links = r.links(start).read();
+            if links.prev != 0 {
+                (*r.links(links.prev)).next = links.next;
+            } else {
+                let i = LAST.min(units as usize);
+                self.heads[i] = links.next;
+                if links.next == 0 {
+                    self.available[i / 64] &= !(1 << (i % 64));
+                    if self.available[i / 64] == 0 {
+                        self.active &= !(1 << (i / 64));
+                    }
+                }
+            }
+            if links.next != 0 {
+                (*r.links(links.next)).prev = links.prev;
+            }
+            self.dirty -= links.dirty;
+            (units, links.dirty)
+        }
+    }
+
+    fn find(&self, r: &Region, units: u32, multiple: u32) -> u32 {
+        let i = LAST.min(units as usize);
+        let mut word = i / 64;
+        let mut mask = self.available[word] & (u64::MAX << (i % 64));
+        loop {
+            if mask == 0 {
+                let later = self.active & ((u64::MAX - 1) << word);
+                if later == 0 {
+                    return 0;
+                }
+                word = later.trailing_zeros() as usize;
+                mask = self.available[word];
+            }
+            let mut start = self.heads[word * 64 + mask.trailing_zeros() as usize];
+            if multiple == 1 && units as usize <= LAST {
+                return start;
+            }
+            while start != 0 {
+                // SAFETY: Reached a listed run via a locked list.
+                unsafe {
+                    if r.length(start, false) >= r.aligned(start, multiple) - start + units {
+                        return start;
+                    }
+                    start = (*r.links(start)).next;
+                }
+            }
+            mask &= mask - 1;
+        }
+    }
+
+    pub fn allocate(&mut self, r: &Region, bytes: usize, alignment: usize) -> *mut u8 {
+        debug_assert!(alignment.is_power_of_two());
+        if bytes >= r.stride || alignment > r.stride {
+            return null_mut();
+        }
+        let units = (bytes.div_ceil(UNIT) as u32).max(MIN);
+        let required = (alignment / UNIT).max(1) as u32;
+        // Avoid pinning the two edge pages of otherwise page-sized runs.
+        // This is a placement preference. Under pressure, try the actual
+        // requested alignment before reporting exhaustion.
+        let mut multiple = if bytes.is_multiple_of(r.page) {
+            required.max((r.page / UNIT) as u32)
+        } else {
+            required
+        };
+        let mut hole = self.find(r, units, multiple);
+        if hole == 0 && multiple > required && r.aligned(self.end.max(1), multiple) + units > r.limit() {
+            multiple = required;
+            hole = self.find(r, units, multiple);
+        }
+        let first = if hole == 0 { self.end.max(1) } else { hole };
+        let start = r.aligned(first, multiple);
+        let end = start + units;
+        if hole == 0 {
+            if end > r.limit() {
+                return null_mut();
+            }
+            if start > first {
+                self.insert(r, first, start - first, self.high.saturating_sub(first));
+            }
+            self.end = end;
+            self.high = self.high.max(end);
+            r.include_in_dumps(&mut self.dumped, end);
+        } else {
+            let (available, dirty) = self.remove(r, hole);
+            if hole < start {
+                self.insert(r, hole, start - hole, dirty);
+            }
+            if hole + available > end {
+                self.insert(r, end, hole + available - end, dirty);
+            }
+        }
+        // SAFETY: The run is unoccupied and lies inside the partition.
+        unsafe {
+            let (word, mask) = r.bit(start);
+            assert_eq!(*word & mask, 0);
+            *word |= mask;
+            r.mark(start, units, false);
+        }
+        self.live += units as usize * UNIT;
+        r.data.wrapping_add((start as usize - 1) * UNIT)
+    }
+
+    pub unsafe fn size(&self, r: &Region, p: *mut u8) -> usize {
+        // SAFETY: index verifies an allocated start under this lock.
+        unsafe { r.length(r.index(p), false) as usize * UNIT }
+    }
+
+    // On failure the original run remains live. Return its capacity
+    // so the caller can move the contents without looking it up again.
+    pub unsafe fn resize(&mut self, r: &Region, p: *mut u8, bytes: usize) -> Result<(), usize> {
+        let start = r.index(p);
+        // SAFETY: The partition lock covers this live run, its neighbor
+        // boundaries and any changes to the free lists.
+        unsafe {
+            let old = r.length(start, false);
+            if bytes >= r.stride {
+                return Err(old as usize * UNIT);
+            }
+            let units = (bytes.div_ceil(UNIT) as u32).max(MIN);
+            if units == old {
+                return Ok(());
+            }
+            if units > old {
+                let extra = units - old;
+                let next = start + old;
+                if next == self.end {
+                    if start + units > r.limit() {
+                        return Err(old as usize * UNIT);
+                    }
+                    self.end = start + units;
+                    self.high = self.high.max(self.end);
+                    r.include_in_dumps(&mut self.dumped, self.end);
+                } else {
+                    if *r.tag(next) & FREE == 0 || r.length(next, false) < extra {
+                        return Err(old as usize * UNIT);
+                    }
+                    let (available, dirty) = self.remove(r, next);
+                    if available > extra {
+                        self.insert(r, next + extra, available - extra, dirty);
+                    }
+                }
+                self.live += extra as usize * UNIT;
+            } else {
+                let spare = old - units;
+                self.live -= spare as usize * UNIT;
+                self.release(r, start + units, spare, spare);
+            }
+            r.mark(start, units, false);
+        }
+        Ok(())
+    }
+
+    pub unsafe fn free(&mut self, r: &Region, p: *mut u8) {
+        let mut start = r.index(p);
+        // SAFETY: start is live. Both neighbors, if present, have boundary
+        // tags protected by this lock. The sentinel tag at zero is empty.
+        unsafe {
+            let (word, mask) = r.bit(start);
+            *word &= !mask;
+            let units = r.length(start, false);
+            self.live -= units as usize * UNIT;
+            if *r.tag(start - 1) & FREE != 0 {
+                start -= r.length(start - 1, true);
+                let (length, dirty) = self.remove(r, start);
+                self.release(r, start, units + length, units + dirty);
+            } else {
+                self.release(r, start, units, units);
+            }
+        }
+    }
+
+    // Merge a free neighbor to the right, or return the entire suffix
+    // to the bump allocator. The left neighbor is already occupied.
+    fn release(&mut self, r: &Region, start: u32, units: u32, dirty: u32) {
+        let next = start + units;
+        if next == self.end {
+            self.end = start;
+        } else {
+            // SAFETY: next is the beginning of a run inside this partition.
+            if unsafe { *r.tag(next) } & FREE != 0 {
+                let (length, right_dirty) = self.remove(r, next);
+                self.insert(r, start, units + length, dirty + right_dirty);
+            } else {
+                self.insert(r, start, units, dirty);
+            }
+        }
+        const MAX_DIRTY: usize = 32 * 1024 * 1024;
+        if self.cached_units() as usize * UNIT > MAX_DIRTY {
+            self.collect(r);
+        }
+    }
+
+    fn cached_units(&self) -> u32 {
+        self.dirty + (self.high - self.end)
+    }
+
+    pub fn collect(&mut self, r: &Region) {
+        if self.end == 0 {
+            return;
+        }
+        // SAFETY: The unassigned tail and listed free runs are disjoint
+        // from all live allocations. The lock prevents reuse during advice.
+        unsafe {
+            // No live run follows the tail. Include the last touched
+            // page even when the previous end was partway through it.
+            let end = ((self.high as usize - 1) * UNIT).next_multiple_of(r.page);
+            self.returned += r.discard(self.end, end);
+            self.high = self.end;
+            if self.dirty == 0 {
+                return;
+            }
+            self.dirty = 0;
+            let mut active = self.active;
+            while active != 0 {
+                let i = active.trailing_zeros() as usize;
+                let mut buckets = self.available[i];
+                while buckets != 0 {
+                    let mut start = self.heads[64 * i + buckets.trailing_zeros() as usize];
+                    while start != 0 {
+                        let links = &mut *r.links(start);
+                        if links.dirty != 0 {
+                            let end = (start + r.length(start, false) - 1) as usize * UNIT;
+                            self.returned += r.discard(start, end);
+                            links.dirty = 0;
+                        }
+                        start = links.next;
+                    }
+                    buckets &= buckets - 1;
+                }
+                active &= active - 1;
+            }
+        }
+    }
+
+    pub fn statistics(&self, total: &mut Statistics) {
+        total.live_bytes += self.live;
+        total.slab_bytes += self.live;
+        total.cached_bytes += self.cached_units() as usize * UNIT;
+        total.returned_bytes += self.returned;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn coalescing_recovers_the_padding_before_an_aligned_run() {
+        let heap = crate::heap::Allocator::new();
+        let state = heap.initialize(Layout { slab_stride: 64 * 1024 }).unwrap();
+        let page = state.page;
+        state.runs(PARTITIONS - 1, |runs, region| {
+            let first = runs.allocate(region, page - UNIT, UNIT);
+            let middle = runs.allocate(region, 13 * page, page);
+            let last = runs.allocate(region, page, page);
+            assert!(!first.is_null() && !middle.is_null() && !last.is_null());
+            assert_eq!(middle.addr(), first.addr() + page);
+            assert_eq!(last.addr(), middle.addr() + 13 * page);
+
+            // SAFETY: All three runs are live and disjoint. The allocation
+            // after the hole remains live throughout collection and reuse.
+            unsafe {
+                last.write_bytes(0x5a, page);
+                runs.free(region, first);
+                runs.free(region, middle);
+                runs.collect(region);
+                let merged = runs.allocate(region, 14 * page, page);
+                assert_eq!(merged, first);
+                assert_eq!(runs.size(region, merged), 14 * page);
+                assert_eq!(runs.resize(region, merged, 15 * page), Err(14 * page));
+                assert_eq!(runs.resize(region, merged, page), Ok(()));
+                assert_eq!(runs.resize(region, merged, 14 * page), Ok(()));
+                assert_eq!(last.read_volatile(), 0x5a);
+                runs.free(region, merged);
+                runs.free(region, last);
+            }
+
+            runs.collect(region);
+            let mut stats = Statistics::default();
+            runs.statistics(&mut stats);
+            assert_eq!(stats.live_bytes, 0);
+            assert_eq!(stats.cached_bytes, 0);
+            assert!(stats.returned_bytes >= (15 * page) as u64);
+        });
+    }
+}

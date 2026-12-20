@@ -10,6 +10,7 @@
 
 mod bins;
 mod os;
+mod runs;
 
 use core::cell::UnsafeCell;
 use core::ptr::{self, null_mut};
@@ -47,7 +48,7 @@ impl Layout {
         // Slab tags use the low bits of the address to locate the live
         // mark. Allow for aligning data even on a 4 KiB host.
         let payload = self.slab_bytes() + PARTITIONS * self.run_stride();
-        (self.data_offset() + bins::SLAB_SIZE + payload).next_multiple_of(bins::SLAB_SIZE)
+        (self.data_offset() + bins::SLAB_SIZE + payload + runs::metadata_size(self)).next_multiple_of(bins::SLAB_SIZE)
     }
 
     fn reserve(mut self) -> Option<(*mut u8, Self)> {
@@ -68,6 +69,18 @@ impl Layout {
         }
         None
     }
+}
+
+#[derive(Default, Debug, Clone, Copy)]
+pub struct Statistics {
+    /// Usable bytes in allocations held by clients.
+    pub live_bytes: usize,
+    /// Capacity of slabs in use plus live coalescing runs.
+    pub slab_bytes: usize,
+    /// Thread-held slots and unused payload retained for reuse.
+    pub cached_bytes: usize,
+    /// Cumulative successful discard advice, including repeated use of a page.
+    pub returned_bytes: u64,
 }
 
 // Locks in the shared mapping start zeroed and cannot allocate on first use.
@@ -115,6 +128,16 @@ struct Shared {
     data: *mut u8,
     layout: Layout,
     page: usize,
+    runs: [Lock<runs::Runs>; PARTITIONS],
+}
+
+impl Shared {
+    fn runs<R>(&self, partition: usize, f: impl FnOnce(&mut runs::Runs, &runs::Region) -> R) -> R {
+        // SAFETY: The run regions follow the slabs in this reservation.
+        // Each is exclusively accessed under its partition lock.
+        let region = unsafe { runs::Region::new(self, partition) };
+        self.runs[partition].with(|runs| f(runs, &region))
+    }
 }
 
 /// An independent heap. It owns all allocations until freed or until
