@@ -1145,6 +1145,59 @@ impl<'a> GraphBuilder<'a, '_> {
         Ok(())
     }
 
+    /// Builds `new Object()` of the `Object` constructor, if the site saw
+    /// only it, and that of the realm of the code: since the constructor is
+    /// its own NewTarget, it makes what an empty object literal of the code
+    /// makes, `OrdinaryObjectCreate(%Object.prototype%)`. Returns `None`,
+    /// having built nothing, if the construct is no such construct.
+    pub(super) fn try_build_object_construct(
+        &mut self,
+        instruction: &Instruction,
+    ) -> Result<Option<Flow>, CompileFailure> {
+        let Instruction::CallConstruct {
+            call_feedback,
+            dst,
+            callee,
+            arguments: &[],
+            ..
+        } = *instruction
+        else {
+            return Ok(None);
+        };
+        if self.peek_intrinsic_callee(call_feedback) != Some(Intrinsic::ObjectConstructor) {
+            return Ok(None);
+        }
+        let realm = self
+            .function
+            .executable
+            .function
+            .map_or(self.runtime.realm, |function| function.realm);
+        let Some(new_object_shape) = self.function.executable.new_object_shape else {
+            return Ok(None);
+        };
+        if self
+            .call_feedback(call_feedback)
+            .and_then(|feedback| feedback.native_call)
+            .map(|native| native.realm)
+            != Some(realm)
+            || self.checked_intrinsic_callee(call_feedback, callee)?.is_none()
+        {
+            return Ok(None);
+        }
+        self.embed(new_object_shape.shape);
+        let object = self.emit(
+            Op::AllocateObject {
+                shape: new_object_shape.shape,
+                property_count: new_object_shape.property_count,
+                reserve: new_object_shape.property_count,
+            },
+            &[],
+            Some(Repr::Tagged),
+        );
+        self.write(dst, object)?;
+        Ok(Some(Flow::Continue))
+    }
+
     /// Builds a call or construct of the `Array` constructor `callee`, which
     /// the code checked, with at most one argument: an array of length
     /// `length` (a nonnegative int32), or of none, through `ArrayCreate`.

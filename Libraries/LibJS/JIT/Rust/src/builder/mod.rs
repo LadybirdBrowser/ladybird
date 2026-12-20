@@ -1815,6 +1815,9 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 }
             }
             Instruction::CallConstruct { .. } => {
+                if let Some(flow) = self.try_build_object_construct(instruction)? {
+                    return Ok(Some(flow));
+                }
                 if let Some(flow) = self.try_build_array_construct(instruction)? {
                     return Ok(Some(flow));
                 }
