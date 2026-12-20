@@ -1250,6 +1250,10 @@ impl<'a> GraphBuilder<'a, '_> {
         {
             return Ok(Some(flow));
         }
+        // The helper concatenates two arrays. Extra arguments are observable.
+        if intrinsic == Intrinsic::ArrayPrototypeConcat && arguments.len() != 1 {
+            return Ok(None);
+        }
         // NB: Calls without a required argument pass undefined, which the
         //     slow path converts.
         let passes_required_arguments = call

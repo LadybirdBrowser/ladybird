@@ -5,6 +5,66 @@
 
 const iterations = 100;
 
+test("concat copies two packed arrays and rechecks species and spreadability", () => {
+    function concatenate(a, b) {
+        return a.concat(b);
+    }
+    function copyOnly(a) {
+        return a.concat();
+    }
+    function three(a, b, c) {
+        return a.concat(b, c);
+    }
+    const a = [1, 2];
+    const b = [3];
+    for (let i = 0; i < iterations; ++i) {
+        expect(concatenate(a, b)).toEqual([1, 2, 3]);
+        expect(concatenate(a, [])).toEqual([1, 2]);
+        expect(concatenate([], b)).toEqual([3]);
+        expect(concatenate([], [])).toEqual([]);
+        expect(copyOnly(a)).toEqual([1, 2]);
+        expect(three(a, b, [4])).toEqual([1, 2, 3, 4]);
+    }
+    const copy = concatenate(a, a);
+    a[0] = 9;
+    expect(copy).toEqual([1, 2, 1, 2]);
+    expect(0 in concatenate([, 1], b)).toBeFalse();
+    expect(2 in concatenate(a, new Array(1))).toBeFalse();
+    const explicit = [4];
+    explicit[Symbol.isConcatSpreadable] = false;
+    expect(concatenate(a, explicit)).toEqual([9, 2, explicit]);
+
+    class Result extends Array {}
+    const species = Object.getOwnPropertyDescriptor(Array, Symbol.species);
+    let custom;
+    try {
+        Object.defineProperty(Array, Symbol.species, { configurable: true, value: Result });
+        custom = concatenate(a, b);
+    } finally {
+        Object.defineProperty(Array, Symbol.species, species);
+    }
+    expect(custom instanceof Result).toBeTrue();
+
+    let reads = 0;
+    Object.defineProperty(Array.prototype, Symbol.isConcatSpreadable, {
+        configurable: true,
+        get() {
+            ++reads;
+            return this !== b;
+        },
+    });
+    try {
+        expect(concatenate(a, b)).toEqual([9, 2, b]);
+        expect(reads).toBe(2);
+    } finally {
+        delete Array.prototype[Symbol.isConcatSpreadable];
+    }
+    a.constructor = { [Symbol.species]: Result };
+    expect(concatenate(a, b) instanceof Result).toBeTrue();
+    a.concat = () => 42;
+    expect(concatenate(a, b)).toBe(42);
+});
+
 test("Object.is compares values and checks the callee", () => {
     function compare(is, a, b) {
         return is(a, b);

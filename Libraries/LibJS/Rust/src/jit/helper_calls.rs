@@ -40,6 +40,7 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::StringPrototypeTrimEnd => jit_function_address!(string_trim_end),
         Intrinsic::RegExpPrototypeTest => jit_function_address!(regexp_test),
         Intrinsic::RegExpPrototypeExec => jit_function_address!(regexp_exec),
+        Intrinsic::ArrayPrototypeConcat => jit_function_address!(array_concat),
         Intrinsic::ArrayPrototypeShift => jit_function_address!(array_shift),
         Intrinsic::MapPrototypeGet => jit_function_address!(map_get),
         Intrinsic::NumberConstructor => jit_function_address!(number_constructor),
@@ -253,6 +254,14 @@ extern "C" fn regexp_test(vm: &Vm, regexp: u64, string_value: u64) -> u64 {
 extern "C" fn regexp_exec(vm: &Vm, regexp: u64, string_value: u64) -> u64 {
     regexp_builtin_exec_running_no_code(vm, Value::from_bits(regexp), string(string_value).as_string())
         .map_or(Value::EMPTY.0, |result| result.0)
+}
+
+/// `array.concat(argument)`, or the empty value where the call needs the ordinary path.
+#[jit_abi]
+extern "C" fn array_concat(vm: &Vm, receiver: u64, argument: u64) -> u64 {
+    crate::runtime::array_prototype::try_concat_arrays(vm, Value::from_bits(receiver), Value::from_bits(argument))
+        .unwrap_or(Value::EMPTY)
+        .0
 }
 
 /// `array.shift()`, or the empty value where the call needs the ordinary path.
