@@ -576,7 +576,7 @@ pub(crate) fn place_child(
         && !is_anchor_candidate
         && fragments.can_place_directly(node, fragment_arrival.as_ref())
     {
-        let cells_for_abspos = cells_kept_for_contained_abspos(run, node, || geometry.cells);
+        let cells_for_abspos = cells_kept_for_contained_abspos(run, node, node_facts.data(), &geometry.cells);
         return Some(fragments.place_directly(
             pass,
             node,
@@ -594,7 +594,7 @@ pub(crate) fn place_child(
         run,
         fragments,
         node,
-        containing_block,
+        node_facts.data(),
         placement,
         geometry,
         facts_decided_by_parent,
@@ -613,7 +613,7 @@ fn place_child_slow(
     run: &FormattingContextRun,
     fragments: &fragment_tree::RunFragmentBuilder,
     node: Node,
-    containing_block: Node,
+    data: &NodeData,
     placement: run_state::BoxPlacement,
     mut geometry: fragment_tree::FragmentGeometry,
     facts_decided_by_parent: run_state::FactsDecidedByParent,
@@ -645,7 +645,7 @@ fn place_child_slow(
         &run.pass,
         node,
         placement,
-        cells_kept_for_contained_abspos(run, node, || geometry.cells),
+        cells_kept_for_contained_abspos(run, node, data, &geometry.cells),
     );
     let mut abspos_block_end = None;
     loop {
@@ -687,7 +687,7 @@ fn place_child_slow(
     let placed = fragments.build_fragment_for_placed_box(
         pass,
         node,
-        (!containing_block.is_invalid()).then_some(containing_block),
+        (!placement.containing_block.is_invalid()).then_some(placement.containing_block),
         geometry,
         facts_decided_by_parent,
         abspos_layout_inputs,
@@ -707,17 +707,20 @@ fn place_child_slow(
 fn cells_kept_for_contained_abspos(
     run: &FormattingContextRun,
     node: Node,
-    cells_in_run_frame: impl FnOnce() -> used_values::RootInputCells,
+    data: &NodeData,
+    cells_in_run_frame: &used_values::RootInputCells,
 ) -> Option<fragment_tree::CellsInFrame> {
-    let data = run.pass.node_data(node);
     let may_contain_abspos = node_facts::has_flag(data, NodeFlag::EstablishesAbsolutePositionContainingBlock)
         || node_facts::has_flag(data, NodeFlag::EstablishesFixedPositionContainingBlock)
         || data.parent.get().is_invalid()
         || run
             .fragments
             .is_some_and(|fragments| fragments.any_pending_abspos_contained_by(node));
-    may_contain_abspos.then(|| fragment_tree::CellsInFrame {
-        cells: cells_in_run_frame(),
+    if !may_contain_abspos {
+        return None;
+    }
+    Some(fragment_tree::CellsInFrame {
+        cells: *cells_in_run_frame,
         frame: run.pass.frame,
     })
 }
@@ -4829,7 +4832,7 @@ fn layout_subtree_with_frozen_root_geometry(run: &FormattingContextRun<'_>) {
         &run.pass,
         root,
         placement,
-        cells_kept_for_contained_abspos(run, root, || root_geometry.cells),
+        cells_kept_for_contained_abspos(run, root, pass.node_data(root), &root_geometry.cells),
     );
     fragments.build_fragment_for_placed_box(
         pass,
