@@ -480,7 +480,7 @@ impl LayoutNodeArena {
         self.for_each_node_in_layout_subtree_in_pre_order_with_pruning(root, |node| {
             let data = self.data(node);
             affects_anchor_positioning = affects_anchor_positioning
-                || self.node_is_anchor_candidate(node)
+                || self.node_is_anchor_candidate(node, data)
                 || (will_relayout_subtree
                     && (node_facts::node_uses_anchor_positioning(data)
                         || self.implicit_anchor_element(node).is_some()));

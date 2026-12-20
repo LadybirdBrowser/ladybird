@@ -2611,16 +2611,18 @@ impl LayoutNodeArena {
             || !self.rows_positioned_against_implicit_anchor.is_empty()
     }
 
-    pub(crate) fn node_is_anchor_candidate(&self, node: NodeSlotId) -> bool {
-        if super::node_facts::has_flag(self.data(node), NodeFlag::HasAnchorNames) {
+    pub(crate) fn node_is_anchor_candidate(&self, node: NodeSlotId, data: &NodeData) -> bool {
+        if super::node_facts::has_flag(data, NodeFlag::HasAnchorNames) {
             return true;
         }
         let implicit_anchors = &self.style_node_tables.implicit_anchor_candidates;
         let implicitly_anchored_rows = &self.rows_positioned_against_implicit_anchor;
-        if implicit_anchors.is_empty() && implicitly_anchored_rows.is_empty() {
+        if (implicit_anchors.is_empty() && implicitly_anchored_rows.is_empty())
+            || super::node_facts::has_flag(data, NodeFlag::Anonymous)
+        {
             return false;
         }
-        self.dom_node_style_node(node).is_some_and(|element| {
+        self.node_style_node(node).is_some_and(|element| {
             implicit_anchors.contains(&element)
                 || (!implicitly_anchored_rows.is_empty()
                     && self
@@ -8288,11 +8290,11 @@ mod tests {
         };
 
         give_pseudo_element(&mut arena, &in_flow);
-        assert!(!arena.node_is_anchor_candidate(principal));
+        assert!(!arena.node_is_anchor_candidate(principal, arena.data(principal)));
         give_pseudo_element(&mut arena, &positioned_against_implicit_anchor);
-        assert!(arena.node_is_anchor_candidate(principal));
+        assert!(arena.node_is_anchor_candidate(principal, arena.data(principal)));
         give_pseudo_element(&mut arena, &in_flow);
-        assert!(!arena.node_is_anchor_candidate(principal));
+        assert!(!arena.node_is_anchor_candidate(principal, arena.data(principal)));
         assert!(arena.rows_positioned_against_implicit_anchor.is_empty());
 
         // A freed row stops counting.

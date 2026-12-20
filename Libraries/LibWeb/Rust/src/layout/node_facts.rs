@@ -1545,7 +1545,7 @@ impl<'pass> NodeFacts<'pass> {
     }
 
     pub(crate) fn is_anchor_candidate(&self) -> bool {
-        self.pass.arena().node_is_anchor_candidate(self.node)
+        self.pass.arena().node_is_anchor_candidate(self.node, self.data())
     }
 
     pub(crate) fn can_have_children(&self) -> bool {
