@@ -15,7 +15,6 @@ use ak::time::MonotonicTime;
 use libipc_rust::wire::Utf16String;
 use libmedia_rust::codec_id::CodecID;
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory};
-use libmedia_rust::gfx::IntSize;
 use libmedia_rust::track::Track;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -158,15 +157,13 @@ impl RemoteLiveSource {
         }
     }
 
-    // A disabled video track shows black instead of what it is given, at the size of its pictures, which its keyframes
-    // say, or which comes with this for a source that gives no frames while disabled.
-    pub fn set_enabled(&self, enabled: bool, picture_size: Option<IntSize>) {
+    // A disabled video track shows black instead of what it is given, at the size of what it is given.
+    pub fn set_enabled(&self, enabled: bool) {
         if self.can_send() {
             self.send(media_server::messages::SetLiveSourceEnabled {
                 session_id: self.session_id,
                 source_id: self.id,
                 enabled,
-                picture_size,
             });
         }
     }

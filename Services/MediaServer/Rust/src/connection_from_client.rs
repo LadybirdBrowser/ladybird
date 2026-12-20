@@ -939,13 +939,8 @@ impl media_server::Handler for Rc<ConnectionFromClient> {
     }
 
     fn set_live_source_enabled(&mut self, message: messages::SetLiveSourceEnabled) -> Result<(), Misbehavior> {
-        if let Some(size) = message.picture_size
-            && (size.is_empty() || video_frame_exceeds_limits(size.width() as u64, size.height() as u64))
-        {
-            return Err(Misbehavior("Invalid live source picture size"));
-        }
         if let Some(session) = self.find_playback_session(message.session_id) {
-            session.set_live_source_enabled(message.source_id, message.enabled, message.picture_size);
+            session.set_live_source_enabled(message.source_id, message.enabled);
         }
         Ok(())
     }

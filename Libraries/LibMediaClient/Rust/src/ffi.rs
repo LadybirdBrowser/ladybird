@@ -1024,13 +1024,6 @@ pub extern "C" fn media_client_live_source_end(source: &RemoteLiveSource) {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn media_client_live_source_set_enabled(
-    source: &RemoteLiveSource,
-    enabled: bool,
-    has_picture_size: bool,
-    picture_width: i32,
-    picture_height: i32,
-) {
-    let picture_size = has_picture_size.then(|| IntSize::new(picture_width, picture_height));
-    source.set_enabled(enabled, picture_size);
+pub extern "C" fn media_client_live_source_set_enabled(source: &RemoteLiveSource, enabled: bool) {
+    source.set_enabled(enabled);
 }

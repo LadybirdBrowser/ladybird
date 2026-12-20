@@ -211,10 +211,10 @@ void MediaStreamPlayback::subscribe(MediaCapture::MediaStreamTrack& track)
     // A disabled track is shown as black by its source in playback, from the frames that its track still gives.
     sink->on_output_change = [live_source, track = GC::Weak { track }] {
         if (track)
-            live_source->set_enabled(track->enabled(), track->media().video_picture_size());
+            live_source->set_enabled(track->enabled());
     };
     if (!track.enabled())
-        live_source->set_enabled(false, track.media().video_picture_size());
+        live_source->set_enabled(false);
     subscription.video_sink = sink;
     m_subscriptions.append(move(subscription));
     watch_addition_of_live_source(live_source, track.id());

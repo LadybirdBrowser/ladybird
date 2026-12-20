@@ -27,7 +27,7 @@ use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderEr
 use libmedia_rust::demuxer::Demuxer;
 use libmedia_rust::demuxer_scan_state::DemuxerScanState;
 use libmedia_rust::frame_flags::FrameFlags;
-use libmedia_rust::gfx::{IntSize, Size};
+use libmedia_rust::gfx::Size;
 use libmedia_rust::media_source_extensions::MAXIMUM_SOURCE_BUFFERS_PER_PLAYBACK_SESSION;
 use libmedia_rust::media_source_extensions::source_buffer_processor::PublishedState;
 use libmedia_rust::media_stream::MediaStream;
@@ -380,10 +380,10 @@ impl PlaybackSession {
         }
     }
 
-    pub fn set_live_source_enabled(&self, source_id: u64, enabled: bool, picture_size: Option<IntSize>) {
+    pub fn set_live_source_enabled(&self, source_id: u64, enabled: bool) {
         let live_source = self.live_sources.borrow().get(&source_id).cloned();
         if let Some(live_source) = live_source {
-            live_source.set_enabled(enabled, picture_size);
+            live_source.set_enabled(enabled);
         }
     }
 
