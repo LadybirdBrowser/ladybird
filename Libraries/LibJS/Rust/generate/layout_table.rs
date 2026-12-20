@@ -195,6 +195,8 @@ pub fn generate(configuration: &LayoutConfiguration) -> LayoutWriter {
     w.constant("OBJECT_FLAG_IS_TYPED_ARRAY", object_flag::IS_TYPED_ARRAY);
     w.constant("OBJECT_FLAG_IS_FUNCTION", object_flag::IS_FUNCTION);
     w.constant("OBJECT_FLAG_IS_ECMASCRIPT_FUNCTION_OBJECT", object_flag::IS_ECMASCRIPT_FUNCTION_OBJECT);
+    // FunctionObject::set_builtin reserves zero for functions without a builtin.
+    w.constant("FUNCTION_BUILTIN_NUMBER_PROTOTYPE_TO_STRING", libjs_abi::Builtin::NumberPrototypeToString as u8 + 1);
     w.constant("OBJECT_FLAG_IS_RAW_NATIVE_FUNCTION", object_flag::IS_RAW_NATIVE_FUNCTION);
     w.constant("OBJECT_FLAG_IS_DIRECT_GETTER_FUNCTION", object_flag::IS_DIRECT_GETTER_FUNCTION);
     w.constant("OBJECT_FLAG_IS_PLATFORM_OBJECT", object_flag::IS_PLATFORM_OBJECT);

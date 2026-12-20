@@ -4006,6 +4006,18 @@ inline fn link_call_cache(call_feedback: CallFeedbackIndex, callee: in Operand, 
     call_cache.callee = callee_bits;
 }
 
+# Number.prototype.toString needs no native frame for a single integer digit in a valid radix.
+inline fn single_digit_string(receiver: Value, base: Value, else miss: Label) -> Value {
+    guard let Value<i32>(digit) = receiver else miss;
+    guard let Value<i32>(radix) = base else miss;
+    guard radix >= 2 else miss;
+    guard radix <= 36 else miss;
+    guard digit >= 0 else miss;
+    guard digit < radix else miss;
+    let result: Value = call_helper_with_two_arguments(asm_helper_single_digit_string, current_vm(), digit);
+    result
+}
+
 handler Call(
     call_feedback: CallFeedbackIndex,
     dst: out Operand,
@@ -4019,9 +4031,19 @@ handler Call(
     };
 
     let enter_native = |native_callee: Object, native_index: u32| {
-        # Construct the lightweight frame used by raw native functions.
-        let argument_operand_indices = &arguments;
-        call_raw_native_function(native_callee, native_index, call_feedback, dst, this_value, argument_count, argument_operand_indices) else slow;
+        let call_native = || {
+            let argument_operand_indices = &arguments;
+            call_raw_native_function(native_callee, native_index, call_feedback, dst, this_value, argument_count, argument_operand_indices) else slow;
+        };
+        guard native_callee.class_bits == FUNCTION_BUILTIN_NUMBER_PROTOTYPE_TO_STRING else call_native;
+        guard call_argument_count(argument_count) == 1 else call_native;
+        let indices = &arguments;
+        let radix: Value = values[u32(indices[0])];
+        guard let result = single_digit_string(load(this_value), radix) else call_native;
+        store(dst, result);
+        record_call_value_feedback(call_feedback, result);
+        let length: u32 = call_length(1);
+        dispatch_variable(length);
     };
     let enter_function = |js_callee: Object, executable: Executable, call_metadata: u64| {
         let argument_operand_indices = &arguments;
