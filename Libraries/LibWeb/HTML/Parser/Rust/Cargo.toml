@@ -8,3 +8,4 @@ crate-type = ["rlib"]
 
 [dependencies]
 ak = { path = "../../../../../AK/Rust" }
+liballocator = { path = "../../../../LibAllocator" }

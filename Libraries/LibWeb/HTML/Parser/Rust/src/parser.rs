@@ -5206,7 +5206,7 @@ fn owned_attributes_from_token(token: &Token, namespace_: RustFfiHtmlNamespace) 
             local_name: adjusted_name.local_name,
             prefix: adjusted_name
                 .prefix
-                .map(|prefix| CodeUnits::from(prefix.as_bytes().to_vec())),
+                .map(|prefix| CodeUnits::from(Utf16View::Latin1(prefix.as_bytes()))),
             namespace_: adjusted_name.namespace_,
             value: attribute.value.clone(),
         });
@@ -5214,12 +5214,12 @@ fn owned_attributes_from_token(token: &Token, namespace_: RustFfiHtmlNamespace) 
     attributes.into()
 }
 
-unsafe fn utf16_string_from_ffi(ptr: *const u16, len: usize) -> Vec<u16> {
+unsafe fn code_units_from_ffi(ptr: *const u16, len: usize) -> CodeUnits {
     if ptr.is_null() || len == 0 {
-        return Vec::new();
+        return CodeUnits::new();
     }
 
-    unsafe { ak::slice_from_raw_parts(ptr, len) }.to_vec()
+    CodeUnits::from(Utf16View::Utf16(unsafe { ak::slice_from_raw_parts(ptr, len) }))
 }
 
 unsafe fn utf16_namespace_uri_from_ffi(
@@ -5230,7 +5230,7 @@ unsafe fn utf16_namespace_uri_from_ffi(
     if namespace_ != RustFfiHtmlNamespace::Other || ptr.is_null() || len == 0 {
         return None;
     }
-    Some(unsafe { utf16_string_from_ffi(ptr, len) })
+    Some(unsafe { ak::slice_from_raw_parts(ptr, len) }.to_vec())
 }
 
 unsafe fn owned_context_attributes_from_ffi(
@@ -5249,10 +5249,10 @@ unsafe fn owned_context_attributes_from_ffi(
             prefix: if attribute.prefix_len == 0 {
                 None
             } else {
-                Some(unsafe { utf16_string_from_ffi(attribute.prefix_ptr, attribute.prefix_len) }.into())
+                Some(unsafe { code_units_from_ffi(attribute.prefix_ptr, attribute.prefix_len) })
             },
             namespace_: attribute.namespace_,
-            value: unsafe { utf16_string_from_ffi(attribute.value_ptr, attribute.value_len) }.into(),
+            value: unsafe { code_units_from_ffi(attribute.value_ptr, attribute.value_len) },
         })
         .collect()
 }

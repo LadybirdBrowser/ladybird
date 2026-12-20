@@ -76,7 +76,7 @@ pub struct PreloadScanner {
 impl PreloadScanner {
     /// A preload scanner for a speculative HTML parser of a parser whose scripting is enabled if `scripting_enabled`.
     pub fn new(scripting_enabled: bool) -> Self {
-        let mut tokenizer = HtmlTokenizer::new(Vec::<u8>::new());
+        let mut tokenizer = HtmlTokenizer::new(crate::code_units::CodeUnits::new());
         // More input can arrive, so the scanner waits at the end of what it has for the rest of a token.
         tokenizer.set_input_stream_closed(false);
         PreloadScanner {
@@ -1065,7 +1065,7 @@ mod tests {
 
     #[test]
     fn hands_on_only_input_not_scanned_yet() {
-        let mut parser_tokenizer = HtmlTokenizer::new(code_units("<img src=a>"));
+        let mut parser_tokenizer = HtmlTokenizer::new(Utf16View::Utf16(&code_units("<img src=a>")));
         parser_tokenizer.set_input_stream_closed(false);
 
         let (input, continues) = parser_tokenizer.input_for_speculative_scan();
@@ -1094,7 +1094,7 @@ mod tests {
 
     #[test]
     fn starts_over_after_input_is_inserted_before_the_scanned_input() {
-        let mut parser_tokenizer = HtmlTokenizer::new(code_units("<script></script><img src=a>"));
+        let mut parser_tokenizer = HtmlTokenizer::new(Utf16View::Utf16(&code_units("<script></script><img src=a>")));
         parser_tokenizer.set_input_stream_closed(false);
         parser_tokenizer.next_token(false, false);
         parser_tokenizer.next_token(false, false);

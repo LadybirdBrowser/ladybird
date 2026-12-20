@@ -200,7 +200,8 @@ mod tests {
     #[test]
     fn hands_over_the_text_of_a_script_before_its_end_tag() {
         let mut regions = Vec::new();
-        highlight_regions(CodeUnits::Latin1(b"<script>a<b</script><!--c-->".to_vec()), |region| {
+        let input = CodeUnits::Latin1(b"<script>a<b</script><!--c-->".as_slice().into());
+        highlight_regions(input, |region| {
             let text = if region.text.is_null() {
                 String::new()
             } else {
