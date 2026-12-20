@@ -35,7 +35,7 @@ use crate::target::registers::{
     PhysicalRegister,
     aarch64::{X9, X21, X22, X23, X24, X25, X26, XZR},
 };
-use crate::{Architecture, CompileError, CompileStage, ObjectFormat, Target};
+use crate::{Architecture, CompileError, CompileStage, Target};
 
 fn machine_instruction(opcode: Opcode, operands: Vec<MachineOperand>) -> MachineInstruction {
     MachineInstruction {
@@ -111,12 +111,7 @@ fn push_equality_branch(emit: &mut Emit<'_>, condition: EqualityCondition, targe
 }
 
 pub(crate) fn pinned_constant(runtime: &RuntimeConstants, value: i64) -> Option<PhysicalRegister> {
-    [
-        (runtime.get(KnownLayoutConstant::Int32Tag), X22),
-        (runtime.get(KnownLayoutConstant::BooleanTag), X23),
-    ]
-    .into_iter()
-    .find_map(|(constant, register)| (constant == Some(value)).then_some(register))
+    (runtime.get(KnownLayoutConstant::Int32Tag) == Some(value)).then_some(X22)
 }
 
 pub(crate) fn move_immediate(emit: &mut Emit<'_>, destination: PhysicalRegister, value: i64, width: IntegerWidth) {
@@ -2190,41 +2185,15 @@ impl Backend for Aarch64Backend {
     }
 
     fn finalize_cage_offset_mask(&self, emit: &mut Emit<'_>, operands: &[AllocatedOperand]) {
-        use super::Slot;
-
         let destination = operands.physical_register(0);
-        let (page, page_offset) = match emit.object_format {
-            ObjectFormat::MachO => (
-                "asm_cage_offset_mask@PAGE",
-                Slot::Register("[x", ", asm_cage_offset_mask@PAGEOFF]"),
-            ),
-            ObjectFormat::Elf | ObjectFormat::Coff => (
-                "asm_cage_offset_mask",
-                Slot::Register("[x", ", :lo12:asm_cage_offset_mask]"),
-            ),
-        };
-        let generic = |mnemonic, slots, operands| machine_instruction(Opcode::Generic(mnemonic, slots), operands);
-        let x = || Some(Slot::Register("x", ""));
-        let scratch = MachineOperand::PhysicalRegister(X9);
-        emit.output.push(generic(
-            "adrp",
-            [x(), Some(Slot::Literal(page)), None, None],
-            vec![scratch.clone()],
-        ));
-        emit.output.push(generic(
-            "ldr",
-            [x(), Some(page_offset), None, None],
-            vec![scratch.clone(), scratch.clone()],
-        ));
-        emit.output.push(generic(
-            "and",
-            [x(), x(), x(), None],
-            vec![
-                MachineOperand::PhysicalRegister(destination),
-                MachineOperand::PhysicalRegister(destination),
-                scratch,
-            ],
-        ));
+        push_logical_register(
+            emit,
+            LogicalOperation::And,
+            IntegerWidth::U64,
+            destination,
+            destination,
+            X23,
+        );
     }
 
     fn finalize_program_counter_load(&self, emit: &mut Emit<'_>, operands: &[AllocatedOperand]) {

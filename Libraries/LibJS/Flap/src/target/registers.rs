@@ -267,9 +267,9 @@ pub(crate) mod aarch64 {
 /// - aarch64: x9, x10 are universal scratch in the codegen (large-imm
 ///   materialization, dispatch tail, pair-memory base computation), and
 ///   d16 is FPR scratch for double-to-int32 round-trip checks. x21
-///   caches `pb + pc` for fast dispatch; x22/x23 hold pinned tag constants,
-///   and x24 holds the heap region base. None of these are addressable by DSL
-///   name.
+///   caches `pb + pc` for fast dispatch. x22 holds the int32 tag, x23 the
+///   primitive storage cage mask and x24 the heap region base. None of these
+///   are addressable by DSL name.
 pub(crate) struct TargetRegisterInfo {
     pub(crate) interpreter: [Option<PhysicalRegister>; InterpreterRegister::COUNT],
     pub(crate) temporaries: &'static [PhysicalRegister],

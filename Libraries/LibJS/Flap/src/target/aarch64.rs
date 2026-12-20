@@ -1017,7 +1017,7 @@ fn generate_entry_point(out: &mut String, program: &Program, fmt: ObjectFormat) 
     // Pinned: x19(dispatch), x20(vm), x21(ip), x26(pb), x27(values), x28(exec_ctx)
     // x21 = ip (instruction pointer = pb + pc), the primary dispatch register.
     // x25 is only used when DSL code writes to pc directly (rare).
-    // x22 = INT32_TAG, x23 = BOOLEAN_TAG, x24 = heap region base.
+    // x22 = INT32_TAG, x23 = primitive storage cage mask, x24 = heap region base.
     // d8 is pinned to hold CANON_NAN_BITS (callee-saved FP register).
     let frame_size = frame_size_for_format(fmt);
     w!(out, "    stp x29, x30, [sp, #-{frame_size}]!");
@@ -1077,13 +1077,11 @@ fn generate_entry_point(out: &mut String, program: &Program, fmt: ObjectFormat) 
     // Used by canonicalize_nan to avoid materializing the constant each time.
     emit_mov_imm(out, registers::X9, canon_nan);
     w!(out, "    fmov d8, x9              // d8 = CANON_NAN_BITS");
-    // Pin frequently-compared tag constants in callee-saved registers.
-    let int32_tag = runtime[KnownLayoutConstant::Int32Tag];
-    let boolean_tag = runtime[KnownLayoutConstant::BooleanTag];
-    emit_mov_imm(out, registers::X22, int32_tag);
+    emit_mov_imm(out, registers::X22, runtime[KnownLayoutConstant::Int32Tag]);
     w!(out, "    // x22 = INT32_TAG");
-    emit_mov_imm(out, registers::X23, boolean_tag);
-    w!(out, "    // x23 = BOOLEAN_TAG");
+    // The mask is fixed before interpreter entry. Keep it across calls for typed array and feedback accesses.
+    emit_symbol_addr(out, "x23", "asm_cage_offset_mask", fmt);
+    w!(out, "    ldr x23, [x23]");
     w!(out, "    // x24 = heap region base");
 
     // Dispatch to first instruction (x21 = pb + entry_point)
