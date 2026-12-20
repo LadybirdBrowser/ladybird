@@ -2606,7 +2606,7 @@ pub(crate) mod inlining {
     }
 
     #[test]
-    fn calls_forwarded_through_call_and_bound_functions_are_inlined() {
+    fn calls_forwarded_through_call_apply_and_bound_functions_are_inlined() {
         use crate::builder::tests::property_access::add_caches;
         use crate::builder::tests::property_access::cache;
         use crate::builder::tests::property_access::get_by_id;
@@ -2662,6 +2662,32 @@ pub(crate) mod inlining {
         let text = dump(&optimized_graph(&snapshot), &test_layout());
         assert!(text.contains("CheckClosure"), "{text}");
         assert!(!text.contains("CheckValue 0xfff9000000005000"), "{text}");
+        assert!(text.contains("Return (#10)"), "{text}");
+
+        // a0.apply(c0, [c1]) forwards the initialized element directly.
+        let caller = assemble(|_| {
+            vec![
+                Instruction::Enter,
+                get_by_id(r(6), a(0), 0),
+                Instruction::NewArray {
+                    dst: r(7),
+                    element_count: 1,
+                    elements: crate::test_zone().alloc_slice_copy(&[c(1)]),
+                },
+                call(r(5), r(6), a(0), vec![c(0), r(7)]),
+                Instruction::Return { value: r(5) },
+            ]
+        });
+        let mut snapshot = snapshot_with_callee(&caller, &identity, function(true, false));
+        snapshot.runtime.array_allocation.slow_path = 1;
+        entry.prototype_property_intrinsic = Some(Intrinsic::FunctionPrototypeApply);
+        snapshot.executables[0].property_caches = add_caches(&mut snapshot, &[cache(vec![entry])]);
+        let calls = snapshot.executables[0].feedback.call;
+        snapshot[calls][0].target = entry.prototype_property;
+        snapshot[calls][0].inline_executable = None;
+        snapshot[calls][0].forwarded = Some(forwarded(Forwarding::Apply));
+        let text = dump(&optimized_graph(&snapshot), &test_layout());
+        assert!(text.contains("CheckValue 0xfff9000000005000"), "{text}");
         assert!(text.contains("Return (#10)"), "{text}");
 
         // A bound function in a0 called with c1, bound to 7.
