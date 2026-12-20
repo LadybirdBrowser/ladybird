@@ -26,6 +26,7 @@
 #include <LibGfx/FontCascadeList.h>
 #include <LibIPC/Decoder.h>
 #include <LibIPC/Encoder.h>
+#include <LibTest/TemporaryDirectory.h>
 #include <LibTest/TestCase.h>
 #include <LibThreading/Thread.h>
 
@@ -304,10 +305,33 @@ TEST_CASE(decoded_typeface_keeps_its_font_data_when_the_sender_overwrites_the_sh
 }
 
 #ifndef AK_OS_WINDOWS
+TEST_CASE(mapped_typeface_keeps_a_non_utf8_symlink_target_through_ipc)
+{
+    Test::TemporaryDirectory directory { "TestFont"sv };
+    auto target = directory.path().append("caf\xe9.ttf"sv);
+    auto result = Core::File::open(target.string(), Core::File::OpenMode::Write);
+    if (result.is_error() && result.error().code() == EILSEQ)
+        return;
+    auto file = TRY_OR_FAIL(move(result));
+    auto original = TRY_OR_FAIL(Core::MappedFile::map("../../Base/res/fonts/SerenitySans-Regular.ttf"sv));
+    TRY_OR_FAIL(file->write_until_depleted(original->bytes()));
+    file->close();
+
+    auto link = directory.path().append("link.ttf"sv);
+    TRY_OR_FAIL(Core::System::symlink(target.string(), link.string()));
+    Gfx::PathFontProvider provider;
+    provider.load_all_fonts_from_uri(ByteString::formatted("file://{}", link.string()));
+    TRY_OR_FAIL(Core::System::unlink(link.string()));
+    auto font = provider.get_font("SerenitySans"_utf16_fly_string, 12, 400, Gfx::FontWidth::Normal, 0);
+    EXPECT(font);
+    if (font)
+        EXPECT_EQ(round_trip_typeface_through_ipc(font->typeface())->font_data(), original->bytes());
+}
+
 TEST_CASE(decoded_typeface_keeps_its_font_data_when_the_sender_overwrites_the_named_file)
 {
     auto font_file = MUST(Core::MappedFile::map(TEST_INPUT("fonts/colrv1-noname.ttf"sv)));
-    auto path = MUST(String::formatted("{}/ladybird-typeface-{:016x}", Core::StandardPaths::tempfile_directory(), get_random<u64>()));
+    auto path = ByteString::formatted("{}/ladybird-typeface-{:016x}", Core::StandardPaths::tempfile_directory(), get_random<u64>());
     MUST(MUST(Core::File::open(path, Core::File::OpenMode::Write))->write_until_depleted(font_file->bytes()));
     ScopeGuard remove_file = [&] { MUST(Core::System::unlink(path)); };
 

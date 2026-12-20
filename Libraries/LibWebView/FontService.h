@@ -50,7 +50,7 @@ private:
     explicit FontService(Vector<String> additional_font_directories);
 
     struct FontSource {
-        String path;
+        ByteString path;
         u32 ttc_index { 0 };
         Gfx::FontFileFormat format { Gfx::FontFileFormat::OpenType };
 

@@ -7,6 +7,7 @@
 #pragma once
 
 #include <AK/AtomicRefCounted.h>
+#include <AK/ByteString.h>
 #include <AK/HashMap.h>
 #include <AK/Mutex.h>
 #include <AK/Once.h>
@@ -212,7 +213,7 @@ public:
     void set_system_font_identifier(SystemFontIdentifier identifier) { m_system_font_identifier = identifier; }
     Optional<SystemFontIdentifier> system_font_identifier() const { return m_system_font_identifier; }
 
-    void set_file_path(String file_path) { m_file_path = move(file_path); }
+    void set_file_path(ByteString file_path) { m_file_path = move(file_path); }
 
     hb_face_t* harfbuzz_typeface() const;
     FaceDescription const& description() const;
@@ -279,7 +280,7 @@ private:
     RefPtr<FontDataBacking> m_font_data;
     u32 m_ttc_index { 0 };
     Optional<SystemFontIdentifier> m_system_font_identifier;
-    Optional<String> m_file_path;
+    Optional<ByteString> m_file_path;
 
     // A font that is being destroyed leaves the cache of its typeface.
     void forget_font(Font const&) const;

@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/ByteString.h>
 #include <AK/NonnullRefPtr.h>
 #include <AK/Optional.h>
 #include <AK/String.h>
@@ -18,7 +19,7 @@ namespace Gfx {
 
 // A face of an installed font file.
 struct SystemFontFile {
-    String path;
+    ByteString path;
     u32 ttc_index { 0 };
     FontFileFormat format { FontFileFormat::OpenType };
 

@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/ByteString.h>
 #include <AK/Function.h>
 #include <AK/HashFunctions.h>
 #include <AK/OwnPtr.h>
@@ -56,7 +57,7 @@ public:
     bool has_typeface_with_family_name(Utf16FlyString const& family_name);
     RefPtr<Typeface> load_face(SystemFontFace const&);
 
-    static ErrorOr<Vector<String>> font_paths();
+    static Vector<ByteString> font_paths();
 
 private:
     FontDatabase();

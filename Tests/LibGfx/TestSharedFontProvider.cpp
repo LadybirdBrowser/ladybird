@@ -357,15 +357,15 @@ TEST_CASE(path_provider_deduplicates_canonical_paths)
     };
     MUST(Core::System::symlink(source_directory, symlink_path));
 
-    HashTable<String> loaded_paths;
+    HashTable<ByteString> loaded_paths;
     size_t face_count = 0;
-    Gfx::PathFontProvider::for_each_typeface_in_uri(MUST(String::formatted("file://{}", source_directory)), loaded_paths, [&](String const&, u32, Gfx::FontFileFormat, NonnullRefPtr<Gfx::Typeface>) {
+    Gfx::PathFontProvider::for_each_typeface_in_uri(MUST(String::formatted("file://{}", source_directory)), loaded_paths, [&](ByteString const&, u32, Gfx::FontFileFormat, NonnullRefPtr<Gfx::Typeface>) {
         ++face_count;
     });
     auto original_face_count = face_count;
     EXPECT(original_face_count > 0);
 
-    Gfx::PathFontProvider::for_each_typeface_in_uri(MUST(String::formatted("file://{}", symlink_path)), loaded_paths, [&](String const&, u32, Gfx::FontFileFormat, NonnullRefPtr<Gfx::Typeface>) {
+    Gfx::PathFontProvider::for_each_typeface_in_uri(MUST(String::formatted("file://{}", symlink_path)), loaded_paths, [&](ByteString const&, u32, Gfx::FontFileFormat, NonnullRefPtr<Gfx::Typeface>) {
         ++face_count;
     });
     EXPECT_EQ(face_count, original_face_count);
@@ -374,10 +374,10 @@ TEST_CASE(path_provider_deduplicates_canonical_paths)
 
 TEST_CASE(file_collection_faces_share_the_same_mapping)
 {
-    HashTable<String> loaded_paths;
+    HashTable<ByteString> loaded_paths;
     Vector<NonnullRefPtr<Gfx::Typeface>> faces;
     auto uri = MUST(String::formatted("file://{}/Tests/LibGfx/test-inputs/fonts", LADYBIRD_SOURCE_DIR));
-    Gfx::PathFontProvider::for_each_typeface_in_uri(uri, loaded_paths, [&](String const&, u32 index, Gfx::FontFileFormat, NonnullRefPtr<Gfx::Typeface> typeface) {
+    Gfx::PathFontProvider::for_each_typeface_in_uri(uri, loaded_paths, [&](ByteString const&, u32 index, Gfx::FontFileFormat, NonnullRefPtr<Gfx::Typeface> typeface) {
         if (typeface->family() != "Collection Test"sv)
             return;
         EXPECT_EQ(index, faces.size());
