@@ -6,17 +6,18 @@
 
 use core::cell::{Cell, UnsafeCell};
 use core::hash::BuildHasher;
+use core::mem::ManuallyDrop;
 
 use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
 use libgc_api::Trace;
 use smallvec::SmallVec;
 
-use crate::gc::class::{Class, ExternalMemorySize, GcCell, define_cell};
+use crate::gc::class::{Class, ExternalMemorySize, GcCell, class_of, define_cell};
 use crate::gc::visitor::Visitor;
 use crate::interpreter::vm::{CHARACTERS_TO_ATOM_CACHE_SIZE, StringToAtomCacheEntry, Vm};
-use crate::layout::cell::{CellHeader, Gc};
+use crate::layout::cell::{CellHeaderTail, Gc};
 use crate::layout::member::NullableMember;
-use crate::layout::primitive_string::{DEFERRED_KIND_MASK, INTERNED_FLAG};
+use crate::layout::primitive_string::{DEFERRED_KIND_MASK, INTERNED_FLAG, StringRightOrOffset};
 pub use crate::layout::primitive_string::{DeferredKind, INLINE_STRING_CAPACITY, InlineString, PrimitiveString};
 use crate::layout::value::Value;
 use crate::layout_forward::Utf16StringSlot;
@@ -45,24 +46,31 @@ impl ExternalMemorySize for PrimitiveString {
     }
 }
 
-// SAFETY: A string's own data holds no cells. The deferred kinds trace the strings they are made of.
+// SAFETY: Ropes keep both halves alive and substrings their source. A resolved string needs neither.
 unsafe impl Trace for PrimitiveString {
-    fn trace(&self, _: &mut Visitor) {}
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        match self.deferred_kind() {
+            DeferredKind::Rope => {
+                self.left_or_source.trace(visitor);
+                self.as_rope_string().right().trace(visitor);
+            }
+            DeferredKind::Substring => self.left_or_source.trace(visitor),
+            DeferredKind::None | DeferredKind::Inline => {}
+        }
+    }
 }
 
 #[repr(C)]
 #[derive(Trace)]
 pub struct RopeString {
     base: PrimitiveString,
-    lhs: NullableMember<PrimitiveString>,
-    rhs: NullableMember<PrimitiveString>,
 }
 
-const _: () = assert!(size_of::<RopeString>() == 32);
+const _: () = assert!(size_of::<RopeString>() == 24);
 
 /// Where a rope string keeps its two halves, for JIT code that creates rope strings itself.
-pub const ROPE_STRING_LHS_OFFSET: usize = core::mem::offset_of!(RopeString, lhs);
-pub const ROPE_STRING_RHS_OFFSET: usize = core::mem::offset_of!(RopeString, rhs);
+pub const ROPE_STRING_LHS_OFFSET: usize = core::mem::offset_of!(RopeString, base.left_or_source);
+pub const ROPE_STRING_RHS_OFFSET: usize = core::mem::offset_of!(RopeString, base.right_or_offset);
 
 /// Concatenations of two non-empty strings with at least this many code units together are rope strings: anything
 /// shorter may be a short ASCII string instead.
@@ -72,12 +80,9 @@ pub const ROPE_STRING_MIN_LENGTH: u32 = crate::utf16::MAX_SHORT_STRING_BYTE_COUN
 #[derive(Trace)]
 pub struct Substring {
     base: PrimitiveString,
-    source_string: NullableMember<PrimitiveString>,
-    /// Strings are shorter than 2^32 code units, like their lengths.
-    code_unit_offset: u32,
 }
 
-const _: () = assert!(size_of::<Substring>() == 32);
+const _: () = assert!(size_of::<Substring>() == 24);
 
 // SAFETY: The characters hold no cells.
 unsafe impl Trace for InlineString {
@@ -525,7 +530,9 @@ impl PrimitiveString {
     fn new_deferred(class: &'static Class, deferred_kind: DeferredKind, length_in_utf16_code_units: usize) -> Self {
         assert!(length_in_utf16_code_units <= max_js_string_length());
         Self {
-            header: CellHeader::for_class(class),
+            left_or_source: NullableMember::null(),
+            right_or_offset: StringRightOrOffset { code_unit_offset: 0 },
+            header: CellHeaderTail::for_class(class),
             deferred_kind_and_flags: Cell::new(deferred_kind as u8),
             length_in_utf16_code_units: Cell::new(length_in_utf16_code_units as u32),
             utf16_string: Utf16StringSlot(UnsafeCell::new(None)),
@@ -538,7 +545,9 @@ impl PrimitiveString {
         assert!(length_in_utf16_code_units <= max_js_string_length());
         let length_in_utf16_code_units = length_in_utf16_code_units as u32;
         Self {
-            header: CellHeader::for_class(Self::CLASS),
+            left_or_source: NullableMember::null(),
+            right_or_offset: StringRightOrOffset { code_unit_offset: 0 },
+            header: CellHeaderTail::for_class(Self::CLASS),
             deferred_kind_and_flags: Cell::new(DeferredKind::None as u8),
             length_in_utf16_code_units: Cell::new(length_in_utf16_code_units),
             utf16_string: Utf16StringSlot(UnsafeCell::new(Some(string))),
@@ -835,7 +844,7 @@ impl PrimitiveString {
     }
 
     fn header_class(&self) -> &'static Class {
-        self.header.class()
+        class_of(Gc::from_ref(self))
     }
 
     pub fn deferred_kind(&self) -> DeferredKind {
@@ -895,23 +904,33 @@ impl Utf16Display for Gc<PrimitiveString> {
 
 impl RopeString {
     fn new(lhs: Gc<PrimitiveString>, rhs: Gc<PrimitiveString>) -> Self {
-        Self {
-            base: PrimitiveString::new_deferred(
-                Self::CLASS,
-                DeferredKind::Rope,
-                lhs.length_in_utf16_code_units() + rhs.length_in_utf16_code_units(),
-            ),
-            lhs: NullableMember::new(Some(lhs)),
-            rhs: NullableMember::new(Some(rhs)),
-        }
+        let mut base = PrimitiveString::new_deferred(
+            Self::CLASS,
+            DeferredKind::Rope,
+            lhs.length_in_utf16_code_units() + rhs.length_in_utf16_code_units(),
+        );
+        base.left_or_source = NullableMember::new(Some(lhs));
+        base.right_or_offset = StringRightOrOffset {
+            right: ManuallyDrop::new(NullableMember::new(Some(rhs))),
+        };
+        Self { base }
+    }
+
+    fn right(&self) -> &NullableMember<PrimitiveString> {
+        // SAFETY: A RopeString always initializes the second half of the word as a member,
+        //         which it clears upon resolution. The JIT initializes the same fields.
+        unsafe { &self.base.right_or_offset.right }
     }
 
     fn lhs(&self) -> Gc<PrimitiveString> {
-        self.lhs.get().expect("an unresolved rope has both sides")
+        self.base
+            .left_or_source
+            .get()
+            .expect("an unresolved rope has both sides")
     }
 
     fn rhs(&self) -> Gc<PrimitiveString> {
-        self.rhs.get().expect("an unresolved rope has both sides")
+        self.right().get().expect("an unresolved rope has both sides")
     }
 
     fn resolve(&self) {
@@ -939,8 +958,8 @@ impl RopeString {
     fn set_resolved_utf16_string(&self, string: Utf16String) {
         self.base.set_resolved_utf16_string(string);
         self.base.set_deferred_kind(DeferredKind::None);
-        self.lhs.set(None);
-        self.rhs.set(None);
+        self.base.left_or_source.set(None);
+        self.right().set(None);
     }
 
     /// Remembers this rope, which is about to become a property key, as the concatenation of its halves, and the
@@ -1003,19 +1022,22 @@ impl RopeString {
 
 impl Substring {
     fn new(source_string: Gc<PrimitiveString>, code_unit_offset: usize, code_unit_length: usize) -> Self {
-        Self {
-            base: PrimitiveString::new_deferred(Self::CLASS, DeferredKind::Substring, code_unit_length),
-            source_string: NullableMember::new(Some(source_string)),
+        let mut base = PrimitiveString::new_deferred(Self::CLASS, DeferredKind::Substring, code_unit_length);
+        base.left_or_source = NullableMember::new(Some(source_string));
+        base.right_or_offset = StringRightOrOffset {
             code_unit_offset: u32::try_from(code_unit_offset).expect("strings are shorter than 2^32 code units"),
-        }
+        };
+        Self { base }
     }
 
     fn code_unit_offset(&self) -> usize {
-        self.code_unit_offset as usize
+        // SAFETY: A Substring always initializes the second half of the word as an offset.
+        unsafe { self.base.right_or_offset.code_unit_offset as usize }
     }
 
     fn source_string(&self) -> Gc<PrimitiveString> {
-        self.source_string
+        self.base
+            .left_or_source
             .get()
             .expect("an unresolved substring has its source")
     }
@@ -1032,7 +1054,7 @@ impl Substring {
     fn set_resolved_utf16_string(&self, string: Utf16String) {
         self.base.set_resolved_utf16_string(string);
         self.base.set_deferred_kind(DeferredKind::None);
-        self.source_string.set(None);
+        self.base.left_or_source.set(None);
     }
 }
 

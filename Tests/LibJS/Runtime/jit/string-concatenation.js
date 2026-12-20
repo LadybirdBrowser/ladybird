@@ -44,3 +44,24 @@ describe("string concatenation in JIT code", () => {
         }
     });
 });
+
+test("unresolved ropes and substrings retain their inputs through minor and full collections", () => {
+    const strings = [];
+    function pair(left, right) {
+        return left + right;
+    }
+    const prefix = "A".repeat(47);
+    const suffix = "λ".repeat(80);
+    gc();
+    for (let i = 0; i < 400; ++i) {
+        const source = pair("left" + i + prefix, suffix + i + "right");
+        strings.push(source.slice(4, -5));
+    }
+    gcYoung();
+    gc();
+    for (let i = 0; i < strings.length; ++i) {
+        expect(strings[i]).toBe(i + prefix + suffix + i);
+    }
+    gcYoung();
+    expect(strings[302].charCodeAt(50)).toBe(0x3bb);
+});
