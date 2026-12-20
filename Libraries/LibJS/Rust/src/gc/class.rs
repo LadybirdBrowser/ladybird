@@ -58,8 +58,6 @@ const _: () = {
     assert!(size_of::<Option<&'static Class>>() == size_of::<*const ClassLayout>());
 };
 
-/// LibGC hands out cells in the slots of fixed-size blocks, whose free list needs room for its own entry in each.
-pub(crate) const MIN_CELL_SIZE: usize = 24;
 const MAX_CELL_ALIGNMENT: usize = 16;
 
 impl Class {

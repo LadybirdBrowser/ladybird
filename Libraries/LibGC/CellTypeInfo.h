@@ -13,7 +13,7 @@
 namespace GC {
 
 // The block bitmaps have enough bits for cells of this size or larger.
-constexpr size_t min_cell_size = 24;
+constexpr size_t min_cell_size = sizeof(Cell);
 
 // NB: Cells defined outside C++ keep 16-byte values in them, which some platforms align to less than 16 bytes.
 constexpr size_t max_cell_alignment = max<size_t>(16, __BIGGEST_ALIGNMENT__);
