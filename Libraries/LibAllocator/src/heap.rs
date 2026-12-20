@@ -42,7 +42,7 @@ impl Layout {
     }
 
     const fn data_offset(self) -> usize {
-        size_of::<Shared>() + bins::SLAB_SIZE
+        size_of::<Shared>() + bins::metadata_size(self)
     }
 
     fn length(self) -> usize {
@@ -129,10 +129,19 @@ struct Shared {
     data: *mut u8,
     layout: Layout,
     page: usize,
+    bins: [Lock<bins::Bin>; classes::COUNT],
+    pools: [Lock<bins::Pool>; PARTITIONS],
     runs: [Lock<runs::Runs>; PARTITIONS],
 }
 
 impl Shared {
+    fn bin<R>(&self, index: usize, f: impl FnOnce(&mut bins::Bin, &bins::Region) -> R) -> R {
+        // SAFETY: The reservation lives as long as self, and we only
+        // access slab metadata while holding the corresponding bin lock.
+        let region = unsafe { bins::Region::new(self, index) };
+        self.bins[index].with(|b| f(b, &region))
+    }
+
     fn runs<R>(&self, partition: usize, f: impl FnOnce(&mut runs::Runs, &runs::Region) -> R) -> R {
         // SAFETY: The run regions follow the slabs in this reservation.
         // Each is exclusively accessed under its partition lock.
