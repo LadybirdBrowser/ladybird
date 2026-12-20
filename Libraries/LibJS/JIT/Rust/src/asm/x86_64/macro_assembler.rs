@@ -769,6 +769,11 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.assembler.neg(W32, dst);
     }
 
+    fn count_leading_zeros32(&mut self, dst: Gpr, src: Gpr) {
+        // NB: Without lzcnt, the assembler counts with bsr.
+        self.assembler.bit_count(BitCount::Lzcnt, W32, dst, src);
+    }
+
     fn shl32(&mut self, dst: Gpr, src: Gpr, amount: Gpr) {
         self.shift_register(ShiftOp::Shl, W32, dst, src, amount);
     }

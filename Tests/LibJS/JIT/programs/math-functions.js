@@ -93,6 +93,7 @@ check("sinh", x => Math.sinh(x));
 check("tanh", x => Math.tanh(x));
 check("trunc", x => Math.trunc(x));
 check("sign", x => Math.sign(x));
+check("clz32", x => Math.clz32(x));
 
 // Math.atan2 takes two numbers.
 function checkBinary(name, f) {

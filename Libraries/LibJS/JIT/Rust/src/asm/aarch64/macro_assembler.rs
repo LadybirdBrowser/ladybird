@@ -864,6 +864,10 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.assembler.neg(W32, dst, src);
     }
 
+    fn count_leading_zeros32(&mut self, dst: Gpr, src: Gpr) {
+        self.assembler.clz(W32, dst, src);
+    }
+
     fn shl32(&mut self, dst: Gpr, src: Gpr, amount: Gpr) {
         self.assembler.lsl(W32, dst, src, amount);
     }

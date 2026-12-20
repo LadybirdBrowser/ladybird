@@ -227,6 +227,9 @@ pub trait PortableMacroAssembler: Sized {
     fn mul32_imm(&mut self, dst: Gpr, lhs: Gpr, imm: u32);
     fn mul64(&mut self, dst: Gpr, lhs: Gpr, rhs: Gpr);
     fn neg32(&mut self, dst: Gpr, src: Gpr);
+    /// The number of leading zero bits of the low 32 bits of `src`, 32 for
+    /// zero.
+    fn count_leading_zeros32(&mut self, dst: Gpr, src: Gpr);
     fn shl32(&mut self, dst: Gpr, src: Gpr, amount: Gpr);
     fn shl32_imm(&mut self, dst: Gpr, src: Gpr, amount: u8);
     fn shl64(&mut self, dst: Gpr, src: Gpr, amount: Gpr);

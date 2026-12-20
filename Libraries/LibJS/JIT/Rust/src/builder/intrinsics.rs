@@ -221,6 +221,9 @@ impl<'a> GraphBuilder<'a, '_> {
                 .build_math_function(builtin, op, dst, callee, first, call_feedback)
                 .map(Some);
         }
+        if builtin == Builtin::MathClz32 {
+            return self.build_math_clz32(dst, callee, first, call_feedback).map(Some);
+        }
         if let Some(&character) = STRING_CHARACTERS
             .iter()
             .find(|character| character.builtin() == builtin)
@@ -298,6 +301,31 @@ impl<'a> GraphBuilder<'a, '_> {
             self.join_blocks(&[int32, double]);
             self.add_phi(&[int32_result, double_result])
         };
+        let result = self
+            .join_slow_paths(slow_paths, Some(result))
+            .expect("the instruction has a value");
+        self.write(dst, result)?;
+        Ok(Flow::Continue)
+    }
+
+    /// Builds `Math.clz32(argument)`, a `Call` of the builtin, for numbers
+    /// (see `start_math_call()`): the leading zero bits of ToInt32 of the
+    /// number, whose bits are those of its ToUint32.
+    fn build_math_clz32(
+        &mut self,
+        dst: Operand,
+        callee: Operand,
+        argument: Operand,
+        call_feedback: u16,
+    ) -> Result<Flow, CompileFailure> {
+        let (_, mut slow_paths) = self.start_math_call(Builtin::MathClz32, callee, call_feedback)?;
+        let argument = self.read(argument)?;
+        let integer = match self.float64_value_of(argument) {
+            Some(double) => self.emit(Op::Float64ToInt32, &[double], Some(Repr::Int32)),
+            None => self.int32_of_operand_on_path(&mut slow_paths, argument, true, false),
+        };
+        let count = self.emit(Op::Int32CountLeadingZeros, &[integer], Some(Repr::Int32));
+        let result = self.emit(Op::BoxInt32, &[count], Some(Repr::Tagged));
         let result = self
             .join_slow_paths(slow_paths, Some(result))
             .expect("the instruction has a value");

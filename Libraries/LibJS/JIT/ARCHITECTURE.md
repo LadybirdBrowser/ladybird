@@ -148,7 +148,7 @@ Exits: E = eager, L = lazy. Every node that can exit has a frame state. "Call" m
 | Uint32ShiftRight, Uint32ToFloat64 | `>>>` of int32 values as the bits of the unsigned result, and the float64 of such bits. | | | | cse |
 | Int32Compare | Int32 comparison as a bool. | | | | cse |
 | TaggedEquals | Bit equality of tagged values, for values where that is strict equality. | | | | cse |
-| Int32Abs, Int32ToFloat64, Float64Unary | Int32 absolute value, conversion to float64, negation and `Math` operations on float64. | | | | cse |
+| Int32Abs, Int32CountLeadingZeros, Int32ToFloat64, Float64Unary | Int32 absolute value, leading zero bits (`Math.clz32`), conversion to float64, negation and `Math` operations on float64. | | | | cse |
 | Int32Min, Int32Max, Float64Min, Float64Max | `Math.min` and `Math.max` of two int32 values, and of two float64 values (NaN if either is NaN, -0 below +0), without branches where the target can. | | | | cse |
 | Uint32Min | The smaller of two int32 values as unsigned numbers: the bound of packed and holey element indices, below both their counts. | | | | cse |
 | Float64Binary, Float64Compare, Float64ToInt32, Float64ToUint8Clamped | Float64 arithmetic, comparison as a bool (false for NaN but in inequalities), ToInt32, and ToUint8Clamp. | | | | cse |

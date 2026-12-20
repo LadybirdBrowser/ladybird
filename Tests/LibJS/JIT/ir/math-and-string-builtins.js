@@ -124,6 +124,26 @@ jit.compile(signs);
 
 console.log(signs(-7, 0.5), signs(0, -0), signs(3, NaN));
 
+// Math.clz32 counts the leading zero bits of ToInt32 of the number, whose bits
+// are those of its ToUint32.
+
+function leadingZeros(n, x) {
+    return Math.clz32(n | 0) + Math.clz32(x * 0.5);
+}
+jit.prepare(leadingZeros);
+for (let i = 0; i < 10; ++i) leadingZeros(i - 5, i + 0.5);
+jit.compile(leadingZeros);
+
+// CHECK-FUNCTION: leadingZeros
+// CHECK-PASS: dead code elimination
+// CHECK: [[N:v[0-9]+]]:int32 = CheckInt32
+// CHECK: Int32CountLeadingZeros ([[N]])
+// CHECK: [[PRODUCT:v[0-9]+]]:float64 = Float64Mul
+// CHECK-NEXT: [[X:v[0-9]+]]:int32 = Float64ToInt32 ([[PRODUCT]])
+// CHECK-NEXT: Int32CountLeadingZeros ([[X]])
+
+console.log(leadingZeros(-1, 3e9), leadingZeros(0, -0.5));
+
 // Math.exp, log, sin, cos, tan and pow of numbers call the runtime's functions
 // of doubles, which only compute: the code after them keeps what it knew, and
 // a call of loop invariant numbers moves out of the loop.

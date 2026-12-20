@@ -100,7 +100,7 @@ fn low32(value: u64) -> u32 {
 fn integer_arithmetic_and_logic() {
     type Emit = fn(&mut MacroAssembler, Gpr, Gpr, Gpr);
     type Reference = fn(u64, u64) -> u64;
-    let operations: [(&str, Emit, Reference); 16] = [
+    let operations: [(&str, Emit, Reference); 17] = [
         (
             "add32",
             |m, d, l, r| m.add32(d, l, r),
@@ -144,6 +144,11 @@ fn integer_arithmetic_and_logic() {
             "neg32",
             |m, d, l, _| m.neg32(d, l),
             |a, _| u64::from(low32(a).wrapping_neg()),
+        ),
+        (
+            "count_leading_zeros32",
+            |m, d, l, _| m.count_leading_zeros32(d, l),
+            |a, _| u64::from(low32(a).leading_zeros()),
         ),
     ];
     for (name, emit, reference) in operations {

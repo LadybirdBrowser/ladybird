@@ -446,6 +446,7 @@ fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &
         Op::SlowPathOutput { index } => inputs.after(f, format_args!("SlowPathOutput {index}")),
         Op::UnboxInt32
         | Op::Int32Abs
+        | Op::Int32CountLeadingZeros
         | Op::Int32Min
         | Op::Uint32Min
         | Op::Int32Max

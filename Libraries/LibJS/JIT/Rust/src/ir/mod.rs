@@ -1126,6 +1126,9 @@ define_ops! {
         /// The absolute value of the `Repr::Int32` input 0, which must not be
         /// `i32::MIN`, as a `Repr::Int32`.
         Int32Abs,
+        /// The number of leading zero bits of the `Repr::Int32` input 0, 32
+        /// for zero, as a `Repr::Int32`: `Math.clz32` of its bits.
+        Int32CountLeadingZeros,
         /// The smaller and the larger of the `Repr::Int32` inputs 0 and 1, as a
         /// `Repr::Int32`.
         Int32Min,

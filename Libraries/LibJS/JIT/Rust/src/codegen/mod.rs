@@ -2173,6 +2173,10 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 self.masm.neg32(output, output);
                 self.masm.bind(positive);
             }
+            Op::Int32CountLeadingZeros => {
+                let (output, input) = (self.output(node_id), self.input(node_id, 0));
+                self.masm.count_leading_zeros32(output, input);
+            }
             Op::Int32ToFloat64 => {
                 let (output, input) = (self.float_output(node_id), self.input(node_id, 0));
                 self.masm.convert_int32_to_double(output, input);
