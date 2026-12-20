@@ -26,6 +26,7 @@ pub mod decoders;
 mod entry;
 pub mod ipc_types;
 pub mod live_demuxer;
+mod live_picture_source;
 pub mod media_source_extensions;
 pub mod media_support;
 pub mod playback_manager;

@@ -171,7 +171,6 @@ public:
     // https://w3c.github.io/mediacapture-main/#track-ended
     void video_source_ended();
     void source_delivered_video_picture(MonotonicTime captured_at, bool size_changed);
-    void discard_pending_video_frames();
     // Gives the source's latest picture to each sink that takes it as it is, wants one and holds none, as far as the
     // source lends it. A picture is stamped with when it was captured only as the source gives it. One that a sink
     // gets later, or again, is stamped with now.
@@ -195,8 +194,7 @@ private:
     bool lends_pictures_to(VideoFrameSink const&) const;
     bool encodes_for(VideoFrameSink const&, Media::CodecID) const;
     void want_latest_video_picture_in_sinks();
-    // A picture that the source has just given is stamped with when it was captured, and one given again with now.
-    void encode_last_video_picture(Optional<MonotonicTime> captured_at = {});
+    void ensure_video_encoders();
     void deliver_encoded_video_picture(EncodedVideoFrame const&);
     void start_video_refresh();
     // Each sink takes frames from a key frame on. Returns whether a sink is waiting for one.
