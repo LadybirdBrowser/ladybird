@@ -616,8 +616,7 @@ fn dynamic_call_layout(vm: &Vm) -> DynamicCallLayout {
         metadata_can_inline_call: asm_call_metadata::CAN_INLINE_CALL,
         metadata_can_inline_async_call: asm_call_metadata::CAN_INLINE_ASYNC_CALL,
         no_yield_continuation: ExecutionContext::NO_YIELD_CONTINUATION,
-        metadata_needs_environment_or_this_value_resolution:
-            asm_call_metadata::NEEDS_ENVIRONMENT_OR_THIS_VALUE_RESOLUTION,
+        metadata_function_environment_needed: asm_call_metadata::FUNCTION_ENVIRONMENT_NEEDED,
         metadata_uses_this: asm_call_metadata::USES_THIS,
         metadata_strict: asm_call_metadata::STRICT,
         executable_registers_and_locals_and_constants_count: offset(offset_of!(

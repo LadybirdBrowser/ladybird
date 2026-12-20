@@ -605,7 +605,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             self.masm.branch_test64(
                 Condition::NonZero,
                 receiver,
-                layout.metadata_needs_environment_or_this_value_resolution,
+                layout.metadata_function_environment_needed,
                 slow,
             );
             let this_local = self.stub_local(local::THIS);
@@ -635,16 +635,15 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             self.emit_stub_load_function_data();
             self.emit_decompress_cell(executable_register);
         } else {
-            // Callees that need a function environment or the resolution of
-            // their `this` value get both from the runtime before their frame
-            // is built.
+            // NB: An arrow that resolves `this` through its captured environment
+            //     can use that environment as is unless it needs bindings of its own.
             self.masm.store_imm64(&environment_local, 0);
             let resume = self.masm.new_label();
             if layout.prepare_call_environment != 0 {
                 self.masm.branch_test64(
                     Condition::Zero,
                     receiver,
-                    layout.metadata_needs_environment_or_this_value_resolution,
+                    layout.metadata_function_environment_needed,
                     resume,
                 );
                 if layout.shared_data_call_environment_template != 0 && runtime.object_allocation.heap != 0 {
@@ -683,7 +682,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                 self.masm.branch_test64(
                     Condition::NonZero,
                     receiver,
-                    layout.metadata_needs_environment_or_this_value_resolution,
+                    layout.metadata_function_environment_needed,
                     slow,
                 );
             }

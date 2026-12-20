@@ -4064,7 +4064,7 @@ handler Call(
         if metadata lacks SHARED_FUNCTION_INSTANCE_DATA_ASM_CALL_METADATA_CAN_INLINE_CALL {
             guard metadata has SHARED_FUNCTION_INSTANCE_DATA_ASM_CALL_METADATA_CAN_INLINE_ASYNC_CALL else slow;
         }
-        guard metadata lacks SHARED_FUNCTION_INSTANCE_DATA_ASM_CALL_METADATA_NEEDS_ENVIRONMENT_OR_THIS_VALUE_RESOLUTION else invoke_interp_inline;
+        guard metadata lacks SHARED_FUNCTION_INSTANCE_DATA_ASM_CALL_METADATA_FUNCTION_ENVIRONMENT_NEEDED else invoke_interp_inline;
         # NB: A call of an ECMAScript function of another realm is the runtime's,
         #     which changes the current realm. A site's call cache is never linked
         #     to such a callee.

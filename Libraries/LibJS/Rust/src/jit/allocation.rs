@@ -50,7 +50,7 @@ use crate::runtime::object::{
 use crate::runtime::primitive_string::{
     ROPE_STRING_LHS_OFFSET, ROPE_STRING_MIN_LENGTH, ROPE_STRING_RHS_OFFSET, RopeString,
 };
-use crate::runtime::shared_function_instance_data::{ClosureCount, FunctionKind, SharedFunctionInstanceData, ThisMode};
+use crate::runtime::shared_function_instance_data::{ClosureCount, FunctionKind, SharedFunctionInstanceData};
 use crate::runtime::value_storage::{self, SIZE_CLASS_CAPACITIES, VALUES_OFFSET};
 
 fn size(size: usize) -> u32 {
@@ -400,7 +400,7 @@ pub fn make_call_environment_template(vm: &Vm, function: Gc<EcmascriptFunctionOb
         } else {
             0
         },
-        binds_this: u64::from(function.uses_this() && function.this_mode() != ThisMode::Lexical),
+        binds_this: u64::from(function.uses_this()),
         has_function_fields: u64::from(has_function_fields),
         words: [0; FUNCTION_ENVIRONMENT_WORDS],
     };
@@ -449,7 +449,7 @@ pub fn function_environment_template(
         .inline_call_environment(vm, None)?
         .downcast::<DeclarativeEnvironment>()?;
     // NB: Calls that bind `this` store it in the environment, as resolve_and_bind_this() does.
-    let binds_this = has_function_fields && function.uses_this() && function.this_mode() != ThisMode::Lexical;
+    let binds_this = has_function_fields && function.uses_this();
     if binds_this {
         sample
             .downcast::<FunctionEnvironment>()?

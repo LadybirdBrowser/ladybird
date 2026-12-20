@@ -1330,8 +1330,8 @@ pub struct CallEnvironment {
 }
 
 /// `CallEnvironment libjs_jit_prepare_call_environment(VM*, ECMAScriptFunctionObject*, u64 this_argument)`: the
-/// environment of a call of the function that needs a function environment or the resolution of its this value, and
-/// its this value (empty if it has none), or a null environment to take the generic path.
+/// environment of a call that needs a new function environment, and its this value (empty if it has none), or a
+/// null environment to take the generic path.
 ///
 /// # Safety
 ///
@@ -1363,12 +1363,11 @@ pub unsafe extern "C" fn libjs_jit_prepare_call_environment(
         };
     }
     let environment = function.inline_call_environment(vm, None);
-    let mut this_value = Value::EMPTY;
-    if function.uses_this()
-        && let Some(bound) = function.resolve_and_bind_this(vm, environment, argument)
-    {
-        this_value = bound;
-    }
+    let this_value = if function.uses_this() {
+        function.resolve_and_bind_this(vm, environment, argument)
+    } else {
+        Value::EMPTY
+    };
     if let Some(environment) = environment
         && function.function_environment_needed()
     {
