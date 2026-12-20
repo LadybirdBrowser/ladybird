@@ -41,18 +41,18 @@ use libcompositing_rust::ipc_types::compositor_presentation_server::messages::{
     SetReducesMotion, SetScrollbarTrackPressJumps, SetScrollbarsAlwaysShown,
 };
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
-    ApplyScrollRequests, BeginInputTraceForTesting, BeginInputTraceForTestingResponse,
-    ClearPerTestInputStateForTesting, ClearPerTestInputStateForTestingResponse, CreateCanvas2dContext, CreateSnapshot,
-    CreateWebglContext, CreateWebglContextResponse, DestroyCanvas2dContext, DestroyWebglContext,
+    ApplyScrollRequests, AttachCanvasCaptureReader, BeginInputTraceForTesting, BeginInputTraceForTestingResponse,
+    CaptureCanvas, ClearPerTestInputStateForTesting, ClearPerTestInputStateForTestingResponse, CreateCanvas2dContext,
+    CreateSnapshot, CreateWebglContext, CreateWebglContextResponse, DestroyCanvas2dContext, DestroyWebglContext,
     HurryRenderingOpportunity, InvalidateKeyboardScrollState, InvalidateKeyboardScrollStateResponse,
     InvalidateWheelEventListenerState, PresentFrame, RasterizeDisplayList, RasterizeDisplayListResponse,
     RasterizeDisplayListWithoutReply, ReadBackCanvas2dPixels, ReadBackCanvas2dPixelsResponse, ReleaseSnapshot,
     RequestRenderingOpportunity, ReserveCanvasIds, ReserveCanvasIdsResponse, RouteFirstWheelStepForTesting,
     RouteFirstWheelStepForTestingResponse, ScrollStateForTesting, ScrollStateForTestingResponse, SetParentContext,
-    ShowDragImage, StopPresentingToClient, TakeInputTraceForTesting, TakeInputTraceForTestingResponse,
-    TakePendingAsyncScrollUpdates, TakePendingAsyncScrollUpdatesResponse, TakeWheelEventFromMainThread,
-    TakeWheelEventFromMainThreadResponse, UpdateCanvas2dStream, UpdateDisplayList, UpdateScrollState,
-    UpdateVisualContextTree, WebglClearDrawingBuffer, WebglCommands, WebglCommandsFromSharedBuffer,
+    ShowDragImage, StopCanvasCapture, StopPresentingToClient, TakeInputTraceForTesting,
+    TakeInputTraceForTestingResponse, TakePendingAsyncScrollUpdates, TakePendingAsyncScrollUpdatesResponse,
+    TakeWheelEventFromMainThread, TakeWheelEventFromMainThreadResponse, UpdateCanvas2dStream, UpdateDisplayList,
+    UpdateScrollState, UpdateVisualContextTree, WebglClearDrawingBuffer, WebglCommands, WebglCommandsFromSharedBuffer,
     WebglDrainCommandBuffer, WebglDrainCommandBufferResponse, WebglPresentCanvas, WebglReadBackDrawingBuffer,
     WebglReadBackDrawingBufferResponse, WebglReadBufferSubData, WebglReadBufferSubDataResponse, WebglReadPixels,
     WebglReadPixelsResponse, WebglSetCommandBuffer, WebglSyncCall, WebglSyncCallResponse, WheelEventCanceled,
@@ -63,8 +63,9 @@ use libcompositing_rust::ipc_types::render_clock_server::messages::{RequestClock
 use libcompositing_rust::ipc_types::{
     Compositing_RemoteLayerHostHandle, Compositing_RemoteLayerHostKind, Compositing_WebGL_WebGLVersion,
     Compositing_WheelEventAnswer as WheelEventAnswer, Compositing_WheelStepLetThrough as WheelStepLetThrough,
-    Compositing_WindowResizingInProgress as WindowResizingInProgress, Core_AnonymousBuffer, compositor_control_server,
-    compositor_presentation_server, compositor_web_content_server, render_clock_server,
+    Compositing_WindowResizingInProgress as WindowResizingInProgress, Core_AnonymousBuffer, Gfx_AlphaType,
+    Web_Bindings_PredefinedColorSpace, compositor_control_server, compositor_presentation_server,
+    compositor_web_content_server, render_clock_server,
 };
 use libcompositing_rust::scrolling::{
     CompositorContextId, KeyEvent, KeyModifier, MouseButton, MouseEvent, MouseEventType, PendingAsyncScrollUpdates,
@@ -766,6 +767,47 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
             )
             .map_err(misbehavior)?;
         Ok(WebglReadBufferSubDataResponse { success })
+    }
+
+    fn capture_canvas(&mut self, message: CaptureCanvas) -> Result<(), Misbehavior> {
+        let Some(size) = self.core.canvas_2d_contexts().size(self.client_id, message.canvas_id) else {
+            return Ok(());
+        };
+        let raster = self.core.raster();
+        self.core.canvas_captures.borrow_mut().capture(
+            self.client_id,
+            message.capture_id,
+            raster,
+            size,
+            message.captured_at,
+            |pixels| {
+                raster.read_back_canvas_2d_pixels(
+                    self.client_id.0,
+                    message.canvas_id,
+                    IntRect::new(0, 0, size.width, size.height),
+                    Gfx_AlphaType::Premultiplied,
+                    Web_Bindings_PredefinedColorSpace::Srgb,
+                    pixels,
+                )
+            },
+        );
+        Ok(())
+    }
+
+    fn attach_canvas_capture_reader(&mut self, message: AttachCanvasCaptureReader) -> Result<(), Misbehavior> {
+        self.core
+            .canvas_captures
+            .borrow_mut()
+            .attach(self.client_id, message.capture_id, message.pictures);
+        Ok(())
+    }
+
+    fn stop_canvas_capture(&mut self, message: StopCanvasCapture) -> Result<(), Misbehavior> {
+        self.core
+            .canvas_captures
+            .borrow_mut()
+            .stop(self.client_id, message.capture_id);
+        Ok(())
     }
 
     fn read_back_canvas_2d_pixels(

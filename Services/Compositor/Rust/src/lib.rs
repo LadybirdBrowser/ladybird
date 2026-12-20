@@ -19,6 +19,7 @@ pub mod async_scroll_update_outbox;
 pub mod backing_stores;
 pub mod canvas_2d_contexts;
 pub mod canvas_activity;
+mod canvas_capture;
 pub mod client_work_queues;
 pub mod context_scene;
 pub mod context_state;
