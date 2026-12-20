@@ -43,7 +43,6 @@ private:
     void camera_is_gone();
 
     RefPtr<Camera::CaptureStream> m_stream;
-    bool m_reported_channel_failure { false };
 };
 
 }

@@ -1,3 +1,0 @@
-endpoint CameraPictureServer {
-    release_frame(u32 buffer_index) =|
-}

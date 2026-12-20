@@ -53,17 +53,11 @@ void CameraVideoSource::did_create_remote_source(MediaClient::RemoteLivePictureS
     if (!m_stream)
         return;
 
-    auto connect = [&]() -> ErrorOr<void> {
-        auto channel = TRY(IPC::TransportHandle::create_pair());
-        TRY(source.feed_from_camera(move(channel.first)));
-        m_stream->attach_reader(move(channel.second));
-        return {};
-    };
-    auto result = connect();
-    if (result.is_error() && !m_reported_channel_failure) {
-        dbgln("CameraVideoSource: Unable to connect the camera to the media server: {}", result.error());
-        m_reported_channel_failure = true;
-    }
+    auto reader = source.create_feed();
+    if (reader.is_error())
+        dbgln("CameraVideoSource: Unable to connect the camera to the media server: {}", reader.error());
+    else
+        m_stream->attach_reader(reader.release_value());
 }
 
 void CameraVideoSource::camera_is_gone()

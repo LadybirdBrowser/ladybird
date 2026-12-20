@@ -8,6 +8,9 @@ set(SOURCES
     Tabs.cpp
 )
 
+compile_ipc(../../Libraries/LibMedia/PictureFeedClient.ipc PictureFeedClientEndpoint.h)
+compile_ipc(../../Libraries/LibMedia/PictureFeedServer.ipc PictureFeedServerEndpoint.h)
+
 add_library(cameraserverservice STATIC ${SOURCES})
 add_executable(CameraServer main.cpp)
 
@@ -20,6 +23,8 @@ endif()
 add_dependencies(cameraserverservice
     generate_CameraServerControlClientEndpoint.h
     generate_CameraServerControlEndpoint.h
+    generate_PictureFeedClientEndpoint.h
+    generate_PictureFeedServerEndpoint.h
 )
 
 target_include_directories(cameraserverservice PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/../..)
