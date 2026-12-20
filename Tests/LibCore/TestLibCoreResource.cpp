@@ -37,3 +37,39 @@ TEST_CASE(resource_scheme_uri_stays_in_the_base_directory)
     EXPECT(implementation.load_from_uri("resource://inside.txt/../../outside.txt"sv).is_error());
     EXPECT(implementation.load_from_uri("resource://.."sv).is_error());
 }
+
+#ifndef AK_OS_WINDOWS
+TEST_CASE(resource_walk_preserves_non_utf8_names)
+{
+    Test::TemporaryDirectory directory { "TestLibCoreResource"sv };
+    auto subdirectory = directory.path().append("caf\xe9"sv);
+    auto result = Core::Directory::create(subdirectory, Core::Directory::CreateDirectories::Yes);
+    if (result.is_error() && result.error().code() == EILSEQ)
+        return;
+    TRY_OR_FAIL(move(result));
+    auto path = subdirectory.append("file\xff.txt"sv);
+    create_file(path);
+
+    auto root = TRY_OR_FAIL(Core::Resource::load_from_uri(ByteString::formatted("file://{}", directory.path().string())));
+    auto children = root->children();
+    EXPECT_EQ(children.size(), 1u);
+    if (!children.is_empty())
+        EXPECT_EQ(children.first(), "caf\xe9"sv);
+
+    size_t files = 0;
+    root->for_each_descendant_file([&](Core::Resource& file) {
+        ++files;
+        EXPECT_EQ(file.filename(), "file\xff.txt"sv);
+        EXPECT_EQ(file.filesystem_path(), path.string().view());
+        EXPECT_EQ(file.data(), "text"sv.bytes());
+        return IterationDecision::Continue;
+    });
+    EXPECT_EQ(files, 1u);
+
+    Core::ResourceImplementationFile implementation { TRY_OR_FAIL(String::from_byte_string(directory.path().string())) };
+    auto base = TRY_OR_FAIL(implementation.load_from_uri("resource://"sv));
+    EXPECT_EQ(implementation.child_names(*base), children);
+    auto file = TRY_OR_FAIL(implementation.load_from_uri("resource://caf\xe9/file\xff.txt"sv));
+    EXPECT_EQ(file->data(), "text"sv.bytes());
+}
+#endif

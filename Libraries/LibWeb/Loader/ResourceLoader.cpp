@@ -443,7 +443,7 @@ void ResourceLoader::handle_file_load_request(Fetch::Engine::NetworkLoadRequest&
 
         auto maybe_is_valid_directory = Core::Directory::is_valid_directory(handle);
         if (!maybe_is_valid_directory.is_error() && maybe_is_valid_directory.value()) {
-            auto maybe_response = load_file_directory_page(url);
+            auto maybe_response = load_file_directory_page(url.file_path());
             if (maybe_response.is_error()) {
                 auto const message = ByteString::formatted("{}", maybe_response.error());
                 on_error(message);

@@ -86,10 +86,10 @@ static String display_name(StringView name)
     return String::from_utf8_with_replacement_character(name, String::WithBOMHandling::No);
 }
 
-ErrorOr<String> load_file_directory_page(URL::URL const& url)
+ErrorOr<String> load_file_directory_page(ByteString const& directory_path)
 {
     // Generate HTML contents entries table
-    auto lexical_path = LexicalPath(url.file_path());
+    auto lexical_path = LexicalPath(directory_path);
     Core::DirIterator dt(lexical_path.string(), Core::DirIterator::Flags::SkipParentAndBaseDir);
     Vector<ByteString> names;
     while (dt.has_next())

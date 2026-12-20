@@ -18,8 +18,8 @@ public:
     AK_ALLOC_WITH_KMALLOC;
 
     ErrorOr<NonnullRefPtr<Resource>> load_from_uri(StringView);
-    Vector<String> child_names(Resource const&);
-    String filesystem_path(Resource const&);
+    Vector<ByteString> child_names(Resource const&);
+    ByteString filesystem_path(Resource const&);
 
     virtual ~ResourceImplementation() = default;
 
@@ -28,11 +28,11 @@ public:
 
 protected:
     virtual ErrorOr<NonnullRefPtr<Resource>> load_from_resource_scheme_uri(StringView) = 0;
-    virtual Vector<String> child_names_for_resource_scheme(Resource const&) = 0;
-    virtual String filesystem_path_for_resource_scheme(String const&) = 0;
+    virtual Vector<ByteString> child_names_for_resource_scheme(Resource const&) = 0;
+    virtual ByteString filesystem_path_for_resource_scheme(ByteString const&) = 0;
 
-    static NonnullRefPtr<Resource> make_resource(String full_path, NonnullOwnPtr<Core::MappedFile>, time_t modified_time);
-    static NonnullRefPtr<Resource> make_directory_resource(String full_path, time_t modified_time);
+    static NonnullRefPtr<Resource> make_resource(ByteString full_path, NonnullOwnPtr<Core::MappedFile>, time_t modified_time);
+    static NonnullRefPtr<Resource> make_directory_resource(ByteString full_path, time_t modified_time);
 };
 
 }

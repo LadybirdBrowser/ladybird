@@ -7,6 +7,7 @@
 #pragma once
 
 #include <AK/NonnullRefPtr.h>
+#include <AK/String.h>
 #include <AK/StringView.h>
 #include <LibCore/Export.h>
 #include <LibCore/Resource.h>
@@ -19,8 +20,8 @@ public:
     explicit ResourceImplementationFile(String base_directory);
 
     virtual ErrorOr<NonnullRefPtr<Resource>> load_from_resource_scheme_uri(StringView) override;
-    virtual Vector<String> child_names_for_resource_scheme(Resource const&) override;
-    virtual String filesystem_path_for_resource_scheme(String const&) override;
+    virtual Vector<ByteString> child_names_for_resource_scheme(Resource const&) override;
+    virtual ByteString filesystem_path_for_resource_scheme(ByteString const&) override;
 
 private:
     String m_base_directory;
