@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<script src=/resources/testharness.js></script>
+<script src=frames-in-popup.js></script>
+<script>
+function popup_test(test, name) {
+  promise_test(async t => {
+    const popup = window.open();
+    t.add_cleanup(() => popup.close());
+    await test(popup, t);
+  }, name);
+}
+
+popup_test(popup => assert_true(popup.isSecureContext), "a popup opened by an https: frame");
+
+popup_test(async (popup, t) => {
+  const initial = popup.document;
+  popup.location = "about:blank";
+  await t.step_wait(() => popup.document !== initial);
+  assert_true(popup.isSecureContext);
+}, "a popup opened by an https: frame and navigated by it to about:blank");
+
+popup_test(async popup => {
+  const { blank, srcdoc } = await frames_in_popup(popup);
+  assert_true(blank, "about:blank frame");
+  assert_true(srcdoc, "srcdoc frame");
+}, "frames in a popup opened by an https: frame");
+
+// A sandboxed frame can't access a popup that has loaded an https: URL.
+if (origin !== "null") {
+  promise_test(async t => {
+    assert_false(isSecureContext, "frame");
+    const popup = window.open("/common/blank.html");
+    t.add_cleanup(() => popup.close());
+    assert_true(popup.isSecureContext, "initial about:blank");
+    await new Promise(resolve => popup.onload = resolve);
+    assert_true(popup.isSecureContext, "loaded");
+  }, "a popup opened by a non-secure https: frame to an https: URL");
+}
+</script>
