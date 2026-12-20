@@ -55,6 +55,7 @@ struct PendingAudio {
     frames_taken: usize,
 }
 
+#[derive(Clone)]
 struct PendingVideoFrame {
     codec_id: CodecID,
     flags: FrameFlags,
@@ -65,6 +66,83 @@ struct PendingVideoFrame {
     codec_configuration: Option<Arc<[u8]>>,
     // A raw picture, which is in a frame's storage instead of the data.
     picture_storage: Option<Arc<VideoFrameStorage>>,
+}
+
+#[derive(Default)]
+struct VideoFrameQueue {
+    frames: VecDeque<PendingVideoFrame>,
+    read_count: usize,
+    read_byte_count: usize,
+}
+
+impl VideoFrameQueue {
+    fn iter(&self) -> impl Iterator<Item = &PendingVideoFrame> {
+        self.frames.iter()
+    }
+
+    fn is_empty(&self) -> bool {
+        self.frames.is_empty()
+    }
+
+    fn read_count(&self) -> usize {
+        self.read_count
+    }
+
+    fn read_byte_count(&self) -> usize {
+        self.read_byte_count
+    }
+
+    fn unread_count(&self) -> usize {
+        self.frames.len().wrapping_sub(self.read_count)
+    }
+
+    fn push_back(&mut self, frame: PendingVideoFrame) {
+        self.frames.push_back(frame);
+    }
+
+    fn next_unread(&mut self) -> Option<PendingVideoFrame> {
+        // A raw picture holds a slot of its source's pool, and needs no decoder to start over from.
+        if self.frames.get(self.read_count)?.picture_storage.is_some() {
+            return self.frames.remove(self.read_count);
+        }
+        let frame = self.frames.get(self.read_count)?.clone();
+        self.read_count = self.read_count.wrapping_add(1);
+        self.read_byte_count = self.read_byte_count.wrapping_add(frame.data.len());
+        Some(frame)
+    }
+
+    fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    fn forget_read(&mut self) {
+        self.drop_before(self.read_count);
+    }
+
+    fn mark_all_unread(&mut self) {
+        self.read_count = 0;
+        self.read_byte_count = 0;
+    }
+
+    fn drop_before(&mut self, index: usize) {
+        for frame in self.frames.drain(..index).take(self.read_count) {
+            self.read_byte_count = self.read_byte_count.wrapping_sub(frame.data.len());
+        }
+        self.read_count = self.read_count.saturating_sub(index);
+    }
+
+    // A read picture stays held by the reader, so only an unread one is let go of.
+    fn remove_first_unread_picture(&mut self) -> bool {
+        let Some(index) = self
+            .frames
+            .range(self.read_count..)
+            .position(|frame| frame.picture_storage.is_some())
+        else {
+            return false;
+        };
+        self.frames.remove(self.read_count.wrapping_add(index));
+        true
+    }
 }
 
 struct State {
@@ -81,7 +159,8 @@ struct State {
     // Where the audio read last ended, so that the next audio follows on from it.
     next_audio_frame_index: Option<i64>,
 
-    video_frames: VecDeque<PendingVideoFrame>,
+    // Kept from the keyframe of the frames read, for a reader that starts over.
+    video_frames: VideoFrameQueue,
     live_pictures: Vec<Weak<VideoFrameStorage>>,
     waiting_for_keyframe: bool,
     // Like a file's headers, a video track's first keyframe tells what the track holds, and the track isn't reported
@@ -151,6 +230,9 @@ impl LiveDemuxer {
     // 60 a second, and a few more after they are shown. A playback that holds this many takes no more, so that one
     // that is paused leaves room for the others.
     const MAXIMUM_LIVE_PICTURES: usize = 16;
+    // Video that was read is kept up to these limits, past which a reader that starts over needs a new keyframe.
+    pub const MAXIMUM_KEPT_READ_VIDEO_FRAMES: usize = Self::MAXIMUM_QUEUED_VIDEO_FRAMES;
+    pub const MAXIMUM_KEPT_READ_VIDEO_BYTES: usize = 8 * 1024 * 1024;
     // Media is held only this far past the live position, which is twice as far as media captured now is, so that a
     // source whose capture times run ahead can't make the demuxer hold media that would only play much later.
     pub const MAXIMUM_TIME_PAST_THE_LIVE_POSITION: Duration = Duration::from_nanoseconds(
@@ -229,7 +311,7 @@ impl LiveDemuxer {
                 clock_anchor: None,
                 pending_audio: VecDeque::new(),
                 next_audio_frame_index: None,
-                video_frames: VecDeque::new(),
+                video_frames: VideoFrameQueue::default(),
                 live_pictures: Vec::new(),
                 waiting_for_keyframe: true,
                 video_track_is_known: false,
@@ -344,7 +426,7 @@ impl LiveDemuxer {
         if let Some(last_keyframe_index) = last_keyframe_index
             && last_keyframe_index > 0
         {
-            state.video_frames.drain(0..last_keyframe_index);
+            state.video_frames.drop_before(last_keyframe_index);
         }
     }
 
@@ -546,16 +628,13 @@ impl LiveDemuxer {
             return;
         }
 
+        // The pictures that were read stay held until they pass the live position.
+        self.drop_media_before_the_live_position_while_locked(&mut state);
         state.live_pictures.retain(|picture| picture.strong_count() > 0);
         if state.live_pictures.len() >= Self::MAXIMUM_LIVE_PICTURES {
-            let Some(index) = state
-                .video_frames
-                .iter()
-                .position(|frame| frame.picture_storage.is_some())
-            else {
+            if !state.video_frames.remove_first_unread_picture() {
                 return;
-            };
-            state.video_frames.remove(index);
+            }
             state.live_pictures.retain(|picture| picture.strong_count() > 0);
         }
 
@@ -623,7 +702,7 @@ impl LiveDemuxer {
 
     // Returns whether the frame was kept.
     fn append_video_frame_while_locked(&self, state: &mut State, frame: PendingVideoFrame) -> bool {
-        if state.video_frames.len() >= Self::MAXIMUM_QUEUED_VIDEO_FRAMES {
+        if state.video_frames.unread_count() >= Self::MAXIMUM_QUEUED_VIDEO_FRAMES {
             // Nothing is reading, so only the frames from here on are worth keeping.
             state.video_frames.clear();
             if !has_flag(frame.flags, FrameFlags::Keyframe) {
@@ -841,6 +920,15 @@ impl LiveDemuxer {
         result
     }
 
+    fn let_go_of_read_video_past_its_limits_while_locked(state: &mut State) {
+        if state.video_frames.read_count() <= Self::MAXIMUM_KEPT_READ_VIDEO_FRAMES
+            && state.video_frames.read_byte_count() <= Self::MAXIMUM_KEPT_READ_VIDEO_BYTES
+        {
+            return;
+        }
+        state.video_frames.forget_read();
+    }
+
     fn get_next_video_frame(&self) -> DecoderErrorOr<CodedFrame> {
         let mut state = self.lock();
         let result = loop {
@@ -850,7 +938,8 @@ impl LiveDemuxer {
                     "Read aborted",
                 ));
             }
-            if let Some(pending) = state.video_frames.pop_front() {
+            if let Some(pending) = state.video_frames.next_unread() {
+                Self::let_go_of_read_video_past_its_limits_while_locked(&mut state);
                 let mut timestamp = Self::timestamp_of_while_locked(&mut state, pending.captured_at);
                 // Frames are decoded in the order that they arrive, so their timestamps have to say the same.
                 if let Some(last_video_timestamp) = state.last_video_timestamp
@@ -928,13 +1017,14 @@ impl LiveDemuxer {
             .video_frames
             .iter()
             .position(|frame| has_flag(frame.flags, FrameFlags::Keyframe));
-        if let Some(keyframe_index) = keyframe_index {
-            state.video_frames.drain(0..keyframe_index);
-        } else if !state.enabled {
+        if !state.enabled {
             // A disabled track has given its black frame already, so it is given again.
             state.video_frames.clear();
             state.black_frame_size = None;
             self.queue_black_frame_while_locked(&mut state, MonotonicTime::now() - Self::PLAYBACK_DELAY);
+        } else if let Some(keyframe_index) = keyframe_index {
+            state.video_frames.drop_before(keyframe_index);
+            state.video_frames.mark_all_unread();
         } else if state.reader_depends_on_earlier_frames || !state.video_frames.is_empty() {
             state.video_frames.clear();
             state.waiting_for_keyframe = true;
