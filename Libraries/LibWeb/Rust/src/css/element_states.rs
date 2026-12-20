@@ -302,42 +302,34 @@ pub(crate) fn elements_that_have_the_focus(focused_area: Option<NodeRef>) -> imp
     first.into_iter().chain(hosts)
 }
 
-/// Calls `callback` with each node `:focus-within` holds on in `document`, the focused area and its flat tree
-/// ancestors, until it answers false.
-fn for_each_node_focus_within_holds_on(document: NodeRef, mut callback: impl FnMut(NodeRef) -> bool) {
-    // https://drafts.csswg.org/selectors-4/#useraction-pseudos
-    // Specifically, if these match on a given element, they also match on the element's flat tree ancestors, up to and
-    // including the first top layer element or the root element, whichever is encountered first.
-    let mut node = focused_area(document);
-    while let Some(current) = node {
-        if !callback(current) {
-            return;
-        }
-        if current.is_element() && rendered_in_top_layer(current) {
-            return;
+/// https://drafts.csswg.org/selectors-4/#useraction-pseudos
+/// Specifically, if these match on a given element, they also match on the element's flat tree ancestors, up to and
+/// including the first top layer element or the root element, whichever is encountered first.
+pub(super) fn focus_within_chain(start: Option<NodeRef>) -> impl Iterator<Item = NodeRef> {
+    // OPTIMIZATION: Only look up the flat tree parent if the caller continues the walk.
+    let mut node = start;
+    start.into_iter().chain(std::iter::from_fn(move || {
+        let current = node?;
+        if rendered_in_top_layer(current) {
+            return None;
         }
         node = flat_tree_parent(current);
-    }
+        node
+    }))
 }
 
-fn matches_focus_within(element: NodeRef) -> bool {
-    let mut matches = false;
-    for_each_node_focus_within_holds_on(element.document(), |node| {
-        matches = node == element;
-        !matches
-    });
-    matches
+pub(super) fn matches_focus_within(element: NodeRef) -> bool {
+    focus_within_chain(focused_area(element.document())).any(|node| node == element)
 }
 
 /// Marks the elements `:focus-within` holds on in `document`, or takes the marks off, which the arrivals of a subtree
 /// read in place of walking the chain for each element.
 pub(crate) fn set_marks_on_focus_within_chain(document: NodeRef, marked: bool) {
-    for_each_node_focus_within_holds_on(document, |node| {
+    for node in focus_within_chain(focused_area(document)) {
         if let Some(core) = node.element_core() {
             core.set_state_flag(ELEMENT_STATE_MARKED_ON_FOCUS_WITHIN_CHAIN, marked);
         }
-        true
-    });
+    }
 }
 
 /// Whether `element` satisfies its constraints, for `:valid` and `:invalid`.

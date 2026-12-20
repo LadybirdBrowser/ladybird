@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    :focus-within {
+        outline-style: dotted;
+    }
+</style>
+<div id="outside">
+    <dialog>
+        <div id="host"><input></div>
+    </dialog>
+</div>
+<script>
+    test(() => {
+        const outside = document.getElementById("outside");
+        const dialog = outside.querySelector("dialog");
+        const host = document.getElementById("host");
+        const input = host.firstElementChild;
+        const shadow = host.attachShadow({ mode: "open" });
+        shadow.innerHTML = `
+            <style>section:focus-within { outline-style: dotted; }</style>
+            <section id="left"><slot></slot></section>
+            <section id="right"></section>
+        `;
+        const left = shadow.getElementById("left");
+        const right = shadow.getElementById("right");
+
+        function show() {
+            const boxes = [outside, dialog, host, left, right];
+            println(boxes.filter(element => getComputedStyle(element).outlineStyle === "dotted")
+                .map(element => element.id || element.localName).join(" "));
+        }
+
+        dialog.showModal();
+        input.focus();
+        show();
+        right.moveBefore(shadow.querySelector("slot"), null);
+        show();
+        dialog.close();
+        dialog.show();
+        input.focus();
+        show();
+    });
+</script>

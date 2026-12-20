@@ -19,14 +19,13 @@ use core::ptr::NonNull;
 use libgc_api::Trace;
 
 use crate::css::state_invalidation::{
-    invalidate_after_pseudo_class_state_change, record_focus_of_elements_that_have_the_focus,
+    invalidate_after_pseudo_class_state_change, push_focus_within_chain, record_focus_of_elements_that_have_the_focus,
 };
 use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::dom::cssom_view::document_element;
 use crate::dom::dispatch::{self, FocusEventAt, FocusEventType};
 use crate::dom::element::as_element;
-use crate::dom::element_core::ELEMENT_EXTRA_RENDERED_IN_TOP_LAYER;
 use crate::dom::element_core::ELEMENT_IS_INERT;
 use crate::dom::element_core::{
     INPUT_TYPE_STATE_BUTTON, INPUT_TYPE_STATE_CHECKBOX, INPUT_TYPE_STATE_COLOR, INPUT_TYPE_STATE_FILE_UPLOAD,
@@ -1522,24 +1521,6 @@ pub(crate) fn focus_chain(main_thread: &mut MainThread<'_>, subject: Option<Node
     // 4. Return output.
 }
 
-/// Appends to `chain` the elements whose :focus-within the focus of `source` holds on: its flat tree inclusive ancestors
-/// that are elements, up to and including the first one rendered in the top layer.
-fn build_focus_within_chain(source: Option<NodeRef>, chain: &mut RootedNodes<'_>) {
-    let mut current = source;
-    while let Some(node) = current {
-        if node.is_element() {
-            chain.push(node);
-            if node
-                .element_core()
-                .is_some_and(|core| core.extra_flags() & ELEMENT_EXTRA_RENDERED_IN_TOP_LAYER != 0)
-            {
-                break;
-            }
-        }
-        current = flat_tree_parent(node);
-    }
-}
-
 /// The CSS focus state of the old focused area that the focus update steps keep pending, see run_focus_update_steps().
 struct FocusTransition<'list, 'nodes> {
     source: Option<NodeRef>,
@@ -1586,7 +1567,7 @@ impl FocusTransition<'_, '_> {
 
         let old_focus_within_chain = &*self.old_focus_within_chain;
         with_rooted_nodes(main_thread, |main_thread, new_focus_within_chain| {
-            build_focus_within_chain(destination, new_focus_within_chain);
+            push_focus_within_chain(destination, new_focus_within_chain);
             with_rooted_nodes(main_thread, |_, changed| {
                 for &element in old_focus_within_chain.as_slice() {
                     if !new_focus_within_chain.as_slice().contains(&element) {
@@ -1800,7 +1781,7 @@ pub(crate) fn run_focus_update_steps(
                     if preserve_focus_state {
                         transition.source = Some(entry);
                         transition.old_focus_within_chain.truncate(0);
-                        build_focus_within_chain(Some(entry), transition.old_focus_within_chain);
+                        push_focus_within_chain(Some(entry), transition.old_focus_within_chain);
                         transition.source_indicated_focus =
                             hooks::focus_step(main_thread, entry, FocusStep::ShouldIndicateFocus).0;
                     }
