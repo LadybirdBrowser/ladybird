@@ -1,0 +1,16 @@
+aspectRatio: true
+autoGainControl: true
+backgroundBlur: true
+channelCount: true
+deviceId: true
+echoCancellation: true
+facingMode: true
+frameRate: true
+groupId: true
+height: true
+latency: true
+noiseSuppression: true
+resizeMode: true
+sampleRate: true
+sampleSize: true
+width: true

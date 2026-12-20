@@ -66,6 +66,7 @@ struct VideoRequestABI {
 
 extern "C" {
 // Called by Bindings/Rust/src/media_capture/media_devices.rs.
+void web_media_devices_enumerate_devices(MediaDevices*, WebIDL::Promise*);
 void web_media_devices_get_user_media(MediaDevices*, bool audio_requested, DeviceIdConstraintABI const* audio_device_id_constraint, VideoRequestABI const* video_request, WebIDL::Promise*);
 }
 
@@ -146,12 +147,6 @@ void MediaDevices::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_pending_request_state_change_listener);
     visitor.visit(m_awaiting_fresh_audio_device_list);
     visitor.visit(m_awaiting_camera_device_list);
-}
-
-MediaTrackSupportedConstraints MediaDevices::get_supported_constraints()
-{
-    // Returns a dictionary whose members are the constrainable properties known to the User Agent.
-    return {};
 }
 
 // https://w3c.github.io/mediacapture-main/#device-information-exposure
@@ -809,6 +804,11 @@ static Optional<DeviceIdConstraint> device_id_constraint_from_abi(DeviceIdConstr
     for (auto device_id : constraint->device_ids)
         device_ids.unchecked_append(Utf16String::from_raw(device_id));
     return DeviceIdConstraint { .device_ids = move(device_ids), .is_required = constraint->is_required };
+}
+
+void web_media_devices_enumerate_devices(MediaDevices* media_devices, WebIDL::Promise* promise)
+{
+    media_devices->enumerate_devices(*promise);
 }
 
 void web_media_devices_get_user_media(MediaDevices* media_devices, bool audio_requested, DeviceIdConstraintABI const* audio_device_id_constraint, VideoRequestABI const* video_request, WebIDL::Promise* promise)
