@@ -961,6 +961,8 @@ pub enum Intrinsic {
     ObjectPrototypeHasOwnProperty,
     /// `String.fromCharCode`.
     StringFromCharCode,
+    /// `String.fromCodePoint`.
+    StringFromCodePoint,
     /// `String`, the constructor, called as a function.
     StringConstructor,
     /// `Array`, the constructor, called as a function.

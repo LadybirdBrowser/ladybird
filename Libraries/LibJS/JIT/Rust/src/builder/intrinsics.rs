@@ -200,8 +200,11 @@ impl<'a> GraphBuilder<'a, '_> {
         }
         // NB: Only calls with as many arguments as the builtin reads take the inline path. The code calls the
         //     builtin directly for others, which are rare, and the slow path of the inline path would not.
-        if feedback.target_intrinsic == Some(Intrinsic::StringFromCharCode) && arguments.len() == 1 {
-            return self.try_build_string_from_char_code(call_feedback, dst, callee, arguments[0]);
+        if let Some(intrinsic @ (Intrinsic::StringFromCharCode | Intrinsic::StringFromCodePoint)) =
+            feedback.target_intrinsic
+            && arguments.len() == 1
+        {
+            return self.try_build_string_from_char_code(intrinsic, call_feedback, dst, callee, arguments[0]);
         }
         let Some(builtin) = feedback.target_builtin else {
             return Ok(None);
@@ -1565,18 +1568,21 @@ impl<'a> GraphBuilder<'a, '_> {
     }
 
     /// Builds `String.fromCharCode` of an int32 whose code unit (ToUint16)
-    /// is ASCII as the VM's string of that character, if the site saw only
-    /// the builtin, and in a cold slow path otherwise. Returns `None`,
-    /// having built nothing, if the site saw something else.
+    /// is ASCII, and `String.fromCodePoint` (`intrinsic`) of an int32 that is
+    /// an ASCII code point, as the VM's string of that character, if the
+    /// site saw only the builtin, and in a cold slow path otherwise, which
+    /// also throws the RangeError of code points out of range. Returns
+    /// `None`, having built nothing, if the site saw something else.
     pub(super) fn try_build_string_from_char_code(
         &mut self,
+        intrinsic: Intrinsic,
         call_feedback: u16,
         dst: Operand,
         callee: Operand,
         argument: Operand,
     ) -> Result<Option<Flow>, CompileFailure> {
         // NB: Checks nothing yet, so building nothing is fine.
-        if self.peek_intrinsic_callee(call_feedback) != Some(Intrinsic::StringFromCharCode)
+        if self.peek_intrinsic_callee(call_feedback) != Some(intrinsic)
             || self.checked_intrinsic_callee(call_feedback, callee)?.is_none()
         {
             return Ok(None);
@@ -1584,18 +1590,25 @@ impl<'a> GraphBuilder<'a, '_> {
         let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
         let code = self.read(argument)?;
         let code = self.int32_or_slow_path(&mut slow_paths, code);
-        let mask = self.int32_constant(0xFFFF);
-        let code_unit = self.emit(
-            Op::Int32Binary {
-                op: BinaryOp::BitwiseAnd,
-            },
-            &[code, mask],
-            Some(Repr::Int32),
-        );
+        // NB: A code point is no code unit: Negative ones go to the slow path, which throws, as unsigned numbers
+        //     above the ASCII ones.
+        let (code_unit, ascii) = if intrinsic == Intrinsic::StringFromCharCode {
+            let mask = self.int32_constant(0xFFFF);
+            let code_unit = self.emit(
+                Op::Int32Binary {
+                    op: BinaryOp::BitwiseAnd,
+                },
+                &[code, mask],
+                Some(Repr::Int32),
+            );
+            (code_unit, Comparison::LessThan)
+        } else {
+            (code, Comparison::Below)
+        };
         let ascii_limit = self.int32_constant(0x80);
         let code_unit = self.branch_to_slow_path(
             &mut slow_paths,
-            BranchCondition::Int32(Comparison::LessThan),
+            BranchCondition::Int32(ascii),
             &[code_unit, ascii_limit],
             true,
         );

@@ -122,6 +122,7 @@ define_builtins! {
     StringIteratorPrototypeNext,
     NumberPrototypeToString,
     StringFromCharCode,
+    StringFromCodePoint,
     StringPrototypeCharCodeAt,
     StringPrototypeCharAt,
     StringPrototypeCodePointAt,
