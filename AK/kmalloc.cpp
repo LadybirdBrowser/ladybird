@@ -145,6 +145,7 @@ static mi_heap_t* heap_for_partition(HeapPartition partition)
 {
     if (partition == HeapPartition::General)
         return mi_heap_get_default();
+    VERIFY(static_cast<size_t>(partition) < PARTITION_COUNT);
     auto*& heap = s_partition_heaps[to_underlying(partition)];
     if (!heap) [[unlikely]]
         heap = mi_heap_new();
@@ -153,7 +154,8 @@ static mi_heap_t* heap_for_partition(HeapPartition partition)
 
 void* ak_kmalloc(HeapPartition partition, size_t size)
 {
-    return mi_heap_malloc(heap_for_partition(partition), size);
+    auto* heap = heap_for_partition(partition);
+    return heap ? mi_heap_malloc(heap, size) : nullptr;
 }
 
 void* ak_kmalloc_aligned(size_t size, size_t alignment)
@@ -163,7 +165,8 @@ void* ak_kmalloc_aligned(size_t size, size_t alignment)
 
 void* ak_kmalloc_aligned(HeapPartition partition, size_t size, size_t alignment)
 {
-    return mi_heap_malloc_aligned(heap_for_partition(partition), size, alignment);
+    auto* heap = heap_for_partition(partition);
+    return heap ? mi_heap_malloc_aligned(heap, size, alignment) : nullptr;
 }
 
 void* ak_krealloc(void* ptr, size_t size)
@@ -173,7 +176,8 @@ void* ak_krealloc(void* ptr, size_t size)
 
 void* ak_krealloc(HeapPartition partition, void* ptr, size_t size)
 {
-    return mi_heap_realloc(heap_for_partition(partition), ptr, size);
+    auto* heap = heap_for_partition(partition);
+    return heap ? mi_heap_realloc(heap, ptr, size) : nullptr;
 }
 
 size_t ak_kmalloc_usable_size(void const* ptr)
