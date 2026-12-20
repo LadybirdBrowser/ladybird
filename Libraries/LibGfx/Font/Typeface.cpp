@@ -402,7 +402,7 @@ ErrorOr<NonnullRefPtr<Gfx::Typeface const>> decode(Decoder& decoder)
         return TRY(Gfx::Typeface::try_load_from_anonymous_buffer(TRY(font_data.snapshot()), ttc_index));
     }
     case Gfx::Typeface::FontDataFormat::MappedFile: {
-        auto file_path = TRY(decoder.decode<String>());
+        auto file_path = TRY(decoder.decode<ByteString>());
         auto ttc_index = TRY(decoder.decode<u32>());
 
         // The sender can also write to a file that it names.

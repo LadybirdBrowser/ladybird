@@ -43,7 +43,7 @@ static u32 number_of_fonts_in_ttc(ReadonlyBytes bytes)
 
 void PathFontProvider::load_all_fonts_from_uri(StringView uri)
 {
-    for_each_typeface_in_uri(uri, m_loaded_paths, [this](String const&, u32, FontFileFormat, NonnullRefPtr<Typeface> font) {
+    for_each_typeface_in_uri(uri, m_loaded_paths, [this](ByteString const&, u32, FontFileFormat, NonnullRefPtr<Typeface> font) {
         auto& family = m_typeface_by_family.ensure(font->family(), [] {
             return Vector<NonnullRefPtr<Typeface>> {};
         });
@@ -60,7 +60,7 @@ void PathFontProvider::load_all_fonts_from_uri(StringView uri)
     });
 }
 
-void PathFontProvider::for_each_typeface_in_uri(StringView uri, HashTable<String>& loaded_paths, Function<void(String const&, u32, FontFileFormat, NonnullRefPtr<Typeface>)> callback)
+void PathFontProvider::for_each_typeface_in_uri(StringView uri, HashTable<ByteString>& loaded_paths, Function<void(ByteString const&, u32, FontFileFormat, NonnullRefPtr<Typeface>)> callback)
 {
     auto root_or_error = Core::Resource::load_from_uri(uri);
     if (root_or_error.is_error()) {
@@ -73,19 +73,19 @@ void PathFontProvider::for_each_typeface_in_uri(StringView uri, HashTable<String
     auto root = root_or_error.release_value();
 
     auto load_file = [&](Core::Resource& resource) -> IterationDecision {
-        auto path = LexicalPath(resource.uri());
+        auto filesystem_path = resource.filesystem_path();
+        auto path = LexicalPath(filesystem_path);
         auto is_truetype = path.has_extension(".ttf"sv) || path.has_extension(".ttc"sv) || path.has_extension(".otf"sv);
         auto is_woff = path.has_extension(".woff"sv);
         if (!is_truetype && !is_woff)
             return IterationDecision::Continue;
 
-        auto path_bytes = resource.filesystem_path();
-        auto canonical_path = FileSystem::real_path(path_bytes);
+        auto canonical_path = FileSystem::real_path(filesystem_path);
         if (canonical_path.is_error()) {
-            dbgln("PathFontProvider: Unable to canonicalize '{}': {}", path_bytes, canonical_path.error());
+            dbgln("PathFontProvider: Unable to canonicalize '{}': {}", filesystem_path, canonical_path.error());
             return IterationDecision::Continue;
         }
-        auto filesystem_path = MUST(String::from_byte_string(canonical_path.release_value()));
+        filesystem_path = canonical_path.release_value();
         if (loaded_paths.set(filesystem_path, AK::HashSetExistingEntryBehavior::Keep) != AK::HashSetResult::InsertedNewEntry)
             return IterationDecision::Continue;
 

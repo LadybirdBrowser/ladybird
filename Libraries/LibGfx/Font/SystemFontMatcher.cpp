@@ -86,10 +86,7 @@ static Optional<SystemFontFile> find_loadable_file(StringView path, u32 ttc_inde
     if (!core_text_accepts_font_data(*typeface.value()->font_data_backing(), ttc_index))
         return {};
 #endif
-    auto string_path = String::from_byte_string(canonical_path.release_value());
-    if (string_path.is_error())
-        return {};
-    return SystemFontFile { .path = string_path.release_value(), .ttc_index = ttc_index, .format = format };
+    return SystemFontFile { .path = canonical_path.release_value(), .ttc_index = ttc_index, .format = format };
 }
 
 Optional<SystemFontFile> loadable_file(StringView path, u32 ttc_index)

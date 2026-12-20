@@ -80,7 +80,7 @@ ErrorOr<FontCatalogDescriptor> FontService::clone_catalog()
 ErrorOr<void> FontService::build_catalog()
 {
     auto builder = TRY(Gfx::FontCatalogBuilder::create(m_generation));
-    HashTable<String> loaded_paths;
+    HashTable<ByteString> loaded_paths;
     Optional<Error> callback_error;
     u64 next_face_id = 1;
 
@@ -99,11 +99,12 @@ ErrorOr<void> FontService::build_catalog()
     Gfx::CoreTextFaceChecker core_text_face_checker;
 #endif
 
-    auto paths = TRY(Gfx::FontDatabase::font_paths());
-    paths.extend(m_additional_font_directories);
+    auto paths = Gfx::FontDatabase::font_paths();
+    for (auto const& directory : m_additional_font_directories)
+        paths.append(directory.to_byte_string());
     for (auto const& font_path : paths) {
-        auto uri = TRY(String::formatted("file://{}", font_path));
-        auto collect_typeface = [&](String const& path, u32 ttc_index, Gfx::FontFileFormat format, NonnullRefPtr<Gfx::Typeface> typeface) {
+        auto uri = ByteString::formatted("file://{}", font_path);
+        auto collect_typeface = [&](ByteString const& path, u32 ttc_index, Gfx::FontFileFormat format, NonnullRefPtr<Gfx::Typeface> typeface) {
             if (callback_error.has_value())
                 return;
             // A face without a family name cannot be matched.
