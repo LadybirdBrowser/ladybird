@@ -57,3 +57,18 @@ fn the_owner_accounts_for_both_possible_representations() {
     assert_eq!(InlineVector::<u8, 8>::STORAGE, Storage::Records);
     assert_eq!(InlineVector::<&u8, 8>::STORAGE, Storage::Pointers);
 }
+
+#[cfg(ladybird_native_heap)]
+#[test]
+fn inline_bytes_stay_in_the_owner_and_overflow_uses_data() {
+    use liballocator::{Domain, Vector, process::reserved_domain};
+
+    let mut owners = Vector::from([InlineVector::<u8, 8>::new()]);
+    owners[0].resize(8, 42);
+    assert_eq!(reserved_domain(owners[0].as_ptr()), Some(Domain::Records));
+    owners[0].push(7);
+    assert_eq!(reserved_domain(owners[0].as_ptr()), Some(Domain::Data));
+    assert_eq!(reserved_domain(owners.as_ptr().cast()), Some(Domain::Records));
+    owners[0].resize(1, 0);
+    assert_eq!(reserved_domain(owners[0].as_ptr()), Some(Domain::Data));
+}

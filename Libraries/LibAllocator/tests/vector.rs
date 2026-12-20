@@ -99,6 +99,37 @@ fn over_aligned_storage_survives_growth_and_transfer() {
     assert!(values.as_ptr().is_aligned());
 }
 
+#[cfg(ladybird_native_heap)]
+#[test]
+fn domain_is_preserved_through_moves_growth_and_mutation() {
+    use liballocator::{Domain, process::reserved_domain};
+
+    #[derive(Clone, Element)]
+    enum Value {
+        Byte(u8),
+        Bytes(Vector<u8>),
+    }
+
+    let mut values = Vector::from([Value::Byte(4)]);
+    assert!(matches!(values[0], Value::Byte(4)));
+    assert_eq!(reserved_domain(values.as_ptr().cast()), Some(Domain::Records));
+    values[0] = Value::Bytes(Vector::from([1, 2, 3]));
+    values.reserve(1024);
+    let copy = values.clone().into_boxed_slice();
+    assert_eq!(reserved_domain(values.as_ptr().cast()), Some(Domain::Records));
+    assert_eq!(reserved_domain(copy.as_ptr().cast()), Some(Domain::Records));
+    let Value::Bytes(bytes) = &copy[0] else { panic!() };
+    assert_eq!(reserved_domain(bytes.as_ptr()), Some(Domain::Data));
+
+    let handles = Vector::from([copy]);
+    assert_eq!(reserved_domain(handles.as_ptr().cast()), Some(Domain::Pointers));
+    std::thread::spawn(move || {
+        assert_eq!(reserved_domain(handles[0].as_ptr().cast()), Some(Domain::Records));
+    })
+    .join()
+    .unwrap();
+}
+
 #[test]
 fn insert_sequences_with_unknown_lengths() {
     let mut values = Vector::from([1u16, 5]);
