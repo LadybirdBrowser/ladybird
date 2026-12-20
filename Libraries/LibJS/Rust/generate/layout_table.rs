@@ -190,6 +190,7 @@ pub fn generate(configuration: &LayoutConfiguration) -> LayoutWriter {
     w.section("Object flags");
     field!(w, "OBJECT_FLAGS", "Object.flags", "u16", Object, flags, 2, "nullable", "scalar");
     field!(w, "OBJECT_CLASS_BITS", "Object.class_bits", "u8", Object, class_bits, 1, "nullable", "scalar");
+    w.constant("OBJECT_FLAG_IS_EXTENSIBLE", object_flag::IS_EXTENSIBLE);
     w.constant("OBJECT_FLAG_HAS_MAGICAL_LENGTH", object_flag::HAS_MAGICAL_LENGTH_PROPERTY);
     w.constant("OBJECT_FLAG_MAY_INTERFERE", object_flag::MAY_INTERFERE_WITH_INDEXED_PROPERTY_ACCESS);
     w.constant("OBJECT_FLAG_IS_TYPED_ARRAY", object_flag::IS_TYPED_ARRAY);

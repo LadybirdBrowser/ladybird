@@ -6619,6 +6619,78 @@ asm_handler_IsCallable:
 asm_handler_IsCallable_hot_end:
 
 .p2align 6
+asm_handler_CreateDataPropertyOrThrow:
+    movzx eax, BYTE PTR [r14 + r13 + 2]
+    mov rax, QWORD PTR [rbx + rax * 8]
+    mov r11, rax
+    shr r11, 48
+    cmp r11w, 32762
+    jne .Lasm_CreateDataPropertyOrThrow.ssa_block_1
+    movsxd rax, eax
+    cmp eax, 0
+    jle .Lasm_CreateDataPropertyOrThrow.ssa_block_1
+    movzx ecx, BYTE PTR [r14 + r13 + 1]
+    mov rcx, QWORD PTR [rbx + rcx * 8]
+    mov r11, rcx
+    shr r11, 48
+    cmp r11w, 65529
+    jne .Lasm_CreateDataPropertyOrThrow.ssa_block_1
+    movabs r11, 34359738367
+    and rcx, r11
+    add rcx, r15
+    movzx edx, WORD PTR [rcx + 12]
+    test edx, 4
+    jz .Lasm_CreateDataPropertyOrThrow.ssa_block_1
+    test edx, 16
+    jnz .Lasm_CreateDataPropertyOrThrow.ssa_block_1
+    mov esi, DWORD PTR [rcx + 16]
+    test edx, 1
+    jz .Lasm_CreateDataPropertyOrThrow.ssa_block_1
+    cmp BYTE PTR [rcx + 15], 0
+    jnz .Lasm_CreateDataPropertyOrThrow.ssa_block_1
+    cmp BYTE PTR [rcx + 14], 1
+    jnz .Lasm_CreateDataPropertyOrThrow.ssa_block_1
+    cmp esi, eax
+    jne .Lasm_CreateDataPropertyOrThrow.ssa_block_1
+    mov rdx, QWORD PTR [rcx + 32]
+    test rdx, rdx
+    jz .Lasm_CreateDataPropertyOrThrow.ssa_block_1
+    mov esi, DWORD PTR [rdx - 4]
+    cmp rax, rsi
+    jae .Lasm_CreateDataPropertyOrThrow.ssa_block_1
+    movzx esi, BYTE PTR [r14 + r13 + 3]
+    mov rsi, QWORD PTR [rbx + rsi * 8]
+    mov r11, rsi
+    shr r11, 48
+    cmp r11w, 32763
+    je .Lasm_CreateDataPropertyOrThrow.ssa_block_1
+    mov QWORD PTR [rdx + rax * 8], rsi
+    movabs rdi, -2251799813685248
+    and rsi, rdi
+    movabs rdi, -2251799813685248
+    cmp rsi, rdi
+    jne .Lasm_CreateDataPropertyOrThrow.ssa_block_7
+    mov rsi, QWORD PTR [rbp - 48]
+    mov rsi, QWORD PTR [rsi + 80]
+    test rsi, rsi
+    jz .Lasm_CreateDataPropertyOrThrow.assert_failure_0
+    mov rdi, rax
+    shl rdi, 3
+    add rdx, rdi
+    movabs rdi, 34359738367
+    and rdx, rdi
+    shr rdx, 9
+    add rsi, rdx
+    mov BYTE PTR [rsi], 1
+.Lasm_CreateDataPropertyOrThrow.ssa_block_7:
+    lea rax, [rax + 1]
+    mov DWORD PTR [rcx + 16], eax
+    add r13d, 4
+    movzx eax, BYTE PTR [r14 + r13]
+    jmp [r12 + rax * 8]
+asm_handler_CreateDataPropertyOrThrow_hot_end:
+
+.p2align 6
 asm_handler_LeavePrivateEnvironment:
     mov rax, QWORD PTR [rbx - 88]
     test rax, rax
@@ -16174,42 +16246,43 @@ asm_handler_CreateAsyncFromSyncIterator_hot_end:
 asm_handler_CreateAsyncFromSyncIterator_cold:
 asm_handler_CreateAsyncFromSyncIterator_cold_end:
 
-.p2align 4
-asm_handler_CreateDataPropertyOrThrow:
+asm_handler_CreateDataPropertyOrThrow_cold:
+# Cold paths for CreateDataPropertyOrThrow
+.Lasm_CreateDataPropertyOrThrow.ssa_block_1:
     mov DWORD PTR [rbx + -72], r13d
     lea r11, [r14 + r13]
     movzx r10d, BYTE PTR [r11 + 1]
     mov rax, QWORD PTR [rbx + r10 * 8]
-.Lasm_CreateDataPropertyOrThrow.scalar_value_ready_0:
+.Lasm_CreateDataPropertyOrThrow.scalar_value_ready_1:
     mov rcx, rax
     movzx r10d, BYTE PTR [r11 + 2]
     mov rax, QWORD PTR [rbx + r10 * 8]
-.Lasm_CreateDataPropertyOrThrow.scalar_value_ready_1:
+.Lasm_CreateDataPropertyOrThrow.scalar_value_ready_2:
     mov r8, rax
     movzx r10d, BYTE PTR [r11 + 3]
     mov rax, QWORD PTR [rbx + r10 * 8]
-.Lasm_CreateDataPropertyOrThrow.scalar_value_ready_2:
+.Lasm_CreateDataPropertyOrThrow.scalar_value_ready_3:
     mov r9, rax
     mov rdi, QWORD PTR [rbp - 48]
     mov esi, r13d
     lea rdx, [r14 + r13]
     call CSYM(asm_slow_path_create_data_property_or_throw)
     test rax, rax
-    js .Lasm_CreateDataPropertyOrThrow.scalar_result_done_3
+    js .Lasm_CreateDataPropertyOrThrow.scalar_result_done_4
     bt rax, 32
-    jnc .Lasm_CreateDataPropertyOrThrow.scalar_result_done_3
+    jnc .Lasm_CreateDataPropertyOrThrow.scalar_result_done_4
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-.Lasm_CreateDataPropertyOrThrow.scalar_result_done_3:
+.Lasm_CreateDataPropertyOrThrow.scalar_result_done_4:
     test rax, rax
     js .Lexit
     bt rax, 32
-    jnc .Lasm_CreateDataPropertyOrThrow.slow_path_transfer_4
+    jnc .Lasm_CreateDataPropertyOrThrow.slow_path_transfer_5
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-.Lasm_CreateDataPropertyOrThrow.slow_path_transfer_4:
+.Lasm_CreateDataPropertyOrThrow.slow_path_transfer_5:
     mov rcx, QWORD PTR [rbp - 48]
     mov rbx, QWORD PTR [rcx]
     add rbx, 136
@@ -16218,10 +16291,7 @@ asm_handler_CreateDataPropertyOrThrow:
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-asm_handler_CreateDataPropertyOrThrow_hot_end:
-asm_handler_CreateDataPropertyOrThrow_cold:
 asm_handler_CreateDataPropertyOrThrow_cold_end:
-
 .p2align 4
 asm_handler_CreateRestParams:
     mov DWORD PTR [rbx + -72], r13d
@@ -19668,6 +19738,8 @@ asm_assertion_failure_traps:
 .Lasm_InitObjectLiteralProperty.assert_failure_2:
     ud2
 .Lasm_InitObjectLiteralProperty.assert_failure_3:
+    ud2
+.Lasm_CreateDataPropertyOrThrow.assert_failure_0:
     ud2
 .Lasm_LeavePrivateEnvironment.assert_predicate_failure_3:
     ud2
