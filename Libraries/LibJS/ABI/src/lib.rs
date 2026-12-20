@@ -110,6 +110,7 @@ define_builtins! {
     MathTanh,
     MathTrunc,
     MathSign,
+    MathClz32,
     RegExpPrototypeExec,
     RegExpPrototypeReplace,
     RegExpPrototypeSplit,

@@ -510,7 +510,13 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
                 info
             }
         }
-        Op::UnboxInt32 | Op::Int32Abs | Op::Int32Min | Op::Int32Max | Op::Uint32Min | Op::Int32ToFloat64 => plain,
+        Op::UnboxInt32
+        | Op::Int32Abs
+        | Op::Int32CountLeadingZeros
+        | Op::Int32Min
+        | Op::Int32Max
+        | Op::Uint32Min
+        | Op::Int32ToFloat64 => plain,
         Op::BoolToInt32 => LoweringInfo {
             reuses_first_input: true,
             ..plain

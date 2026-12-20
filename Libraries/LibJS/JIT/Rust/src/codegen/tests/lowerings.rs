@@ -4223,16 +4223,27 @@ fn js_sign(number: f64) -> f64 {
     }
 }
 
+/// `Math.clz32`: the leading zero bits of ToUint32 of the number.
+fn js_clz32(number: f64) -> f64 {
+    let bits = if number.is_finite() {
+        number.trunc().rem_euclid(4294967296.0) as u32
+    } else {
+        0
+    };
+    f64::from(bits.leading_zeros())
+}
+
 #[test]
 fn math_builtin_calls() {
     type Reference = fn(f64) -> f64;
-    let functions: [(Builtin, Reference); 7] = [
+    let functions: [(Builtin, Reference); 8] = [
         (Builtin::MathAbs, f64::abs),
         (Builtin::MathFloor, f64::floor),
         (Builtin::MathCeil, f64::ceil),
         (Builtin::MathRound, js_round),
         (Builtin::MathTrunc, f64::trunc),
         (Builtin::MathSign, js_sign),
+        (Builtin::MathClz32, js_clz32),
         (Builtin::MathSqrt, f64::sqrt),
     ];
     // NB: Where the code exited before, it calls the slow path instead.

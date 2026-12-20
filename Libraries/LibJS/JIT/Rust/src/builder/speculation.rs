@@ -983,7 +983,7 @@ impl<'a> GraphBuilder<'a, '_> {
     /// ToInt32 of `value`, as a `Repr::Int32`, where it is an int32, a
     /// boolean if `booleans`, or a double if `doubles`: tests send other
     /// values on.
-    fn int32_of_operand_on_path(
+    pub(super) fn int32_of_operand_on_path(
         &mut self,
         paths: &mut SlowPaths<'a>,
         value: NodeId,
