@@ -15,7 +15,7 @@ block0:
   [  39] End value:reg5
 
 
-f$546cb31a destructure-array-rest.js:2:5
+f$13bbb6d6 destructure-array-rest.js:2:5
   Registers: 11
   Blocks:    7
   Locals:    a~0, b~1
@@ -27,35 +27,35 @@ block0:
   [   1] Mov dst:a~0, src:<Empty>
   [   4] Mov dst:b~1, src:<Empty>
   [   7] NewPrimitiveArray dst:reg5, elements:[1, 2, 3]
-  [  25] GetIterator dst_iterator_object:reg6, dst_iterator_next:reg7, dst_iterator_done:reg8, iterable:reg5, mode:SyncAllowFastArray
-  [  2d] IteratorNextUnpack dst_value:reg9, iterator_object:reg6, iterator_next:reg7, iterator_done:reg8
+  [  25] GetIterator dst_iterator_object:reg6, dst_iterator_next:reg7, dst_iterator_done:reg8, iterable:reg5, mode:SyncAllowFastArray, keyed_feedback:0
+  [  2f] IteratorNextUnpack dst_value:reg9, iterator_object:reg6, iterator_next:reg7, iterator_done:reg8, keyed_feedback:0
 
 block1:
-  [  32] Mov dst:a~0, src:reg9
+  [  36] Mov dst:a~0, src:reg9
 
 block2:
-  [  35] IteratorToArray dst:reg9, iterator_object:reg6, iterator_next_method:reg7, iterator_done_property:reg8
-  [  3a] Mov dst:b~1, src:reg9
-  [  3d] Jump target:block6
+  [  39] IteratorToArray dst:reg9, iterator_object:reg6, iterator_next_method:reg7, iterator_done_property:reg8
+  [  3e] Mov dst:b~1, src:reg9
+  [  41] Jump target:block6
 
 block3:
-  [  42] Catch value_feedback:0, dst:reg10
-  [  46] JumpTrue condition:reg8, target:block5
+  [  46] Catch value_feedback:0, dst:reg10
+  [  4a] JumpTrue condition:reg8, target:block5
 
 block4:
-  [  4c] IteratorClose iterator_object:reg6, iterator_next:reg7, exception:reg10
+  [  50] IteratorClose iterator_object:reg6, iterator_next:reg7, exception:reg10
 
 block5:
-  [  52] Throw src:reg10
+  [  56] Throw src:reg10
 
 block6:
-  [  54] Return value:b~1
+  [  58] Return value:b~1
 
 Exception handlers:
-  [  32 ..   35] => handler block3
+  [  36 ..   39] => handler block3
 
 
-restOnly$2e81efba destructure-array-rest.js:8:5
+restOnly$4d787554 destructure-array-rest.js:8:5
   Registers: 9
   Blocks:    1
   Locals:    values~0
@@ -65,7 +65,7 @@ restOnly$2e81efba destructure-array-rest.js:8:5
 block0:
   [   0] Enter
   [   1] Mov dst:values~0, src:<Empty>
-  [   4] GetIterator dst_iterator_object:reg5, dst_iterator_next:reg6, dst_iterator_done:reg7, iterable:arg0, mode:SyncAllowFastArray
-  [   c] IteratorToArray dst:reg8, iterator_object:reg5, iterator_next_method:reg6, iterator_done_property:reg7
-  [  11] Mov dst:values~0, src:reg8
-  [  14] Return value:values~0
+  [   4] GetIterator dst_iterator_object:reg5, dst_iterator_next:reg6, dst_iterator_done:reg7, iterable:arg0, mode:SyncAllowFastArray, keyed_feedback:0
+  [   e] IteratorToArray dst:reg8, iterator_object:reg5, iterator_next_method:reg6, iterator_done_property:reg7
+  [  13] Mov dst:values~0, src:reg8
+  [  16] Return value:values~0

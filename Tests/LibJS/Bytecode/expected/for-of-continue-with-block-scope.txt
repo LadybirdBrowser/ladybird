@@ -13,7 +13,7 @@ block0:
   [  17] End value:reg5
 
 
-f$505d7995 for-of-continue-with-block-scope.js:2:15
+f$0fac7d51 for-of-continue-with-block-scope.js:2:15
   Registers: 12
   Blocks:    7
   Locals:    t~0, o~1
@@ -25,42 +25,42 @@ block0:
   [   1] GetLexicalEnvironment dst:reg4
   [   3] NewArray dst:t~0
   [   6] Mov dst:reg5, src:arg0
-  [   9] GetIterator dst_iterator_object:reg5, dst_iterator_next:reg6, dst_iterator_done:reg7, iterable:reg5, mode:SyncAllowFastArray
+  [   9] GetIterator dst_iterator_object:reg5, dst_iterator_next:reg6, dst_iterator_done:reg7, iterable:reg5, mode:SyncAllowFastArray, keyed_feedback:0
 
 block1:
-  [  11] IteratorNextUnpack dst_value:reg8, iterator_object:reg5, iterator_next:reg6, iterator_done:reg7
-  [  16] JumpTrue condition:reg7, target:block6
+  [  13] IteratorNextUnpack dst_value:reg8, iterator_object:reg5, iterator_next:reg6, iterator_done:reg7, keyed_feedback:0
+  [  1a] JumpTrue condition:reg7, target:block6
 
 block2:
-  [  1c] CreateLexicalEnvironment dst:reg9, parent:reg4, layout:0
-  [  23] InitializeLexicalBinding `r`, src:reg8
-  [  28] GetImmutableBinding value_feedback:0, dst:reg10, `r`
-  [  2f] Not dst:reg10, src:reg10
-  [  32] JumpFalse condition:reg10, target:block4
+  [  20] CreateLexicalEnvironment dst:reg9, parent:reg4, layout:0
+  [  27] InitializeLexicalBinding `r`, src:reg8
+  [  2c] GetImmutableBinding value_feedback:0, dst:reg10, `r`
+  [  33] Not dst:reg10, src:reg10
+  [  36] JumpFalse condition:reg10, target:block4
 
 block3:
-  [  38] GetById dst:reg10, base:t~0, `push`
-  [  3f] GetImmutableBinding value_feedback:1, dst:reg11, `r`
-  [  46] Call call_feedback:0, dst:reg10, callee:reg10, this_value:t~0, arguments:[reg11]
-  [  4e] SetLexicalEnvironment environment:reg4
-  [  50] JumpLoop target:block1
+  [  3c] GetById dst:reg10, base:t~0, `push`
+  [  43] GetImmutableBinding value_feedback:1, dst:reg11, `r`
+  [  4a] Call call_feedback:0, dst:reg10, callee:reg10, this_value:t~0, arguments:[reg11]
+  [  52] SetLexicalEnvironment environment:reg4
+  [  54] JumpLoop target:block1
 
 block4:
-  [  55] GetById dst:reg10, base:t~0, `find`
-  [  5c] NewFunction dst:reg11, shared_function_data_index:0
-  [  61] Call call_feedback:1, dst:reg10, callee:reg10, this_value:t~0, arguments:[reg11]
-  [  69] Mov dst:o~1, src:reg10
-  [  6c] SetLexicalEnvironment environment:reg4
-  [  6e] JumpLoop target:block1
+  [  59] GetById dst:reg10, base:t~0, `find`
+  [  60] NewFunction dst:reg11, shared_function_data_index:0
+  [  65] Call call_feedback:1, dst:reg10, callee:reg10, this_value:t~0, arguments:[reg11]
+  [  6d] Mov dst:o~1, src:reg10
+  [  70] SetLexicalEnvironment environment:reg4
+  [  72] JumpLoop target:block1
 
 block5:
-  [  73] Catch value_feedback:2, dst:reg9
-  [  77] SetLexicalEnvironment environment:reg4
-  [  79] IteratorClose iterator_object:reg5, iterator_next:reg6, exception:reg9
-  [  7f] Throw src:reg9
+  [  77] Catch value_feedback:2, dst:reg9
+  [  7b] SetLexicalEnvironment environment:reg4
+  [  7d] IteratorClose iterator_object:reg5, iterator_next:reg6, exception:reg9
+  [  83] Throw src:reg9
 
 block6:
-  [  81] Return value:t~0
+  [  85] Return value:t~0
 
 Exception handlers:
-  [  1c ..   73] => handler block5
+  [  20 ..   77] => handler block5

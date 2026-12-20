@@ -430,6 +430,7 @@ pub fn get_iterator(
             pc,
             get_iterator_impl_with_cache(vm, values.iterable, IteratorHint::Async, cache)
         );
+        super::feedback::record_iterator_kind(vm, instruction.keyed_feedback, Some(iterator_record.iterator()));
         values.dst_iterator_object = Value::from_object(iterator_record.iterator());
         values.dst_iterator_next = iterator_record.next_method();
         values.dst_iterator_done = Value::from_bool(iterator_record.done());
@@ -443,6 +444,7 @@ pub fn get_iterator(
     if instruction.mode == GetIteratorMode::SyncAllowFastArray as u8
         && let Some(array) = fast_array_mode_array(vm, values.iterable, method)
     {
+        super::feedback::record_iterator_kind(vm, instruction.keyed_feedback, None);
         values.dst_iterator_object = Value::from_i32(0);
         values.dst_iterator_next = Value::from_object(array);
         values.dst_iterator_done = Value::FALSE;
@@ -450,6 +452,7 @@ pub fn get_iterator(
     }
 
     let iterator_record = asm_try!(vm, pc, get_iterator_from_method_impl(vm, values.iterable, method));
+    super::feedback::record_iterator_kind(vm, instruction.keyed_feedback, Some(iterator_record.iterator()));
     values.dst_iterator_object = Value::from_object(iterator_record.iterator());
     values.dst_iterator_next = iterator_record.next_method();
     values.dst_iterator_done = Value::from_bool(iterator_record.done());
@@ -495,7 +498,12 @@ pub fn iterator_close_slow_path(
     SlowPathControl::continue_at(pc + op::IteratorClose::LENGTH)
 }
 
-pub fn iterator_next_unpack(vm: &Vm, pc: u32, values: &mut op::IteratorNextUnpackValues) -> SlowPathControl {
+pub fn iterator_next_unpack(
+    vm: &Vm,
+    pc: u32,
+    _instruction: &op::IteratorNextUnpack,
+    values: &mut op::IteratorNextUnpackValues,
+) -> SlowPathControl {
     if values.iterator_done.as_bool() {
         values.dst_value = Value::UNDEFINED;
         return SlowPathControl::continue_at(pc + op::IteratorNextUnpack::LENGTH);
@@ -525,7 +533,12 @@ pub fn iterator_next_unpack(vm: &Vm, pc: u32, values: &mut op::IteratorNextUnpac
     SlowPathControl::continue_at(pc + op::IteratorNextUnpack::LENGTH)
 }
 
-pub fn iterator_step_slow_path(vm: &Vm, pc: u32, values: &mut op::IteratorStepValues) -> SlowPathControl {
+pub fn iterator_step_slow_path(
+    vm: &Vm,
+    pc: u32,
+    _instruction: &op::IteratorStep,
+    values: &mut op::IteratorStepValues,
+) -> SlowPathControl {
     // The generator skips elisions once the iterator is exhausted.
     debug_assert!(!values.iterator_done.as_bool());
     if let Some(index) = fast_array_mode_index(values.iterator_object) {

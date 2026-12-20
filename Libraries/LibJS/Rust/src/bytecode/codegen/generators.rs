@@ -133,6 +133,7 @@ fn generate_yield_from(generator: &mut Generator<'_>, value: Operand) -> Operand
         GetIteratorMode::Sync
     } as u8;
     let cache = generator.next_property_lookup_cache();
+    let keyed_feedback = generator.next_keyed_feedback();
     generator.put(op::GetIterator {
         dst_iterator_object: iterator,
         dst_iterator_next: next_method,
@@ -141,6 +142,7 @@ fn generate_yield_from(generator: &mut Generator<'_>, value: Operand) -> Operand
         iterable: value,
         mode,
         cache,
+        keyed_feedback,
     });
 
     // 7. Let _received_ be NormalCompletion(*undefined*).

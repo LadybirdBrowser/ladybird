@@ -158,7 +158,7 @@ Exception handlers:
   [   c ..   40] => handler block6
 
 
-deadBreakInForOf$9bec35d4 try-finally-dead-exit.js:43:16
+deadBreakInForOf$df612328 try-finally-dead-exit.js:43:16
   Registers: 10
   Blocks:    8
   Locals:    item~0
@@ -173,39 +173,39 @@ block0:
   [   0] Enter
   [   1] Mov dst:item~0, src:<Empty>
   [   4] Mov dst:reg5, src:arg0
-  [   7] GetIterator dst_iterator_object:reg5, dst_iterator_next:reg6, dst_iterator_done:reg7, iterable:reg5, mode:SyncAllowFastArray
-  [   f] IteratorNextUnpack dst_value:item~0, iterator_object:reg5, iterator_next:reg6, iterator_done:reg7
-  [  14] JumpTrue condition:reg7, target:block7
+  [   7] GetIterator dst_iterator_object:reg5, dst_iterator_next:reg6, dst_iterator_done:reg7, iterable:reg5, mode:SyncAllowFastArray, keyed_feedback:0
+  [  11] IteratorNextUnpack dst_value:item~0, iterator_object:reg5, iterator_next:reg6, iterator_done:reg7, keyed_feedback:0
+  [  18] JumpTrue condition:reg7, target:block7
 
 block1:
-  [  1a] Mov dst:reg9, src:item~0
-  [  1d] Mov dst:reg8, src:Int32(2)
-  [  20] Jump target:block3
+  [  1e] Mov dst:reg9, src:item~0
+  [  21] Mov dst:reg8, src:Int32(2)
+  [  24] Jump target:block3
 
 block2:
-  [  25] Catch value_feedback:0, dst:reg9
-  [  29] Mov dst:reg8, src:Int32(1)
+  [  29] Catch value_feedback:0, dst:reg9
+  [  2d] Mov dst:reg8, src:Int32(1)
 
 block3:
-  [  2c] PutById base:arg0, `length`, src:Int32(0), kind:Normal
-  [  34] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg8, rhs:2, true_target:block4, false_target:block5
+  [  30] PutById base:arg0, `length`, src:Int32(0), kind:Normal
+  [  38] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg8, rhs:2, true_target:block4, false_target:block5
 
 block4:
-  [  44] IteratorClose iterator_object:reg5, iterator_next:reg6
-  [  4a] Return value:reg9
+  [  48] IteratorClose iterator_object:reg5, iterator_next:reg6
+  [  4e] Return value:reg9
 
 block5:
-  [  4c] Throw src:reg9
+  [  50] Throw src:reg9
 
 block6:
-  [  4e] Catch value_feedback:1, dst:reg8
-  [  52] IteratorClose iterator_object:reg5, iterator_next:reg6, exception:reg8
-  [  58] Throw src:reg8
+  [  52] Catch value_feedback:1, dst:reg8
+  [  56] IteratorClose iterator_object:reg5, iterator_next:reg6, exception:reg8
+  [  5c] Throw src:reg8
 
 block7:
-  [  5a] End value:Undefined
+  [  5e] End value:Undefined
 
 Exception handlers:
-  [  1a ..   25] => handler block2
-  [  25 ..   44] => handler block6
-  [  4c ..   4e] => handler block6
+  [  1e ..   29] => handler block2
+  [  29 ..   48] => handler block6
+  [  50 ..   52] => handler block6

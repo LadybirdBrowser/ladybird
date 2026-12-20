@@ -15,6 +15,7 @@ use super::Flow;
 use super::GraphBuilder;
 use super::checks::SlowPaths;
 use crate::CompileFailure;
+use crate::bytecode::Instruction;
 use crate::bytecode::Operand;
 use crate::code::Repr;
 use crate::ir::BinaryOp;
@@ -23,6 +24,8 @@ use crate::ir::ElementsKind;
 use crate::ir::NodeId;
 use crate::ir::Op;
 use crate::ir::value;
+use crate::snapshot::keyed_feedback_bits::ARRAY_ITERATOR;
+use crate::snapshot::keyed_feedback_bits::ITERATOR_KINDS_MASK;
 
 impl<'a> GraphBuilder<'a, '_> {
     /// The builtin `%ArrayIteratorPrototype%.next` of the realm of the
@@ -111,9 +114,11 @@ impl<'a> GraphBuilder<'a, '_> {
     /// when the iteration is done. Otherwise, array
     /// iterators whose next method is the builtin one hold the array and the
     /// index, if the realm's array iterators had that method when the
-    /// snapshot was taken.
+    /// snapshot was taken, and if the instruction stepped array iterators
+    /// (see `iterator_kind_seen()`).
     pub(super) fn build_iterator_step<const N: usize>(
         &mut self,
+        instruction: &Instruction,
         iterator_object: Operand,
         iterator_next: Operand,
         iterator_done: Operand,
@@ -157,7 +162,10 @@ impl<'a> GraphBuilder<'a, '_> {
 
         // Array iterators. NB: Without them, the other values take the slow
         //     path.
-        let Some(builtin_next) = self.array_iterator_next() else {
+        let builtin_next = self
+            .array_iterator_next()
+            .filter(|_| self.iterator_kind_seen(instruction, ARRAY_ITERATOR));
+        let Some(builtin_next) = builtin_next else {
             let outputs = self.join_hot_paths_with(slow_paths, |_, _| {});
             return self.write_joined_outputs(outputs);
         };
@@ -203,6 +211,20 @@ impl<'a> GraphBuilder<'a, '_> {
         });
         let outputs = self.join_hot_paths_with(slow_paths, |_, _| {});
         self.write_joined_outputs(outputs)
+    }
+
+    /// Whether `instruction` (an `IteratorStep` or `IteratorNextUnpack`)
+    /// stepped iterators of `kind`, a bit of `ITERATOR_KINDS_MASK`, as the
+    /// keyed feedback it shares with the `GetIterator` that got them tells.
+    /// An instruction without that feedback counts as one that stepped array
+    /// iterators. Iterators of kinds it did not step take the slow path,
+    /// which only costs time.
+    fn iterator_kind_seen(&self, instruction: &Instruction, kind: u32) -> bool {
+        let kinds = self.keyed_feedback_bits(instruction).unwrap_or(0) & ITERATOR_KINDS_MASK;
+        if kinds == 0 {
+            return kind == ARRAY_ITERATOR;
+        }
+        kinds & kind != 0
     }
 
     /// Builds the step to the element of `array` at `index`, which is below

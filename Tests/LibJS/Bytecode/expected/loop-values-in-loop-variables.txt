@@ -22,7 +22,7 @@ block0:
   [  6c] End value:reg5
 
 
-lexical$384fb958 loop-values-in-loop-variables.js:2:9
+lexical$7900b59c loop-values-in-loop-variables.js:2:9
   Registers: 10
   Blocks:    9
   Locals:    sum~0, value~1, key~2
@@ -35,47 +35,47 @@ block0:
   [   1] Mov dst:sum~0, src:Int32(0)
   [   4] Mov dst:value~1, src:<Empty>
   [   7] Mov dst:reg5, src:arg0
-  [   a] GetIterator dst_iterator_object:reg5, dst_iterator_next:reg6, dst_iterator_done:reg7, iterable:reg5, mode:SyncAllowFastArray
+  [   a] GetIterator dst_iterator_object:reg5, dst_iterator_next:reg6, dst_iterator_done:reg7, iterable:reg5, mode:SyncAllowFastArray, keyed_feedback:0
 
 block1:
-  [  12] IteratorNextUnpack dst_value:value~1, iterator_object:reg5, iterator_next:reg6, iterator_done:reg7
-  [  17] JumpTrue condition:reg7, target:block4
+  [  14] IteratorNextUnpack dst_value:value~1, iterator_object:reg5, iterator_next:reg6, iterator_done:reg7, keyed_feedback:0
+  [  1b] JumpTrue condition:reg7, target:block4
 
 block2:
-  [  1d] Add arith_feedback:0, dst:sum~0, lhs:sum~0, rhs:value~1
-  [  23] JumpLoop target:block1
+  [  21] Add arith_feedback:0, dst:sum~0, lhs:sum~0, rhs:value~1
+  [  27] JumpLoop target:block1
 
 block3:
-  [  28] Catch value_feedback:0, dst:reg8
-  [  2c] IteratorClose iterator_object:reg5, iterator_next:reg6, exception:reg8
-  [  32] Throw src:reg8
+  [  2c] Catch value_feedback:0, dst:reg8
+  [  30] IteratorClose iterator_object:reg5, iterator_next:reg6, exception:reg8
+  [  36] Throw src:reg8
 
 block4:
-  [  34] Mov dst:key~2, src:<Empty>
-  [  37] Mov dst:reg5, src:arg1
-  [  3a] JumpNullish condition:reg5, true_target:block8, false_target:block5
+  [  38] Mov dst:key~2, src:<Empty>
+  [  3b] Mov dst:reg5, src:arg1
+  [  3e] JumpNullish condition:reg5, true_target:block8, false_target:block5
 
 block5:
-  [  44] GetObjectPropertyIterator dst_keys:reg6, dst_receiver:reg5, object:reg5
-  [  4c] Mov dst:reg7, src:Int32(0)
+  [  48] GetObjectPropertyIterator dst_keys:reg6, dst_receiver:reg5, object:reg5
+  [  50] Mov dst:reg7, src:Int32(0)
 
 block6:
-  [  4f] ObjectPropertyIteratorNext dst_value:key~2, dst_done:reg8, receiver:reg5, keys:reg6, cursor:reg7
-  [  55] JumpTrue condition:reg8, target:block8
+  [  53] ObjectPropertyIteratorNext dst_value:key~2, dst_done:reg8, receiver:reg5, keys:reg6, cursor:reg7
+  [  59] JumpTrue condition:reg8, target:block8
 
 block7:
-  [  5b] GetByValue keyed_feedback:0, dst:reg9, base:arg1, property:key~2
-  [  63] Add arith_feedback:1, dst:sum~0, lhs:sum~0, rhs:reg9
-  [  69] JumpLoop target:block6
+  [  5f] GetByValue keyed_feedback:1, dst:reg9, base:arg1, property:key~2
+  [  67] Add arith_feedback:1, dst:sum~0, lhs:sum~0, rhs:reg9
+  [  6d] JumpLoop target:block6
 
 block8:
-  [  6e] Return value:sum~0
+  [  72] Return value:sum~0
 
 Exception handlers:
-  [  1d ..   28] => handler block3
+  [  21 ..   2c] => handler block3
 
 
-lastValueOfVar$3db5512f loop-values-in-loop-variables.js:9:14
+lastValueOfVar$fd0454eb loop-values-in-loop-variables.js:9:14
   Registers: 10
   Blocks:    5
   Locals:    value~0
@@ -86,29 +86,29 @@ block0:
   [   0] Enter
   [   1] Mov dst:value~0, src:Undefined
   [   4] Mov dst:reg5, src:arg0
-  [   7] GetIterator dst_iterator_object:reg5, dst_iterator_next:reg6, dst_iterator_done:reg7, iterable:reg5, mode:SyncAllowFastArray
+  [   7] GetIterator dst_iterator_object:reg5, dst_iterator_next:reg6, dst_iterator_done:reg7, iterable:reg5, mode:SyncAllowFastArray, keyed_feedback:0
 
 block1:
-  [   f] IteratorNextUnpack dst_value:reg8, iterator_object:reg5, iterator_next:reg6, iterator_done:reg7
-  [  14] JumpTrue condition:reg7, target:block4
+  [  11] IteratorNextUnpack dst_value:reg8, iterator_object:reg5, iterator_next:reg6, iterator_done:reg7, keyed_feedback:0
+  [  18] JumpTrue condition:reg7, target:block4
 
 block2:
-  [  1a] Mov dst:value~0, src:reg8
-  [  1d] JumpLoop target:block1
+  [  1e] Mov dst:value~0, src:reg8
+  [  21] JumpLoop target:block1
 
 block3:
-  [  22] Catch value_feedback:0, dst:reg9
-  [  26] IteratorClose iterator_object:reg5, iterator_next:reg6, exception:reg9
-  [  2c] Throw src:reg9
+  [  26] Catch value_feedback:0, dst:reg9
+  [  2a] IteratorClose iterator_object:reg5, iterator_next:reg6, exception:reg9
+  [  30] Throw src:reg9
 
 block4:
-  [  2e] Return value:value~0
+  [  32] Return value:value~0
 
 Exception handlers:
-  [  1a ..   22] => handler block3
+  [  1e ..   26] => handler block3
 
 
-captured$736ab517 loop-values-in-loop-variables.js:14:23
+captured$32b9b8d3 loop-values-in-loop-variables.js:14:23
   Registers: 12
   Blocks:    5
   Locals:    functions~0
@@ -120,29 +120,29 @@ block0:
   [   1] GetLexicalEnvironment dst:reg4
   [   3] NewArray dst:functions~0
   [   6] Mov dst:reg5, src:arg0
-  [   9] GetIterator dst_iterator_object:reg5, dst_iterator_next:reg6, dst_iterator_done:reg7, iterable:reg5, mode:SyncAllowFastArray
+  [   9] GetIterator dst_iterator_object:reg5, dst_iterator_next:reg6, dst_iterator_done:reg7, iterable:reg5, mode:SyncAllowFastArray, keyed_feedback:0
 
 block1:
-  [  11] IteratorNextUnpack dst_value:reg8, iterator_object:reg5, iterator_next:reg6, iterator_done:reg7
-  [  16] JumpTrue condition:reg7, target:block4
+  [  13] IteratorNextUnpack dst_value:reg8, iterator_object:reg5, iterator_next:reg6, iterator_done:reg7, keyed_feedback:0
+  [  1a] JumpTrue condition:reg7, target:block4
 
 block2:
-  [  1c] CreateLexicalEnvironment dst:reg9, parent:reg4, layout:0
-  [  23] InitializeLexicalBinding `value`, src:reg8
-  [  28] GetById dst:reg10, base:functions~0, `push`
-  [  2f] NewFunction dst:reg11, shared_function_data_index:0
-  [  34] Call call_feedback:0, dst:reg10, callee:reg10, this_value:functions~0, arguments:[reg11]
-  [  3c] SetLexicalEnvironment environment:reg4
-  [  3e] JumpLoop target:block1
+  [  20] CreateLexicalEnvironment dst:reg9, parent:reg4, layout:0
+  [  27] InitializeLexicalBinding `value`, src:reg8
+  [  2c] GetById dst:reg10, base:functions~0, `push`
+  [  33] NewFunction dst:reg11, shared_function_data_index:0
+  [  38] Call call_feedback:0, dst:reg10, callee:reg10, this_value:functions~0, arguments:[reg11]
+  [  40] SetLexicalEnvironment environment:reg4
+  [  42] JumpLoop target:block1
 
 block3:
-  [  43] Catch value_feedback:0, dst:reg9
-  [  47] SetLexicalEnvironment environment:reg4
-  [  49] IteratorClose iterator_object:reg5, iterator_next:reg6, exception:reg9
-  [  4f] Throw src:reg9
+  [  47] Catch value_feedback:0, dst:reg9
+  [  4b] SetLexicalEnvironment environment:reg4
+  [  4d] IteratorClose iterator_object:reg5, iterator_next:reg6, exception:reg9
+  [  53] Throw src:reg9
 
 block4:
-  [  51] Return value:functions~0
+  [  55] Return value:functions~0
 
 Exception handlers:
-  [  1c ..   43] => handler block3
+  [  20 ..   47] => handler block3
