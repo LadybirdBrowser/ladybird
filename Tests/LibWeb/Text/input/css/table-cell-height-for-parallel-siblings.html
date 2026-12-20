@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<style>
+    #cell { display: table-cell; box-sizing: border-box; padding: 5px; height: 110px; width: 120px; }
+    #scroller { overflow: auto; height: 25%; }
+    #picture { display: block; width: 40px; height: 50%; }
+    #block > div { height: 8px; }
+</style>
+<div id="cell">
+    <div id="scroller"><div style="height: 10px"></div></div>
+    <div id="block"><div></div></div>
+    <svg id="picture" viewBox="0 0 1 1"><rect width="1" height="1" /></svg>
+</div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        function report() {
+            const top = cell.getBoundingClientRect().top;
+            for (const child of cell.children) {
+                const rect = child.getBoundingClientRect();
+                println(`${child.id} ${rect.y - top} ${rect.height}`);
+            }
+        }
+        report();
+        block.firstElementChild.style.height = "12px";
+        report();
+        cell.style.height = "190px";
+        report();
+        cell.style.boxSizing = "content-box";
+        report();
+    });
+</script>

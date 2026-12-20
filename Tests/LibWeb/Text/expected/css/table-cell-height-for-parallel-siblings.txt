@@ -1,0 +1,12 @@
+scroller 5 25
+block 30 8
+picture 38 50
+scroller 5 25
+block 30 12
+picture 42 50
+scroller 5 45
+block 50 12
+picture 62 90
+scroller 5 47.5
+block 52.5 12
+picture 64.5 95
