@@ -123,7 +123,10 @@ static void apply_element_style_invalidation_after_style_change(Layout::BegunRea
         return;
     if (auto* arena = element.document().layout_node_arena_if_created(); arena && invalidation.needs_relayout() && !installed_by_render_state) {
         dbgln_if(UPDATE_LAYOUT_DEBUG, "NEED LAYOUT {}", DOM::to_string(DOM::SetNeedsLayoutReason::StyleChange));
-        Layout::RustFFI::render_state_relayout_element_after_style_change(arena->host(), element.style_node_id().value(), invalidation.needs_layout_tree_rebuild());
+        // A relayout marks the element's box. The document element and body can also
+        // change what propagates to the viewport even when they have no box.
+        if (element.may_have_layout_box() || element.is_document_element() || element.is_html_body_element())
+            Layout::RustFFI::render_state_relayout_element_after_style_change(arena->host(), element.style_node_id().value(), invalidation.needs_layout_tree_rebuild());
         Painting::request_document_repaint(element.document(), InvalidateDisplayList::No);
     }
     if (invalidation.needs_layout_tree_rebuild()) {
