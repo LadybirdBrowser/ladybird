@@ -7,13 +7,9 @@
 //! Builds computed style group payloads directly from a drive's computed
 //! longhand table.
 //!
-//! One call replaces the per-group marshalling loops the C++ style consumer
-//! used to run: for every applied group it gathers the group's values from
-//! the table (with a sparse override span for effective values the table does
-//! not hold, like the animated overlay), resolves the color and opacity
-//! sidecars natively, and runs the existing group builders, so the sharing
-//! rules - adopt the parent's payload on equality, fall back to the process's
-//! default payload - are exactly the ones the marshalled calls used.
+//! Read each field from the longhand table or the animated overlay and resolve its
+//! color or number as needed. Group builders can share an equal payload with the
+//! parent or use the process default.
 
 use crate::css::style::ViewLonghands;
 use crate::css::style_value::{
@@ -44,9 +40,8 @@ use crate::css::computed_value_types::{
     RetainedWillChangePropertyList, SVGResetValues, StyleColor, TransformValues,
 };
 use crate::css::computed_values::{
-    GroupFieldKind, GroupReads, GroupShares, GroupValueEntry, GroupValueLayout, GroupValues, LonghandID,
-    MAX_GROUP_FIELD_COUNT, build_sizing_group, build_style_group, build_svg_reset_group_payload,
-    group_field_descriptors, rust_build_alignment_group, rust_build_grid_group, rust_build_surround_group,
+    GroupBuilder, GroupReads, GroupShares, GroupValueLayout, GroupValues, LonghandID, build_sizing_group,
+    build_svg_reset_group_payload, rust_build_alignment_group, rust_build_grid_group, rust_build_surround_group,
     rust_build_text_reset_group,
 };
 use crate::css::css_enums::keyword;
@@ -139,9 +134,6 @@ pub(crate) enum LonghandSource<'a> {
     },
 }
 
-/// The gathered entries of one group, which has at most `MAX_GROUP_FIELD_COUNT` fields.
-type GroupValueEntries<'a> = smallvec::SmallVec<[GroupValueEntry<'a>; MAX_GROUP_FIELD_COUNT]>;
-
 /// The first value of a gap decoration list: the multicol column rule paints with a single width, style and color.
 fn first_gap_decoration_value(mut value: &RetainedStyleValueData) -> &RetainedStyleValueData {
     loop {
@@ -158,7 +150,7 @@ fn first_gap_decoration_value(mut value: &RetainedStyleValueData) -> &RetainedSt
 }
 
 impl<'a> LonghandSource<'a> {
-    fn handle(&self, property_id: u16) -> &'a RetainedStyleValueData {
+    pub(super) fn handle(&self, property_id: u16) -> &'a RetainedStyleValueData {
         let handle = self.unmapped_handle(property_id);
         match property_id {
             property_id::COLUMN_RULE_COLOR | property_id::COLUMN_RULE_STYLE | property_id::COLUMN_RULE_WIDTH => {
@@ -168,7 +160,7 @@ impl<'a> LonghandSource<'a> {
         }
     }
 
-    fn unmapped_handle(&self, property_id: u16) -> &'a RetainedStyleValueData {
+    pub(super) fn unmapped_handle(&self, property_id: u16) -> &'a RetainedStyleValueData {
         match self {
             Self::Longhands {
                 longhands,
@@ -391,9 +383,8 @@ pub(crate) fn style_color(data: &StyleValueData, input: &ColorResolutionInput) -
     to_color(data, input).map(|color| StyleColor::rgba(packed_color(color)))
 }
 
-/// The resolved color the C++ sidecar loops produced for one color-kind
-/// field, or None when the value needs the C++ path.
-fn resolved_color(input: &ColorResolutionInput, property: u16, data: &StyleValueData) -> Option<u32> {
+/// Resolve a computed color for a field that needs its numeric value.
+pub(super) fn resolved_color(input: &ColorResolutionInput, property: u16, data: &StyleValueData) -> Option<u32> {
     // The element's own color is resolved by the caller against the incoming
     // context (whose currentcolor is the parent's), not re-resolved here.
     if property == property_id::COLOR {
@@ -410,11 +401,8 @@ fn resolved_color(input: &ColorResolutionInput, property: u16, data: &StyleValue
     to_color(data, input).map(packed_color)
 }
 
-/// The resolved number for opacity-normalized and superellipse fields, whose
-/// computed values wrap an absolutized plain number - or, for superellipse
-/// corner shapes, a calculation resolvable without context, matching the C++
-/// number_from_style_value the population path used.
-fn resolved_wrapped_number(data: &StyleValueData) -> Option<f64> {
+/// The number inside a normalized opacity or a superellipse corner shape.
+pub(super) fn resolved_wrapped_number(data: &StyleValueData) -> Option<f64> {
     let inner = match data {
         StyleValueData::OpacityValue { value } => value.data(),
         StyleValueData::Superellipse { parameter } => parameter.data(),
@@ -427,58 +415,7 @@ fn resolved_wrapped_number(data: &StyleValueData) -> Option<f64> {
     }
 }
 
-/// Gathers one group's descriptor entries from the table, resolving the
-/// color and number sidecars the descriptor kinds ask for.
-fn gather_group_entries<'a>(
-    group_index: usize,
-    values: &LonghandSource<'a>,
-    input: &ColorResolutionInput,
-    used_color_scheme: u8,
-) -> Option<GroupValueEntries<'a>> {
-    let descriptors = group_field_descriptors(group_index);
-    assert!(descriptors.len() <= MAX_GROUP_FIELD_COUNT);
-    let mut entries = GroupValueEntries::new();
-    for descriptor in descriptors {
-        // NB: A retained value is held as it is, so a gap decoration list keeps all of its values.
-        let handle = match descriptor.kind {
-            GroupFieldKind::RetainedData => values.unmapped_handle(descriptor.property_id),
-            _ => values.handle(descriptor.property_id),
-        };
-        let data = handle.optional_data()?;
-        let mut entry = GroupValueEntry {
-            data: handle,
-            resolved_color: 0,
-            has_resolved_color: false,
-            resolved_number: 0.0,
-            has_resolved_number: false,
-        };
-        match descriptor.kind {
-            GroupFieldKind::Color | GroupFieldKind::HeldColor | GroupFieldKind::HeldColorOrKeyword(_) => {
-                if let Some(color) = resolved_color(input, descriptor.property_id, data) {
-                    entry.resolved_color = color;
-                    entry.has_resolved_color = true;
-                }
-            }
-            GroupFieldKind::ResolvedF32 | GroupFieldKind::ResolvedF64 => {
-                if let Some(number) = resolved_wrapped_number(data) {
-                    entry.resolved_number = number;
-                    entry.has_resolved_number = true;
-                }
-            }
-            GroupFieldKind::ResolvedU8 => {
-                // The only resolved-u8 field is the used color-scheme.
-                entry.resolved_number = f64::from(used_color_scheme);
-                entry.has_resolved_number = true;
-            }
-            _ => {}
-        }
-        entries.push(entry);
-    }
-    Some(entries)
-}
-
-/// Builds one descriptor-driven group through `build_style_group`,
-/// gathering the entries from the table instead of a marshalled span.
+/// Build a group whose descriptors account for all its fields.
 fn build_generic_group(
     group_index: usize,
     values: &LonghandSource,
@@ -486,10 +423,13 @@ fn build_generic_group(
     used_color_scheme: u8,
     parent: GroupShares<'_>,
 ) -> *const c_void {
-    let Some(entries) = gather_group_entries(group_index, values, input, used_color_scheme) else {
+    let Some(builder) = GroupBuilder::from_values(group_index, values, input, used_color_scheme) else {
         return std::ptr::null();
     };
-    build_style_group(group_index, &entries, parent)
+    if builder.needs_fill {
+        return std::ptr::null();
+    }
+    builder.finish(parent)
 }
 
 fn build_surround_group(values: &LonghandSource, parent: GroupShares<'_>) -> *const c_void {
@@ -1512,7 +1452,7 @@ fn build_transform_group(
     used_color_scheme: u8,
     parent: GroupShares<'_>,
 ) -> *const c_void {
-    let Some(entries) = gather_group_entries(group_index::TRANSFORM, values, input, used_color_scheme) else {
+    let Some(builder) = GroupBuilder::from_values(group_index::TRANSFORM, values, input, used_color_scheme) else {
         return std::ptr::null();
     };
 
@@ -1585,9 +1525,7 @@ fn build_transform_group(
     let perspective_origin_x = position_offset(edge_x);
     let perspective_origin_y = position_offset(edge_y);
 
-    crate::css::computed_values::build_group_payload_with_rust_fill(
-        group_index::TRANSFORM,
-        &entries,
+    builder.finish_with(
         |payload: &mut TransformValues| {
             payload.transformations = transform_list;
             payload.resolved_transforms = RetainedComputedResolvedTransformList::from_vec(resolved);
@@ -1835,7 +1773,7 @@ fn build_effects_group(
     used_color_scheme: u8,
     parent: GroupShares<'_>,
 ) -> *const c_void {
-    let Some(entries) = gather_group_entries(group_index::EFFECTS, values, input, used_color_scheme) else {
+    let Some(builder) = GroupBuilder::from_values(group_index::EFFECTS, values, input, used_color_scheme) else {
         return std::ptr::null();
     };
 
@@ -1877,9 +1815,7 @@ fn build_effects_group(
         filter_list: backdrop_list,
         operations: RetainedComputedFilterOperationList::from_vec(backdrop_operations),
     };
-    crate::css::computed_values::build_group_payload_with_rust_fill(
-        group_index::EFFECTS,
-        &entries,
+    builder.finish_with(
         |payload: &mut EffectsValues| {
             payload.filter = filter;
             payload.backdrop_filter = backdrop_filter;
@@ -1944,7 +1880,7 @@ fn build_background_group(
     used_color_scheme: u8,
     parent: GroupShares<'_>,
 ) -> *const c_void {
-    let Some(entries) = gather_group_entries(group_index::BACKGROUND, values, input, used_color_scheme) else {
+    let Some(builder) = GroupBuilder::from_values(group_index::BACKGROUND, values, input, used_color_scheme) else {
         return std::ptr::null();
     };
     let retained = |property| ComputedStyleValueHandle::from_retained(values.handle(property));
@@ -1962,9 +1898,7 @@ fn build_background_group(
         .and_then(crate::css::css_enums::keyword_to_background_box)
         .expect("a computed background-clip keyword maps to its enum");
 
-    crate::css::computed_values::build_group_payload_with_rust_fill(
-        group_index::BACKGROUND,
-        &entries,
+    builder.finish_with(
         |payload: &mut BackgroundValues| {
             payload.background_color = background_color;
             payload.background_color_style_value = retained(property_id::BACKGROUND_COLOR);
@@ -1990,13 +1924,11 @@ fn build_mask_group(
     used_color_scheme: u8,
     parent: GroupShares<'_>,
 ) -> *const c_void {
-    let Some(entries) = gather_group_entries(group_index::MASK, values, input, used_color_scheme) else {
+    let Some(builder) = GroupBuilder::from_values(group_index::MASK, values, input, used_color_scheme) else {
         return std::ptr::null();
     };
     let retained = |property| ComputedStyleValueHandle::from_retained(values.handle(property));
-    crate::css::computed_values::build_group_payload_with_rust_fill(
-        group_index::MASK,
-        &entries,
+    builder.finish_with(
         |payload: &mut MaskValues| {
             payload.mask_image = retained(property_id::MASK_IMAGE);
             payload.mask_type = retained(property_id::MASK_TYPE);
@@ -2027,12 +1959,11 @@ fn build_border_group(
     used_color_scheme: u8,
     parent: GroupShares<'_>,
 ) -> *const c_void {
-    let Some(entries) = gather_group_entries(group_index::BORDER, values, input, used_color_scheme) else {
+    let Some(builder) = GroupBuilder::from_values(group_index::BORDER, values, input, used_color_scheme) else {
         return std::ptr::null();
     };
-    let generic = build_style_group(group_index::BORDER, &entries, parent);
-    if !generic.is_null() {
-        return generic;
+    if !builder.needs_fill {
+        return builder.finish(parent);
     }
     let retained = |property| ComputedStyleValueHandle::from_retained(values.handle(property));
     let side = |style_property: u16, width_property: u16, color_property: u16| {
@@ -2061,9 +1992,7 @@ fn build_border_group(
         (side, computed_width, ComputedStyleValueHandle::from_retained(color))
     };
 
-    crate::css::computed_values::build_group_payload_with_rust_fill(
-        group_index::BORDER,
-        &entries,
+    builder.finish_with(
         |payload: &mut BorderValues| {
             (
                 payload.border_left,
@@ -2184,7 +2113,7 @@ fn build_inherited_svg_group(
     used_color_scheme: u8,
     parent: GroupShares<'_>,
 ) -> *const c_void {
-    let Some(entries) = gather_group_entries(group_index::INHERITED_SVG, values, input, used_color_scheme) else {
+    let Some(builder) = GroupBuilder::from_values(group_index::INHERITED_SVG, values, input, used_color_scheme) else {
         return std::ptr::null();
     };
 
@@ -2261,9 +2190,7 @@ fn build_inherited_svg_group(
         .and_then(keyword_of)
         .and_then(crate::css::css_enums::keyword_to_baseline_metric);
 
-    crate::css::computed_values::build_group_payload_with_rust_fill(
-        group_index::INHERITED_SVG,
-        &entries,
+    builder.finish_with(
         |payload: &mut InheritedSVGValues| {
             let retained = |property| ComputedStyleValueHandle::from_retained(values.handle(property));
 
@@ -2293,18 +2220,15 @@ fn build_inherited_list_table_group(
     used_color_scheme: u8,
     parent: GroupShares<'_>,
 ) -> *const c_void {
-    let Some(entries) = gather_group_entries(group_index::INHERITED_LIST_TABLE, values, input, used_color_scheme)
+    let Some(builder) = GroupBuilder::from_values(group_index::INHERITED_LIST_TABLE, values, input, used_color_scheme)
     else {
         return std::ptr::null();
     };
-    let generic = build_style_group(group_index::INHERITED_LIST_TABLE, &entries, parent);
-    if !generic.is_null() {
-        return generic;
+    if !builder.needs_fill {
+        return builder.finish(parent);
     }
 
-    crate::css::computed_values::build_group_payload_with_rust_fill(
-        group_index::INHERITED_LIST_TABLE,
-        &entries,
+    builder.finish_with(
         |payload: &mut InheritedListTableValues| {
             let retained = |property| ComputedStyleValueHandle::from_retained(values.handle(property));
             payload.list_style_type = retained(property_id::LIST_STYLE_TYPE);
@@ -2337,17 +2261,14 @@ fn build_content_group(
     used_color_scheme: u8,
     parent: GroupShares<'_>,
 ) -> *const c_void {
-    let Some(entries) = gather_group_entries(group_index::CONTENT, values, input, used_color_scheme) else {
+    let Some(builder) = GroupBuilder::from_values(group_index::CONTENT, values, input, used_color_scheme) else {
         return std::ptr::null();
     };
-    let generic = build_style_group(group_index::CONTENT, &entries, parent);
-    if !generic.is_null() {
-        return generic;
+    if !builder.needs_fill {
+        return builder.finish(parent);
     }
 
-    crate::css::computed_values::build_group_payload_with_rust_fill(
-        group_index::CONTENT,
-        &entries,
+    builder.finish_with(
         |payload: &mut ContentValues| {
             let retained = |property| ComputedStyleValueHandle::from_retained(values.handle(property));
             payload.content = retained(property_id::CONTENT);
@@ -2368,7 +2289,7 @@ fn build_inherited_ui_group(
     used_color_scheme: u8,
     parent: GroupShares<'_>,
 ) -> *const c_void {
-    let Some(entries) = gather_group_entries(group_index::INHERITED_UI, values, input, used_color_scheme) else {
+    let Some(builder) = GroupBuilder::from_values(group_index::INHERITED_UI, values, input, used_color_scheme) else {
         return std::ptr::null();
     };
 
@@ -2460,9 +2381,7 @@ fn build_inherited_ui_group(
     let color_schemes =
         RetainedUtf16FlyStringList::from_vec(schemes.as_slice().iter().map(|name| name.to_fly_string()).collect());
 
-    crate::css::computed_values::build_group_payload_with_rust_fill(
-        group_index::INHERITED_UI,
-        &entries,
+    builder.finish_with(
         |payload: &mut InheritedUIValues| {
             payload.caret_color = caret_color;
             payload.accent_color = accent_color;
@@ -2534,7 +2453,7 @@ fn build_inherited_text_group(
     used_color_scheme: u8,
     parent: GroupShares<'_>,
 ) -> *const c_void {
-    let Some(entries) = gather_group_entries(group_index::INHERITED_TEXT, values, input, used_color_scheme) else {
+    let Some(builder) = GroupBuilder::from_values(group_index::INHERITED_TEXT, values, input, used_color_scheme) else {
         return std::ptr::null();
     };
 
@@ -2597,9 +2516,7 @@ fn build_inherited_text_group(
         font_relative_length_to_css_pixels(underline_offset_data, input)
     };
 
-    crate::css::computed_values::build_group_payload_with_rust_fill(
-        group_index::INHERITED_TEXT,
-        &entries,
+    builder.finish_with(
         |payload: &mut InheritedTextValues| {
             payload.text_shadow = RetainedComputedShadowList::from_vec(text_shadows);
             payload.text_underline_position = ComputedTextUnderlinePosition {
@@ -2641,16 +2558,13 @@ fn build_misc_layout_group(
     let native_appearance_disabled = values.native_appearance_disabled();
     let user_agent_margin_sides = values.user_agent_margin_sides();
 
-    let Some(entries) = gather_group_entries(group_index::MISC_LAYOUT, values, input, used_color_scheme) else {
+    let Some(builder) = GroupBuilder::from_values(group_index::MISC_LAYOUT, values, input, used_color_scheme) else {
         return std::ptr::null();
     };
     // NB: The generic builder only decodes property values, which leaves native_appearance_disabled and
     //     user_agent_margin_sides at their defaults.
-    if !native_appearance_disabled && user_agent_margin_sides == 0 {
-        let generic = build_style_group(group_index::MISC_LAYOUT, &entries, parent);
-        if !generic.is_null() {
-            return generic;
-        }
+    if !native_appearance_disabled && user_agent_margin_sides == 0 && !builder.needs_fill {
+        return builder.finish(parent);
     }
 
     let resolve_length = |data: &StyleValueData| -> Option<CssPixels> {
@@ -2731,9 +2645,7 @@ fn build_misc_layout_group(
     let outline_color = group_color(property_id::OUTLINE_COLOR);
     let column_rule_color = group_color(property_id::COLUMN_RULE_COLOR);
 
-    crate::css::computed_values::build_group_payload_with_rust_fill(
-        group_index::MISC_LAYOUT,
-        &entries,
+    builder.finish_with(
         |payload: &mut MiscLayoutValues| {
             let retained = |property| ComputedStyleValueHandle::from_retained(values.handle(property));
             payload.outline_offset_style_value = retained(property_id::OUTLINE_OFFSET);
@@ -2771,15 +2683,13 @@ fn build_misc_interaction_group(
         .animated_overlay()
         .map_or(&[][..], |overlay| overlay.implicit_will_change.as_slice());
 
-    let Some(entries) = gather_group_entries(group_index::MISC_INTERACTION, values, input, used_color_scheme) else {
+    let Some(builder) = GroupBuilder::from_values(group_index::MISC_INTERACTION, values, input, used_color_scheme)
+    else {
         return std::ptr::null();
     };
     // NB: The generic builder only decodes property values, which leaves implicit_will_change empty.
-    if implicit_will_change.is_empty() {
-        let generic = build_style_group(group_index::MISC_INTERACTION, &entries, parent);
-        if !generic.is_null() {
-            return generic;
-        }
+    if implicit_will_change.is_empty() && !builder.needs_fill {
+        return builder.finish(parent);
     }
 
     let Some(StyleValueData::ScrollbarGutter {
@@ -2835,9 +2745,7 @@ fn build_misc_interaction_group(
         None => unreachable!("the table holds scroll-snap-type"),
     };
 
-    crate::css::computed_values::build_group_payload_with_rust_fill(
-        group_index::MISC_INTERACTION,
-        &entries,
+    builder.finish_with(
         |payload: &mut MiscInteractionValues| {
             let retained = |property| ComputedStyleValueHandle::from_retained(values.handle(property));
             payload.scroll_margin = ComputedLengthBox::from_data(
@@ -2975,12 +2883,11 @@ fn build_anchor_group(
     used_color_scheme: u8,
     parent: GroupShares<'_>,
 ) -> *const c_void {
-    let Some(entries) = gather_group_entries(group_index::ANCHOR, values, input, used_color_scheme) else {
+    let Some(builder) = GroupBuilder::from_values(group_index::ANCHOR, values, input, used_color_scheme) else {
         return std::ptr::null();
     };
-    let generic = build_style_group(group_index::ANCHOR, &entries, parent);
-    if !generic.is_null() {
-        return generic;
+    if !builder.needs_fill {
+        return builder.finish(parent);
     }
 
     let custom_idents = |property| {
@@ -3133,12 +3040,7 @@ fn build_anchor_group(
         position_visibility_anchors_visible: anchors_visible,
         position_visibility_no_overflow: no_overflow,
     };
-    crate::css::computed_values::build_group_payload_with_rust_fill(
-        group_index::ANCHOR,
-        &entries,
-        |payload: &mut AnchorValues| *payload = built,
-        parent,
-    )
+    builder.finish_with(|payload: &mut AnchorValues| *payload = built, parent)
 }
 
 /// The keyword code of a slot that must hold an enum keyword.
@@ -3510,7 +3412,7 @@ fn build_animation_group(
     used_color_scheme: u8,
     parent: GroupShares<'_>,
 ) -> *const c_void {
-    let Some(entries) = gather_group_entries(group_index::ANIMATION, values, input, used_color_scheme) else {
+    let Some(builder) = GroupBuilder::from_values(group_index::ANIMATION, values, input, used_color_scheme) else {
         return std::ptr::null();
     };
     let retained = |property| ComputedStyleValueHandle::from_retained(values.handle(property));
@@ -3524,9 +3426,7 @@ fn build_animation_group(
         };
         matches!(item.data(), StyleValueData::Time { value, .. } if *value == 0.0)
     };
-    crate::css::computed_values::build_group_payload_with_rust_fill(
-        group_index::ANIMATION,
-        &entries,
+    builder.finish_with(
         |payload: &mut AnimationValues| {
             payload.animation_name = retained(property_id::ANIMATION_NAME);
             payload.animation_composition = retained(property_id::ANIMATION_COMPOSITION);
