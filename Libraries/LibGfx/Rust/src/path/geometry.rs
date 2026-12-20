@@ -11,8 +11,9 @@ use super::arcs;
 use crate::geometry::FloatPoint;
 use crate::matrix::AffineTransform;
 use crate::paint_enums::WindingRule;
+use liballocator::Vector;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, liballocator::Element)]
 #[repr(u8)]
 pub enum PathVerb {
     Move = 0,
@@ -102,9 +103,9 @@ impl PathElement {
 
 #[derive(Clone, Debug)]
 pub struct PathGeometry {
-    verbs: Vec<PathVerb>,
-    points: Vec<FloatPoint>,
-    conic_weights: Vec<f32>,
+    verbs: Vector<PathVerb>,
+    points: Vector<FloatPoint>,
+    conic_weights: Vector<f32>,
     fill_rule: WindingRule,
     has_only_finite_points: bool,
 
@@ -127,9 +128,9 @@ impl Default for PathGeometry {
 impl PathGeometry {
     pub fn new() -> Self {
         Self {
-            verbs: Vec::new(),
-            points: Vec::new(),
-            conic_weights: Vec::new(),
+            verbs: Vector::new(),
+            points: Vector::new(),
+            conic_weights: Vector::new(),
             fill_rule: WindingRule::Nonzero,
             has_only_finite_points: true,
             has_current_point: false,
@@ -469,9 +470,9 @@ impl PathGeometry {
     /// Makes a path from contours that a decoder checked: each verb has its points and weights, and
     /// every point is finite.
     pub(super) fn from_checked_contours(
-        verbs: Vec<PathVerb>,
-        points: Vec<FloatPoint>,
-        conic_weights: Vec<f32>,
+        verbs: Vector<PathVerb>,
+        points: Vector<FloatPoint>,
+        conic_weights: Vector<f32>,
         fill_rule: WindingRule,
     ) -> Self {
         let mut geometry = Self {
