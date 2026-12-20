@@ -1,6 +1,4 @@
-// JIT code compares strings by their lengths and, for short strings, their
-// contents inline. These tests run every function many times, so that with
-// a low JIT threshold they are compiled.
+// Repeat each comparison so it runs in compiled code with a low JIT threshold.
 
 const iterations = 100;
 
@@ -90,6 +88,17 @@ describe("String equality in JIT code", () => {
             const rope = "left part " + i + " right part";
             expect(equals(rope, made("left part ", String(i), " right part"))).toBeTrue();
             expect(equals(rope, "left part " + i + " right parT")).toBeFalse();
+        }
+    });
+
+    test("a matching prefix still needs the rest of the string", () => {
+        for (let i = 0; i < iterations; ++i) {
+            const text = made("café", "-au-lait", i);
+            expect(equals(text, made("café-au-", "lait", i))).toBeTrue();
+            expect(differs(text, made("cafè", "-au-lait", i))).toBeTrue();
+            expect(equals(text, made("café-au-", "laid", i))).toBeFalse();
+            expect(looselyEquals(text, made("café-au-", "laiĀ", i))).toBeFalse();
+            expect(equals("αβγ".slice(i % 2), "αβγ".slice(i % 2))).toBeTrue();
         }
     });
 

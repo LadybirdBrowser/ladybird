@@ -22,9 +22,10 @@ use crate::ir::value;
 
 impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// Strings with the same bits are equal. Other strings are unequal if both
-    /// are interned or if their lengths differ. Short strings, whose ASCII bytes
-    /// are in their storage word, compare those words. The rest compare out of
-    /// line. With `check_rhs`, input 1 need not be a string.
+    /// are interned or if their lengths differ. Compare short strings by their
+    /// storage words. For longer strings, check for shared storage or a mismatch
+    /// in the first word before calling out. With `check_rhs`, input 1 need
+    /// not be a string.
     pub(in crate::codegen) fn emit_strings_equal(&mut self, node: NodeId, equal: bool, check_rhs: bool) {
         let (lhs, rhs, output) = (self.input(node, 0), self.input(node, 1), self.output(node));
         let left = self.temp(node, 0);
@@ -58,17 +59,41 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.load32(scratch, &Address::new(left, length));
         self.masm
             .branch32_memory(Condition::NotEqual, &Address::new(right, length), scratch, different);
-        // NB: Strings without storage yet (deferred ones) have no short flag.
+        let long = self.masm.new_label();
         let storage = layout.primitive_string_storage as i32;
         let short_flag = u32::from(layout.utf16_short_string_flag);
-        for string in [left, right] {
-            self.masm.load64(string, &Address::new(string, storage));
-            self.masm.branch_test32(Condition::Zero, string, short_flag, slow);
-        }
+        self.masm.load64(left, &Address::new(left, storage));
+        self.masm.load64(right, &Address::new(right, storage));
+        self.masm.branch_test32(Condition::Zero, left, short_flag, long);
+        self.masm.branch_test32(Condition::Zero, right, short_flag, slow);
         self.masm.branch64(Condition::NotEqual, left, right, different);
         self.masm.bind(same);
         self.masm.move_imm64(output, u64::from(equal));
         self.masm.jump(done);
+
+        // A deferred string's storage word is zero. Only nonzero words without the short flag are pointers.
+        self.masm.bind(long);
+        self.masm.branch64_imm(Condition::Equal, left, 0, slow);
+        self.masm.branch64(Condition::Equal, left, right, same);
+        self.masm.branch64_imm(Condition::Equal, right, 0, slow);
+        self.masm.branch_test32(Condition::NonZero, right, short_flag, slow);
+
+        // Compare four bytes only for two Latin-1 strings with at least four code units each.
+        self.masm.branch32_imm(Condition::Below, scratch, 4, slow);
+        for data in [left, right] {
+            self.masm
+                .load32(scratch, &Address::new(data, layout.utf16_string_data_flags as i32));
+            self.masm.branch_test32(
+                Condition::NonZero,
+                scratch,
+                layout.utf16_string_data_has_utf16_storage,
+                slow,
+            );
+        }
+        let bytes = layout.utf16_string_data_storage as i32;
+        self.masm.load32(scratch, &Address::new(left, bytes));
+        self.masm
+            .branch32_memory(Condition::Equal, &Address::new(right, bytes), scratch, slow);
         self.masm.bind(different);
         self.masm.move_imm64(output, u64::from(!equal));
         self.masm.bind(done);
