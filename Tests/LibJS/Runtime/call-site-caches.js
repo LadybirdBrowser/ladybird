@@ -30,6 +30,33 @@ describe("call site caches", () => {
         }
     });
 
+    test("the last closure outlives the first one at the same site", () => {
+        function make(value) {
+            return function (offset) {
+                return value + offset + this.delta;
+            };
+        }
+        function invoke(object, offset) {
+            return object.callback(offset);
+        }
+        if (typeof jit !== "undefined") jit.neverCompile(invoke);
+
+        const object = { callback: make(10), delta: 1 };
+        for (let i = 0; i < 10; ++i) expect(invoke(object, i)).toBe(11 + i);
+
+        object.callback = make(20);
+        for (let i = 0; i < 10; ++i) expect(invoke(object, i)).toBe(21 + i);
+        gc();
+        object.delta = 2;
+        expect(invoke(object, 3)).toBe(25);
+
+        object.callback = Math.abs;
+        expect(invoke(object, -3)).toBe(3);
+        expect(invoke(object, -4)).toBe(4);
+        object.callback = make(30);
+        expect(invoke(object, 5)).toBe(37);
+    });
+
     test("a callee that died, and a function that came after it", () => {
         function callIt(f) {
             return f();
