@@ -1,7 +1,6 @@
-// JIT code calls Map.prototype.get and Map.prototype.has through runtime helpers, without a native frame. The helpers
-// decline for receivers that are no Map, which the builtins then throw for.
-//
-// NB: The functions come from new Function, so that each run of a test (see LIBJS_TEST_REPEAT) compiles new ones.
+// JIT code calls Map.prototype.get, has and set without a native frame.
+// The builtins handle incompatible receivers and throw TypeError.
+// Use new Function so each LIBJS_TEST_REPEAT run starts with fresh code.
 
 function compiled(parameters, body, warm_up) {
     const f = new Function(...parameters, body);
@@ -38,6 +37,29 @@ describe("Map lookups in compiled code", () => {
         expect(has(map, 2)).toBeFalse();
         expect(has(map, object)).toBeTrue();
         expect(has(map)).toBeFalse();
+    });
+
+    test("set returns the receiver and preserves key identity and iteration order", () => {
+        const set = compiled(["map", "key", "value"], "return map.set(key, value);", f => f(new Map(), 1, 2));
+        const map = new Map();
+        expect(set(map, -0, "first")).toBe(map);
+        set(map, NaN, "second");
+        set(map, 0, "updated");
+        set(map, NaN, "again");
+        gc();
+        const key = {};
+        set(map, key, { value: 42 });
+        gcYoung();
+        expect([...map.keys()]).toEqual([0, NaN, key]);
+        expect(map.get(-0)).toBe("updated");
+        expect(map.get(NaN)).toBe("again");
+        expect(map.get(key).value).toBe(42);
+        expect(set(map, key)).toBe(map);
+        expect(map.get(key)).toBeUndefined();
+        expect(() => set(Object.create(Map.prototype), 1, 2)).toThrow(TypeError);
+        expect(() => set(new Proxy(map, {}), 1, 2)).toThrow(TypeError);
+        map.set = (key, value) => key + value;
+        expect(set(map, 20, 22)).toBe(42);
     });
 
     test("lookups see changes between them", () => {
