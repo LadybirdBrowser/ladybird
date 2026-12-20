@@ -45,6 +45,7 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::StringPrototypeEndsWith => jit_function_address!(string_ends_with),
         Intrinsic::StringPrototypeSlice => jit_function_address!(string_slice),
         Intrinsic::StringPrototypeSubstring => jit_function_address!(string_substring),
+        Intrinsic::StringPrototypeSubstr => jit_function_address!(string_substr),
         Intrinsic::StringPrototypeToLowerCase => jit_function_address!(string_to_lowercase),
         Intrinsic::StringPrototypeToUpperCase => jit_function_address!(string_to_uppercase),
         Intrinsic::StringPrototypeTrim => jit_function_address!(string_trim),
@@ -252,6 +253,18 @@ extern "C" fn string_slice(vm: &Vm, string_value: u64, start: i32, end: i32) -> 
 #[jit_abi]
 extern "C" fn string_substring(vm: &Vm, string_value: u64, start: i32, end: i32) -> u64 {
     StringPrototype::substring_string(vm, string(string_value).as_string(), start, end).0
+}
+
+/// `string.substr(start, length)`.
+#[jit_abi]
+extern "C" fn string_substr(vm: &Vm, string_value: u64, start: i32, length: i32) -> u64 {
+    StringPrototype::substr_string(
+        vm,
+        string(string_value).as_string(),
+        f64::from(start),
+        Some(f64::from(length)),
+    )
+    .0
 }
 
 /// `string.trim()`.

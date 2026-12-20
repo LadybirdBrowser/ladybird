@@ -84,4 +84,55 @@ check("fromCodePoint replaced", fromCodePointOf);
 String.fromCodePoint = fromCodePoint;
 check("fromCodePoint restored", fromCodePointOf);
 
+// String.prototype.substr of int32 positions and lengths, and of everything else.
+const strings = ["", "a", "hello", "h\u00e9llo w\u00f6rld", "\ud83d\ude00x\ud83d\ude00", "the quick brown fox"];
+const positions = [
+    0,
+    1,
+    2,
+    -1,
+    -3,
+    5,
+    100,
+    -100,
+    2147483647,
+    -2147483648,
+    1.5,
+    -0.5,
+    NaN,
+    Infinity,
+    -Infinity,
+    "2",
+    null,
+    undefined,
+    counted,
+];
+function checkSubstr(name, f) {
+    let result = "";
+    for (let i = 0; i < 2000; ++i) result = f(strings[i % strings.length], (i % 7) - 3, i % 5);
+    const results = [];
+    for (const string of strings)
+        for (const start of positions) for (const length of positions) results.push(call(f, string, start, length));
+    log(name, show(result), results);
+}
+checkSubstr("substr", (s, start, length) => s.substr(start, length));
+checkSubstr("substr(start)", (s, start) => s.substr(start));
+checkSubstr("substr()", s => s.substr());
+checkSubstr("substr(start, length, extra)", (s, start, length) => s.substr(start, length, ++evaluated));
+checkSubstr("substr of objects", (s, start, length) =>
+    String.prototype.substr.call(s.length & 1 ? new String(s) : s, start, length)
+);
+checkSubstr("substr or substring", (s, start, length) =>
+    (s.length & 1 ? s.substr : s.substring).call(s, start, length)
+);
+const substrOf = (s, start, length) => s.substr(start, length);
+checkSubstr("substr before", substrOf);
+const substr = String.prototype.substr;
+String.prototype.substr = function (start, length) {
+    return "replaced " + start + " " + length;
+};
+checkSubstr("substr replaced", substrOf);
+String.prototype.substr = substr;
+checkSubstr("substr restored", substrOf);
+
 console.log("conversions", conversions, "evaluated", evaluated);

@@ -230,6 +230,7 @@ pub(crate) static STARTS_WITH_FUNCTION: RawNativeFunctionPointer = raw_native!(S
 pub(crate) static ENDS_WITH_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::ends_with);
 pub(crate) static SLICE_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::slice);
 pub(crate) static SUBSTRING_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::substring);
+pub(crate) static SUBSTR_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::substr);
 pub(crate) static TRIM_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::trim);
 pub(crate) static TRIM_START_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::trim_start);
 pub(crate) static TRIM_END_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::trim_end);
@@ -386,7 +387,7 @@ impl StringPrototype {
         );
 
         // B.2.2 Additional Properties of the String.prototype Object, https://tc39.es/ecma262/#sec-additional-properties-of-the-string.prototype-object
-        define(&names.substr, raw_native!(StringPrototype::substr), 2, None);
+        define(&names.substr, SUBSTR_FUNCTION, 2, None);
         define(&names.anchor, raw_native!(StringPrototype::anchor), 1, None);
         define(&names.big, raw_native!(StringPrototype::big), 0, None);
         define(&names.blink, raw_native!(StringPrototype::blink), 0, None);
@@ -1817,12 +1818,27 @@ impl StringPrototype {
         // 2. Let S be ? ToString(O).
         let string = primitive_string_from(vm)?;
 
+        // 4. Let intStart be ? ToIntegerOrInfinity(start).
+        let int_start = vm.argument(0).to_integer_or_infinity(vm)?;
+
+        // NB: Steps 5 to 7 run no code, so step 8 runs first.
+        // 8. If length is undefined, let intLength be size; otherwise let intLength be ? ToIntegerOrInfinity(length).
+        let length = vm.argument(1);
+        let int_length = if length.is_undefined() {
+            None
+        } else {
+            Some(length.to_integer_or_infinity(vm)?)
+        };
+
+        Ok(Self::substr_string(vm, string, int_start, int_length))
+    }
+
+    /// `S.substr(intStart, intLength)` of the string `S`, an integral `intStart` and an integral `intLength`, or `None`
+    /// for an undefined length, which runs no code.
+    pub fn substr_string(vm: &Vm, string: Gc<PrimitiveString>, mut int_start: f64, int_length: Option<f64>) -> Value {
         // 3. Let size be the length of S.
         let size = string.length_in_utf16_code_units();
         let size_f64 = size as f64;
-
-        // 4. Let intStart be ? ToIntegerOrInfinity(start).
-        let mut int_start = vm.argument(0).to_integer_or_infinity(vm)?;
 
         // 5. If intStart is -∞, set intStart to 0.
         if int_start == f64::NEG_INFINITY {
@@ -1837,27 +1853,22 @@ impl StringPrototype {
             int_start = int_start.min(size_f64);
         }
 
-        // 8. If length is undefined, let intLength be size; otherwise let intLength be ? ToIntegerOrInfinity(length).
-        let length = vm.argument(1);
-        let mut int_length = if length.is_undefined() {
-            size_f64
-        } else {
-            length.to_integer_or_infinity(vm)?
-        };
+        // NB: The caller took step 8, but for an undefined length, which is size.
+        let int_length = int_length.unwrap_or(size_f64);
 
         // 9. Set intLength to the result of clamping intLength between 0 and size.
-        int_length = int_length.clamp(0.0, size_f64);
+        let int_length = int_length.clamp(0.0, size_f64);
 
         // 10. Let intEnd be min(intStart + intLength, size).
         let int_end = ((int_start + int_length) as usize).min(size);
 
         if int_start >= int_end as f64 {
-            return Ok(empty_string_value(vm));
+            return empty_string_value(vm);
         }
 
         // 11. Return the substring of S from intStart to intEnd.
         let int_start = int_start as usize;
-        Ok(substring_value(vm, string, int_start, int_end - int_start))
+        substring_value(vm, string, int_start, int_end - int_start)
     }
 
     // B.2.2.2 String.prototype.anchor ( name ), https://tc39.es/ecma262/#sec-string.prototype.anchor
