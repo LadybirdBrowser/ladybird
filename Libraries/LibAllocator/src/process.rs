@@ -27,6 +27,17 @@ pub(crate) fn with<R>(f: impl Fn(&Local<'static>) -> R) -> R {
     LOCAL.try_with(&f).unwrap_or_else(|_| f(&HEAP.uncached()))
 }
 
+/// Raw entry point for the browser's allocator shim.
+///
+/// # Safety
+/// The caller must enforce domain selection and preserve the ownership
+/// and layout of each allocation crossing the foreign interface.
+#[cfg(feature = "ffi")]
+#[inline]
+pub unsafe fn with_ffi_heap<R>(f: impl Fn(&Local<'static>) -> R) -> R {
+    with(f)
+}
+
 /// Return the domain of the reservation containing this address.
 /// Interior pointers are accepted. This does not establish liveness.
 pub fn reserved_domain(address: *const u8) -> Option<Domain> {
