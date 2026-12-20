@@ -215,7 +215,6 @@ define_named_types! {
         CallCache => "CallCache", Some(8), true;
         PropertyLookupCache => "PropertyLookupCache", Some(8), true;
         KeyedPropertyLookupCacheEntry => "KeyedPropertyLookupCacheEntry", Some(8), true;
-        ExecutableFeedback => "ExecutableFeedback", Some(8), true;
         CallFeedback => "CallFeedback", Some(8), true;
         KeyedFeedback => "KeyedFeedback", Some(8), true;
         ObjectPropertyIteratorCacheData => "ObjectPropertyIteratorCacheData", Some(8), true;

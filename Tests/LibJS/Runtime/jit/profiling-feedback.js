@@ -23,6 +23,20 @@ function feedbackOf(f, name) {
     return line?.substring(line.indexOf(marker) + marker.length);
 }
 
+profilingTest("one executable records different kinds of feedback independently", () => {
+    function apply(array, index, delta, callback) {
+        return callback(array[index] + delta);
+    }
+    function positive(n) {
+        return n > 0;
+    }
+    jit.prepare(apply);
+    expect(apply([4], 0, 1, positive)).toBeTrue();
+    expect(feedbackOf(apply, "GetByValue")).toBe("value of cache#0: Int32 keyed#0: keys=Int32Index elements=Packed");
+    expect(feedbackOf(apply, "Add")).toBe("arith#0: Int32");
+    expect(feedbackOf(apply, "Call")).toBe("call#0: target=function positive flags=none returned: Boolean");
+});
+
 profilingTest("arithmetic records the kinds of its operands", () => {
     function add(a, b) {
         return a + b;
