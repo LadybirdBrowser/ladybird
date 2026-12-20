@@ -85,15 +85,26 @@ impl InstallScratch {
         self.any_effects_clear_hidden_descendants = false;
     }
 
-    /// Gives the node a mark and returns the marks it already had in this installation.
-    fn mark(&mut self, node: StyleNodeID, mark: u32) -> Option<u32> {
+    fn marks_mut(&mut self, node: StyleNodeID) -> Option<&mut u32> {
         let marks = self.marks.get_mut(node.element_slot())?;
         if *marks >> MARK_BITS != self.generation {
             *marks = self.generation << MARK_BITS;
         }
+        Some(marks)
+    }
+
+    /// Gives the node a mark and returns the marks it already had in this installation.
+    fn mark(&mut self, node: StyleNodeID, mark: u32) -> Option<u32> {
+        let marks = self.marks_mut(node)?;
         let previous = *marks;
         *marks |= mark;
         Some(previous)
+    }
+
+    fn set_answer(&mut self, node: StyleNodeID, known: u32, bit: u32, answer: bool) {
+        if let Some(marks) = self.marks_mut(node) {
+            *marks = (*marks & !bit) | known | if answer { bit } else { 0 };
+        }
     }
 
     fn marks_of(&self, node: StyleNodeID) -> u32 {
@@ -174,13 +185,7 @@ impl InstallScratch {
     }
 
     pub(super) fn note_hidden_before(&mut self, node: StyleNodeID, hidden: bool) {
-        self.mark(node, HIDDEN_BEFORE_KNOWN);
-        if let Some(marks) = self.marks.get_mut(node.element_slot()) {
-            *marks = match hidden {
-                true => *marks | HIDDEN_BEFORE,
-                false => *marks & !HIDDEN_BEFORE,
-            };
-        }
+        self.set_answer(node, HIDDEN_BEFORE_KNOWN, HIDDEN_BEFORE, hidden);
     }
 
     /// Notes that `node` takes its first style in the installation.
@@ -216,13 +221,7 @@ impl InstallScratch {
     }
 
     pub(super) fn note_cleared_below(&mut self, node: StyleNodeID, cleared: bool) {
-        self.mark(node, CLEARED_BELOW_KNOWN);
-        if let Some(marks) = self.marks.get_mut(node.element_slot()) {
-            *marks = match cleared {
-                true => *marks | CLEARED_BELOW,
-                false => *marks & !CLEARED_BELOW,
-            };
-        }
+        self.set_answer(node, CLEARED_BELOW_KNOWN, CLEARED_BELOW, cleared);
     }
 
     /// Empties the scratch for the next installation, keeping its room up to
