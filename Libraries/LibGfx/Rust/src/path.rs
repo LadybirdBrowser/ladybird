@@ -10,6 +10,7 @@ use std::sync::OnceLock;
 
 use foldhash::fast::RandomState;
 use hashbrown::HashMap;
+use liballocator::BoxedSlice;
 
 use crate::geometry::{FloatPoint, FloatRect, FloatSize};
 use crate::matrix::AffineTransform;
@@ -49,9 +50,9 @@ pub struct GlyphRun {
 const MAX_CACHED_GLYPH_OUTLINES: usize = 4096;
 
 struct CachedGlyphOutline {
-    verbs: Box<[PathVerb]>,
-    points: Box<[FloatPoint]>,
-    conic_weights: Box<[f32]>,
+    verbs: BoxedSlice<PathVerb>,
+    points: BoxedSlice<FloatPoint>,
+    conic_weights: BoxedSlice<f32>,
 }
 
 type GlyphOutlineCache = HashMap<(u64, u16), CachedGlyphOutline, RandomState>;
@@ -568,6 +569,30 @@ mod tests {
         assert_eq!(Path::from_serialized_bytes(&bytes), original);
         assert_ne!(path, original);
         assert!(path.geometry.conic_weights().is_empty());
+    }
+
+    #[test]
+    fn cached_glyph_owns_its_outline() {
+        let mut path = Path::new();
+        path.move_to(point(0.0, 0.0));
+        path.arc_to(point(20.0, 0.0), 10.0, false, true);
+        let original = path.clone();
+        let data = ffi::PathGeometryData::of(&path.geometry);
+        let glyphs = [crate::text_layout::DrawGlyph::new(1.0, 12, 1, true)];
+        let mut cache = GlyphOutlineCache::default();
+        let mut sink = GlyphOutlineCacheSink {
+            cache: &mut cache,
+            font_id: 7,
+            glyphs: &glyphs,
+        };
+        // SAFETY: The sink, glyph and path stay live until the callback returns.
+        unsafe { insert_cached_glyph_outline(std::ptr::from_mut(&mut sink).cast(), 0, &data) };
+        drop(path);
+
+        let outline = &cache[&(7, 12)];
+        assert_eq!(&*outline.verbs, original.geometry.verbs());
+        assert_eq!(&*outline.points, original.geometry.points());
+        assert_eq!(&*outline.conic_weights, original.geometry.conic_weights());
     }
 
     #[test]
