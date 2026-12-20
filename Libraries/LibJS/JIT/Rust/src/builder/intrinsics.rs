@@ -936,6 +936,127 @@ impl<'a> GraphBuilder<'a, '_> {
         Ok(Some(Flow::Continue))
     }
 
+    /// Builds `parseInt(string, radix)`, a `Call` of the builtin (which is
+    /// also `Number.parseInt`), if the site saw only it. ToString of an
+    /// int32 is its decimal digits, which parse back to it in radix 10 (or
+    /// 0, which stands for 10). ToString of a double whose magnitude is at
+    /// least 1e-6 and below 1e21 is its shortest decimal notation without
+    /// an exponent, whose digits before the point are those of its
+    /// truncation, so that is the result (-0 where the double is between -1
+    /// and -0, as for the string "-0.5"). Strings are parsed by the runtime
+    /// (`Intrinsic::ParseIntOfString`) in any radix. Everything else exits,
+    /// or takes the call's slow path where that exit happened before.
+    /// Returns `None`, having built nothing, if the `Call` is no such call.
+    pub(super) fn try_build_parse_int(&mut self, instruction: &Instruction) -> Result<Option<Flow>, CompileFailure> {
+        let Instruction::Call {
+            call_feedback,
+            dst,
+            callee,
+            arguments,
+            ..
+        } = *instruction
+        else {
+            return Ok(None);
+        };
+        let Some(feedback) = self.call_feedback(call_feedback) else {
+            return Ok(None);
+        };
+        let Some((target, Intrinsic::GlobalParseInt)) = feedback.monomorphic_intrinsic() else {
+            return Ok(None);
+        };
+        // NB: The runtime helper runs in the realm of the calling code.
+        let realm = self
+            .function
+            .executable
+            .function
+            .map_or(self.runtime.realm, |function| function.realm);
+        if arguments.is_empty()
+            || arguments.len() > 2
+            || arguments.iter().any(|operand| self.holds_virtual_arguments(*operand))
+            || feedback.native_call.map(|native| native.realm) != Some(realm)
+            || !self.may_speculate(ExitKind::BadCallTarget)
+        {
+            return Ok(None);
+        }
+        self.check_callee(callee, target)?;
+        let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
+        self.exit_instead_of_slow_path(&mut slow_paths);
+        let value = self.read(arguments[0])?;
+        let (radix, constant_radix) = match arguments.get(1) {
+            Some(radix) => {
+                let radix = self.read(*radix)?;
+                let constant = self.int32_constant_of(radix);
+                (self.int32_or_slow_path(&mut slow_paths, radix), constant)
+            }
+            None => (self.int32_constant(0), Some(0)),
+        };
+        // NB: Whether the radix is 10, where it is a constant.
+        let decimal = constant_radix.map(|radix| matches!(radix, 0 | 10));
+        if decimal != Some(false) {
+            let ten = self.int32_constant(10);
+            let radix_condition = BranchCondition::Int32(Comparison::StrictlyEquals);
+            let (int32, other) = self.branch_both_ways(BranchCondition::Int32Value, &[value]);
+            self.block = int32;
+            let integer = self.refine(BranchCondition::Int32Value, true, &[value]);
+            if decimal.is_none() {
+                self.branch_to_slow_path(&mut slow_paths, radix_condition, &[radix, ten], true);
+            }
+            self.end_hot_path(&mut slow_paths, &[integer]);
+
+            self.block = other;
+            let (double, other) = self.branch_both_ways(BranchCondition::Double, &[value]);
+            self.block = double;
+            let number = self.refine(BranchCondition::Double, true, &[value]);
+            if decimal.is_none() {
+                self.branch_to_slow_path(&mut slow_paths, radix_condition, &[radix, ten], true);
+            }
+            let number = self.emit(Op::UnboxDouble, &[number], Some(Repr::Float64));
+            let magnitude = self.emit(
+                Op::Float64Unary {
+                    op: Float64UnaryOp::Abs,
+                },
+                &[number],
+                Some(Repr::Float64),
+            );
+            // NB: NaN fails both comparisons.
+            for (comparison, bound) in [
+                (Comparison::GreaterThanEquals, 1e-6_f64),
+                (Comparison::LessThan, 1e21_f64),
+            ] {
+                let bound = self.typed_constant(bound.to_bits(), Repr::Float64);
+                self.branch_to_slow_path(
+                    &mut slow_paths,
+                    BranchCondition::Float64(comparison),
+                    &[magnitude, bound],
+                    true,
+                );
+            }
+            let truncated = self.emit(
+                Op::Float64Unary {
+                    op: Float64UnaryOp::Trunc,
+                },
+                &[number],
+                Some(Repr::Float64),
+            );
+            let result = self.emit(Op::BoxFloat64, &[truncated], Some(Repr::Tagged));
+            self.end_hot_path(&mut slow_paths, &[result]);
+            self.block = other;
+        }
+        let string = self.branch_to_slow_path(&mut slow_paths, BranchCondition::String, &[value], true);
+        let result = self.emit(
+            Op::CallIntrinsic {
+                intrinsic: Intrinsic::ParseIntOfString,
+            },
+            &[string, radix],
+            Some(Repr::Tagged),
+        );
+        let result = self
+            .join_slow_paths(slow_paths, Some(result))
+            .expect("calls have a value");
+        self.write(dst, result)?;
+        Ok(Some(Flow::Continue))
+    }
+
     /// Builds `Array.isArray(argument)`, a `Call` of the builtin, as a
     /// boolean of whether the argument is an array, which branches on it can
     /// test directly. The code exits for proxies, which the call checks (and

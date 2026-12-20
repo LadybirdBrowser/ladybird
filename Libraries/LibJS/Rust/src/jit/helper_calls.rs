@@ -19,6 +19,7 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{can_be_held_weakly, preserve_identity_of_value_held_weakly};
 use crate::runtime::completion::Must;
+use crate::runtime::global_object::GlobalObject;
 use crate::runtime::iterator::create_iterator_result_object;
 use crate::runtime::keyed_collections::canonicalize_keyed_collection_key;
 use crate::runtime::map::Map;
@@ -57,6 +58,7 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::NumberConstructor => jit_function_address!(number_constructor),
         Intrinsic::NumberPrototypeToString => jit_function_address!(number_to_string),
         Intrinsic::ObjectIs => jit_function_address!(object_is),
+        Intrinsic::ParseIntOfString => jit_function_address!(parse_int_of_string),
         Intrinsic::ObjectKeys => jit_function_address!(object_keys),
         Intrinsic::ObjectKeysLength => jit_function_address!(object_keys_length),
         Intrinsic::MapPrototypeHas => jit_function_address!(map_has),
@@ -95,6 +97,7 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         | Intrinsic::MathMin
         | Intrinsic::GlobalIsNaN
         | Intrinsic::NumberIsNaN
+        | Intrinsic::GlobalParseInt
         | Intrinsic::MathImul => 0,
     }
 }
@@ -174,6 +177,12 @@ extern "C" fn string_index_of(_vm: &Vm, string_value: u64, search_string: u64, p
         search_string.as_string(),
         position,
     ))
+}
+
+/// Steps 2 to 16 of `parseInt(string, radix)`, which parse the string.
+#[jit_abi]
+extern "C" fn parse_int_of_string(_vm: &Vm, string_value: u64, radix: i32) -> u64 {
+    GlobalObject::parse_int_string(string(string_value).as_string().utf16_string_view(), radix).0
 }
 
 /// `string.toLowerCase()`.

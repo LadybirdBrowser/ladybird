@@ -505,8 +505,16 @@ impl GlobalObject {
 
         // 1. Let inputString be ? ToString(string).
         let input_string = string.to_utf16_string(vm)?;
-        let input_string = Utf16View::of_string(&input_string);
 
+        // NB: Step 6 runs before steps 2 to 5, which run no code.
+        // 6. Let R be ℝ(? ToInt32(radix)).
+        let radix = vm.argument(1).to_i32(vm)?;
+
+        Ok(Self::parse_int_string(Utf16View::of_string(&input_string), radix))
+    }
+
+    /// Steps 2 to 16 of parseInt for the string `inputString` and R, which run no code and make no cell.
+    pub(crate) fn parse_int_string(input_string: Utf16View, mut radix: i32) -> Value {
         // 2. Let S be ! TrimString(inputString, start).
         // OPTIMIZATION: We can skip the trimming step when the value already starts with an alphanumeric ASCII character.
         let trimmed_string = if input_string.is_empty() || is_ascii_alphanumeric(input_string.code_unit_at(0)) {
@@ -530,9 +538,6 @@ impl GlobalObject {
             trimmed_view = trimmed_view.substring_view(1, trimmed_view.length_in_code_units() - 1);
         }
 
-        // 6. Let R be ℝ(? ToInt32(radix)).
-        let mut radix = vm.argument(1).to_i32(vm)?;
-
         // 7. Let stripPrefix be true.
         let mut strip_prefix = true;
 
@@ -540,7 +545,7 @@ impl GlobalObject {
         if radix != 0 {
             // a. If R < 2 or R > 36, return NaN.
             if !(2..=36).contains(&radix) {
-                return Ok(js_nan());
+                return js_nan();
             }
 
             // b. If R ≠ 16, set stripPrefix to false.
@@ -593,7 +598,7 @@ impl GlobalObject {
             .take_while(|&code_unit| parse_digit(code_unit).is_some())
             .count();
         if digit_count == 0 {
-            return Ok(js_nan());
+            return js_nan();
         }
         let digits = trimmed_view
             .code_units()
@@ -618,7 +623,7 @@ impl GlobalObject {
         // a. If sign = -1, return -0𝔽.
         // b. Return +0𝔽.
         // 16. Return 𝔽(sign × mathInt).
-        Ok(Value::from_f64(f64::from(sign) * number))
+        Value::from_f64(f64::from(sign) * number)
     }
 
     // 19.2.6.1 decodeURI ( encodedURI ), https://tc39.es/ecma262/#sec-decodeuri-encodeduri

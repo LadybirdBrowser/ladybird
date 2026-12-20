@@ -899,7 +899,7 @@ impl<'a> GraphBuilder<'a, '_> {
     // Operands on paths.
 
     /// The tagged int32 constant `value` is, if it is one.
-    fn int32_constant_of(&self, value: NodeId) -> Option<i32> {
+    pub(super) fn int32_constant_of(&self, value: NodeId) -> Option<i32> {
         let bits = self.graph.constant_value(value)?;
         if self.graph.node(value).repr != Some(Repr::Tagged) {
             return None;
