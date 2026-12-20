@@ -55,7 +55,7 @@ ErrorOr<ColorSpace> ImageDecoder::color_space()
         if (cicp.video_full_range_flag() != Media::VideoFullRangeFlag::Full)
             return Error::from_string_literal("Studio range is not supported");
 
-        return ColorSpace::from_cicp(cicp);
+        return ColorSpace::from_cicp(cicp, m_plugin->maximum_content_light_level());
     }
 
     auto maybe_icc_data = TRY(icc_data());

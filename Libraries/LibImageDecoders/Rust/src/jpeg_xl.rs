@@ -20,6 +20,7 @@ pub struct JPEGXLImageInfo {
     pub is_animated: bool,
     pub alpha_premultiplied: bool,
     pub loop_count: u32,
+    pub intensity_target: f32,
     pub cicp_color_primaries: u8,
     pub cicp_transfer_function: u8,
     /// The profile stays valid until jpegxl_rust_decoder_free(), including after decoding the frames.
@@ -149,6 +150,7 @@ pub unsafe extern "C" fn jpegxl_rust_decoder_new(
             is_animated: basic_info.animation.is_some(),
             alpha_premultiplied,
             loop_count: basic_info.animation.as_ref().map_or(0, |animation| animation.num_loops),
+            intensity_target: basic_info.tone_mapping.intensity_target,
             cicp_color_primaries: codes.map_or(0, |codes| codes.0),
             cicp_transfer_function: codes.map_or(0, |codes| codes.1),
             icc_profile: icc_profile.as_ptr(),

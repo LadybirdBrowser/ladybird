@@ -24,6 +24,7 @@ public:
     virtual size_t loop_count() override;
     virtual size_t frame_count() override;
     virtual ErrorOr<Optional<Media::CodingIndependentCodePoints>> cicp() override;
+    virtual float maximum_content_light_level() const override;
     virtual ErrorOr<Optional<ReadonlyBytes>> icc_data() override;
 
     virtual ErrorOr<ImageFrameDescriptor> frame(size_t index, Optional<IntSize> ideal_size = {}) override;

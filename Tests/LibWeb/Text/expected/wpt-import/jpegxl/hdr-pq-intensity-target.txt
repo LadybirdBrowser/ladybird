@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	intensity_target sets the peak luminance that a PQ image tone maps from.
+Pass	The default intensity_target of 10000 is not a content peak statement.

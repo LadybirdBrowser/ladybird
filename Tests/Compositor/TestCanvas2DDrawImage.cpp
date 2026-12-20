@@ -16,6 +16,7 @@
 #include <LibTest/TestCase.h>
 #include <core/SkBitmap.h>
 #include <core/SkCanvas.h>
+#include <core/SkColorSpace.h>
 #include <core/SkImage.h>
 #include <gpu/ganesh/GrDirectContext.h>
 
@@ -95,6 +96,35 @@ TEST_CASE(drawing_strips_of_one_image_reuses_its_gpu_texture)
     auto after_first_strip = cache_bytes_after_drawing_strip(0);
     EXPECT(after_first_strip > before);
     EXPECT(cache_bytes_after_drawing_strip(1) < after_first_strip + frame.size_in_bytes());
+}
+
+TEST_CASE(canvas_tone_maps_an_hdr_image_too_wide_for_a_gpu_texture)
+{
+    auto context = Gfx::SkiaBackendContext::create_independent_gpu_backend();
+    if (!context) {
+        warnln("No GPU backend available, skipping");
+        return;
+    }
+
+    auto texture_limit = context->sk_context()->maxTextureSize();
+    if (texture_limit >= UINT16_MAX) {
+        warnln("All bitmap sizes fit in a GPU texture, skipping");
+        return;
+    }
+    auto width = texture_limit + 1;
+    auto source = MUST(Gfx::Bitmap::create_shareable(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, { width, 1 }));
+    source->set_pixel(0, 0, Gfx::Color(177, 177, 177));
+    auto color_space = MUST(Gfx::ColorSpace::from_cicp({ Media::ColorPrimaries::BT2020, Media::TransferCharacteristics::SMPTE2084, Media::MatrixCoefficients::Identity, Media::VideoFullRangeFlag::Full }, 600));
+    auto frame = MUST(Gfx::DecodedImageFrame::create(*source, color_space));
+
+    auto image = Compositor::image_of_canvas_image_frame(frame, context);
+    auto reference = Compositor::image_of_canvas_image_frame(frame, nullptr);
+    EXPECT(image->colorSpace() && image->colorSpace()->isSRGB());
+    SkPixmap actual;
+    SkPixmap expected;
+    VERIFY(image->peekPixels(&actual));
+    VERIFY(reference->peekPixels(&expected));
+    EXPECT_EQ(actual.getColor(0, 0), expected.getColor(0, 0));
 }
 
 TEST_CASE(a_long_canvas_recording_releases_gpu_resources_as_it_draws)

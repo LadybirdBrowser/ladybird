@@ -10,7 +10,14 @@
 #include <Compositor/SkiaUtils.h>
 #include <LibGfx/ColorSpace.h>
 
+#include <core/SkCanvas.h>
+#include <core/SkColorFilter.h>
 #include <core/SkColorSpace.h>
+#include <core/SkData.h>
+#include <core/SkSurface.h>
+#include <gpu/ganesh/GrDirectContext.h>
+#include <gpu/ganesh/SkSurfaceGanesh.h>
+#include <private/SkHdrMetadata.h>
 
 namespace Gfx {
 
@@ -164,6 +171,92 @@ sk_sp<SkColorSpace> to_skia_color_space(ColorSpace const& color_space)
     auto skia_color_space = create_skia_color_space(color_space.data());
     cache->entries.append({ color_space.data(), skia_color_space });
     return skia_color_space;
+}
+
+// SDR masters of PQ video put SDR white near 100 nits, as AVFoundation does, rather than at BT.2408's 203 nits.
+static constexpr float perceptual_quantizer_standard_dynamic_range_white_luminance = 100;
+
+static sk_sp<SkColorSpace> with_standard_dynamic_range_white_of_perceptual_quantizer(SkColorSpace const& color_space)
+{
+    skcms_TransferFunction transfer_function;
+    color_space.transferFn(&transfer_function);
+    if (skcms_TransferFunction_getType(&transfer_function) != skcms_TFType_PQ)
+        return nullptr;
+    skcms_Matrix3x3 to_xyz_d50;
+    if (!color_space.toXYZD50(&to_xyz_d50))
+        return nullptr;
+    // The PQ transfer function's a is the luminance in nits that it decodes to 1.
+    transfer_function.a = perceptual_quantizer_standard_dynamic_range_white_luminance;
+    return SkColorSpace::MakeRGB(transfer_function, to_xyz_d50);
+}
+
+// reinterpretColorSpace() copies the pixels of an image in memory, so such an image is given its new color space by
+// wrapping the same pixels instead. The pixel data holds a reference to the image, so the pixels stay alive and
+// unchanged for as long as the new image uses them.
+static sk_sp<SkImage> reinterpreted_in_color_space(sk_sp<SkImage> image, sk_sp<SkColorSpace> color_space)
+{
+    SkPixmap pixmap;
+    if (!image->peekPixels(&pixmap))
+        return image->reinterpretColorSpace(move(color_space));
+    auto release_image = [](void const*, void* image) { static_cast<SkImage*>(image)->unref(); };
+    auto pixels = SkData::MakeWithProc(pixmap.addr(), pixmap.computeByteSize(), release_image, SkRef(image.get()));
+    if (auto reinterpreted_image = SkImages::RasterFromData(pixmap.info().makeColorSpace(color_space), move(pixels), pixmap.rowBytes()))
+        return reinterpreted_image;
+    return image->reinterpretColorSpace(move(color_space));
+}
+
+static sk_sp<SkImage> tone_mapped_into_standard_dynamic_range(skhdr::Metadata const& metadata, sk_sp<SkImage> image, GrDirectContext* gr_context, sk_sp<SkColorSpace> output_color_space)
+{
+    static constexpr float standard_dynamic_range_headroom = 0;
+    auto tone_map = metadata.makeToneMapColorFilter(standard_dynamic_range_headroom, image->colorSpace());
+    if (!tone_map)
+        return nullptr;
+    auto image_info = SkImageInfo::Make(image->width(), image->height(), kBGRA_8888_SkColorType, kPremul_SkAlphaType, output_color_space);
+    auto surface = gr_context ? SkSurfaces::RenderTarget(gr_context, skgpu::Budgeted::kYes, image_info) : SkSurfaces::Raster(image_info);
+    if (!surface && gr_context && !image->isTextureBacked())
+        surface = SkSurfaces::Raster(image_info);
+    if (!surface)
+        return nullptr;
+    SkPaint paint;
+    paint.setColorFilter(move(tone_map));
+    paint.setBlendMode(SkBlendMode::kSrc);
+    surface->getCanvas()->drawImage(image.get(), 0, 0, SkSamplingOptions {}, &paint);
+    return surface->makeImageSnapshot();
+}
+
+sk_sp<SkImage> tone_mapped_video_frame(skhdr::Metadata const& metadata, sk_sp<SkImage> image, GrDirectContext* gr_context)
+{
+    auto output_color_space = SkColorSpace::MakeSRGB();
+    auto image_to_tone_map = image;
+    if (auto const* color_space = image->colorSpace()) {
+        if (auto perceptual_quantizer_color_space = with_standard_dynamic_range_white_of_perceptual_quantizer(*color_space)) {
+            image_to_tone_map = reinterpreted_in_color_space(image, move(perceptual_quantizer_color_space));
+            // SDR masters are graded for the BT.1886 EOTF, and we show SDR video's pixels as sRGB, so encode the
+            // tone-mapped light the way an SDR master would be encoded.
+            output_color_space = SkColorSpace::MakeRGB(SkNamedTransferFn::kRec709, SkNamedGamut::kSRGB);
+        }
+    }
+    if (auto result = tone_mapped_into_standard_dynamic_range(metadata, move(image_to_tone_map), gr_context, move(output_color_space)))
+        return reinterpreted_in_color_space(move(result), SkColorSpace::MakeSRGB());
+    return image;
+}
+
+sk_sp<SkImage> tone_mapped_image(ColorSpace const& color_space, sk_sp<SkImage> image, GrDirectContext* gr_context)
+{
+    if (!image || !image->colorSpace())
+        return image;
+    skcms_TransferFunction transfer_function;
+    image->colorSpace()->transferFn(&transfer_function);
+    auto type = skcms_TransferFunction_getType(&transfer_function);
+    if (type != skcms_TFType_PQ && type != skcms_TFType_HLG)
+        return image;
+
+    auto metadata = skhdr::Metadata::MakeEmpty();
+    if (auto const* cicp = color_space.data().get_pointer<ColorSpace::CICP>(); cicp && cicp->maximum_content_light_level > 0)
+        metadata.setContentLightLevelInformation({ .fMaxCLL = cicp->maximum_content_light_level, .fMaxFALL = 0 });
+    if (auto result = tone_mapped_into_standard_dynamic_range(metadata, image, gr_context, SkColorSpace::MakeSRGB()))
+        return result;
+    return image;
 }
 
 }

@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    function firstPixel(source) {
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 1;
+        const context = canvas.getContext("2d");
+        context.drawImage(source, 0, 0);
+        return context.getImageData(0, 0, 1, 1).data.toString();
+    }
+
+    promiseTest(async () => {
+        const image = new Image();
+        image.src = "../wpt-import/jpegxl/resources/pq_intensity_target_600.jxl";
+        await image.decode();
+        const expected = firstPixel(image);
+
+        function check(label, source) {
+            const actual = firstPixel(source);
+            println(`${label}: ${actual === expected ? "matches the image" : `${actual} instead of ${expected}`}`);
+        }
+
+        const bitmap = await createImageBitmap(image);
+        check("createImageBitmap", bitmap);
+        check("structuredClone", structuredClone(bitmap));
+        check("transfer", structuredClone(bitmap, { transfer: [bitmap] }));
+    });
+</script>

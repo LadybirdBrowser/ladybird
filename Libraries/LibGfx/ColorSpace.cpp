@@ -61,11 +61,13 @@ static ErrorOr<void> check_transfer_characteristics(Media::TransferCharacteristi
     return Error::from_string_literal("Illegal transfer characteristics");
 }
 
-ErrorOr<ColorSpace> ColorSpace::from_cicp(Media::CodingIndependentCodePoints cicp)
+ErrorOr<ColorSpace> ColorSpace::from_cicp(Media::CodingIndependentCodePoints cicp, float maximum_content_light_level)
 {
     TRY(check_color_primaries(cicp.color_primaries()));
     TRY(check_transfer_characteristics(cicp.transfer_characteristics()));
-    return ColorSpace { CICP { cicp.color_primaries(), cicp.transfer_characteristics() } };
+    if (!(maximum_content_light_level >= 0 && maximum_content_light_level <= 10000))
+        return Error::from_string_literal("Invalid maximum content light level");
+    return ColorSpace { CICP { cicp.color_primaries(), cicp.transfer_characteristics(), maximum_content_light_level } };
 }
 
 ErrorOr<ColorSpace> ColorSpace::from_icc_bytes(ReadonlyBytes icc_bytes)
@@ -96,6 +98,7 @@ ErrorOr<void> encode(Encoder& encoder, Gfx::ColorSpace const& color_space)
             TRY(encoder.encode(ColorSpaceKind::CICP));
             TRY(encoder.encode(to_underlying(cicp.color_primaries)));
             TRY(encoder.encode(to_underlying(cicp.transfer_characteristics)));
+            TRY(encoder.encode(cicp.maximum_content_light_level));
             return {};
         },
         [&](NonnullRefPtr<Gfx::ColorSpace::ICCProfile const> const& icc_profile) -> ErrorOr<void> {
@@ -115,9 +118,8 @@ ErrorOr<Gfx::ColorSpace> decode(Decoder& decoder)
     case ColorSpaceKind::CICP: {
         auto color_primaries = Media::color_primaries_from_code_point(TRY(decoder.decode<u8>()));
         auto transfer_characteristics = Media::transfer_characteristics_from_code_point(TRY(decoder.decode<u8>()));
-        TRY(Gfx::check_color_primaries(color_primaries));
-        TRY(Gfx::check_transfer_characteristics(transfer_characteristics));
-        return Gfx::ColorSpace { Gfx::ColorSpace::CICP { color_primaries, transfer_characteristics } };
+        auto maximum_content_light_level = TRY(decoder.decode<float>());
+        return Gfx::ColorSpace::from_cicp({ color_primaries, transfer_characteristics, Media::MatrixCoefficients::Identity, Media::VideoFullRangeFlag::Full }, maximum_content_light_level);
     }
     case ColorSpaceKind::ICCProfile: {
         auto icc_bytes = TRY(decoder.decode<ByteBuffer>());

@@ -501,7 +501,8 @@ sk_sp<SkImage> sk_image_from_bitmap(Bitmap const& bitmap, ColorSpace const& colo
 
 sk_sp<SkImage> sk_image_from_decoded_image_frame(DecodedImageFrame const& frame)
 {
-    return sk_image_borrowing_pixels(frame.size(), frame.format(), frame.alpha_type(), frame.color_space(), frame.pixels().data(), frame.pitch());
+    auto image = sk_image_borrowing_pixels(frame.size(), frame.format(), frame.alpha_type(), frame.color_space(), frame.pixels().data(), frame.pitch());
+    return tone_mapped_image(frame.color_space(), move(image), nullptr);
 }
 
 sk_sp<SkImage> sk_texture_image_sharing_pixels_of_decoded_image_frame([[maybe_unused]] DecodedImageFrame const& frame, [[maybe_unused]] SkiaBackendContext& skia_backend_context)
@@ -530,8 +531,9 @@ sk_sp<SkImage> sk_texture_image_sharing_pixels_of_decoded_image_frame([[maybe_un
     GrMtlTextureInfo texture_info;
     texture_info.fTexture = sk_ret_cfp(metal_texture->texture());
     auto backend_texture = GrBackendTextures::MakeMtl(frame.width(), frame.height(), skgpu::Mipmapped::kNo, texture_info);
-    return SkImages::BorrowTextureFrom(gr_context, backend_texture, kTopLeft_GrSurfaceOrigin,
+    auto image = SkImages::BorrowTextureFrom(gr_context, backend_texture, kTopLeft_GrSurfaceOrigin,
         to_skia_color_type(frame.format()), to_skia_alpha_type(frame.format(), frame.alpha_type()), to_skia_color_space(frame.color_space()));
+    return tone_mapped_image(frame.color_space(), move(image), gr_context);
 #else
     return nullptr;
 #endif

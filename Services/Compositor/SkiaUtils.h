@@ -31,6 +31,14 @@
 #include <core/SkPath.h>
 #include <core/SkSamplingOptions.h>
 
+class GrDirectContext;
+
+namespace skhdr {
+
+class Metadata;
+
+}
+
 namespace Gfx {
 
 // Skia's blur mask filters blur by a sigma of at most this many device pixels, so a larger blur takes an image filter.
@@ -159,6 +167,9 @@ sk_sp<SkBlender> to_skia_blender(Gfx::CompositingAndBlendingOperator compositing
 // must keep `bitmap` alive for as long as the SkImage (or anything derived from it) is in use.
 // Returns null for sRGB, which Skia assumes for an image without a color space.
 sk_sp<SkColorSpace> to_skia_color_space(ColorSpace const&);
+
+sk_sp<SkImage> tone_mapped_video_frame(skhdr::Metadata const&, sk_sp<SkImage>, GrDirectContext*);
+sk_sp<SkImage> tone_mapped_image(ColorSpace const&, sk_sp<SkImage>, GrDirectContext*);
 
 sk_sp<SkImage> sk_image_from_bitmap(Bitmap const& bitmap, ColorSpace const& color_space);
 sk_sp<SkImage> sk_image_from_decoded_image_frame(DecodedImageFrame const&);
