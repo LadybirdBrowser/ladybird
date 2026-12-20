@@ -79,6 +79,7 @@ public:
     Compositing::CanvasSurfaceOwnerId canvas_surface_owner_id() const { return m_canvas_surface_owner_id; }
 
     OpenGLContext& webgl_context(Compositing::CanvasId);
+    Optional<Gfx::IntSize> webgl_drawing_buffer_size(Compositing::CanvasId);
     RustFFI::PresentOutcome present_webgl_context(Compositing::CanvasId, bool preserve_drawing_buffer, bool show_presented_frame);
     Optional<Gfx::IntSize> read_back_webgl_drawing_buffer(Compositing::CanvasId, bool from_presented_frame, Gfx::IntRect, Bytes pixels);
     Optional<RetainedVideoFrame> held_video_frame(Media::VideoSinkHandle, u64 generation) const;

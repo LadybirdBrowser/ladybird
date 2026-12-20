@@ -372,6 +372,7 @@ pub struct FfiRasterHost {
     pub make_webgl_context_current: unsafe extern "C" fn(*mut c_void, u64, CanvasId, *mut DefaultBuffers),
     pub resolve_webgl_drawing_buffer: unsafe extern "C" fn(*mut c_void, u64, CanvasId),
     pub set_webgl_drawing_buffer_size: unsafe extern "C" fn(*mut c_void, u64, CanvasId, IntSize),
+    pub webgl_drawing_buffer_size: unsafe extern "C" fn(*mut c_void, u64, CanvasId, *mut IntSize) -> bool,
     /// Arguments: the client, the canvas, whether the drawing buffer is preserved, and whether the frame presented last
     /// goes on being shown where there is one.
     pub present_webgl_context: unsafe extern "C" fn(*mut c_void, u64, CanvasId, bool, bool) -> PresentOutcome,
@@ -972,6 +973,12 @@ impl RasterHost {
     pub fn destroy_canvas_2d_context(&self, client: u64, canvas_id: CanvasId) {
         // SAFETY: The host outlives this.
         unsafe { (self.0.destroy_canvas_2d_context)(self.host(), client, canvas_id) };
+    }
+
+    pub(crate) fn webgl_drawing_buffer_size(&self, client: WebContentClientId, canvas_id: CanvasId) -> Option<IntSize> {
+        let mut size = IntSize::default();
+        // SAFETY: The host outlives this and writes the size during the call.
+        unsafe { (self.0.webgl_drawing_buffer_size)(self.host(), client.0, canvas_id, &raw mut size) }.then_some(size)
     }
 
     pub fn read_back_canvas_2d_pixels(

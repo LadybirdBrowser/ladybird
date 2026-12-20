@@ -41,6 +41,7 @@ extern "C" {
 bool web_webgl_context_is_lost(void* context);
 bool web_webgl_context_canvas_id(void* context, u64* out_canvas_id);
 void web_webgl_context_set_size(void* context, i32 width, i32 height);
+void web_webgl_context_flush_commands(void* context);
 void web_webgl_context_present_for_compositing(void* context);
 void web_webgl_context_clear_drawing_buffer(void* context);
 void* web_webgl_context_read_back_drawing_buffer(void* context, i32 x, i32 y, i32 width, i32 height);
@@ -76,6 +77,11 @@ Optional<Compositing::CanvasId> WebGLRenderingContextBase::canvas_id() const
 void WebGLRenderingContextBase::set_size(Gfx::IntSize const& size)
 {
     web_webgl_context_set_size(this, size.width(), size.height());
+}
+
+void WebGLRenderingContextBase::flush_commands()
+{
+    web_webgl_context_flush_commands(this);
 }
 
 void WebGLRenderingContextBase::prepare_for_compositing()

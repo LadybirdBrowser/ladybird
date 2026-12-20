@@ -770,10 +770,12 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
     }
 
     fn capture_canvas(&mut self, message: CaptureCanvas) -> Result<(), Misbehavior> {
-        let Some(size) = self.core.canvas_2d_contexts().size(self.client_id, message.canvas_id) else {
+        let raster = self.core.raster();
+        let size_2d = self.core.canvas_2d_contexts().size(self.client_id, message.canvas_id);
+        let Some(size) = size_2d.or_else(|| raster.webgl_drawing_buffer_size(self.client_id, message.canvas_id)) else {
             return Ok(());
         };
-        let raster = self.core.raster();
+        let rect = IntRect::new(0, 0, size.width, size.height);
         self.core.canvas_captures.borrow_mut().capture(
             self.client_id,
             message.capture_id,
@@ -781,14 +783,21 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
             size,
             message.captured_at,
             |pixels| {
-                raster.read_back_canvas_2d_pixels(
-                    self.client_id.0,
-                    message.canvas_id,
-                    IntRect::new(0, 0, size.width, size.height),
-                    Gfx_AlphaType::Premultiplied,
-                    Web_Bindings_PredefinedColorSpace::Srgb,
-                    pixels,
-                )
+                if size_2d.is_some() {
+                    raster.read_back_canvas_2d_pixels(
+                        self.client_id.0,
+                        message.canvas_id,
+                        rect,
+                        Gfx_AlphaType::Premultiplied,
+                        Web_Bindings_PredefinedColorSpace::Srgb,
+                        pixels,
+                    )
+                } else {
+                    self.core
+                        .webgl_contexts()
+                        .read_back_drawing_buffer(raster, self.client_id, message.canvas_id, rect, Some(pixels))
+                        .ok()
+                }
             },
         );
         Ok(())

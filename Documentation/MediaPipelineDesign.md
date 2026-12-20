@@ -181,12 +181,12 @@ opens a camera stream and connects the CameraServer directly to the picture sour
 shares three I420 buffers with the MediaServer. The source copies each picture into a pool slot
 before releasing the buffer.
 
-For a 2D canvas the renderer checks that the canvas is origin-clean, flushes the drawing commands
-and asks the Compositor for a picture on the same connection. The Compositor reads the pixels into
+For a 2D or WebGL canvas the renderer checks that the canvas is origin-clean, flushes the drawing
+commands and asks for a picture on the same connection. The Compositor reads the pixels into
 one of three shared buffers while handling that request. It lends at most two buffers at once and
 keeps the latest picture for a slow or late reader. Resizing replaces the buffers. The MediaServer
 converts the premultiplied sRGB pixels directly into I420 in a pool slot. The renderer still lends
-pictures of other canvases, including black pictures before a context exists.
+pictures of placeholder and bitmap renderer canvases, and black pictures before a context exists.
 
 When the last subscriber leaves, the channel closes. The camera stays open for its live tracks,
 but the CameraServer skips conversion until another reader attaches. The renderer makes a new
