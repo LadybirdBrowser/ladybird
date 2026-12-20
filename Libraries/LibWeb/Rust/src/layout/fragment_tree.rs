@@ -2199,10 +2199,19 @@ struct RunFragmentBuilderInner {
     holds_pending_abspos_below_root: bool,
 }
 
+/// Keep the child's allocation when these are the first contributions to a fragment.
+fn append_payloads<T>(destination: &mut Vec<T>, incoming: Vec<T>) {
+    if destination.capacity() == 0 {
+        *destination = incoming;
+    } else {
+        destination.extend(incoming);
+    }
+}
+
 impl RunFragmentBuilderInner {
     fn receive_abspos_containing_block_info(&mut self, contributions: Vec<AbsposContainingBlockInfoContribution>) {
         self.abspos_containing_block_info_contributions_received += contributions.len() as u64;
-        self.abspos_containing_block_info_contributions.extend(contributions);
+        append_payloads(&mut self.abspos_containing_block_info_contributions, contributions);
     }
 }
 
@@ -2584,12 +2593,13 @@ impl RunFragmentBuilder {
             } else {
                 Vec::new()
             };
-            if let Some(pending_fragment) = pending_fragments.get_mut(&placed.slot_index()) {
-                taken.extend(
-                    pending_fragment
-                        .pending_abspos
-                        .extract_if(.., |entry| containing_block_is_owned_and_placed(entry)),
-                );
+            if let Some(fragment) = pending_fragments.get_mut(&placed.slot_index()) {
+                let pending = &mut fragment.pending_abspos;
+                // When all the children are ready together, keep them in the vector we collected them in.
+                if taken.is_empty() && pending.iter().all(containing_block_is_owned_and_placed) {
+                    return std::mem::take(pending);
+                }
+                taken.extend(pending.extract_if(.., |entry| containing_block_is_owned_and_placed(entry)));
             }
             taken
         });
@@ -2852,22 +2862,21 @@ impl RunFragmentBuilder {
             return;
         };
         let PayloadsPastRun {
-            pending_abspos,
+            mut pending_abspos,
             anchor_candidates,
             inline_containing_block_rects,
             abspos_containing_block_info,
         } = *payloads_past_run;
         let receives_pending_abspos = !pending_abspos.is_empty();
-        pending_fragment
-            .pending_abspos
-            .extend(pending_abspos.into_iter().map(|mut entry| {
-                formatting_context::resolve_pending_abspos_containing_block(pass, &mut entry, self.root_node);
-                entry
-            }));
-        pending_fragment.anchor_candidates.extend(anchor_candidates);
-        pending_fragment
-            .inline_containing_block_rects
-            .extend(inline_containing_block_rects);
+        for entry in &mut pending_abspos {
+            formatting_context::resolve_pending_abspos_containing_block(pass, entry, self.root_node);
+        }
+        append_payloads(&mut pending_fragment.pending_abspos, pending_abspos);
+        append_payloads(&mut pending_fragment.anchor_candidates, anchor_candidates);
+        append_payloads(
+            &mut pending_fragment.inline_containing_block_rects,
+            inline_containing_block_rects,
+        );
         inner.receive_abspos_containing_block_info(abspos_containing_block_info);
         inner.holds_pending_abspos_below_root |= receives_pending_abspos;
     }
@@ -3226,13 +3235,15 @@ impl RunFragmentBuilder {
         };
         let mut pending_fragments = std::mem::take(&mut inner.pending_fragments);
         for (_, pending_fragment) in pending_fragments.drain() {
-            payloads_past_run.pending_abspos.extend(pending_fragment.pending_abspos);
-            payloads_past_run
-                .anchor_candidates
-                .extend(pending_fragment.anchor_candidates);
-            payloads_past_run
-                .inline_containing_block_rects
-                .extend(pending_fragment.inline_containing_block_rects);
+            append_payloads(&mut payloads_past_run.pending_abspos, pending_fragment.pending_abspos);
+            append_payloads(
+                &mut payloads_past_run.anchor_candidates,
+                pending_fragment.anchor_candidates,
+            );
+            append_payloads(
+                &mut payloads_past_run.inline_containing_block_rects,
+                pending_fragment.inline_containing_block_rects,
+            );
             // NB: Every formatting context places the containing blocks of the children it places, or leaves them
             //     unplaced with the children they contain.
             assert!(
