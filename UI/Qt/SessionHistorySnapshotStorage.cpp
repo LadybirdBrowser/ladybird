@@ -80,10 +80,11 @@ PersistedOrigin encode_origin(Optional<URL::Origin> const& origin)
             }
             VERIFY_NOT_REACHED();
         }();
-        return {
-            .kind = to_underlying(kind),
-            .nonce = opaque.nonce,
-        };
+        // NB: An opaque origin keeps its precursor origin in the columns of a tuple origin.
+        auto persisted = encode_origin(origin->precursor_origin());
+        persisted.kind = to_underlying(kind);
+        persisted.nonce = opaque.nonce;
+        return persisted;
     }
 
     return {
@@ -93,13 +94,6 @@ PersistedOrigin encode_origin(Optional<URL::Origin> const& origin)
         .port = origin->port(),
         .domain = origin->domain().map([](auto const& domain) { return domain.serialize(); }),
     };
-}
-
-static ErrorOr<Optional<URL::Origin>> decode_opaque_origin(PersistedOrigin const& persisted, URL::Origin::OpaqueData::Type type)
-{
-    if (!persisted.nonce.has_value())
-        return Error::from_string_literal("Persisted opaque origin has no nonce");
-    return Optional<URL::Origin> { URL::Origin { URL::Origin::OpaqueData { .nonce = *persisted.nonce, .type = type } } };
 }
 
 static ErrorOr<Optional<URL::Origin>> decode_tuple_origin(PersistedOrigin const& persisted)
@@ -152,6 +146,16 @@ static ErrorOr<Optional<URL::Origin>> decode_tuple_origin(PersistedOrigin const&
     }
 
     return Optional<URL::Origin> { URL::Origin { persisted.scheme, host, port, domain } };
+}
+
+static ErrorOr<Optional<URL::Origin>> decode_opaque_origin(PersistedOrigin const& persisted, URL::Origin::OpaqueData::Type type)
+{
+    if (!persisted.nonce.has_value())
+        return Error::from_string_literal("Persisted opaque origin has no nonce");
+    Optional<URL::Origin::Tuple> precursor;
+    if (persisted.scheme.has_value())
+        precursor = TRY(decode_tuple_origin(persisted))->tuple();
+    return Optional<URL::Origin> { URL::Origin { URL::Origin::OpaqueData { .nonce = *persisted.nonce, .type = type, .precursor = move(precursor) } } };
 }
 
 ErrorOr<Optional<URL::Origin>> decode_origin(PersistedOrigin const& persisted)

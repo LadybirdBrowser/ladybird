@@ -2,5 +2,5 @@ Harness status: OK
 
 Found 1 tests
 
-1 Fail
-Fail	a same-origin popup navigated to about:blank
+1 Pass
+Pass	a same-origin popup navigated to about:blank

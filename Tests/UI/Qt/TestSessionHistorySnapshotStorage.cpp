@@ -65,6 +65,15 @@ TEST_CASE(origin_round_trips_opaque_sandboxed_file)
     EXPECT(MUST(decode_origin(encode_origin(origin)))->opaque_data().type == URL::Origin::OpaqueData::Type::SandboxedFile);
 }
 
+TEST_CASE(origin_round_trips_opaque_with_precursor)
+{
+    URL::Origin precursor { "https"_string, URL::Host { "example.com"_string }, {} };
+    URL::Origin origin { URL::Origin::OpaqueData { .nonce = sequential_nonce(), .type = URL::Origin::OpaqueData::Type::Standard, .precursor = precursor.tuple() } };
+    expect_origin_round_trips(origin);
+    auto decoded = MUST(decode_origin(encode_origin(origin)));
+    EXPECT(decoded->precursor_origin() == precursor);
+}
+
 TEST_CASE(origin_round_trips_tuple_with_domain_host_and_port)
 {
     URL::Origin origin { "https"_string, URL::Host { "www.example.com"_string }, static_cast<u16>(8080), URL::Host { "example.com"_string } };

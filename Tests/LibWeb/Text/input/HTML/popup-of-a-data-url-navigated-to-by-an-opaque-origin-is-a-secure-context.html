@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script src="../wpt-import/common/get-host-info.sub.js"></script>
+<script>
+    asyncTest(done => {
+        const dataURL = html => "data:text/html," + encodeURIComponent(html);
+        const opener = `<script>const popup = window.open(); top.postMessage(popup.isSecureContext, "*"); popup.close();<\/script>`;
+        // This data: document has an opaque origin, and navigates its child to a data: URL that opens a popup.
+        const navigator = `<iframe></iframe><script>frames[0].location = ${JSON.stringify(dataURL(opener))};<\/script>`;
+        const html = `<iframe src="${dataURL(navigator)}"></iframe>`;
+
+        addEventListener("message", e => {
+            println(`page: ${isSecureContext}`);
+            println(`popup: ${e.data}`);
+            done();
+        });
+        const iframe = document.createElement("iframe");
+        iframe.src = get_host_info().HTTPS_ORIGIN + "/common/echo.py?content=" + encodeURIComponent(html);
+        document.body.append(iframe);
+    });
+</script>
