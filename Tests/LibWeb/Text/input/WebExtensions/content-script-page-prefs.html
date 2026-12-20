@@ -1,0 +1,29 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const { uuid, id } = JSON.parse(await internals.loadTestExtension("content-script-page-prefs"));
+        const url = new URL(
+            await httpTestServer().createEcho("GET", `/content-script-page-prefs-${uuid}`, {
+                status: 200,
+                headers: { "Content-Type": "text/html", "Cache-Control": "no-store" },
+                body: "<!doctype html><body>",
+            })
+        );
+        url.hostname = "content-script-page-prefs.localhost";
+        url.search = uuid;
+        const frame = document.createElement("iframe");
+        const report = new Promise(resolve =>
+            addEventListener("message", function receive(event) {
+                if (event.source !== frame.contentWindow) return;
+                removeEventListener("message", receive);
+                resolve(event.data);
+            })
+        );
+        frame.src = url.href;
+        document.body.append(frame);
+        println(await report);
+        frame.remove();
+        await internals.unloadExtension(id);
+    });
+</script>

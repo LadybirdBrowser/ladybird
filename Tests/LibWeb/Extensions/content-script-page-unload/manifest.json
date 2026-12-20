@@ -1,0 +1,48 @@
+{
+    "manifest_version": 2,
+    "name": "content-script-page-unload",
+    "version": "1.0",
+    "content_scripts": [
+        {
+            "matches": [
+                "http://content-script-page-unload.localhost/*timer-*"
+            ],
+            "all_frames": true,
+            "run_at": "document_start",
+            "js": [
+                "start.js"
+            ]
+        },
+        {
+            "matches": [
+                "http://content-script-page-unload.localhost/*batch-*"
+            ],
+            "all_frames": true,
+            "run_at": "document_start",
+            "world": "MAIN",
+            "js": [
+                "spin.js"
+            ]
+        },
+        {
+            "matches": [
+                "http://content-script-page-unload.localhost/*batch-*"
+            ],
+            "all_frames": true,
+            "run_at": "document_start",
+            "js": [
+                "batch.js"
+            ]
+        },
+        {
+            "matches": [
+                "http://content-script-page-unload.localhost/*"
+            ],
+            "all_frames": true,
+            "run_at": "document_idle",
+            "js": [
+                "idle.js"
+            ]
+        }
+    ]
+}

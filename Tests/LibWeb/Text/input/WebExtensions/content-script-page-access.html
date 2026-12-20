@@ -1,0 +1,170 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    function pageScript() {
+        window.pageValue = "page value";
+        window.pageFunction = x => x + 1;
+        window.pageObject = { pageProp: "page prop" };
+        window.runs = 0;
+        function getter() {
+            ++window.runs;
+            return "getter value";
+        }
+        window.data = { d: 2, f() {}, nested: { v: "nested" } };
+        for (const object of [data, data.nested])
+            Object.defineProperty(object, "g", { enumerable: true, get: getter });
+        window.setters = 0;
+        const setter = () => {
+            ++setters;
+            throw new Error("setter ran");
+        };
+        window.writes = Object.create(Object.defineProperty({}, "inherited", { set: setter }));
+        writes.data = 1;
+        Object.defineProperty(writes, "own", { set: setter, configurable: true });
+        Object.defineProperty(writes, "locked", { set: setter });
+        Object.defineProperty(writes, "hidden", { value: 1, writable: true });
+        window.arr = [1];
+        window.lengthError = { n: 1 };
+        window.lengthValue = {
+            valueOf() {
+                throw lengthError;
+            },
+        };
+        Object.defineProperty(arr, 1, { get: getter });
+        window.instance = new (class {
+            own = "own";
+            m() {}
+        })();
+        document.body.expando = "page expando";
+        document.body.appendChild = "shadow";
+        window.accept = value => {
+            window.received = value;
+        };
+        document.addEventListener("cs-done", () => {
+            const out = [];
+            const say = (name, f) => {
+                try {
+                    out.push(`${name}: ${f()}`);
+                } catch (e) {
+                    out.push(`${name}: threw ${e && e.name}: ${e && e.message}`);
+                }
+            };
+            say("page keptData.n", () => keptData.n);
+            say("page idleData.n", () => idleData.n);
+            say("page getter runs", () => runs);
+            say("page setter runs", () => setters);
+            say("page writes", () => [writes.data, writes.own, writes.inherited, writes.missing, writes.hidden].join(","));
+            say("page write keys", () => Object.keys(writes).join(","));
+            const saved = { clone: clonedFunction.f };
+            addEventListener("message", event => {
+                if (event.source !== parent || event.data !== "unloaded") return;
+                out.length = 0;
+                for (const [name, fn] of Object.entries(saved)) say(name + " after unload", () => fn(3));
+                parent.postMessage(out.join("\n"), "*");
+            });
+            say("page sees csGlobalSecret", () => typeof window.csGlobalSecret);
+            say("page reads raw object", () => window.rawObject && window.rawObject.csSecret);
+            say("page typeof raw object", () => typeof window.rawObject);
+            say("page clonedPlain", () => {
+                const c = window.clonedPlain;
+                return [
+                    c.a,
+                    c.nested.b.join("+"),
+                    c.d instanceof Date,
+                    c.d.getTime(),
+                    c.r instanceof RegExp,
+                    c.r.source,
+                    c.r.flags,
+                    c.t instanceof Uint8Array,
+                    c.t.join("+"),
+                    c.m instanceof Map,
+                    c.s instanceof Set,
+                ].join(",");
+            });
+            say(
+                "page clonedPlain proto is page Object",
+                () => Object.getPrototypeOf(window.clonedPlain) === Object.prototype
+            );
+            say("page clonedPlain mutable", () => {
+                window.clonedPlain.a = 7;
+                return window.clonedPlain.a;
+            });
+            say("page clonedCyclic", () => window.clonedCyclic.self === window.clonedCyclic);
+            say("page clonedGetter", () => {
+                const d = Object.getOwnPropertyDescriptor(window.clonedGetter, "g");
+                return `${d && d.value} get=${typeof (d && d.get)}`;
+            });
+            say("page clonedFunction call", () => window.clonedFunction.f(4));
+            say("page clonedFunction constructor reaches", () => {
+                const g = window.clonedFunction.f.constructor("return this")();
+                return `${g === window} ${typeof g.browser} ${typeof g.csGlobalSecret}`;
+            });
+            say(
+                "page clonedFunction prototype",
+                () => Object.getPrototypeOf(window.clonedFunction.f) === Function.prototype
+            );
+            say("page clonedNode", () => window.clonedNode && window.clonedNode.el === document.body);
+
+            const globals = g =>
+                [g === window, typeof g.browser, typeof g.chrome?.runtime, typeof g.csGlobalSecret].join(",");
+            const realm = o => globals(o.constructor.constructor("return this")());
+            say("page API globals", () =>
+                [typeof wrappedJSObject, typeof cloneInto, typeof XPCNativeWrapper].join(",")
+            );
+            say("raw object constructor", () => rawObject.constructor);
+            say("raw object prototype", () => Object.getPrototypeOf(rawObject));
+            say("raw function callable", () => typeof rawFunction === "function");
+            say("nested raw object", () => pageObject.raw.csSecret);
+            say("raw argument", () => received.csSecret);
+            say("cloned object globals", () => realm(clonedPlain.nested.b));
+            say("cloned getter globals", () => realm(clonedGetter.nested));
+            say("cloned function globals", () => realm(clonedFunction.f));
+            say("cloned function prototype globals", () => realm(Object.getPrototypeOf(clonedFunction.f)));
+            say("cloned function arguments", () => {
+                const x = { n: 1 };
+                return callbacks.check(x, x) + "," + x.n;
+            });
+            say("cloned function result globals", () => realm(callbacks.result()));
+            say("cloned function exception globals", () => {
+                try {
+                    callbacks.fail();
+                } catch (e) {
+                    return realm(e);
+                }
+            });
+            say("map and set entries", () => clonedPlain.m.get(1) + "," + clonedPlain.s.has(1));
+            parent.postMessage([document.getElementById("cs").textContent, "== page ==", ...out].join("\n"), "*");
+        });
+    }
+
+    promiseTest(async () => {
+        const { uuid, id } = JSON.parse(await internals.loadTestExtension("content-script-page-access"));
+        const url = new URL(
+            await httpTestServer().createEcho("GET", `/content-script-page-access-${uuid}`, {
+                status: 200,
+                headers: { "Content-Type": "text/html", "Cache-Control": "no-store" },
+                body: `<!doctype html><body><pre id="cs"></pre><script>(${pageScript})();<\/script>`,
+            })
+        );
+        url.hostname = "content-script-page-access.localhost";
+        url.search = uuid;
+        const frame = document.createElement("iframe");
+        const report = () =>
+            new Promise(resolve =>
+                addEventListener("message", function receive(event) {
+                    if (event.source !== frame.contentWindow) return;
+                    removeEventListener("message", receive);
+                    resolve(event.data);
+                })
+            );
+        const ready = report();
+        frame.src = url.href;
+        document.body.append(frame);
+        println(await ready);
+        await internals.unloadExtension(id);
+        const afterUnload = report();
+        frame.contentWindow.postMessage("unloaded", "*");
+        println(await afterUnload);
+        frame.remove();
+    });
+</script>

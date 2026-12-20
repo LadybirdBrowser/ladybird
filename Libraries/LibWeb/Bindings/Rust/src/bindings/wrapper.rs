@@ -99,7 +99,7 @@ unsafe extern "C" {
 
     /// The Web::Bindings::InterfaceName of the nodes of each class, by class id, or 0 for a class whose nodes do not
     /// implement an interface of their own. The generated WrapperFactory.cpp defines the table.
-    safe static web_bindings_node_interface_names: [u16; NODE_CLASS_ID_COUNT];
+    pub(crate) safe static web_bindings_node_interface_names: [u16; NODE_CLASS_ID_COUNT];
 }
 
 /// The wrapper of the Bindings::Wrappable whose cell starts at `wrappable` in the wrapper world of `realm`, which the

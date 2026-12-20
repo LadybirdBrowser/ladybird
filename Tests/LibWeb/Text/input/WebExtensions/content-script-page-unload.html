@@ -1,0 +1,125 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const { uuid, id } = JSON.parse(await internals.loadTestExtension("content-script-page-unload"));
+        const server = httpTestServer();
+        async function start(name) {
+            const token = name + uuid;
+            const script = await server.createEcho("GET", `/block-${token}`, {
+                status: 200,
+                wait_for_unblock: token,
+                headers: { "Content-Type": "text/javascript" },
+                body: 'document.body.dataset.go = "yes";',
+            });
+            const url = new URL(
+                await server.createEcho("GET", `/${token}`, {
+                    status: 200,
+                    headers: { "Content-Type": "text/html" },
+                    body: `<!doctype html><body><script>
+                        const data = document.body.dataset;
+                        window.value = 1;
+                        document.value = 2;
+                        window.object = { value: 3 };
+                        window.fn = function () { data[new.target ? "constructed" : "called"] = "yes"; };
+                        const animation = document.body.animate({ opacity: [1, 1] }, 10000);
+                        animation.pause();
+                        document.dispatchEvent(new Event("arm"));
+                        const ready = setInterval(() => {
+                            if (location.pathname.includes("timer-") && !data.armed) return;
+                            clearInterval(ready);
+                            parent.postMessage(data.armed ?? "no", "*");
+                        }, 0);
+                        addEventListener("load", async () => {
+                            document.dispatchEvent(new CustomEvent("probe"));
+                            animation.finish();
+                            await animation.finished;
+                            await new Promise(requestAnimationFrame);
+                            await new Promise(requestAnimationFrame);
+                            await new Promise(resolve => setTimeout(resolve, 50));
+                            while (location.pathname.includes("control") && !data.timer)
+                                await new Promise(resolve => setTimeout(resolve, 0));
+                            parent.postMessage({
+                                event: data.event, mutation: data.mutation, promise: data.promise, frame: data.frame,
+                                timer: data.timer, idle: data.idle, copy: window.copy?.value
+                            }, "*");
+                        });
+                    <\/script><script src="${script}"><\/script>`,
+                })
+            );
+            url.hostname = "content-script-page-unload.localhost";
+            url.search = uuid;
+            const frame = document.createElement("iframe");
+            const report = () =>
+                new Promise(resolve =>
+                    addEventListener("message", function receive(event) {
+                        if (event.source !== frame.contentWindow) return;
+                        removeEventListener("message", receive);
+                        resolve(event.data);
+                    })
+                );
+            const armed = report();
+            frame.src = url.href;
+            document.body.append(frame);
+            println(`${name} armed: ${await armed}`);
+            return async () => {
+                const result = report();
+                await fetch(`${server.baseURL}/unblock/${token}`);
+                println(`${name} result: ${JSON.stringify(await result)}`);
+                frame.remove();
+            };
+        }
+
+        const reload = await start("timer-reload");
+        println(`reload: "${await internals.setExtensionPrivateBrowsingAllowed(id, true)}"`);
+        await reload();
+        const control = await start("timer-control");
+        await control();
+        async function blocked(name, body) {
+            const token = name + uuid;
+            await server.createEcho("GET", `/block-${token}`, {
+                status: 200,
+                wait_for_unblock: token,
+                headers: { "Content-Type": "text/plain" },
+                body: "",
+            });
+            const url = new URL(
+                await server.createEcho("GET", `/${token}`, {
+                    status: 200,
+                    headers: { "Content-Type": "text/html" },
+                    body: `<!doctype html><script>${body}<\/script>`,
+                })
+            );
+            url.hostname = "content-script-page-unload.localhost";
+            url.search = uuid;
+            const frame = document.createElement("iframe");
+            const message = expected =>
+                new Promise(resolve =>
+                    addEventListener("message", function receive(event) {
+                        if (event.source !== frame.contentWindow || (expected && event.data !== expected)) return;
+                        removeEventListener("message", receive);
+                        resolve(event.data);
+                    })
+                );
+            const spinning = message("spinning");
+            frame.src = url.href;
+            document.body.append(frame);
+            await spinning;
+            return async () => {
+                const result = message();
+                await fetch(`${server.baseURL}/unblock/${token}`);
+                println(`${name}result: ${JSON.stringify(await result)}`);
+            };
+        }
+        const timer = await start("timer-unload");
+        const idle = await start("idle-only");
+        const batch = await blocked(
+            "batch-",
+            `addEventListener("load", () => parent.postMessage({ batch: window.batch ?? "not run" }, "*"));`
+        );
+        await internals.unloadExtension(id);
+        await batch();
+        await timer();
+        await idle();
+    });
+</script>

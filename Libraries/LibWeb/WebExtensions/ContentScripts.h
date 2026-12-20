@@ -24,6 +24,7 @@ namespace Web::WebExtensions {
 // scripts that go into it.
 WEB_API void document_has_content_scripts(DOM::Document&, Vector<ContentScriptsOfExtension>);
 
+WEB_API void cancel_declared_content_scripts(u64 extension_load_serial);
 void queue_idle_content_scripts(DOM::Document&);
 WEB_API void run_content_scripts_whose_time_came(DOM::Document&);
 

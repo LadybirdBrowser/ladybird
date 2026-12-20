@@ -1010,8 +1010,8 @@ ErrorOr<void, String> Application::unload_extension(StringView id)
     // NB: A frame of the extension in a page of another origin stays, and the process that hosts it no longer acts with
     //     the permissions of the extension.
     WebContentClient::for_each_client([&](WebContentClient& client) {
-        if (client.hosted_extension_uuid() == uuid)
-            client.async_hosted_extension_did_unload();
+        if (client.is_open())
+            client.async_extension_did_unload(extension->load_serial(), client.hosted_extension_uuid() == uuid);
         return IterationDecision::Continue;
     });
     ExtensionWebRequests::extension_did_unload(*extension);

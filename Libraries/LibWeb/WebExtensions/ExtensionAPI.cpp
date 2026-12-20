@@ -37,6 +37,7 @@ extern String const& extension_api_surface_script_source;
 
 extern "C" {
 // Defined in Bindings/Rust/src/web_extensions/extension_api.rs.
+void web_extensions_revoke_page_access(WebIDL::CallbackType&);
 void web_extensions_call_handler(WebIDL::CallbackType&, FlatPtr kind, double id, FlatPtr text, FlatPtr json);
 void web_extensions_call_handler_with_bytes(WebIDL::CallbackType&, FlatPtr kind, double id, ReadonlyBytes bytes);
 // Defined in Bindings/Rust/src/web_extensions/user_scripts.rs.
@@ -189,6 +190,8 @@ public:
     // NB: The Hub waits for an answer to each event, which a context that goes away can no longer give.
     void tear_down(PendingRequests pending_requests)
     {
+        if (m_content_script_extension_uuid.has_value() && m_handler)
+            web_extensions_revoke_page_access(*m_handler);
         // NB: The context stops working first, so that nothing that its scripts do from here on reaches the Hub.
         m_is_torn_down = true;
         auto handler = exchange(m_handler, nullptr);
@@ -264,6 +267,13 @@ static HashMap<HTML::CrossProcessId, Vector<GC::Weak<ExtensionContext>>>& contex
 static HashMap<HTML::CrossProcessId, HashMap<String, u64>>& latest_load_serials()
 {
     static NeverDestroyed<HashMap<HTML::CrossProcessId, HashMap<String, u64>>> serials;
+    return *serials;
+}
+
+// Loads of extensions that unloaded since. Like those of a load that was replaced, their scripts don't run.
+static HashTable<u64>& unloaded_load_serials()
+{
+    static NeverDestroyed<HashTable<u64>> serials;
     return *serials;
 }
 
@@ -520,6 +530,17 @@ void set_hosted_extension(String uuid, String bootstrap_json)
     hosted_extension() = HostedExtension { move(uuid), move(bootstrap_json), clipboard_access };
 }
 
+void revoke_content_script_page_access(u64 extension_load_serial)
+{
+    unloaded_load_serials().set(extension_load_serial);
+    for (auto const& [_, document_contexts] : contexts()) {
+        for (auto const& context : document_contexts) {
+            if (context && context->content_script_extension_uuid().has_value() && context->extension_load_serial() == extension_load_serial && context->handler())
+                web_extensions_revoke_page_access(*context->handler());
+        }
+    }
+}
+
 void hosted_extension_did_unload()
 {
     // NB: The origin does not matter, as no URL is readable.
@@ -605,6 +626,8 @@ void load_reached_document(DOM::Document& document, String const& extension_uuid
 
 bool content_script_load_is_current(DOM::Document& document, String const& extension_uuid, u64 extension_load_serial)
 {
+    if (unloaded_load_serials().contains(extension_load_serial))
+        return false;
     load_reached_document(document, extension_uuid, extension_load_serial);
     return extension_load_serial >= latest_load_serials().get(document.id())->get(extension_uuid).value();
 }

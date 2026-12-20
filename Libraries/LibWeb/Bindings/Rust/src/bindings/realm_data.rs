@@ -159,6 +159,8 @@ pub(crate) struct RealmData {
     /// The clones in the realm of the values that objects store once for every wrapper world, keyed by the value, if
     /// the realm is of a world that read such a value of another world, see crate::bindings::world_value.
     pub(crate) world_value_clones: Cell<Option<Gc<WeakMap>>>,
+    #[gc(untraced)]
+    pub(crate) page_access_active: Cell<bool>,
     pub(crate) extension_request_sites: Cell<Option<Gc<WeakMap>>>,
     /// The arrays of the realm that view the adoptedStyleSheets of the main world, keyed by its array, if the realm is
     /// of a world that read such an array, see crate::dom::adopted_style_sheets.
