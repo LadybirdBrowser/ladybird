@@ -60,3 +60,18 @@ test("indexed membership observes holes, inherited properties and traps", () => 
     };
     expect(key in array).toBeFalse();
 });
+
+test("an index can disappear and reappear during iteration", () => {
+    const array = [0, 1, 2, 3];
+    const seen = [];
+    array.forEach((value, index) => {
+        seen.push(value);
+        if (index === 0) {
+            array.length = 1;
+            array.length = 4;
+            array[2] = undefined;
+            Object.setPrototypeOf(array, { 3: "inherited" });
+        }
+    });
+    expect(seen).toEqual([0, undefined, "inherited"]);
+});

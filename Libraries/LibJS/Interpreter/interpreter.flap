@@ -4226,6 +4226,28 @@ handler IteratorStep(
     iterator_done: inout Operand
 ) @cold = call_slow_path(asm_slow_path_iterator_step);
 
+# Only an array has a magical length. For indexed accesses, also exclude objects that can intercept them.
+inline fn array_length_for_indexed_access(array: Object, else slow: Label) -> u32 {
+    let flags = array.flags;
+    guard flags has OBJECT_FLAG_HAS_MAGICAL_LENGTH else slow;
+    guard flags lacks OBJECT_FLAG_MAY_INTERFERE else slow;
+    array.indexed_array_like_size
+}
+
+# The index is below the array's length. Leave holes to the runtime to look up on the prototype chain.
+inline fn load_array_element(array: Object, index: u32, else slow: Label) -> Value {
+    let kind = array.indexed_storage_kind;
+    if kind != INDEXED_STORAGE_KIND_PACKED {
+        guard kind == INDEXED_STORAGE_KIND_HOLEY else slow;
+    }
+    let elements = array.indexed_elements;
+    guard elements != 0 else slow;
+    guard index < elements.capacity else slow;
+    let value = elements[index];
+    guard value is not Value<Empty> else slow;
+    value
+}
+
 handler IteratorNextUnpack(
     dst_value: out Operand,
     iterator_object: inout Operand,
@@ -4248,36 +4270,22 @@ handler IteratorNextUnpack(
     guard let Value<i32>(index) = load(iterator_object) else slow;
     guard index >= 0 else slow;
     guard let Value<Object>(array) = load(iterator_next) else slow;
-    let flags = array.flags;
-    guard flags has OBJECT_FLAG_HAS_MAGICAL_LENGTH else slow;
-    guard flags lacks OBJECT_FLAG_MAY_INTERFERE else slow;
-    let unsigned_index = assume_u32(index);
 
     # The array iterator reads the length of the array at each step. After the last element, the done register
     # keeps the iteration done, also if the array grows.
-    if unsigned_index >= array.indexed_array_like_size {
+    guard let length = array_length_for_indexed_access(array) else slow;
+    let unsigned_index = assume_u32(index);
+    if unsigned_index >= length {
         store(dst_value, Value<Undefined>);
         store(iterator_done, Value<True>);
         dispatch_next;
     }
 
-    let next_element = || {
-        let indexed_elements = array.indexed_elements;
-        guard indexed_elements != 0 else slow;
-        guard unsigned_index < indexed_elements.capacity else slow;
-        let value = indexed_elements[unsigned_index];
-        guard value is not Value<Empty> else slow;
-        guard let next_index = checked_add(index, 1) else slow;
-        store(dst_value, value);
-        store(iterator_object, box_i32(next_index));
-        dispatch_next;
-    };
-
-    match array.indexed_storage_kind {
-        INDEXED_STORAGE_KIND_PACKED => next_element,
-        INDEXED_STORAGE_KIND_HOLEY => next_element,
-        _ => slow,
-    }
+    guard let value = load_array_element(array, unsigned_index) else slow;
+    guard let next_index = checked_add(index, 1) else slow;
+    store(dst_value, value);
+    store(iterator_object, box_i32(next_index));
+    dispatch_next;
 }
 
 handler IteratorToArray(
@@ -4430,9 +4438,23 @@ handler InstanceOf(
 
 handler In(
     dst: out Operand,
-    lhs: Operand,
-    rhs: Operand
-) @cold = call_slow_path(in);
+    lhs: in Operand,
+    rhs: in Operand
+) {
+    let slow = || @cold {
+        call_slow_path(in);
+    };
+
+    guard let Value<i32>(index) = load(lhs) else slow;
+    guard index >= 0 else slow;
+    guard let Value<Object>(array) = load(rhs) else slow;
+    guard let length = array_length_for_indexed_access(array) else slow;
+    let unsigned_index = assume_u32(index);
+    guard unsigned_index < length else slow;
+    guard let _ = load_array_element(array, unsigned_index) else slow;
+    store(dst, Value<True>);
+    dispatch_next;
+}
 
 handler IsCallable(
     dst: out Operand,

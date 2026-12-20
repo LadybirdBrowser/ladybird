@@ -6442,7 +6442,7 @@ asm_handler_IteratorNextUnpack:
     jnz .Lasm_IteratorNextUnpack.ssa_block_1
     mov edi, DWORD PTR [rcx + 16]
     cmp rax, rdi
-    jb .Lasm_IteratorNextUnpack.ssa_block_8
+    jb .Lasm_IteratorNextUnpack.ssa_block_7
     movabs r11, 9222809086901354496
     movzx eax, BYTE PTR [r14 + r13 + 1]
     mov QWORD PTR [rbx + rax * 8], r11
@@ -6451,12 +6451,13 @@ asm_handler_IteratorNextUnpack:
     add r13d, 5
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-.Lasm_IteratorNextUnpack.ssa_block_8:
+.Lasm_IteratorNextUnpack.ssa_block_7:
     movzx esi, BYTE PTR [rcx + 14]
     cmp rsi, 1
-    jb .Lasm_IteratorNextUnpack.ssa_block_1
-    cmp rsi, 3
-    jae .Lasm_IteratorNextUnpack.ssa_block_1
+    je .Lasm_IteratorNextUnpack.ssa_block_13
+    cmp rsi, 2
+    jne .Lasm_IteratorNextUnpack.ssa_block_1
+.Lasm_IteratorNextUnpack.ssa_block_13:
     mov rcx, QWORD PTR [rcx + 32]
     test rcx, rcx
     jz .Lasm_IteratorNextUnpack.ssa_block_1
@@ -6534,6 +6535,59 @@ asm_handler_InitObjectLiteralProperty:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 asm_handler_InitObjectLiteralProperty_hot_end:
+
+.p2align 6
+asm_handler_In:
+    movzx eax, BYTE PTR [r14 + r13 + 2]
+    mov rax, QWORD PTR [rbx + rax * 8]
+    mov r11, rax
+    shr r11, 48
+    cmp r11w, 32762
+    jne .Lasm_In.ssa_block_1
+    movsxd rax, eax
+    test eax, eax
+    js .Lasm_In.ssa_block_1
+    movzx ecx, BYTE PTR [r14 + r13 + 3]
+    mov rcx, QWORD PTR [rbx + rcx * 8]
+    mov r11, rcx
+    shr r11, 48
+    cmp r11w, 65529
+    jne .Lasm_In.ssa_block_1
+    movabs r11, 34359738367
+    and rcx, r11
+    add rcx, r15
+    movzx edx, WORD PTR [rcx + 12]
+    test edx, 4
+    jz .Lasm_In.ssa_block_1
+    test edx, 16
+    jnz .Lasm_In.ssa_block_1
+    mov edx, DWORD PTR [rcx + 16]
+    cmp rax, rdx
+    jae .Lasm_In.ssa_block_1
+    movzx edx, BYTE PTR [rcx + 14]
+    cmp rdx, 1
+    je .Lasm_In.ssa_block_7
+    cmp rdx, 2
+    jne .Lasm_In.ssa_block_1
+.Lasm_In.ssa_block_7:
+    mov rcx, QWORD PTR [rcx + 32]
+    test rcx, rcx
+    jz .Lasm_In.ssa_block_1
+    mov edx, DWORD PTR [rcx - 4]
+    cmp rax, rdx
+    jae .Lasm_In.ssa_block_1
+    mov rax, QWORD PTR [rcx + rax * 8]
+    mov r11, rax
+    shr r11, 48
+    cmp r11w, 32763
+    je .Lasm_In.ssa_block_1
+    movabs r11, 9221401712017801217
+    movzx eax, BYTE PTR [r14 + r13 + 1]
+    mov QWORD PTR [rbx + rax * 8], r11
+    add r13d, 4
+    movzx eax, BYTE PTR [r14 + r13]
+    jmp [r12 + rax * 8]
+asm_handler_In_hot_end:
 
 .p2align 6
 asm_handler_IsCallable:
@@ -15943,8 +15997,9 @@ asm_handler_InstanceOf_hot_end:
 asm_handler_InstanceOf_cold:
 asm_handler_InstanceOf_cold_end:
 
-.p2align 4
-asm_handler_In:
+asm_handler_In_cold:
+# Cold paths for In
+.Lasm_In.ssa_block_1:
     mov DWORD PTR [rbx + -72], r13d
     lea r11, [r14 + r13]
     movzx r10d, BYTE PTR [r11 + 2]
@@ -15986,10 +16041,7 @@ asm_handler_In:
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-asm_handler_In_hot_end:
-asm_handler_In_cold:
 asm_handler_In_cold_end:
-
 asm_handler_IsCallable_cold:
 asm_handler_IsCallable_cold_end:
 .p2align 4
