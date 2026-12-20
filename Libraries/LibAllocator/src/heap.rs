@@ -9,6 +9,7 @@
 //! never transfers a request to another heap or another domain.
 
 mod bins;
+mod classes;
 mod os;
 mod runs;
 
