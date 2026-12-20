@@ -191,3 +191,41 @@ fn the_decoder_gives_each_frame_before_it_takes_the_next() {
     assert_eq!(delay.frames_in_before_first_out, 1);
     assert!(delay.every_later_frame_came_out_at_once);
 }
+
+#[test]
+fn each_frame_that_cannot_be_handed_out_fails_once() {
+    let mut demuxed = demux_preferred_track("./vp9_yuv440p.webm", TrackType::Video);
+    let first_frame = demuxed.next_sample();
+    load_bundled_ffmpeg().unwrap();
+    let mut decoder =
+        FFmpegVideoDecoder::try_create(first_frame.codec_id(), first_frame.new_codec_configuration().unwrap()).unwrap();
+
+    let mut frames_in = 0;
+    let mut failures = 0;
+    let mut next_frame = Some(first_frame);
+    loop {
+        match next_frame.take() {
+            Some(frame) => {
+                decoder.receive_coded_data(&frame, DecodeIntent::Output).unwrap();
+                frames_in += 1;
+            }
+            None => decoder.signal_end_of_stream(),
+        }
+        loop {
+            let Err(error) = decoder.take_next_output(&ColorMetadata::default(), None) else {
+                panic!("A frame in YUV440P was handed out");
+            };
+            match error.category() {
+                DecoderErrorCategory::NotImplemented => failures += 1,
+                DecoderErrorCategory::NeedsMoreInput => break,
+                DecoderErrorCategory::EndOfStream => {
+                    assert_eq!(failures, frames_in);
+                    return;
+                }
+                category => panic!("Unexpected failure {category:?}: {}", error.description()),
+            }
+            assert!(failures <= frames_in, "A frame failed more than once");
+        }
+        next_frame = demuxed.reader.get_next_sample_for_track().ok();
+    }
+}

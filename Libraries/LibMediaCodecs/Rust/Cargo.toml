@@ -33,6 +33,10 @@ windows = { version = "0.62", features = [
 [dev-dependencies]
 libmedia_rust = { path = "../../LibMedia/Rust", features = ["test-support"] }
 
+[target.'cfg(windows)'.dev-dependencies]
+# The tests implement a transform, which the macro does through this crate.
+windows-core = "0.62"
+
 [features]
 default = ["platform-decoders"]
 # The renderer uses the audio decoder without the encoder.

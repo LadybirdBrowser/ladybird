@@ -518,6 +518,7 @@ pub struct WindowsMediaFoundationVideoDecoder {
     submitted_frames: Vec<SubmittedFrame>,
     draining: bool,
     drained: bool,
+    output_failure_was_reported: bool,
     // Input only resumes after a drain through a flush, and the transform expects the first sample after either to be
     // marked as following a gap.
     next_input_is_discontinuous: bool,
@@ -603,6 +604,7 @@ impl WindowsMediaFoundationVideoDecoder {
             submitted_frames: Vec::new(),
             draining: false,
             drained: false,
+            output_failure_was_reported: false,
             next_input_is_discontinuous: false,
         };
         decoder.apply_codec_configuration(codec_initialization_data)?;
@@ -734,14 +736,24 @@ impl WindowsMediaFoundationVideoDecoder {
             self.collect_available_outputs()?;
             // SAFETY: `self.transform` and `sample` hold references, and the transform takes another to the sample.
             result = unsafe { self.transform.created_transform().ProcessInput(0, &sample, 0) };
-            if result.as_ref().is_err_and(|error| error.code() == MF_E_NOTACCEPTING)
-                && self.surface_budget.is_some()
-                && self.completion_queue.uncollected_count() >= MAXIMUM_WAITING_TEXTURES as usize
-            {
-                return Ok(());
+            if result.as_ref().is_err_and(|error| error.code() == MF_E_NOTACCEPTING) {
+                // Collecting stops while the waiting textures are at their maximum, so the transform still holds output.
+                if self.surface_budget.is_some()
+                    && self.completion_queue.uncollected_count() >= MAXIMUM_WAITING_TEXTURES as usize
+                {
+                    return Ok(());
+                }
+                self.transform.pending_input = None;
+                return Err(DecoderError::with_description(
+                    DecoderErrorCategory::NotImplemented,
+                    "Media Foundation decoder takes no input though its output has been collected",
+                ));
             }
         }
         self.transform.pending_input = None;
+        if result.is_ok() {
+            self.output_failure_was_reported = false;
+        }
         if let Err(error) = result {
             if self.surface_budget.is_some()
                 && let Some(device) = D3D12VideoDevice::the()
@@ -854,6 +866,30 @@ impl WindowsMediaFoundationVideoDecoder {
     }
 
     fn collect_available_outputs(&mut self) -> DecoderErrorOr<()> {
+        if self.drained {
+            return Ok(());
+        }
+        let result = self.collect_outputs_from_transform();
+        if result.is_ok() {
+            self.output_failure_was_reported = false;
+            return result;
+        }
+        // Nothing has gone in or come out since the last failure, so this is the same one.
+        if !std::mem::replace(&mut self.output_failure_was_reported, true) {
+            return result;
+        }
+        // The transform is stuck, so waiting on its drain would never end.
+        if self.transform.pending_input_awaits_drain {
+            self.finish_draining_before_pending_input();
+        }
+        if self.draining {
+            self.drained = true;
+            self.completion_queue.enqueue_end_of_stream();
+        }
+        Ok(())
+    }
+
+    fn collect_outputs_from_transform(&mut self) -> DecoderErrorOr<()> {
         if self.transform.transform.is_none() {
             return Ok(());
         }
@@ -891,6 +927,7 @@ impl WindowsMediaFoundationVideoDecoder {
                 }
                 ProcessedOutput::Sample(sample) => sample,
             };
+            self.output_failure_was_reported = false;
 
             // SAFETY: `sample` holds a reference to the sample.
             let sample_time = unsafe { sample.GetSampleTime() }.unwrap_or(0);
@@ -1465,7 +1502,10 @@ impl VideoDecoder for WindowsMediaFoundationVideoDecoder {
         } else {
             self.copy_output_into_frame_pool(&output, container_color_metadata)
         };
-        if frame.is_err() {
+        if frame
+            .as_ref()
+            .is_err_and(|error| error.category() == DecoderErrorCategory::TryAgain)
+        {
             self.completion_queue.return_to_front(output);
         }
         frame
@@ -1480,6 +1520,7 @@ impl VideoDecoder for WindowsMediaFoundationVideoDecoder {
         self.submitted_frames.clear();
         self.draining = false;
         self.drained = false;
+        self.output_failure_was_reported = false;
     }
 
     fn name(&self) -> String {

@@ -389,7 +389,7 @@ impl VideoDecoder for FFmpegVideoDecoder {
                 }
             }
         }
-        let pending_frame = self.pending_frame.as_ref().unwrap();
+        let pending_frame = self.pending_frame.take().unwrap();
         let video_frame = self.session.video_frame();
 
         let mut color_metadata = *container_color_metadata;
@@ -488,6 +488,7 @@ impl VideoDecoder for FFmpegVideoDecoder {
         };
 
         let Some(mut acquired_slot) = self.frame_pool.try_acquire(layout.total_byte_count) else {
+            self.pending_frame = Some(pending_frame);
             return Err(DecoderError::with_description(
                 DecoderErrorCategory::TryAgain,
                 "Every video frame slot is held elsewhere",
@@ -509,7 +510,6 @@ impl VideoDecoder for FFmpegVideoDecoder {
             alpha_type.is_some(),
         )?;
 
-        let pending_frame = self.pending_frame.take().unwrap();
         let frame = Arc::new(VideoFrame::new(
             pending_frame.timestamp,
             pending_frame.duration,
