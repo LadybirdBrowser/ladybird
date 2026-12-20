@@ -5,6 +5,7 @@
  */
 
 use super::super::super::*;
+use super::ScopeSheets;
 
 #[derive(Clone)]
 
@@ -17,7 +18,7 @@ struct SheetOccurrence {
 #[derive(Clone, Default)]
 pub(in crate::css::style) struct ScopeSheetOccurrences {
     occurrences: Vec<SheetOccurrence>,
-    published: Vec<SheetID>,
+    published: ScopeSheets,
 }
 
 impl StyleEngine {
@@ -78,7 +79,7 @@ impl StyleEngine {
     fn publish_sheet_occurrences(&mut self, scope: TreeScopeID) {
         let state = self.host.sheet_occurrences.get_mut(&scope).unwrap();
         // A shadow tree often has just one or two active sheets. The last occurrence wins.
-        let mut active = Vec::new();
+        let mut active = ScopeSheets::new();
         let mut seen = (state.occurrences.len() > 8).then(HashSet::default);
         for entry in state.occurrences.iter().rev().filter(|entry| entry.conditions_hold) {
             let first = match &mut seen {
@@ -104,14 +105,14 @@ impl StyleEngine {
             return;
         }
 
-        if self.current_sheets_in_scope(scope) == old {
+        if self.current_sheets_in_scope(scope) == old.as_slice() {
             self.stage_sheets_in_scope(scope, active);
             return;
         }
 
         let old_set: HashSet<_> = old.iter().copied().collect();
         // Preserve legacy attachments, including the document's user and user-agent sheets.
-        let mut sheets: Vec<_> = self
+        let mut sheets: ScopeSheets = self
             .current_sheets_in_scope(scope)
             .iter()
             .copied()
@@ -151,6 +152,33 @@ mod tests {
         assert_eq!(engine.current_sheets_in_scope(scope), &[other, shared]);
         engine.attach_sheet_occurrence(shared, scope, 1, 2, true);
         assert_eq!(engine.current_sheets_in_scope(scope), &[shared, other]);
+    }
+
+    #[test]
+    fn the_last_occurrence_wins_as_a_scope_gains_and_loses_sheets() {
+        let mut engine = StyleEngine::new();
+        let scope = TreeScopeID(1);
+        let sheets: [SheetID; 10] = std::array::from_fn(|_| engine.add_sheet(CascadeOrigin::Author));
+        for (index, &sheet) in sheets.iter().enumerate() {
+            engine.attach_sheet_occurrence(sheet, scope, index as u64 + 1, 0, true);
+        }
+        engine.commit_staged_program();
+        assert_eq!(engine.rules.sheets_in_scope(scope), &sheets);
+
+        engine.attach_sheet_occurrence(sheets[0], scope, 11, 0, true);
+        for id in 3..=10 {
+            engine.set_sheet_occurrence_conditions(scope, id, false);
+        }
+        engine.commit_staged_program();
+        assert_eq!(engine.rules.sheets_in_scope(scope), &[sheets[1], sheets[0]]);
+
+        engine.detach_sheet_occurrence(scope, 11);
+        assert_eq!(engine.current_sheets_in_scope(scope), &sheets[..2]);
+        for id in 3..=10 {
+            engine.set_sheet_occurrence_conditions(scope, id, true);
+        }
+        engine.commit_staged_program();
+        assert_eq!(engine.rules.sheets_in_scope(scope), &sheets);
     }
 
     #[test]

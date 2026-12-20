@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use super::pipeline::rule_store::ScopeSheets;
 use super::*;
 use crate::css::selector::SelectorListRef;
 #[cfg(test)]
@@ -2480,8 +2481,8 @@ impl StyleEngine {
 
     /// Attach a compiled program at the end of a scope's sheet order.
     pub(super) fn attach_sheet(&mut self, sheet: SheetID, tree_scope: TreeScopeID) {
-        let mut sheets = self.current_sheets_in_scope(tree_scope).to_vec();
-        sheets.retain(|&candidate| candidate != sheet);
+        let mut sheets = ScopeSheets::from_slice(self.current_sheets_in_scope(tree_scope));
+        sheets.retain(|candidate| *candidate != sheet);
         sheets.push(sheet);
         self.stage_sheets_in_scope(tree_scope, sheets);
     }
@@ -2489,8 +2490,8 @@ impl StyleEngine {
     /// Attach at a position established before the sheet finished loading. Network completion order
     /// does not determine cascade order.
     pub(super) fn attach_sheet_before(&mut self, sheet: SheetID, before: SheetID, tree_scope: TreeScopeID) {
-        let mut sheets = self.current_sheets_in_scope(tree_scope).to_vec();
-        sheets.retain(|&candidate| candidate != sheet);
+        let mut sheets = ScopeSheets::from_slice(self.current_sheets_in_scope(tree_scope));
+        sheets.retain(|candidate| *candidate != sheet);
         let position = sheets
             .iter()
             .position(|&candidate| candidate == before)
@@ -2518,7 +2519,7 @@ impl StyleEngine {
         let Some(position) = sheets.iter().position(|&candidate| candidate == sheet) else {
             return;
         };
-        let mut sheets = sheets.to_vec();
+        let mut sheets = ScopeSheets::from_slice(sheets);
         sheets.remove(position);
         self.stage_sheets_in_scope(tree_scope, sheets);
     }
