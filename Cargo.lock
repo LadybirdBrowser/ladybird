@@ -2404,6 +2404,7 @@ dependencies = [
  "encoding_rs",
  "indexmap",
  "ladybird_allocator",
+ "liballocator",
  "libaudio_rust",
  "libcompositing_rust",
  "libcompress_rust",

@@ -9,6 +9,7 @@
 
 use core::ops::Range;
 
+use liballocator::InlineVector;
 use libjs_rust::api::{ArrayBuffer, Gc, TypedArrayBase};
 
 use super::byte_ranges::{
@@ -208,9 +209,24 @@ pub(crate) fn write_checked(view: &ArrayBufferView, bytes: &[u8], starting_offse
     Ok(())
 }
 
-/// A copy, so the numbers stay what they are whatever script does.
+// One uniform value fits on the stack, including a 4x4 matrix. Arrays of values
+// spill into the byte domain. Keep a snapshot even when recording calls out.
+type NumberBytes = InlineVector<u8, { size_of::<[f32; 16]>() }>;
+
+fn copy_numbers(buffer: &ArrayBuffer, bytes: Range<usize>) -> Option<NumberBytes> {
+    let mut snapshot = NumberBytes::new();
+    if !bytes.is_empty() {
+        if buffer.is_detached() || bytes.end > buffer.byte_length() {
+            return None;
+        }
+        snapshot.resize(bytes.len(), 0);
+        buffer.copy_to(bytes.start, &mut snapshot);
+    }
+    Some(snapshot)
+}
+
 pub(crate) struct ListBytes {
-    bytes: Vec<u8>,
+    bytes: NumberBytes,
     element_count: GlSize,
 }
 
@@ -295,14 +311,14 @@ pub(crate) fn list_bytes<L: NumberList>(
         let range = list_range(numbers.len(), size_of::<L::Number>(), src_offset, src_length_override)?;
         let numbers = numbers.get(range.elements).ok_or(OutOfRange)?;
         return Ok(ListBytes {
-            bytes: bytes_of(numbers).to_vec(),
+            bytes: bytes_of(numbers).into(),
             element_count: range.element_count,
         });
     };
 
     let (buffer, extent) = buffer_and_extent_of(&BufferSource::TypedArray(typed_array));
     let range = typed_array_list_range(&extent, src_offset, src_length_override)?;
-    let bytes = copy_of_bytes_of_buffer(&buffer, range.bytes_in_buffer).ok_or(OutOfRange)?;
+    let bytes = copy_numbers(&buffer, range.bytes_in_buffer).ok_or(OutOfRange)?;
     Ok(ListBytes {
         bytes,
         element_count: range.element_count,
@@ -342,16 +358,16 @@ pub(crate) fn numbers_from_offset<L: NumberList>(
 
 impl<N: PlainNumber> NumbersFromOffset<'_, N> {
     /// `None` when the list has fewer numbers from the offset on.
-    pub(crate) fn copy_of_first(&self, count: usize) -> Option<Vec<u8>> {
+    pub(crate) fn copy_of_first(&self, count: usize) -> Option<NumberBytes> {
         let bytes = self.tail.bytes_of_leading_elements(count)?;
         match self.numbers {
-            NumbersOfList::Sequence(numbers) => bytes_of(numbers).get(bytes).map(<[u8]>::to_vec),
-            NumbersOfList::TypedArray(buffer) => copy_of_bytes_of_buffer(&buffer, bytes),
+            NumbersOfList::Sequence(numbers) => bytes_of(numbers).get(bytes).map(NumberBytes::from),
+            NumbersOfList::TypedArray(buffer) => copy_numbers(&buffer, bytes),
         }
     }
 }
 
 /// `None` when the list has fewer numbers.
-pub(crate) fn copy_of_first_numbers<L: NumberList>(list: &L, count: usize) -> Option<Vec<u8>> {
+pub(crate) fn copy_of_first_numbers<L: NumberList>(list: &L, count: usize) -> Option<NumberBytes> {
     numbers_from_offset(list, 0).ok()?.copy_of_first(count)
 }

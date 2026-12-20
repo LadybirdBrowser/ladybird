@@ -22,6 +22,7 @@ ak = { path = "../../../../AK/Rust" }
 encoding_rs = "0.8.44"
 indexmap = "2"
 ladybird_allocator = { path = "../../../RustAllocator", optional = true }
+liballocator = { path = "../../../LibAllocator" }
 libcompositing_rust = { path = "../../../LibCompositing/Rust" }
 libcompress_rust = { path = "../../../LibCompress/Rust" }
 libcrypto_rust = { path = "../../../LibCrypto/Rust" }
