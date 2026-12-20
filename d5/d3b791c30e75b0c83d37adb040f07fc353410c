@@ -1,0 +1,72 @@
+Ladybird moves an overflowing first block or line to a fresh column
+if it fits there after any cloned block-start borders and padding.
+CSS Break 3 section 4.1 measures a Class C gap from the content edge.
+Padding alone leaves no such gap, so section 4.4 allows the break as
+a last resort. Section 5.2 truncates the adjoining child margin.
+
+With no height limit, Ladybird lets balancing grow the columns to
+168px to fit the padding and image, as Chrome and Firefox do. WebKit
+keeps the columns at 160px and splits the image. With cloned borders,
+Ladybird, Chrome and Firefox keep the image in the first column when
+the border would leave too little room in the next one.
+
+Chrome 159.0.8154.108 moved the image for padding, a border, a child
+margin, two and three nested blocks, “break-inside: avoid”, balanced
+columns and vertical-rl. Blink’s CalculateBreakAppealBefore() rates
+a break without separation as a last resort. MovePastBreakpoint()
+can still reject an overflowing child. Chrome also moved a 180px
+image below padding in a 160px column. Ladybird leaves it there,
+since another column won’t prevent the overflow.
+
+Firefox 151.0 kept the image and its padding in the first column.
+In Gecko, nsBlockFrame::ReflowBlockFrame() passes a force-fit flag
+to nsBlockReflowContext::PlaceBlock() when IsAdjacentWithBStart()
+puts the block at its parent’s content edge without clearance or
+intruding floats. WebKit 26.5 split the image across the columns.
+RenderBlockFlow::adjustBlockChildForPagination() can propagate the
+pagination strut to the parent at the start of a block. Ladybird
+keeps the image whole, as section 4.5 recommends.
+
+Chrome and WebKit moved a single tall line below padding to the
+next column. Firefox kept it in the first. All three left an exact
+fit in the first column, and none moved an oversized image starting
+at the top of the column intact to the next one.
+
+After a 10px header, Ladybird leaves the flow root’s 8px of padding
+in the first column when the image or line needs all 160px of the
+next one. That saves a break, as CSS Break 3 section 4.5 recommends.
+A 152px image fits with the padding, so the whole flow root moves.
+
+WebKit leaves the padding in the first column for the line, too,
+but moves the flow root whole for the image, and splits the image
+across columns 2 and 3. Firefox moves the flow root whole to column
+2, where the image or line overflows it by 8px. Chrome moves the flow
+root to column 2, then the image or line to column 3, outside the
+container. So for the image, Ladybird matches no engine.
+
+With 8px of cloned padding around a padded flow root, Ladybird and
+Chrome put a 152px image 8px down in column 2. Firefox kept it in
+the first column, and WebKit split it across both columns.
+
+Moving a flow root keeps its first child’s block-start margin inside
+the padding, so Ladybird counts that margin when it decides if the move
+lets the child fit. With 8px of padding and an 8px margin, it moves the
+whole flow root for a 144px image, as Chrome, Firefox and WebKit all
+do, and likewise when a negative margin cancels the padding. For a
+152px image, it leaves the padding in the first column and truncates
+the margin at the break. All three engines move the flow root to column
+2 there. Chrome then moves the image to column 3, Firefox lets it
+overflow by 8px, and WebKit splits it.
+
+Ladybird moves a block with its first child when their block-start
+margins collapse and the child fits a fresh column. CSS Break 3
+section 5.2 truncates the adjoining margins at an unforced break.
+
+Chrome 159, Firefox 151 and WebKit 26.5 also moved the whole block
+for a 150px image with a 20px top margin in 160px columns, for a
+160px image and for two nested blocks. Blink’s BlockLayoutAlgorithm
+sets discard_margins on the margin strut at an unforced break.
+Gecko’s nsBlockFrame::ShouldApplyBStartMargin() leaves out a margin
+that collapses with the parent’s. In WebKit, RenderBlockFlow::
+adjustBlockChildForPagination() can pass the break up to the parent
+when the child starts at the top of the block.
