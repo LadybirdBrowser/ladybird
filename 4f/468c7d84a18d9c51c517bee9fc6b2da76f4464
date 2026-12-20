@@ -1,0 +1,45 @@
+Ladybird grants activeTab before sending the command name and tab to
+the extension. An action shortcut invokes the button instead. The
+page can cancel a keydown, and repeated keydowns do nothing.
+
+No engine run checked the grant or the action routing. From source,
+Firefox grants access in PERSISTENT_EVENTS.onCommand and routes actions
+in ExtensionShortcuts.buildKey. Chromium grants access before calling
+DispatchCommandEvent, in ExtensionKeybindingRegistry::CommandExecuted.
+WebKit’s WebExtensionContext::performCommand calls performAction, or
+records a user gesture and fires the command. Ladybird follows that
+split, including the sidebar action that only Firefox handles.
+
+Ladybird lets the page cancel the keydown, as Firefox does. In a run of
+Firefox 162.0.1, the page saw the keydown of every shortcut, and a
+command fired only when the page left its keydown alone. In a run of
+Chrome 159.0.8154.110 with real key presses, each command fired even
+where the page would have canceled the key, and the page saw no keydown
+for either shortcut. From source, Firefox’s ExtensionShortcuts.buildKey
+creates an unreserved key, and GlobalKeyListener::WalkHandlers skips a
+default-prevented event. Chromium’s ExtensionKeybindingRegistryViews
+registers each accelerator at high priority, and its BrowserView::
+PreHandleKeyboardEvent then calls FocusManager::ProcessAccelerator
+before the page gets the key.
+
+On macOS, WebKit leaves the order to the host. From source, the app
+calls WKWebExtensionContext’s “performCommandForEvent:” at a point it
+chooses. WebExtensionContext::performCommand(NSEvent *) rejects
+repeats and runs a matching command immediately.
+
+Ladybird matches a digit on the number row even when the layout
+requires Shift to type it. The modifiers stay intact. For comma
+and period, the unmodified key takes precedence. When the platform
+omits it, a shifted symbol can use the physical punctuation key.
+
+Firefox builds virtual-key bindings for digits, comma and period
+in ShortcutUtils.getKeyAttribute. On GTK, KeymapWrapper resolves
+both levels in ComputeDOMKeyCode. KeyEventHandler::KeyEventMatched
+checks the virtual key. GetShortcutKeyCandidatesInternal can also
+relax Shift for a later candidate. Ladybird keeps Shift exact, as
+Chromium does in AcceleratorMap::FindImpl. On Linux, Chromium uses
+XkbKeyboardLayoutEngine::DifficultKeyboardCode to map punctuation
+and the number row to virtual keys. WebKit also checks the two ANSI
+punctuation positions in WebExtensionCommand::matchesEvent, but has
+no such fallback for digits. This comparison of shifted shortcuts
+comes from reading the engine sources only.
