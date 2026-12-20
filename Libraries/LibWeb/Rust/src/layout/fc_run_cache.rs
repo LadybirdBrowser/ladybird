@@ -957,7 +957,7 @@ fn shared_entry_in_allocation_of(
 }
 
 pub(super) fn run_root_validity(pass: &LayoutPass<'_>, box_: Node) -> FcRunCacheValidity {
-    let data = NodeFacts::new(pass, box_).data();
+    let data = pass.node_data(box_);
     FcRunCacheValidity {
         slot_generation: data.slot_generation.get(),
         fragment_cache_epoch: data.fragment_cache_epoch,
@@ -1193,7 +1193,7 @@ pub(super) fn can_describe_run(
     // pass; scroll compensation compares chains that converge at the run root; and
     // anchor-size() resolves to None today, so inset properties are the only anchor
     // dependency a run can have.
-    !node_facts::has_flag(NodeFacts::new(pass, box_).data(), NodeFlag::InsetsUseAnchorFunctions)
+    !node_facts::has_flag(pass.node_data(box_), NodeFlag::InsetsUseAnchorFunctions)
 }
 
 #[cfg(test)]

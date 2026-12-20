@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<style>
+    #root { display: flow-root; width: 200px; line-height: 16px; }
+    #float { float: left; width: 28px; height: 40px; }
+    #wrapper { position: relative; }
+    #container { margin-top: 12px; }
+    span { position: absolute; width: 12px; height: 12px; }
+    #block { overflow: hidden; height: 14px; }
+</style>
+<div id="root">
+    <div id="float"></div>
+    <div id="wrapper">
+        <div id="container">
+            <span id="one"></span><span id="two"></span>
+            <div id="block"></div>
+            <span id="three"></span>
+        </div>
+    </div>
+</div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        function report() {
+            const origin = root.getBoundingClientRect();
+            for (const box of [one, two, block, three]) {
+                const rect = box.getBoundingClientRect();
+                println(`${box.id} ${rect.x - origin.x} ${rect.y - origin.y}`);
+            }
+        }
+        report();
+        container.style.marginTop = "44px";
+        report();
+        container.style.marginTop = "";
+        report();
+    });
+</script>

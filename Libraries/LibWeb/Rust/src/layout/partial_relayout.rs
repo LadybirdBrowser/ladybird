@@ -959,7 +959,7 @@ impl LayoutNodeArena {
             //     had its intrinsic sizes reset: the walk that dirtied it may have stopped resetting below it. Doing
             //     either again is free.
             self.invalidate_ancestors_for_change_below(
-                node,
+                parent,
                 AncestorInvalidation::ContentChange,
                 ancestor_intrinsic_sizes,
             );
@@ -994,23 +994,17 @@ impl LayoutNodeArena {
         let mut descendant = node;
         let mut ancestor = parent;
         while !ancestor.is_invalid() {
-            ancestor_intrinsic_sizes = self.invalidate_ancestor_for_change_below(
+            let ancestor_parent = self.invalidate_ancestor_for_change_below(
                 ancestor,
                 AncestorInvalidation::ContentChange,
-                ancestor_intrinsic_sizes,
+                &mut ancestor_intrinsic_sizes,
             );
-            let ancestor_data = self.data(ancestor);
-            let (ancestor_is_box, ancestor_is_dirty, ancestor_parent) = {
-                (
-                    node_facts::kind_is_box(ancestor_data.kind.get()),
-                    ancestor_data.flags.get() & NodeFlag::NeedsLayoutUpdate as u32 != 0,
-                    ancestor_data.parent.get(),
-                )
-            };
             if marks_ancestors_for_layout_update {
-                if ancestor_is_dirty {
+                let data = self.data(ancestor);
+                if node_facts::has_flag(data, NodeFlag::NeedsLayoutUpdate) {
                     marks_ancestors_for_layout_update = false;
                 } else {
+                    let ancestor_is_box = node_facts::kind_is_box(data.kind.get());
                     self.set_node_flag(ancestor, NodeFlag::NeedsLayoutUpdate, true);
                     if ancestor_is_box && self.node_is_partial_relayout_boundary(ancestor) {
                         if self

@@ -6748,17 +6748,17 @@ impl LayoutNodeArena {
             } else {
                 intrinsic_sizes
             };
+        let parent = data.parent.get();
         self.invalidate_one(node, invalidation, reset_intrinsic_sizes);
-        self.invalidate_ancestors_for_change_below(node, invalidation, ancestor_intrinsic_sizes);
+        self.invalidate_ancestors_for_change_below(parent, invalidation, ancestor_intrinsic_sizes);
     }
 
     pub(super) fn invalidate_ancestors_for_change_below(
         &mut self,
-        node: NodeSlotId,
+        mut ancestor: NodeSlotId,
         invalidation: AncestorInvalidation,
         mut intrinsic_sizes: AncestorIntrinsicSizes,
     ) {
-        let mut ancestor = self.data(node).parent.get();
         while !ancestor.is_invalid() {
             if invalidation == AncestorInvalidation::ContentChange
                 && intrinsic_sizes == AncestorIntrinsicSizes::Kept
@@ -6773,29 +6773,27 @@ impl LayoutNodeArena {
                 }
                 recent[slot] = ancestor;
             }
-            intrinsic_sizes = self.invalidate_ancestor_for_change_below(ancestor, invalidation, intrinsic_sizes);
-            ancestor = self.data(ancestor).parent.get();
+            ancestor = self.invalidate_ancestor_for_change_below(ancestor, invalidation, &mut intrinsic_sizes);
         }
     }
 
-    /// The step of a walk up from a change that invalidates `ancestor`, for walks that also do other work on the way up.
-    /// Answers what the walk does to the intrinsic sizes of the ancestors above it.
+    /// Invalidates one ancestor and returns its parent. Once a box contains the size change,
+    /// ancestors farther up no longer need to reset their intrinsic sizes.
     pub(super) fn invalidate_ancestor_for_change_below(
         &mut self,
         ancestor: NodeSlotId,
         invalidation: AncestorInvalidation,
-        intrinsic_sizes: AncestorIntrinsicSizes,
-    ) -> AncestorIntrinsicSizes {
+        intrinsic_sizes: &mut AncestorIntrinsicSizes,
+    ) -> NodeSlotId {
         let data = self.data(ancestor);
         let reset_intrinsic_sizes =
-            intrinsic_sizes == AncestorIntrinsicSizes::Reset && super::node_facts::kind_is_box(data.kind.get());
-        let above = if reset_intrinsic_sizes && Self::content_does_not_size_box(data) {
-            AncestorIntrinsicSizes::Kept
-        } else {
-            intrinsic_sizes
-        };
+            *intrinsic_sizes == AncestorIntrinsicSizes::Reset && super::node_facts::kind_is_box(data.kind.get());
+        if reset_intrinsic_sizes && Self::content_does_not_size_box(data) {
+            *intrinsic_sizes = AncestorIntrinsicSizes::Kept;
+        }
+        let parent = data.parent.get();
         self.invalidate_one(ancestor, invalidation, reset_intrinsic_sizes);
-        above
+        parent
     }
 
     /// Whether a change inside the box leaves the intrinsic sizes of its ancestors as they are.
