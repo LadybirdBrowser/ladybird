@@ -20,7 +20,7 @@ use core::cell::Cell;
 use libgc_api::layout::CARD_SHIFT;
 
 use crate::build_configuration::HEAP_REGION_OFFSET_MASK;
-use crate::gc::class::{GcCell, define_cell};
+use crate::gc::class::{BLOCK_SIZE, GcCell, define_cell};
 use crate::gc::heap::{Heap, SizeClassAllocator};
 use crate::gc::visitor::{Trace, Visitor};
 use crate::layout::cell::{CellHeader, Gc};
@@ -52,11 +52,20 @@ const _: () = {
     assert!(VALUES_OFFSET == 16);
 };
 
+/// A block holds only three 512-value cells or one 1024-value cell once the headers are included.
+/// Add classes just below those capacities that fit four and two cells respectively. Allow for the
+/// alignment of the block header on all targets, see HeapBlock::cells_offset().
+const fn capacity_for_cells_per_block(cells: usize) -> u32 {
+    const BLOCK_HEADER: usize = 128;
+    let cell_size = (BLOCK_SIZE - BLOCK_HEADER) / cells;
+    ((cell_size - VALUES_OFFSET) / size_of::<Value>()) as u32
+}
+
 /// Larger storage is a large cell.
 pub const MAX_CELL_CAPACITY: u32 = 1024;
 
 /// The capacities of the size classes of ValueStorage cells, ending in MAX_CELL_CAPACITY.
-pub const SIZE_CLASS_CAPACITIES: [u32; 20] = [
+pub const SIZE_CLASS_CAPACITIES: [u32; 22] = [
     1,
     2,
     3,
@@ -74,8 +83,10 @@ pub const SIZE_CLASS_CAPACITIES: [u32; 20] = [
     192,
     256,
     384,
+    capacity_for_cells_per_block(4),
     512,
     768,
+    capacity_for_cells_per_block(2),
     MAX_CELL_CAPACITY,
 ];
 
