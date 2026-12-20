@@ -1391,11 +1391,16 @@ impl RetainedState {
         node: StyleNodeID,
         record: Option<std::sync::Arc<super::pipeline::Record>>,
     ) {
-        let style_record = record.as_deref().map_or(0, bridge::host_record_identity);
-        let available = style_record != 0
-            && record
-                .as_deref()
-                .is_some_and(|record| self.record_supports_size_queries(node, record));
+        let available = record.as_deref().is_some_and(|record| {
+            self.record_supports_size_queries(node, record) && bridge::host_record_identity(record) != 0
+        });
+        // The host resolves rem units using the root font, which can change
+        // during a style update.
+        if self.projection.adjustment_facts(node) & bridge::element_adjustment_fact::IS_DOCUMENT_ELEMENT != 0 {
+            let style_record = record.as_deref().map_or(0, bridge::host_record_identity);
+            self.held_root_font_inputs = computed::FinalStyleRecordID::from_raw(style_record)
+                .and_then(|record| self.root_font_inputs_from_record(record));
+        }
         let previous = self.held_style_records.set(node, record);
         if let Some(previous) = previous
             && let Some(current) = self.held_style_records.get(node)
@@ -1404,12 +1409,6 @@ impl RetainedState {
                 .note_held_record_change(node, previous, current);
         }
         self.size_container_queries.set_availability(node, available);
-        // A `rem` the host resolves reads the font of the record it holds for the document element,
-        // which it can install in the middle of a style update.
-        if self.projection.adjustment_facts(node) & bridge::element_adjustment_fact::IS_DOCUMENT_ELEMENT != 0 {
-            self.held_root_font_inputs = computed::FinalStyleRecordID::from_raw(style_record)
-                .and_then(|record| self.root_font_inputs_from_record(record));
-        }
     }
 
     /// Record the style record the pseudo-element `target` of an element holds; zero is
