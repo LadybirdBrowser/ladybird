@@ -732,7 +732,8 @@ define_ops! {
             equal: bool,
         },
         /// Exits with `ExitKind::BadElements` unless input 0 is an object with
-        /// elements of `kind`. For `ElementsKind::Holey`, packed ones qualify too.
+        /// elements of `kind`. An array without indexed storage qualifies
+        /// as packed with zero capacity. For `ElementsKind::Holey`, packed ones qualify too.
         CheckElements {
             kind: ElementsKind,
         },
