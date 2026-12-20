@@ -158,9 +158,12 @@ pub(crate) fn sibling_counter_is_shadowed<'a>(
     parent_counters.any(|(parent_name, parent_creator)| parent_name == name && (!scoped || parent_creator == creator))
 }
 
+// A list item often has just the list-item counter.
+type CounterList = smallvec::SmallVec<[Counter; 1]>;
+
 // https://drafts.csswg.org/css-lists-3/#css-counters-set
 // NB: Most elements inherit their parent's set unchanged, so a set is shared until it is written.
-pub(crate) type CountersSet = Arc<Vec<Counter>>;
+pub(crate) type CountersSet = Arc<CounterList>;
 
 /// The counters set of every owner whose set is not the set of its parent element in the flat tree, keyed by its
 /// owner. An owner whose set is absent has its parent's set; the set of a root element that is absent is empty.
@@ -622,7 +625,7 @@ fn last_counter_with_name<'a>(counters: &'a mut [Counter], name: &CssString) -> 
 // https://drafts.csswg.org/css-lists-3/#instantiate-counter
 fn instantiate_a_counter<'a>(
     engine: &RetainedState,
-    counters: &'a mut Vec<Counter>,
+    counters: &'a mut CounterList,
     name: CssString,
     element: CounterOwner,
     reversed: bool,
@@ -664,7 +667,7 @@ fn instantiate_a_counter<'a>(
 // https://drafts.csswg.org/css-lists-3/#propdef-counter-set
 fn set_a_counter(
     engine: &RetainedState,
-    counters: &mut Vec<Counter>,
+    counters: &mut CounterList,
     name: &CssString,
     element: CounterOwner,
     value: CounterValue,
@@ -684,7 +687,7 @@ fn set_a_counter(
 // https://drafts.csswg.org/css-lists-3/#propdef-counter-increment
 fn increment_a_counter(
     engine: &RetainedState,
-    counters: &mut Vec<Counter>,
+    counters: &mut CounterList,
     name: &CssString,
     element: CounterOwner,
     amount: CounterValue,
@@ -970,14 +973,14 @@ pub(crate) fn retained_inherited_counters(
     engine: &RetainedState,
     sets: &CountersSets,
     owner: CounterOwner,
-) -> (Vec<Counter>, usize, Option<CountersSet>) {
+) -> (Option<CountersSet>, usize, Option<CountersSet>) {
     let Some(parent) = parent_element(engine, owner) else {
-        return (Vec::new(), 0, None);
+        return (None, 0, None);
     };
     let inherited = inherited_sets_in_tree(arena, engine, sets, owner, parent);
     let parent_set = inherited.parent.clone();
     let parent_count = parent_set.as_ref().map_or(0, |set| set.len());
-    let counters = inherit_counters(inherited).map_or_else(Vec::new, |set| (*set).clone());
+    let counters = inherit_counters(inherited);
     (counters, parent_count, parent_set)
 }
 
@@ -1055,7 +1058,7 @@ fn resolve_counters_into(arena: &LayoutNodeArena, sets: &mut CountersSets, eleme
             // 1. The 'counter-increment' and 'counter-set' properties must be scoped to the element’s sub-tree and create a
             //    new counter.
             let mut containment_boundary = None;
-            let mut scope_to_style_containment = |counters: &mut Vec<Counter>, name: &CssString| {
+            let mut scope_to_style_containment = |counters: &mut CounterList, name: &CssString| {
                 let Some(innermost_counter) = counters.iter().rev().find(|counter| counter.name == *name) else {
                     return;
                 };

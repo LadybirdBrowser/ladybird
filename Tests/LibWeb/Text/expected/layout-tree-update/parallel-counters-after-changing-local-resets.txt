@@ -1,0 +1,4 @@
+PASS: one counter
+PASS: local counters in several subtrees
+PASS: move a pair of resets between siblings
+PASS: one counter again
