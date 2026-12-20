@@ -4580,25 +4580,31 @@ impl Object {
         if !self.indexed_elements.get().is_null() && self.indexed_elements_capacity() >= needed_capacity {
             return;
         }
-        self.grow_indexed_elements(needed_capacity);
+        self.resize_indexed_elements(needed_capacity);
     }
 
-    fn grow_indexed_elements(&self, needed_capacity: u32) {
-        // Grow by at least 50% to reduce copying during dense fills.
-        let old_capacity = self.indexed_elements_capacity();
-        let new_capacity = needed_capacity
-            .max(old_capacity.saturating_add(old_capacity.div_ceil(2)))
-            .max(2);
-
-        self.resize_indexed_elements(new_capacity);
-    }
-
-    fn resize_indexed_elements(&self, new_capacity: u32) {
+    fn resize_indexed_elements(&self, needed_capacity: u32) {
         let old_capacity = self.indexed_elements_capacity();
         let old_elements = self.indexed_elements.get();
+        // Grow by at least 50% when moving the storage, to limit the cost of copying its values.
+        let new_capacity = if needed_capacity >= old_capacity {
+            needed_capacity
+                .max(old_capacity.saturating_add(old_capacity.div_ceil(2)))
+                .max(2)
+        } else {
+            needed_capacity
+        };
         if old_capacity > value_storage::MAX_CELL_CAPACITY && new_capacity > value_storage::MAX_CELL_CAPACITY {
+            // Growing in place doesn't copy the old elements, so cap the extra space for packed elements at 256 KiB.
+            // Holey elements can require a scan to count the holes on each growth. Keep growing them by half.
+            const MAX_IN_PLACE_GROWTH: u32 = 256 * 1024 / size_of::<Value>() as u32;
+            let in_place_capacity = if self.indexed_storage_kind() == IndexedStorageKind::Packed {
+                new_capacity.min(needed_capacity.max(old_capacity.saturating_add(MAX_IN_PLACE_GROWTH)))
+            } else {
+                new_capacity
+            };
             // SAFETY: Only this object holds the storage, and a borrower cannot resize it.
-            if unsafe { value_storage::try_resize_indexed(self.vm().heap(), old_elements, new_capacity) } {
+            if unsafe { value_storage::try_resize_indexed(self.vm().heap(), old_elements, in_place_capacity) } {
                 return;
             }
         }
@@ -4729,8 +4735,8 @@ impl Object {
     /// instead of making them a dictionary: where their storage has room for it already, or where they stay dense
     /// enough (see `are_dense_enough()`), so that a dictionary would be promoted back right away.
     ///
-    /// NB: Only stores past the room of the storage count the holes of holey elements. The storage then grows by half
-    ///     at least, and copies the elements anyway, so repeated sparse stores scan the elements in linear time overall.
+    /// NB: Only stores past the room of the storage count the holes of holey elements. Their storage grows by at
+    ///     least half, so repeated sparse stores scan the elements in linear time overall.
     fn keeps_dense_storage_for(&self, index: u32, materialized_elements: u32) -> bool {
         let kind = self.indexed_storage_kind();
         if !matches!(kind, IndexedStorageKind::Packed | IndexedStorageKind::Holey) {
@@ -4750,8 +4756,8 @@ impl Object {
     /// where at least one in SPARSE_ARRAY_DENSITY_RATIO of them is filled.
     ///
     /// NB: Stores that each leave fewer holes than SPARSE_ARRAY_HOLE_THRESHOLD would otherwise make the elements
-    ///     arbitrarily sparse, like {50, 100, 200, ..., 900} does. The storage grows by half at least, and copies the
-    ///     elements anyway, so counting their holes takes linear time overall.
+    ///     arbitrarily sparse, like {50, 100, 200, ..., 900} does. The storage grows by at least half, so counting
+    ///     the holes takes linear time overall.
     fn keeps_holey_storage_growing_for(&self, index: u32, materialized_elements: u32) -> bool {
         let filled = self.filled_dense_elements(materialized_elements) + 1;
         let length = index as usize + 1;
@@ -4969,7 +4975,7 @@ impl Object {
                 self.make_room_for_indexed_storage();
                 self.indexed_storage_kind.set(IndexedStorageKind::Packed);
             }
-            self.grow_indexed_elements(new_size);
+            self.resize_indexed_elements(new_size);
         }
         self.set_indexed_element(index, value);
         self.set_indexed_array_like_size_field(new_size);
