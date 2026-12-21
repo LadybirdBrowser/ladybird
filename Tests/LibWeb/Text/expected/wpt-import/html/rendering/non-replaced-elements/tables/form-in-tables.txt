@@ -1,0 +1,15 @@
+Harness status: OK
+
+Found 10 tests
+
+10 Pass
+Pass	Computed display of form inside TABLE should be 'none'
+Pass	Computed display of form inside THEAD should be 'none'
+Pass	Computed display of form inside TBODY should be 'none'
+Pass	Computed display of form inside TFOOT should be 'none'
+Pass	Computed display of form inside TR should be 'none'
+Pass	Computed display of form inside TABLE should be 'none' (!important UA style))
+Pass	Computed display of form inside THEAD should be 'none' (!important UA style))
+Pass	Computed display of form inside TBODY should be 'none' (!important UA style))
+Pass	Computed display of form inside TFOOT should be 'none' (!important UA style))
+Pass	Computed display of form inside TR should be 'none' (!important UA style))

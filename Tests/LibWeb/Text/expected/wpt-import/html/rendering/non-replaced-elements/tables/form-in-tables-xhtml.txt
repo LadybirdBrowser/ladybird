@@ -1,0 +1,10 @@
+Harness status: OK
+
+Found 5 tests
+
+5 Pass
+Pass	Computed display of form inside table in xhtml should be 'block'
+Pass	Computed display of form inside thead in xhtml should be 'block'
+Pass	Computed display of form inside tbody in xhtml should be 'block'
+Pass	Computed display of form inside tfoot in xhtml should be 'block'
+Pass	Computed display of form inside tr in xhtml should be 'block'

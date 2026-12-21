@@ -1,4 +1,7 @@
 {
+  "-libweb-html-document": {
+    "argument": ""
+  },
   "-webkit-autofill": {
     "legacy-alias-for": "autofill"
   },

@@ -859,6 +859,11 @@ table[rules=all i] > tfoot > tr > td, table[rules=all i] > tfoot > tr > th {
     border-color: black;
 }
 
+/* https://html.spec.whatwg.org/multipage/rendering.html#tables-2 */
+:is(html|table, html|thead, html|tbody, html|tfoot, html|tr) > html|form:-libweb-html-document {
+    display: none !important;
+}
+
 /* 15.3.10 Form controls
  * https://html.spec.whatwg.org/multipage/rendering.html#form-controls
  */
