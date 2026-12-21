@@ -228,6 +228,134 @@ function runSubstitutionSteps(name) {
 }
 runSubstitutionSteps("builtin exec");
 
+// The helpers are called through Function.prototype.call too, with whatever `this` value and arguments such a site
+// saw.
+{
+    const P = RegExp.prototype;
+    const global = Object.getOwnPropertyDescriptor(P, "global").get;
+    const next = Object.getPrototypeOf("a".matchAll(/a/g)).next;
+    const steps = [
+        ["@@match", (t, s) => P[Symbol.match].call(t, s)],
+        ["@@search", (t, s) => P[Symbol.search].call(t, s)],
+        ["@@replace", (t, s) => P[Symbol.replace].call(t, s, "+")],
+        ["@@split", (t, s) => P[Symbol.split].call(t, s)],
+        ["@@matchAll", (t, s) => [...P[Symbol.matchAll].call(t, s)].length],
+        ["global", t => global.call(t)],
+        ["next", (t, s) => next.call(t instanceof RegExp && t.global ? String(s).matchAll(t) : t).value],
+        ["RegExp", (t, s) => RegExp.call(t, s, "g").flags],
+        ["Symbol", (t, s) => Symbol.call(t, s).toString()],
+        ["Symbol.prototype.toString", t => Symbol.prototype.toString.call(t)],
+    ];
+    const pairs = [
+        [/b/g, "abcb"],
+        [/b/, 5],
+        ["abcb", "b"],
+        [{}, "b"],
+        [P, "b"],
+        [Symbol("s"), "b"],
+        [undefined, undefined],
+        [new SubRegExp("b", "g"), "abcb"],
+    ];
+    for (const [name, step] of steps) {
+        for (let i = 0; i < 2000; ++i) attempt(() => step(/b/g, "abcb" + (i % 3)));
+        console.log("call", name, pairs.map(([t, s]) => attempt(() => step(t, s))).join(" "));
+    }
+}
+
+// Code that the steps of the builtins run sees the frames of the builtins that run it, also where String.prototype
+// methods took no fast path for the RegExp object.
+{
+    const depth = () => new Error().stack.split("\n").length;
+    const lastIndexDepth = re => {
+        let seen = 0;
+        re.lastIndex = {
+            valueOf() {
+                seen = depth();
+                return 0;
+            },
+        };
+        return () => seen;
+    };
+    const steps = [
+        ["match", re => "abcb".match(re)],
+        ["search", re => "abcb".search(re)],
+        ["replace", re => "abcb".replace(re, "x")],
+        ["split", re => "abcb".split(re)],
+    ];
+    for (const [name, step] of steps) {
+        const depths = [];
+        for (let i = 0; i < 200; ++i) {
+            const re = /b/;
+            const seen = lastIndexDepth(re);
+            step(re);
+            depths.push(seen());
+        }
+        console.log(
+            "lastIndex depth",
+            name,
+            depths[0],
+            depths.every(d => d === depths[0])
+        );
+    }
+}
+
+// A Unicode match starts at the code point that lastIndex is in, also where lastIndex is inside a surrogate pair, in
+// the steps the helpers take as in the builtins.
+{
+    const steps = [
+        ["match", (r, s) => s.match(r)],
+        ["@@match", (r, s) => r[Symbol.match](s)],
+        ["search", (r, s) => s.search(r)],
+        ["@@search", (r, s) => r[Symbol.search](s)],
+        ["replace", (r, s) => s.replace(r, "+")],
+        ["@@replace", (r, s) => r[Symbol.replace](s, "+")],
+        ["split", (r, s) => s.split(r)],
+        ["@@split", (r, s) => r[Symbol.split](s, 3)],
+        ["matchAll", (r, s) => [...RegExp.prototype[Symbol.matchAll].call(r, s)].map(m => m.index)],
+        ["next", (r, s) => (r.global ? s.matchAll(r).next().value?.index : -1)],
+    ];
+    const pairs = () =>
+        ["😀", "\\u{1F600}", "(?:😀)", "(😀)", "\\ude00", "(?:)"].flatMap(source =>
+            ["u", "gu", "yu", "v", "gv", "dgu"].flatMap(flags =>
+                ["😀", "a😀😀", "\ud83d\ude00\ude00b"].flatMap(s =>
+                    [1, 2].map(lastIndex => {
+                        const r = new RegExp(source, flags);
+                        r.lastIndex = lastIndex;
+                        return [r, s];
+                    })
+                )
+            )
+        );
+    for (const [name, step] of steps) {
+        for (let round = 0; round < 2; ++round) {
+            for (const [r, s] of pairs()) {
+                const before = String(r) + "@" + r.lastIndex + " " + JSON.stringify(s);
+                const result = attempt(() => step(r, s));
+                if (round === 1) console.log("surrogate pair", name, before, result, r.lastIndex, RegExp.lastMatch);
+            }
+        }
+    }
+    // The steps that the helpers take for these: all but a global unicode match and a sticky split.
+    const fastPairs = () => pairs().filter(([r]) => !r.sticky);
+    expectFastPaths("surrogate pair search", (r, s) => s.search(r), fastPairs);
+    expectFastPaths("surrogate pair @@search", (r, s) => r[Symbol.search](s), fastPairs);
+    expectFastPaths("surrogate pair replace", (r, s) => s.replace(r, "+"), fastPairs);
+    expectFastPaths("surrogate pair split", (r, s) => s.split(r), fastPairs);
+    expectFastPaths(
+        "surrogate pair match",
+        (r, s) => s.match(r),
+        () => pairs().filter(([r]) => !r.global)
+    );
+    expectFastPaths(
+        "surrogate pair next",
+        iterator => iterator.next(),
+        () =>
+            pairs()
+                .filter(([r]) => r.global)
+                .map(([r, s]) => [s.matchAll(r)])
+    );
+}
+
 // The parts below change %RegExp.prototype%.
 
 // The same steps with exec of RegExp.prototype wrapped as polyfills do. The steps call the wrapper once for each match
@@ -242,4 +370,35 @@ runSubstitutionSteps("builtin exec");
     runSubstitutionSteps("wrapped exec");
     RegExp.prototype.exec = original;
     console.log("wrapped exec calls", calls);
+}
+
+// Code that exec of RegExp.prototype runs for the steps sees the frames of the builtins that run it.
+{
+    const depth = () => new Error().stack.split("\n").length;
+    const steps = [
+        ["match", re => "abcb".match(re)],
+        ["search", re => "abcb".search(re)],
+        ["replace", re => "abcb".replace(re, "x")],
+        ["split", re => "abcb".split(re)],
+    ];
+    const exec = RegExp.prototype.exec;
+    let execDepth = 0;
+    RegExp.prototype.exec = function (s) {
+        execDepth = depth();
+        return exec.call(this, s);
+    };
+    for (const [name, step] of steps) {
+        const depths = [];
+        for (let i = 0; i < 200; ++i) {
+            step(/b/g);
+            depths.push(execDepth);
+        }
+        console.log(
+            "exec depth",
+            name,
+            depths[0],
+            depths.every(d => d === depths[0])
+        );
+    }
+    RegExp.prototype.exec = exec;
 }

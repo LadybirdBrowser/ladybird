@@ -83,6 +83,7 @@ use crate::runtime::realm_watchpoints;
 use crate::runtime::reflect_object::ReflectObject;
 use crate::runtime::regexp_constructor::RegExpConstructor;
 use crate::runtime::regexp_prototype;
+use crate::runtime::regexp_string_iterator_prototype;
 use crate::runtime::set_constructor::SetConstructor;
 use crate::runtime::set_prototype;
 use crate::runtime::shape::{Shape, ShapeKey};
@@ -475,6 +476,10 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
     (
         &string_prototype::MATCH_ALL_FUNCTION,
         Intrinsic::StringPrototypeMatchAll,
+    ),
+    (
+        &regexp_string_iterator_prototype::NEXT_FUNCTION,
+        Intrinsic::RegExpStringIteratorPrototypeNext,
     ),
     (
         &string_prototype::TO_LOCALE_LOWERCASE_FUNCTION,
