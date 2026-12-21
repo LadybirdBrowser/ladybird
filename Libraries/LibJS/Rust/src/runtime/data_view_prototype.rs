@@ -19,7 +19,7 @@ use crate::runtime::data_view::{
 };
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
-use crate::runtime::native_function::raw_native;
+use crate::runtime::native_function::{RawNativeFunctionPointer, raw_native};
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
@@ -183,6 +183,49 @@ fn set_view_value(
     Ok(Value::UNDEFINED)
 }
 
+/// The native getter of %DataView.prototype.buffer%, which JIT code calls through a runtime helper.
+pub(crate) static BUFFER_GETTER: RawNativeFunctionPointer = raw_native!(DataViewPrototype::buffer_getter);
+/// The native getter of %DataView.prototype.byteLength%, which JIT code calls through a runtime helper.
+pub(crate) static BYTE_LENGTH_GETTER: RawNativeFunctionPointer = raw_native!(DataViewPrototype::byte_length_getter);
+/// The native getter of %DataView.prototype.byteOffset%, which JIT code calls through a runtime helper.
+pub(crate) static BYTE_OFFSET_GETTER: RawNativeFunctionPointer = raw_native!(DataViewPrototype::byte_offset_getter);
+
+/// The steps of get DataView.prototype.byteLength after its check of the this value, for the DataView obj, which JIT
+/// code also takes.
+pub(crate) fn data_view_byte_length_value(data_view: Gc<DataView>) -> Value {
+    // 4. Let viewRecord be MakeDataViewWithBufferWitnessRecord(obj, SEQ-CST).
+    let view_record = make_data_view_with_buffer_witness_record(data_view, Order::SeqCst);
+
+    // 5. If IsViewOutOfBounds(viewRecord) is true, return +0𝔽.
+    if is_view_out_of_bounds(&view_record) {
+        return Value::from_i32(0);
+    }
+
+    // 6. Let size be GetViewByteLength(viewRecord).
+    let size = get_view_byte_length(&view_record);
+
+    // 7. Return 𝔽(size).
+    Value::from_f64(size as f64)
+}
+
+/// The steps of get DataView.prototype.byteOffset after its check of the this value, for the DataView obj, which JIT
+/// code also takes.
+pub(crate) fn data_view_byte_offset_value(data_view: Gc<DataView>) -> Value {
+    // 4. Let viewRecord be MakeDataViewWithBufferWitnessRecord(obj, SEQ-CST).
+    let view_record = make_data_view_with_buffer_witness_record(data_view, Order::SeqCst);
+
+    // 5. If IsViewOutOfBounds(viewRecord) is true, return +0𝔽.
+    if is_view_out_of_bounds(&view_record) {
+        return Value::from_i32(0);
+    }
+
+    // 6. Let offset be obj.[[ByteOffset]].
+    let offset = data_view.byte_offset();
+
+    // 7. Return 𝔽(offset).
+    Value::from_f64(offset as f64)
+}
+
 impl DataViewPrototype {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<DataViewPrototype> {
         realm.create_prototype_object(vm, |_| DataViewPrototype {
@@ -230,9 +273,9 @@ impl DataViewPrototype {
         let define_accessor = |property_key: &PropertyKey, getter| {
             object.define_native_accessor(vm, realm, property_key, getter, None, configurable);
         };
-        define_accessor(&names.buffer, raw_native!(DataViewPrototype::buffer_getter));
-        define_accessor(&names.byteLength, raw_native!(DataViewPrototype::byte_length_getter));
-        define_accessor(&names.byteOffset, raw_native!(DataViewPrototype::byte_offset_getter));
+        define_accessor(&names.buffer, BUFFER_GETTER);
+        define_accessor(&names.byteLength, BYTE_LENGTH_GETTER);
+        define_accessor(&names.byteOffset, BYTE_OFFSET_GETTER);
 
         // 25.3.4.27 DataView.prototype [ @@toStringTag ], https://tc39.es/ecma262/#sec-dataview.prototype-@@tostringtag
         object.define_direct_property(
@@ -261,20 +304,7 @@ impl DataViewPrototype {
         // 2. Perform ? RequireInternalSlot(obj, [[DataView]]).
         // 3. Assert: obj has a [[ViewedArrayBuffer]] internal slot.
         let data_view = this_data_view(vm)?;
-
-        // 4. Let viewRecord be MakeDataViewWithBufferWitnessRecord(obj, SEQ-CST).
-        let view_record = make_data_view_with_buffer_witness_record(data_view, Order::SeqCst);
-
-        // 5. If IsViewOutOfBounds(viewRecord) is true, return +0𝔽.
-        if is_view_out_of_bounds(&view_record) {
-            return Ok(Value::from_i32(0));
-        }
-
-        // 6. Let size be GetViewByteLength(viewRecord).
-        let size = get_view_byte_length(&view_record);
-
-        // 7. Return 𝔽(size).
-        Ok(Value::from_f64(size as f64))
+        Ok(data_view_byte_length_value(data_view))
     }
 
     // 25.3.4.3 get DataView.prototype.byteOffset, https://tc39.es/ecma262/#sec-get-dataview.prototype.byteoffset
@@ -283,20 +313,7 @@ impl DataViewPrototype {
         // 2. Perform ? RequireInternalSlot(obj, [[DataView]]).
         // 3. Assert: obj has a [[ViewedArrayBuffer]] internal slot.
         let data_view = this_data_view(vm)?;
-
-        // 4. Let viewRecord be MakeDataViewWithBufferWitnessRecord(obj, SEQ-CST).
-        let view_record = make_data_view_with_buffer_witness_record(data_view, Order::SeqCst);
-
-        // 5. If IsViewOutOfBounds(viewRecord) is true, return +0𝔽.
-        if is_view_out_of_bounds(&view_record) {
-            return Ok(Value::from_i32(0));
-        }
-
-        // 6. Let offset be obj.[[ByteOffset]].
-        let offset = data_view.byte_offset();
-
-        // 7. Return 𝔽(offset).
-        Ok(Value::from_f64(offset as f64))
+        Ok(data_view_byte_offset_value(data_view))
     }
 
     // 25.3.4.5 DataView.prototype.getBigInt64 ( byteOffset [ , littleEndian ] ), https://tc39.es/ecma262/#sec-dataview.prototype.getbigint64
