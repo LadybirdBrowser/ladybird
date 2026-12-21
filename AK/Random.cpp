@@ -92,11 +92,16 @@ u64 get_random_uniform_64(u64 max_bounds)
 String generate_random_uuid()
 {
     // 1. Let bytes be a byte sequence of length 16.
-    u8 bytes[16];
+    Array<u8, 16> bytes;
 
     // 2. Fill bytes with cryptographically secure random bytes.
-    fill_with_random(bytes);
+    fill_with_random(bytes.span());
 
+    return generate_uuid_from_bytes(bytes);
+}
+
+String generate_uuid_from_bytes(Array<u8, 16> bytes)
+{
     // 3. Set the 4 most significant bits of bytes[6], which represent the UUID version, to 0100.
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
 
