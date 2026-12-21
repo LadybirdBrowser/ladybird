@@ -620,7 +620,7 @@ pub(crate) fn move_entry(
 }
 
 unsafe extern "C" {
-    fn web_bindings_guess_mime_type_based_on_filename(
+    fn web_bindings_mime_type_for_upload(
         name: *const u8,
         name_length: usize,
         ctx: *mut c_void,
@@ -634,17 +634,7 @@ pub(crate) fn type_of_file_name(name: &str) -> String {
     let mut mime_type = String::new();
     // SAFETY: The name and the string outlive the call, and on_child_name() sets a string to what it is lent.
     unsafe {
-        web_bindings_guess_mime_type_based_on_filename(
-            name.as_ptr(),
-            name.len(),
-            (&raw mut mime_type).cast(),
-            on_child_name,
-        );
-    }
-    // NB: This is what a name whose extension stands for nothing is guessed to be. The extra/ types are internal ones,
-    //     which name no MIME type.
-    if mime_type == "application/octet-stream" || mime_type.starts_with("extra/") {
-        mime_type.clear();
+        web_bindings_mime_type_for_upload(name.as_ptr(), name.len(), (&raw mut mime_type).cast(), on_child_name);
     }
     mime_type
 }

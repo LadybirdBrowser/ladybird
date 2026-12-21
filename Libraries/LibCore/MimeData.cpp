@@ -132,6 +132,19 @@ StringView guess_mime_type_based_on_filename(StringView path)
     return "application/octet-stream"sv;
 }
 
+StringView mime_type_for_upload(StringView filename)
+{
+    for (auto extension : { ".ini"sv, ".jb2"sv, ".jbig2"sv, ".pam"sv, ".qoa"sv }) {
+        if (filename.ends_with(extension, CaseSensitivity::CaseInsensitive))
+            return ""sv;
+    }
+
+    auto mime_type = guess_mime_type_based_on_filename(filename);
+    if (mime_type == "application/octet-stream"sv || mime_type.starts_with("extra/"sv))
+        return ""sv;
+    return mime_type;
+}
+
 Optional<StringView> common_extension_for_mime_type(StringView mime_type_name)
 {
     for (auto const& mime_type : registered_mime_types()) {

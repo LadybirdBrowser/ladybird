@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<script src="./include.js"></script>
+<script>
+    promiseTest(async () => {
+        const root = await navigator.storage.getDirectory();
+        for (const name of ["settings.ini", "settings.ini.txt"]) {
+            const handle = await root.getFileHandle(name, { create: true });
+            const file = await handle.getFile();
+            println(`${file.name}: "${file.type}"`);
+            await root.removeEntry(name);
+        }
+    });
+</script>
