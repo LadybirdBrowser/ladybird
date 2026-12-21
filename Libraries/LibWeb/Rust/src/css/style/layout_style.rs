@@ -444,6 +444,22 @@ impl LayoutStyle {
         }
     }
 
+    /// Takes what an element without a box, whose style is `element`, does to its text beyond what the text inherits:
+    /// its text decoration, which propagates to the text, and its unicode-bidi, which affects the text without a box.
+    fn copy_text_effects_of_boxless_element(&mut self, engine: &StyleEngine, element: u64) {
+        use crate::css::computed_values::StyleBitField;
+        let element = engine
+            .style_record_payloads(element)
+            .expect("the style of an element without a box must be live");
+        self.payloads.share_group(
+            element,
+            crate::css::computed_values::StyleGroupIndex::new(group_index::TEXT_RESET),
+        );
+        let bidi = element.reset_bits().get(StyleBitField::UnicodeBidi);
+        self.set_reset_bits(self.payloads.reset_bits().with(StyleBitField::UnicodeBidi, bidi));
+        self.changed = true;
+    }
+
     /// The style's reset bits, with the codes of `source`'s position, float and clear.
     fn with_position_float_clear_of(
         &self,
@@ -620,11 +636,15 @@ impl LayoutStyle {
         kind: AnonymousStyleKind,
         overrides: AnonymousStyleOverrides,
     ) -> Self {
-        let mut style = if kind == AnonymousStyleKind::InlineStyleWrapper {
-            Self::from_record(engine, parent)
-        } else {
-            Self::inherited(engine, parent)
-        };
+        let mut style = Self::inherited(engine, parent);
+        // NB: These can stand in for an element without a box, whose restyle finds what to repaint by comparing the
+        //     longhands of their old and new records.
+        if matches!(
+            kind,
+            AnonymousStyleKind::InlineStyleWrapper | AnonymousStyleKind::TextCombine
+        ) {
+            style.longhand_source = Some(parent);
+        }
         let block_flow = FfiDisplay::outside_and_inside(display_outside::BLOCK, display_inside::FLOW, false);
         match kind {
             AnonymousStyleKind::Wrapper | AnonymousStyleKind::ButtonContentBox => style.set_display(block_flow),
@@ -698,10 +718,31 @@ impl LayoutStyle {
                     target.scroll_padding = source.scroll_padding.clone();
                 });
             }
-            AnonymousStyleKind::InlineStyleWrapper | AnonymousStyleKind::WritingSuggestion => style.set_display(
-                FfiDisplay::outside_and_inside(display_outside::INLINE, display_inside::FLOW, false),
-            ),
-            AnonymousStyleKind::TextCombine => style.make_text_combine(),
+            AnonymousStyleKind::InlineStyleWrapper => {
+                style.set_display(FfiDisplay::outside_and_inside(
+                    display_outside::INLINE,
+                    display_inside::FLOW,
+                    false,
+                ));
+                style.copy_text_effects_of_boxless_element(engine, parent);
+            }
+            AnonymousStyleKind::WritingSuggestion => style.set_display(FfiDisplay::outside_and_inside(
+                display_outside::INLINE,
+                display_inside::FLOW,
+                false,
+            )),
+            AnonymousStyleKind::TextCombine => {
+                style.make_text_combine();
+                // NB: The box of an element paints its decorations across the compositions in it. An element without
+                //     one has nothing else to paint them.
+                if Self::from_record(engine, parent)
+                    .group::<BoxValues>()
+                    .display
+                    .is_contents()
+                {
+                    style.copy_text_effects_of_boxless_element(engine, parent);
+                }
+            }
         }
         if kind == AnonymousStyleKind::WritingSuggestion {
             style.fade_text_color();

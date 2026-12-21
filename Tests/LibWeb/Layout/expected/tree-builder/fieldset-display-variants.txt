@@ -47,8 +47,8 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
             "contents"
         TextNode <#text> (not painted)
       BlockContainer <(anonymous)> at [8,188.78125] [0+0+0 784 0+0+0] [0+0+0 16 0+0+0] children: inline
-        InlineNode <(anonymous)> at [24,188.78125] [2+2+12 32.140625 12+2+2] [0+2+5.59375 16 10+2+0]
-          frag 0 from TextNode start: 0, length: 4, rect: [24,188.78125 32.140625x16] baseline: 13
+        InlineNode <(anonymous)> at [8,188.78125] [0+0+0 32.140625 0+0+0] [0+0+0 16 0+0+0]
+          frag 0 from TextNode start: 0, length: 4, rect: [8,188.78125 32.140625x16] baseline: 13
               "text"
           TextNode <#text> (not painted)
         TextNode <#text> (not painted)

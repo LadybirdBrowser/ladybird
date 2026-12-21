@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<link rel="match" href="../expected/display-contents-combined-text-decoration-ref.html">
+<style>
+div {
+    display: inline-block;
+    writing-mode: vertical-rl;
+    height: 150px;
+    margin: 20px;
+    font-size: 30px;
+}
+span {
+    display: contents;
+    text-combine-upright: all;
+    text-decoration: underline green;
+}
+</style>
+<!-- The composition of the text of an element without a box is decorated like that of an element with one. -->
+<div>A<span>12</span>B</div>
+<div>A<span id="host"></span>B</div>
+<script>
+host.attachShadow({ mode: "open" }).append("12");
+</script>
