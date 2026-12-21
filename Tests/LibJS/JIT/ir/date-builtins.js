@@ -181,3 +181,19 @@ jit.compile(partsAroundChange);
 // CHECK: LoadDateValue
 // CHECK: CallNative
 // CHECK: LoadDateValue
+
+// getYear of Annex B is a local getter like getFullYear.
+
+function years(date) {
+    return date.getYear() + date.getFullYear();
+}
+jit.prepare(years);
+for (let i = 0; i < 10; ++i) years(new Date(i * 1e10));
+jit.compile(years);
+
+// CHECK-FUNCTION: years
+// CHECK-PASS: check elimination
+// CHECK-COUNT-1: LoadDateValue
+// CHECK: CallFloat64DateGetYear
+// CHECK: CallFloat64DateGetFullYear
+// CHECK-NOT: CallNative

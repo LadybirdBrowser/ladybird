@@ -1574,6 +1574,7 @@ pub fn float64_function_address(function: Float64Function) -> u64 {
         Float64Function::DateGetter(DateGetter::Date) => jit_function_address!(libjs_jit_date_get_date),
         Float64Function::DateGetter(DateGetter::Day) => jit_function_address!(libjs_jit_date_get_day),
         Float64Function::DateGetter(DateGetter::FullYear) => jit_function_address!(libjs_jit_date_get_full_year),
+        Float64Function::DateGetter(DateGetter::Year) => jit_function_address!(libjs_jit_date_get_year),
         Float64Function::DateGetter(DateGetter::Hours) => jit_function_address!(libjs_jit_date_get_hours),
         Float64Function::DateGetter(DateGetter::Milliseconds) => jit_function_address!(libjs_jit_date_get_milliseconds),
         Float64Function::DateGetter(DateGetter::Minutes) => jit_function_address!(libjs_jit_date_get_minutes),
@@ -1612,6 +1613,11 @@ extern "C" fn libjs_jit_date_get_date(time: f64) -> f64 {
 #[jit_abi]
 extern "C" fn libjs_jit_date_get_day(time: f64) -> f64 {
     date_prototype::get_day_of_time_value(time)
+}
+
+#[jit_abi]
+extern "C" fn libjs_jit_date_get_year(time: f64) -> f64 {
+    date_prototype::get_year_of_time_value(time).map_or(f64::NAN, f64::from)
 }
 
 #[jit_abi]
