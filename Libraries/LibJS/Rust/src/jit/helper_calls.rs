@@ -19,6 +19,7 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{can_be_held_weakly, preserve_identity_of_value_held_weakly};
 use crate::runtime::completion::Must;
+use crate::runtime::function_prototype::FunctionPrototype;
 use crate::runtime::global_object::GlobalObject;
 use crate::runtime::iterator::create_iterator_result_object;
 use crate::runtime::keyed_collections::canonicalize_keyed_collection_key;
@@ -68,6 +69,7 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::GetPrototypeOf => jit_function_address!(get_prototype_of),
         Intrinsic::ObjectKeysLength => jit_function_address!(object_keys_length),
         Intrinsic::ObjectCreate => jit_function_address!(object_create),
+        Intrinsic::FunctionPrototypeBind => jit_function_address!(function_bind),
         Intrinsic::MapPrototypeHas => jit_function_address!(map_has),
         Intrinsic::MapPrototypeSet => jit_function_address!(map_set),
         Intrinsic::MapPrototypeDelete => jit_function_address!(map_delete),
@@ -165,6 +167,29 @@ extern "C" fn object_create(vm: &Vm, _receiver: u64, prototype: u64, properties:
     let realm = vm.current_realm().expect("JIT code runs in a realm");
     let prototype = prototype.is_object().then(|| prototype.as_object());
     Value::from_object(Object::create(vm, realm, prototype)).0
+}
+
+/// `target.bind(thisArgument, ...arguments)` with at most three arguments, or the empty value where binding may run
+/// other code. The bound function is that of the builtin, of the calling realm, whose builtin the builder checked it
+/// is.
+#[jit_abi]
+extern "C" fn function_bind(vm: &Vm, target: u64, this_argument: u64, first: u64, second: u64, third: u64) -> u64 {
+    let target = Value::from_bits(target);
+    // NB: The builtin throws for targets that are not callable.
+    if !target.is_function() {
+        return Value::EMPTY.0;
+    }
+    let this_argument = Value::from_bits(this_argument);
+    let this_argument = if this_argument.is_empty() {
+        Value::UNDEFINED
+    } else {
+        this_argument
+    };
+    let arguments = [first, second, third].map(Value::from_bits);
+    let count = arguments.iter().take_while(|argument| !argument.is_empty()).count();
+    let (target, arguments) = (target.as_function(), &arguments[..count]);
+    let function = FunctionPrototype::bind_function(vm, target, this_argument, arguments, false).must();
+    function.map_or(Value::EMPTY, Value::from_object).0
 }
 
 /// Object.keys(argument).length, or -1 to resume at the call without running any user code.
