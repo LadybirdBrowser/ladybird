@@ -1,0 +1,17 @@
+Ladybird closes the DMA-BUF fd as soon as eglCreateImage() returns.
+The Compositor exports a fresh fd just for that call. The sources
+for Chromium, Gecko and WebKit show the same ownership rule. They
+lend EGL fds that belong to longer-lived objects.
+
+Chromium’s NativePixmapEGLBinding::InitializeFromNativePixmap()
+gets the plane fds from the pixmap and keeps the pixmap on success.
+NativePixmapDmaBuf::GetDmaBufFd() returns the fd that the plane’s
+ScopedFD closes when the plane is destroyed.
+
+Gecko’s DMABufSurfaceRGBA::CreateTexture() passes the handles in
+mDmabufFds. DMABufSurface::ReleaseDMABuf() calls CloseFileDescriptors()
+to drop the surface’s references to the file-handle wrappers.
+
+WebKit’s DMABufBuffer::createEGLImage() passes the fd values from
+buildEGLAttributesForDMABuf(). The UnixFileDescriptor objects in
+the buffer attributes close the adopted fds on destruction.
