@@ -408,12 +408,13 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         },
         Op::Int32Compare { .. } | Op::TaggedEquals { .. } => plain.with_immediate(1),
         // The object's address.
-        Op::CheckElements { .. } | Op::CheckTypedArray | Op::CheckArray => plain.with_temps(1),
+        Op::CheckElements { .. } | Op::CheckTypedArray | Op::CheckArray | Op::CheckDate => plain.with_temps(1),
         Op::CheckPropertyAbsenceCacheable => plain.with_temps(2),
         Op::CheckNonNegativeInt32
         | Op::CheckUint32IsInt32
         | Op::LoadTypedArrayLength
-        | Op::LoadTypedArrayDataOffset => plain,
+        | Op::LoadTypedArrayDataOffset
+        | Op::LoadDateValue => plain,
         Op::TypedArrayDataAddress => LoweringInfo {
             reuses_first_input: true,
             ..plain
@@ -610,7 +611,7 @@ fn branch_lowering_info(condition: BranchCondition, plain: LoweringInfo) -> Lowe
         // NB: Comparisons take a constant right-hand side as an immediate.
         BranchCondition::Int32(_) | BranchCondition::TaggedEquals { .. } => plain.with_immediate(1),
         // The address of the object.
-        BranchCondition::ElementsKind(_) => plain.with_temps(1),
+        BranchCondition::ElementsKind(_) | BranchCondition::Date => plain.with_temps(1),
         // The array's prototypes.
         BranchCondition::HoleFillableArray => plain.with_temps(1),
         // The tag of an operand, with a bit set.

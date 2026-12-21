@@ -44,6 +44,7 @@ pub use entry::generate_entry_trampoline;
 mod array_iterators;
 mod arrays;
 mod concatenation;
+mod dates;
 mod direct_getter;
 mod elements;
 mod environments;
@@ -1815,6 +1816,8 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             Op::CheckElements { kind } => self.emit_check_elements(node_id, *kind),
             Op::CheckTypedArray => self.emit_check_typed_array(node_id),
             Op::CheckArray => self.emit_check_array(node_id),
+            Op::CheckDate => self.emit_check_date(node_id),
+            Op::LoadDateValue => self.emit_load_date_value(node_id),
             Op::CheckPropertyAbsenceCacheable => {
                 let exit = self.exit_site(node_id);
                 let (value, object, class) = (self.input(node_id, 0), self.temp(node_id, 0), self.temp(node_id, 1));
@@ -2833,6 +2836,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             BranchCondition::Shape(_) => unreachable!("only refinements of shape switch cases test one shape"),
             BranchCondition::Float64(_) => unreachable!("float64 comparisons branch above"),
             BranchCondition::ArrayIterator => self.emit_branch_on_array_iterator(input, target, invert),
+            BranchCondition::Date => self.emit_branch_on_date(node, target, invert),
             BranchCondition::ProxyObject => {
                 self.emit_load_class(scratch, input);
                 let class = self.runtime.layout.proxy_object_class;

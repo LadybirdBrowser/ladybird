@@ -46,3 +46,83 @@ Date.now = () => 42;
 print("replaced clock", [clockReads(10), callNow(Date.now)]);
 Date.now = originalNow;
 print("clock again", [clockReads(10)]);
+
+// The time values of Date objects, of invalid dates and of the extremes.
+
+const timeValues = [0, -1, 1, 1.7e12, -1e12, 2147483647, 2147483648, -2147483649, 8.64e15, -8.64e15, 8.64e15 + 1, NaN];
+const dates = timeValues.map(time => new Date(time));
+
+function times(dates) {
+    const results = [];
+    for (const date of dates) results.push(date.getTime(), date.valueOf(), date.getTime() === date.valueOf());
+    return results;
+}
+
+// Wrong this values throw like the builtin: objects that are no Date (also
+// with the shape of one), primitives and proxies of Dates.
+
+function timeOrError(receiver) {
+    try {
+        return receiver.getTime();
+    } catch (e) {
+        return e.constructor.name;
+    }
+}
+
+function timeOfOrError(receiver) {
+    try {
+        return Date.prototype.getTime.call(receiver);
+    } catch (e) {
+        return e.constructor.name;
+    }
+}
+
+const notDates = [Object.create(Date.prototype), {}, 1, "1970", undefined, null, new Proxy(new Date(0), {})];
+
+function wrongReceivers(n) {
+    const results = [];
+    for (let i = 0; i < n; ++i) {
+        const receiver = i % 50 === 49 ? notDates[((i / 50) | 0) % notDates.length] : dates[i % dates.length];
+        results.push(timeOrError(receiver), timeOfOrError(receiver));
+    }
+    return results;
+}
+
+// Reads after changes of the time value: directly, through a call, and
+// through another reference to the same Date.
+
+function setTo(date, time) {
+    date.setTime(time);
+}
+
+function changes(date, alias, n) {
+    const results = [];
+    for (let i = 0; i < n; ++i) {
+        results.push(date.getTime());
+        date.setTime(i * 1000);
+        results.push(date.getTime());
+        setTo(date, -i);
+        results.push(date.valueOf());
+        alias.setTime(i % 3 ? i : NaN);
+        results.push(date.getTime());
+        alias.setUTCFullYear(2000 + i);
+        results.push(date.getTime() === alias.getTime());
+    }
+    return results;
+}
+
+for (let round = 0; round < 3; ++round) {
+    print("times", times(dates));
+    print("wrong receivers", wrongReceivers(2000));
+    const date = new Date(0);
+    print("changes", changes(date, date, 300));
+}
+
+// getTime replaced while compiled code calls it.
+const originalGetTime = Date.prototype.getTime;
+Date.prototype.getTime = function () {
+    return "replaced";
+};
+print("replaced getTime", [...times(dates), timeOrError(dates[0])]);
+Date.prototype.getTime = originalGetTime;
+print("getTime again", times(dates));

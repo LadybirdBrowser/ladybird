@@ -79,7 +79,8 @@ node against. Every pass decides what it may do with a node from its effects alo
   declarative environments), `ITERATORS` (the state of iterators), `COLLECTIONS` (the
   entries of Map, Set, WeakMap and WeakSet objects), `HOST_FIELDS` (fields of wrapped host objects
   and their cached wrappers), `HOST_TIME` (the system clock, which `Date.now()` reads and counts
-  as writing, so that every call reads the time anew), and `INTERRUPT`, which only `CheckInterrupt`
+  as writing, so that every call reads the time anew), `DATES` (the time values of Date
+  objects, which only native functions change), and `INTERRUPT`, which only `CheckInterrupt`
   writes, so that loop invariant code motion leaves it in its loop and nothing else cares. Passes ask
   one question: whether one node's writes intersect another's reads. `runs_code`: may run other
   code, which may write anything, or invalidate the compiled code. The op table below names the
@@ -106,7 +107,7 @@ can resume inside the callee. Speculation gates identify the executable as well 
 
 A node that relies on a check takes the check's value as its input, never the checked value
 itself. Checks that exit (`CheckObject`, `CheckObjectOrNull`, `CheckShape`, `CheckValue`, `CheckClosure`,
-`CheckAccessorFunction`, `CheckElements`, `CheckTypedArray`, `CheckArray`,
+`CheckAccessorFunction`, `CheckElements`, `CheckTypedArray`, `CheckArray`, `CheckDate`,
 `CheckNonNegativeInt32`, `CheckIdentityComparable`, `CheckAppendableArray`, `CheckBounds`,
 `CheckTypedArrayStorage`, `CheckNotHole`, `CheckInitialized`) have their input 0 as their value,
 refined: known to pass. `CheckInt32` refines and unboxes at once. A branch refines on its edges
@@ -170,6 +171,7 @@ Exits: E = eager, L = lazy. Every node that can exit has a frame state. "Call" m
 | CheckElements | Exits unless the object has elements of a kind. The value is the object, refined. | E | Elements | | |
 | CheckTypedArray | Exits unless the object is a typed array, of any kind. The value is the object, refined. | E | | | |
 | CheckArray | Exits unless the object has an array's magical length property, independent of its elements storage kind. The value is the object, refined. | E | | | |
+| CheckDate | Exits unless input 0 is a Date object, of any realm. The value is input 0, refined. | E | | | cse |
 | CheckNonNegativeInt32 | Exits unless the int32 input is nonnegative, guarding unsigned lengths above i32::MAX before boxing. The value is the input, refined. | E | | | |
 | Refine | Input 0, refined by the edge of a branch on the same condition and inputs: at the head of the block only that edge reaches (section 3.2). Never moved; gone before register allocation. | | | | cse |
 | CheckBounds | Exits unless the index (input 0) is below the count (input 1), unsigned. The value is the index, refined. | E | | | cse |
@@ -187,6 +189,7 @@ Exits: E = eager, L = lazy. Every node that can exit has a frame state. "Call" m
 | LoadDirectGetter | Reads a field after checking the getter and receiver class. Exits where the getter needs to run. After an exit at the access, `CallNativeAccessor` tries the same load with a native call as its fallback. | E | Host fields unless immutable | | |
 | HasInPrototypeChain | Whether input 1 is on input 0's prototype chain (the OrdinaryHasInstance loop). | E | Named | | |
 | LoadElementAt, StoreElementAt | An element of a known elements kind at an index in bounds, without checks; holes load as the empty value. Typed arrays load int32 or float64 and store int32 (integer kinds) or float64; their accesses take the `TypedArrayDataAddress` of the typed array in place of the object, and address their element at it plus the zero-extended index, scaled. They also take the address of the typed array as their last input, which no code reads: it keeps the typed array alive up to the access (see 3.5). | | (Load) Elements | (Store) Elements | |
+| LoadDateValue | The time value of a Date object (NaN for an invalid date), at the address of what a `CheckDate` or a branch on `BranchCondition::Date` checked. | | Dates | | |
 | LoadTypedArrayLength | The length of a typed array, or 0 while its data is not cached (detached or resizable buffers). | | Typed array storage | | |
 | LoadTypedArrayDataOffset | The offset of the cached data of a typed array in the primitive storage cage, invalid while its data is not cached. Calls that may detach or resize a buffer invalidate it. Growing an ordinary array preserves it. | | Typed array storage | | |
 | TypedArrayDataAddress | The address of the elements of a typed array: the base of the primitive storage cage, a constant of the process, plus its storage offset (input 0, a `LoadTypedArrayDataOffset` or its `CheckTypedArrayStorage` where a fixed length bounds the index, which the verifier enforces) masked into the cage. Whatever the offset, accesses at a zero-extended 32-bit index scaled by at most 8 from it stay within the cage or the 32 GiB guard region LibGC reserves past it. It keeps no typed array alive: only typed array element accesses may use it, with the typed array (see 3.5). | | | | cse |
@@ -243,7 +246,7 @@ Exits: E = eager, L = lazy. Every node that can exit has a frame state. "Call" m
 | SlowPathOutput | A further output of the `CallSlowPath` right before it, which is its input (the verifier checks that it follows it). | | | | |
 | Generic | One instruction through its slow path, on frame memory only. Left for instructions that read the whole frame (`eval`, `CreateArguments`, ...) and reads of an arguments object never created. | L, throws per opcode | Any | Any | call, allocates |
 | **Control** | | | | | |
-| Jump, Branch, BranchTruthy, BranchOnPc | Unconditional and conditional control flow. `Branch` conditions include `ElementsKind` (as `CheckElements` checks), `IndexInBounds` (as `CheckBounds` checks), `MagicalLength`, `Extensible`, `ArrayIterator` (whether an object is an array iterator over values) and `ProxyObject`. Code generation fuses a probe with the branch on its result where the result is not live into the branch's target for failure. | | | | |
+| Jump, Branch, BranchTruthy, BranchOnPc | Unconditional and conditional control flow. `Branch` conditions include `ElementsKind` (as `CheckElements` checks), `IndexInBounds` (as `CheckBounds` checks), `MagicalLength`, `Extensible`, `ArrayIterator` (whether an object is an array iterator over values), `ProxyObject` and `Date` (as `CheckDate` checks). Code generation fuses a probe with the branch on its result where the result is not live into the branch's target for failure. | | | | |
 | ShapeSwitch | Continues at the case of the object's shape; exits for other shapes. Each case starts with a `Refine` on `Shape` of the object. | E | Named | | |
 | Return | Returns input 0. | | | | |
 | Exit | Exits to the interpreter unconditionally. | E | | | |

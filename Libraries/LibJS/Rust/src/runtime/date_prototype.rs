@@ -24,7 +24,7 @@ use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::intl::date_time_format::{FormattableDateTime, format_date_time};
 use crate::runtime::intl::date_time_format_constructor::{OptionDefaults, OptionRequired, create_date_time_format};
-use crate::runtime::native_function::raw_native;
+use crate::runtime::native_function::{RawNativeFunctionPointer, raw_native};
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
@@ -40,6 +40,9 @@ use crate::unicode::display_names::time_zone_display_name;
 use crate::unicode::intl::default_locale;
 use crate::unicode::time_zone::{InDST, current_time_zone};
 use crate::utf16::{Utf16StringBuilder, Utf16View};
+
+/// %Date.prototype.getTime% and %Date.prototype.valueOf%, which JIT code computes without calling them.
+pub(crate) static GET_TIME_FUNCTION: RawNativeFunctionPointer = raw_native!(DatePrototype::get_time);
 
 /// %Date.prototype%, which is an ordinary object.
 #[repr(C)]
@@ -132,7 +135,7 @@ impl DatePrototype {
         define_native_function(&names.getMinutes, raw_native!(DatePrototype::get_minutes), 0);
         define_native_function(&names.getMonth, raw_native!(DatePrototype::get_month), 0);
         define_native_function(&names.getSeconds, raw_native!(DatePrototype::get_seconds), 0);
-        define_native_function(&names.getTime, raw_native!(DatePrototype::get_time), 0);
+        define_native_function(&names.getTime, GET_TIME_FUNCTION, 0);
         define_native_function(
             &names.getTimezoneOffset,
             raw_native!(DatePrototype::get_timezone_offset),
@@ -208,7 +211,7 @@ impl DatePrototype {
         );
 
         // Aliases.
-        define_native_function(&names.valueOf, raw_native!(DatePrototype::get_time), 0);
+        define_native_function(&names.valueOf, GET_TIME_FUNCTION, 0);
 
         // B.2.4.3 Date.prototype.toGMTString ( ), https://tc39.es/ecma262/#sec-date.prototype.togmtstring
         // The initial value of the "toGMTString" property is %Date.prototype.toUTCString%, defined in 21.4.4.43.

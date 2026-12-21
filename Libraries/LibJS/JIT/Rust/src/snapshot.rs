@@ -1086,6 +1086,8 @@ pub enum Intrinsic {
     GetStringIterator,
     /// `Date.now`.
     DateNow,
+    /// `Date.prototype.getTime`, which is `Date.prototype.valueOf` too.
+    DatePrototypeGetTime,
 }
 
 /// A `this` value or argument of a builtin whose runtime helper JIT code
@@ -2642,6 +2644,10 @@ pub struct RuntimeLayout {
     pub array_iterator_kind_value: u8,
     /// The class (pointer) of `ProxyObject`s, which has no subclasses.
     pub proxy_object_class: u64,
+    /// The class (pointer) of `Date`s, which has no subclasses.
+    pub date_class: u64,
+    /// `Date::date_value` (f64): `[[DateValue]]`.
+    pub date_value: u32,
     /// `DeclarativeEnvironment::binding_values`, the pointer to the first `Value`.
     pub declarative_environment_binding_values: u32,
     /// `DeclarativeEnvironment::serial_number` (u64).

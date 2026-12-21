@@ -47,7 +47,8 @@ use crate::utf16::Utf16View;
 #[derive(Trace)]
 pub struct Date {
     base: Object,
-    date_value: Cell<f64>,
+    /// NB: JIT code reads it (see `RuntimeLayout::date_value`).
+    pub(crate) date_value: Cell<f64>,
 }
 
 define_cell!(Date, Object, extends: [Object]);

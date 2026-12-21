@@ -1265,33 +1265,56 @@ impl<'a> GraphBuilder<'a, '_> {
         Ok(Some(Flow::Continue))
     }
 
-    /// Builds a `Call` of `Date.now`, if the site saw only that builtin:
-    /// the code reads the system clock like the builtin does, without a
-    /// native frame. The builtin of any realm reads the same clock.
-    /// Returns `None`, having built nothing, if it is no such call.
+    /// Builds a `Call` of `Date.now` or `Date.prototype.getTime` (which is
+    /// `valueOf` too), if the site saw only that builtin, without a native
+    /// frame: the code reads the system clock like `Date.now` does, or loads
+    /// the time value of a Date object. The builtins of every realm do the
+    /// same, and take the Date objects of every realm. A `this` value that
+    /// is no Date object exits, where that did not happen at the site
+    /// before, and takes the slow path otherwise, which calls the builtin
+    /// and throws. Returns `None`, having built nothing, if it is no such
+    /// call.
     pub(super) fn try_build_date_call(&mut self, instruction: &Instruction) -> Result<Option<Flow>, CompileFailure> {
         let Instruction::Call {
             call_feedback,
             dst,
             callee,
+            this_value,
             ..
         } = *instruction
         else {
             return Ok(None);
         };
-        let Some((target, Intrinsic::DateNow)) = self
+        let Some((target, intrinsic @ (Intrinsic::DateNow | Intrinsic::DatePrototypeGetTime))) = self
             .call_feedback(call_feedback)
             .and_then(|feedback| feedback.monomorphic_intrinsic())
         else {
             return Ok(None);
         };
-        if !self.may_speculate(ExitKind::BadCallTarget) {
+        if !self.may_speculate(ExitKind::BadCallTarget) || self.holds_virtual_arguments(this_value) {
             return Ok(None);
         }
         self.check_callee(callee, target)?;
-        let function = Float64Function::DateNow;
-        let now = self.emit(Op::CallFloat64Function { function }, &[], Some(Repr::Float64));
-        let result = self.emit(Op::BoxFloat64, &[now], Some(Repr::Tagged));
+        if intrinsic == Intrinsic::DateNow {
+            let function = Float64Function::DateNow;
+            let now = self.emit(Op::CallFloat64Function { function }, &[], Some(Repr::Float64));
+            let result = self.emit(Op::BoxFloat64, &[now], Some(Repr::Tagged));
+            self.write(dst, result)?;
+            return Ok(Some(Flow::Continue));
+        }
+        let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
+        let value = self.read(this_value)?;
+        let date = if self.may_speculate(ExitKind::BadType) {
+            self.emit_checked(Op::CheckDate, &[value], Some(Repr::Tagged))
+        } else {
+            self.branch_to_slow_path(&mut slow_paths, BranchCondition::Date, &[value], true)
+        };
+        let address = self.cell_address(date);
+        let time = self.emit(Op::LoadDateValue, &[address], Some(Repr::Float64));
+        let result = self.emit(Op::BoxFloat64, &[time], Some(Repr::Tagged));
+        let result = self
+            .join_slow_paths(slow_paths, Some(result))
+            .expect("calls have a value");
         self.write(dst, result)?;
         Ok(Some(Flow::Continue))
     }

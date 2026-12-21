@@ -61,6 +61,9 @@ impl Locations {
     /// every call reads the time when it runs, and stays in its loop. Like
     /// `RANDOM_GENERATOR`, it is part of `ALL`.
     pub const HOST_TIME: Self = Self(1 << 13);
+    /// The time values of Date objects. Only native functions change them,
+    /// which compiled code calls like any native function.
+    pub const DATES: Self = Self(1 << 14);
     /// Every location.
     pub const ALL: Self = Self(u16::MAX);
 
