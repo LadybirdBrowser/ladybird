@@ -31,6 +31,13 @@
 #include <LibWeb/WebGL/WebGLRenderingContext.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
 
+// Defined in Bindings/Rust/src/html/html_canvas_element.rs.
+extern "C" {
+void web_html_canvas_element_bitmap_size(Web::DOM::Node const*, Gfx::IntSize* out_size);
+bool web_html_canvas_element_is_origin_clean(Web::DOM::Node const*);
+Gfx::DecodedImageFrame* web_html_canvas_element_frame(Web::DOM::Node const*);
+}
+
 namespace Web::HTML {
 
 static HashMap<Compositing::CanvasId, UniqueNodeID>& placeholder_canvas_elements()
@@ -104,11 +111,6 @@ void HTMLCanvasElement::reset_context_to_default_state()
         [](Empty) {
             // Do nothing.
         });
-}
-
-Canvas2DContextBase* HTMLCanvasElement::canvas_2d_context() const
-{
-    return canvas_rendering_context_2d().ptr();
 }
 
 ImageBitmapRenderingContext* HTMLCanvasElement::canvas_bitmap_renderer_context() const
@@ -293,13 +295,9 @@ void HTMLCanvasElement::set_context(RenderingContext context)
 
 Gfx::IntSize HTMLCanvasElement::bitmap_size_for_canvas() const
 {
-    // NB: A valid output bitmap of an ImageBitmapRenderingContext keeps the size of its bitmap data.
-    if (auto* context = canvas_bitmap_renderer_context(); context && !context->is_blank()) {
-        if (auto const* frame = context->frame())
-            return { frame->width(), frame->height() };
-        return {};
-    }
-    return bitmap_size_for_dimensions(width(), height());
+    Gfx::IntSize size;
+    web_html_canvas_element_bitmap_size(this, &size);
+    return size;
 }
 
 Compositor::CompositorConnection* HTMLCanvasElement::canvas_compositor() const
@@ -430,32 +428,32 @@ void HTMLCanvasElement::did_commit_placeholder_frame(Gfx::IntSize size, bool ori
     }));
 }
 
-Optional<Gfx::DecodedImageFrame> HTMLCanvasElement::get_srgb_frame_from_surface()
+Optional<Gfx::DecodedImageFrame> HTMLCanvasElement::placeholder_frame(Gfx::IntSize size)
 {
-    if (!m_is_placeholder)
-        return CanvasHost::get_srgb_frame_from_surface();
-
-    auto size = bitmap_size_for_canvas();
-    if (size.is_empty())
+    if (!m_placeholder_canvas_id.has_value() || !document().page().has_compositor_host())
         return {};
+    auto placeholder_pixels = document().page().compositor_host().read_placeholder_canvas_pixels(*m_placeholder_canvas_id, { {}, size });
+    m_placeholder_frame_is_origin_clean = placeholder_pixels.origin_clean;
+    if (!placeholder_pixels.bitmap || placeholder_pixels.bitmap->size() != size)
+        return {};
+    auto frame = Gfx::DecodedImageFrame::create(*placeholder_pixels.bitmap);
+    if (frame.is_error())
+        return {};
+    return frame.release_value();
+}
 
-    if (m_placeholder_canvas_id.has_value() && document().page().has_compositor_host()) {
-        auto placeholder_pixels = document().page().compositor_host().read_placeholder_canvas_pixels(*m_placeholder_canvas_id, { {}, size });
-        m_placeholder_frame_is_origin_clean = placeholder_pixels.origin_clean;
-        if (placeholder_pixels.bitmap && placeholder_pixels.bitmap->size() == size) {
-            if (auto frame = Gfx::DecodedImageFrame::create(*placeholder_pixels.bitmap); !frame.is_error())
-                return frame.release_value();
-        }
-    }
-    return CanvasHost::get_srgb_frame_from_surface();
+Optional<Gfx::DecodedImageFrame> HTMLCanvasElement::get_frame_from_surface()
+{
+    auto frame = adopt_own_if_nonnull(web_html_canvas_element_frame(this));
+    if (!frame)
+        return {};
+    return move(*frame);
 }
 
 // https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-origin-clean
 bool HTMLCanvasElement::is_origin_clean() const
 {
-    if (m_is_placeholder)
-        return m_placeholder_frame_is_origin_clean;
-    return CanvasHost::is_origin_clean();
+    return web_html_canvas_element_is_origin_clean(this);
 }
 
 }
@@ -463,30 +461,28 @@ bool HTMLCanvasElement::is_origin_clean() const
 // What the members of HTMLCanvasElement that the Rust bindings implement ask of it, in
 // Libraries/LibWeb/Bindings/Rust/src/html/html_canvas_element.rs.
 extern "C" {
-bool web_html_canvas_element_frame_for_serialization(Web::DOM::Node*, FlatPtr type, Gfx::DecodedImageFrame** out_frame);
-Gfx::DecodedImageFrame* web_html_canvas_element_frame_from_surface(Web::DOM::Node*);
+Gfx::DecodedImageFrame* web_html_canvas_element_placeholder_frame(Web::DOM::Node*, i32 width, i32 height);
+bool web_html_canvas_element_placeholder_frame_is_origin_clean(Web::DOM::Node*);
+void web_html_canvas_element_prepare_for_compositing(Web::DOM::Node*);
 void web_html_canvas_element_queue_blob_serialization_task(Web::DOM::Node*, GC::Cell*, void (*steps)(void*));
 }
 
-bool web_html_canvas_element_frame_for_serialization(Web::DOM::Node* node, FlatPtr type, Gfx::DecodedImageFrame** out_frame)
+Gfx::DecodedImageFrame* web_html_canvas_element_placeholder_frame(Web::DOM::Node* node, i32 width, i32 height)
 {
-    auto& canvas = static_cast<Web::HTML::HTMLCanvasElement&>(*node);
-    if (!canvas.is_origin_clean())
-        return false;
-    auto frame = canvas.get_frame_for_serialization(Utf16String::from_raw(type));
-    // NB: Reading the bitmap of a placeholder canvas element tells whether it is origin-clean.
-    if (!canvas.is_origin_clean())
-        return false;
-    *out_frame = frame.has_value() ? new Gfx::DecodedImageFrame { frame.release_value() } : nullptr;
-    return true;
-}
-
-Gfx::DecodedImageFrame* web_html_canvas_element_frame_from_surface(Web::DOM::Node* node)
-{
-    auto frame = static_cast<Web::HTML::HTMLCanvasElement&>(*node).get_frame_from_surface();
+    auto frame = static_cast<Web::HTML::HTMLCanvasElement&>(*node).placeholder_frame({ width, height });
     if (!frame.has_value())
         return nullptr;
     return new Gfx::DecodedImageFrame { frame.release_value() };
+}
+
+bool web_html_canvas_element_placeholder_frame_is_origin_clean(Web::DOM::Node* node)
+{
+    return static_cast<Web::HTML::HTMLCanvasElement&>(*node).placeholder_frame_is_origin_clean();
+}
+
+void web_html_canvas_element_prepare_for_compositing(Web::DOM::Node* node)
+{
+    static_cast<Web::HTML::HTMLCanvasElement&>(*node).prepare_for_compositing();
 }
 
 void web_html_canvas_element_queue_blob_serialization_task(Web::DOM::Node* node, GC::Cell* cell, void (*steps)(void*))
@@ -519,8 +515,6 @@ struct CanvasElementContext {
     CanvasContextMode mode;
     Web::HTML::CanvasHost* host;
     GC::Ptr<Web::Bindings::RustInterfaceCell> context;
-    i32 width;
-    i32 height;
 };
 
 extern "C" {
@@ -542,13 +536,10 @@ void web_html_canvas_element_context(Web::DOM::Node* node, CanvasElementContext*
 {
     using namespace Web;
     auto& canvas = static_cast<HTML::HTMLCanvasElement&>(*node);
-    auto size = canvas.bitmap_size_for_canvas();
     *out_context = {
         .mode = CanvasContextMode::None,
         .host = &canvas,
         .context = {},
-        .width = size.width(),
-        .height = size.height(),
     };
     canvas.context().visit(
         [&](GC::Ref<HTML::CanvasRenderingContext2D> const& context) {

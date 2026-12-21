@@ -15,47 +15,51 @@ use libgfx_rust::IntSize;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libjs_rust::api::{ThrowCompletionOr, Trace, Value, Vm};
 use libweb_rust::dom::bindings::{self as dom_bindings, ReflectedAttribute};
+use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::callback::CallbackFunction;
 #[cfg(web_idl_bindings)]
 use crate::bindings::conversions::FromJs;
-use crate::bindings::conversions::UsvString;
+use crate::bindings::conversions::{CppInterface, UsvString};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::interface::{Ref, allocate, cell_from_abi, cell_if_abi, cell_into_abi};
+use crate::bindings::interface::{Ref, allocate, cell_from_abi, cell_into_abi};
 use crate::bindings::promise::{deferred_invoke, pending_steps, run_pending_steps};
 use crate::bindings::services::web_bindings_relevant_settings_object_of_node_document;
-use crate::bindings::world::{self, BrandedCallContext};
+use crate::bindings::world::{self, BrandedCallContext, on_main_thread};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::canvas_2d::canvas::Canvas;
 use crate::canvas_2d::exports::create_on_screen_context;
 use crate::file_api::blob::Blob;
+use crate::html::canvas_bitmap::{CanvasBitmap, ReadIn, bitmap_size_for_dimensions, read_in_for_serialization};
 use crate::html::canvas_rendering_context2d::CanvasRenderingContext2D;
 use crate::html::canvas_rendering_context2d_settings::CanvasRenderingContext2DSettings;
 use crate::html::image_bitmap_rendering_context::ImageBitmapRenderingContext;
 use crate::html::image_bitmap_rendering_context_settings::ImageBitmapRenderingContextSettings;
 use crate::html::offscreen_canvas::{OffscreenCanvas, PlaceholderLink, serialize_bitmap};
+use crate::html::predefined_color_space::PredefinedColorSpace;
 use crate::media_capture::media_stream::MediaStream;
 use crate::web_gl::exports::create_context;
-use crate::web_gl::state::{ContextRef, WebGLVersion};
+use crate::web_gl::state::{ContextRef, ContextState as WebGLContext, WebGLVersion};
 use crate::web_gl::web_gl_rendering_context::WebGLRenderingContext;
 use crate::web_gl::web_gl_rendering_context_base::WebGLContextAttributes;
 use crate::web_gl::web_gl2_rendering_context::WebGL2RenderingContext;
 
 unsafe extern "C" {
-    /// A copy of the bitmap of the canvas element, as a serialization of it as a file of the type takes it, in the
-    /// Gfx::DecodedImageFrame allocated with new that it writes, or null if the bitmap has no pixels. Returns false if
-    /// the bitmap is not origin-clean, before or after it is copied.
-    fn web_html_canvas_element_frame_for_serialization(
-        canvas: *mut c_void,
-        r#type: usize,
-        out_frame: *mut *mut c_void,
-    ) -> bool;
+    /// A copy of the frame that the OffscreenCanvas of the canvas element, whose canvas context mode is placeholder,
+    /// committed last, in the Gfx::DecodedImageFrame allocated with new that it returns, or null if there is none of
+    /// the size. This finds out whether the frame is origin-clean.
+    fn web_html_canvas_element_placeholder_frame(canvas: *mut c_void, width: i32, height: i32) -> *mut c_void;
 
-    /// A copy of the bitmap of the canvas element, in the Gfx::DecodedImageFrame allocated with new that it returns,
-    /// or null if the bitmap has no pixels. The bitmap is not presented, so the drawing buffer of a WebGL context
-    /// keeps its contents.
-    fn web_html_canvas_element_frame_from_surface(canvas: *mut c_void) -> *mut c_void;
+    /// Whether the last frame that the canvas element, whose canvas context mode is placeholder, heard of is
+    /// origin-clean.
+    fn web_html_canvas_element_placeholder_frame_is_origin_clean(canvas: *mut c_void) -> bool;
+
+    /// Presents what the canvas element drew since it was presented last.
+    fn web_html_canvas_element_prepare_for_compositing(canvas: *mut c_void);
+
+    /// The frame with its pixels taken to be in sRGB, allocated with new.
+    fn web_canvas_frame_reinterpreted_in_srgb(frame: *const c_void) -> *mut c_void;
 
     /// Queues an element task on the canvas blob serialization task source given the canvas element, which runs the
     /// steps with the cell.
@@ -65,8 +69,7 @@ unsafe extern "C" {
         steps: unsafe extern "C" fn(*mut c_void),
     );
 
-    /// The canvas context mode of the canvas element, and its Web::HTML::CanvasHost, its context if it has one, and
-    /// the size of its bitmap.
+    /// The canvas context mode of the canvas element, and its Web::HTML::CanvasHost and its context, if it has one.
     fn web_html_canvas_element_context(canvas: *mut c_void, out_context: *mut CanvasElementContext);
 
     /// Binds the context, which is of the canvas context mode, to the canvas element, whose canvas context mode is
@@ -93,6 +96,7 @@ unsafe extern "C" {
 }
 
 /// https://html.spec.whatwg.org/multipage/canvas.html#renderingcontext
+#[derive(Clone, Copy)]
 #[expect(clippy::enum_variant_names, reason = "the variants have the interfaces' names")]
 pub(crate) enum RenderingContext {
     CanvasRenderingContext2D(Ref<CanvasRenderingContext2D>),
@@ -122,8 +126,6 @@ struct CanvasElementContext {
     host: *mut c_void,
     /// The cell of the context, or null if the canvas context mode is none or placeholder.
     context: *mut c_void,
-    width: i32,
-    height: i32,
 }
 
 /// The dictionary type that the options of getContext() are converted to, which its context id selects.
@@ -219,12 +221,192 @@ fn element_context(this: &DomNode) -> CanvasElementContext {
         mode: CanvasContextMode::None,
         host: core::ptr::null_mut(),
         context: core::ptr::null_mut(),
-        width: 0,
-        height: 0,
     };
     // SAFETY: The node is a live canvas element.
     unsafe { web_html_canvas_element_context(this.as_ptr(), &raw mut state) };
     state
+}
+
+impl CanvasElementContext {
+    fn context(&self) -> Option<RenderingContext> {
+        let context = NonNull::new(self.context)?.as_ptr();
+        // SAFETY: The canvas element holds a live context of its canvas context mode.
+        Some(unsafe {
+            match self.mode {
+                CanvasContextMode::TwoD => RenderingContext::CanvasRenderingContext2D(cell_from_abi(context)),
+                CanvasContextMode::BitmapRenderer => {
+                    RenderingContext::ImageBitmapRenderingContext(cell_from_abi(context))
+                }
+                CanvasContextMode::WebGL => RenderingContext::WebGLRenderingContext(cell_from_abi(context)),
+                CanvasContextMode::WebGL2 => RenderingContext::WebGL2RenderingContext(cell_from_abi(context)),
+                CanvasContextMode::None | CanvasContextMode::Placeholder => return None,
+            }
+        })
+    }
+}
+
+/// The canvas element of the wrapper.
+pub(crate) fn canvas_element(canvas: CppInterface) -> DomNode {
+    // SAFETY: The wrapper is a live HTMLCanvasElement, whose cell starts at its node.
+    unsafe { DomNode::from_ptr(canvas.cell_ptr().as_ptr()) }.expect("a canvas is a node")
+}
+
+/// The size of the bitmap of the canvas element, which has the dimensions if it does not have the size of the valid
+/// output bitmap of an ImageBitmapRenderingContext.
+fn bitmap_size_or(this: &DomNode, size_for_dimensions: impl FnOnce(u32, u32) -> IntSize) -> IntSize {
+    if let Some(RenderingContext::ImageBitmapRenderingContext(context)) = element_context(this).context()
+        && let Some(frame) = context.valid_output_bitmap()
+    {
+        return frame.map_or(IntSize::default(), |frame| IntSize {
+            width: frame.width(),
+            height: frame.height(),
+        });
+    }
+    let main_thread = || on_main_thread(Vm::of_this_thread());
+    size_for_dimensions(
+        dom_bindings::canvas_width(main_thread(), this.cell()),
+        dom_bindings::canvas_height(main_thread(), this.cell()),
+    )
+}
+
+/// The size of the bitmap of the canvas element, however large its dimensions are.
+pub(crate) fn unlimited_bitmap_size(this: &DomNode) -> IntSize {
+    // NB: The dimensions are at most 2147483647.
+    bitmap_size_or(this, |width, height| IntSize {
+        width: width.cast_signed(),
+        height: height.cast_signed(),
+    })
+}
+
+/// The size of the bitmap of the canvas element, which is empty if its dimensions are too large for a canvas.
+pub(crate) fn bitmap_size(this: &DomNode) -> IntSize {
+    bitmap_size_or(this, |width, height| {
+        bitmap_size_for_dimensions(u64::from(width), u64::from(height))
+    })
+}
+
+/// https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-origin-clean
+pub(crate) fn is_origin_clean(this: &DomNode) -> bool {
+    let state = element_context(this);
+    match state.context() {
+        Some(RenderingContext::CanvasRenderingContext2D(context)) => context.origin_clean(),
+        Some(RenderingContext::ImageBitmapRenderingContext(context)) => context.origin_clean(),
+        // NB: The texture uploads of a WebGL context throw a "SecurityError" DOMException for a source that is not
+        //     origin-clean, so its bitmap stays origin-clean.
+        Some(RenderingContext::WebGLRenderingContext(_) | RenderingContext::WebGL2RenderingContext(_)) => true,
+        // SAFETY: The node is a live canvas element.
+        None => {
+            state.mode != CanvasContextMode::Placeholder
+                || unsafe { web_html_canvas_element_placeholder_frame_is_origin_clean(this.as_ptr()) }
+        }
+    }
+}
+
+/// A copy of the bitmap of the canvas element, or None if it has no pixels. Nothing presents the bitmap, so the drawing
+/// buffer of a WebGL context keeps its contents.
+pub(crate) fn frame(this: &DomNode, read_in: ReadIn) -> Option<ImageFrameHandle> {
+    let size = bitmap_size(this);
+    let state = element_context(this);
+    let context = state.context();
+    let bitmap = match &context {
+        Some(RenderingContext::CanvasRenderingContext2D(context)) => CanvasBitmap::TwoD(context),
+        Some(RenderingContext::WebGLRenderingContext(context)) => CanvasBitmap::WebGL(context),
+        Some(RenderingContext::WebGL2RenderingContext(context)) => CanvasBitmap::WebGL(context),
+        Some(RenderingContext::ImageBitmapRenderingContext(context)) => {
+            if let Some(frame) = context.valid_output_bitmap() {
+                return match read_in {
+                    ReadIn::ColorSpaceOfContext => frame,
+                    // FIXME: Convert bitmap data that isn't in the sRGB color space.
+                    // SAFETY: The handle keeps the frame live, and LibWeb hands over the one that it returns.
+                    ReadIn::Srgb => frame.map(|frame| unsafe {
+                        ImageFrameHandle::adopt(web_canvas_frame_reinterpreted_in_srgb(frame.as_raw()))
+                    }),
+                };
+            }
+            CanvasBitmap::Nothing
+        }
+        None => {
+            if state.mode == CanvasContextMode::Placeholder && !size.is_empty() {
+                // SAFETY: The node is a live canvas element.
+                let frame =
+                    unsafe { web_html_canvas_element_placeholder_frame(this.as_ptr(), size.width, size.height) };
+                if !frame.is_null() {
+                    // SAFETY: LibWeb hands over a frame that it allocated with new.
+                    return Some(unsafe { ImageFrameHandle::adopt(frame) });
+                }
+            }
+            CanvasBitmap::Nothing
+        }
+    };
+    bitmap.read(size, read_in)
+}
+
+/// A copy of the bitmap of the canvas element, which is presented first, or None if it has no pixels.
+pub(crate) fn presented_frame(this: &DomNode) -> Option<ImageFrameHandle> {
+    // SAFETY: The node is a live canvas element.
+    unsafe { web_html_canvas_element_prepare_for_compositing(this.as_ptr()) };
+    frame(this, ReadIn::ColorSpaceOfContext)
+}
+
+/// The id of the canvas that the context of the canvas element draws into, readied to be drawn, and whether a 2D
+/// context draws into it, if it is drawn by its id.
+pub(crate) fn canvas_id_to_draw(this: &DomNode) -> Option<(u64, bool)> {
+    let context = element_context(this).context()?;
+    let state: &WebGLContext = match &context {
+        RenderingContext::CanvasRenderingContext2D(context) => {
+            context.ensure_backing_storage();
+            return context.canvas_id().map(|canvas_id| (canvas_id.0, true));
+        }
+        RenderingContext::ImageBitmapRenderingContext(_) => return None,
+        RenderingContext::WebGLRenderingContext(context) => context,
+        RenderingContext::WebGL2RenderingContext(context) => context,
+    };
+    // SAFETY: The node is a live canvas element.
+    unsafe { web_html_canvas_element_prepare_for_compositing(this.as_ptr()) };
+    if state.is_context_lost() {
+        return None;
+    }
+    state.proxy.canvas_id().map(|canvas_id| (canvas_id, false))
+}
+
+/// The id of the canvas of the 2D context of the canvas element, if it has one in sRGB, which a texture upload can copy
+/// in the Compositor. Every command drawn on it so far is sent there.
+pub(crate) fn canvas_id_to_upload(this: &DomNode) -> Option<u64> {
+    let Some(RenderingContext::CanvasRenderingContext2D(context)) = element_context(this).context() else {
+        return None;
+    };
+    // NB: The frame of a canvas in another color space is converted to sRGB, which the copy doesn't do.
+    if context.context_attributes.color_space != PredefinedColorSpace::Srgb || bitmap_size(this).is_empty() {
+        return None;
+    }
+    context.ensure_backing_storage();
+    let canvas_id = context.canvas_id()?;
+    context.record(|recorder| recorder.flush());
+    Some(canvas_id.0)
+}
+
+/// The canvas element that C++ passes to the functions below.
+fn element_from(canvas: &NodeCell) -> DomNode {
+    // SAFETY: The reference to the cell is valid for the call, so the node is live.
+    unsafe { DomNode::from_cell(canvas) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_canvas_element_bitmap_size(canvas: &NodeCell, out_size: &mut IntSize) {
+    *out_size = bitmap_size(&element_from(canvas));
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_canvas_element_is_origin_clean(canvas: &NodeCell) -> bool {
+    is_origin_clean(&element_from(canvas))
+}
+
+/// A copy of the bitmap of the canvas element in the color space of its context, in a Gfx::DecodedImageFrame allocated
+/// with new that the caller takes over, or null if it has no pixels.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_canvas_element_frame(canvas: &NodeCell) -> *mut c_void {
+    frame(&element_from(canvas), ReadIn::ColorSpaceOfContext)
+        .map_or(core::ptr::null_mut(), |frame| frame.hand_over_copy())
 }
 
 /// https://html.spec.whatwg.org/multipage/canvas.html#attr-canvas-width
@@ -369,15 +551,11 @@ pub(crate) fn get_context(
         let context = match requested_mode {
             CanvasContextMode::TwoD => {
                 // 1. Let context be the result of running the 2D context creation algorithm given this and options.
-                let size = IntSize {
-                    width: state.width,
-                    height: state.height,
-                };
                 RenderingContext::CanvasRenderingContext2D(create_on_screen_context(
                     vm,
                     Canvas::Element { cell, host },
                     settings.canvas_2d_settings(),
-                    size,
+                    bitmap_size(this),
                 ))
             }
             CanvasContextMode::BitmapRenderer => {
@@ -417,21 +595,7 @@ pub(crate) fn get_context(
         context
     } else if state.mode == requested_mode {
         // Return the same object as was returned the last time the method was invoked with this same first argument.
-        // SAFETY: The canvas element holds a live context of its canvas context mode.
-        unsafe {
-            match requested_mode {
-                CanvasContextMode::TwoD => {
-                    RenderingContext::CanvasRenderingContext2D(cell_if_abi(state.context).expect("a 2D context"))
-                }
-                CanvasContextMode::BitmapRenderer => RenderingContext::ImageBitmapRenderingContext(
-                    cell_if_abi(state.context).expect("a bitmap renderer context"),
-                ),
-                CanvasContextMode::WebGL => {
-                    RenderingContext::WebGLRenderingContext(cell_if_abi(state.context).expect("a WebGL context"))
-                }
-                _ => RenderingContext::WebGL2RenderingContext(cell_if_abi(state.context).expect("a WebGL 2 context")),
-            }
-        }
+        return Ok(state.context());
     } else {
         // Return null.
         return Ok(None);
@@ -508,30 +672,25 @@ fn quality_if_number(quality: Option<world::Value<'_>>) -> Option<f64> {
         .map(|quality| quality.as_f64())
 }
 
-/// A copy of the bitmap of the canvas element, or None if it has no pixels. Nothing presents the bitmap, so the drawing
-/// buffer of a WebGL context keeps its contents.
-pub(crate) fn copy_of_bitmap_without_presenting(this: &DomNode) -> Option<ImageFrameHandle> {
-    // SAFETY: The node is a live canvas element.
-    let frame = unsafe { web_html_canvas_element_frame_from_surface(this.as_ptr()) };
-    // SAFETY: LibWeb hands over a frame that it allocated with new, or null.
-    (!frame.is_null()).then(|| unsafe { ImageFrameHandle::adopt(frame) })
-}
-
 /// A copy of the bitmap of the canvas element for a serialization of it as a file of the type, or None if it has no
 /// pixels. Throws a "SecurityError" DOMException if the bitmap is not origin-clean.
 fn copy_of_bitmap(this: &DomNode, r#type: &Utf16String) -> WebIdlResult<Option<ImageFrameHandle>> {
-    let mut frame = core::ptr::null_mut();
-    // SAFETY: The node is a live canvas element, the call borrows the type, and the steps write a frame allocated with
-    //         new or null.
-    if !unsafe { web_html_canvas_element_frame_for_serialization(this.as_ptr(), r#type.raw_identity(), &raw mut frame) }
-    {
-        return Err(Exception::Dom(
-            "SecurityError",
-            Utf16String::from_ascii(b"Canvas is not origin-clean"),
-        ));
+    let security_error = || Exception::Dom("SecurityError", Utf16String::from_ascii(b"Canvas is not origin-clean"));
+    if !is_origin_clean(this) {
+        return Err(security_error());
     }
-    // SAFETY: The steps hand over the frame.
-    Ok((!frame.is_null()).then(|| unsafe { ImageFrameHandle::adopt(frame) }))
+    // NB: Every type can carry the ICC profile of the output bitmap of an ImageBitmapRenderingContext.
+    let read_in = if element_context(this).mode == CanvasContextMode::BitmapRenderer {
+        ReadIn::ColorSpaceOfContext
+    } else {
+        read_in_for_serialization(r#type)
+    };
+    let frame = frame(this, read_in);
+    // NB: Reading the bitmap of a placeholder canvas element tells whether it is origin-clean.
+    if !is_origin_clean(this) {
+        return Err(security_error());
+    }
+    Ok(frame)
 }
 
 /// https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-todataurl

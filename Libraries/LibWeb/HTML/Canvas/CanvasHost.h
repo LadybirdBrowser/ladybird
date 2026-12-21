@@ -22,10 +22,6 @@ public:
 
     virtual Gfx::IntSize bitmap_size_for_canvas() const = 0;
 
-    virtual Canvas2DContextBase* canvas_2d_context() const = 0;
-    virtual WebGL::WebGLRenderingContextBase* canvas_webgl_context() const = 0;
-    virtual ImageBitmapRenderingContext* canvas_bitmap_renderer_context() const { return nullptr; }
-
     virtual Page& canvas_page() = 0;
     virtual DOM::EventTarget& canvas_event_target() = 0;
     virtual EnvironmentSettingsObject& canvas_relevant_settings_object() const = 0;
@@ -37,18 +33,6 @@ public:
     virtual CSS::ComputationContext canvas_font_computation_context() = 0;
     virtual CSS::ColorResolutionStyle canvas_color_resolution_style() = 0;
     virtual CSSPixelRect canvas_viewport_rect() const = 0;
-
-    // The bitmap of the canvas, converted to sRGB.
-    virtual Optional<Gfx::DecodedImageFrame> get_srgb_frame_from_surface();
-    // The bitmap of the canvas in the color space of its context, with that color space.
-    Optional<Gfx::DecodedImageFrame> get_frame_from_surface();
-    // The bitmap of the canvas as a serialization of it as a file of the type takes it: in the color space of its
-    // context if the file can include a color profile, and converted to sRGB otherwise.
-    Optional<Gfx::DecodedImageFrame> get_frame_for_serialization(Utf16View type);
-    virtual bool is_origin_clean() const;
-
-protected:
-    static Gfx::IntSize bitmap_size_for_dimensions(u64 width, u64 height);
 };
 
 }

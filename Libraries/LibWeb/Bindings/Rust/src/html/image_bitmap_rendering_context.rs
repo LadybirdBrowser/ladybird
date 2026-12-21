@@ -169,6 +169,15 @@ impl ImageBitmapRenderingContext {
         }
     }
 
+    /// The frame of the output bitmap in valid mode, which is None for an output bitmap without bitmap data, or None in
+    /// blank mode.
+    pub(crate) fn valid_output_bitmap(&self) -> Option<Option<ImageFrameHandle>> {
+        match &*self.bitmap_mode.borrow() {
+            BitmapMode::Valid(frame) => Some(frame.clone()),
+            BitmapMode::Blank => None,
+        }
+    }
+
     /// Whether the bitmap mode is blank.
     pub(crate) fn is_blank(&self) -> bool {
         matches!(*self.bitmap_mode.borrow(), BitmapMode::Blank)

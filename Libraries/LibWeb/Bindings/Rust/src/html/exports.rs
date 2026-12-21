@@ -465,11 +465,6 @@ pub extern "C" fn web_image_bitmap_rendering_context_is_blank(context: &Interfac
     context.object::<ImageBitmapRenderingContext>().is_blank()
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_image_bitmap_rendering_context_origin_clean(context: &InterfaceCell) -> bool {
-    context.object::<ImageBitmapRenderingContext>().origin_clean()
-}
-
 /// https://html.spec.whatwg.org/multipage/server-sent-events.html#dom-eventsource
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_event_source_process_response(

@@ -28,9 +28,6 @@ public:
 
     // ^CanvasHost
     virtual Gfx::IntSize bitmap_size_for_canvas() const override;
-    virtual Canvas2DContextBase* canvas_2d_context() const override;
-    virtual WebGL::WebGLRenderingContextBase* canvas_webgl_context() const override;
-    virtual ImageBitmapRenderingContext* canvas_bitmap_renderer_context() const override;
     virtual Page& canvas_page() override;
     virtual DOM::EventTarget& canvas_event_target() override { return *this; }
     virtual EnvironmentSettingsObject& canvas_relevant_settings_object() const override;
@@ -40,8 +37,16 @@ public:
     virtual CSS::ComputationContext canvas_font_computation_context() override;
     virtual CSS::ColorResolutionStyle canvas_color_resolution_style() override;
     virtual CSSPixelRect canvas_viewport_rect() const override;
-    virtual Optional<Gfx::DecodedImageFrame> get_srgb_frame_from_surface() override;
-    virtual bool is_origin_clean() const override;
+
+    WebGL::WebGLRenderingContextBase* canvas_webgl_context() const;
+    ImageBitmapRenderingContext* canvas_bitmap_renderer_context() const;
+
+    // The bitmap of the canvas in the color space of its context, with that color space.
+    Optional<Gfx::DecodedImageFrame> get_frame_from_surface();
+    bool is_origin_clean() const;
+    // The last frame that the OffscreenCanvas of a placeholder canvas element committed, if it has the size.
+    Optional<Gfx::DecodedImageFrame> placeholder_frame(Gfx::IntSize);
+    bool placeholder_frame_is_origin_clean() const { return m_placeholder_frame_is_origin_clean; }
 
     RenderingContext const& context() const { return m_context; }
     void set_context(RenderingContext);

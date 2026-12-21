@@ -11,15 +11,11 @@
 #include <AK/Optional.h>
 #include <AK/RefPtr.h>
 #include <LibCompositing/DisplayList/DisplayListResourceIds.h>
-#include <LibGfx/Bitmap.h>
-#include <LibGfx/DecodedImageFrame.h>
 #include <LibGfx/Forward.h>
-#include <LibGfx/Rect.h>
 #include <LibGfx/Size.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
-#include <LibWebCommon/Bindings/PredefinedColorSpace.h>
 
 namespace Web::HTML {
 
@@ -28,9 +24,6 @@ namespace Web::HTML {
 // LibWeb calls, and what the Rust code calls back.
 class WEB_API Canvas2DContextBase : public Bindings::RustInterfaceCell {
 public:
-    // https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-origin-clean
-    bool origin_clean() const;
-
     void set_size(Gfx::IntSize const&);
     void reset_to_default_state();
     void prepare_for_compositing();
@@ -39,12 +32,6 @@ public:
     void discard_backing_storage();
 
     Optional<Compositing::CanvasId> canvas_id() const;
-
-    // https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-color-space
-    Bindings::PredefinedColorSpace color_space() const;
-
-    // The pixels of the rectangle of the output bitmap, converted to the color space.
-    Optional<Gfx::DecodedImageFrame> read_pixels(Gfx::IntRect const&, Gfx::AlphaType = Gfx::AlphaType::Premultiplied, Bindings::PredefinedColorSpace = Bindings::PredefinedColorSpace::Srgb);
 };
 
 }

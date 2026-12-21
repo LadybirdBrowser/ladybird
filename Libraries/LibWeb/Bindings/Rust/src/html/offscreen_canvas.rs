@@ -11,10 +11,9 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 use std::rc::Rc;
 
-use ak::{Utf16String, Utf16StringUnits};
-use libcompositing_rust::display_list::canvas_2d_recorder::{AlphaType, ColorSpace, MAX_CANVAS_AREA};
+use ak::Utf16String;
+use libgfx_rust::IntSize;
 use libgfx_rust::image_frame::ImageFrameHandle;
-use libgfx_rust::{IntRect, IntSize};
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
@@ -27,18 +26,17 @@ use crate::bindings::{Exception, WebIdlResult};
 use crate::canvas_2d::canvas::Canvas;
 use crate::canvas_2d::exports::create_offscreen_context;
 use crate::file_api::blob::Blob;
+use crate::html::canvas_bitmap::{
+    CanvasBitmap, ReadIn, bitmap_size_for_dimensions, read_in_for_serialization, type_is_jpeg,
+};
 use crate::html::html_canvas_element::{RenderingContextSettingsType, convert_rendering_context_options};
 use crate::html::image_bitmap::ImageBitmap;
 use crate::html::offscreen_canvas_base::OffscreenRenderingContext;
 use crate::html::offscreen_canvas_rendering_context2d::OffscreenCanvasRenderingContext2D;
-use crate::html::predefined_color_space::PredefinedColorSpace;
 use crate::web_gl::exports::create_context;
 use crate::web_gl::state::{ContextRef, WebGLVersion, drawing_buffer_dimension};
 
 unsafe extern "C" {
-    /// A Gfx::DecodedImageFrame of transparent black pixels of the size, in sRGB, allocated with new for the caller to
-    /// take over, or null if a bitmap cannot have the size.
-    fn web_canvas_transparent_frame(width: i32, height: i32) -> *mut c_void;
     /// Has the page of the settings object commit the frame of the OffscreenCanvas to its placeholder canvas element
     /// in its next rendering update, if the global object of the settings object is one that commits frames. Returns
     /// whether it will.
@@ -278,14 +276,7 @@ impl OffscreenCanvas {
 
     /// The size of the bitmap, which is empty if it is too large to be a canvas.
     pub(crate) fn bitmap_size(&self) -> IntSize {
-        let (width, height) = (self.width.get(), self.height.get());
-        let (Ok(width), Ok(height)) = (i32::try_from(width), i32::try_from(height)) else {
-            return IntSize::default();
-        };
-        if i64::from(width) * i64::from(height) > MAX_CANVAS_AREA {
-            return IntSize::default();
-        }
-        IntSize { width, height }
+        bitmap_size_for_dimensions(self.width.get(), self.height.get())
     }
 
     pub(crate) fn has_zero_dimension(&self) -> bool {
@@ -431,61 +422,15 @@ impl OffscreenCanvas {
         context.canvas_id().map(|canvas_id| canvas_id.0)
     }
 
-    /// The bitmap of the OffscreenCanvas, converted to sRGB.
-    pub(crate) fn get_srgb_frame_from_surface(&self) -> Option<ImageFrameHandle> {
-        let size = self.bitmap_size();
-        if size.width <= 0 || size.height <= 0 {
-            return None;
-        }
-        let rect = IntRect::new(0, 0, size.width, size.height);
-        match self.context.get() {
-            Some(Context::TwoD(context)) => {
-                context.ensure_backing_storage();
-                context
-                    .read_pixels(rect, AlphaType::Premultiplied, ColorSpace::Srgb)
-                    .filter(|pixels| pixels.natural_size() == (size.width, size.height))
-            }
-            Some(Context::WebGL(context)) => {
-                context
-                    .state()
-                    .proxy
-                    .read_back_drawing_buffer(0, 0, size.width, size.height)
-            }
-            None => transparent_frame(size),
-        }
-    }
-
-    /// The bitmap of the OffscreenCanvas in the color space of its context, with that color space.
-    pub(crate) fn get_frame_from_surface(&self) -> Option<ImageFrameHandle> {
-        if let Some(context) = self.context_2d() {
-            let color_space = context.context_attributes.color_space;
-            if color_space != PredefinedColorSpace::Srgb {
-                let size = self.bitmap_size();
-                if size.width <= 0 || size.height <= 0 {
-                    return None;
-                }
-                context.ensure_backing_storage();
-                return context
-                    .read_pixels(
-                        IntRect::new(0, 0, size.width, size.height),
-                        AlphaType::Premultiplied,
-                        color_space.into(),
-                    )
-                    .filter(|pixels| pixels.natural_size() == (size.width, size.height));
-            }
-        }
-        self.get_srgb_frame_from_surface()
-    }
-
-    /// The bitmap of the OffscreenCanvas as a serialization of it as a file of the type takes it: in the color space of
-    /// its context if the file can include a color profile, and converted to sRGB otherwise.
-    fn get_frame_for_serialization(&self, r#type: &Utf16String) -> Option<ImageFrameHandle> {
-        // NB: The color space of a canvas is described by coding-independent code points, which PNG can carry and JPEG
-        //     cannot. Every type that is not JPEG is serialized as PNG.
-        if type_is_jpeg(r#type) {
-            return self.get_srgb_frame_from_surface();
-        }
-        self.get_frame_from_surface()
+    /// A copy of the bitmap of the OffscreenCanvas, or None if it has no pixels.
+    pub(crate) fn frame(&self, read_in: ReadIn) -> Option<ImageFrameHandle> {
+        let context = self.context.get();
+        let bitmap = match &context {
+            Some(Context::TwoD(context)) => CanvasBitmap::TwoD(context),
+            Some(Context::WebGL(context)) => CanvasBitmap::WebGL(context.state()),
+            None => CanvasBitmap::Nothing,
+        };
+        bitmap.read(self.bitmap_size(), read_in)
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-offscreencanvas-converttoblob
@@ -536,7 +481,7 @@ impl OffscreenCanvas {
         }
 
         // 4. Let bitmap be a copy of this's bitmap.
-        let bitmap = self.get_frame_for_serialization(&options.r#type);
+        let bitmap = self.frame(read_in_for_serialization(&options.r#type));
 
         // 5. Let result be a new promise object.
         // NB: See above.
@@ -612,7 +557,7 @@ impl OffscreenCanvas {
 
         // 3. Let image be a newly created ImageBitmap object that references the same underlying bitmap data as this
         //    OffscreenCanvas object's bitmap.
-        let image = ImageBitmap::create(cx.vm(), self.get_frame_from_surface());
+        let image = ImageBitmap::create(cx.vm(), self.frame(ReadIn::ColorSpaceOfContext));
         // NB: The bitmap data that image references keeps the origin-clean flag of this OffscreenCanvas object's
         //     bitmap.
         image.set_origin_clean(self.is_origin_clean());
@@ -683,29 +628,6 @@ impl OffscreenCanvas {
                 clamp_dimension(self.height.get()),
                 self.is_origin_clean(),
             );
-        }
-    }
-}
-
-/// A frame of transparent black pixels of the size, in sRGB, or None if a bitmap cannot have the size.
-fn transparent_frame(size: IntSize) -> Option<ImageFrameHandle> {
-    // SAFETY: The call takes plain values.
-    let frame = unsafe { web_canvas_transparent_frame(size.width, size.height) };
-    // SAFETY: LibWeb hands over a frame that it allocated with new, or null.
-    (!frame.is_null()).then(|| unsafe { ImageFrameHandle::adopt(frame) })
-}
-
-/// Whether the type is an ASCII case-insensitive match for "image/jpeg".
-fn type_is_jpeg(r#type: &Utf16String) -> bool {
-    let jpeg = b"image/jpeg";
-    match r#type.as_units() {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => units.eq_ignore_ascii_case(jpeg),
-        Utf16StringUnits::Utf16(units) => {
-            units.len() == jpeg.len()
-                && units
-                    .iter()
-                    .zip(jpeg)
-                    .all(|(&unit, byte)| u8::try_from(unit).is_ok_and(|unit| unit.eq_ignore_ascii_case(byte)))
         }
     }
 }

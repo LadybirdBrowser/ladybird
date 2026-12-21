@@ -12,9 +12,7 @@
 #include <LibCompositing/DisplayList/DisplayListResourceIds.h>
 #include <LibCompositing/WebGL/Types.h>
 #include <LibGC/Ptr.h>
-#include <LibGfx/DecodedImageFrame.h>
 #include <LibGfx/Forward.h>
-#include <LibGfx/Rect.h>
 #include <LibGfx/Size.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Export.h>
@@ -36,7 +34,6 @@ public:
     void reset_to_default_state() { }
     void flush_commands();
     void prepare_for_compositing();
-    Optional<Gfx::DecodedImageFrame> read_back_drawing_buffer(Gfx::IntRect const&);
 };
 
 }

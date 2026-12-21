@@ -34,6 +34,8 @@ pub(crate) mod broadcast_channel;
 #[cfg(not(test))]
 pub(crate) mod callback_map;
 #[cfg(not(test))]
+pub(crate) mod canvas_bitmap;
+#[cfg(not(test))]
 pub(crate) mod canvas_compositing;
 #[cfg(not(test))]
 pub(crate) mod canvas_draw_image;

@@ -33,6 +33,7 @@ use super::drawing_state::{CanvasColor, DrawingState};
 use super::host::{CompositorTransport, TransportAbi, VideoFrameHold};
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::vm_of_cell;
+use crate::bindings::dom_node::DomNode;
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Ref, cell_into_abi};
@@ -42,6 +43,7 @@ use crate::compositor_connection::CompositorConnection;
 use crate::html::canvas_text_drawing_styles::{
     CanvasFontKerning, CanvasFontStretch, CanvasFontVariantCaps, CanvasTextRendering,
 };
+use crate::html::html_canvas_element;
 use crate::html::offscreen_canvas::OffscreenCanvas;
 use crate::html::predefined_color_space::PredefinedColorSpace;
 use crate::web_gl::web_gl_rendering_context_base::HTMLCanvasElementOrOffscreenCanvas;
@@ -51,7 +53,6 @@ unsafe extern "C" {
     fn web_canvas_2d_canvas_did_create_backing_storage(canvas_host: *mut c_void);
     fn web_canvas_2d_create_transport(settings_object: *mut c_void, out_transport: *mut TransportAbi) -> bool;
     fn web_canvas_2d_canvas_relevant_settings_object(canvas_host: *mut c_void) -> *mut c_void;
-    fn web_webgl_canvas_bitmap_size(canvas_host: *mut c_void, out_width: &mut i32, out_height: &mut i32);
     fn web_canvas_2d_canvas_font_environment_generation(
         canvas_host: *mut c_void,
         offscreen_settings_object: *mut c_void,
@@ -92,12 +93,6 @@ unsafe extern "C" {
         facts_wanted: ImageSourceFactsWanted,
         out_facts: *mut ImageSourceFacts,
     );
-    fn web_canvas_2d_image_source_canvas_id(
-        source: *mut c_void,
-        source_kind: CanvasImageSourceKind,
-        out_canvas_id: *mut u64,
-        out_source_is_2d: *mut bool,
-    ) -> bool;
     fn web_canvas_2d_image_source_frame(
         source: *mut c_void,
         source_kind: CanvasImageSourceKind,
@@ -231,7 +226,6 @@ pub(crate) enum CanvasImageSourceKind {
     HTMLImageElement,
     SVGImageElement,
     HTMLVideoElement,
-    HTMLCanvasElement,
 }
 
 /// What the checks and the sizing of an image source read of it, which `ImageSourceFacts` of
@@ -251,20 +245,13 @@ struct ImageSourceFacts {
     has_image_data: bool,
     /// Whether the image data of an image element, or the media data of a video, is CORS-cross-origin.
     is_cors_cross_origin: bool,
-    /// Whether the bitmap of a canvas element is origin-clean.
-    origin_clean: bool,
     /// The state of the current request of an img element, as the C++ enum ImageRequest::State has it.
     current_request_state: u8,
     /// The readyState of a video, as the C++ enum HTMLMediaElement::ReadyState has it.
     ready_state: u8,
-    /// The width and the height of a video, or of a canvas element.
+    /// The width and the height of a video.
     width: i32,
     height: i32,
-    /// Whether a canvas element has an ImageBitmapRenderingContext with a valid output bitmap, which has the size of
-    /// the bitmap of the canvas.
-    has_valid_bitmap_renderer_output: bool,
-    bitmap_width: i32,
-    bitmap_height: i32,
 }
 
 /// The values of the C++ enum ImageRequest::State that the checks read.
@@ -397,10 +384,8 @@ impl Canvas {
 
     pub(crate) fn bitmap_size(self) -> IntSize {
         match self {
-            Self::Element { host, .. } => {
-                let mut size = IntSize::default();
-                unsafe { web_webgl_canvas_bitmap_size(host.as_ptr(), &mut size.width, &mut size.height) };
-                size
+            Self::Element { cell, .. } => {
+                html_canvas_element::bitmap_size(&unsafe { DomNode::from_cell(cell.cast().as_ref()) })
             }
             Self::Offscreen(canvas) => canvas.bitmap_size(),
         }
@@ -749,20 +734,6 @@ impl CanvasImageSourceKind {
                     return Usability::Bad;
                 }
             }
-            // HTMLCanvasElement
-            Self::HTMLCanvasElement => {
-                // If image has either a horizontal dimension or a vertical dimension equal to zero, then throw an
-                // "InvalidStateError" DOMException.
-                // NB: A valid output bitmap of an ImageBitmapRenderingContext has the dimensions of its bitmap data.
-                let has_zero_dimension = if facts.has_valid_bitmap_renderer_output {
-                    facts.bitmap_width <= 0 || facts.bitmap_height <= 0
-                } else {
-                    facts.width == 0 || facts.height == 0
-                };
-                if has_zero_dimension {
-                    return Usability::InvalidState(Utf16String::from_ascii(b"Canvas width or height is zero"));
-                }
-            }
         }
 
         // 2. Return good.
@@ -788,11 +759,7 @@ impl CanvasImageSourceKind {
                 )),
                 (default_object_size.width, default_object_size.height),
             ),
-            // NB: A valid output bitmap of an ImageBitmapRenderingContext has the dimensions of its bitmap data.
-            Self::HTMLCanvasElement if facts.has_valid_bitmap_renderer_output => {
-                (facts.bitmap_width, facts.bitmap_height)
-            }
-            Self::HTMLCanvasElement | Self::HTMLVideoElement => (facts.width, facts.height),
+            Self::HTMLVideoElement => (facts.width, facts.height),
         }
     }
 
@@ -813,38 +780,18 @@ impl CanvasImageSourceKind {
         // NB: The natural size of an image can take a style update of its SVG document to find, which this needs not.
         let facts = self.facts_wanted(source, ImageSourceFactsWanted::OriginCleanliness);
         // An object image is not origin-clean if, switching on image's type:
-        match self {
-            // HTMLOrSVGImageElement: image's current request's image data is CORS-cross-origin.
-            // NB: WebGL asks before it knows that the image has image data.
-            // HTMLVideoElement: image's media data is CORS-cross-origin.
-            Self::HTMLImageElement | Self::SVGImageElement | Self::HTMLVideoElement => facts.is_cors_cross_origin,
-            // HTMLCanvasElement: image's bitmap's origin-clean flag is false.
-            Self::HTMLCanvasElement => !facts.origin_clean,
-        }
+        // HTMLOrSVGImageElement: image's current request's image data is CORS-cross-origin.
+        // NB: WebGL asks before it knows that the image has image data.
+        // HTMLVideoElement: image's media data is CORS-cross-origin.
+        facts.is_cors_cross_origin
     }
 
-    /// The id of the canvas that a canvas or an OffscreenCanvas draws into, readied to be drawn, and whether a 2D
-    /// context draws into it, if it is drawn by its id.
-    pub(crate) fn canvas_id(self, source: CppInterface) -> Option<(u64, bool)> {
-        let (mut canvas_id, mut source_is_2d) = (0, false);
-        let has_id = unsafe {
-            web_canvas_2d_image_source_canvas_id(
-                source.cell_ptr().as_ptr(),
-                self,
-                &raw mut canvas_id,
-                &raw mut source_is_2d,
-            )
-        };
-        has_id.then_some((canvas_id, source_is_2d))
-    }
-
-    /// The frame of an image or a canvas, if it has one. This can read a canvas back, which flushes the commands of
-    /// every canvas.
+    /// The frame of an image, if it has one.
     pub(crate) fn frame(self, source: CppInterface) -> Option<ImageFrameHandle> {
         self.frame_rasterized_at(source, 0, 0).map(|(frame, _)| frame)
     }
 
-    /// The frame of an image or a canvas, as frame() returns it, except that a vector image is rasterized at the
+    /// The frame of an image, as frame() returns it, except that a vector image is rasterized at the
     /// given size if it is not empty. Also returns whether it was.
     pub(crate) fn frame_rasterized_at(
         self,
