@@ -692,7 +692,6 @@ fn suspensions_complete_once_the_running_data_callback_has_returned() {
 
     let (discarded, discard_completion) = completion_flag();
     stream.discard_buffer_and_suspend(discard_completion);
-    // The discard suspends the stream first, so the drain is not sent to the server.
     let (drained, drain_completion) = completion_flag();
     stream.drain_buffer_and_suspend(drain_completion);
     fixture.pump_until_with_timeout(|| false, Duration::from_milliseconds(50));
@@ -755,6 +754,53 @@ fn a_resume_after_a_discard_waits_for_the_running_data_callback() {
     assert!(!heard_discarded_frames);
     assert!(completed_while_running.is_empty());
     assert_eq!(*completed.lock().unwrap(), ["discard", "resume"]);
+}
+
+#[test]
+fn a_resumed_stream_asks_for_no_data_until_its_discard_has_completed() {
+    let source = ParkingSource::new();
+    let fixture = RemoteFixture::create();
+    let stream = fixture.create_stream_with_callback(one_frame_at_a_time(source.callback()));
+    stream.resume(ignore_completion());
+    source.wait_until_parked();
+
+    let invocation_count_at_completion = Arc::new(AtomicUsize::new(0));
+    stream.discard_buffer_and_suspend(Box::new({
+        let source = source.clone();
+        let invocation_count_at_completion = invocation_count_at_completion.clone();
+        move |_| invocation_count_at_completion.store(source.invocation_count(), Ordering::SeqCst)
+    }));
+    stream.resume(ignore_completion());
+    source.release();
+    // The control thread is kept from handling the discard meanwhile.
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    assert!(fixture.pump_until(|| invocation_count_at_completion.load(Ordering::SeqCst) > 0));
+    assert_eq!(invocation_count_at_completion.load(Ordering::SeqCst), 1);
+    assert!(fixture.pump_until(|| source.invocation_count() > 1));
+}
+
+#[test]
+fn a_drain_cancelled_by_a_resume_does_not_complete_a_later_drain() {
+    let source = Source::new();
+    let fixture = RemoteFixture::create();
+    let stream = fixture.create_stream(OutputState::Suspended, &source);
+    stream.resume(ignore_completion());
+    // The ring stays full, since the device does not render.
+    assert!(fixture.pump_until(|| source.frames_supplied.load(Ordering::SeqCst) > 0));
+
+    let (cancelled_drain_completed, completion) = completion_flag();
+    stream.drain_buffer_and_suspend(completion);
+    stream.resume(ignore_completion());
+    let (drained, completion) = completion_flag();
+    stream.drain_buffer_and_suspend(completion);
+    assert!(fixture.pump_until(|| is_set(&cancelled_drain_completed)));
+
+    let (drained_again, completion) = completion_flag();
+    stream.drain_buffer_and_suspend(completion);
+    fixture.pump_until_with_timeout(|| false, Duration::from_milliseconds(50));
+    assert!(!is_set(&drained));
+    assert!(!is_set(&drained_again));
+    assert!(fixture.render_until(|| is_set(&drained) && is_set(&drained_again)));
 }
 
 // Asks for data on every round of the pump, since the ring never fills up.
