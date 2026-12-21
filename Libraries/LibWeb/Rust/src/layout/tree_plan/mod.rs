@@ -196,6 +196,12 @@ pub(crate) enum OneByOneRowSource {
         record: u64,
         kind: TextWrapperKind,
     },
+    /// The composition that generated text of the pseudo-elements of `generator` is set in, which takes its style from
+    /// `style_parent`, the pseudo-element's box or the list marker it nests.
+    GeneratedTextCombine {
+        generator: StyleNodeID,
+        style_parent: NodeSlotId,
+    },
     /// An anonymous block container, which takes its style from `style_parent`, the box it was made below: a wrapper
     /// a button's or a fieldset's contents go into later keeps the style it would have had there.
     AnonymousWrapper { style_parent: NodeSlotId },
