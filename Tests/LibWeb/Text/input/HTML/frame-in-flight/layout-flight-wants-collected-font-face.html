@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<span id="target">x</span>
+<script>
+    // A layout that ran beside the event loop wants a font face that script removed before the layout is taken in.
+    // Nothing renders with the face by then, so it must not load.
+    async function requestsAfterRemoval(family, url, remove) {
+        target.firstChild.data = "x";
+        target.style.font = `20px ${family}, monospace`;
+        await twoFramesLanded();
+        internals.setManualRenderingOpportunities(true);
+        requestAnimationFrame(() => {
+            internals.holdNextFrame("layout");
+            target.firstChild.data = "a";
+        });
+        internals.injectRenderingOpportunity(performance.now());
+        while (internals.frameSchedulerState() !== "laying-out")
+            await nextTask();
+
+        // Give the layout time to reach the text. If it does not, the face is not wanted and the test passes anyway.
+        internals.releaseHeldFrame();
+        const start = performance.now();
+        while (performance.now() - start < 50);
+
+        // Take the layout in within the same task, as a collection leaves the dead cells to be swept later.
+        remove();
+        target.offsetWidth;
+        internals.setManualRenderingOpportunities(false);
+        await twoFramesLanded();
+        return Number(await (await fetch(httpTestServer().recordedRequestCountURL(url))).text());
+    }
+
+    function addFace(url) {
+        const face = new FontFace("FlightCollected", `url("${url}")`, { unicodeRange: "U+61" });
+        document.fonts.add(face);
+        return new WeakRef(face);
+    }
+
+    asyncTest(async done => {
+        const server = httpTestServer();
+        const collectedURL = await server.createEcho("GET", "/collected.woff", { status: 404, body: "" });
+        const connectedURL = await server.createEcho("GET", "/connected.woff", { status: 404, body: "" });
+        if (document.readyState !== "complete")
+            await new Promise(resolve => window.addEventListener("load", resolve, { once: true }));
+
+        const weakFace = addFace(collectedURL);
+        let wasCollected;
+        const collectedCount = await requestsAfterRemoval("FlightCollected", collectedURL, () => {
+            document.fonts.clear();
+            internals.gc();
+            wasCollected = weakFace.deref() === undefined;
+        });
+        // A word on the stack that looks like a pointer to the face can keep it alive.
+        println(`collected face was requested: ${wasCollected && collectedCount !== 0}`);
+
+        const style = document.createElement("style");
+        style.textContent = `@font-face { font-family: FlightConnected; src: url("${connectedURL}"); unicode-range: U+61; }`;
+        document.head.append(style);
+        const connectedCount = await requestsAfterRemoval("FlightConnected", connectedURL, () => style.remove());
+        println(`face of a removed style sheet was requested: ${connectedCount !== 0}`);
+        done();
+    });
+</script>
