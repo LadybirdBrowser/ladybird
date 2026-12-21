@@ -1497,6 +1497,25 @@ impl RegExpPrototype {
         }
     }
 
+    /// OPTIMIZATION: RegExpExec(R, S) of `regexp_object` for JIT code, where it runs no code and throws nothing, or
+    ///               None: for a RegExp object that known_unmodified_regexp() takes, whose lastIndex is a number or a
+    ///               string, where matching stays within the backtracking limit.
+    pub(crate) fn exec_running_no_code(
+        vm: &Vm,
+        realm: Gc<Realm>,
+        regexp_object: Gc<Object>,
+        string: Gc<PrimitiveString>,
+    ) -> Option<Value> {
+        let typed_regexp = Self::known_unmodified_regexp(realm, Value::from_object(regexp_object))?;
+        if !Self::reading_last_index_is_unobservable(&regexp_object) {
+            return None;
+        }
+        let builtin_match = regexp_builtin_match_within_backtrack_limit(vm, typed_regexp, string)
+            .must()
+            .ok()?;
+        Some(regexp_builtin_exec_result(vm, typed_regexp, string, builtin_match))
+    }
+
     /// RegExp.prototype[@@matchAll](string) of `typed_regexp`, which unmodified_regexp() takes, where the steps from
     /// step 4 on run no code and throw nothing: SpeciesConstructor finds %RegExp%, the flags come from the builtin
     /// getters, and Construct(%RegExp%, « R, flags ») makes the RegExp object of R's source and those flags, as

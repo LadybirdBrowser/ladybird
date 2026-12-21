@@ -117,3 +117,53 @@ expectFastPaths("matchAll", matchAll, () =>
     }
     console.log("copy", result);
 }
+
+// Compiled code steps RegExp String iterators with next() through a runtime helper where RegExpExec runs no code.
+function stepAll(iterator) {
+    const steps = [];
+    for (let i = 0; i < 6; ++i) {
+        const result = iterator.next();
+        steps.push(result.done ? "done" : result.value[0] + "@" + result.value.index);
+    }
+    return steps.join(",");
+}
+{
+    for (let i = 0; i < 2000; ++i) stepAll("abcb".matchAll(/b/g));
+    const results = [];
+    for (const input of inputs) {
+        for (const r of [/b/g, /(?:)/g, /(?:)/gu, /\u{1F600}/gu, /b/gy, /b/dg, /B/gi, new SubRegExp("b", "g")])
+            results.push(stepAll(input.matchAll(r)));
+        results.push(stepAll(RegExp.prototype[Symbol.matchAll].call(/b/, input)));
+    }
+    console.log("next", results.join(" "));
+    // The match arrays of the d flag have a shape of their own, which the property gets of stepAll() exit for, so this
+    // counts the steps only.
+    const countSteps = iterator => {
+        let steps = 0;
+        while (!iterator.next().done) ++steps;
+        return steps;
+    };
+    expectFastPaths("next", countSteps, () =>
+        inputs.flatMap(input => [
+            ...[/b/g, /(?:)/g, /(?:)/gu, /\u{1F600}/gu, /b/gy, /b/dg, /B/gi].map(r => [input.matchAll(r)]),
+            [RegExp.prototype[Symbol.matchAll].call(/b/, input)],
+        ])
+    );
+}
+
+{
+    // Other receivers throw.
+    const values = [];
+    const next = "a".matchAll(/a/g).next;
+    for (const receiver of [{}, [].values(), "a".matchAll(/a/g), undefined]) {
+        let value;
+        try {
+            const r = next.call(receiver);
+            value = r.done + ":" + (r.value && r.value[0]);
+        } catch (e) {
+            value = "threw " + e.constructor.name;
+        }
+        values.push(value);
+    }
+    console.log("receivers", values.join(" "));
+}

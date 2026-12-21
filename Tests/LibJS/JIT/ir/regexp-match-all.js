@@ -13,7 +13,7 @@ jit.compile(matchAlls);
 // CHECK: CallIntrinsic RegExpPrototypeSymbolMatchAll ({{v[0-9]+}}, {{v[0-9]+}})
 // CHECK: CallIntrinsic StringPrototypeMatchAll ({{v[0-9]+}}, {{v[0-9]+}})
 // CHECK: CallIntrinsic StringPrototypeMatchAll ({{v[0-9]+}}, {{[^,]+}})
-// CHECK-NOT: CallNative
+// CHECK-COUNT-0: CallNative
 
 // And through Function.prototype.call.
 
@@ -28,7 +28,7 @@ jit.compile(matchAllCalls);
 // CHECK-PASS: graph building
 // CHECK: CallIntrinsic RegExpPrototypeSymbolMatchAll ({{v[0-9]+}}, {{v[0-9]+}})
 // CHECK: CallIntrinsic StringPrototypeMatchAll ({{v[0-9]+}}, {{v[0-9]+}})
-// CHECK-NOT: CallNative
+// CHECK-COUNT-0: CallNative
 
 // So do calls of the next method of RegExp String iterators.
 
@@ -42,6 +42,24 @@ jit.compile(step);
 // CHECK-FUNCTION: step
 // CHECK-PASS: graph building
 // CHECK: CallIntrinsic RegExpStringIteratorPrototypeNext ({{v[0-9]+}})
-// CHECK-NOT: CallNative
+// CHECK-COUNT-0: CallNative
 
-console.log(matchAlls(/b/g, "abcb").map(iterator => [...iterator].length));
+// So does next through Function.prototype.call.
+
+const next = Object.getPrototypeOf("".matchAll(/b/g)).next;
+function nextCall(iterator) {
+    return next.call(iterator).done;
+}
+jit.prepare(nextCall);
+for (let i = 0; i < 10; ++i) nextCall("abcb".matchAll(/b/g));
+jit.compile(nextCall);
+
+// CHECK-FUNCTION: nextCall
+// CHECK-PASS: graph building
+// CHECK: CallIntrinsic RegExpStringIteratorPrototypeNext ({{v[0-9]+}})
+// CHECK-COUNT-0: CallNative
+
+console.log(
+    matchAlls(/b/g, "abcb").map(iterator => [...iterator].length),
+    step("b".matchAll(/b/g))
+);

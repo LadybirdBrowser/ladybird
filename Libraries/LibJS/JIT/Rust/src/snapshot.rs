@@ -1255,6 +1255,8 @@ pub enum Intrinsic {
     SetIteratorPrototypeNext,
     /// `%StringIteratorPrototype%.next`.
     StringIteratorPrototypeNext,
+    /// `%RegExpStringIteratorPrototype%.next`.
+    RegExpStringIteratorPrototypeNext,
     /// The step of `IteratorStep` and `IteratorNextUnpack` of a Map iterator
     /// (the `this` value) whose next method is the builtin one, which the
     /// runtime takes without calling the method: the value of the step,
@@ -1997,6 +1999,17 @@ impl Intrinsic {
                 result: HelperResult::Value,
                 reads: Locations::ITERATORS.union(Locations::COLLECTIONS),
                 writes: Locations::ITERATORS,
+            }),
+            // NB: The helper declines for receivers that are no RegExp String
+            //     iterator, and where RegExpExec would run code (see
+            //     `RegExpStringIteratorPrototype::step()`). It reads and
+            //     writes the lastIndex of the RegExp object of the iterator.
+            Intrinsic::RegExpStringIteratorPrototypeNext => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[],
+                result: HelperResult::Value,
+                reads: Locations::ITERATORS.union(Locations::NAMED),
+                writes: Locations::ITERATORS.union(Locations::NAMED_SLOTS),
             }),
             // NB: The helpers decline for receivers that are no iterator of
             //     their kind, and at the end of the iteration, which the

@@ -57,6 +57,8 @@ use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
 use crate::runtime::regexp_object::{RegExpFlags, RegExpObject, regexp_alloc};
 use crate::runtime::regexp_prototype::{RegExpPrototype, regexp_builtin_exec_running_no_code};
+use crate::runtime::regexp_string_iterator::RegExpStringIterator;
+use crate::runtime::regexp_string_iterator_prototype::RegExpStringIteratorPrototype;
 use crate::runtime::set::Set;
 use crate::runtime::set_constructor::SetConstructor;
 use crate::runtime::set_iterator::SetIterator;
@@ -197,6 +199,7 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::MapIteratorPrototypeNext => jit_function_address!(map_iterator_next),
         Intrinsic::SetIteratorPrototypeNext => jit_function_address!(set_iterator_next),
         Intrinsic::StringIteratorPrototypeNext => jit_function_address!(string_iterator_next),
+        Intrinsic::RegExpStringIteratorPrototypeNext => jit_function_address!(regexp_string_iterator_next),
         Intrinsic::MapIteratorStep => jit_function_address!(map_iterator_step),
         Intrinsic::SetIteratorStep => jit_function_address!(set_iterator_step),
         Intrinsic::StringIteratorStep => jit_function_address!(string_iterator_step),
@@ -1101,6 +1104,22 @@ extern "C" fn regexp_symbol_match_all(vm: &Vm, regexp: u64, string_value: u64) -
     running_no_code(
         vm,
         RegExpPrototype::symbol_match_all_fast_path(vm, realm, regexp, string(string_value).as_string()).ok(),
+    )
+}
+
+/// `iterator.next()` of a RegExp String iterator, or the empty value for other receivers, and where it would run code,
+/// or throw (see `RegExpStringIteratorPrototype::step()`).
+#[jit_abi]
+extern "C" fn regexp_string_iterator_next(vm: &Vm, iterator: u64) -> u64 {
+    let Some(iterator) = this_object::<RegExpStringIterator>(iterator) else {
+        return declined(vm);
+    };
+    let realm = vm.current_realm().expect("JIT code runs in a realm");
+    running_no_code(
+        vm,
+        RegExpStringIteratorPrototype::step(vm, realm, iterator, true)
+            .ok()
+            .flatten(),
     )
 }
 
