@@ -287,11 +287,11 @@ static void close_ends(Function<bool(PortEnd const&)> const& is_gone)
     }
 }
 
-void document_did_go_away(Web::HTML::CrossProcessId document_id)
+void document_did_go_away(WebContentPage const& page, Web::HTML::CrossProcessId document_id)
 {
     if (ports().is_empty())
         return;
-    close_ends([&](PortEnd const& end) { return end.document_id == document_id; });
+    close_ends([&](PortEnd const& end) { return end.page == &page && end.document_id == document_id; });
 }
 
 void page_did_close(WebContentPage& page)

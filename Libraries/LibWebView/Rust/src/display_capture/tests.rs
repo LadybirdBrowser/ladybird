@@ -377,7 +377,7 @@ fn a_session_ends_when_its_document_goes_away() {
     let session = granted_session(&mut machine, 1, DOCUMENT, TAB);
     let other = granted_session(&mut machine, 2, OTHER_DOCUMENT, TAB);
     assert_eq!(
-        machine.document_gone(DOCUMENT),
+        machine.document_gone(RENDERER, PAGE, DOCUMENT),
         vec![
             Command::EndSession {
                 renderer: RENDERER,
@@ -389,8 +389,17 @@ fn a_session_ends_when_its_document_goes_away() {
     // The tab no longer shares what Hub ended, though the server has yet to say that it ended.
     assert_eq!(shared_by(&machine, TAB), vec![(other, monitor())]);
     assert_eq!(live_sessions(&machine, RENDERER, PAGE), vec![other]);
-    assert_eq!(machine.document_gone(DOCUMENT), vec![]);
+    assert_eq!(machine.document_gone(RENDERER, PAGE, DOCUMENT), vec![]);
     assert_eq!(machine.session_ended(RENDERER, session), vec![]);
+}
+
+#[test]
+fn document_gone_is_scoped_to_the_hosting_page() {
+    let mut machine = DisplayCapture::new();
+    let session = granted_session(&mut machine, 1, DOCUMENT, TAB);
+    assert_eq!(machine.document_gone(OTHER_RENDERER, PAGE, DOCUMENT), vec![]);
+    assert_eq!(machine.document_gone(RENDERER, OTHER_PAGE, DOCUMENT), vec![]);
+    assert_eq!(live_sessions(&machine, RENDERER, PAGE), vec![session]);
 }
 
 #[test]
@@ -511,7 +520,7 @@ fn a_renderer_that_did_not_start_a_session_that_is_not_live_changes_nothing() {
 
     // A session that Hub ended already waits for the server to say so.
     let ending = granted_session(&mut machine, 1, DOCUMENT, TAB);
-    machine.document_gone(DOCUMENT);
+    machine.document_gone(RENDERER, PAGE, DOCUMENT);
     assert_eq!(machine.start_failed(RENDERER, PAGE, ending), vec![]);
     assert_eq!(machine.session_ended(RENDERER, ending), vec![]);
 
@@ -558,7 +567,10 @@ fn a_session_that_its_renderer_did_not_start_ends_once_whoever_says_so_first() {
 fn a_selection_given_up_on_is_cancelled_and_answered_when_the_server_answers() {
     type GiveUp = fn(&mut DisplayCapture) -> Vec<Command>;
     let cases: [(GiveUp, Denial); 4] = [
-        (|machine| machine.document_gone(DOCUMENT), Denial::Failed),
+        (
+            |machine| machine.document_gone(RENDERER, PAGE, DOCUMENT),
+            Denial::Failed,
+        ),
         (|machine| machine.page_closed(RENDERER, PAGE), Denial::Failed),
         (|machine| machine.tab_closed(TAB), Denial::Failed),
         (|machine| machine.stop(TAB), Denial::CancelledByUser),
@@ -624,7 +636,7 @@ fn a_source_selected_after_hub_gave_up_is_ended_and_never_granted() {
     machine
         .request(request(RENDERER, PAGE, 9, Some(document(DOCUMENT, TAB))))
         .unwrap();
-    machine.document_gone(DOCUMENT);
+    machine.document_gone(RENDERER, PAGE, DOCUMENT);
 
     // The server selected the source before it heard of the cancellation, which it then left alone.
     assert_eq!(
@@ -676,7 +688,7 @@ fn a_server_that_goes_away_while_selecting_denies_the_request_and_forgets_its_se
     let mut machine = DisplayCapture::new();
     let live = granted_session(&mut machine, 1, DOCUMENT, TAB);
     let ending = granted_session(&mut machine, 2, OTHER_DOCUMENT, OTHER_TAB);
-    machine.document_gone(OTHER_DOCUMENT);
+    machine.document_gone(RENDERER, PAGE, OTHER_DOCUMENT);
     let elsewhere_document = DocumentId {
         namespace_id: 3,
         local_id: 1,
@@ -745,7 +757,7 @@ fn a_document_that_goes_away_while_selecting_leaves_the_sessions_of_other_docume
         .request(request(RENDERER, PAGE, 2, Some(document(DOCUMENT, TAB))))
         .unwrap();
     assert_eq!(
-        machine.document_gone(DOCUMENT),
+        machine.document_gone(RENDERER, PAGE, DOCUMENT),
         vec![Command::CancelSelection {
             renderer: RENDERER,
             session: live + 1,
@@ -973,7 +985,10 @@ fn the_label_of_a_choice_is_cut_to_what_a_server_takes() {
 fn a_choice_given_up_on_is_withdrawn_and_denied_at_once() {
     type GiveUp = fn(&mut DisplayCapture) -> Vec<Command>;
     let cases: [(GiveUp, Denial); 4] = [
-        (|machine| machine.document_gone(DOCUMENT), Denial::Failed),
+        (
+            |machine| machine.document_gone(RENDERER, PAGE, DOCUMENT),
+            Denial::Failed,
+        ),
         (|machine| machine.page_closed(RENDERER, PAGE), Denial::Failed),
         (|machine| machine.tab_closed(TAB), Denial::Failed),
         (|machine| machine.stop(TAB), Denial::CancelledByUser),
@@ -1126,7 +1141,7 @@ fn a_chosen_source_given_up_on_before_the_server_answers_is_cancelled_as_a_selec
         ))
         .unwrap();
     machine.choice_made(TAB, 1, chosen_window());
-    machine.document_gone(DOCUMENT);
+    machine.document_gone(RENDERER, PAGE, DOCUMENT);
     assert_eq!(
         machine.source_selected(RENDERER, 1, window()),
         vec![

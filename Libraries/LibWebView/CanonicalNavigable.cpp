@@ -765,12 +765,27 @@ CanonicalNavigable::InitializedDocument CanonicalNavigable::create_and_initializ
     return { move(document), move(initialization) };
 }
 
+// NB: A document without a host lost it as its page closed, which tore down what the Hub kept for the document.
 static void extension_document_did_go_away(CanonicalDocument const& document)
 {
+    auto const& host = document.host();
+    if (!host)
+        return;
+    host->forget_extension_click(document.id());
+    ExtensionIdentity::document_did_go_away(*host, document.id());
+    ExtensionPorts::document_did_go_away(*host, document.id());
+}
+
+static void web_navigation_document_did_go_away(CanonicalDocument const& document)
+{
     if (auto const& host = document.host())
-        host->forget_extension_click(document.id());
-    ExtensionIdentity::document_did_go_away(document.id());
-    ExtensionPorts::document_did_go_away(document.id());
+        ExtensionWebNavigation::document_did_go_away(*host, document.id());
+}
+
+static void display_capture_document_did_go_away(CanonicalDocument const& document)
+{
+    if (auto const& host = document.host())
+        DisplayCaptureManager::the().document_did_go_away(*host, document.id());
 }
 
 CanonicalNavigable::~CanonicalNavigable()
@@ -778,8 +793,8 @@ CanonicalNavigable::~CanonicalNavigable()
     if (m_active_session_history_entry) {
         if (auto const& document = m_active_session_history_entry->document_state->document) {
             extension_document_did_go_away(*document);
-            ExtensionWebNavigation::document_did_go_away(document->id());
-            DisplayCaptureManager::the().document_did_go_away(document->id());
+            web_navigation_document_did_go_away(*document);
+            display_capture_document_did_go_away(*document);
         }
         m_active_session_history_entry->document_state->document = nullptr;
     }
@@ -1998,8 +2013,8 @@ void CanonicalNavigable::activate_history_entry(CanonicalSessionHistoryEntry& en
 
     // 5. Make active newDocument.
     if (activates_another_document) {
-        if (displaced_document)
-            ExtensionContentScripts::document_did_go_away(displaced_document->id());
+        if (displaced_document && displaced_document->host())
+            ExtensionContentScripts::document_did_go_away(*displaced_document->host(), displaced_document->id());
         new_document->make_active();
     }
 }
@@ -2073,9 +2088,9 @@ void CanonicalNavigable::did_commit_navigation(CanonicalSessionHistoryEntry& ent
     // document, the page that hosted the displaced one holds the navigable remotely from now on.
     if (document != previous_document) {
         extension_document_did_go_away(*previous_document);
-        ExtensionWebNavigation::document_did_go_away(previous_document->id());
+        web_navigation_document_did_go_away(*previous_document);
         ExtensionWebRequests::documents_may_have_gone_away();
-        DisplayCaptureManager::the().document_did_go_away(previous_document->id());
+        display_capture_document_did_go_away(*previous_document);
         auto& traversable = top_level_traversable();
         auto previous_host = previous_document->host();
         traversable.remove_child_navigables_of(*this, *previous_document);

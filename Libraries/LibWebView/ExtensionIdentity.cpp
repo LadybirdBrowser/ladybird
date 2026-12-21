@@ -223,9 +223,9 @@ void page_did_close(WebContentPage& page)
     detach_caller([&](Flow const& flow) { return flow.page == &page; });
 }
 
-void document_did_go_away(Web::HTML::CrossProcessId document_id)
+void document_did_go_away(WebContentPage const& page, Web::HTML::CrossProcessId document_id)
 {
-    detach_caller([&](Flow const& flow) { return flow.document_id == document_id; });
+    detach_caller([&](Flow const& flow) { return flow.page == &page && flow.document_id == document_id; });
 }
 
 void cancel_for_extension(String const& uuid)

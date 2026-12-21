@@ -60,7 +60,7 @@ void did_inject(WebContentPage&, Web::HTML::CrossProcessId document_id, u64 toke
 void page_did_close(WebContentPage&);
 
 // The document is no longer the active document of its navigable, so the injections that await it stop waiting.
-void document_did_go_away(Web::HTML::CrossProcessId);
+void document_did_go_away(WebContentPage const&, Web::HTML::CrossProcessId);
 
 // The extension unloaded, so the scripts that it put into documents are no longer its content scripts, even if it loads
 // again.

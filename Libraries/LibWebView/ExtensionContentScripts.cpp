@@ -476,11 +476,11 @@ void page_did_close(WebContentPage& page)
     stop_awaiting_documents([&](auto, auto const& awaited) { return awaited.page == &page; });
 }
 
-void document_did_go_away(Web::HTML::CrossProcessId document_id)
+void document_did_go_away(WebContentPage const& page, Web::HTML::CrossProcessId document_id)
 {
     if (pending_injections().is_empty())
         return;
-    stop_awaiting_documents([&](auto id, auto const&) { return id == document_id; });
+    stop_awaiting_documents([&](auto id, auto const& awaited) { return id == document_id && awaited.page == &page; });
 }
 
 }

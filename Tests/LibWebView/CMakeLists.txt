@@ -225,6 +225,7 @@ if (NOT WIN32)
         TestRendererAttentionClaims.cpp
         TestRendererClipboardFormats.cpp
         TestRendererCookieAccess.cpp
+        TestRendererExtensionTeardown.cpp
         TestRendererOriginClaims.cpp
         TestRendererResponseBodyClaims.cpp
         TestRendererTraversals.cpp

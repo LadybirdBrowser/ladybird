@@ -153,12 +153,12 @@ void page_did_close(WebContentPage& page)
     release_parser_starts_awaiting_nothing();
 }
 
-void document_did_go_away(Web::HTML::CrossProcessId document_id)
+void document_did_go_away(WebContentPage const& page, Web::HTML::CrossProcessId document_id)
 {
     bool awaited_it = false;
     for (auto& [token, hold] : held_parser_starts())
-        awaited_it |= hold.awaited_recipients.remove(document_id);
-    replies_not_awaited().remove_all_matching([&](auto const& reply) { return reply.document_id == document_id; });
+        awaited_it |= hold.awaited_recipients.remove_all_matching([&](auto id, auto const& recipient) { return id == document_id && recipient.page == &page; });
+    replies_not_awaited().remove_all_matching([&](auto const& reply) { return reply.document_id == document_id && reply.page == &page; });
     // NB: This runs while a navigable changes or goes away, so the releases are sent once it is done.
     if (awaited_it)
         Core::deferred_invoke([] { release_parser_starts_awaiting_nothing(); });

@@ -1,0 +1,101 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#include "HeadlessTest.h"
+#include <LibCore/Directory.h>
+#include <LibCore/File.h>
+#include <LibTest/TestCase.h>
+#include <LibWebView/CanonicalDocument.h>
+#include <LibWebView/CanonicalTraversable.h>
+#include <LibWebView/Extension.h>
+#include <LibWebView/ExtensionPorts.h>
+#include <LibWebView/HeadlessWebView.h>
+#include <LibWebView/WebContentClient.h>
+#include <LibWebView/WebContentPage.h>
+
+namespace {
+
+using Id = Web::HTML::CrossProcessId;
+
+WebContentClientStub& stub_of(WebView::WebContentPage& page)
+{
+    return static_cast<WebContentClientStub&>(page.client());
+}
+
+Id fresh_id(WebView::WebContentPage& page)
+{
+    return Test::next_renderer_allocated_id(page.client());
+}
+
+struct ChildFrame {
+    Id frame_id;
+    Id document_id;
+};
+
+ChildFrame report_child_frame(WebView::HeadlessWebView& view)
+{
+    auto& page = view.page();
+    auto& traversable = view.traversable();
+    Web::HTML::PendingSessionHistoryEntryDescriptor initial_history_entry;
+    initial_history_entry.url = URL::about_blank();
+    initial_history_entry.document_state.id = fresh_id(page);
+    initial_history_entry.directive_state_id = fresh_id(page);
+    ChildFrame frame { fresh_id(page), fresh_id(page) };
+    stub_of(page).did_create_child_frame(page.id(), traversable.id(), traversable.active_document().id(), frame.frame_id, {}, {}, move(initial_history_entry), frame.document_id, fresh_id(page));
+    VERIFY(page.client().is_open() && traversable.find(frame.frame_id).has_value());
+    return frame;
+}
+
+}
+
+TEST_CASE(extension_teardown_is_scoped_to_the_hosting_page)
+{
+    Test::HeadlessTestEnvironment environment { "TestRendererExtensionTeardown"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+
+    auto extension_directory = ByteString::formatted("{}/extension", environment.directory());
+    TRY_OR_FAIL(Core::Directory::create(extension_directory, Core::Directory::CreateDirectories::Yes));
+    auto write_file = [&](StringView name, StringView contents) -> ErrorOr<void> {
+        auto file = TRY(Core::File::open(ByteString::formatted("{}/{}", extension_directory, name), Core::File::OpenMode::Write));
+        return file->write_until_depleted(contents.bytes());
+    };
+    TRY_OR_FAIL(write_file("manifest.json"sv, R"({ "manifest_version": 2, "name": "Test", "version": "1.0" })"sv));
+    TRY_OR_FAIL(write_file("page.html"sv, R"(<script src="page.js"></script>)"sv));
+    TRY_OR_FAIL(write_file("page.js"sv, R"js(
+        browser.runtime.onConnect.addListener(port => {
+            document.title = "connected";
+            port.onDisconnect.addListener(() => (document.title = "disconnected"));
+        });
+        document.title = "ready";
+    )js"sv));
+    auto extension = TRY_OR_FAIL(app->load_extension(extension_directory));
+
+    auto extension_view = Test::create_view();
+    Utf16String title;
+    extension_view->on_title_change = [&](Utf16String const& new_title) { title = new_title; };
+    extension_view->load_from_browser_ui(extension->base_url().complete_url("page.html"sv).release_value());
+    VERIFY(Test::spin_until([&] { return title == "ready"sv; }));
+    auto& extension_page = extension_view->page();
+
+    // Admission keeps a renderer from giving its documents the IDs of another page's documents, so the port is opened
+    // here for a document of the extension's page with the ID of a document of another page.
+    auto other_view = Test::create_view();
+    auto frame = report_child_frame(*other_view);
+    auto sender_json = MUST(String::formatted(R"({{"id":"{}"}})", extension->id()));
+    WebView::ExtensionPorts::connect(*extension, { extension_page, frame.document_id, {} }, sender_json, 1, "\"port\""_string);
+    VERIFY(Test::spin_until([&] { return title == "connected"sv; }));
+
+    stub_of(other_view->page()).did_destroy_child_frame(other_view->page().id(), frame.frame_id, {});
+    VERIFY(!other_view->traversable().find(frame.frame_id).has_value());
+
+    // The extension's page hears of a disconnection before it runs what comes after it.
+    extension_view->run_javascript("document.title = document.title === 'connected' ? 'still connected' : 'torn down'"_string);
+    EXPECT(Test::spin_until([&] { return title == "still connected"sv || title == "torn down"sv; }));
+    EXPECT_EQ(title, "still connected"sv);
+
+    WebView::ExtensionPorts::document_did_go_away(extension_page, frame.document_id);
+    EXPECT(Test::spin_until([&] { return title == "disconnected"sv; }));
+}

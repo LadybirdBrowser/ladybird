@@ -24,7 +24,7 @@ void extension_did_load(Extension const&);
 void extension_did_unload(Extension const&);
 void page_did_close(WebContentPage&);
 // The document stopped being the active one of its navigable, or its navigable went away.
-void document_did_go_away(Web::HTML::CrossProcessId document_id);
+void document_did_go_away(WebContentPage const&, Web::HTML::CrossProcessId document_id);
 
 // Whether the page that activates the new document of the navigable holds its parser start until the Hub releases it,
 // which it does once the onCommitted listeners of extensions that may inject into the document returned.
