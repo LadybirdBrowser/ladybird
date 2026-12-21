@@ -33,8 +33,13 @@
         target.focus({ focusVisible: true });
         report("After focus({ focusVisible: true }) on the focused target");
 
+        internals.sendKey(target, "LeftShift");
         target.focus({ focusVisible: false });
-        report("After focus({ focusVisible: false }) on the focused target");
+        report("After a key press and focus({ focusVisible: false }) on the focused target");
+
+        target.blur();
+        target.focus({ focusVisible: false });
+        report("After focus({ focusVisible: false }) moved focus");
 
         internals.sendKey(target, "LeftShift");
         report("After a key press, with focusVisible: false still in effect");
