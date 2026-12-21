@@ -1097,6 +1097,18 @@ pub enum Intrinsic {
     MapPrototypeSize,
     /// The getter of `Set.prototype.size`.
     SetPrototypeSize,
+    /// The getter of `%TypedArray%.prototype.byteLength`.
+    TypedArrayPrototypeByteLength,
+    /// The getter of `%TypedArray%.prototype.byteOffset`.
+    TypedArrayPrototypeByteOffset,
+    /// The getter of `DataView.prototype.buffer`.
+    DataViewPrototypeBuffer,
+    /// The getter of `DataView.prototype.byteLength`.
+    DataViewPrototypeByteLength,
+    /// The getter of `DataView.prototype.byteOffset`.
+    DataViewPrototypeByteOffset,
+    /// The getter of `ArrayBuffer.prototype.byteLength`.
+    ArrayBufferPrototypeByteLength,
     /// `%MapIteratorPrototype%.next`.
     MapIteratorPrototypeNext,
     /// `%SetIteratorPrototype%.next`.
@@ -1454,6 +1466,32 @@ impl Intrinsic {
                 arguments: &[],
                 result: HelperResult::Lookup,
                 reads: Locations::COLLECTIONS,
+                writes: Locations::NONE,
+            }),
+            // NB: The helpers decline for receivers that are no view or
+            //     buffer of their kind, which the getters throw for, and
+            //     ArrayBuffer.prototype.byteLength also for shared buffers.
+            //     The views of growable shared buffers, whose length
+            //     another thread may change, take the slow path. Lengths
+            //     and offsets of views and buffers change only in calls,
+            //     which write everything, and the buffer of a DataView
+            //     never changes.
+            Intrinsic::TypedArrayPrototypeByteLength
+            | Intrinsic::TypedArrayPrototypeByteOffset
+            | Intrinsic::DataViewPrototypeByteLength
+            | Intrinsic::DataViewPrototypeByteOffset
+            | Intrinsic::ArrayBufferPrototypeByteLength => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[],
+                result: HelperResult::Lookup,
+                reads: Locations::TYPED_ARRAY_STORAGE,
+                writes: Locations::NONE,
+            }),
+            Intrinsic::DataViewPrototypeBuffer => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[],
+                result: HelperResult::Lookup,
+                reads: Locations::NONE,
                 writes: Locations::NONE,
             }),
             // NB: Like the lookups, these decline for receivers of other

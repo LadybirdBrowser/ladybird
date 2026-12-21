@@ -50,8 +50,10 @@ impl Locations {
     /// gives its own number where the code has it. Like `INTERRUPT`, it is
     /// part of `ALL`.
     pub const RANDOM_GENERATOR: Self = Self(1 << 10);
-    /// The length and cached storage offset of typed arrays. Detaching or
-    /// resizing a buffer can change these. Growing ordinary arrays cannot.
+    /// The length and cached storage offset of typed arrays, and the
+    /// lengths and offsets of views and buffers that their getters read.
+    /// Detaching or resizing a buffer can change these. Growing ordinary
+    /// arrays cannot.
     pub const TYPED_ARRAY_STORAGE: Self = Self(1 << 11);
     /// Fields of wrapped host objects and their cached wrappers. Only code
     /// outside the JIT can change them.
