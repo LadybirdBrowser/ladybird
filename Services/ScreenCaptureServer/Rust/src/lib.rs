@@ -21,7 +21,6 @@ pub mod backend;
 #[path = "../../../../Libraries/LibScreenCapture/ChosenSourcePayload.rs"]
 pub mod chosen_source_payload;
 mod entry;
-pub mod frame_pacing;
 pub mod frame_rate;
 pub mod ipc_types;
 #[cfg(any(target_os = "linux", test))]

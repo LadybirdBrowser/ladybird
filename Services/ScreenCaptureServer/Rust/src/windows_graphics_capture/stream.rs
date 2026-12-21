@@ -8,7 +8,6 @@
 // Whatever the stream tells the sink, it tells under its lock, so that nothing reaches the sink once it is stopped.
 
 use crate::backend::{FRAME_STORAGE_PER_STREAM, SourceEnd, StreamConfiguration, StreamSink};
-use crate::frame_pacing::FramePacer;
 use crate::frame_rate::frame_interval;
 use crate::scaling::scaled_frame_size;
 use crate::windows_graphics_capture::conversion::{Conversion, ConversionSizes, Readback, ReadbackError};
@@ -20,6 +19,7 @@ use crate::windows_graphics_capture::source::SourceShared;
 use crate::windows_graphics_capture::source_watch::SourceChange;
 use ak::time::{Duration, MonotonicTime};
 use libmedia_rust::gfx::Size;
+use libmedia_rust::picture_feed::frame_pacing::FramePacer;
 use libmedia_rust::picture_feed::frame_storage::{FrameBuffer, FrameStorage};
 use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};

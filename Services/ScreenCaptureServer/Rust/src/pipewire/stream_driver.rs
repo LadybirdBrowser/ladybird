@@ -8,7 +8,6 @@
 // Whatever the stream tells the sink, it tells under its lock, so that nothing reaches the sink once it is stopped.
 
 use crate::backend::{FRAME_STORAGE_PER_STREAM, SourceEnd, StreamConfiguration, StreamSink};
-use crate::frame_pacing::FramePacer;
 use crate::frame_rate::{frame_interval, frame_rate};
 use crate::pipewire::pods::{
     self, META_HEADER, META_HEADER_SIZE, META_REGION_SIZE, META_VIDEO_CROP, Pod, VideoFormat, parse_video_format,
@@ -17,6 +16,7 @@ use crate::pixels::{PixelRegion, convert_rgb};
 use crate::scaling::scaled_frame_size;
 use ak::time::MonotonicTime;
 use libmedia_rust::gfx::Size;
+use libmedia_rust::picture_feed::frame_pacing::FramePacer;
 use libmedia_rust::picture_feed::frame_storage::FrameStorage;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
