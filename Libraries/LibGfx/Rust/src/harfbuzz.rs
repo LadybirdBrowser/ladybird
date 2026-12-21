@@ -115,6 +115,16 @@ pub struct HbDrawState {
     pub reserved: [u32; 7],
 }
 
+/// `hb_draw_move_to_func_t`
+pub type HbDrawMoveToFunc = unsafe extern "C" fn(
+    draw_funcs: *mut HbDrawFuncs,
+    draw_data: *mut c_void,
+    state: *mut HbDrawState,
+    to_x: f32,
+    to_y: f32,
+    user_data: *mut c_void,
+);
+
 /// `hb_draw_line_to_func_t`
 pub type HbDrawLineToFunc = unsafe extern "C" fn(
     draw_funcs: *mut HbDrawFuncs,
@@ -148,6 +158,14 @@ pub type HbDrawCubicToFunc = unsafe extern "C" fn(
     control2_y: f32,
     to_x: f32,
     to_y: f32,
+    user_data: *mut c_void,
+);
+
+/// `hb_draw_close_path_func_t`
+pub type HbDrawClosePathFunc = unsafe extern "C" fn(
+    draw_funcs: *mut HbDrawFuncs,
+    draw_data: *mut c_void,
+    state: *mut HbDrawState,
     user_data: *mut c_void,
 );
 
@@ -220,6 +238,30 @@ pub fn glyph_info_glyph_flags(info: &HbGlyphInfo) -> u32 {
     info.mask & GLYPH_FLAG_DEFINED
 }
 
+/// Draw functions that no longer change.
+pub struct ImmutableDrawFuncs(*mut HbDrawFuncs);
+
+// SAFETY: The draw functions are made immutable before anything else sees them, and HarfBuzz lets any number of threads
+//         draw with an immutable hb_draw_funcs_t at once: drawing reads the callbacks and changes nothing in it.
+unsafe impl Send for ImmutableDrawFuncs {}
+// SAFETY: See the Send implementation above.
+unsafe impl Sync for ImmutableDrawFuncs {}
+
+impl ImmutableDrawFuncs {
+    /// # Safety
+    ///
+    /// `draw_funcs` must be live draw functions that only the caller uses, with a reference that it hands over.
+    pub unsafe fn new(draw_funcs: *mut HbDrawFuncs) -> Self {
+        // SAFETY: Guaranteed by the caller.
+        unsafe { hb_draw_funcs_make_immutable(draw_funcs) };
+        Self(draw_funcs)
+    }
+
+    pub fn as_ptr(&self) -> *mut HbDrawFuncs {
+        self.0
+    }
+}
+
 pub use ffi::*;
 
 // NB: cbindgen would copy these declarations into RustFFI.h, next to the ones in hb.h that some of its includers see.
@@ -280,6 +322,12 @@ mod ffi {
         pub fn hb_font_draw_glyph(font: *mut HbFont, glyph: u32, draw_funcs: *mut HbDrawFuncs, draw_data: *mut c_void);
 
         pub fn hb_draw_funcs_create() -> *mut HbDrawFuncs;
+        pub fn hb_draw_funcs_set_move_to_func(
+            draw_funcs: *mut HbDrawFuncs,
+            func: HbDrawMoveToFunc,
+            user_data: *mut c_void,
+            destroy: Option<HbDestroyFunc>,
+        );
         pub fn hb_draw_funcs_set_line_to_func(
             draw_funcs: *mut HbDrawFuncs,
             func: HbDrawLineToFunc,
@@ -295,6 +343,12 @@ mod ffi {
         pub fn hb_draw_funcs_set_cubic_to_func(
             draw_funcs: *mut HbDrawFuncs,
             func: HbDrawCubicToFunc,
+            user_data: *mut c_void,
+            destroy: Option<HbDestroyFunc>,
+        );
+        pub fn hb_draw_funcs_set_close_path_func(
+            draw_funcs: *mut HbDrawFuncs,
+            func: HbDrawClosePathFunc,
             user_data: *mut c_void,
             destroy: Option<HbDestroyFunc>,
         );

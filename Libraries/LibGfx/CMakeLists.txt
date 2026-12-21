@@ -21,7 +21,6 @@ set(SOURCES
     Font/WOFF2/Loader.cpp
     FontCascadeList.cpp
     GainMap.cpp
-    GlyphOutlines.cpp
     DrmRenderNode.cpp
     GpuDeviceIdentity.cpp
     LinuxDmaBufHandle.cpp

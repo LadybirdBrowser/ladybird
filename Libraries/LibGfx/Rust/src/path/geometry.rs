@@ -164,6 +164,15 @@ impl PathGeometry {
         self.has_only_finite_points && !self.verbs.is_empty()
     }
 
+    /// The verbs, points and conic weights of the contours that the path draws, which are none if it has no geometry.
+    pub fn contours(&self) -> (&[PathVerb], &[FloatPoint], &[f32]) {
+        if self.has_geometry() {
+            (&self.verbs, &self.points, &self.conic_weights)
+        } else {
+            (&[], &[], &[])
+        }
+    }
+
     /// Whether the path has no current point.
     pub fn is_empty(&self) -> bool {
         !self.has_current_point

@@ -11,7 +11,9 @@
 #include <AK/NeverDestroyed.h>
 #include <AK/NumericLimits.h>
 #include <AK/ScopeGuard.h>
+#include <AK/TypeCasts.h>
 #include <AK/Vector.h>
+#include <LibGfx/Font/Font.h>
 #include <LibGfx/Font/FontTable.h>
 #include <LibGfx/Font/TypefaceCoreText.h>
 #include <LibIPC/Encoder.h>
@@ -480,4 +482,28 @@ Optional<FaceStyle> TypefaceCoreText::fixed_style() const
     return {};
 }
 
+}
+
+// The function through which Rust code gets the glyph outlines that only CoreText draws. See
+// Rust/src/path/glyph_outlines.rs.
+
+extern "C" {
+bool ladybird_gfx_font_core_text_glyph_paths(void const* font, CGGlyph const* glyph_ids, size_t glyph_count, CGPathRef* out_paths);
+}
+
+// Whether only CoreText draws the outlines of the font. If so, this also gives the outline of each glyph at the size and
+// variations of the font, or null for a glyph without one. The caller releases each path.
+extern "C" bool ladybird_gfx_font_core_text_glyph_paths(void const* raw_font, CGGlyph const* glyph_ids, size_t glyph_count, CGPathRef* out_paths)
+{
+    auto const& font = *static_cast<Gfx::Font const*>(raw_font);
+    auto const* typeface = as_if<Gfx::TypefaceCoreText>(font.typeface());
+    if (!typeface || !typeface->has_outlines_that_only_core_text_draws())
+        return false;
+    auto core_text_font = Gfx::create_core_text_font_with_variations(typeface->core_text_font(), font.pixel_size(), font.variation_settings().to_sorted_list());
+    if (!core_text_font)
+        return false;
+    ScopeGuard release_core_text_font = [&] { CFRelease(core_text_font); };
+    for (size_t index = 0; index < glyph_count; ++index)
+        out_paths[index] = CTFontCreatePathForGlyph(core_text_font, glyph_ids[index], nullptr);
+    return true;
 }
