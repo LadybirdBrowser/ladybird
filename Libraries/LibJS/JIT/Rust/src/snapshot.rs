@@ -1136,6 +1136,13 @@ pub enum Intrinsic {
     /// `%TypedArray%.prototype.values`, which is also
     /// `%TypedArray%.prototype[@@iterator]`.
     TypedArrayPrototypeValues,
+    /// A builtin that returns its `this` value and does nothing else:
+    /// `%IteratorPrototype%[@@iterator]`,
+    /// `%AsyncIteratorPrototype%[@@asyncIterator]`, and the `@@species`
+    /// getter of `Array`, `ArrayBuffer`, `SharedArrayBuffer`,
+    /// `%TypedArray%`, `Map`, `Set`, `Promise` and `RegExp`, which is one
+    /// function.
+    ReturnsThisValue,
     /// `Date.now`.
     DateNow,
     /// `Date.prototype.getTime`, which is `Date.prototype.valueOf` too.

@@ -70,7 +70,8 @@ fn return_undefined() -> HelperIterationResult {
     HelperIterationResult::new(Value::UNDEFINED, true)
 }
 
-/// %Iterator.prototype%[@@iterator], which is_symbol_iterator_function() looks for.
+/// %Iterator.prototype%[@@iterator], which is_symbol_iterator_function() looks for, and which JIT code computes inline:
+/// it returns its `this` value.
 pub(crate) static SYMBOL_ITERATOR_FUNCTION: RawNativeFunctionPointer = raw_native!(IteratorPrototype::symbol_iterator);
 
 impl IteratorPrototype {
