@@ -92,7 +92,7 @@ private:
     GC::Ptr<Web::Page> m_page;
     RefPtr<Gfx::PaletteImpl> m_palette_impl;
     Queue<Web::QueuedInputEvent> m_input_event_queue;
-    Web::HTML::CrossProcessIdAllocator m_cross_process_id_allocator { .namespace_id = NumericLimits<u64>::max() };
+    Web::HTML::CrossProcessIdAllocator m_cross_process_id_allocator { .namespace_id = Web::HTML::CrossProcessId::in_process_namespace_id };
 };
 
 GC_DEFINE_ALLOCATOR(DumpHTMLTreePageClient);
