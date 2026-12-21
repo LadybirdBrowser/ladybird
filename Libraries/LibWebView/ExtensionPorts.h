@@ -11,6 +11,7 @@
 #include <AK/String.h>
 #include <LibURL/Forward.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
+#include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
 
 // The Hub's side of the ports of extensions, which runtime.connect() and tabs.connect() open.
@@ -34,7 +35,7 @@ struct PortEnd {
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/connect
 // Opens a port with the name, as JSON, from the end to the other pages of the extension, and resolves the request
 // with the ID of the port.
-void connect(Extension const&, PortEnd opener, String const& sender_json, u64 request_id, String const& name_json);
+WEBVIEW_API void connect(Extension const&, PortEnd opener, String const& sender_json, u64 request_id, String const& name_json);
 
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/connect
 // Opens a port with the name, as JSON, from the end to the content scripts of the extension in the pages of the
@@ -54,7 +55,7 @@ void disconnect(Extension const&, PortEnd const& from, u64 request_id, u64 port_
 bool did_reply_to_connect(WebContentPage&, Web::HTML::CrossProcessId, Optional<String> const& content_script_extension_uuid, u64 token, bool has_listeners);
 
 // The document is no longer the active document of its navigable, or its navigable is gone.
-void document_did_go_away(Web::HTML::CrossProcessId);
+WEBVIEW_API void document_did_go_away(WebContentPage const&, Web::HTML::CrossProcessId);
 void page_did_close(WebContentPage&);
 
 // The extension with the UUID unloaded, so its ports close, and the documents at their ends that stay learn that.

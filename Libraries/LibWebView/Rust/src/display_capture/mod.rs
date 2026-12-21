@@ -491,8 +491,11 @@ impl DisplayCapture {
     }
 
     /// The document went away, as when its navigable navigated to another one or was removed.
-    pub fn document_gone(&mut self, document: DocumentId) -> Vec<Command> {
-        self.end_sessions_where(|_, session| session.document == document, Denial::Failed)
+    pub fn document_gone(&mut self, renderer: u64, page: u64, document: DocumentId) -> Vec<Command> {
+        self.end_sessions_where(
+            |_, session| session.renderer == renderer && session.page == page && session.document == document,
+            Denial::Failed,
+        )
     }
 
     pub fn page_closed(&mut self, renderer: u64, page: u64) -> Vec<Command> {

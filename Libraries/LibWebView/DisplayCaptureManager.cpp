@@ -286,9 +286,15 @@ void DisplayCaptureManager::did_fail_to_start_display_capture(WebContentPage& pa
     handle(event);
 }
 
-void DisplayCaptureManager::document_did_go_away(Web::HTML::CrossProcessId document_id)
+void DisplayCaptureManager::document_did_go_away(WebContentPage const& page, Web::HTML::CrossProcessId document_id)
 {
+    // NB: The sessions of a page that closed or lost its process have already ended.
+    auto* client = page.routed_connection();
+    if (!client)
+        return;
     auto event = event_of_kind(FFI::FfiDisplayCaptureEventKind::DocumentGone);
+    event.renderer = client->child_id();
+    event.page = page.id().value();
     event.document_namespace_id = document_id.namespace_id;
     event.document_local_id = document_id.local_id;
     handle(event);

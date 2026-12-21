@@ -64,7 +64,7 @@ public:
 
     // The page did not start capturing a session that it was granted, and is done with it.
     void did_fail_to_start_display_capture(WebContentPage&, u64 session_id);
-    void document_did_go_away(Web::HTML::CrossProcessId);
+    void document_did_go_away(WebContentPage const&, Web::HTML::CrossProcessId);
     void page_did_close(WebContentPage&);
     void tab_will_close(u64 view_id);
     // The user stops what the tab shares, and the selection or choice it waits for.

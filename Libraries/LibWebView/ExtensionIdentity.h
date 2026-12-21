@@ -19,7 +19,7 @@ bool intercept_navigation(CanonicalNavigable const&, URL::URL const&);
 void view_did_become_visible(ViewImplementation&);
 void view_will_close(ViewImplementation const&);
 void page_did_close(WebContentPage&);
-void document_did_go_away(Web::HTML::CrossProcessId);
+void document_did_go_away(WebContentPage const&, Web::HTML::CrossProcessId);
 void cancel_for_extension(String const& uuid);
 
 }
