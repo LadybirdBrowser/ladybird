@@ -9,12 +9,14 @@
 #include <AK/NonnullRefPtr.h>
 #include <AK/String.h>
 #include <AK/Time.h>
+#include <AK/Vector.h>
 #include <AK/Weakable.h>
 #include <AK/kmalloc.h>
 #include <LibCore/Forward.h>
 #include <LibGfx/Size.h>
 #include <LibURL/Origin.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
+#include <LibWebCommon/PixelUnits.h>
 #include <LibWebView/Forward.h>
 
 namespace WebView {
@@ -35,8 +37,8 @@ public:
     static constexpr Gfx::IntSize maximum_size { 800, 600 };
     static Gfx::IntSize clamped_size(Gfx::IntSize);
 
-    // How long the popup waits after its content asks for another size before it takes the size asked for last, so that
-    // a page that changes its size as it loads resizes the popup once.
+    // How long a popup that is shown waits after its content asks for another size before it takes the size asked for
+    // last. A popup that is not shown yet waits this long at most for its page to report its size at a new size.
     static constexpr AK::Duration resize_delay = AK::Duration::from_milliseconds(50);
 
     // How long a popup that could be shown waits for what it still lacks, before it is shown as it is: to load, to show
@@ -71,18 +73,22 @@ protected:
     virtual void did_become_ready_to_show() = 0;
 
 private:
-    void did_change_preferred_size(Gfx::IntSize);
+    void did_change_preferred_size(Gfx::IntSize, Web::DevicePixelSize viewport_size);
     bool has_painted();
     bool shows_content();
     bool has_something_to_show();
     void did_load_or_paint();
+    void take_pending_size();
     void size_may_have_settled();
+    void show_if_ready();
     void show();
 
     u64 m_owner_view_id { 0 };
     String m_extension_id;
     Gfx::IntSize m_size { minimum_size };
     Gfx::IntSize m_pending_size { minimum_size };
+    Vector<Gfx::IntSize> m_sizes_taken_before_show;
+    Optional<Web::DevicePixelSize> m_viewport_before_resize;
     Optional<URL::Origin> m_origin;
     NonnullRefPtr<Core::Timer> m_resize_timer;
     NonnullRefPtr<Core::Timer> m_show_incomplete_timer;
