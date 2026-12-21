@@ -203,6 +203,41 @@ unsafe extern "C" {
         continues_gesture: bool,
     );
     fn web_internals_reset_zoom(internals: *mut c_void);
+    fn web_internals_send_text(internals: *mut c_void, target: *mut c_void, text: usize, modifiers: u16);
+    fn web_internals_send_text_through_ui_process(internals: *mut c_void, text: usize);
+    fn web_internals_send_key_through_ui_process(internals: *mut c_void, key_name: usize, modifiers: u16);
+    fn web_internals_send_key(
+        internals: *mut c_void,
+        target: *mut c_void,
+        key_name: usize,
+        modifiers: u16,
+        repeat_count: u32,
+    );
+    fn web_internals_send_key_at_position(
+        internals: *mut c_void,
+        target: *mut c_void,
+        position_key_name: usize,
+        character: usize,
+        modifiers: u16,
+        unmodified_character: usize,
+    );
+    fn web_internals_send_text_editing_command(
+        exception: *mut HookException,
+        internals: *mut c_void,
+        target: *mut c_void,
+        command_name: usize,
+        extend_selection: bool,
+    ) -> bool;
+    fn web_internals_paste(internals: *mut c_void, target: *mut c_void, text: usize);
+    fn web_internals_commit_text(internals: *mut c_void);
+    fn web_internals_set_marked_text_from_input_method(internals: *mut c_void, text: usize);
+    fn web_internals_commit_text_from_input_method(
+        internals: *mut c_void,
+        text: usize,
+        replacement_start: i32,
+        replacement_length: i32,
+    );
+    fn web_internals_unmark_text_from_input_method(internals: *mut c_void);
 }
 
 /// The report that the given C++ function lends, as a script reads it, whose objects have the prototype, with the
@@ -2115,5 +2150,173 @@ pub(crate) fn pinch_through_ui_process(
 pub(crate) fn reset_zoom(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
     // SAFETY: The Internals object is live.
     unsafe { web_internals_reset_zoom(this.cell().as_ptr()) };
+    Ok(())
+}
+
+pub(crate) fn send_text(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    target: CppInterface,
+    text: Utf16String,
+    modifiers: u16,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object and the target are live, and the text is lent for the call.
+    unsafe {
+        web_internals_send_text(
+            this.cell().as_ptr(),
+            target.cell().as_ptr(),
+            text.raw_identity(),
+            modifiers,
+        );
+    }
+    Ok(())
+}
+
+pub(crate) fn send_text_through_ui_process(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    text: Utf16String,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live, and the text is lent for the call.
+    unsafe { web_internals_send_text_through_ui_process(this.cell().as_ptr(), text.raw_identity()) };
+    Ok(())
+}
+
+pub(crate) fn send_key_through_ui_process(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    key_name: Utf16String,
+    modifiers: u16,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live, and the key name is lent for the call.
+    unsafe { web_internals_send_key_through_ui_process(this.cell().as_ptr(), key_name.raw_identity(), modifiers) };
+    Ok(())
+}
+
+pub(crate) fn send_key(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    target: CppInterface,
+    key_name: Utf16String,
+    modifiers: u16,
+    repeat_count: u32,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object and the target are live, and the key name is lent for the call.
+    unsafe {
+        web_internals_send_key(
+            this.cell().as_ptr(),
+            target.cell().as_ptr(),
+            key_name.raw_identity(),
+            modifiers,
+            repeat_count,
+        );
+    }
+    Ok(())
+}
+
+pub(crate) fn send_key_at_position(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    target: CppInterface,
+    position_key_name: Utf16String,
+    character: Utf16String,
+    modifiers: u16,
+    unmodified_character: Utf16String,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object and the target are live, and the strings are lent for the call.
+    unsafe {
+        web_internals_send_key_at_position(
+            this.cell().as_ptr(),
+            target.cell().as_ptr(),
+            position_key_name.raw_identity(),
+            character.raw_identity(),
+            modifiers,
+            unmodified_character.raw_identity(),
+        );
+    }
+    Ok(())
+}
+
+/// Runs steps of the Internals object that can throw, which put what they threw into the slot.
+fn run_internals_steps(
+    cx: &BrandedCallContext<'_>,
+    steps: impl FnOnce(*mut HookException) -> bool,
+) -> WebIdlResult<()> {
+    let mut exception = HookException::new();
+    if steps(&raw mut exception) {
+        return Ok(());
+    }
+    Err(hook_exception(cx.vm(), &mut exception))
+}
+
+pub(crate) fn send_text_editing_command(
+    this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    target: CppInterface,
+    command_name: Utf16String,
+    extend_selection: bool,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object and the target are live, the slot holds no exception, and the command name is lent
+    // for the call.
+    run_internals_steps(cx, |exception| unsafe {
+        web_internals_send_text_editing_command(
+            exception,
+            this.cell().as_ptr(),
+            target.cell().as_ptr(),
+            command_name.raw_identity(),
+            extend_selection,
+        )
+    })
+}
+
+pub(crate) fn paste(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    target: CppInterface,
+    text: Utf16String,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object and the target are live, and the text is lent for the call.
+    unsafe { web_internals_paste(this.cell().as_ptr(), target.cell().as_ptr(), text.raw_identity()) };
+    Ok(())
+}
+
+pub(crate) fn commit_text(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_commit_text(this.cell().as_ptr()) };
+    Ok(())
+}
+
+pub(crate) fn set_marked_text_from_input_method(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    text: Utf16String,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live, and the text is lent for the call.
+    unsafe { web_internals_set_marked_text_from_input_method(this.cell().as_ptr(), text.raw_identity()) };
+    Ok(())
+}
+
+pub(crate) fn commit_text_from_input_method(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    text: Utf16String,
+    replacement_start: i32,
+    replacement_length: i32,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live, and the text is lent for the call.
+    unsafe {
+        web_internals_commit_text_from_input_method(
+            this.cell().as_ptr(),
+            text.raw_identity(),
+            replacement_start,
+            replacement_length,
+        );
+    }
+    Ok(())
+}
+
+pub(crate) fn unmark_text_from_input_method(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_unmark_text_from_input_method(this.cell().as_ptr()) };
     Ok(())
 }

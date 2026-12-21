@@ -4115,6 +4115,17 @@ void web_internals_click_and_hold(Internals&, double x, double y, WebIDL::Unsign
 void web_internals_pinch(Internals&, double x, double y, double scale_delta, WebIDL::UnsignedShort modifiers);
 void web_internals_pinch_through_ui_process(Internals&, double x, double y, double scale_delta, bool continues_gesture);
 void web_internals_reset_zoom(Internals&);
+void web_internals_send_text(Internals&, GC::Cell& target, FlatPtr text, WebIDL::UnsignedShort modifiers);
+void web_internals_send_text_through_ui_process(Internals&, FlatPtr text);
+void web_internals_send_key_through_ui_process(Internals&, FlatPtr key_name, WebIDL::UnsignedShort modifiers);
+void web_internals_send_key(Internals&, GC::Cell& target, FlatPtr key_name, WebIDL::UnsignedShort modifiers, WebIDL::UnsignedLong repeat_count);
+void web_internals_send_key_at_position(Internals&, GC::Cell& target, FlatPtr position_key_name, FlatPtr character, WebIDL::UnsignedShort modifiers, FlatPtr unmodified_character);
+bool web_internals_send_text_editing_command(DOM::RustFFI::HookException*, Internals&, GC::Cell& target, FlatPtr command_name, bool extend_selection);
+void web_internals_paste(Internals&, GC::Cell& target, FlatPtr text);
+void web_internals_commit_text(Internals&);
+void web_internals_set_marked_text_from_input_method(Internals&, FlatPtr text);
+void web_internals_commit_text_from_input_method(Internals&, FlatPtr text, WebIDL::Long replacement_start, WebIDL::Long replacement_length);
+void web_internals_unmark_text_from_input_method(Internals&);
 }
 
 void web_internals_mouse_down(Internals& internals, double x, double y, WebIDL::UnsignedShort click_count, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers, WebIDL::UnsignedShort const* buttons)
@@ -4168,6 +4179,61 @@ void web_internals_pinch_through_ui_process(Internals& internals, double x, doub
 void web_internals_reset_zoom(Internals& internals)
 {
     internals.reset_zoom();
+}
+
+void web_internals_send_text(Internals& internals, GC::Cell& target, FlatPtr text, WebIDL::UnsignedShort modifiers)
+{
+    internals.send_text(as<HTML::HTMLElement>(target), Utf16String::from_raw(text), modifiers);
+}
+
+void web_internals_send_text_through_ui_process(Internals& internals, FlatPtr text)
+{
+    internals.send_text_through_ui_process(Utf16String::from_raw(text));
+}
+
+void web_internals_send_key_through_ui_process(Internals& internals, FlatPtr key_name, WebIDL::UnsignedShort modifiers)
+{
+    internals.send_key_through_ui_process(Utf16String::from_raw(key_name), modifiers);
+}
+
+void web_internals_send_key(Internals& internals, GC::Cell& target, FlatPtr key_name, WebIDL::UnsignedShort modifiers, WebIDL::UnsignedLong repeat_count)
+{
+    internals.send_key(as<HTML::HTMLElement>(target), Utf16String::from_raw(key_name), modifiers, repeat_count);
+}
+
+void web_internals_send_key_at_position(Internals& internals, GC::Cell& target, FlatPtr position_key_name, FlatPtr character, WebIDL::UnsignedShort modifiers, FlatPtr unmodified_character)
+{
+    internals.send_key_at_position(as<HTML::HTMLElement>(target), Utf16String::from_raw(position_key_name), Utf16String::from_raw(character), modifiers, Utf16String::from_raw(unmodified_character));
+}
+
+bool web_internals_send_text_editing_command(DOM::RustFFI::HookException* exception, Internals& internals, GC::Cell& target, FlatPtr command_name, bool extend_selection)
+{
+    return DOM::completed_normally(*exception, internals.send_text_editing_command(as<HTML::HTMLElement>(target), Utf16String::from_raw(command_name), extend_selection));
+}
+
+void web_internals_paste(Internals& internals, GC::Cell& target, FlatPtr text)
+{
+    internals.paste(as<HTML::HTMLElement>(target), Utf16String::from_raw(text));
+}
+
+void web_internals_commit_text(Internals& internals)
+{
+    internals.commit_text();
+}
+
+void web_internals_set_marked_text_from_input_method(Internals& internals, FlatPtr text)
+{
+    internals.set_marked_text_from_input_method(Utf16String::from_raw(text));
+}
+
+void web_internals_commit_text_from_input_method(Internals& internals, FlatPtr text, WebIDL::Long replacement_start, WebIDL::Long replacement_length)
+{
+    internals.commit_text_from_input_method(Utf16String::from_raw(text), replacement_start, replacement_length);
+}
+
+void web_internals_unmark_text_from_input_method(Internals& internals)
+{
+    internals.unmark_text_from_input_method();
 }
 
 }
