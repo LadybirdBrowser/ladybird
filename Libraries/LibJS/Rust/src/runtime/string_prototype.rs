@@ -71,6 +71,7 @@ define_object_class!(StringPrototype, extends: [StringObject, Object], methods: 
     ..STRING_OBJECT_METHODS
 });
 
+#[inline(always)]
 fn primitive_string_from(vm: &Vm) -> ThrowCompletionOr<Gc<PrimitiveString>> {
     let this_value = require_object_coercible(vm, vm.this_value())?;
     this_value.to_primitive_string(vm)

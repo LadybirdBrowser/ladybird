@@ -3340,6 +3340,7 @@ impl Object {
         })
     }
 
+    #[inline]
     pub fn storage_has(&self, property_key: &PropertyKey) -> bool {
         if property_key.is_number() && self.indexed_has(property_key.as_number()) {
             return true;

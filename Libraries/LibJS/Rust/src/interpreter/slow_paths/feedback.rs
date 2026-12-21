@@ -33,6 +33,7 @@ use crate::runtime::string_iterator::StringIterator;
 use crate::runtime::typed_array::TypedArrayBase;
 
 /// Calls `record` with the feedback of the running executable, if the interpreter collects it.
+#[inline(always)]
 fn record_for_running_executable(vm: &Vm, record: impl FnOnce(&ExecutableFeedback)) {
     if !vm.jit.collects_feedback() {
         return;
@@ -54,6 +55,7 @@ pub fn record_value(vm: &Vm, slot: u16, value: Value) {
 }
 
 /// Stores `value` in the value bucket of the site of property lookup cache `cache` of the running executable.
+#[inline]
 pub fn record_cache_value(vm: &Vm, cache: u16, value: Value) {
     record_for_running_executable(vm, |feedback| {
         feedback.record_cache_value(u32::from(cache), value.0);
@@ -61,6 +63,7 @@ pub fn record_cache_value(vm: &Vm, cache: u16, value: Value) {
 }
 
 /// Stores `value` in the value bucket of the call site with call feedback slot `slot` of the running executable.
+#[inline]
 pub fn record_call_value(vm: &Vm, slot: u16, value: Value) {
     record_for_running_executable(vm, |feedback| {
         feedback.call()[usize::from(slot)]
@@ -97,6 +100,7 @@ pub fn record_call(vm: &Vm, slot: u16, callee: Value, mut flags: u8) {
 }
 
 /// ORs `bits` into keyed feedback slot `slot`.
+#[inline]
 pub fn record_keyed_bits(vm: &Vm, slot: u16, bits: u32) {
     record_for_running_executable(vm, |feedback| {
         let keyed = &feedback.keyed()[usize::from(slot)];
@@ -137,6 +141,7 @@ fn record_iterator_kind_of(vm: &Vm, slot: u16, iterable: Value, iterator: Option
 }
 
 /// Records the key and element kinds of a keyed access of `property` on `base`.
+#[inline]
 pub fn record_keyed(vm: &Vm, slot: u16, base: Value, property: Value) {
     record_for_running_executable(vm, |feedback| {
         record_keyed_access(vm, &feedback.keyed()[usize::from(slot)], base, property);
