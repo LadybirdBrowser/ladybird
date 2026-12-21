@@ -156,14 +156,7 @@ impl Generator<'_> {
                 }
                 tag::IDENT_CALLEE => {
                     let ident = self.identifier_of(Name(a));
-                    if self.builtin_abstract_operations_enabled
-                        && let Identifier::Global(name) = ident
-                        && self.is_builtin_operation(name)
-                    {
-                        self.callee_of_builtin_operation(name);
-                    } else {
-                        self.callee_of_identifier(ident, SourceOffset(b));
-                    }
+                    self.callee_of_identifier(ident, SourceOffset(b));
                 }
                 tag::IDENT_TARGET => {
                     let ident = self.identifier_of(Name(a));
