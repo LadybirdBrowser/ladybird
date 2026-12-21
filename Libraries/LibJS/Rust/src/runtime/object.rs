@@ -5234,6 +5234,22 @@ impl Object {
         visit(&elements[start.min(count) as usize..])
     }
 
+    /// Calls `change` with the elements of the packed storage to change in place, and remembers them all for the
+    /// next collection afterwards, as `change` writes them without barriers.
+    ///
+    /// # Safety
+    /// `change` must not run code that could read or write the indexed storage of the object, and must not collect
+    /// garbage.
+    pub(crate) unsafe fn change_indexed_packed_elements<R>(&self, change: impl FnOnce(&mut [Value]) -> R) -> R {
+        let count = self.indexed_packed_elements_span_size();
+        let elements = self.indexed_elements.get();
+        // SAFETY: The count is within the elements buffer, which nothing else reads or writes while `change` runs.
+        let result = change(unsafe { ak::slice_from_raw_parts_mut(elements, count as usize) });
+        // SAFETY: The elements are in the storage of this live object.
+        unsafe { value_storage::remember_range(elements, count as usize) };
+        result
+    }
+
     pub fn indexed_packed_index_of(
         &self,
         value: Value,

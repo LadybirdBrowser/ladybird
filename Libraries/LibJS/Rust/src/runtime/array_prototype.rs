@@ -1092,6 +1092,12 @@ impl ArrayPrototype {
             return Ok(Value::from_object(object));
         }
 
+        if comparefn.is_undefined()
+            && let Some(result) = sort_packed_strings(vm, object, length)
+        {
+            return Ok(result);
+        }
+
         // 4. Let SortCompare be a new Abstract Closure with parameters (x, y) that captures comparefn and performs the following steps when called:
         let comparefn_function = (!comparefn.is_undefined()).then(|| comparefn.as_function());
         let sort_compare = |x: Value, y: Value| -> ThrowCompletionOr<f64> {
@@ -2134,6 +2140,37 @@ pub(crate) fn try_join_array(vm: &Vm, object: Gc<Object>, separator: Value) -> O
     }
     let result = join_primitive_elements(object, length, separator)?;
     Some(Value::from_string(PrimitiveString::create(vm, result)))
+}
+
+/// Array.prototype.sort without a comparator of a simple packed array of `length` strings, or `None` for other
+/// objects and elements.
+// OPTIMIZATION: CompareArrayElements of two strings compares their code units, which runs no code, throws nothing and
+//               collects no garbage (resolving a rope puts its characters in memory outside the GC heap), so the
+//               elements sort in their storage, stable like the steps sort them, and each Set of the steps writes an
+//               element.
+fn sort_packed_strings(vm: &Vm, object: Gc<Object>, length: u64) -> Option<Value> {
+    let array = simple_packed_array(object, length)?;
+    // SAFETY: The check runs no code.
+    let all_strings = unsafe {
+        array.with_indexed_packed_elements_from(0, |elements| {
+            elements.len() as u64 == length && elements.iter().all(|element| element.is_string())
+        })
+    };
+    if !all_strings {
+        return None;
+    }
+    // SAFETY: Comparing strings runs no code and collects no garbage, see above.
+    unsafe {
+        array.change_indexed_packed_elements(|elements| {
+            elements.sort_by(|x, y| {
+                compare_array_elements(vm, *x, *y, None)
+                    .must()
+                    .partial_cmp(&0.0)
+                    .expect("strings compare as -1, 0 or 1")
+            });
+        });
+    }
+    Some(Value::from_object(object))
 }
 
 /// Unshift `items` onto an array without invoking user code, or decline before changing anything. `items` must not
