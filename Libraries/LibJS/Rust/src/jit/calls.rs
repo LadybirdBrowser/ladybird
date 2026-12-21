@@ -436,7 +436,10 @@ fn call_other_function_from_jit(
         return call_builtin_from_jit(vm, site, builtin, this_value, arguments);
     }
     if let Some(function) = callee_object.downcast::<RawNativeFunction>() {
-        if FunctionPrototype::is_call_function(vm, &function) {
+        // NB: The builtins below take their steps in their own realm, like the errors they throw, so this forwards
+        //     only the calls of those of the current realm. Others are native calls like any other.
+        let in_current_realm = || Some(function.realm()) == vm.current_realm();
+        if FunctionPrototype::is_call_function(vm, &function) && in_current_realm() {
             // 20.2.3.3 Function.prototype.call ( thisArg, ...args ), https://tc39.es/ecma262/#sec-function.prototype.call
             if !this_value.is_function() {
                 return None;
@@ -457,7 +460,7 @@ fn call_other_function_from_jit(
             return call_from_jit(vm, site, this_value, target_this, rest, unwrap_depth + 1);
         }
 
-        if FunctionPrototype::is_apply_function(vm, &function) {
+        if FunctionPrototype::is_apply_function(vm, &function) && in_current_realm() {
             // 20.2.3.1 Function.prototype.apply ( thisArg, argArray ), https://tc39.es/ecma262/#sec-function.prototype.apply
             if !this_value.is_function() {
                 return None;
