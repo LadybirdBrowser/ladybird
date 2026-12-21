@@ -5,6 +5,7 @@
  */
 
 use super::*;
+use crate::css::computed_value_types::text_decoration_thickness_kind;
 use crate::dom::node_ref::NodeRef;
 use crate::layout::used_transform;
 use crate::svg::marker::{MarkerVertex, SegmentDirection, line_direction, orient_subpath};
@@ -3015,8 +3016,7 @@ impl<'pass> SvgFormattingContext<'pass> {
         }
         lines.style = text_reset.text_decoration_style;
         // https://drafts.csswg.org/css-text-decor-4/#valdef-text-decoration-thickness-length-percentage
-        const TEXT_DECORATION_THICKNESS_KIND_LENGTH_PERCENTAGE: u8 = 2;
-        if text_reset.text_decoration_thickness_kind == TEXT_DECORATION_THICKNESS_KIND_LENGTH_PERCENTAGE {
+        if text_reset.text_decoration_thickness_kind == text_decoration_thickness_kind::LENGTH_PERCENTAGE {
             lines.thickness = text_reset
                 .text_decoration_thickness
                 .length_percentage()

@@ -1013,12 +1013,18 @@ pub struct RetainedTextDecorationLineList {
     pub length: usize,
 }
 
+pub mod text_decoration_thickness_kind {
+    pub const AUTO: u8 = 0;
+    pub const FROM_FONT: u8 = 1;
+    pub const LENGTH_PERCENTAGE: u8 = 2;
+}
+
 /// Layout of the computed text-decoration and white-space-trim values.
 #[repr(C)]
 #[derive(Clone, PartialEq)]
 pub struct TextResetValues {
     pub text_decoration_lines: RetainedTextDecorationLineList,
-    /// 0 = auto, 1 = from-font, 2 = length-percentage.
+    /// One of the `text_decoration_thickness_kind` values.
     pub text_decoration_thickness_kind: u8,
     pub text_decoration_thickness: ComputedStyleValueHandle,
     pub text_decoration_style: u8,
