@@ -360,6 +360,7 @@ fn list_from_array_like<'vm>(
     Ok(list)
 }
 
+/// The @@species getter of the constructors below, which JIT code computes inline: it returns its `this` value.
 pub(crate) static SYMBOL_SPECIES_GETTER: RawNativeFunctionPointer = raw_native!(symbol_species_getter);
 
 // 22.2.5.3 get RegExp [ %Symbol.species% ], https://tc39.es/ecma262/#sec-get-regexp-@@species

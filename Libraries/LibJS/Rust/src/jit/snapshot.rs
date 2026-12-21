@@ -266,6 +266,18 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
         Intrinsic::GetPrototypeOf,
     ),
     (&object_constructor::CREATE_FUNCTION, Intrinsic::ObjectCreate),
+    (
+        &crate::runtime::iterator_prototype::SYMBOL_ITERATOR_FUNCTION,
+        Intrinsic::ReturnsThisValue,
+    ),
+    (
+        &crate::runtime::async_iterator_prototype::SYMBOL_ASYNC_ITERATOR_FUNCTION,
+        Intrinsic::ReturnsThisValue,
+    ),
+    (
+        &crate::runtime::abstract_operations::SYMBOL_SPECIES_GETTER,
+        Intrinsic::ReturnsThisValue,
+    ),
     (&array_constructor::IS_ARRAY_FUNCTION, Intrinsic::ArrayIsArray),
     (&array_prototype::PUSH_FUNCTION, Intrinsic::ArrayPrototypePush),
     (&regexp_prototype::TEST_FUNCTION, Intrinsic::RegExpPrototypeTest),
