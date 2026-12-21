@@ -1,0 +1,31 @@
+Ladybird keeps the toolbar button’s menu and its submenus open on
+Alt down. QMenu::keyPressEvent() already accepts both B and Alt+B.
+Turning off SH_MenuBar_AltKeyNavigation for those menus lets the
+letter reach them. Fusion still closes menu-bar menus, context
+menus and other popups on Alt down. Holding Alt from Alt+F through
+Q still works, and tapping Alt still focuses the menu bar.
+
+The Linux comparisons are from reading Chrome and Firefox source.
+Neither browser was run on Linux.
+
+Chrome has no File menu on a menu bar. Both AppMenu::RunMenu() and
+ToolkitDelegateViews::RunMenuAt() use Views, so the app menu and
+page context menus take the same path. On Linux, pressing Alt keeps
+both open. MenuPreTargetHandlerAura::OnKeyEvent() passes Alt to
+MenuController::OnWillDispatchKeyEvent(), which calls OnKeyPressed().
+Its Alt case only runs on Windows. On Linux, the delegate inherits
+ViewsDelegate::ProcessAcceleratorWhileMenuShowing(), which returns
+LEAVE_MENU_OPEN. Bare B reaches SelectByChar(), but Alt+B skips it.
+
+In Firefox, File and the page’s context menu both use menupopup.
+nsXULPopupManager::HandleEvent() passes trusted keydown events to
+KeyDown(). Alt is the default menu access key on Linux. Pressing it
+alone calls Rollup() for either menu. RollupInternal() calls HidePopup()
+with HideChain. Ladybird follows Firefox for context menus because
+that also matches Qt’s default.
+
+Firefox’s app menu is a panel. HandleKeyboardEventWithKeyCode()
+closes a panel on Escape and leaves it open on Alt down. The panel’s
+buttons have no letter mnemonics in PanelView.keyNavigation(). On
+release of Alt alone, MenuBarListener::KeyUp() can call Rollup()
+to close the panel before activating the menu bar.
