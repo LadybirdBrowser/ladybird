@@ -4529,7 +4529,7 @@ void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProces
                 //         cross-document navigation given navigable, historyHandling, userInvolvement, and historyEntry.
                 auto parameters = Web::FinalizeCrossDocumentNavigationHistoryOperationParameters {
                     .navigable_id = weak_navigable->id(),
-                    .history_entry = {},
+                    .javascript_url_history_entry = {},
                     .navigation_id = navigation_id,
                     .user_involvement = {},
                     .environment_id = {},
