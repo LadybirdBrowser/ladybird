@@ -25,7 +25,7 @@ use crate::runtime::array_iterator::ArrayIterator;
 use crate::runtime::completion::Must;
 use crate::runtime::data_view::DataView;
 use crate::runtime::data_view_prototype::{
-    data_view_byte_length_value, data_view_byte_offset_value, get_view_value_at,
+    data_view_byte_length_value, data_view_byte_offset_value, get_view_value_at, set_view_value_at,
 };
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::function_prototype::FunctionPrototype;
@@ -120,6 +120,9 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::DataViewPrototypeGetFloat16 => jit_function_address!(data_view_get_float16),
         Intrinsic::DataViewPrototypeGetBigInt64 => jit_function_address!(data_view_get_big_int64),
         Intrinsic::DataViewPrototypeGetBigUint64 => jit_function_address!(data_view_get_big_uint64),
+        Intrinsic::DataViewPrototypeSetFloat16 => jit_function_address!(data_view_set_float16),
+        Intrinsic::DataViewPrototypeSetBigInt64 => jit_function_address!(data_view_set_big_int64),
+        Intrinsic::DataViewPrototypeSetBigUint64 => jit_function_address!(data_view_set_big_uint64),
         Intrinsic::MapIteratorPrototypeNext => jit_function_address!(map_iterator_next),
         Intrinsic::SetIteratorPrototypeNext => jit_function_address!(set_iterator_next),
         Intrinsic::StringIteratorPrototypeNext => jit_function_address!(string_iterator_next),
@@ -1042,4 +1045,64 @@ extern "C" fn data_view_get_big_int64(vm: &Vm, data_view_value: u64, index: i32,
 #[jit_abi]
 extern "C" fn data_view_get_big_uint64(vm: &Vm, data_view_value: u64, index: i32, little_endian: i32) -> u64 {
     data_view_get(vm, data_view_value, index, little_endian, ElementType::BigUint64)
+}
+
+/// `data_view.set<type>(index, value, little_endian)` of the element type `element_type`, for an index and a byte
+/// order (not zero for little-endian) that are int32 values, which returns undefined, or the empty value if the `this`
+/// value is no DataView, the index is negative, the value is of another type than the element (which the builtin
+/// converts) or the access is out of bounds.
+fn data_view_set(
+    vm: &Vm,
+    data_view_value: u64,
+    index: i32,
+    value: u64,
+    little_endian: i32,
+    element_type: ElementType,
+) -> u64 {
+    let value = Value::from_bits(value);
+    let is_big_int_element = matches!(element_type, ElementType::BigInt64 | ElementType::BigUint64);
+    let (Some(data_view), Ok(index), true) = (
+        this_object::<DataView>(data_view_value),
+        usize::try_from(index),
+        if is_big_int_element {
+            value.is_bigint()
+        } else {
+            value.is_number()
+        },
+    ) else {
+        return Value::EMPTY.0;
+    };
+    set_view_value_at(vm, data_view, index, little_endian != 0, element_type, value)
+        .map_or(Value::EMPTY, |()| Value::UNDEFINED)
+        .0
+}
+
+/// `data_view.setFloat16(index, value, little_endian)` (see `data_view_set()`).
+#[jit_abi]
+extern "C" fn data_view_set_float16(vm: &Vm, data_view_value: u64, index: i32, value: u64, little_endian: i32) -> u64 {
+    data_view_set(vm, data_view_value, index, value, little_endian, ElementType::Float16)
+}
+
+/// `data_view.setBigInt64(index, value, little_endian)` (see `data_view_set()`).
+#[jit_abi]
+extern "C" fn data_view_set_big_int64(
+    vm: &Vm,
+    data_view_value: u64,
+    index: i32,
+    value: u64,
+    little_endian: i32,
+) -> u64 {
+    data_view_set(vm, data_view_value, index, value, little_endian, ElementType::BigInt64)
+}
+
+/// `data_view.setBigUint64(index, value, little_endian)` (see `data_view_set()`).
+#[jit_abi]
+extern "C" fn data_view_set_big_uint64(
+    vm: &Vm,
+    data_view_value: u64,
+    index: i32,
+    value: u64,
+    little_endian: i32,
+) -> u64 {
+    data_view_set(vm, data_view_value, index, value, little_endian, ElementType::BigUint64)
 }

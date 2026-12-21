@@ -11,6 +11,7 @@ use super::Flow;
 use super::GraphBuilder;
 use super::checks::SlowPaths;
 use super::data_views::DATA_VIEW_GETTERS;
+use super::data_views::DATA_VIEW_SETTERS;
 use crate::CompileFailure;
 use crate::bytecode::Instruction;
 use crate::bytecode::Operand;
@@ -224,12 +225,26 @@ impl<'a> GraphBuilder<'a, '_> {
                 .build_math_call(builtin, function, dst, callee, arguments, call_feedback)
                 .map(Some);
         }
-        if let Some(&(_, element)) = DATA_VIEW_GETTERS.iter().find(|(id, _)| *id == builtin) {
-            if !(1..=2).contains(&arguments.len()) {
+        // NB: Getters take an index and a byte order, and setters a value between them.
+        for (accessors, is_setter) in [(&DATA_VIEW_GETTERS, false), (&DATA_VIEW_SETTERS, true)] {
+            let Some(&(_, element)) = accessors.iter().find(|(id, _)| *id == builtin) else {
+                continue;
+            };
+            let required = 1 + usize::from(is_setter);
+            if !(required..=required + 1).contains(&arguments.len()) {
                 return Ok(None);
             }
             return self
-                .build_data_view_access(builtin, element, dst, callee, this_value, arguments, call_feedback)
+                .build_data_view_access(
+                    builtin,
+                    element,
+                    is_setter,
+                    dst,
+                    callee,
+                    this_value,
+                    arguments,
+                    call_feedback,
+                )
                 .map(Some);
         }
         let &[first] = arguments else {

@@ -77,6 +77,62 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         }
     }
 
+    /// A `StoreDataViewValue` node: the bytes are stored as they are where the order is little-endian, and swapped in
+    /// the scratch register otherwise, after the bits of floats are taken.
+    pub(super) fn emit_store_data_view_value(&mut self, node: NodeId, element: TypedArrayElement) {
+        let temp = self.temp(node, 0);
+        let scratch = self.pinned.scratch;
+        let address = self.data_view_address(node, temp, element);
+        let order = self.byte_order(node, 3);
+        if element.is_float() {
+            let source = self.float_input(node, 2);
+            if element == TypedArrayElement::Float32 {
+                self.by_byte_order(
+                    order,
+                    |codegen| codegen.masm.store_double_as_float(&address, source),
+                    |codegen| {
+                        codegen.masm.move_double_as_float_bits(scratch, source);
+                        codegen.masm.byte_swap32(scratch, scratch);
+                        codegen.masm.store32(&address, scratch);
+                    },
+                );
+            } else {
+                self.by_byte_order(
+                    order,
+                    |codegen| codegen.masm.store_double(&address, source),
+                    |codegen| {
+                        codegen.masm.move_double_to_gpr(scratch, source);
+                        codegen.masm.byte_swap64(scratch, scratch);
+                        codegen.masm.store64(&address, scratch);
+                    },
+                );
+            }
+            return;
+        }
+        let source = self.input(node, 2);
+        match element.size() {
+            1 => self.masm.store8(&address, source),
+            2 => self.by_byte_order(
+                order,
+                |codegen| codegen.masm.store16(&address, source),
+                // NB: The swapped low 16 bits are the upper half of the swapped 32 bits.
+                |codegen| {
+                    codegen.masm.byte_swap32(scratch, source);
+                    codegen.masm.shr32_imm(scratch, scratch, 16);
+                    codegen.masm.store16(&address, scratch);
+                },
+            ),
+            _ => self.by_byte_order(
+                order,
+                |codegen| codegen.masm.store32(&address, source),
+                |codegen| {
+                    codegen.masm.byte_swap32(scratch, source);
+                    codegen.masm.store32(&address, scratch);
+                },
+            ),
+        }
+    }
+
     /// A `LoadDataViewValue` node: the bytes are loaded as they are where the order is little-endian, the order of
     /// the targets, and swapped otherwise, before the bits of floats are converted.
     pub(super) fn emit_load_data_view_value(&mut self, node: NodeId, element: TypedArrayElement) {

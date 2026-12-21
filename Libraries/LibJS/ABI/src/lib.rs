@@ -144,6 +144,17 @@ define_builtins! {
     DataViewPrototypeGetUint8,
     DataViewPrototypeGetUint16,
     DataViewPrototypeGetUint32,
+    DataViewPrototypeSetBigInt64,
+    DataViewPrototypeSetBigUint64,
+    DataViewPrototypeSetFloat16,
+    DataViewPrototypeSetFloat32,
+    DataViewPrototypeSetFloat64,
+    DataViewPrototypeSetInt8,
+    DataViewPrototypeSetInt16,
+    DataViewPrototypeSetInt32,
+    DataViewPrototypeSetUint8,
+    DataViewPrototypeSetUint16,
+    DataViewPrototypeSetUint32,
 }
 
 /// How a property is being set.
