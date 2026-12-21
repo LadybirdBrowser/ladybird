@@ -1071,44 +1071,42 @@ impl ArrayPrototype {
         Ok(Value::from_object(new_array))
     }
 
-    // 23.1.3.30 Array.prototype.sort ( comparefn ), https://tc39.es/ecma262/#sec-array.prototype.sort
+    // 23.1.3.30 Array.prototype.sort ( comparator ), https://tc39.es/ecma262/#sec-array.prototype.sort
     fn sort(vm: &Vm) -> ThrowCompletionOr<Value> {
-        // 1. If comparefn is not undefined and IsCallable(comparefn) is false, throw a TypeError exception.
-        let comparefn = vm.argument(0);
-        if !comparefn.is_undefined() && !comparefn.is_function() {
-            return vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAFunction, &[&comparefn]);
+        // 1. If comparator is not undefined and IsCallable(comparator) is false, throw a TypeError exception.
+        let comparator = vm.argument(0);
+        if !comparator.is_undefined() && !comparator.is_function() {
+            return vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAFunction, &[&comparator]);
         }
 
         // 2. Let obj be ? ToObject(this value).
         let object = vm.this_value().to_object(vm)?;
 
-        // 3. Let len be ? LengthOfArrayLike(obj).
+        // 3. Let length be ? LengthOfArrayLike(obj).
         let length = length_of_array_like(vm, &object)?;
 
-        // AD-HOC: Step 8.a says "Perform ? Set(obj, ! ToString(𝔽(j)), sortedList[j], true)." All major engines skip
-        // indexed reads and writes for lengths below two. Sites rely on this when sorting frozen singletons.
-        // https://github.com/tc39/ecma262/issues/4101
-        if length < 2 {
+        // 4. If length ≤ 1, return obj.
+        if length <= 1 {
             return Ok(Value::from_object(object));
         }
 
-        if comparefn.is_undefined()
+        if comparator.is_undefined()
             && let Some(result) = sort_packed_strings(vm, object, length)
         {
             return Ok(result);
         }
 
-        // 4. Let SortCompare be a new Abstract Closure with parameters (x, y) that captures comparefn and performs the following steps when called:
-        let comparefn_function = (!comparefn.is_undefined()).then(|| comparefn.as_function());
+        // 5. Let sortCompare be a new Abstract Closure with parameters (x, y) that captures comparator and performs the following steps when called:
+        let comparator_function = (!comparator.is_undefined()).then(|| comparator.as_function());
         let sort_compare = |x: Value, y: Value| -> ThrowCompletionOr<f64> {
-            // a. Return ? CompareArrayElements(x, y, comparefn).
-            compare_array_elements(vm, x, y, comparefn_function)
+            // a. Return ? CompareArrayElements(x, y, comparator).
+            compare_array_elements(vm, x, y, comparator_function)
         };
 
-        // 5. Let sortedList be ? SortIndexedProperties(obj, len, SortCompare, skip-holes).
+        // 6. Let sortedList be ? SortIndexedProperties(obj, length, sortCompare, skip-holes).
         let sorted_list = sort_indexed_properties(vm, &object, length, &sort_compare, Holes::SkipHoles)?;
 
-        // 6. Let itemCount be the number of elements in sortedList.
+        // 7. Let itemCount be the number of elements in sortedList.
         let item_count = sorted_list.len() as u64;
 
         // A comparator can change the receiver, so check the current storage before
@@ -1124,10 +1122,10 @@ impl ArrayPrototype {
             return Ok(Value::from_object(object));
         }
 
-        // 7. Let j be 0.
+        // 8. Let j be 0.
         let mut j: u64 = 0;
 
-        // 8. Repeat, while j < itemCount,
+        // 9. Repeat, while j < itemCount,
         while j < item_count {
             // a. Perform ? Set(obj, ! ToString(𝔽(j)), sortedList[j], true).
             let sorted_value = sorted_list.get(j as usize).expect("j is below the item count");
@@ -1136,8 +1134,9 @@ impl ArrayPrototype {
             j += 1;
         }
 
-        // 9. NOTE: The call to SortIndexedProperties in step 5 uses skip-holes. The remaining indices are deleted to preserve the number of holes that were detected and excluded from the sort.
-        // 10. Repeat, while j < len,
+        // 10. NOTE: The call to SortIndexedProperties in step 6 uses skip-holes. The remaining indices are deleted to preserve the number of holes that were detected and excluded from the sort.
+
+        // 11. Repeat, while j < length,
         while j < length {
             // a. Perform ? DeletePropertyOrThrow(obj, ! ToString(𝔽(j))).
             object.delete_property_or_throw(vm, &property_key(j))?;
@@ -1145,7 +1144,7 @@ impl ArrayPrototype {
             j += 1;
         }
 
-        // 11. Return obj.
+        // 12. Return obj.
         Ok(Value::from_object(object))
     }
 
