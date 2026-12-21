@@ -92,6 +92,27 @@ describe("basic functionality", () => {
         expect(stack.disposed).toBeTrue();
     });
 
+    test("a disposed stack releases resources and errors when async disposal is abandoned", () => {
+        const stack = new AsyncDisposableStack();
+        evaluateSource("var __pendingResource = {}, __pendingError = {};");
+        const resourceRef = new WeakRef(globalThis.__pendingResource);
+        const errorRef = new WeakRef(globalThis.__pendingError);
+        stack.adopt(globalThis.__pendingResource, () => {});
+        stack.defer(() => new Promise(() => {}));
+        stack.defer(() => {
+            throw globalThis.__pendingError;
+        });
+        stack.disposeAsync();
+
+        markAsGarbage("__pendingResource");
+        markAsGarbage("__pendingError");
+        clearKeptObjects();
+        gc();
+        expect(resourceRef.deref()).toBeUndefined();
+        expect(errorRef.deref()).toBeUndefined();
+        expect(stack.disposed).toBeTrue();
+    });
+
     test("throws if dispose method throws", async () => {
         const stack = new AsyncDisposableStack();
         let disposedCalled = false;

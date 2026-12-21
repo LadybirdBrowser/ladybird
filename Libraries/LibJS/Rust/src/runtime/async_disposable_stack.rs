@@ -13,7 +13,7 @@ use crate::gc::class::{GcCell, define_cell};
 use crate::gc::defer_gc::DeferGc;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
-use crate::layout::member::Member;
+use crate::layout::member::NullableMember;
 use crate::layout::object::Object;
 use crate::runtime::disposable_resource_stack::DisposableResourceStack;
 use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
@@ -30,7 +30,7 @@ pub enum AsyncDisposableState {
 pub struct AsyncDisposableStack {
     base: Object,
     async_disposable_state: Cell<AsyncDisposableState>,
-    pub(super) disposable_resource_stack: Member<DisposableResourceStack>,
+    pub(super) disposable_resource_stack: NullableMember<DisposableResourceStack>,
 }
 
 define_cell!(AsyncDisposableStack, Object, extends: [Object]);
@@ -60,12 +60,18 @@ impl AsyncDisposableStack {
                 MayInterfereWithIndexedPropertyAccess::No,
             ),
             async_disposable_state: Cell::new(AsyncDisposableState::Pending),
-            disposable_resource_stack: Member::new(disposable_resource_stack),
+            disposable_resource_stack: NullableMember::new(Some(disposable_resource_stack)),
         }
     }
 
     pub fn async_disposable_state(&self) -> AsyncDisposableState {
         self.async_disposable_state.get()
+    }
+
+    pub(super) fn disposable_resource_stack(&self) -> Gc<DisposableResourceStack> {
+        self.disposable_resource_stack
+            .get()
+            .expect("a pending stack has a resource list")
     }
 
     pub fn set_disposed(&self) {
