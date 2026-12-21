@@ -189,6 +189,14 @@ TEST_CASE(the_broker_enforces_the_path_rules)
         check(2, read(fd, &byte, 1) == 1 && byte == 'k');
         close(fd);
 
+        // Keep enough path components live in the confined broker to refill
+        // the allocator's shuffle bytes. At the root, ".." stays at the root.
+        StringBuilder long_path;
+        for (size_t i = 0; i < 512; ++i)
+            long_path.append("/.."sv);
+        long_path.append(read_only_file);
+        check(66, error_opening(long_path.to_byte_string(), O_RDONLY) == 0);
+
         // What the rules leave out.
         check(3, error_opening(hidden_file, O_RDONLY) == EACCES);
         check(4, error_opening("/etc/passwd"sv, O_RDONLY) == EACCES);

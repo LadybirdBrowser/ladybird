@@ -11,6 +11,7 @@
 #include <AK/ScopeGuard.h>
 #include <AK/StringBuilder.h>
 #include <AK/Vector.h>
+#include <AK/kmalloc.h>
 #include <LibSandbox/ControlMessages.h>
 #include <LibSandbox/FileBroker.h>
 #include <LibSandbox/Seccomp.h>
@@ -795,6 +796,7 @@ ErrorOr<void> start_file_broker(ReadonlySpan<PathRule> rules)
     }
 
     if (child == 0) {
+        ak_kmalloc_did_fork();
         close(fds[0]);
 
         // Everything else the helper has open is more than a broker for its files should ever hold.
