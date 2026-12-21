@@ -1,0 +1,123 @@
+// Compiled code runs Array.prototype.at inline. Its results must be those
+// of the builtin for every array and index, and a replaced builtin or
+// another callee runs instead.
+
+// Prints the values in lines short enough for the shell to print whole.
+function print(label, values) {
+    for (let i = 0; i < values.length; i += 16)
+        console.log(
+            label,
+            values
+                .slice(i, i + 16)
+                .map(String)
+                .join()
+        );
+}
+
+function atOf(array, index) {
+    return array.at(index);
+}
+
+const atIndices = [0, 1, 2, 3, 4, 5, -1, -2, -4, -5, -6, 1.5, -0.5, "1", null, undefined, Infinity, -Infinity, NaN];
+
+function holey() {
+    const array = [10, , 30];
+    array[4] = 50;
+    return array;
+}
+
+function sparse() {
+    const array = [];
+    array.length = 4;
+    return array;
+}
+
+const withGetter = [1, 2, 3];
+Object.defineProperty(withGetter, 1, { get: () => "getter" });
+
+const arrayLike = { length: 3, 0: "a", 1: "b", 2: "c" };
+
+function arraysForAt() {
+    return [[10, 20, 30, 40], [1.5, -0, NaN], ["a", "b"], [], holey(), sparse(), withGetter, [{ x: 1 }, [2]]];
+}
+
+for (let round = 0; round < 3; ++round) {
+    const results = [];
+    for (let i = 0; i < 152; ++i) {
+        const arrays = arraysForAt();
+        const array = arrays[i % arrays.length];
+        const index = atIndices[i % atIndices.length];
+        const value = atOf(array, index);
+        results.push(Object.is(value, -0) ? "-0" : typeof value === "object" && value ? JSON.stringify(value) : value);
+    }
+    print("at", results);
+}
+
+// Holes read the prototype chain.
+Array.prototype[1] = "from the prototype";
+print("at holes", [atOf(holey(), 1), atOf(holey(), -4), atOf(sparse(), 1), atOf(sparse(), 9)]);
+delete Array.prototype[1];
+
+// Other receivers and callees.
+print("at others", [
+    Array.prototype.at.call(arrayLike, -1),
+    Array.prototype.at.call("abc", 1),
+    atOf(new Uint8Array([7, 8]), -1),
+    atOf("xyz", 0),
+]);
+
+const original = Array.prototype.at;
+Array.prototype.at = function (index) {
+    return "replaced " + index;
+};
+print("at replaced", [atOf([1, 2], 0), atOf([1, 2], -1)]);
+Array.prototype.at = original;
+print("at restored", [atOf([1, 2], 0), atOf([1, 2], -1)]);
+
+// An index whose conversion runs code.
+let conversions = 0;
+const index = {
+    valueOf() {
+        ++conversions;
+        return -1;
+    },
+};
+print("at converted", [atOf([5, 6, 7], index), conversions]);
+
+// Arrays that the index conversion changes.
+const shrinking = [1, 2, 3, 4];
+print("at shrunk", [
+    atOf(shrinking, {
+        valueOf() {
+            shrinking.length = 1;
+            return 2;
+        },
+    }),
+]);
+
+// Long arrays.
+const long = [];
+for (let i = 0; i < 500; ++i) long.push(i * 2);
+let sum = 0;
+for (let i = -500; i < 500; ++i) sum += atOf(long, i);
+print("at long", [sum, atOf(long, 500), atOf(long, -501)]);
+
+// Code that ran hot with int32 elements and indices only meets other
+// element kinds, holes, indices and receivers after it got compiled.
+function atWarmedUp(array, index) {
+    return array.at(index);
+}
+for (let i = 0; i < 30; ++i) atWarmedUp([1, 2, 3], (i % 6) - 3);
+const changedKinds = [];
+for (let round = 0; round < 3; ++round) {
+    const packed = [1, 2, 3];
+    packed[1] = 2.5;
+    changedKinds.push(atWarmedUp(packed, 1), atWarmedUp([0.5, 1.5], -1));
+    packed[1] = { x: round };
+    changedKinds.push(JSON.stringify(atWarmedUp(packed, -2)), atWarmedUp(["a", "b"], 0));
+    delete packed[1];
+    changedKinds.push(atWarmedUp(packed, 1), atWarmedUp(packed, 2), atWarmedUp(holey(), 4));
+    changedKinds.push(atWarmedUp([1, 2, 3], 1.5), atWarmedUp([1, 2, 3], "2"), atWarmedUp([1, 2, 3], 2 ** 31));
+    changedKinds.push(atWarmedUp("xyz", -1), atWarmedUp(new Int16Array([7, 8]), 1), atWarmedUp([1, 2, 3], -1));
+}
+print("at changed kinds", changedKinds);
