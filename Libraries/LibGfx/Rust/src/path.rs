@@ -336,10 +336,53 @@ impl Path {
         ))
     }
 
+    /// Appends the path as a canvas stroke traces it, without zero-length segments or empty subpaths.
+    pub fn serialize_for_canvas_stroke_into(&self, bytes: &mut Vec<u8>) {
+        // OPTIMIZATION: Most strokes can use the existing contours. Like elements(), leave out the final move
+        //               that close() adds for subsequent path operations.
+        if !self.can_stroke_without_pruning() {
+            self.without_zero_length_segments().serialize_into(bytes);
+            return;
+        }
+
+        let verbs = self.geometry.verbs();
+        let points = self.geometry.points();
+        let trailing_move = usize::from(verbs.last() == Some(&PathVerb::Move));
+        encoding::encode_contours_into(
+            self.geometry.fill_rule(),
+            &verbs[..verbs.len() - trailing_move],
+            &points[..points.len() - trailing_move],
+            self.geometry.conic_weights(),
+            bytes,
+        );
+    }
+
+    fn can_stroke_without_pruning(&self) -> bool {
+        if !self.geometry.has_geometry() || self.geometry.verbs().len() < 2 {
+            return false;
+        }
+        let mut empty_subpath = false;
+        for element in self.geometry.elements() {
+            match element {
+                PathElement::Segment(segment) => {
+                    // A decoded conic with unit weight is rewritten as a quadratic by contour_conic_to().
+                    if segment.is_degenerate() || matches!(segment, Segment::Conic(_, 1.0)) {
+                        return false;
+                    }
+                    empty_subpath = false;
+                }
+                _ if empty_subpath => return false,
+                PathElement::MoveTo(_) => empty_subpath = true,
+                PathElement::Close(_) => {}
+            }
+        }
+        !empty_subpath
+    }
+
     // https://html.spec.whatwg.org/multipage/canvas.html#trace-a-path
     // 2. Prune all zero-length line segments from path.
     // 3. Remove from path any subpaths containing no lines (i.e. subpaths with just one point).
-    pub fn without_zero_length_segments(&self) -> Path {
+    fn without_zero_length_segments(&self) -> Path {
         let mut pruned = PathGeometry::new();
         pruned.set_fill_rule(self.geometry.fill_rule());
         let mut subpath_has_lines = false;
@@ -569,6 +612,49 @@ mod tests {
         assert_eq!(Path::from_serialized_bytes(&bytes), original);
         assert_ne!(path, original);
         assert!(path.geometry.conic_weights().is_empty());
+    }
+
+    #[test]
+    fn canvas_stroke_bytes_match_the_pruned_path() {
+        let check = |path: &Path| {
+            let mut bytes = vec![1, 2, 3, 4];
+            path.serialize_for_canvas_stroke_into(&mut bytes);
+            assert_eq!(bytes[..4], [1, 2, 3, 4]);
+            assert_eq!(bytes[4..], path.without_zero_length_segments().serialize_to_bytes());
+        };
+
+        let mut path = Path::new();
+        path.set_fill_rule(WindingRule::EvenOdd);
+        path.move_to(point(0.0, 0.0));
+        check(&path);
+        path.arc_to(point(20.0, 0.0), 10.0, false, true);
+        check(&path);
+        path.close();
+        check(&path);
+        path.move_to(point(1.0, 1.0));
+        path.line_to(point(3.0, 4.0));
+        check(&path);
+        path.move_to(point(f32::NAN, 1.0));
+        check(&path);
+        path.move_to(point(3.0, 4.0));
+        path.line_to(point(3.0, 4.0));
+        check(&path);
+
+        path.clear();
+        path.move_to(point(1.0, 1.0));
+        path.close();
+        path.line_to(point(3.0, 4.0));
+        check(&path);
+
+        let mut bytes = Vec::new();
+        encoding::encode_contours_into(
+            WindingRule::Nonzero,
+            &[PathVerb::Move, PathVerb::Conic],
+            &[point(0.0, 0.0), point(0.0, 2.0), point(2.0, 2.0)],
+            &[1.0],
+            &mut bytes,
+        );
+        check(&Path::from_serialized_bytes(&bytes));
     }
 
     #[test]
