@@ -159,6 +159,7 @@ pub(super) unsafe fn decommit(base: *mut u8, length: usize) -> usize {
 }
 
 /// Reserve and commit a fresh, zeroed, readable and writable mapping.
+#[cfg(test)]
 pub(super) fn map(length: usize) -> *mut u8 {
     // SAFETY: A new mapping at an address of the system's choice.
     unsafe { VirtualAlloc(null_mut(), length, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE).cast() }

@@ -640,7 +640,7 @@ impl Allocator {
         }
         // Anonymous zero-filled storage describes an empty cache. On
         // failure the handle continues to use this heap's shared lists.
-        let cache = os::map(size_of::<Cache>()).cast::<Cache>();
+        let cache = Cache::create();
         if let (Some(cache), Some(state)) = (unsafe { cache.as_mut() }, self.initialized()) {
             let n = state.counters.caches.fetch_add(1, Ordering::Relaxed);
             cache.set_shard(state.open_shard(Cache::nth_shard(n)));
@@ -950,7 +950,7 @@ impl Drop for Local<'_> {
             self.flush();
             // SAFETY: This handle is the sole cache owner.
             unsafe {
-                os::unmap(self.cache.cast(), size_of::<Cache>());
+                Cache::destroy(self.cache);
             }
         }
     }

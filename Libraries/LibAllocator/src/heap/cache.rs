@@ -31,10 +31,66 @@ pub(super) struct Cache {
     next: [u8; PARTITIONS],
     delayed: [[Delayed; DELAY]; PARTITIONS],
     lengths: [u8; classes::COUNT],
-    slots: [*mut u8; SLOTS],
+    // The capacity of each stack, or zero before its first use.
+    limits: [u8; classes::COUNT],
+    // SLOTS entries after this object in the same mapping. Only those of
+    // stacks with a limit can be accessed.
+    slots: *mut *mut u8,
 }
 
+const LENGTH: usize = size_of::<Cache>() + SLOTS * size_of::<*mut u8>();
+
 impl Cache {
+    // Returns null if the system is out of memory. A new cache is empty.
+    pub fn create() -> *mut Self {
+        let base = os::reserve(LENGTH);
+        if base.is_null() {
+            return null_mut();
+        }
+        let cache = base.cast::<Self>();
+        // SAFETY: The mapping is new, zeroed and large enough. Zero is valid
+        // for every field.
+        unsafe {
+            if !os::commit(base, size_of::<Self>()) {
+                os::unmap(base, LENGTH);
+                return null_mut();
+            }
+            (*cache).slots = base.add(size_of::<Self>()).cast();
+        }
+        cache
+    }
+
+    // SAFETY: cache came from create(), and its owner is done with it.
+    pub unsafe fn destroy(cache: *mut Self) {
+        // SAFETY: The caller keeps the contract.
+        unsafe { os::unmap(cache.cast(), LENGTH) };
+    }
+
+    // Commit a stack before its first use, as most threads use few of them.
+    // Returns whether the stack can be used.
+    fn open(&mut self, i: usize) -> bool {
+        if self.limits[i] != 0 {
+            return true;
+        }
+        let capacity = (OFFSETS[i + 1] - OFFSETS[i]) as usize;
+        // SAFETY: The stack lies inside this cache's mapping.
+        let first = unsafe { self.slots.add(OFFSETS[i] as usize) };
+        // SAFETY: As above. This thread owns the mapping.
+        if !unsafe { os::commit(first.cast(), capacity * size_of::<*mut u8>()) } {
+            return false;
+        }
+        self.limits[i] = capacity as u8;
+        true
+    }
+
+    // The entries lie outside this object, so a caller may use them along with
+    // its other fields. open() made them accessible, and new pages are zeroed.
+    fn stack(&self, i: usize) -> *mut [*mut u8] {
+        // SAFETY: Every stack lies inside the cache mapping.
+        let first = unsafe { self.slots.add(OFFSETS[i] as usize) };
+        core::ptr::slice_from_raw_parts_mut(first, self.limits[i] as usize)
+    }
+
     // The first cache, normally the main thread's, has a shard to itself.
     pub const fn nth_shard(n: usize) -> usize {
         if n == 0 { 0 } else { 1 + (n - 1) % (SHARDS - 1) }
@@ -55,17 +111,22 @@ impl Cache {
             return self.refill(state, i);
         }
         self.lengths[i] -= 1;
-        self.slots[OFFSETS[i] as usize + self.lengths[i] as usize]
+        // SAFETY: The stack is in use, and this is its last entry.
+        unsafe { *self.slots.add(OFFSETS[i] as usize + self.lengths[i] as usize) }
     }
 
     #[inline(never)]
     fn refill(&mut self, state: &Shared, i: usize) -> *mut u8 {
+        if !self.open(i) {
+            return state.take_one(self.shard + i);
+        }
+        let bin = self.shard + i;
         // Leave room for frees. Ask for at least two slots so even
         // the largest class can shuffle a fresh page.
-        let start = OFFSETS[i] as usize;
-        let batch = ((OFFSETS[i + 1] as usize - start) / 2).max(2);
-        let output = &mut self.slots[start..start + batch];
-        let count = state.bin(self.shard + i, |bin, r| bin.take(r, output)).unwrap_or(0);
+        let batch = (self.limits[i] as usize / 2).max(2);
+        // SAFETY: The stack is open, holds at least two entries and is empty.
+        let output = &mut unsafe { &mut *self.stack(i) }[..batch];
+        let count = state.bin(bin, |bin, r| bin.take(r, output)).unwrap_or(0);
         if count == 0 {
             return null_mut();
         }
@@ -88,45 +149,55 @@ impl Cache {
             return;
         }
         let i = oldest.bin % COUNT;
-        let start = OFFSETS[i] as usize;
-        if start + self.lengths[i] as usize == OFFSETS[i + 1] as usize {
-            self.drain(state, i);
+        if self.lengths[i] == self.limits[i] && !self.make_room(state, i) {
+            return state.put_one(oldest.bin, oldest.p);
         }
-        self.slots[start + self.lengths[i] as usize] = oldest.p;
+        // SAFETY: The stack is open and has room for another entry.
+        unsafe { *self.slots.add(OFFSETS[i] as usize + self.lengths[i] as usize) = oldest.p };
         self.lengths[i] += 1;
+    }
+
+    // The stack is full or was never used.
+    #[inline(never)]
+    fn make_room(&mut self, state: &Shared, i: usize) -> bool {
+        if self.limits[i] == 0 {
+            return self.open(i);
+        }
+        self.drain(state, i);
+        true
     }
 
     // A full stack returns its older half. Keeping the rest means a thread
     // that alternates between freeing and allocating does not go straight
     // back to the bin lock for a refill.
-    #[inline(never)]
     fn drain(&mut self, state: &Shared, i: usize) {
-        let start = OFFSETS[i] as usize;
         let length = self.lengths[i] as usize;
         let count = length.div_ceil(2);
-        self.release(state, i, start, count);
-        self.slots.copy_within(start + count..start + length, start);
+        self.release(state, i, count);
+        // SAFETY: This thread owns the stack and holds no reference to it.
+        unsafe { &mut *self.stack(i) }.copy_within(count..length, 0);
         self.lengths[i] = (length - count) as u8;
     }
 
     fn drain_all(&mut self, state: &Shared, i: usize) {
-        let start = OFFSETS[i] as usize;
-        self.release(state, i, start, self.lengths[i] as usize);
+        self.release(state, i, self.lengths[i] as usize);
         self.lengths[i] = 0;
     }
 
     // Return slots to the bins of their slabs, one lock per shard.
-    fn release(&mut self, state: &Shared, i: usize, start: usize, count: usize) {
-        let items = &mut self.slots[start..start + count];
+    fn release(&mut self, state: &Shared, i: usize, count: usize) {
+        let own_bin = self.shard + i;
+        // SAFETY: As above. Nothing below accesses the stack another way.
+        let items = &mut unsafe { &mut *self.stack(i) }[..count];
         let mut own = 0;
         for k in 0..count {
-            if state.tag(items[k]).index == self.shard + i {
+            if state.tag(items[k]).index == own_bin {
                 items.swap(own, k);
                 own += 1;
             }
         }
         if own != 0 {
-            state.bin(self.shard + i, |bin, r| bin.put(r, &items[..own]));
+            state.bin(own_bin, |bin, r| bin.put(r, &items[..own]));
         }
         let mut rest = &mut items[own..];
         while let Some(&first) = rest.first() {
@@ -163,14 +234,14 @@ impl Cache {
     }
 }
 
-// A stack holds up to 4 KiB of slots or 128 pointers, whichever is less.
+// A stack holds up to 8 KiB of slots or 128 pointers, whichever is less.
 // Every size class has room for a refill and at least one free.
 const MAX_REFILL: usize = 64;
 const OFFSETS: [u16; classes::COUNT + 1] = {
     let mut offsets = [0; classes::COUNT + 1];
     let mut i = 0;
     while i < classes::COUNT {
-        let slots = 4096 / classes::size(i);
+        let slots = 8192 / classes::size(i);
         let capacity = if slots > 2 * MAX_REFILL { 2 * MAX_REFILL } else { slots };
         assert!(capacity >= 2 && capacity <= u8::MAX as usize);
         offsets[i + 1] = offsets[i] + capacity as u16;

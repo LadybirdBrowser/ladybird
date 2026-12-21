@@ -166,7 +166,7 @@ a process that uses a few slabs in many domains touches only a few of
 its pages. The remaining slabs of each domain are contiguous.
 
 Each [thread cache](../Libraries/LibAllocator/src/heap/cache.rs) has one
-stack per domain and class. It shuffles refills within each page using OS randomness.
+stack of up to 8 KiB of slots per domain and class, committed on first use. It shuffles refills within each page using OS randomness.
 The last 16 slots freed to a cache in each domain wait in a separate
 queue before they can return to a stack. Frees in other domains cannot
 advance this queue. Collection and thread exit can shorten the delay.
