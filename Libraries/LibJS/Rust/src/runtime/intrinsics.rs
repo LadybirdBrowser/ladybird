@@ -1576,6 +1576,11 @@ impl Intrinsics {
         self.new_array_shape.get()
     }
 
+    /// %Boolean.prototype%, once something has asked for it (see `boolean_prototype()`).
+    pub fn boolean_prototype_if_created(&self) -> Option<Gc<Object>> {
+        self.boolean_prototype.get()
+    }
+
     /// The shape of a bound function that Function.prototype.bind creates for a target with %Function.prototype% as
     /// its prototype: its "length" and "name" properties, in that order, which is the shape the transitions of
     /// SetFunctionLength and SetFunctionName end up at.
