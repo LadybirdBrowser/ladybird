@@ -184,8 +184,9 @@ impl<'a> GraphBuilder<'a, '_> {
 
     /// Builds a `Call` whose feedback saw a builtin that compiled code runs
     /// inline: a function of `Math` that computes with numbers,
-    /// `String.prototype.charAt`, `charCodeAt` and `codePointAt`,
-    /// `String.fromCharCode`, or an accessor of `DataView.prototype`.
+    /// `String.prototype.charAt`, `charCodeAt`, `codePointAt` and `at`,
+    /// `String.fromCharCode`, `Array.prototype.at`, or an accessor of
+    /// `DataView.prototype`.
     /// Returns `None`, having built nothing, if it is no such call.
     pub(super) fn try_build_builtin_call(&mut self, instruction: &Instruction) -> Result<Option<Flow>, CompileFailure> {
         let Instruction::Call {
@@ -277,6 +278,11 @@ impl<'a> GraphBuilder<'a, '_> {
         {
             return self
                 .build_string_character(character, dst, callee, this_value, first, call_feedback)
+                .map(Some);
+        }
+        if builtin == Builtin::ArrayPrototypeAt {
+            return self
+                .build_array_at(dst, callee, this_value, first, call_feedback)
                 .map(Some);
         }
         Ok(None)
@@ -618,6 +624,79 @@ impl<'a> GraphBuilder<'a, '_> {
         let result = self
             .join_slow_paths(slow_paths, Some(result))
             .expect("the instruction has a value");
+        self.write(dst, result)?;
+        Ok(Flow::Continue)
+    }
+
+    /// Builds `this_value.at(argument)`, a `Call` of
+    /// `Array.prototype.at`, for arrays with packed or holey elements and
+    /// int32 indices, if `callee` is the builtin of any realm: an index
+    /// that is negative counts from the end of the array, an element that
+    /// the array has is the result, and an index outside the array gives
+    /// `undefined`, which the builtin returns without a Get. The
+    /// instruction's slow path, which calls the callee, handles everything
+    /// else, like holes and elements past the capacity, whose Get reads the
+    /// prototype chain.
+    fn build_array_at(
+        &mut self,
+        dst: Operand,
+        callee: Operand,
+        this_value: Operand,
+        argument: Operand,
+        call_feedback: u16,
+    ) -> Result<Flow, CompileFailure> {
+        let builtin = Builtin::ArrayPrototypeAt;
+        let callee = self.read(callee)?;
+        let object = self.read(this_value)?;
+        let index = self.read(argument)?;
+        // NB: A callee that is the constant the site saw is the builtin.
+        let is_builtin = self
+            .call_feedback(call_feedback)
+            .and_then(|feedback| feedback.monomorphic_builtin(builtin))
+            .is_some_and(|target| self.graph.constant_value(callee) == Some(self.boxed_object(target)));
+        let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
+        if !is_builtin {
+            self.branch_to_slow_path(&mut slow_paths, BranchCondition::Builtin(builtin), &[callee], true);
+        }
+        let index = self.int32_or_slow_path(&mut slow_paths, index);
+        // NB: Arrays have a magical length, which is their length. Their elements of these kinds are own data
+        //     properties, which a Get reads without running code.
+        let kind = ElementsKind::Holey;
+        let object = self.branch_to_slow_path(&mut slow_paths, BranchCondition::ElementsKind(kind), &[object], true);
+        let address = self.cell_address(object);
+        let address = self.branch_to_slow_path(&mut slow_paths, BranchCondition::MagicalLength, &[address], true);
+        let length = self.emit(Op::LoadElementsLength, &[address], Some(Repr::Int32));
+        // NB: Lengths of 2^31 or more are negative as int32 values, and take the slow path, so that the sum below
+        //     stays an int32 and the unsigned comparisons with the length are comparisons of numbers.
+        let zero = self.int32_constant(0);
+        let length = self.branch_to_slow_path(
+            &mut slow_paths,
+            BranchCondition::Int32(Comparison::GreaterThanEquals),
+            &[length, zero],
+            true,
+        );
+        // NB: The length where the index is negative (all of whose bits its sign makes), and 0 otherwise.
+        let thirty_one = self.int32_constant(31);
+        let sign = self.int32_binary(BinaryOp::RightShift, index, thirty_one);
+        let offset = self.int32_binary(BinaryOp::BitwiseAnd, sign, length);
+        let index = self.emit(
+            Op::Int32WrappingBinary { op: BinaryOp::Add },
+            &[index, offset],
+            Some(Repr::Int32),
+        );
+        let (storage, bound) = self.element_storage_and_bound(kind, address);
+        let (inside, outside) = self.branch_both_ways(BranchCondition::IndexInBounds, &[index, bound]);
+        self.block = outside;
+        self.branch_to_slow_path(&mut slow_paths, BranchCondition::IndexInBounds, &[index, length], false);
+        let undefined = self.constant(crate::ir::value::UNDEFINED);
+        self.end_hot_path(&mut slow_paths, &[undefined]);
+        self.block = inside;
+        let index = self.refine(BranchCondition::IndexInBounds, true, &[index, bound]);
+        let element = self.load_element(kind, storage, index);
+        let element = self.tagged(element);
+        let element = self.branch_if_empty(&mut slow_paths, element);
+        self.end_hot_path(&mut slow_paths, &[element]);
+        let result = self.join_hot_paths(slow_paths).expect("the instruction has a value");
         self.write(dst, result)?;
         Ok(Flow::Continue)
     }
