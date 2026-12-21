@@ -1041,11 +1041,15 @@ pub fn typed_array_from(vm: &Vm, typed_array_value: Value) -> ThrowCompletionOr<
 }
 
 /// Whether a typed array of `array_length` elements of `element_size` fits in the largest buffer.
-pub fn validate_typed_array_length(vm: &Vm, array_length: usize, element_size: usize) -> ThrowCompletionOr<()> {
-    if array_length
+pub fn typed_array_length_fits(array_length: usize, element_size: usize) -> bool {
+    array_length
         .checked_mul(element_size)
-        .is_none_or(|byte_length| byte_length > MAX_ARRAY_BUFFER_BYTE_LENGTH)
-    {
+        .is_some_and(|byte_length| byte_length <= MAX_ARRAY_BUFFER_BYTE_LENGTH)
+}
+
+/// Throws a RangeError unless a typed array of `array_length` elements of `element_size` fits in the largest buffer.
+pub fn validate_typed_array_length(vm: &Vm, array_length: usize, element_size: usize) -> ThrowCompletionOr<()> {
+    if !typed_array_length_fits(array_length, element_size) {
         return vm.throw_completion(ErrorKind::RangeError, ErrorType::InvalidLength, &[&"typed array"]);
     }
     Ok(())
@@ -1835,6 +1839,14 @@ macro_rules! define_typed_arrays {
             }
         }
 
+        /// The kind of the typed arrays `object` constructs, if it is the constructor of a typed array class.
+        pub fn typed_array_constructor_kind(object: &Object) -> Option<Kind> {
+            $(if object.is::<$constructor>() {
+                return Some(Kind::$class);
+            })*
+            None
+        }
+
         /// The %TypedArray.prototype% of the typed array of `kind`, as an intrinsic default prototype.
         pub fn intrinsic_prototype_of(kind: Kind) -> IntrinsicDefaultPrototype {
             match kind {
@@ -1903,7 +1915,7 @@ fn construct_typed_array(vm: &Vm, kind: Kind, new_target: Gc<FunctionObject>) ->
     let realm = vm.current_realm().expect("a constructor runs in a realm");
 
     if vm.argument_count() == 0 {
-        return Ok(create_typed_array_with_new_target(vm, realm, kind, 0, new_target)?.upcast());
+        return Ok(construct_typed_array_of_length(vm, realm, kind, 0, new_target)?.upcast());
     }
 
     let first_argument = vm.argument(0);
@@ -1936,8 +1948,20 @@ fn construct_typed_array(vm: &Vm, kind: Kind, new_target: Gc<FunctionObject>) ->
             return Err(error);
         }
     };
-    validate_typed_array_length(vm, array_length, kind.element_type().size())?;
-    Ok(create_typed_array_with_new_target(vm, realm, kind, array_length, new_target)?.upcast())
+    Ok(construct_typed_array_of_length(vm, realm, kind, array_length, new_target)?.upcast())
+}
+
+/// The typed array of `kind` and `length` that the construct() of its constructor makes for that length (or for no
+/// argument, as a length of 0) in `realm`, with `new_target`, which JIT code also calls.
+pub(crate) fn construct_typed_array_of_length(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    kind: Kind,
+    length: usize,
+    new_target: Gc<FunctionObject>,
+) -> ThrowCompletionOr<Gc<TypedArrayBase>> {
+    validate_typed_array_length(vm, length, kind.element_type().size())?;
+    create_typed_array_with_new_target(vm, realm, kind, length, new_target)
 }
 
 /// The typed array of an object whose flags say it is one.
