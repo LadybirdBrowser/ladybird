@@ -4346,7 +4346,7 @@ void ConnectionFromClient::set_document_cookie_version_index(Web::PageId page_id
         page->page().client().page_did_receive_document_cookie_version_index(document_id, document_index);
 }
 
-void ConnectionFromClient::cookies_changed(Web::PageId page_id, Vector<HTTP::Cookie::Cookie> cookies)
+void ConnectionFromClient::cookies_changed(Web::PageId page_id, Web::HTML::CrossProcessId document_id, Vector<HTTP::Cookie::Cookie> cookies)
 {
     if (auto page = this->page(page_id); page.has_value()) {
         // Cookie notifications can arrive after a process switch has made this page's traversable remote.
@@ -4355,6 +4355,10 @@ void ConnectionFromClient::cookies_changed(Web::PageId page_id, Vector<HTTP::Coo
 
         auto window = page->page().local_traversable()->active_window();
         if (!window)
+            return;
+
+        // Another document may have become active since the UI process chose the cookies for this one.
+        if (window->associated_document().optional_id() != document_id)
             return;
 
         Web::CookieStore::process_cookie_changes(*window, cookies);
