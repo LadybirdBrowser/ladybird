@@ -7,6 +7,7 @@ const getterNames = [
     "getDate",
     "getDay",
     "getFullYear",
+    "getYear",
     "getHours",
     "getMilliseconds",
     "getMinutes",

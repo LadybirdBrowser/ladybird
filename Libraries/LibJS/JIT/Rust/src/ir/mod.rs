@@ -1552,6 +1552,8 @@ pub enum DateGetter {
     Date,
     Day,
     FullYear,
+    /// `getYear` of Annex B: the local year minus 1900.
+    Year,
     Hours,
     Milliseconds,
     Minutes,
@@ -1574,6 +1576,7 @@ impl DateGetter {
             DateGetter::Date => "DateGetDate",
             DateGetter::Day => "DateGetDay",
             DateGetter::FullYear => "DateGetFullYear",
+            DateGetter::Year => "DateGetYear",
             DateGetter::Hours => "DateGetHours",
             DateGetter::Milliseconds => "DateGetMilliseconds",
             DateGetter::Minutes => "DateGetMinutes",
