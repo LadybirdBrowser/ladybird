@@ -1,0 +1,27 @@
+Ladybird’s highlight_source() wraps tokens in spans, with one div
+per line inside a pre. WebContentPage::did_get_highlighted_source()
+loads the HTML as about:srcdoc. LineBoxData indexes each line’s
+baselines by node, so recording and retrieving a baseline each take
+constant time on average, even on a line of minified script.
+
+WebKit’s LineBox::inlineLevelBoxFor() likewise finds each inline
+box by its layout box in the m_nonRootInlineLevelBoxMap table. Blink’s
+InlineLayoutStateStack::EndBoxState() applies the baseline shift
+using the inline box’s position on the stack. Gecko’s nsLineLayout::
+VerticalAlignFrames() walks each span’s list of child frames.
+
+Blink’s HTMLViewSourceParser::PumpTokenizer() passes each token to
+HTMLViewSourceDocument::AddSource(). AddLine() builds a table row
+per line, and AddText() puts the highlighted text into the cells.
+Gecko’s nsHtml5Highlighter::PushCurrentLineContainer() starts a span
+per line, and StartSpan() adds spans for the highlighted markup.
+Both engines leave script text together. Ladybird also highlights
+the individual JavaScript tokens, so it lays out many more boxes
+on a line of minified script.
+
+Chrome 159.0.8154.108 and Firefox 151.0 opened the synthetic pages
+with “view-source:” URLs. WebKit 26.5 canceled that navigation,
+so it rendered Ladybird’s generated markup for comparison. WebKit’s
+Web Inspector displays source in WI.TextResourceContentView, where
+WI.SourceCodeTextEditor requests the resource contents and displays
+them in its CodeMirror editor.
