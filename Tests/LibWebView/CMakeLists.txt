@@ -229,6 +229,7 @@ if (NOT WIN32)
         TestRendererResponseBodyClaims.cpp
         TestRendererTraversals.cpp
         TestRendererViolationReports.cpp
+        TestRendererWebDriverContext.cpp
         TestRequestServerClientSessions.cpp
         TestRequestServerDiskCaches.cpp
         TestRequestServerRelaunchFailure.cpp
