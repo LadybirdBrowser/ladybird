@@ -25,6 +25,7 @@
 #include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/ChromeLayout.h>
 #include <UI/Qt/ChromeStyle.h>
+#include <UI/Qt/ContextMenus.h>
 #include <UI/Qt/ExtensionInstall.h>
 #include <UI/Qt/ExtensionPopover.h>
 #include <UI/Qt/ExtensionSidePanel.h>
@@ -488,6 +489,23 @@ TEST_CASE(new_tab_from_tab_menu_focuses_the_address_bar)
     EXPECT_EQ(window.current_tab(), window.tab_at(1));
     EXPECT_EQ(window.focusWidget(), &window.current_tab()->location_edit());
     EXPECT(window.current_tab()->url_is_hidden());
+}
+
+static bool menu_shows(QMenu const& menu, QAction const& application_action)
+{
+    return any_of(menu.actions(), [&](auto const* action) { return action->text() == application_action.text(); });
+}
+
+TEST_CASE(page_menu_shows_copy_for_selected_white_space)
+{
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    WebView::ContextMenuRequest request;
+    request.has_selection = true;
+    auto& menu = create_context_menu(window.view(), request);
+
+    EXPECT(menu_shows(menu, *Application::the().copy_selection_action()));
+    EXPECT(!menu_shows(menu, *Application::the().reload_action()));
+    menu.deleteLater();
 }
 
 TEST_CASE(web_content_does_not_override_tab_selection_shortcuts)

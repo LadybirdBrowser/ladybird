@@ -2622,6 +2622,15 @@ NonnullRefPtr<Core::Promise<ByteString>> ViewImplementation::selected_text()
     return promise;
 }
 
+// The selected text with its white space collapsed, or none where nothing is left.
+static Optional<String> selection_with_whitespace_collapsed(StringView selection)
+{
+    auto collapsed_selection = MUST(Web::Infra::strip_and_collapse_whitespace(selection));
+    if (collapsed_selection.is_empty())
+        return {};
+    return collapsed_selection;
+}
+
 NonnullRefPtr<Core::Promise<Optional<String>>> ViewImplementation::selected_text_with_whitespace_collapsed()
 {
     return selected_text()->map<Optional<String>>([](auto& selection) -> Optional<String> {
@@ -6851,13 +6860,14 @@ void ViewImplementation::did_request_page_context_menu(Badge<WebContentPage>, We
             if (!weak_this || request_id != weak_this->m_context_menu_request_id)
                 return;
 
-            auto open_menu = [weak_this, request_id, content_position, for_input_events_target, lookup, makes_link_to_highlight](Optional<String> selected_text, Web::PageId selection_page) {
+            auto open_menu = [weak_this, request_id, content_position, for_input_events_target, lookup, makes_link_to_highlight](bool has_selection, Optional<String> selected_text, Web::PageId selection_page) {
                 if (!weak_this || request_id != weak_this->m_context_menu_request_id)
                     return;
 
                 ContextMenuRequest request;
                 request.kind = ContextMenuKind::Page;
                 request.is_editable = for_input_events_target == Web::ContextMenuForInputEventsTarget::Yes;
+                request.has_selection = has_selection;
                 request.selected_text = selected_text;
                 request.dictionary_lookup = lookup;
                 if (lookup.has_value() && weak_this->on_request_dictionary_lookup)
@@ -6871,13 +6881,13 @@ void ViewImplementation::did_request_page_context_menu(Badge<WebContentPage>, We
             };
 
             if (lookup.has_value()) {
-                open_menu(lookup->text, lookup_page);
+                open_menu(true, lookup->text, lookup_page);
                 return;
             }
 
             auto selection_page = weak_this->focused_navigable_host().id();
-            weak_this->selected_text_with_whitespace_collapsed()->when_resolved([open_menu = move(open_menu), selection_page](auto& selected_text) mutable {
-                open_menu(selected_text, selection_page);
+            weak_this->selected_text()->when_resolved([open_menu = move(open_menu), selection_page](auto& selection) mutable {
+                open_menu(!selection.is_empty(), selection_with_whitespace_collapsed(selection), selection_page);
             });
         });
     });
