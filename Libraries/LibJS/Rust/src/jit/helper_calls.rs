@@ -69,6 +69,9 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::ParseIntOfString => jit_function_address!(parse_int_of_string),
         Intrinsic::NewStringObject => jit_function_address!(new_string_object),
         Intrinsic::GetStringIterator => jit_function_address!(get_string_iterator),
+        Intrinsic::GetMapIterator => jit_function_address!(get_map_iterator),
+        Intrinsic::GetSetIterator => jit_function_address!(get_set_iterator),
+        Intrinsic::GetArrayIterator => jit_function_address!(get_array_iterator),
         Intrinsic::ObjectKeys => jit_function_address!(object_keys),
         Intrinsic::GetPrototypeOf => jit_function_address!(get_prototype_of),
         Intrinsic::ObjectKeysLength => jit_function_address!(object_keys_length),
@@ -290,6 +293,33 @@ extern "C" fn get_string_iterator(vm: &Vm, string_value: u64) -> u64 {
     }
     let string = string(string_value).as_string().utf16_string();
     Value::from_object(StringIterator::create(vm, realm, string).upcast::<Object>()).0
+}
+
+/// The Map iterator that GetIterator gets for `value` without running any code, or the empty value.
+#[jit_abi]
+extern "C" fn get_map_iterator(vm: &Vm, value: u64) -> u64 {
+    let realm = vm.current_realm().expect("JIT code runs in a realm");
+    MapIterator::get_iterator_without_running_code(vm, realm, Value::from_bits(value))
+        .map_or(Value::EMPTY, |iterator| Value::from_object(iterator.upcast::<Object>()))
+        .0
+}
+
+/// The Set iterator that GetIterator gets for `value` without running any code, or the empty value.
+#[jit_abi]
+extern "C" fn get_set_iterator(vm: &Vm, value: u64) -> u64 {
+    let realm = vm.current_realm().expect("JIT code runs in a realm");
+    SetIterator::get_iterator_without_running_code(vm, realm, Value::from_bits(value))
+        .map_or(Value::EMPTY, |iterator| Value::from_object(iterator.upcast::<Object>()))
+        .0
+}
+
+/// The array iterator that GetIterator gets for `value` without running any code, or the empty value.
+#[jit_abi]
+extern "C" fn get_array_iterator(vm: &Vm, value: u64) -> u64 {
+    let realm = vm.current_realm().expect("JIT code runs in a realm");
+    ArrayIterator::get_iterator_without_running_code(vm, realm, Value::from_bits(value))
+        .map_or(Value::EMPTY, |iterator| Value::from_object(iterator.upcast::<Object>()))
+        .0
 }
 
 /// `string.toLowerCase()`.

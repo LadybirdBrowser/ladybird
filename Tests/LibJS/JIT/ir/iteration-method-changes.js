@@ -23,3 +23,26 @@ String.prototype[Symbol.iterator] = builtinStringIterator;
 // CHECK-PASS: graph building
 // CHECK-NOT: CallIntrinsic GetStringIterator
 // CHECK: CallSlowPath GetIterator
+
+const builtinMapIterator = Map.prototype[Symbol.iterator];
+
+function countEntries(map) {
+    let total = 0;
+    for (const entry of map) total += entry.length;
+    return total;
+}
+jit.prepare(countEntries);
+for (let i = 0; i < 10; ++i) countEntries(new Map([[i, i]]));
+jit.compile(countEntries);
+Map.prototype[Symbol.iterator] = function () {
+    return builtinMapIterator.call(this);
+};
+if (jit.discardCount(countEntries) !== 1) throw new Error("The code was not discarded");
+if (countEntries(new Map([[1, 2]])) !== 2) throw new Error("wrong iteration");
+jit.compile(countEntries);
+Map.prototype[Symbol.iterator] = builtinMapIterator;
+
+// CHECK-FUNCTION: countEntries
+// CHECK-PASS: graph building
+// CHECK-NOT: CallIntrinsic GetMapIterator
+// CHECK: CallSlowPath GetIterator

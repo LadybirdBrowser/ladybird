@@ -16,6 +16,7 @@ use crate::layout::value::Value;
 use crate::runtime::abstract_operations::length_of_array_like;
 use crate::runtime::array::Array;
 use crate::runtime::array_buffer::Order;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -65,6 +66,25 @@ define_object_class!(ArrayIterator, extends: [Object], methods: {
 });
 
 impl ArrayIterator {
+    /// The array iterator that GetIterator gets for `value` without running any code, whose next method is the builtin
+    /// %ArrayIteratorPrototype%.next of `realm`: an array iterator that inherits from %ArrayIteratorPrototype% of the
+    /// realm without an own @@iterator or `next`, which %IteratorPrototype%[@@iterator] returns (see
+    /// `realm_watchpoints::array_iterators_are_iterated_as_themselves()`). None for other values.
+    pub fn get_iterator_without_running_code(vm: &Vm, realm: Gc<Realm>, value: Value) -> Option<Gc<ArrayIterator>> {
+        if !value.is_object() {
+            return None;
+        }
+        let object = value.as_object();
+        let iterator = object.downcast::<ArrayIterator>()?;
+        let iterator_key = PropertyKey::from(vm.well_known_symbols().iterator);
+        (realm_watchpoints::inherits_without_own_properties(
+            object,
+            realm.array_iterator_prototype(),
+            &[&iterator_key, &NAMES.next],
+        ) && realm_watchpoints::array_iterators_are_iterated_as_themselves(vm, realm))
+        .then_some(iterator)
+    }
+
     // 23.1.5.1 CreateArrayIterator ( array, kind ), https://tc39.es/ecma262/#sec-createarrayiterator
     pub fn create(vm: &Vm, realm: Gc<Realm>, array: Value, iteration_kind: PropertyKind) -> Gc<ArrayIterator> {
         // 1. Let iterator be OrdinaryObjectCreate(%ArrayIteratorPrototype%, « [[IteratedArrayLike]], [[ArrayLikeNextIndex]], [[ArrayLikeIterationKind]] »).

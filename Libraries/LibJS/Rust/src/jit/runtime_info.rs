@@ -485,6 +485,10 @@ const _: () = {
         libjs_jit::snapshot::keyed_feedback_bits::ITERATOR_KINDS_MASK
             == crate::layout::feedback::keyed_feedback_bits::ITERATOR_KINDS_MASK
     );
+    assert!(
+        libjs_jit::snapshot::keyed_feedback_bits::ITERATED_ITERATOR
+            == crate::layout::feedback::keyed_feedback_bits::ITERATED_ITERATOR
+    );
 };
 
 // NB: JIT code reads the cells of the fly string cache as words, null if empty.
@@ -566,6 +570,9 @@ pub fn runtime_info(
         string_iterator_next: None,
         array_iterator_return_watchpoint_set: None,
         string_iteration_watchpoint_set: None,
+        map_iteration_watchpoint_set: None,
+        set_iteration_watchpoint_set: None,
+        array_iterator_iteration_watchpoint_set: None,
         array_iterator_next_watchpoint_set_address: None,
         array_iterator_method_watchpoint_set_address: None,
         jit_exit: jit_function_address!(super::entry_exit::libjs_jit_exit),

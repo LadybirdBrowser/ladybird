@@ -17,6 +17,7 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::object::Object;
 use crate::layout::value::Value;
+use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::abstract_operations::call_function_object;
 use crate::runtime::array::Array;
 use crate::runtime::common_property_names::NAMES;
@@ -37,6 +38,7 @@ use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::this_object;
 use crate::runtime::realm::Realm;
+use crate::runtime::regexp_constructor::is_raw_native_function_running;
 use crate::runtime::value::same_value_zero;
 use crate::runtime::value_conversions::MAX_ARRAY_LIKE_INDEX;
 use crate::utf16::{Utf16StringBuilder, Utf16View};
@@ -68,7 +70,15 @@ fn return_undefined() -> HelperIterationResult {
     HelperIterationResult::new(Value::UNDEFINED, true)
 }
 
+/// %Iterator.prototype%[@@iterator], which is_symbol_iterator_function() looks for.
+pub(crate) static SYMBOL_ITERATOR_FUNCTION: RawNativeFunctionPointer = raw_native!(IteratorPrototype::symbol_iterator);
+
 impl IteratorPrototype {
+    /// Whether `value` is %Iterator.prototype%[@@iterator] of some realm.
+    pub fn is_symbol_iterator_function(vm: &Vm, value: Value) -> bool {
+        value.is_function() && is_raw_native_function_running(vm, value.as_function(), SYMBOL_ITERATOR_FUNCTION)
+    }
+
     // 27.1.3.3 Properties of the Iterator Prototype Object, https://tc39.es/ecma262/#sec-%iteratorprototype%-object
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<IteratorPrototype> {
         realm.create_prototype_object(vm, |_| IteratorPrototype {
@@ -90,7 +100,7 @@ impl IteratorPrototype {
         };
         define(
             &PropertyKey::from(vm.well_known_symbols().iterator),
-            raw_native!(IteratorPrototype::symbol_iterator),
+            SYMBOL_ITERATOR_FUNCTION,
             0,
         );
         define(&names.chunks, raw_native!(IteratorPrototype::chunks), 1);

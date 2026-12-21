@@ -34,6 +34,17 @@
 //!   its own `next`, the builtin of the realm, so that GetIterator of a string makes a String iterator of the realm,
 //!   whose next method is that builtin, without running any code. It depends on the sets that fire when either object
 //!   changes, and when the values of those properties change.
+//! - `map_iteration`: %Map.prototype%[@@iterator] is %Map.prototype.entries% of the realm, %MapIteratorPrototype% has
+//!   its own `next`, the builtin of the realm, and no @@iterator of its own, and inherits from %IteratorPrototype%, whose
+//!   @@iterator is the builtin of the realm, so that GetIterator of a Map that inherits from %Map.prototype% without an
+//!   own @@iterator makes a Map iterator of the realm, and GetIterator of a Map iterator that inherits from
+//!   %MapIteratorPrototype% without an own @@iterator or `next` gets the iterator itself, each with that builtin `next`,
+//!   without running any code. It depends on the sets that fire when %Map.prototype% or %MapIteratorPrototype% or one
+//!   of the prototypes they inherit from changes, and when the values of those properties change.
+//! - `set_iteration`: the same for %Set.prototype%, whose @@iterator is %Set.prototype.values% of the realm, and
+//!   %SetIteratorPrototype%.
+//! - `array_iterator_iteration`: the same for %ArrayIteratorPrototype% and array iterators, which only GetIterator of
+//!   an array iterator gets as they are.
 //! - `default_array_prototype_chain`: %Array.prototype% inherits from %Object.prototype%, which has no prototype, and
 //!   neither has indexed properties nor interferes with indexed property access, so that an array of the realm whose
 //!   prototype is its %Array.prototype% inherits no indexed property. It depends on the validity of the prototype chain
@@ -52,10 +63,15 @@ use crate::gc::visitor::{Trace, Visitor};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
+use crate::layout::value::Value;
 use crate::runtime::common_property_names::NAMES;
+use crate::runtime::function_object::FunctionObject;
+use crate::runtime::iterator_prototype::IteratorPrototype;
+use crate::runtime::map_prototype::MapPrototype;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::regexp_prototype::RegExpPrototype;
+use crate::runtime::set_prototype::SetPrototype;
 use crate::runtime::string_prototype::StringPrototype;
 use crate::runtime::watchpoint_set::WatchpointSet;
 use libjs_abi::Builtin;
@@ -458,6 +474,128 @@ fn watch_string_iteration(vm: &Vm, realm: Gc<Realm>) -> Option<Gc<WatchpointSet>
             (string_prototype, iterator_key),
             (string_iterator_prototype, NAMES.next.clone()),
         ],
+    )
+}
+
+/// Whether GetIterator of a Map that inherits from %Map.prototype% of the realm without an own @@iterator makes a Map
+/// iterator of the realm, and that of such a Map iterator without an own @@iterator or `next` gets the iterator itself,
+/// each with the builtin %MapIteratorPrototype%.next of the realm, without running any code.
+pub fn maps_are_iterated_with_builtin_iterators(vm: &Vm, realm: Gc<Realm>) -> bool {
+    realm.storage.map_iteration.holds(vm, realm, watch_map_iteration)
+}
+
+/// The set that stays valid while Maps and their iterators are iterated with the builtin iterators of the realm, if
+/// they are.
+pub fn map_iteration_watchpoint_set(vm: &Vm, realm: Gc<Realm>) -> Option<Gc<WatchpointSet>> {
+    realm.storage.map_iteration.valid_set(vm, realm, watch_map_iteration)
+}
+
+fn watch_map_iteration(vm: &Vm, realm: Gc<Realm>) -> Option<Gc<WatchpointSet>> {
+    let map_prototype = realm.intrinsics().map_prototype(vm);
+    let entries = map_prototype.downcast::<MapPrototype>()?.entries_function();
+    let iterator_prototype = realm.intrinsics().map_iterator_prototype();
+    watch_builtin_iteration(
+        vm,
+        realm,
+        Some((map_prototype, entries)),
+        iterator_prototype,
+        Builtin::MapIteratorPrototypeNext,
+    )
+}
+
+/// Whether GetIterator of a Set that inherits from %Set.prototype% of the realm without an own @@iterator makes a Set
+/// iterator of the realm, and that of such a Set iterator without an own @@iterator or `next` gets the iterator itself,
+/// each with the builtin %SetIteratorPrototype%.next of the realm, without running any code.
+pub fn sets_are_iterated_with_builtin_iterators(vm: &Vm, realm: Gc<Realm>) -> bool {
+    realm.storage.set_iteration.holds(vm, realm, watch_set_iteration)
+}
+
+/// The set that stays valid while Sets and their iterators are iterated with the builtin iterators of the realm, if
+/// they are.
+pub fn set_iteration_watchpoint_set(vm: &Vm, realm: Gc<Realm>) -> Option<Gc<WatchpointSet>> {
+    realm.storage.set_iteration.valid_set(vm, realm, watch_set_iteration)
+}
+
+fn watch_set_iteration(vm: &Vm, realm: Gc<Realm>) -> Option<Gc<WatchpointSet>> {
+    let set_prototype = realm.intrinsics().set_prototype(vm);
+    let values = set_prototype.downcast::<SetPrototype>()?.values_function();
+    let iterator_prototype = realm.intrinsics().set_iterator_prototype();
+    watch_builtin_iteration(
+        vm,
+        realm,
+        Some((set_prototype, values)),
+        iterator_prototype,
+        Builtin::SetIteratorPrototypeNext,
+    )
+}
+
+/// Whether GetIterator of an array iterator that inherits from %ArrayIteratorPrototype% of the realm without an own
+/// @@iterator or `next` gets the iterator itself, with the builtin %ArrayIteratorPrototype%.next of the realm, without
+/// running any code.
+pub fn array_iterators_are_iterated_as_themselves(vm: &Vm, realm: Gc<Realm>) -> bool {
+    realm
+        .storage
+        .array_iterator_iteration
+        .holds(vm, realm, watch_array_iterator_iteration)
+}
+
+/// The set that stays valid while array iterators are iterated as themselves, if they are.
+pub fn array_iterator_iteration_watchpoint_set(vm: &Vm, realm: Gc<Realm>) -> Option<Gc<WatchpointSet>> {
+    realm
+        .storage
+        .array_iterator_iteration
+        .valid_set(vm, realm, watch_array_iterator_iteration)
+}
+
+fn watch_array_iterator_iteration(vm: &Vm, realm: Gc<Realm>) -> Option<Gc<WatchpointSet>> {
+    let iterator_prototype = realm.array_iterator_prototype();
+    watch_builtin_iteration(vm, realm, None, iterator_prototype, Builtin::ArrayIteratorPrototypeNext)
+}
+
+/// Whether `object` inherits from `prototype` and has none of `keys` as its own properties, so that it finds them where
+/// `prototype` finds them.
+pub fn inherits_without_own_properties(object: Gc<Object>, prototype: Gc<Object>, keys: &[&PropertyKey]) -> bool {
+    let shape = object.shape();
+    shape.prototype() == Some(prototype) && keys.iter().all(|key| shape.lookup(key).is_none())
+}
+
+/// The set that stays valid while `iterator_prototype` has its own `next`, the builtin `next` of the realm, and no
+/// @@iterator of its own, and inherits from %IteratorPrototype%, whose @@iterator is the builtin of the realm, and
+/// while `collection`, if any, is a prototype whose @@iterator is the method given with it, if they are.
+fn watch_builtin_iteration(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    collection: Option<(Gc<Object>, Gc<FunctionObject>)>,
+    iterator_prototype: Gc<Object>,
+    next: Builtin,
+) -> Option<Gc<WatchpointSet>> {
+    let iterator_key = PropertyKey::from(vm.well_known_symbols().iterator);
+    let iterator_prototype_of_realm = realm.intrinsics().iterator_prototype(vm);
+    // NB: An accessor property holds an accessor, which is not a function.
+    let own_function_of_realm = |object: Gc<Object>, key: &PropertyKey| {
+        let value = object.storage_get(vm, key)?.value;
+        (value.is_function() && value.as_function().realm() == Some(realm)).then_some(value)
+    };
+    if !inherits_without_own_properties(iterator_prototype, iterator_prototype_of_realm, &[&iterator_key])
+        || !own_function_of_realm(iterator_prototype, &NAMES.next)
+            .is_some_and(|function| function.as_function().builtin() == Some(next))
+        || !own_function_of_realm(iterator_prototype_of_realm, &iterator_key)
+            .is_some_and(|method| IteratorPrototype::is_symbol_iterator_function(vm, method))
+    {
+        return None;
+    }
+    let next_slot = (iterator_prototype, NAMES.next.clone());
+    let iterator_slot = (iterator_prototype_of_realm, iterator_key.clone());
+    let Some((collection_prototype, method)) = collection else {
+        return watch_intrinsics(vm, &[iterator_prototype], &[next_slot, iterator_slot]);
+    };
+    if own_function_of_realm(collection_prototype, &iterator_key) != Some(Value::from_object(method)) {
+        return None;
+    }
+    watch_intrinsics(
+        vm,
+        &[iterator_prototype, collection_prototype],
+        &[next_slot, iterator_slot, (collection_prototype, iterator_key)],
     )
 }
 

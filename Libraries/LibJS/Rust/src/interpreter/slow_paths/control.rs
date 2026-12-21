@@ -430,7 +430,12 @@ pub fn get_iterator(
             pc,
             get_iterator_impl_with_cache(vm, values.iterable, IteratorHint::Async, cache)
         );
-        super::feedback::record_iterator_kind(vm, instruction.keyed_feedback, Some(iterator_record.iterator()));
+        super::feedback::record_iterator_kind(
+            vm,
+            instruction.keyed_feedback,
+            values.iterable,
+            Some(iterator_record.iterator()),
+        );
         values.dst_iterator_object = Value::from_object(iterator_record.iterator());
         values.dst_iterator_next = iterator_record.next_method();
         values.dst_iterator_done = Value::from_bool(iterator_record.done());
@@ -444,7 +449,7 @@ pub fn get_iterator(
     if instruction.mode == GetIteratorMode::SyncAllowFastArray as u8
         && let Some(array) = fast_array_mode_array(vm, values.iterable, method)
     {
-        super::feedback::record_iterator_kind(vm, instruction.keyed_feedback, None);
+        super::feedback::record_iterator_kind(vm, instruction.keyed_feedback, values.iterable, None);
         values.dst_iterator_object = Value::from_i32(0);
         values.dst_iterator_next = Value::from_object(array);
         values.dst_iterator_done = Value::FALSE;
@@ -452,7 +457,12 @@ pub fn get_iterator(
     }
 
     let iterator_record = asm_try!(vm, pc, get_iterator_from_method_impl(vm, values.iterable, method));
-    super::feedback::record_iterator_kind(vm, instruction.keyed_feedback, Some(iterator_record.iterator()));
+    super::feedback::record_iterator_kind(
+        vm,
+        instruction.keyed_feedback,
+        values.iterable,
+        Some(iterator_record.iterator()),
+    );
     values.dst_iterator_object = Value::from_object(iterator_record.iterator());
     values.dst_iterator_next = iterator_record.next_method();
     values.dst_iterator_done = Value::from_bool(iterator_record.done());
