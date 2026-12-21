@@ -32,7 +32,7 @@ use super::allocation::{
 use super::code::{ImportLoads, InlinedFunction, SnapshotExecutable, speculated_cache_size};
 use super::tier_up::CompileTarget;
 use crate::bytecode::executable::{Executable, PropertyLookupCacheEntryData, PropertyLookupCacheTier};
-use crate::bytecode::feedback::{CallFeedback, CallFeedbackForwarding, call_feedback_flags};
+use crate::bytecode::feedback::{CallFeedback, CallFeedbackForwarding, call_feedback_flags, keyed_feedback_bits};
 use crate::bytecode::instruction::instruction_length_from_bytes;
 use crate::bytecode::{instruction_at, op};
 use crate::gc::class::Extends;
@@ -155,6 +155,9 @@ struct SnapshotBuilder<'vm> {
     /// For the derived constructors among the inlining candidates, by index: what their super() constructs with in
     /// inlined constructs of them (see `ExecutableSnapshot::super_constructor`).
     super_constructors: HashMap<u32, SuperConstructTarget>,
+    /// The kinds of iterators that the GetIterator instructions of the executables in the snapshot got (the
+    /// `keyed_feedback_bits::ITERATOR_KINDS_MASK` bits of their keyed feedback, which no other instruction records).
+    iterator_kinds: u32,
 }
 
 /// The number of bytecode instructions of an executable that count for the limits on inlining it, like
@@ -1649,12 +1652,13 @@ impl SnapshotBuilder<'_> {
             self.snapshot.push(row);
         }
         let call = self.snapshot.end(call);
-        let keyed = self.list(
-            feedback
-                .keyed()
-                .iter()
-                .map(|keyed| KeyedFeedbackSnapshot { bits: keyed.bits.get() }),
-        );
+        let mut keyed_bits = 0;
+        let keyed = self.list(feedback.keyed().iter().map(|keyed| {
+            let bits = keyed.bits.get();
+            keyed_bits |= bits;
+            KeyedFeedbackSnapshot { bits }
+        }));
+        self.iterator_kinds |= keyed_bits & keyed_feedback_bits::ITERATOR_KINDS_MASK;
         let feedback = FeedbackSnapshot {
             arith: self.list(feedback.arith().iter().map(core::cell::Cell::get)),
             value: self.list(feedback.value().iter().map(core::cell::Cell::get)),
@@ -2085,6 +2089,7 @@ pub(super) fn capture_snapshot<'d>(
         lexical_environment_templates: List::empty(),
         construct_this_shapes: HashMap::new(),
         super_constructors: HashMap::new(),
+        iterator_kinds: 0,
     };
     if let Some(function) = function {
         note_frame_field_cells(&mut builder.cells, function);
@@ -2144,33 +2149,48 @@ pub(super) fn capture_snapshot<'d>(
     builder.cell(realm.array_prototype());
     builder.cell(realm.object_prototype());
     runtime.array_iterator_next = builder.optional_cell(array_iterator_next(vm, realm));
+    // NB: Code only iterates Maps, Sets and strings with their builtin iterators and array iterators as themselves where
+    //     a GetIterator instruction got iterators of that kind before (see `keyed_feedback_bits::ITERATOR_KINDS_MASK`).
+    //     Code without such an instruction needs neither the next method nor the watchpoint set of the kind, and
+    //     getting them makes the functions of the next methods, watchpoint sets and, for Maps and Sets, the
+    //     intrinsics of the kind, which realms create when something first asks for them.
+    let iterator_kinds = builder.iterator_kinds;
+    let seen = |kind: u32| iterator_kinds & kind != 0;
     let intrinsics = realm.intrinsics();
-    runtime.map_iterator_next = builder.optional_cell(builtin_next(
-        vm,
-        realm,
-        intrinsics.map_iterator_prototype(),
-        Builtin::MapIteratorPrototypeNext,
-    ));
-    runtime.set_iterator_next = builder.optional_cell(builtin_next(
-        vm,
-        realm,
-        intrinsics.set_iterator_prototype(),
-        Builtin::SetIteratorPrototypeNext,
-    ));
-    runtime.string_iterator_next = builder.optional_cell(builtin_next(
-        vm,
-        realm,
-        intrinsics.string_iterator_prototype(),
-        Builtin::StringIteratorPrototypeNext,
-    ));
-    runtime.string_iteration_watchpoint_set =
-        builder.optional_cell(realm_watchpoints::string_iteration_watchpoint_set(vm, realm));
-    runtime.map_iteration_watchpoint_set =
-        builder.optional_cell(realm_watchpoints::map_iteration_watchpoint_set(vm, realm));
-    runtime.set_iteration_watchpoint_set =
-        builder.optional_cell(realm_watchpoints::set_iteration_watchpoint_set(vm, realm));
-    runtime.array_iterator_iteration_watchpoint_set =
-        builder.optional_cell(realm_watchpoints::array_iterator_iteration_watchpoint_set(vm, realm));
+    if seen(keyed_feedback_bits::MAP_ITERATOR) {
+        runtime.map_iterator_next = builder.optional_cell(builtin_next(
+            vm,
+            realm,
+            intrinsics.map_iterator_prototype(),
+            Builtin::MapIteratorPrototypeNext,
+        ));
+        runtime.map_iteration_watchpoint_set =
+            builder.optional_cell(realm_watchpoints::map_iteration_watchpoint_set(vm, realm));
+    }
+    if seen(keyed_feedback_bits::SET_ITERATOR) {
+        runtime.set_iterator_next = builder.optional_cell(builtin_next(
+            vm,
+            realm,
+            intrinsics.set_iterator_prototype(),
+            Builtin::SetIteratorPrototypeNext,
+        ));
+        runtime.set_iteration_watchpoint_set =
+            builder.optional_cell(realm_watchpoints::set_iteration_watchpoint_set(vm, realm));
+    }
+    if seen(keyed_feedback_bits::STRING_ITERATOR) {
+        runtime.string_iterator_next = builder.optional_cell(builtin_next(
+            vm,
+            realm,
+            intrinsics.string_iterator_prototype(),
+            Builtin::StringIteratorPrototypeNext,
+        ));
+        runtime.string_iteration_watchpoint_set =
+            builder.optional_cell(realm_watchpoints::string_iteration_watchpoint_set(vm, realm));
+    }
+    if seen(keyed_feedback_bits::ARRAY_ITERATOR) {
+        runtime.array_iterator_iteration_watchpoint_set =
+            builder.optional_cell(realm_watchpoints::array_iterator_iteration_watchpoint_set(vm, realm));
+    }
     runtime.array_iterator_return_watchpoint_set = builder.optional_cell(
         realm
             .array_iterator_return_watchpoint_set
