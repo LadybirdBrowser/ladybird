@@ -20,6 +20,7 @@
 #include <UI/Qt/BookmarkStore.h>
 #include <UI/Qt/Bookmarks.h>
 #include <UI/Qt/BrowserWindow.h>
+#include <UI/Qt/ChromeLayout.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/ExtensionInstall.h>
 #include <UI/Qt/ExtensionPopover.h>
@@ -34,6 +35,7 @@
 #include <UI/Qt/StringUtils.h>
 #include <UI/Qt/VerticalTextCursor.h>
 #include <UI/Qt/WebContentView.h>
+#include <UI/Qt/WindowControlButton.h>
 
 #include <QAction>
 #include <QBitmap>
@@ -41,6 +43,7 @@
 #include <QCursor>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QEnterEvent>
 #include <QEventLoop>
 #include <QFileInfo>
 #include <QKeyEvent>
@@ -64,6 +67,7 @@
 #include <QTimer>
 #include <QToolButton>
 #include <QtCore/qtestsupport_core.h>
+#include <QtGui/qtestsupport_gui.h>
 
 using namespace Ladybird;
 
@@ -143,6 +147,216 @@ TEST_CASE(second_launch_window_selection)
     EXPECT_EQ(BrowserProcess::window_for_handover(urls, NewWindow::Yes), NewWindow::Yes);
     EXPECT_EQ(BrowserProcess::window_for_handover(urls, NewWindow::Private), NewWindow::Private);
 }
+
+TEST_CASE(resize_cursor_after_releasing_the_right_button)
+{
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    window.setGeometry(20, 20, 650, 500);
+    if constexpr (use_native_macos_window_controls())
+        window.view().setAttribute(Qt::WA_TransparentForMouseEvents);
+    VERIFY(QTest::qWaitFor([&] { return window.isActiveWindow(); }));
+    auto edge = window.mapToGlobal(QPoint(1, window.height() / 2));
+    QCursor::setPos(edge);
+    VERIFY(QTest::qWaitFor([&] { return window.underMouse(); }));
+    QtGuiTest::synthesizeMouseEvent(edge, Qt::RightButton, Qt::RightButton, QEvent::MouseButtonPress, Qt::NoModifier);
+    edge.ry() += 10;
+    QtGuiTest::synthesizeMouseEvent(edge, Qt::RightButton, Qt::NoButton, QEvent::MouseMove, Qt::NoModifier);
+    EXPECT_EQ(QApplication::mouseButtons(), Qt::RightButton);
+    QtGuiTest::synthesizeMouseEvent(edge, Qt::NoButton, Qt::RightButton, QEvent::MouseButtonRelease, Qt::NoModifier);
+    auto* cursor = QApplication::overrideCursor();
+    if constexpr (use_native_macos_window_controls())
+        EXPECT(!cursor);
+    else
+        EXPECT(cursor && cursor->shape() == Qt::SizeHorCursor);
+
+    QCursor::setPos(window.mapToGlobal(window.rect().center()));
+    window.hide();
+}
+
+TEST_CASE(resize_cursor_on_reactivation_with_a_stationary_pointer)
+{
+    auto& other = Application::the().new_window({ URL::about_blank() });
+    other.move(800, 20);
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    window.setGeometry(20, 20, 650, 500);
+    VERIFY(QTest::qWaitFor([&] { return window.isActiveWindow(); }));
+    auto edge = window.mapToGlobal(QPoint(1, window.height() / 2));
+    QCursor::setPos(edge);
+    VERIFY(QTest::qWaitFor([&] { return window.underMouse(); }));
+
+    other.activateWindow();
+    VERIFY(QTest::qWaitFor([&] { return other.isActiveWindow(); }));
+    EXPECT(!QApplication::overrideCursor());
+    window.activateWindow();
+    VERIFY(QTest::qWaitFor([&] { return window.isActiveWindow(); }));
+    QTest::qWait(100);
+    EXPECT_EQ(QCursor::pos(), edge);
+    auto* cursor = QApplication::overrideCursor();
+    if constexpr (use_native_macos_window_controls())
+        EXPECT(!cursor);
+    else
+        EXPECT(cursor && cursor->shape() == Qt::SizeHorCursor);
+
+    QCursor::setPos(window.mapToGlobal(window.rect().center()));
+    window.hide();
+    other.hide();
+}
+
+#if !defined(AK_OS_MACOS)
+static void move_pointer(QWidget& widget, QPoint position)
+{
+    QMouseEvent move(QEvent::MouseMove, position, widget.mapToGlobal(position), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(&widget, &move);
+    QCoreApplication::processEvents();
+}
+
+static void expect_override_cursor(Qt::CursorShape shape)
+{
+    auto* cursor = QApplication::overrideCursor();
+    EXPECT(cursor && cursor->shape() == shape);
+}
+
+TEST_CASE(resize_cursor_follows_the_pointer_between_windows)
+{
+    auto& first = Application::the().new_window({ URL::about_blank() });
+    auto& second = Application::the().new_window({ URL::about_blank() });
+    first.setMouseTracking(true);
+    second.setMouseTracking(true);
+    QTest::qWait(100);
+    QPoint right { first.width() - 1, first.height() / 2 };
+    QPoint left { 1, second.height() / 2 };
+    auto& view = second.view();
+    auto center = view.rect().center();
+
+    move_pointer(first, right);
+    expect_override_cursor(Qt::SizeHorCursor);
+    QEnterEvent enter(center, view.mapTo(&second, center), view.mapToGlobal(center));
+    QApplication::sendEvent(&view, &enter);
+    QCoreApplication::processEvents();
+    EXPECT(!QApplication::overrideCursor());
+
+    move_pointer(first, right);
+    move_pointer(second, left);
+    expect_override_cursor(Qt::SizeHorCursor);
+    move_pointer(view, center);
+    EXPECT(!QApplication::overrideCursor());
+
+    first.hide();
+    second.hide();
+}
+
+TEST_CASE(resize_cursor_clears_on_leave_and_stays_clear_after_deactivation)
+{
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    window.setGeometry(20, 20, 650, 500);
+    window.setMouseTracking(true);
+    QTest::qWait(100);
+    QPoint edge { window.width() - 1, window.height() / 2 };
+    QCursor::setPos(window.mapToGlobal(edge));
+    move_pointer(window, edge);
+    expect_override_cursor(Qt::SizeHorCursor);
+    QEvent leave(QEvent::Leave);
+    QApplication::sendEvent(&window, &leave);
+    QCoreApplication::processEvents();
+    EXPECT_EQ(window.mapFromGlobal(QCursor::pos()), edge);
+    EXPECT(!QApplication::overrideCursor());
+
+    auto& other = Application::the().new_window({ URL::about_blank() });
+    other.move(800, 20);
+    VERIFY(QTest::qWaitFor([&] { return !window.isActiveWindow(); }));
+    QEvent activate(QEvent::WindowActivate);
+    QEvent deactivate(QEvent::WindowDeactivate);
+    QApplication::sendEvent(&window, &activate);
+    QApplication::sendEvent(&window, &deactivate);
+    QTest::qWait(100);
+    EXPECT(!QApplication::overrideCursor());
+    QCursor::setPos(other.mapToGlobal(other.rect().center()));
+    other.hide();
+    window.hide();
+}
+
+TEST_CASE(resize_cursor_on_window_edges_and_controls)
+{
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    window.setMouseTracking(true);
+    QTest::qWait(100);
+    auto rect = window.rect();
+    auto center = rect.center();
+    move_pointer(window, { center.x(), rect.top() });
+    expect_override_cursor(Qt::SizeVerCursor);
+    move_pointer(window, { center.x(), rect.bottom() });
+    expect_override_cursor(Qt::SizeVerCursor);
+    for (auto corner : { rect.topLeft(), rect.bottomRight() }) {
+        move_pointer(window, corner);
+        expect_override_cursor(Qt::SizeFDiagCursor);
+    }
+    for (auto corner : { rect.topRight(), rect.bottomLeft() }) {
+        move_pointer(window, corner);
+        expect_override_cursor(Qt::SizeBDiagCursor);
+    }
+
+    WindowControlButton button(ControlButton::Close, {}, { 16, 16 }, { 40, 32 }, &window);
+    button.move(window.width() - button.width(), 0);
+    move_pointer(button, button.rect().center());
+    EXPECT(!QApplication::overrideCursor());
+    move_pointer(button, { button.width() - 1, button.height() / 2 });
+    expect_override_cursor(Qt::SizeHorCursor);
+
+    window.showMaximized();
+    move_pointer(window, { 1, center.y() });
+    EXPECT(!QApplication::overrideCursor());
+    window.showFullScreen();
+    move_pointer(window, { 1, center.y() });
+    EXPECT(!QApplication::overrideCursor());
+    window.showNormal();
+    auto decorations = WebView::ConfigVariableID::UseClientSideWindowDecorations;
+    Application::settings().set_config_variable(decorations, false);
+    move_pointer(window, { 1, center.y() });
+    EXPECT(!QApplication::overrideCursor());
+    Application::settings().set_config_variable(decorations, true);
+    window.hide();
+}
+
+TEST_CASE(resize_cursor_yields_to_grabs_and_drag_cursors)
+{
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    window.setMouseTracking(true);
+    QTest::qWait(100);
+    QPoint edge { window.width() - 1, window.height() / 2 };
+    QWidget drag_region(&window);
+    drag_region.setProperty(WINDOW_DRAG_REGION_PROPERTY, true);
+    drag_region.move(window.rect().center());
+    for (auto* target : { static_cast<QWidget*>(&window), &drag_region }) {
+        move_pointer(window, edge);
+        expect_override_cursor(Qt::SizeHorCursor);
+        auto position = target == &window ? edge : drag_region.rect().center();
+        QMouseEvent press(QEvent::MouseButtonPress, position, target->mapToGlobal(position), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(target, &press);
+        QCoreApplication::processEvents();
+        EXPECT(!QApplication::overrideCursor());
+    }
+
+    move_pointer(window, edge);
+    expect_override_cursor(Qt::SizeHorCursor);
+    QWidget popup(&window, Qt::Popup);
+    popup.show();
+    QCoreApplication::processEvents();
+    EXPECT(!QApplication::overrideCursor());
+    popup.hide();
+
+    move_pointer(window, window.rect().center());
+    for (auto shape : { Qt::DragMoveCursor, Qt::SizeHorCursor }) {
+        QApplication::setOverrideCursor(shape);
+        move_pointer(window, edge);
+        expect_override_cursor(shape);
+        move_pointer(window, window.rect().center());
+        expect_override_cursor(shape);
+        QApplication::restoreOverrideCursor();
+        EXPECT(!QApplication::overrideCursor());
+    }
+    window.hide();
+}
+#endif
 
 #if defined(AK_OS_MACOS)
 TEST_CASE(second_launch_from_dock)
