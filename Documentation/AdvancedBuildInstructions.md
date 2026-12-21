@@ -130,9 +130,9 @@ three steps:
 2. Run the workloads with the `--disable-sandbox` flag, without which helper processes cannot write their counters,
    and with `LLVM_PROFILE_FILE` set to a path that contains `%p` and `%m`, such as `/tmp/profiles/%p-%m.profraw`.
    Each process writes its counts as it exits, and processes that get the same PID add theirs to one file. A process
-   that is killed or that crashes writes none. Helper processes do not die with the browser in such a build, so that
-   they write their counters as they exit. A helper that does not notice the browser exit, such as one that waits for
-   a debugger, stays behind.
+   that is killed or that crashes writes none. As it quits, the browser of such a build waits up to five seconds for
+   its helper processes to exit, so that they write their counters. Helpers die with the browser, so those of a
+   browser that is killed may write none.
 3. Merge the files with `llvm-profdata merge -o ladybird.profdata /tmp/profiles/*.profraw`. A process that is killed
    during a write leaves an incomplete file, which fails the merge. Leave such files out, since a merge with
    `--failure-mode=all` reports them but keeps what it could read of them. Clang and rustc have to be built on the same
