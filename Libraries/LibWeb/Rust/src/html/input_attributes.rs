@@ -133,7 +133,20 @@ pub(crate) fn repeated_type_attribute(input: &ElementCore) -> Option<u8> {
     {
         return None;
     }
-    let state = parse_type_attribute(Some(last.value().units()));
+    initial_type(last.value().units())
+}
+
+/// With no earlier value or checked attribute there is nothing to copy back on a type change.
+/// Only the fragment parser leaves later attributes to reset, see type_attribute_changed().
+pub(crate) fn initial_parser_type(input: NodeRef, value: Utf16StringUnits<'_>) -> Option<u8> {
+    if !text_control_core(&input).has(INPUT_PARSER_IS_APPENDING_ATTRIBUTES) {
+        return None;
+    }
+    initial_type(value)
+}
+
+fn initial_type(value: Utf16StringUnits<'_>) -> Option<u8> {
+    let state = parse_type_attribute(Some(value));
     matches!(state, INPUT_TYPE_STATE_TEXT | INPUT_TYPE_STATE_CHECKBOX).then_some(state)
 }
 

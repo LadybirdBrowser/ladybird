@@ -36,12 +36,23 @@
         last.click();
         println(JSON.stringify([first.type, first.checked, last.type, last.checked, last.value]));
 
-        for (const attributes of ['checked value="a\nb"', 'value="a\nb" checked type="checkbox"', 'checked type="checkbox" value="a\nb"']) {
+        for (const attributes of [
+            'checked value="a\nb"',
+            'value="a\nb" checked type="checkbox"',
+            'checked type="checkbox" value="a\nb"',
+            'type="checkbox" checked value="a\nb"',
+            'type="text" checked value="a\nb"',
+        ]) {
             container.innerHTML = `<input class="x" ${attributes}>`.repeat(6);
             container.firstElementChild.defaultValue = "changed";
             container.firstElementChild.defaultChecked = false;
             const input = container.lastElementChild;
             println(JSON.stringify([input.type, input.value, input.defaultValue, input.checked]));
         }
+
+        // The style attribute still needs its own steps after setting the initial type.
+        container.innerHTML = '<input type="checkbox" checked style="color: red">'.repeat(6);
+        const choice = container.lastElementChild;
+        println(JSON.stringify([choice.type, choice.checked, choice.style.color]));
     });
 </script>

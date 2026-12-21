@@ -1555,12 +1555,16 @@ pub(crate) unsafe fn append_initial_attributes(
     // A list item has no list to renumber yet, nor an option group a select to notify.
     let class_has_steps = class_steps & NODE_CLASS_HAS_PARENTLESS_ATTRIBUTE_CHANGE_STEPS != 0;
     let unobserved = adoption_is_unobserved(element);
-    let mut skip = if unobserved && class_has_steps && class_steps & NODE_CLASS_HAS_ID_OR_CLASS_CHANGE_STEPS == 0 {
-        // SAFETY: The caller holds each name.
-        unsafe { leading_attributes_without_steps(element, attributes) }
-    } else {
-        0
-    };
+    let (mut skip, initial_type) =
+        if unobserved && class_has_steps && class_steps & NODE_CLASS_HAS_ID_OR_CLASS_CHANGE_STEPS == 0 {
+            // SAFETY: Guaranteed by the caller.
+            unsafe { leading_attributes_without_steps(element, attributes) }
+        } else {
+            (0, None)
+        };
+    if let Some(state) = initial_type {
+        core.set_class_state(state);
+    }
     if !unobserved || (count - skip > 1 && parser_needs_partial_attribute_list(element.class_id())) {
         // Earlier steps can observe a partial list. Append one attribute at a time.
         core.data().reserve(count);
@@ -1594,17 +1598,19 @@ pub(crate) unsafe fn append_initial_attributes(
 
     if let Some((filter_bits, _)) = adopted {
         core.subtree_name_filter_cell().set(filter_bits);
-        // OPTIMIZATION: The same run on the tape can skip building and looking up the list
-        //               altogether. If just the last attribute has steps, get its name and
-        //               value directly from the list when we run them.
+        // OPTIMIZATION: Reuse the list for repeated runs. We can either set the initial input
+        //               type or run the last attribute's steps, but cannot replay both.
         if let Some((start, repeated)) = repeated_run
             && repeated.is_none()
-            && count - skip <= 1
+            && (skip == count || (initial_type.is_none() && count - skip == 1))
         {
             *repeated = core.data().share().map(|list| RepeatedAttributes {
                 start,
                 class: element.class_id(),
-                steps: SharedAttributeSteps::for_last_attribute(element, core, skip < count),
+                steps: match initial_type {
+                    Some(state) => SharedAttributeSteps::SetInputType(state),
+                    None => SharedAttributeSteps::for_last_attribute(element, core, skip < count),
+                },
                 list,
                 filter_bits,
             });
@@ -1643,14 +1649,18 @@ pub(crate) unsafe fn append_initial_attributes(
 /// change steps read its value. Such an element can still adopt a complete list if only
 /// the last attribute has steps to run. The list already supplies the ID and classes.
 /// The fragment parser leaves an input's value and checked attributes to its reset algorithm.
-/// A type attribute after them still sees them when it runs its steps.
+/// A type attribute after them still sees them when it runs its steps. Before them the
+/// type change only sets the state, which we can supply alongside the prefix length.
 ///
 /// # Safety
 ///
 /// The parts of each qualified name must be live. The caller has checked that the
 /// class has no steps for id or class in no namespace.
-unsafe fn leading_attributes_without_steps(element: NodeRef, attributes: &[ParserAttribute]) -> usize {
-    attributes.iter()
+unsafe fn leading_attributes_without_steps(element: NodeRef, attributes: &[ParserAttribute]) -> (usize, Option<u8>) {
+    let mut initial_type = None;
+    let mut saw_value_or_checked = false;
+    let count = attributes
+        .iter()
         .take_while(|attribute| {
             // SAFETY: Guaranteed by the caller.
             let name = unsafe { attribute.name.as_ref() };
@@ -1660,12 +1670,23 @@ unsafe fn leading_attributes_without_steps(element: NodeRef, attributes: &[Parse
             if name.local_name_facts() & (LOCAL_NAME_IS_ID | LOCAL_NAME_IS_CLASS) != 0 {
                 return true;
             }
-            element.class_id() == NodeClassId::HTMLInputElement
-                && matches!(name.local_name().units(), Utf16StringUnits::Ascii(local) if input_attributes::waits_for_parser_reset(element, local))
+            if element.class_id() != NodeClassId::HTMLInputElement || has_own_cxx_attribute_change_steps(element, name)
+            {
+                return false;
+            }
+            let Utf16StringUnits::Ascii(local) = name.local_name().units() else {
+                return false;
+            };
+            if !saw_value_or_checked && local == b"type" {
+                initial_type = input_attributes::initial_parser_type(element, attribute.value.as_units());
+                return initial_type.is_some();
+            }
+            saw_value_or_checked = true;
+            input_attributes::waits_for_parser_reset(element, local)
                 && name_needs_no_attribute_changes_on_adoption(name)
-                && !has_own_cxx_attribute_change_steps(element, name)
         })
-        .count()
+        .count();
+    (count, initial_type)
 }
 
 /// Check the steps of the element class as well as those for the attribute name.
