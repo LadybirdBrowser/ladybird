@@ -14,7 +14,7 @@ import tempfile
 import threading
 
 from devtools import Connection
-from devtools import free_port
+from devtools import wait_for_port
 
 PAGE = b"""<!DOCTYPE html>
 <script type="module">
@@ -64,7 +64,6 @@ def binding_values(environment):
 def run_test(browser_binary):
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), PageHandler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    devtools_port = free_port()
     with tempfile.TemporaryDirectory() as profile, tempfile.TemporaryFile(mode="w+") as log:
         browser = subprocess.Popen(
             [
@@ -72,14 +71,14 @@ def run_test(browser_binary):
                 "--profile-path",
                 profile,
                 "--headless=manual",
-                f"--devtools={devtools_port}",
+                "--devtools=0",
                 f"http://127.0.0.1:{server.server_port}/",
             ],
             stdout=log,
             stderr=log,
         )
         try:
-            connection = Connection(devtools_port, timeout=30)
+            connection = Connection(wait_for_port(browser, log), timeout=30)
             connection.receive()
             connection.send({"to": "root", "type": "listTabs"})
             tab = connection.wait_for(lambda packet: "tabs" in packet)["tabs"][0]
