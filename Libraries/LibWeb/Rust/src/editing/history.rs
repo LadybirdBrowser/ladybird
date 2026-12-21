@@ -1258,6 +1258,13 @@ pub(crate) fn insert_node_before(
         }
     }
 
+    // AD-HOC: The editing specification does not say what happens to a node that cannot be inserted. Leave it out.
+    if ensure_pre_insert_validity_of(main_thread, node, parent, child, ChildrenToExclude::Nothing)
+        != PreInsertValidity::Valid
+    {
+        return;
+    }
+
     insert_node(main_thread, node, parent, child);
     if let Some(history) = history {
         history.record(EditStep::InsertNode {
