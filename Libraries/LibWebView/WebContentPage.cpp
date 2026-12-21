@@ -5990,18 +5990,15 @@ Messages::WebContentClient::DidRequestFileSystemOperationResponse WebContentPage
     return store->handle_request(*canonical_key, bit_cast<FlatPtr>(&client()), environment_id, request);
 }
 
-// https://w3c.github.io/FileAPI/#add-an-entry
-Messages::WebContentClient::DidAddBlobUrlEntryResponse WebContentPage::did_add_blob_url_entry(Web::HTML::EnvironmentId environment_id, Utf16String url, Web::FileAPI::SerializedBlobURLEntry entry)
+Messages::WebContentClient::DidAddBlobUrlEntryResponse WebContentPage::did_add_blob_url_entry(Web::HTML::EnvironmentId environment_id, Web::FileAPI::SerializedBlobURLEntry entry)
 {
-    // 3. Let entry be a new blob URL entry consisting of object and the current settings object.
     auto document = document_with_hosted_environment(environment_id);
     if (!document.has_value())
-        return URL::BlobURLEntry::Token { 0 };
-    entry.origin = document->origin();
+        return { {}, 0 };
 
-    // 4. Set store[url] to entry.
     auto added_by_local_file_content = client().may_read_local_files() ? AddedByLocalFileContent::Yes : AddedByLocalFileContent::No;
-    return client().session().blob_url_store->add_entry(move(url), move(entry), WeakPtr<WebContentClient> { client() }, added_by_local_file_content, document->content_script_precursor());
+    auto added_entry = client().session().blob_url_store->add_an_entry(move(entry), document->origin(), WeakPtr<WebContentClient> { client() }, added_by_local_file_content, document->content_script_precursor());
+    return { move(added_entry.url), added_entry.token };
 }
 
 // https://w3c.github.io/FileAPI/#dfn-revokeObjectURL

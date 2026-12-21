@@ -25,11 +25,15 @@ static Optional<URL::BlobURLEntry::Token> token_of(Web::FileAPI::SerializedBlobU
 }
 
 // https://w3c.github.io/FileAPI/#add-an-entry
-URL::BlobURLEntry::Token BlobURLStore::add_entry(Utf16String url, Web::FileAPI::SerializedBlobURLEntry entry, BlobURLEntryOwner added_by, AddedByLocalFileContent added_by_local_file_content, String content_script_precursor)
+Web::FileAPI::AddedBlobURLEntry BlobURLStore::add_an_entry(Web::FileAPI::SerializedBlobURLEntry entry, URL::Origin const& settings_origin, BlobURLEntryOwner added_by, AddedByLocalFileContent added_by_local_file_content, String content_script_precursor)
 {
-    // NB: Blob URLs are random, so one that is already here came from a different process. Leave it alone.
-    if (m_entries.contains(url))
-        return 0;
+    // 1. Let store be the user agent’s blob URL store.
+
+    // 2. Let url be the result of generating a new blob URL.
+    auto url = Web::FileAPI::generate_a_new_blob_url(settings_origin);
+
+    // 3. Let entry be a new blob URL entry consisting of object and the current settings object.
+    entry.origin = settings_origin;
 
     // NB: The token is unguessable and assigned here so that a process cannot name an entry it was not given.
     URL::BlobURLEntry::Token token = 0;
@@ -39,8 +43,11 @@ URL::BlobURLEntry::Token BlobURLStore::add_entry(Utf16String url, Web::FileAPI::
         m_entry_urls_by_token.set(token, url);
     }
 
-    m_entries.set(move(url), Entry { move(entry), move(added_by), added_by_local_file_content, move(content_script_precursor) });
-    return token;
+    // 4. Set store[url] to entry.
+    m_entries.set(url, Entry { move(entry), move(added_by), added_by_local_file_content, move(content_script_precursor) });
+
+    // 5. Return url.
+    return { .url = move(url), .token = token };
 }
 
 void BlobURLStore::remove_entry(Utf16String const& url)
