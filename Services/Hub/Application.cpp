@@ -458,6 +458,10 @@ NonnullRefPtr<Core::Promise<ByteString>> Application::ask_user_for_download_path
             promise->resolve(path.release_value());
         else
             promise->reject(Error::from_errno(ECANCELED));
+
+        // Any dialog requested by the promise's handlers must reach the UI before it can quit.
+        if (auto* ui = ConnectionFromUI::the())
+            ui->send<Messages::HubClient::AppDidHandleDownloadPath>();
     });
     ui->send<Messages::HubClient::AppAskUserForDownloadPath>(request_id, file);
     return promise;
