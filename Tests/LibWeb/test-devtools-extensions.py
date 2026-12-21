@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 
 from devtools import Connection
-from devtools import free_port
+from devtools import wait_for_port
 
 
 class Client(Connection):
@@ -159,7 +159,6 @@ def check_popup(client, driver, host):
 
 
 def run_test(binary):
-    port = free_port()
     with tempfile.TemporaryDirectory() as results, tempfile.TemporaryFile(mode="w+") as log:
         command = [
             binary,
@@ -177,11 +176,11 @@ def run_test(binary):
             "Text/input/WebExtensions/extension-debugging.html?rdp",
             "--results-dir",
             results,
-            f"--devtools={port}",
+            "--devtools=0",
         ]
         with subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=log) as process:
             try:
-                client = Client(port)
+                client = Client(wait_for_port(process, log))
                 driver, host, broken = check_console(client)
                 check_popup(client, driver, host)
                 client.socket.close()
