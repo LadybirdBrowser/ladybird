@@ -1139,6 +1139,18 @@ impl request_server_control::Handler for Rc<Server> {
 
     fn peer_disconnected(&mut self) {
         self.is_control_open.set(false);
+        // Ending a private session closes its control connection. Stop its clients before
+        // disconnecting the filters, which would otherwise let unfiltered data through.
+        let private_clients: Vec<_> = self
+            .clients
+            .borrow()
+            .values()
+            .filter(|client| client.is_private)
+            .map(|client| client.id)
+            .collect();
+        for client_id in private_clients {
+            self.client_disconnected(client_id);
+        }
         self.disconnect_response_body_filters();
         self.set_performance_monitoring(false);
         // Lookups that are still waiting on the UI process will never be answered.
