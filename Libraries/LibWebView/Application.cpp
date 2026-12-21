@@ -411,9 +411,9 @@ void Application::set_cpu_profiler_process(Core::Process process, OwnPtr<Core::F
 #endif
 }
 
-ErrorOr<NonnullRefPtr<Requests::RequestClient>> Application::request_server_client(IsPrivate is_private)
+ErrorOr<NonnullRefPtr<Requests::RequestClient>> Application::request_server_client(BrowsingSession& session)
 {
-    auto instance = TRY(request_server_manager().browser_instance(session_for_new_view(is_private)));
+    auto instance = TRY(request_server_manager().browser_instance(session));
     return instance->ui_client();
 }
 
@@ -3521,7 +3521,7 @@ void Application::bring_up_compositor_process()
 static Function<void()> post_report_through_request_server(URL::URL const& url, Vector<HTTP::Header> headers, ByteString body, Function<void(ReportSubmission::PostResponse)> on_response)
 {
     RefPtr<Requests::Request> request;
-    if (auto client = Application::request_server_client(IsPrivate::No); !client.is_error())
+    if (auto client = Application::request_server_client(); !client.is_error())
         request = client.value()->start_request("POST"sv, url, {}, *HTTP::HeaderList::create(move(headers)), body.bytes(), HTTP::CacheMode::NoStore, HTTP::Cookie::IncludeCredentials::No);
     if (!request) {
         on_response({ .had_network_error = true, .response_code = {}, .headers = {}, .body = {} });

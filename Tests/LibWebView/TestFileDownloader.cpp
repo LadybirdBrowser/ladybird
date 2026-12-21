@@ -25,6 +25,7 @@
 #include <LibWebView/Application.h>
 #include <LibWebView/CookieJar.h>
 #include <LibWebView/FileDownloader.h>
+#include <LibWebView/RequestServerManager.h>
 #include <signal.h>
 #include <stdlib.h>
 #include <sys/socket.h>
@@ -651,19 +652,47 @@ TEST_CASE(file_downloader)
         outln("release request from finish callback");
     }
 
-#if defined(AK_OS_MACOS)
     {
         auto response_body = make_body(4 * KiB);
         TestHttpServer server { response_body, RangeSupport::No };
 
-        expect_file_is_quarantined(run_download(server, test_directory, "quarantined.bin"sv), QuarantineEvent::Yes);
-        outln("quarantine as web download");
+        auto private_download_session = [] {
+            WeakPtr<WebView::BrowsingSession> session;
+            WebView::Application::request_server_manager().for_each_instance([&](auto& instance) {
+                if (instance.session()->is_private() == WebView::IsPrivate::Yes)
+                    session = instance.session()->make_weak_ptr();
+                return IterationDecision::Continue;
+            });
+            return session;
+        };
+        WeakPtr<WebView::BrowsingSession> session;
+        auto during_download = [&](auto, auto&) {
+            session = private_download_session();
+            VERIFY(session);
+            VERIFY(!WebView::Application::private_session_if_open());
+        };
+        auto private_path = run_download(server, test_directory, "private.bin"sv, move(during_download), WebView::IsPrivate::Yes);
+        expect_file_matches(private_path, response_body.bytes());
+        Core::EventLoop::current().spin_until([&] { return !session; });
+        outln("private download without a private window");
 
-        auto private_path = run_download(server, test_directory, "quarantined-private.bin"sv, {}, WebView::IsPrivate::Yes);
+        auto& downloader = WebView::Application::the().file_downloader();
+        auto url = URL::Parser::basic_parse(ByteString::formatted("http://127.0.0.1:{}/file", server.port())).release_value();
+        auto id = downloader.download_file(WebView::IsPrivate::Yes, url, LexicalPath::join(test_directory, "cancel-private.bin"sv));
+        session = private_download_session();
+        VERIFY(session);
+        downloader.cancel_download(id);
+        Core::EventLoop::current().spin_until([&] { return !session; });
+        outln("cancel private download without a private window");
+
+#if defined(AK_OS_MACOS)
         expect_file_is_quarantined(private_path, QuarantineEvent::No);
         outln("quarantine private download without an event");
-    }
+
+        expect_file_is_quarantined(run_download(server, test_directory, "quarantined.bin"sv), QuarantineEvent::Yes);
+        outln("quarantine as web download");
 #endif
+    }
 
     {
         auto response_body = make_body(4 * KiB);

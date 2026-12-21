@@ -34,6 +34,7 @@
 #include <LibWebView/ReportSubmission.h>
 #include <LibWebView/Settings.h>
 #include <LibWebView/TabPerformanceMonitor.h>
+#include <LibWebView/UIRequestSession.h>
 #include <LibWebView/URL.h>
 #include <LibWebView/UpdateCheck.h>
 #include <LibWebView/WebCompatReport.h>
@@ -258,7 +259,8 @@ bool hub_web_ui_consume_user_activation(u64 web_ui_id)
 
 static Requests::Request* start_request(u64 id, RequestOptions options, URL::URL const& url, HTTP::HeaderList const& headers, ReadonlyBytes body, WebView::IsPrivate is_private)
 {
-    auto client = WebView::Application::request_server_client(is_private);
+    WebView::UIRequestSession session(is_private);
+    auto client = session.client();
     if (client.is_error())
         return nullptr;
     auto cache_mode = options.no_store ? HTTP::CacheMode::NoStore : HTTP::CacheMode::Default;
@@ -267,7 +269,7 @@ static Requests::Request* start_request(u64 id, RequestOptions options, URL::URL
     if (!request)
         return nullptr;
     request->set_buffered_request_finished_callback(
-        [id, request = request.ptr(), header = StringView(options.response_header)](u64, Requests::RequestTimingInfo const&, Optional<Requests::NetworkError> const& network_error,
+        [session = move(session), id, request = request.ptr(), header = StringView(options.response_header)](u64, Requests::RequestTimingInfo const&, Optional<Requests::NetworkError> const& network_error,
             HTTP::HeaderList const& headers, Optional<u32> code, Optional<String> const&, Requests::CacheState, Core::ImmutableBytes payload) {
             if (auto* ui = ConnectionFromUI::the()) {
                 auto value = headers.get(header);
