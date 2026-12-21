@@ -835,6 +835,37 @@ pub unsafe extern "C" fn web_extensions_registry_installed(
     });
 }
 
+/// Calls `on_details` with a JSON object that describes the loaded extension, if it was loaded from a folder.
+///
+/// # Safety
+/// `registry` and `extension` must be live, and `on_details` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_registry_folder_extension(
+    registry: &ExtensionRegistry,
+    extension: &FfiExtension,
+    ctx: *mut c_void,
+    on_details: OnString,
+) {
+    abort_on_panic(|| {
+        let extension = &extension.extension;
+        if !registry.is_folder_copy_loaded(&extension.id) {
+            return;
+        }
+        let details = json!({
+            "id": extension.id,
+            "name": extension.display_name(),
+            "version": sanitize_ui_text(&extension.manifest.version, MAX_NAME_LENGTH),
+            "fromFolder": true,
+            "enabled": true,
+            "loaded": true,
+            "privateBrowsingAllowed": extension.private_browsing_allowed,
+            "privateBrowsingRefused": registry.is_private_browsing_refused(&extension.id),
+            "permissions": permission_text::groups_json(&permission_text::describe_permissions(&extension.manifest)),
+        });
+        report(ctx, on_details, &details.to_string());
+    });
+}
+
 /// Runs management.getSelf(), getAll() or get() for the extension, which tell of the loaded extensions and of the
 /// installed ones, with the arguments as JSON. Calls `on_result` with the result as JSON, or `on_error`.
 ///

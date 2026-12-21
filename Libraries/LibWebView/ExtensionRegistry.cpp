@@ -388,6 +388,19 @@ ExtensionRegistry::ManagementAnswer ExtensionRegistry::management_request(Extens
     return answer;
 }
 
+Vector<JsonObject> ExtensionRegistry::folder_extensions() const
+{
+    Vector<JsonObject> extensions;
+    for (auto const& extension : m_extensions) {
+        String details;
+        FFI::web_extensions_registry_folder_extension(m_registry, extension->ffi_extension({}), &details, set_error);
+        // NB: The crate made the JSON, so it is an object.
+        if (!details.is_empty())
+            extensions.append(MUST(JsonValue::from_string(details)).as_object());
+    }
+    return extensions;
+}
+
 Vector<InstalledExtension> ExtensionRegistry::installed() const
 {
     String list;
