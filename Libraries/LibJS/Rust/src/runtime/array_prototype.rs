@@ -131,6 +131,11 @@ pub(crate) static PUSH_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPro
 pub(crate) static SHIFT_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::shift);
 pub(crate) static SLICE_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::slice);
 pub(crate) static SPLICE_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::splice);
+/// %Array.prototype.entries%, %Array.prototype.keys%, and %Array.prototype.values%, which is also
+/// %Array.prototype%[@@iterator], which JIT code calls through runtime helpers.
+pub(crate) static ENTRIES_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::entries);
+pub(crate) static KEYS_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::keys);
+pub(crate) static VALUES_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::values);
 
 impl ArrayPrototype {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<ArrayPrototype> {
@@ -154,7 +159,7 @@ impl ArrayPrototype {
         define_native_function(&names.at, raw_native!(ArrayPrototype::at), 1);
         define_native_function(&names.concat, CONCAT_FUNCTION, 1);
         define_native_function(&names.copyWithin, raw_native!(ArrayPrototype::copy_within), 2);
-        define_native_function(&names.entries, raw_native!(ArrayPrototype::entries), 0);
+        define_native_function(&names.entries, ENTRIES_FUNCTION, 0);
         define_native_javascript_backed_function(&names.every, intrinsics.every_array_prototype_function(vm));
         define_native_function(&names.fill, raw_native!(ArrayPrototype::fill), 1);
         define_native_javascript_backed_function(&names.filter, intrinsics.filter_array_prototype_function(vm));
@@ -171,7 +176,7 @@ impl ArrayPrototype {
         define_native_function(&names.includes, raw_native!(ArrayPrototype::includes), 1);
         define_native_function(&names.indexOf, raw_native!(ArrayPrototype::index_of), 1);
         define_native_function(&names.join, raw_native!(ArrayPrototype::join), 1);
-        define_native_function(&names.keys, raw_native!(ArrayPrototype::keys), 0);
+        define_native_function(&names.keys, KEYS_FUNCTION, 0);
         define_native_function(&names.lastIndexOf, raw_native!(ArrayPrototype::last_index_of), 1);
         define_native_javascript_backed_function(&names.map, intrinsics.map_array_prototype_function(vm));
         define_native_function(&names.pop, POP_FUNCTION, 0);
@@ -193,7 +198,7 @@ impl ArrayPrototype {
         define_native_function(&names.toSpliced, raw_native!(ArrayPrototype::to_spliced), 2);
         define_native_function(&names.toString, raw_native!(ArrayPrototype::to_string), 0);
         define_native_function(&names.unshift, raw_native!(ArrayPrototype::unshift), 1);
-        define_native_function(&names.values, raw_native!(ArrayPrototype::values), 0);
+        define_native_function(&names.values, VALUES_FUNCTION, 0);
         define_native_function(&names.with, raw_native!(ArrayPrototype::with), 2);
 
         // Use define_direct_property here instead of define_native_function so that
