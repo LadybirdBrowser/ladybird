@@ -997,6 +997,26 @@ TEST_CASE(test_png)
     TRY_OR_FAIL(expect_single_frame(*plugin_decoder));
 }
 
+TEST_CASE(test_png_gamma)
+{
+    auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("png/linear-rgba.png"sv)));
+    auto decoder = TRY_OR_FAIL(Gfx::PNGImageDecoderPlugin::create(file->bytes()));
+    auto frame = TRY_OR_FAIL(expect_single_frame(*decoder));
+    EXPECT_EQ(frame.image->get_pixel(0, 0), Gfx::Color(13, 137, 188, 127));
+}
+
+TEST_CASE(test_png_gamma_16_bit)
+{
+    auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("png/linear-rgba16.png"sv)));
+    auto decoder = TRY_OR_FAIL(Gfx::PNGImageDecoderPlugin::create(file->bytes()));
+    auto frame = TRY_OR_FAIL(expect_single_frame(*decoder));
+    constexpr Array<u8, 5> expected { 13, 13, 34, 71, 6 };
+    for (int y = 0; y < 5; ++y) {
+        for (int x = 0; x < 5; ++x)
+            EXPECT_EQ(frame.image->get_pixel(x, y), Gfx::Color(expected[x], expected[y], 3, 127));
+    }
+}
+
 TEST_CASE(test_png_truncated)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("png/1x65535.png"sv)));
@@ -1022,6 +1042,29 @@ TEST_CASE(test_apng)
     EXPECT_EQ(frame.duration, 1000);
     EXPECT_EQ(frame.image->get_pixel(64, 32), Gfx::Color(117, 252, 76));
     EXPECT_EQ(frame.image->size(), Gfx::IntSize(128, 64));
+}
+
+TEST_CASE(test_apng_gamma)
+{
+    auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("png/linear-apng.png"sv)));
+    auto decoder = TRY_OR_FAIL(Gfx::PNGImageDecoderPlugin::create(file->bytes()));
+    EXPECT_EQ(decoder->frame_count(), 2u);
+    auto first = TRY_OR_FAIL(decoder->frame(0));
+    auto second = TRY_OR_FAIL(decoder->frame(1));
+    EXPECT_EQ(first.image->get_pixel(0, 0), Gfx::Color(188, 188, 188));
+    EXPECT_EQ(second.image->get_pixel(0, 0), Gfx::Color(188, 188, 188));
+    EXPECT_EQ(second.image->get_pixel(1, 0), Gfx::Color(137, 137, 137));
+}
+
+TEST_CASE(test_apng_gamma_after_blending)
+{
+    auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("png/apng-gamma-over.png"sv)));
+    auto decoder = TRY_OR_FAIL(Gfx::PNGImageDecoderPlugin::create(file->bytes()));
+    EXPECT_EQ(decoder->frame_count(), 2u);
+    auto first = TRY_OR_FAIL(decoder->frame(0));
+    auto second = TRY_OR_FAIL(decoder->frame(1));
+    EXPECT_EQ(first.image->get_pixel(0, 0), Gfx::Color::NamedColor::Black);
+    EXPECT_EQ(second.image->get_pixel(0, 0), Gfx::Color(137, 137, 137));
 }
 
 TEST_CASE(test_apng_idat_not_affecting_next_frame)
