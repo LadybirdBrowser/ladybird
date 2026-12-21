@@ -46,6 +46,7 @@ use crate::runtime::regexp_prototype::{RegExpPrototype, regexp_builtin_exec_runn
 use crate::runtime::set::Set;
 use crate::runtime::set_constructor::SetConstructor;
 use crate::runtime::set_iterator::SetIterator;
+use crate::runtime::special_property_cache;
 use crate::runtime::string_constructor::StringConstructor;
 use crate::runtime::string_iterator::StringIterator;
 use crate::runtime::string_prototype::{StringPrototype, trim_primitive_string};
@@ -98,6 +99,7 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::ObjectKeys => jit_function_address!(object_keys),
         Intrinsic::GetPrototypeOf => jit_function_address!(get_prototype_of),
         Intrinsic::ObjectPrototypeProtoGetter => jit_function_address!(proto_getter),
+        Intrinsic::ObjectPrototypeToString => jit_function_address!(object_prototype_to_string),
         Intrinsic::ReflectGet => jit_function_address!(reflect_get),
         Intrinsic::ErrorIsError => jit_function_address!(error_is_error),
         Intrinsic::ObjectKeysLength => jit_function_address!(object_keys_length),
@@ -266,6 +268,19 @@ extern "C" fn function_bind(vm: &Vm, target: u64, this_argument: u64, first: u64
 #[jit_abi]
 extern "C" fn proto_getter(vm: &Vm, receiver: u64) -> u64 {
     get_prototype_of(vm, Value::UNDEFINED.0, receiver)
+}
+
+/// Object.prototype.toString of an object, if the special property cache of its shape knows what it gives (the
+/// builtin's own shortcut), or the empty value.
+#[jit_abi]
+extern "C" fn object_prototype_to_string(_vm: &Vm, receiver: u64) -> u64 {
+    let receiver = Value::from_bits(receiver);
+    if !receiver.is_object() {
+        return Value::EMPTY.0;
+    }
+    special_property_cache::object_to_string(&receiver.as_object())
+        .map_or(Value::EMPTY, Value::from_string)
+        .0
 }
 
 /// Reflect.get(target, key) and Reflect.get(target, key, receiver) of a data property (or a missing one) that the VM's
