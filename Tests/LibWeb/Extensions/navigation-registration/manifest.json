@@ -2,7 +2,7 @@
     "manifest_version": 2,
     "name": "Navigation registration",
     "version": "1.0",
-    "permissions": ["webRequest", "webRequestBlocking", "webNavigation", "http://*.registration.localhost/*"],
+    "permissions": ["webRequest", "webRequestBlocking", "webNavigation", "http://*.registration.localhost/*", "http://*.shared.localhost/*"],
     "background": {
         "scripts": ["background.js"]
     }
