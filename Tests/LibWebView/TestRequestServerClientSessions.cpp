@@ -10,6 +10,7 @@
 #include <LibCore/EventLoop.h>
 #include <LibCore/System.h>
 #include <LibGfx/SystemTheme.h>
+#include <LibRequests/Request.h>
 #include <LibRequests/RequestClient.h>
 #include <LibRequests/RequestControlClient.h>
 #include <LibTest/TestCase.h>
@@ -116,6 +117,36 @@ TEST_CASE(request_servers_retire_when_the_private_session_ends)
     auto next_session = WebView::Application::session_for_new_view(WebView::IsPrivate::Yes);
     EXPECT_NE(next_session->id(), session_id);
     EXPECT(ui_request.client().is_error());
+}
+
+TEST_CASE(retiring_a_private_session_settles_pending_requests)
+{
+    Test::HeadlessTestEnvironment environment { "TestPrivateSessionRetirement"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+    auto& manager = WebView::Application::request_server_manager();
+    RefPtr<WebView::BrowsingSession> session = WebView::Application::session_for_new_view(WebView::IsPrivate::Yes);
+    auto instance = TRY_OR_FAIL(manager.browser_instance(*session));
+
+    bool received = false;
+    Test::PageServer server([&](StringView) -> Test::PageResponse {
+        received = true;
+        return { .hold = true };
+    });
+    auto request = instance->ui_client().start_request("GET"sv, server.url("127.0.0.1"sv, "/"sv), HTTP::Cookie::SameSiteContext::same_site());
+    VERIFY(request);
+    bool finished = false;
+    request->set_buffered_request_finished_callback([&](auto, auto const&, auto const& error, auto const&...) {
+        EXPECT(error.has_value());
+        finished = true;
+    });
+    Core::EventLoop::current().spin_until([&] { return received; });
+
+    auto estimate = manager.estimate_cache_size_accessed_since(UnixDateTime::earliest());
+    auto clear = manager.clear_cache(UnixDateTime::earliest());
+    session = nullptr;
+    EXPECT(!instance->control_client().is_open());
+    Core::EventLoop::current().spin_until([&] { return finished && estimate->is_resolved() && clear->is_resolved(); });
+    EXPECT(!instance->ui_client().is_open());
 }
 
 TEST_CASE(private_views_start_with_fresh_site_data_after_the_last_one_closes)

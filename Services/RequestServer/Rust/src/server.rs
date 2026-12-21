@@ -630,11 +630,668 @@ impl Server {
                     client_id,
                 });
             }
+<<<<<<< HEAD
             Message::BindClientToSite(binding) => {
                 // A client that has disconnected meanwhile needs no binding.
                 if let Some(client) = self.clients.borrow().get(&binding.client_id)
                     && client.site_binding == RequestServer_SiteBinding::Bound
                     && self.process_keeps_responses_under(&binding.top_level_site)
+=======
+        }
+        Ok(())
+    }
+
+    fn retrieved_http_cookie(&mut self, retrieved: control::RetrievedHttpCookie) -> Result<(), Misbehavior> {
+        self.event_loop_watch.note_event_tick("ipc-retrieved-cookie");
+        let Some(client) = self.clients.borrow().get(&retrieved.client_id).cloned() else {
+            return Ok(());
+        };
+        let requests = match retrieved.request_type {
+            RequestServer_RequestType::Fetch | RequestServer_RequestType::Imported => &client.requests,
+            RequestServer_RequestType::BackgroundRevalidation => &client.revalidation_requests,
+            RequestServer_RequestType::WebSocket => {
+                if !client.websocket_retrieved_http_cookie(
+                    self,
+                    retrieved.request_id,
+                    retrieved.cookie_request_id,
+                    retrieved.cookie.as_bytes(),
+                ) {
+                    return Err(Misbehavior("Duplicate or unexpected HTTP cookie response"));
+                }
+                return Ok(());
+            }
+            RequestServer_RequestType::Connect => {
+                return Err(Misbehavior("HTTP cookie response has an invalid request type"));
+            }
+        };
+        let request = requests.borrow().get(&retrieved.request_id).cloned();
+        if let Some(request) = request
+            && !request.borrow_mut().notify_retrieved_http_cookie(
+                retrieved.cookie_request_id,
+                retrieved.cookie.as_bytes(),
+                retrieved
+                    .authorization
+                    .as_ref()
+                    .map(|authorization| authorization.0.as_slice())
+                    .zip(retrieved.authentication_entry_id),
+            )
+        {
+            return Err(Misbehavior("Duplicate or unexpected HTTP cookie response"));
+        }
+        Ok(())
+    }
+
+    fn stored_response_cookies_and_hsts_policy(
+        &mut self,
+        stored: control::StoredResponseCookiesAndHstsPolicy,
+    ) -> Result<(), Misbehavior> {
+        let Some(client) = self.clients.borrow().get(&stored.client_id).cloned() else {
+            return Ok(());
+        };
+        // Request IDs can collide with background revalidations; the storage request ID disambiguates
+        // acknowledgements.
+        for requests in [&client.requests, &client.revalidation_requests] {
+            let request = requests.borrow().get(&stored.request_id).cloned();
+            if let Some(request) = request
+                && !request
+                    .borrow_mut()
+                    .notify_stored_response_cookies_and_hsts_policy(stored.store_request_id)
+            {
+                return Err(Misbehavior(
+                    "Duplicate or unexpected response cookie storage acknowledgement",
+                ));
+            }
+        }
+        let websocket = client.websockets.borrow().get(&stored.request_id).cloned();
+        if let Some(websocket) = websocket {
+            websocket.notify_stored_cookies(stored.store_request_id);
+        }
+        Ok(())
+    }
+
+    fn set_proxy_configuration(&mut self, message: control::SetProxyConfiguration) -> Result<(), Misbehavior> {
+        let to_proxy = |proxy: HTTP_Proxy| Proxy {
+            kind: match proxy.kind {
+                HTTP_ProxyType::HTTP => ProxyType::Http,
+                HTTP_ProxyType::HTTPS => ProxyType::Https,
+                HTTP_ProxyType::SOCKS4 => ProxyType::Socks4,
+                HTTP_ProxyType::SOCKS4A => ProxyType::Socks4a,
+                HTTP_ProxyType::SOCKS5 => ProxyType::Socks5,
+                HTTP_ProxyType::SOCKS5Hostname => ProxyType::Socks5Hostname,
+            },
+            host: proxy.host.0,
+            port: proxy.port,
+            userinfo: proxy.userinfo.0,
+        };
+        let configuration = message.proxy_configuration;
+        *self.proxy_configuration.borrow_mut() = ProxyConfiguration {
+            http_proxy: configuration.http_proxy.map(to_proxy),
+            https_proxy: configuration.https_proxy.map(to_proxy),
+            no_proxy: configuration.no_proxy.into_iter().map(|entry| entry.0).collect(),
+        };
+        Ok(())
+    }
+
+    fn set_dns_server(&mut self, server: control::SetDnsServer) -> Result<(), Misbehavior> {
+        let mut settings = self.dns_settings.borrow().clone();
+        settings.server_hostname = Some(String::from_utf8_lossy(&server.host_or_address.0).into_owned());
+        settings.port = server.port;
+        settings.transport = if server.use_tls {
+            ServerTransport::Tls
+        } else {
+            ServerTransport::Udp
+        };
+        settings.https_path = String::new();
+        settings.validate_dnssec_locally = server.validate_dnssec_locally;
+        if settings == *self.dns_settings.borrow() {
+            return Ok(());
+        }
+        *self.dns_settings.borrow_mut() = settings;
+        self.reset_resolvers();
+        Ok(())
+    }
+
+    fn set_dns_over_https_server(&mut self, server: control::SetDnsOverHttpsServer) -> Result<(), Misbehavior> {
+        let mut settings = self.dns_settings.borrow().clone();
+        settings.server_hostname = Some(String::from_utf8_lossy(&server.host_or_address.0).into_owned());
+        settings.port = server.port;
+        settings.transport = ServerTransport::Https;
+        settings.https_path = String::from_utf8_lossy(&server.path.0).into_owned();
+        settings.validate_dnssec_locally = server.validate_dnssec_locally;
+        if settings == *self.dns_settings.borrow() {
+            return Ok(());
+        }
+        *self.dns_settings.borrow_mut() = settings;
+        self.reset_resolvers();
+        Ok(())
+    }
+
+    fn set_dns_exceptions(&mut self, message: control::SetDnsExceptions) -> Result<(), Misbehavior> {
+        let domains: Vec<String> = message
+            .domains
+            .iter()
+            .map(|domain| String::from_utf8_lossy(&domain.0).into_owned())
+            .collect();
+        if domains == self.dns_settings.borrow().system_resolver_domains {
+            return Ok(());
+        }
+        self.dns_settings.borrow_mut().system_resolver_domains = domains;
+        self.reset_resolvers();
+        Ok(())
+    }
+
+    fn detect_dns_server(&mut self, message: control::DetectDnsServer) -> Result<(), Misbehavior> {
+        let detection_id = message.detection_id;
+        let host = String::from_utf8_lossy(&message.host.0).into_owned();
+        let port = message.port;
+        // Preserve local name overrides during detection.
+        let loopback_domains = self.dns_settings.borrow().loopback_domains.clone();
+        let this = self.this.clone();
+        tokio::task::spawn_local(async move {
+            let Some(this) = this.upgrade() else {
+                return;
+            };
+            let server = dns::detect_server(&this, &host, port, &loopback_domains).await;
+            this.post_to_control(request_server_control_client::messages::DetectedDnsServer {
+                detection_id,
+                server: ByteString(server.unwrap_or_default().into_bytes()),
+            });
+        });
+        Ok(())
+    }
+
+    fn set_use_system_dns(&mut self, _: control::SetUseSystemDns) -> Result<(), Misbehavior> {
+        self.dns_settings.borrow_mut().server_hostname = None;
+        self.reset_resolvers();
+        Ok(())
+    }
+
+    fn resolved_host_with_system_resolver(
+        &mut self,
+        resolved: control::ResolvedHostWithSystemResolver,
+    ) -> Result<(), Misbehavior> {
+        let Some(resolution) = self.system_resolutions.borrow_mut().remove(&resolved.resolution_id) else {
+            // The answer to a canceled lookup still arrives, and is dropped.
+            if !self
+                .cancelled_system_resolutions
+                .borrow_mut()
+                .remove(&resolved.resolution_id)
+            {
+                return Err(Misbehavior("Unexpected system resolver answer"));
+            }
+            return Ok(());
+        };
+        let addresses = resolved.addresses.map(|addresses| {
+            addresses
+                .into_iter()
+                .filter_map(|address| {
+                    let address = String::from_utf8_lossy(&address.0).into_owned();
+                    let parsed_address = address.parse::<IpAddr>().ok();
+                    if parsed_address.is_none() {
+                        ak::warnln!(
+                            "RequestServer: Ignoring an address the system resolver returned that does not parse: {address}"
+                        );
+                    }
+                    parsed_address
+                })
+                .collect()
+        });
+        // NB: A host name is at most 253 characters long.
+        let canonical_name = resolved
+            .canonical_name
+            .and_then(|name| String::from_utf8(name.0).ok())
+            .filter(|name| !name.is_empty() && name.len() <= 253);
+        // NB: The receiver is gone if the resolver was dropped in the meantime.
+        let _ = resolution.send(addresses.map(|addresses| (addresses, canonical_name)));
+        Ok(())
+    }
+
+    fn prompted_for_credentials(&mut self, prompted: control::PromptedForCredentials) -> Result<(), Misbehavior> {
+        let Some(client) = self.clients.borrow().get(&prompted.client_id).cloned() else {
+            return Ok(());
+        };
+        // The client may have closed the prompt before the Hub process heard so.
+        if client
+            .pending_prompts_for_credentials
+            .borrow_mut()
+            .remove(&prompted.prompt_id)
+        {
+            client.post(request_client::messages::PromptedForCredentials {
+                prompt_id: prompted.prompt_id,
+                entry_id: prompted.entry_id,
+            });
+        }
+        Ok(())
+    }
+
+    fn looked_up_authentication_entry(
+        &mut self,
+        looked_up: control::LookedUpAuthenticationEntry,
+    ) -> Result<(), Misbehavior> {
+        let Some(client) = self.clients.borrow().get(&looked_up.client_id).cloned() else {
+            return Ok(());
+        };
+        if !client
+            .pending_authentication_entry_lookups
+            .borrow_mut()
+            .remove(&looked_up.lookup_id)
+        {
+            return Err(Misbehavior(
+                "Duplicate or unexpected authentication entry lookup response",
+            ));
+        }
+        client.post(request_client::messages::LookedUpAuthenticationEntry {
+            lookup_id: looked_up.lookup_id,
+            entry_id: looked_up.entry_id,
+        });
+        Ok(())
+    }
+
+    fn looked_up_known_hsts_host(&mut self, looked_up: control::LookedUpKnownHstsHost) -> Result<(), Misbehavior> {
+        let Some(client) = self.clients.borrow().get(&looked_up.client_id).cloned() else {
+            return Ok(());
+        };
+        if !client
+            .pending_known_hsts_host_lookups
+            .borrow_mut()
+            .remove(&looked_up.lookup_id)
+        {
+            return Err(Misbehavior("Duplicate or unexpected HSTS lookup response"));
+        }
+        client.post(request_client::messages::LookedUpKnownHstsHost {
+            lookup_id: looked_up.lookup_id,
+            is_known: looked_up.is_known,
+        });
+        Ok(())
+    }
+
+    fn remove_cache_entries_accessed_since(
+        &mut self,
+        message: control::RemoveCacheEntriesAccessedSince,
+    ) -> Result<(), Misbehavior> {
+        if let Some(disk_cache) = &self.options.disk_cache {
+            disk_cache.remove_entries_accessed_since(message.since);
+        }
+        self.alternative_services
+            .borrow_mut()
+            .remove_entries_received_since(message.since);
+        self.post_to_control(request_server_control_client::messages::RemovedCacheEntries {
+            clear_cache_request_id: message.clear_cache_request_id,
+        });
+        Ok(())
+    }
+
+    fn set_web_request_interception(&mut self, message: control::SetWebRequestInterception) -> Result<(), Misbehavior> {
+        self.web_request_interception.set(WebRequestInterception {
+            before_request: message.before_request,
+            before_send_headers: message.before_send_headers,
+            headers_received: message.headers_received,
+            finished: message.finished,
+        });
+        // NB: A list that does not parse matches nothing, so that no body is copied that nothing asked for.
+        let patterns: Vec<&str> = message
+            .request_body_url_patterns
+            .iter()
+            .filter_map(|pattern| pattern.as_str().ok())
+            .collect();
+        *self.request_body_urls.borrow_mut() = (!patterns.is_empty())
+            .then(|| MatchPatternSet::parse(patterns).ok())
+            .flatten();
+        Ok(())
+    }
+
+    fn filter_response_body(&mut self, message: control::FilterResponseBody) -> Result<(), Misbehavior> {
+        let is_in_use = self.response_body_filters.borrow().contains_key(&message.filter_id)
+            || self
+                .pending_response_body_filters
+                .borrow()
+                .values()
+                .any(|filter_id| *filter_id == message.filter_id);
+        if is_in_use
+            || !self
+                .web_requests_awaiting_decision
+                .borrow()
+                .contains_key(&message.web_request_id)
+            || self
+                .pending_response_body_filters
+                .borrow()
+                .contains_key(&message.web_request_id)
+        {
+            return Err(Misbehavior("Unexpected response body filter"));
+        }
+        self.pending_response_body_filters
+            .borrow_mut()
+            .insert(message.web_request_id, message.filter_id);
+        Ok(())
+    }
+
+    // Messages for a filter that already ended are dropped, as the UI process may not have learned of its end yet.
+    fn write_filtered_response_body(&mut self, message: control::WriteFilteredResponseBody) -> Result<(), Misbehavior> {
+        if let Some(request) = self.response_body_filter_request(message.filter_id) {
+            request.borrow_mut().write_filtered_response_body(&message.data);
+        }
+        Ok(())
+    }
+
+    fn acknowledge_response_body_filter_data(
+        &mut self,
+        message: control::AcknowledgeResponseBodyFilterData,
+    ) -> Result<(), Misbehavior> {
+        if let Some(request) = self.response_body_filter_request(message.filter_id)
+            && !request
+                .borrow_mut()
+                .acknowledge_response_body_filter_data(message.byte_count as usize)
+        {
+            return Err(Misbehavior("Unexpected response body filter acknowledgement"));
+        }
+        Ok(())
+    }
+
+    fn close_response_body_filter(&mut self, message: control::CloseResponseBodyFilter) -> Result<(), Misbehavior> {
+        if let Some(request) = self.response_body_filter_request(message.filter_id) {
+            request.borrow_mut().close_response_body_filter();
+        }
+        Ok(())
+    }
+
+    fn disconnect_response_body_filter(
+        &mut self,
+        message: control::DisconnectResponseBodyFilter,
+    ) -> Result<(), Misbehavior> {
+        if let Some(request) = self.response_body_filter_request(message.filter_id) {
+            request.borrow_mut().disconnect_response_body_filter();
+        }
+        Ok(())
+    }
+
+    fn decided_web_request(&mut self, decided: control::DecidedWebRequest) -> Result<(), Misbehavior> {
+        let Some(awaiting) = self
+            .web_requests_awaiting_decision
+            .borrow_mut()
+            .remove(&decided.web_request_id)
+        else {
+            return Err(Misbehavior("Unexpected webRequest decision"));
+        };
+        let response_body_filter_id = self
+            .pending_response_body_filters
+            .borrow_mut()
+            .remove(&decided.web_request_id);
+        let decision = WebRequestDecision {
+            web_request_id: decided.web_request_id,
+            cancel: decided.cancel,
+            redirect_url: decided.redirect_url,
+            response_body: decided.response_body,
+            response_content_type: decided.response_content_type.0,
+            headers: decided.replaces_headers.then_some(decided.headers),
+            extension_request_id: decided.extension_request_id,
+            response_body_filter_id,
+            supplied_credentials: decided
+                .supplied_username
+                .and_then(|username| SuppliedCredentials::new(username.0, decided.supplied_password.0)),
+        };
+        // NB: The request or WebSocket may have stopped while it waited.
+        match awaiting {
+            WebRequestAwaitingDecision::Request { client_id, request_id } => {
+                let request = self
+                    .clients
+                    .borrow()
+                    .get(&client_id)
+                    .and_then(|client| client.requests.borrow().get(&request_id).cloned());
+                if let Some(request) = request {
+                    request.borrow_mut().notify_web_request_decided(decision);
+                } else if let Some(filter_id) = response_body_filter_id {
+                    self.post_response_body_filter_failed(filter_id, FilterFailure::Failed);
+                }
+            }
+            WebRequestAwaitingDecision::WebSocket {
+                client_id,
+                websocket_id,
+            } => {
+                if let Some(filter_id) = response_body_filter_id {
+                    self.post_response_body_filter_failed(filter_id, FilterFailure::Failed);
+                }
+                let client = self.clients.borrow().get(&client_id).cloned();
+                if let Some(client) = client {
+                    client.websocket_web_request_decided(self, websocket_id, decision);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn set_disk_cache_settings(&mut self, message: control::SetDiskCacheSettings) -> Result<(), Misbehavior> {
+        if let Some(disk_cache) = &self.options.disk_cache {
+            disk_cache.set_maximum_disk_cache_size(message.disk_cache_settings.maximum_size);
+        }
+        Ok(())
+    }
+
+    fn estimate_cache_size_accessed_since(
+        &mut self,
+        message: control::EstimateCacheSizeAccessedSince,
+    ) -> Result<(), Misbehavior> {
+        let sizes = self
+            .options
+            .disk_cache
+            .as_ref()
+            .map(|disk_cache| disk_cache.estimate_cache_size_accessed_since(message.since))
+            .unwrap_or_default();
+        self.post_to_control(request_server_control_client::messages::EstimatedCacheSize {
+            cache_size_estimation_id: message.cache_size_estimation_id,
+            sizes: Requests_CacheSizes {
+                since_requested_time: sizes.since_requested_time,
+                total: sizes.total,
+            },
+        });
+        Ok(())
+    }
+
+    fn retrieve_cache_access_profile(
+        &mut self,
+        message: control::RetrieveCacheAccessProfile,
+    ) -> Result<(), Misbehavior> {
+        let buckets = self
+            .options
+            .disk_cache
+            .as_ref()
+            .map(|disk_cache| disk_cache.access_profile(message.granularity))
+            .unwrap_or_default();
+        self.post_to_control(request_server_control_client::messages::RetrievedCacheAccessProfile {
+            access_profile_request_id: message.access_profile_request_id,
+            buckets: buckets
+                .into_iter()
+                .map(|bucket| Requests_CacheAccessBucket {
+                    last_access_time: bucket.last_access_time,
+                    size: bucket.size,
+                })
+                .collect(),
+        });
+        Ok(())
+    }
+
+    fn remove_cache_entries_accessed_before(
+        &mut self,
+        message: control::RemoveCacheEntriesAccessedBefore,
+    ) -> Result<(), Misbehavior> {
+        if let Some(disk_cache) = &self.options.disk_cache {
+            disk_cache.remove_entries_accessed_before(message.before);
+        }
+        Ok(())
+    }
+
+    fn set_performance_monitor_enabled(
+        &mut self,
+        message: control::SetPerformanceMonitorEnabled,
+    ) -> Result<(), Misbehavior> {
+        self.set_performance_monitoring(message.enabled);
+        Ok(())
+    }
+
+    fn peer_disconnected(&mut self) {
+        self.is_control_open.set(false);
+        // Ending a private session closes its control connection. Stop its clients before
+        // disconnecting the filters, which would otherwise let unfiltered data through.
+        let private_clients: Vec<_> = self
+            .clients
+            .borrow()
+            .values()
+            .filter(|client| client.is_private)
+            .map(|client| client.id)
+            .collect();
+        for client_id in private_clients {
+            self.client_disconnected(client_id);
+        }
+        self.disconnect_response_body_filters();
+        self.set_performance_monitoring(false);
+        // Lookups that are still waiting on the UI process will never be answered.
+        self.system_resolutions.borrow_mut().clear();
+    }
+}
+
+struct ClientHandler {
+    server: Rc<Server>,
+    client: Rc<Client>,
+}
+
+impl request_server::Handler for ClientHandler {
+    fn get_client_id(&mut self, _: messages::GetClientId) -> Result<messages::GetClientIdResponse, Misbehavior> {
+        Ok(messages::GetClientIdResponse {
+            client_id: self.client.id,
+        })
+    }
+
+    fn start_request(&mut self, request: messages::StartRequest) -> Result<(), Misbehavior> {
+        let Self { server, client } = self;
+        let request_id = request.request_id;
+        server.event_loop_watch.note_event_tick("ipc-start-request");
+        if REQUESTSERVER_DEBUG {
+            ak::dbgln!(
+                "RequestServer: start_request({request_id}, {})",
+                String::from_utf8_lossy(&request.url.serialized.0)
+            );
+        }
+
+        if server.is_live_request_id(client, request_id) {
+            return Err(Misbehavior("reused live request ID"));
+        }
+
+        // https://fetch.spec.whatwg.org/#dom-request
+        // 25.2. If method is not a method or method is a forbidden method, then throw a TypeError.
+        if !is_method(&request.method.0) || is_forbidden_method(&request.method.0) {
+            return Err(Misbehavior("invalid or forbidden request method"));
+        }
+
+        if !are_valid_headers(&request.request_headers) {
+            return Err(Misbehavior("invalid request header"));
+        }
+
+        // Validate again at the boundary that grants network access.
+        let Some(url) = parse_url(&request.url).filter(is_fetchable_url) else {
+            client.post(failed_request(request_id, Requests_NetworkError::MalformedUrl));
+            return Ok(());
+        };
+
+        let mut network_isolation_key = request.network_isolation_key;
+        let mut same_site_context = request.same_site_context;
+        if let Some(key) = &mut network_isolation_key {
+            if !client.may_use_network_isolation_key(key, server.process_top_level_site.borrow().as_ref()) {
+                ak::warnln!(
+                    "RequestServer: Client {} is not bound to the network isolation key of its request for {}",
+                    client.id,
+                    url.as_str()
+                );
+                client.post(failed_request(request_id, Requests_NetworkError::Unknown));
+                return Ok(());
+            }
+            client.restrict_to_the_grants_of_its_bindings(key, &mut same_site_context);
+        }
+
+        client.request_bursts.note_request_started(client.id);
+
+        let transfer_lease = request
+            .create_transfer_lease
+            .then(|| server.create_transfer_lease(client, request_id));
+
+        let fetch = Request::fetch(
+            server,
+            client,
+            FetchParameters {
+                request_id,
+                url,
+                wire_url: request.url,
+                method: request.method.0,
+                request_headers: request
+                    .request_headers
+                    .into_iter()
+                    .map(|header| Header::new(header.name.0, header.value.0))
+                    .collect::<Vec<_>>()
+                    .into(),
+                request_body: request.request_body,
+                cache_mode: request.cache_mode.0,
+                network_isolation_key,
+                include_credentials: request.include_credentials,
+                same_site_context,
+                transfer_lease,
+                address_selection_hint: request.address_selection_hint,
+                notify_on_cache_miss: request.notify_on_cache_miss,
+                originating_page_id: Some(request.originating_page_id),
+                web_request: (!request.web_request_type.0.is_empty()).then_some(WebRequestHints {
+                    resource_type: request.web_request_type.0,
+                    document_url: request.web_request_document_url,
+                    document_id: request
+                        .web_request_document_namespace_id
+                        .zip(request.web_request_document_local_id),
+                    chain_id: request.web_request_chain_id,
+                    allows_http_authentication: request.allows_http_authentication,
+                }),
+                authentication_entry_id: request.authentication_entry_id,
+            },
+        );
+        server.keep_request(client, request_id, fetch);
+        Ok(())
+    }
+
+    /// Hands a request that has a transfer lease to the client that asks for it, if that client may have it.
+    fn adopt_request(&mut self, request: messages::AdoptRequest) -> Result<(), Misbehavior> {
+        let Self { server, client } = self;
+        let target_request_id = request.target_request_id;
+        if server.is_live_request_id(client, target_request_id) {
+            return Err(Misbehavior("reused live request ID"));
+        }
+
+        let key = (request.source_client_id, request.source_request_id);
+
+        let adopt = || {
+            let (owner, current_request_id, adopter_client_id) = {
+                let leases = server.transfer_leases.borrow();
+                let lease = leases.get(&key)?;
+                (lease.owner.clone(), lease.request_id, lease.adopter_client_id)
+            };
+
+            // The UI process adopts from the owner it names, or from the lease's owner when it names the client it
+            // designated, which has not adopted it. A bound client adopts only what it was designated for.
+            let may_adopt = if client.site_binding == RequestServer_SiteBinding::Unrestricted {
+                request.owner_client_id.is_some_and(|owner_client_id| {
+                    owner_client_id == owner.id || adopter_client_id == Some(owner_client_id)
+                })
+            } else {
+                adopter_client_id == Some(client.id)
+            };
+            if !may_adopt {
+                return None;
+            }
+
+            let adopted_request = owner.requests.borrow().get(&current_request_id).cloned()?;
+            let is_complete = {
+                let mut adopted_request = adopted_request.borrow_mut();
+                if adopted_request.transfer_lease() != Some(key) {
+                    return None;
+                }
+
+                let transfer_lease_to_preserve = request.preserve_transfer_lease.then_some(key);
+                if let Err(error) =
+                    adopted_request.transfer_to_client(client, target_request_id, transfer_lease_to_preserve)
+>>>>>>> 5139168b (LibWebView+RequestServer: Stop private requests on session teardown)
                 {
                     let connections = self.connections_for_site(&binding.top_level_site, client.is_private);
                     if connections.is_none() {
