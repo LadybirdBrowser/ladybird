@@ -9,6 +9,7 @@
 //! values as `i32`), runs no code, and returns what its `HelperResult` says, in 64 bits: the empty value where it
 //! declines, having done nothing observable.
 
+use ak::Utf16String;
 use libjs_jit::snapshot::Intrinsic;
 use libjs_jit::snapshot::RegExpFlag;
 use libjs_runtime_macros::{jit_abi, jit_function_address};
@@ -51,7 +52,7 @@ use crate::runtime::object::PropertyKind;
 use crate::runtime::proxy_constructor::proxy_create;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
-use crate::runtime::regexp_object::{RegExpFlags, RegExpObject};
+use crate::runtime::regexp_object::{RegExpFlags, RegExpObject, regexp_alloc};
 use crate::runtime::regexp_prototype::{RegExpPrototype, regexp_builtin_exec_running_no_code};
 use crate::runtime::set::Set;
 use crate::runtime::set_constructor::SetConstructor;
@@ -145,6 +146,8 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::NewDateObject => jit_function_address!(new_date_object),
         Intrinsic::DatePrototypeSetTime => jit_function_address!(date_set_time),
         Intrinsic::DateParse => jit_function_address!(date_parse),
+        Intrinsic::NewRegExpObject => jit_function_address!(new_regexp_object),
+        Intrinsic::RegExpConstructor => jit_function_address!(regexp_call),
         Intrinsic::GetStringIterator => jit_function_address!(get_string_iterator),
         Intrinsic::GetMapIterator => jit_function_address!(get_map_iterator),
         Intrinsic::GetSetIterator => jit_function_address!(get_set_iterator),
@@ -595,6 +598,48 @@ extern "C" fn date_parse(_vm: &Vm, _receiver: u64, string_value: u64) -> u64 {
     parse_recognized_date_string(string(string_value).as_string().utf16_string_view())
         .map_or(Value::EMPTY, Value::from_f64)
         .0
+}
+
+/// The RegExp object the RegExp constructor `constructor` makes as its own NewTarget, for a string pattern and flags
+/// that are a string or absent (the empty value) or undefined. The empty value for other flags, for patterns and flags
+/// it throws for, and for a constructor of another realm than the current one: the steps run in the realm of the
+/// constructor, where RegExpAlloc compares NewTarget with %RegExp% for the legacy features.
+fn regexp_of_strings(vm: &Vm, constructor: Gc<FunctionObject>, pattern: u64, flags: u64) -> u64 {
+    let realm = constructor.realm().expect("the RegExp constructor has a realm");
+    if vm.current_realm() != Some(realm) {
+        return declined(vm);
+    }
+    let flags = match Value::from_bits(flags) {
+        absent if absent == Value::EMPTY => Value::UNDEFINED,
+        flags if flags.is_undefined() || flags.is_string() => flags,
+        _ => return declined(vm),
+    };
+    let pattern = string(pattern).as_string().utf16_string();
+    let flags = if flags.is_undefined() {
+        Utf16String::default()
+    } else {
+        flags.as_string().utf16_string()
+    };
+    // NB: The "prototype" property of the RegExp constructor is a data property that cannot change.
+    let regexp_object = regexp_alloc(vm, realm, constructor).must();
+    regexp_object
+        .initialize_new_object(vm, pattern, flags)
+        .map_or_else(|| declined(vm), |regexp_object| Value::from_object(regexp_object).0)
+}
+
+/// `new RegExp(pattern, flags)` of the RegExp constructor `constructor`, which is its own NewTarget (see
+/// `regexp_of_strings()`).
+#[jit_abi]
+extern "C" fn new_regexp_object(vm: &Vm, constructor: u64, pattern: u64, flags: u64) -> u64 {
+    regexp_of_strings(vm, Value::from_bits(constructor).as_function(), pattern, flags)
+}
+
+/// `RegExp(pattern, flags)` of the RegExp constructor of the realm of the code, called with a string pattern, which is
+/// no RegExp object, so NewTarget becomes the constructor itself (see `regexp_of_strings()`).
+#[jit_abi]
+extern "C" fn regexp_call(vm: &Vm, _this_value: u64, pattern: u64, flags: u64) -> u64 {
+    let realm = vm.current_realm().expect("JIT code runs in a realm");
+    regexp_of_strings(vm, realm.intrinsics().regexp_constructor(vm).upcast(), pattern, flags)
 }
 
 /// The String iterator that GetIterator gets for `string`: what %String.prototype%[@@iterator] of the realm returns for

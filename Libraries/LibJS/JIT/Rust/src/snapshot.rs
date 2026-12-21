@@ -1105,6 +1105,13 @@ pub enum Intrinsic {
     SymbolConstructor,
     /// `Symbol.prototype.toString`.
     SymbolPrototypeToString,
+    /// `RegExp`, the constructor, called as a function. Constructs of it
+    /// use `NewRegExpObject`.
+    RegExpConstructor,
+    /// `new RegExp(pattern, flags)` of a string pattern and string or
+    /// absent flags: the RegExp object the RegExp constructor (the `this`
+    /// value) makes, being its own NewTarget. No call site names it.
+    NewRegExpObject,
     /// The getter of `%TypedArray%.prototype.length`.
     TypedArrayPrototypeLength,
     /// `Math.max`.
@@ -1602,6 +1609,22 @@ impl Intrinsic {
                 result: HelperResult::Value,
                 reads: Locations::NONE,
                 writes: Locations::NONE,
+            }),
+            // NB: Called with a string pattern, RegExp makes the RegExp
+            //     object `new RegExp` makes. The helpers decline for flags
+            //     that are no string or undefined, for patterns and flags the
+            //     constructor throws for, and for a constructor of another
+            //     realm than the code: they run in the realm of the code,
+            //     where RegExpAlloc would compare NewTarget with the wrong
+            //     %RegExp% for the legacy features. The first RegExp object
+            //     of a realm makes the shape of RegExp objects (see
+            //     `ObjectCreate`).
+            Intrinsic::RegExpConstructor | Intrinsic::NewRegExpObject => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[String, HelperOperand::OptionalValue],
+                result: HelperResult::Value,
+                reads: Locations::NONE,
+                writes: Locations::SHAPES,
             }),
             // NB: The helper never declines.
             Intrinsic::NewStringObject => Some(HelperCall {
