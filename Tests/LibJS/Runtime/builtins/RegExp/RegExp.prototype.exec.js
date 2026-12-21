@@ -609,3 +609,16 @@ test("greedy quantifiers before the end of the input", () => {
     expect(/(?:(a*)$|ab)c/.exec("abc").slice()).toEqual(["abc", undefined]);
     expect(/(?<=^[a-c]+$)/.exec("abc").index).toBe(3);
 });
+
+test("lastIndex that becomes read-only while it is converted to a number", () => {
+    const pattern = /a/g;
+    pattern.lastIndex = {
+        valueOf() {
+            Object.defineProperty(pattern, "lastIndex", { value: 0, writable: false });
+            return 0;
+        },
+    };
+
+    expect(() => pattern.exec("aaa")).toThrow(TypeError);
+    expect(pattern.lastIndex).toBe(0);
+});
