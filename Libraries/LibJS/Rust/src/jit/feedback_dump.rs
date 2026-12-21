@@ -136,6 +136,7 @@ fn append_call_feedback(out: &mut String, feedback: &CallFeedback) {
         forwarding if forwarding == CallFeedbackForwarding::Call as u8 => "call",
         forwarding if forwarding == CallFeedbackForwarding::Bound as u8 => "bound",
         forwarding if forwarding == CallFeedbackForwarding::Callback as u8 => "callback",
+        forwarding if forwarding == CallFeedbackForwarding::Construct as u8 => "construct",
         _ => return,
     };
     let _ = write!(
