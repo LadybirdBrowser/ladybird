@@ -17,7 +17,6 @@ use crate::vm::{
 };
 use crate::work_zone::with_work_zone;
 use ak::Zone;
-use ak::unicode_utils::{is_utf16_high_surrogate, is_utf16_low_surrogate};
 use libregex_compiler::ast::Flags;
 use libregex_compiler::compiler;
 use libregex_compiler::literal_hints;
@@ -450,17 +449,6 @@ impl Regex {
     /// Get the named capture groups (in order of appearance in the pattern).
     pub fn named_groups(&self) -> &[NamedGroupEntry] {
         &self.program.named_groups
-    }
-
-    pub fn is_single_non_bmp_literal(&self) -> bool {
-        let Some(LiteralFastPath::Literal(literal)) = &self.literal_fast_path else {
-            return false;
-        };
-        (self.flags.unicode || self.flags.unicode_sets)
-            && matches!(
-                literal.as_slice(),
-                [high, low] if is_utf16_high_surrogate(*high) && is_utf16_low_surrogate(*low)
-            )
     }
 
     /// Find the non-overlapping matches starting from `start`, appending them to `matches`.

@@ -146,10 +146,6 @@ impl EcmaScriptRegex {
         self.regex.capture_count() + 1
     }
 
-    pub fn is_single_non_bmp_literal(&self) -> bool {
-        self.regex.is_single_non_bmp_literal()
-    }
-
     /// Named capture groups with their indices.
     pub fn named_groups(&self) -> &[EcmaScriptNamedCaptureGroup] {
         &self.named_groups
