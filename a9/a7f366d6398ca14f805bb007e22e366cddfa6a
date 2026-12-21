@@ -1,0 +1,10 @@
+Ladybird uses a visited origin for an exact single-label host match.
+In source, Chromium’s HistoryURLProvider::AsKnownIntranetURL() asks
+IsTypedHost() about the name. Ladybird accepts a visit by link too,
+and keeps the port. Firefox’s isDomainKnown() consults knownDomains
+and the DNS-first preference. WebKit’s Mac MiniBrowser prefixes HTTP
+in “addProtocolIfNecessary:” without consulting history.
+
+Chrome 159.0.8154.108, Firefox 151.0, and WebKit 26.5 all gave the
+origin https://devbox:8443 for https://devbox:8443/docs?q=test in a
+headless URL test. The history comparison is from source only.
