@@ -5273,15 +5273,30 @@ impl Object {
         self.set_indexed_element(index, value);
     }
 
-    /// Splices packed storage whose ordinary property operations the caller
-    /// has established have no observable effects. Storage growth never
-    /// collects, and `items` must come from outside this object's storage.
-    #[cfg(feature = "jit")]
-    pub(crate) fn splice_packed_indexed_elements(&self, start: u32, delete_count: u32, items: &[Value]) {
+    /// Splices packed storage, or that of an empty object without storage
+    /// yet, which starts packed like a first append makes it, whose ordinary
+    /// property operations the caller has established have no observable
+    /// effects. Storage growth never collects, and `items` must come from
+    /// outside this object's storage.
+    pub(crate) fn splice_packed_indexed_elements(
+        &self,
+        start: u32,
+        delete_count: u32,
+        items: impl ExactSizeIterator<Item = Value>,
+    ) {
+        if self.indexed_storage_kind() == IndexedStorageKind::None {
+            assert!(self.indexed_array_like_size() == 0 && !self.is_ecmascript_function_object());
+            if items.len() == 0 {
+                return;
+            }
+            self.make_room_for_indexed_storage();
+            self.indexed_storage_kind.set(IndexedStorageKind::Packed);
+        }
         assert_eq!(self.indexed_storage_kind(), IndexedStorageKind::Packed);
         let old_size = self.indexed_array_like_size();
         assert!(start <= old_size && delete_count <= old_size - start);
-        let new_size = u32::try_from(u64::from(old_size - delete_count) + items.len() as u64)
+        let item_count = items.len();
+        let new_size = u32::try_from(u64::from(old_size - delete_count) + item_count as u64)
             .expect("the caller checked the new array length");
         self.ensure_indexed_elements(new_size);
         let elements = self.indexed_elements.get();
@@ -5291,10 +5306,12 @@ impl Object {
         unsafe {
             core::ptr::copy(
                 elements.add((start + delete_count) as usize),
-                elements.add(start as usize + items.len()),
+                elements.add(start as usize + item_count),
                 (old_size - start - delete_count) as usize,
             );
-            core::ptr::copy_nonoverlapping(items.as_ptr(), elements.add(start as usize), items.len());
+            for (index, item) in items.take(item_count).enumerate() {
+                elements.add(start as usize + index).write(item);
+            }
             value_storage::remember_range(elements.add(start as usize), (new_size - start) as usize);
         }
         if new_size < old_size {

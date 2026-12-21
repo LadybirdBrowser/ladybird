@@ -992,6 +992,8 @@ pub enum Intrinsic {
     ArrayPrototypeSlice,
     /// `Array.prototype.splice`.
     ArrayPrototypeSplice,
+    /// `Array.prototype.unshift` with one argument.
+    ArrayPrototypeUnshift,
     /// `Object.is`.
     ObjectIs,
     /// `Object.keys`.
@@ -1621,6 +1623,14 @@ impl Intrinsic {
                 result: HelperResult::Value,
                 reads: Locations::ELEMENTS_AND_COUNTS,
                 writes: Locations::NONE,
+            }),
+            // NB: The helper declines for receivers whose Sets of elements and length may be observable or throw.
+            Intrinsic::ArrayPrototypeUnshift => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[HelperOperand::Value],
+                result: HelperResult::Value,
+                reads: Locations::SHAPES.union(Locations::ELEMENTS_AND_COUNTS),
+                writes: Locations::ELEMENTS_AND_COUNTS,
             }),
             Intrinsic::ArrayPrototypeShift => Some(HelperCall {
                 receiver: HelperOperand::Value,

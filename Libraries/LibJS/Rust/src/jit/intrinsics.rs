@@ -18,6 +18,7 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::array::Array;
+use crate::runtime::array_prototype::has_unobservable_element_writes;
 use crate::runtime::completion::Must;
 use crate::runtime::ecmascript_function_object::as_ecmascript_function_object;
 use crate::runtime::module_namespace_object::ModuleNamespaceObject;
@@ -67,11 +68,8 @@ pub unsafe extern "C" fn libjs_jit_array_splice(
     };
     let realm = vm.current_realm().expect("JIT code runs in a realm");
     if array.realm() != realm
-        || !array.is_simple_packed_array()
-        || !array.extensible()
-        || !array.length_is_writable()
+        || !has_unobservable_element_writes(&array)
         || array.shape().property_count() != 0
-        || !array.default_prototype_chain_intact()
         || !realm_watchpoints::array_species_is_unchanged(vm, realm)
     {
         return Value::EMPTY.0;
@@ -98,7 +96,7 @@ pub unsafe extern "C" fn libjs_jit_array_splice(
     // SAFETY: The caller keeps these values on its native stack, which GC
     // scans while allocating the result. Element storage growth does not collect.
     let items = unsafe { ak::slice_from_raw_parts(items, item_count as usize) };
-    array.splice_packed_indexed_elements(start, delete_count, items);
+    array.splice_packed_indexed_elements(start, delete_count, items.iter().copied());
     Value::from_object(removed).0
 }
 
