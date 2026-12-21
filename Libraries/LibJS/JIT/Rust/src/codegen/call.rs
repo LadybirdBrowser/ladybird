@@ -365,7 +365,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
 
     /// A generic `Call` through the dynamic call path, calling the `this`
     /// value directly for `Function.prototype.call` and
-    /// `Function.prototype.apply`.
+    /// `Function.prototype.apply`, and the target for `Reflect.apply`.
     fn emit_dynamic_js_call(&mut self, executable: u32, pc: u32) -> Result<(), CompileFailure> {
         let snapshot = &self.snapshot.executables[executable as usize];
         let decoded = self.decoded(executable, pc)?;
@@ -384,9 +384,23 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             if intrinsic == Intrinsic::FunctionPrototypeCall {
                 return self.emit_js_call(executable, pc, None, Some(function));
             }
-            if intrinsic == Intrinsic::FunctionPrototypeApply
-                && let [receiver, list] = arguments
-            {
+            // NB: The runtime constructs the constructor that `Reflect.construct` forwards to directly, which the
+            //     call stub would leave to the builtin.
+            if intrinsic == Intrinsic::ReflectConstruct {
+                let program_counter = self.frame_field(self.runtime.offsets.execution_context_program_counter);
+                self.masm.store_imm32(&program_counter, pc);
+                self.emit_frame_runtime_call(self.runtime.jit_call, pc);
+                self.emit_continuation_check(decoded.next_pc(), &[]);
+                return Ok(());
+            }
+            // NB: `Reflect.apply(target, receiver, list)` calls what `target.apply(receiver, list)` calls where the
+            //     list is an object and the target is callable, which the code checks for it first.
+            let applied = match (intrinsic, arguments) {
+                (Intrinsic::FunctionPrototypeApply, &[receiver, list]) => Some((this_value, receiver, list, false)),
+                (Intrinsic::ReflectApply, &[target, receiver, list]) => Some((target, receiver, list, true)),
+                _ => None,
+            };
+            if let Some((target, receiver, list, check_target)) = applied {
                 let layout = self.runtime.layout;
                 let scratch = self.pinned.scratch;
                 let registers = M::ARGUMENT_GPRS;
@@ -396,10 +410,25 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                 self.masm.store_imm32(&program_counter, pc);
                 self.load_call_operand(value, CallOperand::Slot(callee))?;
                 self.branch64_value(Condition::NotEqual, value, self.boxed_object(function), slow);
+                if check_target {
+                    self.load_call_operand(value, CallOperand::Slot(target))?;
+                    self.branch_on_tag(Condition::NotEqual, value, value::OBJECT_TAG, scratch, slow);
+                    self.emit_unbox_cell(scratch, value);
+                    self.masm.load16(
+                        scratch,
+                        &Address::new(scratch, self.runtime.offsets.object_flags as i32),
+                    );
+                    self.masm.branch_test32(
+                        Condition::Zero,
+                        scratch,
+                        u32::from(self.runtime.object_flag_is_function),
+                        slow,
+                    );
+                }
 
                 // Reading the length and elements of a packed array cannot run JS.
                 // Until the stub calls the target we can still fall back to the original call.
-                self.load_call_operand(value, CallOperand::Slot(*list))?;
+                self.load_call_operand(value, CallOperand::Slot(list))?;
                 self.branch_unless_elements_kind(value, array, ElementsKind::Packed, slow);
                 self.masm
                     .load16(scratch, &Address::new(array, self.runtime.offsets.object_flags as i32));
@@ -422,7 +451,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                     count,
                     slow,
                 );
-                return self.emit_argument_list_call(decoded, dst, this_value, *receiver, Address::new(array, 0), slow);
+                return self.emit_argument_list_call(decoded, dst, target, receiver, Address::new(array, 0), slow);
             }
         }
         self.emit_js_call(executable, pc, None, None)

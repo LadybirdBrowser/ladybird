@@ -153,6 +153,9 @@ pub enum CallFeedbackForwarding {
     Bound,
     /// A builtin written in JavaScript that calls its first argument back, like Array.prototype.forEach.
     Callback,
+    /// Reflect.construct with an array-like argument list, constructing an ECMAScript function with itself as the new
+    /// target.
+    Construct,
 }
 
 impl Default for CallFeedback {

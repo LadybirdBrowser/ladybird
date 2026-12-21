@@ -8,8 +8,10 @@ use libgc_api::Trace;
 
 use crate::bytecode::property_access::get_by_value_with_keyed_cache;
 use crate::gc::class::{GcCell, define_cell};
+use crate::interpreter::slow_paths::feedback::record_forwarded_call_from_native;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
+use crate::layout::feedback::CallFeedbackForwarding;
 use crate::layout::function_object::RawNativeFunction;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
@@ -42,7 +44,8 @@ define_object_class!(ReflectObject, extends: [Object], methods: {
     ..ORDINARY_OBJECT_METHODS
 });
 
-static APPLY_FUNCTION: RawNativeFunctionPointer = raw_native!(ReflectObject::apply);
+pub(crate) static APPLY_FUNCTION: RawNativeFunctionPointer = raw_native!(ReflectObject::apply);
+pub(crate) static CONSTRUCT_FUNCTION: RawNativeFunctionPointer = raw_native!(ReflectObject::construct);
 pub(crate) static GET_PROTOTYPE_OF_FUNCTION: RawNativeFunctionPointer = raw_native!(ReflectObject::get_prototype_of);
 pub(crate) static HAS_FUNCTION: RawNativeFunctionPointer = raw_native!(ReflectObject::has);
 pub(crate) static GET_FUNCTION: RawNativeFunctionPointer = raw_native!(ReflectObject::get);
@@ -51,6 +54,11 @@ impl ReflectObject {
     /// Whether the function is Reflect.apply (of any realm).
     pub fn is_apply_function(vm: &Vm, function: &RawNativeFunction) -> bool {
         is_native_function(vm, function, APPLY_FUNCTION)
+    }
+
+    /// Whether the function is Reflect.construct (of any realm).
+    pub fn is_construct_function(vm: &Vm, function: &RawNativeFunction) -> bool {
+        is_native_function(vm, function, CONSTRUCT_FUNCTION)
     }
 
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<ReflectObject> {
@@ -72,7 +80,7 @@ impl ReflectObject {
             object.define_native_function(vm, realm, property_key, function, length, attr, None);
         };
         define_native_function(&names.apply, APPLY_FUNCTION, 3);
-        define_native_function(&names.construct, raw_native!(ReflectObject::construct), 2);
+        define_native_function(&names.construct, CONSTRUCT_FUNCTION, 2);
         define_native_function(&names.defineProperty, raw_native!(ReflectObject::define_property), 3);
         define_native_function(&names.deleteProperty, raw_native!(ReflectObject::delete_property), 2);
         define_native_function(&names.get, GET_FUNCTION, 2);
@@ -143,6 +151,11 @@ impl ReflectObject {
 
         // 4. Let args be ? CreateListFromArrayLike(argumentsList).
         let args = create_argument_list_from_array_like(vm, arguments_list)?;
+        // NB: JIT code constructs ECMAScript functions through the runtime where the call feedback says the site
+        //     forwards to one. Their flag is one load, so other constructs pay no walk of their classes for it.
+        if new_target == target && target.as_object().is_ecmascript_function_object() {
+            record_forwarded_call_from_native(vm, target.as_cell(), CallFeedbackForwarding::Construct, args.len());
+        }
 
         // 5. Return ? Construct(target, args, newTarget).
         Ok(Value::from_object(construct(
