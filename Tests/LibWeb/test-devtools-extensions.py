@@ -163,6 +163,7 @@ def run_test(binary):
     with tempfile.TemporaryDirectory() as results, tempfile.TemporaryFile(mode="w+") as log:
         command = [
             binary,
+            "--run-extension-tests",
             "--test-path",
             str(Path(__file__).resolve().parent),
             "-j",

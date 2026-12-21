@@ -74,6 +74,7 @@ public:
     bool test_dry_run { false };
     bool rebaseline { false };
     bool shuffle { false };
+    bool run_extension_tests { false };
     bool run_ui_process_session_history_tests { false };
     bool verify_style { false };
     int per_test_timeout_in_seconds { 30 };

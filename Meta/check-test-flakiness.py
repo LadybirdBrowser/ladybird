@@ -184,8 +184,15 @@ def parse_dry_run_output(output):
 
 
 def dry_run_web_tests(args, test_root, results_dir, deadline):
+    tests = list_web_tests(args, test_root, results_dir, deadline)
+    extensions = results_dir.with_name(results_dir.name + "-extensions")
+    return tests | list_web_tests(args, test_root, extensions, deadline, "--run-extension-tests")
+
+
+def list_web_tests(args, test_root, results_dir, deadline, *options):
     command = [
         str(args.test_web_binary),
+        *options,
         "--dry-run",
         "--test-path",
         str(test_root),
@@ -409,6 +416,8 @@ class WebTest:
             "--results-dir",
             str(results_dir),
         ]
+        if self.name.startswith("Text/input/WebExtensions/"):
+            command.append("--run-extension-tests")
 
         remaining = None if deadline is None else deadline - time.monotonic()
         if remaining is not None and remaining <= 0:
