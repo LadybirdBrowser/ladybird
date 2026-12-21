@@ -90,21 +90,25 @@ impl SetConstructor {
         vm.throw_completion(ErrorKind::TypeError, ErrorType::ConstructorWithoutNew, &[&"Set"])
     }
 
-    // 24.2.1.1 Set ( [ iterable ] ), https://tc39.es/ecma262/#sec-set-iterable
-    fn construct(_: &NativeFunction, vm: &Vm, new_target: Gc<FunctionObject>) -> ThrowCompletionOr<Gc<Object>> {
-        let realm = vm.current_realm().expect("a constructor runs in a realm");
-        let iterable = vm.argument(0);
-
+    /// Steps 2 and 3 of `new Set(iterable)` with NewTarget, in the realm of the constructor.
+    pub(crate) fn create_set(vm: &Vm, realm: Gc<Realm>, new_target: Gc<FunctionObject>) -> ThrowCompletionOr<Gc<Set>> {
         // 2. Let set be ? OrdinaryCreateFromConstructor(NewTarget, "%Set.prototype%", « [[SetData]] »).
-        let set = ordinary_create_from_constructor_of(
+        // 3. Set set.[[SetData]] to a new empty List.
+        ordinary_create_from_constructor_of(
             vm,
             realm,
             new_target,
             Intrinsics::set_prototype,
             |defer_gc, prototype| Set::new(defer_gc, vm, realm, prototype),
-        )?;
+        )
+    }
 
-        // 3. Set set.[[SetData]] to a new empty List.
+    // 24.2.1.1 Set ( [ iterable ] ), https://tc39.es/ecma262/#sec-set-iterable
+    fn construct(_: &NativeFunction, vm: &Vm, new_target: Gc<FunctionObject>) -> ThrowCompletionOr<Gc<Object>> {
+        let realm = vm.current_realm().expect("a constructor runs in a realm");
+        let iterable = vm.argument(0);
+
+        let set = Self::create_set(vm, realm, new_target)?;
 
         // 4. If iterable is either undefined or null, return set.
         if iterable.is_nullish() {

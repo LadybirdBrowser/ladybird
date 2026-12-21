@@ -61,6 +61,7 @@ use crate::runtime::date_constructor;
 use crate::runtime::date_prototype;
 use crate::runtime::ecmascript_function_object::as_ecmascript_function_object;
 use crate::runtime::function_prototype::{self, FunctionPrototype};
+use crate::runtime::map_constructor::MapConstructor;
 use crate::runtime::map_prototype;
 use crate::runtime::math_object;
 use crate::runtime::module_environment::ExportTarget;
@@ -75,6 +76,7 @@ use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
 use crate::runtime::regexp_prototype;
+use crate::runtime::set_constructor::SetConstructor;
 use crate::runtime::set_prototype;
 use crate::runtime::shape::{Shape, ShapeKey};
 use crate::runtime::shared_function_instance_data::ClosureCount;
@@ -85,7 +87,9 @@ use crate::runtime::source_text_module::SourceTextModule;
 use crate::runtime::string_constructor::StringConstructor;
 use crate::runtime::string_prototype;
 use crate::runtime::typed_array_prototype;
+use crate::runtime::weak_map_constructor::WeakMapConstructor;
 use crate::runtime::weak_map_prototype;
+use crate::runtime::weak_set_constructor::WeakSetConstructor;
 use crate::runtime::weak_set_prototype;
 
 /// Candidates with at most this many bytecode instructions are always inlined, without counting against the inlining
@@ -206,6 +210,18 @@ fn intrinsic_of(vm: &Vm, cell: Option<Gc<CellHeader>>) -> Option<Intrinsic> {
     }
     if cell.downcast::<BooleanConstructor>().is_some() {
         return Some(Intrinsic::BooleanConstructor);
+    }
+    if cell.downcast::<MapConstructor>().is_some() {
+        return Some(Intrinsic::MapConstructor);
+    }
+    if cell.downcast::<SetConstructor>().is_some() {
+        return Some(Intrinsic::SetConstructor);
+    }
+    if cell.downcast::<WeakMapConstructor>().is_some() {
+        return Some(Intrinsic::WeakMapConstructor);
+    }
+    if cell.downcast::<WeakSetConstructor>().is_some() {
+        return Some(Intrinsic::WeakSetConstructor);
     }
     let function = cell.downcast::<RawNativeFunction>()?;
     match function.builtin() {
