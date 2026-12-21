@@ -27,7 +27,11 @@
             println(`Delegate after a click: focused=${shadow.activeElement === delegate}, matches=${delegate.matches(":focus-visible")}`);
 
             host.focus({ focusVisible: true });
-            println(`Delegate after host.focus({ focusVisible: true }): matches=${delegate.matches(":focus-visible")}`);
+            println(`Focused delegate after host.focus({ focusVisible: true }): matches=${delegate.matches(":focus-visible")}`);
+
+            delegate.blur();
+            host.focus({ focusVisible: true });
+            println(`Delegate after host.focus({ focusVisible: true }) moved focus: matches=${delegate.matches(":focus-visible")}`);
             done();
         });
     });

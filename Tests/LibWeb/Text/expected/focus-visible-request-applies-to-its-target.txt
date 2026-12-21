@@ -1,4 +1,5 @@
 Button after focus({ focusVisible: false }): matches=false
 Iframe after focus moved into it: focused=true, matches=true
 Delegate after a click: focused=true, matches=false
-Delegate after host.focus({ focusVisible: true }): matches=true
+Focused delegate after host.focus({ focusVisible: true }): matches=false
+Delegate after host.focus({ focusVisible: true }) moved focus: matches=true

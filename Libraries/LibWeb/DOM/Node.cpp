@@ -3455,9 +3455,6 @@ public:
         case RustFFI::FocusAction::SetFocusChangedDuringOngoingNavigation:
             HTML::relevant_window(*node).navigation()->set_focus_changed_during_ongoing_navigation(value != 0);
             return;
-        case RustFFI::FocusAction::RequestFocusVisibilityForFocusedElement:
-            as<Document>(*node).request_focus_visibility_for_focused_element(value != 0);
-            return;
         case RustFFI::FocusAction::RecordFocusTrigger: {
             auto focus_trigger = static_cast<HTML::FocusTrigger>(value & 0xf);
             auto focus_visibility = static_cast<RustFFI::RequestedFocusVisibility>(value >> 4);
