@@ -113,7 +113,10 @@ impl<'a> Region<'a> {
         let layout = state.layout;
         let base = state.data.wrapping_add(layout.slab_bytes());
         let stride = layout.run_stride();
-        let data = base.wrapping_add(partition * stride);
+        // Skipping the start of a region shortens it. Units and side metadata
+        // count from the first byte in use.
+        let stagger = layout.run_stagger(partition);
+        let data = base.wrapping_add(partition * stride + stagger);
         let tags = base.wrapping_add(PARTITIONS * stride + partition * metadata_stride(layout));
         let bitmap = tags.wrapping_add(stride / UNIT).cast::<u64>();
         if shard != 0 {
@@ -128,7 +131,7 @@ impl<'a> Region<'a> {
                 head_words: 0,
                 granule: 128 * 1024,
                 max_dirty: MAX_DIRTY / 4,
-                stride,
+                stride: stride - stagger,
                 page: state.page,
             };
         }
@@ -144,7 +147,7 @@ impl<'a> Region<'a> {
             head_words: HEAD_WORDS,
             granule: os::DUMP_GRANULE,
             max_dirty: MAX_DIRTY,
-            stride: layout.first_run_shard_stride(),
+            stride: layout.first_run_shard_stride() - stagger,
             page: state.page,
         }
     }

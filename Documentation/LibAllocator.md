@@ -127,6 +127,11 @@ metadata with inaccessible pages. The heap publishes the layout only
 after all guards are in place. A later request can retry a failed
 initialization.
 
+Regions are a power of two apart, so equal offsets into them share the
+low bits of their addresses, and with that the sets of the TLB and the
+caches. The runs of each domain therefore start at a different offset,
+which keeps the first and busiest pages of the domains apart.
+
 The address of an allocation determines its domain for the lifetime of
 the heap. Changing domains requires a move. An exhausted slab pool can
 use a run in the same domain. If the reservation or allocation fails,
