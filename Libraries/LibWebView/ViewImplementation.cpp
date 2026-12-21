@@ -6841,8 +6841,10 @@ void ViewImplementation::download_url(URL::URL const& url, PromptForPath prompt_
 
     Application::the().path_for_downloaded_file(suggested_filename)->when_resolved([weak_session = session().make_weak_ptr(), url](auto const& download_path) {
         auto session = weak_session.strong_ref();
-        if (!session)
+        if (!session) {
+            Application::the().display_error_dialog("The download was canceled because the private browsing session ended."sv);
             return;
+        }
         // NB: A file at a path the user chose was there when the user chose to replace it, as saving asks before replacing.
         auto may_replace_destination = FileSystem::exists(download_path.string())
             ? FileDownloader::MayReplaceDestination::Yes
