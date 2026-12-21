@@ -1474,6 +1474,7 @@ void WebContentView::dropEvent(QDropEvent* event)
 void WebContentView::focusInEvent(QFocusEvent*)
 {
     update_page_focus();
+    update_input_panel();
 #if !defined(Q_OS_MACOS)
     // Notify Orca that the document now has focus. This handles the case where the user navigates from the address bar
     // to the document area by tabbing or clicking. The 1000ms timer in on_accessibility_tree_received skips this
@@ -1500,19 +1501,18 @@ void WebContentView::focusOutEvent(QFocusEvent*)
     update_page_focus();
 
     // NB: As QWidget::focusOutEvent() does, close the input panel of a field that loses the focus.
-    if (qApp->autoSipEnabled() && wants_input_panel(input_method_state()))
+    if (exchange(m_focused_field_wants_input_panel, false) && qApp->autoSipEnabled())
         QGuiApplication::inputMethod()->hide();
 }
 
-// Closes the input panel when the focus moves from a field that wants one to something that does not, as a native text
-// field does when it loses the focus. Whether text input is enabled at all is Qt::ImEnabled, which updateMicroFocus()
-// has the platform read again.
 void WebContentView::update_input_panel()
 {
+    if (!hasFocus() || !qApp->autoSipEnabled())
+        return;
+
     auto wants_panel = wants_input_panel(input_method_state());
-    auto wanted_panel = exchange(m_focused_field_wants_input_panel, wants_panel);
-    if (wanted_panel && !wants_panel && hasFocus() && qApp->autoSipEnabled())
-        QGuiApplication::inputMethod()->hide();
+    if (exchange(m_focused_field_wants_input_panel, wants_panel) != wants_panel)
+        QGuiApplication::inputMethod()->setVisible(wants_panel);
 }
 
 // Asks for the input panel when a click leaves a field that wants one focused, as a native text field does on each
