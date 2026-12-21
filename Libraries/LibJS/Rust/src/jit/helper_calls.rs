@@ -59,6 +59,8 @@ use crate::runtime::special_property_cache;
 use crate::runtime::string_constructor::StringConstructor;
 use crate::runtime::string_iterator::StringIterator;
 use crate::runtime::string_prototype::{PadPlacement, StringPrototype, pad_string, trim_primitive_string};
+use crate::runtime::symbol_constructor::SymbolConstructor;
+use crate::runtime::symbol_prototype::SymbolPrototype;
 use crate::runtime::typed_array::typed_array_record_if_valid;
 use crate::runtime::typed_array::{
     construct_typed_array_of_length, typed_array_constructor_kind, typed_array_length_fits,
@@ -92,6 +94,8 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::StringPrototypePadEnd => jit_function_address!(string_pad_end),
         Intrinsic::RegExpPrototypeTest => jit_function_address!(regexp_test),
         Intrinsic::RegExpPrototypeExec => jit_function_address!(regexp_exec),
+        Intrinsic::SymbolConstructor => jit_function_address!(symbol),
+        Intrinsic::SymbolPrototypeToString => jit_function_address!(symbol_to_string),
         Intrinsic::RegExpPrototypeFlag(flag) => match flag {
             RegExpFlag::HasIndices => jit_function_address!(regexp_has_indices),
             RegExpFlag::Global => jit_function_address!(regexp_global),
@@ -714,6 +718,30 @@ extern "C" fn string_pad_start(vm: &Vm, string_value: u64, max_length: i32, fill
 #[jit_abi]
 extern "C" fn string_pad_end(vm: &Vm, string_value: u64, max_length: i32, fill_string: u64) -> u64 {
     pad(vm, string_value, max_length, fill_string, PadPlacement::End)
+}
+
+/// `Symbol(description)`, for a description that is a string or absent (the empty value) or undefined, or the empty
+/// value for other descriptions, whose conversion may run code.
+#[jit_abi]
+extern "C" fn symbol(vm: &Vm, _receiver: u64, description: u64) -> u64 {
+    let description = Value::from_bits(description);
+    if description == Value::EMPTY || description.is_undefined() {
+        return SymbolConstructor::create_symbol(vm, None).0;
+    }
+    if !description.is_string() {
+        return Value::EMPTY.0;
+    }
+    SymbolConstructor::create_symbol(vm, Some(description.as_string().utf16_string())).0
+}
+
+/// `symbol.toString()` of a symbol, or the empty value for other `this` values.
+#[jit_abi]
+extern "C" fn symbol_to_string(vm: &Vm, symbol: u64) -> u64 {
+    let symbol = Value::from_bits(symbol);
+    if !symbol.is_symbol() {
+        return Value::EMPTY.0;
+    }
+    SymbolPrototype::descriptive_string(vm, symbol.as_symbol()).0
 }
 
 /// `regexp.test(string)`, or the empty value when the call needs the ordinary path.

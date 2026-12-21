@@ -1090,6 +1090,10 @@ pub enum Intrinsic {
     ParseIntOfString,
     /// `Boolean`, the constructor, called as a function.
     BooleanConstructor,
+    /// `Symbol`, called as a function (constructing it throws).
+    SymbolConstructor,
+    /// `Symbol.prototype.toString`.
+    SymbolPrototypeToString,
     /// The getter of `%TypedArray%.prototype.length`.
     TypedArrayPrototypeLength,
     /// `Math.max`.
@@ -1628,6 +1632,25 @@ impl Intrinsic {
             Intrinsic::StringPrototypePadStart | Intrinsic::StringPrototypePadEnd => Some(HelperCall {
                 receiver: String,
                 arguments: &[Int32 { absent: None }, HelperOperand::OptionalValue],
+                result: HelperResult::Value,
+                reads: Locations::NONE,
+                writes: Locations::NONE,
+            }),
+            // NB: The helper declines for descriptions that are no string or
+            //     undefined, whose conversion may run code. Every call makes
+            //     a new symbol.
+            Intrinsic::SymbolConstructor => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[HelperOperand::OptionalValue],
+                result: HelperResult::Value,
+                reads: Locations::NONE,
+                writes: Locations::NONE,
+            }),
+            // NB: The helper declines for `this` values that are no symbol,
+            //     like Symbol objects, which the slow path unwraps.
+            Intrinsic::SymbolPrototypeToString => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[],
                 result: HelperResult::Value,
                 reads: Locations::NONE,
                 writes: Locations::NONE,
