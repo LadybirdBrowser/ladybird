@@ -3144,6 +3144,15 @@ impl LayoutNodeArena {
             return Some("a move that builds boxes again".into());
         }
         let slot = self.hover_row_box(row, generated_for);
+        // The anonymous boxes that give the text of a `display: contents` element its style take it from the host.
+        if slot.is_invalid()
+            && generated_for == 0
+            && row.old_style_record != row.new_style_record
+            && StyleNodeID::from_raw(row.style_node)
+                .is_some_and(|element| !self.display_contents_text_wrappers(element).is_empty())
+        {
+            return Some("an element without a box, whose text has one".into());
+        }
         // A row without a new record moves only what its element's children inherit.
         if slot.is_invalid() || row.old_style_record == row.new_style_record || row.new_style_record == 0 {
             return None;
@@ -6603,7 +6612,12 @@ impl LayoutNodeArena {
         self.text_wrappers.get(&row).map(|&(_, kind)| kind)
     }
 
-    pub(crate) fn reinherit_display_contents_text(&mut self, host_calls: HostCalls<'_>, element: StyleNodeID) {
+    /// The anonymous boxes that give the texts of `element`, if it is `display: contents`, its style, with the record
+    /// each derives its style from, and how.
+    fn display_contents_text_wrappers(
+        &self,
+        element: StyleNodeID,
+    ) -> smallvec::SmallVec<[(NodeSlotId, u64, AnonymousStyleKind); 4]> {
         let assigned_node_count = self.assigned_node_count(Some(element));
         let children: smallvec::SmallVec<[StyleNodeID; 4]> = if assigned_node_count != 0 {
             (0..assigned_node_count)
@@ -6615,18 +6629,25 @@ impl LayoutNodeArena {
                 engine.dom_children(shadow_root.unwrap_or(element)).collect()
             })
         };
-        for child in children {
-            let row = self.bound_row(child);
-            if row.is_invalid() {
-                continue;
-            }
-            let wrapper = self.data(row).parent.get();
-            if wrapper.is_invalid() {
-                continue;
-            }
-            let Some((style_record, style_kind)) = self.display_contents_text_style(wrapper) else {
-                continue;
-            };
+        children
+            .into_iter()
+            .filter_map(|child| {
+                let row = self.bound_row(child);
+                if row.is_invalid() {
+                    return None;
+                }
+                let wrapper = self.data(row).parent.get();
+                if wrapper.is_invalid() {
+                    return None;
+                }
+                let (style_record, style_kind) = self.display_contents_text_style(wrapper)?;
+                Some((wrapper, style_record, style_kind))
+            })
+            .collect()
+    }
+
+    pub(crate) fn reinherit_display_contents_text(&mut self, host_calls: HostCalls<'_>, element: StyleNodeID) {
+        for (wrapper, style_record, style_kind) in self.display_contents_text_wrappers(element) {
             let derived =
                 self.derive_anonymous_style_record(style_record, style_kind, AnonymousStyleOverrides::default());
             let shown_record = self.node_style_record(wrapper);

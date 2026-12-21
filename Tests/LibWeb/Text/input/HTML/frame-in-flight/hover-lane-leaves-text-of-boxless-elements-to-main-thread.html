@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    body { margin: 0; }
+    div { width: 100px; height: 50px; }
+    span { color: rgb(0, 0, 255); }
+    .contents { display: contents; }
+    div:hover span { color: rgb(0, 128, 0); }
+</style>
+<div><span>Text</span></div>
+<div><span class="contents">Text</span></div>
+<script>
+    // The text of an element without a box has an anonymous box with the style of the element. The main thread gives
+    // it that style again, so a hover that moves the style is left to it.
+    asyncTest(async done => {
+        await nextFrame();
+        for (const [name, y] of [["span", 25], ["display: contents span", 75]]) {
+            const presentedBy = await whileLaneHovers(() => {
+                internals.injectHoverPointer(90, y);
+                return internals.lastFramePresentedBy(document);
+            });
+            println(`${name}: a tick presented the last frame: ${presentedBy === "clock"}`);
+            await nextFrame();
+        }
+        done();
+    });
+</script>

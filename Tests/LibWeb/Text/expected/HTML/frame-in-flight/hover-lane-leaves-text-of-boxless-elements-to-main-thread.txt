@@ -1,0 +1,2 @@
+span: a tick presented the last frame: true
+display: contents span: a tick presented the last frame: false
