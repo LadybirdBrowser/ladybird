@@ -26,7 +26,7 @@ TEST_CASE(resource_scheme_uri_stays_in_the_base_directory)
     create_file(base_directory.append("inside.txt"sv));
     create_file(directory.path().append("outside.txt"sv));
 
-    Core::ResourceImplementationFile implementation { MUST(String::from_byte_string(base_directory.string())) };
+    Core::ResourceImplementationFile implementation { base_directory.string() };
 
     EXPECT(!TRY_OR_FAIL(implementation.load_from_uri("resource://inside.txt"sv))->is_directory());
     EXPECT(!TRY_OR_FAIL(implementation.load_from_uri("resource://../base/inside.txt"sv))->is_directory());
@@ -39,6 +39,29 @@ TEST_CASE(resource_scheme_uri_stays_in_the_base_directory)
 }
 
 #ifndef AK_OS_WINDOWS
+TEST_CASE(resource_scheme_preserves_a_non_utf8_base_directory)
+{
+    Test::TemporaryDirectory directory { "TestLibCoreResource"sv };
+    auto base_directory = directory.path().append("caf\xe9"sv);
+    auto result = Core::Directory::create(base_directory, Core::Directory::CreateDirectories::Yes);
+    if (result.is_error() && result.error().code() == EILSEQ)
+        return;
+    TRY_OR_FAIL(move(result));
+    auto path = base_directory.append("file.txt"sv);
+    create_file(path);
+
+    Core::ResourceImplementationFile implementation { base_directory.string() };
+    auto root = TRY_OR_FAIL(implementation.load_from_uri("resource://"sv));
+    auto children = implementation.child_names(*root);
+    EXPECT_EQ(children.size(), 1u);
+    if (!children.is_empty())
+        EXPECT_EQ(children.first(), "file.txt"sv);
+
+    auto file = TRY_OR_FAIL(implementation.load_from_uri("resource://file.txt"sv));
+    EXPECT_EQ(implementation.filesystem_path(*file), path.string());
+    EXPECT_EQ(file->data(), "text"sv.bytes());
+}
+
 TEST_CASE(resource_walk_preserves_non_utf8_names)
 {
     Test::TemporaryDirectory directory { "TestLibCoreResource"sv };

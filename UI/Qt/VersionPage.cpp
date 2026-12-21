@@ -32,7 +32,7 @@ void VersionPage::load_version_info()
     static NeverDestroyed<String> arch = String::from_utf8_without_validation({ CPU_STRING, __builtin_strlen(CPU_STRING) });
     static NeverDestroyed<String> platform_name = String::from_utf8_without_validation({ OS_STRING, __builtin_strlen(OS_STRING) });
     static NeverDestroyed<String> command_line = Application::the().command_line();
-    static NeverDestroyed<String> executable_path = MUST(String::from_byte_string(MUST(Core::System::current_executable_path())));
+    static NeverDestroyed<String> executable_path = String::from_utf8_with_replacement_character(MUST(Core::System::current_executable_path()), String::WithBOMHandling::No);
 
     JsonObject version_info;
     version_info.set("browserName"_string, *browser_name);

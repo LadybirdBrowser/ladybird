@@ -25,7 +25,7 @@ namespace {
 struct Global {
     Global()
     {
-        Core::ResourceImplementation::install(make<Core::ResourceImplementationFile>(MUST(String::formatted("{}/Base/res", LADYBIRD_SOURCE_DIR))));
+        Core::ResourceImplementation::install(make<Core::ResourceImplementationFile>(ByteString::formatted("{}/Base/res", LADYBIRD_SOURCE_DIR)));
     }
 };
 

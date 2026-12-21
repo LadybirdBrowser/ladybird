@@ -13,9 +13,9 @@
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/Icon.h>
 #include <UI/Qt/Motion.h>
-#include <UI/Qt/StringUtils.h>
 #include <UI/Qt/Theme.h>
 
+#include <QFile>
 #include <QIconEngine>
 #include <QPainter>
 #include <QPainterPath>
@@ -33,9 +33,16 @@ namespace Ladybird {
 QIcon load_icon_from_uri(StringView uri)
 {
     auto resource = MUST(Core::Resource::load_from_uri(uri));
-    auto path = qstring_from_ak_string(resource->filesystem_path());
+    auto path = resource->filesystem_path();
+    auto name = QFile::decodeName(path.characters());
+    if (QFile::encodeName(name) == path.characters())
+        return QIcon { name };
 
-    return QIcon { path };
+    auto data = resource->data();
+    QPixmap pixmap;
+    if (!pixmap.loadFromData(data.data(), static_cast<uint>(data.size())))
+        return {};
+    return QIcon { pixmap };
 }
 
 QImage image_borrowing_bitmap(Gfx::Bitmap const& bitmap)

@@ -13,8 +13,8 @@
 
 namespace Core {
 
-ResourceImplementationFile::ResourceImplementationFile(String base_directory)
-    : m_base_directory(move(base_directory))
+ResourceImplementationFile::ResourceImplementationFile(StringView base_directory)
+    : m_base_directory(base_directory)
 {
 }
 
@@ -28,7 +28,7 @@ ErrorOr<NonnullRefPtr<Resource>> ResourceImplementationFile::load_from_resource_
     if (path.contains('\0'))
         return Error::from_errno(ENOENT);
 
-    LexicalPath base_directory { m_base_directory.to_byte_string() };
+    LexicalPath base_directory { m_base_directory };
     auto joined_path = LexicalPath::join(base_directory.string(), path);
     if (joined_path.string() != base_directory.string() && !joined_path.is_child_of(base_directory))
         return Error::from_errno(ENOENT);

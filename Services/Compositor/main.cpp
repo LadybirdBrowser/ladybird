@@ -123,7 +123,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     if (enable_test_mode)
         Compositor::use_test_font_rendering();
 
-    Core::ResourceImplementation::install(make<Core::ResourceImplementationFile>(TRY(String::from_utf8(resource_root))));
+    Core::ResourceImplementation::install(make<Core::ResourceImplementationFile>(resource_root));
     if (force_fontconfig)
         Compositor::set_font_rasterizer(Compositor::FontRasterizer::FreeType);
 
