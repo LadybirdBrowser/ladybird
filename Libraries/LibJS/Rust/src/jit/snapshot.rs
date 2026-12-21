@@ -21,8 +21,9 @@ use libjs_jit::snapshot::{
     GlobalValueSnapshot, GlobalsSnapshot, ImportSnapshot, InlinedFunctionSnapshot, InliningLimits, Intrinsic,
     KeyedFeedbackSnapshot, LexicalEnvironmentTemplateSnapshot, List, ModuleBindingSnapshot, NamespaceExportSnapshot,
     NativeCallTarget, OrdinaryHasInstanceSnapshot, PrimitiveMethodSnapshot, PrimitiveReceiver, PrivateMethodSnapshot,
-    PropertyCacheEntrySnapshot, PropertyCacheEntryType, PropertyCacheKind, PropertyCacheSnapshot, Row, ShapeSnapshot,
-    Snapshot, SnapshotWriter, StressOptions, SuperBaseSnapshot, SuperConstructTarget, TypedArraySnapshot,
+    PropertyCacheEntrySnapshot, PropertyCacheEntryType, PropertyCacheKind, PropertyCacheSnapshot, RegExpFlag, Row,
+    ShapeSnapshot, Snapshot, SnapshotWriter, StressOptions, SuperBaseSnapshot, SuperConstructTarget,
+    TypedArraySnapshot,
 };
 
 use super::allocation::{
@@ -436,6 +437,38 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
     (&weak_set_prototype::ADD_FUNCTION, Intrinsic::WeakSetPrototypeAdd),
     (&map_prototype::SIZE_GETTER, Intrinsic::MapPrototypeSize),
     (&set_prototype::SIZE_GETTER, Intrinsic::SetPrototypeSize),
+    (
+        &regexp_prototype::HAS_INDICES_GETTER,
+        Intrinsic::RegExpPrototypeFlag(RegExpFlag::HasIndices),
+    ),
+    (
+        &regexp_prototype::GLOBAL_GETTER,
+        Intrinsic::RegExpPrototypeFlag(RegExpFlag::Global),
+    ),
+    (
+        &regexp_prototype::IGNORE_CASE_GETTER,
+        Intrinsic::RegExpPrototypeFlag(RegExpFlag::IgnoreCase),
+    ),
+    (
+        &regexp_prototype::MULTILINE_GETTER,
+        Intrinsic::RegExpPrototypeFlag(RegExpFlag::Multiline),
+    ),
+    (
+        &regexp_prototype::DOT_ALL_GETTER,
+        Intrinsic::RegExpPrototypeFlag(RegExpFlag::DotAll),
+    ),
+    (
+        &regexp_prototype::UNICODE_GETTER,
+        Intrinsic::RegExpPrototypeFlag(RegExpFlag::Unicode),
+    ),
+    (
+        &regexp_prototype::UNICODE_SETS_GETTER,
+        Intrinsic::RegExpPrototypeFlag(RegExpFlag::UnicodeSets),
+    ),
+    (
+        &regexp_prototype::STICKY_GETTER,
+        Intrinsic::RegExpPrototypeFlag(RegExpFlag::Sticky),
+    ),
     (&date_constructor::NOW_FUNCTION, Intrinsic::DateNow),
     (&date_prototype::GET_TIME_FUNCTION, Intrinsic::DatePrototypeGetTime),
     (&date_prototype::SET_TIME_FUNCTION, Intrinsic::DatePrototypeSetTime),

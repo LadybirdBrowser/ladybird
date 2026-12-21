@@ -73,7 +73,7 @@ macro_rules! define_regexp_flag_getters {
     ($($flag:ident, $flag_name:ident, $property_name:ident, $getter_static:ident, $flags_cache:ident;)*) => {
         $(
             /// The getter of this flag, which primordial_properties_are_unchanged() looks for.
-            static $getter_static: RawNativeFunctionPointer = raw_native!(RegExpPrototype::$flag_name);
+            pub(crate) static $getter_static: RawNativeFunctionPointer = raw_native!(RegExpPrototype::$flag_name);
         )*
 
         impl RegExpPrototype {

@@ -1131,6 +1131,8 @@ pub enum Intrinsic {
     RegExpPrototypeExec,
     /// `RegExp.prototype.test`.
     RegExpPrototypeTest,
+    /// The getter of a flag of `RegExp.prototype`, like `global`.
+    RegExpPrototypeFlag(RegExpFlag),
     /// `Map.prototype.get`.
     MapPrototypeGet,
     /// `Map.prototype.has`.
@@ -1272,6 +1274,19 @@ pub enum Intrinsic {
     /// NewTarget: the last steps of `new Date()` and `new Date(number)`.
     /// No call site names it.
     NewDateObject,
+}
+
+/// The flags of RegExp objects that `RegExp.prototype` has a getter for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RegExpFlag {
+    HasIndices,
+    Global,
+    IgnoreCase,
+    Multiline,
+    DotAll,
+    Unicode,
+    UnicodeSets,
+    Sticky,
 }
 
 /// A `this` value or argument of a builtin whose runtime helper JIT code
@@ -1855,6 +1870,18 @@ impl Intrinsic {
                 arguments: &[],
                 result: HelperResult::Value,
                 reads: Locations::NAMED,
+                writes: Locations::NONE,
+            }),
+            // NB: The helper declines for receivers that are no RegExp object,
+            //     which the getter throws for, or returns undefined for if
+            //     they are %RegExp.prototype%. Only RegExp.prototype.compile,
+            //     a native function, changes the flags of a RegExp object,
+            //     and the lastIndex property, a named slot, with them.
+            Intrinsic::RegExpPrototypeFlag(_) => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[],
+                result: HelperResult::Lookup,
+                reads: Locations::NAMED_SLOTS,
                 writes: Locations::NONE,
             }),
             Intrinsic::MapPrototypeSet | Intrinsic::WeakMapPrototypeSet => Some(HelperCall {
