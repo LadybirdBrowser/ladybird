@@ -2080,6 +2080,15 @@ pub fn document_throw_on_dynamic_markup_insertion_counter(cx: impl OnMainThread,
         .throw_on_dynamic_markup_insertion_counter()
 }
 
+pub fn document_has_parser_end_state(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    node(cx, this).document_core().parser_end_state().get().is_some()
+}
+
+pub fn document_parser_body_is_exhausted(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    // SAFETY: The parser is not used once something else can be associated with the document.
+    unsafe { document_parser(cx, this) }.is_some_and(|parser| parser.parser().streaming_body_is_exhausted())
+}
+
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#active-parser-was-aborted
 #[inline(always)]
 pub fn document_active_parser_was_aborted(cx: impl OnMainThread, this: &NodeCell) -> bool {
@@ -5197,6 +5206,13 @@ pub unsafe fn open_shadow_root(cx: impl OnMainThread, this: &NodeCell) -> Option
 pub unsafe fn shadow_root(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
     let element = node(cx, this);
     Some(cell_of(this, element.shadow_root()?))
+}
+
+pub fn ensure_input_shadow_tree(cx: impl OnMainThread, this: &NodeCell) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    if element.class_id() == NodeClassId::HTMLInputElement {
+        crate::html::input_shadow_tree::create_shadow_tree_if_needed(&mut main_thread, element);
+    }
 }
 
 /// https://dom.spec.whatwg.org/#dom-shadowroot-mode

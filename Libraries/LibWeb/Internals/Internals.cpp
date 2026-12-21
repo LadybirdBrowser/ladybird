@@ -72,7 +72,6 @@
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventLoop/TaskQueue.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
-#include <LibWeb/HTML/HTMLCanvasElement.h>
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/HTML/HTMLIFrameElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
@@ -83,7 +82,6 @@
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
 #include <LibWeb/HTML/MessagePort.h>
 #include <LibWeb/HTML/Navigable.h>
-#include <LibWeb/HTML/Parser/HTMLParser.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
 #include <LibWeb/HTML/Scripting/ClassicScript.h>
 #include <LibWeb/HTML/Scripting/ConsoleInputCompletion.h>
@@ -2552,11 +2550,6 @@ bool Internals::has_populated_document(HTML::HTMLIFrameElement& iframe)
     return window().associated_document().page().client().page_did_request_has_populated_document_for_testing(navigable->id());
 }
 
-bool Internals::canvas_has_unpresented_content(HTML::HTMLCanvasElement& canvas)
-{
-    return canvas.has_unpresented_content();
-}
-
 Vector<String> Internals::documents_in_this_process()
 {
     Vector<String> urls;
@@ -2591,18 +2584,6 @@ void Internals::exhaust_navigation_rate_limit()
 {
     if (auto navigable = window().associated_document().navigable())
         navigable->exhaust_navigation_or_history_update_rate_limit_for_testing();
-}
-
-bool Internals::has_shadow_root(GC::Ref<DOM::Element> element)
-{
-    return element->shadow_root() != nullptr;
-}
-
-GC::Ptr<DOM::ShadowRoot> Internals::get_shadow_root(GC::Ref<DOM::Element> element)
-{
-    if (auto* input = as_if<HTML::HTMLInputElement>(*element))
-        input->ensure_user_agent_shadow_tree({});
-    return element->shadow_root();
 }
 
 void Internals::pump_gamepad_events()
@@ -2778,12 +2759,6 @@ GC::Ref<WebIDL::Promise> Internals::advance_permission_clock(WebIDL::UnsignedLon
 Vector<String> Internals::permission_cache_origins()
 {
     return PermissionsAPI::PermissionStore::the().cached_origins_for_testing();
-}
-
-bool Internals::html_parser_body_is_exhausted(DOM::Document& document)
-{
-    auto parser = document.parser();
-    return parser && parser->streaming_body_is_exhausted();
 }
 
 bool Internals::media_element_is_fetching(HTML::HTMLMediaElement& element)
@@ -4165,6 +4140,28 @@ void web_internals_tab_audibility_transitions(Internals&, void* transitions, voi
 bool web_internals_media_element_video_sink_is_ticking(Internals&, GC::Cell& element);
 void web_internals_disconnect_media_server(Internals&);
 void web_internals_disconnect_audio_server(Internals&);
+FlatPtr web_internals_dump_accessibility_tree(Internals&);
+FlatPtr web_internals_accessibility_character_offsets(Internals&, GC::Cell& node);
+FlatPtr web_internals_dump_accessibility_node_data(Internals&, GC::Cell& node);
+FlatPtr web_internals_accessibility_cached_text_mismatches(Internals&);
+FlatPtr web_internals_accessibility_cached_record_mismatches(Internals&);
+FlatPtr web_internals_accessibility_cached_geometry_mismatches(Internals&);
+FlatPtr web_internals_accessibility_change_tracking_mismatches(Internals&);
+FlatPtr web_internals_accessibility_last_change_size(Internals&);
+FlatPtr web_internals_dump_layout_tree(Internals&, GC::Cell& node);
+FlatPtr web_internals_dump_stacking_context_tree(Internals&);
+FlatPtr web_internals_stacking_context_structure_verification_report(Internals&);
+FlatPtr web_internals_dump_gc_graph(Internals&);
+FlatPtr web_internals_heap_census(Internals&);
+FlatPtr web_internals_dump_session_history(Internals&);
+bool web_internals_has_populated_document(Internals&, GC::Cell& iframe);
+void web_internals_documents_in_this_process(Internals&, void* urls, void (*append)(void*, FlatPtr));
+WebIDL::Promise* web_internals_flush_session_history_traversal_queue(Internals&);
+void web_internals_exhaust_navigation_rate_limit(Internals&);
+FlatPtr web_internals_document_source(Internals&, GC::Cell& document);
+FlatPtr web_internals_highlighted_source(Internals&, GC::Cell& document);
+void web_internals_debugger_sources(Internals&, GC::Cell& document, void* sources, void (*append)(void*, FlatPtr));
+void web_internals_pump_gamepad_events(Internals&);
 }
 
 void web_internals_mouse_down(Internals& internals, double x, double y, WebIDL::UnsignedShort click_count, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers, WebIDL::UnsignedShort const* buttons)
@@ -4596,6 +4593,118 @@ void web_internals_disconnect_media_server(Internals& internals)
 void web_internals_disconnect_audio_server(Internals& internals)
 {
     internals.disconnect_audio_server();
+}
+
+FlatPtr web_internals_dump_accessibility_tree(Internals& internals)
+{
+    return internals.dump_accessibility_tree().into_raw();
+}
+
+FlatPtr web_internals_accessibility_character_offsets(Internals& internals, GC::Cell& node)
+{
+    return Utf16String::from_utf8(internals.accessibility_character_offsets(as<DOM::Node>(node))).into_raw();
+}
+
+FlatPtr web_internals_dump_accessibility_node_data(Internals& internals, GC::Cell& node)
+{
+    return Utf16String::from_utf8(internals.dump_accessibility_node_data(as<DOM::Node>(node))).into_raw();
+}
+
+FlatPtr web_internals_accessibility_cached_text_mismatches(Internals& internals)
+{
+    return Utf16String::from_utf8(internals.accessibility_cached_text_mismatches()).into_raw();
+}
+
+FlatPtr web_internals_accessibility_cached_record_mismatches(Internals& internals)
+{
+    return Utf16String::from_utf8(internals.accessibility_cached_record_mismatches()).into_raw();
+}
+
+FlatPtr web_internals_accessibility_cached_geometry_mismatches(Internals& internals)
+{
+    return Utf16String::from_utf8(internals.accessibility_cached_geometry_mismatches()).into_raw();
+}
+
+FlatPtr web_internals_accessibility_change_tracking_mismatches(Internals& internals)
+{
+    return Utf16String::from_utf8(internals.accessibility_change_tracking_mismatches()).into_raw();
+}
+
+FlatPtr web_internals_accessibility_last_change_size(Internals& internals)
+{
+    return Utf16String::from_utf8(internals.accessibility_last_change_size()).into_raw();
+}
+
+FlatPtr web_internals_dump_layout_tree(Internals& internals, GC::Cell& node)
+{
+    return internals.dump_layout_tree(as<DOM::Node>(node)).into_raw();
+}
+
+FlatPtr web_internals_dump_stacking_context_tree(Internals& internals)
+{
+    return internals.dump_stacking_context_tree().into_raw();
+}
+
+FlatPtr web_internals_stacking_context_structure_verification_report(Internals& internals)
+{
+    return internals.stacking_context_structure_verification_report().into_raw();
+}
+
+FlatPtr web_internals_dump_gc_graph(Internals& internals)
+{
+    return internals.dump_gc_graph().into_raw();
+}
+
+FlatPtr web_internals_heap_census(Internals& internals)
+{
+    return internals.heap_census().into_raw();
+}
+
+FlatPtr web_internals_dump_session_history(Internals& internals)
+{
+    return internals.dump_session_history().into_raw();
+}
+
+bool web_internals_has_populated_document(Internals& internals, GC::Cell& iframe)
+{
+    return internals.has_populated_document(as<HTML::HTMLIFrameElement>(iframe));
+}
+
+void web_internals_documents_in_this_process(Internals& internals, void* urls, void (*append)(void*, FlatPtr))
+{
+    for (auto const& url : internals.documents_in_this_process())
+        append(urls, Utf16String::from_utf8(url).into_raw());
+}
+
+WebIDL::Promise* web_internals_flush_session_history_traversal_queue(Internals& internals)
+{
+    return internals.flush_session_history_traversal_queue().ptr();
+}
+
+void web_internals_exhaust_navigation_rate_limit(Internals& internals)
+{
+    internals.exhaust_navigation_rate_limit();
+}
+
+FlatPtr web_internals_document_source(Internals& internals, GC::Cell& document)
+{
+    return internals.document_source(as<DOM::Document>(document)).into_raw();
+}
+
+FlatPtr web_internals_highlighted_source(Internals& internals, GC::Cell& document)
+{
+    return Utf16String::from_utf8(internals.highlighted_source(as<DOM::Document>(document))).into_raw();
+}
+
+void web_internals_debugger_sources(Internals& internals, GC::Cell& document, void* sources, void (*append)(void*, FlatPtr))
+{
+    for (auto const& source : internals.debugger_sources(as<DOM::Document>(document)))
+        append(sources, Utf16String(source).into_raw());
+}
+
+void web_internals_pump_gamepad_events(Internals& internals)
+{
+    internals.pump_gamepad_events();
 }
 
 }

@@ -129,7 +129,6 @@ pub const INPUT_SHADOW_PARTS_OFFSET: usize = 16;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[expect(dead_code, reason = "C++ constructs the variants")]
 pub enum InputShadowTreeStep {
-    CreateIfNeeded,
     ComputedPropertiesChanged,
     EnsureTextNode,
     UpdateImageButtonAltTextShadowTree,
@@ -1359,7 +1358,6 @@ pub unsafe extern "C" fn rust_html_input_shadow_tree_step(
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
     match step {
-        InputShadowTreeStep::CreateIfNeeded => create_shadow_tree_if_needed(&mut main_thread, input),
         InputShadowTreeStep::ComputedPropertiesChanged => {
             if needs_shadow_tree {
                 create_shadow_tree_if_needed(&mut main_thread, input);

@@ -519,11 +519,6 @@ pub extern "C" fn web_html_canvas_element_present(canvas: &NodeCell) {
     present(&element_from(canvas));
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_canvas_element_has_unpresented_content(canvas: &NodeCell) -> bool {
-    presentation(canvas).has_unpresented_content.get()
-}
-
 /// Sends what the WebGL context of the canvas element drew to the Compositor. Returns whether it has one.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_html_canvas_element_flush_webgl_commands(canvas: &NodeCell) -> bool {

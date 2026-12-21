@@ -1387,6 +1387,10 @@ fn label_bytes(units: Utf16StringUnits<'_>) -> Vec<u8> {
 }
 
 impl HtmlParser {
+    pub(crate) fn streaming_body_is_exhausted(&self) -> bool {
+        self.streaming_body_is_exhausted.get()
+    }
+
     /// A new parser of `document`, as `kind` says, whose input stream holds `input_stream`, and whose document has
     /// `source` as its source. Associates it with the document, unless it parses a fragment.
     fn create(
@@ -2750,7 +2754,6 @@ pub extern "C" fn rust_html_parser_abort(parser: &HtmlParser, update_readiness: 
 pub enum HtmlParserFlag {
     Aborted,
     Stopped,
-    StreamingBodyIsExhausted,
 }
 
 /// Whether the parser holds `flag`.
@@ -2759,7 +2762,6 @@ pub extern "C" fn rust_html_parser_flag(parser: &HtmlParser, flag: HtmlParserFla
     match flag {
         HtmlParserFlag::Aborted => parser.aborted.get(),
         HtmlParserFlag::Stopped => parser.stop_parsing.get(),
-        HtmlParserFlag::StreamingBodyIsExhausted => parser.streaming_body_is_exhausted.get(),
     }
 }
 

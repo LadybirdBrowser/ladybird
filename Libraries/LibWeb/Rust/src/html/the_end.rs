@@ -166,7 +166,7 @@ impl EndStateField {
     }
 
     /// A reference to the state, if the document has one.
-    fn get(&self) -> Option<Rc<EndState>> {
+    pub(crate) fn get(&self) -> Option<Rc<EndState>> {
         let state = self.0.get().cast::<EndState>();
         if state.is_null() {
             return None;
