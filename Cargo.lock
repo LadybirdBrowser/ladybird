@@ -465,6 +465,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "cameraserver_service"
+version = "0.1.0"
+dependencies = [
+ "ak",
+ "ladybird_allocator",
+ "ladybird_build_support",
+ "libmedia_rust",
+ "rustc-demangle",
+]
+
+[[package]]
 name = "cbc"
 version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

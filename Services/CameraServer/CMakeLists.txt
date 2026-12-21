@@ -32,17 +32,13 @@ target_include_directories(cameraserverservice PRIVATE ${LADYBIRD_SOURCE_DIR}/Se
 
 target_link_libraries(CameraServer PRIVATE cameraserverservice LibCamera LibCore LibMain LibSandbox LibThreading)
 
-find_package(libyuv CONFIG)
-if (NOT libyuv_FOUND)
-    find_path(LIBYUV_INCLUDE_DIR libyuv.h REQUIRED)
-    find_library(LIBYUV_LIBRARY yuv REQUIRED)
-    add_library(yuv UNKNOWN IMPORTED)
-    set_target_properties(yuv PROPERTIES
-        IMPORTED_LOCATION "${LIBYUV_LIBRARY}"
-        INTERFACE_INCLUDE_DIRECTORIES "${LIBYUV_INCLUDE_DIR}"
-    )
-endif()
 target_link_libraries(cameraserverservice PRIVATE LibCamera LibCore LibIPC LibThreading yuv)
+
+import_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME cameraserver_service FEATURES allocator)
+# The crate converts and scales the camera's pixels with libyuv.
+target_link_libraries(cameraserver_service INTERFACE yuv)
+test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME cameraserver_service
+    ENVIRONMENT "LADYBIRD_LIBYUV_LIBRARY=$<TARGET_LINKER_FILE:yuv>")
 
 # The platform backends: the only code in the tree that opens a camera.
 if (APPLE)
