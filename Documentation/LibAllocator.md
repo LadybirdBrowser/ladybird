@@ -1,35 +1,16 @@
-<!--
-Copyright (c) 2026-present, the Ladybird developers.
-
-SPDX-License-Identifier: BSD-2-Clause
--->
-
 # LibAllocator
 
-[LibAllocator](../Libraries/LibAllocator/src/lib.rs) supplies the Rust
-allocation interface and Ladybird's default heap on 64-bit Linux, macOS
-and Windows with 4 or 16 KiB pages.
+[LibAllocator](../Libraries/LibAllocator/src/lib.rs) provides Ladybird's
+default heap on 64-bit Linux, macOS and Windows with 4 or 16 KiB pages.
+AK and the Rust crates that link it share one process heap. Ladybird
+uses the system allocator on unsupported platforms and in builds with
+ASan, MSan or TSan. On Linux, AK checks the page size at runtime so a
+package built on a 4 KiB kernel can also run on a 64 KiB kernel using
+the system allocator.
 
-## Building
-
-In a configured build directory, run the following commands.
-
-```sh
-cmake -S . -B Build/release -DENABLE_LADYBIRD_ALLOCATOR=ON
-cmake --build Build/release --target ladybird TestAK
-ctest --test-dir Build/release -R '^TestAK$'
-```
-
-Set `ENABLE_LADYBIRD_ALLOCATOR=OFF` and rebuild to use the system
-allocator without heap separation. CMake selects the system allocator
-for ASan, MSan, TSan and unsupported platforms. On Linux, AK checks
-the page size at runtime and uses the system allocator on kernels
-with unsupported page sizes.
-
-The switch covers AK and the Rust crates that link it.
-[Tracing](AllocationTracing.md) works with either allocator. Direct OS
-mappings, garbage-collected heaps and third-party allocators can have
-independent lifetimes and accounting.
+[Allocation tracing](AllocationTracing.md) works with either allocator.
+Direct OS mappings, garbage-collected heaps and third-party allocators
+can have independent lifetimes and accounting.
 
 ## Ownership
 
