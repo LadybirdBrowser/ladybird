@@ -572,22 +572,6 @@ pub struct ComputedTextIndent {
     pub hanging: bool,
 }
 
-/// The layout-facing prefix of the C++-owned inherited-text style group,
-/// pinned by static asserts beside the C++ group definition. The computed
-/// tab-size is stored as an explicit length-or-number triple because the
-/// C++ Variant it replaced has no FFI-stable layout.
-#[repr(C)]
-pub struct InheritedTextLayoutFacts {
-    pub text_justify: u8,
-    pub line_break: u8,
-    pub tab_size_is_number: bool,
-    pub letter_spacing: crate::css::css_pixels::CssPixels,
-    pub word_spacing: crate::css::css_pixels::CssPixels,
-    pub tab_size_length: crate::css::css_pixels::CssPixels,
-    pub tab_size_number: f64,
-    pub text_indent: ComputedTextIndent,
-}
-
 /// A computed text-box-edge: its over and under edge codes.
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -614,40 +598,44 @@ pub struct ComputedTextUnderlineOffset {
 }
 
 /// Layout of the inherited text computed values.
+/// NB: Each distinct text style of a document has one of these, so the fields go from the largest alignment to the
+///     smallest, which leaves no padding between them.
 #[repr(C)]
 pub struct InheritedTextValues {
-    pub text_justify: u8,
-    pub line_break: u8,
-    pub tab_size_is_number: bool,
-    pub text_security: u8,
-    pub letter_spacing: crate::css::css_pixels::CssPixels,
-    pub word_spacing: crate::css::css_pixels::CssPixels,
-    pub tab_size_length: crate::css::css_pixels::CssPixels,
     pub tab_size_number: f64,
     pub text_indent: ComputedTextIndent,
-    pub color: u32,
     pub color_style_value: ComputedStyleValueHandle,
-    pub webkit_text_fill_color: u32,
-    pub webkit_text_fill_color_is_current_color: bool,
-    pub webkit_text_stroke_color: StyleColor,
     pub webkit_text_stroke_width: f64,
-    pub font_smoothing: u8,
     pub text_shadow: RetainedComputedShadowList,
-    pub text_transform: u8,
-    pub text_wrap_style: u8,
-    pub text_decoration_skip_ink: u8,
-    pub text_underline_position: ComputedTextUnderlinePosition,
-    pub text_box_edge: ComputedTextBoxEdge,
     pub text_underline_offset: ComputedTextUnderlineOffset,
-    pub overflow_wrap: u8,
-    /// The text-autospace flags, see [`text_autospace`].
-    pub text_autospace: u8,
     pub block_ellipsis: ComputedStyleValueHandle,
     pub word_spacing_style_value: ComputedStyleValueHandle,
     pub letter_spacing_style_value: ComputedStyleValueHandle,
     pub orphans: u64,
     pub widows: u64,
+    pub letter_spacing: crate::css::css_pixels::CssPixels,
+    pub word_spacing: crate::css::css_pixels::CssPixels,
+    pub tab_size_length: crate::css::css_pixels::CssPixels,
+    pub color: u32,
+    pub webkit_text_fill_color: u32,
+    pub webkit_text_stroke_color: StyleColor,
+    pub text_justify: u8,
+    pub line_break: u8,
+    pub tab_size_is_number: bool,
+    pub text_security: u8,
+    pub webkit_text_fill_color_is_current_color: bool,
+    pub font_smoothing: u8,
+    pub text_transform: u8,
+    pub text_wrap_style: u8,
+    pub text_decoration_skip_ink: u8,
+    pub text_underline_position: ComputedTextUnderlinePosition,
+    pub text_box_edge: ComputedTextBoxEdge,
+    pub overflow_wrap: u8,
+    /// The text-autospace flags, see [`text_autospace`].
+    pub text_autospace: u8,
 }
+
+const _: () = assert!(size_of::<InheritedTextValues>() == 160);
 
 /// The flags of a computed text-autospace value. No flags is no-autospace.
 /// https://drafts.csswg.org/css-text-4/#text-autospace-property

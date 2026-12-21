@@ -9,6 +9,7 @@
 
 use super::StyleEngine;
 use crate::css::computed_value_types::*;
+use crate::css::css_enums;
 use crate::css::css_enums::{
     display_inside, display_internal, display_outside, flex_direction, justify_content, vertical_align,
 };
@@ -334,9 +335,9 @@ impl LayoutStyle {
         });
         self.edit::<InheritedTextValues>(|values| {
             values.letter_spacing = crate::css::css_pixels::CssPixels::default();
-            values.letter_spacing_style_value = ComputedStyleValueHandle::empty();
+            values.letter_spacing_style_value = ComputedStyleValueHandle::keyword(css_enums::keyword::NORMAL);
             values.word_spacing = crate::css::css_pixels::CssPixels::default();
-            values.word_spacing_style_value = ComputedStyleValueHandle::empty();
+            values.word_spacing_style_value = ComputedStyleValueHandle::keyword(css_enums::keyword::NORMAL);
             values.text_indent = ComputedTextIndent {
                 length_percentage: ComputedStyleValueHandle::length(0.0),
                 each_line: false,
