@@ -14,6 +14,7 @@ use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 
+#[inline]
 pub fn this_object(vm: &Vm) -> ThrowCompletionOr<Gc<Object>> {
     let this_value = vm.this_value();
     if !this_value.is_object() {
