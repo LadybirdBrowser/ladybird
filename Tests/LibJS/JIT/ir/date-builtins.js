@@ -42,8 +42,8 @@ if (timeOf(new Date(21)) !== 42) throw new Error("wrong time");
 // CHECK-PASS: check elimination
 // CHECK-COUNT-1: LoadDateValue
 
-// Only native functions change the time value of a Date, so its load leaves a
-// loop that calls none, and stays in a loop that does.
+// Only native functions and setTime change the time value of a Date, so its
+// load leaves a loop that calls none, and stays in a loop that does.
 
 function sumTimes(date, n) {
     let sum = 0;
@@ -79,7 +79,8 @@ if (sumAndAdvance(new Date(10), 4) !== 13) throw new Error("wrong sum");
 // CHECK-PASS: loop invariant code motion
 // CHECK: loop:
 // CHECK: LoadDateValue
-// CHECK: CallNative
+// CHECK: CallIntrinsic DatePrototypeSetTime
+// CHECK-NOT: CallNative
 
 // A site where a this value that is no Date object exited before checks with a
 // branch to the slow path, which throws, and keeps the load.
@@ -179,7 +180,7 @@ jit.compile(partsAroundChange);
 // CHECK-PASS: check elimination
 // CHECK-COUNT-2: LoadDateValue
 // CHECK: LoadDateValue
-// CHECK: CallNative
+// CHECK: CallIntrinsic DatePrototypeSetTime
 // CHECK: LoadDateValue
 
 // getYear of Annex B is a local getter like getFullYear.
@@ -197,3 +198,41 @@ jit.compile(years);
 // CHECK: CallFloat64DateGetYear
 // CHECK: CallFloat64DateGetFullYear
 // CHECK-NOT: CallNative
+
+// new Date(number) makes the Date object of TimeClip of the number, and
+// new Date() that of the time the clock says, through the runtime helper,
+// without a native frame.
+
+function stamps(n) {
+    return new Date(n * 1000).getTime() + new Date().getTime();
+}
+jit.prepare(stamps);
+for (let i = 0; i < 10; ++i) stamps(i + 0.5);
+jit.compile(stamps);
+
+// CHECK-FUNCTION: stamps
+// CHECK-PASS: dead code elimination
+// CHECK: CallFloat64TimeClip
+// CHECK: CallIntrinsic NewDateObject
+// CHECK: CallFloat64DateNow
+// CHECK: CallIntrinsic NewDateObject
+// CHECK-NOT: CallNative
+
+// Date.parse of a string calls the runtime helper, which makes no cell and
+// writes nothing, so the code after it keeps what it knew.
+
+function parsedSum(string, n) {
+    let sum = 0;
+    for (let i = 0; i < n; ++i) sum += Date.parse(string) + i;
+    return sum;
+}
+jit.prepare(parsedSum);
+for (let i = 0; i < 10; ++i) parsedSum("2024-03-10T07:00:00Z", 4);
+jit.compile(parsedSum);
+
+// CHECK-FUNCTION: parsedSum
+// CHECK-PASS: dead code elimination
+// CHECK: loop:
+// CHECK: CallIntrinsic DateParse
+// CHECK-NOT: CallNative
+// CHECK-NOT: CallSlowPath

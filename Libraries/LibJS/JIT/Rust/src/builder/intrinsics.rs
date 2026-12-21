@@ -1916,6 +1916,65 @@ impl<'a> GraphBuilder<'a, '_> {
         Ok(Some(Flow::Continue))
     }
 
+    /// Builds `new Date()` and `new Date(number)` of the `Date`
+    /// constructor, if the site saw only it: the code computes the time
+    /// value, the time `Date.now()` reads or TimeClip of the number, and the
+    /// runtime helper makes the Date object of it (`Intrinsic::NewDateObject`).
+    /// The constructor is its own NewTarget, so the object gets the
+    /// `%Date.prototype%` of its realm. Other arguments take the cold slow
+    /// path of the construct. Returns `None`, having built nothing, if the
+    /// construct is no such construct.
+    pub(super) fn try_build_date_construct(
+        &mut self,
+        instruction: &Instruction,
+    ) -> Result<Option<Flow>, CompileFailure> {
+        let Instruction::CallConstruct {
+            call_feedback,
+            dst,
+            callee,
+            arguments,
+            ..
+        } = *instruction
+        else {
+            return Ok(None);
+        };
+        if arguments.len() > 1
+            || self.peek_intrinsic_callee(call_feedback) != Some(Intrinsic::DateConstructor)
+            || arguments.iter().any(|argument| self.holds_virtual_arguments(*argument))
+            || self.checked_intrinsic_callee(call_feedback, callee)?.is_none()
+        {
+            return Ok(None);
+        }
+        let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
+        let constructor = self.read(callee)?;
+        let time = match arguments.first() {
+            None => {
+                let function = Float64Function::DateNow;
+                self.emit(Op::CallFloat64Function { function }, &[], Some(Repr::Float64))
+            }
+            Some(argument) => {
+                let value = self.read(*argument)?;
+                let number = self.float64_of_number(&mut slow_paths, value);
+                let function = Float64Function::TimeClip;
+                self.emit(Op::CallFloat64Function { function }, &[number], Some(Repr::Float64))
+            }
+        };
+        let time = self.emit(Op::BoxFloat64, &[time], Some(Repr::Tagged));
+        let object = self.emit(
+            Op::CallIntrinsic {
+                intrinsic: Intrinsic::NewDateObject,
+            },
+            &[constructor, time],
+            Some(Repr::Tagged),
+        );
+        let object = self.branch_if_empty(&mut slow_paths, object);
+        let object = self
+            .join_slow_paths(slow_paths, Some(object))
+            .expect("constructs have a value");
+        self.write(dst, object)?;
+        Ok(Some(Flow::Continue))
+    }
+
     /// Builds calls of the `String`, `Array`, `Object` and `Boolean`
     /// constructors with at most one argument, if the site saw only that
     /// constructor: `Boolean(x)` is the truthiness of `x`, `String(x)` is a

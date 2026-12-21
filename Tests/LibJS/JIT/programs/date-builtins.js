@@ -112,7 +112,7 @@ function changes(date, alias, n) {
 }
 
 for (let round = 0; round < 3; ++round) {
-    print("times", times(dates));
+    print("getTime results", times(dates));
     print("wrong receivers", wrongReceivers(2000));
     const date = new Date(0);
     print("changes", changes(date, date, 300));
@@ -203,3 +203,189 @@ for (let round = 0; round < 3; ++round) {
         for (const receiver of [...notDates, dates[3]]) errors.push(fieldsOrError(receiver, name));
     print("receivers", errors);
 }
+
+// setTime of every kind of time: TimeClip makes integers of numbers in range
+// (-0 becomes +0) and NaN of the others. Times that are no numbers are
+// converted after the this value is checked, and the slow path keeps
+// converting them in order.
+
+let conversions = [];
+const clippedTimes = [
+    0,
+    -0,
+    1.5,
+    -1.5,
+    8.64e15,
+    8.64e15 + 1,
+    -8.64e15,
+    -8.64e15 - 1,
+    Infinity,
+    -Infinity,
+    NaN,
+    2 ** 31,
+    7,
+];
+const convertedTimes = [
+    "1000",
+    true,
+    null,
+    undefined,
+    {
+        valueOf() {
+            conversions.push("valueOf");
+            return 12.75;
+        },
+    },
+];
+
+function setTimeOrError(receiver, time) {
+    try {
+        const result = receiver.setTime(time);
+        return Object.is(result, -0) ? "-0" : result;
+    } catch (e) {
+        return e.constructor.name;
+    }
+}
+
+function setTimeOfOrError(receiver, time) {
+    try {
+        return Date.prototype.setTime.call(receiver, time);
+    } catch (e) {
+        return e.constructor.name;
+    }
+}
+
+function setTimes(n) {
+    const date = new Date(0);
+    const results = [];
+    for (let i = 0; i < n; ++i) {
+        const time =
+            i % 40 === 39
+                ? convertedTimes[((i / 40) | 0) % convertedTimes.length]
+                : clippedTimes[i % clippedTimes.length];
+        results.push(setTimeOrError(date, time), date.getTime());
+        if (i % 97 === 96)
+            results.push(setTimeOfOrError(notDates[((i / 97) | 0) % notDates.length], convertedTimes[4]));
+    }
+    return results;
+}
+
+for (let round = 0; round < 3; ++round) print("setTime results", setTimes(300));
+print("conversions", [conversions.length]);
+
+// new Date() reads the clock, and new Date(number) makes the date of TimeClip
+// of the number; other arguments take the slow path, and a replaced Date or
+// another constructor at the site constructs that.
+
+function dateOf(value) {
+    const date = new Date(value);
+    return [Object.getPrototypeOf(date) === Date.prototype, date.getTime()];
+}
+
+function nowDates(n) {
+    let fine = 0;
+    for (let i = 0; i < n; ++i) {
+        const date = new Date();
+        if (Object.getPrototypeOf(date) === Date.prototype && isTime(date.getTime())) ++fine;
+    }
+    return fine;
+}
+
+const constructedValues = [
+    ...clippedTimes,
+    "2024-03-10T07:00:00Z",
+    "nonsense",
+    new Date(1234),
+    convertedTimes[4],
+    5n,
+    null,
+];
+
+function constructs(n) {
+    const results = [];
+    for (let i = 0; i < n; ++i) {
+        const value =
+            i % 30 === 29
+                ? constructedValues[((i / 30) | 0) % constructedValues.length]
+                : clippedTimes[i % clippedTimes.length];
+        try {
+            results.push(...dateOf(value));
+        } catch (e) {
+            results.push(e.constructor.name);
+        }
+    }
+    return results;
+}
+
+// Code that ran hot constructing dates of int32 times meets doubles,
+// strings and objects only after it got compiled.
+function dateOfWarmedUp(value) {
+    return new Date(value).getTime();
+}
+for (let i = 0; i < 30; ++i) dateOfWarmedUp(i * 1000);
+const laterValues = [1.75, -1.5, 8.64e15 + 1, NaN, 2 ** 40, "1970-01-01T00:00:01Z", new Date(9), { valueOf: () => 11 }];
+const laterTimes = [];
+for (let round = 0; round < 3; ++round) for (const value of laterValues) laterTimes.push(dateOfWarmedUp(value));
+print("constructs after warm-up", laterTimes);
+
+function constructWith(Constructor, value) {
+    return new Constructor(value);
+}
+
+for (let round = 0; round < 3; ++round) {
+    print("constructs", constructs(300));
+    print("now dates", [nowDates(2000)]);
+}
+const OriginalDate = Date;
+print("other constructor", [constructWith(OriginalDate, 5).getTime(), constructWith(Number, 5).valueOf()]);
+print("called", [typeof OriginalDate(5), typeof OriginalDate()]);
+
+// Date.parse of strings that parse, in UTC and in local time, and of
+// strings that do not; other arguments take the slow path.
+
+const dateStrings = [
+    "2024-03-10T07:00:00Z",
+    "2024-03-10T07:00:00.123+05:30",
+    "2024-03-10",
+    "2024-03-10T07:00",
+    "Sun Mar 10 2024 07:00:00 GMT+0100",
+    "+275760-09-13T00:00:00.000Z",
+    "+275760-09-13T00:00:00.001Z",
+    "nonsense",
+    "",
+];
+const parsedValues = [
+    1.7e12,
+    undefined,
+    {
+        toString() {
+            conversions.push("toString");
+            return "2001-02-03T04:05:06Z";
+        },
+    },
+];
+
+function parses(n) {
+    const results = [];
+    for (let i = 0; i < n; ++i) {
+        const value =
+            i % 25 === 24 ? parsedValues[((i / 25) | 0) % parsedValues.length] : dateStrings[i % dateStrings.length];
+        results.push(Date.parse(value));
+    }
+    results.push(Date.parse());
+    return results;
+}
+
+for (let round = 0; round < 3; ++round) print("parses", parses(150));
+print("conversions", [conversions.length]);
+
+// setTime and Date.parse replaced while compiled code calls them.
+const originalSetTime = Date.prototype.setTime;
+Date.prototype.setTime = () => "replaced";
+print("replaced setTime", [setTimeOrError(new Date(0), 5)]);
+Date.prototype.setTime = originalSetTime;
+const originalParse = Date.parse;
+Date.parse = () => "replaced";
+print("replaced parse", parses(3));
+Date.parse = originalParse;
+print("again", [setTimeOrError(new Date(0), 5), ...parses(3)]);

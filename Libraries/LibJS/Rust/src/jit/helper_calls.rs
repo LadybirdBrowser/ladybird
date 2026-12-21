@@ -29,6 +29,9 @@ use crate::runtime::data_view::DataView;
 use crate::runtime::data_view_prototype::{
     data_view_byte_length_value, data_view_byte_offset_value, get_view_value_at, set_view_value_at,
 };
+use crate::runtime::date::Date;
+use crate::runtime::date_constructor::{DateConstructor, parse_recognized_date_string};
+use crate::runtime::date_prototype::set_time_of_date;
 use crate::runtime::error_constructor::is_error;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::function_prototype::FunctionPrototype;
@@ -95,6 +98,9 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::NewWeakMap => jit_function_address!(new_weak_map),
         Intrinsic::NewWeakSet => jit_function_address!(new_weak_set),
         Intrinsic::NewProxy => jit_function_address!(new_proxy),
+        Intrinsic::NewDateObject => jit_function_address!(new_date_object),
+        Intrinsic::DatePrototypeSetTime => jit_function_address!(date_set_time),
+        Intrinsic::DateParse => jit_function_address!(date_parse),
         Intrinsic::GetStringIterator => jit_function_address!(get_string_iterator),
         Intrinsic::GetMapIterator => jit_function_address!(get_map_iterator),
         Intrinsic::GetSetIterator => jit_function_address!(get_set_iterator),
@@ -191,7 +197,8 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         | Intrinsic::ReturnsThisValue
         | Intrinsic::DateNow
         | Intrinsic::DatePrototypeGetTime
-        | Intrinsic::DatePrototypeGetter(_) => 0,
+        | Intrinsic::DatePrototypeGetter(_)
+        | Intrinsic::DateConstructor => 0,
     }
 }
 
@@ -477,6 +484,39 @@ extern "C" fn new_proxy(vm: &Vm, _constructor: u64, target: u64, handler: u64) -
         return Value::EMPTY.0;
     }
     Value::from_object(proxy_create(vm, target, handler).must().upcast::<Object>()).0
+}
+
+/// `new Date()` and `new Date(number)` of the Date constructor `constructor`, which runs in its realm and is its own
+/// NewTarget, for the time value `date_value` the code computed.
+#[jit_abi]
+extern "C" fn new_date_object(vm: &Vm, constructor: u64, date_value: u64) -> u64 {
+    let constructor = Value::from_bits(constructor).as_function();
+    let realm = constructor.realm().expect("the Date constructor has a realm");
+    // NB: The "prototype" property of the Date constructor is a data property that cannot change.
+    let object =
+        DateConstructor::create_date_object(vm, realm, constructor, Value::from_bits(date_value).as_f64()).must();
+    Value::from_object(object).0
+}
+
+/// `date.setTime(time)` of a Date object and a number, or the empty value.
+#[jit_abi]
+extern "C" fn date_set_time(_vm: &Vm, date: u64, time: u64) -> u64 {
+    let (date, time) = (Value::from_bits(date), Value::from_bits(time));
+    if !date.is_object() || !time.is_number() {
+        return Value::EMPTY.0;
+    }
+    let Some(date) = date.as_object().downcast::<Date>() else {
+        return Value::EMPTY.0;
+    };
+    Value::from_f64(set_time_of_date(&date, time.as_f64())).0
+}
+
+/// `Date.parse(string)` of a string that parses, or the empty value.
+#[jit_abi]
+extern "C" fn date_parse(_vm: &Vm, _receiver: u64, string_value: u64) -> u64 {
+    parse_recognized_date_string(string(string_value).as_string().utf16_string_view())
+        .map_or(Value::EMPTY, Value::from_f64)
+        .0
 }
 
 /// The String iterator that GetIterator gets for `string`: what %String.prototype%[@@iterator] of the realm returns for

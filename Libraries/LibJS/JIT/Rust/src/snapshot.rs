@@ -1242,6 +1242,17 @@ pub enum Intrinsic {
     DatePrototypeGetTime,
     /// A getter of `Date.prototype` (but `getTime`).
     DatePrototypeGetter(DateGetter),
+    /// `Date.prototype.setTime`.
+    DatePrototypeSetTime,
+    /// `Date.parse`.
+    DateParse,
+    /// `Date`, the constructor, constructing.
+    DateConstructor,
+    /// The Date object of a time value (the argument) that the Date
+    /// constructor (the `this` value) makes in its realm, being its own
+    /// NewTarget: the last steps of `new Date()` and `new Date(number)`.
+    /// No call site names it.
+    NewDateObject,
 }
 
 /// A `this` value or argument of a builtin whose runtime helper JIT code
@@ -1510,6 +1521,35 @@ impl Intrinsic {
                 result: HelperResult::Value,
                 reads: Locations::NONE,
                 writes: Locations::SHAPES,
+            }),
+            // NB: The helper declines for this values that are no Date
+            //     objects, which the builtin throws for, and for times that
+            //     are no numbers, whose ToNumber may run code.
+            Intrinsic::DatePrototypeSetTime => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[HelperOperand::Value],
+                result: HelperResult::Value,
+                reads: Locations::NONE,
+                writes: Locations::DATES,
+            }),
+            // NB: Parsing makes a number, without a cell, in the system time
+            //     zone for strings without an offset. The helper declines for
+            //     strings that do not parse, of which the builtin tells the
+            //     host, which may run code.
+            Intrinsic::DateParse => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[String],
+                result: HelperResult::Lookup,
+                reads: Locations::DATES,
+                writes: Locations::NONE,
+            }),
+            // NB: The helper never declines.
+            Intrinsic::NewDateObject => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[HelperOperand::Value],
+                result: HelperResult::Value,
+                reads: Locations::NONE,
+                writes: Locations::NONE,
             }),
             // NB: Parsing makes a number, without a cell, and never declines.
             Intrinsic::ParseIntOfString => Some(HelperCall {
