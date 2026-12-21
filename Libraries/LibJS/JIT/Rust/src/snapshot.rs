@@ -1001,6 +1001,8 @@ pub enum Intrinsic {
     ObjectPrototypeIsPrototypeOf,
     /// The getter of `Object.prototype.__proto__`.
     ObjectPrototypeProtoGetter,
+    /// `Object.prototype.toString`.
+    ObjectPrototypeToString,
     /// `Object.hasOwn`.
     ObjectHasOwn,
     /// `Reflect.has`.
@@ -1417,6 +1419,17 @@ impl Intrinsic {
                 arguments: &[],
                 result: HelperResult::Lookup,
                 reads: Locations::SHAPES,
+                writes: Locations::NONE,
+            }),
+            // NB: The helper gives what the special property cache of the
+            //     shape of an object knows the builtin gives, which depends on
+            //     the shapes and the @@toStringTag properties along its
+            //     prototype chain, and declines for the rest.
+            Intrinsic::ObjectPrototypeToString => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[],
+                result: HelperResult::Lookup,
+                reads: Locations::NAMED,
                 writes: Locations::NONE,
             }),
             // NB: The helper looks up string keys in the VM's keyed property
