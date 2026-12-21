@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<style>
+    body { margin: 0; }
+    div { width: 100px; height: 100px; }
+    #spacer { height: 3000px; }
+</style>
+<div id="spacer"></div>
+<div id="target" tabindex="-1"></div>
+<div id="unfocusable"></div>
+<div id="host"></div>
+<div id="scroller-host"></div>
+<script src="include.js"></script>
+<script>
+    promiseTest(async () => {
+        const target = document.getElementById("target");
+        const unfocusable = document.getElementById("unfocusable");
+
+        const host = document.getElementById("host");
+        const shadow = host.attachShadow({ mode: "open", delegatesFocus: true });
+        shadow.innerHTML = "<div tabindex=-1></div><div id=second tabindex=-1></div>";
+        const second = shadow.getElementById("second");
+
+        const scrollerHost = document.getElementById("scroller-host");
+        const scrollerShadow = scrollerHost.attachShadow({ mode: "open", delegatesFocus: true });
+        scrollerShadow.innerHTML = "<div id=scroller style='overflow: scroll; width: 100px; height: 100px'><div style='height: 300px'></div></div>";
+
+        // The scroller is focusable only once it has a box.
+        await animationFrame();
+        await animationFrame();
+
+        const report = (label, first, again, isFocused) => {
+            document.activeElement.blur();
+            window.scrollTo(0, 0);
+            first();
+            const scrolledFirst = window.scrollY > 0;
+            window.scrollTo(0, 0);
+            again();
+            println(`${label}: first scrolled=${scrolledFirst}, again scrolled=${window.scrollY > 0}, focused=${isFocused()}`);
+        };
+
+        report("Element", () => target.focus(), () => target.focus(), () => document.activeElement === target);
+        report("Element after preventScroll", () => target.focus({ preventScroll: true }), () => target.focus(), () => document.activeElement === target);
+        report("Shadow host", () => host.focus(), () => host.focus(), () => shadow.activeElement === shadow.firstChild);
+        report("Shadow host of a focused element", () => second.focus(), () => host.focus(), () => shadow.activeElement === second);
+        report("Shadow host of a scroller", () => scrollerHost.focus(), () => scrollerHost.focus(), () => scrollerShadow.activeElement === scrollerShadow.firstChild);
+        report("Unfocusable element", () => target.focus(), () => unfocusable.focus(), () => document.activeElement === target);
+    });
+</script>
