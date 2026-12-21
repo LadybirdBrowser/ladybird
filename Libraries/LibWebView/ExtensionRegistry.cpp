@@ -405,6 +405,8 @@ Vector<InstalledExtension> ExtensionRegistry::installed() const
             .is_loaded = object.get_bool("loaded"sv).value_or(false),
             .load_error = object.get_string("loadError"sv).copy(),
             .can_review = object.get_bool("canReview"sv).value_or(false),
+            .is_blocked = object.get_bool("blocked"sv).value_or(false),
+            .is_folder_copy_loaded = object.get_bool("folderCopyLoaded"sv).value_or(false),
             .install_time = object.get_u64("installTime"sv).value_or(0),
             .is_update_pending = object.get_bool("updatePending"sv).value_or(false),
             .removed = object.get_bool("removed"sv).value_or(false),
