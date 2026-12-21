@@ -9,6 +9,18 @@ endif()
 set(LADYBIRD_CACHE_DIR "$ENV{LADYBIRD_MAIN_SOURCE_DIR}/Build/caches" CACHE STRING "")
 
 if (DEFINED LADYBIRD_VCPKG_TYPE)
+    if (CMAKE_HOST_UNIX
+        AND (NOT DEFINED VCPKG_MANIFEST_MODE OR VCPKG_MANIFEST_MODE)
+        AND (NOT DEFINED VCPKG_MANIFEST_INSTALL OR VCPKG_MANIFEST_INSTALL))
+        execute_process(
+            COMMAND python3 "${CMAKE_CURRENT_LIST_DIR}/../Utils/vcpkg_deps.py" check-make
+            OUTPUT_VARIABLE make_path
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+            COMMAND_ERROR_IS_FATAL ANY
+        )
+        set(ENV{PATH} "${make_path}")
+    endif()
+
     if (NOT DEFINED ENV{VCPKG_ROOT} OR "$ENV{VCPKG_ROOT}" STREQUAL "")
         set(ENV{VCPKG_ROOT} "$ENV{LADYBIRD_MAIN_SOURCE_DIR}/Build/vcpkg-${LADYBIRD_VCPKG_TYPE}")
     endif()

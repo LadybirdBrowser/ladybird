@@ -221,6 +221,10 @@ jobs:
         if: ${{ matrix.os_name == 'Linux' && !contains(matrix.container, 'ladybird-ci') }}
         run: ./Meta/Docker/ci/install-build-dependencies.sh
 
+      - name: Install GNU Make
+        if: ${{ matrix.system == 'Ubuntu 24.04' }}
+        run: ./Meta/install-make.sh
+
       - name: Download the profile
         if: ${{ matrix.os_name != 'Windows' }}
         uses: actions/download-artifact@v8.0.2

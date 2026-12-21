@@ -14,6 +14,8 @@ We currently use gcc-16 and clang-22 in our CI pipeline. If these versions are n
 
 CMake 3.30 or newer must be available in $PATH.
 
+Building the vcpkg dependencies on Linux, macOS, and FreeBSD requires [GNU Make 4.4 or newer](#gnu-make-44-or-newer).
+
 ---
 
 ### Debian/Ubuntu:
@@ -22,6 +24,21 @@ CMake 3.30 or newer must be available in $PATH.
 ```bash
 sudo apt install autoconf autoconf-archive automake build-essential ccache cmake curl fonts-liberation2 git glslang-tools libdrm-dev libgl1-mesa-dev libncurses-dev libpipewire-0.3-dev libpulse-dev libtool libwayland-dev libxcb-icccm4-dev nasm ninja-build pkg-config python3-venv qt6-base-dev qt6-positioning-dev qt6-tools-dev-tools qt6-wayland tar unzip zip
 ```
+
+#### GNU Make 4.4 or newer
+
+Ports can run either `make` or `gmake`. On Linux and macOS, the build checks the first `make` on `PATH` and, if present, the first `gmake`. Both must be GNU Make 4.4 or newer. FreeBSD only needs `gmake`.
+
+Ubuntu 22.04, Ubuntu 24.04, and Debian 12 ship GNU Make 4.3. After installing the packages above, run these commands from the Ladybird source directory to install GNU Make 4.4.1 as `make` and link `gmake` to it:
+
+```bash
+./Meta/install-make.sh "$HOME/.local"
+export PATH="$HOME/.local/bin:$PATH"
+make --version
+gmake --version
+```
+
+Add the `export` line to your shell’s startup file to keep that version first on `PATH` in new terminals.
 
 #### CMake 3.30 or newer:
 
@@ -76,14 +93,16 @@ sudo pacman -S --needed autoconf-archive base-devel ccache cmake curl git less l
 ### Fedora or derivatives:
 
 ```
-sudo dnf install autoconf-archive automake ccache cmake curl git glslang libdrm-devel liberation-sans-fonts libglvnd-devel libtool nasm ncurses-devel ninja-build patchelf perl-FindBin perl-IPC-Cmd perl-lib perl-Time-Piece pipewire-devel pulseaudio-libs-devel qt6-qtbase-devel qt6-qtpositioning-devel qt6-qttools-devel qt6-qtwayland-devel tar unzip xcb-util-wm-devel zip zlib-ng-compat-static
+sudo dnf install autoconf-archive automake ccache cmake curl git glslang libdrm-devel liberation-sans-fonts libglvnd-devel libtool make nasm ncurses-devel ninja-build patchelf perl-FindBin perl-IPC-Cmd perl-lib perl-Time-Piece pipewire-devel pulseaudio-libs-devel qt6-qtbase-devel qt6-qtpositioning-devel qt6-qttools-devel qt6-qtwayland-devel tar unzip xcb-util-wm-devel zip zlib-ng-compat-static
 ```
 
 ### openSUSE:
 
 ```
-sudo zypper install autoconf-archive automake ccache cmake curl gcc16 gcc16-c++ git liberation-fonts libglvnd-devel libpulse-devel libtool nasm ncurses-devel ninja pipewire-devel qt6-base-devel qt6-positioning-devel qt6-tools-devel qt6-wayland-devel tar unzip xcb-util-wm-devel zip
+sudo zypper install autoconf-archive automake ccache cmake curl gcc16 gcc16-c++ git liberation-fonts libglvnd-devel libpulse-devel libtool make nasm ncurses-devel ninja pipewire-devel qt6-base-devel qt6-positioning-devel qt6-tools-devel qt6-wayland-devel tar unzip xcb-util-wm-devel zip
 ```
+
+On Leap 15.6, follow the [GNU Make installation instructions](#gnu-make-44-or-newer) above.
 
 If one or more of the base repository packages are flagged as having an out-of-date version during the build process, you may need add the `devel:tools:building` repository. For example, on Leap 15.6, the `autoconf` package might be version 2.69, whereas the `gperf` package requires 2.70 to build.
 
@@ -139,6 +158,8 @@ then install the other dependencies:
 ```
 brew install autoconf autoconf-archive automake ccache cmake libtool make nasm ninja pkg-config
 ```
+
+Homebrew and MacPorts install GNU Make as `gmake`. When `make` is Xcode’s `/usr/bin/make`, the dependency build uses `libexec/gnubin/make` from the same installation as `gmake`. If your installation only provides `gmake`, put GNU Make 4.4 or newer on `PATH` as `make` ahead of `/usr/bin`.
 
 If you wish to build with clang from homebrew instead of the one of Xcode:
 ```
