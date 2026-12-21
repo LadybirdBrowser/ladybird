@@ -42,6 +42,11 @@ impl Cache {
     }
 
     #[inline]
+    pub fn shard(&self) -> usize {
+        self.shard / COUNT
+    }
+
+    #[inline]
     pub fn take(&mut self, state: &Shared, i: usize) -> *mut u8 {
         if self.lengths[i] == 0 {
             return self.refill(state, i);
