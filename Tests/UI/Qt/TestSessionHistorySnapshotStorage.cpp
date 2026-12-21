@@ -105,6 +105,40 @@ TEST_CASE(origin_round_trips_tuple_resource)
     EXPECT_EQ(persisted.port, Optional<u16> {});
 }
 
+static URL::Origin extension_origin()
+{
+    auto url = URL::Parser::basic_parse("moz-extension://5f0b8a3e-2c4d-4e6f-8a1b-3c5d7e9f0a2b/page.html"sv);
+    VERIFY(url.has_value());
+    auto origin = url->origin();
+    VERIFY(!origin.is_opaque());
+    return origin;
+}
+
+TEST_CASE(origin_round_trips_tuple_extension)
+{
+    // A WebExtension's page has the tuple origin of the extension, whose host is the opaque host of its URL.
+    auto origin = extension_origin();
+    expect_origin_round_trips(origin);
+    EXPECT(MUST(decode_origin(encode_origin(origin)))->host().has<URL::OpaqueHost>());
+}
+
+TEST_CASE(origin_round_trips_opaque_with_extension_precursor)
+{
+    // A data: or sandboxed document that a WebExtension's page created has the extension's origin as its precursor.
+    auto precursor = extension_origin();
+    URL::Origin origin { URL::Origin::OpaqueData { .nonce = sequential_nonce(), .type = URL::Origin::OpaqueData::Type::Standard, .precursor = precursor.tuple() } };
+    expect_origin_round_trips(origin);
+    auto decoded_precursor = MUST(decode_origin(encode_origin(origin)))->precursor_origin();
+    EXPECT(decoded_precursor == precursor);
+    EXPECT(decoded_precursor->host().has<URL::OpaqueHost>());
+}
+
+TEST_CASE(origin_decode_keeps_a_non_default_port)
+{
+    auto decoded = MUST(decode_origin({ .kind = 3, .scheme = "https"_string, .host = "example.com"_string, .port = static_cast<u16>(8443) }));
+    EXPECT_EQ(decoded->port(), Optional<u16> { 8443 });
+}
+
 TEST_CASE(origin_decode_normalizes_the_tuple_domain)
 {
     auto decoded = MUST(decode_origin({ .kind = 3, .scheme = "https"_string, .host = "example.com"_string, .domain = "EXAMPLE.COM"_string }));
@@ -132,11 +166,25 @@ TEST_CASE(origin_decode_rejects_invalid_columns)
     expect_origin_rejected({ .kind = 3, .host = "example.com"_string }, "Persisted tuple origin has an empty scheme"sv);
     expect_origin_rejected(tuple(""sv, "example.com"sv), "Persisted tuple origin has an empty scheme"sv);
     expect_origin_rejected({ .kind = 3, .scheme = "https"_string }, "Persisted tuple origin has no host"sv);
-    expect_origin_rejected(tuple("https"sv, "[invalid"sv), "Persisted tuple origin has an unparseable host"sv);
-    expect_origin_rejected(tuple("https"sv, ""sv), "Persisted network-scheme tuple origin has an empty host"sv);
-    expect_origin_rejected(tuple("resource"sv, "example.com"sv), "Persisted resource tuple origin has a host or port"sv);
-    expect_origin_rejected(tuple("file"sv, ""sv), "Persisted file tuple origin while file tuple origins are disabled"sv);
-    expect_origin_rejected(tuple("gopher"sv, "example.com"sv), "Persisted tuple origin has a scheme that cannot form a tuple origin"sv);
+
+    // A tuple origin that URL::origin() does not produce.
+    auto not_the_origin_of_a_url = "Persisted tuple origin is not the origin of a URL"sv;
+    expect_origin_rejected(tuple("https"sv, "[invalid"sv), not_the_origin_of_a_url);
+    expect_origin_rejected(tuple("https"sv, ""sv), not_the_origin_of_a_url);
+    expect_origin_rejected(tuple("https"sv, "example.com/path"sv), not_the_origin_of_a_url);
+    expect_origin_rejected(tuple("https"sv, "user@example.com"sv), not_the_origin_of_a_url);
+    expect_origin_rejected(tuple("https"sv, "EXAMPLE.COM"sv), not_the_origin_of_a_url);
+    expect_origin_rejected(tuple("HTTPS"sv, "example.com"sv), not_the_origin_of_a_url);
+    expect_origin_rejected({ .kind = 3, .scheme = "https"_string, .host = "example.com"_string, .port = static_cast<u16>(443) }, not_the_origin_of_a_url);
+    expect_origin_rejected(tuple("resource"sv, "example.com"sv), not_the_origin_of_a_url);
+    expect_origin_rejected(tuple("file"sv, ""sv), not_the_origin_of_a_url);
+    expect_origin_rejected(tuple("gopher"sv, "example.com"sv), not_the_origin_of_a_url);
+    expect_origin_rejected(tuple("moz-extension"sv, ""sv), not_the_origin_of_a_url);
+    expect_origin_rejected(tuple("moz-extension"sv, "[::1]"sv), not_the_origin_of_a_url);
+    expect_origin_rejected({ .kind = 3, .scheme = "moz-extension"_string, .host = "5f0b8a3e-2c4d-4e6f-8a1b-3c5d7e9f0a2b"_string, .port = static_cast<u16>(80) }, not_the_origin_of_a_url);
+
+    // The precursor origin of an opaque origin is a tuple origin like any other.
+    expect_origin_rejected({ .kind = 1, .nonce = sequential_nonce(), .scheme = "gopher"_string, .host = "example.com"_string }, not_the_origin_of_a_url);
 }
 
 static void expect_referrer_round_trips(Web::Fetch::Infrastructure::RequestReferrerType const& referrer)
@@ -433,7 +481,7 @@ static Web::HTML::SerializedPolicyContainer make_policy_container()
         },
         .disposition = Web::Bindings::SecurityPolicyViolationEventDisposition::Enforce,
         .source = Web::ContentSecurityPolicy::PolicySource::Header,
-        .self_origin = URL::Origin { "https"_string, URL::Host { "a.example"_string }, static_cast<u16>(443), URL::Host { "a.example"_string } },
+        .self_origin = URL::Origin { "https"_string, URL::Host { "a.example"_string }, Optional<u16> {}, URL::Host { "a.example"_string } },
         .pre_parsed_policy_string = "script-src 'self' https://cdn.example; upgrade-insecure-requests"_string,
     };
     Web::ContentSecurityPolicy::SerializedPolicy report_only_policy {
