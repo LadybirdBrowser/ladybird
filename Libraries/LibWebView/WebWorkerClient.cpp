@@ -102,6 +102,10 @@ void WebWorkerClient::did_finish_loading_worker_script(bool worker_is_secure_con
     // 2. Set inside settings's creation URL to response's URL.
     // NB: A worker's script is of the origin of the URL that was requested, wherever a redirect leads.
     if (m_inside_settings) {
+        if (creation_url.has_value()) {
+            auto session = m_session.strong_ref();
+            (void)rebind_blob_url_entry(session ? session->blob_url_store.ptr() : nullptr, *creation_url);
+        }
         if (auto requested_url = m_inside_settings->creation_url(); creation_url.has_value() && requested_url.has_value() && creation_url->origin().is_same_origin(requested_url->origin()))
             m_inside_settings->set_creation_url(creation_url.release_value());
 
