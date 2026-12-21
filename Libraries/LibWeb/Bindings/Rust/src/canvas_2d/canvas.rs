@@ -37,6 +37,7 @@ use crate::bindings::dom_node::DomNode;
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Ref, cell_into_abi};
+use crate::bindings::services::web_bindings_relevant_settings_object_of_node_document;
 use crate::bindings::world::on_main_thread;
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
 use crate::compositor_connection::CompositorConnection;
@@ -49,12 +50,11 @@ use crate::html::predefined_color_space::PredefinedColorSpace;
 use crate::web_gl::web_gl_rendering_context_base::HTMLCanvasElementOrOffscreenCanvas;
 
 unsafe extern "C" {
-    fn web_canvas_2d_canvas_did_change_content(canvas_host: *mut c_void);
-    fn web_canvas_2d_canvas_did_create_backing_storage(canvas_host: *mut c_void);
+    fn web_canvas_2d_canvas_did_change_content(canvas: *mut c_void);
+    fn web_canvas_2d_canvas_did_create_backing_storage(canvas: *mut c_void);
     fn web_canvas_2d_create_transport(settings_object: *mut c_void, out_transport: *mut TransportAbi) -> bool;
-    fn web_canvas_2d_canvas_relevant_settings_object(canvas_host: *mut c_void) -> *mut c_void;
     fn web_canvas_2d_canvas_font_environment_generation(
-        canvas_host: *mut c_void,
+        canvas: *mut c_void,
         offscreen_settings_object: *mut c_void,
     ) -> u64;
     fn web_canvas_2d_canvas_update_style_for_font(canvas: *mut c_void);
@@ -65,7 +65,7 @@ unsafe extern "C" {
         steps_context: *mut c_void,
     );
     fn web_canvas_2d_canvas_environment(
-        canvas_host: *mut c_void,
+        canvas: *mut c_void,
         with_color_style: bool,
         out_viewport_width: *mut f64,
         out_viewport_height: *mut f64,
@@ -73,7 +73,7 @@ unsafe extern "C" {
     );
     fn web_canvas_2d_default_font_metrics(out_metrics: *mut [f32; 3]);
     fn web_canvas_2d_canvas_resolve_filter_reference(
-        canvas_host: *mut c_void,
+        canvas: *mut c_void,
         url: usize,
         sink: *mut c_void,
         origin_clean: *mut bool,
@@ -307,44 +307,40 @@ pub(crate) struct CapturedVideoFrame {
 /// The canvas of a context: an HTMLCanvasElement, which is C++, or an OffscreenCanvas.
 #[derive(Clone, Copy)]
 pub(crate) enum Canvas {
-    Element {
-        /// The cell of the canvas, which the context keeps alive through a slot of its own.
-        cell: NonNull<c_void>,
-        /// The canvas as a Web::HTML::CanvasHost.
-        host: NonNull<c_void>,
-    },
+    /// The cell of the canvas, which the context keeps alive through a slot of its own.
+    Element(NonNull<c_void>),
     Offscreen(Ref<OffscreenCanvas>),
 }
 
-// SAFETY (of every call below): The context that holds the canvas keeps its cell alive, and the host is the same
-// object. Strings are lent for the call, and the style values are live.
+// SAFETY (of every call below): The context that holds the canvas keeps its cell alive. Strings are lent for the call,
+// and the style values are live.
 impl Canvas {
     /// The cell of the canvas, which the context keeps alive.
     pub(crate) fn cell(self) -> NonNull<c_void> {
         match self {
-            Self::Element { cell, .. } => cell,
+            Self::Element(cell) => cell,
             Self::Offscreen(canvas) => NonNull::new(cell_into_abi(canvas)).expect("a cell is not null"),
         }
     }
 
-    /// The canvas element as a Web::HTML::CanvasHost, or null for an OffscreenCanvas.
-    fn host_or_null(self) -> *mut c_void {
+    /// The cell of the canvas element, or null for an OffscreenCanvas.
+    fn element_or_null(self) -> *mut c_void {
         match self {
-            Self::Element { host, .. } => host.as_ptr(),
+            Self::Element(cell) => cell.as_ptr(),
             Self::Offscreen(_) => core::ptr::null_mut(),
         }
     }
 
     pub(crate) fn did_change_content(self) {
         match self {
-            Self::Element { host, .. } => unsafe { web_canvas_2d_canvas_did_change_content(host.as_ptr()) },
+            Self::Element(cell) => unsafe { web_canvas_2d_canvas_did_change_content(cell.as_ptr()) },
             Self::Offscreen(canvas) => OffscreenCanvas::did_change_canvas_content(canvas),
         }
     }
 
     pub(crate) fn did_create_backing_storage(self) {
-        if let Self::Element { host, .. } = self {
-            unsafe { web_canvas_2d_canvas_did_create_backing_storage(host.as_ptr()) };
+        if let Self::Element(cell) = self {
+            unsafe { web_canvas_2d_canvas_did_create_backing_storage(cell.as_ptr()) };
         }
     }
 
@@ -352,7 +348,7 @@ impl Canvas {
     pub(crate) fn event_target(self) -> CppEventTarget {
         match self {
             // SAFETY: A canvas element is an event target, whose cell starts where it does.
-            Self::Element { cell, .. } => unsafe { CppEventTarget::from_raw(cell.as_ptr()) },
+            Self::Element(cell) => unsafe { CppEventTarget::from_raw(cell.as_ptr()) },
             Self::Offscreen(canvas) => canvas.event_target(),
         }
     }
@@ -361,9 +357,11 @@ impl Canvas {
     /// its global object and its fonts.
     pub(crate) fn settings_object(self) -> CppEnvironmentSettingsObject {
         match self {
-            // SAFETY: LibWeb returns the live relevant settings object of the canvas.
-            Self::Element { host, .. } => unsafe {
-                CppEnvironmentSettingsObject::from_raw(web_canvas_2d_canvas_relevant_settings_object(host.as_ptr()))
+            // SAFETY: LibWeb returns the live relevant settings object of the node document of the canvas.
+            Self::Element(cell) => unsafe {
+                CppEnvironmentSettingsObject::from_raw(web_bindings_relevant_settings_object_of_node_document(
+                    cell.as_ptr(),
+                ))
             },
             Self::Offscreen(canvas) => canvas.environment_settings_object(),
         }
@@ -384,7 +382,7 @@ impl Canvas {
 
     pub(crate) fn bitmap_size(self) -> IntSize {
         match self {
-            Self::Element { cell, .. } => {
+            Self::Element(cell) => {
                 html_canvas_element::bitmap_size(&unsafe { DomNode::from_cell(cell.cast().as_ref()) })
             }
             Self::Offscreen(canvas) => canvas.bitmap_size(),
@@ -394,14 +392,14 @@ impl Canvas {
     /// The canvas, as the canvas attribute of a context returns it.
     pub(crate) fn wrapper(self, realm: Gc<Realm>) -> HTMLCanvasElementOrOffscreenCanvas {
         match self {
-            Self::Element { .. } => HTMLCanvasElementOrOffscreenCanvas::HTMLCanvasElement(self.element_wrapper(realm)),
+            Self::Element(_) => HTMLCanvasElementOrOffscreenCanvas::HTMLCanvasElement(self.element_wrapper(realm)),
             Self::Offscreen(canvas) => HTMLCanvasElementOrOffscreenCanvas::OffscreenCanvas(canvas),
         }
     }
 
     /// The canvas element, which the canvas attribute of a CanvasRenderingContext2D returns.
     pub(crate) fn element_wrapper(self, realm: Gc<Realm>) -> CppInterface {
-        let Self::Element { cell, .. } = self else {
+        let Self::Element(cell) = self else {
             unreachable!("the canvas of a CanvasRenderingContext2D is a canvas element");
         };
         // SAFETY: The realm is live.
@@ -423,7 +421,7 @@ impl Canvas {
     /// The relevant realm of the canvas.
     pub(crate) fn relevant_realm(self) -> Option<Gc<Realm>> {
         match self {
-            Self::Element { .. } => Some(self.settings_object().realm()),
+            Self::Element(_) => Some(self.settings_object().realm()),
             Self::Offscreen(canvas) => Some(canvas.realm()),
         }
     }
@@ -431,7 +429,7 @@ impl Canvas {
     /// The settings object whose global object's fonts an OffscreenCanvas uses, or null for a canvas element.
     fn offscreen_settings_object_or_null(self) -> Option<CppEnvironmentSettingsObject> {
         match self {
-            Self::Element { .. } => None,
+            Self::Element(_) => None,
             Self::Offscreen(canvas) => Some(canvas.environment_settings_object()),
         }
     }
@@ -441,7 +439,7 @@ impl Canvas {
         let settings_object = self.offscreen_settings_object_or_null();
         unsafe {
             web_canvas_2d_canvas_font_environment_generation(
-                self.host_or_null(),
+                self.element_or_null(),
                 settings_object
                     .as_ref()
                     .map_or(core::ptr::null_mut(), |settings| settings.as_ptr()),
@@ -452,7 +450,7 @@ impl Canvas {
     /// Updates the style of a canvas element when its document has media rules to evaluate, which can change the
     /// fonts that the canvas can use. The font environment generation is current after it.
     pub(crate) fn update_style_for_font(self) {
-        if let Self::Element { cell, .. } = self {
+        if let Self::Element(cell) = self {
             // SAFETY: The cell is the live canvas element.
             unsafe { web_canvas_2d_canvas_update_style_for_font(cell.as_ptr()) }
         }
@@ -461,7 +459,7 @@ impl Canvas {
     /// Whether the directionality of a canvas element, or the inherited direction of an OffscreenCanvas, is 'rtl'.
     pub(crate) fn directionality_is_rtl(self) -> bool {
         match self {
-            Self::Element { cell, .. } => {
+            Self::Element(cell) => {
                 // SAFETY: The cell is the live canvas element.
                 let element = unsafe { cell.cast::<NodeCell>().as_ref() };
                 dom_bindings::element_directionality_is_rtl(on_main_thread(Vm::of_this_thread()), element)
@@ -474,7 +472,7 @@ impl Canvas {
 
     /// A value of the font attribute, parsed as a CSS font for the canvas, unless the value is not one.
     pub(crate) fn parse_font(self, font: &Utf16String) -> Option<CanvasParsedFont> {
-        canvas_values::parse_font(font, matches!(self, Self::Element { .. }))
+        canvas_values::parse_font(font, matches!(self, Self::Element(_)))
     }
 
     /// The font that a parsed value of the font attribute describes, resolved against the canvas, unless a
@@ -493,10 +491,7 @@ impl Canvas {
         let settings_object = self.offscreen_settings_object_or_null();
         unsafe {
             web_canvas_2d_canvas_with_font_environment(
-                match self {
-                    Self::Element { cell, .. } => cell.as_ptr(),
-                    Self::Offscreen(_) => core::ptr::null_mut(),
-                },
+                self.element_or_null(),
                 settings_object
                     .as_ref()
                     .map_or(core::ptr::null_mut(), |settings| settings.as_ptr()),
@@ -509,16 +504,16 @@ impl Canvas {
 
     /// The viewport of the canvas, and the computed style that colors resolve against where `with_color_style` asks
     /// for it, as LibWeb finds them for a canvas element.
-    fn environment_of_element(host: NonNull<c_void>, with_color_style: bool) -> (f64, f64, FfiColorResolutionStyle) {
+    fn environment_of_element(cell: NonNull<c_void>, with_color_style: bool) -> (f64, f64, FfiColorResolutionStyle) {
         let (mut viewport_width, mut viewport_height) = (0.0, 0.0);
         let mut color_style = FfiColorResolutionStyle {
             inherited_ui_values: core::ptr::null(),
             inherited_text_values: core::ptr::null(),
         };
-        // SAFETY: The host is a live canvas element, and LibWeb writes the viewport, and the style if asked to.
+        // SAFETY: The cell is a live canvas element, and LibWeb writes the viewport, and the style if asked to.
         unsafe {
             web_canvas_2d_canvas_environment(
-                host.as_ptr(),
+                cell.as_ptr(),
                 with_color_style,
                 &raw mut viewport_width,
                 &raw mut viewport_height,
@@ -538,7 +533,7 @@ impl Canvas {
         font: CanvasFontMetrics,
         steps: impl FnOnce(&CanvasEnvironment) -> R,
     ) -> R {
-        let Self::Element { host, .. } = self else {
+        let Self::Element(cell) = self else {
             let no_style = || CanvasColorStyle::NONE;
             return steps(&CanvasEnvironment {
                 viewport_width: 0.0,
@@ -547,12 +542,12 @@ impl Canvas {
                 color_style: &no_style,
             });
         };
-        let (viewport_width, viewport_height, style_up_front) = Self::environment_of_element(host, with_color_style);
+        let (viewport_width, viewport_height, style_up_front) = Self::environment_of_element(cell, with_color_style);
         let color_style = || {
             let style = if with_color_style {
                 style_up_front
             } else {
-                Self::environment_of_element(host, true).2
+                Self::environment_of_element(cell, true).2
             };
             // SAFETY: The group payloads of a computed style stay live and unchanged until the next style update, and
             //         the style is only borrowed for the steps, which resolve the CSS values of a canvas context and
@@ -608,15 +603,15 @@ impl Canvas {
                 CanvasFilterEntry::Function(function) => filters.push(Filter::from(*function)),
                 CanvasFilterEntry::Reference(url) => {
                     // NB: An OffscreenCanvas has no document that a reference to a filter could name.
-                    let Self::Element { host, .. } = self else {
+                    let Self::Element(cell) = self else {
                         return None;
                     };
                     let (filter, frames) = libweb_rust::build_canvas_filter(size, |sink| {
-                        // SAFETY: The host is live, the URL is lent for the call, and the publisher lends its sink for
-                        //         this call.
+                        // SAFETY: The canvas is live, the URL is lent for the call, and the publisher lends its
+                        //         sink for this call.
                         unsafe {
                             web_canvas_2d_canvas_resolve_filter_reference(
-                                host.as_ptr(),
+                                cell.as_ptr(),
                                 url.raw_identity(),
                                 sink,
                                 &raw mut origin_clean,

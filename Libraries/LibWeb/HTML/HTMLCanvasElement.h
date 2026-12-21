@@ -9,16 +9,15 @@
 #include <AK/Optional.h>
 #include <LibCompositing/DisplayList/DisplayListResourceIds.h>
 #include <LibGC/Function.h>
-#include <LibGfx/Forward.h>
-#include <LibWeb/HTML/Canvas/CanvasHost.h>
+#include <LibGfx/DecodedImageFrame.h>
+#include <LibGfx/Size.h>
 #include <LibWeb/HTML/HTMLElement.h>
+#include <LibWebCommon/PixelUnits.h>
 #include <LibWebCommon/WebIDL/Types.h>
 
 namespace Web::HTML {
 
-class HTMLCanvasElement final
-    : public HTMLElement
-    , public CanvasHost {
+class HTMLCanvasElement final : public HTMLElement {
     WEB_WRAPPABLE(HTMLCanvasElement, HTMLElement);
 
 public:
@@ -26,17 +25,13 @@ public:
 
     virtual ~HTMLCanvasElement() override;
 
-    // ^CanvasHost
-    virtual Gfx::IntSize bitmap_size_for_canvas() const override;
-    virtual Page& canvas_page() override;
-    virtual DOM::EventTarget& canvas_event_target() override { return *this; }
-    virtual EnvironmentSettingsObject& canvas_relevant_settings_object() const override;
-    virtual void did_change_canvas_content() override;
-    virtual void did_create_canvas_backing_storage() override;
-    virtual CSS::FontComputer& canvas_font_computer() override;
-    virtual CSS::ComputationContext canvas_font_computation_context() override;
-    virtual CSS::ColorResolutionStyle canvas_color_resolution_style() override;
-    virtual CSSPixelRect canvas_viewport_rect() const override;
+    Gfx::IntSize bitmap_size_for_canvas() const;
+    void did_change_canvas_content();
+    void did_create_canvas_backing_storage();
+    CSS::FontComputer& canvas_font_computer();
+    CSS::ComputationContext canvas_font_computation_context();
+    CSS::ColorResolutionStyle canvas_color_resolution_style();
+    CSSPixelRect canvas_viewport_rect() const;
 
     WebGL::WebGLRenderingContextBase* canvas_webgl_context() const;
     ImageBitmapRenderingContext* canvas_bitmap_renderer_context() const;

@@ -141,16 +141,15 @@ void web_canvas_2d_context_prepare_for_compositing(void* context);
 bool web_canvas_2d_context_canvas_id(void const* context, u64* out_canvas_id);
 
 // What the Rust implementation asks of LibWeb, declared in Bindings/Rust/src/canvas_2d/canvas.rs.
-void web_canvas_2d_canvas_did_change_content(void* canvas_host);
-void web_canvas_2d_canvas_did_create_backing_storage(void* canvas_host);
+void web_canvas_2d_canvas_did_change_content(void* canvas);
+void web_canvas_2d_canvas_did_create_backing_storage(void* canvas);
 bool web_canvas_2d_create_transport(EnvironmentSettingsObject&, Compositor::CompositorHost::Canvas2DTransport* out_transport);
-EnvironmentSettingsObject* web_canvas_2d_canvas_relevant_settings_object(void* canvas_host);
-u64 web_canvas_2d_canvas_font_environment_generation(void* canvas_host, EnvironmentSettingsObject* offscreen_settings_object);
+u64 web_canvas_2d_canvas_font_environment_generation(void* canvas, EnvironmentSettingsObject* offscreen_settings_object);
 void web_canvas_2d_canvas_update_style_for_font(void* canvas);
 void web_canvas_2d_canvas_with_font_environment(void* canvas, EnvironmentSettingsObject* offscreen_settings_object, CanvasFontSteps, void* steps_context);
-void web_canvas_2d_canvas_environment(void* canvas_host, bool with_color_style, double* out_viewport_width, double* out_viewport_height, CSS::StyleValueFFI::FfiColorResolutionStyle* out_color_style);
+void web_canvas_2d_canvas_environment(void* canvas, bool with_color_style, double* out_viewport_width, double* out_viewport_height, CSS::StyleValueFFI::FfiColorResolutionStyle* out_color_style);
 void web_canvas_2d_default_font_metrics(float* out_metrics);
-bool web_canvas_2d_canvas_resolve_filter_reference(void* canvas_host, FlatPtr url, void* sink, bool* origin_clean, size_t* primitives_used);
+bool web_canvas_2d_canvas_resolve_filter_reference(void* canvas, FlatPtr url, void* sink, bool* origin_clean, size_t* primitives_used);
 Gfx::DecodedImageFrame* web_canvas_2d_image_frame_from_pixels(u8 const* first_row, size_t pitch, i32 width, i32 height, u8 color_space);
 void web_canvas_2d_image_source_facts(void* source, CanvasImageSourceKind, ImageSourceFactsWanted, ImageSourceFacts* out_facts);
 Gfx::DecodedImageFrame* web_canvas_2d_image_source_frame(void* source, CanvasImageSourceKind, i32 raster_width, i32 raster_height, bool* out_rasterized);
@@ -196,19 +195,19 @@ Optional<Compositing::CanvasId> Canvas2DContextBase::canvas_id() const
     return Compositing::CanvasId { canvas_id };
 }
 
-static CanvasHost& host_from(void* canvas_host)
+static HTMLCanvasElement& canvas_from(void* canvas)
 {
-    return *static_cast<CanvasHost*>(canvas_host);
+    return *static_cast<HTMLCanvasElement*>(static_cast<GC::Cell*>(canvas));
 }
 
-void web_canvas_2d_canvas_did_change_content(void* canvas_host)
+void web_canvas_2d_canvas_did_change_content(void* canvas)
 {
-    host_from(canvas_host).did_change_canvas_content();
+    canvas_from(canvas).did_change_canvas_content();
 }
 
-void web_canvas_2d_canvas_did_create_backing_storage(void* canvas_host)
+void web_canvas_2d_canvas_did_create_backing_storage(void* canvas)
 {
-    host_from(canvas_host).did_create_canvas_backing_storage();
+    canvas_from(canvas).did_create_canvas_backing_storage();
 }
 
 static bool transport_for(Page& page, Compositor::CompositorHost::Canvas2DTransport* out_transport)
@@ -225,11 +224,6 @@ static bool transport_for(Page& page, Compositor::CompositorHost::Canvas2DTransp
 bool web_canvas_2d_create_transport(EnvironmentSettingsObject& settings_object, Compositor::CompositorHost::Canvas2DTransport* out_transport)
 {
     return transport_for(settings_object.page(), out_transport);
-}
-
-EnvironmentSettingsObject* web_canvas_2d_canvas_relevant_settings_object(void* canvas_host)
-{
-    return &host_from(canvas_host).canvas_relevant_settings_object();
 }
 
 // https://drafts.csswg.org/css-font-loading/#font-source
@@ -250,11 +244,11 @@ static CSS::FontComputer& offscreen_canvas_font_computer(EnvironmentSettingsObje
     return as<WorkerGlobalScope>(global_object).font_computer();
 }
 
-u64 web_canvas_2d_canvas_font_environment_generation(void* canvas_host, EnvironmentSettingsObject* offscreen_settings_object)
+u64 web_canvas_2d_canvas_font_environment_generation(void* canvas, EnvironmentSettingsObject* offscreen_settings_object)
 {
-    if (!canvas_host)
+    if (!canvas)
         return offscreen_canvas_font_computer(*offscreen_settings_object).environment_generation();
-    return host_from(canvas_host).canvas_font_computer().environment_generation();
+    return canvas_from(canvas).canvas_font_computer().environment_generation();
 }
 
 // NB: A style sheet loads and unloads its fonts when it is added, removed, enabled or disabled, but a change of what
@@ -262,7 +256,7 @@ u64 web_canvas_2d_canvas_font_environment_generation(void* canvas_host, Environm
 //     there, so the font environment generation of a canvas element is current only after that update.
 void web_canvas_2d_canvas_update_style_for_font(void* canvas)
 {
-    auto& canvas_element = *static_cast<HTMLCanvasElement*>(static_cast<GC::Cell*>(canvas));
+    auto& canvas_element = canvas_from(canvas);
     auto& document = canvas_element.document();
     if (!document.needs_media_rule_evaluation())
         return;
@@ -297,7 +291,7 @@ void web_canvas_2d_canvas_with_font_environment(void* canvas, EnvironmentSetting
         return;
     }
 
-    auto& canvas_element = *static_cast<HTMLCanvasElement*>(static_cast<GC::Cell*>(canvas));
+    auto& canvas_element = canvas_from(canvas);
     // NB: Once pending style work is settled, the canvas's installed style is current, unless it is below
     //     display:none, where style updates leave it stale. Only then is its style computed again.
     auto& document = canvas_element.document();
@@ -330,14 +324,14 @@ void web_canvas_2d_canvas_with_font_environment(void* canvas, EnvironmentSetting
 }
 
 // The viewport of the canvas element, and if asked, the computed style that its colors resolve against.
-void web_canvas_2d_canvas_environment(void* canvas_host, bool with_color_style, double* out_viewport_width, double* out_viewport_height, CSS::StyleValueFFI::FfiColorResolutionStyle* out_color_style)
+void web_canvas_2d_canvas_environment(void* canvas, bool with_color_style, double* out_viewport_width, double* out_viewport_height, CSS::StyleValueFFI::FfiColorResolutionStyle* out_color_style)
 {
-    auto& host = host_from(canvas_host);
-    auto viewport_rect = host.canvas_viewport_rect();
+    auto& canvas_element = canvas_from(canvas);
+    auto viewport_rect = canvas_element.canvas_viewport_rect();
     *out_viewport_width = viewport_rect.width().to_double();
     *out_viewport_height = viewport_rect.height().to_double();
     if (with_color_style)
-        *out_color_style = host.canvas_color_resolution_style().to_ffi();
+        *out_color_style = canvas_element.canvas_color_resolution_style().to_ffi();
 }
 
 // The x-height, the cap height and the advance of the digit zero of the default font, which the font of a context
@@ -351,14 +345,10 @@ void web_canvas_2d_default_font_metrics(float* out_metrics)
     out_metrics[2] = metrics.advance_of_ascii_zero;
 }
 
-bool web_canvas_2d_canvas_resolve_filter_reference(void* canvas_host, FlatPtr url_string, void* sink, bool* origin_clean, size_t* primitives_used)
+bool web_canvas_2d_canvas_resolve_filter_reference(void* canvas, FlatPtr url_string, void* sink, bool* origin_clean, size_t* primitives_used)
 {
-    auto& host = host_from(canvas_host);
-    auto* canvas = as_if<HTMLCanvasElement>(host.canvas_event_target());
-    if (!canvas)
-        return false;
-
-    auto& document = canvas->document();
+    auto& canvas_element = canvas_from(canvas);
+    auto& document = canvas_element.document();
     auto const url = Utf16String::from_raw(url_string);
     Utf16String fragment;
     if (url.utf16_view().starts_with('#')) {
@@ -398,7 +388,7 @@ bool web_canvas_2d_canvas_resolve_filter_reference(void* canvas_host, FlatPtr ur
                 *origin_clean = false;
         }
     }
-    auto bitmap_size = host.bitmap_size_for_canvas();
+    auto bitmap_size = canvas_element.bitmap_size_for_canvas();
     Layout::RustFFI::rust_svg_filter_push_primitives(filter, sink, bitmap_size.width(), bitmap_size.height());
     return true;
 }

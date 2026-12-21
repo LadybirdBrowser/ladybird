@@ -128,16 +128,6 @@ WebGL::WebGLRenderingContextBase* HTMLCanvasElement::canvas_webgl_context() cons
         [](auto const&) -> WebGL::WebGLRenderingContextBase* { return nullptr; });
 }
 
-Page& HTMLCanvasElement::canvas_page()
-{
-    return document().page();
-}
-
-EnvironmentSettingsObject& HTMLCanvasElement::canvas_relevant_settings_object() const
-{
-    return HTML::relevant_settings_object(*this);
-}
-
 // https://w3c.github.io/mediacapture-fromelement/#dom-htmlcanvaselement-capturestream
 GC::Ref<MediaCapture::MediaStream> HTMLCanvasElement::capture_stream(Optional<double> frame_request_rate)
 {
@@ -184,8 +174,9 @@ void HTMLCanvasElement::did_change_canvas_content()
 
 void HTMLCanvasElement::did_create_canvas_backing_storage()
 {
-    if (canvas_page().has_compositor_host()) {
-        if (auto* connection = canvas_page().compositor_host().compositor_connection()) {
+    auto& page = document().page();
+    if (page.has_compositor_host()) {
+        if (auto* connection = page.compositor_host().compositor_connection()) {
             m_canvas_connection_serial = connection->serial();
             for (auto& source : m_capture_sources)
                 source->did_create_backing_storage(*connection);
@@ -513,7 +504,6 @@ struct PlaceholderLink {
 // NB: This has the layout of CanvasElementContext in Libraries/LibWeb/Bindings/Rust/src/html/html_canvas_element.rs.
 struct CanvasElementContext {
     CanvasContextMode mode;
-    Web::HTML::CanvasHost* host;
     GC::Ptr<Web::Bindings::RustInterfaceCell> context;
 };
 
@@ -538,7 +528,6 @@ void web_html_canvas_element_context(Web::DOM::Node* node, CanvasElementContext*
     auto& canvas = static_cast<HTML::HTMLCanvasElement&>(*node);
     *out_context = {
         .mode = CanvasContextMode::None,
-        .host = &canvas,
         .context = {},
     };
     canvas.context().visit(

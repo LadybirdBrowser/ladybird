@@ -69,7 +69,7 @@ unsafe extern "C" {
         steps: unsafe extern "C" fn(*mut c_void),
     );
 
-    /// The canvas context mode of the canvas element, and its Web::HTML::CanvasHost and its context, if it has one.
+    /// The canvas context mode of the canvas element, and its context, if it has one.
     fn web_html_canvas_element_context(canvas: *mut c_void, out_context: *mut CanvasElementContext);
 
     /// Binds the context, which is of the canvas context mode, to the canvas element, whose canvas context mode is
@@ -122,8 +122,6 @@ enum CanvasContextMode {
 #[repr(C)]
 struct CanvasElementContext {
     mode: CanvasContextMode,
-    /// The canvas element as a Web::HTML::CanvasHost.
-    host: *mut c_void,
     /// The cell of the context, or null if the canvas context mode is none or placeholder.
     context: *mut c_void,
 }
@@ -219,7 +217,6 @@ pub(crate) fn convert_rendering_context_options(
 fn element_context(this: &DomNode) -> CanvasElementContext {
     let mut state = CanvasElementContext {
         mode: CanvasContextMode::None,
-        host: core::ptr::null_mut(),
         context: core::ptr::null_mut(),
     };
     // SAFETY: The node is a live canvas element.
@@ -546,14 +543,13 @@ pub(crate) fn get_context(
 
     let context = if state.mode == CanvasContextMode::None {
         let vm = cx.vm();
-        let cell = NonNull::new(this.as_ptr()).expect("a node is not null");
-        let host = NonNull::new(state.host).expect("LibWeb passes the canvas host");
+        let canvas = Canvas::Element(NonNull::new(this.as_ptr()).expect("a node is not null"));
         let context = match requested_mode {
             CanvasContextMode::TwoD => {
                 // 1. Let context be the result of running the 2D context creation algorithm given this and options.
                 RenderingContext::CanvasRenderingContext2D(create_on_screen_context(
                     vm,
-                    Canvas::Element { cell, host },
+                    canvas,
                     settings.canvas_2d_settings(),
                     bitmap_size(this),
                 ))
@@ -563,7 +559,7 @@ pub(crate) fn get_context(
                 //    this and options.
                 let alpha = settings.bitmap_renderer_settings().alpha;
                 RenderingContext::ImageBitmapRenderingContext(allocate(vm, |defer_gc| {
-                    ImageBitmapRenderingContext::new(defer_gc, Canvas::Element { cell, host }, alpha)
+                    ImageBitmapRenderingContext::new(defer_gc, canvas, alpha)
                 }))
             }
             _ => {
@@ -575,7 +571,7 @@ pub(crate) fn get_context(
                     WebGLVersion::WebGL2
                 };
                 // 2. If context is null, then return null; otherwise set this's context mode to webgl or webgl2.
-                match create_context(vm, Canvas::Element { cell, host }, version, settings.webgl_attributes()) {
+                match create_context(vm, canvas, version, settings.webgl_attributes()) {
                     Some(ContextRef::WebGL1(context)) => RenderingContext::WebGLRenderingContext(context),
                     Some(ContextRef::WebGL2(context)) => RenderingContext::WebGL2RenderingContext(context),
                     None => return Ok(None),
