@@ -182,13 +182,7 @@ impl MapConstructor {
     fn construct(_: &NativeFunction, vm: &Vm, new_target: Gc<FunctionObject>) -> ThrowCompletionOr<Gc<Object>> {
         let realm = vm.current_realm().expect("a constructor runs in a realm");
 
-        let map = ordinary_create_from_constructor_of(
-            vm,
-            realm,
-            new_target,
-            Intrinsics::map_prototype,
-            |defer_gc, prototype| Map::new(defer_gc, vm, realm, prototype),
-        )?;
+        let map = Self::create_map(vm, realm, new_target)?;
 
         if vm.argument(0).is_nullish() {
             return Ok(map.upcast());
@@ -231,6 +225,17 @@ impl MapConstructor {
         .into_throw_completion_or()?;
 
         Ok(map.upcast())
+    }
+
+    /// The new empty Map of `new Map()` with NewTarget, in the realm of the constructor.
+    pub(crate) fn create_map(vm: &Vm, realm: Gc<Realm>, new_target: Gc<FunctionObject>) -> ThrowCompletionOr<Gc<Map>> {
+        ordinary_create_from_constructor_of(
+            vm,
+            realm,
+            new_target,
+            Intrinsics::map_prototype,
+            |defer_gc, prototype| Map::new(defer_gc, vm, realm, prototype),
+        )
     }
 
     // 24.1.2.1 Map.groupBy ( items, callbackfn ), https://tc39.es/ecma262/#sec-map.groupby
