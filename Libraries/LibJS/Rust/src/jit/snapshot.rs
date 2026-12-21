@@ -77,6 +77,7 @@ use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, Propert
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
+use crate::runtime::reflect_object::ReflectObject;
 use crate::runtime::regexp_prototype;
 use crate::runtime::set_constructor::SetConstructor;
 use crate::runtime::set_prototype;
@@ -280,6 +281,11 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
     (&function_prototype::APPLY_FUNCTION, Intrinsic::FunctionPrototypeApply),
     (&function_prototype::CALL_FUNCTION, Intrinsic::FunctionPrototypeCall),
     (&function_prototype::BIND_FUNCTION, Intrinsic::FunctionPrototypeBind),
+    (&crate::runtime::reflect_object::APPLY_FUNCTION, Intrinsic::ReflectApply),
+    (
+        &crate::runtime::reflect_object::CONSTRUCT_FUNCTION,
+        Intrinsic::ReflectConstruct,
+    ),
     (&object_constructor::IS_FUNCTION, Intrinsic::ObjectIs),
     (&object_constructor::KEYS_FUNCTION, Intrinsic::ObjectKeys),
     (
@@ -621,12 +627,22 @@ fn direct_call_target(feedback: &CallFeedback) -> Option<(Gc<EcmascriptFunctionO
 
 /// The target of a call site if it is a native function, which JIT code can call directly in the frame the
 /// interpreter's call fast path builds for it, or replace with an intrinsic, and the entry it calls it at, if it has
-/// one. Function.prototype.call and apply forward their calls, which the runtime does for JIT code.
+/// one. Function.prototype.call and apply forward their calls, which the runtime does for JIT code, and so do
+/// Reflect.apply and Reflect.construct where they forwarded calls before.
 fn native_call_target(vm: &Vm, feedback: &CallFeedback) -> Option<(Gc<NativeFunction>, Option<NonZeroU64>)> {
     if feedback.flags.get() & call_feedback_flags::POLYMORPHIC != 0 {
         return None;
     }
-    native_function_call_target(vm, feedback.target()?)
+    let target = feedback.target()?;
+    // NB: Reflect.apply and Reflect.construct record where they forward calls to functions the runtime calls for JIT
+    //     code directly. Their other calls are native calls like any other.
+    if feedback.forwarded_target().is_some()
+        && let Some(raw) = target.downcast::<RawNativeFunction>()
+        && (ReflectObject::is_apply_function(vm, &raw) || ReflectObject::is_construct_function(vm, &raw))
+    {
+        return None;
+    }
+    native_function_call_target(vm, target)
 }
 
 /// `target` if it is a native function that JIT code can call like `native_call_target()` describes, and the entry

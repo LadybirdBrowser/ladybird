@@ -148,6 +148,8 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::TypedArrayPrototypeValues => jit_function_address!(typed_array_values),
         Intrinsic::FunctionPrototypeApply
         | Intrinsic::FunctionPrototypeCall
+        | Intrinsic::ReflectApply
+        | Intrinsic::ReflectConstruct
         | Intrinsic::ArrayIsArray
         | Intrinsic::ArrayPrototypePush
         | Intrinsic::ArrayPrototypePop

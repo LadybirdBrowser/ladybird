@@ -966,6 +966,10 @@ pub enum Intrinsic {
     FunctionPrototypeCall,
     /// `Function.prototype.bind`.
     FunctionPrototypeBind,
+    /// `Reflect.apply`.
+    ReflectApply,
+    /// `Reflect.construct`.
+    ReflectConstruct,
     /// `Array.isArray`.
     ArrayIsArray,
     /// `Array.prototype.concat` with one argument.
