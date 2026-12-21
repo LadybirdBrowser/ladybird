@@ -196,6 +196,17 @@ impl WatchedCondition {
         set.is_some()
     }
 
+    /// The set that stays valid while the condition holds, if it holds. Compiled code that relies on the condition
+    /// depends on it.
+    fn valid_set(
+        &self,
+        vm: &Vm,
+        realm: Gc<Realm>,
+        watch: fn(&Vm, Gc<Realm>) -> Option<Gc<WatchpointSet>>,
+    ) -> Option<Gc<WatchpointSet>> {
+        self.holds(vm, realm, watch).then(|| self.set.get()).flatten()
+    }
+
     /// The address of the cell that holds the set that stays valid while the condition holds, if that set is valid.
     fn valid_set_address(&self) -> Option<u64> {
         self.set
@@ -412,6 +423,14 @@ fn watch_string_objects_convert_to_their_string_data(vm: &Vm, realm: Gc<Realm>) 
 /// %StringIteratorPrototype%.next of the realm, without running any code.
 pub fn strings_are_iterated_with_builtin_iterators(vm: &Vm, realm: Gc<Realm>) -> bool {
     realm.storage.string_iteration.holds(vm, realm, watch_string_iteration)
+}
+
+/// The set that stays valid while strings are iterated with the builtin iterators of the realm, if they are.
+pub fn string_iteration_watchpoint_set(vm: &Vm, realm: Gc<Realm>) -> Option<Gc<WatchpointSet>> {
+    realm
+        .storage
+        .string_iteration
+        .valid_set(vm, realm, watch_string_iteration)
 }
 
 /// The set that stays valid while %String.prototype%[@@iterator] is the builtin of the realm and %StringIteratorPrototype%
