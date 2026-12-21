@@ -160,10 +160,11 @@ fn store_guard(graph: &Graph, loop_: &Loop, block_of: &[Option<usize>]) -> Optio
                 continue;
             }
             match data.op {
-                // NB: Typed arrays write their buffer, never ordinary indexed storage.
+                // NB: Typed arrays and DataViews write their buffer, never ordinary indexed storage.
                 Op::StoreElementAt {
                     kind: ElementsKind::TypedArray(_),
-                } => continue,
+                }
+                | Op::StoreDataViewValue { .. } => continue,
                 Op::StoreElementAt { .. } | Op::CallStoreHoleyElement => {}
                 _ => return None,
             }
