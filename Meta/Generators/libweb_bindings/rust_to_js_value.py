@@ -151,16 +151,18 @@ def has_sequence_of_cells(idl_type: IDLType, context: GenerationContext) -> bool
     )
 
 
-def write_dictionary_to_js(out: TextIO, context: GenerationContext, dictionary: Dictionary) -> None:
+def write_dictionary_to_js(out: TextIO, context: GenerationContext, dictionary: Dictionary, from_js: bool) -> None:
     """The conversion of the dictionary's struct, which the implementation defines with a field per member: the type
     of a required member or of one with a default value, and an Option of it otherwise. The fields are bound to locals
-    with names of their own, so that a member can have any name."""
+    with names of their own, so that a member can have any name. A dictionary that is also converted from JS keeps its
+    sequences of values that are or can hold cells in MarkedVecs, see write_dictionary_from_js()."""
     path = rust_dictionary_path(dictionary, context)
     fields = []
     conversions = []
     prepared_members = []
     borrows_dictionary = dictionary_holds_sequence_of_cells(dictionary, context)
-    impl_type = f"&{path}" if borrows_dictionary else path
+    marks_sequences = borrows_dictionary and from_js
+    impl_type = f"&{path}<'_>" if marks_sequences else f"&{path}" if borrows_dictionary else path
     # NB: The least-derived dictionary comes first, as in the C++ bindings.
     inheritance_chain = list(reversed(context.dictionary_inheritance_stack(dictionary)))
     if any(dictionary_holds_sequence_of_cells(ancestor, context) for ancestor in inheritance_chain[:-1]):
@@ -183,15 +185,20 @@ def write_dictionary_to_js(out: TextIO, context: GenerationContext, dictionary: 
                     f"{what} has the type {member.type}, with a nested sequence of values that are or can hold cells, "
                     "which the Rust bindings do not convert from a member of a dictionary yet"
                 )
+            mark_sequence = "crate::bindings::conversions::mark_sequence"
+            if marks_sequences:
+                assert isinstance(member.type, IDLParameterizedType)
+                member_type = f"MarkedVec<'vm, {rust_type(member.type.parameters[0], context, what)}>"
+                sequence = f"&{local}.values()"
+                optional_sequence = f"{local}.as_ref().map(|value| {mark_sequence}(cx, &value.values()))"
+            else:
+                sequence = f"{local}.as_slice()"
+                optional_sequence = f"{local}.as_deref().map(|value| {mark_sequence}(cx, value))"
             # Keep the original dictionary in its root while copying its sequence into a MarkedVec.
             if member.required or member.default_value is not None:
-                prepared_members.append(
-                    f"            let {local} = crate::bindings::conversions::mark_sequence(cx, {local}.as_slice());\n"
-                )
+                prepared_members.append(f"            let {local} = {mark_sequence}(cx, {sequence});\n")
             else:
-                prepared_members.append(
-                    f"            let {local} = {local}.as_deref().map(|value| crate::bindings::conversions::mark_sequence(cx, value));\n"
-                )
+                prepared_members.append(f"            let {local} = {optional_sequence};\n")
         elif borrows_dictionary:
             prepared_members.append(f"            let {local} = ToOwned::to_owned({local});\n")
         key = rust_property_key(member.name)
