@@ -27,7 +27,6 @@
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/EventTiming/PerformanceEventTiming.h>
-#include <LibWeb/HTML/CanvasRenderingContext2D.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>

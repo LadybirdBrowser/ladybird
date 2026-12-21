@@ -7,13 +7,74 @@
 
 //! The canvas element, https://html.spec.whatwg.org/multipage/canvas.html#the-canvas-element
 
+use core::cell::Cell;
+use core::ffi::c_void;
+use core::ptr::NonNull;
+
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
+use crate::dom::trace::WrappableMember;
 use crate::html::microsyntaxes::parse_non_negative_integer_units;
 use crate::html::presentational_hints::attribute;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
+
+/// https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-context-mode
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum CanvasContextMode {
+    #[default]
+    None,
+    TwoD,
+    BitmapRenderer,
+    WebGL,
+    WebGL2,
+    Placeholder,
+}
+
+/// The canvas context mode of a canvas element, and the context that is bound to it, if the mode is that of one.
+#[derive(Default)]
+pub(crate) struct CanvasContextField {
+    mode: Cell<CanvasContextMode>,
+    pub(crate) context: WrappableMember,
+}
+
+/// The canvas context mode of the canvas element, and the cell of its context, if it has one.
+pub(crate) fn context(canvas: NodeRef) -> (CanvasContextMode, Option<NonNull<c_void>>) {
+    rare_extras(canvas)
+        .and_then(|extras| extras.rarer())
+        .map_or((CanvasContextMode::None, None), |rarer| {
+            (rarer.canvas_context.mode.get(), rarer.canvas_context.context.get())
+        })
+}
+
+/// Sets the canvas context mode of the canvas element, whose mode is none, and binds the context of that mode to it.
+pub(crate) fn set_context(
+    main_thread: &mut MainThread<'_>,
+    canvas: NodeRef,
+    mode: CanvasContextMode,
+    context: Option<NonNull<c_void>>,
+) {
+    let field = &ensure_rare_extras(main_thread, canvas).ensure_rarer().canvas_context;
+    assert!(field.mode.replace(mode) == CanvasContextMode::None);
+    if let Some(context) = context {
+        field.context.set(context);
+    }
+}
+
+/// https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-context-mode
+///
+/// # Safety
+///
+/// As for [`rust_html_canvas_width`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_canvas_context_mode(canvas: &NodeCell) -> CanvasContextMode {
+    // SAFETY: Guaranteed by the caller.
+    let (_, canvas) = unsafe { main_thread_and_node(canvas) };
+    context(canvas).0
+}
 
 /// https://html.spec.whatwg.org/multipage/canvas.html#obtain-numeric-values
 fn obtain_numeric_value(main_thread: &MainThread<'_>, canvas: NodeRef, local_name: usize, default_value: u32) -> u32 {

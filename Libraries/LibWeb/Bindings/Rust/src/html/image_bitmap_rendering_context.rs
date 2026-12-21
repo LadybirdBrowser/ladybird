@@ -178,11 +178,6 @@ impl ImageBitmapRenderingContext {
         }
     }
 
-    /// Whether the bitmap mode is blank.
-    pub(crate) fn is_blank(&self) -> bool {
-        matches!(*self.bitmap_mode.borrow(), BitmapMode::Blank)
-    }
-
     pub(crate) fn origin_clean(&self) -> bool {
         self.origin_clean.get()
     }

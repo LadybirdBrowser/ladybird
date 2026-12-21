@@ -9249,7 +9249,7 @@ Optional<Painting::ElementSnapshot> Document::snapshot_element(Element& element,
     (void)Layout::RustFFI::render_state_visual_context_tree_structural_epoch(layout_node_arena().host(), read);
 
     element.for_each_shadow_including_inclusive_descendant([](Node& node) {
-        if (auto* canvas = as_if<HTML::HTMLCanvasElement>(node); canvas && canvas->canvas_rendering_context_2d())
+        if (auto* canvas = as_if<HTML::HTMLCanvasElement>(node); canvas && canvas->context_mode() == HTML::HTMLCanvasElement::ContextMode::TwoD)
             canvas->prepare_for_compositing();
         return TraversalDecision::Continue;
     });

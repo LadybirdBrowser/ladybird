@@ -4,8 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The C ABI that Libraries/LibWeb/WebGL/WebGLRenderingContextBase.cpp declares, and calls with the cell of a
-//! context of either kind.
+//! The creation of WebGL contexts, and the C ABI that loses and restores the contexts of a thread.
 
 use libjs_rust::api::Vm;
 
@@ -19,7 +18,7 @@ use super::state::{
     drawing_buffer_dimension,
 };
 use super::web_gl_rendering_context_base::WebGLContextAttributes;
-use crate::bindings::interface::{InterfaceCell, allocate};
+use crate::bindings::interface::allocate;
 use crate::canvas_2d::canvas::Canvas;
 
 pub(super) fn create_remote_context(
@@ -43,13 +42,6 @@ pub(super) fn create_remote_context(
     let connection = canvas.compositor_connection()?;
     // SAFETY: The canvas handed over a reference to the connection.
     unsafe { RemoteContext::create(connection, &creation) }
-}
-
-fn with_context<R>(context: &InterfaceCell, function: impl FnOnce(&ContextState) -> R) -> R {
-    if let Some(context) = context.object_if::<RenderingContext<WebGL1>>() {
-        return function(&context);
-    }
-    function(&context.object::<RenderingContext<WebGL2>>())
 }
 
 /// Creates the WebGL context of the version for the canvas, or fires a "webglcontextcreationerror" event at the canvas
@@ -92,42 +84,6 @@ pub(crate) fn create_context(
     context.state().set_context_ref(context);
     register_context(vm, context);
     Some(context)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_webgl_context_is_lost(context: &InterfaceCell) -> bool {
-    with_context(context, ContextState::is_context_lost)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_webgl_context_canvas_id(context: &InterfaceCell, out_canvas_id: &mut u64) -> bool {
-    let Some(canvas_id) = with_context(context, |context| context.proxy.canvas_id()) else {
-        return false;
-    };
-    *out_canvas_id = canvas_id;
-    true
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_webgl_context_set_size(context: &InterfaceCell, width: i32, height: i32) {
-    with_context(context, |context| {
-        context
-            .proxy
-            .set_drawing_buffer_size(drawing_buffer_dimension(width), drawing_buffer_dimension(height));
-    });
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_webgl_context_flush_commands(context: &InterfaceCell) {
-    with_context(context, |context| context.proxy.flush_commands());
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_webgl_context_present_for_compositing(context: &InterfaceCell) {
-    with_context(context, |context| {
-        let preserve_drawing_buffer = context.context_creation_parameters.preserve_drawing_buffer;
-        context.proxy.present_canvas_for_compositing(preserve_drawing_buffer);
-    });
 }
 
 #[unsafe(no_mangle)]

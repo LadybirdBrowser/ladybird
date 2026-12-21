@@ -4,25 +4,17 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The C ABI that Libraries/LibWeb/HTML/Canvas/Canvas2DContextBase.cpp declares, and calls with the cell of a context
-//! of either kind.
+//! What a canvas does with its 2D context: creating it, and telling it that its backing storage is lost.
 
 use libgfx_rust::IntSize;
 use libjs_rust::api::Vm;
 
 use super::canvas::Canvas;
 use super::context::{ContextParameters, ContextState, Offscreen, OnScreen, RenderingContext2D};
-use crate::bindings::interface::{InterfaceCell, Ref, allocate};
+use crate::bindings::interface::{Ref, allocate};
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::dom::event::Event;
 use crate::html::canvas_rendering_context2d_settings::CanvasRenderingContext2DSettings;
-
-fn with_context<R>(context: &InterfaceCell, function: impl FnOnce(&ContextState) -> R) -> R {
-    if let Some(context) = context.object_if::<RenderingContext2D<OnScreen>>() {
-        return function(&context);
-    }
-    function(&context.object::<RenderingContext2D<Offscreen>>())
-}
 
 /// Creates the CanvasRenderingContext2D of a canvas element, whose bitmap has the size.
 pub(crate) fn create_on_screen_context(
@@ -58,30 +50,8 @@ pub(crate) fn create_offscreen_context(
     })
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_canvas_2d_context_set_size(context: &InterfaceCell, width: i32, height: i32) {
-    with_context(context, |context| context.set_size(IntSize { width, height }));
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_canvas_2d_context_reset_to_default_state(context: &InterfaceCell) {
-    with_context(context, ContextState::reset_to_default_state);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_canvas_2d_context_ensure_backing_storage(context: &InterfaceCell) {
-    with_context(context, ContextState::ensure_backing_storage);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_canvas_2d_context_discard_backing_storage(context: &InterfaceCell) {
-    with_context(context, ContextState::discard_backing_storage);
-}
-
 /// https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-context-lost
-#[unsafe(no_mangle)]
-pub extern "C" fn web_canvas_2d_context_notify_backing_storage_lost(context: &InterfaceCell) {
-    let context = context.object::<RenderingContext2D<OnScreen>>();
+pub(crate) fn notify_backing_storage_lost(context: Ref<RenderingContext2D<OnScreen>>) {
     if !context.has_backing_storage() {
         return;
     }
@@ -150,18 +120,4 @@ pub extern "C" fn web_canvas_2d_context_notify_backing_storage_lost(context: &In
             canvas.event_target().dispatch_event(event);
         },
     );
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_canvas_2d_context_prepare_for_compositing(context: &InterfaceCell) {
-    with_context(context, ContextState::prepare_for_compositing);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_canvas_2d_context_canvas_id(context: &InterfaceCell, out_canvas_id: &mut u64) -> bool {
-    let Some(canvas_id) = with_context(context, ContextState::canvas_id) else {
-        return false;
-    };
-    *out_canvas_id = canvas_id.0;
-    true
 }

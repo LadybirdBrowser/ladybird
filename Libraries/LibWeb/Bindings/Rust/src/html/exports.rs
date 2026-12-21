@@ -21,7 +21,6 @@ use liburl_rust::FfiOrigin;
 use super::broadcast_channel::{BROADCAST_CHANNEL_MESSAGE_CLASS, BroadcastChannel, BroadcastChannelMessage};
 use super::event_source::EventSource;
 use super::image_bitmap::ImageBitmap;
-use super::image_bitmap_rendering_context::ImageBitmapRenderingContext;
 use super::message_event::{MessageEvent, MessageEventInit, MessageEventSource};
 use super::message_port::MessagePort;
 use super::storage::{Storage, StorageType};
@@ -455,16 +454,6 @@ pub unsafe extern "C" fn web_window_queue_posted_message(
 
 /// The Gfx::DecodedImageFrame of the output bitmap of the context, which stays valid until the output bitmap changes,
 /// or null for none.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_image_bitmap_rendering_context_frame(context: &InterfaceCell) -> *const c_void {
-    context.object::<ImageBitmapRenderingContext>().raw_frame()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_image_bitmap_rendering_context_is_blank(context: &InterfaceCell) -> bool {
-    context.object::<ImageBitmapRenderingContext>().is_blank()
-}
-
 /// https://html.spec.whatwg.org/multipage/server-sent-events.html#dom-eventsource
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_event_source_process_response(

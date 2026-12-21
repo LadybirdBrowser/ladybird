@@ -10,11 +10,9 @@
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
-#include <LibWeb/HTML/CanvasRenderingContext2D.h>
 #include <LibWeb/HTML/DragDataStore.h>
 #include <LibWeb/HTML/HTMLCanvasElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
-#include <LibWeb/HTML/ImageBitmapRenderingContext.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
@@ -160,8 +158,8 @@ bool web_drag_data_store_generate_drag_image(DOM::Element& element, NativeDragIm
 
     if (auto* canvas = as_if<HTMLCanvasElement>(element)) {
         // NB: A 2D canvas without a box presents nothing on its own.
-        if (auto context = canvas->canvas_rendering_context_2d())
-            context->prepare_for_compositing();
+        if (canvas->context_mode() == HTMLCanvasElement::ContextMode::TwoD)
+            canvas->present_context();
         else
             canvas->prepare_for_compositing();
         compositor_host.flush_canvas_2d_stream();
@@ -169,9 +167,9 @@ bool web_drag_data_store_generate_drag_image(DOM::Element& element, NativeDragIm
         if (size.is_empty())
             return false;
         // NB: The output bitmap of an ImageBitmapRenderingContext is drawn as the image of the canvas.
-        auto* context = canvas->canvas_bitmap_renderer_context();
-        auto snapshot = context && !context->is_blank()
-            ? Painting::snapshot_image_frame(compositor_host, *context->frame(), size)
+        auto const* bitmap_renderer_frame = canvas->bitmap_renderer_frame();
+        auto snapshot = bitmap_renderer_frame
+            ? Painting::snapshot_image_frame(compositor_host, *bitmap_renderer_frame, size)
             : Painting::snapshot_canvas(compositor_host, canvas->canvas_id(), size);
         *image = hand_over(snapshot, size.to_type<CSSPixels>());
         return true;

@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body></body>
+<script>
+    function canvasWithContext(contextId, useContext) {
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 1;
+        document.body.appendChild(canvas);
+        useContext(canvas.getContext(contextId));
+        return canvas;
+    }
+
+    function drawnPixel(canvas) {
+        const target = document.createElement("canvas").getContext("2d");
+        target.drawImage(canvas, 0, 0);
+        return [...target.getImageData(0, 0, 1, 1).data];
+    }
+
+    function useBitmapRenderer(context) {
+        const source = new OffscreenCanvas(1, 1);
+        const sourceContext = source.getContext("2d");
+        sourceContext.fillStyle = "blue";
+        sourceContext.fillRect(0, 0, 1, 1);
+        context.transferFromImageBitmap(source.transferToImageBitmap());
+    }
+
+    function useWebGL(context) {
+        context.clearColor(1, 0, 0, 1);
+        context.clear(context.COLOR_BUFFER_BIT);
+    }
+
+    test(() => {
+        const canvases = {
+            "2d": canvasWithContext("2d", context => {
+                context.fillStyle = "lime";
+                context.fillRect(0, 0, 1, 1);
+            }),
+            bitmaprenderer: canvasWithContext("bitmaprenderer", useBitmapRenderer),
+            webgl: canvasWithContext("webgl", useWebGL),
+            webgl2: canvasWithContext("webgl2", useWebGL),
+        };
+        // Canvases that nothing holds are collected with their contexts.
+        for (const contextId in canvases) canvasWithContext(contextId, () => {}).remove();
+
+        internals.gc();
+        internals.gc();
+
+        for (const [contextId, canvas] of Object.entries(canvases)) {
+            println(`${contextId}: ${drawnPixel(canvas)}`);
+            println(`  same context: ${canvas.getContext(contextId) === canvas.getContext(contextId)}`);
+            println(`  other context: ${canvas.getContext(contextId === "2d" ? "webgl" : "2d")}`);
+        }
+        println(`2d state: ${canvases["2d"].getContext("2d").fillStyle}`);
+
+        const placeholder = document.createElement("canvas");
+        placeholder.transferControlToOffscreen();
+        internals.gc();
+        try {
+            placeholder.getContext("2d");
+        } catch (error) {
+            println(`placeholder: ${error.name}`);
+        }
+    });
+</script>

@@ -21,8 +21,6 @@ class HTMLCanvasElement final : public HTMLElement {
     WEB_WRAPPABLE(HTMLCanvasElement, HTMLElement);
 
 public:
-    using RenderingContext = Variant<GC::Ref<CanvasRenderingContext2D>, GC::Ref<WebGL::WebGLRenderingContext>, GC::Ref<WebGL::WebGL2RenderingContext>, GC::Ref<ImageBitmapRenderingContext>, Empty>;
-
     virtual ~HTMLCanvasElement() override;
 
     Gfx::IntSize bitmap_size_for_canvas() const;
@@ -33,8 +31,13 @@ public:
     CSS::ColorResolutionStyle canvas_color_resolution_style();
     CSSPixelRect canvas_viewport_rect() const;
 
-    WebGL::WebGLRenderingContextBase* canvas_webgl_context() const;
-    ImageBitmapRenderingContext* canvas_bitmap_renderer_context() const;
+    // https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-context-mode
+    using ContextMode = DOM::RustFFI::CanvasContextMode;
+    ContextMode context_mode() const { return DOM::RustFFI::rust_html_canvas_context_mode(this); }
+
+    // The valid output bitmap of an ImageBitmapRenderingContext, which stays valid until the output bitmap changes, or
+    // null if the canvas has none.
+    Gfx::DecodedImageFrame const* bitmap_renderer_frame() const;
 
     // The bitmap of the canvas in the color space of its context, with that color space.
     Optional<Gfx::DecodedImageFrame> get_frame_from_surface();
@@ -43,18 +46,15 @@ public:
     Optional<Gfx::DecodedImageFrame> placeholder_frame(Gfx::IntSize);
     bool placeholder_frame_is_origin_clean() const { return m_placeholder_frame_is_origin_clean; }
 
-    RenderingContext const& context() const { return m_context; }
-    void set_context(RenderingContext);
-
     WebIDL::UnsignedLong width() const;
     WebIDL::UnsignedLong height() const;
 
-    bool is_placeholder() const { return m_is_placeholder; }
+    bool is_placeholder() const { return context_mode() == ContextMode::Placeholder; }
 
-    // Sets the canvas context mode to placeholder, and links the canvas element to a new canvas in the Compositor that
-    // its OffscreenCanvas commits frames to, if its page has a Compositor. Returns whether it did, and writes the id of
-    // that canvas and the secret that commits to it.
-    bool become_placeholder(u64& out_canvas_id, u64& out_secret);
+    // Links the canvas element, whose canvas context mode is placeholder, to a new canvas in the Compositor that its
+    // OffscreenCanvas commits frames to, if its page has a Compositor. Returns whether it did, and writes the id of that
+    // canvas and the secret that commits to it.
+    bool link_placeholder(u64& out_canvas_id, u64& out_secret);
     WEB_API static void placeholder_frame_committed(Compositing::CanvasId, Gfx::IntSize, bool origin_clean);
     virtual void attribute_changed(Utf16FlyString const& local_name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_) override;
 
@@ -64,12 +64,10 @@ public:
     bool has_unpresented_content() const { return m_canvas_content_dirty; }
     void notify_compositor_backing_storage_lost();
     void set_canvas_content_dirty();
-    GC::Ptr<HTML::CanvasRenderingContext2D> canvas_rendering_context_2d() const
-    {
-        if (auto const* context = m_context.get_pointer<GC::Ref<HTML::CanvasRenderingContext2D>>())
-            return *context;
-        return nullptr;
-    }
+    // Presents what the context drew, whether the canvas has a box or not.
+    void present_context();
+    // Sends what a WebGL context drew to the Compositor. Returns whether the canvas has one.
+    bool flush_webgl_commands();
 
     Optional<Compositing::CanvasId> canvas_id() const;
     Compositor::CompositorConnection* canvas_compositor() const;
@@ -83,13 +81,9 @@ private:
 
     virtual void initialize_element() override;
     virtual void finalize() override;
-    virtual void visit_edges(Cell::Visitor&) override;
 
-    void reset_context_to_default_state();
-    void notify_context_about_canvas_size_change();
     void did_commit_placeholder_frame(Gfx::IntSize, bool origin_clean);
 
-    RenderingContext m_context;
     Optional<u64> m_canvas_connection_serial;
     bool m_canvas_content_dirty { false };
 
@@ -97,7 +91,6 @@ private:
     // What each captureStream() that still has a live track captures.
     Vector<NonnullRefPtr<MediaCapture::CanvasCaptureSource>> m_capture_sources;
 
-    bool m_is_placeholder { false };
     Optional<Compositing::CanvasId> m_placeholder_canvas_id;
     bool m_placeholder_frame_is_origin_clean { true };
 };
