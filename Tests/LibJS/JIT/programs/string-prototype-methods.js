@@ -196,6 +196,61 @@ const fastSites = [
 for (const [name, f] of fastSites)
     expectFastPaths(name, f, () => ["", "abc", " a b ", "\u00e9t\u00e9", "\ud83d\ude00x"].map(s => [s]));
 
+// The helpers are called through Function.prototype.call too, with whatever `this` value and arguments such a site
+// saw.
+{
+    const S = String.prototype;
+    const steps = [
+        ["replace", (t, a) => S.replace.call(t, a, "<$&>")],
+        ["replace literal", (t, a) => S.replace.call(t, a, "+")],
+        ["replaceAll", (t, a) => S.replaceAll.call(t, a, "+")],
+        ["split", (t, a) => S.split.call(t, a)],
+        ["match", (t, a) => S.match.call(t, a)],
+        ["search", (t, a) => S.search.call(t, a)],
+        ["matchAll", (t, a) => [...S.matchAll.call(t, a)].length],
+        ["padStart", (t, a) => S.padStart.call(t, 6, a)],
+        ["padEnd", (t, a) => S.padEnd.call(t, 6, a)],
+        ["localeCompare", (t, a) => S.localeCompare.call(t, a)],
+        ["toLocaleLowerCase", t => S.toLocaleLowerCase.call(t)],
+        ["toLocaleUpperCase", t => S.toLocaleUpperCase.call(t)],
+        ["no arguments", () => S.padStart.call()],
+    ];
+    const pairs = [
+        ["abcb", "b"],
+        ["abcb", /b/g],
+        [5, 3],
+        [new String("xbx"), "b"],
+        [counted, "b"],
+        [null, "b"],
+        ["abcb", counted],
+        ["abcb", undefined],
+    ];
+    // The pairs that runtime helpers take the steps of the builtins for, made anew for each use.
+    const fastCalls = {
+        replace: () => [["abcb", "b"]],
+        "replace literal": () => [
+            ["abcb", "b"],
+            ["abcb", /b/g],
+        ],
+        replaceAll: () => [
+            ["abcb", "b"],
+            ["abcb", /b/g],
+        ],
+        split: () => [
+            ["abcb", "b"],
+            ["abcb", /b/g],
+        ],
+        match: () => [["abcb", /b/g]],
+        search: () => [["abcb", /b/g]],
+        matchAll: () => [["abcb", /b/g]],
+    };
+    for (const [name, step] of steps) {
+        for (let i = 0; i < 2000; ++i) call(step, "abcb" + (i % 3), "b");
+        console.log("call", name, pairs.map(([t, a]) => call(step, t, a)).join(" "), "conversions", conversions);
+        if (fastCalls[name]) expectFastPaths("call " + name, step, fastCalls[name]);
+    }
+}
+
 // Substitutions in the replacement of a string pattern can make a result too long, which the builtins throw for: the
 // compiled calls take them for short strings, where none can be, and leave them to the builtins for long ones.
 {

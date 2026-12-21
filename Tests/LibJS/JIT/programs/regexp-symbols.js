@@ -1,6 +1,7 @@
 // Compiled code calls RegExp.prototype[@@match], [@@search], [@@replace] and [@@split], and String.prototype.match and
 // search, through runtime helpers that take the steps of the builtins where they run no code. Their results, and the
-// lastIndex values they leave, must be the interpreter's for every receiver.
+// lastIndex values they leave, must be the interpreter's for every receiver. The parts that change %RegExp.prototype%
+// come last, as the helpers decline for good once the realm sees such a change.
 
 function show(value) {
     if (Array.isArray(value)) return "[" + value.map(show).join(",") + "]" + (value.index ?? "");
@@ -204,4 +205,41 @@ for (const lastIndex of [-0, NaN, 1.5, -1, 2 ** 53]) {
         }
         console.log("legacy", result);
     }
+}
+
+// String patterns and replacements with substitutions, with the builtin exec.
+const substitutionSteps = [
+    s => s.match("b"),
+    s => s.search("c"),
+    s => [...s.matchAll("b")].map(m => m.index),
+    s => s.replace(/(b)/g, "[$1$&]"),
+    s => s.replaceAll(/b/g, "$$"),
+    s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+    s => s.replace(/b/g, "x"),
+];
+function runSubstitutionSteps(name) {
+    const results = [];
+    for (const step of substitutionSteps) {
+        let result = "";
+        for (let i = 0; i < 2000; ++i) result = attempt(() => step("abcb.c" + (i % 3)));
+        results.push(result);
+    }
+    console.log(name, results.join(" "));
+}
+runSubstitutionSteps("builtin exec");
+
+// The parts below change %RegExp.prototype%.
+
+// The same steps with exec of RegExp.prototype wrapped as polyfills do. The steps call the wrapper once for each match
+// they look for.
+{
+    const original = RegExp.prototype.exec;
+    let calls = 0;
+    RegExp.prototype.exec = function (s) {
+        ++calls;
+        return original.call(this, s);
+    };
+    runSubstitutionSteps("wrapped exec");
+    RegExp.prototype.exec = original;
+    console.log("wrapped exec calls", calls);
 }

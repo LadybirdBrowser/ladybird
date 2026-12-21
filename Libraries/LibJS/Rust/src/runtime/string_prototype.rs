@@ -988,6 +988,19 @@ impl StringPrototype {
         )
     }
 
+    /// OPTIMIZATION: String.prototype.matchAll(regexp) of a string for JIT code, where it runs no code: of a global
+    ///               RegExp object, or of the RegExp object with the "g" flag it makes of a string pattern, whose
+    ///               @@match and @@matchAll it finds and runs without running code. None otherwise.
+    #[cfg(feature = "jit")]
+    pub(crate) fn match_all_running_no_code(vm: &Vm, string: Gc<PrimitiveString>, regexp: Value) -> Option<Value> {
+        let realm = vm.current_realm().expect("a builtin runs in a realm");
+        let regexp = known_regexp_to_match_with(vm, realm, regexp, "g")?;
+        if !regexp.flag_bits().has(RegExpFlags::GLOBAL) {
+            return None;
+        }
+        RegExpPrototype::symbol_match_all_fast_path(vm, realm, regexp, string).ok()
+    }
+
     // 22.1.3.14 String.prototype.matchAll ( regexp ), https://tc39.es/ecma262/#sec-string.prototype.matchall
     fn match_all(vm: &Vm) -> ThrowCompletionOr<Value> {
         let realm = vm.current_realm().expect("a builtin runs in a realm");

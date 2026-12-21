@@ -101,6 +101,7 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::StringPrototypeSplit => jit_function_address!(string_split),
         Intrinsic::StringPrototypeMatch => jit_function_address!(string_match),
         Intrinsic::StringPrototypeSearch => jit_function_address!(string_search),
+        Intrinsic::StringPrototypeMatchAll => jit_function_address!(string_match_all),
         Intrinsic::StringPrototypeToLocaleLowerCase => jit_function_address!(string_to_locale_lowercase),
         Intrinsic::StringPrototypeToLocaleUpperCase => jit_function_address!(string_to_locale_uppercase),
         Intrinsic::StringPrototypePadEnd => jit_function_address!(string_pad_end),
@@ -110,6 +111,7 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::RegExpPrototypeSymbolSearch => jit_function_address!(regexp_symbol_search),
         Intrinsic::RegExpPrototypeSymbolReplace => jit_function_address!(regexp_symbol_replace),
         Intrinsic::RegExpPrototypeSymbolSplit => jit_function_address!(regexp_symbol_split),
+        Intrinsic::RegExpPrototypeSymbolMatchAll => jit_function_address!(regexp_symbol_match_all),
         Intrinsic::SymbolConstructor => jit_function_address!(symbol),
         Intrinsic::SymbolPrototypeToString => jit_function_address!(symbol_to_string),
         Intrinsic::RegExpPrototypeFlag(flag) => match flag {
@@ -846,6 +848,16 @@ extern "C" fn string_search(vm: &Vm, string_value: u64, regexp: u64) -> u64 {
     )
 }
 
+/// `string.matchAll(regexp)` where it runs no code (see `StringPrototype::match_all_running_no_code()`). The empty
+/// value otherwise.
+#[jit_abi]
+extern "C" fn string_match_all(vm: &Vm, string_value: u64, regexp: u64) -> u64 {
+    running_no_code(
+        vm,
+        StringPrototype::match_all_running_no_code(vm, string(string_value).as_string(), Value::from_bits(regexp)),
+    )
+}
+
 /// `string.split(separator, limit)` for a limit that is absent (the empty value) or anything else, where it runs no
 /// code (see `StringPrototype::split_running_no_code()`). The empty value otherwise.
 #[jit_abi]
@@ -1048,6 +1060,19 @@ extern "C" fn regexp_symbol_split(vm: &Vm, regexp: u64, string_value: u64, limit
         RegExpPrototype::symbol_split_running_no_code(vm, realm, regexp, string(string_value).as_string(), limit)
             .ok()
             .flatten(),
+    )
+}
+
+/// `regexp[Symbol.matchAll](string)`, or the empty value where it would run code or throw.
+#[jit_abi]
+extern "C" fn regexp_symbol_match_all(vm: &Vm, regexp: u64, string_value: u64) -> u64 {
+    let realm = vm.current_realm().expect("JIT code runs in a realm");
+    let Some(regexp) = RegExpPrototype::known_unmodified_regexp(realm, Value::from_bits(regexp)) else {
+        return declined(vm);
+    };
+    running_no_code(
+        vm,
+        RegExpPrototype::symbol_match_all_fast_path(vm, realm, regexp, string(string_value).as_string()).ok(),
     )
 }
 

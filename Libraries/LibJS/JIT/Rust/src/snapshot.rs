@@ -1165,6 +1165,8 @@ pub enum Intrinsic {
     StringPrototypeMatch,
     /// `String.prototype.search`.
     StringPrototypeSearch,
+    /// `String.prototype.matchAll`.
+    StringPrototypeMatchAll,
     /// `String.prototype.replace`.
     StringPrototypeReplace,
     /// `String.prototype.replaceAll`.
@@ -1185,6 +1187,8 @@ pub enum Intrinsic {
     RegExpPrototypeSymbolReplace,
     /// `RegExp.prototype[@@split]`.
     RegExpPrototypeSymbolSplit,
+    /// `RegExp.prototype[@@matchAll]`.
+    RegExpPrototypeSymbolMatchAll,
     /// `Map.prototype.get`.
     MapPrototypeGet,
     /// `Map.prototype.has`.
@@ -2079,6 +2083,27 @@ impl Intrinsic {
                 result: HelperResult::Value,
                 reads: Locations::NAMED,
                 writes: Locations::NAMED_SLOTS,
+            }),
+            // NB: The helpers take the steps of the builtins where they run
+            //     no code (see `symbol_match_all_running_no_code()` and
+            //     `match_all_running_no_code()` of the runtime), and decline
+            //     otherwise, and where the builtins throw. They make a RegExp
+            //     object and a RegExp String iterator, and the first of
+            //     either in a realm makes the shape of objects with its
+            //     prototype (see `ObjectCreate`).
+            Intrinsic::RegExpPrototypeSymbolMatchAll => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[String],
+                result: HelperResult::Value,
+                reads: Locations::NAMED,
+                writes: Locations::NAMED_SLOTS.union(Locations::SHAPES),
+            }),
+            Intrinsic::StringPrototypeMatchAll => Some(HelperCall {
+                receiver: String,
+                arguments: &[HelperOperand::Value],
+                result: HelperResult::Value,
+                reads: Locations::NAMED,
+                writes: Locations::NAMED_SLOTS.union(Locations::SHAPES),
             }),
             // NB: The helper declines for receivers that are no RegExp object,
             //     which the getter throws for, or returns undefined for if
