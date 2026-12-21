@@ -10,6 +10,7 @@ use libjs_abi::Builtin;
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::gc::root::MarkedVec;
+use crate::interpreter::slow_paths::calls::ArgumentStorage;
 use crate::interpreter::slow_paths::feedback::record_forwarded_call_from_native;
 use crate::interpreter::vm::Vm;
 use crate::runtime::common_property_names::NAMES;
@@ -116,47 +117,44 @@ pub(crate) fn call_with_array_like(
         usize::try_from(length).unwrap_or(usize::MAX),
     );
 
-    // OPTIMIZATION: If argArray has a simple indexed storage without holes and doesn't interfere with indexed property access,
-    //               we can skip building argList and directly use the storage elements.
-    if !arg_array_object.may_interfere_with_indexed_property_access()
-        && arg_array_object.indexed_storage_kind() == IndexedStorageKind::Packed
-    {
-        // NB: A call may change the storage, so this copies the elements first: few enough onto the stack, which
-        //     the collector scans, and others into a rooted list.
-        if u64::from(arg_array_object.indexed_packed_elements_span_size()) >= length {
-            let length = length as usize;
-            if length <= STACK_ARGUMENT_CAPACITY {
-                let mut arguments = [Value::UNDEFINED; STACK_ARGUMENT_CAPACITY];
-                let arguments = &mut arguments[..length];
-                arg_array_object.copy_indexed_packed_elements(arguments);
-                return call_function_object(vm, function, this_arg, arguments);
-            }
-            // NB: The span may be longer than the list, whose elements are only the first `length` ones.
-            let elements = arg_array_object.indexed_packed_elements_prefix(vm, length as u32);
-            return call_function_object(vm, function, this_arg, &elements.values());
-        }
-    }
-
-    // OPTIMIZATION: Few enough arguments are gathered on the stack, which the collector scans, rather than in a rooted
-    //               list.
-    if length <= STACK_ARGUMENT_CAPACITY as u64 {
-        let mut arguments = [Value::UNDEFINED; STACK_ARGUMENT_CAPACITY];
-        let arguments = &mut arguments[..length as usize];
-        for (index, argument) in arguments.iter_mut().enumerate() {
-            *argument = arg_array_object.get(vm, &PropertyKey::from_number(index as u64))?;
-        }
-        return call_function_object(vm, function, this_arg, arguments);
-    }
-
-    let arguments = MarkedVec::with_capacity(vm, length as usize);
-    for index in 0..length {
-        arguments.push(arg_array_object.get(vm, &PropertyKey::from_number(index))?);
-    }
-
     // FIXME: 5. Perform PrepareForTailCall().
 
     // 6. Return ? Call(func, thisArg, argList).
-    call_function_object(vm, function, this_arg, &arguments.values())
+    with_list_from_array_like(vm, &arg_array_object, length, |arguments| {
+        call_function_object(vm, function, this_arg, arguments)
+    })?
+}
+
+/// Calls `call` with the elements of the array-like `array_like` whose length is `length`, the list that
+/// CreateListFromArrayLike makes once it read the length, for the builtins that call or construct functions with the
+/// elements of an array-like: Function.prototype.apply, Reflect.apply and Reflect.construct, and JIT code that does
+/// what they do. Returns what `call` returns, or the exception reading an element threw.
+#[inline(always)]
+pub(crate) fn with_list_from_array_like<R>(
+    vm: &Vm,
+    array_like: &Object,
+    length: u64,
+    call: impl FnOnce(&[Value]) -> R,
+) -> ThrowCompletionOr<R> {
+    // NB: A call may change the storage, so this copies the elements first, into storage that clears them from the
+    //     stack once the call is done with them.
+    let mut arguments = ArgumentStorage::empty();
+    // OPTIMIZATION: If the array-like has a simple indexed storage without holes and doesn't interfere with indexed
+    //               property access, we can skip looking up its elements and copy them from the storage.
+    if !array_like.may_interfere_with_indexed_property_access()
+        && array_like.indexed_storage_kind() == IndexedStorageKind::Packed
+        && u64::from(array_like.indexed_packed_elements_span_size()) >= length
+    {
+        // NB: The span may be longer than the list, whose elements are only the first `length` ones.
+        arguments.fill(vm, length as usize, |slots| {
+            array_like.copy_indexed_packed_elements(slots);
+        });
+    } else {
+        arguments.try_fill(vm, length as usize, |index| {
+            array_like.get(vm, &PropertyKey::from_number(index as u64))
+        })?;
+    }
+    Ok(call(&arguments.values()))
 }
 
 /// The native functions of Function.prototype.apply and call, which forward their calls to other functions: call
@@ -527,7 +525,7 @@ pub(crate) fn source_text_of_function(vm: &Vm, function: Gc<FunctionObject>) -> 
     )
 }
 
-/// How many arguments apply(), bind(), call() and proxies copy onto the stack rather than into a rooted list.
+/// How many arguments bind(), call() and proxies copy onto the stack rather than into a rooted list.
 pub(crate) const STACK_ARGUMENT_CAPACITY: usize = 16;
 
 /// The value of an own data property of `object` named `property_key`, if [[GetOwnProperty]] of the object is the
