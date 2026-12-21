@@ -120,6 +120,21 @@ pub unsafe extern "C" fn web_extensions_registry_allow_unsigned(registry: &mut E
 }
 
 /// # Safety
+/// `registry` must be live, and `on_id` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_registry_disable_blocked_unsigned(
+    registry: &mut ExtensionRegistry,
+    ctx: *mut c_void,
+    on_id: OnString,
+) {
+    abort_on_panic(|| {
+        for id in registry.disable_blocked_unsigned() {
+            report(ctx, on_id, &id);
+        }
+    });
+}
+
+/// # Safety
 /// `registry` must come from `web_extensions_registry_create()`, and not have been destroyed.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_registry_destroy(registry: *mut ExtensionRegistry) {
@@ -874,7 +889,7 @@ pub unsafe extern "C" fn web_extensions_registry_management_request(
 }
 
 /// # Safety
-/// `registry` must be live, `id` must lend its bytes for the call, and `on_error` must be safe to call with `ctx`.
+/// `registry` must be live, `id` must lend its bytes for the call, and the callbacks must be safe to call with `ctx`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_registry_set_installed_enabled(
     registry: &mut ExtensionRegistry,
@@ -882,11 +897,18 @@ pub unsafe extern "C" fn web_extensions_registry_set_installed_enabled(
     enabled: bool,
     ctx: *mut c_void,
     on_error: OnString,
+    on_detail: OnString,
 ) -> FfiInstalledChange {
     abort_on_panic(|| {
         // SAFETY: The caller lends the bytes.
         let id = unsafe { id.to_string_lossy() };
-        change_or_report(registry.set_installed_enabled(&id, enabled), ctx, on_error)
+        match registry.set_installed_enabled(&id, enabled) {
+            Ok(change) => change.into(),
+            Err(error) => {
+                report_install_error(ctx, on_error, on_detail, &error);
+                FfiInstalledChange::Failed
+            }
+        }
     })
 }
 

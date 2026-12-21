@@ -140,7 +140,7 @@ impl LoadError {
             Self::ReplacementBlocked(_) => "Review this extension to retry replacing the folder copy.",
             Self::InvalidSignature => "The signature is invalid or the extension has changed.",
             Self::NeedsApproval { .. } => "Review this extension before it can run.",
-            Self::Unsigned => "Turn on “Allow unsigned extensions” in Advanced settings to install this extension.",
+            Self::Unsigned => "Turn on “Allow unsigned extensions” in Advanced settings to use this extension.",
             Self::NotFound(_) => "The file is missing.",
             Self::InvalidArchive(_) | Self::NoManifest => "This file isn\u{2019}t an extension.",
             Self::CorruptFile(_) | Self::InvalidManifest(_) | Self::InvalidLocale { .. } => "The extension is damaged.",
@@ -941,6 +941,14 @@ fn html_escape_attribute(text: &str) -> String {
     text.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;")
 }
 
+/// What the registry keeps of an extension that runs from its installed package.
+#[derive(Clone, Copy, Debug)]
+struct LoadedInstalled {
+    /// The update time of the package that runs.
+    update_time: u64,
+    signed: bool,
+}
+
 /// The extensions that are loaded, the UUIDs of the profile's extensions, and those that the user installed.
 #[derive(Debug)]
 pub struct ExtensionRegistry {
@@ -950,8 +958,8 @@ pub struct ExtensionRegistry {
     uuids: Result<ExtensionUuids, String>,
     loaded_versions: HashMap<String, String>,
     /// The installed extensions that are loaded from their package in the profile, as opposed to an extension that is
-    /// developed with the same ID, by ID, with the update time of the package that runs.
-    loaded_installed: HashMap<String, u64>,
+    /// developed with the same ID, by ID.
+    loaded_installed: HashMap<String, LoadedInstalled>,
     installed_load_errors: HashMap<String, LoadError>,
     /// Where each extension that loaded was loaded from, by ID, so that it can load again from there.
     load_sources: HashMap<String, LoadSource>,
@@ -1058,6 +1066,20 @@ pub struct InstalledExtensionState {
     /// Whether the extension is marked removed and waits for the browser that owns the profile to remove it at its next
     /// start, as opposed to a removal that failed, which the user may try again.
     pub is_removal_pending: bool,
+}
+
+// Whether the installed extension, whose package is at the path, is unsigned.
+fn is_package_unsigned(entry: &InstalledExtension, path: &Path) -> bool {
+    if entry.package_digest.is_some() {
+        return entry.verified_id.is_none();
+    }
+    // NB: The list does not tell whether a package from before verification is signed, so the package does.
+    ExtensionInput::open_matching(
+        path,
+        UndeclaredId::Staged(&entry.id),
+        std::iter::once(entry.id.as_str()),
+    )
+    .is_ok_and(|input| input.signer.is_none())
 }
 
 // The canonical path of a file, which is the path that its UUID is bound to, even if the file itself is missing, or
@@ -1510,11 +1532,14 @@ impl ExtensionRegistry {
             .entries()
             .iter()
             .map(|extension| {
-                let loaded_update_time = self.loaded_installed.get(&extension.id);
+                let loaded_update_time = self
+                    .loaded_installed
+                    .get(&extension.id)
+                    .map(|loaded| loaded.update_time);
                 InstalledExtensionState {
                     extension: extension.clone(),
                     is_loaded: loaded_update_time.is_some(),
-                    is_update_pending: loaded_update_time.is_some_and(|time| *time != extension.update_time),
+                    is_update_pending: loaded_update_time.is_some_and(|time| time != extension.update_time),
                     is_removal_pending: extension.removed
                         && (loaded_update_time.is_some() || self.ownership != ProfileOwnership::Owner),
                 }
@@ -1533,6 +1558,9 @@ impl ExtensionRegistry {
         let mut warnings = Vec::new();
         if ownership == ProfileOwnership::Owner {
             self.finish_earlier_changes(&mut warnings);
+            // NB: The browser may have closed before it disabled them, or be the first version that does.
+            self.disable_blocked_unsigned();
+            warnings.append(&mut self.installed_warnings);
         }
         let mut ids = Vec::new();
         for extension in self.installed.entries() {
@@ -1598,6 +1626,46 @@ impl ExtensionRegistry {
 
     pub(super) fn set_allow_unsigned(&mut self, allow: bool) {
         self.allow_unsigned = allow;
+    }
+
+    /// Disables the unsigned installed extensions if they are blocked now, and gives the IDs of those that run, which the
+    /// browser unloads. They stay disabled once unsigned extensions are allowed again, until the user enables them.
+    pub(super) fn disable_blocked_unsigned(&mut self) -> Vec<String> {
+        if self.allow_unsigned {
+            return Vec::new();
+        }
+        let running: Vec<String> = self
+            .loaded_installed
+            .iter()
+            .filter(|(_, loaded)| !loaded.signed)
+            .map(|(id, _)| id.clone())
+            .collect();
+        let enabled: Vec<String> = self
+            .installed
+            .entries()
+            .iter()
+            .filter(|entry| entry.enabled && !entry.removed && self.is_unsigned(entry))
+            .map(|entry| entry.id.clone())
+            .collect();
+        // NB: Another browser of the profile may have installed another package meanwhile, so the list decides as the
+        //     file holds it now. A signed update stays enabled, though an unsigned version still runs here.
+        if (!running.is_empty() || !enabled.is_empty())
+            && let Err(error) = self.installed.disable_if(is_package_unsigned)
+        {
+            // NB: Those that cannot be saved as disabled stop all the same, and the list tells that they are blocked.
+            //     The next start with unsigned extensions blocked tries again.
+            self.installed_warnings.push(error);
+            for id in enabled {
+                self.installed_load_errors.insert(id, LoadError::Unsigned);
+            }
+        }
+        running
+    }
+
+    fn is_unsigned(&self, entry: &InstalledExtension) -> bool {
+        self.installed
+            .package_path(entry)
+            .is_some_and(|path| is_package_unsigned(entry, &path))
     }
 
     // Derive the message and available action together. Policy and ownership of a signer
@@ -1689,7 +1757,9 @@ impl ExtensionRegistry {
             self.installed_warnings.push(error);
         }
         loaded.private_browsing_allowed = private_browsing_allowed && !loaded.manifest.incognito_not_allowed;
-        self.loaded_installed.insert(id.to_owned(), update_time);
+        let signed = loaded.signed;
+        self.loaded_installed
+            .insert(id.to_owned(), LoadedInstalled { update_time, signed });
         // NB: The UUID of an installed extension is bound as the user accepts the install, before it first loads, so the
         //     list tells whether it is new to the profile, or updated. Only the browser that owns the profile installs,
         //     so only that one tells the extension. The list keeps that until did_deliver_install_event() says that
@@ -2160,8 +2230,16 @@ impl ExtensionRegistry {
         Ok(Some((id, change)))
     }
 
-    pub fn set_installed_enabled(&mut self, id: &str, enabled: bool) -> Result<InstalledChange, String> {
-        self.installed.set_enabled(id, enabled)?;
+    pub fn set_installed_enabled(&mut self, id: &str, enabled: bool) -> Result<InstalledChange, InstallError> {
+        // NB: An extension that may not run is not kept as enabled, as it would then start once the policy changes,
+        //     though the user was told that it could not be enabled.
+        if enabled && !self.allow_unsigned {
+            if !self.installed.enable_unless(id, is_package_unsigned)? {
+                return Err(LoadError::Unsigned.into());
+            }
+        } else {
+            self.installed.set_enabled(id, enabled)?;
+        }
         // NB: An extension that is developed with the same ID keeps the installed one from loading until the next start.
         Ok(match (enabled, self.loaded_installed.contains_key(id)) {
             (true, false) if self.loaded_versions.contains_key(id) => InstalledChange::AtNextStart,
@@ -3706,6 +3784,86 @@ mod tests {
             restarted.load_installed(&id),
             Err(InstallError::Load(LoadError::InvalidSignature))
         ));
+    }
+
+    #[test]
+    fn blocking_unsigned_extensions_disables_them_until_the_user_enables_them() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut registry = profile_registry(&profile);
+        let package = write_package(&downloads, "unsigned.xpi", INSTALLED_V1);
+        let (request, _) = registry.begin_install(&package).unwrap();
+        let (id, _) = registry.answer_install(request, true, 1).unwrap().unwrap();
+        registry.load_installed(&id).unwrap();
+        assert!(registry.disable_blocked_unsigned().is_empty());
+        assert!(registry.installed_entry(&id).unwrap().enabled);
+
+        registry.set_allow_unsigned(false);
+        assert_eq!(registry.disable_blocked_unsigned(), [id.clone()]);
+        registry.did_unload(&id);
+        assert!(!registry.installed_entry(&id).unwrap().enabled);
+
+        registry.set_allow_unsigned(true);
+        assert!(registry.disable_blocked_unsigned().is_empty());
+        assert!(!registry.installed_entry(&id).unwrap().enabled);
+
+        registry.set_allow_unsigned(false);
+        let blocked = Err(InstallError::Load(LoadError::Unsigned));
+        assert_eq!(registry.set_installed_enabled(&id, true), blocked);
+        assert!(!registry.installed_entry(&id).unwrap().enabled);
+
+        remove_package_approvals(&profile);
+        let mut restarted = profile_registry(&profile);
+        restarted.set_allow_unsigned(false);
+        assert_eq!(restarted.set_installed_enabled(&id, true), blocked);
+        assert!(!restarted.installed_entry(&id).unwrap().enabled);
+
+        registry.set_allow_unsigned(true);
+        assert_eq!(registry.set_installed_enabled(&id, true), Ok(InstalledChange::LoadNow));
+
+        let mut restarted = profile_registry(&profile);
+        restarted.set_allow_unsigned(false);
+        let (ids, _) = restarted.prepare_installed_for_start(ProfileOwnership::Owner);
+        assert!(ids.is_empty());
+        assert!(!restarted.installed_entry(&id).unwrap().enabled);
+    }
+
+    #[test]
+    fn the_unsigned_policy_applies_to_what_another_browser_installed_meanwhile() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut owner = profile_registry(&profile);
+        let (request, _) = owner
+            .begin_install(&write_package(&downloads, "v1.xpi", INSTALLED_V1))
+            .unwrap();
+        let (id, _) = owner.answer_install(request, true, 1).unwrap().unwrap();
+        let other = || {
+            let mut other = profile_registry(&profile);
+            other.prepare_installed_for_start(ProfileOwnership::NotOwner);
+            other.load_installed(&id).unwrap();
+            other
+        };
+        let (mut for_unsigned, mut for_signed) = (other(), other());
+        let (request, _) = owner
+            .begin_install(&write_package(&downloads, "v2.xpi", INSTALLED_V2))
+            .unwrap();
+        owner.answer_install(request, true, 2).unwrap();
+
+        for_unsigned.set_allow_unsigned(false);
+        assert_eq!(for_unsigned.disable_blocked_unsigned(), [id.clone()]);
+        let entry = for_unsigned.installed_entry(&id).unwrap();
+        assert_eq!((entry.version.as_str(), entry.enabled), ("2", false));
+
+        // Make the update a signed one, which only the list tells.
+        let list = profile.path.join("Extensions").join(installed::LIST_FILE_NAME);
+        let mut data: Value = serde_json::from_slice(&std::fs::read(&list).unwrap()).unwrap();
+        data["extensionsV2"][0]["verifiedId"] = id.clone().into();
+        data["extensionsV2"][0]["enabled"] = true.into();
+        std::fs::write(&list, data.to_string()).unwrap();
+        for_signed.set_allow_unsigned(false);
+        assert_eq!(for_signed.disable_blocked_unsigned(), [id.clone()]);
+        assert!(for_signed.installed_entry(&id).unwrap().enabled);
+        assert!(for_unsigned.set_installed_enabled(&id, true).is_ok());
     }
 
     #[test]

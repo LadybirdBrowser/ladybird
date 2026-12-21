@@ -220,10 +220,9 @@ struct ApplicationSettingsObserver final : public SettingsObserver {
     {
         if (id == ConfigVariableID::MaximumDiskCacheSize)
             Application::request_server_manager().disk_cache_settings_changed();
-        else if (id == ConfigVariableID::AllowUnsignedExtensions) {
-            Application::extension_registry().set_allow_unsigned(Application::settings().config_variable_as_bool(id));
-            ExtensionsUI::installed_extensions_changed();
-        } else if (id == ConfigVariableID::DisableHighDynamicRangeSurfaces)
+        else if (id == ConfigVariableID::AllowUnsignedExtensions)
+            Application::the().allow_unsigned_extensions_setting_changed({});
+        else if (id == ConfigVariableID::DisableHighDynamicRangeSurfaces)
             Application::the().update_compositor_high_dynamic_range_surfaces();
 #if defined(LADYBIRD_HAS_UPDATE_CHECK)
         else if (id == ConfigVariableID::UpdateCheckInterval && Application::the().update_checker())
@@ -1420,13 +1419,27 @@ void Application::set_installed_extension_enabled(StringView id, bool enabled)
     auto change = m_extension_registry->set_installed_enabled(id, enabled);
     ScopeGuard update_pages = [] { ExtensionsUI::installed_extensions_changed(); };
     if (change.is_error()) {
-        show_extension_error(*this, "Couldn’t save changes"_string, { "Try again."_string, change.release_error() });
+        show_extension_error(*this, enabled ? "Couldn’t enable extension"_string : "Couldn’t disable extension"_string, change.error());
         return;
     }
     if (change.value() == InstalledExtensionChange::LoadNow)
         load_installed_extension(id, "Couldn’t start extension"_string);
     else if (change.value() == InstalledExtensionChange::UnloadNow)
         (void)unload_extension(id);
+}
+
+void Application::allow_unsigned_extensions_setting_changed(Badge<ApplicationSettingsObserver>)
+{
+    m_extension_registry->set_allow_unsigned(settings().config_variable_as_bool(ConfigVariableID::AllowUnsignedExtensions));
+    ExtensionsUI::installed_extensions_changed();
+    // NB: An extension that stops closes its tabs, whose views observe the settings, so that waits until the settings
+    //     have told every observer of the change.
+    Core::deferred_invoke([this] {
+        auto ids = m_extension_registry->disable_blocked_unsigned();
+        for (auto const& id : ids)
+            (void)unload_extension(id);
+        ExtensionsUI::installed_extensions_changed();
+    });
 }
 
 // NB: As other browsers do, the extension loads again, so that nothing of what it did in private windows stays with it,

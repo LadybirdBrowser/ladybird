@@ -801,6 +801,38 @@ impl InstalledExtensions {
         })
     }
 
+    /// Enables the extension, unless it is blocked, which is asked of its entry as the file holds it, and of the path of
+    /// its package. Returns whether it was enabled.
+    pub fn enable_unless(
+        &mut self,
+        id: &str,
+        is_blocked: impl Fn(&InstalledExtension, &Path) -> bool,
+    ) -> Result<bool, String> {
+        let packages = self.directory()?.join(PACKAGES_DIRECTORY_NAME);
+        self.update(|entries| {
+            let entry = entries
+                .iter_mut()
+                .find(|entry| entry.id == id && !entry.removed)
+                .ok_or_else(|| format!("No extension with the ID {id} is installed"))?;
+            if is_blocked(entry, &packages.join(entry.package_file_name())) {
+                return Ok(false);
+            }
+            entry.enabled = true;
+            Ok(true)
+        })
+    }
+
+    /// Disables the enabled extensions that are blocked, which is asked as enable_unless() does.
+    pub fn disable_if(&mut self, is_blocked: impl Fn(&InstalledExtension, &Path) -> bool) -> Result<(), String> {
+        let packages = self.directory()?.join(PACKAGES_DIRECTORY_NAME);
+        self.update(|entries| {
+            for entry in entries.iter_mut().filter(|entry| entry.enabled && !entry.removed) {
+                entry.enabled = !is_blocked(entry, &packages.join(entry.package_file_name()));
+            }
+            Ok(())
+        })
+    }
+
     /// Keeps the optional permissions that the user granted the installed extension.
     pub fn set_granted_permissions(&mut self, id: &str, granted: &Permissions) -> Result<(), String> {
         self.update(|entries| {

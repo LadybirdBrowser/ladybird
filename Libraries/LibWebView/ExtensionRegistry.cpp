@@ -138,6 +138,13 @@ static void append_string(void* context, FFI::FfiBytes string)
     static_cast<Vector<String>*>(context)->append(String::from_utf8_with_replacement_character({ reinterpret_cast<char const*>(string.data), string.length }));
 }
 
+Vector<String> ExtensionRegistry::disable_blocked_unsigned()
+{
+    Vector<String> ids;
+    FFI::web_extensions_registry_disable_blocked_unsigned(m_registry, &ids, append_string);
+    return ids;
+}
+
 Vector<String> ExtensionRegistry::take_installed_warnings()
 {
     Vector<String> warnings;
@@ -416,11 +423,13 @@ ErrorOr<InstalledExtensionChange, String> ExtensionRegistry::set_private_browsin
     return change_of(change, move(error));
 }
 
-ErrorOr<InstalledExtensionChange, String> ExtensionRegistry::set_installed_enabled(StringView id, bool enabled)
+ErrorOr<InstalledExtensionChange, ExtensionError> ExtensionRegistry::set_installed_enabled(StringView id, bool enabled)
 {
-    String error;
-    auto change = FFI::web_extensions_registry_set_installed_enabled(m_registry, bytes_of(id), enabled, &error, set_error);
-    return change_of(change, move(error));
+    ExtensionError error;
+    auto change = FFI::web_extensions_registry_set_installed_enabled(m_registry, bytes_of(id), enabled, &error, set_error_message, set_error_detail);
+    if (change == FFI::FfiInstalledChange::Failed)
+        return error;
+    return MUST(change_of(change, {}));
 }
 
 ErrorOr<InstalledExtensionChange, String> ExtensionRegistry::remove_installed(StringView id)
