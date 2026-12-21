@@ -7,6 +7,7 @@
 //! Thread-local stacks share one array of slots. Their capacities are
 //! fixed at compile time. Only the stack lengths change at run time.
 
+use super::bins::SLAB_SIZE;
 use super::{PARTITIONS, Shared, classes, os};
 use core::ptr::null_mut;
 
@@ -136,35 +137,40 @@ impl Shuffle {
     }
 
     fn within_pages(&mut self, batch: &mut [*mut u8], page: usize) {
+        // A refill comes from one slab, which is a single page on hosts
+        // with 16 KiB pages.
+        if page >= SLAB_SIZE {
+            return self.permute(batch);
+        }
         // Shuffling across pages tends to leave a few long-lived
         // objects pinning each one in the batch.
         let mask = !(page - 1);
         for group in batch.chunk_by_mut(|a, b| a.addr() & mask == b.addr() & mask) {
-            for i in (1..group.len()).rev() {
-                group.swap(i, self.pick(i + 1));
-            }
+            self.permute(group);
         }
     }
 
+    #[inline]
+    fn permute(&mut self, items: &mut [*mut u8]) {
+        for i in (1..items.len()).rev() {
+            let j = self.pick(i + 1);
+            items.swap(i, j);
+        }
+    }
+
+    // Lemire's method: the high byte of byte * n is uniform once products
+    // whose low byte falls in the incomplete group are rejected.
+    #[inline(always)]
     fn pick(&mut self, n: usize) -> usize {
-        const REJECT: [u8; MAX_REFILL + 1] = {
-            let mut reject = [0; MAX_REFILL + 1];
-            let mut i = 1;
-            while i <= MAX_REFILL {
-                reject[i] = (256 % i) as u8;
-                i += 1;
-            }
-            reject
-        };
         loop {
             if self.left == 0 {
                 os::random(&mut self.bytes);
                 self.left = self.bytes.len();
             }
             self.left -= 1;
-            let product = self.bytes[self.left] as usize * n;
-            // Discard the incomplete group when n does not divide 256.
-            if product as u8 >= REJECT[n] {
+            let product = self.bytes[self.left % 256] as usize * n;
+            let low = product & 0xff;
+            if low >= n || low >= 256 % n {
                 return product >> 8;
             }
         }
