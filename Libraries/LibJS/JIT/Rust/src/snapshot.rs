@@ -476,6 +476,26 @@ impl CallFeedbackSnapshot {
         }
         self.target
     }
+
+    /// The native function that a generic call of this site, like the slow
+    /// path of a builtin's helper where it declined, calls directly in a
+    /// native frame (as `Op::CallNative` does) where the callee is the
+    /// site's single native callee, or `Function.prototype.call` (the second
+    /// cell) that forwarded every call to that native function, before it
+    /// makes the dynamic call. The builder embeds the cells and reserves
+    /// the frame for every `Call` instruction this gives one for.
+    pub fn native_call_of_generic_call(&self) -> Option<(NativeCallTarget, Option<CellId>)> {
+        if let Some(native) = self.native_call.filter(|native| native.entry.is_some()) {
+            return Some((native, None));
+        }
+        let call_function = self.function_prototype_call_target()?;
+        let native = self
+            .forwarded
+            .filter(|forwarded| forwarded.forwarding == Forwarding::Call)?
+            .native_call
+            .filter(|native| native.entry.is_some())?;
+        Some((native, Some(call_function)))
+    }
 }
 
 impl ExecutableSnapshot {

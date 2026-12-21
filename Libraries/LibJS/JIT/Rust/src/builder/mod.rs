@@ -1834,6 +1834,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 return self.try_inline_construct(instruction);
             }
             Instruction::Call { .. } => {
+                self.prepare_native_call_of_generic_call(instruction);
                 if let Some(flow) = self.try_build_builtin_call(instruction)? {
                     return Ok(Some(flow));
                 }
