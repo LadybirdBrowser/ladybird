@@ -100,6 +100,8 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::StringPrototypeReplace => jit_function_address!(string_replace),
         Intrinsic::StringPrototypeReplaceAll => jit_function_address!(string_replace_all),
         Intrinsic::StringPrototypeSplit => jit_function_address!(string_split),
+        Intrinsic::StringPrototypeMatch => jit_function_address!(string_match),
+        Intrinsic::StringPrototypeSearch => jit_function_address!(string_search),
         Intrinsic::StringPrototypeToLocaleLowerCase => jit_function_address!(string_to_locale_lowercase),
         Intrinsic::StringPrototypeToLocaleUpperCase => jit_function_address!(string_to_locale_uppercase),
         Intrinsic::StringPrototypePadEnd => jit_function_address!(string_pad_end),
@@ -804,6 +806,26 @@ extern "C" fn string_replace_all(vm: &Vm, string_value: u64, search_value: u64, 
             Value::from_bits(search_value),
             string(replace_string),
         ),
+    )
+}
+
+/// `string.match(regexp)` where it runs no code (see `StringPrototype::match_running_no_code()`). The empty value
+/// otherwise.
+#[jit_abi]
+extern "C" fn string_match(vm: &Vm, string_value: u64, regexp: u64) -> u64 {
+    running_no_code(
+        vm,
+        StringPrototype::match_running_no_code(vm, string(string_value).as_string(), Value::from_bits(regexp)),
+    )
+}
+
+/// `string.search(regexp)` where it runs no code (see `StringPrototype::search_running_no_code()`). The empty value
+/// otherwise.
+#[jit_abi]
+extern "C" fn string_search(vm: &Vm, string_value: u64, regexp: u64) -> u64 {
+    running_no_code(
+        vm,
+        StringPrototype::search_running_no_code(vm, string(string_value).as_string(), Value::from_bits(regexp)),
     )
 }
 

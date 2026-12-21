@@ -1154,6 +1154,10 @@ pub enum Intrinsic {
     StringPrototypeToLocaleLowerCase,
     /// `String.prototype.toLocaleUpperCase`.
     StringPrototypeToLocaleUpperCase,
+    /// `String.prototype.match`.
+    StringPrototypeMatch,
+    /// `String.prototype.search`.
+    StringPrototypeSearch,
     /// `String.prototype.replace`.
     StringPrototypeReplace,
     /// `String.prototype.replaceAll`.
@@ -1732,7 +1736,17 @@ impl Intrinsic {
             //     StringPrototype): for string patterns, and RegExp objects
             //     whose symbol methods the builtins find and run without
             //     running code, which read and write their lastIndex. They
-            //     decline otherwise, and where the builtins throw.
+            //     decline otherwise, and where the builtins throw. Match and
+            //     search make a RegExp object of a string pattern, and the
+            //     first one of a realm makes the shape of RegExp objects (see
+            //     `ObjectCreate`).
+            Intrinsic::StringPrototypeMatch | Intrinsic::StringPrototypeSearch => Some(HelperCall {
+                receiver: String,
+                arguments: &[HelperOperand::Value],
+                result: HelperResult::Value,
+                reads: Locations::NAMED,
+                writes: Locations::NAMED_SLOTS.union(Locations::SHAPES),
+            }),
             Intrinsic::StringPrototypeReplace | Intrinsic::StringPrototypeReplaceAll => Some(HelperCall {
                 receiver: String,
                 arguments: &[HelperOperand::Value, String],

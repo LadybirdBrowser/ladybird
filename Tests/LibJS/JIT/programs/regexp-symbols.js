@@ -131,6 +131,34 @@ check("@@split limit object", (r, s) =>
     })
 );
 
+const stringMatch = (r, s) => s.match(r);
+check("match", stringMatch);
+expectFastPaths("match", stringMatch, () => withInputs(fastReceivers.match()));
+const stringSearch = (r, s) => s.search(r);
+check("search", stringSearch);
+expectFastPaths("search", stringSearch, () => withInputs(fastReceivers.search()));
+
+// String patterns make RegExp objects.
+const patterns = ["b", "", "(b)(c)?", "x", ".", "\\", "[", "😀", "\\u{1F600}", "^a", "b$"];
+function checkPatterns(name, f) {
+    let warm = "";
+    for (let i = 0; i < 2000; ++i) warm = attempt(() => f(inputs[i % inputs.length], "b"));
+    const results = [];
+    for (const input of inputs) for (const pattern of patterns) results.push(attempt(() => f(input, pattern)));
+    for (const pattern of [undefined, null, 42, Symbol("s"), { toString: () => "c" }])
+        results.push(attempt(() => f("abc", pattern)));
+    console.log(name, warm);
+    for (const result of results) console.log(name, result);
+}
+const matchPattern = (s, p) => s.match(p);
+const searchPattern = (s, p) => s.search(p);
+checkPatterns("match(pattern)", matchPattern);
+checkPatterns("search(pattern)", searchPattern);
+const fastPatterns = () =>
+    inputs.flatMap(input => ["b", "", "(b)(c)?", "x", ".", "\\u{1F600}", "^a", "b$"].map(p => [input, p]));
+expectFastPaths("match(pattern)", matchPattern, fastPatterns);
+expectFastPaths("search(pattern)", searchPattern, fastPatterns);
+
 check("method call", (r, s) => (r instanceof RegExp ? r[Symbol.search](s) : -2));
 
 // The builtins update the legacy static properties.
@@ -141,4 +169,39 @@ check("method call", (r, s) => (r instanceof RegExp ? r[Symbol.search](s) : -2))
         result = RegExp.lastMatch + RegExp.$1 + RegExp.rightContext;
     }
     console.log("legacy", result);
+}
+
+// @@search and search keep lastIndex values that are numbers but no integers, or negative zero.
+for (const lastIndex of [-0, NaN, 1.5, -1, 2 ** 53]) {
+    const results = [];
+    for (let i = 0; i < 2000; ++i) {
+        const r = i % 2 ? /b/g : /c/y;
+        r.lastIndex = lastIndex;
+        const found = i % 4 < 2 ? r[Symbol.search]("abcb") : "abcb".search(r);
+        if (i >= 1996) results.push(found, Object.is(r.lastIndex, lastIndex));
+    }
+    console.log("lastIndex", lastIndex, results.join(" "));
+}
+
+// The legacy static properties after replace, match and split in compiled code.
+{
+    const legacy = () => [RegExp.$1, RegExp.lastMatch, RegExp.leftContext, RegExp.rightContext, RegExp.input].join("|");
+    const steps = [
+        s => s.replace(/(b)(c)?/, "-"),
+        s => s.replace(/(b)/g, "-"),
+        s => s.replaceAll(/(c)/g, "-"),
+        s => s.match(/(c)b/),
+        s => s.match(/(b)/g),
+        s => s.split(/(c)/),
+        s => s.search(/(a)/),
+        s => /(b)$/[Symbol.replace](s, "+"),
+    ];
+    for (const step of steps) {
+        let result = "";
+        for (let i = 0; i < 2000; ++i) {
+            const value = step("abcb" + (i % 3));
+            if (i >= 1997) result += String(value) + ":" + legacy() + " ";
+        }
+        console.log("legacy", result);
+    }
 }
