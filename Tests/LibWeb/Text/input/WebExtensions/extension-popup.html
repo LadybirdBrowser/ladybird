@@ -80,5 +80,17 @@
         println(`Entries in the session history of the popup: ${(await nextMessage("navigated")).historyLength}`);
         send({ type: "close" });
         println(`Closed by its script: ${JSON.stringify(await popupState(state => state === null))}`);
+
+        // A page of the extension opens the popup with browserAction.openPopup(), and a popup that is open stays.
+        send({ type: "open popup" });
+        println(`browserAction.openPopup(): ${(await nextMessage("open popup result")).result}`);
+        const reopened = await popupState(state => state !== null && state.isShown && new URL(state.url).hash !== "");
+        println(`Shows: ${new URL(reopened.url).pathname}`);
+        send({ type: "open popup" });
+        println(`browserAction.openPopup() again: ${(await nextMessage("open popup result")).result}`);
+        println(`Still the same popup: ${JSON.parse(internals.extensionPopupState()).url === reopened.url}`);
+        token = new URL(reopened.url).hash.substring(1);
+        send({ type: "close" });
+        println(`Closed by its script: ${JSON.stringify(await popupState(state => state === null))}`);
     });
 </script>

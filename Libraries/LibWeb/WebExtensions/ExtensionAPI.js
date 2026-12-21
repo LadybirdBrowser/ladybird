@@ -3203,8 +3203,7 @@
                     nothing
                 )
             ),
-            // NB: Only the user opens the popup of an extension.
-            openPopup: notSupported(isChrome, `${namespaceName}.openPopup`),
+            openPopup: hubFunction("openPopup", args => [args[0] ?? null], nothing),
             onClicked: onActionClicked.event,
         };
         if (namespaceName === "pageAction") {

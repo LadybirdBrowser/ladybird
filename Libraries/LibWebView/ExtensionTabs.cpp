@@ -961,6 +961,12 @@ Optional<u64> window_key_of(u64 window_id)
     return key ? Optional<u64> { key } : Optional<u64> {};
 }
 
+Optional<u64> focused_window()
+{
+    auto window_id = FFI::web_extensions_window_model_focused_window(&window_model());
+    return window_id != 0 ? Optional<u64> { window_id } : Optional<u64> {};
+}
+
 Optional<u64> window_id_of(ViewImplementation const& view)
 {
     if (view.extension_sidebar_window().has_value())
