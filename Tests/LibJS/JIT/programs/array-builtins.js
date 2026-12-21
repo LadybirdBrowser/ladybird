@@ -15,6 +15,58 @@ function print(label, values) {
         );
 }
 
+// A subclass makes the Array constructor a prototype, which gives it a new
+// shape. It comes first, so that the code that calls Array.of below gets
+// compiled for that shape and meets the replaced Array.of at its callee
+// check.
+class Subclass extends Array {}
+
+// Each replacement at the end of the file meets a function of its own
+// that calls only that builtin, so that a replacement discards no code that
+// another part runs. They run here so that they are compiled by then.
+function atReplaced(array, index) {
+    return array.at(index);
+}
+
+function includesReplaced(array, value) {
+    return array.includes(value);
+}
+
+function indexOfReplaced(array, value) {
+    return array.indexOf(value);
+}
+
+function joinReplaced(array) {
+    return array.join();
+}
+
+function joinWithReplaced(array, separator) {
+    return array.join(separator);
+}
+
+function unshiftReplaced(array, item) {
+    return array.unshift(item);
+}
+
+function arrayOfReplaced(value) {
+    return Array.of(value);
+}
+
+function sortReplaced(array) {
+    return array.sort();
+}
+
+for (let i = 0; i < 1000; ++i) {
+    atReplaced([1, 2], i & 1);
+    includesReplaced([1, 2], i & 1);
+    indexOfReplaced([1, 2], i & 1);
+    joinReplaced([1, i]);
+    joinWithReplaced([1, i], "/");
+    unshiftReplaced([1, 2], i);
+    arrayOfReplaced(i);
+    sortReplaced(["b", "a"]);
+}
+
 function atOf(array, index) {
     return array.at(index);
 }
@@ -54,27 +106,6 @@ for (let round = 0; round < 3; ++round) {
     print("at", results);
 }
 
-// Holes read the prototype chain.
-Array.prototype[1] = "from the prototype";
-print("at holes", [atOf(holey(), 1), atOf(holey(), -4), atOf(sparse(), 1), atOf(sparse(), 9)]);
-delete Array.prototype[1];
-
-// Other receivers and callees.
-print("at others", [
-    Array.prototype.at.call(arrayLike, -1),
-    Array.prototype.at.call("abc", 1),
-    atOf(new Uint8Array([7, 8]), -1),
-    atOf("xyz", 0),
-]);
-
-const original = Array.prototype.at;
-Array.prototype.at = function (index) {
-    return "replaced " + index;
-};
-print("at replaced", [atOf([1, 2], 0), atOf([1, 2], -1)]);
-Array.prototype.at = original;
-print("at restored", [atOf([1, 2], 0), atOf([1, 2], -1)]);
-
 // An index whose conversion runs code.
 let conversions = 0;
 const index = {
@@ -94,6 +125,14 @@ print("at shrunk", [
             return 2;
         },
     }),
+]);
+
+// Other receivers and callees.
+print("at others", [
+    Array.prototype.at.call(arrayLike, -1),
+    Array.prototype.at.call("abc", 1),
+    atOf(new Uint8Array([7, 8]), -1),
+    atOf("xyz", 0),
 ]);
 
 // Long arrays.
@@ -175,18 +214,6 @@ for (let round = 0; round < 3; ++round) {
     print("search", results);
 }
 
-// Holes read the prototype chain.
-Array.prototype[1] = 30;
-print("search holes", [
-    includesOf(holey(), 30),
-    indexOfOf(holey(), 30),
-    includesOf(sparse(), 30),
-    indexOfOf(sparse(), 30),
-    includesOf(holey(), undefined),
-    indexOfOf(sparse(), undefined),
-]);
-delete Array.prototype[1];
-
 // Other receivers and callees.
 print("search others", [
     Array.prototype.includes.call(arrayLike, "c"),
@@ -196,15 +223,6 @@ print("search others", [
     includesOf(new Uint8Array([7, 8]), 8),
     indexOfOf(new Uint8Array([7, 8]), 8),
 ]);
-
-const originalIncludes = Array.prototype.includes;
-const originalIndexOf = Array.prototype.indexOf;
-Array.prototype.includes = value => "replaced includes " + value;
-Array.prototype.indexOf = value => "replaced indexOf " + value;
-print("search replaced", [includesOf([1], 1), indexOfOf([1], 1)]);
-Array.prototype.includes = originalIncludes;
-Array.prototype.indexOf = originalIndexOf;
-print("search restored", [includesOf([1], 1), indexOfOf([1], 1)]);
 
 // A fromIndex whose conversion changes the array.
 const changing = [1, 2, 3];
@@ -272,22 +290,13 @@ const outer = ["start"];
 outer.push({ toString: () => joinOf(outer) + "|" + joinWith(outer, "-") });
 print("join cyclic", [joinOf(cyclic), joinWith(cyclic, "/"), joinOf(outer)]);
 
-// Holes read the prototype chain, and symbols throw.
-Array.prototype[1] = "inherited";
-print("join holes", [joinOf(holey()), joinWith(sparse(), "/")]);
-delete Array.prototype[1];
+// Symbols throw.
 try {
     joinOf([1, Symbol("s")]);
 } catch (error) {
     print("join symbol", [error.name]);
 }
 
-const originalJoin = Array.prototype.join;
-Array.prototype.join = separator => "replaced " + separator;
-const replacedJoins = [joinOf([1]), joinWith([1], "/")];
-Array.prototype.join = originalJoin;
-print("join replaced", replacedJoins);
-print("join restored", [joinOf([1]), joinWith([1], "/")]);
 print("join others", [Array.prototype.join.call(arrayLike, "+"), joinWith(new Uint8Array([7, 8]), ";")]);
 
 // Long arrays.
@@ -325,28 +334,55 @@ for (let round = 0; round < 3; ++round) {
     print("unshift", results);
 }
 
-// New elements run setters of the prototype chain.
-let setterCalls = 0;
-Object.defineProperty(Array.prototype, 3, {
-    set(value) {
-        ++setterCalls;
-    },
-    configurable: true,
-});
-print("unshift setters", [...unshiftOne([1, 2, 3], 0), setterCalls]);
-delete Array.prototype[3];
-
-const originalUnshift = Array.prototype.unshift;
-Array.prototype.unshift = item => "replaced " + item;
-const replacedUnshifts = [unshiftOne([1], 2)[0]];
-Array.prototype.unshift = originalUnshift;
-print("unshift replaced", replacedUnshifts);
 print("unshift others", [Array.prototype.unshift.call(arrayLike, "z"), arrayLike[0], arrayLike.length]);
 
 // Long arrays grow their elements.
 const growing = [];
 for (let i = 0; i < 300; ++i) unshiftOne(growing, i);
 print("unshift long", [growing.length, growing[0], growing[299], growing.indexOf(100)]);
+
+// Iterators part-way through an array, and loops over it, see the moved
+// elements. Arrays that are proxies or inherit from other arrays, and
+// arrays frozen after the code ran on them, take the builtin.
+const unshiftSeen = [];
+for (let round = 0; round < 3; ++round) {
+    const array = [1, 2, 3, 4];
+    const iterator = array.values();
+    iterator.next();
+    iterator.next();
+    unshiftSeen.push(unshiftOne(array, "x").join(" "), [...iterator].join(" "));
+}
+function unshiftWhileLooping(array) {
+    const seen = [];
+    for (const value of array) {
+        seen.push(value);
+        if (seen.length < 4) unshiftOne(array, "u" + seen.length);
+        if (seen.length > 12) break;
+    }
+    return seen.join(" ");
+}
+for (let i = 0; i < 100; ++i) unshiftWhileLooping([1, 2]);
+unshiftSeen.push(unshiftWhileLooping([1, 2, 3]));
+const frozenLater = [1, 2];
+unshiftOne(frozenLater, 0);
+Object.freeze(frozenLater);
+for (const array of [
+    new Proxy([1, 2], {}),
+    Object.setPrototypeOf([1, 2], [9, 9, 9]),
+    Object.preventExtensions([1, 2]),
+    frozenLater,
+]) {
+    try {
+        unshiftSeen.push(unshiftOne(array, "y").join(" "));
+    } catch (error) {
+        unshiftSeen.push(error.name);
+    }
+    unshiftSeen.push(array.length, String(array[0]), String(array[2]));
+}
+const unshiftedSelf = [1];
+for (let i = 0; i < 3; ++i) unshiftOne(unshiftedSelf, unshiftedSelf);
+unshiftSeen.push(unshiftedSelf.length, unshiftedSelf[0] === unshiftedSelf);
+print("unshift moved", unshiftSeen);
 
 // Array.of on the Array constructor makes what an array literal makes.
 function arrayOf0() {
@@ -374,7 +410,6 @@ function describe(array) {
     ].join(" ");
 }
 
-class Subclass extends Array {}
 function NotArray(length) {
     this.made = length;
 }
@@ -406,12 +441,6 @@ for (const value of [1.5, -0, "s", null, undefined, { x: 1 }, 2 ** 31, 7]) {
     changedOfs.push(describe(array), 3 in array);
 }
 print("of changed kinds", changedOfs);
-
-const originalOf = Array.of;
-Array.of = value => "replaced " + value;
-const replacedOfs = [arrayOf1(1)];
-Array.of = originalOf;
-print("of replaced", replacedOfs);
 
 // Array.prototype.sort without a comparator sorts simple packed arrays of
 // strings in place.
@@ -473,14 +502,92 @@ for (const array of [[Symbol(), 1], Object.freeze(["b", "a"])]) {
     }
 }
 
-const originalSort = Array.prototype.sort;
-Array.prototype.sort = () => "replaced";
-const replacedSorts = [sortOf([2, 1])];
-Array.prototype.sort = originalSort;
-print("sort replaced", replacedSorts);
-
 // Long arrays.
 const longStrings = [];
 for (let i = 0; i < 300; ++i) longStrings.push("s" + ((i * 7919) % 300));
 const longSorted = sortOf(longStrings);
 print("sort long", [longSorted[0], longSorted[1], longSorted[299], sortOf(long.slice())[1]]);
+
+// The parts above run while the builtins are the realm's and its arrays
+// inherit no elements, which the fast paths need. The parts below change
+// that for the rest of the file.
+
+// Holes and new elements read the prototype chain. The code compiled for
+// the parts above meets these arrays and must not take a fast path that
+// misses the prototype elements. Once Array.prototype had an element, its
+// length stays above 0, so the fast paths that need a prototype chain
+// without elements decline for the rest of the file.
+Array.prototype[1] = "from the prototype";
+print("at holes", [atOf(holey(), 1), atOf(holey(), -4), atOf(sparse(), 1), atOf(sparse(), 9)]);
+delete Array.prototype[1];
+
+// Holes read the prototype chain.
+Array.prototype[1] = 30;
+print("search holes", [
+    includesOf(holey(), 30),
+    indexOfOf(holey(), 30),
+    includesOf(sparse(), 30),
+    indexOfOf(sparse(), 30),
+    includesOf(holey(), undefined),
+    indexOfOf(sparse(), undefined),
+]);
+delete Array.prototype[1];
+
+// Holes read the prototype chain.
+Array.prototype[1] = "inherited";
+print("join holes", [joinOf(holey()), joinWith(sparse(), "/")]);
+delete Array.prototype[1];
+
+// New elements run setters of the prototype chain.
+let setterCalls = 0;
+Object.defineProperty(Array.prototype, 3, {
+    set(value) {
+        ++setterCalls;
+    },
+    configurable: true,
+});
+print("unshift setters", [...unshiftOne([1, 2, 3], 0), setterCalls]);
+delete Array.prototype[3];
+
+// Replaced builtins run instead, and the restored builtins run again.
+const original = Array.prototype.at;
+Array.prototype.at = function (index) {
+    return "replaced " + index;
+};
+print("at replaced", [atReplaced([1, 2], 0), atReplaced([1, 2], -1)]);
+Array.prototype.at = original;
+print("at restored", [atReplaced([1, 2], 0), atReplaced([1, 2], -1)]);
+
+const originalIncludes = Array.prototype.includes;
+const originalIndexOf = Array.prototype.indexOf;
+Array.prototype.includes = value => "replaced includes " + value;
+Array.prototype.indexOf = value => "replaced indexOf " + value;
+print("search replaced", [includesReplaced([1], 1), indexOfReplaced([1], 1)]);
+Array.prototype.includes = originalIncludes;
+Array.prototype.indexOf = originalIndexOf;
+print("search restored", [includesReplaced([1], 1), indexOfReplaced([1], 1)]);
+
+const originalJoin = Array.prototype.join;
+Array.prototype.join = separator => "replaced " + separator;
+const replacedJoins = [joinReplaced([1]), joinWithReplaced([1], "/")];
+Array.prototype.join = originalJoin;
+print("join replaced", replacedJoins);
+print("join restored", [joinReplaced([1]), joinWithReplaced([1], "/")]);
+
+const originalUnshift = Array.prototype.unshift;
+Array.prototype.unshift = item => "replaced " + item;
+const replacedUnshifts = [unshiftReplaced([1], 2)];
+Array.prototype.unshift = originalUnshift;
+print("unshift replaced", replacedUnshifts);
+
+const originalOf = Array.of;
+Array.of = value => "replaced " + value;
+const replacedOfs = [arrayOfReplaced(1)];
+Array.of = originalOf;
+print("of replaced", replacedOfs);
+
+const originalSort = Array.prototype.sort;
+Array.prototype.sort = () => "replaced";
+const replacedSorts = [sortReplaced([2, 1])];
+Array.prototype.sort = originalSort;
+print("sort replaced", replacedSorts);

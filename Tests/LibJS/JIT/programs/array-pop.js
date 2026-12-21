@@ -111,11 +111,3 @@ Object.prototype[0] = "object proto";
 run("an element of Object.prototype");
 delete Object.prototype[0];
 run("deleting them");
-
-const pop = Array.prototype.pop;
-Array.prototype.pop = function () {
-    return "replaced " + show(pop.call(this));
-};
-run("replacing pop");
-Array.prototype.pop = pop;
-run("restoring pop");

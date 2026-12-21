@@ -10,6 +10,9 @@ jit.prepare(drain);
 for (let i = 0; i < 10; ++i) drain([1, 2, 3]);
 jit.compile(drain);
 if (drain([4, 5, 6]) !== 15) throw new Error("wrong pops");
+// The check of the array exits where its prototype chain has elements.
+for (let i = 0; i < 100; ++i) drain([i, 1, 2]);
+if (jit.exitCount(drain) !== 0) throw new Error("the pops exited");
 
 // CHECK-FUNCTION: drain
 // CHECK-PASS: frame initialization
