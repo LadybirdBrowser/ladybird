@@ -239,7 +239,7 @@ check("mixed", mixed, i => smallSet(i).values())(
     Object.setPrototypeOf(new Set([1]).values(), Object.getPrototypeOf(new Map().keys()))
 );
 
-// Next methods replaced after the code was compiled are called.
+// Next methods replaced after the code was compiled are called. This part comes last, as it changes the realm.
 const mapIteratorPrototype = Object.getPrototypeOf(new Map().keys());
 const setIteratorPrototype = Object.getPrototypeOf(new Set().values());
 const stringIteratorPrototype = Object.getPrototypeOf(""[Symbol.iterator]());
@@ -262,6 +262,8 @@ replace(stringIteratorPrototype, stringNext);
 loops[0](smallMap(2));
 loops[1](smallSet(2));
 loops[2]("ab");
+// The realm stops watching the next methods for good once they change, so the loop after the restore calls the builtin
+// next method.
 mapIteratorPrototype.next = mapNext;
 setIteratorPrototype.next = setNext;
 stringIteratorPrototype.next = stringNext;
