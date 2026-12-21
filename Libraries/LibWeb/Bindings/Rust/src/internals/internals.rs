@@ -254,6 +254,38 @@ unsafe extern "C" {
     fn web_internals_select_picker_item_id(internals: *mut c_void, label: usize) -> u32;
     fn web_internals_select_picker_request_id(internals: *mut c_void) -> u64;
     fn web_internals_complete_select_picker(internals: *mut c_void, request_id: u64, item_id: u32);
+    /// The hovered link, an AK::Utf16String that the callee gives up, or 0 for none.
+    fn web_internals_hovered_link(internals: *mut c_void) -> usize;
+    /// The name of the current cursor, an AK::Utf16String that the callee gives up.
+    fn web_internals_current_cursor(internals: *mut c_void) -> usize;
+    /// The color of the pixel of the cursor, an AK::Utf16String that the callee gives up, or 0 for none.
+    fn web_internals_current_cursor_pixel(internals: *mut c_void, x: i32, y: i32) -> usize;
+    /// The rect of the drag image, an AK::Utf16String that the callee gives up, or 0 for none.
+    fn web_internals_drag_image_rect(internals: *mut c_void) -> usize;
+    /// The color of the pixel of the drag image, an AK::Utf16String that the callee gives up, or 0 for none.
+    fn web_internals_drag_image_pixel(internals: *mut c_void, x: i32, y: i32) -> usize;
+    /// The theme color, an AK::Utf16String that the callee gives up.
+    fn web_internals_theme_color(internals: *mut c_void) -> usize;
+    /// The text a copy would place on the clipboard, an AK::Utf16String that the callee gives up.
+    fn web_internals_selected_text_for_clipboard(internals: *mut c_void) -> usize;
+    fn web_internals_find_in_page(
+        internals: *mut c_void,
+        query: usize,
+        highlight_all: bool,
+        case_sensitive: bool,
+        dim_page: bool,
+    );
+    fn web_internals_find_in_page_next_match(internals: *mut c_void);
+    fn web_internals_find_in_page_end(internals: *mut c_void);
+    fn web_internals_is_dimmed_for_find_in_page(internals: *mut c_void) -> bool;
+    fn web_internals_set_clipboard_file(
+        exception: *mut HookException,
+        internals: *mut c_void,
+        name: usize,
+        mime_type: usize,
+        data: usize,
+    ) -> bool;
+    fn web_internals_set_clipboard_text(internals: *mut c_void, text: usize);
 }
 
 /// The report that the given C++ function lends, as a script reads it, whose objects have the prototype, with the
@@ -2399,5 +2431,130 @@ pub(crate) fn complete_select_picker(
 ) -> WebIdlResult<()> {
     // SAFETY: The Internals object is live.
     unsafe { web_internals_complete_select_picker(this.cell().as_ptr(), request_id, item_id) };
+    Ok(())
+}
+
+/// The string of the raw word, whose reference passes to the caller, or null for 0.
+///
+/// # Safety
+///
+/// `raw` must be 0 or the raw word of a string whose reference the caller owns.
+unsafe fn nullable_string(raw: usize) -> Option<Utf16String> {
+    // SAFETY: A raw word other than zero is that of a string whose reference passes to the caller.
+    (raw != 0).then(|| unsafe { Utf16String::from_raw_owned(raw) })
+}
+
+pub(crate) fn hovered_link(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Utf16String>> {
+    // SAFETY: The Internals object is live, and the callee gives up the link, if any.
+    Ok(unsafe { nullable_string(web_internals_hovered_link(this.cell().as_ptr())) })
+}
+
+pub(crate) fn current_cursor(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    // SAFETY: The Internals object is live, and the callee gives up the name.
+    Ok(unsafe { Utf16String::from_raw_owned(web_internals_current_cursor(this.cell().as_ptr())) })
+}
+
+pub(crate) fn current_cursor_pixel(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    x: i32,
+    y: i32,
+) -> WebIdlResult<Option<Utf16String>> {
+    // SAFETY: The Internals object is live, and the callee gives up the color, if any.
+    Ok(unsafe { nullable_string(web_internals_current_cursor_pixel(this.cell().as_ptr(), x, y)) })
+}
+
+pub(crate) fn drag_image_rect(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Utf16String>> {
+    // SAFETY: The Internals object is live, and the callee gives up the rect, if any.
+    Ok(unsafe { nullable_string(web_internals_drag_image_rect(this.cell().as_ptr())) })
+}
+
+pub(crate) fn drag_image_pixel(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    x: i32,
+    y: i32,
+) -> WebIdlResult<Option<Utf16String>> {
+    // SAFETY: The Internals object is live, and the callee gives up the color, if any.
+    Ok(unsafe { nullable_string(web_internals_drag_image_pixel(this.cell().as_ptr(), x, y)) })
+}
+
+pub(crate) fn theme_color(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    // SAFETY: The Internals object is live, and the callee gives up the color.
+    Ok(unsafe { Utf16String::from_raw_owned(web_internals_theme_color(this.cell().as_ptr())) })
+}
+
+pub(crate) fn selected_text_for_clipboard(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+) -> WebIdlResult<Utf16String> {
+    // SAFETY: The Internals object is live, and the callee gives up the text.
+    Ok(unsafe { Utf16String::from_raw_owned(web_internals_selected_text_for_clipboard(this.cell().as_ptr())) })
+}
+
+pub(crate) fn find_in_page(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    query: Utf16String,
+    highlight_all: bool,
+    case_sensitive: bool,
+    dim_page: bool,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live, and the query is lent for the call.
+    unsafe {
+        web_internals_find_in_page(
+            this.cell().as_ptr(),
+            query.raw_identity(),
+            highlight_all,
+            case_sensitive,
+            dim_page,
+        );
+    }
+    Ok(())
+}
+
+pub(crate) fn find_in_page_next_match(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_find_in_page_next_match(this.cell().as_ptr()) };
+    Ok(())
+}
+
+pub(crate) fn find_in_page_end(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_find_in_page_end(this.cell().as_ptr()) };
+    Ok(())
+}
+
+pub(crate) fn is_dimmed_for_find_in_page(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+    // SAFETY: The Internals object is live.
+    Ok(unsafe { web_internals_is_dimmed_for_find_in_page(this.cell().as_ptr()) })
+}
+
+pub(crate) fn set_clipboard_file(
+    this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    name: Utf16String,
+    mime_type: Utf16String,
+    data: Utf16String,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live, the slot holds no exception, and the strings are lent for the call.
+    run_internals_steps(cx, |exception| unsafe {
+        web_internals_set_clipboard_file(
+            exception,
+            this.cell().as_ptr(),
+            name.raw_identity(),
+            mime_type.raw_identity(),
+            data.raw_identity(),
+        )
+    })
+}
+
+pub(crate) fn set_clipboard_text(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    text: Utf16String,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live, and the text is lent for the call.
+    unsafe { web_internals_set_clipboard_text(this.cell().as_ptr(), text.raw_identity()) };
     Ok(())
 }

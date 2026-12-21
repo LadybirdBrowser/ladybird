@@ -4133,6 +4133,19 @@ void web_internals_choose_select_picker_item(Internals&, FlatPtr label);
 WebIDL::UnsignedLong web_internals_select_picker_item_id(Internals&, FlatPtr label);
 WebIDL::UnsignedLongLong web_internals_select_picker_request_id(Internals&);
 void web_internals_complete_select_picker(Internals&, WebIDL::UnsignedLongLong request_id, WebIDL::UnsignedLong item_id);
+FlatPtr web_internals_hovered_link(Internals&);
+FlatPtr web_internals_current_cursor(Internals&);
+FlatPtr web_internals_current_cursor_pixel(Internals&, i32 x, i32 y);
+FlatPtr web_internals_drag_image_rect(Internals&);
+FlatPtr web_internals_drag_image_pixel(Internals&, i32 x, i32 y);
+FlatPtr web_internals_theme_color(Internals&);
+FlatPtr web_internals_selected_text_for_clipboard(Internals&);
+void web_internals_find_in_page(Internals&, FlatPtr query, bool highlight_all, bool case_sensitive, bool dim_page);
+void web_internals_find_in_page_next_match(Internals&);
+void web_internals_find_in_page_end(Internals&);
+bool web_internals_is_dimmed_for_find_in_page(Internals&);
+bool web_internals_set_clipboard_file(DOM::RustFFI::HookException*, Internals&, FlatPtr name, FlatPtr mime_type, FlatPtr data);
+void web_internals_set_clipboard_text(Internals&, FlatPtr text);
 }
 
 void web_internals_mouse_down(Internals& internals, double x, double y, WebIDL::UnsignedShort click_count, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers, WebIDL::UnsignedShort const* buttons)
@@ -4285,6 +4298,79 @@ WebIDL::UnsignedLongLong web_internals_select_picker_request_id(Internals& inter
 void web_internals_complete_select_picker(Internals& internals, WebIDL::UnsignedLongLong request_id, WebIDL::UnsignedLong item_id)
 {
     internals.complete_select_picker(request_id, item_id);
+}
+
+// The raw word of the string, whose reference passes to the caller, or 0 for none.
+static FlatPtr raw_nullable_string(Optional<Utf16String> string)
+{
+    if (!string.has_value())
+        return 0;
+    return string.release_value().into_raw();
+}
+
+FlatPtr web_internals_hovered_link(Internals& internals)
+{
+    return raw_nullable_string(internals.hovered_link());
+}
+
+FlatPtr web_internals_current_cursor(Internals& internals)
+{
+    return internals.current_cursor().into_raw();
+}
+
+FlatPtr web_internals_current_cursor_pixel(Internals& internals, i32 x, i32 y)
+{
+    return raw_nullable_string(internals.current_cursor_pixel(x, y));
+}
+
+FlatPtr web_internals_drag_image_rect(Internals& internals)
+{
+    return raw_nullable_string(internals.drag_image_rect());
+}
+
+FlatPtr web_internals_drag_image_pixel(Internals& internals, i32 x, i32 y)
+{
+    return raw_nullable_string(internals.drag_image_pixel(x, y));
+}
+
+FlatPtr web_internals_theme_color(Internals& internals)
+{
+    return internals.theme_color().into_raw();
+}
+
+FlatPtr web_internals_selected_text_for_clipboard(Internals& internals)
+{
+    return internals.selected_text_for_clipboard().into_raw();
+}
+
+void web_internals_find_in_page(Internals& internals, FlatPtr query, bool highlight_all, bool case_sensitive, bool dim_page)
+{
+    internals.find_in_page(Utf16String::from_raw(query), highlight_all, case_sensitive, dim_page);
+}
+
+void web_internals_find_in_page_next_match(Internals& internals)
+{
+    internals.find_in_page_next_match();
+}
+
+void web_internals_find_in_page_end(Internals& internals)
+{
+    internals.find_in_page_end();
+}
+
+bool web_internals_is_dimmed_for_find_in_page(Internals& internals)
+{
+    return internals.is_dimmed_for_find_in_page();
+}
+
+bool web_internals_set_clipboard_file(DOM::RustFFI::HookException* exception, Internals& internals, FlatPtr name, FlatPtr mime_type, FlatPtr data)
+{
+    return DOM::completed_normally(*exception, internals.set_clipboard_file(Utf16String::from_raw(name), Utf16String::from_raw(mime_type), Utf16String::from_raw(data)));
+}
+
+void web_internals_set_clipboard_text(Internals& internals, FlatPtr text)
+{
+    internals.set_clipboard_text(Utf16String::from_raw(text));
 }
 
 }
