@@ -639,30 +639,44 @@ fn direct_call_target(feedback: &CallFeedback) -> Option<(Gc<EcmascriptFunctionO
 
 /// The target of a call site if it is a native function, which JIT code can call directly in the frame the
 /// interpreter's call fast path builds for it, or replace with an intrinsic, and the entry it calls it at, if it has
-/// one. Function.prototype.call and apply forward their calls, which the runtime does for JIT code, and so do
-/// Reflect.apply and Reflect.construct where they forwarded calls before.
-fn native_call_target(vm: &Vm, feedback: &CallFeedback) -> Option<(Gc<NativeFunction>, Option<NonZeroU64>)> {
+/// one. Function.prototype.call and apply of `realm`, the realm of the code, forward their calls, which the runtime
+/// does for JIT code, and so do Reflect.apply and Reflect.construct of `realm` where they forwarded calls before.
+fn native_call_target(
+    vm: &Vm,
+    feedback: &CallFeedback,
+    realm: Gc<Realm>,
+) -> Option<(Gc<NativeFunction>, Option<NonZeroU64>)> {
     if feedback.flags.get() & call_feedback_flags::POLYMORPHIC != 0 {
         return None;
     }
     let target = feedback.target()?;
     // NB: Reflect.apply and Reflect.construct record where they forward calls to functions the runtime calls for JIT
-    //     code directly. Their other calls are native calls like any other.
+    //     code directly. Their other calls are native calls like any other, and so are all calls of those of other
+    //     realms, which the runtime does not forward.
     if feedback.forwarded_target().is_some()
         && let Some(raw) = target.downcast::<RawNativeFunction>()
+        && raw.realm() == realm
         && (ReflectObject::is_apply_function(vm, &raw) || ReflectObject::is_construct_function(vm, &raw))
     {
         return None;
     }
-    native_function_call_target(vm, target)
+    native_function_call_target(vm, target, realm)
 }
 
-/// `target` if it is a native function that JIT code can call like `native_call_target()` describes, and the entry
-/// it calls it at, if it can.
-fn native_function_call_target(vm: &Vm, target: Gc<CellHeader>) -> Option<(Gc<NativeFunction>, Option<NonZeroU64>)> {
+/// `target` if it is a native function that JIT code of `realm` can call like `native_call_target()` describes, and
+/// the entry it calls it at, if it can.
+fn native_function_call_target(
+    vm: &Vm,
+    target: Gc<CellHeader>,
+    realm: Gc<Realm>,
+) -> Option<(Gc<NativeFunction>, Option<NonZeroU64>)> {
     let function = target.downcast::<NativeFunction>()?;
     let entry = if let Some(raw) = function.downcast::<RawNativeFunction>() {
-        if FunctionPrototype::is_call_function(vm, &raw) || FunctionPrototype::is_apply_function(vm, &raw) {
+        // NB: The runtime forwards only the calls of builtins of the code's realm (see call_other_function_from_jit()).
+        //     Those of other realms are native calls like any other.
+        if raw.realm() == realm
+            && (FunctionPrototype::is_call_function(vm, &raw) || FunctionPrototype::is_apply_function(vm, &raw))
+        {
             return None;
         }
         raw.native_function(vm)
@@ -1215,7 +1229,7 @@ impl SnapshotBuilder<'_> {
             native_call: None,
         };
         if forwarding == Forwarding::Call
-            && let Some((function, entry)) = native_function_call_target(self.vm, target)
+            && let Some((function, entry)) = native_function_call_target(self.vm, target, caller.realm)
         {
             snapshot.native_call = Some(NativeCallTarget {
                 function: self.cell(function),
@@ -1552,7 +1566,7 @@ impl SnapshotBuilder<'_> {
             && !(closures && environment.is_some())
         {
             snapshot.direct_call = Some(self.direct_call_target_snapshot(function, environment, closures));
-        } else if let Some((function, entry)) = native_call_target(self.vm, call) {
+        } else if let Some((function, entry)) = native_call_target(self.vm, call, entry.realm) {
             snapshot.native_call = Some(NativeCallTarget {
                 function: self.cell(function),
                 realm: self.cell(function.realm()),
