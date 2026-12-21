@@ -1032,7 +1032,19 @@ impl Object {
 
         // 2. If success is false and Throw is true, throw a TypeError exception.
         if !success && throw_exceptions == ShouldThrowExceptions::Yes {
-            // FIXME: Improve/contextualize error message
+            // NB: Reporting the error must not invoke a proxy's getOwnPropertyDescriptor trap.
+            if property_key.is_string()
+                && self.has_ordinary_named_property_lookup_and_set()
+                && let Some(metadata) = self.shape().lookup(property_key)
+                && !metadata.attributes.is_writable()
+                && !self.get_direct(metadata.offset).is_accessor()
+            {
+                return vm.throw_completion(
+                    ErrorKind::TypeError,
+                    ErrorType::DescWriteNonWritable,
+                    &[property_key.as_string()],
+                );
+            }
             return vm.throw_completion(ErrorKind::TypeError, ErrorType::ObjectSetReturnedFalse, &[]);
         }
 
