@@ -16,13 +16,13 @@ use crate::layout::function_object::RawNativeFunction;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
-use crate::runtime::abstract_operations::{construct, create_argument_list_from_array_like};
+use crate::runtime::abstract_operations::{construct, length_of_array_like, throw_if_too_many_arguments};
 use crate::runtime::array::Array;
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
-use crate::runtime::function_prototype::{call_with_array_like, is_native_function};
+use crate::runtime::function_prototype::{call_with_array_like, is_native_function, with_list_from_array_like};
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::{
     MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, PropertyLookupPhase, define_object_class,
@@ -150,20 +150,28 @@ impl ReflectObject {
         }
 
         // 4. Let args be ? CreateListFromArrayLike(argumentsList).
-        let args = create_argument_list_from_array_like(vm, arguments_list)?;
+        if !arguments_list.is_object() {
+            return vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAnObject, &[&arguments_list]);
+        }
+        let array_like = arguments_list.as_object();
+        let length = length_of_array_like(vm, &array_like)?;
+        throw_if_too_many_arguments(vm, length)?;
         // NB: JIT code constructs ECMAScript functions through the runtime where the call feedback says the site
         //     forwards to one. Their flag is one load, so other constructs pay no walk of their classes for it.
         if new_target == target && target.as_object().is_ecmascript_function_object() {
-            record_forwarded_call_from_native(vm, target.as_cell(), CallFeedbackForwarding::Construct, args.len());
+            record_forwarded_call_from_native(
+                vm,
+                target.as_cell(),
+                CallFeedbackForwarding::Construct,
+                usize::try_from(length).unwrap_or(usize::MAX),
+            );
         }
 
         // 5. Return ? Construct(target, args, newTarget).
-        Ok(Value::from_object(construct(
-            vm,
-            target.as_function(),
-            &args.to_vec(),
-            Some(new_target.as_function()),
-        )?))
+        let object = with_list_from_array_like(vm, &array_like, length, |args| {
+            construct(vm, target.as_function(), args, Some(new_target.as_function()))
+        })??;
+        Ok(Value::from_object(object))
     }
 
     // 28.1.3 Reflect.defineProperty ( target, propertyKey, attributes ), https://tc39.es/ecma262/#sec-reflect.defineproperty
