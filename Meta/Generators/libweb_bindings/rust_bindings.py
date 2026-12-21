@@ -3450,7 +3450,7 @@ def write_rust_definition_conversions(
             if directions.from_js:
                 write_dictionary_from_js(out, context, dictionary)
             if directions.to_js:
-                write_dictionary_to_js(out, context, dictionary)
+                write_dictionary_to_js(out, context, dictionary, directions.from_js)
             write_rust_dictionary_json_conversions(out, context, dictionary)
     for name, directions in enumerations.items():
         enumeration = context.enumerations[name]
