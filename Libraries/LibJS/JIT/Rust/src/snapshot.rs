@@ -1139,6 +1139,10 @@ pub enum Intrinsic {
     StringPrototypePadEnd,
     /// `String.prototype.localeCompare`.
     StringPrototypeLocaleCompare,
+    /// `String.prototype.toLocaleLowerCase`.
+    StringPrototypeToLocaleLowerCase,
+    /// `String.prototype.toLocaleUpperCase`.
+    StringPrototypeToLocaleUpperCase,
     /// `RegExp.prototype.exec`.
     RegExpPrototypeExec,
     /// `RegExp.prototype.test`.
@@ -1662,6 +1666,11 @@ impl Intrinsic {
             //     the realm has not made it yet: making it runs the
             //     Intl.Collator constructor, which changes shapes.
             Intrinsic::StringPrototypeLocaleCompare => call(&[String], HelperResult::Value),
+            // NB: Without locales, the builtins map the case for the default
+            //     locale.
+            Intrinsic::StringPrototypeToLocaleLowerCase | Intrinsic::StringPrototypeToLocaleUpperCase => {
+                call(&[], HelperResult::String)
+            }
             // NB: RegExpBuiltinExec reads and writes lastIndex.
             Intrinsic::RegExpPrototypeExec | Intrinsic::RegExpPrototypeTest => Some(HelperCall {
                 receiver: HelperOperand::Value,

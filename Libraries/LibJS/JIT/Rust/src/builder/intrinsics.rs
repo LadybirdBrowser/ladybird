@@ -2278,8 +2278,8 @@ impl<'a> GraphBuilder<'a, '_> {
         }
         // The helpers concatenate two arrays, create objects without
         // defining properties, bind at most three arguments, unshift one
-        // item, and compare strings without locales and options. Extra
-        // arguments are observable.
+        // item, and compare strings and map their case without locales and
+        // options. Extra arguments are observable.
         if matches!(
             intrinsic,
             Intrinsic::ArrayPrototypeConcat
@@ -2287,6 +2287,8 @@ impl<'a> GraphBuilder<'a, '_> {
                 | Intrinsic::FunctionPrototypeBind
                 | Intrinsic::ArrayPrototypeUnshift
                 | Intrinsic::StringPrototypeLocaleCompare
+                | Intrinsic::StringPrototypeToLocaleLowerCase
+                | Intrinsic::StringPrototypeToLocaleUpperCase
         ) && arguments.len() > call.arguments.len()
         {
             return Ok(None);

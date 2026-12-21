@@ -422,6 +422,14 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
         &string_prototype::LOCALE_COMPARE_FUNCTION,
         Intrinsic::StringPrototypeLocaleCompare,
     ),
+    (
+        &string_prototype::TO_LOCALE_LOWERCASE_FUNCTION,
+        Intrinsic::StringPrototypeToLocaleLowerCase,
+    ),
+    (
+        &string_prototype::TO_LOCALE_UPPERCASE_FUNCTION,
+        Intrinsic::StringPrototypeToLocaleUpperCase,
+    ),
     (&map_prototype::GET_FUNCTION, Intrinsic::MapPrototypeGet),
     (&map_prototype::HAS_FUNCTION, Intrinsic::MapPrototypeHas),
     (&map_prototype::SET_FUNCTION, Intrinsic::MapPrototypeSet),

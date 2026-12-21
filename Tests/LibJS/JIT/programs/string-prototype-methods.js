@@ -93,6 +93,15 @@ check("localeCompare(argument, locale)", s => "\u00e4".localeCompare(s, "sv"));
 check("localeCompare(argument, undefined, options)", s => "a".localeCompare(s, undefined, { sensitivity: "base" }));
 const compared = ["", "a", "A", "b", "\u00e9", "e", "\u00e9t\u00e9", "ete", "a\u0000", "\ud83d\ude00", "abc", "abd"];
 console.log("localeCompare pairs", compared.map(a => compared.map(b => a.localeCompare(b)).join(",")).join(" "));
+check("toLocaleLowerCase()", s => s.toLocaleLowerCase());
+check("toLocaleUpperCase()", s => s.toLocaleUpperCase());
+check("toLocaleUpperCase(tr)", s => s.toLocaleUpperCase("tr"));
+check("toLocaleLowerCase(undefined)", s => s.toLocaleLowerCase(undefined));
+const cased = ["\u0130stanbul", "I\u0307", "stra\u00dfe", "\u039f\u0394\u039f\u03a3", "Dz\u01c5", "\ud801\udc00"];
+console.log(
+    "locale cases",
+    cased.map(s => [s.toLocaleLowerCase(), s.toLocaleUpperCase(), s.toLocaleLowerCase("lt")].join("|")).join(" ")
+);
 
 // A site keeps its fast path after a rare receiver.
 function valueOfLoop(values) {
@@ -137,6 +146,11 @@ replacing(
 replacing(
     "localeCompare",
     () => "v".localeCompare("w"),
+    () => "replaced"
+);
+replacing(
+    "toLocaleLowerCase",
+    () => "V".toLocaleLowerCase(),
     () => "replaced"
 );
 replacing(

@@ -79,4 +79,20 @@ jit.compile(compare);
 // CHECK: CallIntrinsic StringPrototypeLocaleCompare ({{v[0-9]+}}, {{v[0-9]+}})
 // CHECK-COUNT-0: CallNative
 
-console.log(valueOf("x"), trims(" y "), concat("a", "b"), pads("c", 3), compare("b", "a"));
+// String.prototype.toLocaleLowerCase and toLocaleUpperCase of a string,
+// without locales, call their runtime helpers.
+
+function localeCases(s) {
+    return s.toLocaleLowerCase() + s.toLocaleUpperCase();
+}
+jit.prepare(localeCases);
+for (let i = 0; i < 10; ++i) localeCases("aB");
+jit.compile(localeCases);
+
+// CHECK-FUNCTION: localeCases
+// CHECK-PASS: graph building
+// CHECK: CallIntrinsic StringPrototypeToLocaleLowerCase ({{v[0-9]+}})
+// CHECK: CallIntrinsic StringPrototypeToLocaleUpperCase ({{v[0-9]+}})
+// CHECK-COUNT-0: CallNative
+
+console.log(valueOf("x"), trims(" y "), concat("a", "b"), pads("c", 3), compare("b", "a"), localeCases("Cd"));

@@ -58,7 +58,9 @@ use crate::runtime::set_iterator::SetIterator;
 use crate::runtime::special_property_cache;
 use crate::runtime::string_constructor::StringConstructor;
 use crate::runtime::string_iterator::StringIterator;
-use crate::runtime::string_prototype::{PadPlacement, StringPrototype, pad_string, trim_primitive_string};
+use crate::runtime::string_prototype::{
+    PadPlacement, StringPrototype, TargetCase, pad_string, transform_case_string, trim_primitive_string,
+};
 use crate::runtime::symbol_constructor::SymbolConstructor;
 use crate::runtime::symbol_prototype::SymbolPrototype;
 use crate::runtime::typed_array::typed_array_record_if_valid;
@@ -92,6 +94,8 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::StringPrototypeTrimEnd => jit_function_address!(string_trim_end),
         Intrinsic::StringPrototypePadStart => jit_function_address!(string_pad_start),
         Intrinsic::StringPrototypeLocaleCompare => jit_function_address!(string_locale_compare),
+        Intrinsic::StringPrototypeToLocaleLowerCase => jit_function_address!(string_to_locale_lowercase),
+        Intrinsic::StringPrototypeToLocaleUpperCase => jit_function_address!(string_to_locale_uppercase),
         Intrinsic::StringPrototypePadEnd => jit_function_address!(string_pad_end),
         Intrinsic::RegExpPrototypeTest => jit_function_address!(regexp_test),
         Intrinsic::RegExpPrototypeExec => jit_function_address!(regexp_exec),
@@ -701,6 +705,32 @@ extern "C" fn string_locale_compare(vm: &Vm, string_value: u64, that_value: u64)
     )
     .must()
     .unwrap_or(Value::EMPTY)
+    .0
+}
+
+/// `string.toLocaleLowerCase()`, which maps the case for the default locale.
+#[jit_abi]
+extern "C" fn string_to_locale_lowercase(vm: &Vm, string_value: u64) -> u64 {
+    transform_case_string(
+        vm,
+        string(string_value).as_string(),
+        Value::UNDEFINED,
+        TargetCase::Lower,
+    )
+    .must()
+    .0
+}
+
+/// `string.toLocaleUpperCase()`, which maps the case for the default locale.
+#[jit_abi]
+extern "C" fn string_to_locale_uppercase(vm: &Vm, string_value: u64) -> u64 {
+    transform_case_string(
+        vm,
+        string(string_value).as_string(),
+        Value::UNDEFINED,
+        TargetCase::Upper,
+    )
+    .must()
     .0
 }
 
