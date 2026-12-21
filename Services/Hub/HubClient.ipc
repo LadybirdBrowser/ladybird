@@ -366,6 +366,7 @@ struct WebView::ContextMenuRequest {
     WebView::ContextMenuKind kind;
     Gfx::IntPoint widget_position;
     bool is_editable;
+    bool has_selection;
     Optional<String> selected_text;
     Optional<WebView::DictionaryLookup> dictionary_lookup;
     Gfx::IntPoint dictionary_lookup_position;

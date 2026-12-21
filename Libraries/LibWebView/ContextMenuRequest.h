@@ -49,6 +49,9 @@ struct ContextMenuRequest {
     Gfx::IntPoint widget_position;
 
     bool is_editable { false };
+    // Text is selected, which may be only white space. The selected text is that text with its white space collapsed,
+    // which is none where nothing is left.
+    bool has_selection { false };
     Optional<String> selected_text;
     Optional<DictionaryLookup> dictionary_lookup;
     Gfx::IntPoint dictionary_lookup_position;

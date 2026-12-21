@@ -184,7 +184,7 @@ static QMenu& create_page_context_menu(WebContentView& view, ContextMenuRequest 
     auto view_id = view.view_id();
 
     // The page's own items are left out where the menu is about the text.
-    auto is_about_page = !request.is_editable && !request.selected_text.has_value();
+    auto is_about_page = !request.is_editable && !request.has_selection;
 
     auto* menu = new QMenu("Page Context Menu", &view);
     add_spelling_actions(*menu, view_id, request);
@@ -200,7 +200,7 @@ static QMenu& create_page_context_menu(WebContentView& view, ContextMenuRequest 
         });
     }
     menu->addSeparator();
-    add_text_edit_actions(*menu, view_id, request.is_editable, request.selected_text.has_value());
+    add_text_edit_actions(*menu, view_id, request.is_editable, request.has_selection);
     menu->addSeparator();
     add_search_action(*menu, view_id, request.selected_text);
     add_copy_link_to_highlight_action(*menu, view, request);
