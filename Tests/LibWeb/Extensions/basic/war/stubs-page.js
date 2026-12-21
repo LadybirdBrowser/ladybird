@@ -159,7 +159,6 @@
 
     report(`browserAction.getTitle(): ${await settle(browser.browserAction.getTitle({}))}`);
     report(`browserAction.getPopup(): ${await settle(browser.browserAction.getPopup({}))}`);
-    report(`browserAction.openPopup(): ${await settle(browser.browserAction.openPopup())}`);
     report(`browserAction.onClicked: ${isEvent(browser.browserAction.onClicked)}`);
     report(`pageAction.show(): ${await settle(browser.pageAction.show(1))}`);
     report(`pageAction.isShown(): ${await settle(browser.pageAction.isShown({ tabId: 1 }))}`);

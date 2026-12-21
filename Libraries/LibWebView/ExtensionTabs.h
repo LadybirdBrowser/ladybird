@@ -123,6 +123,8 @@ bool when_placed(WebContentPage&, ReadonlySpan<u64> tab_ids, Function<void()> ca
 Optional<ViewImplementation&> active_tab_of(u64 window_id);
 WEBVIEW_API Optional<u64> window_id_of(ViewImplementation const&);
 WEBVIEW_API Optional<u64> window_key_of(u64 window_id);
+// The window that has the focus, if one has.
+Optional<u64> focused_window();
 
 // The UI reported one of its windows. Returns whether the Hub took the report.
 WEBVIEW_API bool window_did_report(WindowReport const&);

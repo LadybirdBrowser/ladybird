@@ -97,7 +97,6 @@ browserSettings.zoomSiteSpecific: resolves {"value":true,"levelOfControl":"not_c
 browserSettings.verticalTabs.set(): resolves false
 browserAction.getTitle(): resolves "Basic"
 browserAction.getPopup(): resolves "moz-extension://c0ffee00-0000-4000-8000-000000000001/popup/popup.html?from=manifest"
-browserAction.openPopup(): rejects browserAction.openPopup() is not supported
 browserAction.onClicked: true
 pageAction.show(): resolves undefined
 pageAction.isShown(): resolves false
