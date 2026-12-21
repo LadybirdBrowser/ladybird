@@ -69,9 +69,10 @@ static QIcon calendar_month_chevron_icon(QWidget const& widget, ChevronDirection
     return QIcon(pixmap);
 }
 
-PageDialogs::PageDialogs(WebContentView& view)
+PageDialogs::PageDialogs(WebContentView& view, QString popup_extension_name)
     : QObject(&view)
     , m_view(view)
+    , m_popup_extension_name(AK::move(popup_extension_name))
 {
     m_page_cover = new PageCover(&m_view);
     m_page_cover->on_cover_color_change = [this](Optional<QColor> color) {
@@ -158,6 +159,8 @@ void PageDialogs::connect_javascript_dialogs()
             return QStringLiteral("This document says");
         if (!same_origin)
             return qformatted("Frame from {} says", qstring_from_ak_string(origin.serialize()));
+        if (!m_popup_extension_name.isEmpty())
+            return qformatted("{} says", m_popup_extension_name);
         return qformatted("{} says", qstring_from_ak_string(origin.host().serialize()));
     };
 
@@ -175,7 +178,7 @@ void PageDialogs::connect_javascript_dialogs()
         return m_javascript_dialog->type() == JavaScriptDialog::Type::Authentication;
     };
     auto cannot_ask = [this, is_asking_to_sign_in] {
-        return is_asking_to_sign_in() || m_page_cover->covers_page();
+        return is_asking_to_sign_in() || m_page_cover->covers_page() || !prepare_to_open();
     };
 
     m_view.on_request_alert = [this, prepare_dialog, offer_to_block_further_dialogs, cannot_ask](auto const& origin, auto const& message, auto reply) {
@@ -305,7 +308,7 @@ void PageDialogs::connect_questions()
     };
 
     m_view.on_request_external_url_confirmation = [this](auto const& url, auto const& initiator_origin, String const& handler_name, auto on_complete) {
-        if (m_javascript_dialog->is_open() || m_color_picker_dialog || m_external_url_confirmation_dialog) {
+        if (m_javascript_dialog->is_open() || m_color_picker_dialog || m_external_url_confirmation_dialog || !prepare_to_open()) {
             on_complete(false);
             return;
         }
@@ -314,6 +317,8 @@ void PageDialogs::connect_questions()
             on_open();
 
         auto initiator = initiator_origin.is_opaque() ? "This page"_string : initiator_origin.serialize();
+        if (!m_popup_extension_name.isEmpty() && initiator_origin.is_same_origin(m_view.url().origin()))
+            initiator = ak_string_from_qstring(m_popup_extension_name);
         auto application_name = handler_name.is_empty() ? "another application"sv : handler_name.bytes_as_string_view();
         auto title = handler_name.is_empty() ? "Open external application?"_string : MUST(String::formatted("Open {}?", application_name));
         auto message = MUST(String::formatted("{} wants to open a {} link with {}.", initiator, url.scheme(), application_name));
@@ -339,13 +344,24 @@ void PageDialogs::connect_questions()
             on_complete(accepted);
         });
 
-        dialog->open();
+        open_modal_dialog(*dialog);
     };
+}
+
+void PageDialogs::open_modal_dialog(QDialog& dialog)
+{
+    if (on_open_modal_dialog)
+        on_open_modal_dialog(dialog);
+    dialog.open();
 }
 
 void PageDialogs::connect_pickers()
 {
     m_view.on_request_color_picker = [this](Color current_color) {
+        if (!prepare_to_open()) {
+            m_view.color_picker_update({}, Web::HTML::ColorPickerUpdateState::Closed);
+            return;
+        }
         m_color_picker_dialog = new QColorDialog(QColor(current_color.red(), current_color.green(), current_color.blue()), &m_view);
 
         auto& dialog = *m_color_picker_dialog;
@@ -367,11 +383,11 @@ void PageDialogs::connect_pickers()
             m_color_picker_dialog = nullptr;
         });
 
-        m_color_picker_dialog->open();
+        open_modal_dialog(dialog);
     };
 
     m_view.on_request_date_picker = [this](Utf16String const& input_type, Utf16String const& value, Utf16String const& minimum, Utf16String const& maximum, auto reply) {
-        if (m_date_picker_dialog) {
+        if (m_date_picker_dialog || !prepare_to_open()) {
             reply({});
             return;
         }
@@ -485,10 +501,14 @@ void PageDialogs::connect_pickers()
             reply(picked_value);
         });
 
-        dialog->open();
+        open_modal_dialog(*dialog);
     };
 
     m_view.on_request_file_picker = [this](auto const& accepted_file_types, auto allow_multiple_files, auto reply) {
+        if (!prepare_to_open()) {
+            reply({});
+            return;
+        }
         QStringList accepted_file_filters;
         QMimeDatabase mime_database;
 
@@ -566,7 +586,7 @@ void PageDialogs::connect_pickers()
             reply(selected_files);
         });
 
-        dialog->open();
+        open_modal_dialog(*dialog);
     };
 }
 

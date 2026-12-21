@@ -3943,13 +3943,12 @@ static bool another_page_awaits(RefPtr<WebContentPage> const& owner, WebContentP
 
 void ViewImplementation::did_request_color_picker(Badge<WebContentPage>, WebContentPage& requesting_page, Color current_color)
 {
-    if (another_page_awaits(m_color_picker_page, requesting_page)) {
+    if (another_page_awaits(m_color_picker_page, requesting_page) || !on_request_color_picker) {
         requesting_page.async_color_picker_update({}, Web::HTML::ColorPickerUpdateState::Closed);
         return;
     }
     m_color_picker_page = requesting_page;
-    if (on_request_color_picker)
-        on_request_color_picker(current_color);
+    on_request_color_picker(current_color);
 }
 
 void ViewImplementation::color_picker_update(Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state)

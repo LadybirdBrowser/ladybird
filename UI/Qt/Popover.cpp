@@ -460,6 +460,19 @@ void Popover::setVisible(bool visible)
     QWidget::setVisible(visible);
 }
 
+void Popover::finish_fading_in()
+{
+#if defined(AK_OS_MACOS)
+    if (m_opening_snapshot) {
+        m_opening_snapshot->close();
+        setWindowOpacity(1);
+    }
+#else
+    if (!m_is_fading_out)
+        stop_fading();
+#endif
+}
+
 void Popover::close_immediately()
 {
 #if defined(AK_OS_MACOS)
@@ -573,8 +586,8 @@ void Popover::fade_out(AfterFadingOut after_fading_out)
     if (m_is_fading_out)
         return;
     stop_fading();
-    show_fading_picture();
     m_is_fading_out = true;
+    show_fading_picture();
     m_fading_progress = 1;
     m_fading_animation = new QVariantAnimation(this);
     m_fading_animation->setDuration(Motion::EXIT);

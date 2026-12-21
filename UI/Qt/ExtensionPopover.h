@@ -64,7 +64,7 @@ public:
     void update_chrome_style(QPalette const&);
 
     // The popover is open from when it is made, though it is shown only once its page is ready to be seen.
-    bool is_open() const { return !m_is_dismissed; }
+    bool is_open() const { return !m_is_dismissed && !is_fading_out(); }
     void dismiss();
 
     Function<void()> on_ready_to_show;
@@ -82,7 +82,10 @@ private:
     virtual void hideEvent(QHideEvent*) override;
     virtual void moveEvent(QMoveEvent*) override;
 
+    void update_size();
     void block_input_for_a_moment();
+    bool should_block_input(QEvent&);
+    void set_window_type(Qt::WindowType);
     void fit_title(int width);
     void show_if_still_open();
     void tell_hub_it_is_dismissed();
@@ -95,6 +98,11 @@ private:
     QString m_extension_name;
     MonotonicTime m_takes_input_at { MonotonicTime::now() };
     bool m_is_moving_as_page_resizes { false };
+    bool m_is_changing_window_type { false };
+    size_t m_open_dialogs { 0 };
+    QRect m_popup_geometry;
+    Gfx::IntSize m_page_size;
+    QSize m_dialog_size;
     PressedInputs m_delivered_presses;
     PressedInputs m_held_back_presses;
     bool m_did_show { false };

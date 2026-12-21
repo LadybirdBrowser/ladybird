@@ -8,8 +8,10 @@
 #include <AK/LexicalPath.h>
 #include <AK/String.h>
 #include <LibCore/EventLoop.h>
+#include <LibCore/Timer.h>
 #include <LibGfx/SystemTheme.h>
 #include <LibTest/TestCase.h>
+#include <LibWebCommon/HTML/SelectedFile.h>
 #include <LibWebCommon/Page/InputEvent.h>
 #include <LibWebCommon/PermissionsPolicy/PermissionsPolicy.h>
 #include <LibWebView/Application.h>
@@ -244,6 +246,41 @@ TEST_CASE(modified_click_background_tab)
     VERIFY(popup_activate_tabs[3] == Web::HTML::ActivateTab::Yes);
     VERIFY(popup_activate_tabs[4] == Web::HTML::ActivateTab::No);
     outln("a script's modified click opens a background tab only from another world or for such a click of the user");
+}
+
+TEST_CASE(file_picker_without_a_handler_cancels_and_can_open_again)
+{
+    Test::HeadlessTestEnvironment environment { "TestFilePicker"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+    auto view = WebView::HeadlessWebView::create(move(theme), { 800, 600 });
+    size_t loads = 0;
+    view->on_load_finish = [&](auto const&) { ++loads; };
+    Core::EventLoop::current().spin_until([&] { return loads >= 1; });
+    view->load_html(R"HTML(<!doctype html>
+        <input type="file" style="position:fixed;inset:0;width:100%;height:100%"
+            oncancel="document.title = 'canceled'" onchange="document.title = this.files[0].name">
+    )HTML"sv);
+    Core::EventLoop::current().spin_until([&] { return loads >= 2; });
+
+    Utf16String title;
+    view->on_title_change = [&](auto const& new_title) { title = new_title; };
+    bool timed_out = false;
+    auto timer = Core::Timer::create_single_shot(AK::Duration::from_seconds(10), [&] { timed_out = true; });
+    timer->start();
+    click(*view, { 20, 20 }, Web::UIEvents::MouseButton::Primary);
+    Core::EventLoop::current().spin_until([&] { return title == "canceled"_utf16 || timed_out; });
+    EXPECT_EQ(title, "canceled"_utf16);
+    if (timed_out)
+        return;
+
+    view->on_request_file_picker = [&](auto const&, auto) {
+        view->file_picker_closed({ Web::HTML::SelectedFile { "picked.json"_utf16, ByteBuffer {} } });
+    };
+    click(*view, { 20, 20 }, Web::UIEvents::MouseButton::Primary);
+    Core::EventLoop::current().spin_until([&] { return title == "picked.json"_utf16 || timed_out; });
+    EXPECT_EQ(title, "picked.json"_utf16);
 }
 
 TEST_CASE(extension_click_activation_lasts_until_delivery_finishes)
