@@ -1,0 +1,22 @@
+Ladybird keeps the double-clicked word selected as the drag extends
+the selection by words in either direction. These comparisons come
+from reading source. We didn’t run the browsers’ address bars.
+
+Chromium’s OmniboxViewViews::OnMouseDragged() calls the views::
+Textfield handler, which forwards the drag to SelectionController.
+OnMousePressed() saves double_click_word_, and the controller’s
+SelectThroughLastDragLocation() includes it in the word selection.
+
+In Gecko, nsIFrame::HandleMultiplePress() selects by word on a
+double-click. The frame selection saves the range and granularity
+in mMaintainedRange. In nsFrameSelection::HandleDrag(), the range’s
+AdjustNormalSelection() sets the anchor on the far side, and then
+AdjustContentOffsets() moves the other end by word.
+
+WebKit’s EventHandler::handleMousePressEventDoubleClick() selects
+the closest word at a caret. Its updateSelectionForMouseDrag()
+expands by the selection’s granularity and uses m_dragStartSelection
+when the drag reverses. On macOS, WKTextSelectionController saves
+AppKit’s granularity in currentRangeSelectionGranularity and uses
+it in continueRangeSelection(). This is WebKit’s text selection.
+Safari’s address-bar implementation isn’t in the WebKit tree.
