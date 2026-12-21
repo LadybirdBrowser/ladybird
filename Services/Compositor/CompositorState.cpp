@@ -1962,11 +1962,8 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
                 export_flags |= Gfx::ExportFlags::FlipY;
             if (conversion.premultiply_alpha)
                 export_flags |= Gfx::ExportFlags::PremultiplyAlpha;
-            Optional<Gfx::IntSize> target_size;
-            if (conversion.has_target_size)
-                target_size = conversion.target_size;
             Gfx::BitmapExportResult pixels;
-            auto outcome = client->canvas_host().convert_image_for_webgl_upload(source, client->registered_image_frames(), static_cast<Gfx::ExportFormat>(conversion.export_format), export_flags, target_size, pixels);
+            auto outcome = client->canvas_host().convert_image_for_webgl_upload(source, client->registered_image_frames(), static_cast<Gfx::ExportFormat>(conversion.export_format), export_flags, pixels);
             if (outcome != RustFFI::FfiImageConversionOutcome::Converted)
                 return outcome;
             auto owned_pixels = make<ConvertedPixelsForRust>(move(pixels.buffer));

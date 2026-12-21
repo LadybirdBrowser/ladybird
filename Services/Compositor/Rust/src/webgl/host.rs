@@ -51,7 +51,6 @@ pub struct ImageConversion {
     pub export_format: ExportFormat,
     pub flip_y: bool,
     pub premultiply_alpha: bool,
-    pub target_size: Option<IntSize>,
 }
 
 pub enum ImageConversionOutcome<P> {

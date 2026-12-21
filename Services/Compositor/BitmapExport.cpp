@@ -125,7 +125,7 @@ static ErrorOr<void> draw_bitmap_into_pixels(Bitmap const& bitmap, ColorSpace co
         color_type,
         flags & ExportFlags::PremultiplyAlpha ? SkAlphaType::kPremul_SkAlphaType : SkAlphaType::kUnpremul_SkAlphaType,
         SkColorSpace::MakeSRGB());
-    if (color_type == SkColorType::kRGBA_F32_SkColorType && width == bitmap.width() && height == bitmap.height()) {
+    if (color_type == SkColorType::kRGBA_F32_SkColorType) {
         if (!image->readPixels(nullptr, image_info, pixels, pitch, 0, 0))
             return Error::from_string_literal("Failed to read the bitmap into floating-point pixels");
         if (flags & ExportFlags::FlipY) {
@@ -214,12 +214,10 @@ ErrorOr<BitmapExportResult> export_bitmap_to_byte_buffer(
     Bitmap const& bitmap,
     ColorSpace const& color_space,
     ExportFormat format,
-    int flags,
-    Optional<int> target_width,
-    Optional<int> target_height)
+    int flags)
 {
-    int width = target_width.value_or(bitmap.width());
-    int height = target_height.value_or(bitmap.height());
+    int width = bitmap.width();
+    int height = bitmap.height();
 
     Checked<size_t> buffer_pitch = width;
     int number_of_bytes = bytes_per_pixel_for_export_format(format);

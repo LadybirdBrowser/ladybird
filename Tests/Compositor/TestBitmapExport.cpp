@@ -314,9 +314,7 @@ TEST_CASE(export_bitmap_to_byte_buffer)
                             *bitmap,
                             {},
                             subtest.export_format,
-                            export_flags,
-                            2,
-                            2));
+                            export_flags));
 
                         EXPECT_EQ(result.width, 2);
                         EXPECT_EQ(result.height, 2);
@@ -334,7 +332,7 @@ TEST_CASE(export_bitmap_to_float_red_rg)
     bitmap->set_pixel(0, 0, Color(255, 0, 50, 255));
     bitmap->set_pixel(1, 0, Color(0, 255, 100, 255));
 
-    auto red_result = MUST(Gfx::export_bitmap_to_byte_buffer(*bitmap, {}, Gfx::ExportFormat::Red32F, 0, 2, 1));
+    auto red_result = MUST(Gfx::export_bitmap_to_byte_buffer(*bitmap, {}, Gfx::ExportFormat::Red32F, 0));
     EXPECT_EQ(red_result.buffer.size(), 2 * sizeof(float));
     float red_values[2];
     ByteReader::load(red_result.buffer.data(), red_values[0]);
@@ -342,7 +340,7 @@ TEST_CASE(export_bitmap_to_float_red_rg)
     EXPECT_APPROXIMATE(red_values[0], 1.0f);
     EXPECT_APPROXIMATE(red_values[1], 0.0f);
 
-    auto rg_result = MUST(Gfx::export_bitmap_to_byte_buffer(*bitmap, {}, Gfx::ExportFormat::RG32F, 0, 2, 1));
+    auto rg_result = MUST(Gfx::export_bitmap_to_byte_buffer(*bitmap, {}, Gfx::ExportFormat::RG32F, 0));
     EXPECT_EQ(rg_result.buffer.size(), 4 * sizeof(float));
     float rg_values[4];
     for (size_t i = 0; i < 4; ++i)
