@@ -68,6 +68,25 @@ check("concat(string, argument, string)", s => "a".concat("b", s, "c"));
 check("concat of five", s => s.concat(s, s, s, s, s));
 check("concat(counted, counted)", s => s.concat(counted, counted));
 check("concat(number)", s => s.concat(1.5));
+check("padStart(6, string)", s => s.padStart(6, "0"));
+check("padEnd(6, string)", s => s.padEnd(6, "ab"));
+check("padStart(6)", s => s.padStart(6));
+check("padEnd(4, undefined)", s => s.padEnd(4, undefined));
+check("padStart(6, empty)", s => s.padStart(6, ""));
+check("padStart(argument)", s => "x".padStart(s));
+check("padEnd(4, argument)", s => "x".padEnd(4, s));
+const lengths = [-1, 0, 2, 5, 1.5, NaN, "4", null, 2147483647, counted];
+console.log(
+    "pad lengths",
+    lengths.map(n => call(s => s.padStart(n, "*") + s.padEnd(n), "ab")).join(" "),
+    "conversions",
+    conversions
+);
+console.log(
+    "padStart()",
+    call(s => s.padStart(), "ab"),
+    call(s => s.padEnd(), "ab")
+);
 
 // A site keeps its fast path after a rare receiver.
 function valueOfLoop(values) {
@@ -97,6 +116,16 @@ replacing(
 replacing(
     "concat",
     () => "v".concat("w"),
+    () => "replaced"
+);
+replacing(
+    "padStart",
+    () => "v".padStart(3, "-"),
+    () => "replaced"
+);
+replacing(
+    "padEnd",
+    () => "v".padEnd(3),
     () => "replaced"
 );
 replacing(

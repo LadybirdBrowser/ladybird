@@ -1129,6 +1129,10 @@ pub enum Intrinsic {
     StringPrototypeValueOf,
     /// `String.prototype.concat`.
     StringPrototypeConcat,
+    /// `String.prototype.padStart`.
+    StringPrototypePadStart,
+    /// `String.prototype.padEnd`.
+    StringPrototypePadEnd,
     /// `RegExp.prototype.exec`.
     RegExpPrototypeExec,
     /// `RegExp.prototype.test`.
@@ -1618,6 +1622,16 @@ impl Intrinsic {
             | Intrinsic::StringPrototypeTrim
             | Intrinsic::StringPrototypeTrimStart
             | Intrinsic::StringPrototypeTrimEnd => call(&[], HelperResult::String),
+            // NB: The helpers decline for fill strings that are objects,
+            //     whose conversion may run code, and for symbols and results
+            //     too long for a string, which the builtins throw for.
+            Intrinsic::StringPrototypePadStart | Intrinsic::StringPrototypePadEnd => Some(HelperCall {
+                receiver: String,
+                arguments: &[Int32 { absent: None }, HelperOperand::OptionalValue],
+                result: HelperResult::Value,
+                reads: Locations::NONE,
+                writes: Locations::NONE,
+            }),
             // NB: RegExpBuiltinExec reads and writes lastIndex.
             Intrinsic::RegExpPrototypeExec | Intrinsic::RegExpPrototypeTest => Some(HelperCall {
                 receiver: HelperOperand::Value,
