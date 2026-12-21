@@ -12,6 +12,7 @@
 #include <AK/Variant.h>
 #include <AK/WeakPtr.h>
 #include <AK/Weakable.h>
+#include <LibWebCommon/FileAPI/BlobURLStore.h>
 #include <LibWebCommon/FileAPI/SerializedBlobURLEntry.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
@@ -30,7 +31,7 @@ class WEBVIEW_API BlobURLStore : public Weakable<BlobURLStore> {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    URL::BlobURLEntry::Token add_entry(Utf16String url, Web::FileAPI::SerializedBlobURLEntry, BlobURLEntryOwner added_by, AddedByLocalFileContent = AddedByLocalFileContent::No, String content_script_precursor = {});
+    Web::FileAPI::AddedBlobURLEntry add_an_entry(Web::FileAPI::SerializedBlobURLEntry, URL::Origin const& settings_origin, BlobURLEntryOwner added_by, AddedByLocalFileContent = AddedByLocalFileContent::No, String content_script_precursor = {});
     void remove_entries(Vector<Utf16String> const& urls, URL::Origin const& environment_origin, BlobURLEntryOwner const& removed_by);
     void remove_entries_added_by(BlobURLEntryOwner const&);
     void remove_entries_added_by(Vector<Utf16String> const& urls, BlobURLEntryOwner const&);

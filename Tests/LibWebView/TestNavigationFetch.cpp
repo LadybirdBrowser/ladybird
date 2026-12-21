@@ -759,8 +759,8 @@ TEST_CASE(a_blob_url_is_fetched_from_the_sessions_store)
         .origin = origin,
         .environment_policy_container = {},
     };
-    auto url = "blob:http://a.test/b8b6b0d6-7c3e-4c8e-9d2a-9a1f3f3d1c1a"sv;
-    (void)session.blob_url_store->add_entry(Utf16String::from_utf8(url), move(entry), WeakPtr<WebView::WebContentClient> {});
+    auto url_string = session.blob_url_store->add_an_entry(move(entry), origin, WeakPtr<WebView::WebContentClient> {}).url.to_utf8();
+    auto url = url_string.bytes_as_string_view();
 
     Clients clients;
     auto outcome = make_ref_counted<Outcome>();
@@ -1641,8 +1641,8 @@ TEST_CASE(a_blob_responses_policy_container_is_its_entrys_after_the_entry_is_rev
         .origin = origin_of("http://a.test/"sv),
         .environment_policy_container = move(environment_policy_container),
     };
-    auto url = "blob:http://a.test/0e2c6c0e-4c55-4c1b-9a43-6c8d0f1c5e2b"sv;
-    (void)session.blob_url_store->add_entry(Utf16String::from_utf8(url), move(entry), WeakPtr<WebView::WebContentClient> {});
+    auto url_string = session.blob_url_store->add_an_entry(move(entry), origin_of("http://a.test/"sv), WeakPtr<WebView::WebContentClient> {}).url.to_utf8();
+    auto url = url_string.bytes_as_string_view();
 
     WebView::CanonicalTraversable traversable { { 1, 1 }, initial_history_entry() };
     (void)give_active_document(traversable, URL::Origin::create_opaque());

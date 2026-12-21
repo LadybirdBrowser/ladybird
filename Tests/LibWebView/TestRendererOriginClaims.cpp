@@ -7,13 +7,17 @@
 #include "HeadlessTest.h"
 #include <AK/LexicalPath.h>
 #include <AK/Random.h>
+#include <LibCore/AnonymousBuffer.h>
 #include <LibCore/EventLoop.h>
 #include <LibGfx/SystemTheme.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
+#include <LibWebCommon/FileAPI/SerializedBlobURLEntry.h>
 #include <LibWebCommon/HTML/HistoryOperation.h>
 #include <LibWebCommon/HTML/NavigationPopulationRequest.h>
 #include <LibWebView/Application.h>
+#include <LibWebView/BlobURLStore.h>
+#include <LibWebView/BrowsingSession.h>
 #include <LibWebView/CanonicalDocument.h>
 #include <LibWebView/CanonicalEnvironmentSettingsObject.h>
 #include <LibWebView/CanonicalTraversable.h>
@@ -139,6 +143,18 @@ Web::JavaScriptURLHistoryEntry javascript_url_history_entry(URL::Origin initiato
         .navigation_api_key = new_navigation_id(),
         .navigation_api_id = new_navigation_id(),
         .directive_state_id = {},
+    };
+}
+
+Web::FileAPI::SerializedBlobURLEntry html_blob_entry(URL::Origin claimed_origin)
+{
+    auto body = "<!DOCTYPE html>blob"sv;
+    auto data = MUST(Core::AnonymousBuffer::create_with_size(body.length()));
+    body.bytes().copy_to(Bytes { data.data<u8>(), data.size() });
+    return {
+        .object = Web::FileAPI::SerializedBlobURLEntry::Blob { .token = 0, .type = "text/html"_string, .data = move(data) },
+        .origin = move(claimed_origin),
+        .environment_policy_container = {},
     };
 }
 
@@ -365,4 +381,36 @@ TEST_CASE(renderer_javascript_url_queued_entry_to_replace)
     VERIFY(same_url_navigation->history_entry->url.serialize() == "about:blank#same"sv);
 
     outln("PASS: a javascript: URL's document has the URL of the queued entry that it replaces");
+}
+
+TEST_CASE(renderer_blob_url_claims)
+{
+    Test::HeadlessTestEnvironment environment { "TestRendererBlobURLClaims"sv };
+
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+
+    auto view = WebView::HeadlessWebView::create(theme, { 800, 600 });
+    auto& stub = static_cast<WebContentClientStub&>(view->page().client());
+    auto page_id = view->page().id();
+    auto const& document = view->traversable().active_document();
+    auto environment_id = document.relevant_global_object().relevant_settings_object().id();
+    auto victim_origin = URL::Parser::basic_parse("https://victim.example/"sv)->origin();
+    VERIFY(document.origin().is_opaque());
+
+    auto added_entry = stub.did_add_blob_url_entry(page_id, environment_id, html_blob_entry(victim_origin));
+    VERIFY(added_entry.url().has_value());
+    auto const& url = *added_entry.url();
+
+    // An opaque origin serializes as "null", which "generate a new blob URL" replaces with an implementation-defined
+    // value.
+    VERIFY(url.starts_with("blob:ladybird/"sv));
+    VERIFY(url.length_in_code_units() == "blob:ladybird/"sv.length() + 36);
+    auto stored_entry = view->page().client().session().blob_url_store->resolve(url, added_entry.token());
+    VERIFY(stored_entry.has_value());
+    VERIFY(stored_entry->origin.is_same_origin(document.origin()));
+
+    outln("PASS: renderers cannot add a blob URL of another origin than their environment's");
 }
