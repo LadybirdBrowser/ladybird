@@ -995,6 +995,16 @@ pub enum Intrinsic {
     ObjectPrototypeHasOwnProperty,
     /// `Object.prototype.isPrototypeOf`.
     ObjectPrototypeIsPrototypeOf,
+    /// The getter of `Object.prototype.__proto__`.
+    ObjectPrototypeProtoGetter,
+    /// `Object.hasOwn`.
+    ObjectHasOwn,
+    /// `Reflect.has`.
+    ReflectHas,
+    /// `Reflect.get`.
+    ReflectGet,
+    /// `Error.isError`.
+    ErrorIsError,
     /// `String.fromCharCode`.
     StringFromCharCode,
     /// `String.fromCodePoint`.
@@ -1395,6 +1405,37 @@ impl Intrinsic {
                 result: HelperResult::Value,
                 reads: Locations::NAMED,
                 writes: Locations::SHAPES,
+            }),
+            // NB: Like `GetPrototypeOf`, of the `this` value, for which the
+            //     getter converts primitives to objects.
+            Intrinsic::ObjectPrototypeProtoGetter => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[],
+                result: HelperResult::Lookup,
+                reads: Locations::SHAPES,
+                writes: Locations::NONE,
+            }),
+            // NB: The helper looks up string keys in the VM's keyed property
+            //     lookup cache, and declines where it misses and for values
+            //     that are no data properties, whose getters are code. It
+            //     reads the elements of indices where indexed storage alone
+            //     decides what a keyed get gives. A data property has its
+            //     value whatever the receiver is.
+            Intrinsic::ReflectGet => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[HelperOperand::Value, HelperOperand::Value],
+                result: HelperResult::Lookup,
+                reads: Locations::NAMED.union(Locations::ELEMENTS_AND_COUNTS),
+                writes: Locations::NONE,
+            }),
+            // NB: Whether an object is an error never changes, so the helper
+            //     reads nothing and never declines.
+            Intrinsic::ErrorIsError => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[HelperOperand::Value],
+                result: HelperResult::Lookup,
+                reads: Locations::NONE,
+                writes: Locations::NONE,
             }),
             Intrinsic::NumberConstructor => Some(HelperCall {
                 receiver: HelperOperand::Value,
