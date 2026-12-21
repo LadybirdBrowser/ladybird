@@ -15,7 +15,19 @@ Program (script) @3:1
 │              └─ ObjectProperty @9:12
 │                 ├─ StringLiteral "eval" @9:14
 │                 └─ NumericLiteral 1 @9:20
-├─ FunctionDeclaration "shorthand_arguments" @18:1
+├─ FunctionDeclaration "explicit_arguments" [might-need-arguments] @13:1
+│  ├─ parameters
+│  │  └─ Identifier "value" @13:29
+│  └─ body
+│     └─ FunctionBody @14:5
+│        └─ ReturnStatement @14:5
+│           └─ ObjectExpression @14:12
+│              └─ ObjectProperty @14:12
+│                 ├─ StringLiteral "arguments" @14:14
+│                 └─ Identifier "arguments" @14:25
+├─ FunctionDeclaration "shorthand_arguments" [might-need-arguments] @18:1
+│  ├─ parameters
+│  │  └─ Identifier "value" @18:30
 │  └─ body
 │     └─ FunctionBody @19:5
 │        └─ ReturnStatement @19:5

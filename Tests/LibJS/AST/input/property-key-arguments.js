@@ -9,13 +9,13 @@ function plain_eval_key() {
     return { eval: 1 };
 }
 
-// Shorthand `{ arguments }` IS a reference to the binding. The parser
-// doesn't fire its conservative might-need-arguments flag here (the
-// shorthand path doesn't go through the eval/arguments check on
-// consume), but scope analysis still allocates a local for `arguments`
-// and the bytecode generator falls back to that signal so the
-// arguments object IS materialized at runtime.
-function shorthand_arguments() {
+// Both forms read the arguments object as the property value.
+function explicit_arguments(value) {
+    return { arguments: arguments };
+}
+
+// The shorthand reference also makes the parameter accessible through the arguments object.
+function shorthand_arguments(value) {
     return { arguments };
 }
 
