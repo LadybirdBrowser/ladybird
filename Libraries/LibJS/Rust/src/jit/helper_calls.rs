@@ -45,6 +45,9 @@ use crate::runtime::string_constructor::StringConstructor;
 use crate::runtime::string_iterator::StringIterator;
 use crate::runtime::string_prototype::{StringPrototype, trim_primitive_string};
 use crate::runtime::typed_array::typed_array_record_if_valid;
+use crate::runtime::typed_array::{
+    construct_typed_array_of_length, typed_array_constructor_kind, typed_array_length_fits,
+};
 use crate::runtime::typed_array_prototype::{typed_array_byte_length_value, typed_array_byte_offset_value};
 use crate::runtime::weak_map::WeakMap;
 use crate::runtime::weak_map_constructor::WeakMapConstructor;
@@ -111,6 +114,7 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::DataViewPrototypeByteLength => jit_function_address!(data_view_byte_length),
         Intrinsic::DataViewPrototypeByteOffset => jit_function_address!(data_view_byte_offset),
         Intrinsic::ArrayBufferPrototypeByteLength => jit_function_address!(array_buffer_byte_length),
+        Intrinsic::NewTypedArray => jit_function_address!(new_typed_array),
         Intrinsic::MapIteratorPrototypeNext => jit_function_address!(map_iterator_next),
         Intrinsic::SetIteratorPrototypeNext => jit_function_address!(set_iterator_next),
         Intrinsic::StringIteratorPrototypeNext => jit_function_address!(string_iterator_next),
@@ -144,6 +148,7 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         | Intrinsic::SetConstructor
         | Intrinsic::WeakMapConstructor
         | Intrinsic::WeakSetConstructor
+        | Intrinsic::TypedArrayConstructor
         | Intrinsic::ArrayConstructor
         | Intrinsic::ObjectConstructor
         | Intrinsic::BooleanConstructor
@@ -978,5 +983,28 @@ extern "C" fn array_buffer_byte_length(_vm: &Vm, array_buffer_value: u64) -> u64
     this_object::<ArrayBuffer>(array_buffer_value)
         .and_then(|array_buffer| array_buffer_byte_length_value(&array_buffer))
         .unwrap_or(Value::EMPTY)
+        .0
+}
+
+/// `new T(length)` of the typed array constructor T (the `this` value) as its construct() makes it, in the realm of T,
+/// or the empty value if the `this` value is no typed array constructor, the length is negative or too long (checked
+/// before the construct makes its error), or the buffer cannot be allocated.
+#[jit_abi]
+extern "C" fn new_typed_array(vm: &Vm, constructor_value: u64, length: i32) -> u64 {
+    let Some(constructor) = this_object::<FunctionObject>(constructor_value) else {
+        return Value::EMPTY.0;
+    };
+    let (Some(kind), Some(realm), Ok(length)) = (
+        typed_array_constructor_kind(&constructor),
+        constructor.realm(),
+        usize::try_from(length),
+    ) else {
+        return Value::EMPTY.0;
+    };
+    if !typed_array_length_fits(length, kind.element_type().size()) {
+        return Value::EMPTY.0;
+    }
+    construct_typed_array_of_length(vm, realm, kind, length, constructor)
+        .map_or(Value::EMPTY, Value::from_object)
         .0
 }

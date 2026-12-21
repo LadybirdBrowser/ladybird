@@ -1771,6 +1771,58 @@ impl<'a> GraphBuilder<'a, '_> {
         Ok(Some(Flow::Continue))
     }
 
+    /// Builds `new T(length)` and `new T()` of a typed array constructor
+    /// `T`, if the site saw only it, through the runtime helper that
+    /// constructs (`Intrinsic::NewTypedArray`). The constructor is its own
+    /// NewTarget, so the helper makes what its construct makes, for an int32
+    /// length, without a native frame. Other arguments, and lengths the
+    /// helper declines, take the cold slow path of the construct. Returns
+    /// `None`, having built nothing, if the construct is no such construct.
+    pub(super) fn try_build_typed_array_construct(
+        &mut self,
+        instruction: &Instruction,
+    ) -> Result<Option<Flow>, CompileFailure> {
+        let Instruction::CallConstruct {
+            call_feedback,
+            dst,
+            callee,
+            arguments,
+            ..
+        } = *instruction
+        else {
+            return Ok(None);
+        };
+        if self.peek_intrinsic_callee(call_feedback) != Some(Intrinsic::TypedArrayConstructor)
+            || arguments.len() > 1
+            || arguments.iter().any(|operand| self.holds_virtual_arguments(*operand))
+            || self.checked_intrinsic_callee(call_feedback, callee)?.is_none()
+        {
+            return Ok(None);
+        }
+        let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
+        let constructor = self.read(callee)?;
+        let length = match arguments.first() {
+            Some(argument) => {
+                let length = self.read(*argument)?;
+                self.int32_or_slow_path(&mut slow_paths, length)
+            }
+            None => self.int32_constant(0),
+        };
+        let array = self.emit(
+            Op::CallIntrinsic {
+                intrinsic: Intrinsic::NewTypedArray,
+            },
+            &[constructor, length],
+            Some(Repr::Tagged),
+        );
+        let array = self.branch_if_empty(&mut slow_paths, array);
+        let array = self
+            .join_slow_paths(slow_paths, Some(array))
+            .expect("constructs have a value");
+        self.write(dst, array)?;
+        Ok(Some(Flow::Continue))
+    }
+
     /// Builds calls of the `String`, `Array`, `Object` and `Boolean`
     /// constructors with at most one argument, if the site saw only that
     /// constructor: `Boolean(x)` is the truthiness of `x`, `String(x)` is a
