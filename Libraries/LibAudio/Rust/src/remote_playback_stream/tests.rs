@@ -757,6 +757,54 @@ fn a_resume_after_a_discard_waits_for_the_running_data_callback() {
     assert_eq!(*completed.lock().unwrap(), ["discard", "resume"]);
 }
 
+// Asks for data on every round of the pump, since the ring never fills up.
+fn one_frame_at_a_time(mut callback: AudioDataRequestCallback) -> AudioDataRequestCallback {
+    Box::new(move |buffer, buffer_starts_playing_at| callback(&mut buffer[..CHANNEL_COUNT], buffer_starts_playing_at))
+}
+
+#[test]
+fn a_discard_during_the_data_callback_of_another_stream_keeps_its_own_from_being_called() {
+    let parking_source = ParkingSource::new();
+    let other_source = ParkingSource::new();
+    other_source.release();
+    let fixture = RemoteFixture::create();
+    // The pump asks the streams for data in the order they were created in.
+    let parking_stream = fixture.create_stream_with_callback(parking_source.callback());
+    let other_stream = fixture.create_stream_with_callback(one_frame_at_a_time(other_source.callback()));
+    other_stream.resume(ignore_completion());
+    assert!(fixture.pump_until(|| other_source.invocation_count() > 0));
+    parking_stream.resume(ignore_completion());
+    parking_source.wait_until_parked();
+
+    let invocation_count = other_source.invocation_count();
+    let (discarded, completion) = completion_flag();
+    other_stream.discard_buffer_and_suspend(completion);
+    parking_source.release();
+    assert!(fixture.pump_until(|| is_set(&discarded)));
+    assert_eq!(other_source.invocation_count(), invocation_count);
+}
+
+#[test]
+fn a_dropped_stream_is_not_kept_alive_by_its_requests() {
+    let source = ParkingSource::new();
+    let fixture = RemoteFixture::create();
+    let stream = fixture.create_stream_with_callback(one_frame_at_a_time(source.callback()));
+    let (resumed, resume_completion) = completion_flag();
+    stream.resume(resume_completion);
+    source.wait_until_parked();
+    let (resumed_again, second_resume_completion) = completion_flag();
+    stream.resume(second_resume_completion);
+
+    drop(stream);
+    source.release();
+    // The control thread is kept from sending the requests meanwhile.
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    assert_eq!(source.invocation_count(), 1);
+
+    assert!(fixture.pump_until(|| is_set(&resumed) && is_set(&resumed_again)));
+    assert!(!fixture.server_died());
+}
+
 #[test]
 fn each_stream_hears_of_a_loss_as_soon_as_its_data_callback_is_not_running() {
     let suspended_source = Source::new();
