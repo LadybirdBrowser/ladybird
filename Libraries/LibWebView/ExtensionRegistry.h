@@ -76,6 +76,10 @@ struct InstalledExtension {
     bool is_loaded { false };
     Optional<String> load_error;
     bool can_review { false };
+    // Whether the extension may not run, as it is unsigned.
+    bool is_blocked { false };
+    // Whether an extension that is loaded from a folder runs with the ID, which keeps this one from loading.
+    bool is_folder_copy_loaded { false };
     u64 install_time { 0 };
     bool is_update_pending { false };
     // Marked removed, as while it was loaded.

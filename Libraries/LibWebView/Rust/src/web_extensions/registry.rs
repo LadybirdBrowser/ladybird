@@ -1692,6 +1692,11 @@ impl ExtensionRegistry {
         running
     }
 
+    /// Whether the installed extension may not run, as it is unsigned.
+    pub(super) fn is_blocked(&self, entry: &InstalledExtension) -> bool {
+        !self.allow_unsigned && self.is_unsigned(entry)
+    }
+
     fn is_unsigned(&self, entry: &InstalledExtension) -> bool {
         self.installed
             .package_path(entry)
