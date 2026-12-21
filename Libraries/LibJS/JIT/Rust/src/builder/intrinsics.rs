@@ -1265,6 +1265,37 @@ impl<'a> GraphBuilder<'a, '_> {
         Ok(Some(Flow::Continue))
     }
 
+    /// Builds a `Call` of `Date.now`, if the site saw only that builtin:
+    /// the code reads the system clock like the builtin does, without a
+    /// native frame. The builtin of any realm reads the same clock.
+    /// Returns `None`, having built nothing, if it is no such call.
+    pub(super) fn try_build_date_call(&mut self, instruction: &Instruction) -> Result<Option<Flow>, CompileFailure> {
+        let Instruction::Call {
+            call_feedback,
+            dst,
+            callee,
+            ..
+        } = *instruction
+        else {
+            return Ok(None);
+        };
+        let Some((target, Intrinsic::DateNow)) = self
+            .call_feedback(call_feedback)
+            .and_then(|feedback| feedback.monomorphic_intrinsic())
+        else {
+            return Ok(None);
+        };
+        if !self.may_speculate(ExitKind::BadCallTarget) {
+            return Ok(None);
+        }
+        self.check_callee(callee, target)?;
+        let function = Float64Function::DateNow;
+        let now = self.emit(Op::CallFloat64Function { function }, &[], Some(Repr::Float64));
+        let result = self.emit(Op::BoxFloat64, &[now], Some(Repr::Tagged));
+        self.write(dst, result)?;
+        Ok(Some(Flow::Continue))
+    }
+
     /// The intrinsic a call site's feedback saw as its single callee, with
     /// the code checking that `callee` is still that function. Returns `None`,
     /// having built nothing, if the site saw another callee.

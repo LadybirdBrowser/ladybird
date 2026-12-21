@@ -57,6 +57,7 @@ use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::DEFAULT_ATTRIBUTES;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::shared_function_instance_data::{ConstructorKind, FunctionKind, ThisMode};
+use crate::runtime::temporal::now::system_utc_epoch_milliseconds;
 use crate::runtime::value_conversions;
 
 /// Calls through Function.prototype.call/apply and bound functions are unwrapped this many times before the generic
@@ -1460,7 +1461,14 @@ pub fn float64_function_address(function: Float64Function) -> u64 {
         Float64Function::Sinh => jit_function_address!(libjs_jit_math_sinh),
         Float64Function::Tanh => jit_function_address!(libjs_jit_math_tanh),
         Float64Function::Random => jit_function_address!(libjs_jit_math_random),
+        Float64Function::DateNow => jit_function_address!(libjs_jit_date_now),
     }
+}
+
+/// `Date.now()`: reads the system clock like the builtin does.
+#[jit_abi]
+extern "C" fn libjs_jit_date_now() -> f64 {
+    system_utc_epoch_milliseconds()
 }
 
 /// JIT code calls this with the Math.random function it calls, where the generator of the function's realm is not

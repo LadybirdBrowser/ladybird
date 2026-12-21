@@ -108,7 +108,8 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         | Intrinsic::NumberIsSafeInteger
         | Intrinsic::NumberIsNaN
         | Intrinsic::GlobalParseInt
-        | Intrinsic::MathImul => 0,
+        | Intrinsic::MathImul
+        | Intrinsic::DateNow => 0,
     }
 }
 

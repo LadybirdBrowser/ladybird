@@ -1164,7 +1164,8 @@ define_ops! {
         /// `Math.<function>` of the `Repr::Float64` inputs (two for Pow and
         /// Atan2, one for the others), as a `Repr::Float64`, through the
         /// runtime's function of doubles for it (see
-        /// `RuntimeInfo::float64_functions`), which only computes.
+        /// `RuntimeInfo::float64_functions`), which only computes. `Random`
+        /// and `DateNow` take no number (see `Float64Function`).
         CallFloat64Function {
             function: Float64Function,
         },
@@ -1444,7 +1445,7 @@ impl Float64UnaryOp {
 }
 
 /// What `Op::CallFloat64Function` computes: the `Math` function of that
-/// name, of numbers.
+/// name, of numbers, or the result of a `Date` builtin.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Float64Function {
     Exp,
@@ -1472,6 +1473,8 @@ pub enum Float64Function {
     /// from the generator of the realm of the `Math.random` function whose
     /// address is in input 0.
     Random,
+    /// `Date.now()`, which takes no number and reads the system clock.
+    DateNow,
 }
 
 impl Float64Function {
@@ -1499,6 +1502,7 @@ impl Float64Function {
             Float64Function::Sinh => "Sinh",
             Float64Function::Tanh => "Tanh",
             Float64Function::Random => "Random",
+            Float64Function::DateNow => "DateNow",
         }
     }
 
@@ -1506,7 +1510,7 @@ impl Float64Function {
     pub fn argument_count(self) -> usize {
         match self {
             Float64Function::Pow | Float64Function::Atan2 => 2,
-            Float64Function::Random => 0,
+            Float64Function::Random | Float64Function::DateNow => 0,
             _ => 1,
         }
     }

@@ -559,6 +559,7 @@ impl Op<'_> {
             Op::CallFloat64Function { function } => {
                 let inputs = match function {
                     Float64Function::Random => I::POINTER,
+                    Float64Function::DateNow => I::NONE,
                     Float64Function::Pow | Float64Function::Atan2 => I::FLOAT64_2,
                     _ => I::FLOAT64,
                 };
@@ -566,6 +567,11 @@ impl Op<'_> {
                     Float64Function::Random => P {
                         reads: Locations::RANDOM_GENERATOR,
                         writes: Locations::RANDOM_GENERATOR,
+                        ..P::CALL
+                    },
+                    Float64Function::DateNow => P {
+                        reads: Locations::HOST_TIME,
+                        writes: Locations::HOST_TIME,
                         ..P::CALL
                     },
                     _ => P::CALL,
