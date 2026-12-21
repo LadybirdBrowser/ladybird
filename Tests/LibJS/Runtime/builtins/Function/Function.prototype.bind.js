@@ -248,6 +248,76 @@ describe("length and name of bound functions", () => {
         expect(h.bind().name).toBe("bound été");
     });
 
+    test("length and name of targets that did not look at them yet", () => {
+        function f(a, b) {}
+        const bound = f.bind();
+        expect(bound.length).toBe(2);
+        expect(bound.name).toBe("bound f");
+        expect(Object.getOwnPropertyNames(f)).toEqual(["length", "name", "prototype"]);
+        expect(Object.getOwnPropertyDescriptor(f, "name")).toEqual({
+            value: "f",
+            writable: false,
+            enumerable: false,
+            configurable: true,
+        });
+
+        const arrow = (a, b, c) => a;
+        expect(arrow.bind(null, 1).length).toBe(2);
+        expect(arrow.bind(null, 1).name).toBe("bound arrow");
+        expect(function () {}.bind().name).toBe("bound ");
+        expect(async function* generator(a) {}.bind().name).toBe("bound generator");
+        expect(Object.getOwnPropertyDescriptor({ get x() {} }, "x").get.bind().name).toBe("bound get x");
+
+        class WithMethod {
+            static name() {}
+        }
+        expect(WithMethod.bind().name).toBe("bound ");
+        class WithField {
+            static name = "field";
+        }
+        expect(WithField.bind().name).toBe("bound field");
+        class Empty {}
+        expect(Empty.bind().name).toBe("bound Empty");
+        expect(Empty.bind().length).toBe(0);
+    });
+
+    test("length and name of targets that deleted or redefined them before looking at them", () => {
+        function deleted(a, b) {}
+        delete deleted.name;
+        delete deleted.length;
+        expect(deleted.bind().name).toBe("bound ");
+        expect(deleted.bind().length).toBe(0);
+        expect(Object.getOwnPropertyNames(deleted)).toEqual(["prototype"]);
+
+        function redefined(a, b) {}
+        Object.defineProperty(redefined, "name", { value: "other" });
+        Object.defineProperty(redefined, "length", { value: 5 });
+        expect(redefined.bind(null, 1).name).toBe("bound other");
+        expect(redefined.bind(null, 1).length).toBe(4);
+    });
+
+    test("length and name of targets that read or changed them", () => {
+        function read(a) {}
+        expect(read.name).toBe("read");
+        expect(read.bind().name).toBe("bound read");
+        expect(read.bind().length).toBe(1);
+
+        function renamed(a, b) {}
+        Object.defineProperty(renamed, "name", { value: "other" });
+        Object.defineProperty(renamed, "length", { value: 1.5 });
+        expect(renamed.bind().name).toBe("bound other");
+        expect(renamed.bind().length).toBe(1);
+
+        const frozen = Object.freeze(function frozen(a, b, c) {});
+        expect(frozen.bind(null, 1).name).toBe("bound frozen");
+        expect(frozen.bind(null, 1).length).toBe(2);
+
+        function ñameThatIsLongerThanThirtyTwoCharacters() {}
+        expect(ñameThatIsLongerThanThirtyTwoCharacters.bind().name).toBe(
+            "bound ñameThatIsLongerThanThirtyTwoCharacters"
+        );
+    });
+
     test("targets with another prototype or behind a proxy", () => {
         function f(a, b) {}
         const prototype = function () {};
