@@ -1115,6 +1115,13 @@ pub enum Intrinsic {
     /// and an int32 length: the typed array that `T` constructs in its
     /// realm, being its own NewTarget. No call site names it.
     NewTypedArray,
+    /// `DataView.prototype.getFloat16`, of a byte index and a byte order
+    /// (see `GraphBuilder::build_data_view_access()`).
+    DataViewPrototypeGetFloat16,
+    /// `DataView.prototype.getBigInt64`, like `DataViewPrototypeGetFloat16`.
+    DataViewPrototypeGetBigInt64,
+    /// `DataView.prototype.getBigUint64`, like `DataViewPrototypeGetFloat16`.
+    DataViewPrototypeGetBigUint64,
     /// `%MapIteratorPrototype%.next`.
     MapIteratorPrototypeNext,
     /// `%SetIteratorPrototype%.next`.
@@ -1502,6 +1509,20 @@ impl Intrinsic {
                 arguments: &[Int32 { absent: Some(0) }],
                 result: HelperResult::Value,
                 reads: Locations::NONE,
+                writes: Locations::NONE,
+            }),
+            // NB: The calls pass the byte index and the byte order (not
+            //     zero for little-endian) as int32 values. The helpers
+            //     decline for receivers that are no DataView, negative
+            //     indices and accesses out of bounds, which the builtins
+            //     throw for.
+            Intrinsic::DataViewPrototypeGetFloat16
+            | Intrinsic::DataViewPrototypeGetBigInt64
+            | Intrinsic::DataViewPrototypeGetBigUint64 => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[Int32 { absent: Some(0) }, Int32 { absent: Some(0) }],
+                result: HelperResult::Value,
+                reads: Locations::ELEMENTS.union(Locations::TYPED_ARRAY_STORAGE),
                 writes: Locations::NONE,
             }),
             Intrinsic::DataViewPrototypeBuffer => Some(HelperCall {
@@ -2897,6 +2918,8 @@ pub struct RuntimeLayout {
     pub date_class: u64,
     /// `Date::date_value` (f64): `[[DateValue]]`.
     pub date_value: u32,
+    /// The class (pointer) of `DataView`s, which has no subclasses.
+    pub data_view_class: u64,
     /// `DeclarativeEnvironment::binding_values`, the pointer to the first `Value`.
     pub declarative_environment_binding_values: u32,
     /// `DeclarativeEnvironment::serial_number` (u64).

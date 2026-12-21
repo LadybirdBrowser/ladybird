@@ -1396,6 +1396,7 @@ fn fake_object_layout() -> RuntimeLayout {
         proxy_object_class: 0,
         date_class: DATE_CLASS,
         date_value: 16,
+        data_view_class: 0,
         declarative_environment_binding_values: 48,
         declarative_environment_serial: 64,
         realm_global_object: 24,

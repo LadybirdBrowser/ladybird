@@ -405,10 +405,10 @@ pub fn generate() -> LayoutHeader {
     w.section("TypedArrayBase");
     offset!(w, "TYPED_ARRAY_KIND", TypedArrayBase, kind);
     offset!(w, "TYPED_ARRAY_ELEMENT_SIZE", TypedArrayBase, element_size);
-    offset!(w, "TYPED_ARRAY_ARRAY_LENGTH", TypedArrayBase, array_length.length);
-    offset!(w, "TYPED_ARRAY_ARRAY_LENGTH_ALTERNATIVE_INDEX", TypedArrayBase, array_length.alternative_index);
+    offset!(w, "TYPED_ARRAY_ARRAY_LENGTH", TypedArrayBase, window.length.length);
+    offset!(w, "TYPED_ARRAY_ARRAY_LENGTH_ALTERNATIVE_INDEX", TypedArrayBase, window.length.alternative_index);
     w.define("TYPED_ARRAY_ARRAY_LENGTH_LENGTH_ALTERNATIVE_INDEX", BYTE_LENGTH_LENGTH_INDEX);
-    offset!(w, "TYPED_ARRAY_BYTE_OFFSET", TypedArrayBase, byte_offset);
+    offset!(w, "TYPED_ARRAY_BYTE_OFFSET", TypedArrayBase, window.byte_offset);
 
     w.section("TypedArrayBase kinds");
     w.define("TYPED_ARRAY_KIND_UINT8", typed_array_kind::UINT8);

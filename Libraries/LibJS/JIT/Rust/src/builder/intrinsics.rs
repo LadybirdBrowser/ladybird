@@ -10,6 +10,7 @@
 use super::Flow;
 use super::GraphBuilder;
 use super::checks::SlowPaths;
+use super::data_views::DATA_VIEW_GETTERS;
 use crate::CompileFailure;
 use crate::bytecode::Instruction;
 use crate::bytecode::Operand;
@@ -180,8 +181,8 @@ impl<'a> GraphBuilder<'a, '_> {
 
     /// Builds a `Call` whose feedback saw a builtin that compiled code runs
     /// inline: a function of `Math` that computes with numbers,
-    /// `String.prototype.charAt`, `charCodeAt` and `codePointAt`, or
-    /// `String.fromCharCode`.
+    /// `String.prototype.charAt`, `charCodeAt` and `codePointAt`,
+    /// `String.fromCharCode`, or an accessor of `DataView.prototype`.
     /// Returns `None`, having built nothing, if it is no such call.
     pub(super) fn try_build_builtin_call(&mut self, instruction: &Instruction) -> Result<Option<Flow>, CompileFailure> {
         let Instruction::Call {
@@ -223,6 +224,14 @@ impl<'a> GraphBuilder<'a, '_> {
                 .build_math_call(builtin, function, dst, callee, arguments, call_feedback)
                 .map(Some);
         }
+        if let Some(&(_, element)) = DATA_VIEW_GETTERS.iter().find(|(id, _)| *id == builtin) {
+            if !(1..=2).contains(&arguments.len()) {
+                return Ok(None);
+            }
+            return self
+                .build_data_view_access(builtin, element, dst, callee, this_value, arguments, call_feedback)
+                .map(Some);
+        }
         let &[first] = arguments else {
             return Ok(None);
         };
@@ -245,14 +254,14 @@ impl<'a> GraphBuilder<'a, '_> {
         Ok(None)
     }
 
-    /// Starts building a `Call` of the `Math` function `builtin` for
-    /// numbers, which continues where `callee` is the builtin of any realm.
-    /// The instruction's slow path, which calls the callee, handles
+    /// Starts building a `Call` of `builtin` (like a `Math` function for
+    /// numbers) inline, which continues where `callee` is the builtin of any
+    /// realm. The instruction's slow path, which calls the callee, handles
     /// everything else, or the code exits there where that did not happen
     /// before. A site that only saw the builtin checks that `callee` is the
     /// function it saw instead. Returns the callee's value and the slow
     /// paths.
-    fn start_math_call(
+    pub(super) fn start_builtin_call(
         &mut self,
         builtin: Builtin,
         callee: Operand,
@@ -275,7 +284,7 @@ impl<'a> GraphBuilder<'a, '_> {
     }
 
     /// Builds `Math.<op>(argument)`, a `Call` of the builtin, for numbers
-    /// (see `start_math_call()`).
+    /// (see `start_builtin_call()`).
     pub(super) fn build_math_function(
         &mut self,
         builtin: Builtin,
@@ -285,7 +294,7 @@ impl<'a> GraphBuilder<'a, '_> {
         argument: Operand,
         call_feedback: u16,
     ) -> Result<Flow, CompileFailure> {
-        let (_, mut slow_paths) = self.start_math_call(builtin, callee, call_feedback)?;
+        let (_, mut slow_paths) = self.start_builtin_call(builtin, callee, call_feedback)?;
         let argument = self.read(argument)?;
         let result = if let Some(integer) = self.int32_value_of(argument) {
             self.build_int32_math_function(&mut slow_paths, op, integer)
@@ -319,7 +328,7 @@ impl<'a> GraphBuilder<'a, '_> {
     }
 
     /// Builds `Math.clz32(argument)`, a `Call` of the builtin, for numbers
-    /// (see `start_math_call()`): the leading zero bits of ToInt32 of the
+    /// (see `start_builtin_call()`): the leading zero bits of ToInt32 of the
     /// number, whose bits are those of its ToUint32.
     fn build_math_clz32(
         &mut self,
@@ -328,7 +337,7 @@ impl<'a> GraphBuilder<'a, '_> {
         argument: Operand,
         call_feedback: u16,
     ) -> Result<Flow, CompileFailure> {
-        let (_, mut slow_paths) = self.start_math_call(Builtin::MathClz32, callee, call_feedback)?;
+        let (_, mut slow_paths) = self.start_builtin_call(Builtin::MathClz32, callee, call_feedback)?;
         let argument = self.read(argument)?;
         let integer = match self.float64_value_of(argument) {
             Some(double) => self.emit(Op::Float64ToInt32, &[double], Some(Repr::Int32)),
@@ -344,7 +353,7 @@ impl<'a> GraphBuilder<'a, '_> {
     }
 
     /// Builds `Math.<function>(arguments...)`, a `Call` of the builtin, for
-    /// numbers (see `start_math_call()`): the code calls the runtime's
+    /// numbers (see `start_builtin_call()`): the code calls the runtime's
     /// function of doubles for it, which only computes, so nothing after
     /// the call forgets what it knew. `Math.random()` takes no number: the
     /// code draws one from the generator of the callee's realm, which
@@ -358,7 +367,7 @@ impl<'a> GraphBuilder<'a, '_> {
         arguments: &[Operand],
         call_feedback: u16,
     ) -> Result<Flow, CompileFailure> {
-        let (callee, mut slow_paths) = self.start_math_call(builtin, callee, call_feedback)?;
+        let (callee, mut slow_paths) = self.start_builtin_call(builtin, callee, call_feedback)?;
         let mut numbers = self.node_list();
         for argument in arguments {
             let value = self.read(*argument)?;
