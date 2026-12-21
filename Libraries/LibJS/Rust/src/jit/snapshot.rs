@@ -2051,6 +2051,12 @@ pub(super) fn capture_snapshot<'d>(
     ));
     runtime.string_iteration_watchpoint_set =
         builder.optional_cell(realm_watchpoints::string_iteration_watchpoint_set(vm, realm));
+    runtime.map_iteration_watchpoint_set =
+        builder.optional_cell(realm_watchpoints::map_iteration_watchpoint_set(vm, realm));
+    runtime.set_iteration_watchpoint_set =
+        builder.optional_cell(realm_watchpoints::set_iteration_watchpoint_set(vm, realm));
+    runtime.array_iterator_iteration_watchpoint_set =
+        builder.optional_cell(realm_watchpoints::array_iterator_iteration_watchpoint_set(vm, realm));
     runtime.array_iterator_return_watchpoint_set = builder.optional_cell(
         realm
             .array_iterator_return_watchpoint_set

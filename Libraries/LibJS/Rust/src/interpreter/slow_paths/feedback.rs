@@ -104,20 +104,21 @@ pub fn record_keyed_bits(vm: &Vm, slot: u16, bits: u32) {
     });
 }
 
-/// Records what GetIterator got for the IteratorStep and IteratorNextUnpack instructions that step it, in their keyed
-/// feedback slot `slot`: the kind of `iterator`, or fast array mode where it is None.
+/// Records what GetIterator got for `iterable` for the IteratorStep and IteratorNextUnpack instructions that step it, in
+/// their keyed feedback slot `slot`: the kind of `iterator`, or fast array mode where it is None, and whether it was
+/// the iterable itself.
 #[inline(always)]
-pub fn record_iterator_kind(vm: &Vm, slot: u16, iterator: Option<Gc<Object>>) {
+pub fn record_iterator_kind(vm: &Vm, slot: u16, iterable: Value, iterator: Option<Gc<Object>>) {
     // OPTIMIZATION: Array destructuring gets an iterator for each array. Without feedback, it only tests that.
     if vm.jit.collects_feedback() {
-        record_iterator_kind_of(vm, slot, iterator);
+        record_iterator_kind_of(vm, slot, iterable, iterator);
     }
 }
 
 #[inline(never)]
-fn record_iterator_kind_of(vm: &Vm, slot: u16, iterator: Option<Gc<Object>>) {
+fn record_iterator_kind_of(vm: &Vm, slot: u16, iterable: Value, iterator: Option<Gc<Object>>) {
     record_for_running_executable(vm, |feedback| {
-        let bits = match iterator {
+        let kind = match iterator {
             None => keyed_feedback_bits::FAST_ARRAY_MODE,
             Some(iterator) if iterator.downcast::<ArrayIterator>().is_some() => keyed_feedback_bits::ARRAY_ITERATOR,
             Some(iterator) if iterator.downcast::<MapIterator>().is_some() => keyed_feedback_bits::MAP_ITERATOR,
@@ -125,6 +126,11 @@ fn record_iterator_kind_of(vm: &Vm, slot: u16, iterator: Option<Gc<Object>>) {
             Some(iterator) if iterator.downcast::<StringIterator>().is_some() => keyed_feedback_bits::STRING_ITERATOR,
             Some(_) => keyed_feedback_bits::OTHER_ITERATOR,
         };
+        let itself = match iterator {
+            Some(iterator) if Value::from_object(iterator) == iterable => keyed_feedback_bits::ITERATED_ITERATOR,
+            _ => 0,
+        };
+        let bits = kind | itself;
         let keyed = &feedback.keyed()[usize::from(slot)];
         keyed.bits.set(keyed.bits.get() | bits);
     });
