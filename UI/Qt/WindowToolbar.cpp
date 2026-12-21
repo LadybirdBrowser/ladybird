@@ -733,6 +733,14 @@ static constexpr int TOOLBAR_LOCATION_FOCUS_RING_ROOM = 4;
 static constexpr int UPDATE_POPOVER_WIDTH = 400;
 // The logomark is shorter than its tile, which only shows under the pointer.
 static constexpr int UPDATE_POPOVER_LADYBIRD_TILE_OVERLAP = 4;
+
+// A private window shows its own icon. Other windows show the tile that suits the theme.
+static QIcon update_popover_icon(WebView::IsPrivate is_private)
+{
+    if (is_private == WebView::IsPrivate::Yes)
+        return QIcon(":/Icons/ladybird-private.png");
+    return QIcon(Theme::is_dark() ? ":/Icons/ladybird-dark.png" : ":/Icons/ladybird.png");
+}
 // In the open sidebar, the navigation buttons have a row of their own, above the address field, and the toolbar's other
 // buttons sit in a footer at its bottom.
 static constexpr QSize SIDEBAR_NAVIGATION_BUTTON_SIZE { 26, 28 };
@@ -2205,8 +2213,10 @@ void WindowToolbar::update_chrome_style()
     if (m_extension_popover)
         m_extension_popover->update_chrome_style(palette());
     update_update_button_corner();
-    if (m_update_popover)
+    if (m_update_popover) {
+        m_update_popover->set_icon(update_popover_icon(m_is_private));
         m_update_popover->update_chrome_style(palette());
+    }
     m_is_updating_chrome_style = false;
 }
 
@@ -2747,7 +2757,7 @@ void WindowToolbar::open_update_popover(QWidget& anchor, QString const& title, Q
     // NB: A popover that is still fading out is still a popup, which the new one would open as a child of on Wayland.
     if (m_update_popover)
         m_update_popover->close_immediately();
-    m_update_popover = new MessagePopover(this, UPDATE_POPOVER_WIDTH, title, text, AK::move(dismiss), AK::move(accept), QIcon(":/Icons/ladybird.png"), AK::move(link));
+    m_update_popover = new MessagePopover(this, UPDATE_POPOVER_WIDTH, title, text, AK::move(dismiss), AK::move(accept), update_popover_icon(m_is_private), AK::move(link));
     m_update_popover->setAttribute(Qt::WA_DeleteOnClose);
     m_update_popover->set_shows_arrow(true);
     m_update_popover->set_passes_scrolling_through(true);
