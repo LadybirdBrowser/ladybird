@@ -565,6 +565,7 @@ pub fn runtime_info(
         set_iterator_next: None,
         string_iterator_next: None,
         array_iterator_return_watchpoint_set: None,
+        string_iteration_watchpoint_set: None,
         array_iterator_next_watchpoint_set_address: None,
         array_iterator_method_watchpoint_set_address: None,
         jit_exit: jit_function_address!(super::entry_exit::libjs_jit_exit),

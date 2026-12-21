@@ -19,6 +19,7 @@ use super::checks::SlowPaths;
 use crate::CompileFailure;
 use crate::bytecode::Instruction;
 use crate::bytecode::Operand;
+use crate::code::Dependency;
 use crate::code::Repr;
 use crate::ir::BinaryOp;
 use crate::ir::BranchCondition;
@@ -54,8 +55,11 @@ impl<'a> GraphBuilder<'a, '_> {
     /// (`Intrinsic::GetStringIterator`) while the realm knows that
     /// `%String.prototype%[@@iterator]` and the next method of String
     /// iterators are its builtins, which it watches. Its next method is then
-    /// that builtin, the one the snapshot has. The runtime declines
-    /// otherwise, and the slow path gets the iterator.
+    /// that builtin, the one the snapshot has. The code depends on the
+    /// watchpoint set of that knowledge, so that code compiled before the
+    /// realm stops knowing it is compiled again without the case. The
+    /// runtime checks the same, and the slow path gets the iterator where it
+    /// declines.
     ///
     /// In fast array mode, the iteration starts at the index 0, of the array,
     /// and not done. Arrays of the realm are iterated in that mode while they
@@ -76,10 +80,12 @@ impl<'a> GraphBuilder<'a, '_> {
         iterable: Operand,
         mode: u8,
     ) -> Result<Option<Flow>, CompileFailure> {
-        let string_iterator_next = self
-            .runtime
-            .string_iterator_next
-            .filter(|_| mode != GetIteratorMode::Async as u8 && self.iterator_kind_seen(instruction, STRING_ITERATOR));
+        let string_iteration =
+            self.runtime
+                .string_iteration_watchpoint_set
+                .zip(self.runtime.string_iterator_next.filter(|_| {
+                    mode != GetIteratorMode::Async as u8 && self.iterator_kind_seen(instruction, STRING_ITERATOR)
+                }));
         let watchpoint_set_addresses = match (
             self.runtime.array_iterator_next_watchpoint_set_address,
             self.runtime.array_iterator_method_watchpoint_set_address,
@@ -87,14 +93,17 @@ impl<'a> GraphBuilder<'a, '_> {
             (Some(next), Some(method)) if mode == GetIteratorMode::SyncAllowFastArray as u8 => Some([next, method]),
             _ => None,
         };
-        if string_iterator_next.is_none() && watchpoint_set_addresses.is_none() {
+        if string_iteration.is_none() && watchpoint_set_addresses.is_none() {
             return Ok(None);
         }
         let iterable = self.read(iterable)?;
         let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
         let not_done = self.constant(value::FALSE);
-        if let Some(next) = self.builtin_next(string_iterator_next) {
+        if let Some((watchpoint_set, next)) = string_iteration {
+            let next = self.builtin_next(Some(next)).expect("the snapshot has the next method");
             let string = self.branch_to_next_case(&mut slow_paths, BranchCondition::String, &[iterable], true);
+            self.embed(watchpoint_set);
+            self.assume(Dependency::WatchpointSetValid(watchpoint_set));
             let iterator = self.emit(
                 Op::CallIntrinsic {
                     intrinsic: Intrinsic::GetStringIterator,
