@@ -1041,6 +1041,11 @@ pub enum Intrinsic {
     NewWeakMap,
     /// `new WeakSet()`, like `NewMap`.
     NewWeakSet,
+    /// `Proxy`, the constructor, which only constructs.
+    ProxyConstructor,
+    /// `new Proxy(target, handler)`: the proxy that ProxyCreate makes of an
+    /// object target and handler. No call site names it.
+    NewProxy,
     /// `Array`, the constructor, called as a function.
     ArrayConstructor,
     /// `Object`, the constructor, called as a function.
@@ -1476,6 +1481,15 @@ impl Intrinsic {
             Intrinsic::NumberPrototypeToString => Some(HelperCall {
                 receiver: HelperOperand::Value,
                 arguments: &[Int32 { absent: Some(10) }],
+                result: HelperResult::Value,
+                reads: Locations::NONE,
+                writes: Locations::NONE,
+            }),
+            // NB: The helper declines where the target or the handler is no
+            //     object, for which ProxyCreate throws.
+            Intrinsic::NewProxy => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[HelperOperand::Value, HelperOperand::Value],
                 result: HelperResult::Value,
                 reads: Locations::NONE,
                 writes: Locations::NONE,
