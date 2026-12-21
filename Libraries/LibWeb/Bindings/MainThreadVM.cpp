@@ -170,6 +170,7 @@ void initialize_agent(HTML::AgentType type)
     if (type == HTML::AgentType::SimilarOriginWindow) {
         VERIFY(!main_thread_similar_origin_window_agent_ptr());
         DOM::register_rust_rooted_node_lists();
+        heap.register_sweep_callback([] { DOM::RustFFI::rust_dom_did_collect_garbage(); });
     } else {
         ++s_worker_agent_count;
         ladybird_did_start_short_lived_thread();
