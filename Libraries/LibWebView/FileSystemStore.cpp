@@ -804,8 +804,10 @@ bool FileSystemStore::release(u64 handle_id, bool commit)
     }
 
     if (handle->lock_notifier) {
-        // NB: This may run in the notifier's own callback, so the notifier is destroyed later.
         handle->lock_notifier->set_enabled(false);
+        // NB: An already queued activation may outlive the store.
+        handle->lock_notifier->on_activation = nullptr;
+        // NB: This may run in the notifier's own callback, so the notifier is destroyed later.
         Core::deferred_invoke([notifier = move(handle->lock_notifier)] { });
     }
     handle->lock_pipe.close();
