@@ -125,7 +125,7 @@ public:
     // display ticks over it from then on.
     void attach_render_clock(IPC::TransportHandle);
     Function<void(Web::PageId page_id, Web::MouseEvent)> on_mouse_event;
-    Function<void(Web::PageId page_id, Web::KeyEvent)> on_key_event;
+    Function<void(u64 dispatch_id, bool performed_default_action, Optional<u64> user_input_scroll_count_with_nothing_to_scroll)> on_keyboard_scroll_finished;
     Function<void(Web::PageId page_id, Web::PinchEvent)> on_pinch_event;
     Function<void()> on_compositor_lost;
     // Asks the Browser to connect this process's media server to the Compositor.
@@ -135,7 +135,7 @@ private:
     virtual void die() override;
 
     virtual void mouse_event(u64 page_id, Web::MouseEvent) override;
-    virtual void key_event(u64 page_id, Web::KeyEvent) override;
+    virtual void did_finish_keyboard_scroll(u64 dispatch_id, bool performed_default_action, Optional<u64> user_input_scroll_count_with_nothing_to_scroll) override;
     virtual void pinch_event(u64 page_id, Web::PinchEvent) override;
     virtual void request_rendering_update() override;
     virtual void rendering_opportunity(Web::CompositorContextId, i64 frame_time_nanoseconds, double frame_interval_milliseconds, double display_interval_milliseconds, Compositing::RenderingOpportunityFrameTime frame_time_kind) override;

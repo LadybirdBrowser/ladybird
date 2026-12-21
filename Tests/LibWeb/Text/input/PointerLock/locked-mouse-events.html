@@ -40,6 +40,10 @@
 
         // The UI tells how far the locked pointer moves, and keeps it where it was locked.
         const locked_pointer = { lockedPointerMovement: {} };
+        // Locked pointer input goes straight from the Hub to the page. It must still follow
+        // a key whose scrolling decision travels through the compositor.
+        document.addEventListener("keyup", event => log.push(`keyup ${event.key}`), { once: true });
+        internals.sendKeyThroughUIProcess("Left");
         await internals.mouseEventThroughUIProcess("mousemove", 60, 45, { lockedPointerMovement: { x: 10, y: -5 } });
         await internals.mouseEventThroughUIProcess("mousemove", 260, 45, { lockedPointerMovement: { x: 200, y: 0 } });
         await internals.mouseEventThroughUIProcess("mousedown", 260, 45, locked_pointer);
