@@ -581,7 +581,7 @@ impl ContextState {
         let mut cached = None;
         if input_is_cacheable {
             let mut color_cache = self.color_cache.borrow_mut();
-            if let Some(index) = color_cache.iter().position(|entry| entry.input == *value) {
+            if let Some(index) = color_cache.iter().rposition(|entry| entry.input == *value) {
                 let entry = color_cache.remove(index);
                 cached = Some((entry.parsed_value.clone(), entry.resolved_color));
                 color_cache.push(entry);
