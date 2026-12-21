@@ -18,7 +18,7 @@ void* ladybird_allocator_alloc(u8 domain, size_t size, size_t alignment);
 void* ladybird_allocator_realloc(u8 domain, void*, size_t new_size);
 void ladybird_allocator_free(void*);
 size_t ladybird_allocator_usable_size(void const*);
-void ladybird_allocator_collect();
+void ladybird_allocator_collect(bool force);
 void ladybird_allocator_did_fork();
 }
 
@@ -202,14 +202,14 @@ void ak_kfree(void* pointer)
 #endif
 }
 
-void ak_kmalloc_collect()
+void ak_kmalloc_collect([[maybe_unused]] HeapCollection collection)
 {
 #ifdef ENABLE_LADYBIRD_ALLOCATOR
     if (ak_kmalloc_uses_ladybird_allocator())
-        ladybird_allocator_collect();
+        ladybird_allocator_collect(collection == HeapCollection::Force);
 #endif
 #ifdef ENABLE_ALLOCATION_TRACING
-    Trace::record(Trace::Operation::Collect, HeapPartition::General, nullptr, 0);
+    Trace::record(Trace::Operation::Collect, HeapPartition::General, nullptr, 0, collection == HeapCollection::Force);
 #endif
 }
 

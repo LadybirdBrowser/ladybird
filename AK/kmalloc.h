@@ -31,6 +31,11 @@ enum class HeapPartition {
     Count,
 };
 
+enum class HeapCollection {
+    Idle,
+    Force,
+};
+
 #ifdef ENABLE_LADYBIRD_ALLOCATOR
 bool ak_kmalloc_uses_ladybird_allocator();
 #endif
@@ -45,7 +50,7 @@ void ak_kfree(void* ptr);
 [[nodiscard]] void* ak_krealloc(void* ptr, size_t size);
 [[nodiscard]] void* ak_krealloc(HeapPartition, void* ptr, size_t size);
 [[nodiscard]] size_t ak_kmalloc_usable_size(void const* ptr, size_t requested_size);
-void ak_kmalloc_collect();
+void ak_kmalloc_collect(HeapCollection = HeapCollection::Idle);
 // To be called in a process that was made with fork(), by its one thread, before that thread allocates much.
 void ak_kmalloc_did_fork();
 // Gives back the memory that the calling thread keeps outside the allocator for its next jobs, for a thread that goes

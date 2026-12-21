@@ -54,8 +54,12 @@ unsafe extern "C" fn ladybird_allocator_usable_size(p: *const u8) -> usize {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn ladybird_allocator_collect() {
-    process::collect();
+extern "C" fn ladybird_allocator_collect(force: bool) {
+    if force {
+        process::force_collect();
+    } else {
+        process::collect();
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -83,7 +87,7 @@ mod tests {
             assert!(ladybird_allocator_usable_size(p) >= 33);
             assert_eq!(process::with_ffi_heap(|heap| heap.domain_of(p)), Domain::String);
             ladybird_allocator_free(p);
-            ladybird_allocator_collect();
+            ladybird_allocator_collect(true);
         }
     }
 

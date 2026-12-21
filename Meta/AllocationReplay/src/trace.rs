@@ -15,7 +15,7 @@ pub enum Operation {
     Aligned { log2_alignment: u8 },
     Reallocate,
     Free,
-    Collect,
+    Collect { force: bool },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -93,7 +93,7 @@ pub fn read(mut input: impl Read, mut emit: impl FnMut(Request)) -> io::Result<S
         if tag >= 4
             && (size != 0
                 || capacity != 0
-                || argument != 0
+                || (tag != 5 && argument != 0)
                 || partition != Domain::General
                 || (tag != 4 && address != 0))
         {
@@ -112,7 +112,7 @@ pub fn read(mut input: impl Read, mut emit: impl FnMut(Request)) -> io::Result<S
             }
             3 => Operation::Reallocate,
             4 if address != 0 => Operation::Free,
-            5 => Operation::Collect,
+            5 if argument <= 1 => Operation::Collect { force: argument == 1 },
             6 => {
                 if input.read(&mut [0])? != 0 {
                     return Err(error("data after end marker"));
@@ -130,7 +130,7 @@ pub fn read(mut input: impl Read, mut emit: impl FnMut(Request)) -> io::Result<S
         };
         // A failed realloc leaves the source live. Never replay a failure
         // since a different allocator could succeed and consume that source.
-        if address == 0 && operation != Operation::Collect {
+        if address == 0 && !matches!(operation, Operation::Collect { .. }) {
             if capacity != 0 || (source != 0 && !live.contains_key(&source)) {
                 return Err(error("invalid failed allocation"));
             }
@@ -147,7 +147,7 @@ pub fn read(mut input: impl Read, mut emit: impl FnMut(Request)) -> io::Result<S
             return Err(error("invalid size or capacity"));
         }
         let size = size as usize;
-        let slot = if operation == Operation::Collect {
+        let slot = if matches!(operation, Operation::Collect { .. }) {
             0
         } else if source != 0 {
             let allocation = live.remove(&source).ok_or_else(|| error("unknown source address"))?;
@@ -164,7 +164,7 @@ pub fn read(mut input: impl Read, mut emit: impl FnMut(Request)) -> io::Result<S
             summary.slots += 1;
             slot
         };
-        if !matches!(operation, Operation::Free | Operation::Collect) {
+        if !matches!(operation, Operation::Free | Operation::Collect { .. }) {
             if live.insert(address, LiveAllocation { slot, size, thread }).is_some() {
                 return Err(error("duplicate live address"));
             }
@@ -246,6 +246,20 @@ mod tests {
         assert_eq!(summary.remote_frees, 1);
         assert_eq!(summary.peak_bytes, 76);
         assert_eq!(summary.live_bytes, 55);
+    }
+
+    #[test]
+    fn collection_preserves_the_mode_without_allocating_a_slot() {
+        let mut data = trace(&[event(5, 0, 0, 0), event(5, 0, 0, 1)]);
+        data[7] = b'2';
+        let mut operations = Vec::new();
+        let summary = read(&data[..], |r| operations.push(r.operation)).unwrap();
+        assert_eq!(
+            operations,
+            [Operation::Collect { force: false }, Operation::Collect { force: true }]
+        );
+        assert_eq!(summary.slots, 0);
+        assert!(read(&trace(&[event(5, 0, 0, 2)])[..], |_| {}).is_err());
     }
 
     #[test]

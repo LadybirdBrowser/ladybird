@@ -42,9 +42,9 @@ size_t replay_usable_size(void const* pointer, size_t requested_size)
     return ak_kmalloc_usable_size(pointer, requested_size);
 }
 
-void replay_collect()
+void replay_collect(bool force)
 {
-    ak_kmalloc_collect();
+    ak_kmalloc_collect(force ? HeapCollection::Force : HeapCollection::Idle);
 }
 }
 

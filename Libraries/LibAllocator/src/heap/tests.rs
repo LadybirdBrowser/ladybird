@@ -77,6 +77,27 @@ fn idle_threads_share_a_sweep_but_explicit_collection_always_runs() {
 }
 
 #[test]
+fn forced_collection_drains_the_cache_and_sweeps_partial_slabs() {
+    let heap = Allocator::new();
+    let state = heap.state().unwrap();
+    let local = heap.local();
+    let keep = local.malloc(Domain::Data, 64);
+    let release = local.malloc(Domain::Data, 64);
+    assert!(!keep.is_null() && !release.is_null());
+    // Keep the idle interval closed regardless of the host clock.
+    state.collect_if_due(usize::MAX);
+    // SAFETY: Both allocations belong to this test.
+    unsafe { local.free(release) };
+    assert!(heap.statistics().cached_bytes > 0);
+    local.force_collect();
+    let stats = heap.statistics();
+    assert_eq!(stats.cached_bytes, 0);
+    assert_eq!(stats.returned_bytes, (bins::SLAB_SIZE - state.page) as u64);
+    // SAFETY: The first allocation is still live.
+    unsafe { local.free(keep) };
+}
+
+#[test]
 fn partial_slabs_survive_one_idle_sweep() {
     let heap = Allocator::new();
     let state = heap.state().unwrap();
