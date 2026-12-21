@@ -1,0 +1,5 @@
+extension image: loaded
+extension frame: loaded
+web frame inside extension frame: blocked
+private extension frame: blocked
+cross-origin web frame: blocked
