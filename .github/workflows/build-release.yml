@@ -188,8 +188,7 @@ jobs:
             toolchain: 'Clang'
             runner_labels: '["blacksmith-12vcpu-macos-26"]'
             container: ''
-            archives: true
-            windows_archives: false
+            archive: 'TXZ'
             packages: ''
             appimage: false
 
@@ -240,19 +239,13 @@ jobs:
           pgo_profile: ${{ matrix.os_name != 'Windows' && 'pgo/ladybird.profdata' || '' }}
 
       - name: Package
-        if: ${{ matrix.archives }}
-        working-directory: ${{ github.workspace }}/Build
-        run: |
-          cpack -G TXZ -B packages -D CPACK_COMPONENTS_ALL="ladybird_Runtime;ladybird_Symbols" \
-            -D CPACK_ARCHIVE_COMPRESSION_LEVEL=9 -D CPACK_COMPONENT_INCLUDE_TOPLEVEL_DIRECTORY=ON
-
-      - name: Package for Windows
-        if: ${{ matrix.windows_archives }}
+        if: ${{ matrix.archive }}
         working-directory: ${{ github.workspace }}/Build
         shell: bash
         run: |
-          cpack -G ZIP -B packages -D CPACK_COMPONENTS_ALL="ladybird_Runtime;ladybird_Symbols" \
-            -D CPACK_COMPONENT_INCLUDE_TOPLEVEL_DIRECTORY=ON
+          cpack -G "${{ matrix.archive }}" -B packages -D CPACK_COMPONENTS_ALL="ladybird_Runtime;ladybird_Symbols" \
+            -D CPACK_COMPONENT_INCLUDE_TOPLEVEL_DIRECTORY=ON \
+            ${{ matrix.archive == 'TXZ' && '-D CPACK_ARCHIVE_COMPRESSION_LEVEL=9' || '' }}
 
       - name: Package for ${{ matrix.system }}
         if: ${{ matrix.packages }}
@@ -297,38 +290,23 @@ jobs:
             Build/packages/*.zip
 
       - name: Upload
-        if: ${{ matrix.archives }}
+        if: ${{ matrix.archive }}
         uses: actions/upload-artifact@v7.0.2
         with:
           path: |
             Build/packages/ladybird-*.tar.xz
-            !Build/packages/ladybird-symbols-*.tar.xz
+            Build/packages/ladybird-*.zip
+            !Build/packages/ladybird-symbols-*
           archive: false
           if-no-files-found: error
 
       - name: Upload debug symbols
-        if: ${{ matrix.archives }}
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          path: Build/packages/ladybird-symbols-*.tar.xz
-          archive: false
-          if-no-files-found: error
-
-      - name: Upload the Windows archive
-        if: ${{ matrix.windows_archives }}
+        if: ${{ matrix.archive }}
         uses: actions/upload-artifact@v7.0.2
         with:
           path: |
-            Build/packages/ladybird-*.zip
-            !Build/packages/ladybird-symbols-*.zip
-          archive: false
-          if-no-files-found: error
-
-      - name: Upload the Windows debug symbols
-        if: ${{ matrix.windows_archives }}
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          path: Build/packages/ladybird-symbols-*.zip
+            Build/packages/ladybird-symbols-*.tar.xz
+            Build/packages/ladybird-symbols-*.zip
           archive: false
           if-no-files-found: error
 
@@ -420,8 +398,7 @@ jobs:
             toolchain: 'Clang'
             runner_labels: '["blacksmith-16vcpu-ubuntu-2404"]'
             container: &noble_container '{"image":"docker.io/library/ubuntu:24.04@sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18","options":"--ulimit core=1"}'
-            archives: false
-            windows_archives: false
+            archive: ''
             packages: 'DEB'
             appimage: true
 
@@ -431,8 +408,7 @@ jobs:
             toolchain: 'Clang'
             runner_labels: '["blacksmith-16vcpu-ubuntu-2404"]'
             container: &ci_container '{"image":"ghcr.io/ladybirdbrowser/ladybird-ci:2026.12.01@sha256:29aa65d36daeedf9453856b3cf65175aea193b1ba6c845b82cc6c3c4b1857e81","options":"--ulimit core=1"}'
-            archives: false
-            windows_archives: false
+            archive: ''
             packages: 'DEB'
             appimage: false
 
@@ -442,8 +418,7 @@ jobs:
             toolchain: 'Clang'
             runner_labels: '["blacksmith-16vcpu-ubuntu-2404"]'
             container: '{"image":"docker.io/library/fedora:44@sha256:15da97ed9aa94dd3d92c3925eb89520f6c80e07ea7ee24cba848d1f8b6912b3e","options":"--ulimit core=1"}'
-            archives: false
-            windows_archives: false
+            archive: ''
             packages: 'RPM'
             appimage: false
 
@@ -468,8 +443,7 @@ jobs:
             toolchain: 'Clang'
             runner_labels: '["blacksmith-16vcpu-ubuntu-2404-arm"]'
             container: *noble_container
-            archives: false
-            windows_archives: false
+            archive: ''
             packages: 'DEB'
             appimage: true
 
@@ -479,8 +453,7 @@ jobs:
             toolchain: 'Clang'
             runner_labels: '["blacksmith-16vcpu-ubuntu-2404-arm"]'
             container: *ci_container
-            archives: false
-            windows_archives: false
+            archive: ''
             packages: 'DEB'
             appimage: false
 
@@ -490,8 +463,7 @@ jobs:
             toolchain: 'Clang'
             runner_labels: '["blacksmith-16vcpu-ubuntu-2404-arm"]'
             container: '{"image":"docker.io/library/fedora:44@sha256:15da97ed9aa94dd3d92c3925eb89520f6c80e07ea7ee24cba848d1f8b6912b3e","options":"--ulimit core=1"}'
-            archives: false
-            windows_archives: false
+            archive: ''
             packages: 'RPM'
             appimage: false
 
@@ -514,8 +486,7 @@ jobs:
             toolchain: 'ClangCL'
             runner_labels: '["blacksmith-16vcpu-windows-2025"]'
             container: ''
-            archives: false
-            windows_archives: true
+            archive: 'ZIP'
             packages: ''
             appimage: false
 
