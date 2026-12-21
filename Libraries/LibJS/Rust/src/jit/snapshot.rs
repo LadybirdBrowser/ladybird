@@ -13,6 +13,7 @@ use std::collections::HashMap;
 
 use libjs_jit::bytecode::{EnvironmentCoordinate, ExceptionHandler, FrameLayout, OpCode};
 use libjs_jit::code::ExitKind;
+use libjs_jit::ir::DateGetter;
 use libjs_jit::snapshot::{
     AccessorFunctionSnapshot, CallFeedbackSnapshot, CellId, ClosureTemplateSnapshot, CompileOptions, ConstructTarget,
     DirectCallTarget, EnvironmentTemplateSnapshot, ExecutableSnapshot, FeedbackSnapshot, FieldDefinitionSnapshot,
@@ -336,6 +337,74 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
     (&set_prototype::SIZE_GETTER, Intrinsic::SetPrototypeSize),
     (&date_constructor::NOW_FUNCTION, Intrinsic::DateNow),
     (&date_prototype::GET_TIME_FUNCTION, Intrinsic::DatePrototypeGetTime),
+    (
+        &date_prototype::GET_DATE_FUNCTION,
+        Intrinsic::DatePrototypeGetter(DateGetter::Date),
+    ),
+    (
+        &date_prototype::GET_DAY_FUNCTION,
+        Intrinsic::DatePrototypeGetter(DateGetter::Day),
+    ),
+    (
+        &date_prototype::GET_FULL_YEAR_FUNCTION,
+        Intrinsic::DatePrototypeGetter(DateGetter::FullYear),
+    ),
+    (
+        &date_prototype::GET_HOURS_FUNCTION,
+        Intrinsic::DatePrototypeGetter(DateGetter::Hours),
+    ),
+    (
+        &date_prototype::GET_MILLISECONDS_FUNCTION,
+        Intrinsic::DatePrototypeGetter(DateGetter::Milliseconds),
+    ),
+    (
+        &date_prototype::GET_MINUTES_FUNCTION,
+        Intrinsic::DatePrototypeGetter(DateGetter::Minutes),
+    ),
+    (
+        &date_prototype::GET_MONTH_FUNCTION,
+        Intrinsic::DatePrototypeGetter(DateGetter::Month),
+    ),
+    (
+        &date_prototype::GET_SECONDS_FUNCTION,
+        Intrinsic::DatePrototypeGetter(DateGetter::Seconds),
+    ),
+    (
+        &date_prototype::GET_TIMEZONE_OFFSET_FUNCTION,
+        Intrinsic::DatePrototypeGetter(DateGetter::TimezoneOffset),
+    ),
+    (
+        &date_prototype::GET_UTC_DATE_FUNCTION,
+        Intrinsic::DatePrototypeGetter(DateGetter::UtcDate),
+    ),
+    (
+        &date_prototype::GET_UTC_DAY_FUNCTION,
+        Intrinsic::DatePrototypeGetter(DateGetter::UtcDay),
+    ),
+    (
+        &date_prototype::GET_UTC_FULL_YEAR_FUNCTION,
+        Intrinsic::DatePrototypeGetter(DateGetter::UtcFullYear),
+    ),
+    (
+        &date_prototype::GET_UTC_HOURS_FUNCTION,
+        Intrinsic::DatePrototypeGetter(DateGetter::UtcHours),
+    ),
+    (
+        &date_prototype::GET_UTC_MILLISECONDS_FUNCTION,
+        Intrinsic::DatePrototypeGetter(DateGetter::UtcMilliseconds),
+    ),
+    (
+        &date_prototype::GET_UTC_MINUTES_FUNCTION,
+        Intrinsic::DatePrototypeGetter(DateGetter::UtcMinutes),
+    ),
+    (
+        &date_prototype::GET_UTC_MONTH_FUNCTION,
+        Intrinsic::DatePrototypeGetter(DateGetter::UtcMonth),
+    ),
+    (
+        &date_prototype::GET_UTC_SECONDS_FUNCTION,
+        Intrinsic::DatePrototypeGetter(DateGetter::UtcSeconds),
+    ),
 ];
 
 /// The builtin `%ArrayIteratorPrototype%.next` of the realm, if `%ArrayIteratorPrototype%` holds it.

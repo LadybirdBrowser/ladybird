@@ -577,6 +577,10 @@ impl Op<'_> {
                         writes: Locations::HOST_TIME,
                         ..P::CALL
                     },
+                    Float64Function::DateGetter(getter) if getter.is_local() => P {
+                        reads: Locations::DATES,
+                        ..P::CALL
+                    },
                     _ => P::CALL,
                 };
                 OpInfo::pure(inputs).with_properties(properties)

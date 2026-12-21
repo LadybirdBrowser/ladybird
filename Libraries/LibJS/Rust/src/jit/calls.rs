@@ -10,7 +10,7 @@
 use core::ptr::NonNull;
 
 use libjs_abi::register;
-use libjs_jit::ir::Float64Function;
+use libjs_jit::ir::{DateGetter, Float64Function};
 use libjs_runtime_macros::{jit_abi, jit_function_address};
 
 use super::code::EntryStatus;
@@ -46,6 +46,7 @@ use crate::runtime::abstract_operations::{
 use crate::runtime::array::Array;
 use crate::runtime::bound_function::BoundFunction;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
+use crate::runtime::date_prototype;
 use crate::runtime::ecmascript_function_object::{as_ecmascript_function_object, value_as_ecmascript_function_object};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -1462,6 +1463,27 @@ pub fn float64_function_address(function: Float64Function) -> u64 {
         Float64Function::Tanh => jit_function_address!(libjs_jit_math_tanh),
         Float64Function::Random => jit_function_address!(libjs_jit_math_random),
         Float64Function::DateNow => jit_function_address!(libjs_jit_date_now),
+        Float64Function::DateGetter(DateGetter::Date) => jit_function_address!(libjs_jit_date_get_date),
+        Float64Function::DateGetter(DateGetter::Day) => jit_function_address!(libjs_jit_date_get_day),
+        Float64Function::DateGetter(DateGetter::FullYear) => jit_function_address!(libjs_jit_date_get_full_year),
+        Float64Function::DateGetter(DateGetter::Hours) => jit_function_address!(libjs_jit_date_get_hours),
+        Float64Function::DateGetter(DateGetter::Milliseconds) => jit_function_address!(libjs_jit_date_get_milliseconds),
+        Float64Function::DateGetter(DateGetter::Minutes) => jit_function_address!(libjs_jit_date_get_minutes),
+        Float64Function::DateGetter(DateGetter::Month) => jit_function_address!(libjs_jit_date_get_month),
+        Float64Function::DateGetter(DateGetter::Seconds) => jit_function_address!(libjs_jit_date_get_seconds),
+        Float64Function::DateGetter(DateGetter::TimezoneOffset) => {
+            jit_function_address!(libjs_jit_date_get_timezone_offset)
+        }
+        Float64Function::DateGetter(DateGetter::UtcDate) => jit_function_address!(libjs_jit_date_get_utc_date),
+        Float64Function::DateGetter(DateGetter::UtcDay) => jit_function_address!(libjs_jit_date_get_utc_day),
+        Float64Function::DateGetter(DateGetter::UtcFullYear) => jit_function_address!(libjs_jit_date_get_utc_full_year),
+        Float64Function::DateGetter(DateGetter::UtcHours) => jit_function_address!(libjs_jit_date_get_utc_hours),
+        Float64Function::DateGetter(DateGetter::UtcMilliseconds) => {
+            jit_function_address!(libjs_jit_date_get_utc_milliseconds)
+        }
+        Float64Function::DateGetter(DateGetter::UtcMinutes) => jit_function_address!(libjs_jit_date_get_utc_minutes),
+        Float64Function::DateGetter(DateGetter::UtcMonth) => jit_function_address!(libjs_jit_date_get_utc_month),
+        Float64Function::DateGetter(DateGetter::UtcSeconds) => jit_function_address!(libjs_jit_date_get_utc_seconds),
     }
 }
 
@@ -1469,6 +1491,94 @@ pub fn float64_function_address(function: Float64Function) -> u64 {
 #[jit_abi]
 extern "C" fn libjs_jit_date_now() -> f64 {
     system_utc_epoch_milliseconds()
+}
+
+// The getters of Date.prototype, of the time value of a Date object, with the functions the builtins compute them
+// with.
+
+#[jit_abi]
+extern "C" fn libjs_jit_date_get_date(time: f64) -> f64 {
+    date_prototype::get_date_of_time_value(time)
+}
+
+#[jit_abi]
+extern "C" fn libjs_jit_date_get_day(time: f64) -> f64 {
+    date_prototype::get_day_of_time_value(time)
+}
+
+#[jit_abi]
+extern "C" fn libjs_jit_date_get_full_year(time: f64) -> f64 {
+    date_prototype::get_full_year_of_time_value(time)
+}
+
+#[jit_abi]
+extern "C" fn libjs_jit_date_get_hours(time: f64) -> f64 {
+    date_prototype::get_hours_of_time_value(time)
+}
+
+#[jit_abi]
+extern "C" fn libjs_jit_date_get_milliseconds(time: f64) -> f64 {
+    date_prototype::get_milliseconds_of_time_value(time)
+}
+
+#[jit_abi]
+extern "C" fn libjs_jit_date_get_minutes(time: f64) -> f64 {
+    date_prototype::get_minutes_of_time_value(time)
+}
+
+#[jit_abi]
+extern "C" fn libjs_jit_date_get_month(time: f64) -> f64 {
+    date_prototype::get_month_of_time_value(time)
+}
+
+#[jit_abi]
+extern "C" fn libjs_jit_date_get_seconds(time: f64) -> f64 {
+    date_prototype::get_seconds_of_time_value(time)
+}
+
+#[jit_abi]
+extern "C" fn libjs_jit_date_get_timezone_offset(time: f64) -> f64 {
+    date_prototype::get_timezone_offset_of_time_value(time)
+}
+
+#[jit_abi]
+extern "C" fn libjs_jit_date_get_utc_date(time: f64) -> f64 {
+    date_prototype::get_utc_date_of_time_value(time)
+}
+
+#[jit_abi]
+extern "C" fn libjs_jit_date_get_utc_day(time: f64) -> f64 {
+    date_prototype::get_utc_day_of_time_value(time)
+}
+
+#[jit_abi]
+extern "C" fn libjs_jit_date_get_utc_full_year(time: f64) -> f64 {
+    date_prototype::get_utc_full_year_of_time_value(time)
+}
+
+#[jit_abi]
+extern "C" fn libjs_jit_date_get_utc_hours(time: f64) -> f64 {
+    date_prototype::get_utc_hours_of_time_value(time)
+}
+
+#[jit_abi]
+extern "C" fn libjs_jit_date_get_utc_milliseconds(time: f64) -> f64 {
+    date_prototype::get_utc_milliseconds_of_time_value(time)
+}
+
+#[jit_abi]
+extern "C" fn libjs_jit_date_get_utc_minutes(time: f64) -> f64 {
+    date_prototype::get_utc_minutes_of_time_value(time)
+}
+
+#[jit_abi]
+extern "C" fn libjs_jit_date_get_utc_month(time: f64) -> f64 {
+    date_prototype::get_utc_month_of_time_value(time)
+}
+
+#[jit_abi]
+extern "C" fn libjs_jit_date_get_utc_seconds(time: f64) -> f64 {
+    date_prototype::get_utc_seconds_of_time_value(time)
 }
 
 /// JIT code calls this with the Math.random function it calls, where the generator of the function's realm is not
