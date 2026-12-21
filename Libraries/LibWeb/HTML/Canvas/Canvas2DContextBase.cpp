@@ -88,7 +88,6 @@ enum class CanvasImageSourceKind : u8 {
     HTMLImageElement,
     SVGImageElement,
     HTMLVideoElement,
-    HTMLCanvasElement,
 };
 
 // `ImageSourceFacts` of Bindings/Rust/src/canvas_2d/canvas.rs: what the checks and the sizing of an image source read.
@@ -105,20 +104,13 @@ struct ImageSourceFacts {
     bool has_image_data { false };
     // Whether the image data of an image element, or the media data of a video, is CORS-cross-origin.
     bool is_cors_cross_origin { false };
-    // Whether the bitmap of a canvas element is origin-clean.
-    bool origin_clean { true };
     // The state of the current request of an img element.
     u8 current_request_state { 0 };
     // The readyState of a video.
     u8 ready_state { 0 };
-    // The width and the height of a video, or of a canvas element.
+    // The width and the height of a video.
     i32 width { 0 };
     i32 height { 0 };
-    // Whether a canvas element has an ImageBitmapRenderingContext with a valid output bitmap, which has the size of
-    // the bitmap of the canvas.
-    bool has_valid_bitmap_renderer_output { false };
-    i32 bitmap_width { 0 };
-    i32 bitmap_height { 0 };
 };
 
 // `CapturedVideoFrameAbi` of Bindings/Rust/src/canvas_2d/canvas.rs.
@@ -141,15 +133,12 @@ static_assert(sizeof(Gfx::IntRect) == 4 * sizeof(int));
 extern "C" {
 
 // Defined in Bindings/Rust/src/canvas_2d/exports.rs. A context is the cell of a context of either kind.
-bool web_canvas_2d_context_origin_clean(void const* context);
 void web_canvas_2d_context_set_size(void* context, i32 width, i32 height);
 void web_canvas_2d_context_reset_to_default_state(void* context);
 void web_canvas_2d_context_ensure_backing_storage(void* context);
 void web_canvas_2d_context_discard_backing_storage(void* context);
 void web_canvas_2d_context_prepare_for_compositing(void* context);
 bool web_canvas_2d_context_canvas_id(void const* context, u64* out_canvas_id);
-u8 web_canvas_2d_context_color_space(void const* context);
-void* web_canvas_2d_context_read_pixels(void* context, Gfx::IntRect rect, u8 alpha_type, u8 color_space);
 
 // What the Rust implementation asks of LibWeb, declared in Bindings/Rust/src/canvas_2d/canvas.rs.
 void web_canvas_2d_canvas_did_change_content(void* canvas_host);
@@ -164,7 +153,6 @@ void web_canvas_2d_default_font_metrics(float* out_metrics);
 bool web_canvas_2d_canvas_resolve_filter_reference(void* canvas_host, FlatPtr url, void* sink, bool* origin_clean, size_t* primitives_used);
 Gfx::DecodedImageFrame* web_canvas_2d_image_frame_from_pixels(u8 const* first_row, size_t pitch, i32 width, i32 height, u8 color_space);
 void web_canvas_2d_image_source_facts(void* source, CanvasImageSourceKind, ImageSourceFactsWanted, ImageSourceFacts* out_facts);
-bool web_canvas_2d_image_source_canvas_id(void* source, CanvasImageSourceKind, u64* out_canvas_id, bool* out_source_is_2d);
 Gfx::DecodedImageFrame* web_canvas_2d_image_source_frame(void* source, CanvasImageSourceKind, i32 raster_width, i32 raster_height, bool* out_rasterized);
 bool web_canvas_2d_capture_video_frame(void* source, CapturedVideoFrame* out_frame);
 bool web_canvas_2d_video_transport(void* source, Compositor::CompositorHost::Canvas2DTransport* out_transport);
@@ -173,11 +161,6 @@ bool web_canvas_2d_video_transport(void* source, Compositor::CompositorHost::Can
 static void* cell_of(Canvas2DContextBase const& context)
 {
     return const_cast<Canvas2DContextBase*>(&context);
-}
-
-bool Canvas2DContextBase::origin_clean() const
-{
-    return web_canvas_2d_context_origin_clean(cell_of(*this));
 }
 
 void Canvas2DContextBase::set_size(Gfx::IntSize const& size)
@@ -211,19 +194,6 @@ Optional<Compositing::CanvasId> Canvas2DContextBase::canvas_id() const
     if (!web_canvas_2d_context_canvas_id(cell_of(*this), &canvas_id))
         return {};
     return Compositing::CanvasId { canvas_id };
-}
-
-Bindings::PredefinedColorSpace Canvas2DContextBase::color_space() const
-{
-    return predefined_color_space_from_underlying(web_canvas_2d_context_color_space(cell_of(*this)));
-}
-
-Optional<Gfx::DecodedImageFrame> Canvas2DContextBase::read_pixels(Gfx::IntRect const& rect, Gfx::AlphaType alpha_type, Bindings::PredefinedColorSpace color_space)
-{
-    auto frame = adopt_own_if_nonnull(static_cast<Gfx::DecodedImageFrame*>(web_canvas_2d_context_read_pixels(this, rect, to_underlying(alpha_type), to_underlying(color_space))));
-    if (!frame)
-        return {};
-    return move(*frame);
 }
 
 static CanvasHost& host_from(void* canvas_host)
@@ -498,54 +468,16 @@ void web_canvas_2d_image_source_facts(void* source, CanvasImageSourceKind kind, 
         facts.height = video.video_height();
         return;
     }
-    case CanvasImageSourceKind::HTMLCanvasElement: {
-        auto& canvas = as<HTMLCanvasElement>(cell);
-        facts.origin_clean = canvas.is_origin_clean();
-        facts.width = static_cast<i32>(canvas.width());
-        facts.height = static_cast<i32>(canvas.height());
-        auto const* bitmap_renderer = canvas.canvas_bitmap_renderer_context();
-        facts.has_valid_bitmap_renderer_output = bitmap_renderer && !bitmap_renderer->is_blank();
-        if (facts.has_valid_bitmap_renderer_output) {
-            auto size = canvas.bitmap_size_for_canvas();
-            facts.bitmap_width = size.width();
-            facts.bitmap_height = size.height();
-        }
-        return;
-    }
     }
     VERIFY_NOT_REACHED();
 }
 
-// The id of the canvas that a canvas draws into, readied to be drawn, if it is drawn by its id.
-bool web_canvas_2d_image_source_canvas_id(void* source, CanvasImageSourceKind kind, u64* out_canvas_id, bool* out_source_is_2d)
-{
-    VERIFY(kind == CanvasImageSourceKind::HTMLCanvasElement);
-    auto& source_canvas = as<HTMLCanvasElement>(*static_cast<GC::Cell*>(source));
-    if (source_canvas.is_placeholder())
-        return false;
-    bool const source_is_2d = source_canvas.canvas_rendering_context_2d() != nullptr;
-    source_canvas.ensure_backing_storage();
-    if (!source_is_2d)
-        source_canvas.prepare_for_compositing();
-    auto source_canvas_id = source_canvas.canvas_id();
-    *out_source_is_2d = source_is_2d;
-    if (!source_canvas_id.has_value())
-        return false;
-    *out_canvas_id = source_canvas_id->value();
-    return true;
-}
-
-// The frame of an image or a canvas. A vector image is rasterized at the raster size instead of its natural size, if
+// The frame of an image. A vector image is rasterized at the raster size instead of its natural size, if
 // that size is not empty and the raster can be made, and out_rasterized says whether it was.
 Gfx::DecodedImageFrame* web_canvas_2d_image_source_frame(void* source, CanvasImageSourceKind kind, i32 raster_width, i32 raster_height, bool* out_rasterized)
 {
     *out_rasterized = false;
     auto frame = [&] -> Optional<Gfx::DecodedImageFrame> {
-        if (kind == CanvasImageSourceKind::HTMLCanvasElement) {
-            auto& canvas = as<HTMLCanvasElement>(*static_cast<GC::Cell*>(source));
-            canvas.prepare_for_compositing();
-            return canvas.get_frame_from_surface();
-        }
         auto image_data = shown_image_data_of(image_element_from(source, kind));
         if (!image_data)
             return {};

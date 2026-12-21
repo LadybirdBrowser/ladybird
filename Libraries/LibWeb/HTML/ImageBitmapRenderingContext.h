@@ -27,9 +27,6 @@ public:
 
     // https://html.spec.whatwg.org/multipage/canvas.html#concept-imagebitmaprenderingcontext-bitmap-mode
     bool is_blank() const;
-
-    // https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-origin-clean
-    bool origin_clean() const;
 };
 
 }

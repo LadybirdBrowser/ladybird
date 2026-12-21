@@ -7,10 +7,7 @@
 //! The C ABI that Libraries/LibWeb/HTML/Canvas/Canvas2DContextBase.cpp declares, and calls with the cell of a context
 //! of either kind.
 
-use core::ffi::c_void;
-
-use libcompositing_rust::display_list::canvas_2d_recorder::{AlphaType, ColorSpace};
-use libgfx_rust::{IntRect, IntSize};
+use libgfx_rust::IntSize;
 use libjs_rust::api::Vm;
 
 use super::canvas::Canvas;
@@ -59,11 +56,6 @@ pub(crate) fn create_offscreen_context(
     allocate(vm, |defer_gc| {
         RenderingContext2D::<Offscreen>::new(defer_gc, ContextState::new(defer_gc, parameters))
     })
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_canvas_2d_context_origin_clean(context: &InterfaceCell) -> bool {
-    with_context(context, ContextState::origin_clean)
 }
 
 #[unsafe(no_mangle)]
@@ -172,23 +164,4 @@ pub extern "C" fn web_canvas_2d_context_canvas_id(context: &InterfaceCell, out_c
     };
     *out_canvas_id = canvas_id.0;
     true
-}
-
-/// https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-color-space
-#[unsafe(no_mangle)]
-pub extern "C" fn web_canvas_2d_context_color_space(context: &InterfaceCell) -> ColorSpace {
-    with_context(context, |context| context.context_attributes.color_space.into())
-}
-
-/// A Gfx::DecodedImageFrame allocated with new that the caller takes over, or null. Unpremultiplied pixels come back
-/// as RGBA8888, and premultiplied pixels as BGRA8888, in the color space.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_canvas_2d_context_read_pixels(
-    context: &InterfaceCell,
-    rect: IntRect,
-    alpha_type: AlphaType,
-    color_space: ColorSpace,
-) -> *mut c_void {
-    with_context(context, |context| context.read_pixels(rect, alpha_type, color_space))
-        .map_or(core::ptr::null_mut(), |frame| frame.hand_over_copy())
 }

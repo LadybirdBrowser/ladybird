@@ -11,6 +11,8 @@ use libcompositing_rust::display_list::commands::CanvasId;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::{AffineTransform, FloatRect, IntSize, ScalingMode};
 
+use super::canvas_bitmap::ReadIn;
+use super::html_canvas_element::{self, canvas_element};
 use super::image_bitmap::ImageBitmap;
 use super::offscreen_canvas::OffscreenCanvas;
 use crate::bindings::conversions::CppInterface;
@@ -39,8 +41,7 @@ impl CanvasImageSource {
             Self::HTMLImageElement(source) => Some((source, CanvasImageSourceKind::HTMLImageElement)),
             Self::SVGImageElement(source) => Some((source, CanvasImageSourceKind::SVGImageElement)),
             Self::HTMLVideoElement(source) => Some((source, CanvasImageSourceKind::HTMLVideoElement)),
-            Self::HTMLCanvasElement(source) => Some((source, CanvasImageSourceKind::HTMLCanvasElement)),
-            Self::ImageBitmap(_) | Self::OffscreenCanvas(_) => None,
+            Self::HTMLCanvasElement(_) | Self::ImageBitmap(_) | Self::OffscreenCanvas(_) => None,
         }
     }
 
@@ -48,6 +49,16 @@ impl CanvasImageSource {
     /// Whether the image is good, or an exception.
     pub(crate) fn check_usability(self) -> WebIdlResult<bool> {
         let usability = match self {
+            // HTMLCanvasElement
+            Self::HTMLCanvasElement(canvas) => {
+                // If image has either a horizontal dimension or a vertical dimension equal to zero, then throw an
+                // "InvalidStateError" DOMException.
+                if html_canvas_element::unlimited_bitmap_size(&canvas_element(canvas)).is_empty() {
+                    Usability::InvalidState(Utf16String::from_ascii(b"Canvas width or height is zero"))
+                } else {
+                    Usability::Good
+                }
+            }
             // OffscreenCanvas
             Self::OffscreenCanvas(offscreen_canvas) => {
                 // If image has either a horizontal dimension or a vertical dimension equal to zero, then throw an
@@ -83,6 +94,10 @@ impl CanvasImageSource {
     /// natural size is sized against the default object size, the size of the canvas it is drawn into.
     pub(crate) fn size(self, default_object_size: IntSize) -> (i32, i32) {
         match self {
+            Self::HTMLCanvasElement(canvas) => {
+                let size = html_canvas_element::unlimited_bitmap_size(&canvas_element(canvas));
+                (size.width, size.height)
+            }
             Self::OffscreenCanvas(offscreen_canvas) => {
                 let size = offscreen_canvas.bitmap_size();
                 (size.width, size.height)
@@ -104,6 +119,9 @@ impl CanvasImageSource {
     /// https://html.spec.whatwg.org/multipage/canvas.html#the-image-argument-is-not-origin-clean
     pub(crate) fn is_not_origin_clean(self) -> bool {
         match self {
+            // HTMLCanvasElement
+            // image's bitmap's origin-clean flag is false.
+            Self::HTMLCanvasElement(canvas) => !html_canvas_element::is_origin_clean(&canvas_element(canvas)),
             // OffscreenCanvas
             // image's bitmap's origin-clean flag is false.
             Self::OffscreenCanvas(offscreen_canvas) => !offscreen_canvas.is_origin_clean(),
@@ -122,7 +140,8 @@ impl CanvasImageSource {
     pub(crate) fn frame(self) -> Option<ImageFrameHandle> {
         match self {
             Self::ImageBitmap(image_bitmap) => image_bitmap.frame(),
-            Self::OffscreenCanvas(offscreen_canvas) => offscreen_canvas.get_frame_from_surface(),
+            Self::HTMLCanvasElement(canvas) => html_canvas_element::presented_frame(&canvas_element(canvas)),
+            Self::OffscreenCanvas(offscreen_canvas) => offscreen_canvas.frame(ReadIn::ColorSpaceOfContext),
             Self::HTMLVideoElement(_) => unreachable!("a video is drawn by its frames, which it holds"),
             _ => {
                 let (source, kind) = self.cpp_source().expect("the image source is implemented in C++");
@@ -284,7 +303,9 @@ impl ContextState {
         // presented now and the DrawCanvas is flushed right after it, before a later WebGL frame can overtake the
         // reference.
         let source_canvas_id = match image {
-            CanvasImageSource::HTMLCanvasElement(source) => CanvasImageSourceKind::HTMLCanvasElement.canvas_id(source),
+            CanvasImageSource::HTMLCanvasElement(source) => {
+                html_canvas_element::canvas_id_to_draw(&canvas_element(source))
+            }
             CanvasImageSource::OffscreenCanvas(source) => source.canvas_id_of_2d_context().map(|id| (id, true)),
             _ => None,
         };

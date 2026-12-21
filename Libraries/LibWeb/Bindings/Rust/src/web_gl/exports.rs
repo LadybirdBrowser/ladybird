@@ -7,8 +7,6 @@
 //! The C ABI that Libraries/LibWeb/WebGL/WebGLRenderingContextBase.cpp declares, and calls with the cell of a
 //! context of either kind.
 
-use core::ffi::c_void;
-
 use libjs_rust::api::Vm;
 
 use super::context_loss::{
@@ -130,21 +128,6 @@ pub extern "C" fn web_webgl_context_present_for_compositing(context: &InterfaceC
         let preserve_drawing_buffer = context.context_creation_parameters.preserve_drawing_buffer;
         context.proxy.present_canvas_for_compositing(preserve_drawing_buffer);
     });
-}
-
-/// A Gfx::DecodedImageFrame allocated with new that the caller takes over, or null.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_webgl_context_read_back_drawing_buffer(
-    context: &InterfaceCell,
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
-) -> *mut c_void {
-    let frame = with_context(context, |context| {
-        context.proxy.read_back_drawing_buffer(x, y, width, height)
-    });
-    frame.map_or(core::ptr::null_mut(), |frame| frame.hand_over_copy())
 }
 
 #[unsafe(no_mangle)]

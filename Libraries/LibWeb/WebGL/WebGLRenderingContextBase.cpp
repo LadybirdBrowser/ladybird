@@ -7,32 +7,14 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/Vector.h>
-#include <LibGfx/Bitmap.h>
 #include <LibGfx/DecodedImageFrame.h>
-#include <LibWeb/Bindings/WrapperWorld.h>
-#include <LibWeb/Compositor/CompositorHost.h>
-#include <LibWeb/HTML/Canvas/CanvasHost.h>
-#include <LibWeb/HTML/CanvasRenderingContext2D.h>
-#include <LibWeb/HTML/HTMLCanvasElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
-#include <LibWeb/Page/Page.h>
 #include <LibWeb/WebGL/WebGL2RenderingContext.h>
 #include <LibWeb/WebGL/WebGLRenderingContext.h>
 #include <LibWeb/WebGL/WebGLRenderingContextBase.h>
 
 namespace Web::WebGL {
-
-namespace {
-
-// `TexImageSourceKind` of Bindings/Rust/src/web_gl/canvas.rs: the sources whose frame LibWeb reads.
-enum class TexImageSourceKind : u8 {
-    HTMLImageElement,
-    HTMLCanvasElement,
-};
-
-}
 
 extern "C" {
 
@@ -42,13 +24,10 @@ bool web_webgl_context_canvas_id(void* context, u64* out_canvas_id);
 void web_webgl_context_set_size(void* context, i32 width, i32 height);
 void web_webgl_context_flush_commands(void* context);
 void web_webgl_context_present_for_compositing(void* context);
-void* web_webgl_context_read_back_drawing_buffer(void* context, i32 x, i32 y, i32 width, i32 height);
 
 // What the Rust implementation asks of LibWeb, declared in Bindings/Rust/src/web_gl/canvas.rs.
-void web_webgl_canvas_bitmap_size(void* canvas_host, i32* out_width, i32* out_height);
 bool web_webgl_expose_experimental_interfaces();
-Gfx::DecodedImageFrame* web_webgl_texture_image_frame(void* source, TexImageSourceKind);
-bool web_webgl_texture_canvas_2d_source(void* source, TexImageSourceKind, u64* out_canvas_id);
+Gfx::DecodedImageFrame* web_webgl_texture_image_frame(HTML::HTMLImageElement*);
 }
 
 static void* cell_of(WebGLRenderingContextBase const& context)
@@ -84,66 +63,17 @@ void WebGLRenderingContextBase::prepare_for_compositing()
     web_webgl_context_present_for_compositing(this);
 }
 
-Optional<Gfx::DecodedImageFrame> WebGLRenderingContextBase::read_back_drawing_buffer(Gfx::IntRect const& rect)
-{
-    auto frame = adopt_own_if_nonnull(static_cast<Gfx::DecodedImageFrame*>(web_webgl_context_read_back_drawing_buffer(this, rect.x(), rect.y(), rect.width(), rect.height())));
-    if (!frame)
-        return {};
-    return move(*frame);
-}
-
-void web_webgl_canvas_bitmap_size(void* canvas_host, i32* out_width, i32* out_height)
-{
-    auto size = static_cast<HTML::CanvasHost*>(canvas_host)->bitmap_size_for_canvas();
-    *out_width = size.width();
-    *out_height = size.height();
-}
-
 bool web_webgl_expose_experimental_interfaces()
 {
     return HTML::WindowOrWorkerGlobalScopeMixin::expose_experimental_interfaces();
 }
 
-// The canvas id of a canvas whose 2D context a texture upload can copy in the Compositor, with every command drawn on it
-// so far sent there. False where the upload takes the canvas's frame instead.
-bool web_webgl_texture_canvas_2d_source(void* source, TexImageSourceKind source_kind, u64* out_canvas_id)
-{
-    if (source_kind != TexImageSourceKind::HTMLCanvasElement)
-        return false;
-    auto& canvas = as<HTML::HTMLCanvasElement>(*static_cast<GC::Cell*>(source));
-    auto context = canvas.canvas_rendering_context_2d();
-    if (canvas.is_placeholder() || !context || canvas.bitmap_size_for_canvas().is_empty())
-        return false;
-    // The frame of a canvas in another color space is converted to sRGB, which the copy doesn't do.
-    if (context->color_space() != Bindings::PredefinedColorSpace::Srgb)
-        return false;
-    auto& page = canvas.document().page();
-    if (!page.has_compositor_host())
-        return false;
-    context->ensure_backing_storage();
-    auto canvas_id = canvas.canvas_id();
-    if (!canvas_id.has_value())
-        return false;
-    page.compositor_host().flush_canvas_2d_stream();
-    *out_canvas_id = canvas_id->value();
-    return true;
-}
-
-// The frame that a texture upload from an image or a canvas takes, allocated with new, or null.
-Gfx::DecodedImageFrame* web_webgl_texture_image_frame(void* source, TexImageSourceKind source_kind)
+// The frame that a texture upload from an image takes, allocated with new, or null.
+Gfx::DecodedImageFrame* web_webgl_texture_image_frame(HTML::HTMLImageElement* image)
 {
     // FIXME: If source is null then an INVALID_VALUE error is generated.
-    auto& cell = *static_cast<GC::Cell*>(source);
-    Optional<Gfx::DecodedImageFrame> frame;
-    switch (source_kind) {
-    case TexImageSourceKind::HTMLImageElement:
-        // NB: The frame of an animated image that the Compositor moves through has another id than this one.
-        frame = HTML::shown_image_of(as<HTML::HTMLImageElement>(cell))->default_frame();
-        break;
-    case TexImageSourceKind::HTMLCanvasElement:
-        frame = as<HTML::HTMLCanvasElement>(cell).get_srgb_frame_from_surface();
-        break;
-    }
+    // NB: The frame of an animated image that the Compositor moves through has another id than this one.
+    auto frame = HTML::shown_image_of(*image)->default_frame();
     // FIXME: Respect unpackColorSpace
     if (!frame.has_value())
         return nullptr;
