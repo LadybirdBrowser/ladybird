@@ -40,6 +40,8 @@ use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
 use crate::runtime::regexp_constructor::is_raw_native_function_running;
+#[cfg(feature = "jit")]
+use crate::runtime::regexp_object::regexp_create_of_strings;
 use crate::runtime::regexp_object::{RegExpFlags, RegExpObject, regexp_create};
 #[cfg(feature = "jit")]
 use crate::runtime::regexp_prototype::LiteralReplacement;
@@ -250,6 +252,19 @@ fn regexp_to_match_with(
         &Utf16FlyString::from_utf8(flags),
     ));
     Ok(Some(regexp_create(vm, regexp, flags)?))
+}
+
+/// regexp_to_match_with() for JIT code, which takes only what the realm already knows (see
+/// `RegExpPrototype::known_unmodified_regexp()`), and gives None where RegExpCreate throws.
+#[cfg(feature = "jit")]
+fn known_regexp_to_match_with(vm: &Vm, realm: Gc<Realm>, regexp: Value, flags: &str) -> Option<Gc<RegExpObject>> {
+    if !regexp.is_string() {
+        return RegExpPrototype::known_unmodified_regexp(realm, regexp);
+    }
+    if !realm_watchpoints::regexp_primordial_properties_are_known_unchanged(realm) {
+        return None;
+    }
+    regexp_create_of_strings(vm, regexp.as_string().utf16_string(), Utf16String::from_utf8(flags))
 }
 
 /// Whether replacing occurrences in `string` with `replacement` can make no string longer than the longest string: the
@@ -896,6 +911,26 @@ impl StringPrototype {
             string.utf16_string_view(),
             that_value.utf16_string_view(),
         ))))
+    }
+
+    /// OPTIMIZATION: String.prototype.match(regexp) of a string for JIT code, where it runs no code: of a RegExp object,
+    ///               or of the RegExp object it makes of a string pattern, whose @@match it finds and runs without
+    ///               running code. None otherwise.
+    #[cfg(feature = "jit")]
+    pub(crate) fn match_running_no_code(vm: &Vm, string: Gc<PrimitiveString>, regexp: Value) -> Option<Value> {
+        let realm = vm.current_realm().expect("a builtin runs in a realm");
+        let regexp = known_regexp_to_match_with(vm, realm, regexp, "")?;
+        RegExpPrototype::symbol_match_fast_path(vm, realm, regexp, string).ok()
+    }
+
+    /// OPTIMIZATION: String.prototype.search(regexp) of a string for JIT code, where it runs no code: of a RegExp
+    ///               object, or of the RegExp object it makes of a string pattern, whose @@search it finds and runs
+    ///               without running code. None otherwise.
+    #[cfg(feature = "jit")]
+    pub(crate) fn search_running_no_code(vm: &Vm, string: Gc<PrimitiveString>, regexp: Value) -> Option<Value> {
+        let realm = vm.current_realm().expect("a builtin runs in a realm");
+        let regexp = known_regexp_to_match_with(vm, realm, regexp, "")?;
+        RegExpPrototype::symbol_search_fast_path(vm, regexp, string).ok()
     }
 
     // 22.1.3.13 String.prototype.match ( regexp ), https://tc39.es/ecma262/#sec-string.prototype.match

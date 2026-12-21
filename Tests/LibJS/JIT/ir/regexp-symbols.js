@@ -14,7 +14,7 @@ jit.compile(symbols);
 // CHECK: CallIntrinsic RegExpPrototypeSymbolReplace ({{v[0-9]+}}, {{v[0-9]+}}, {{[^,]+}})
 // CHECK: CallIntrinsic RegExpPrototypeSymbolSplit ({{v[0-9]+}}, {{v[0-9]+}}, #empty)
 // CHECK: CallIntrinsic RegExpPrototypeSymbolMatch ({{v[0-9]+}}, {{v[0-9]+}})
-// CHECK-NOT: CallNative
+// CHECK-COUNT-0: CallNative
 
 // So do calls of the symbol methods through Function.prototype.call, as the
 // program tests make them.
@@ -38,6 +38,39 @@ jit.compile(symbolCalls);
 // CHECK: CallIntrinsic RegExpPrototypeSymbolSearch ({{v[0-9]+}}, {{v[0-9]+}})
 // CHECK: CallIntrinsic RegExpPrototypeSymbolReplace ({{v[0-9]+}}, {{v[0-9]+}}, {{[^,]+}})
 // CHECK: CallIntrinsic RegExpPrototypeSymbolSplit ({{v[0-9]+}}, {{v[0-9]+}}, {{[^,]+}})
-// CHECK-NOT: CallNative
+// CHECK-COUNT-0: CallNative
 
-console.log(symbols(/b/g, "abcb"));
+// So do String.prototype.match and search, for RegExp objects and for
+// string patterns.
+
+function matches(s, r) {
+    return s.search(r) + s.match(r).length + s.search("c");
+}
+jit.prepare(matches);
+for (let i = 0; i < 10; ++i) matches("abcb", /b/g);
+jit.compile(matches);
+
+// CHECK-FUNCTION: matches
+// CHECK-PASS: graph building
+// CHECK: CallIntrinsic StringPrototypeSearch ({{v[0-9]+}}, {{v[0-9]+}})
+// CHECK: CallIntrinsic StringPrototypeMatch ({{v[0-9]+}}, {{v[0-9]+}})
+// CHECK: CallIntrinsic StringPrototypeSearch ({{v[0-9]+}}, {{[^,]+}})
+// CHECK-COUNT-0: CallNative
+
+// And through Function.prototype.call.
+
+const S = String.prototype;
+function matchCalls(s, r) {
+    return [S.match.call(s, r), S.search.call(s, r)];
+}
+jit.prepare(matchCalls);
+for (let i = 0; i < 10; ++i) matchCalls("abcb", /b/g);
+jit.compile(matchCalls);
+
+// CHECK-FUNCTION: matchCalls
+// CHECK-PASS: graph building
+// CHECK: CallIntrinsic StringPrototypeMatch ({{v[0-9]+}}, {{v[0-9]+}})
+// CHECK: CallIntrinsic StringPrototypeSearch ({{v[0-9]+}}, {{v[0-9]+}})
+// CHECK-COUNT-0: CallNative
+
+console.log(symbols(/b/g, "abcb"), matches("abcb", /b/));

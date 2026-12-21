@@ -32,6 +32,9 @@ sites.push(["replaceAll", () => "abcb".replaceAll(/b/g, "-")]);
 // The symbol methods of RegExp objects.
 sites.push(["@@match", () => /b/g[Symbol.match]("abcb")]);
 
+// match and search of strings, also of string patterns.
+sites.push(["match", () => "abcb".match(/b/g)], ["match string", () => "abcb".match("b")]);
+
 // Each site is compiled, and the helper it calls takes the steps of the builtin. Then the change comes, and each
 // site meets it: its compiled code is discarded where it depended on what changed, or declines in the helper, or
 // leaves the call, so that the call reaches the change. Where the JIT is on and compiled code does not exit at
