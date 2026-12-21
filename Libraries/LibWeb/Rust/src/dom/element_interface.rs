@@ -8,8 +8,6 @@
 //! creating an element with that name makes.
 //! https://html.spec.whatwg.org/multipage/dom.html#elements-in-the-dom%3Aelement-interface
 
-use core::ffi::c_void;
-
 use ak::Utf16StringUnits;
 
 use super::node_class::NodeClassId;
@@ -276,7 +274,7 @@ pub(crate) fn mathml_element_interface(local_name: &FlyStringField) -> NodeClass
 
 /// The list of local names for elements defined in this specification or in other applicable specifications that use
 /// the interface named `interface_name` as their element interface.
-pub(crate) fn valid_local_names_for_given_html_element_interface(interface_name: &[u8]) -> &'static [&'static str] {
+pub fn valid_local_names_for_given_html_element_interface(interface_name: &[u8]) -> &'static [&'static str] {
     match interface_name {
         b"HTMLAnchorElement" => &["a"],
         b"HTMLAreaElement" => &["area"],
@@ -401,21 +399,5 @@ pub(crate) fn valid_local_names_for_given_html_element_interface(interface_name:
             "tt",
         ],
         _ => &[],
-    }
-}
-
-/// Calls `on_name` with each name in the list of valid local names for the interface named `interface_name`.
-///
-/// # Safety
-/// `on_name` must not keep the name it is lent past the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_valid_local_names_for_given_html_element_interface(
-    interface_name: ak::Span<'_, u8>,
-    context: *mut c_void,
-    on_name: unsafe extern "C" fn(context: *mut c_void, name: ak::Span<'_, u8>),
-) {
-    for name in valid_local_names_for_given_html_element_interface(interface_name.as_slice()) {
-        // SAFETY: Guaranteed by the caller.
-        unsafe { on_name(context, ak::Span::new(name.as_bytes())) };
     }
 }

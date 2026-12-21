@@ -135,7 +135,7 @@ static constexpr RustFFI::NodeClassFacts facts_of()
     return { .cell_size = static_cast<u32>(sizeof(T)), .flags = flags };
 }
 
-// NB: An element of a class has a payload exactly where DOM::allocate_element() constructs one.
+// NB: An element of a class has a payload exactly where web_dom_construct_element_payload() constructs one.
 #define __ENUMERATE_RUST_OWNED_ELEMENT_CLASS(T) \
     static_assert(((facts_of<T>().flags & RustFFI::NODE_OBJECT_HAS_PAYLOAD) != 0) == element_class_has_payload<T>);
 ENUMERATE_RUST_OWNED_ELEMENT_CLASSES(__ENUMERATE_RUST_OWNED_ELEMENT_CLASS)

@@ -78,12 +78,6 @@ def upper(interface: Interface) -> str:
     return snake(interface).upper()
 
 
-def html_constructor_interface_symbol(interface: Interface) -> str:
-    """The C symbol of the HTMLConstructorInterface of an interface implemented in C++ with an [HTMLConstructor], which
-    the C++ bindings define, see constructors.write_html_constructor()."""
-    return f"web_bindings_{snake(interface)}_html_constructor_interface"
-
-
 def direct_getter_offset_symbol(interface: Interface, attribute: Attribute) -> str:
     """The C symbol of the offset of the field of the C++ object that a [DirectGetter] attribute with C++ steps reads,
     which the C++ bindings define."""
@@ -421,17 +415,21 @@ fn initialize_{name}_constructor(vm: &Vm, _realm: Gc<Realm>, object: Gc<Object>)
         return function
 
     def write_html_constructor(self, interface: Interface) -> str:
-        symbol = html_constructor_interface_symbol(interface)
+        if interface.constructors[0].parameters:
+            raise RuntimeError(f"Unsupported [HTMLConstructor] with parameters on '{interface.name}'")
+        constant = f"{upper(interface)}_HTML_CONSTRUCTOR_INTERFACE"
         function = f"construct_{snake(interface)}"
         self.out.write(
             f"""
-unsafe extern "C" {{
-    static {symbol}: HtmlConstructorInterface;
-}}
+static {constant}: HtmlConstructorInterface = HtmlConstructorInterface {{
+    name: "{interface.name}",
+    interface_name: {self.value(interface.name)},
+    element_class: NodeClassId::{interface.name},
+}};
 
 unsafe extern "C" fn {function}(_constructor: *mut c_void, new_target: *mut c_void) -> RawNativeFunctionResult {{
-    // SAFETY: The runtime passes the new target of a construction, and the C++ bindings define the interface.
-    unsafe {{ construct_with_html_constructor(new_target, &{symbol}) }}
+    // SAFETY: The runtime passes the new target of a construction, and the interface is this one.
+    unsafe {{ construct_with_html_constructor(new_target, &{constant}) }}
 }}
 """
         )
@@ -604,6 +602,7 @@ static {constant}: NamespaceDefinition = NamespaceDefinition {{
 IMPORTS = """    use core::ffi::c_void;
 
     use libjs_rust::api::{Gc, JSHostClass, JSObject, Object, RawNativeFunctionResult, Realm, Vm, object_from_abi};
+    use libweb_rust::dom::node_class::NodeClassId;
 
     use crate::bindings::event_handlers::define_event_handler_attribute;
     use crate::bindings::interface::{

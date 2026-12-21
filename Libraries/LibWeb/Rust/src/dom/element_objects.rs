@@ -645,7 +645,7 @@ unsafe fn probe_holds_new_slots(vtables: &ElementClassVtables, layout: NodeClass
 /// `name`, whose reference passes to it, with the ELEMENT_* flags `flags` and the custom element state
 /// `custom_element_state`, and otherwise as the constructors of the class make it, once the creation steps of the class
 /// ran, if it has any. For a class with a C++ payload, that is only the prefix, over which C++ then constructs the
-/// payload, as it does in DOM::allocate_element(), with the custom element state the prefix has.
+/// payload, see create_element_of_class(), with the custom element state the prefix has.
 pub(super) fn create_element(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
@@ -732,40 +732,6 @@ pub(super) fn create_element_of_class(
         unsafe { web_dom_construct_element_payload(NonNull::from(element.cell()), class_id, custom_element_state) };
     }
     element
-}
-
-/// A new element of the class `class_id`, whose objects Rust defines, with the node document `document`, named `name`,
-/// with the ELEMENT_* flags `flags` and the custom element state `custom_element_state`, and otherwise as the
-/// constructors of the class make it, for DOM::allocate_element(), which constructs the payload of an element of a
-/// class with one.
-///
-/// # Safety
-///
-/// `document` must be a live document, `name` live parts of a qualified name, `custom_element_state` a value of
-/// DOM::CustomElementState, which C++ passes to the constructor of the payload of an element of a class with one, and the
-/// call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_create_element(
-    document: &NodeCell,
-    class_id: NodeClassId,
-    name: &QualifiedNameImpl,
-    flags: u8,
-    custom_element_state: u8,
-) -> NonNull<NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
-    let index = RUST_OWNED_ELEMENT_CLASS_INDICES[class_id.index()];
-    debug_assert!(index != u8::MAX, "Rust defines the objects of the class");
-    let name = attributes::hold_qualified_name(name);
-    let element = create_element(
-        &mut main_thread,
-        document,
-        usize::from(index),
-        name,
-        flags,
-        custom_element_state,
-    );
-    NonNull::from(element.cell())
 }
 
 // NB: The C++ layout classes assert that they have the sizes and alignments of these.

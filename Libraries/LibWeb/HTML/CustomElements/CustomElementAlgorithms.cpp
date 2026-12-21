@@ -6,7 +6,6 @@
 
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
-#include <LibWeb/HTML/CustomElements/CustomElementAlgorithms.h>
 #include <LibWeb/HTML/CustomElements/CustomElementDefinition.h>
 
 // NB: What the steps of upgrading an element and of constructing an autonomous custom element ask of nodes, declared on

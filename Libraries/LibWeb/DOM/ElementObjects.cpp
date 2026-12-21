@@ -25,8 +25,8 @@ struct RustElementObjectHooks {
 
     // Whether T is a class of elements with a payload whose objects libweb_rust defines: one C++ can only construct over
     // the prefix libweb_rust made, unless it is abstract, and cannot allocate, whose cells LibGC can hold, and whose
-    // initialize(), which DOM::allocate_element() leaves out as it does for every element whose objects libweb_rust
-    // defines, is that of its layout class.
+    // initialize(), which libweb_rust leaves out for every element whose objects it defines, is that of its layout
+    // class.
     template<typename T>
     static constexpr bool is_payload_class()
     {

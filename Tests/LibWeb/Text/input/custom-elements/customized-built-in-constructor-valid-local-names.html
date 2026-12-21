@@ -1,0 +1,22 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const cases = [
+            ["x-q", HTMLQuoteElement, "q"],
+            ["x-blockquote", HTMLQuoteElement, "blockquote"],
+            ["x-h6", HTMLHeadingElement, "h6"],
+            ["x-not-a-div", HTMLDivElement, "p"],
+            ["x-autonomous-div", HTMLDivElement, null],
+        ];
+        for (const [name, base, localName] of cases) {
+            customElements.define(name, class extends base {}, localName ? { extends: localName } : {});
+            try {
+                const element = new (customElements.get(name))();
+                println(`${name}: ${element.localName} ${element.constructor === customElements.get(name)}`);
+            } catch (e) {
+                println(`${name}: ${e.name}`);
+            }
+        }
+    });
+</script>

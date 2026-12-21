@@ -1,0 +1,5 @@
+x-q: q true
+x-blockquote: blockquote true
+x-h6: h6 true
+x-not-a-div: TypeError
+x-autonomous-div: TypeError
