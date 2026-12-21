@@ -20,6 +20,59 @@ test("basic with statement functionality", () => {
     expect(bar).toBe(99);
 });
 
+test("strict writes through a with binding propagate a proxy's exception without inspecting the property", () => {
+    const target = Object.defineProperty({}, "x", { value: 1 });
+    const exception = new Error("set failed");
+    let descriptorLookups = 0;
+    const proxy = new Proxy(target, {
+        set() {
+            throw exception;
+        },
+        getOwnPropertyDescriptor(target, key) {
+            ++descriptorLookups;
+            return Reflect.getOwnPropertyDescriptor(target, key);
+        },
+    });
+
+    let caught;
+    with (proxy) {
+        try {
+            (function () {
+                "use strict";
+                x = 2;
+            })();
+        } catch (error) {
+            caught = error;
+        }
+    }
+    expect(caught).toBe(exception);
+    expect(descriptorLookups).toBe(0);
+});
+
+test("a proxy rejecting a strict with binding write does not trigger a descriptor lookup", () => {
+    let descriptorLookups = 0;
+    const proxy = new Proxy(
+        { x: 1 },
+        {
+            set() {
+                return false;
+            },
+            getOwnPropertyDescriptor(target, key) {
+                ++descriptorLookups;
+                return Reflect.getOwnPropertyDescriptor(target, key);
+            },
+        }
+    );
+
+    with (proxy) {
+        expect(() => {
+            "use strict";
+            x = 2;
+        }).toThrow(TypeError);
+    }
+    expect(descriptorLookups).toBe(0);
+});
+
 test("syntax error in strict mode", () => {
     expect("'use strict'; with (foo) {}").not.toEval();
 });
