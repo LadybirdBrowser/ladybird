@@ -161,9 +161,18 @@ runs:
       env:
         RELEASE_VERSION: ${{ inputs.version }}
       run: |
+        $pgo_options = @()
+        if ('${{ inputs.pgo_generate }}' -eq 'true') {
+          $pgo_options += '-DLADYBIRD_PGO_GENERATE=ON'
+        } elseif ('${{ inputs.pgo_profile }}' -ne '') {
+          $pgo_profile = (Resolve-Path -LiteralPath '${{ inputs.pgo_profile }}').Path.Replace('\', '/')
+          $pgo_options += "-DLADYBIRD_PGO_PROFILE=$pgo_profile"
+        }
+
         cmake --preset ${{ inputs.build_preset }} -B Build `
           -DLADYBIRD_BASELINE_CPU_TARGET=ON `
-          "-DLADYBIRD_VERSION=$env:RELEASE_VERSION"
+          "-DLADYBIRD_VERSION=$env:RELEASE_VERSION" `
+          @pgo_options
 
     - name: Create Build Environment (Fuzzers)
       if: ${{ inputs.build_preset == 'Fuzzers' }}
