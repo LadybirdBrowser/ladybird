@@ -1098,6 +1098,7 @@ Vector<ByteString> Application::native_messaging_host_directories() const
 
 ErrorOr<void, String> Application::reload_extension(StringView id)
 {
+    ScopeGuard update_pages = [] { ExtensionsUI::installed_extensions_changed(); };
     TRY(unload_extension(id));
     auto extension = m_extension_registry->load_again(id);
     if (extension.is_error()) {
