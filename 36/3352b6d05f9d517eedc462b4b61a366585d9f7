@@ -1,0 +1,15 @@
+Ladybird ends a resize drag, and releases its capture, as soon as the
+element being resized leaves the document. Blink does the same: its
+PaintLayerScrollableArea::DisposeImpl() calls EventHandler::
+ResizeScrollableAreaDestroyed(), and ScrollManager::
+ClearResizeScrollableArea() then ends resize mode. WebKit’s
+RenderLayer::~RenderLayer() calls EventHandler::resizeLayerDestroyed(),
+which clears m_resizeLayer.
+
+In Gecko, ScrollContainerFrame::Destroy() unbinds the anonymous
+resizer, and PresShell::EventHandler::EventTargetDataWithCapture can’t
+retarget input to a resizer with no frame. XULResizerElement::
+PostHandleEventInternal() skips resizing without a target frame, and
+capture is released on the next mousedown or mouseup. So, none of the
+three keeps sending input to a removed resizer. These comparisons are
+from source, not from running the engines.
