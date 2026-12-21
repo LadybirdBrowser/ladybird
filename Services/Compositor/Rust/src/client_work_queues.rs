@@ -8,8 +8,8 @@
 
 use crate::host::WebContentClientId;
 use std::collections::{HashMap, VecDeque};
-use std::sync::{Arc, Condvar, Mutex};
-use std::thread::{self, JoinHandle};
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle, Thread};
 use std::time::{Duration, Instant};
 
 enum Job<T> {
@@ -45,12 +45,12 @@ pub struct Completed<T> {
 struct PoolState<T> {
     queues: HashMap<WebContentClientId, WorkQueue<T>>,
     ready: VecDeque<WebContentClientId>,
+    idle_workers: Vec<Thread>,
     stopping: bool,
 }
 
 struct Pool<T> {
     state: Mutex<PoolState<T>>,
-    work_available: Condvar,
 }
 
 pub struct ClientWorkQueues<T> {
@@ -64,25 +64,35 @@ impl<T: Send + 'static> ClientWorkQueues<T> {
         wake_client: impl Fn(WebContentClientId) + Send + Sync + 'static,
         worker_started: extern "C" fn(),
     ) -> Self {
+        Self::start(thread_count, move |pool| {
+            worker_started();
+            pool.work(
+                &wake_client,
+                Duration::from_secs(1),
+                BUSY_MEMORY_RELEASE_INTERVAL,
+                ak::release_unused_allocator_memory,
+                park,
+            );
+        })
+    }
+
+    fn start(thread_count: usize, worker: impl Fn(&Pool<T>) + Send + Sync + 'static) -> Self {
         let pool = Arc::new(Pool {
             state: Mutex::new(PoolState {
                 queues: HashMap::new(),
                 ready: VecDeque::new(),
+                idle_workers: Vec::with_capacity(thread_count),
                 stopping: false,
             }),
-            work_available: Condvar::new(),
         });
-        let wake_client = Arc::new(wake_client);
+        let worker = Arc::new(worker);
         let threads = (0..thread_count)
             .map(|index| {
                 let pool = pool.clone();
-                let wake_client = wake_client.clone();
+                let worker = worker.clone();
                 thread::Builder::new()
                     .name(format!("client-work-{index}"))
-                    .spawn(move || {
-                        worker_started();
-                        pool.work(&*wake_client);
-                    })
+                    .spawn(move || worker(&pool))
                     .expect("start a compositor client worker")
             })
             .collect();
@@ -111,7 +121,9 @@ impl<T: Send + 'static> ClientWorkQueues<T> {
         if !queue.scheduled {
             queue.scheduled = true;
             state.ready.push_back(client);
-            self.pool.work_available.notify_one();
+            if let Some(worker) = state.idle_workers.pop() {
+                worker.unpark();
+            }
         }
     }
 
@@ -151,7 +163,9 @@ impl<T> Drop for ClientWorkQueues<T> {
         let queues = {
             let mut state = self.pool.state.lock().unwrap();
             state.stopping = true;
-            self.pool.work_available.notify_all();
+            for worker in state.idle_workers.drain(..) {
+                worker.unpark();
+            }
             std::mem::take(&mut state.queues)
         };
         drop(queues);
@@ -166,13 +180,29 @@ impl<T> Drop for ClientWorkQueues<T> {
 /// idle long enough to give it back otherwise.
 const BUSY_MEMORY_RELEASE_INTERVAL: Duration = Duration::from_millis(100);
 
+fn park(timeout: Option<Duration>) {
+    match timeout {
+        Some(timeout) => thread::park_timeout(timeout),
+        None => thread::park(),
+    }
+}
+
 impl<T> Pool<T> {
-    fn work(&self, wake_client: &dyn Fn(WebContentClientId)) {
-        let mut collected_since_last_job = true;
+    fn work(
+        &self,
+        wake_client: &dyn Fn(WebContentClientId),
+        idle_delay: Duration,
+        busy_interval: Duration,
+        release_memory: impl Fn(),
+        mut park: impl FnMut(Option<Duration>),
+    ) {
+        let worker = thread::current();
+        let mut release_when_idle = false;
         let mut collected_at = Instant::now();
         loop {
             let (client, job) = {
                 let mut state = self.state.lock().unwrap();
+                let mut idle_since = None;
                 loop {
                     if state.stopping {
                         return;
@@ -181,21 +211,23 @@ impl<T> Pool<T> {
                         let job = state.queues.get_mut(&client).unwrap().jobs.pop_front().unwrap();
                         break (client, job);
                     }
-                    if collected_since_last_job {
-                        state = self.work_available.wait(state).unwrap();
-                    } else {
-                        let (after_wait, timeout) =
-                            self.work_available.wait_timeout(state, Duration::from_secs(1)).unwrap();
-                        state = after_wait;
-                        if timeout.timed_out() && state.ready.is_empty() {
-                            // The main thread frees what a worker allocated after committing it.
-                            drop(state);
-                            ak::release_unused_allocator_memory();
-                            collected_since_last_job = true;
-                            collected_at = Instant::now();
-                            state = self.state.lock().unwrap();
-                        }
+                    let timeout = release_when_idle
+                        .then(|| idle_delay.saturating_sub(idle_since.get_or_insert_with(Instant::now).elapsed()));
+                    if timeout == Some(Duration::ZERO) {
+                        drop(state);
+                        release_memory();
+                        release_when_idle = false;
+                        collected_at = Instant::now();
+                        state = self.state.lock().unwrap();
+                        continue;
                     }
+                    // A shared condition variable can fail a timed wait on macOS. Register under the queue lock so
+                    // an enqueue after we unlock leaves a wakeup for this worker even if it hasn't parked yet.
+                    state.idle_workers.push(worker.clone());
+                    drop(state);
+                    park(timeout);
+                    state = self.state.lock().unwrap();
+                    state.idle_workers.retain(|idle| idle.id() != worker.id());
                 }
             };
             let completion = match job {
@@ -213,7 +245,7 @@ impl<T> Pool<T> {
                     None
                 }
             };
-            collected_since_last_job = false;
+            release_when_idle = true;
 
             let wake = {
                 let mut state = self.state.lock().unwrap();
@@ -236,10 +268,13 @@ impl<T> Pool<T> {
                 wake_client(client);
             }
             // NB: What this job made is freed after this, so the worker still gives memory back once it is idle.
-            if collected_at.elapsed() >= BUSY_MEMORY_RELEASE_INTERVAL {
-                ak::release_unused_allocator_memory();
+            if collected_at.elapsed() >= busy_interval {
+                release_memory();
                 collected_at = Instant::now();
             }
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
