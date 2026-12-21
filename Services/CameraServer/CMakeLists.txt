@@ -34,11 +34,14 @@ target_link_libraries(CameraServer PRIVATE cameraserverservice LibCamera LibCore
 
 target_link_libraries(cameraserverservice PRIVATE LibCamera LibCore LibIPC LibThreading yuv)
 
-import_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME cameraserver_service FEATURES allocator)
-# The crate converts and scales the camera's pixels with libyuv.
-target_link_libraries(cameraserver_service INTERFACE yuv)
+import_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME cameraserver_service FEATURES allocator FFI_HEADER RustFFI.h)
+# The crate calls into the C++ event loop and transports through their C interfaces, and converts and scales the
+# camera's pixels with libyuv. It leaves out the codecs, which would load FFmpeg at startup.
+target_link_libraries(cameraserver_service INTERFACE LibCore LibIPC yuv)
 test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME cameraserver_service
-    ENVIRONMENT "LADYBIRD_LIBYUV_LIBRARY=$<TARGET_LINKER_FILE:yuv>")
+    ENVIRONMENT "LADYBIRD_BUILD_DIRECTORY=${CMAKE_BINARY_DIR}" "LADYBIRD_LIBRARY_DIRECTORY=$<TARGET_LINKER_FILE_DIR:LibCore>"
+        "LADYBIRD_LIBYUV_LIBRARY=$<TARGET_LINKER_FILE:yuv>")
+add_dependencies(cameraserver_service-test LibCore LibIPC)
 
 # The platform backends: the only code in the tree that opens a camera.
 if (APPLE)
