@@ -281,6 +281,7 @@ struct Hub::InitialState {
     bool devtools_enabled;
     bool sandbox_is_disabled;
     bool gpu_painting_enabled;
+    bool has_detached_downloads;
     Vector<Hub::DownloadState> downloads;
     Vector<URL::URL> urls;
     Vector<ByteString> raw_urls;
@@ -448,6 +449,7 @@ endpoint HubClient
     external_url_resolve_handler(u64 request_id, URL::URL url) =|
     external_url_launch(u64 handler_id, u64 request_id, URL::URL url) =|
     external_url_release_handler(u64 handler_id) =|
+    detached_downloads_changed(bool active) =|
     download_added(Hub::DownloadState download) =|
     download_updated(Hub::DownloadState download) =|
     download_removed(u64 id, WebView::IsPrivate is_private) =|

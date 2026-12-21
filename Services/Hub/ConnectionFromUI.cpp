@@ -107,8 +107,10 @@ static DownloadState state_of_download(WebView::FileDownloader::Download const& 
 Vector<DownloadState> ConnectionFromUI::downloads()
 {
     Vector<DownloadState> downloads;
-    for (auto const& download : Application::the().file_downloader().downloads())
-        downloads.append(state_of_download(download));
+    for (auto const& download : Application::the().file_downloader().downloads()) {
+        if (!download.is_detached)
+            downloads.append(state_of_download(download));
+    }
     return downloads;
 }
 
@@ -120,6 +122,11 @@ void ConnectionFromUI::download_added(WebView::FileDownloader::Download const& d
 void ConnectionFromUI::download_updated(WebView::FileDownloader::Download const& download)
 {
     send<Messages::HubClient::DownloadUpdated>(state_of_download(download));
+}
+
+void ConnectionFromUI::detached_downloads_changed(bool active)
+{
+    send<Messages::HubClient::DetachedDownloadsChanged>(active);
 }
 
 void ConnectionFromUI::download_removed(u64 id, WebView::IsPrivate is_private)

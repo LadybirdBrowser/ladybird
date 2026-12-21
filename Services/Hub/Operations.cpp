@@ -178,6 +178,7 @@ void hub_initialize(void* reply)
     state.devtools_enabled = Application::the().devtools_enabled();
     state.sandbox_is_disabled = options.disable_sandbox == WebView::DisableSandbox::Yes;
     state.gpu_painting_enabled = Application::the().compositor_gpu_painting_enabled();
+    state.has_detached_downloads = Application::the().file_downloader().has_detached_downloads();
     state.downloads = ConnectionFromUI::downloads();
     state.urls = options.urls;
     state.raw_urls = options.raw_urls;

@@ -149,6 +149,7 @@ private:
     virtual void external_url_release_handler(u64 handler_id) override;
     virtual void download_added(Hub::DownloadState download) override;
     virtual void download_updated(Hub::DownloadState download) override;
+    virtual void detached_downloads_changed(bool) override;
     virtual void download_removed(u64 id, WebView::IsPrivate is_private) override;
     virtual void app_open_url_in_new_tab(URL::URL url, Web::HTML::ActivateTab activate_tab, Optional<u64> source_view_id, WebView::IsPrivate is_private) override;
     virtual void app_open_url_in_new_window(URL::URL url, WebView::IsPrivate is_private) override;

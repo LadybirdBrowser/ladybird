@@ -50,6 +50,7 @@ private:
     virtual void crash_reports_changed() override;
     virtual void download_added(WebView::FileDownloader::Download const&) override;
     virtual void download_updated(WebView::FileDownloader::Download const&) override;
+    virtual void detached_downloads_changed(bool) override;
     virtual void download_removed(u64 id, WebView::IsPrivate) override;
 
     FFI::Service const& m_service;
