@@ -13,8 +13,8 @@ block0:
   [  14] End value:reg5
 
 
-f$577ceb9b async-generator-yield-await.js:4:5
-  Registers: 7
+f$0253f454 async-generator-yield-await.js:4:5
+  Registers: 6
   Blocks:    17
   Constants:
     [0] = Undefined
@@ -68,9 +68,8 @@ block14:
   [  75] Throw src:reg3
 
 block15:
-  [  77] Mov dst:reg6, src:reg3
-  [  7a] Return value:reg6
+  [  77] Return value:reg3
 
 block16:
-  [  7c] Mov dst:reg5, src:reg3
-  [  7f] End value:Undefined
+  [  79] Mov dst:reg5, src:reg3
+  [  7c] End value:Undefined

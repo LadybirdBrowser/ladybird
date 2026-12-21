@@ -328,6 +328,39 @@ describe("for-await-of iterator close on abrupt completion", () => {
         });
     });
 
+    test("return await keeps its value across nested async iterator closes", () => {
+        const outer = makeAsyncIterator([1]);
+        const inner = makeAsyncIterator([2]);
+        let result;
+        (async () => {
+            for await (const x of outer) {
+                for await (const y of inner) {
+                    return await Promise.resolve(x + y);
+                }
+            }
+        })().then(value => (result = value));
+        runQueuedPromiseJobs();
+        expect(inner.returnCalled).toBeTrue();
+        expect(outer.returnCalled).toBeTrue();
+        expect(result).toBe(3);
+    });
+
+    test("returning into an async generator keeps its value across async iterator close", () => {
+        const iter = makeAsyncIterator([1]);
+        async function* values() {
+            for await (const x of iter) {
+                yield x;
+            }
+        }
+        const generator = values();
+        generator.next();
+        let result;
+        generator.return(42).then(value => (result = value));
+        runQueuedPromiseJobs();
+        expect(iter.returnCalled).toBeTrue();
+        expect(result).toEqual({ value: 42, done: true });
+    });
+
     test("throw from body calls return()", () => {
         const iter = makeAsyncIterator([1, 2, 3]);
         return (async () => {

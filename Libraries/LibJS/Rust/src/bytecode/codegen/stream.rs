@@ -54,6 +54,7 @@ use super::emitter::BlockEncoder;
 use super::emitter::FIRST_WIDE_SLOT;
 use super::emitter::FrameLayout;
 use super::emitter::OperandPosition;
+use super::generators::RESUME_VALUE;
 use super::generators::emit_dispose_resources;
 use super::generators::generate_await_of_value;
 use super::generators::generate_yield_of_value;
@@ -1094,7 +1095,7 @@ impl Generator<'_> {
     }
 
     /// Takes control out of whatever is going on around the code.
-    pub(super) fn emit_exit(&mut self, exit: Exit, value: Operand) {
+    pub(super) fn emit_exit(&mut self, exit: Exit, mut value: Operand) {
         // NB: Code that can't be reached has no exit for a `finally` clause around it to dispatch to.
         if self.is_stream_dead() {
             return;
@@ -1121,7 +1122,14 @@ impl Generator<'_> {
                 Control::Loop {
                     kind: LoopKind::ForOf(iterator),
                     ..
-                } => self.close_iterator_on_exit(iterator, None),
+                } => {
+                    // NB: Awaiting the iterator's return method overwrites the resume value.
+                    if iterator.is_async && value == RESUME_VALUE {
+                        value = self.temporary();
+                        self.emit_mov(value, RESUME_VALUE);
+                    }
+                    self.close_iterator_on_exit(iterator, None);
+                }
                 Control::PrivateEnvironment(private_environment) => {
                     if self.handler() != private_environment.outer_handler {
                         self.set_handler(private_environment.outer_handler);
@@ -2574,10 +2582,15 @@ impl Generator<'_> {
     }
 
     /// Awaits the value on top of the stack.
-    pub(super) fn await_value(&mut self) {
+    pub(super) fn await_value(&mut self, consumed_immediately: bool) {
         let (value, first_temporary) = self.pop_operand();
         let src = generate_await_of_value(self, value);
-        self.push_result_of(first_temporary, |dst| op::Mov { dst, src });
+        if consumed_immediately {
+            self.release_temporaries_from(first_temporary);
+            self.push_value(src, first_temporary);
+        } else {
+            self.push_result_of(first_temporary, |dst| op::Mov { dst, src });
+        }
     }
 
     /// Yields the value on top of the stack if there is one, or what it iterates over if `is_yield_from`.
@@ -3627,7 +3640,7 @@ impl Generator<'_> {
     pub(super) fn return_statement(&mut self, has_value: bool) {
         let value = if has_value {
             if self.is_in_async_generator_function() {
-                self.await_value();
+                self.await_value(true);
             }
             let (value, _) = self.pop_operand();
             value
