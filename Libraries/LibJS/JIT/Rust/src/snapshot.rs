@@ -1122,6 +1122,13 @@ pub enum Intrinsic {
     DataViewPrototypeGetBigInt64,
     /// `DataView.prototype.getBigUint64`, like `DataViewPrototypeGetFloat16`.
     DataViewPrototypeGetBigUint64,
+    /// `DataView.prototype.setFloat16`, of a byte index, a value and a
+    /// byte order (see `GraphBuilder::build_data_view_access()`).
+    DataViewPrototypeSetFloat16,
+    /// `DataView.prototype.setBigInt64`, like `DataViewPrototypeSetFloat16`.
+    DataViewPrototypeSetBigInt64,
+    /// `DataView.prototype.setBigUint64`, like `DataViewPrototypeSetFloat16`.
+    DataViewPrototypeSetBigUint64,
     /// `%MapIteratorPrototype%.next`.
     MapIteratorPrototypeNext,
     /// `%SetIteratorPrototype%.next`.
@@ -1524,6 +1531,22 @@ impl Intrinsic {
                 result: HelperResult::Value,
                 reads: Locations::ELEMENTS.union(Locations::TYPED_ARRAY_STORAGE),
                 writes: Locations::NONE,
+            }),
+            // NB: Like the getters, and the setters also decline for
+            //     values of other types than their elements, which the
+            //     builtins convert.
+            Intrinsic::DataViewPrototypeSetFloat16
+            | Intrinsic::DataViewPrototypeSetBigInt64
+            | Intrinsic::DataViewPrototypeSetBigUint64 => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[
+                    Int32 { absent: Some(0) },
+                    HelperOperand::Value,
+                    Int32 { absent: Some(0) },
+                ],
+                result: HelperResult::Value,
+                reads: Locations::TYPED_ARRAY_STORAGE,
+                writes: Locations::ELEMENTS,
             }),
             Intrinsic::DataViewPrototypeBuffer => Some(HelperCall {
                 receiver: HelperOperand::Value,

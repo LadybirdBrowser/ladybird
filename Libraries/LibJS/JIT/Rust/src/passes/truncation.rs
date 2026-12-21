@@ -63,6 +63,7 @@ fn reads_low_bits(graph: &Graph, user: NodeId, index: usize, wrapping: &[bool]) 
         Op::Int32WrappingBinary {
             op: BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul,
         } => true,
+        Op::StoreDataViewValue { element } => index == 2 && !element.is_float(),
         // NB: Clamped elements clamp the value instead.
         Op::StoreElementAt {
             kind: ElementsKind::TypedArray(element),

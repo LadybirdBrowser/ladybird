@@ -1864,6 +1864,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             Op::LoadElementAt { kind } => self.emit_load_element_at(node_id, *kind),
             Op::StoreElementAt { kind } => self.emit_store_element_at(node_id, *kind),
             Op::LoadDataViewValue { element } => self.emit_load_data_view_value(node_id, *element),
+            Op::StoreDataViewValue { element } => self.emit_store_data_view_value(node_id, *element),
             Op::CheckNotHole => self.emit_check_not_hole(node_id),
             Op::SameValue => self.emit_same_value(node_id),
             Op::StrictlyEquals { equal } => self.emit_strictly_equals(node_id, *equal),

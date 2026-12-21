@@ -79,7 +79,7 @@ enum RestConstraint {
 
 impl InputConstraints {
     /// How many of the first inputs have their own constraint.
-    const FIRST_COUNT: usize = 4;
+    const FIRST_COUNT: usize = 5;
 
     /// The constraints of `len` inputs that the node finds each as `constraint` says.
     fn all(constraint: InputConstraint, len: usize) -> Self {
@@ -443,6 +443,12 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         Op::LoadDataViewValue { .. } => plain
             .with_immediate(1)
             .with_immediate(2)
+            .with_temps(1)
+            .keeping_view_alive(),
+        // The address of the first byte. Stores of swapped bytes swap them in the scratch register.
+        Op::StoreDataViewValue { .. } => plain
+            .with_immediate(1)
+            .with_immediate(3)
             .with_temps(1)
             .keeping_view_alive(),
         Op::CheckNotHole | Op::CheckInitialized | Op::CellAddress => plain,
