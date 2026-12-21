@@ -50,6 +50,7 @@ use crate::layout::property_lookup_cache::{GlobalVariableCache, PropertyLookupCa
 use crate::layout::shape::MAX_TRANSITIONS_BEFORE_CONVERTING_TO_DICTIONARY;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
+use crate::runtime::array_buffer_prototype;
 use crate::runtime::array_constructor;
 use crate::runtime::array_constructor::ArrayConstructor;
 use crate::runtime::array_prototype;
@@ -57,6 +58,7 @@ use crate::runtime::boolean_constructor::BooleanConstructor;
 use crate::runtime::bound_function::BoundFunction;
 use crate::runtime::class_field_definition::{ClassElementName, ClassFieldInitializer};
 use crate::runtime::common_property_names::NAMES;
+use crate::runtime::data_view_prototype;
 use crate::runtime::date_constructor;
 use crate::runtime::date_prototype;
 use crate::runtime::ecmascript_function_object::as_ecmascript_function_object;
@@ -454,6 +456,27 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
     (
         &date_prototype::GET_UTC_SECONDS_FUNCTION,
         Intrinsic::DatePrototypeGetter(DateGetter::UtcSeconds),
+    ),
+    (
+        &typed_array_prototype::BYTE_LENGTH_GETTER,
+        Intrinsic::TypedArrayPrototypeByteLength,
+    ),
+    (
+        &typed_array_prototype::BYTE_OFFSET_GETTER,
+        Intrinsic::TypedArrayPrototypeByteOffset,
+    ),
+    (&data_view_prototype::BUFFER_GETTER, Intrinsic::DataViewPrototypeBuffer),
+    (
+        &data_view_prototype::BYTE_LENGTH_GETTER,
+        Intrinsic::DataViewPrototypeByteLength,
+    ),
+    (
+        &data_view_prototype::BYTE_OFFSET_GETTER,
+        Intrinsic::DataViewPrototypeByteOffset,
+    ),
+    (
+        &array_buffer_prototype::BYTE_LENGTH_GETTER,
+        Intrinsic::ArrayBufferPrototypeByteLength,
     ),
 ];
 

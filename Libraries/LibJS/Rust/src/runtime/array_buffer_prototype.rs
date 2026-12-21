@@ -19,7 +19,7 @@ use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
-use crate::runtime::native_function::raw_native;
+use crate::runtime::native_function::{RawNativeFunctionPointer, raw_native};
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
@@ -43,6 +43,24 @@ fn this_array_buffer(vm: &Vm) -> ThrowCompletionOr<Gc<ArrayBuffer>> {
     typed_this_value::<ArrayBuffer>(vm, "ArrayBuffer")
 }
 
+/// The native getter of %ArrayBuffer.prototype.byteLength%, which JIT code calls through a runtime helper.
+pub(crate) static BYTE_LENGTH_GETTER: RawNativeFunctionPointer = raw_native!(ArrayBufferPrototype::byte_length_getter);
+
+/// The steps of get ArrayBuffer.prototype.byteLength after its check of the this value, for the buffer O, which JIT
+/// code also takes: None where they throw.
+pub(crate) fn array_buffer_byte_length_value(array_buffer_object: &ArrayBuffer) -> Option<Value> {
+    // 3. If IsSharedArrayBuffer(O) is true, throw a TypeError exception.
+    if array_buffer_object.is_shared_array_buffer() {
+        return None;
+    }
+
+    // NOTE: These steps are done in byte_length()
+    // 4. If IsDetachedBuffer(O) is true, return +0𝔽.
+    // 5. Let length be O.[[ArrayBufferByteLength]].
+    // 6. Return 𝔽(length).
+    Some(Value::from_f64(array_buffer_object.byte_length() as f64))
+}
+
 impl ArrayBufferPrototype {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<ArrayBufferPrototype> {
         realm.create_prototype_object(vm, |_| ArrayBufferPrototype {
@@ -60,14 +78,7 @@ impl ArrayBufferPrototype {
         let names = &NAMES;
         let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
         let configurable = PropertyAttributes::new(Attribute::CONFIGURABLE);
-        object.define_native_accessor(
-            vm,
-            realm,
-            &names.byteLength,
-            raw_native!(ArrayBufferPrototype::byte_length_getter),
-            None,
-            configurable,
-        );
+        object.define_native_accessor(vm, realm, &names.byteLength, BYTE_LENGTH_GETTER, None, configurable);
         object.define_native_accessor(
             vm,
             realm,
@@ -146,17 +157,10 @@ impl ArrayBufferPrototype {
         // 1. Let O be the this value.
         // 2. Perform ? RequireInternalSlot(O, [[ArrayBufferData]]).
         let array_buffer_object = this_array_buffer(vm)?;
-
-        // 3. If IsSharedArrayBuffer(O) is true, throw a TypeError exception.
-        if array_buffer_object.is_shared_array_buffer() {
+        let Some(length) = array_buffer_byte_length_value(&array_buffer_object) else {
             return vm.throw_completion(ErrorKind::TypeError, ErrorType::SharedArrayBuffer, &[]);
-        }
-
-        // NOTE: These steps are done in byte_length()
-        // 4. If IsDetachedBuffer(O) is true, return +0𝔽.
-        // 5. Let length be O.[[ArrayBufferByteLength]].
-        // 6. Return 𝔽(length).
-        Ok(Value::from_f64(array_buffer_object.byte_length() as f64))
+        };
+        Ok(length)
     }
 
     // 25.1.6.3 get ArrayBuffer.prototype.detached, https://tc39.es/ecma262/#sec-get-arraybuffer.prototype.detached

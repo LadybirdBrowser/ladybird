@@ -75,7 +75,7 @@ node against. Every pass decides what it may do with a node from its effects alo
 - **Memory.** `reads` and `writes`: sets of abstract locations (`ir::Locations`): `FRAME`,
   `NAMED_SLOTS` (property values), `SHAPES` (shapes and prototypes), `ELEMENTS` (element values),
   `ELEMENT_COUNTS` (element storage kind, length and capacity), `TYPED_ARRAY_STORAGE` (typed array
-  lengths and cached storage offsets), `GLOBAL_BINDINGS` and `BINDINGS` (the bindings of
+  lengths and cached storage offsets, and the lengths and offsets of views and buffers), `GLOBAL_BINDINGS` and `BINDINGS` (the bindings of
   declarative environments), `ITERATORS` (the state of iterators), `COLLECTIONS` (the
   entries of Map, Set, WeakMap and WeakSet objects), `HOST_FIELDS` (fields of wrapped host objects
   and their cached wrappers), `HOST_TIME` (the system clock, which `Date.now()` reads and counts
