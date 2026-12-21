@@ -2791,11 +2791,6 @@ bool Internals::media_element_is_fetching(HTML::HTMLMediaElement& element)
     return element.is_fetching();
 }
 
-bool Internals::media_element_is_playing_audio(HTML::HTMLMediaElement& element)
-{
-    return element.is_playing_audio();
-}
-
 GC::Ref<WebIDL::Promise> Internals::wait_for_media_session_artwork()
 {
     auto promise = WebIDL::create_promise_for(window());
@@ -2894,23 +2889,6 @@ Vector<String> Internals::tab_audibility_transitions()
 bool Internals::media_element_video_sink_is_ticking(HTML::HTMLMediaElement& element)
 {
     return element.m_video_sink_is_ticking.value_or(false);
-}
-
-void Internals::set_media_element_ready_state(HTML::HTMLMediaElement& element, u16 ready_state)
-{
-    if (ready_state > to_underlying(HTML::HTMLMediaElement::ReadyState::HaveEnoughData))
-        return;
-    element.set_ready_state(static_cast<HTML::HTMLMediaElement::ReadyState>(ready_state));
-}
-
-void Internals::set_media_element_paused(HTML::HTMLMediaElement& element, bool paused)
-{
-    element.set_paused(paused);
-}
-
-void Internals::set_media_element_seeking(HTML::HTMLMediaElement& element, bool seeking)
-{
-    element.set_seeking(seeking);
 }
 
 void Internals::disconnect_media_server()
@@ -4171,6 +4149,22 @@ u16 web_internals_get_https_echo_server_port();
 bool web_internals_set_hsts_policy(DOM::RustFFI::HookException*, Internals&, FlatPtr domain, u64 max_age, bool include_sub_domains);
 bool web_internals_ingest_hsts_header(DOM::RustFFI::HookException*, Internals&, FlatPtr url, FlatPtr header_value);
 WebIDL::Promise* web_internals_is_known_hsts_host(Internals&, FlatPtr domain);
+void web_internals_copy_context_menu_image(Internals&);
+void web_internals_toggle_media_context_menu_picture_in_picture(Internals&);
+void web_internals_set_media_context_menu_playback_rate(Internals&, double playback_rate);
+void web_internals_set_autoplay_policy(Internals&, FlatPtr policy);
+FlatPtr web_internals_picture_in_picture_window_state(Internals&);
+bool web_internals_audio_capture_is_pending(Internals&);
+bool web_internals_media_element_is_fetching(Internals&, GC::Cell& element);
+WebIDL::Promise* web_internals_wait_for_media_session_artwork(Internals&);
+bool web_internals_document_is_playing_audio(Internals&, GC::Cell& document);
+u32 web_internals_camera_capture_stream_count(Internals&);
+u64 web_internals_picture_in_picture_window_page_id(Internals&);
+u64 web_internals_audio_capture_stream_count(Internals&);
+void web_internals_tab_audibility_transitions(Internals&, void* transitions, void (*append)(void*, FlatPtr));
+bool web_internals_media_element_video_sink_is_ticking(Internals&, GC::Cell& element);
+void web_internals_disconnect_media_server(Internals&);
+void web_internals_disconnect_audio_server(Internals&);
 }
 
 void web_internals_mouse_down(Internals& internals, double x, double y, WebIDL::UnsignedShort click_count, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers, WebIDL::UnsignedShort const* buttons)
@@ -4521,6 +4515,87 @@ bool web_internals_ingest_hsts_header(DOM::RustFFI::HookException* exception, In
 WebIDL::Promise* web_internals_is_known_hsts_host(Internals& internals, FlatPtr domain)
 {
     return internals.is_known_hsts_host(Utf16String::from_raw(domain)).ptr();
+}
+
+void web_internals_copy_context_menu_image(Internals& internals)
+{
+    internals.copy_context_menu_image();
+}
+
+void web_internals_toggle_media_context_menu_picture_in_picture(Internals& internals)
+{
+    internals.toggle_media_context_menu_picture_in_picture();
+}
+
+void web_internals_set_media_context_menu_playback_rate(Internals& internals, double playback_rate)
+{
+    internals.set_media_context_menu_playback_rate(playback_rate);
+}
+
+void web_internals_set_autoplay_policy(Internals& internals, FlatPtr policy)
+{
+    internals.set_autoplay_policy(Utf16String::from_raw(policy));
+}
+
+FlatPtr web_internals_picture_in_picture_window_state(Internals& internals)
+{
+    return internals.picture_in_picture_window_state().into_raw();
+}
+
+bool web_internals_audio_capture_is_pending(Internals& internals)
+{
+    return internals.audio_capture_is_pending();
+}
+
+bool web_internals_media_element_is_fetching(Internals& internals, GC::Cell& element)
+{
+    return internals.media_element_is_fetching(as<HTML::HTMLMediaElement>(element));
+}
+
+WebIDL::Promise* web_internals_wait_for_media_session_artwork(Internals& internals)
+{
+    return internals.wait_for_media_session_artwork().ptr();
+}
+
+bool web_internals_document_is_playing_audio(Internals& internals, GC::Cell& document)
+{
+    return internals.document_is_playing_audio(as<DOM::Document>(document));
+}
+
+u32 web_internals_camera_capture_stream_count(Internals& internals)
+{
+    return internals.camera_capture_stream_count();
+}
+
+u64 web_internals_picture_in_picture_window_page_id(Internals& internals)
+{
+    return internals.picture_in_picture_window_page_id();
+}
+
+u64 web_internals_audio_capture_stream_count(Internals& internals)
+{
+    return internals.audio_capture_stream_count();
+}
+
+void web_internals_tab_audibility_transitions(Internals& internals, void* transitions, void (*append)(void*, FlatPtr))
+{
+    for (auto const& transition : internals.tab_audibility_transitions())
+        append(transitions, Utf16String::from_utf8(transition).into_raw());
+}
+
+bool web_internals_media_element_video_sink_is_ticking(Internals& internals, GC::Cell& element)
+{
+    return internals.media_element_video_sink_is_ticking(as<HTML::HTMLMediaElement>(element));
+}
+
+void web_internals_disconnect_media_server(Internals& internals)
+{
+    internals.disconnect_media_server();
+}
+
+void web_internals_disconnect_audio_server(Internals& internals)
+{
+    internals.disconnect_audio_server();
 }
 
 }

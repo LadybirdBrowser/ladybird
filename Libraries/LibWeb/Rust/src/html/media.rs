@@ -483,7 +483,7 @@ pub(crate) fn set_show_poster(main_thread: &mut MainThread<'_>, element: NodeRef
     step(main_thread, element, MediaStep::UpdateRepresentation);
 }
 
-fn set_paused(main_thread: &mut MainThread<'_>, element: NodeRef, paused: bool) {
+pub(crate) fn set_paused(main_thread: &mut MainThread<'_>, element: NodeRef, paused: bool) {
     let core = media_core(&element);
     if core.paused() == paused {
         return;
@@ -532,7 +532,7 @@ fn set_ended(main_thread: &mut MainThread<'_>, element: NodeRef, ended: bool) {
     step(main_thread, element, MediaStep::UpdatePendingActivity);
 }
 
-fn set_seeking(main_thread: &mut MainThread<'_>, element: NodeRef, seeking: bool) {
+pub(crate) fn set_seeking(main_thread: &mut MainThread<'_>, element: NodeRef, seeking: bool) {
     let core = media_core(&element);
     if core.has(MEDIA_SEEKING) == seeking {
         return;
@@ -2340,26 +2340,6 @@ pub unsafe extern "C" fn rust_html_media_set_show_poster(element: &NodeCell, sho
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, element) = unsafe { media_element(element) };
     set_show_poster(&mut main_thread, element, show_poster);
-}
-
-/// # Safety
-///
-/// As for [`media_element`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_set_paused(element: &NodeCell, paused: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
-    set_paused(&mut main_thread, element, paused);
-}
-
-/// # Safety
-///
-/// As for [`media_element`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_set_seeking(element: &NodeCell, seeking: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
-    set_seeking(&mut main_thread, element, seeking);
 }
 
 /// # Safety

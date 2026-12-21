@@ -76,11 +76,11 @@ interface Internals {
     [ImplementedIn=Rust] object? takeContextMenuRequest();
     DOMString? dictionaryLookupAt(double x, double y);
     // Copies the image of the image context menu, as the menu's Copy Image item does.
-    undefined copyContextMenuImage();
+    [ImplementedIn=Rust] undefined copyContextMenuImage();
     // Enters or exits Picture-in-Picture for the media context menu's video, as the menu's item does.
-    undefined toggleMediaContextMenuPictureInPicture();
+    [ImplementedIn=Rust] undefined toggleMediaContextMenuPictureInPicture();
     // Sets the playback rate of the media context menu's element, as the menu's speed slider does.
-    undefined setMediaContextMenuPlaybackRate(double playbackRate);
+    [ImplementedIn=Rust] undefined setMediaContextMenuPlaybackRate(double playbackRate);
 
     // Spellchecking
     undefined addSpellingErrorForTesting(Node node, unsigned long start, unsigned long end);
@@ -299,7 +299,7 @@ interface Internals {
     boolean recordedDisplayListBlocksWheelEventAt(double x, double y);
     [ImplementedIn=Rust] object recordedAsyncScrollingState();
     undefined recordDisplayListForTesting(optional boolean paintOverlay = false, optional boolean cold = false, optional boolean finestRuns = false);
-    undefined setAutoplayPolicy(DOMString policy);
+    [ImplementedIn=Rust] undefined setAutoplayPolicy(DOMString policy);
 
     [ImplementedIn=Rust] DOMString getComputedRole(Element element);
     [ImplementedIn=Rust] DOMString getComputedLabel(Element element);
@@ -321,7 +321,7 @@ interface Internals {
 
     readonly attribute boolean headless;
     readonly attribute boolean screenWakeLockActive;
-    readonly attribute DOMString pictureInPictureWindowState;
+    [ImplementedIn=Rust] readonly attribute DOMString pictureInPictureWindowState;
 
     readonly attribute boolean needsRepaint;
     readonly attribute boolean needsDisplayListRecord;
@@ -439,7 +439,7 @@ interface Internals {
     // Whether the browser's picker is open over this window's tab.
     [ImplementedIn=Rust] boolean displayCaptureChoiceIsOpen();
     // Whether this process has a capture waiting on the AudioServer for its device.
-    boolean audioCaptureIsPending();
+    [ImplementedIn=Rust] boolean audioCaptureIsPending();
     // Supply interleaved PCM to a track with an idle producer.
     undefined deliverAudioFrames(MediaStreamTrack track, unsigned long sampleRate, sequence<float> samples, optional unsigned long channels = 1);
     // As deliverAudioFrames(), but another thread delivers the PCM, at the pace of a device, and this returns only then.
@@ -726,14 +726,14 @@ interface Internals {
     [ImplementedAs=image_request_urls] sequence<USVString> imageRequestURLs(Document document);
     // Returns the selector-insight cache state for stylesheet invalidation tests.
     [ImplementedIn=Rust] object imageAnimationStateForURL(USVString url);
-    boolean mediaElementIsFetching(HTMLMediaElement element);
-    boolean mediaElementIsPlayingAudio(HTMLMediaElement element);
+    [ImplementedIn=Rust] boolean mediaElementIsFetching(HTMLMediaElement element);
+    [ImplementedIn=Rust] boolean mediaElementIsPlayingAudio(HTMLMediaElement element);
     [ImplementedIn=Rust] any activeMediaSessionState();
     [ImplementedIn=Rust] any nowPlayingStateForTesting();
     undefined triggerNowPlayingActionForTesting(MediaSessionAction action, optional InternalMediaSessionActionDetails details = {});
-    Promise<undefined> waitForMediaSessionArtwork();
+    [ImplementedIn=Rust] Promise<undefined> waitForMediaSessionArtwork();
     undefined triggerMediaSessionAction(MediaSessionAction action, optional InternalMediaSessionActionDetails details = {});
-    boolean documentIsPlayingAudio(Document document);
+    [ImplementedIn=Rust] boolean documentIsPlayingAudio(Document document);
     // Whether the UI process shows this window's tab as playing audio: while the AudioServer has recently heard the tab,
     // and for a while after.
     [ImplementedIn=Rust] boolean tabIsPlayingAudio();
@@ -746,27 +746,27 @@ interface Internals {
     [ImplementedIn=Rust] boolean tabIsCapturingAudio();
     // Whether the page of the tab holds a capture stream of a camera, and how many this process has, opening or open.
     [ImplementedIn=Rust] boolean tabIsCapturingVideo();
-    unsigned long cameraCaptureStreamCount();
+    [ImplementedIn=Rust] unsigned long cameraCaptureStreamCount();
     // Has the UI process hear of a capture stream of this process whose label names none of its pages.
     [ImplementedIn=Rust] undefined reportAudioCaptureOfUnknownPage(boolean capturing);
     // The ID of the page that shows this page's Picture-in-Picture window.
-    unsigned long long pictureInPictureWindowPageId();
+    [ImplementedIn=Rust] unsigned long long pictureInPictureWindowPageId();
     // Has the UI process hear of a capture stream of this process labelled for the page, as this process chose to.
     [ImplementedIn=Rust] undefined reportAudioCaptureOfPage(unsigned long long pageId, boolean capturing);
     // Has the UI process retire this page's Picture-in-Picture window, as if this process went on to ignore that.
     [ImplementedIn=Rust] undefined retirePictureInPictureWindow();
     // How many streams this process's tracks hold of the capture sources it has open.
-    unsigned long long audioCaptureStreamCount();
+    [ImplementedIn=Rust] unsigned long long audioCaptureStreamCount();
     // Each change of whether the UI process shows this window's tab as playing audio, in order: "shown" or "hidden".
-    sequence<DOMString> tabAudibilityTransitions();
-    boolean mediaElementVideoSinkIsTicking(HTMLMediaElement element);
-    undefined setMediaElementReadyState(HTMLMediaElement element, unsigned short readyState);
-    undefined setMediaElementPaused(HTMLMediaElement element, boolean paused);
-    undefined setMediaElementSeeking(HTMLMediaElement element, boolean seeking);
+    [ImplementedIn=Rust] sequence<DOMString> tabAudibilityTransitions();
+    [ImplementedIn=Rust] boolean mediaElementVideoSinkIsTicking(HTMLMediaElement element);
+    [ImplementedIn=Rust] undefined setMediaElementReadyState(HTMLMediaElement element, unsigned short readyState);
+    [ImplementedIn=Rust] undefined setMediaElementPaused(HTMLMediaElement element, boolean paused);
+    [ImplementedIn=Rust] undefined setMediaElementSeeking(HTMLMediaElement element, boolean seeking);
     // Closes this process's connection to its media server, which is what a media server crash looks like from here.
-    undefined disconnectMediaServer();
+    [ImplementedIn=Rust] undefined disconnectMediaServer();
     // Closes this process's connections to its AudioServer, which is what an AudioServer crash looks like from here.
-    undefined disconnectAudioServer();
+    [ImplementedIn=Rust] undefined disconnectAudioServer();
 
     DOMString viewportOverflowX();
 
