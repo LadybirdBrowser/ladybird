@@ -764,7 +764,7 @@ public:
     Function<void()> on_activate_tab_and_window;
     Function<void()> on_close;
     // The size in CSS pixels that the content of an extension's popup asks for, which nothing has checked.
-    Function<void(Gfx::IntSize)> on_preferred_size_change;
+    Function<void(Gfx::IntSize, Web::DevicePixelSize viewport_size)> on_preferred_size_change;
     // A document in an extension's popup paints something, or content, for the first time.
     Function<void(Web::HTML::CrossProcessId document_id, bool is_contentful)> on_first_paint;
     Function<void(URL::URL const&)> on_link_hover;

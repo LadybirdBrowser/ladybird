@@ -706,6 +706,7 @@ void PageClient::set_viewport(Web::DevicePixelSize const& size, double device_pi
 
     m_viewport_size = size;
     m_device_pixel_ratio = device_pixel_ratio;
+    m_last_reported_preferred_size.clear();
     if (m_pending_device_pixel_ratio_for_testing == device_pixel_ratio)
         m_pending_device_pixel_ratio_for_testing.clear();
 
@@ -1037,6 +1038,12 @@ void PageClient::report_preferred_size_if_changed()
     if (!document)
         return;
 
+    // The browser waits for the size of the popup at the viewport that it gave the page last before it shows the popup.
+    // A viewport that arrives during a rendering update takes effect after that update. The popup reports nothing
+    // until then. After that it reports its size even if the size is the same as before.
+    if (page().local_traversable()->viewport_rect().size() != page().device_to_css_size(m_viewport_size))
+        return;
+
     document->update_layout(Web::DOM::UpdateLayoutReason::ExtensionPopupPreferredSize);
     auto const* arena = document->layout_node_arena_if_created();
     auto size_of_content = arena ? arena->size_of_content() : Optional<Web::CSSPixelSize> {};
@@ -1060,7 +1067,7 @@ void PageClient::report_preferred_size_if_changed()
     if (m_last_reported_preferred_size == size)
         return;
     m_last_reported_preferred_size = size;
-    client().async_did_change_preferred_size(m_id, size);
+    client().async_did_change_preferred_size(m_id, size, m_viewport_size);
 }
 
 // The browser shows the popup of an extension once it has something to show. Many popups stay blank, or transparent,
@@ -1282,9 +1289,9 @@ void PageClient::page_did_finish_loading(Web::HTML::CrossProcessId navigable_id,
         m_accessibility_publish_is_queued = false;
         publish_accessibility_tree(false);
     }
-    client().async_did_finish_loading(m_id, navigable_id, document_id);
     // The browser may hear that a popup has loaded before the popup renders, and needs its size to show it.
     report_preferred_size_if_changed();
+    client().async_did_finish_loading(m_id, navigable_id, document_id);
 }
 
 void PageClient::page_did_request_hyperlink_download(Web::HTML::SerializedEnvironmentSettingsObject const& fetch_client, URL::URL const& url, Optional<ByteString> const& proposed_filename, Web::ReferrerPolicy::ReferrerPolicy referrer_policy)

@@ -61,7 +61,9 @@ void ExtensionPopup::attach_to_view()
     view.on_close = [close_later] { close_later(); };
     view.on_web_content_crashed = [close_later](auto) { close_later(); };
     // NB: The view belongs to the popup, so it calls back only while the popup is there.
-    view.on_preferred_size_change = [this](Gfx::IntSize size) { did_change_preferred_size(size); };
+    view.on_preferred_size_change = [this](Gfx::IntSize size, Web::DevicePixelSize viewport_size) {
+        did_change_preferred_size(size, viewport_size);
+    };
     view.on_first_paint = [this](Web::HTML::CrossProcessId document_id, bool is_contentful) {
         // The page that the popup is leaving may still paint until the next one takes its place, which says nothing
         // about that one.
@@ -122,12 +124,27 @@ bool ExtensionPopup::may_show(URL::URL const& url) const
 }
 
 // The size that the page asks for comes from the extension's process, so it is only kept within the limits of a popup.
-void ExtensionPopup::did_change_preferred_size(Gfx::IntSize size)
+void ExtensionPopup::did_change_preferred_size(Gfx::IntSize size, Web::DevicePixelSize viewport_size)
 {
     m_pending_size = clamped_size(size);
-    // NB: A page whose size changes all the time still resizes the popup once in a while.
-    if (!m_resize_timer->is_active())
-        m_resize_timer->start();
+
+    // A page that asks for a size that it had before may go back and forth between sizes each time it is given one.
+    auto had_size_before = m_pending_size != m_size && m_sizes_taken_before_show.contains_slow(m_pending_size);
+    if (m_is_shown || had_size_before) {
+        // A page whose size changes all the time still resizes the popup once in a while.
+        if (!m_resize_timer->is_active())
+            m_resize_timer->start();
+        return;
+    }
+
+    // A popup that is not shown yet can change size without anyone seeing it, so it takes each new size at once. The
+    // page then reports its size again at the viewport of that size. A report from an earlier viewport says nothing
+    // about that size.
+    if (m_pending_size != m_size)
+        take_pending_size();
+    else if (viewport_size == view().viewport_size() && m_viewport_before_resize != viewport_size)
+        m_viewport_before_resize.clear();
+    show_if_ready();
 }
 
 // What a page that the popup has left painted says nothing about the page that it shows now.
@@ -152,28 +169,42 @@ void ExtensionPopup::did_load_or_paint()
         return;
     if (has_something_to_show())
         m_show_incomplete_timer->start();
-    // The size that the page asked for last may be from before it showed its content, so it gets the time to ask for
-    // another one.
-    if (m_has_loaded && shows_content())
-        m_resize_timer->restart();
+    show_if_ready();
+}
+
+void ExtensionPopup::take_pending_size()
+{
+    if (!m_is_shown) {
+        m_sizes_taken_before_show.append(m_size);
+        m_viewport_before_resize = view().viewport_size();
+        m_resize_timer->stop();
+    }
+    m_size = m_pending_size;
+    did_resize(m_size);
+    Application::the().extension_popup_state_may_have_changed(m_owner_view_id);
 }
 
 void ExtensionPopup::size_may_have_settled()
 {
-    auto resizes = m_pending_size != m_size;
-    if (resizes) {
-        m_size = m_pending_size;
-        did_resize(m_size);
-    }
-    if (!m_is_shown && m_has_loaded && shows_content()) {
-        // The page lays out again at its new size, and may then ask for another one.
-        if (resizes)
-            m_resize_timer->start();
-        else
-            show();
-    }
-    if (resizes)
-        Application::the().extension_popup_state_may_have_changed(m_owner_view_id);
+    // A page that reports nothing at the viewport of the popup's size is waited for no longer.
+    if (m_pending_size != m_size)
+        take_pending_size();
+    else
+        m_viewport_before_resize.clear();
+    show_if_ready();
+}
+
+void ExtensionPopup::show_if_ready()
+{
+    if (m_is_shown || !m_has_loaded || !shows_content())
+        return;
+
+    // A page that has not reported its size at the viewport of the popup's size yet is waited for until the timer runs
+    // out.
+    if (!m_viewport_before_resize.has_value())
+        show();
+    else if (!m_resize_timer->is_active())
+        m_resize_timer->start();
 }
 
 void ExtensionPopup::show()
