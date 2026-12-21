@@ -70,6 +70,9 @@ pub use super::document::ImportNodeError;
 use super::element;
 pub use super::element::CustomElementState;
 use super::element_factory::create_element_in_html_namespace;
+use super::element_factory::with_qualified_name;
+pub use super::element_interface::valid_local_names_for_given_html_element_interface;
+use super::element_objects::create_element_of_class;
 pub use super::event::EventCell;
 use super::event::EventCore;
 use super::event::EventRef;
@@ -122,6 +125,7 @@ use super::node_ref::NodeRef;
 pub use super::pre_insert::PreInsertValidity;
 use super::pre_insert::pre_insert as pre_insert_nodes;
 use super::prefix::CUSTOM_ELEMENT_STATE_CUSTOM;
+use super::prefix::CUSTOM_ELEMENT_STATE_UNDEFINED;
 use super::prefix::ElementPrefix;
 use super::prefix::ShadowRootPrefix;
 use super::prefix::WrappablePrefix;
@@ -4828,6 +4832,40 @@ pub unsafe fn finish_html_element_constructor(
         definition.expect("a constructor has a definition"),
         is_value,
     );
+}
+
+/// Steps 9.1 to 9.5 of https://html.spec.whatwg.org/multipage/dom.html#html-element-constructors, for an element of the
+/// class `class_id`.
+///
+/// # Safety
+///
+/// `document` must be a live document. The returned element is only guaranteed to stay alive until the caller next
+/// calls into C++, which any entry point that takes a call context may do, so the caller must root it, as wrapping it
+/// does, before then.
+pub unsafe fn create_element_for_html_constructor<'a>(
+    cx: impl OnMainThread,
+    document: &'a NodeCell,
+    class_id: NodeClassId,
+    local_name: &ak::Utf16FlyString,
+) -> &'a NodeCell {
+    let (mut main_thread, document_node) = main_thread_and_node(cx, document);
+    let element = with_qualified_name(
+        &mut main_thread,
+        local_name,
+        None,
+        Some(&crate::namespace::HTML),
+        |main_thread, name| {
+            create_element_of_class(
+                main_thread,
+                document_node,
+                class_id,
+                name,
+                0,
+                CUSTOM_ELEMENT_STATE_UNDEFINED,
+            )
+        },
+    );
+    cell_of(document, element)
 }
 
 /// https://html.spec.whatwg.org/multipage/custom-elements.html#upgrade-particular-elements-within-a-document

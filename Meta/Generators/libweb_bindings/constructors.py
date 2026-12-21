@@ -5,14 +5,12 @@
 
 from typing import List
 from typing import Optional
-from typing import TextIO
 
 from Generators.libweb_bindings.attributes import leading_arguments
 from Generators.libweb_bindings.cpp_types import fully_qualified_name_for_interface
 from Generators.libweb_bindings.cpp_types import idl_identifier_cpp_name
 from Generators.libweb_bindings.glue_headers import bindings_glue_header_for_interface
 from Generators.libweb_bindings.includes import GeneratedIncludes
-from Utils.utils import title_case_to_snake_case
 from Utils.webidl_parser import Constructor
 from Utils.webidl_parser import Interface
 
@@ -74,49 +72,3 @@ def cpp_construction_steps(
         ]
     )
     return lines
-
-
-# https://html.spec.whatwg.org/#htmlconstructor
-# The [[Construct]] steps of the interface object of an interface with an [HTMLConstructor], which the Rust bindings run,
-# see Libraries/LibWeb/Bindings/Rust/src/html/html_constructor.rs. They give the steps what they need of the interface.
-def write_html_constructor(
-    out: TextIO, interface: Interface, constructor: Constructor, includes: GeneratedIncludes
-) -> None:
-    if constructor.parameters:
-        raise RuntimeError(f"Unsupported [HTMLConstructor] with parameters on '{interface.name}'")
-
-    includes.add("AK/Utf16FlyString.h")
-    includes.add("LibWeb/DOM/Document.h")
-    includes.add("LibWeb/DOM/Element.h")
-    includes.add("LibWeb/DOM/ElementFactory.h")
-    includes.add("LibWeb/HTML/CustomElements/CustomElementAlgorithms.h")
-    includes.add("LibWeb/Namespace.h")
-
-    symbol = f"web_bindings_{title_case_to_snake_case(interface.name)}_html_constructor_interface"
-    out.write(
-        f"""static DOM::Element* create_element_for_html_constructor(DOM::Document* document, FlatPtr local_name)
-{{
-    // NB: Every class of elements keeps Cell::initialize(), which does nothing, see
-    //     RustElementObjectHooks::is_payload_class() in DOM/ElementObjects.cpp.
-    return DOM::allocate_element<{fully_qualified_name_for_interface(interface)}>(*document, DOM::QualifiedName {{ Utf16FlyString::from_raw(local_name), {{}}, Namespace::HTML }}).ptr();
-}}
-
-static bool is_valid_local_name_for_html_constructor(FlatPtr local_name)
-{{
-    static auto const& valid_local_names = *new auto(MUST(DOM::valid_local_names_for_given_html_element_interface("{interface.name}"sv)));
-    return valid_local_names.contains_slow(Utf16FlyString::from_raw(local_name));
-}}
-
-// NB: The [[Construct]] steps of the interface object, in the Rust bindings, run the [HTMLConstructor] steps with what
-//     this gives of the interface, see Bindings/RustBindings.rs.
-extern "C" HTMLConstructorInterface const {symbol};
-HTMLConstructorInterface const {symbol} {{
-    .name = "{interface.name}",
-    .name_length = {len(interface.name)},
-    .interface_name = to_underlying(InterfaceName::{interface.name}),
-    .create_element = create_element_for_html_constructor,
-    .is_valid_local_name = is_valid_local_name_for_html_constructor,
-}};
-
-"""
-    )

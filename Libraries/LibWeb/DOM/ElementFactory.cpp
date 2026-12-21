@@ -9,6 +9,7 @@
 #include <LibGC/Heap.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/ElementFactory.h>
+#include <LibWeb/DOM/ElementLayout.h>
 #include <LibWeb/DOM/NodeClassHeadersGenerated.h>
 #include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/HTML/CustomElements/CustomElementName.h>
@@ -55,16 +56,6 @@ void RustFFI::web_dom_construct_element_payload(Node* node, NodeClassId class_id
     default:
         VERIFY_NOT_REACHED();
     }
-}
-
-// NB: libweb_rust has the lists, see Rust/src/dom/element_interface.rs.
-ErrorOr<FixedArray<Utf16FlyString>> valid_local_names_for_given_html_element_interface(StringView html_element_interface_name)
-{
-    Vector<Utf16FlyString> names;
-    RustFFI::rust_dom_valid_local_names_for_given_html_element_interface(html_element_interface_name.bytes(), &names, [](void* context, ReadonlyBytes name) {
-        static_cast<Vector<Utf16FlyString>*>(context)->append(Utf16FlyString::from_ascii_without_validation(StringView { name }));
-    });
-    return FixedArray<Utf16FlyString>::create(names.span());
 }
 
 // https://html.spec.whatwg.org/multipage/dom.html#elements-in-the-dom%3Aelement-interface
