@@ -26,13 +26,24 @@ pub struct CellTypeInfo {
     pub traced_on_owner_thread: Option<unsafe extern "C" fn(cell: *const c_void) -> bool>,
 }
 
-/// LibGC's heap, which Rust only ever refers to. It has no size and is not Unpin, so a reference to it claims nothing
-/// about the memory LibGC changes behind it.
+/// LibGC's heap, which Rust only ever refers to. It has no size, holds an UnsafeCell and is not Unpin, so a reference
+/// to it claims nothing about the memory LibGC changes behind it.
 #[repr(C)]
 pub struct GCHeap {
-    _private: [u8; 0],
+    _private: core::cell::UnsafeCell<[u8; 0]>,
     _marker: core::marker::PhantomData<(*mut u8, core::marker::PhantomPinned)>,
 }
+
+// A struct that holds an UnsafeCell does not implement RefUnwindSafe, so this stops compiling if the heap loses it.
+const _: fn() = || {
+    trait AmbiguousIfRefUnwindSafe<Marker> {
+        fn check() {}
+    }
+    impl<T: ?Sized> AmbiguousIfRefUnwindSafe<()> for T {}
+    struct RefUnwindSafe;
+    impl<T: ?Sized + core::panic::RefUnwindSafe> AmbiguousIfRefUnwindSafe<RefUnwindSafe> for T {}
+    let _ = <GCHeap as AmbiguousIfRefUnwindSafe<_>>::check;
+};
 
 #[repr(C)]
 pub struct GCVisitor {
