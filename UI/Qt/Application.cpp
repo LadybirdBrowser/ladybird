@@ -1011,6 +1011,9 @@ Application::~Application()
         m_application_menu_owner = nullptr;
         // NB: The loader's timers need the QApplication too.
         m_background_tab_loader = nullptr;
+        // A signal can end the event loop while a save dialog is still open.
+        if (m_hub_connection)
+            m_hub_connection->release_download_path_quit_lock();
         m_application = nullptr;
 
         // Messages that arrived while quitting hold on to the connection until an event loop handles them, which none

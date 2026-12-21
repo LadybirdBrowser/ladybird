@@ -35,6 +35,7 @@ public:
 
     // The Hub has answered initialize(), so from now on the UI cannot go on without it.
     void did_initialize();
+    void release_download_path_quit_lock() { m_download_path_quit_lock.clear(); }
 
     // The UI has no network of its own. The Hub makes the few requests it needs, each of a kind the Hub knows and checks.
     // These return an ID for stop_request().
