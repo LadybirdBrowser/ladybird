@@ -105,14 +105,14 @@ impl Cache {
     }
 }
 
-// A stack holds up to 2 KiB of slots or 64 pointers, whichever is less.
+// A stack holds up to 4 KiB of slots or 128 pointers, whichever is less.
 // Every size class has room for a refill and at least one free.
-const MAX_REFILL: usize = 32;
+const MAX_REFILL: usize = 64;
 const OFFSETS: [u16; classes::COUNT + 1] = {
     let mut offsets = [0; classes::COUNT + 1];
     let mut i = 0;
     while i < classes::COUNT {
-        let slots = 2048 / classes::size(i);
+        let slots = 4096 / classes::size(i);
         let capacity = if slots > 2 * MAX_REFILL { 2 * MAX_REFILL } else { slots };
         assert!(capacity >= 2 && capacity <= u8::MAX as usize);
         offsets[i + 1] = offsets[i] + capacity as u16;
