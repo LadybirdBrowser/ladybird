@@ -163,6 +163,7 @@ pub(crate) fn call_with_array_like(
 /// feedback records where to, and JIT code calls their targets directly.
 pub(crate) static APPLY_FUNCTION: RawNativeFunctionPointer = raw_native!(FunctionPrototype::apply);
 pub(crate) static CALL_FUNCTION: RawNativeFunctionPointer = raw_native!(FunctionPrototype::call);
+pub(crate) static TO_STRING_FUNCTION: RawNativeFunctionPointer = raw_native!(FunctionPrototype::to_string);
 
 /// The native function of Function.prototype.bind, whose steps JIT code takes through a runtime helper.
 pub(crate) static BIND_FUNCTION: RawNativeFunctionPointer = raw_native!(FunctionPrototype::bind);
@@ -209,15 +210,7 @@ impl FunctionPrototype {
         object.define_native_function(vm, realm, &names.apply, APPLY_FUNCTION, 2, attr, None);
         object.define_native_function(vm, realm, &names.bind, BIND_FUNCTION, 1, attr, None);
         object.define_native_function(vm, realm, &names.call, CALL_FUNCTION, 1, attr, None);
-        object.define_native_function(
-            vm,
-            realm,
-            &names.toString,
-            raw_native!(FunctionPrototype::to_string),
-            0,
-            attr,
-            None,
-        );
+        object.define_native_function(vm, realm, &names.toString, TO_STRING_FUNCTION, 0, attr, None);
         object.define_native_function(
             vm,
             realm,
@@ -485,39 +478,9 @@ impl FunctionPrototype {
             return vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAnObjectOfType, &[&"Function"]);
         }
 
-        let function = function_value.as_function();
-
-        // 2. If Type(func) is Object and func has a [[SourceText]] internal slot and func.[[SourceText]] is a sequence of Unicode code points and HostHasSourceTextAvailable(func) is true, then
-        if let Some(ecma_script_function_object) = as_ecmascript_function_object(function) {
-            // a. Return CodePointsToString(func.[[SourceText]]).
-            return Ok(Value::from_string(PrimitiveString::create(
-                vm,
-                ecma_script_function_object.source_text(),
-            )));
-        }
-
-        // 3. If func is a built-in function object, return an implementation-defined String source code representation of func. The representation must have the syntax of a NativeFunction. Additionally, if func has an [[InitialName]] internal slot and func.[[InitialName]] is a String, the portion of the returned String that would be matched by NativeFunctionAccessor[opt] PropertyName must be the value of func.[[InitialName]].
-        if let Some(native_function) = function.as_native_function() {
-            // NOTE: once we remove name(), the fallback here can simply be an empty string.
-            let name = native_function.initial_name().unwrap_or_else(|| native_function.name());
-            return Ok(Value::from_string(PrimitiveString::create(
-                vm,
-                concatenate(&[
-                    Utf16View::Ascii(b"function "),
-                    Utf16View::of_fly_string(&name),
-                    Utf16View::Ascii(vm.native_function_source_syntax().body()),
-                ]),
-            )));
-        }
-
-        // 4. If Type(func) is Object and IsCallable(func) is true, return an implementation-defined String source code representation of func. The representation must have the syntax of a NativeFunction.
-        // NOTE: ProxyObject, BoundFunction, WrappedFunction
-        Ok(Value::from_string(PrimitiveString::create(
+        Ok(Value::from_string(source_text_of_function(
             vm,
-            concatenate(&[
-                Utf16View::Ascii(b"function "),
-                Utf16View::Ascii(vm.native_function_source_syntax().body()),
-            ]),
+            function_value.as_function(),
         )))
     }
 
@@ -527,6 +490,41 @@ impl FunctionPrototype {
         // 2. Return ? OrdinaryHasInstance(F, V).
         ordinary_has_instance(vm, vm.argument(0), vm.this_value())
     }
+}
+
+/// Steps 2 to 4 of Function.prototype.toString, for a function `function`, which run no code and cannot throw. JIT
+/// code calls them through a runtime helper.
+#[inline(always)]
+pub(crate) fn source_text_of_function(vm: &Vm, function: Gc<FunctionObject>) -> Gc<PrimitiveString> {
+    // 2. If Type(func) is Object and func has a [[SourceText]] internal slot and func.[[SourceText]] is a sequence of Unicode code points and HostHasSourceTextAvailable(func) is true, then
+    if let Some(ecma_script_function_object) = as_ecmascript_function_object(function) {
+        // a. Return CodePointsToString(func.[[SourceText]]).
+        return PrimitiveString::create(vm, ecma_script_function_object.source_text());
+    }
+
+    // 3. If func is a built-in function object, return an implementation-defined String source code representation of func. The representation must have the syntax of a NativeFunction. Additionally, if func has an [[InitialName]] internal slot and func.[[InitialName]] is a String, the portion of the returned String that would be matched by NativeFunctionAccessor[opt] PropertyName must be the value of func.[[InitialName]].
+    if let Some(native_function) = function.as_native_function() {
+        // NOTE: once we remove name(), the fallback here can simply be an empty string.
+        let name = native_function.initial_name().unwrap_or_else(|| native_function.name());
+        return PrimitiveString::create(
+            vm,
+            concatenate(&[
+                Utf16View::Ascii(b"function "),
+                Utf16View::of_fly_string(&name),
+                Utf16View::Ascii(vm.native_function_source_syntax().body()),
+            ]),
+        );
+    }
+
+    // 4. If Type(func) is Object and IsCallable(func) is true, return an implementation-defined String source code representation of func. The representation must have the syntax of a NativeFunction.
+    // NOTE: ProxyObject, BoundFunction, WrappedFunction
+    PrimitiveString::create(
+        vm,
+        concatenate(&[
+            Utf16View::Ascii(b"function "),
+            Utf16View::Ascii(vm.native_function_source_syntax().body()),
+        ]),
+    )
 }
 
 /// How many arguments apply(), bind(), call() and proxies copy onto the stack rather than into a rooted list.

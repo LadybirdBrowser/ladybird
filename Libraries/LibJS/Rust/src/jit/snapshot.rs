@@ -281,6 +281,10 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
     (&function_prototype::APPLY_FUNCTION, Intrinsic::FunctionPrototypeApply),
     (&function_prototype::CALL_FUNCTION, Intrinsic::FunctionPrototypeCall),
     (&function_prototype::BIND_FUNCTION, Intrinsic::FunctionPrototypeBind),
+    (
+        &function_prototype::TO_STRING_FUNCTION,
+        Intrinsic::FunctionPrototypeToString,
+    ),
     (&crate::runtime::reflect_object::APPLY_FUNCTION, Intrinsic::ReflectApply),
     (
         &crate::runtime::reflect_object::CONSTRUCT_FUNCTION,
