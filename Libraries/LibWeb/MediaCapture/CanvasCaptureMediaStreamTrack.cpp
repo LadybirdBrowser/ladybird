@@ -9,6 +9,7 @@
 #include <LibIPC/TransportHandle.h>
 #include <LibMediaCodecs/Limits.h>
 #include <LibWeb/Compositor/CompositorConnection.h>
+#include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/HTMLCanvasElement.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -96,9 +97,9 @@ bool CanvasCaptureSource::capture_bitmap_in_compositor(HTML::HTMLCanvasElement& 
     auto frame = canvas.get_frame_from_surface();
     if (!frame.has_value() || Media::video_frame_exceeds_limits(frame->width(), frame->height()))
         return false;
-    if (!canvas.canvas_page().has_compositor_host())
+    if (!canvas.document().page().has_compositor_host())
         return false;
-    auto* compositor = canvas.canvas_page().compositor_host().compositor_connection();
+    auto* compositor = canvas.document().page().compositor_host().compositor_connection();
     Gfx::DecodedImageFrame const* image_frames[] { &frame.value() };
     if (!compositor || !compositor->register_image_frames(image_frames))
         return false;
@@ -130,7 +131,7 @@ bool CanvasCaptureSource::capture_in_compositor(HTML::HTMLCanvasElement& canvas,
     if (auto* webgl = canvas.canvas_webgl_context())
         webgl->flush_commands();
     else
-        canvas.canvas_page().compositor_host().flush_canvas_2d_stream();
+        canvas.document().page().compositor_host().flush_canvas_2d_stream();
     if (!compositor->can_send_message_to_compositor())
         return false;
     compositor->async_capture_canvas(m_capture_id, *canvas_id, maximum_frame_rate(), requested);
