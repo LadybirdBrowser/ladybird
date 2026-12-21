@@ -274,6 +274,20 @@ TEST_CASE(folders_cannot_move_into_themselves)
     EXPECT_EQ(changes.count, 0u);
 }
 
+TEST_CASE(items_do_not_move_into_a_folder_that_no_longer_exists)
+{
+    QTemporaryDir directory;
+    auto favicons = WebView::FaviconStore::create();
+    auto bookmarks = create_store_with_nested_folders(directory, *favicons);
+    bookmarks.remove_item("inner"_string);
+    ChangeCounter changes { bookmarks };
+
+    bookmarks.move_item("b"_string, "inner"_string, 0);
+    bookmarks.move_items(Array { "b"_string, "e"_string }, "inner"_string, 0);
+    EXPECT_EQ(describe(bookmarks.root_items()), "a outer(b c) e f"sv);
+    EXPECT_EQ(changes.count, 0u);
+}
+
 TEST_CASE(removing_several_items_notifies_once)
 {
     QTemporaryDir directory;

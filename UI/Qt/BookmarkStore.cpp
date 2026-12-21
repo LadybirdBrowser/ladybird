@@ -465,6 +465,10 @@ void BookmarkStore::move_item(String const& id, Optional<String const&> target_f
 void BookmarkStore::move_items(ReadonlySpan<String> ids, Optional<String const&> target_folder_id, size_t index)
 {
     if (target_folder_id.has_value()) {
+        // The folder may have been deleted since the user chose it.
+        if (auto target = find_item_by_id(*target_folder_id); !target.has_value() || !target->is_folder())
+            return;
+
         for (auto const& id : ids) {
             if (id == *target_folder_id)
                 return;
