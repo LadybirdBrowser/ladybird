@@ -85,18 +85,9 @@ else
     OPTIONS_x86_64="${OPTIONS_x86}"
 fi
 
-case "@VCPKG_CMAKE_SYSTEM_NAME@" in
-    *BSD)
-        MAKE_BINARY="gmake"
-        ;;
-    *)
-        MAKE_BINARY="make"
-        ;;
-esac
-
 # Take jobs from Meta/Utils/vcpkg_deps.py's jobserver, which an explicit -j would opt out of. GNU Make takes a FIFO from 4.4.
 MAKE_JOBS="-j${JOBS}"
-if [[ "$MAKEFLAGS" == *--jobserver-auth=fifo:* && "$($MAKE_BINARY --version 2>/dev/null | head -n 1)" =~ ^GNU\ Make\ ([0-9]+)\.([0-9]+) ]]; then
+if [[ "$MAKEFLAGS" == *--jobserver-auth=fifo:* && "$("$MAKE_BINARY" --version 2>/dev/null | head -n 1)" =~ ^GNU\ Make\ ([0-9]+)\.([0-9]+) ]]; then
     if (( BASH_REMATCH[1] > 4 || (BASH_REMATCH[1] == 4 && BASH_REMATCH[2] >= 4) )); then
         MAKE_JOBS=""
     fi
@@ -127,12 +118,12 @@ build_ffmpeg() {
 
     echo "=== BUILDING ==="
 
-    $MAKE_BINARY ${MAKE_JOBS} V=1 $MAKE_DEPFLAGS
+    "$MAKE_BINARY" ${MAKE_JOBS} V=1 $MAKE_DEPFLAGS
 
     echo "=== INSTALLING ==="
 
     # A jobserver would make the install parallel, so keep it serial as it was.
-    MAKEFLAGS= $MAKE_BINARY install $MAKE_DEPFLAGS
+    MAKEFLAGS= "$MAKE_BINARY" install $MAKE_DEPFLAGS
 }
 
 cd "$PATH_TO_BUILD_DIR"
@@ -141,7 +132,7 @@ if [ $OSX_ARCH_COUNT -gt 0 ]; then
     for ARCH in $OSX_ARCHS; do
         echo "=== CLEANING FOR $ARCH ==="
 
-        $MAKE_BINARY clean && $MAKE_BINARY distclean
+        "$MAKE_BINARY" clean && "$MAKE_BINARY" distclean
 
         build_ffmpeg $ARCH --extra-cflags=-arch --extra-cflags=$ARCH --extra-ldflags=-arch --extra-ldflags=$ARCH
 

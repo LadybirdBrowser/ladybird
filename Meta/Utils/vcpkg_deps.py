@@ -4,11 +4,12 @@
 #
 # SPDX-License-Identifier: BSD-2-Clause
 
+from __future__ import annotations
+
 import argparse
 import json
 import os
 import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -53,13 +54,15 @@ def preset_cache_variable(preset: str, variable: str) -> Optional[str]:
 
 def vcpkg_type(preset: str) -> str:
     # environment.cmake derives the overlay triplets from LADYBIRD_VCPKG_TYPE, which each preset sets in its _base.
-    if value := preset_cache_variable(preset, "LADYBIRD_VCPKG_TYPE"):
+    value = preset_cache_variable(preset, "LADYBIRD_VCPKG_TYPE")
+    if value:
         return value
     raise RuntimeError(f"No LADYBIRD_VCPKG_TYPE for preset {preset} in {PRESETS_PATH}")
 
 
 def vcpkg_root() -> Path:
-    if root := os.environ.get("VCPKG_ROOT"):
+    root = os.environ.get("VCPKG_ROOT")
+    if root:
         return Path(root)
     return LADYBIRD_SOURCE_DIR / "Build" / "vcpkg"
 
@@ -130,7 +133,8 @@ def write_if_changed(path: Path, content: str) -> bool:
 
 def linker_is_lld(platform: Platform, cache: str) -> bool:
     # Keep in sync with Meta/CMake/use_linker.cmake, which picks LLD where it is installed unless told otherwise.
-    if (linker := cmake_cache_value(cache, "LAGOM_USE_LINKER")) is not None:
+    linker = cmake_cache_value(cache, "LAGOM_USE_LINKER")
+    if linker is not None:
         return linker == "lld"
     if platform.host_system in (HostSystem.macOS, HostSystem.Windows):
         return False
@@ -174,7 +178,8 @@ def vcpkg_environment() -> dict[str, str]:
     env["VCPKG_BINARY_SOURCES"] = binary_sources
 
     asset_sources = "clear;x-azurl,https://vcpkg-assets.ladybird.org/source-assets/,,read"
-    if write_url := env.get("VCPKG_ASSET_WRITE_URL"):
+    write_url = env.get("VCPKG_ASSET_WRITE_URL")
+    if write_url:
         asset_sources += f";x-azurl,{write_url},,write"
     env["X_VCPKG_ASSET_SOURCES"] = asset_sources
 
@@ -390,56 +395,49 @@ FIFO_JOBSERVER_MAKE_VERSION = (4, 4)
 FIFO_JOBSERVER_NINJA_VERSION = (1, 13)
 
 
-def tool_version(executable: str, version_pattern: str) -> Optional[tuple[int, int]]:
+def tool_version(executable: str) -> str:
     try:
-        output = subprocess.run([executable, "--version"], capture_output=True, text=True).stdout
-    except OSError:
-        return None
-    match = re.match(version_pattern, output)
-    if not match:
-        return None
-    return (int(match[1]), int(match[2]))
+        output = subprocess.check_output([executable, "--version"], text=True, stderr=subprocess.DEVNULL)
+    except FileNotFoundError:
+        return "not found on PATH"
+    except (OSError, subprocess.CalledProcessError):
+        return "unable to run --version"
+    return output.partition("\n")[0] or "unknown version"
 
 
-def make_takes_jobserver_fifo(make: str) -> bool:
-    version = tool_version(make, r"GNU Make (\d+)\.(\d+)")
-    return version is not None and version >= FIFO_JOBSERVER_MAKE_VERSION
-
-
-def configure_jobserver_make(deps_dir: Path, environment: dict[str, str], *, warn: bool = True):
-    make = shutil.which("make")
-    if make and make_takes_jobserver_fifo(make):
+def require_gnu_make(executable: str):
+    output = tool_version(executable)
+    version = re.match(r"GNU Make (\d+)\.(\d+)", output)
+    if version and (int(version[1]), int(version[2])) >= FIFO_JOBSERVER_MAKE_VERSION:
         return
+    sys.exit(
+        f"Building vcpkg dependencies requires GNU Make 4.4 or newer. {executable}: {output}. "
+        "See Documentation/BuildInstructionsLadybird.md#gnu-make-44-or-newer"
+    )
 
-    directory = deps_dir / "gnu-make"
-    directory.mkdir(exist_ok=True)
-    for name in ("make", "gmake"):
-        (directory / name).unlink(missing_ok=True)
 
-    # vcpkg's make helpers look for plain `make` in PATH, so offer a newer gmake (e.g. Homebrew's) under that name.
-    gmake = shutil.which("gmake")
-    if gmake and make_takes_jobserver_fifo(gmake):
-        (directory / "make").symlink_to(os.path.abspath(gmake))
-    else:
-        if warn:
-            print(
-                f"warning: GNU Make 4.4 or newer wasn't found, so ports built with make are limited to {UNPOOLED_JOBS} jobs."
-                " On macOS, install it with `brew install make`."
-            )
+def checked_make_path(platform: Platform) -> str:
+    path = os.environ["PATH"]
+    if platform.host_system == HostSystem.BSD:
+        require_gnu_make(shutil.which("gmake") or "gmake")
+        return path
 
-        # Make 4.3 aborts on FIFO auth without an explicit -j, but Ninja needs it even when Make can't use it.
-        for name, executable in (("make", make), ("gmake", gmake)):
-            if not executable:
-                continue
-            wrapper = directory / name
-            wrapper.write_text(
-                "#!/bin/sh\n"
-                'case "$MAKEFLAGS" in *--jobserver-auth=fifo:*) unset MAKEFLAGS ;; esac\n'
-                f'exec {shlex.quote(os.path.abspath(executable))} "$@"\n'
-            )
-            wrapper.chmod(0o755)
+    if platform.host_system == HostSystem.macOS and shutil.which("make") == "/usr/bin/make":
+        gmake = shutil.which("gmake")
+        if gmake:
+            gnubin = Path(gmake).resolve().parent.parent / "libexec" / "gnubin"
+            if not shutil.which("make", path=str(gnubin)):
+                sys.exit(
+                    f"Found {gmake}, but no executable make in {gnubin}. "
+                    "Put GNU Make 4.4 or newer named 'make' first on PATH."
+                )
+            path = os.pathsep.join([str(gnubin), path])
 
-    environment["PATH"] = os.pathsep.join([str(directory), environment.get("PATH", "")])
+    require_gnu_make(shutil.which("make", path=path) or "make")
+    gmake = shutil.which("gmake", path=path)
+    if gmake:
+        require_gnu_make(gmake)
+    return path
 
 
 def warn_if_ninja_lacks_jobserver(vcpkg: Path, environment: dict[str, str]):
@@ -448,8 +446,8 @@ def warn_if_ninja_lacks_jobserver(vcpkg: Path, environment: dict[str, str]):
     output_lines = fetch.stdout.strip().splitlines()
     if fetch.returncode != 0 or not output_lines:
         return
-    version = tool_version(output_lines[-1], r"(\d+)\.(\d+)")
-    if version is not None and version < FIFO_JOBSERVER_NINJA_VERSION:
+    version = re.match(r"(\d+)\.(\d+)", tool_version(output_lines[-1]))
+    if version and (int(version[1]), int(version[2])) < FIFO_JOBSERVER_NINJA_VERSION:
         print(
             f"warning: vcpkg's Ninja is older than 1.13, so ports built with Ninja are limited to {UNPOOLED_JOBS} jobs."
             " Install Ninja 1.13 or newer."
@@ -498,7 +496,7 @@ def run_node(arguments: argparse.Namespace):
         fifo_fd = os.open(token_fifo, os.O_RDWR)
     else:
         warn_once_about_private_pools(node_dir.parent)
-        configure_jobserver_make(node_dir, environment, warn=False)
+        environment["PATH"] = checked_make_path(Platform())
         pool = PRIVATE_POOL_SIZE
         private_fifo = node_dir / ".tokens"
         private_fifo.unlink(missing_ok=True)
@@ -619,6 +617,7 @@ def build_dependencies(
             )
             return triplet
 
+        environment["PATH"] = checked_make_path(platform)
         graph = query_dependency_graph(vcpkg, triplet, preset, build_dir / "vcpkg_installed", feature_arguments)
         generate_build_files(platform, preset, build_dir, vcpkg, triplet, graph)
 
@@ -648,7 +647,7 @@ def build_dependencies(
             ninja_environment = os.environ.copy()
             # Only the nodes take jobs from the pool; ninja joining it as well would count each node twice.
             ninja_environment.pop("MAKEFLAGS", None)
-            configure_jobserver_make(deps_dir, ninja_environment)
+            ninja_environment["PATH"] = environment["PATH"]
             warn_if_ninja_lacks_jobserver(vcpkg, environment)
             ninja_environment["LADYBIRD_VCPKG_TOKEN_FIFO"] = str(token_fifo)
             ninja_environment["LADYBIRD_VCPKG_TOKEN_POOL"] = str(tokens)
@@ -678,6 +677,8 @@ def main():
     parser = argparse.ArgumentParser(description="vcpkg dependency build node")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
+    subparsers.add_parser("check-make")
+
     node_parser = subparsers.add_parser("run-node")
     node_parser.add_argument("--vcpkg", required=True)
     node_parser.add_argument("--triplet", required=True)
@@ -686,7 +687,9 @@ def main():
     node_parser.add_argument("--stamp", required=True)
 
     arguments = parser.parse_args()
-    if arguments.command == "run-node":
+    if arguments.command == "check-make":
+        print(checked_make_path(Platform()))
+    elif arguments.command == "run-node":
         run_node(arguments)
 
 

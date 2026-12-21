@@ -95,11 +95,13 @@ runs:
             ccache \
             coreutils \
             libtool \
+            make \
             nasm \
             ninja \
             pkg-config \
             sccache \
             unzip
+        echo "$(brew --prefix make)/libexec/gnubin" >> "$GITHUB_PATH"
 
     - name: 'Install Dependencies'
       if: ${{ inputs.os == 'Windows' }}
