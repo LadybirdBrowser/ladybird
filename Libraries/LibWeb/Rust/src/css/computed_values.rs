@@ -81,7 +81,7 @@ impl ComputedStyleValueHandle {
         }
     }
 
-    fn keyword(value: u16) -> Self {
+    pub(crate) fn keyword(value: u16) -> Self {
         Self {
             pointer: crate::css::style_value::rust_style_value_create_keyword(value).cast(),
         }
@@ -3783,7 +3783,7 @@ const PAYLOAD_TYPED_LONGHANDS: [(u16, usize, usize, u8); 18] = {
 
 /// The longhands whose computed value a handle of their group's payload holds as it is, by the
 /// handle's offset: the group's values keep no second copy of them.
-const PAYLOAD_HANDLE_LONGHANDS: [(u16, usize, usize); 64] = {
+const PAYLOAD_HANDLE_LONGHANDS: [(u16, usize, usize); 66] = {
     use crate::css::computed_value_types::{BackgroundValues, EffectsValues, FontValues, MaskValues, SVGResetValues};
     use crate::css::property_metadata::property_id as p;
     use std::mem::offset_of;
@@ -3798,6 +3798,16 @@ const PAYLOAD_HANDLE_LONGHANDS: [(u16, usize, usize); 64] = {
             p::BLOCK_ELLIPSIS,
             group_index::INHERITED_TEXT,
             offset_of!(InheritedTextValues, block_ellipsis),
+        ),
+        (
+            p::WORD_SPACING,
+            group_index::INHERITED_TEXT,
+            offset_of!(InheritedTextValues, word_spacing_style_value),
+        ),
+        (
+            p::LETTER_SPACING,
+            group_index::INHERITED_TEXT,
+            offset_of!(InheritedTextValues, letter_spacing_style_value),
         ),
         (
             p::BACKGROUND_IMAGE,
@@ -6532,8 +6542,8 @@ impl InheritedTextValues {
             },
             overflow_wrap: enum_value(css_enums::keyword_to_overflow_wrap(css_enums::keyword::NORMAL)),
             block_ellipsis: ComputedStyleValueHandle::keyword(css_enums::keyword::NO_ELLIPSIS),
-            word_spacing_style_value: ComputedStyleValueHandle::empty(),
-            letter_spacing_style_value: ComputedStyleValueHandle::empty(),
+            word_spacing_style_value: ComputedStyleValueHandle::keyword(css_enums::keyword::NORMAL),
+            letter_spacing_style_value: ComputedStyleValueHandle::keyword(css_enums::keyword::NORMAL),
             orphans: 2,
             widows: 2,
             text_autospace: 0,

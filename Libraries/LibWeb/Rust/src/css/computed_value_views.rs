@@ -14,9 +14,8 @@ use crate::css::computed_value_types::{
     AlignmentValues, AnchorValues, AnimationValues, BackgroundValues, BorderLayoutFacts, BorderValues, BoxValues,
     ComputedAspectRatio, ComputedGap, ComputedLengthPercentageOrAuto, ComputedSize, ComputedSizeKind,
     ComputedStyleValueHandle, ContentValues, EffectsValues, FontValues, GridValues, InheritedListTableValues,
-    InheritedSVGValues, InheritedTextLayoutFacts, InheritedTextValues, InheritedUIValues, MaskValues,
-    MiscInteractionValues, MiscLayoutValues, SVGResetValues, SizingValues, SurroundValues, TextResetValues,
-    TransformValues,
+    InheritedSVGValues, InheritedTextValues, InheritedUIValues, MaskValues, MiscInteractionValues, MiscLayoutValues,
+    SVGResetValues, SizingValues, SurroundValues, TextResetValues, TransformValues,
 };
 use crate::css::computed_values::StyleBitField;
 use crate::css::css_enums::{direction, writing_mode};
@@ -674,8 +673,6 @@ scalar_accessors! {
         widows: u64 => widows,
         text_box_edge_over: u8 => text_box_edge.over,
         text_box_edge_under: u8 => text_box_edge.under,
-    }
-    inherited_text_facts: {
         text_justify: u8 => text_justify,
         line_break: u8 => line_break,
         letter_spacing: CssPixels => letter_spacing,
@@ -1330,11 +1327,6 @@ impl<'a> ComputedValuesView<'a> {
         self.native_group(group_index::ANIMATION)
     }
 
-    #[inline]
-    fn inherited_text_facts(self) -> &'a InheritedTextLayoutFacts {
-        self.native_group(group_index::INHERITED_TEXT)
-    }
-
     pub(crate) fn is_floating(self) -> bool {
         self.float_() != crate::css::css_enums::float::NONE
     }
@@ -1540,7 +1532,7 @@ impl<'a> ComputedValuesView<'a> {
     }
 
     pub(crate) fn text_indent(self) -> LengthPercentageRef<'a> {
-        self.inherited_text_facts()
+        self.inherited_text()
             .text_indent
             .length_percentage
             .length_percentage()
