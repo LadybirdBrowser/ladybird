@@ -422,6 +422,10 @@ fn scalar_doubles() {
         "movq xmm12, r13" => |a| a.movq_xr(XMM12, R13);
         "movq rax, xmm1" => |a| a.movq_rx(RAX, XMM1);
         "movq r10, xmm10" => |a| a.movq_rx(R10, XMM10);
+        "movd xmm0, eax" => |a| a.movd_xr(XMM0, RAX);
+        "movd xmm12, r13d" => |a| a.movd_xr(XMM12, R13);
+        "movd eax, xmm1" => |a| a.movd_rx(RAX, XMM1);
+        "movd r10d, xmm10" => |a| a.movd_rx(R10, XMM10);
         "addsd xmm0, xmm1" => |a| a.addsd(XMM0, XMM1);
         "subsd xmm2, xmm3" => |a| a.subsd(XMM2, XMM3);
         "mulsd xmm14, xmm4" => |a| a.mulsd(XMM14, XMM4);
@@ -517,6 +521,15 @@ mod macro_assembler {
             "call qword ptr [8]" => |m| m.call_absolute(0x1234_5678_9abc);
             "roundsd xmm0, xmm1, 0xb" => |m| m.trunc_double(XMM0, XMM1);
             "cvtsd2ss xmm0, xmm1; cvtss2sd xmm0, xmm0" => |m| m.round_double_to_float(XMM0, XMM1);
+            "mov eax, ebx; bswap eax" => |m| m.byte_swap32(RAX, RBX);
+            "bswap eax" => |m| m.byte_swap32(RAX, RAX);
+            "mov r9d, r12d; bswap r9d" => |m| m.byte_swap32(R9, R12);
+            "mov rax, rbx; bswap rax" => |m| m.byte_swap64(RAX, RBX);
+            "bswap r15" => |m| m.byte_swap64(R15, R15);
+            "movd xmm0, ecx; cvtss2sd xmm0, xmm0" => |m| m.move_float_bits_to_double(XMM0, RCX);
+            "movd xmm9, r8d; cvtss2sd xmm9, xmm9" => |m| m.move_float_bits_to_double(XMM9, R8);
+            "cvtsd2ss xmm15, xmm1; movd eax, xmm15" => |m| m.move_double_as_float_bits(RAX, XMM1);
+            "cvtsd2ss xmm15, xmm10; movd r11d, xmm15" => |m| m.move_double_as_float_bits(R11, XMM10);
             "mov r11, 0x10000000000; cmp qword ptr [rdi+8], r11; je short 0" => |m| {
                 let label = m.new_label();
                 m.bind(label);
