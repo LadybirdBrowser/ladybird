@@ -36,8 +36,19 @@ static FcPattern* resolve_rendering_pattern(FcConfig* config, FcPattern* query, 
 {
     FcConfigSubstitute(config, query, FcMatchPattern);
     // The display-wide lookup has no font size or style for a rule to match.
-    if (font_family)
+    if (font_family) {
         FcDefaultSubstitute(query);
+    } else {
+        auto* defaults = FcPatternCreate();
+        if (!defaults)
+            return nullptr;
+        FcDefaultSubstitute(defaults);
+        FcChar8* desktop = nullptr;
+        if (FcPatternGetString(query, FC_DESKTOP_NAME, 0, &desktop) == FcResultNoMatch
+            && FcPatternGetString(defaults, FC_DESKTOP_NAME, 0, &desktop) == FcResultMatch)
+            FcPatternAddString(query, FC_DESKTOP_NAME, desktop);
+        FcPatternDestroy(defaults);
+    }
 
     // Substitute a duplicate of the query in place of a matched font, so that font-target rules apply without
     // matching against the font set.
