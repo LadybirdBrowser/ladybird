@@ -1,0 +1,31 @@
+<!DOCTYPE quirks>
+<style>
+    table { border-spacing: 0; }
+    td { width: 50px; padding: 0; }
+    #override { display: table-cell !important; }
+    td > form:-libweb-html-document { display: none; }
+</style>
+<table>
+    <form></form>
+    <thead>
+        <form></form>
+        <tr><td>A</td><td>B</td></tr>
+    </thead>
+    <tbody>
+        <form></form>
+        <tr><form id="with-input"></form><td>C</td><td>D</td></tr>
+        <tr><form id="override"></form><td>E</td><td>F</td></tr>
+    </tbody>
+    <tfoot>
+        <form></form>
+        <tr><td><form>G</form></td><td>H</td></tr>
+    </tfoot>
+</table>
+<script>
+    document.getElementById("with-input").appendChild(document.createElement("input"));
+</script>
+<table>
+    <tr><td>1,1</td><td>1,2</td></tr>
+    <tr><td>2,1</td><td>2,2</td></tr>
+    <tr><form/><td>3,1</td><td>3,2</td></tr>
+</table>

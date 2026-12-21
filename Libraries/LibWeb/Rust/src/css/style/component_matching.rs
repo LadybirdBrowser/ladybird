@@ -1298,6 +1298,7 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
             // A search text filter picks the kind of search text match a `::search-text` styles, which the entry
             // carries, and constrains no element.
             Pc::Not | Pc::Current => Ok(true),
+            Pc::LibwebHtmlDocument => Ok(!context.html_namespace.is_none()),
             Pc::Root => Ok(self.subject.is_root(node)),
             Pc::Empty => {
                 self.subject.note_structural_read(node, StructuralRead::Emptiness);
@@ -1450,6 +1451,7 @@ fn is_bare_pseudo_class(kind: PseudoClassType, is_search_text_filter: bool) -> b
         || matches!(
             kind,
             Pc::Current
+                | Pc::LibwebHtmlDocument
                 | Pc::Root
                 | Pc::Empty
                 | Pc::FirstChild
