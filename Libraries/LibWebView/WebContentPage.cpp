@@ -5025,11 +5025,11 @@ static bool is_page_of_extension_popup(WebContentPage const& page, ViewImplement
 }
 
 // Only the popup of an extension has a size to ask for.
-void WebContentPage::did_change_preferred_size(Gfx::IntSize size)
+void WebContentPage::did_change_preferred_size(Gfx::IntSize size, Web::DevicePixelSize viewport_size)
 {
     auto* view = view_if_exists();
     if (is_page_of_extension_popup(*this, view) && view->on_preferred_size_change)
-        view->on_preferred_size_change(size);
+        view->on_preferred_size_change(size, viewport_size);
 }
 
 // Only the popup of an extension waits for its page to paint.
