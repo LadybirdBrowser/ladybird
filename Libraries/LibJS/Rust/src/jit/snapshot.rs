@@ -400,6 +400,10 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
         &regexp_prototype::SYMBOL_SPLIT_FUNCTION,
         Intrinsic::RegExpPrototypeSymbolSplit,
     ),
+    (
+        &regexp_prototype::SYMBOL_MATCH_ALL_FUNCTION,
+        Intrinsic::RegExpPrototypeSymbolMatchAll,
+    ),
     (&array_prototype::CONCAT_FUNCTION, Intrinsic::ArrayPrototypeConcat),
     (&array_prototype::INCLUDES_FUNCTION, Intrinsic::ArrayPrototypeIncludes),
     (&array_prototype::INDEX_OF_FUNCTION, Intrinsic::ArrayPrototypeIndexOf),
@@ -482,6 +486,10 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
     (&string_prototype::SPLIT_FUNCTION, Intrinsic::StringPrototypeSplit),
     (&string_prototype::MATCH_FUNCTION, Intrinsic::StringPrototypeMatch),
     (&string_prototype::SEARCH_FUNCTION, Intrinsic::StringPrototypeSearch),
+    (
+        &string_prototype::MATCH_ALL_FUNCTION,
+        Intrinsic::StringPrototypeMatchAll,
+    ),
     (
         &string_prototype::TO_LOCALE_LOWERCASE_FUNCTION,
         Intrinsic::StringPrototypeToLocaleLowerCase,

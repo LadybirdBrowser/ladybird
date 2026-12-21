@@ -11,6 +11,8 @@ function attempt(f) {
     }
 }
 
+const indices = iterator => Array.from(iterator, match => match.index);
+
 let calls = 0;
 const change = () => {
     RegExp.prototype.constructor = {
@@ -32,6 +34,13 @@ sites.push(["split", () => "abcb".split(/b/)]);
 
 // The symbol methods of RegExp objects.
 sites.push(["@@split", () => /b/[Symbol.split]("abcb")]);
+
+// matchAll of strings, also of string patterns, and of RegExp objects.
+sites.push(
+    ["matchAll", () => indices("abcb".matchAll(/b/g))],
+    ["matchAll string", () => indices("abcb".matchAll("b"))],
+    ["@@matchAll", () => indices(/b/g[Symbol.matchAll]("abcb"))]
+);
 
 // Each site is compiled, and the helper it calls takes the steps of the builtin. Then the change comes, and each
 // site meets it: its compiled code is discarded where it depended on what changed, or declines in the helper, or

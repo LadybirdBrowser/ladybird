@@ -11,6 +11,8 @@ function attempt(f) {
     }
 }
 
+const indices = iterator => Array.from(iterator, match => match.index);
+
 let calls = 0;
 const original = RegExp.prototype.exec;
 const change = () => {
@@ -47,6 +49,13 @@ sites.push(
     ["match string", () => "abcb".match("b")],
     ["search", () => "abcb".search(/c/)],
     ["search string", () => "abcb".search("c")]
+);
+
+// matchAll of strings, also of string patterns, and of RegExp objects.
+sites.push(
+    ["matchAll", () => indices("abcb".matchAll(/b/g))],
+    ["matchAll string", () => indices("abcb".matchAll("b"))],
+    ["@@matchAll", () => indices(/b/g[Symbol.matchAll]("abcb"))]
 );
 
 // Each site is compiled, and the helper it calls takes the steps of the builtin. Then the change comes, and each
