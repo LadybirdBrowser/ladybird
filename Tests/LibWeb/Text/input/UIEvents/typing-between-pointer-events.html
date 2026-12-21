@@ -1,0 +1,30 @@
+<!doctype html>
+<script src="../include.js"></script>
+<input>
+<script>
+    // The Hub supplies the keys and the compositor forwards the pointer events. They must reach
+    // the page in order even when all of them are sent before the page handles the first one.
+    asyncTest(done => {
+        const input = document.querySelector("input");
+        input.focus();
+        document.addEventListener("mousedown", event => {
+            event.preventDefault();
+            println("mousedown");
+        });
+        document.addEventListener("keydown", event => println(`keydown ${event.key}`));
+        document.addEventListener("keyup", event => println(`keyup ${event.key}`));
+        let releases = 0;
+        document.addEventListener("mouseup", () => {
+            println(`mouseup with value "${input.value}"`);
+            if (++releases === 2) done();
+        });
+
+        internals.mouseEventThroughUIProcess("mousedown", 300, 200);
+        internals.sendTextThroughUIProcess("ac");
+        internals.mouseEventThroughUIProcess("mouseup", 300, 200);
+        internals.mouseEventThroughUIProcess("mousedown", 300, 200);
+        internals.sendKeyThroughUIProcess("Left");
+        internals.sendTextThroughUIProcess("b");
+        internals.mouseEventThroughUIProcess("mouseup", 300, 200);
+    });
+</script>

@@ -784,10 +784,10 @@ void CompositorConnection::remote_descendants_prepared_for_screenshot(Compositin
         (*callback)();
 }
 
-void CompositorConnection::key_event(u64 page_id, Web::KeyEvent event)
+void CompositorConnection::did_finish_keyboard_scroll(u64 dispatch_id, bool performed_default_action, Optional<u64> user_input_scroll_count_with_nothing_to_scroll)
 {
-    if (on_key_event)
-        on_key_event(Web::PageId { page_id }, move(event));
+    if (on_keyboard_scroll_finished)
+        on_keyboard_scroll_finished(dispatch_id, performed_default_action, user_input_scroll_count_with_nothing_to_scroll);
 }
 
 void CompositorConnection::pinch_event(u64 page_id, Web::PinchEvent event)

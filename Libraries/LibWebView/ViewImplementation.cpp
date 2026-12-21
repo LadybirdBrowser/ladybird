@@ -1673,7 +1673,7 @@ void ViewImplementation::enqueue_input_event(Web::InputEvent event)
     send_queued_input_events();
 }
 
-// Input waits while the compositor decides whether it forwards a key event, so a key it hands back is not overtaken.
+// Input waits for the compositor to finish scrolling for a key, so later input cannot overtake it.
 void ViewImplementation::send_queued_input_events()
 {
     bool awaiting_scroll_change = false;
@@ -1740,12 +1740,9 @@ void ViewImplementation::send_input_event(size_t index)
     pending.sent = true;
     pending.event.visit(
         [&](Web::KeyEvent const& event) {
-            // The compositor scrolls for the event when it may, then forwards the event to WebContent behind the scroll
-            // updates that produced, or hands it back for direct dispatch.
-            if (pending.endpoint == page() && page().handle_and_dispatch_key_event_in_compositor(event, may_scroll_for_key_event_in_compositor(index)))
-                pending.routed_through_compositor = true;
-            else
-                pending.endpoint->async_key_event(event.clone_without_browser_data());
+            pending.keyboard_dispatch_id = pending.endpoint->client().allocate_keyboard_dispatch_id({});
+            pending.routed_through_compositor = pending.endpoint == page() && page().handle_and_dispatch_key_event_in_compositor(pending.keyboard_dispatch_id, event, may_scroll_for_key_event_in_compositor(index));
+            pending.endpoint->async_key_event(event.clone_without_browser_data(), pending.keyboard_dispatch_id, pending.routed_through_compositor);
         },
         [&](Web::MouseEvent& event) {
             // The compositor scrolls or drags a scrollbar for the event when it can, then forwards the event to
@@ -1773,31 +1770,32 @@ void ViewImplementation::send_input_event(size_t index)
                 }
             }
 
-            if (pointer_locked) {
-                if (auto root_navigable_id = m_pointer_lock_holder->root_navigable_id; root_navigable_id.has_value())
-                    pending.endpoint->async_mouse_event_in_hosted_root(*root_navigable_id, event.clone_without_browser_data());
-                else
-                    pending.endpoint->async_mouse_event(event.clone_without_browser_data());
-            } else if (event.locked_pointer_movement.has_value() || event.ends_middle_button_scroll)
-                pending.endpoint->async_mouse_event(event.clone_without_browser_data());
-            else if (!event.pointer_data.ptr() && pending.endpoint->handle_and_dispatch_mouse_event_in_compositor(event))
+            pending.keyboard_dispatch_id = pending.endpoint->client().last_keyboard_dispatch_id();
+            if (!pointer_locked && !event.locked_pointer_movement.has_value() && !event.ends_middle_button_scroll && !event.pointer_data.ptr()
+                && pending.endpoint->handle_and_dispatch_mouse_event_in_compositor(event)) {
                 pending.routed_through_compositor = true;
-            else
-                pending.endpoint->async_mouse_event(event.clone_without_browser_data());
+                return;
+            }
+
+            Optional<Web::HTML::CrossProcessId> root_navigable_id;
+            if (pointer_locked)
+                root_navigable_id = m_pointer_lock_holder->root_navigable_id;
+            pending.endpoint->async_mouse_event(root_navigable_id, event.clone_without_browser_data(), pending.keyboard_dispatch_id);
         },
         [&](Web::DragEvent& event) {
             auto cloned_event = event.clone_without_browser_data();
             cloned_event.files = move(event.files);
 
-            pending.endpoint->async_drag_event(cloned_event);
+            pending.endpoint->async_drag_event(cloned_event, pending.endpoint->client().last_keyboard_dispatch_id());
         },
         [&](Web::PinchEvent const& event) {
             // The compositor zooms for the event when it can, then forwards the event to WebContent behind the scroll
             // updates that produced, or hands it back for direct dispatch.
+            pending.keyboard_dispatch_id = pending.endpoint->client().last_keyboard_dispatch_id();
             if (pending.endpoint->handle_and_dispatch_pinch_event_in_compositor(event))
                 pending.routed_through_compositor = true;
             else
-                pending.endpoint->async_pinch_event(event);
+                pending.endpoint->async_pinch_event({}, event, pending.keyboard_dispatch_id);
         });
 }
 
@@ -2201,14 +2199,14 @@ void ViewImplementation::did_not_dispatch_input_event_through_compositor(Badge<W
         return;
     pending.routed_through_compositor = false;
     pending.event.visit(
-        [&](Web::KeyEvent const& event) {
-            pending.endpoint->async_key_event(event.clone_without_browser_data());
+        [&](Web::KeyEvent const&) {
+            pending.endpoint->async_dispatch_key_event_without_scrolling(pending.keyboard_dispatch_id);
         },
         [&](Web::MouseEvent const& event) {
-            pending.endpoint->async_mouse_event(event.clone_without_browser_data());
+            pending.endpoint->async_mouse_event({}, event.clone_without_browser_data(), pending.keyboard_dispatch_id);
         },
         [&](Web::PinchEvent const& event) {
-            pending.endpoint->async_pinch_event(event);
+            pending.endpoint->async_pinch_event({}, event, pending.keyboard_dispatch_id);
         },
         [](auto const&) {
             VERIFY_NOT_REACHED();

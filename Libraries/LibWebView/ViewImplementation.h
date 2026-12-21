@@ -1216,8 +1216,10 @@ protected:
         // Set once a key event a page dropped went on to the page the focus had moved to meanwhile.
         bool redirected_after_focus_moved { false };
 
-        // A key event stays routed through the compositor until it forwards the event or hands it back. Later input
-        // waits until then.
+        // The key's own ID, or the preceding key for input handed back by the compositor.
+        u64 keyboard_dispatch_id { 0 };
+
+        // Later input waits for the compositor's scrolling decision.
         bool awaits_compositor_dispatch() const { return routed_through_compositor && event.has<Web::KeyEvent>(); }
 
         // When the view delivered an event that gives user activation, until something consumes that activation.

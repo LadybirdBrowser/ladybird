@@ -90,6 +90,7 @@ public:
     TestConnection* test_connection();
 
     Queue<Web::QueuedInputEvent>& input_event_queue() { return m_input_event_queue; }
+    void finish_key_events_for_closed_page(Web::PageId);
     void update_input_method_state(Web::PageId page_id);
 
     void pump_and_dispatch_gamepad_events();
@@ -129,7 +130,7 @@ private:
     virtual void media_server_connection_ready(Optional<IPC::TransportHandle> handle) override;
     virtual void connect_to_test_endpoint(IPC::TransportHandle handle) override;
     virtual void disconnect_from_image_decoder() override;
-    virtual void connect_to_compositor_process(IPC::TransportHandle handle, IPC::TransportHandle render_clock_handle) override;
+    virtual void connect_to_compositor_process(IPC::TransportHandle handle, IPC::TransportHandle render_clock_handle, u64 last_keyboard_dispatch_id) override;
     virtual void set_site_compatibility_data(JsonValue data) override;
     virtual void set_permission_snapshot(Web::Permissions::PermissionSnapshot snapshot) override;
     virtual void compositor_process_reconnected() override;
@@ -184,13 +185,12 @@ private:
     virtual void answer_pointer_lock_request(Web::PageId page_id, Web::PointerLockResponse response) override;
     virtual void end_middle_button_scroll_for_press(Web::PageId page_id, u64 input_event_id) override;
     virtual void take_pointer_lock(Web::PageId page_id) override;
-    virtual void key_event(Web::PageId page_id, Web::KeyEvent) override;
-    virtual void mouse_event(Web::PageId page_id, Web::MouseEvent) override;
+    virtual void key_event(Web::PageId page_id, Web::KeyEvent, u64 dispatch_id, bool wait_for_keyboard_scroll) override;
+    virtual void dispatch_key_event_without_scrolling(Web::PageId page_id, u64 dispatch_id) override;
+    virtual void mouse_event(Web::PageId page_id, Optional<Web::HTML::CrossProcessId> navigable_id, Web::MouseEvent, u64 after_keyboard_dispatch_id) override;
     virtual void update_hover_in_hosted_root(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Optional<Web::CSSPixelPoint> position, Web::CSSPixelPoint screen_position, u32 buttons, u32 modifiers) override;
-    virtual void mouse_event_in_hosted_root(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::MouseEvent) override;
-    virtual void drag_event(Web::PageId page_id, Web::DragEvent) override;
-    virtual void pinch_event(Web::PageId page_id, Web::PinchEvent) override;
-    virtual void pinch_event_in_hosted_root(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::PinchEvent) override;
+    virtual void drag_event(Web::PageId page_id, Web::DragEvent, u64 after_keyboard_dispatch_id) override;
+    virtual void pinch_event(Web::PageId page_id, Optional<Web::HTML::CrossProcessId> navigable_id, Web::PinchEvent, u64 after_keyboard_dispatch_id) override;
     virtual void debug_request(Web::PageId page_id, ByteString, ByteString) override;
     virtual void get_source(Web::PageId page_id) override;
     virtual void inspect_dom_tree(Web::PageId page_id) override;
@@ -454,6 +454,25 @@ private:
     HashMap<int, RequestedExtensionResource> m_requested_extension_resources {};
     int last_id { 0 };
 
+    struct KeyboardScrollResult {
+        bool performed_default_action;
+        Optional<u64> user_input_scroll_count_with_nothing_to_scroll;
+    };
+    struct PendingKeyEvent {
+        Web::PageId page_id {};
+        Optional<Web::KeyEvent> event;
+        Optional<KeyboardScrollResult> scroll_result;
+        Vector<Web::QueuedInputEvent> following_input;
+    };
+    HashMap<u64, PendingKeyEvent> m_pending_key_events;
+    u64 m_next_keyboard_dispatch_id { 1 };
+    u64 m_last_key_before_compositor_connection { 0 };
+    u64 m_last_keyboard_scroll_result_id { 0 };
+
+    void finish_keyboard_scroll(u64 dispatch_id, KeyboardScrollResult);
+    void dispatch_ready_input();
+    void enqueue_ready_input(Web::QueuedInputEvent);
+    void enqueue_input_after_key(u64 dispatch_id, Web::QueuedInputEvent);
     void enqueue_input_event(Web::QueuedInputEvent);
     void enqueue_mouse_event(Web::PageId page_id, Optional<Web::HTML::CrossProcessId> navigable_id, Web::MouseEvent);
     void enqueue_pinch_event(Web::PageId page_id, Optional<Web::HTML::CrossProcessId> navigable_id, Web::PinchEvent);
