@@ -1,0 +1,13 @@
+Ladybird splits a glyph run at the limit that SkCanvas::drawTextBlob()
+enforces. Each blob keeps the original glyph positions.
+
+Firefox 151.0 and WebKit 26.5 painted the start of a preformatted line
+of 2,097,153 glyphs. Gecko’s GlyphBufferAzure::OutputGlyph() flushes a
+full buffer before adding the next glyph. In WebKit, drawing goes
+through FontCascade::drawGlyphBuffer(), which passes ranges of glyphs
+and advances to GraphicsContext::drawGlyphs().
+
+Chrome 159.0.8154.108 left the same preformatted line blank. Blink
+builds a text blob from the glyphs it collects for the run, in
+ShapeResultBloberizer::CommitPendingRun(). Ladybird matches Firefox
+and WebKit here so the start of the line stays visible.
