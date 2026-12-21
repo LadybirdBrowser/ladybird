@@ -6,6 +6,7 @@
 
 //! Context lifecycle, frame scheduling, and input routing for the compositor.
 
+mod canvas_captures;
 mod canvas_stillness;
 mod drag_images;
 mod input;
@@ -702,8 +703,8 @@ impl CompositorCore {
         self.finish_entry(now);
     }
 
-    // A canvas of the client has new pixels, which the contexts that drew it last show next.
-    pub fn canvas_content_changed(&self, client: WebContentClientId, canvas_id: u64, now: MonotonicTime) {
+    // The contexts that drew the placeholder last show its new pixels next.
+    pub fn placeholder_canvas_was_committed(&self, client: WebContentClientId, canvas_id: u64, now: MonotonicTime) {
         let _entered = self.enter();
 
         self.note_canvas_changes(client, &[CanvasId(canvas_id)], now);
@@ -718,6 +719,10 @@ impl CompositorCore {
         for context_id in context_ids {
             self.present_changed_live_content(context_id, now);
         }
+        self.canvas_captures
+            .borrow_mut()
+            .placeholder_was_committed(client, CanvasId(canvas_id), now);
+        self.capture_due_canvas_frames(now);
         self.finish_entry(now);
     }
 
@@ -884,6 +889,7 @@ impl CompositorCore {
                 self.remote_layer_awaited_frame_too_long(remote_layer_id);
             }
             Some(Timer::CanvasesComeToRest) => self.canvases_coming_to_rest_timer_fired(now),
+            Some(Timer::CanvasFrameIsDueForCapture) => self.capture_due_canvas_frames(now),
             None => {}
         }
         self.finish_entry(now);

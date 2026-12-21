@@ -87,7 +87,7 @@ void CanvasCaptureSource::did_create_remote_source(MediaClient::RemoteLivePictur
     // Muting fires events. Leave that to the scheduled task while a subscription is being made.
     auto canvas = m_canvas.ptr();
     if (m_skipped_capture && canvas && has_tracks() && canvas->is_origin_clean())
-        capture_in_compositor(*canvas, MonotonicTime::now());
+        capture_in_compositor(*canvas, true);
     if (canvas && has_no_bitmap(*canvas))
         source.add_black_picture(canvas->bitmap_size_for_canvas());
     attach_reader(source);
@@ -95,7 +95,7 @@ void CanvasCaptureSource::did_create_remote_source(MediaClient::RemoteLivePictur
 
 // A blank output bitmap is captured as the transparent bitmap of the canvas's size, through the Compositor as well, so
 // that it can't reach the media server ahead of a bitmap captured before it.
-bool CanvasCaptureSource::capture_bitmap_in_compositor(HTML::HTMLCanvasElement& canvas, MonotonicTime captured_at)
+bool CanvasCaptureSource::capture_bitmap_in_compositor(HTML::HTMLCanvasElement& canvas)
 {
     auto frame = canvas.get_frame_from_surface();
     if (!frame.has_value() || Media::video_frame_exceeds_limits(frame->width(), frame->height()))
@@ -106,16 +106,21 @@ bool CanvasCaptureSource::capture_bitmap_in_compositor(HTML::HTMLCanvasElement& 
     Gfx::DecodedImageFrame const* image_frames[] { &frame.value() };
     if (!compositor || !compositor->register_image_frames(image_frames))
         return false;
-    compositor->async_capture_image_frame(m_capture_id, Compositing::ImageFrameResourceId { frame->id() }, captured_at);
+    compositor->async_capture_image_frame(m_capture_id, Compositing::ImageFrameResourceId { frame->id() });
     m_compositor = compositor;
     m_skipped_capture = false;
     return true;
 }
 
-bool CanvasCaptureSource::capture_in_compositor(HTML::HTMLCanvasElement& canvas, MonotonicTime captured_at)
+double CanvasCaptureSource::maximum_frame_rate() const
+{
+    return min(MAXIMUM_FRAME_RATE, m_frame_request_rate.value_or(MAXIMUM_FRAME_RATE));
+}
+
+bool CanvasCaptureSource::capture_in_compositor(HTML::HTMLCanvasElement& canvas, bool requested)
 {
     if (canvas.canvas_bitmap_renderer_context())
-        return capture_bitmap_in_compositor(canvas, captured_at);
+        return capture_bitmap_in_compositor(canvas);
     if (!canvas.is_placeholder()) {
         auto size = canvas.bitmap_size_for_canvas();
         if (size.is_empty() || Media::video_frame_exceeds_limits(size.width(), size.height()))
@@ -132,7 +137,9 @@ bool CanvasCaptureSource::capture_in_compositor(HTML::HTMLCanvasElement& canvas,
         canvas.canvas_page().compositor_host().flush_canvas_2d_stream();
     if (!compositor->can_send_message_to_compositor())
         return false;
-    compositor->async_capture_canvas(m_capture_id, *canvas_id, captured_at);
+    // NB: Whether a 2D or WebGL canvas is origin-clean is only known here, so it has to be captured before it is drawn to
+    //     again.
+    compositor->async_capture_canvas(m_capture_id, *canvas_id, maximum_frame_rate(), requested || !canvas.is_placeholder());
     m_compositor = compositor;
     m_skipped_capture = false;
     return true;
@@ -166,13 +173,11 @@ void CanvasCaptureSource::schedule_capture(bool requested)
         return;
 
     // NB: Capture in a separate task to include all drawing from the current script.
-    auto frame_rate = MAXIMUM_FRAME_RATE;
-    if (m_frame_request_rate.has_value() && *m_frame_request_rate > 0)
-        frame_rate = min(frame_rate, *m_frame_request_rate);
-    auto interval = AK::Duration::from_microseconds(static_cast<i64>(1'000'000 / frame_rate));
     auto delay = AK::Duration::zero();
-    if (m_last_capture_time.has_value())
+    if (m_last_capture_time.has_value()) {
+        auto interval = AK::Duration::from_microseconds(static_cast<i64>(1'000'000 / maximum_frame_rate()));
         delay = max(delay, interval - (MonotonicTime::now() - *m_last_capture_time));
+    }
 
     m_timer = Core::Timer::create_single_shot(delay, [this, requested] {
         m_timer = nullptr;
@@ -205,8 +210,9 @@ void CanvasCaptureSource::capture(bool requested)
         return;
     }
 
-    auto captured_at = MonotonicTime::now();
-    m_last_capture_time = captured_at;
+    // NB: The Compositor keeps to the rate of a placeholder.
+    if (!canvas->is_placeholder())
+        m_last_capture_time = MonotonicTime::now();
 
     // NB: The size of a placeholder follows its frames a task later, so only the Compositor knows the size it has now.
     auto size = canvas->bitmap_size_for_canvas();
@@ -219,10 +225,10 @@ void CanvasCaptureSource::capture(bool requested)
         return;
     }
 
-    if (!requested && !remote_source()) {
+    if (!requested && !remote_source() && !canvas->is_placeholder()) {
         m_skipped_capture = true;
     } else {
-        if (!capture_in_compositor(*canvas, captured_at))
+        if (!capture_in_compositor(*canvas, requested))
             return;
         if (remote_source() && m_compositor_of_reader != m_compositor)
             attach_reader(*remote_source());
