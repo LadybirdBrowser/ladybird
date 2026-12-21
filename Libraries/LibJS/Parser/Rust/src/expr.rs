@@ -774,16 +774,10 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
                 let escaped = self.tok_escaped;
                 let can_be_arrow = self.potential_arrow_at == start;
                 self.check_identifier(name, start);
-                if name == N_ARGUMENTS || name == N_EVAL {
+                if name == N_ARGUMENTS {
+                    self.note_arguments_use();
+                } else if name == N_EVAL {
                     self.might_need_arguments = true;
-                    // NB: A read of `arguments.length` or `arguments[key]` takes this back (see `note_arguments_read()`).
-                    self.arguments_other_uses += u32::from(name == N_ARGUMENTS);
-                    if name == N_ARGUMENTS
-                        && (!self.strict || self.arguments_of_sloppy_function)
-                        && !self.is_declared_in_current_function(name)
-                    {
-                        self.scopes.last_mut().unwrap().arguments_access = true;
-                    }
                 }
                 self.next();
                 if name == N_ASYNC && !escaped && !self.nl_before {
@@ -1285,8 +1279,9 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
         }
         self.check_identifier(key_name, start);
         self.note_use(key_name);
-        // NB: A shorthand property of the name `arguments` reads or, in a pattern, writes the arguments object itself.
-        self.arguments_other_uses += u32::from(key_name == N_ARGUMENTS);
+        if key_name == N_ARGUMENTS {
+            self.note_arguments_use();
+        }
         let mut value = self.ast.push(tag::IDENT, start, key_name, 0);
         if self.tok == T::Assign {
             self.cover_error = self.tok_start;
