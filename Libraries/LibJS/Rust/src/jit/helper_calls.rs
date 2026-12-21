@@ -91,6 +91,7 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::StringPrototypeTrimStart => jit_function_address!(string_trim_start),
         Intrinsic::StringPrototypeTrimEnd => jit_function_address!(string_trim_end),
         Intrinsic::StringPrototypePadStart => jit_function_address!(string_pad_start),
+        Intrinsic::StringPrototypeLocaleCompare => jit_function_address!(string_locale_compare),
         Intrinsic::StringPrototypePadEnd => jit_function_address!(string_pad_end),
         Intrinsic::RegExpPrototypeTest => jit_function_address!(regexp_test),
         Intrinsic::RegExpPrototypeExec => jit_function_address!(regexp_exec),
@@ -686,6 +687,21 @@ extern "C" fn string_trim_start(vm: &Vm, string_value: u64) -> u64 {
 #[jit_abi]
 extern "C" fn string_trim_end(vm: &Vm, string_value: u64) -> u64 {
     trim_primitive_string(vm, string(string_value).as_string(), TrimMode::Right).0
+}
+
+/// `string.localeCompare(that_value)`, or the empty value where the comparison needs the default collator of the realm
+/// and the realm has not made it yet.
+#[jit_abi]
+extern "C" fn string_locale_compare(vm: &Vm, string_value: u64, that_value: u64) -> u64 {
+    StringPrototype::locale_compare_strings(
+        vm,
+        string(string_value).as_string(),
+        string(that_value).as_string(),
+        false,
+    )
+    .must()
+    .unwrap_or(Value::EMPTY)
+    .0
 }
 
 /// StringPad(string, max_length, fill_string, placement), for a fill string that is absent (the empty value) or no

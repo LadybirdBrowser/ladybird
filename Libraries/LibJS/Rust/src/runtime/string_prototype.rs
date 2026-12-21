@@ -225,6 +225,7 @@ fn clamp_to_index(value: i32, max: usize) -> usize {
 pub(crate) static CONCAT_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::concat);
 pub(crate) static PAD_START_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::pad_start);
 pub(crate) static PAD_END_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::pad_end);
+pub(crate) static LOCALE_COMPARE_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::locale_compare);
 pub(crate) static INDEX_OF_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::index_of);
 pub(crate) static TO_LOWERCASE_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::to_lowercase);
 pub(crate) static TO_UPPERCASE_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::to_uppercase);
@@ -351,12 +352,7 @@ impl StringPrototype {
             None,
         );
         define(&names.lastIndexOf, LAST_INDEX_OF_FUNCTION, 1, None);
-        define(
-            &names.localeCompare,
-            raw_native!(StringPrototype::locale_compare),
-            1,
-            None,
-        );
+        define(&names.localeCompare, LOCALE_COMPARE_FUNCTION, 1, None);
         define(&names.match_, raw_native!(StringPrototype::match_), 1, None);
         define(&names.matchAll, raw_native!(StringPrototype::match_all), 1, None);
         define(&names.normalize, raw_native!(StringPrototype::normalize), 0, None);
@@ -752,24 +748,9 @@ impl StringPrototype {
             && vm.argument(1).is_undefined()
             && vm.argument(2).is_undefined()
         {
-            let (string, that_value) = (vm.this_value().as_string(), vm.argument(0).as_string());
-            let (view, that_view) = (string.utf16_string_view(), that_value.utf16_string_view());
-            // NB: The ASCII comparison finds identical strings equal too.
-            if let (Utf16View::Ascii(view), Utf16View::Ascii(that_view)) = (view, that_view)
-                && let Some(result) = try_fast_ascii_string_compare(view, that_view)
-            {
-                return Ok(Value::from_i32(result));
-            }
-            if view == that_view {
-                return Ok(Value::from_i32(0));
-            }
-            // NB: The views are taken again after making the collator, which may collect garbage.
-            let collator = realm.intrinsics().default_collator(vm)?;
-            return Ok(Value::from_i32(compare_strings(
-                &collator,
-                string.utf16_string_view(),
-                that_value.utf16_string_view(),
-            )));
+            let result =
+                Self::locale_compare_strings(vm, vm.this_value().as_string(), vm.argument(0).as_string(), true)?;
+            return Ok(result.expect("the comparison makes the default collator where the realm has none"));
         }
 
         // 1. Let O be ? RequireObjectCoercible(this value).
@@ -816,6 +797,45 @@ impl StringPrototype {
             Utf16View::of_string(&string),
             Utf16View::of_string(&that_value),
         )))
+    }
+
+    /// `string.localeCompare(that_value)` of two strings, without locales and options, which compares them with the
+    /// default collator of the current realm. Without `making_collator`, None where the comparison needs that collator
+    /// and the realm has not made it yet: making it runs the Intl.Collator constructor, which changes shapes.
+    // NB: Inlined into String.prototype.localeCompare, whose comparison of ASCII strings is cheap enough for a call to
+    //     show.
+    #[inline(always)]
+    pub(crate) fn locale_compare_strings(
+        vm: &Vm,
+        string: Gc<PrimitiveString>,
+        that_value: Gc<PrimitiveString>,
+        making_collator: bool,
+    ) -> ThrowCompletionOr<Option<Value>> {
+        let (view, that_view) = (string.utf16_string_view(), that_value.utf16_string_view());
+        // NB: The ASCII comparison finds identical strings equal too.
+        if let (Utf16View::Ascii(view), Utf16View::Ascii(that_view)) = (view, that_view)
+            && let Some(result) = try_fast_ascii_string_compare(view, that_view)
+        {
+            return Ok(Some(Value::from_i32(result)));
+        }
+        if view == that_view {
+            return Ok(Some(Value::from_i32(0)));
+        }
+        // NB: The views are taken again after making the collator, which may collect garbage.
+        let realm = vm.current_realm().expect("strings are compared in a realm");
+        let collator = if making_collator {
+            realm.intrinsics().default_collator(vm)?
+        } else {
+            let Some(collator) = realm.intrinsics().made_default_collator() else {
+                return Ok(None);
+            };
+            collator
+        };
+        Ok(Some(Value::from_i32(compare_strings(
+            &collator,
+            string.utf16_string_view(),
+            that_value.utf16_string_view(),
+        ))))
     }
 
     // 22.1.3.13 String.prototype.match ( regexp ), https://tc39.es/ecma262/#sec-string.prototype.match

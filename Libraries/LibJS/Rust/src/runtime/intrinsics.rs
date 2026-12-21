@@ -1005,6 +1005,11 @@ impl Intrinsics {
         self.console_object.get().expect("the console object was just created")
     }
 
+    /// The default collator, if the realm has made it (see `default_collator()`).
+    pub fn made_default_collator(&self) -> Option<Gc<Collator>> {
+        self.default_collator.get()
+    }
+
     pub fn default_collator(&self, vm: &Vm) -> ThrowCompletionOr<Gc<Collator>> {
         if self.default_collator.get().is_none() {
             let collator = construct(

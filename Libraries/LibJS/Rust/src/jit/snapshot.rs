@@ -418,6 +418,10 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
         Intrinsic::StringPrototypePadStart,
     ),
     (&string_prototype::PAD_END_FUNCTION, Intrinsic::StringPrototypePadEnd),
+    (
+        &string_prototype::LOCALE_COMPARE_FUNCTION,
+        Intrinsic::StringPrototypeLocaleCompare,
+    ),
     (&map_prototype::GET_FUNCTION, Intrinsic::MapPrototypeGet),
     (&map_prototype::HAS_FUNCTION, Intrinsic::MapPrototypeHas),
     (&map_prototype::SET_FUNCTION, Intrinsic::MapPrototypeSet),
