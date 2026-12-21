@@ -810,6 +810,7 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
     set_profile_application_icon(state.profile_identifier, state.profile_identity, state.profile_is_temporary);
 #endif
 
+    RemoteDownloads::the().set_has_detached_downloads(state.has_detached_downloads);
     RemoteDownloads::the().set_downloads(state.downloads);
 
     initialize_platform_actions({

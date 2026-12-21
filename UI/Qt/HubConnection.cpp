@@ -542,6 +542,11 @@ void HubConnection::download_updated(Hub::DownloadState download)
     RemoteDownloads::the().did_update(download);
 }
 
+void HubConnection::detached_downloads_changed(bool active)
+{
+    RemoteDownloads::the().set_has_detached_downloads(active);
+}
+
 void HubConnection::download_removed(u64 id, WebView::IsPrivate is_private)
 {
     RemoteDownloads::the().did_remove(id, is_private);
