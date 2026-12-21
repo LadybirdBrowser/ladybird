@@ -397,6 +397,14 @@ impl ClusterExtent {
     }
 }
 
+/// How far below the top of the em it takes in a vertical line the baseline of an upright glyph is, for the ascent and
+/// descent of its font to be centered there. It's in whole pixels, as it is for horizontal text.
+// FIXME: Use the vertical origins of the font's glyphs, where it has them.
+pub(crate) fn baseline_in_upright_em(font: &libgfx_rust::font::FontHandle) -> f32 {
+    let facts = font.facts();
+    ((facts.pixel_size + facts.ascent - facts.descent) / 2.0).round_ties_even()
+}
+
 impl ClusterGeometry {
     /// The bytes the geometry holds on the heap.
     pub(crate) fn heap_bytes(&self) -> usize {
@@ -1048,10 +1056,13 @@ impl InlineContent {
                 let ascent = fragment.baseline.to_double() as f32;
                 let line_width = rect.width.to_double() as f32;
                 let mut glyphs = run.glyphs.clone();
+                // NB: The baseline of the fragment is as far down as it is across the line in sideways text. Move the
+                //     glyphs from there to where they are centered within the em that each takes along the line.
+                let centering_offset = baseline_in_upright_em(&run.font) - ascent;
                 glyphs.update_positions(|glyph, x, y| {
                     let inline_position = *x;
                     *x = (line_width - glyph.advance) / 2.0;
-                    *y += inline_position;
+                    *y += inline_position + centering_offset;
                 });
                 let bounding_box = libgfx_rust::FloatRect::from_array(
                     libgfx_rust::text_layout::glyph_run_bounding_box(&run.font, &glyphs, 1.0),
