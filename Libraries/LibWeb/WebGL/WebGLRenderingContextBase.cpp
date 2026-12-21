@@ -12,7 +12,6 @@
 #include <LibGfx/DecodedImageFrame.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/Compositor/CompositorHost.h>
-#include <LibWeb/DOM/EventTarget.h>
 #include <LibWeb/HTML/Canvas/CanvasHost.h>
 #include <LibWeb/HTML/CanvasRenderingContext2D.h>
 #include <LibWeb/HTML/HTMLCanvasElement.h>
@@ -46,9 +45,6 @@ void web_webgl_context_present_for_compositing(void* context);
 void* web_webgl_context_read_back_drawing_buffer(void* context, i32 x, i32 y, i32 width, i32 height);
 
 // What the Rust implementation asks of LibWeb, declared in Bindings/Rust/src/web_gl/canvas.rs.
-void web_webgl_canvas_did_change_content(void* canvas_host);
-void web_webgl_canvas_did_create_backing_storage(void* canvas_host);
-DOM::EventTarget* web_webgl_canvas_event_target(void* canvas_host);
 void web_webgl_canvas_bitmap_size(void* canvas_host, i32* out_width, i32* out_height);
 bool web_webgl_expose_experimental_interfaces();
 Gfx::DecodedImageFrame* web_webgl_texture_image_frame(void* source, TexImageSourceKind);
@@ -94,21 +90,6 @@ Optional<Gfx::DecodedImageFrame> WebGLRenderingContextBase::read_back_drawing_bu
     if (!frame)
         return {};
     return move(*frame);
-}
-
-void web_webgl_canvas_did_change_content(void* canvas_host)
-{
-    static_cast<HTML::CanvasHost*>(canvas_host)->did_change_canvas_content();
-}
-
-void web_webgl_canvas_did_create_backing_storage(void* canvas_host)
-{
-    static_cast<HTML::CanvasHost*>(canvas_host)->did_create_canvas_backing_storage();
-}
-
-DOM::EventTarget* web_webgl_canvas_event_target(void* canvas_host)
-{
-    return &static_cast<HTML::CanvasHost*>(canvas_host)->canvas_event_target();
 }
 
 void web_webgl_canvas_bitmap_size(void* canvas_host, i32* out_width, i32* out_height)

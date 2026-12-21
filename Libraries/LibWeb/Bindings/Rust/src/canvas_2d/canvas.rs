@@ -38,18 +38,20 @@ use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Ref, cell_into_abi};
 use crate::bindings::world::on_main_thread;
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
+use crate::compositor_connection::CompositorConnection;
 use crate::html::canvas_text_drawing_styles::{
     CanvasFontKerning, CanvasFontStretch, CanvasFontVariantCaps, CanvasTextRendering,
 };
 use crate::html::offscreen_canvas::OffscreenCanvas;
 use crate::html::predefined_color_space::PredefinedColorSpace;
+use crate::web_gl::web_gl_rendering_context_base::HTMLCanvasElementOrOffscreenCanvas;
 
 unsafe extern "C" {
     fn web_canvas_2d_canvas_did_change_content(canvas_host: *mut c_void);
     fn web_canvas_2d_canvas_did_create_backing_storage(canvas_host: *mut c_void);
     fn web_canvas_2d_create_transport(settings_object: *mut c_void, out_transport: *mut TransportAbi) -> bool;
     fn web_canvas_2d_canvas_relevant_settings_object(canvas_host: *mut c_void) -> *mut c_void;
-    fn web_webgl_canvas_event_target(canvas_host: *mut c_void) -> *mut c_void;
+    fn web_webgl_canvas_bitmap_size(canvas_host: *mut c_void, out_width: &mut i32, out_height: &mut i32);
     fn web_canvas_2d_canvas_font_environment_generation(
         canvas_host: *mut c_void,
         offscreen_settings_object: *mut c_void,
@@ -362,10 +364,8 @@ impl Canvas {
     /// The canvas, as the target of the events that are fired at it.
     pub(crate) fn event_target(self) -> CppEventTarget {
         match self {
-            // SAFETY: The event target of a canvas element is the canvas element.
-            Self::Element { host, .. } => unsafe {
-                CppEventTarget::from_raw(web_webgl_canvas_event_target(host.as_ptr()))
-            },
+            // SAFETY: A canvas element is an event target, whose cell starts where it does.
+            Self::Element { cell, .. } => unsafe { CppEventTarget::from_raw(cell.as_ptr()) },
             Self::Offscreen(canvas) => canvas.event_target(),
         }
     }
@@ -385,6 +385,33 @@ impl Canvas {
     /// A transport to a new context in the Compositor, if the page of the canvas has a Compositor.
     pub(crate) fn create_transport(self) -> Option<CompositorTransport> {
         create_transport_for_settings_object(&self.settings_object())
+    }
+
+    /// The connection to the Compositor of the page of the canvas, if the page has a Compositor.
+    pub(crate) fn compositor_connection(self) -> Option<CompositorConnection> {
+        let transport = transport_for_settings_object(&self.settings_object())?;
+        let connection = NonNull::new(transport.connection).expect("LibWeb passes the connection");
+        // SAFETY: The caller takes over the reference to the connection, which outlives the value.
+        Some(unsafe { CompositorConnection::lent(connection) })
+    }
+
+    pub(crate) fn bitmap_size(self) -> IntSize {
+        match self {
+            Self::Element { host, .. } => {
+                let mut size = IntSize::default();
+                unsafe { web_webgl_canvas_bitmap_size(host.as_ptr(), &mut size.width, &mut size.height) };
+                size
+            }
+            Self::Offscreen(canvas) => canvas.bitmap_size(),
+        }
+    }
+
+    /// The canvas, as the canvas attribute of a context returns it.
+    pub(crate) fn wrapper(self, realm: Gc<Realm>) -> HTMLCanvasElementOrOffscreenCanvas {
+        match self {
+            Self::Element { .. } => HTMLCanvasElementOrOffscreenCanvas::HTMLCanvasElement(self.element_wrapper(realm)),
+            Self::Offscreen(canvas) => HTMLCanvasElementOrOffscreenCanvas::OffscreenCanvas(canvas),
+        }
     }
 
     /// The canvas element, which the canvas attribute of a CanvasRenderingContext2D returns.
@@ -629,7 +656,7 @@ impl Canvas {
 
 /// The transport to a new context in the Compositor of the page of the settings object, if the page has a Compositor,
 /// as LibWeb hands it over.
-pub(crate) fn transport_for_settings_object(settings_object: &CppEnvironmentSettingsObject) -> Option<TransportAbi> {
+fn transport_for_settings_object(settings_object: &CppEnvironmentSettingsObject) -> Option<TransportAbi> {
     let mut transport = TransportAbi::default();
     // SAFETY: The settings object is live, and LibWeb hands over the transport where it answers true.
     unsafe { web_canvas_2d_create_transport(settings_object.as_ptr(), &raw mut transport) }.then_some(transport)

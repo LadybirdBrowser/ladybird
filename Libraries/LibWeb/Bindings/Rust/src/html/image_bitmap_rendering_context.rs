@@ -93,9 +93,7 @@ impl ImageBitmapRenderingContext {
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-imagebitmaprenderingcontext-canvas
     pub(crate) fn canvas(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<HTMLCanvasElementOrOffscreenCanvas> {
         // The canvas attribute must return the value it was initialized to when the object was created.
-        Ok(HTMLCanvasElementOrOffscreenCanvas::HTMLCanvasElement(
-            self.canvas.element_wrapper(cx.realm()),
-        ))
+        Ok(self.canvas.wrapper(cx.realm()))
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-imagebitmaprenderingcontext-transferfromimagebitmap

@@ -141,13 +141,13 @@ impl<V: Version> RenderingContext<V> {
     }
 
     pub(crate) fn drawing_buffer_width(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
-        let (width, _) = ContextState::canvas(self).bitmap_size();
-        Ok(drawing_buffer_dimension(width))
+        Ok(drawing_buffer_dimension(ContextState::canvas(self).bitmap_size().width))
     }
 
     pub(crate) fn drawing_buffer_height(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
-        let (_, height) = ContextState::canvas(self).bitmap_size();
-        Ok(drawing_buffer_dimension(height))
+        Ok(drawing_buffer_dimension(
+            ContextState::canvas(self).bitmap_size().height,
+        ))
     }
 
     pub(crate) fn get_context_attributes(

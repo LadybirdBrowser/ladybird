@@ -24,7 +24,7 @@ use crate::bindings::promise::{TaskSource, deferred_invoke, queue_a_global_task}
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter, Transferable};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{Exception, WebIdlResult};
-use crate::canvas_2d::canvas::Canvas as Canvas2D;
+use crate::canvas_2d::canvas::Canvas;
 use crate::canvas_2d::exports::create_offscreen_context;
 use crate::file_api::blob::Blob;
 use crate::html::html_canvas_element::{RenderingContextSettingsType, convert_rendering_context_options};
@@ -32,7 +32,6 @@ use crate::html::image_bitmap::ImageBitmap;
 use crate::html::offscreen_canvas_base::OffscreenRenderingContext;
 use crate::html::offscreen_canvas_rendering_context2d::OffscreenCanvasRenderingContext2D;
 use crate::html::predefined_color_space::PredefinedColorSpace;
-use crate::web_gl::canvas::Canvas as WebGLCanvas;
 use crate::web_gl::exports::create_context;
 use crate::web_gl::state::{ContextRef, WebGLVersion, drawing_buffer_dimension};
 
@@ -373,7 +372,7 @@ impl OffscreenCanvas {
             (None, OffscreenRenderingContextId::_2d) => {
                 let context = create_offscreen_context(
                     vm,
-                    Canvas2D::Offscreen(*this),
+                    Canvas::Offscreen(*this),
                     settings.canvas_2d_settings(),
                     this.bitmap_size(),
                 );
@@ -386,8 +385,7 @@ impl OffscreenCanvas {
                 } else {
                     WebGLVersion::WebGL2
                 };
-                let Some(context) =
-                    create_context(vm, WebGLCanvas::Offscreen(*this), version, settings.webgl_attributes())
+                let Some(context) = create_context(vm, Canvas::Offscreen(*this), version, settings.webgl_attributes())
                 else {
                     return Ok(None);
                 };

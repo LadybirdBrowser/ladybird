@@ -16,7 +16,7 @@ use ak::Utf16String;
 use libjs_rust::api::{DeferGc, ForeignCellSlot, Gc, GcRefCell, Realm, Trace, Visitor, Vm};
 
 use super::buffer_source::{NumberList, list_bytes};
-use super::canvas::{Canvas, TexImageSourceKind, texture_canvas_2d_source, texture_image_frame};
+use super::canvas::{TexImageSourceKind, texture_canvas_2d_source, texture_image_frame};
 use super::constants::{
     GL_BROWSER_DEFAULT_WEBGL, GL_BYTE, GL_CONTEXT_LOST_WEBGL, GL_DRAW_FRAMEBUFFER, GL_FLOAT, GL_HALF_FLOAT,
     GL_HALF_FLOAT_OES, GL_INT, GL_INT_2_10_10_10_REV, GL_INVALID_ENUM, GL_INVALID_OPERATION, GL_INVALID_VALUE,
@@ -48,7 +48,7 @@ use super::web_gl_vertex_array_object::{VertexArrayState, WebGLVertexArrayObject
 use super::web_gl_vertex_array_object_oes::WebGLVertexArrayObjectOES;
 use crate::bindings::interface::{Inherits, Interface, Ref, Wrappable};
 use crate::bindings::{Exception, WebIdlResult};
-use crate::canvas_2d::canvas::{CanvasImageSourceKind, capture_video_frame, image_frame_from_pixels};
+use crate::canvas_2d::canvas::{Canvas, CanvasImageSourceKind, capture_video_frame, image_frame_from_pixels};
 use libcompositing_rust::display_list::canvas_2d_recorder::ColorSpace;
 use libcompositing_rust::webgl::texture_upload::texture_export_format;
 

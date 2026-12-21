@@ -9,12 +9,12 @@ use core::cell::RefCell;
 use ak::Utf16String;
 use libjs_rust::api::{EmbedderCell, GcWeak, MarkedVec, Vm};
 
-use super::canvas::Canvas;
 use super::exports::create_remote_context;
 use super::state::{ContextRef, RenderingContext, WebGL1, WebGL2};
 use super::web_gl_context_event::{WebGLContextEvent, WebGLContextEventInit};
 use crate::bindings::interface::{Wrapped, with_temporary_execution_context_and_callbacks};
 use crate::bindings::promise::{TaskSource, queue_a_task};
+use crate::canvas_2d::canvas::Canvas;
 use crate::dom::event::EventInit;
 
 #[derive(Clone)]
