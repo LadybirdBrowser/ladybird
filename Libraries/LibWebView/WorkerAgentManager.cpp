@@ -11,6 +11,8 @@
 #include <LibURL/Parser.h>
 #include <LibWebCommon/Fetch/Infrastructure/URL.h>
 #include <LibWebView/Application.h>
+#include <LibWebView/BlobURLStore.h>
+#include <LibWebView/BrowsingSession.h>
 #include <LibWebView/CanonicalEnvironmentSettingsObject.h>
 #include <LibWebView/CanonicalNavigable.h>
 #include <LibWebView/HelperProcess.h>
@@ -295,6 +297,9 @@ ErrorOr<NonnullRefPtr<WebWorkerClient>> WorkerAgentManager::create_worker_client
 
 void WorkerAgentManager::start_worker(WebWorkerClient& client, Web::HTML::WorkerAgentStartRequest request, CanonicalEnvironmentSettingsObject const& outside_settings, bool has_cross_site_ancestor, bool owner_may_read_local_files, bool has_process_to_itself)
 {
+    auto session = client.session();
+    (void)rebind_blob_url_entry(session ? session->blob_url_store.ptr() : nullptr, request.url);
+
     // https://html.spec.whatwg.org/multipage/workers.html#set-up-a-worker-environment-settings-object
     // 3. Let origin be a unique opaque origin if worker global scope's url's scheme is "data"; otherwise outside
     //    settings's origin.

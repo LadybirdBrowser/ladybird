@@ -488,6 +488,8 @@ RefPtr<Web::Fetch::Infrastructure::Response> NavigationParamsCreation::response_
             // AD-HOC: The response's URL decides the origin of the navigation's document, so a URL list from the
             //         service worker's process is used only if every URL in it is of the origin of the request's
             //         current URL. Main fetch sets an empty URL list to a clone of the request's URL list.
+            for (auto& url : descriptor.url_list)
+                (void)rebind_blob_url_entry(m_session->blob_url_store.ptr(), url);
             auto const& served_origin = m_request->current_url().origin();
             if (any_of(descriptor.url_list, [&](URL::URL const& url) { return !url.origin().is_same_origin(served_origin); }))
                 descriptor.url_list.clear();

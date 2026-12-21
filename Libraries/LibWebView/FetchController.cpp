@@ -537,15 +537,12 @@ NonnullRefPtr<FetchController> fetch(BrowsingSession& session, NonnullRefPtr<Web
     //     2. Append record to request's client's fetch group's fetch records.
     // AD-HOC: A client another process hosts has its fetch group there.
 
-    // AD-HOC: The blob URL entry of request's URL is resolved when the fetch starts, from the session's store.
-    if (auto const& url = request->url(); url.scheme() == "blob"sv && session.blob_url_store) {
-        Optional<URL::BlobURLEntry::Token> token;
-        if (auto const& entry = url.blob_url_entry(); entry.has_value()) {
-            if (auto const* blob = entry->object.get_pointer<URL::BlobURLEntry::Blob>())
-                token = blob->token;
-        }
-        auto url_string = Utf16String::from_utf8(url.serialize(URL::ExcludeFragment::Yes));
-        fetch_params->set_blob_url_entry(session.blob_url_store->resolve(url_string, token, &controller->m_blob_content_script_precursor));
+    auto& url_list = request->url_list();
+    for (size_t i = 0; i < url_list.size(); ++i) {
+        if (i == 0)
+            fetch_params->set_blob_url_entry(rebind_blob_url_entry(session.blob_url_store.ptr(), url_list[i], &controller->m_blob_content_script_precursor));
+        else
+            (void)rebind_blob_url_entry(session.blob_url_store.ptr(), url_list[i]);
     }
 
     // 17. Run main fetch given fetchParams.

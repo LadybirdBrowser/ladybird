@@ -14,6 +14,7 @@
 #include <LibURL/ExtensionScheme.h>
 #include <LibURL/Parser.h>
 #include <LibWebView/Application.h>
+#include <LibWebView/BlobURLStore.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/CanonicalDocument.h>
 #include <LibWebView/CanonicalEnvironmentSettingsObject.h>
@@ -352,6 +353,10 @@ RefPtr<Extension> extension_of_client(int client_id)
 //     URL may have changed since the document was created, but its origin did not.
 Optional<URL::URL> document_url_of_request(int client_id, Optional<u64> page_id, Optional<u64> document_namespace_id, Optional<u64> document_local_id, Optional<URL::URL> document_url)
 {
+    if (document_url.has_value()) {
+        auto session = Application::the().session_for_request_server_client(client_id);
+        (void)rebind_blob_url_entry(session ? session->blob_url_store.ptr() : nullptr, *document_url);
+    }
     if (auto instance = RequestServerManager::the().instance_for_client(client_id); instance && instance->has_navigation_client(client_id))
         return document_url;
     if (auto document = hosted_document(client_id, page_id, document_namespace_id, document_local_id)) {

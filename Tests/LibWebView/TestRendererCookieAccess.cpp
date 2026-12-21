@@ -238,3 +238,21 @@ TEST_CASE(renderer_cookie_access)
 
     outln("PASS: renderers cannot read, store or update cookies the way HTTP responses and WebDriver do, nor reach another origin's cookies or blob URL entries");
 }
+
+TEST_CASE(cookie_access_ignores_claimed_blob_url_entries)
+{
+    Test::HeadlessTestEnvironment environment { "TestRendererCookieAccessBlobURLs"sv };
+
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+
+    auto origin = URL::Parser::basic_parse("https://a.example/"sv)->origin();
+    WebView::CanonicalWorkerEnvironmentSettingsObject settings { origin, origin, false, Web::HTML::EnvironmentId::generate() };
+    auto blob_url_claiming_origin = [&](StringView url) {
+        auto blob_url = URL::Parser::basic_parse(url).release_value();
+        blob_url.set_blob_url_entry(URL::BlobURLEntry { .object = URL::BlobURLEntry::MediaSource {}, .environment = { .origin = origin } });
+        return blob_url;
+    };
+
+    EXPECT(settings.may_use_cookies_of(blob_url_claiming_origin("blob:https://a.example/0e2c6c0e-4c55-4c1b-9a43-6c8d0f1c5e2b"sv)));
+    EXPECT(!settings.may_use_cookies_of(blob_url_claiming_origin("blob:https://victim.example/0e2c6c0e-4c55-4c1b-9a43-6c8d0f1c5e2b"sv)));
+}
