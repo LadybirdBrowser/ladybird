@@ -222,6 +222,7 @@ fn clamp_to_index(value: i32, max: usize) -> usize {
 }
 
 /// The native functions of String.prototype builtins that JIT code knows.
+pub(crate) static CONCAT_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::concat);
 pub(crate) static INDEX_OF_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::index_of);
 pub(crate) static TO_LOWERCASE_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::to_lowercase);
 pub(crate) static TO_UPPERCASE_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::to_uppercase);
@@ -337,7 +338,7 @@ impl StringPrototype {
             1,
             Some(Builtin::StringPrototypeCodePointAt),
         );
-        define(&names.concat, raw_native!(StringPrototype::concat), 1, None);
+        define(&names.concat, CONCAT_FUNCTION, 1, None);
         define(&names.endsWith, ENDS_WITH_FUNCTION, 1, None);
         define(&names.includes, INCLUDES_FUNCTION, 1, None);
         define(&names.indexOf, INDEX_OF_FUNCTION, 1, None);
