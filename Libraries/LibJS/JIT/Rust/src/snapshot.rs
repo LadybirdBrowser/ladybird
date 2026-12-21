@@ -982,6 +982,8 @@ pub enum Intrinsic {
     ArrayPrototypeIncludes,
     /// `Array.prototype.indexOf`.
     ArrayPrototypeIndexOf,
+    /// `Array.prototype.join`.
+    ArrayPrototypeJoin,
     /// `Array.prototype.pop`.
     ArrayPrototypePop,
     /// `Array.prototype.shift`.
@@ -1606,6 +1608,16 @@ impl Intrinsic {
             Intrinsic::ArrayPrototypeIncludes | Intrinsic::ArrayPrototypeIndexOf => Some(HelperCall {
                 receiver: HelperOperand::Value,
                 arguments: &[HelperOperand::Value, HelperOperand::Int32 { absent: Some(0) }],
+                result: HelperResult::Value,
+                reads: Locations::ELEMENTS_AND_COUNTS,
+                writes: Locations::NONE,
+            }),
+            // NB: The helper declines for receivers that are no simple packed arrays, for elements whose ToString
+            //     may run code or throw, for separators that are neither undefined nor strings, and for results
+            //     longer than a string can be.
+            Intrinsic::ArrayPrototypeJoin => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[HelperOperand::OptionalValue],
                 result: HelperResult::Value,
                 reads: Locations::ELEMENTS_AND_COUNTS,
                 writes: Locations::NONE,

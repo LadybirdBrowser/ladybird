@@ -228,3 +228,67 @@ print("search converted", [
 let found = 0;
 for (let i = 0; i < 1000; i += 7) found += indexOfOf(long, i) + (includesOf(long, i) ? 1 : 0);
 print("search long", [found, indexOfFrom(long, 10, -500), includesFrom(long, 998, -1)]);
+
+// Array.prototype.join joins simple packed arrays of strings, numbers,
+// booleans, undefined and null without a native frame.
+function joinOf(array) {
+    return array.join();
+}
+
+function joinWith(array, separator) {
+    return array.join(separator);
+}
+
+const separators = [undefined, "", "-", ", ", "\u00e9", 1, null, { toString: () => "+" }];
+
+function arraysForJoin() {
+    return [
+        ["a", "bc", "d" + "ef"],
+        [1, -0, 1.5, NaN, -Infinity, 1e21, 2 ** 31],
+        [true, false, undefined, null, "x"],
+        [],
+        ["\u00e9t\u00e9", "\ud83d\ude00"],
+        holey(),
+        sparse(),
+        withGetter,
+        [{ toString: () => "object" }, [1, [2, 3]], 2n],
+    ];
+}
+
+for (let round = 0; round < 3; ++round) {
+    const results = [];
+    for (let i = 0; i < 90; ++i) {
+        const arrays = arraysForJoin();
+        const array = arrays[i % arrays.length];
+        results.push(joinOf(array), joinWith(array, separators[i % separators.length]));
+    }
+    print("join", results);
+}
+
+// A join of an array whose join runs gives the empty string.
+const cyclic = [1, 2];
+cyclic.push(cyclic);
+const outer = ["start"];
+outer.push({ toString: () => joinOf(outer) + "|" + joinWith(outer, "-") });
+print("join cyclic", [joinOf(cyclic), joinWith(cyclic, "/"), joinOf(outer)]);
+
+// Holes read the prototype chain, and symbols throw.
+Array.prototype[1] = "inherited";
+print("join holes", [joinOf(holey()), joinWith(sparse(), "/")]);
+delete Array.prototype[1];
+try {
+    joinOf([1, Symbol("s")]);
+} catch (error) {
+    print("join symbol", [error.name]);
+}
+
+const originalJoin = Array.prototype.join;
+Array.prototype.join = separator => "replaced " + separator;
+const replacedJoins = [joinOf([1]), joinWith([1], "/")];
+Array.prototype.join = originalJoin;
+print("join replaced", replacedJoins);
+print("join restored", [joinOf([1]), joinWith([1], "/")]);
+print("join others", [Array.prototype.join.call(arrayLike, "+"), joinWith(new Uint8Array([7, 8]), ";")]);
+
+// Long arrays.
+print("join long", [joinOf(long).length, joinWith(long, "--").length, joinWith(long, "").slice(-12)]);

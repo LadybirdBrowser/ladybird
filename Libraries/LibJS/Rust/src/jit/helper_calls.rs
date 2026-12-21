@@ -88,6 +88,7 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::ArrayPrototypeConcat => jit_function_address!(array_concat),
         Intrinsic::ArrayPrototypeIncludes => jit_function_address!(array_includes),
         Intrinsic::ArrayPrototypeIndexOf => jit_function_address!(array_index_of),
+        Intrinsic::ArrayPrototypeJoin => jit_function_address!(array_join),
         Intrinsic::ArrayPrototypeShift => jit_function_address!(array_shift),
         Intrinsic::MapPrototypeGet => jit_function_address!(map_get),
         Intrinsic::NumberConstructor => jit_function_address!(number_constructor),
@@ -714,6 +715,26 @@ fn search_array(receiver: u64, search_element: u64, from_index: i32, includes: b
     )
     .unwrap_or(Value::EMPTY)
     .0
+}
+
+/// `array.join(separator)` of a simple packed array of primitives that convert without running code, for an
+/// undefined or string separator, or the empty value.
+#[jit_abi]
+extern "C" fn array_join(vm: &Vm, receiver: u64, separator: u64) -> u64 {
+    let receiver = Value::from_bits(receiver);
+    if !receiver.is_object() {
+        return Value::EMPTY.0;
+    }
+    // NB: Calls that pass no separator pass the empty value, which stands for undefined here.
+    let separator = Value::from_bits(separator);
+    let separator = if separator.is_empty() {
+        Value::UNDEFINED
+    } else {
+        separator
+    };
+    crate::runtime::array_prototype::try_join_array(vm, receiver.as_object(), separator)
+        .unwrap_or(Value::EMPTY)
+        .0
 }
 
 /// `array.shift()`, or the empty value where the call needs the ordinary path.
