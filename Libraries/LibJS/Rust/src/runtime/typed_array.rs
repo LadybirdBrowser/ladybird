@@ -15,7 +15,7 @@ use crate::gc::root::MarkedVec;
 use crate::gc::visitor::Visitor;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
-use crate::layout::object::{Object, TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID, typed_array_kind};
+use crate::layout::object::{Object, ViewWindow, typed_array_kind};
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{
     CanonicalIndexMode, IntrinsicDefaultPrototype, call_function_object, canonical_numeric_index_string, construct,
@@ -23,11 +23,11 @@ use crate::runtime::abstract_operations::{
 };
 use crate::runtime::array::Array;
 use crate::runtime::array_buffer::{
-    ArrayBuffer, ElementType, INVALID_DATA_OFFSET, MAX_ARRAY_BUFFER_BYTE_LENGTH, Order, ReadWriteModifyOperation,
-    allocate_array_buffer, array_buffer_byte_length, clone_array_buffer, f64_to_binary16_bits,
+    ArrayBuffer, ElementType, MAX_ARRAY_BUFFER_BYTE_LENGTH, Order, ReadWriteModifyOperation, allocate_array_buffer,
+    array_buffer_byte_length, clone_array_buffer, f64_to_binary16_bits,
 };
 use crate::runtime::array_iterator::packed_array_iteration_is_unobservable;
-use crate::runtime::byte_length::{ByteLength, ByteLengthSlot};
+use crate::runtime::byte_length::ByteLength;
 use crate::runtime::canonical_index::{CanonicalIndex, CanonicalIndexType};
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
@@ -203,11 +203,9 @@ impl TypedArrayBase {
         object.set_is_typed_array();
         let typed_array = TypedArrayBase {
             base: object,
+            window: ViewWindow::new(ByteLength::Length(0), 0),
             kind: Cell::new(kind as u8),
             element_size: Cell::new(element_size),
-            array_length: ByteLengthSlot::new(ByteLength::Length(0)),
-            byte_offset: Cell::new(0),
-            cached_data_offset: Cell::new(TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID),
             storage: TypedArrayBaseStorage {
                 viewed_array_buffer: Cell::new(None),
                 byte_length: Cell::new(ByteLength::Length(0)),
@@ -221,7 +219,7 @@ impl TypedArrayBase {
         if array_length > 0 {
             assert!(!array_buffer.is_detached() && array_buffer.byte_length() > 0);
         }
-        typed_array.array_length.set(ByteLength::Length(array_length));
+        typed_array.window.length.set(ByteLength::Length(array_length));
         // NB: The byte length starts out as the length of the whole buffer.
         typed_array
             .storage
@@ -231,7 +229,7 @@ impl TypedArrayBase {
     }
 
     pub fn array_length(&self) -> ByteLength {
-        self.array_length.get()
+        self.window.length.get()
     }
 
     pub fn byte_length(&self) -> ByteLength {
@@ -239,7 +237,7 @@ impl TypedArrayBase {
     }
 
     pub fn byte_offset(&self) -> usize {
-        self.byte_offset.get()
+        self.window.byte_offset.get()
     }
 
     pub fn content_type(&self) -> ContentType {
@@ -256,11 +254,11 @@ impl TypedArrayBase {
     // Cached cage offset: viewed_array_buffer->data_offset() + byte_offset.
     // invalid_cached_data_offset means "not cached, use slow path".
     pub fn cached_data_offset(&self) -> usize {
-        self.cached_data_offset.get()
+        self.window.cached_data_offset.get()
     }
 
     pub fn set_array_length(&self, length: ByteLength) {
-        self.array_length.set(length);
+        self.window.length.set(length);
     }
 
     pub fn set_byte_length(&self, length: ByteLength) {
@@ -268,7 +266,7 @@ impl TypedArrayBase {
     }
 
     pub fn set_byte_offset(&self, vm: &Vm, offset: usize) {
-        self.byte_offset.set(offset);
+        self.window.byte_offset.set(offset);
         self.update_cached_data_offset(vm);
     }
 
@@ -282,7 +280,7 @@ impl TypedArrayBase {
     }
 
     pub fn invalidate_cached_data_offset(&self) {
-        self.cached_data_offset.set(TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID);
+        self.window.invalidate_cached_data_offset();
     }
 
     pub fn kind(&self) -> Kind {
@@ -422,34 +420,8 @@ impl TypedArrayBase {
     }
 
     pub fn update_cached_data_offset(&self, vm: &Vm) {
-        let Some(viewed_array_buffer) = self.storage.viewed_array_buffer.get() else {
-            self.invalidate_cached_data_offset();
-            return;
-        };
-        if !viewed_array_buffer.can_cache_typed_array_view_data_offset() {
-            self.invalidate_cached_data_offset();
-            return;
-        }
-
-        let data_offset = viewed_array_buffer.data_offset();
-        if data_offset == INVALID_DATA_OFFSET {
-            self.invalidate_cached_data_offset();
-            return;
-        }
-
-        let cached_data_offset = data_offset
-            .checked_add(self.byte_offset())
-            .expect("the cached data offset does not overflow");
-
-        // NB: A view with a cached offset is registered with its buffer, so only one without needs registering.
-        if self.cached_data_offset() == TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID {
-            let view = self
-                .as_gc()
-                .downcast::<TypedArrayBase>()
-                .expect("a typed array is a TypedArrayBase");
-            viewed_array_buffer.register_cached_typed_array_view(vm, view);
-        }
-        self.cached_data_offset.set(cached_data_offset);
+        self.window
+            .update_cached_data_offset(vm, self.as_gc(), self.storage.viewed_array_buffer.get());
     }
 
     // 10.4.5.1 [[PreventExtensions]] ( ), https://tc39.es/ecma262/#sec-typedarray-preventextensions

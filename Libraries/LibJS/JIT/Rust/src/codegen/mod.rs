@@ -44,6 +44,7 @@ pub use entry::generate_entry_trampoline;
 mod array_iterators;
 mod arrays;
 mod concatenation;
+mod data_views;
 mod dates;
 mod direct_getter;
 mod elements;
@@ -1862,6 +1863,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             Op::CheckBounds => self.emit_check_bounds(node_id),
             Op::LoadElementAt { kind } => self.emit_load_element_at(node_id, *kind),
             Op::StoreElementAt { kind } => self.emit_store_element_at(node_id, *kind),
+            Op::LoadDataViewValue { element } => self.emit_load_data_view_value(node_id, *element),
             Op::CheckNotHole => self.emit_check_not_hole(node_id),
             Op::SameValue => self.emit_same_value(node_id),
             Op::StrictlyEquals { equal } => self.emit_strictly_equals(node_id, *equal),
@@ -2841,6 +2843,12 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             BranchCondition::ProxyObject => {
                 self.emit_load_class(scratch, input);
                 let class = self.runtime.layout.proxy_object_class;
+                self.masm
+                    .branch64_imm(when(Condition::Equal), scratch, class as i64, target);
+            }
+            BranchCondition::DataView => {
+                self.emit_load_class(scratch, input);
+                let class = self.runtime.layout.data_view_class;
                 self.masm
                     .branch64_imm(when(Condition::Equal), scratch, class as i64, target);
             }

@@ -412,6 +412,12 @@ impl Op<'_> {
                 };
                 OpInfo::pure(inputs).with_properties(P::writing(Locations::ELEMENTS))
             }
+            // NB: DataViews and typed arrays may share their buffers, whose
+            //     bytes are all ELEMENTS.
+            Op::LoadDataViewValue { .. } => {
+                OpInfo::pure(I::Exactly(&[Repr::Pointer, Repr::Int32, Repr::Int32, Repr::Pointer]))
+                    .with_properties(P::reading(Locations::ELEMENTS))
+            }
             Op::CheckNotHole => OpInfo::check(ExitKind::OutOfBounds, I::TAGGED),
             Op::CheckInitialized => OpInfo::check(ExitKind::Uninitialized, I::TAGGED),
             Op::CellAddress => OpInfo::pure(I::TAGGED),
@@ -716,6 +722,20 @@ impl Op<'_> {
     pub fn never_empty(&self) -> bool {
         self.info().never_empty
     }
+
+    /// Whether the node accesses the storage of a typed array or a DataView
+    /// at its `TypedArrayDataAddress`, input 0, and takes the address of the
+    /// view as its last input, which keeps the view alive.
+    pub fn accesses_view_storage(&self) -> bool {
+        matches!(
+            self,
+            Op::LoadElementAt {
+                kind: ElementsKind::TypedArray(_),
+            } | Op::StoreElementAt {
+                kind: ElementsKind::TypedArray(_),
+            } | Op::LoadDataViewValue { .. }
+        )
+    }
 }
 
 impl BranchCondition {
@@ -741,6 +761,7 @@ impl BranchCondition {
             | BranchCondition::HoleFillableArray
             | BranchCondition::ArrayIterator
             | BranchCondition::ProxyObject
+            | BranchCondition::DataView
             | BranchCondition::PlainArrayPrototypeChain
             | BranchCondition::ArrayWithRealmArrayPrototypeAndNoNamedProperties
             | BranchCondition::HoldsValidWatchpointSet
