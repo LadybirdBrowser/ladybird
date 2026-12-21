@@ -433,10 +433,11 @@ impl Runs {
                 self.insert(r, start, units, dirty);
             }
         }
-        // NB: As with the spare slabs in bins.rs, reusing a discarded page
-        //     on macOS is cheap, so keep much less dirty memory there.
+        // NB: Keep less dirty memory on macOS, but enough for the memory
+        //     that a burst of frees returns shortly before it is reused.
+        //     Each discarded page costs a system call and a fault to reuse.
         const MAX_DIRTY: usize = if cfg!(target_os = "macos") {
-            256 * 1024
+            4 * 1024 * 1024
         } else {
             32 * 1024 * 1024
         };
