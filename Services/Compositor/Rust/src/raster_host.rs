@@ -431,8 +431,6 @@ pub struct FfiImageConversion {
     pub export_format: u8,
     pub flip_y: bool,
     pub premultiply_alpha: bool,
-    pub has_target_size: bool,
-    pub target_size: IntSize,
 }
 
 #[repr(C)]
@@ -1302,8 +1300,6 @@ impl WebGLHost for RasterHost {
             export_format: conversion.export_format as u8,
             flip_y: conversion.flip_y,
             premultiply_alpha: conversion.premultiply_alpha,
-            has_target_size: conversion.target_size.is_some(),
-            target_size: conversion.target_size.unwrap_or_default(),
         };
         let mut converted = FfiConvertedPixels {
             pixels: FfiCppObject::default(),

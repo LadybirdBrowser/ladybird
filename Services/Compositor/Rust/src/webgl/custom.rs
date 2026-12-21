@@ -62,13 +62,19 @@ fn copy_can_write_internal_format(internalformat: i32) -> bool {
     })
 }
 
-/// The size of a 2D upload: An explicit size selects that much of the image, and otherwise the whole image is uploaded.
+/// The size of an upload: An explicit size selects that much of the image, and otherwise the whole image is uploaded.
 fn upload_size_in<P>(image: &ConvertedImage<P>, upload: &ImageUpload) -> (i32, i32) {
     if upload.has_explicit_destination_size {
         (upload.destination_width, upload.destination_height)
     } else {
         (image.width, image.height)
     }
+}
+
+/// The image height to upload the slices of a 3D texture with. One slice can be anywhere in the image. More than one
+/// are as far apart as the page says, so None leaves its image height as it is.
+fn slice_height_in<P>(image: &ConvertedImage<P>, depth: i32) -> Option<i32> {
+    (depth == 1).then_some(image.height)
 }
 
 fn format_is_integer(format: u32) -> bool {
@@ -571,38 +577,23 @@ impl<H: WebGLHost> Replayer<'_, H> {
     }
 
     /// None where the image could not be converted, which leaves the texture as it is. The whole image is converted,
-    /// unless it's to be scaled to an explicit size.
-    // FIXME: An explicit size selects a part of the image for 3D uploads as well, which still scale it instead.
-    fn converted_image(
-        &self,
-        upload: &ImageUpload,
-        scale_to_explicit_size: bool,
-    ) -> Result<Option<ConvertedImage<H::Pixels>>, ReplayError> {
+    /// whatever size the upload gives: That size selects a part of it.
+    fn converted_image(&self, upload: &ImageUpload) -> Result<Option<ConvertedImage<H::Pixels>>, ReplayError> {
         let source = self.image_source_at(upload.bitmap_index)?;
         let export_format = texture_export_format(upload.format, upload.r#type).ok_or(ReplayError(
             "WebGL image upload has an unsupported format and type combination",
         ))?;
-        let mut target_size = None;
-        if upload.has_explicit_destination_size {
-            if upload.destination_width < 0 || upload.destination_height < 0 {
-                return Ok(Some(ConvertedImage {
-                    pixels: None,
-                    width: upload.destination_width,
-                    height: upload.destination_height,
-                }));
-            }
-            if scale_to_explicit_size {
-                target_size = Some(IntSize {
-                    width: upload.destination_width,
-                    height: upload.destination_height,
-                });
-            }
+        if upload.has_explicit_destination_size && (upload.destination_width < 0 || upload.destination_height < 0) {
+            return Ok(Some(ConvertedImage {
+                pixels: None,
+                width: upload.destination_width,
+                height: upload.destination_height,
+            }));
         }
         let conversion = ImageConversion {
             export_format,
             flip_y: upload.flip_y,
             premultiply_alpha: upload.premultiply_alpha,
-            target_size,
         };
         match self.host.convert_image_source(self.client, source, conversion) {
             ImageConversionOutcome::Converted { pixels, width, height } => Ok(Some(ConvertedImage {
@@ -650,12 +641,12 @@ impl<H: WebGLHost> Replayer<'_, H> {
         }
     }
 
-    /// The pixels of a converted image are tightly packed, row after row and image after image, so the unpack
-    /// parameters that the page set for its own data are reset for the upload, and restored after it. But a 2D upload
-    /// selects a part of the image by its size and the page's skip parameters, so those stay, and the row length is
-    /// the image's.
-    fn with_packed_unpack_state(&self, selecting_from_rows_of: Option<i32>, upload: impl FnOnce()) {
-        let mut saved_parameters = Vec::with_capacity(6);
+    /// The pixels of a converted image are tightly packed, row after row, so the alignment and the row length that the
+    /// page set for its own data are replaced for the upload, and restored after it. An upload selects a part of the
+    /// image by its size and the page's skip parameters, so those stay, but for the images to skip, which is not for
+    /// uploads from an image. The image height is that of the page where none is given.
+    fn with_packed_unpack_state(&self, row_length: i32, image_height: Option<i32>, upload: impl FnOnce()) {
+        let mut saved_parameters = Vec::with_capacity(4);
         let mut reset = |parameter: u32, value: i32| {
             let mut saved_value = 0;
             // SAFETY: The context of the replayer is current, and the saved value is room for one value.
@@ -667,16 +658,12 @@ impl<H: WebGLHost> Replayer<'_, H> {
         };
         reset(GL_UNPACK_ALIGNMENT, 1);
         if self.supports_unpack_subimage_parameters() {
-            if let Some(row_length) = selecting_from_rows_of {
-                reset(GL_UNPACK_ROW_LENGTH, row_length);
-            } else {
-                reset(GL_UNPACK_ROW_LENGTH, 0);
-                reset(GL_UNPACK_SKIP_PIXELS, 0);
-                reset(GL_UNPACK_SKIP_ROWS, 0);
-            }
+            reset(GL_UNPACK_ROW_LENGTH, row_length);
         }
         if self.webgl2 {
-            reset(GL_UNPACK_IMAGE_HEIGHT, 0);
+            if let Some(image_height) = image_height {
+                reset(GL_UNPACK_IMAGE_HEIGHT, image_height);
+            }
             reset(GL_UNPACK_SKIP_IMAGES, 0);
         }
         upload();
@@ -867,12 +854,12 @@ impl<H: WebGLHost> Replayer<'_, H> {
         {
             return Ok(());
         }
-        let Some(image) = self.converted_image(&image_upload!(command), false)? else {
+        let Some(image) = self.converted_image(&image_upload!(command))? else {
             return Ok(());
         };
         let (width, height) = upload_size_in(&image, &image_upload!(command));
         let (pixels_size, pixels) = pixels_of(&image)?;
-        self.with_packed_unpack_state(Some(image.width), || {
+        self.with_packed_unpack_state(image.width, Some(0), || {
             // SAFETY: The context of the replayer is current, and the pixels have the size.
             unsafe {
                 (self.gl.tex_image2d_robust_angle)(
@@ -900,12 +887,12 @@ impl<H: WebGLHost> Replayer<'_, H> {
         {
             return Ok(());
         }
-        let Some(image) = self.converted_image(&image_upload!(command), false)? else {
+        let Some(image) = self.converted_image(&image_upload!(command))? else {
             return Ok(());
         };
         let (width, height) = upload_size_in(&image, &image_upload!(command));
         let (pixels_size, pixels) = pixels_of(&image)?;
-        self.with_packed_unpack_state(Some(image.width), || {
+        self.with_packed_unpack_state(image.width, Some(0), || {
             // SAFETY: The context of the replayer is current, and the pixels have the size.
             unsafe {
                 (self.gl.tex_sub_image2d_robust_angle)(
@@ -927,19 +914,20 @@ impl<H: WebGLHost> Replayer<'_, H> {
 
     pub(super) fn tex_image3d_from_bitmap(&mut self, payload: &[u8]) -> Result<(), ReplayError> {
         let command: commands::TexImage3DFromBitmap = decode(payload)?;
-        let Some(image) = self.converted_image(&image_upload!(command), true)? else {
+        let Some(image) = self.converted_image(&image_upload!(command))? else {
             return Ok(());
         };
+        let (width, height) = upload_size_in(&image, &image_upload!(command));
         let (pixels_size, pixels) = pixels_of(&image)?;
-        self.with_packed_unpack_state(None, || {
+        self.with_packed_unpack_state(image.width, slice_height_in(&image, command.depth), || {
             // SAFETY: The context of the replayer is current, and the pixels have the size.
             unsafe {
                 (self.gl.tex_image3d_robust_angle)(
                     command.target,
                     command.level,
                     command.internalformat,
-                    image.width,
-                    image.height,
+                    width,
+                    height,
                     command.depth,
                     0,
                     command.format,
@@ -954,11 +942,12 @@ impl<H: WebGLHost> Replayer<'_, H> {
 
     pub(super) fn tex_sub_image3d_from_bitmap(&mut self, payload: &[u8]) -> Result<(), ReplayError> {
         let command: commands::TexSubImage3DFromBitmap = decode(payload)?;
-        let Some(image) = self.converted_image(&image_upload!(command), true)? else {
+        let Some(image) = self.converted_image(&image_upload!(command))? else {
             return Ok(());
         };
+        let (width, height) = upload_size_in(&image, &image_upload!(command));
         let (pixels_size, pixels) = pixels_of(&image)?;
-        self.with_packed_unpack_state(None, || {
+        self.with_packed_unpack_state(image.width, slice_height_in(&image, command.depth), || {
             // SAFETY: The context of the replayer is current, and the pixels have the size.
             unsafe {
                 (self.gl.tex_sub_image3d_robust_angle)(
@@ -967,8 +956,8 @@ impl<H: WebGLHost> Replayer<'_, H> {
                     command.xoffset,
                     command.yoffset,
                     command.zoffset,
-                    image.width,
-                    image.height,
+                    width,
+                    height,
                     command.depth,
                     command.format,
                     command.r#type,
