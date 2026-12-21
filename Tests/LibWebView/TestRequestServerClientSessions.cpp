@@ -23,6 +23,7 @@
 #include <LibWebView/ProcessSnapshot.h>
 #include <LibWebView/RequestServerManager.h>
 #include <LibWebView/RequestServerSiteBindings.h>
+#include <LibWebView/UIRequestSession.h>
 #include <LibWebView/Utilities.h>
 #include <LibWebView/WorkerAgentManager.h>
 
@@ -101,6 +102,8 @@ TEST_CASE(request_servers_retire_when_the_private_session_ends)
 
     RefPtr<WebView::BrowsingSession> session = WebView::Application::session_for_new_view(WebView::IsPrivate::Yes);
     auto session_id = session->id();
+    WebView::UIRequestSession ui_request(WebView::IsPrivate::Yes);
+    (void)TRY_OR_FAIL(ui_request.client());
     auto browser = TRY_OR_FAIL(manager.browser_instance(*session));
     auto site = TRY_OR_FAIL(manager.instance_for_site(*session, "https://example.com"_utf16));
     EXPECT_EQ(WebView::Application::session_for_new_view(WebView::IsPrivate::Yes)->id(), session_id);
@@ -110,7 +113,9 @@ TEST_CASE(request_servers_retire_when_the_private_session_ends)
     EXPECT(browser->is_retired());
     EXPECT(site->is_retired());
     EXPECT(!regular->is_retired());
-    EXPECT_NE(WebView::Application::session_for_new_view(WebView::IsPrivate::Yes)->id(), session_id);
+    auto next_session = WebView::Application::session_for_new_view(WebView::IsPrivate::Yes);
+    EXPECT_NE(next_session->id(), session_id);
+    EXPECT(ui_request.client().is_error());
 }
 
 TEST_CASE(private_views_start_with_fresh_site_data_after_the_last_one_closes)
@@ -156,7 +161,7 @@ TEST_CASE(request_server_client_sessions)
     // The views of the first private session keep it alive after the user restarts private browsing.
     auto first_private_session = WebView::Application::session_for_new_view(WebView::IsPrivate::Yes);
     auto first_private_client = connect_request_server_client(*first_private_session);
-    auto first_ui_private_client = client_id_of(*TRY_OR_FAIL(WebView::Application::request_server_client(WebView::IsPrivate::Yes)));
+    auto first_ui_private_client = client_id_of(*TRY_OR_FAIL(WebView::UIRequestSession(WebView::IsPrivate::Yes).client()));
     VERIFY(app->session_for_request_server_client(first_ui_private_client) == first_private_session);
 
     app->reset_private_browsing_session();
@@ -164,7 +169,7 @@ TEST_CASE(request_server_client_sessions)
     auto second_private_client = connect_request_server_client(*second_private_session);
 
     // The UI process's own private client is replaced along with the session, so its requests use the new cookies.
-    auto second_ui_private_client = client_id_of(*TRY_OR_FAIL(WebView::Application::request_server_client(WebView::IsPrivate::Yes)));
+    auto second_ui_private_client = client_id_of(*TRY_OR_FAIL(WebView::UIRequestSession(WebView::IsPrivate::Yes).client()));
     VERIFY(app->session_for_request_server_client(second_ui_private_client) == second_private_session);
 
     VERIFY(first_private_session.ptr() != second_private_session.ptr());

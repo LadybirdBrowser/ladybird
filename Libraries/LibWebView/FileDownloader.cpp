@@ -29,6 +29,7 @@
 #include <LibWebView/DownloadStore.h>
 #include <LibWebView/FileDownloader.h>
 #include <LibWebView/RequestServerManager.h>
+#include <LibWebView/UIRequestSession.h>
 
 #if defined(AK_OS_MACOS)
 #    include <LibWebView/QuarantineMacOS.h>
@@ -101,18 +102,21 @@ private:
 struct FileDownloader::ActiveDownload {
     AK_ALLOC_WITH_KMALLOC;
 
-    ActiveDownload(NonnullOwnPtr<Core::File> file, LexicalPath temporary_destination)
-        : file(move(file))
+    ActiveDownload(IsPrivate is_private, NonnullOwnPtr<Core::File> file, LexicalPath temporary_destination)
+        : request_session(is_private)
+        , file(move(file))
         , temporary_destination(move(temporary_destination))
     {
         segments.empend();
     }
 
     explicit ActiveDownload(LexicalPath temporary_destination)
-        : temporary_destination(move(temporary_destination))
+        : request_session(IsPrivate::No)
+        , temporary_destination(move(temporary_destination))
     {
     }
 
+    UIRequestSession request_session;
     Vector<Segment> segments;
     RefPtr<AdoptedResponseObserver> response_observer;
     OwnPtr<Core::File> file;
@@ -249,7 +253,7 @@ void FileDownloader::start_download_request(u64 download_id, URL::URL const& url
     auto request_headers = HTTP::HeaderList::create();
     request_headers->set({ "User-Agent"sv, Web::default_user_agent });
 
-    auto client = Application::request_server_client(download->is_private);
+    auto client = active->request_session.client();
     if (client.is_error()) {
         fail_download(download_id, MUST(String::formatted("Unable to launch RequestServer: {}", client.error())));
         return;
@@ -638,7 +642,7 @@ void FileDownloader::start_segment_request(u64 download_id, size_t segment_index
 
     segment.request_is_ranged = true;
 
-    auto client = Application::request_server_client(download->is_private);
+    auto client = active->request_session.client();
     if (client.is_error()) {
         fail_download(download_id, MUST(String::formatted("Unable to launch RequestServer: {}", client.error())));
         return;
@@ -991,7 +995,7 @@ FileDownloader::ActiveDownload* FileDownloader::create_active_download(Download 
     auto file = file_or_error.release_value();
     mark_as_downloaded(*file, temporary_destination, download.is_private);
 
-    auto active = make<ActiveDownload>(move(file), temporary_destination);
+    auto active = make<ActiveDownload>(download.is_private, move(file), temporary_destination);
     active->may_replace_destination = may_replace_destination == MayReplaceDestination::Yes;
     m_active_downloads.set(download_id, move(active));
 
