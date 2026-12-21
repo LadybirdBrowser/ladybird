@@ -158,24 +158,24 @@ interface Internals {
     undefined commitText();
 
     // Low-level mouse primitives
-    undefined mouseDown(double x, double y, optional unsigned short clickCount = 1, optional unsigned short button = 0, optional unsigned short modifiers = 0, optional unsigned short buttons);
-    undefined mouseUp(double x, double y, optional unsigned short button = 0, optional unsigned short modifiers = 0, optional unsigned short buttons = 0);
-    undefined mouseMove(double x, double y, optional unsigned short modifiers = 0, optional unsigned short buttons = 0);
-    undefined mouseLeave();
-    undefined mouseCancel();
+    [ImplementedIn=Rust] undefined mouseDown(double x, double y, optional unsigned short clickCount = 1, optional unsigned short button = 0, optional unsigned short modifiers = 0, optional unsigned short buttons);
+    [ImplementedIn=Rust] undefined mouseUp(double x, double y, optional unsigned short button = 0, optional unsigned short modifiers = 0, optional unsigned short buttons = 0);
+    [ImplementedIn=Rust] undefined mouseMove(double x, double y, optional unsigned short modifiers = 0, optional unsigned short buttons = 0);
+    [ImplementedIn=Rust] undefined mouseLeave();
+    [ImplementedIn=Rust] undefined mouseCancel();
 
     // High-level mouse conveniences
-    undefined click(double x, double y, optional unsigned short clickCount = 1, optional unsigned short button = 0, optional unsigned short modifiers = 0);
-    undefined clickAndHold(double x, double y, optional unsigned short clickCount = 1, optional unsigned short button = 0, optional unsigned short modifiers = 0);
+    [ImplementedIn=Rust] undefined click(double x, double y, optional unsigned short clickCount = 1, optional unsigned short button = 0, optional unsigned short modifiers = 0);
+    [ImplementedIn=Rust] undefined clickAndHold(double x, double y, optional unsigned short clickCount = 1, optional unsigned short button = 0, optional unsigned short modifiers = 0);
     [CreatesPromise] Promise<undefined> wheel(double x, double y, double deltaX, double deltaY, optional boolean precise = false, optional ScrollGesturePhase scrollGesturePhase = "none", optional WheelTicks ticks = {});
     // The scrolling state the compositor has installed from the frames rendered so far, its wheel routing admission,
     // and where, in CSS pixels, it presents the scroller and how far past the edges of its scroll range. The scroller
     // is the viewport if none is given.
     [ImplementedIn=Rust] object compositorScrollState(optional Element? scroller = null);
-    undefined pinch(double x, double y, double scaleDelta, optional unsigned short modifiers = 0);
+    [ImplementedIn=Rust] undefined pinch(double x, double y, double scaleDelta, optional unsigned short modifiers = 0);
     // Sends a pinch through the UI process as it sends the user's, so that the compositor zooms for it if it can.
-    undefined pinchThroughUIProcess(double x, double y, double scaleDelta, optional boolean continuesGesture = false);
-    undefined resetZoom();
+    [ImplementedIn=Rust] undefined pinchThroughUIProcess(double x, double y, double scaleDelta, optional boolean continuesGesture = false);
+    [ImplementedIn=Rust] undefined resetZoom();
 
     // The URL of the link the page asks its client to show as hovered, or null when it shows none.
     DOMString? hoveredLink();

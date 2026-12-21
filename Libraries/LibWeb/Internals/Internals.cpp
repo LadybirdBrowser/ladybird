@@ -4103,4 +4103,71 @@ FlatPtr web_internals_devtools_properties_text(void* context, DevToolsProperties
 }
 }
 
+// NB: Called by the Rust bindings, in Libraries/LibWeb/Bindings/Rust/src/internals/internals.rs.
+extern "C" {
+void web_internals_mouse_down(Internals&, double x, double y, WebIDL::UnsignedShort click_count, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers, WebIDL::UnsignedShort const* buttons);
+void web_internals_mouse_up(Internals&, double x, double y, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers, WebIDL::UnsignedShort buttons);
+void web_internals_mouse_move(Internals&, double x, double y, WebIDL::UnsignedShort modifiers, WebIDL::UnsignedShort buttons);
+void web_internals_mouse_leave(Internals&);
+void web_internals_mouse_cancel(Internals&);
+void web_internals_click(Internals&, double x, double y, WebIDL::UnsignedShort click_count, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers);
+void web_internals_click_and_hold(Internals&, double x, double y, WebIDL::UnsignedShort click_count, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers);
+void web_internals_pinch(Internals&, double x, double y, double scale_delta, WebIDL::UnsignedShort modifiers);
+void web_internals_pinch_through_ui_process(Internals&, double x, double y, double scale_delta, bool continues_gesture);
+void web_internals_reset_zoom(Internals&);
+}
+
+void web_internals_mouse_down(Internals& internals, double x, double y, WebIDL::UnsignedShort click_count, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers, WebIDL::UnsignedShort const* buttons)
+{
+    Optional<WebIDL::UnsignedShort> pressed_buttons;
+    if (buttons)
+        pressed_buttons = *buttons;
+    internals.mouse_down(x, y, click_count, button, modifiers, pressed_buttons);
+}
+
+void web_internals_mouse_up(Internals& internals, double x, double y, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers, WebIDL::UnsignedShort buttons)
+{
+    internals.mouse_up(x, y, button, modifiers, buttons);
+}
+
+void web_internals_mouse_move(Internals& internals, double x, double y, WebIDL::UnsignedShort modifiers, WebIDL::UnsignedShort buttons)
+{
+    internals.mouse_move(x, y, modifiers, buttons);
+}
+
+void web_internals_mouse_leave(Internals& internals)
+{
+    internals.mouse_leave();
+}
+
+void web_internals_mouse_cancel(Internals& internals)
+{
+    internals.mouse_cancel();
+}
+
+void web_internals_click(Internals& internals, double x, double y, WebIDL::UnsignedShort click_count, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers)
+{
+    internals.click(x, y, click_count, button, modifiers);
+}
+
+void web_internals_click_and_hold(Internals& internals, double x, double y, WebIDL::UnsignedShort click_count, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers)
+{
+    internals.click_and_hold(x, y, click_count, button, modifiers);
+}
+
+void web_internals_pinch(Internals& internals, double x, double y, double scale_delta, WebIDL::UnsignedShort modifiers)
+{
+    internals.pinch(x, y, scale_delta, modifiers);
+}
+
+void web_internals_pinch_through_ui_process(Internals& internals, double x, double y, double scale_delta, bool continues_gesture)
+{
+    internals.pinch_through_ui_process(x, y, scale_delta, continues_gesture);
+}
+
+void web_internals_reset_zoom(Internals& internals)
+{
+    internals.reset_zoom();
+}
+
 }

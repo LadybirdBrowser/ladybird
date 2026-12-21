@@ -171,6 +171,38 @@ unsafe extern "C" {
         steps: DevToolsPropertiesSteps,
         with_prototype: bool,
     ) -> usize;
+
+    fn web_internals_mouse_down(
+        internals: *mut c_void,
+        x: f64,
+        y: f64,
+        click_count: u16,
+        button: u16,
+        modifiers: u16,
+        buttons: Option<&u16>,
+    );
+    fn web_internals_mouse_up(internals: *mut c_void, x: f64, y: f64, button: u16, modifiers: u16, buttons: u16);
+    fn web_internals_mouse_move(internals: *mut c_void, x: f64, y: f64, modifiers: u16, buttons: u16);
+    fn web_internals_mouse_leave(internals: *mut c_void);
+    fn web_internals_mouse_cancel(internals: *mut c_void);
+    fn web_internals_click(internals: *mut c_void, x: f64, y: f64, click_count: u16, button: u16, modifiers: u16);
+    fn web_internals_click_and_hold(
+        internals: *mut c_void,
+        x: f64,
+        y: f64,
+        click_count: u16,
+        button: u16,
+        modifiers: u16,
+    );
+    fn web_internals_pinch(internals: *mut c_void, x: f64, y: f64, scale_delta: f64, modifiers: u16);
+    fn web_internals_pinch_through_ui_process(
+        internals: *mut c_void,
+        x: f64,
+        y: f64,
+        scale_delta: f64,
+        continues_gesture: bool,
+    );
+    fn web_internals_reset_zoom(internals: *mut c_void);
 }
 
 /// The report that the given C++ function lends, as a script reads it, whose objects have the prototype, with the
@@ -1959,4 +1991,129 @@ pub(crate) fn extension_popup_state_change<'w>(
     state: Utf16String,
 ) -> WebIdlResult<world::Promise<'w>> {
     Ok(ask(cx, "popup-state-change", state))
+}
+
+#[expect(clippy::too_many_arguments, reason = "the arguments of mouseDown()")]
+pub(crate) fn mouse_down(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    x: f64,
+    y: f64,
+    click_count: u16,
+    button: u16,
+    modifiers: u16,
+    buttons: Option<u16>,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe {
+        web_internals_mouse_down(
+            this.cell().as_ptr(),
+            x,
+            y,
+            click_count,
+            button,
+            modifiers,
+            buttons.as_ref(),
+        );
+    }
+    Ok(())
+}
+
+pub(crate) fn mouse_up(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    x: f64,
+    y: f64,
+    button: u16,
+    modifiers: u16,
+    buttons: u16,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_mouse_up(this.cell().as_ptr(), x, y, button, modifiers, buttons) };
+    Ok(())
+}
+
+pub(crate) fn mouse_move(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    x: f64,
+    y: f64,
+    modifiers: u16,
+    buttons: u16,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_mouse_move(this.cell().as_ptr(), x, y, modifiers, buttons) };
+    Ok(())
+}
+
+pub(crate) fn mouse_leave(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_mouse_leave(this.cell().as_ptr()) };
+    Ok(())
+}
+
+pub(crate) fn mouse_cancel(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_mouse_cancel(this.cell().as_ptr()) };
+    Ok(())
+}
+
+pub(crate) fn click(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    x: f64,
+    y: f64,
+    click_count: u16,
+    button: u16,
+    modifiers: u16,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_click(this.cell().as_ptr(), x, y, click_count, button, modifiers) };
+    Ok(())
+}
+
+pub(crate) fn click_and_hold(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    x: f64,
+    y: f64,
+    click_count: u16,
+    button: u16,
+    modifiers: u16,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_click_and_hold(this.cell().as_ptr(), x, y, click_count, button, modifiers) };
+    Ok(())
+}
+
+pub(crate) fn pinch(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    x: f64,
+    y: f64,
+    scale_delta: f64,
+    modifiers: u16,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_pinch(this.cell().as_ptr(), x, y, scale_delta, modifiers) };
+    Ok(())
+}
+
+pub(crate) fn pinch_through_ui_process(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    x: f64,
+    y: f64,
+    scale_delta: f64,
+    continues_gesture: bool,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_pinch_through_ui_process(this.cell().as_ptr(), x, y, scale_delta, continues_gesture) };
+    Ok(())
+}
+
+pub(crate) fn reset_zoom(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_reset_zoom(this.cell().as_ptr()) };
+    Ok(())
 }
