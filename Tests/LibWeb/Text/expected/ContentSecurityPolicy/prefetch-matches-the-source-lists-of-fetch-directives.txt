@@ -1,0 +1,3 @@
+Prefetch that img-src matches was requested: true
+Prefetch that no fetch directive matches was requested: false
+Violated directive of the blocked prefetch: default-src

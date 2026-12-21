@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<head>
+<script src="../include.js"></script>
+</head>
+<script>
+    // A prefetch is allowed if the source list of any fetch directive matches it, and blocked under default-src
+    // otherwise.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const runId = crypto.randomUUID();
+        const onHost = (url, hostname) => {
+            const result = new URL(url);
+            result.hostname = hostname;
+            return result.href;
+        };
+        const echo = async (name, hostname) =>
+            onHost(await server.createEcho("GET", `/csp-prefetch/${runId}/${name}`, { status: 200, headers: { "Cache-Control": "no-store" }, body: "" }), hostname);
+
+        const imageHost = uniqueLocalhostHostname("csp-prefetch-image");
+        const otherHost = uniqueLocalhostHostname("csp-prefetch-other");
+        const allowedURL = await echo("allowed", imageHost);
+        const blockedURL = await echo("blocked", otherHost);
+
+        const violations = [];
+        document.addEventListener("securitypolicyviolation", event => violations.push(event));
+
+        const meta = document.createElement("meta");
+        meta.httpEquiv = "Content-Security-Policy";
+        meta.content = `default-src 'none'; script-src 'unsafe-inline'; connect-src ${new URL(server.echoURL("/")).origin}; img-src ${new URL(allowedURL).origin}`;
+        document.head.appendChild(meta);
+
+        for (const href of [blockedURL, allowedURL]) {
+            const link = document.createElement("link");
+            link.rel = "prefetch";
+            link.href = href;
+            document.head.appendChild(link);
+        }
+
+        await server.waitForRequest(allowedURL);
+        const blockedRequestCount = await (await fetch(server.recordedRequestCountURL(blockedURL))).json();
+        println(`Prefetch that img-src matches was requested: true`);
+        println(`Prefetch that no fetch directive matches was requested: ${blockedRequestCount > 0}`);
+
+        const violation = violations.find(event => event.blockedURI === blockedURL);
+        println(`Violated directive of the blocked prefetch: ${violation ? violation.effectiveDirective : "none"}`);
+    });
+</script>
