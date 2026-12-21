@@ -24,7 +24,7 @@ use crate::runtime::proxy_object::ProxyObject;
 use crate::runtime::realm::Realm;
 
 // 10.5.14 ProxyCreate ( target, handler ), https://tc39.es/ecma262/#sec-proxycreate
-fn proxy_create(vm: &Vm, target: Value, handler: Value) -> ThrowCompletionOr<Gc<ProxyObject>> {
+pub(crate) fn proxy_create(vm: &Vm, target: Value, handler: Value) -> ThrowCompletionOr<Gc<ProxyObject>> {
     let realm = vm.current_realm().expect("there is a current realm");
 
     // 1. If target is not an Object, throw a TypeError exception.
