@@ -825,7 +825,7 @@ pub unsafe extern "C" fn web_extensions_registry_installed(
                     "installTime": extension.install_time,
                     "updateTime": extension.update_time,
                     "privateBrowsingAllowed": extension.private_browsing_allowed,
-                    "privateBrowsingRefused": registry.is_private_browsing_refused(&extension.id),
+                    "privateBrowsingRefused": registry.is_installed_private_browsing_refused(&extension.id),
                 })
             })
             .collect();
@@ -926,6 +926,27 @@ pub unsafe extern "C" fn web_extensions_registry_set_private_browsing_allowed(
         // SAFETY: The caller lends the bytes.
         let id = unsafe { id.to_string_lossy() };
         change_or_report(registry.set_private_browsing_allowed(&id, allowed), ctx, on_error)
+    })
+}
+
+/// # Safety
+/// `registry` must be live, `id` must lend its bytes for the call, and `on_error` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_registry_set_installed_private_browsing_allowed(
+    registry: &mut ExtensionRegistry,
+    id: FfiBytes,
+    allowed: bool,
+    ctx: *mut c_void,
+    on_error: OnString,
+) -> FfiInstalledChange {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let id = unsafe { id.to_string_lossy() };
+        change_or_report(
+            registry.set_installed_private_browsing_allowed(&id, allowed),
+            ctx,
+            on_error,
+        )
     })
 }
 

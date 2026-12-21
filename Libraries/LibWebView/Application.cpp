@@ -1446,8 +1446,17 @@ void Application::allow_unsigned_extensions_setting_changed(Badge<ApplicationSet
 //     and it hears of those windows from the start.
 ErrorOr<void, String> Application::set_extension_private_browsing_allowed(StringView id, bool allowed)
 {
+    return did_change_private_browsing_allowed(id, m_extension_registry->set_private_browsing_allowed(id, allowed));
+}
+
+ErrorOr<void, String> Application::set_installed_extension_private_browsing_allowed(StringView id, bool allowed)
+{
+    return did_change_private_browsing_allowed(id, m_extension_registry->set_installed_private_browsing_allowed(id, allowed));
+}
+
+ErrorOr<void, String> Application::did_change_private_browsing_allowed(StringView id, ErrorOr<InstalledExtensionChange, String> change)
+{
     ScopeGuard update_pages = [] { ExtensionsUI::installed_extensions_changed(); };
-    auto change = m_extension_registry->set_private_browsing_allowed(id, allowed);
     if (change.is_error()) {
         show_extension_error(*this, "Couldn’t save changes"_string, { "Try again."_string, change.error() });
         return change.release_error();

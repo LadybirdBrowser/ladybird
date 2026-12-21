@@ -423,6 +423,13 @@ ErrorOr<InstalledExtensionChange, String> ExtensionRegistry::set_private_browsin
     return change_of(change, move(error));
 }
 
+ErrorOr<InstalledExtensionChange, String> ExtensionRegistry::set_installed_private_browsing_allowed(StringView id, bool allowed)
+{
+    String error;
+    auto change = FFI::web_extensions_registry_set_installed_private_browsing_allowed(m_registry, bytes_of(id), allowed, &error, set_error);
+    return change_of(change, move(error));
+}
+
 ErrorOr<InstalledExtensionChange, ExtensionError> ExtensionRegistry::set_installed_enabled(StringView id, bool enabled)
 {
     ExtensionError error;

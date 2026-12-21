@@ -1385,29 +1385,59 @@ impl ExtensionRegistry {
     /// it is loaded. The installed extension keeps that in the list of installed extensions, and another one for as long
     /// as the browser runs. Nothing changes for an extension whose manifest keeps it out of private windows.
     pub fn set_private_browsing_allowed(&mut self, id: &str, allowed: bool) -> Result<InstalledChange, String> {
+        if !self.is_folder_copy_loaded(id) {
+            return self.set_installed_private_browsing_allowed(id, allowed);
+        }
         if allowed && self.is_private_browsing_refused(id) {
             return Err(format!(
                 "The extension with the ID {id} does not run in private windows"
             ));
         }
-        if self.loaded_installed.contains_key(id) || !self.loaded_versions.contains_key(id) {
-            self.installed.set_private_browsing_allowed(id, allowed)?;
-        } else if allowed {
+        if allowed {
             self.session_private_browsing.insert(id.to_owned());
         } else {
             self.session_private_browsing.remove(id);
         }
-        Ok(if self.loaded_versions.contains_key(id) {
+        Ok(InstalledChange::ReloadNow)
+    }
+
+    /// As set_private_browsing_allowed(), but always for the installed extension, even while an extension that is loaded
+    /// from a folder runs with its ID, which stays as it is.
+    pub fn set_installed_private_browsing_allowed(
+        &mut self,
+        id: &str,
+        allowed: bool,
+    ) -> Result<InstalledChange, String> {
+        if allowed && self.is_installed_private_browsing_refused(id) {
+            return Err(format!(
+                "The extension with the ID {id} does not run in private windows"
+            ));
+        }
+        self.installed.set_private_browsing_allowed(id, allowed)?;
+        Ok(if self.loaded_installed.contains_key(id) {
             InstalledChange::ReloadNow
         } else {
             InstalledChange::Done
         })
     }
 
+    /// Whether an extension that is loaded from a folder runs with the ID.
+    pub fn is_folder_copy_loaded(&self, id: &str) -> bool {
+        self.loaded_versions.contains_key(id) && !self.loaded_installed.contains_key(id)
+    }
+
     /// Whether the manifest of the extension with the ID keeps it out of private windows: that of the loaded version, or
     /// else that of the installed package. A package that cannot be read keeps it out too.
     pub fn is_private_browsing_refused(&self, id: &str) -> bool {
-        if self.loaded_versions.contains_key(id) {
+        if self.is_folder_copy_loaded(id) {
+            return self.private_browsing_refused.contains(id);
+        }
+        self.is_installed_private_browsing_refused(id)
+    }
+
+    /// As is_private_browsing_refused(), but always for the installed extension.
+    pub fn is_installed_private_browsing_refused(&self, id: &str) -> bool {
+        if self.loaded_installed.contains_key(id) {
             return self.private_browsing_refused.contains(id);
         }
         self.installed_entry(id).is_some_and(|installed| {
@@ -2041,7 +2071,7 @@ impl ExtensionRegistry {
             installed_update_time: installed.map(|installed| installed.update_time),
             install_generation: self.install_generations.get(id).copied().unwrap_or(0),
             binding: self.uuids.as_ref().ok().and_then(|uuids| uuids.binding(id)),
-            runs_folder_copy: self.loaded_versions.contains_key(id) && !self.loaded_installed.contains_key(id),
+            runs_folder_copy: self.is_folder_copy_loaded(id),
         }
     }
 
@@ -4297,6 +4327,34 @@ mod tests {
             registry.set_private_browsing_allowed(id, true).unwrap(),
             InstalledChange::Done
         );
+    }
+
+    #[test]
+    fn private_browsing_is_allowed_for_the_installed_copy_while_a_folder_copy_runs() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut registry = profile_registry(&profile);
+        let id = "installed@example.com";
+        let (request, _) = registry
+            .begin_install(&write_package(&downloads, "v1.xpi", INSTALLED_V1))
+            .unwrap();
+        registry.answer_install(request, true, 1).unwrap();
+        registry.forget(id).unwrap();
+        let development = extension_directory(INSTALLED_V1);
+        registry.load(&development.path).unwrap();
+
+        assert_eq!(
+            registry.set_installed_private_browsing_allowed(id, true),
+            Ok(InstalledChange::Done)
+        );
+        assert!(registry.installed_entry(id).unwrap().private_browsing_allowed);
+        assert!(registry.session_private_browsing.is_empty());
+
+        assert_eq!(
+            registry.set_private_browsing_allowed(id, true),
+            Ok(InstalledChange::ReloadNow)
+        );
+        assert!(registry.session_private_browsing.contains(id));
     }
 
     #[test]

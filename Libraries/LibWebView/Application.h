@@ -85,6 +85,7 @@ struct PinchEvent;
 namespace WebView {
 
 struct ApplicationSettingsObserver;
+enum class InstalledExtensionChange : u8;
 struct ApplicationPermissionManagerObserver;
 
 class WEBVIEW_API Application : public DevTools::DevToolsDelegate {
@@ -177,6 +178,8 @@ public:
     // Lets the extension run in private windows or not, which takes effect as it loads again. The user is shown why it
     // could not be changed, which this returns too.
     ErrorOr<void, String> set_extension_private_browsing_allowed(StringView id, bool allowed);
+    // The same for the installed extension, even while one that is loaded from a folder runs with its ID.
+    ErrorOr<void, String> set_installed_extension_private_browsing_allowed(StringView id, bool allowed);
     void remove_installed_extension(StringView id);
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/permissions/request
@@ -690,6 +693,7 @@ private:
     void initialize_extensions(ProfileOwnership);
     void did_load_extension(NonnullRefPtr<Extension> const&);
     void load_installed_extension(StringView id, String const& error_title);
+    ErrorOr<void, String> did_change_private_browsing_allowed(StringView id, ErrorOr<InstalledExtensionChange, String>);
     void clear_site_data_of_forgotten_extensions();
 
     void update_ui_process_loader_config();
