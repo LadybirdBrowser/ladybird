@@ -17,17 +17,19 @@ Origin Origin::create_opaque(OpaqueData::Type type)
 }
 
 // https://whatpr.org/html/13110/browsers.html#create-an-opaque-origin
-Origin Origin::create_an_opaque_origin(Optional<Origin> const& source, OpaqueData::Type type)
+Origin Origin::create_an_opaque_origin(Optional<Origin> const& source, OpaqueData::Type type, Optional<OpaqueData::Nonce> given_nonce)
 {
+    auto nonce = given_nonce.value_or_lazy_evaluated([] { return get_random<OpaqueData::Nonce>(); });
+
     // 1. If source is an opaque origin, then return a new opaque origin whose precursor origin is source's precursor origin.
     if (source.has_value() && source->is_opaque())
-        return Origin { OpaqueData { get_random<OpaqueData::Nonce>(), type, source->opaque_data().precursor } };
+        return Origin { OpaqueData { nonce, type, source->opaque_data().precursor } };
 
     // 2. Return a new opaque origin whose precursor origin is source.
     Optional<Tuple> precursor;
     if (source.has_value())
         precursor = source->tuple();
-    return Origin { OpaqueData { get_random<OpaqueData::Nonce>(), type, move(precursor) } };
+    return Origin { OpaqueData { nonce, type, move(precursor) } };
 }
 
 Origin::Origin(Optional<String> const& scheme, Host const& host, Optional<u16> port, Optional<Host> domain)

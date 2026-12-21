@@ -33,7 +33,7 @@ Web::HTML::SandboxingFlagSet determine_the_creation_sandboxing_flags(CanonicalBr
 }
 
 // https://html.spec.whatwg.org/multipage/document-sequences.html#creating-a-new-browsing-context
-CanonicalBrowsingContext::BrowsingContextAndDocument CanonicalBrowsingContext::create_a_new_browsing_context_and_document(CanonicalDocument const* creator, Optional<CanonicalNavigableContainer const&> embedder, CanonicalBrowsingContextGroup& group, Web::HTML::CrossProcessId document_id, Optional<Web::HTML::EnvironmentId> environment_id, Optional<URL::Origin> given_origin, Web::HTML::SandboxingFlagSet popup_sandboxing_flags)
+CanonicalBrowsingContext::BrowsingContextAndDocument CanonicalBrowsingContext::create_a_new_browsing_context_and_document(CanonicalDocument const* creator, Optional<CanonicalNavigableContainer const&> embedder, CanonicalBrowsingContextGroup& group, Web::HTML::CrossProcessId document_id, Optional<Web::HTML::EnvironmentId> environment_id, Optional<URL::Origin> determined_origin, Optional<URL::Origin::OpaqueData::Nonce> sandboxed_origin_nonce, Web::HTML::SandboxingFlagSet popup_sandboxing_flags)
 {
     // 1. Let browsingContext be a new browsing context.
     auto browsing_context = adopt_ref(*new CanonicalBrowsingContext);
@@ -59,23 +59,12 @@ CanonicalBrowsingContext::BrowsingContextAndDocument CanonicalBrowsingContext::c
     auto sandbox_flags = determine_the_creation_sandboxing_flags(browsing_context, embedder);
 
     // 7. Let origin be the result of determining the origin given about:blank, sandboxFlags, and creatorOrigin.
-    // NB: An origin determined earlier, by the UI process for a traversable's first document or by a process creating
-    //     the document before the UI process hears of it, is taken when determining the origin could have given it:
-    //     creatorOrigin, or a new opaque origin that no document holds. Only its identity is taken: the rest of the
-    //     origin is what determining the origin gave here, since the process that sent it may be compromised.
-    // FIXME: Every origin a WebContent process sends can carry an opaque origin's type and precursor origin that the
-    //        UI process never gave it, and is_same_origin() only compares nonces. Resolve such origins against the
-    //        origins the UI process has given that process, instead of checking them at each place that takes one.
+    // NB: The Hub determined the origin of a top-level browsing context's document first, as it gave it to the process
+    //     creating the document.
     auto about_blank = URL::about_blank();
-    auto is_a_new_opaque_origin = has_flag(sandbox_flags, Web::HTML::SandboxingFlagSet::SandboxedOrigin) || !creator_origin.has_value();
-    auto origin = Web::HTML::determine_the_origin(about_blank, sandbox_flags, move(creator_origin));
-    if (given_origin.has_value() && is_a_new_opaque_origin && given_origin->is_opaque() && !CanonicalTraversable::is_origin_held_by_a_document(*given_origin)) {
-        VERIFY(origin.is_opaque());
-        auto opaque_data = origin.opaque_data();
-        opaque_data.nonce = given_origin->opaque_data().nonce;
-        origin = URL::Origin { move(opaque_data) };
-    }
-    // NB: Otherwise, a given origin that could have been determined is creatorOrigin, which origin already is.
+    auto origin = determined_origin.has_value()
+        ? determined_origin.release_value()
+        : Web::HTML::determine_the_origin(about_blank, sandbox_flags, move(creator_origin), sandboxed_origin_nonce);
 
     // 8. Let permissionsPolicy be the result of creating a permissions policy given embedder and origin.
     // NB: embedder's node document is creator, and the process holding embedder reports its container policy.
@@ -166,7 +155,7 @@ CanonicalBrowsingContext::BrowsingContextAndDocument CanonicalBrowsingContext::c
     CanonicalBrowsingContextGroup::append_to_user_agent_browsing_context_group_set(*group);
 
     // 3. Let browsingContext and document be the result of creating a new browsing context and document with null, null, and group.
-    auto browsing_context_and_document = create_a_new_browsing_context_and_document(nullptr, {}, *group, document_id, move(environment_id), move(given_origin), popup_sandboxing_flags);
+    auto browsing_context_and_document = create_a_new_browsing_context_and_document(nullptr, {}, *group, document_id, move(environment_id), move(given_origin), {}, popup_sandboxing_flags);
 
     // 4. Append browsingContext to group.
     group->append(*browsing_context_and_document.browsing_context);
@@ -189,7 +178,7 @@ CanonicalBrowsingContext::BrowsingContextAndDocument CanonicalBrowsingContext::c
     VERIFY(group);
 
     // 4. Let browsingContext and document be the result of creating a new browsing context and document with opener's active document, null, and group.
-    auto browsing_context_and_document = create_a_new_browsing_context_and_document(&opener.active_document(), {}, *group, document_id, {}, {}, popup_sandboxing_flags);
+    auto browsing_context_and_document = create_a_new_browsing_context_and_document(&opener.active_document(), {}, *group, document_id, {}, {}, {}, popup_sandboxing_flags);
 
     // 5. Set browsingContext's is auxiliary to true.
     browsing_context_and_document.browsing_context->m_is_auxiliary = true;

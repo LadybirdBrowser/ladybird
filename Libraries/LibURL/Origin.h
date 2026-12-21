@@ -53,7 +53,8 @@ public:
     static Origin create_opaque(OpaqueData::Type = OpaqueData::Type::Standard);
 
     // https://whatpr.org/html/13110/browsers.html#create-an-opaque-origin
-    static Origin create_an_opaque_origin(Optional<Origin> const& source, OpaqueData::Type = OpaqueData::Type::Standard);
+    // NB: The nonce is generated unless one is given.
+    static Origin create_an_opaque_origin(Optional<Origin> const& source, OpaqueData::Type = OpaqueData::Type::Standard, Optional<OpaqueData::Nonce> nonce = {});
 
     Origin(Optional<String> const& scheme, Host const&, Optional<u16> port, Optional<Host> domain = {});
 

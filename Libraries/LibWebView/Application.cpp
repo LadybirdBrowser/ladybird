@@ -1971,9 +1971,12 @@ ErrorOr<NonnullRefPtr<WebContentClient>> Application::create_web_content_client(
         initial_document_state_id = allocate_ui_process_cross_process_id();
     auto initial_document_id = allocate_ui_process_cross_process_id();
     auto initial_environment_id = Web::HTML::EnvironmentId::generate();
+    // NB: Each process gets its own seed as it is initialized, as a process forked from the zygote shares the state of
+    //     every other one.
+    auto renderer_seed = Web::HTML::generate_renderer_seed();
 
     auto client = TRY(WebView::launch_web_content_process(session, initial_page_id, root_navigable_id));
-    client->set_cross_process_id_namespace({}, cross_process_id_allocator.namespace_id);
+    client->set_initialization_state({}, cross_process_id_allocator.namespace_id, renderer_seed);
     // A process launched while there is no Compositor is connected to it along with every other process once it is up.
     // That goes for a Compositor that died too, whether we know of its death yet or learn of it from this connection.
     if (m_compositor_client && m_compositor_client->is_open()) {
@@ -1992,7 +1995,7 @@ ErrorOr<NonnullRefPtr<WebContentClient>> Application::create_web_content_client(
         entry.document_state.origin = URL::Origin::create_opaque();
         return entry;
     }();
-    client->async_initialize(initial_page_id, move(remote_navigables), root_navigable_id, cross_process_id_allocator, initial_history_entry, initial_document_id, initial_environment_id, system_visibility_state);
+    client->async_initialize(initial_page_id, move(remote_navigables), root_navigable_id, cross_process_id_allocator, renderer_seed, initial_history_entry, initial_document_id, initial_environment_id, system_visibility_state);
 
     if (!navigable_to_adopt.has_value())
         client->set_initial_top_level_history_entry({}, move(initial_history_entry), initial_document_id, move(initial_environment_id));

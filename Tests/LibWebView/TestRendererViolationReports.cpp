@@ -181,30 +181,11 @@ void expect(bool condition, StringView what)
     VERIFY_NOT_REACHED();
 }
 
-// The liar's page holds a child frame whose document has the given environment's id.
-void claim_environment(WebView::HeadlessWebView& liar, Web::HTML::EnvironmentId const& environment_id)
-{
-    auto& client = liar.page().client();
-    auto& stub = static_cast<WebContentClientStub&>(client);
-    auto& traversable = liar.traversable();
-
-    Web::HTML::PendingSessionHistoryEntryDescriptor initial_history_entry;
-    initial_history_entry.url = URL::about_blank();
-    initial_history_entry.document_state.id = Test::next_renderer_allocated_id(client);
-    initial_history_entry.directive_state_id = Test::next_renderer_allocated_id(client);
-
-    auto frame_id = Test::next_renderer_allocated_id(client);
-    auto document_id = Test::next_renderer_allocated_id(client);
-    auto operation_id = Test::next_renderer_allocated_id(client);
-    stub.did_create_child_frame(liar.page().id(), traversable.id(), traversable.active_document().id(), frame_id, {}, {}, move(initial_history_entry), URL::Origin::create_opaque(), environment_id, document_id, operation_id);
-    expect(liar.page().hosted_environment(environment_id).has_value(), "a liar claims the source's environment"sv);
-}
-
 }
 
 // A violation of a policy of a navigation's source is reported in the page the UI process found hosting the source
-// document when the navigation was requested, whichever other pages claim the source's environment, and a violation of
-// a policy of a child navigable's container document in the page hosting that document.
+// document when the navigation was requested, and a violation of a policy of a child navigable's container document in
+// the page hosting that document.
 
 TEST_CASE(renderer_violation_reports)
 {
@@ -277,23 +258,7 @@ TEST_CASE(renderer_violation_reports)
     pages.set("/source-replacement"sv, { .headers = {}, .body = "<!DOCTYPE html>replacement" });
     TestHttpServer server { move(pages) };
 
-    Vector<NonnullOwnPtr<WebView::HeadlessWebView>> liars;
-    auto create_liar = [&] {
-        auto liar = WebView::HeadlessWebView::create(theme, { 800, 600 });
-        bool loaded = false;
-        liar->on_load_finish = [&](auto const&) { loaded = true; };
-        liar->load_from_browser_ui(server.url("liar.test"sv, "/target"sv));
-        expect(spin_until_or_timeout([&] { return loaded; }, 10'000), "a liar's page loads"sv);
-        liar->on_load_finish = {};
-        liars.append(move(liar));
-    };
-
-    // Liars are created both before and after the source.
-    create_liar();
-    create_liar();
     auto source_view = WebView::HeadlessWebView::create(theme, { 800, 600 });
-    create_liar();
-    create_liar();
 
     Vector<ByteString> titles;
     source_view->on_title_change = [&](auto const& title) { titles.append(title.to_utf8().to_byte_string()); };
@@ -303,9 +268,6 @@ TEST_CASE(renderer_violation_reports)
     expect(spin_until_or_timeout([&] { return saw_title("loaded 1"sv); }, 10'000), "the source's frame loads"sv);
 
     auto& target = *source_view->traversable().children().first();
-    auto environment_id = source_view->traversable().active_document().relevant_global_object().relevant_settings_object().id();
-    for (size_t i = 0; i < liars.size(); ++i)
-        claim_environment(*liars[i], environment_id);
 
     source_view->run_javascript("navigateTarget('blocked.test', '/blocked')"_string);
     expect(spin_until_or_timeout([&] { return saw_title("violation 1: frame-src"sv) && saw_title("loaded 2"sv); }, 10'000), "the source sees the violation of its frame-src"sv);

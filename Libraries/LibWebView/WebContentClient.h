@@ -46,6 +46,7 @@
 #include <LibWebCommon/HTML/HistoryHandlingBehavior.h>
 #include <LibWebCommon/HTML/HistoryOperation.h>
 #include <LibWebCommon/HTML/MuteState.h>
+#include <LibWebCommon/HTML/RendererSeed.h>
 #include <LibWebCommon/HTML/ReplicatedNavigableState.h>
 #include <LibWebCommon/HTML/SameDocumentNavigationEntry.h>
 #include <LibWebCommon/HTML/Scripting/EnvironmentId.h>
@@ -130,8 +131,9 @@ public:
         m_initial_top_level_document_id = document_id;
         m_initial_top_level_environment_id = move(environment_id);
     }
-    void set_cross_process_id_namespace(Badge<Application>, u64 namespace_id);
+    void set_initialization_state(Badge<Application>, u64 cross_process_id_namespace, Web::HTML::RendererSeed const&);
     Optional<u64> cross_process_id_namespace() const { return m_cross_process_id_namespace; }
+    Optional<Web::HTML::RendererSeed> const& renderer_seed() const { return m_renderer_seed; }
     bool may_have_allocated(Web::HTML::CrossProcessId) const;
     // NB: Admission is all-or-nothing.
     [[nodiscard]] ErrorOr<void> admit_introduced_ids(ReadonlySpan<Web::HTML::CrossProcessId>);
@@ -361,6 +363,7 @@ private:
     RequestServerSiteBindings m_request_server_site_bindings;
     bool m_requested_close { false };
     Optional<u64> m_cross_process_id_namespace;
+    Optional<Web::HTML::RendererSeed> m_renderer_seed;
     // NB: The Hub can keep state of an object by its ID once the object is gone, so an ID is introduced once ever.
     u64 m_highest_introduced_local_id { 0 };
     bool m_rejected_ipc { false };

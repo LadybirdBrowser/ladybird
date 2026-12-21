@@ -44,6 +44,7 @@ set(SOURCES
     HTML/POSTResource.cpp
     HTML/PreparedNavigationDescriptor.cpp
     HTML/RegistrableDomainSuffix.cpp
+    HTML/RendererSeed.cpp
     HTML/ReplicatedNavigableState.cpp
     HTML/SameDocumentNavigationEntry.cpp
     HTML/SandboxingFlagSet.cpp

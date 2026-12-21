@@ -14,7 +14,8 @@
 
 namespace Web::HTML {
 
-WEBCOMMON_API URL::Origin determine_the_origin(Optional<URL::URL const&>, SandboxingFlagSet, Optional<URL::Origin> source_origin);
+// NB: The opaque origin that sandboxing gives has the sandboxed origin nonce if one is given.
+WEBCOMMON_API URL::Origin determine_the_origin(Optional<URL::URL const&>, SandboxingFlagSet, Optional<URL::Origin> source_origin, Optional<URL::Origin::OpaqueData::Nonce> sandboxed_origin_nonce = {});
 
 WEBCOMMON_API bool url_matches_about_blank(URL::URL const& url);
 WEBCOMMON_API bool url_matches_about_srcdoc(URL::URL const& url);

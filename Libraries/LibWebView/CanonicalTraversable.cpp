@@ -886,23 +886,6 @@ void CanonicalTraversable::stop_loading()
         view->did_stop_loading({}, stopped_navigation);
 }
 
-bool CanonicalTraversable::is_origin_held_by_a_document(URL::Origin const& origin)
-{
-    auto holds = [&](CanonicalDocument const& document) { return document.origin().is_same_origin(origin); };
-    for (auto const& traversable : user_agent_top_level_traversable_set()) {
-        auto decision = traversable->for_each_in_inclusive_subtree([&](CanonicalNavigable const& navigable) {
-            auto held = holds(navigable.active_document());
-            navigable.for_each_populated_document_state([&](CanonicalDocumentState const& document_state) {
-                held = held || holds(*document_state.populated_document);
-            });
-            return held ? IterationDecision::Break : IterationDecision::Continue;
-        });
-        if (decision == IterationDecision::Break)
-            return true;
-    }
-    return false;
-}
-
 // https://html.spec.whatwg.org/multipage/document-sequences.html#creating-a-new-top-level-traversable
 CanonicalTraversable& CanonicalTraversable::create_a_new_top_level_traversable(Web::HTML::CrossProcessId id, Optional<CanonicalNavigable&> opener, Web::HTML::SessionHistoryEntryDescriptor initial_history_entry, Web::HTML::CrossProcessId document_id, Optional<Web::HTML::EnvironmentId> environment_id, Web::HTML::SandboxingFlagSet popup_sandboxing_flags)
 {
@@ -2132,7 +2115,7 @@ void CanonicalTraversable::did_attempt_to_populate_the_history_entry_document(We
 
     if (is_javascript_url_navigation) {
         if (parameters.javascript_url_history_entry.has_value() && parameters.document_id.has_value())
-            navigate_to_a_javascript_url(*navigable, *navigation, parameters);
+            navigate_to_a_javascript_url(source_page, *navigable, *navigation, parameters);
         return;
     }
 
@@ -2210,7 +2193,7 @@ static NonnullRefPtr<CanonicalDocument> evaluate_javascript_url(CanonicalNavigab
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate-to-a-javascript:-url
-void CanonicalTraversable::navigate_to_a_javascript_url(CanonicalNavigable& target_navigable, CanonicalNavigation& navigation, Web::FinalizeCrossDocumentNavigationHistoryOperationParameters const& parameters)
+void CanonicalTraversable::navigate_to_a_javascript_url(WebContentPage& source_page, CanonicalNavigable& target_navigable, CanonicalNavigation& navigation, Web::FinalizeCrossDocumentNavigationHistoryOperationParameters const& parameters)
 {
     auto const& reported_entry = *parameters.javascript_url_history_entry;
 
@@ -2225,6 +2208,14 @@ void CanonicalTraversable::navigate_to_a_javascript_url(CanonicalNavigable& targ
     // AD-HOC: Without document.domain, an initiatorOrigin that passes is the active document's origin, so use the Hub's.
     // FIXME: Once document.domain exists, take initiatorOrigin from a source document that the start request names.
     auto const& initiator_origin = target_navigable.active_document().origin();
+
+    // NB: The new document has the environment of the active document's window, which it reuses, or one the renderer derived.
+    if (parameters.environment_id.has_value()) {
+        auto const& environment_id = *parameters.environment_id;
+        auto is_active_window_environment = target_navigable.active_document().relevant_global_object().relevant_settings_object().id() == environment_id;
+        if (!is_active_window_environment && environment_id != Web::HTML::derive_environment_id(*source_page.client().renderer_seed(), *parameters.document_id))
+            return;
+    }
 
     // 5. If the result of should navigation request of type be blocked by Content Security Policy? given request and cspNavigationType is "Blocked", then return.
     // NB: The renderer runs step 5, and step 7 for a null newDocument.

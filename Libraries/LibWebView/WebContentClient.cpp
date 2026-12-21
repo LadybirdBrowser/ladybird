@@ -544,10 +544,11 @@ void WebContentClient::remember_compositor_context(Web::CompositorContextId cont
     m_compositor_contexts.set(context_id, page_id);
 }
 
-void WebContentClient::set_cross_process_id_namespace(Badge<Application>, u64 namespace_id)
+void WebContentClient::set_initialization_state(Badge<Application>, u64 cross_process_id_namespace, Web::HTML::RendererSeed const& renderer_seed)
 {
     VERIFY(!m_cross_process_id_namespace.has_value());
-    m_cross_process_id_namespace = namespace_id;
+    m_cross_process_id_namespace = cross_process_id_namespace;
+    m_renderer_seed = renderer_seed;
 }
 
 bool WebContentClient::may_have_allocated(Web::HTML::CrossProcessId id) const

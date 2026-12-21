@@ -619,7 +619,7 @@ void web_html_append_the_steps_for_creating_a_child_navigable(Node* node, void* 
             container.document().schedule_html_parser_end_check();
         }),
     });
-    page.client().page_did_create_child_frame(navigable.parent()->id(), container_document, navigable.id(), container.replicated_container_state(), navigable.hosted_state(), HTML::create_pending_session_history_entry_descriptor(*history_entry), document.origin(), document.relevant_settings_object().id, document.id(), operation_id);
+    page.client().page_did_create_child_frame(navigable.parent()->id(), container_document, navigable.id(), container.replicated_container_state(), navigable.hosted_state(), HTML::create_pending_session_history_entry_descriptor(*history_entry), document.id(), operation_id);
     run_preload_scripts();
 }
 
