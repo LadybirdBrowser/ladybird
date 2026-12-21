@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/display-contents-text-without-box-style-ref.html">
+<style>
+.contents {
+    display: contents;
+    color: green;
+    text-decoration: underline;
+    background: red;
+    border: 10px solid red;
+    padding: 20px;
+    margin: 30px;
+    position: relative;
+    top: 40px;
+    opacity: 0.5;
+    outline: 5px solid red;
+}
+</style>
+<!-- An element without a box passes on what its text inherits and its text decoration, but not the style of a box. -->
+<div><span class="contents">Text</span></div>
