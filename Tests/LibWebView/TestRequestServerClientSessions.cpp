@@ -47,6 +47,26 @@ public:
     }
 };
 
+class DownloadDialogApplication : public Test::HeadlessApplication {
+    WEB_VIEW_APPLICATION(DownloadDialogApplication)
+
+public:
+    using Test::HeadlessApplication::HeadlessApplication;
+
+    virtual void create_platform_options(WebView::BrowserOptions& browser_options, WebView::RequestServerOptions&, WebView::WebContentOptions& web_content_options) override
+    {
+        browser_options.headless_mode.clear();
+        browser_options.disable_sql_database = WebView::DisableSQLDatabase::Yes;
+        web_content_options.is_test_mode = WebView::IsTestMode::Yes;
+    }
+
+    virtual NonnullRefPtr<Core::Promise<ByteString>> ask_user_for_download_path(ByteString const&) const override { return path; }
+    virtual void display_error_dialog(StringView message) const override { error = MUST(String::from_utf8(message)); }
+
+    NonnullRefPtr<Core::Promise<ByteString>> path = Core::Promise<ByteString>::construct();
+    mutable String error;
+};
+
 // Connects a new RequestServer client the way the UI process does for its helpers, and asks RequestServer which ID
 // it gave the client. The clients stay connected until the test ends, as RequestServer reuses the IDs of closed ones.
 Vector<NonnullRefPtr<Requests::RequestClient>> s_clients;
@@ -65,6 +85,22 @@ int connect_request_server_client(WebView::BrowsingSession& session)
     return client_id;
 }
 
+}
+
+TEST_CASE(accepting_a_save_dialog_after_the_private_session_ends_reports_cancellation)
+{
+    Test::HeadlessTestEnvironment environment { "TestPrivateDownloadDialog"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<DownloadDialogApplication>());
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv).string()));
+    {
+        auto view = WebView::HeadlessWebView::create(theme, { 800, 600 }, WebView::IsPrivate::Yes);
+        view->download_url(URL::Parser::basic_parse("https://example.test/file"sv).release_value(), WebView::ViewImplementation::PromptForPath::Yes);
+    }
+    Core::EventLoop::current().spin_until([] { return !WebView::Application::private_session_if_open(); });
+    auto next_session = WebView::Application::session_for_new_view(WebView::IsPrivate::Yes);
+    app->path->resolve(LexicalPath::join(environment.directory(), "file"sv).string());
+    EXPECT_EQ(app->error, "The download was canceled because the private browsing session ended."sv);
+    EXPECT(app->file_downloader().downloads_of_session(WebView::IsPrivate::Yes).is_empty());
 }
 
 TEST_CASE(request_server_snapshots_report_session_privacy)
