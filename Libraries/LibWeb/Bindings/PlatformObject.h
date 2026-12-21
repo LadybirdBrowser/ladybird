@@ -43,14 +43,4 @@ private:
     Utf16FlyString m_string;
 };
 
-// The object that a special operation of an interface implemented in C++ hands up: a Wrappable, or null.
-template<typename Value>
-[[nodiscard]] Wrappable* legacy_platform_object_property_value(Value const& value)
-{
-    if constexpr (requires { value.ptr(); })
-        return const_cast<Wrappable*>(static_cast<Wrappable const*>(value.ptr()));
-    else
-        return const_cast<Wrappable*>(static_cast<Wrappable const*>(value));
-}
-
 }

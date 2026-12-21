@@ -15,8 +15,7 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    ErrorKind, ErrorType, Gc, Object, Realm, Throw, ThrowCompletionOr, Trace, Value, Visitor, Vm,
-    log_exception_if_enabled, wrappable_of,
+    ErrorKind, ErrorType, Gc, Object, Realm, Throw, ThrowCompletionOr, Trace, Value, Visitor, Vm, wrappable_of,
 };
 use libweb_rust::dom::bindings::{
     self as dom_bindings, CollectionFilter, HookException, KeptObject, NodeOrString, NodeOrStringKind,
@@ -497,16 +496,6 @@ pub(crate) fn discard_hook_exception(exception: &mut HookException) {
         1 => {}
         _ => drop(take_pending_exception()),
     }
-}
-
-/// Throws the WebIDL::Exception that the slot holds, which C++ gives up, in the realm, for the special operations of the
-/// interfaces implemented in C++: a simple exception as a new error of the current realm, a DOMException as its wrapper
-/// in the wrapper world of the realm, and the pending JavaScript exception as itself.
-pub(crate) fn throw_hook_exception(realm: Gc<Realm>, exception: &mut HookException) -> Throw {
-    let value = hook_exception_value(realm, exception);
-    // NB: This is where the generated C++ bindings throw, so the exception is logged here if exceptions are logged.
-    log_exception_if_enabled(Vm::of_this_thread(), value);
-    Throw::new(value)
 }
 
 #[cold]

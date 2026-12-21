@@ -31,11 +31,11 @@ use libjs_rust::api::{
     property_descriptor_for_hook, property_descriptor_lent_to_hook, property_key_lent_to_hook,
     set_cache_metadata_lent_to_hook, wrappable_of,
 };
-use libweb_rust::dom::bindings::{self as dom_bindings, HookException};
+use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::node_class::NodeClassId;
 
 use crate::bindings::cpp_cell::vm_of_cell;
-use crate::bindings::dom_node::{DomNode, throw_hook_exception};
+use crate::bindings::dom_node::DomNode;
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::define_to_string_tag;
 use crate::bindings::realm_data::wrapper_world_of;
@@ -45,6 +45,7 @@ use crate::bindings::wrapper::{
     preserve_wrapper, preserve_wrapper_after_adding_an_own_property, web_bindings_preserve_identity_of_platform_object,
     wrap_wrappable_in_realm,
 };
+use crate::html::html_select_element::options_exception;
 use crate::html::named_items::{document_named_item_value, form_named_item_value, window_named_item_value};
 use crate::webidl::dom_exception::AnyDOMException;
 
@@ -66,15 +67,6 @@ pub(crate) type SupportedPropertyNames =
     unsafe extern "C" fn(wrapper: *mut c_void, names: *mut c_void, append: unsafe extern "C" fn(*mut c_void, usize));
 /// Whether the name, an AK::Utf16FlyString, is a supported property name.
 pub(crate) type IsSupportedPropertyName = unsafe extern "C" fn(wrapper: *mut c_void, name: usize) -> bool;
-/// The special operations of the interfaces implemented in C++, which take the wrapped implementation object, a
-/// Bindings::Wrappable. The getter returns the Bindings::Wrappable that is the value of the property, or null if the
-/// index is not a supported property index.
-pub(crate) type WrappableIndexedPropertyGetter =
-    unsafe extern "C" fn(wrappable: *mut c_void, index: u32) -> *mut c_void;
-/// Sets the indexed property to the nullable Element, a Bindings::Wrappable or null, that the value converts to, or
-/// puts what the steps threw into the slot of the exception and returns false.
-pub(crate) type WrappableIndexedPropertySetter =
-    unsafe extern "C" fn(wrappable: *mut c_void, index: u32, value: *mut c_void, exception: *mut HookException) -> bool;
 
 /// What the internal methods of a legacy platform object need to know about the interfaces it implements, accumulated
 /// over its interface's inheritance chain, which the generated bindings define for each such wrapper. A wrapper's host
@@ -113,10 +105,6 @@ pub(crate) struct LegacyPlatformObjectInfo {
 
     pub(crate) supported_property_names: Option<SupportedPropertyNames>,
     pub(crate) is_supported_property_name: Option<IsSupportedPropertyName>,
-
-    pub(crate) wrappable_item: Option<WrappableIndexedPropertyGetter>,
-    pub(crate) wrappable_set_value_of_new_indexed_property: Option<WrappableIndexedPropertySetter>,
-    pub(crate) wrappable_set_value_of_existing_indexed_property: Option<WrappableIndexedPropertySetter>,
 }
 
 impl LegacyPlatformObjectInfo {
@@ -145,9 +133,6 @@ impl LegacyPlatformObjectInfo {
         delete_value: None,
         supported_property_names: None,
         is_supported_property_name: None,
-        wrappable_item: None,
-        wrappable_set_value_of_new_indexed_property: None,
-        wrappable_set_value_of_existing_indexed_property: None,
     };
 }
 
@@ -311,19 +296,34 @@ fn wrap_property_value(vm: &Vm, wrapper: Gc<Object>, value: NonNull<c_void>) -> 
     Value::from_object(unsafe { wrap_wrappable_in_realm(vm, wrapper.shape().realm(), value) })
 }
 
-/// The Bindings::Wrappable that the indexed property getter of an interface implemented in C++ hands up for the index,
-/// if it is a supported property index.
-fn wrappable_item(getter: WrappableIndexedPropertyGetter, wrapper: Gc<Object>, index: u32) -> Option<NonNull<c_void>> {
-    let wrappable = wrappable_of(&wrapper).expect("the wrapper of an interface implemented in C++ has a wrappable");
-    // SAFETY: The wrapper keeps the object that it wraps alive.
-    NonNull::new(unsafe { getter(wrappable.as_ptr(), index) })
+/// https://html.spec.whatwg.org/multipage/forms.html#dom-form-item
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-item
+fn form_or_select_item(vm: &Vm, wrapper: Gc<Object>, index: u32) -> Option<NonNull<c_void>> {
+    if let Some(form) = DomNode::of_wrapper(&wrapper, NodeClassId::HTMLFormElement) {
+        // The supported property indices at any instant are the indices supported by the object returned by the elements
+        // attribute at that instant.
+        return with_call_context(vm, wrapper.shape().realm(), |cx| {
+            // SAFETY: Only the address of the element is kept, which item_value() wraps before anything calls into C++.
+            unsafe { dom_bindings::form_element_item(cx, form.cell(), index) }
+                .map(|element| NonNull::from(element).cast())
+        });
+    }
+
+    // The options collection is also mirrored on the HTMLSelectElement object. The supported property indices at any
+    // instant are the indices supported by the object returned by the options attribute at that instant.
+    let select = DomNode::of_wrapper(&wrapper, NodeClassId::HTMLSelectElement)?;
+    with_call_context(vm, wrapper.shape().realm(), |cx| {
+        // SAFETY: Only the address of the option is kept, which item_value() wraps before anything calls into C++.
+        unsafe { dom_bindings::select_item(cx, select.cell(), index) }.map(|option| NonNull::from(option).cast())
+    })
 }
 
 fn item_value(vm: &Vm, info: &LegacyPlatformObjectInfo, wrapper: Gc<Object>, index: u32) -> Option<Value> {
-    if let Some(getter) = info.wrappable_item {
-        return wrappable_item(getter, wrapper, index).map(|value| wrap_property_value(vm, wrapper, value));
-    }
-    let getter = info.item_value?;
+    let Some(getter) = info.item_value else {
+        // NB: The indexed properties of a form element and of a select element are found here, as for no other
+        //     interface implemented in C++.
+        return form_or_select_item(vm, wrapper, index).map(|value| wrap_property_value(vm, wrapper, value));
+    };
     // SAFETY: The hook supplies a live wrapper in this VM and the getter belongs to its interface.
     unsafe { getter(vm, wrapper, index) }
 }
@@ -439,13 +439,13 @@ fn is_supported_property_name(info: &LegacyPlatformObjectInfo, wrapper: Gc<Objec
 }
 
 fn is_supported_property_index(info: &LegacyPlatformObjectInfo, wrapper: Gc<Object>, index: u32) -> bool {
-    if let Some(getter) = info.wrappable_item {
-        return wrappable_item(getter, wrapper, index).is_some();
-    }
-    info.item_value.is_some_and(|getter| {
-        // SAFETY: The wrapper is live and the getter is the one of its interface.
-        unsafe { getter(vm_of_cell(wrapper.as_ptr().cast()), wrapper, index) }.is_some()
-    })
+    // SAFETY: The wrapper is live.
+    let vm = unsafe { vm_of_cell(wrapper.as_ptr().cast()) };
+    let Some(getter) = info.item_value else {
+        return form_or_select_item(vm, wrapper, index).is_some();
+    };
+    // SAFETY: The hook supplies a live wrapper in this VM and the getter belongs to its interface.
+    unsafe { getter(vm, wrapper, index) }.is_some()
 }
 
 /// https://webidl.spec.whatwg.org/#dfn-named-property-visibility
@@ -783,14 +783,12 @@ fn invoke_indexed_property_setter(
     // 2. Let creating be true if index is not a supported property index, and false otherwise.
     let creating = !is_supported_property_index(info, wrapper, index);
 
-    // NB: The indexed property setters of the interfaces implemented in C++ take a nullable Element.
-    if let (Some(set_value_of_new_indexed_property), Some(set_value_of_existing_indexed_property)) = (
-        info.wrappable_set_value_of_new_indexed_property,
-        info.wrappable_set_value_of_existing_indexed_property,
-    ) {
+    // NB: The indexed property setter of a select element, the only interface implemented in C++ with one, is run here.
+    if let Some(select) = DomNode::of_wrapper(&wrapper, NodeClassId::HTMLSelectElement) {
         // 3. Let operation be the operation used to declare the indexed property setter.
         // 4. Let T be the type of the second argument of operation.
         // 5. Let value be the result of converting V to an IDL value of type T.
+        // FIXME: T is HTMLOptionElement?, so a value that is another element should throw a TypeError.
         let value = nullable_element_of_value(value)?;
 
         // 6. If operation was defined without an identifier, then:
@@ -798,19 +796,24 @@ fn invoke_indexed_property_setter(
         //       new indexed property with index as the index and value as the value.
         //    2. Otherwise, creating is false. Perform the steps listed in the interface description to set the value
         //       of an existing indexed property with index as the index and value as the value.
-        let setter = if creating {
-            set_value_of_new_indexed_property
-        } else {
-            set_value_of_existing_indexed_property
-        };
-        let wrappable = wrappable_of(&wrapper).expect("the wrapper of an interface implemented in C++ has a wrappable");
-        let mut exception = HookException::new();
-        // SAFETY: The wrapper keeps the object that it wraps alive, the value is a live element or null, and the slot
-        //         outlives the call.
-        if !unsafe { setter(wrappable.as_ptr(), index, value, &raw mut exception) } {
-            return Err(throw_hook_exception(wrapper.shape().realm(), &mut exception));
-        }
-        return Ok(());
+        // 7. Otherwise, operation was defined with an identifier. Perform the method steps of operation with O as this
+        //    and « index, value » as the argument values.
+        // NB: The operation of a select element has no identifier, and its steps are the same whether creating is true
+        //     or false.
+
+        // https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-setter
+        // When the user agent is to set the value of a new indexed property or set the value of an existing indexed
+        // property for a select element, it must instead run the corresponding algorithm on the select element's
+        // options collection.
+        return with_call_context(Vm::of_this_thread(), wrapper.shape().realm(), |cx| {
+            dom_bindings::set_value_of_indexed_property_of_options(
+                cx,
+                select.cell(),
+                index,
+                value.as_ref().map(DomNode::cell),
+            )
+            .map_err(|exception| options_exception(exception).throw(cx))
+        });
     }
 
     // FIXME: We do not have this information at this point, so converting the value is left as an exercise to the
@@ -844,22 +847,16 @@ fn invoke_indexed_property_setter(
         .map(|_| ())
 }
 
-/// The nullable Element that the value of an indexed property of an interface implemented in C++ converts to: the
-/// Bindings::Wrappable of the element, or null.
-fn nullable_element_of_value(value: Value) -> ThrowCompletionOr<*mut c_void> {
+fn nullable_element_of_value(value: Value) -> ThrowCompletionOr<Option<DomNode>> {
     if value.is_nullish() {
-        return Ok(core::ptr::null_mut());
+        return Ok(None);
     }
     let element = value
         .is_object()
         .then(|| value.as_object())
-        .and_then(|object| wrappable_of(&object))
-        .filter(|wrappable| {
-            // SAFETY: The wrapper keeps the object that it wraps alive.
-            unsafe { dom_bindings::node_class_id_of_wrappable(*wrappable) }.is_a(NodeClassId::Element)
-        });
+        .and_then(|object| DomNode::of_wrapper(&object, NodeClassId::Element));
     match element {
-        Some(element) => Ok(element.as_ptr()),
+        Some(element) => Ok(Some(element)),
         None => {
             Vm::of_this_thread().throw_completion(ErrorKind::TypeError, ErrorType::NotAnObjectOfType, &[&"Element"])
         }

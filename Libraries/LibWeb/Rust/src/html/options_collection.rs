@@ -18,7 +18,6 @@ use crate::dom::collection::CollectionFilter;
 use crate::dom::collection::cached_collection;
 use crate::dom::element_factory;
 use crate::dom::element_factory::CreatedElementName;
-use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::pre_insert::PreInsertValidity;
 use crate::dom::pre_insert::pre_insert;
@@ -310,49 +309,4 @@ pub(crate) fn remove_an_option(main_thread: &mut MainThread<'_>, select: NodeRef
 
     // 4. Remove element from its parent node.
     remove_from_parent(main_thread, element);
-}
-
-/// Sets the value of the indexed property `index` of the options collection of `select`, or of `select` itself, to
-/// `option`, for the C++ bindings, and answers which DOMException to throw, if they throw one.
-/// https://html.spec.whatwg.org/multipage/form-elements.html#the-select-element:set-the-value-of-a-new-indexed-property
-///
-/// # Safety
-///
-/// The nodes must be live, `select` a select element and `option` an element, and the call must be made on the main
-/// thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_options_set_value_of_indexed_property(
-    select: &NodeCell,
-    index: u32,
-    option: Option<&NodeCell>,
-) -> PreInsertValidity {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let (select, option) = unsafe {
-        (
-            NodeRef::from_cell(select, &main_thread),
-            option.map(|option| NodeRef::from_cell(option, &main_thread)),
-        )
-    };
-    match set_value_of_indexed_property(&mut main_thread, select, index, option) {
-        Ok(()) => PreInsertValidity::Valid,
-        Err(OptionsException::PreInsert(validity)) => validity,
-        Err(OptionsException::HierarchyRequestError(_) | OptionsException::NotFoundError(_)) => {
-            unreachable!("the setter throws only what inserting a node throws")
-        }
-    }
-}
-
-/// The node at `index` in the options collection of `select`, or null, for the C++ bindings of its indexed properties.
-/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-item
-///
-/// # Safety
-///
-/// The node must be a live select element, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_select_item(select: &NodeCell, index: u32) -> *const NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, select) = unsafe { main_thread_and_node(select) };
-    item(&mut main_thread, select, index).map_or(core::ptr::null(), |option| option.cell() as *const NodeCell)
 }

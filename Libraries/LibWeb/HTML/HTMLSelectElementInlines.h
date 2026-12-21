@@ -10,8 +10,6 @@
 
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/RustFFI.h>
-#include <LibWeb/HTML/HTMLOptionElement.h>
-#include <LibWebCommon/WebIDL/Types.h>
 
 namespace Web::HTML {
 
@@ -25,18 +23,5 @@ inline DOM::RustFFI::SelectCore const& select_core(HTMLSelectElement const& sele
 
 // Forgets the keys typed into the type-ahead search of the select element, as it loses focus.
 void forget_select_type_ahead(HTMLSelectElement const&);
-
-// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-item
-// NB: The bindings of the indexed properties of a select element call this, see Rust/src/html/options_collection.rs.
-inline HTMLOptionElement* select_item(HTMLSelectElement const& select, WebIDL::UnsignedLong index)
-{
-    return static_cast<HTMLOptionElement*>(const_cast<DOM::Node*>(DOM::RustFFI::rust_html_select_item(&select, index)));
-}
-
-// https://html.spec.whatwg.org/multipage/form-elements.html#the-select-element:set-the-value-of-a-new-indexed-property
-inline WebIDL::ExceptionOr<void> select_set_value_of_indexed_property(HTMLSelectElement& select, u32 index, Optional<GC::Ref<DOM::Element>> option)
-{
-    return DOM::throw_if_not_valid(DOM::RustFFI::rust_html_options_set_value_of_indexed_property(&select, index, option.has_value() ? option->ptr() : nullptr));
-}
 
 }

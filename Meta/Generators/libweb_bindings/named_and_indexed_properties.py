@@ -3,184 +3,27 @@
 # SPDX-License-Identifier: BSD-2-Clause
 
 
-from typing import Optional
-from typing import TextIO
-
-from Generators.libweb_bindings.context import GenerationContext
-from Generators.libweb_bindings.cpp_types import fully_qualified_name_for_interface
-from Generators.libweb_bindings.cpp_types import idl_implementation_cpp_name
-from Generators.libweb_bindings.cpp_types import implementation_header_for_interface
-from Generators.libweb_bindings.includes import GeneratedIncludes
-from Generators.libweb_bindings.rust_types import is_implemented_in_rust
-from Generators.libweb_bindings.wrappers import interface_and_inherited_interfaces
-from Generators.libweb_bindings.wrappers import wrapper_name
 from Utils.webidl_parser import Interface
-from Utils.webidl_parser import SpecialOperation
 
 
 def interface_supports_named_properties(interface: Interface) -> bool:
     return interface.named_property_getter is not None and "Global" in interface.extended_attributes
 
 
-INDEXED_PROPERTY_SETTER_FUNCTIONS = (
-    "wrappable_set_value_of_new_indexed_property",
-    "wrappable_set_value_of_existing_indexed_property",
-)
-
-# The functions of LegacyPlatformObjectInfo (Bindings/Rust/src/bindings/platform_object.rs) that the special operations of the
-# interfaces implemented in C++ fill in, in declaration order. They take the wrapped implementation object and leave
-# the conversions between IDL values and JS values to the Rust bindings, see
-# Libraries/LibWeb/Bindings/Rust/src/bindings/platform_object.rs.
-LEGACY_PLATFORM_OBJECT_INFO_FUNCTIONS = ("wrappable_item",) + INDEXED_PROPERTY_SETTER_FUNCTIONS
-
-
-def legacy_platform_object_function_name(interface: Interface, function: str) -> str:
-    return f"web_bindings_{wrapper_name(interface)}_{function}"
-
-
-def legacy_platform_object_function_signature(interface: Interface, function: str) -> str:
-    """The signature of the C function of the LegacyPlatformObjectInfo of the wrappers, which the internal methods of
-    legacy platform objects in the Rust bindings call, see rust_interface_objects.write_rust_wrapper_classes()."""
-    name = legacy_platform_object_function_name(interface, function)
-    if function == "wrappable_item":
-        return f"Wrappable* {name}(Wrappable* wrappable, u32 index)"
-    if function in INDEXED_PROPERTY_SETTER_FUNCTIONS:
-        return f"bool {name}(Wrappable* wrappable, u32 index, Wrappable* value, DOM::RustFFI::HookException* exception)"
-    raise RuntimeError(f"Unknown legacy platform object function '{function}'")
-
-
-def legacy_platform_object_functions_declared_by(interface: Interface) -> list[str]:
-    functions = []
-    if indexed_property_getter_call(interface) is not None:
-        functions.append("wrappable_item")
-    if interface.indexed_property_setter is not None:
-        if interface.indexed_property_setter.name:
+def verify_cpp_special_operations(interface: Interface) -> None:
+    """crate::bindings::platform_object finds the indexed properties of a form element and of a select element, and runs
+    the indexed property setter of a select element, the only interfaces implemented in C++ with them."""
+    if interface.indexed_property_getter is not None and interface.name not in ("HTMLFormElement", "HTMLSelectElement"):
+        raise RuntimeError(f"Unsupported indexed property getter on '{interface.name}', which is implemented in C++")
+    setter = interface.indexed_property_setter
+    if setter is not None:
+        if interface.name != "HTMLSelectElement":
+            raise RuntimeError(
+                f"Unsupported indexed property setter on '{interface.name}', which is implemented in C++"
+            )
+        if setter.name:
             raise RuntimeError(f"Unsupported indexed property setter with an identifier on '{interface.name}'")
-        functions += INDEXED_PROPERTY_SETTER_FUNCTIONS
     if interface.named_property_setter is not None:
         raise RuntimeError(f"Unsupported named property setter on '{interface.name}', which is implemented in C++")
     if interface.named_property_deleter is not None:
         raise RuntimeError(f"Unsupported named property deleter on '{interface.name}', which is implemented in C++")
-    return functions
-
-
-# The functions of a wrapper's LegacyPlatformObjectInfo, mapped to the function of the nearest interface in its
-# inheritance chain that declares them.
-def legacy_platform_object_info_functions(context: GenerationContext, interface: Interface) -> dict[str, str]:
-    functions: dict[str, str] = {}
-    for interface_in_chain in interface_and_inherited_interfaces(context, interface):
-        for function in legacy_platform_object_functions_declared_by(interface_in_chain):
-            functions.setdefault(function, legacy_platform_object_function_name(interface_in_chain, function))
-    return {
-        function: functions[function] for function in LEGACY_PLATFORM_OBJECT_INFO_FUNCTIONS if function in functions
-    }
-
-
-def indexed_property_index_argument(operation: SpecialOperation) -> str:
-    if len(operation.parameters) != 1:
-        raise RuntimeError("Unsupported indexed property getter arity")
-    return "index"
-
-
-def indexed_property_getter_call(interface: Interface) -> Optional[str]:
-    operation = interface.indexed_property_getter
-    if operation is None:
-        return None
-
-    index_argument = indexed_property_index_argument(operation)
-    # NB: HTMLFormElement is a shell, whose indexed properties a free function in HTMLFormElementInlines.h finds.
-    if interface.name == "HTMLFormElement":
-        return f"HTML::form_item(impl, {index_argument})"
-    # NB: libweb_rust finds the indexed properties of a select element, which a free function in
-    #     HTMLSelectElementInlines.h asks it for.
-    if interface.name == "HTMLSelectElement":
-        return f"HTML::select_item(impl, {index_argument})"
-    method_name = idl_implementation_cpp_name(operation) or "item"
-    return f"impl.{method_name}({index_argument})"
-
-
-def include_object_property_value_type(
-    includes: GeneratedIncludes, interface: Interface, operation: SpecialOperation, context: GenerationContext
-) -> None:
-    """The special operations of the interfaces implemented in C++ hand up objects of interfaces implemented in C++,
-    which the Rust bindings wrap."""
-    return_type = operation.return_type.without_nullable()
-    implemented_interface = context.interfaces.get(return_type.name)
-    if implemented_interface is None or is_implemented_in_rust(implemented_interface):
-        raise RuntimeError(f"Unsupported value type '{return_type.name}' of a special operation of '{interface.name}'")
-    includes.add(implementation_header_for_interface(implemented_interface))
-
-
-def write_legacy_platform_object_hook_implementations(
-    out: TextIO,
-    context: GenerationContext,
-    includes: GeneratedIncludes,
-    interface: Interface,
-) -> None:
-    operation = interface.indexed_property_getter
-    call = indexed_property_getter_call(interface)
-    if operation is not None and call is not None:
-        include_object_property_value_type(includes, interface, operation, context)
-        includes.add("LibWeb/Bindings/PlatformObject.h")
-        signature = legacy_platform_object_function_signature(interface, "wrappable_item")
-        out.write(
-            f"""extern "C" {signature};
-{signature}
-{{
-    auto const& impl = static_cast<{fully_qualified_name_for_interface(interface)} const&>(*wrappable);
-    return legacy_platform_object_property_value({call});
-}}
-
-"""
-        )
-
-    write_indexed_property_setter_implementations(out, includes, interface)
-
-
-def indexed_property_setter_call(interface: Interface, operation: SpecialOperation, function: str) -> str:
-    value_name = "idl_value"
-    # NB: libweb_rust sets the indexed properties of a select element, which a free function in
-    #     HTMLSelectElementInlines.h has it do.
-    if interface.name == "HTMLSelectElement":
-        return f"HTML::select_set_value_of_indexed_property(impl, index, {value_name})"
-    return f"impl.{function.removeprefix('wrappable_')}(index, {value_name})"
-
-
-def write_indexed_property_setter_implementations(
-    out: TextIO,
-    includes: GeneratedIncludes,
-    interface: Interface,
-) -> None:
-    operation = interface.indexed_property_setter
-    if operation is None:
-        return
-    if len(operation.parameters) != 2:
-        raise RuntimeError(f"Unsupported indexed property setter arity on '{interface.name}'")
-    # NB: The Rust bindings convert the value to the nullable Element that the setters take, see
-    #     indexed_property_setter_value() in Libraries/LibWeb/Bindings/Rust/src/bindings/platform_object.rs.
-    value_type = operation.parameters[1].type
-    if value_type.name != "HTMLOptionElement" or not value_type.nullable:
-        raise RuntimeError(f"Unsupported indexed property setter value type on '{interface.name}'")
-
-    includes.add("LibWeb/DOM/Element.h")
-    includes.add("LibWeb/DOM/Node.h")
-    for function in INDEXED_PROPERTY_SETTER_FUNCTIONS:
-        call = indexed_property_setter_call(interface, operation, function)
-        signature = legacy_platform_object_function_signature(interface, function)
-        out.write(
-            f"""extern "C" {signature};
-{signature}
-{{
-    auto& impl = static_cast<{fully_qualified_name_for_interface(interface)}&>(*wrappable);
-    Optional<GC::Ref<DOM::Element>> idl_value;
-    if (value)
-        idl_value = as<DOM::Element>(*value);
-    auto result = [&]() -> WebIDL::ExceptionOr<void> {{
-        TRY({call});
-        return {{}};
-    }}();
-    return DOM::completed_normally(*exception, result);
-}}
-
-"""
-        )

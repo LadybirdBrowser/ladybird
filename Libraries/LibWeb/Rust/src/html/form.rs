@@ -1329,21 +1329,6 @@ pub unsafe extern "C" fn rust_html_form_set_planned_navigation(form: &NodeCell, 
     set_planned_navigation(form, task_id);
 }
 
-/// The indexed property `index` of `form`, or null where it has none, for the bindings in C++.
-/// https://html.spec.whatwg.org/multipage/forms.html#dom-form-item
-///
-/// # Safety
-///
-/// The form must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_form_item(form: &NodeCell, index: u32) -> *const NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The form is live.
-    let form = unsafe { form_ref(form, &main_thread) };
-    item(&mut main_thread, form, index).map_or(core::ptr::null(), |element| element.cell() as *const NodeCell)
-}
-
 /// Whether the fly string whose raw word is `name` is a supported property name of `node`, a node of a shell class with
 /// named properties, for its Bindings::Wrappable override.
 ///
