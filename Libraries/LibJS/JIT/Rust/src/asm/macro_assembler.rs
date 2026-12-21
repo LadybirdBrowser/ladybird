@@ -241,6 +241,10 @@ pub trait PortableMacroAssembler: Sized {
     /// Arithmetic (signed) right shift.
     fn sar32(&mut self, dst: Gpr, src: Gpr, amount: Gpr);
     fn sar32_imm(&mut self, dst: Gpr, src: Gpr, amount: u8);
+    /// Reverses the order of the 4 low bytes of `src`, zero-extending.
+    fn byte_swap32(&mut self, dst: Gpr, src: Gpr);
+    /// Reverses the order of the 8 bytes of `src`.
+    fn byte_swap64(&mut self, dst: Gpr, src: Gpr);
 
     // Arithmetic that branches to `overflow` on signed overflow.
     fn branch_add32_overflow(&mut self, dst: Gpr, lhs: Gpr, rhs: Gpr, overflow: Label);
@@ -331,6 +335,12 @@ pub trait PortableMacroAssembler: Sized {
     fn move_gpr_to_double(&mut self, dst: Fpr, src: Gpr);
     /// Bit-casts a double register into a GPR.
     fn move_double_to_gpr(&mut self, dst: Gpr, src: Fpr);
+    /// Widens the float whose bits are the low 32 bits of `src` to a
+    /// double.
+    fn move_float_bits_to_double(&mut self, dst: Fpr, src: Gpr);
+    /// Rounds `src` to the nearest float, ties to even, and moves the bits of
+    /// that float into `dst`, zero-extending.
+    fn move_double_as_float_bits(&mut self, dst: Gpr, src: Fpr);
     fn add_double(&mut self, dst: Fpr, lhs: Fpr, rhs: Fpr);
     fn sub_double(&mut self, dst: Fpr, lhs: Fpr, rhs: Fpr);
     fn mul_double(&mut self, dst: Fpr, lhs: Fpr, rhs: Fpr);

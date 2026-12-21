@@ -460,6 +460,10 @@ fn scalar_doubles() {
         "fmov d0, d1" => |a| a.fmov(D0, D1);
         "fmov d0, x1" => |a| a.fmov_from_gpr(D0, X1);
         "fmov d0, xzr" => |a| a.fmov_from_gpr(D0, XZR);
+        "fmov s0, w1" => |a| a.fmov_single_from_gpr(D0, X1);
+        "fmov s31, w30" => |a| a.fmov_single_from_gpr(D31, X30);
+        "fmov w0, s1" => |a| a.fmov_single_to_gpr(X0, D1);
+        "fmov w30, s31" => |a| a.fmov_single_to_gpr(X30, D31);
         "fmov x0, d1" => |a| a.fmov_to_gpr(X0, D1);
         "fmov d0, #1.5" => |a| a.fmov_imm(D0, 1.5);
         "fmov d1, #-2.0" => |a| a.fmov_imm(D1, -2.0);
@@ -787,6 +791,12 @@ mod macro_assembler {
             "frintz d0, d1" => |m| m.trunc_double(D0, D1);
             "clz w0, w1" => |m| m.count_leading_zeros32(X0, X1);
             "fcvt s0, d1; fcvt d0, s0" => |m| m.round_double_to_float(D0, D1);
+            "rev w0, w1" => |m| m.byte_swap32(X0, X1);
+            "rev w30, w30" => |m| m.byte_swap32(X30, X30);
+            "rev x0, x1" => |m| m.byte_swap64(X0, X1);
+            "rev x29, x2" => |m| m.byte_swap64(X29, X2);
+            "fmov s0, w1; fcvt d0, s0" => |m| m.move_float_bits_to_double(D0, X1);
+            "fcvt s31, d1; fmov w0, s31" => |m| m.move_double_as_float_bits(X0, D1);
             "fmov d0, #1.0" => |m| m.move_double_imm(D0, 1.0);
             "fmov d0, xzr" => |m| m.move_double_imm(D0, 0.0);
             "ldr d0, 0x8" => |m| m.move_double_imm(D0, -0.0);

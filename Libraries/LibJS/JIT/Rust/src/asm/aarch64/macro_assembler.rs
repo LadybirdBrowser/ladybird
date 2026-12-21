@@ -868,6 +868,14 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.assembler.clz(W32, dst, src);
     }
 
+    fn byte_swap32(&mut self, dst: Gpr, src: Gpr) {
+        self.assembler.rev(W32, dst, src);
+    }
+
+    fn byte_swap64(&mut self, dst: Gpr, src: Gpr) {
+        self.assembler.rev(W64, dst, src);
+    }
+
     fn shl32(&mut self, dst: Gpr, src: Gpr, amount: Gpr) {
         self.assembler.lsl(W32, dst, src, amount);
     }
@@ -1107,6 +1115,16 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
 
     fn move_double_to_gpr(&mut self, dst: Gpr, src: Fpr) {
         self.assembler.fmov_to_gpr(dst, src);
+    }
+
+    fn move_float_bits_to_double(&mut self, dst: Fpr, src: Gpr) {
+        self.assembler.fmov_single_from_gpr(dst, src);
+        self.assembler.fcvt_double_from_single(dst, dst);
+    }
+
+    fn move_double_as_float_bits(&mut self, dst: Gpr, src: Fpr) {
+        self.assembler.fcvt_single_from_double(FP_SCRATCH, src);
+        self.assembler.fmov_single_to_gpr(dst, FP_SCRATCH);
     }
 
     fn add_double(&mut self, dst: Fpr, lhs: Fpr, rhs: Fpr) {
