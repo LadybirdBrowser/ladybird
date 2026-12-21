@@ -1548,6 +1548,8 @@ impl Intrinsics {
     /// The shape of a RegExp object with %RegExp.prototype% and its "lastIndex" property, which is looked up the first
     /// time a regular expression literal is evaluated. It is the shape the transitions of a RegExp object that the
     /// RegExp constructor creates end up at, so the objects of both share it.
+    // NB: Inlined into RegExpBuiltinExec, which asks on every call.
+    #[inline]
     pub fn new_regexp_object_shape(&self, vm: &Vm) -> Gc<Shape> {
         if let Some(shape) = self.new_regexp_object_shape.get() {
             return shape;
@@ -1558,6 +1560,12 @@ impl Intrinsics {
             .create_put_transition(vm, &NAMES.lastIndex, PropertyAttributes::new(Attribute::WRITABLE));
         self.new_regexp_object_shape.set(Some(shape));
         shape
+    }
+
+    /// The shape of new_regexp_object_shape(), if it has been made.
+    #[inline(always)]
+    pub fn new_regexp_object_shape_if_made(&self) -> Option<Gc<Shape>> {
+        self.new_regexp_object_shape.get()
     }
 
     pub fn new_promise_shape(&self, vm: &Vm) -> Gc<Shape> {

@@ -34,8 +34,9 @@ use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
+use crate::runtime::realm_watchpoints;
 use crate::runtime::regexp_constructor::is_raw_native_function_running;
-use crate::runtime::regexp_object::regexp_create;
+use crate::runtime::regexp_object::{RegExpFlags, RegExpObject, regexp_create};
 use crate::runtime::regexp_prototype::RegExpPrototype;
 use crate::runtime::string_iterator::StringIterator;
 use crate::runtime::string_object::{STRING_OBJECT_METHODS, StringObject};
@@ -221,6 +222,30 @@ fn clamp_to_index(value: i32, max: usize) -> usize {
     (value.max(0) as usize).min(max)
 }
 
+/// The RegExp object String.prototype.match, matchAll and search hand to their symbol method, where they find the
+/// builtin of the realm without running code: `regexp` itself, if `RegExpPrototype::unmodified_regexp()` takes it, or for
+/// a string, the RegExp object they make of it with the flags `flags`, as RegExpCreate makes it, which throws for patterns
+/// that are no valid regular expression. Such an object has the shape RegExp objects of the realm are made with.
+#[inline(always)]
+fn regexp_to_match_with(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    regexp: Value,
+    flags: &str,
+) -> ThrowCompletionOr<Option<Gc<RegExpObject>>> {
+    if !regexp.is_string() {
+        return Ok(RegExpPrototype::unmodified_regexp(vm, realm, regexp));
+    }
+    if !realm_watchpoints::regexp_primordial_properties_are_unchanged(vm, realm) {
+        return Ok(None);
+    }
+    let flags = Value::from_string(PrimitiveString::create_from_fly_string(
+        vm,
+        &Utf16FlyString::from_utf8(flags),
+    ));
+    Ok(Some(regexp_create(vm, regexp, flags)?))
+}
+
 /// The native functions of String.prototype builtins that JIT code knows.
 pub(crate) static CONCAT_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::concat);
 pub(crate) static PAD_START_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::pad_start);
@@ -230,6 +255,12 @@ pub(crate) static TO_LOCALE_LOWERCASE_FUNCTION: RawNativeFunctionPointer =
     raw_native!(StringPrototype::to_locale_lowercase);
 pub(crate) static TO_LOCALE_UPPERCASE_FUNCTION: RawNativeFunctionPointer =
     raw_native!(StringPrototype::to_locale_uppercase);
+pub(crate) static MATCH_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::match_);
+pub(crate) static MATCH_ALL_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::match_all);
+pub(crate) static SEARCH_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::search);
+pub(crate) static REPLACE_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::replace);
+pub(crate) static REPLACE_ALL_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::replace_all);
+pub(crate) static SPLIT_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::split);
 pub(crate) static INDEX_OF_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::index_of);
 pub(crate) static TO_LOWERCASE_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::to_lowercase);
 pub(crate) static TO_UPPERCASE_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::to_uppercase);
@@ -357,17 +388,17 @@ impl StringPrototype {
         );
         define(&names.lastIndexOf, LAST_INDEX_OF_FUNCTION, 1, None);
         define(&names.localeCompare, LOCALE_COMPARE_FUNCTION, 1, None);
-        define(&names.match_, raw_native!(StringPrototype::match_), 1, None);
-        define(&names.matchAll, raw_native!(StringPrototype::match_all), 1, None);
+        define(&names.match_, MATCH_FUNCTION, 1, None);
+        define(&names.matchAll, MATCH_ALL_FUNCTION, 1, None);
         define(&names.normalize, raw_native!(StringPrototype::normalize), 0, None);
         define(&names.padEnd, PAD_END_FUNCTION, 1, None);
         define(&names.padStart, PAD_START_FUNCTION, 1, None);
         define(&names.repeat, raw_native!(StringPrototype::repeat), 1, None);
-        define(&names.replace, raw_native!(StringPrototype::replace), 2, None);
-        define(&names.replaceAll, raw_native!(StringPrototype::replace_all), 2, None);
-        define(&names.search, raw_native!(StringPrototype::search), 1, None);
+        define(&names.replace, REPLACE_FUNCTION, 2, None);
+        define(&names.replaceAll, REPLACE_ALL_FUNCTION, 2, None);
+        define(&names.search, SEARCH_FUNCTION, 1, None);
         define(&names.slice, SLICE_FUNCTION, 2, None);
-        define(&names.split, raw_native!(StringPrototype::split), 2, None);
+        define(&names.split, SPLIT_FUNCTION, 2, None);
         define(&names.startsWith, STARTS_WITH_FUNCTION, 1, None);
         define(&names.substring, SUBSTRING_FUNCTION, 2, None);
         define(&names.toLocaleLowerCase, TO_LOCALE_LOWERCASE_FUNCTION, 0, None);
@@ -834,6 +865,25 @@ impl StringPrototype {
 
     // 22.1.3.13 String.prototype.match ( regexp ), https://tc39.es/ecma262/#sec-string.prototype.match
     fn match_(vm: &Vm) -> ThrowCompletionOr<Value> {
+        let realm = vm.current_realm().expect("a builtin runs in a realm");
+        // OPTIMIZATION: Where the steps would call the builtin @@match of the realm with a string, take its steps here,
+        //               and go on in a frame of it where they cannot finish here.
+        if vm.this_value().is_string()
+            && let Some(regexp) = regexp_to_match_with(vm, realm, vm.argument(0), "")?
+        {
+            let string = vm.this_value().as_string();
+            return RegExpPrototype::symbol_match_fast_path(vm, realm, regexp, string).or_else(|hand_over| {
+                hand_over.take_in_frame_of(
+                    vm,
+                    realm,
+                    vm.well_known_symbols().match_,
+                    regexp.upcast(),
+                    string,
+                    RegExpPrototype::symbol_match_steps,
+                )
+            });
+        }
+
         // 1. Let O be ? RequireObjectCoercible(this value).
         let this_object = require_object_coercible(vm, vm.this_value())?;
 
@@ -870,7 +920,29 @@ impl StringPrototype {
 
     // 22.1.3.14 String.prototype.matchAll ( regexp ), https://tc39.es/ecma262/#sec-string.prototype.matchall
     fn match_all(vm: &Vm) -> ThrowCompletionOr<Value> {
+        let realm = vm.current_realm().expect("a builtin runs in a realm");
         let regexp = vm.argument(0);
+
+        // OPTIMIZATION: Where the steps would call the builtin @@matchAll of the realm with a string, take its steps
+        //               here, and go on in a frame of it where they cannot finish here.
+        // NB: IsRegExp finds the builtin @@match, and the flags come from the builtin getters, which give "g" for a
+        //     global RegExp object. The steps below throw for the others.
+        if vm.this_value().is_string()
+            && let Some(typed_regexp) = regexp_to_match_with(vm, realm, regexp, "g")?
+            && typed_regexp.flag_bits().has(RegExpFlags::GLOBAL)
+        {
+            let string = vm.this_value().as_string();
+            return RegExpPrototype::symbol_match_all_fast_path(vm, realm, typed_regexp, string).or_else(|hand_over| {
+                hand_over.take_in_frame_of(
+                    vm,
+                    realm,
+                    vm.well_known_symbols().match_all,
+                    typed_regexp.upcast(),
+                    string,
+                    RegExpPrototype::symbol_match_all_steps,
+                )
+            });
+        }
 
         // 1. Let O be ? RequireObjectCoercible(this value).
         let this_object = require_object_coercible(vm, vm.this_value())?;
@@ -1055,6 +1127,13 @@ impl StringPrototype {
 
         // 2. If searchValue is an Object, then
         if search_value.is_object() {
+            // OPTIMIZATION: GetMethod finds the builtin @@replace of the realm, which the common case below calls.
+            let realm = vm.current_realm().expect("a builtin runs in a realm");
+            if let Some(typed_regexp) = RegExpPrototype::unmodified_regexp(vm, realm, search_value) {
+                let string = this_object.to_primitive_string(vm)?;
+                return RegExpPrototype::symbol_replace_impl(vm, typed_regexp.upcast(), string, replace_value);
+            }
+
             // a. Let replacer be ? GetMethod(searchValue, @@replace).
             let replacer = search_value.get_method_with_cache(
                 vm,
@@ -1091,6 +1170,21 @@ impl StringPrototype {
             Some(replace_value.to_primitive_string(vm)?)
         };
 
+        Self::replace_string(vm, string, search_string, replace_value, replace_primitive_string)
+    }
+
+    /// Steps 7 to 14 of String.prototype.replace(searchValue, replaceValue), which replace the first occurrence of
+    /// `search_string` in `string`: with `replace_primitive_string`, the string replaceValue converted to, unless
+    /// replaceValue is a function, whose result replaces it otherwise.
+    // NB: Inlined into String.prototype.replace, whose work for short strings is cheap enough for a call to show.
+    #[inline(always)]
+    pub(crate) fn replace_string(
+        vm: &Vm,
+        string: Gc<PrimitiveString>,
+        search_string: Gc<PrimitiveString>,
+        replace_value: Value,
+        replace_primitive_string: Option<Gc<PrimitiveString>>,
+    ) -> ThrowCompletionOr<Value> {
         // 7. Let searchLength be the length of searchString.
         let search_length = search_string.length_in_utf16_code_units();
 
@@ -1192,6 +1286,17 @@ impl StringPrototype {
 
         // 2. If searchValue is an Object, then
         if search_value.is_object() {
+            // OPTIMIZATION: IsRegExp finds the builtin @@match, the flags come from the builtin getters, which give "g"
+            //               for a global RegExp object, and GetMethod finds the builtin @@replace of the realm, which
+            //               the common case below calls.
+            let realm = vm.current_realm().expect("a builtin runs in a realm");
+            if let Some(typed_regexp) = RegExpPrototype::unmodified_regexp(vm, realm, search_value)
+                && typed_regexp.flag_bits().has(RegExpFlags::GLOBAL)
+            {
+                let string = this_object.to_primitive_string(vm)?;
+                return RegExpPrototype::symbol_replace_impl(vm, typed_regexp.upcast(), string, replace_value);
+            }
+
             // a. Let isRegExp be ? IsRegExp(searchValue).
             let is_regexp = search_value.is_regexp(vm)?;
 
@@ -1250,6 +1355,21 @@ impl StringPrototype {
             Some(replace_value.to_primitive_string(vm)?)
         };
 
+        Self::replace_all_string(vm, string, search_string, replace_value, replace_primitive_string)
+    }
+
+    /// Steps 7 to 16 of String.prototype.replaceAll(searchValue, replaceValue), which replace every occurrence of
+    /// `search_string` in `string`: with `replace_primitive_string`, the string replaceValue converted to, unless
+    /// replaceValue is a function, whose results replace them otherwise.
+    // NB: Inlined into String.prototype.replaceAll, whose work for short strings is cheap enough for a call to show.
+    #[inline(always)]
+    pub(crate) fn replace_all_string(
+        vm: &Vm,
+        string: Gc<PrimitiveString>,
+        search_string: Gc<PrimitiveString>,
+        replace_value: Value,
+        replace_primitive_string: Option<Gc<PrimitiveString>>,
+    ) -> ThrowCompletionOr<Value> {
         // 7. Let searchLength be the length of searchString.
         let search_length = search_string.length_in_utf16_code_units();
 
@@ -1399,7 +1519,26 @@ impl StringPrototype {
 
     // 22.1.3.21 String.prototype.search ( regexp ), https://tc39.es/ecma262/#sec-string.prototype.search
     fn search(vm: &Vm) -> ThrowCompletionOr<Value> {
+        let realm = vm.current_realm().expect("a builtin runs in a realm");
         let regexp = vm.argument(0);
+
+        // OPTIMIZATION: Where the steps would call the builtin @@search of the realm with a string, take its steps here,
+        //               and go on in a frame of it where they cannot finish here.
+        if vm.this_value().is_string()
+            && let Some(typed_regexp) = regexp_to_match_with(vm, realm, regexp, "")?
+        {
+            let string = vm.this_value().as_string();
+            return RegExpPrototype::symbol_search_fast_path(vm, typed_regexp, string).or_else(|hand_over| {
+                hand_over.take_in_frame_of(
+                    vm,
+                    realm,
+                    vm.well_known_symbols().search,
+                    typed_regexp.upcast(),
+                    string,
+                    RegExpPrototype::symbol_search_steps,
+                )
+            });
+        }
 
         // 1. Let O be ? RequireObjectCoercible(this value).
         let this_object = require_object_coercible(vm, vm.this_value())?;
@@ -1495,6 +1634,12 @@ impl StringPrototype {
 
         // 3. If separator is an Object, then
         if separator_argument.is_object() {
+            // OPTIMIZATION: GetMethod finds the builtin @@split of the realm, which the common case below calls.
+            if let Some(typed_regexp) = RegExpPrototype::unmodified_regexp(vm, realm, separator_argument) {
+                let string = this_value.to_primitive_string(vm)?;
+                return RegExpPrototype::symbol_split_impl(vm, typed_regexp.upcast(), string, limit_argument);
+            }
+
             // a. Let splitter be ? GetMethod(separator, @@split).
             let splitter = separator_argument.get_method_with_cache(
                 vm,
@@ -1517,10 +1662,6 @@ impl StringPrototype {
         // 4. Let str be ? ToString(thisValue).
         let string = this_value.to_primitive_string(vm)?;
 
-        // 12. Let substrings be a new empty List.
-        // NB: The list is made before the steps that need it, since the ones before them return lists of their own.
-        let mut substrings = SubstringList::new(vm);
-
         // 5. If limit is undefined, let lim be 232 - 1; else let lim be ℝ(? ToUint32(limit)).
         let mut limit = u32::MAX;
         if !limit_argument.is_undefined() {
@@ -1530,20 +1671,41 @@ impl StringPrototype {
         // 6. Let separatorStr be ? ToString(separator).
         let separator = separator_argument.to_primitive_string(vm)?;
 
+        // NB: Step 8 asks whether separator is undefined.
+        let separator = (!separator_argument.is_undefined()).then_some(separator);
+        Ok(Self::split_string(vm, realm, string, separator, limit))
+    }
+
+    /// Steps 7 to 18 of String.prototype.split(separator, limit), which split `string` at the occurrences of
+    /// `separator`, the string separator converted to, or `None` if it is undefined, into an array of the realm with at
+    /// most `limit` elements.
+    // NB: Inlined into String.prototype.split, whose work for short strings is cheap enough for a call to show.
+    #[inline(always)]
+    pub(crate) fn split_string(
+        vm: &Vm,
+        realm: Gc<Realm>,
+        string: Gc<PrimitiveString>,
+        separator: Option<Gc<PrimitiveString>>,
+        limit: u32,
+    ) -> Value {
+        // 12. Let substrings be a new empty List.
+        // NB: The list is made before the steps that need it, since the ones before them return lists of their own.
+        let mut substrings = SubstringList::new(vm);
+
         // 7. If lim = 0, then
         if limit == 0 {
             // a. Return CreateArrayFromList(« »).
-            return Ok(substrings.into_array(vm, realm));
+            return substrings.into_array(vm, realm);
         }
 
         let string_length = string.length_in_utf16_code_units();
 
         // 8. If separator is undefined, then
-        if separator_argument.is_undefined() {
+        let Some(separator) = separator else {
             // a. Return CreateArrayFromList(« S »).
             substrings.push(string);
-            return Ok(substrings.into_array(vm, realm));
-        }
+            return substrings.into_array(vm, realm);
+        };
 
         // 9. Let separatorLength be the length of separatorStr.
         let separator_length = separator.length_in_utf16_code_units();
@@ -1560,13 +1722,13 @@ impl StringPrototype {
             for index in 0..out_length {
                 substrings.push(PrimitiveString::create_from_substring(vm, string, index, 1));
             }
-            return Ok(substrings.into_array(vm, realm));
+            return substrings.into_array(vm, realm);
         }
 
         // 11. If str is the empty String, return CreateArrayFromList(« str »).
         if string_length == 0 {
             substrings.push(string);
-            return Ok(substrings.into_array(vm, realm));
+            return substrings.into_array(vm, realm);
         }
 
         // NB: Neither view changes while substrings of the string are made, since resolved strings never change.
@@ -1592,7 +1754,7 @@ impl StringPrototype {
 
             // c. If the number of elements in substrings is lim, return CreateArrayFromList(substrings).
             if substrings.len() == limit as usize {
-                return Ok(substrings.into_array(vm, realm));
+                return substrings.into_array(vm, realm);
             }
 
             // d. Set searchStart to matchIndex + separatorLength.
@@ -1612,7 +1774,7 @@ impl StringPrototype {
         ));
 
         // 18. Return CreateArrayFromList(substrings).
-        Ok(substrings.into_array(vm, realm))
+        substrings.into_array(vm, realm)
     }
 
     // 22.1.3.24 String.prototype.startsWith ( searchString [ , position ] ), https://tc39.es/ecma262/#sec-string.prototype.startswith

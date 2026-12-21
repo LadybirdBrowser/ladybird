@@ -200,7 +200,7 @@ impl WatchedCondition {
     /// Whether the condition holds. `watch` gives a new set that stays valid while it holds, if it holds.
     #[inline]
     fn holds(&self, vm: &Vm, realm: Gc<Realm>, watch: fn(&Vm, Gc<Realm>) -> Option<Gc<WatchpointSet>>) -> bool {
-        if self.set.get().is_some_and(|set| set.is_valid()) {
+        if self.is_known_to_hold() {
             return true;
         }
         if self.stopped_holding.get() {
@@ -210,6 +210,13 @@ impl WatchedCondition {
         self.set.set(set);
         self.stopped_holding.set(set.is_none());
         set.is_some()
+    }
+
+    /// Whether the condition held when the realm last found out, and still holds: unlike holds(), this never starts
+    /// watching the condition.
+    #[inline]
+    fn is_known_to_hold(&self) -> bool {
+        self.set.get().is_some_and(|set| set.is_valid())
     }
 
     /// The set that stays valid while the condition holds, if it holds. Compiled code that relies on the condition
@@ -259,6 +266,8 @@ fn watch_intrinsics(vm: &Vm, objects: &[Gc<Object>], slots: &[(Gc<Object>, Prope
 
 /// Whether %RegExp.prototype% and %RegExp% of the realm have the properties that the fast paths of RegExp skip reading
 /// as the realm made them.
+// NB: Inlined into the fast paths of RegExp objects, which ask on every call.
+#[inline]
 pub fn regexp_primordial_properties_are_unchanged(vm: &Vm, realm: Gc<Realm>) -> bool {
     realm
         .storage
@@ -278,7 +287,9 @@ fn watch_regexp_primordial_properties(vm: &Vm, realm: Gc<Realm>) -> Option<Gc<Wa
     for key in RegExpPrototype::primordial_property_keys() {
         slots.push((regexp_prototype, key.clone()));
     }
-    slots.push((regexp_prototype, PropertyKey::from(vm.well_known_symbols().match_)));
+    for (symbol, _) in RegExpPrototype::symbol_methods(vm) {
+        slots.push((regexp_prototype, PropertyKey::from(symbol)));
+    }
     slots.push((regexp_constructor, PropertyKey::from(vm.well_known_symbols().species)));
     watch_intrinsics(vm, &[regexp_prototype, regexp_constructor], &slots.values())
 }

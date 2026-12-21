@@ -319,9 +319,13 @@ impl NativeFunction {
         this_argument: Value,
     ) -> ThrowCompletionOr<Value> {
         let function = as_native_function(object);
-        Self::call_with_context(function, vm, callee_context, this_argument, function.methods())
+        let methods = function.methods();
+        Self::call_with_context(function, vm, callee_context, this_argument, methods, || {
+            (methods.call)(function, vm)
+        })
     }
 
+    /// [[Call]] of `function` in `callee_context`, where `steps` evaluate F.
     #[inline]
     fn call_with_context(
         function: &NativeFunction,
@@ -329,6 +333,7 @@ impl NativeFunction {
         callee_context: &ExecutionContext,
         this_argument: Value,
         methods: &'static NativeFunctionMethods,
+        steps: impl FnOnce() -> ThrowCompletionOr<Value>,
     ) -> ThrowCompletionOr<Value> {
         // 1. Let callerContext be the running execution context.
         let caller_context = vm
@@ -381,7 +386,7 @@ impl NativeFunction {
         vm.push_execution_context_in_realm(NonNull::from(callee_context), Some(function.realm()));
 
         // 10. Let result be the Completion Record that is the result of evaluating F in a manner that conforms to the specification of F. thisArgument is the this value, argumentsList provides the named parameters, and the NewTarget value is undefined.
-        let result = (methods.call)(function, vm);
+        let result = steps();
 
         // 11. Remove calleeContext from the execution context stack and restore callerContext as the running execution context.
         vm.pop_execution_context();
@@ -870,7 +875,27 @@ impl RawNativeFunction {
 
     #[inline]
     pub(crate) fn call_getter(&self, vm: &Vm, context: &ExecutionContext, receiver: Value) -> ThrowCompletionOr<Value> {
-        NativeFunction::call_with_context(self, vm, context, receiver, &RAW_NATIVE_FUNCTION_VIRTUAL_METHODS)
+        self.call_with_steps(vm, context, receiver, |vm| RawNativeFunction::call(self, vm))
+    }
+
+    /// [[Call]] of this function in `context`, with `steps` in place of the steps of the function: they run in the
+    /// frame of the function, with its realm, as part of it.
+    #[inline]
+    pub(crate) fn call_with_steps(
+        &self,
+        vm: &Vm,
+        context: &ExecutionContext,
+        this_argument: Value,
+        steps: impl FnOnce(&Vm) -> ThrowCompletionOr<Value>,
+    ) -> ThrowCompletionOr<Value> {
+        NativeFunction::call_with_context(
+            self,
+            vm,
+            context,
+            this_argument,
+            &RAW_NATIVE_FUNCTION_VIRTUAL_METHODS,
+            || steps(vm),
+        )
     }
 
     fn call(function: &NativeFunction, vm: &Vm) -> ThrowCompletionOr<Value> {

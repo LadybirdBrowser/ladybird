@@ -190,6 +190,23 @@ pub(crate) fn call_getter(vm: &Vm, getter: Gc<FunctionObject>, receiver: Value) 
     call_function_object(vm, getter, receiver, &[])
 }
 
+/// Call(F, V, argumentsList) of the raw native function `function`, with `steps` in place of the steps of the function:
+/// they run in the frame Call gives it, with its realm, as part of it. For a builtin that goes on with the steps of
+/// another builtin that it would otherwise call, where it has taken the first of them itself.
+pub(crate) fn call_native_function_with_steps(
+    vm: &Vm,
+    function: Gc<RawNativeFunction>,
+    this_value: Value,
+    arguments_list: &[Value],
+    steps: impl FnOnce(&Vm) -> ThrowCompletionOr<Value>,
+) -> ThrowCompletionOr<Value> {
+    let object: Gc<Object> = function.upcast();
+    let info = frame_info_for_call(vm, &object, arguments_list)?;
+    with_callee_context(vm, &object, arguments_list, info, |context| {
+        function.call_with_steps(vm, context, this_value, steps)
+    })
+}
+
 // 7.3.14 Call ( F, V [ , argumentsList ] ), https://tc39.es/ecma262/#sec-call
 pub fn call(vm: &Vm, function: Value, this_value: Value, arguments_list: &[Value]) -> ThrowCompletionOr<Value> {
     // 1. If argumentsList is not present, set argumentsList to a new empty List.
