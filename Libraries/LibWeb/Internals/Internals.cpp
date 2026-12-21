@@ -3014,15 +3014,6 @@ bool Internals::rendering_update_holds_tasks_of(DOM::Document& document)
     return HTML::main_thread_event_loop().rendering_update_in_flight_holds_tasks_of_for_testing(document);
 }
 
-bool Internals::animation_can_skip_per_frame_style_update(DOM::Element& element)
-{
-    for (auto animation : element.associated_animations_unordered()) {
-        if (auto effect = animation.effect(); effect.has_value())
-            return effect->can_skip_per_frame_style_update();
-    }
-    return false;
-}
-
 void Internals::update_compositor_animations()
 {
     Layout::ForcedReadScope read { window().associated_document() };
@@ -4162,6 +4153,29 @@ FlatPtr web_internals_document_source(Internals&, GC::Cell& document);
 FlatPtr web_internals_highlighted_source(Internals&, GC::Cell& document);
 void web_internals_debugger_sources(Internals&, GC::Cell& document, void* sources, void (*append)(void*, FlatPtr));
 void web_internals_pump_gamepad_events(Internals&);
+void web_internals_begin_rendering_trace(Internals&);
+FlatPtr web_internals_take_rendering_trace(Internals&);
+void web_internals_set_manual_rendering_opportunities(Internals&, bool enabled);
+void web_internals_inject_rendering_opportunity(Internals&, double frame_time_ms, double const* cadence_ms, bool display_tick);
+void web_internals_inject_hover_pointer(Internals&, double x, double y, double const* frame_time_ms, u64 const* input_event_id, u32 buttons);
+void web_internals_note_animated_content_moved_under_pointer(Internals&, double frame_time_ms);
+u64 web_internals_queue_mouse_move(Internals&, double x, double y, u32 buttons);
+void web_internals_move_hover_pointer(Internals&, double x, double y, u64 const* input_event_id);
+FlatPtr web_internals_frame_scheduler_state(Internals&);
+void web_internals_synchronize_compositor(Internals&);
+void web_internals_hold_next_frame(Internals&, FlatPtr hold);
+FlatPtr web_internals_last_frame_presented_by(Internals&, GC::Cell& document);
+FlatPtr web_internals_display_list_window_scroll_positions(Internals&, GC::Cell& document);
+bool web_internals_last_frame_keyboard_scroll_state_is_current(Internals&);
+void web_internals_release_held_frame(Internals&);
+bool web_internals_rendering_update_holds_tasks_of(Internals&, GC::Cell& document);
+void web_internals_update_compositor_animations(Internals&);
+bool web_internals_run_empty_animation_style_update_for_testing(Internals&);
+void web_internals_arm_compositor_animation_timers_for_testing(Internals&);
+void web_internals_fire_compositor_animation_wakeup_for_testing(Internals&, double frame_time_ms);
+void web_internals_force_visual_context_tree_rebuild_on_next_compositor_animation_update_for_testing(Internals&);
+void web_internals_request_reentrant_animation_style_flush_for_testing(Internals&, GC::Cell& node);
+void web_internals_request_full_layout_tree_update(Internals&);
 }
 
 void web_internals_mouse_down(Internals& internals, double x, double y, WebIDL::UnsignedShort click_count, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers, WebIDL::UnsignedShort const* buttons)
@@ -4705,6 +4719,133 @@ void web_internals_debugger_sources(Internals& internals, GC::Cell& document, vo
 void web_internals_pump_gamepad_events(Internals& internals)
 {
     internals.pump_gamepad_events();
+}
+
+void web_internals_begin_rendering_trace(Internals& internals)
+{
+    internals.begin_rendering_trace();
+}
+
+FlatPtr web_internals_take_rendering_trace(Internals& internals)
+{
+    return Utf16String::from_utf8(internals.take_rendering_trace()).into_raw();
+}
+
+void web_internals_set_manual_rendering_opportunities(Internals& internals, bool enabled)
+{
+    internals.set_manual_rendering_opportunities(enabled);
+}
+
+void web_internals_inject_rendering_opportunity(Internals& internals, double frame_time_ms, double const* cadence_ms, bool display_tick)
+{
+    Optional<double> cadence_ms_value;
+    if (cadence_ms)
+        cadence_ms_value = *cadence_ms;
+    internals.inject_rendering_opportunity(frame_time_ms, cadence_ms_value, display_tick);
+}
+
+void web_internals_inject_hover_pointer(Internals& internals, double x, double y, double const* frame_time_ms, u64 const* input_event_id, u32 buttons)
+{
+    Optional<double> frame_time_ms_value;
+    if (frame_time_ms)
+        frame_time_ms_value = *frame_time_ms;
+    Optional<u64> input_event_id_value;
+    if (input_event_id)
+        input_event_id_value = *input_event_id;
+    internals.inject_hover_pointer(x, y, frame_time_ms_value, input_event_id_value, buttons);
+}
+
+void web_internals_note_animated_content_moved_under_pointer(Internals& internals, double frame_time_ms)
+{
+    internals.note_animated_content_moved_under_pointer(frame_time_ms);
+}
+
+u64 web_internals_queue_mouse_move(Internals& internals, double x, double y, u32 buttons)
+{
+    return internals.queue_mouse_move(x, y, buttons);
+}
+
+void web_internals_move_hover_pointer(Internals& internals, double x, double y, u64 const* input_event_id)
+{
+    Optional<u64> input_event_id_value;
+    if (input_event_id)
+        input_event_id_value = *input_event_id;
+    internals.move_hover_pointer(x, y, input_event_id_value);
+}
+
+FlatPtr web_internals_frame_scheduler_state(Internals& internals)
+{
+    return internals.frame_scheduler_state().into_raw();
+}
+
+void web_internals_synchronize_compositor(Internals& internals)
+{
+    internals.synchronize_compositor();
+}
+
+void web_internals_hold_next_frame(Internals& internals, FlatPtr hold)
+{
+    internals.hold_next_frame(Utf16String::from_raw(hold));
+}
+
+FlatPtr web_internals_last_frame_presented_by(Internals& internals, GC::Cell& document)
+{
+    return internals.last_frame_presented_by(as<DOM::Document>(document)).into_raw();
+}
+
+FlatPtr web_internals_display_list_window_scroll_positions(Internals& internals, GC::Cell& document)
+{
+    return Utf16String::from_utf8(internals.display_list_window_scroll_positions(as<DOM::Document>(document))).into_raw();
+}
+
+bool web_internals_last_frame_keyboard_scroll_state_is_current(Internals& internals)
+{
+    return internals.last_frame_keyboard_scroll_state_is_current();
+}
+
+void web_internals_release_held_frame(Internals& internals)
+{
+    internals.release_held_frame();
+}
+
+bool web_internals_rendering_update_holds_tasks_of(Internals& internals, GC::Cell& document)
+{
+    return internals.rendering_update_holds_tasks_of(as<DOM::Document>(document));
+}
+
+void web_internals_update_compositor_animations(Internals& internals)
+{
+    internals.update_compositor_animations();
+}
+
+bool web_internals_run_empty_animation_style_update_for_testing(Internals& internals)
+{
+    return internals.run_empty_animation_style_update_for_testing();
+}
+
+void web_internals_arm_compositor_animation_timers_for_testing(Internals& internals)
+{
+    internals.arm_compositor_animation_timers_for_testing();
+}
+
+void web_internals_fire_compositor_animation_wakeup_for_testing(Internals& internals, double frame_time_ms)
+{
+    internals.fire_compositor_animation_wakeup_for_testing(frame_time_ms);
+}
+
+void web_internals_force_visual_context_tree_rebuild_on_next_compositor_animation_update_for_testing(Internals& internals)
+{
+    internals.force_visual_context_tree_rebuild_on_next_compositor_animation_update_for_testing();
+}
+
+void web_internals_request_reentrant_animation_style_flush_for_testing(Internals& internals, GC::Cell& node)
+{
+    internals.request_reentrant_animation_style_flush_for_testing(as<DOM::Node>(node));
+}
+
+void web_internals_request_full_layout_tree_update(Internals& internals)
+{
+    internals.request_full_layout_tree_update();
 }
 
 }

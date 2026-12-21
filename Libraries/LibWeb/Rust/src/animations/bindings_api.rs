@@ -335,6 +335,11 @@ impl Default for EffectRecordRef {
 }
 
 impl EffectRecordRef {
+    #[must_use]
+    pub fn can_skip_per_frame_style_update(&self) -> bool {
+        super::throttling::can_skip_per_frame_style_update(&self.0)
+    }
+
     /// A new effect with the default timing, no keyframes and no target.
     #[must_use]
     pub fn new() -> Self {
