@@ -1,0 +1,22 @@
+Ladybird takes a trailing slash or a path with a query or fragment
+as a request to navigate over HTTP. A plain path after an unknown
+single-label host still goes to search, including c/c++ and foo/bar.
+
+Chrome 159.0.8154.108 and Firefox 162.0.1 chose search for c/c++,
+foo/bar, a/b and foo/bar/baz. Both chose HTTP for what/, foo/bar/,
+foo/bar?x=1 and foo/bar#x. For “foo/bar?”, Ladybird follows Firefox
+and navigates even with an empty query. Chrome chose search. These
+are the top results in Chrome’s omnibox diagnostics and Firefox’s
+address bar, each in a fresh profile.
+
+Firefox’s getFixupURIInfo() treats a trailing slash as a forced
+visit. Otherwise keywordURIFixup() calls isURILike(), which checks
+for a query or fragment after a slash. In Chromium, AutocompleteInput::
+Parse() recognizes a trailing slash and counts non-host components.
+A plain path leaves the input ambiguous. In source, WebKit’s Mac
+MiniBrowser adds HTTP in “addProtocolIfNecessary:” without making
+a choice between search and navigation.
+
+In the same versions, both browsers searched for zabbix?x=1,
+zabbix#graphs, why? and what#. Both navigated to zabbix/?x=1
+and zabbix/#graphs over HTTP.
