@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+html, body { margin: 0; height: 100%; }
+body { overflow: auto; }
+main { height: 100vh; overflow-y: scroll; }
+#out { position: fixed; top: 0; }
+
+.scroller {
+    position: relative;
+    overflow: hidden;
+    width: 200px;
+    height: 100px;
+}
+
+.box {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    top: 150px;
+}
+</style>
+<main>
+    <div class="scroller" id="left">
+        <div class="box" style="left: -10000px"></div>
+    </div>
+    <div class="scroller" id="touching">
+        <div class="box" style="left: -1px"></div>
+    </div>
+    <div class="scroller" id="straddling">
+        <div class="box" style="left: -1px; width: 2px"></div>
+    </div>
+    <div class="scroller" id="above">
+        <div class="box" style="top: -10000px; left: 300px"></div>
+    </div>
+    <div class="scroller" id="reachable-child">
+        <div class="box" style="left: -50px"><div style="width: 100px; height: 1px"></div></div>
+    </div>
+    <div class="scroller" id="unreachable-child">
+        <div class="box" style="left: -500px"><div style="width: 100px; height: 1px"></div></div>
+    </div>
+    <div class="scroller" id="tall-child">
+        <div class="box" style="left: -500px; top: 50px"><div style="width: 1px; height: 200px"></div></div>
+    </div>
+    <div class="scroller" id="hidden-text">
+        <div class="box" style="left: -10000px; overflow: hidden">announcement</div>
+    </div>
+    <div class="scroller" id="visible-text">
+        <div class="box" style="left: -10000px">announcement</div>
+    </div>
+    <div class="scroller" id="negative-margin">
+        <div style="height: 100px"></div>
+        <div style="margin-left: -10000px; width: 1px; height: 50px"></div>
+    </div>
+    <div class="scroller" id="relative">
+        <div style="height: 100px"></div>
+        <div style="position: relative; left: -10000px; width: 1px; height: 50px"></div>
+    </div>
+    <div class="scroller" id="rtl-right" dir="rtl">
+        <div class="box" style="right: -10000px"></div>
+    </div>
+    <div class="scroller" id="rtl-left" dir="rtl">
+        <div class="box" style="left: -10000px"></div>
+    </div>
+    <div class="scroller" id="vertical-rl" style="writing-mode: vertical-rl">
+        <div class="box" style="right: -10000px"></div>
+    </div>
+    <div class="scroller" id="translated">
+        <div class="box" style="left: 0; transform: translateX(-10000px)"></div>
+    </div>
+    <div class="scroller" id="non-scrolling-container">
+        <div style="position: relative; height: 100px">
+            <div class="box" style="left: -10000px"></div>
+        </div>
+    </div>
+</main>
+<div class="box" style="left: -10000px; top: auto; overflow: hidden">announcement</div>
+<script>
+test(() => {
+    const root = document.documentElement;
+    println(`viewport overflow: ${root.scrollHeight - root.clientHeight}`);
+    for (const scroller of document.querySelectorAll(".scroller"))
+        println(`${scroller.id}: ${scroller.scrollWidth}x${scroller.scrollHeight}`);
+});
+</script>

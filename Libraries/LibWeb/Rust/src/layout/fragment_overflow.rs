@@ -369,9 +369,29 @@ pub(crate) fn scrollable_overflow_of<'link>(
     }
 
     // - The border boxes of all boxes for which it is the containing block and whose border boxes are positioned not
-    //   wholly in the negative scrollable overflow region,
-    //   FIXME: accounting for 3D transforms by projecting each box onto the plane of the element that establishes
-    //          its 3D rendering context. [CSS3-TRANSFORMS]
+    //   wholly within its unreachable scrollable overflow region (if any),
+    //   FIXME: accounting for transforms by projecting each box onto the plane of the element that establishes its
+    //          3D rendering context. [CSS3-TRANSFORMS]
+    // Border boxes with zero area do not affect the scrollable overflow area.
+    let has_reachable_area = |rect: CssPixelRect| {
+        if rect.is_empty() {
+            return false;
+        }
+        if !box_is_scroll_container {
+            return true;
+        }
+        let reaches_x = if overflow_directions.horizontal_axis_is_positive {
+            rect.right() > own.padding_box.x
+        } else {
+            rect.x < own.padding_box.right()
+        };
+        let reaches_y = if overflow_directions.vertical_axis_is_positive {
+            rect.bottom() > own.padding_box.y
+        } else {
+            rect.y < own.padding_box.bottom()
+        };
+        reaches_x && reaches_y
+    };
     let container_inline_axis_is_horizontal =
         style.is_none_or(|style| style.writing_mode() == writing_mode::HORIZONTAL_TB);
     let container_frame = Frame::of(style.map_or(writing_mode::HORIZONTAL_TB, |style| style.writing_mode()));
@@ -517,11 +537,7 @@ pub(crate) fn scrollable_overflow_of<'link>(
         if !child_is_absolutely_positioned {
             child_border_box = clip_in_flow(child_border_box);
         }
-        // NB: A border box wholly in the unreachable scrollable overflow region of an axis only extends that region,
-        //     which is clipped away below, so it needs no filter here. The scrollable overflow of its contents still
-        //     counts wherever it reaches.
-        // Border boxes with zero area do not affect the scrollable overflow area.
-        if !child_border_box.is_empty() {
+        if has_reachable_area(child_border_box) {
             scrollable_overflow_rect.unite_horizontally(child_border_box);
             scrollable_overflow_rect.unite_vertically(child_border_box);
         }
@@ -549,7 +565,7 @@ pub(crate) fn scrollable_overflow_of<'link>(
             if !child_is_absolutely_positioned {
                 child_scrollable_overflow = clip_in_flow(child_scrollable_overflow);
             }
-            if !child_scrollable_overflow.is_empty() {
+            if has_reachable_area(child_scrollable_overflow) {
                 if child_overflow_x == overflow::VISIBLE {
                     scrollable_overflow_rect.unite_horizontally(child_scrollable_overflow);
                 }
