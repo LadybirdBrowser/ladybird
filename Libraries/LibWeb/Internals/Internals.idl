@@ -115,9 +115,9 @@ interface Internals {
     const unsigned short BUTTON_MIDDLE = 1;
     const unsigned short BUTTON_RIGHT = 2;
 
-    undefined sendText(HTMLElement target, DOMString text, optional unsigned short modifiers = 0);
-    undefined sendTextThroughUIProcess(DOMString text);
-    undefined sendKeyThroughUIProcess(DOMString keyName, optional unsigned short modifiers = 0);
+    [ImplementedIn=Rust] undefined sendText(HTMLElement target, DOMString text, optional unsigned short modifiers = 0);
+    [ImplementedIn=Rust] undefined sendTextThroughUIProcess(DOMString text);
+    [ImplementedIn=Rust] undefined sendKeyThroughUIProcess(DOMString keyName, optional unsigned short modifiers = 0);
     undefined grantTransientActivation();
     // Whether this page blocks popups that script opens without the user's activation. Tests run with it off.
     undefined setBlocksPopUps(boolean blocks);
@@ -132,7 +132,7 @@ interface Internals {
     // Releases what action sequences left pressed and resets their input state, as WebDriver's Release Actions does.
     [CreatesPromise] Promise<undefined> releaseActions();
     [CreatesPromise] Promise<undefined> wheelThroughUIProcess(double x, double y, double deltaX, double deltaY, optional boolean precise = false, optional ScrollGesturePhase scrollGesturePhase = "none", optional WheelTicks ticks = {}, optional unsigned short modifiers = 0);
-    undefined sendKey(HTMLElement target, DOMString keyName, optional unsigned short modifiers = 0, optional unsigned long repeatCount = 1);
+    [ImplementedIn=Rust] undefined sendKey(HTMLElement target, DOMString keyName, optional unsigned short modifiers = 0, optional unsigned long repeatCount = 1);
     // The labels of the items the open select picker shows, joined by " | ", with a "*" before the selected ones.
     DOMString dataListSuggestions();
     undefined chooseDataListSuggestion(unsigned long index);
@@ -148,14 +148,14 @@ interface Internals {
     undefined completeSelectPicker(unsigned long long requestId, unsigned long itemId);
     // Presses the key at the position of the named key on a US keyboard, with a layout that types the given character,
     // and the unmodified character without modifiers, if one is given.
-    undefined sendKeyAtPosition(HTMLElement target, DOMString positionKeyName, DOMString character, optional unsigned short modifiers = 0, optional DOMString unmodifiedCharacter = "");
-    undefined sendTextEditingCommand(HTMLElement target, DOMString commandName, optional boolean extendSelection = false);
-    undefined paste(HTMLElement target, DOMString text);
+    [ImplementedIn=Rust] undefined sendKeyAtPosition(HTMLElement target, DOMString positionKeyName, DOMString character, optional unsigned short modifiers = 0, optional DOMString unmodifiedCharacter = "");
+    [ImplementedIn=Rust] undefined sendTextEditingCommand(HTMLElement target, DOMString commandName, optional boolean extendSelection = false);
+    [ImplementedIn=Rust] undefined paste(HTMLElement target, DOMString text);
     // Copy, cut, and paste as the browser's Copy, Cut, and Paste commands do.
     [ImplementedIn=Rust] undefined copySelection();
     [ImplementedIn=Rust] undefined cutSelection();
     [ImplementedIn=Rust] undefined pasteFromClipboard();
-    undefined commitText();
+    [ImplementedIn=Rust] undefined commitText();
 
     // Low-level mouse primitives
     [ImplementedIn=Rust] undefined mouseDown(double x, double y, optional unsigned short clickCount = 1, optional unsigned short button = 0, optional unsigned short modifiers = 0, optional unsigned short buttons);
@@ -215,9 +215,9 @@ interface Internals {
     // updates the inline preedit — replacing any previous preedit. commitText finalizes the composition with the given
     // text. unmarkText finalizes the composition — leaving the current preedit in place. Each fires an InputEvent with
     // inputType = "insertText" on the focused editable. All are no-ops if nothing editable is focused.
-    undefined setMarkedTextFromInputMethod(DOMString text);
-    undefined commitTextFromInputMethod(DOMString text, optional long replacementStart = 0, optional long replacementLength = 0);
-    undefined unmarkTextFromInputMethod();
+    [ImplementedIn=Rust] undefined setMarkedTextFromInputMethod(DOMString text);
+    [ImplementedIn=Rust] undefined commitTextFromInputMethod(DOMString text, optional long replacementStart = 0, optional long replacementLength = 0);
+    [ImplementedIn=Rust] undefined unmarkTextFromInputMethod();
 
     // Returns the bounds of the current text caret in viewport-relative CSS pixels — or null if no editable element is
     // focused. Used for verifying the data the platform UI feeds into IME overlay positioning.
