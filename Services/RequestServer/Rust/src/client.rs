@@ -14,7 +14,8 @@ use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
 use libipc_rust::transport::Transport;
-use libipc_rust::wire::{ByteString, EndpointMessage, Utf16String};
+use libipc_rust::wire::{ByteString, Utf16String};
+use libipc_rust::{Arrival, Connection, Dispatcher, Endpoint, EndpointMessage, PostError};
 
 use crate::aia::{add_fetched_aia_intermediates, mark_aia_url_failed};
 use crate::curl::{Easy, Multi, StringList};
@@ -42,13 +43,13 @@ use liburl_rust::url::ExcludeFragment;
 use liburl_rust::{BasicParseOptions, Url};
 use libwebsocket_rust::{CloseStatusCode, Error as WebSocketError, ReadyState};
 
-pub fn post(transport: &Transport, message: impl EndpointMessage) {
-    match message.encode_message() {
-        Ok((bytes, attachments)) => {
-            // NB: Posting to a peer that is gone fails, which is noticed where its messages are read.
-            let _ = transport.post_message(bytes, attachments);
-        }
-        Err(error) => ak::warnln!("RequestServer: Could not encode a message: {error:?}"),
+pub fn post<Local: Endpoint, Peer: Endpoint>(
+    connection: &Connection<Local, Peer>,
+    message: impl EndpointMessage<Endpoint = Peer>,
+) {
+    // NB: Posting to a peer that is gone fails, which is noticed where its messages are read.
+    if let Err(PostError::Encode(error)) = connection.post(message) {
+        ak::warnln!("RequestServer: Could not encode a message: {error:?}");
     }
 }
 
@@ -160,9 +161,8 @@ unsafe extern "C" fn on_aia_body_received(
 
 pub struct Client {
     pub id: i32,
-    pub transport: Arc<Transport>,
-    /// Set once the client sends something a well-behaved client never would. Nothing it sent after that is handled.
-    pub has_misbehaved: Cell<bool>,
+    pub connection: Arc<Connection<request_server::Endpoint, request_client::Endpoint>>,
+    pub dispatcher: RefCell<Dispatcher<request_server::Endpoint, request_client::Endpoint>>,
     pub site_binding: RequestServer_SiteBinding,
     pub host_probe_in_flight: Cell<bool>,
     pub queued_host_probe: Cell<Option<request_server::messages::ProbeHost>>,
@@ -236,6 +236,7 @@ impl Client {
     pub fn new(
         id: i32,
         transport: Transport,
+        on_arrival: impl Fn(Arrival) + Send + 'static,
         site_binding: RequestServer_SiteBinding,
         is_private: bool,
         local_connections: HttpConnections,
@@ -243,10 +244,11 @@ impl Client {
         resolver: Rc<Resolver>,
         server: Weak<Server>,
     ) -> Rc<Self> {
+        let (connection, dispatcher) = Connection::new(transport, on_arrival);
         Rc::new_cyclic(|this| Self {
             id,
-            transport: Arc::new(transport),
-            has_misbehaved: Cell::new(false),
+            connection,
+            dispatcher: RefCell::new(dispatcher),
             site_binding,
             host_probe_in_flight: Cell::new(false),
             queued_host_probe: Cell::new(None),
@@ -277,18 +279,8 @@ impl Client {
         })
     }
 
-    pub fn post(&self, message: impl EndpointMessage) {
-        post(&self.transport, message);
-    }
-
-    /// Disconnects a client that sent something a well-behaved client never would.
-    pub fn did_misbehave(&self, message: &str) {
-        ak::warnln!(
-            "RequestServer: Client {} misbehaved ({message}), disconnecting.",
-            self.id
-        );
-        self.has_misbehaved.set(true);
-        self.transport.close();
+    pub fn post(&self, message: impl EndpointMessage<Endpoint = request_client::Endpoint>) {
+        post(&self.connection, message);
     }
 
     /// Forgets a request that is done, unless it stays around for another client to adopt.

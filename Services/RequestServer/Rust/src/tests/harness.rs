@@ -17,17 +17,18 @@ use libcrypto_rust::{ShaHashKind, sha_digest};
 use libhttp_rust::cache::{CacheMode, TEST_CACHE_STATUS_HEADER};
 use libhttp_rust::disk_cache::{DiskCache, Mode};
 use libipc_rust::transport::Transport;
-use libipc_rust::wire::{ByteString, Decoder, EndpointMessage, decode_message_header};
+use libipc_rust::wire::ByteString;
+use libipc_rust::{Connection, Dispatcher, Endpoint, EndpointMessage, SyncMessage};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
-use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+use tokio::sync::Notify;
 
 use crate::curl_sys::{CURL_GLOBAL_DEFAULT, CURLE_OK, curl_global_init};
 use crate::ipc_types::{
     HTTP_CacheMode, HTTP_Cookie_IncludeCredentials, HTTP_Cookie_SameSiteContext, HTTP_Cookie_SameSiteStatus,
     HTTP_Header, HTTP_NetworkIsolationKey, RequestServer_IsPrivate, RequestServer_SiteBinding,
-    Requests_CertificateError, Requests_NetworkError, URL_URL, request_client, request_server, request_server_control,
-    request_server_control_client,
+    Requests_CertificateError, Requests_ExportedRequest, Requests_NetworkError, URL_URL, request_client,
+    request_server, request_server_control, request_server_control_client,
 };
 use crate::request::{MAXIMUM_WAIT_FOR_CACHE, REVALIDATION_STALL_TIMEOUT, WAIT_FOR_CACHE_TIMEOUT};
 use crate::server::{self, Options};
@@ -172,80 +173,63 @@ impl Drop for TemporaryDirectory {
     }
 }
 
-/// A message of either direction of a connection: what the service sends on its own, or its answer to a message that
-/// waits for one.
-pub enum Received<Message, Response> {
-    Message(Message),
-    Response(Response),
+/// The end of a connection that a test holds.
+struct TestConnection<Local: Endpoint, Peer: Endpoint> {
+    dispatcher: Dispatcher<Local, Peer>,
+    arrived: Arc<Notify>,
 }
 
-/// The end of a connection that a test holds, with a thread that reads what the service sends.
-struct Connection<Message, Response> {
-    transport: Arc<Transport>,
-    received: UnboundedReceiver<Received<Message, Response>>,
-}
-
-impl<Message: Send + 'static, Response: Send + 'static> Connection<Message, Response> {
-    fn new(
-        transport: Transport,
-        message_magic: u32,
-        decode_message: fn(&[u8], Vec<libipc_rust::Attachment>) -> Result<Message, libipc_rust::DecodeError>,
-        decode_response: fn(&[u8], Vec<libipc_rust::Attachment>) -> Result<Response, libipc_rust::DecodeError>,
-    ) -> Self {
-        let transport = Arc::new(transport);
-        let (sender, received) = unbounded_channel();
-
-        let reading_transport = transport.clone();
-        std::thread::spawn(move || {
-            while let Some(message) = reading_transport.receive() {
-                let (bytes, attachments) = message.into_parts();
-                let bytes: &[u8] = bytes.as_ref();
-
-                let magic = decode_message_header(&mut Decoder::new(bytes, std::iter::empty()))
-                    .expect("the service sends well-formed messages")
-                    .0;
-                let received = if magic == message_magic {
-                    Received::Message(decode_message(bytes, attachments).expect("a well-formed message"))
-                } else {
-                    Received::Response(decode_response(bytes, attachments).expect("a well-formed response"))
-                };
-                if sender.send(received).is_err() {
-                    return;
-                }
-            }
+impl<Local: Endpoint, Peer: Endpoint> TestConnection<Local, Peer> {
+    fn new(transport: Transport) -> Self {
+        let arrived = Arc::new(Notify::new());
+        let (_, dispatcher) = Connection::new(transport, {
+            let arrived = arrived.clone();
+            move |_| arrived.notify_one()
         });
-
-        Self { transport, received }
+        Self { dispatcher, arrived }
     }
 
-    fn post(&self, message: impl EndpointMessage) {
-        let (bytes, attachments) = message.encode_message().expect("the message encodes");
-        self.transport
-            .post_message(bytes, attachments)
+    fn post(&self, message: impl EndpointMessage<Endpoint = Peer>) {
+        self.dispatcher
+            .connection()
+            .post(message)
             .expect("the service is there to take the message");
     }
 
-    /// Waits for something that `select` picks, and drops whatever arrives before it.
-    async fn wait_for<Selected>(
-        &mut self,
-        select: impl FnMut(Received<Message, Response>) -> Option<Selected>,
-    ) -> Selected {
-        self.wait_for_within(TIMEOUT, select).await
+    async fn request<Request>(&self, request: Request) -> Request::Response
+    where
+        Request: SyncMessage<Endpoint = Peer> + Send + 'static,
+        Request::Response: Send + 'static,
+    {
+        // The service runs on the test thread, so wait for the synchronous response on another thread.
+        let connection = self.dispatcher.connection().clone();
+        let response = tokio::task::spawn_blocking(move || connection.request(request));
+        tokio::time::timeout(TIMEOUT, response)
+            .await
+            .expect("the service answers in time")
+            .expect("the request does not panic")
+            .expect("the service answers the request")
+    }
+
+    async fn receive(&mut self) -> Option<Local::Message> {
+        loop {
+            match self.dispatcher.next_message() {
+                Ok(Some(message)) => return Some(message),
+                Ok(None) => self.arrived.notified().await,
+                Err(_) => return None,
+            }
+        }
     }
 
     async fn wait_for_within<Selected>(
         &mut self,
         timeout: Duration,
-        mut select: impl FnMut(Received<Message, Response>) -> Option<Selected>,
+        mut select: impl FnMut(Local::Message) -> Option<Selected>,
     ) -> Selected {
         let wait = async {
             loop {
-                let received = self
-                    .received
-                    .recv()
-                    .await
-                    .expect("the service keeps the connection open");
-                if let Some(selected) = select(received) {
+                let message = self.receive().await.expect("the service keeps the connection open");
+                if let Some(selected) = select(message) {
                     return selected;
                 }
             }
@@ -255,39 +239,34 @@ impl<Message: Send + 'static, Response: Send + 'static> Connection<Message, Resp
             .expect("the service sends what the test waits for")
     }
 
-    /// Waits for the service to close the connection.
     async fn wait_until_closed(&mut self) {
-        let wait = async { while self.received.recv().await.is_some() {} };
+        let wait = async { while self.receive().await.is_some() {} };
         tokio::time::timeout(TIMEOUT, wait)
             .await
             .expect("the service closes the connection");
     }
 }
 
-impl<Message, Response> Drop for Connection<Message, Response> {
+impl<Local: Endpoint, Peer: Endpoint> Drop for TestConnection<Local, Peer> {
     fn drop(&mut self) {
-        self.transport.close();
+        // Unblock a synchronous request even if the test timed out waiting for it.
+        self.dispatcher.connection().close();
     }
 }
 
 /// The UI process, as the service sees it.
 pub struct TestService {
-    connection: Connection<request_server_control_client::Message, request_server_control::Message>,
+    connection: TestConnection<request_server_control_client::Endpoint, request_server_control::Endpoint>,
 }
 
 impl TestService {
     fn new(control: Transport) -> Self {
         Self {
-            connection: Connection::new(
-                control,
-                request_server_control_client::ENDPOINT_MAGIC,
-                request_server_control_client::Message::decode,
-                request_server_control::Message::decode,
-            ),
+            connection: TestConnection::new(control),
         }
     }
 
-    pub fn post(&self, message: impl EndpointMessage) {
+    pub fn post(&self, message: impl EndpointMessage<Endpoint = request_server_control::Endpoint>) {
         self.connection.post(message);
     }
 
@@ -303,14 +282,9 @@ impl TestService {
     pub async fn wait_for_within<Selected>(
         &mut self,
         timeout: Duration,
-        mut select: impl FnMut(request_server_control_client::Message) -> Option<Selected>,
+        select: impl FnMut(request_server_control_client::Message) -> Option<Selected>,
     ) -> Selected {
-        self.connection
-            .wait_for_within(timeout, |received| match received {
-                Received::Message(message) => select(message),
-                Received::Response(_) => None,
-            })
-            .await
+        self.connection.wait_for_within(timeout, select).await
     }
 
     /// Hands each message that the service sends to `handle`, until `done` is.
@@ -363,17 +337,13 @@ impl TestService {
         may_be_without_cross_site_ancestor: bool,
         may_be_same_site: bool,
     ) {
-        self.post(request_server_control::messages::BindClientToSite {
-            client_id,
-            top_level_site: top_level_site.into(),
-            frame_site: frame_site.map(Into::into),
-            may_be_without_cross_site_ancestor,
-            may_be_same_site,
-        });
         self.connection
-            .wait_for(|received| match received {
-                Received::Response(request_server_control::Message::BindClientToSiteResponse(_)) => Some(()),
-                _ => None,
+            .request(request_server_control::messages::BindClientToSite {
+                client_id,
+                top_level_site: top_level_site.into(),
+                frame_site: frame_site.map(Into::into),
+                may_be_without_cross_site_ancestor,
+                may_be_same_site,
             })
             .await;
     }
@@ -388,17 +358,13 @@ impl TestService {
         errors: Requests_CertificateError,
         error_details: &str,
     ) {
-        self.post(request_server_control::messages::TrustCertificate {
-            host: ByteString(host.as_bytes().to_vec()),
-            port,
-            fingerprint: ByteString(fingerprint.as_bytes().to_vec()),
-            errors,
-            error_details: ByteString(error_details.as_bytes().to_vec()),
-        });
         self.connection
-            .wait_for(|received| match received {
-                Received::Response(request_server_control::Message::TrustCertificateResponse(_)) => Some(()),
-                _ => None,
+            .request(request_server_control::messages::TrustCertificate {
+                host: ByteString(host.as_bytes().to_vec()),
+                port,
+                fingerprint: ByteString(fingerprint.as_bytes().to_vec()),
+                errors,
+                error_details: ByteString(error_details.as_bytes().to_vec()),
             })
             .await;
     }
@@ -414,17 +380,11 @@ impl TestService {
         site_binding: RequestServer_SiteBinding,
         is_private: RequestServer_IsPrivate,
     ) -> TestClient {
-        self.post(request_server_control::messages::ConnectNewClient {
-            is_private,
-            site_binding,
-        });
         let response = self
             .connection
-            .wait_for(|received| match received {
-                Received::Response(request_server_control::Message::ConnectNewClientResponse(response)) => {
-                    Some(response)
-                }
-                _ => None,
+            .request(request_server_control::messages::ConnectNewClient {
+                is_private,
+                site_binding,
             })
             .await;
 
@@ -432,12 +392,7 @@ impl TestService {
         TestClient {
             id: response.client_id,
             requests: RequestBookkeeping::default(),
-            connection: Connection::new(
-                transport,
-                request_client::ENDPOINT_MAGIC,
-                request_client::Message::decode,
-                request_server::Message::decode,
-            ),
+            connection: TestConnection::new(transport),
         }
     }
 }
@@ -547,7 +502,7 @@ impl Drop for RequestBookkeeping {
 pub struct TestClient {
     pub id: i32,
     requests: RequestBookkeeping,
-    connection: Connection<request_client::Message, request_server::Message>,
+    connection: TestConnection<request_client::Endpoint, request_server::Endpoint>,
 }
 
 /// A request as a test starts it, with what most tests have no opinion on filled in.
@@ -617,7 +572,7 @@ pub fn header(name: &str, value: &str) -> HTTP_Header {
 }
 
 impl TestClient {
-    pub fn post(&self, message: impl EndpointMessage) {
+    pub fn post(&self, message: impl EndpointMessage<Endpoint = request_server::Endpoint>) {
         self.connection.post(message);
     }
 
@@ -649,38 +604,29 @@ impl TestClient {
         &mut self,
         mut select: impl FnMut(request_client::Message) -> Option<Selected>,
     ) -> Selected {
-        let Self {
-            connection, requests, ..
-        } = self;
-        connection
-            .wait_for(|received| match received {
-                Received::Message(message) => {
-                    requests.observe(&message);
-                    select(message)
-                }
-                Received::Response(_) => None,
+        self.connection
+            .wait_for_within(TIMEOUT, |message| {
+                self.requests.observe(&message);
+                select(message)
             })
             .await
     }
 
-    /// Waits for the answer to a message that waits for one. What the service sends before it is noted, and otherwise
-    /// dropped.
-    pub async fn wait_for_response<Selected>(
-        &mut self,
-        mut select: impl FnMut(request_server::Message) -> Option<Selected>,
-    ) -> Selected {
-        let Self {
-            connection, requests, ..
-        } = self;
-        connection
-            .wait_for(|received| match received {
-                Received::Message(message) => {
-                    requests.observe(&message);
-                    None
-                }
-                Received::Response(response) => select(response),
+    pub async fn stop_request(&mut self, request_id: u64) -> bool {
+        self.connection
+            .request(request_server::messages::StopRequest {
+                request_id,
+                follows_redirect: false,
             })
             .await
+            .success
+    }
+
+    pub async fn export_request(&mut self, request_id: u64) -> Option<Requests_ExportedRequest> {
+        self.connection
+            .request(request_server::messages::ExportRequest { request_id })
+            .await
+            .exported_request
     }
 
     /// Waits for the service to say that a request has finished.
@@ -760,17 +706,16 @@ impl TestClient {
         std::mem::take(&mut self.requests.bodies[&request_id].borrow_mut().bytes)
     }
 
-    /// Waits until the service has handled every message that the client posted so far, which shows that the service
-    /// has not disconnected the client. What the service sends before then is noted, and otherwise dropped.
+    /// Waits until the service has handled every message that the client posted so far.
     pub async fn wait_until_messages_are_handled(&mut self) {
-        self.post(request_server::messages::GetClientId);
-        let client_id = self
-            .wait_for_response(|response| match response {
-                request_server::Message::GetClientIdResponse(response) => Some(response.client_id),
-                _ => None,
-            })
-            .await;
-        assert_eq!(client_id, self.id);
+        let response = self.connection.request(request_server::messages::GetClientId).await;
+        assert_eq!(response.client_id, self.id);
+
+        // The synchronous reply bypasses the dispatcher. Account for the request notifications queued before it.
+        let dispatcher = &mut self.connection.dispatcher;
+        while let Some(message) = dispatcher.next_message().expect("the client stays connected") {
+            self.requests.observe(&message);
+        }
     }
 
     /// Waits for the service to disconnect the client.

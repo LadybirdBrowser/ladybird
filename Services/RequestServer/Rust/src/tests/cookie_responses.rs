@@ -100,19 +100,6 @@ pub(super) fn adopt(
     });
 }
 
-pub(super) async fn stop_request(client: &mut TestClient, request_id: u64) {
-    client.post(request_server::messages::StopRequest {
-        request_id,
-        follows_redirect: false,
-    });
-    client
-        .wait_for_response(|response| match response {
-            request_server::Message::StopRequestResponse(_) => Some(()),
-            _ => None,
-        })
-        .await;
-}
-
 async fn take_request_finished_error(client: &mut TestClient, request_id: u64) -> Option<Requests_NetworkError> {
     client.wait_for_request_finished(request_id).await.network_error
 }
@@ -434,7 +421,7 @@ fn stale_cookie_response_for_cancelled_request_is_ignored() {
         let mut client = connect(&mut service).await;
         start(&client, 0);
         let cookie_request = take_cookie_request(&mut service).await;
-        stop_request(&mut client, 0).await;
+        client.stop_request(0).await;
 
         answer_cookie_request(&service, &cookie_request);
 
@@ -448,7 +435,7 @@ fn stale_cookie_response_cannot_target_replacement_request() {
         let mut client = connect(&mut service).await;
         start(&client, 0);
         let stale_cookie_request = take_cookie_request(&mut service).await;
-        stop_request(&mut client, 0).await;
+        client.stop_request(0).await;
 
         start(&client, 0);
         let current_cookie_request = take_cookie_request(&mut service).await;
@@ -905,6 +892,25 @@ fn known_hsts_host_lookup_without_a_ui_process_answers_that_the_host_is_known() 
         look_up_known_hsts_host(&client, 0);
         let answer = take_known_hsts_host_answer(&mut client).await;
         assert_eq!(answer.lookup_id, 0);
+        assert!(answer.is_known);
+    });
+}
+
+#[test]
+fn an_unexpected_control_reply_discards_later_messages_but_keeps_clients_connected() {
+    run_test(default_options(), async |mut service| {
+        let mut client = connect(&mut service).await;
+        look_up_known_hsts_host(&client, 1);
+        take_known_hsts_host_lookup(&mut service).await;
+
+        // Only RequestServer answers BindClientToSite. The lookup answer behind this reply must never reach the client.
+        service.post(request_server_control::messages::BindClientToSiteResponse);
+        looked_up_known_hsts_host(&service, client.id, 1, false);
+        service.wait_until_closed().await;
+
+        look_up_known_hsts_host(&client, 2);
+        let answer = take_known_hsts_host_answer(&mut client).await;
+        assert_eq!(answer.lookup_id, 2);
         assert!(answer.is_known);
     });
 }
@@ -1435,7 +1441,7 @@ fn disconnected_client_requests_stop_while_a_transferred_request_lives_on() {
             .await;
         assert!(!is_source_reported_gone);
 
-        stop_request(&mut target, 0).await;
+        target.stop_request(0).await;
         wait_until_reported_gone(&mut service, source_client_id).await;
     });
 }
@@ -1486,7 +1492,7 @@ fn a_disconnected_client_closes_its_prompts_while_a_transferred_request_lives_on
         assert_eq!((closed.client_id, closed.prompt_id), (source_client_id, 4));
         assert!(!is_source_reported_gone);
 
-        stop_request(&mut target, 0).await;
+        target.stop_request(0).await;
         wait_until_reported_gone(&mut service, source_client_id).await;
     });
 }
