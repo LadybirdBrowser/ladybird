@@ -1,0 +1,24 @@
+Ladybird shares six HTTP connections per host and port across clients
+under one top-level site in a browsing session. Private requests use
+separate pools, as do requests that omit credentials.
+
+From reading the sources, Chromium’s ClientSocketPool::GroupId keys
+the six sockets by destination, privacy mode and other settings. Its
+NetworkAnonymizationKey includes the top-frame site and a cross-site
+bit. Ladybird shares across frame sites under one top-level site.
+
+Firefox’s nsHttpConnectionInfo::BuildHashKey() includes the suffix
+from OriginAttributes, which can partition connections by site. It
+distinguishes private and anonymous loads. The ordinary limit is six,
+but urgent requests can open extra connections.
+
+WebKit configures a width of six per host for a network session.
+On Cocoa, initializeNetworkSettings() sets the preferred load width
+and NetworkSessionCocoa::sessionWrapperForTask() selects a session
+by credential policy and, in some cases, first-party domain. WebKit
+doesn’t expose CFNetwork’s internal connection keys.
+
+Run against the reporter’s local server (40 slow same-host images or
+iframes), Chrome 159.0.8154.108, Firefox 151.0 and WebKit 26.5 each
+peaked at six simultaneous connections for both pages, as Ladybird
+now does. Before this change, Ladybird peaked at 7 and 41.
