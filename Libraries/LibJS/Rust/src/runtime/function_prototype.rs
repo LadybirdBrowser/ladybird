@@ -88,6 +88,77 @@ define_object_class!(FunctionPrototype, extends: [FunctionObject, Object], metho
     ..FUNCTION_OBJECT_METHODS
 });
 
+/// Steps 4 to 6 of Function.prototype.apply, which Reflect.apply shares: calls the function `function_value` with
+/// `this_arg` and the elements of `arg_array` (CreateListFromArrayLike) as its arguments.
+#[inline(always)]
+pub(crate) fn call_with_array_like(
+    vm: &Vm,
+    function_value: Value,
+    this_arg: Value,
+    arg_array: Value,
+) -> ThrowCompletionOr<Value> {
+    let function = function_value.as_function();
+
+    // NOTE: Do the check performed by CreateListFromArrayLike here, so we could avoid branching in optimized code path.
+    if !arg_array.is_object() {
+        return vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAnObject, &[&arg_array]);
+    }
+
+    let arg_array_object = arg_array.as_object();
+
+    // 4. Let argList be ? CreateListFromArrayLike(argArray).
+    let length = length_of_array_like(vm, &arg_array_object)?;
+    throw_if_too_many_arguments(vm, length)?;
+    record_forwarded_call_from_native(
+        vm,
+        function_value.as_cell(),
+        CallFeedbackForwarding::Apply,
+        usize::try_from(length).unwrap_or(usize::MAX),
+    );
+
+    // OPTIMIZATION: If argArray has a simple indexed storage without holes and doesn't interfere with indexed property access,
+    //               we can skip building argList and directly use the storage elements.
+    if !arg_array_object.may_interfere_with_indexed_property_access()
+        && arg_array_object.indexed_storage_kind() == IndexedStorageKind::Packed
+    {
+        // NB: A call may change the storage, so this copies the elements first: few enough onto the stack, which
+        //     the collector scans, and others into a rooted list.
+        if u64::from(arg_array_object.indexed_packed_elements_span_size()) >= length {
+            let length = length as usize;
+            if length <= STACK_ARGUMENT_CAPACITY {
+                let mut arguments = [Value::UNDEFINED; STACK_ARGUMENT_CAPACITY];
+                let arguments = &mut arguments[..length];
+                arg_array_object.copy_indexed_packed_elements(arguments);
+                return call_function_object(vm, function, this_arg, arguments);
+            }
+            // NB: The span may be longer than the list, whose elements are only the first `length` ones.
+            let elements = arg_array_object.indexed_packed_elements_prefix(vm, length as u32);
+            return call_function_object(vm, function, this_arg, &elements.values());
+        }
+    }
+
+    // OPTIMIZATION: Few enough arguments are gathered on the stack, which the collector scans, rather than in a rooted
+    //               list.
+    if length <= STACK_ARGUMENT_CAPACITY as u64 {
+        let mut arguments = [Value::UNDEFINED; STACK_ARGUMENT_CAPACITY];
+        let arguments = &mut arguments[..length as usize];
+        for (index, argument) in arguments.iter_mut().enumerate() {
+            *argument = arg_array_object.get(vm, &PropertyKey::from_number(index as u64))?;
+        }
+        return call_function_object(vm, function, this_arg, arguments);
+    }
+
+    let arguments = MarkedVec::with_capacity(vm, length as usize);
+    for index in 0..length {
+        arguments.push(arg_array_object.get(vm, &PropertyKey::from_number(index))?);
+    }
+
+    // FIXME: 5. Perform PrepareForTailCall().
+
+    // 6. Return ? Call(func, thisArg, argList).
+    call_function_object(vm, function, this_arg, &arguments.values())
+}
+
 /// The native functions of Function.prototype.apply and call, which forward their calls to other functions: call
 /// feedback records where to, and JIT code calls their targets directly.
 pub(crate) static APPLY_FUNCTION: RawNativeFunctionPointer = raw_native!(FunctionPrototype::apply);
@@ -235,63 +306,7 @@ impl FunctionPrototype {
             return call_function_object(vm, function, this_arg, &[]);
         }
 
-        // NOTE: Do the check performed by CreateListFromArrayLike here, so we could avoid branching in optimized code path.
-        if !arg_array.is_object() {
-            return vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAnObject, &[&arg_array]);
-        }
-
-        let arg_array_object = arg_array.as_object();
-
-        // 4. Let argList be ? CreateListFromArrayLike(argArray).
-        let length = length_of_array_like(vm, &arg_array_object)?;
-        throw_if_too_many_arguments(vm, length)?;
-        record_forwarded_call_from_native(
-            vm,
-            function_value.as_cell(),
-            CallFeedbackForwarding::Apply,
-            usize::try_from(length).unwrap_or(usize::MAX),
-        );
-
-        // OPTIMIZATION: If argArray has a simple indexed storage without holes and doesn't interfere with indexed property access,
-        //               we can skip building argList and directly use the storage elements.
-        if !arg_array_object.may_interfere_with_indexed_property_access()
-            && arg_array_object.indexed_storage_kind() == IndexedStorageKind::Packed
-        {
-            // NB: A call may change the storage, so this copies the elements first: few enough onto the stack, which
-            //     the collector scans, and others into a rooted list.
-            if u64::from(arg_array_object.indexed_packed_elements_span_size()) >= length {
-                let length = length as usize;
-                if length <= STACK_ARGUMENT_CAPACITY {
-                    let mut arguments = [Value::UNDEFINED; STACK_ARGUMENT_CAPACITY];
-                    let arguments = &mut arguments[..length];
-                    arg_array_object.copy_indexed_packed_elements(arguments);
-                    return call_function_object(vm, function, this_arg, arguments);
-                }
-                let elements = arg_array_object.indexed_packed_elements(vm);
-                return call_function_object(vm, function, this_arg, &elements.values()[..length]);
-            }
-        }
-
-        // OPTIMIZATION: Few enough arguments are gathered on the stack, which the collector scans, rather than in a rooted
-        //               list.
-        if length <= STACK_ARGUMENT_CAPACITY as u64 {
-            let mut arguments = [Value::UNDEFINED; STACK_ARGUMENT_CAPACITY];
-            let arguments = &mut arguments[..length as usize];
-            for (index, argument) in arguments.iter_mut().enumerate() {
-                *argument = arg_array_object.get(vm, &PropertyKey::from_number(index as u64))?;
-            }
-            return call_function_object(vm, function, this_arg, arguments);
-        }
-
-        let arguments = MarkedVec::with_capacity(vm, length as usize);
-        for index in 0..length {
-            arguments.push(arg_array_object.get(vm, &PropertyKey::from_number(index))?);
-        }
-
-        // FIXME: 5. Perform PrepareForTailCall().
-
-        // 6. Return ? Call(func, thisArg, argList).
-        call_function_object(vm, function, this_arg, &arguments.values())
+        call_with_array_like(vm, function_value, this_arg, arg_array)
     }
 
     // 20.2.3.2 Function.prototype.bind ( thisArg, ...args ), https://tc39.es/ecma262/#sec-function.prototype.bind
