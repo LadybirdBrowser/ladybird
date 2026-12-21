@@ -347,3 +347,68 @@ print("unshift others", [Array.prototype.unshift.call(arrayLike, "z"), arrayLike
 const growing = [];
 for (let i = 0; i < 300; ++i) unshiftOne(growing, i);
 print("unshift long", [growing.length, growing[0], growing[299], growing.indexOf(100)]);
+
+// Array.of on the Array constructor makes what an array literal makes.
+function arrayOf0() {
+    return Array.of();
+}
+
+function arrayOf1(value) {
+    return Array.of(value);
+}
+
+function arrayOf3(value) {
+    return Array.of(value, value + 1, [value]);
+}
+
+function arrayOfOn(constructor, value) {
+    return Array.of.call(constructor, value, value);
+}
+
+function describe(array) {
+    return [
+        Array.isArray(array),
+        Object.getPrototypeOf(array) === Array.prototype,
+        array.length,
+        JSON.stringify(array),
+    ].join(" ");
+}
+
+class Subclass extends Array {}
+function NotArray(length) {
+    this.made = length;
+}
+
+for (let round = 0; round < 3; ++round) {
+    const results = [];
+    for (let i = 0; i < 30; ++i) {
+        results.push(describe(arrayOf0()), describe(arrayOf1(i)), describe(arrayOf3(i)));
+        const constructors = [Array, Subclass, NotArray, undefined, {}];
+        const made = arrayOfOn(constructors[i % constructors.length], i);
+        results.push(made instanceof Subclass, made instanceof NotArray, made.made, made.length, made[1]);
+    }
+    print("of", results);
+}
+
+// Code that ran hot making arrays of int32 values makes arrays of other
+// kinds after it got compiled, which take other elements later.
+function arrayOfWarmedUp(value) {
+    return Array.of(value, value);
+}
+for (let i = 0; i < 30; ++i) arrayOfWarmedUp(i);
+const changedOfs = [];
+for (const value of [1.5, -0, "s", null, undefined, { x: 1 }, 2 ** 31, 7]) {
+    const array = arrayOfWarmedUp(value);
+    changedOfs.push(describe(array), Object.is(array[0], -0));
+    array.push(0.5);
+    array[0] = "first";
+    array[5] = 5;
+    changedOfs.push(describe(array), 3 in array);
+}
+print("of changed kinds", changedOfs);
+
+const originalOf = Array.of;
+Array.of = value => "replaced " + value;
+const replacedOfs = [arrayOf1(1)];
+Array.of = originalOf;
+print("of replaced", replacedOfs);

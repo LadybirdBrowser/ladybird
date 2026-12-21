@@ -1795,6 +1795,45 @@ impl<'a> GraphBuilder<'a, '_> {
         Ok(Some(Flow::Continue))
     }
 
+    /// Builds `Array.of(...values)`, a `Call` of the builtin, if the site saw
+    /// only it, where the `this` value is the `Array` constructor of the
+    /// realm of the code, which the code checks: since that is a
+    /// constructor, the builtin makes `new Array(count)` of it and defines
+    /// the values as its elements, which makes what an array literal of the
+    /// values makes in that realm. Returns `None`, having built nothing, if
+    /// the call is no such call.
+    pub(super) fn try_build_array_of(&mut self, instruction: &Instruction) -> Result<Option<Flow>, CompileFailure> {
+        let Instruction::Call {
+            call_feedback,
+            dst,
+            callee,
+            this_value,
+            arguments,
+            ..
+        } = instruction
+        else {
+            return Ok(None);
+        };
+        if self.peek_intrinsic_callee(*call_feedback) != Some(Intrinsic::ArrayOf)
+            || !self.can_allocate_array(arguments.len())
+            || self.holds_virtual_arguments(*this_value)
+            || arguments.iter().any(|operand| self.holds_virtual_arguments(*operand))
+            || self.checked_intrinsic_callee(*call_feedback, *callee)?.is_none()
+        {
+            return Ok(None);
+        }
+        self.check_callee(*this_value, self.runtime.array_constructor)?;
+        let elements = ZoneVec::from_iter_in(
+            arguments.iter().copied().map(super::allocation::ArrayElement::Operand),
+            self.work,
+        );
+        // NB: Arrays with holes are left to the call, which reading the operands does not affect.
+        if !self.try_build_new_array(*dst, &elements)? {
+            return Ok(None);
+        }
+        Ok(Some(Flow::Continue))
+    }
+
     /// Builds `new String(string)` of the `String` constructor, if the site
     /// saw only it, through the runtime helper that makes the String object
     /// (`Intrinsic::NewStringObject`). The constructor is its own NewTarget,

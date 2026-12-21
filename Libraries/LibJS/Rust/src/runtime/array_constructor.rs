@@ -40,6 +40,8 @@ use crate::runtime::set_iterator::set_iteration_is_unobservable;
 use crate::runtime::value_conversions::MAX_ARRAY_LIKE_INDEX;
 
 pub(crate) static IS_ARRAY_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayConstructor::is_array);
+/// %Array.of%, whose calls on the Array constructor JIT code makes as array literals.
+pub(crate) static OF_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayConstructor::of);
 
 // OPTIMIZATION: Without a mapper, unobservable collection iteration can copy storage directly.
 fn array_from_array_set_or_map(
@@ -144,15 +146,7 @@ impl ArrayConstructor {
             attributes,
         );
         object.define_native_function(vm, realm, &names.isArray, IS_ARRAY_FUNCTION, 1, attributes, None);
-        object.define_native_function(
-            vm,
-            realm,
-            &names.of,
-            raw_native!(ArrayConstructor::of),
-            0,
-            attributes,
-            None,
-        );
+        object.define_native_function(vm, realm, &names.of, OF_FUNCTION, 0, attributes, None);
 
         // 23.1.2.5 get Array [ @@species ], https://tc39.es/ecma262/#sec-get-array-@@species
         object.define_native_accessor(

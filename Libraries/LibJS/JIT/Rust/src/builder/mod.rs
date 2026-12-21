@@ -1877,6 +1877,9 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 if let Some(flow) = self.try_build_array_is_array(instruction)? {
                     return Ok(Some(flow));
                 }
+                if let Some(flow) = self.try_build_array_of(instruction)? {
+                    return Ok(Some(flow));
+                }
                 if let Some(flow) = self.try_build_has_own_property(instruction)? {
                     return Ok(Some(flow));
                 }

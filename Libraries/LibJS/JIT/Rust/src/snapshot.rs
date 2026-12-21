@@ -974,6 +974,8 @@ pub enum Intrinsic {
     ReflectConstruct,
     /// `Array.isArray`.
     ArrayIsArray,
+    /// `Array.of`.
+    ArrayOf,
     /// `Array.prototype.concat` with one argument.
     ArrayPrototypeConcat,
     /// `Array.prototype.push`.

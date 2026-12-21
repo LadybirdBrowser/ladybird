@@ -333,6 +333,7 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
         Intrinsic::ObjectPrototypeToString,
     ),
     (&array_constructor::IS_ARRAY_FUNCTION, Intrinsic::ArrayIsArray),
+    (&array_constructor::OF_FUNCTION, Intrinsic::ArrayOf),
     (&array_prototype::PUSH_FUNCTION, Intrinsic::ArrayPrototypePush),
     (&regexp_prototype::TEST_FUNCTION, Intrinsic::RegExpPrototypeTest),
     (&array_prototype::CONCAT_FUNCTION, Intrinsic::ArrayPrototypeConcat),
