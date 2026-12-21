@@ -1154,6 +1154,12 @@ pub enum Intrinsic {
     StringPrototypeToLocaleLowerCase,
     /// `String.prototype.toLocaleUpperCase`.
     StringPrototypeToLocaleUpperCase,
+    /// `String.prototype.replace`.
+    StringPrototypeReplace,
+    /// `String.prototype.replaceAll`.
+    StringPrototypeReplaceAll,
+    /// `String.prototype.split`.
+    StringPrototypeSplit,
     /// `RegExp.prototype.exec`.
     RegExpPrototypeExec,
     /// `RegExp.prototype.test`.
@@ -1701,6 +1707,26 @@ impl Intrinsic {
             Intrinsic::StringPrototypeToLocaleLowerCase | Intrinsic::StringPrototypeToLocaleUpperCase => {
                 call(&[], HelperResult::String)
             }
+            // NB: The helpers take the steps of the builtins where they run
+            //     no code (see the running_no_code() functions of
+            //     StringPrototype): for string patterns, and RegExp objects
+            //     whose symbol methods the builtins find and run without
+            //     running code, which read and write their lastIndex. They
+            //     decline otherwise, and where the builtins throw.
+            Intrinsic::StringPrototypeReplace | Intrinsic::StringPrototypeReplaceAll => Some(HelperCall {
+                receiver: String,
+                arguments: &[HelperOperand::Value, String],
+                result: HelperResult::Value,
+                reads: Locations::NAMED,
+                writes: Locations::NAMED_SLOTS,
+            }),
+            Intrinsic::StringPrototypeSplit => Some(HelperCall {
+                receiver: String,
+                arguments: &[HelperOperand::Value, HelperOperand::OptionalValue],
+                result: HelperResult::Value,
+                reads: Locations::NAMED,
+                writes: Locations::NAMED_SLOTS,
+            }),
             // NB: RegExpBuiltinExec reads and writes lastIndex.
             Intrinsic::RegExpPrototypeExec => Some(HelperCall {
                 receiver: HelperOperand::Value,

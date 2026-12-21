@@ -16,12 +16,16 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
+#[cfg(feature = "jit")]
+use crate::runtime::abstract_operations::max_js_string_length;
 use crate::runtime::abstract_operations::{
     TemplateMatch, append_replacement_part, call, call_function_object, checked_js_string_length_product,
     checked_js_string_length_sum, construct, replace_with_template, require_object_coercible,
 };
 use crate::runtime::array::Array;
 use crate::runtime::common_property_names::NAMES;
+#[cfg(feature = "jit")]
+use crate::runtime::completion::Must;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -37,6 +41,8 @@ use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
 use crate::runtime::regexp_constructor::is_raw_native_function_running;
 use crate::runtime::regexp_object::{RegExpFlags, RegExpObject, regexp_create};
+#[cfg(feature = "jit")]
+use crate::runtime::regexp_prototype::LiteralReplacement;
 use crate::runtime::regexp_prototype::RegExpPrototype;
 use crate::runtime::string_iterator::StringIterator;
 use crate::runtime::string_object::{STRING_OBJECT_METHODS, StringObject};
@@ -244,6 +250,35 @@ fn regexp_to_match_with(
         &Utf16FlyString::from_utf8(flags),
     ));
     Ok(Some(regexp_create(vm, regexp, flags)?))
+}
+
+/// Whether replacing occurrences in `string` with `replacement` can make no string longer than the longest string: the
+/// replacement of every occurrence, of which there is one more than the code units of the string at most, cannot.
+#[cfg(feature = "jit")]
+fn replacing_cannot_overflow(string: Gc<PrimitiveString>, replacement: Gc<PrimitiveString>) -> bool {
+    let string_length = string.length_in_utf16_code_units();
+    let replacement_length = replacement.length_in_utf16_code_units();
+    string_length.saturating_add((string_length + 1).saturating_mul(replacement_length)) <= max_js_string_length()
+}
+
+/// Whether replacing occurrences of a string pattern in `string` with the string `replacement` throws nothing, as it
+/// makes no string longer than the longest string. GetSubstitution makes at most `string` of each $ substitution pattern
+/// in the replacement, which takes two code units, so a replacement takes at most its length times that of `string`.
+/// OPTIMIZATION: That holds for the strings of most calls, which then need no search for $ in the replacement.
+#[cfg(feature = "jit")]
+fn replacing_string_pattern_cannot_throw(string: Gc<PrimitiveString>, replacement: Gc<PrimitiveString>) -> bool {
+    let string_length = string.length_in_utf16_code_units();
+    let replacement_length = replacement.length_in_utf16_code_units();
+    // NB: Below 2^9 code units each, the result is shorter than 2^9 + 2^9 * 2^9 * 2^9 code units, which fits.
+    if (string_length | replacement_length) < 1 << 9 {
+        return true;
+    }
+    let substituted_length = replacement_length.saturating_mul(string_length.max(1));
+    if string_length.saturating_add((string_length + 1).saturating_mul(substituted_length)) <= max_js_string_length() {
+        return true;
+    }
+    replacing_cannot_overflow(string, replacement)
+        && !replacement.utf16_string_view().contains_code_unit(u16::from(b'$'))
 }
 
 /// The native functions of String.prototype builtins that JIT code knows.
@@ -1173,6 +1208,101 @@ impl StringPrototype {
         Self::replace_string(vm, string, search_string, replace_value, replace_primitive_string)
     }
 
+    /// OPTIMIZATION: String.prototype.replace(search_value, replace_value) of a string for JIT code, where it runs no
+    ///               code and throws nothing: for a string replacement of a string pattern that makes no string too
+    ///               long, or one without $ substitution patterns of a RegExp object whose @@replace it finds and runs
+    ///               without running code. None otherwise.
+    #[cfg(feature = "jit")]
+    pub(crate) fn replace_running_no_code(
+        vm: &Vm,
+        string: Gc<PrimitiveString>,
+        search_value: Value,
+        replace_value: Value,
+    ) -> Option<Value> {
+        if !replace_value.is_string() {
+            return None;
+        }
+        let replace_string = replace_value.as_string();
+        if search_value.is_string() {
+            if !replacing_string_pattern_cannot_throw(string, replace_string) {
+                return None;
+            }
+            return Some(
+                Self::replace_string(
+                    vm,
+                    string,
+                    search_value.as_string(),
+                    replace_value,
+                    Some(replace_string),
+                )
+                .must(),
+            );
+        }
+        let replacement = Self::literal_replacement_that_fits(string, &replace_string)?;
+        let realm = vm.current_realm().expect("a builtin runs in a realm");
+        let regexp = RegExpPrototype::known_unmodified_regexp(realm, search_value)?;
+        RegExpPrototype::symbol_replace_running_no_code(vm, realm, regexp, string, replacement)
+            .ok()
+            .flatten()
+    }
+
+    /// OPTIMIZATION: String.prototype.replaceAll(search_value, replace_value) of a string for JIT code, where it runs
+    ///               no code and throws nothing: for a string replacement of a string pattern that makes no string too
+    ///               long, or one without $ substitution patterns of a global RegExp object whose @@match and @@replace
+    ///               it finds and runs without running code. None otherwise.
+    #[cfg(feature = "jit")]
+    pub(crate) fn replace_all_running_no_code(
+        vm: &Vm,
+        string: Gc<PrimitiveString>,
+        search_value: Value,
+        replace_value: Value,
+    ) -> Option<Value> {
+        if !replace_value.is_string() {
+            return None;
+        }
+        let replace_string = replace_value.as_string();
+        if search_value.is_string() {
+            if !replacing_string_pattern_cannot_throw(string, replace_string) {
+                return None;
+            }
+            return Some(
+                Self::replace_all_string(
+                    vm,
+                    string,
+                    search_value.as_string(),
+                    replace_value,
+                    Some(replace_string),
+                )
+                .must(),
+            );
+        }
+        // NB: IsRegExp finds the builtin @@match, and the flags come from the builtin getters, which give "g" for a
+        //     global RegExp object. The builtin throws for the others.
+        let replacement = Self::literal_replacement_that_fits(string, &replace_string)?;
+        let realm = vm.current_realm().expect("a builtin runs in a realm");
+        let regexp = RegExpPrototype::known_unmodified_regexp(realm, search_value)?;
+        if !regexp.flag_bits().has(RegExpFlags::GLOBAL) {
+            return None;
+        }
+        RegExpPrototype::symbol_replace_running_no_code(vm, realm, regexp, string, replacement)
+            .ok()
+            .flatten()
+    }
+
+    /// The replacement `replace_string` is for the JIT code of String.prototype.replace and replaceAll: one without $
+    /// substitution patterns, which makes no string longer than the longest string out of `string`.
+    #[cfg(feature = "jit")]
+    pub(crate) fn literal_replacement_that_fits(
+        string: Gc<PrimitiveString>,
+        replace_string: &Gc<PrimitiveString>,
+    ) -> Option<LiteralReplacement<'_>> {
+        if !replacing_cannot_overflow(string, *replace_string) {
+            return None;
+        }
+        // NB: The view stays valid while the replacement lives, since resolved strings never change.
+        LiteralReplacement::new(replace_string.resolved_utf16_string_view())
+    }
+
     /// Steps 7 to 14 of String.prototype.replace(searchValue, replaceValue), which replace the first occurrence of
     /// `search_string` in `string`: with `replace_primitive_string`, the string replaceValue converted to, unless
     /// replaceValue is a function, whose result replaces it otherwise.
@@ -1674,6 +1804,40 @@ impl StringPrototype {
         // NB: Step 8 asks whether separator is undefined.
         let separator = (!separator_argument.is_undefined()).then_some(separator);
         Ok(Self::split_string(vm, realm, string, separator, limit))
+    }
+
+    /// OPTIMIZATION: String.prototype.split(separator, limit) of a string for JIT code, where it runs no code and throws
+    ///               nothing: for a limit that is undefined or a number, of a string separator or of a RegExp object
+    ///               whose @@split it finds and runs without running code. None otherwise.
+    #[cfg(feature = "jit")]
+    pub(crate) fn split_running_no_code(
+        vm: &Vm,
+        string: Gc<PrimitiveString>,
+        separator: Value,
+        limit: Value,
+    ) -> Option<Value> {
+        let realm = vm.current_realm().expect("a builtin runs in a realm");
+        if separator.is_string() {
+            if !limit.is_undefined() && !limit.is_number() {
+                return None;
+            }
+            let limit = if limit.is_undefined() {
+                u32::MAX
+            } else {
+                limit.to_u32(vm).must()
+            };
+            return Some(Self::split_string(
+                vm,
+                realm,
+                string,
+                Some(separator.as_string()),
+                limit,
+            ));
+        }
+        let regexp = RegExpPrototype::known_unmodified_regexp(realm, separator)?;
+        RegExpPrototype::symbol_split_running_no_code(vm, realm, regexp, string, limit)
+            .ok()
+            .flatten()
     }
 
     /// Steps 7 to 18 of String.prototype.split(separator, limit), which split `string` at the occurrences of

@@ -40,6 +40,35 @@ const receivers = [
     Symbol("s"),
 ];
 
+// Where the JIT is on and compiled code does not exit at random, compiles `f`, calls it with each list of arguments
+// that `makeArgumentLists()` makes, and prints the calls in which a runtime helper of a builtin declined. The calls
+// before the compile and the compiled calls get arguments of their own, so that the compiled calls see the state that
+// the first calls saw, such as iterators that are not done and lastIndex values that no match changed. Modes that
+// invalidate code at random discard the code of `f` on purpose, and stop compiling it after many discards: the calls
+// after a discard are not judged, nor are any where `f` was discarded before and does not compile.
+function expectFastPaths(name, f, makeArgumentLists) {
+    jit.prepare(f);
+    for (const args of makeArgumentLists()) f(...args);
+    jit.compile(f);
+    const discards = jit.discardCount(f);
+    const judged = jit.isCompiled(f) || discards === 0;
+    const declined = [];
+    for (const args of makeArgumentLists()) {
+        const declines = jit.helperDeclineCount();
+        const exits = jit.exitCount(f);
+        f(...args);
+        if (
+            jit.enabled &&
+            !jit.forcesExits &&
+            judged &&
+            jit.discardCount(f) === discards &&
+            (!jit.isCompiled(f) || jit.exitCount(f) !== exits || jit.helperDeclineCount() !== declines)
+        )
+            declined.push(args.map(String).join(", "));
+    }
+    if (declined.length !== 0) console.log(name, "declined for", declined.join(" | "));
+}
+
 // Each function warms up with strings, so that it is compiled for them, and then meets every receiver.
 function check(name, f, warmup = ["ab", "cd"]) {
     let result;
@@ -102,6 +131,43 @@ console.log(
     "locale cases",
     cased.map(s => [s.toLocaleLowerCase(), s.toLocaleUpperCase(), s.toLocaleLowerCase("lt")].join("|")).join(" ")
 );
+check("replace(string, string)", s => s.replace("b", "[$&$$$`$'$1]"));
+check("replace(argument, string)", s => "a-b-c".replace(s, "+"));
+check("replace(string, argument)", s => "a-b-c".replace("-", s));
+check("replace(empty, string)", s => s.replace("", "^"));
+check("replaceAll(string, string)", s => s.replaceAll("b", "<$&>"));
+check("replaceAll(empty, string)", s => s.replaceAll("", "."));
+check("replaceAll(argument, string)", s => "a-b-a".replaceAll(s, "+"));
+check("replace(string, function)", s => s.replace("b", (m, p) => m + p));
+check("replace(regexp, string)", s => s.replace(/b/g, "B"));
+check("replaceAll(string, counted)", s => s.replaceAll("b", counted));
+check("replace(regexp, substitution)", s => s.replace(/(b)/, "[$1$&]"));
+check("replace(sticky regexp, string)", s => s.replace(/a/y, "A"));
+check("replaceAll(regexp, string)", s => s.replaceAll(/b/g, "B"));
+check("replaceAll(non-global regexp, string)", s => call(() => s.replaceAll(/b/, "B")));
+check("split(regexp)", s => s.split(/\s+/));
+check("split(regexp, limit)", s => s.split(/(b)/, 2));
+check("split(sticky regexp)", s => s.split(/b/y));
+class SubRegExp extends RegExp {}
+check("replace(subclass, string)", s => s.replace(new SubRegExp("b", "g"), "S"));
+const withExec = /b/g;
+withExec.exec = function (s) {
+    return RegExp.prototype.exec.call(this, s);
+};
+check("replace(own exec, string)", s => s.replace(withExec, "E"));
+const oddLastIndex = /b/;
+oddLastIndex.lastIndex = counted;
+check("replace(lastIndex object, string)", s => s.replace(oddLastIndex, "L"));
+const custom = { [Symbol.replace]: (s, r) => "custom " + s + r, [Symbol.split]: s => ["custom", s] };
+check("replace(custom, string)", s => s.replace(custom, "!"));
+check("split(string)", s => s.split(" "));
+check("split(empty)", s => s.split(""));
+check("split(argument)", s => "a b c".split(s));
+check("split(string, limit)", s => s.split("", 2));
+check("split(custom)", s => s.split(custom));
+check("split()", s => s.split());
+const limits = [0, 1, 2, -1, 4294967297, 1.5, NaN, undefined, null, "1", counted];
+console.log("split limits", limits.map(n => call(s => s.split(",", n), "a,b,c")).join(" "), "conversions", conversions);
 
 // A site keeps its fast path after a rare receiver.
 function valueOfLoop(values) {
@@ -111,6 +177,81 @@ function valueOfLoop(values) {
 }
 for (let i = 0; i < 200; ++i) valueOfLoop(["a", "b"]);
 console.log("valueOf loop", valueOfLoop(["a", new String("B"), "c"]), valueOfLoop(["x", "y"]));
+
+// The sites of string receivers that runtime helpers take the steps of the builtins for.
+const fastSites = [
+    ["replace(string, string)", s => s.replace("b", "[$&$$$`$'$1]")],
+    ["replace(empty, string)", s => s.replace("", "^")],
+    ["replaceAll(string, string)", s => s.replaceAll("b", "<$&>")],
+    ["replaceAll(empty, string)", s => s.replaceAll("", ".")],
+    ["replace(regexp, string)", s => s.replace(/b/g, "B")],
+    ["replace(sticky regexp, string)", s => s.replace(/a/y, "A")],
+    ["replaceAll(regexp, string)", s => s.replaceAll(/b/g, "B")],
+    ["split(regexp)", s => s.split(/\s+/)],
+    ["split(regexp, limit)", s => s.split(/(b)/, 2)],
+    ["split(string)", s => s.split(" ")],
+    ["split(empty)", s => s.split("")],
+    ["split(string, limit)", s => s.split("", 2)],
+];
+for (const [name, f] of fastSites)
+    expectFastPaths(name, f, () => ["", "abc", " a b ", "\u00e9t\u00e9", "\ud83d\ude00x"].map(s => [s]));
+
+// Substitutions in the replacement of a string pattern can make a result too long, which the builtins throw for: the
+// compiled calls take them for short strings, where none can be, and leave them to the builtins for long ones.
+{
+    const long = "a-".repeat(20000);
+    function replaceAll(s, replacement) {
+        try {
+            return s.replaceAll("-", replacement).length;
+        } catch (e) {
+            return "threw " + e.constructor.name;
+        }
+    }
+    let results;
+    for (let i = 0; i < 50; ++i) {
+        results = [
+            replaceAll(long, "+"),
+            replaceAll(long, "$&"),
+            replaceAll(long, "<$$>"),
+            replaceAll("a-b-", "$'$`"),
+            "a-b".replace("-", "[$`|$&|$'|$1|$<x>]"),
+        ];
+    }
+    console.log("long substitutions", results.join(" "));
+}
+
+// Replacing replace, replaceAll or split of String.prototype reaches compiled code that calls their runtime helpers:
+// the compiled call leaves, or the code is discarded. Where the JIT is on and compiled code does not exit at random, a
+// line tells where the compiled call goes on after the change.
+for (const [name, f] of [
+    ["replace", () => "v,w".replace(/,/g, "-")],
+    ["replace string", () => "v,w".replace(",", "-")],
+    ["replaceAll", () => "v,w".replaceAll(/,/g, "-")],
+    ["replaceAll string", () => "v,w".replaceAll(",", "-")],
+    ["split", () => "v,w".split(/,/)],
+    ["split string", () => "v,w".split(",")],
+]) {
+    const method = name.split(" ")[0];
+    const original = String.prototype[method];
+    jit.prepare(f);
+    f();
+    f();
+    jit.compile(f);
+    const counts = () => [jit.isCompiled(f), jit.discardCount(f), jit.exitCount(f), jit.helperDeclineCount()];
+    const [compiled, discards, exits, declines] = counts();
+    const before = show(f());
+    const after = counts();
+    const live = after[0] && after[1] === discards && after[2] === exits && after[3] === declines;
+    const judged = jit.enabled && !jit.forcesExits && (compiled || discards === 0) && after[1] === discards;
+    if (judged && !live) console.log(name, "took no runtime helper before the change");
+    String.prototype[method] = () => "replaced";
+    const result = show(f());
+    const changed = counts();
+    if (judged && live && changed[0] && changed[1] === after[1] && changed[2] === after[2])
+        console.log(name, "went on calling the runtime helper after the change");
+    String.prototype[method] = original;
+    console.log("replaced", name, before, result, show(f()));
+}
 
 // Replacing a builtin inside compiled code takes the slow path.
 function replacing(name, f, replacement) {
@@ -163,3 +304,15 @@ replacing(
     () => " v ".trimLeft(),
     () => "replaced"
 );
+
+// A @@replace method of String.prototype is no method of string patterns, which are primitives, but one of String
+// objects.
+{
+    String.prototype[Symbol.replace] = function (string, replacement) {
+        return "user " + string + " " + replacement;
+    };
+    let result = "";
+    for (let i = 0; i < 2000; ++i) result = "abc".replace("b", "x") + " " + "abc".replace(new String("b"), "y");
+    delete String.prototype[Symbol.replace];
+    console.log("String.prototype[@@replace]", result, "abc".replace(new String("b"), "z"));
+}

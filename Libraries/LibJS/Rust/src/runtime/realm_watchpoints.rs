@@ -275,6 +275,14 @@ pub fn regexp_primordial_properties_are_unchanged(vm: &Vm, realm: Gc<Realm>) -> 
         .holds(vm, realm, watch_regexp_primordial_properties)
 }
 
+/// regexp_primordial_properties_are_unchanged() where the realm watches the properties already. Starting to watch them
+/// makes %RegExp.prototype% and %RegExp% prototypes, which gives them other shapes, and makes the functions of methods
+/// that nothing has looked up yet, so JIT helpers ask this.
+#[inline]
+pub fn regexp_primordial_properties_are_known_unchanged(realm: Gc<Realm>) -> bool {
+    realm.storage.regexp_primordial_properties.is_known_to_hold()
+}
+
 /// The set that stays valid while %RegExp.prototype% and %RegExp% have the properties that the fast paths of RegExp skip
 /// reading as the realm made them, if they have.
 fn watch_regexp_primordial_properties(vm: &Vm, realm: Gc<Realm>) -> Option<Gc<WatchpointSet>> {
