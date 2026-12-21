@@ -25,8 +25,8 @@ use crate::runtime::completion::{Completion, CompletionType, Must, Throw, ThrowC
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
-use crate::runtime::iterator::{BuiltinIteratorNext, BuiltinIteratorStep};
-use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, ObjectMethods};
+use crate::runtime::iterator::BuiltinIteratorStep;
+use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
 
 /// GeneratorObject::IterationResult: what resuming a generator produced.
 #[derive(Clone, Copy, Debug)]
@@ -75,12 +75,7 @@ pub struct GeneratorObject {
     execute: GeneratorExecuteFunction,
 }
 
-pub static GENERATOR_OBJECT_METHODS: ObjectMethods = ObjectMethods {
-    as_builtin_iterator_if_next_is_not_redefined: GeneratorObject::as_builtin_iterator_if_next_is_not_redefined,
-    ..ORDINARY_OBJECT_METHODS
-};
-
-define_cell!(GeneratorObject, Object, extends: [Object], methods: GENERATOR_OBJECT_METHODS, finalize: finalize);
+define_cell!(GeneratorObject, Object, extends: [Object], finalize: finalize);
 
 impl Deref for GeneratorObject {
     type Target = Object;
@@ -143,28 +138,26 @@ impl GeneratorObject {
         }
     }
 
-    fn as_builtin_iterator_if_next_is_not_redefined(_: &Object, next_method: Value) -> Option<BuiltinIteratorNext> {
-        if next_method.is_function() {
-            let next_function = next_method.as_function();
-            if let Some(realm) = next_function.realm()
-                && next_function == realm.generator_prototype_next_function()
-            {
-                return Some(GeneratorObject::builtin_next);
-            }
+    /// The generator that `iterator` is, if `next_method` is %GeneratorPrototype%.next of the current realm.
+    /// IteratorStep can then step it without calling next.
+    pub fn with_builtin_next_of_current_realm(
+        vm: &Vm,
+        iterator: Gc<Object>,
+        next_method: Value,
+    ) -> Option<Gc<GeneratorObject>> {
+        let realm = vm.current_realm()?;
+        if next_method != Value::from_object(realm.generator_prototype_next_function()) {
+            return None;
         }
-        None
+        iterator.downcast::<GeneratorObject>()
     }
 
-    fn builtin_next(object: &Object, vm: &Vm) -> ThrowCompletionOr<BuiltinIteratorStep> {
-        let generator_object = object
-            .as_gc()
-            .downcast::<GeneratorObject>()
-            .expect("the builtin step of a GeneratorObject steps a GeneratorObject");
-
+    /// The step of IteratorStep for a generator whose next method is %GeneratorPrototype%.next.
+    pub fn builtin_step(&self, vm: &Vm) -> ThrowCompletionOr<BuiltinIteratorStep> {
         // 27.5.1.2 Generator.prototype.next ( value ), https://tc39.es/ecma262/#sec-generator.prototype.next
         // 1. Return ? GeneratorResume(this value, value, empty).
         // NB: IteratorStep calls next without arguments, so value is undefined.
-        let iteration_result = generator_object.resume(vm, Value::UNDEFINED, None)?;
+        let iteration_result = self.resume(vm, Value::UNDEFINED, None)?;
 
         if iteration_result.done {
             return Ok(BuiltinIteratorStep::Done);
