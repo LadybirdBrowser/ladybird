@@ -14,6 +14,7 @@
 #include <AK/Utf16String.h>
 #include <AK/Weakable.h>
 #include <LibGC/HeapVector.h>
+#include <LibGC/Root.h>
 #include <LibGC/Weak.h>
 #include <LibGfx/Font/Typeface.h>
 #include <LibGfx/FontCascadeList.h>
@@ -40,7 +41,10 @@ public:
     GC::Ptr<FontFace> existing_cssom_font_face() const { return m_cssom_font_face.ptr(); }
     HTML::EnvironmentSettingsObject& relevant_settings_object() const { return *m_environment; }
     void visit_edges(GC::Cell::Visitor&);
-    GC::Ref<GC::HeapVector<NonnullRefPtr<FontFaceState>>> keep_alive_during_load();
+
+    // A cell that owns this state, for what keeps the state alive on its own, such as a load.
+    using Handle = GC::HeapVector<NonnullRefPtr<FontFaceState>>;
+    [[nodiscard]] GC::Ref<Handle> handle();
 
     Utf16FlyString const& family_name() const { return m_family; }
 
@@ -67,7 +71,8 @@ public:
     // The number this face is known by in the process, which only its agent can look up. A style update that must not mutate the face names it by this
     // number and leaves the mutation for the drain below.
     [[nodiscard]] u64 id() const { return m_id; }
-    [[nodiscard]] static RefPtr<FontFaceState> with_id(u64);
+    // Answers null for a face that is not reachable anymore.
+    [[nodiscard]] static GC::Root<Handle> with_id(u64);
 
     // The key the font computer files this face under, and matching selects it by.
     [[nodiscard]] FontFaceKey matching_key() const
@@ -182,6 +187,8 @@ private:
     RefPtr<StyleSheetState> m_source_style_sheet;
     HashTable<GC::Ref<FontFaceSet>> m_containing_sets;
     mutable GC::Weak<FontFace> m_cssom_font_face;
+    // NB: Whatever traces this state marks its handle, so this is set for as long as the state is reachable.
+    GC::Weak<Handle> m_handle;
     bool m_visiting_edges { false };
 };
 
