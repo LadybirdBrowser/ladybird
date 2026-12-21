@@ -10,6 +10,7 @@
 //! declines, having done nothing observable.
 
 use libjs_jit::snapshot::Intrinsic;
+use libjs_jit::snapshot::RegExpFlag;
 use libjs_runtime_macros::{jit_abi, jit_function_address};
 
 use crate::bytecode::property_access::{keyed_cache_applies, keyed_cache_property_value};
@@ -49,6 +50,7 @@ use crate::runtime::object::PropertyKind;
 use crate::runtime::proxy_constructor::proxy_create;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
+use crate::runtime::regexp_object::{RegExpFlags, RegExpObject};
 use crate::runtime::regexp_prototype::{RegExpPrototype, regexp_builtin_exec_running_no_code};
 use crate::runtime::set::Set;
 use crate::runtime::set_constructor::SetConstructor;
@@ -88,6 +90,16 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::StringPrototypeTrimEnd => jit_function_address!(string_trim_end),
         Intrinsic::RegExpPrototypeTest => jit_function_address!(regexp_test),
         Intrinsic::RegExpPrototypeExec => jit_function_address!(regexp_exec),
+        Intrinsic::RegExpPrototypeFlag(flag) => match flag {
+            RegExpFlag::HasIndices => jit_function_address!(regexp_has_indices),
+            RegExpFlag::Global => jit_function_address!(regexp_global),
+            RegExpFlag::IgnoreCase => jit_function_address!(regexp_ignore_case),
+            RegExpFlag::Multiline => jit_function_address!(regexp_multiline),
+            RegExpFlag::DotAll => jit_function_address!(regexp_dot_all),
+            RegExpFlag::Unicode => jit_function_address!(regexp_unicode),
+            RegExpFlag::UnicodeSets => jit_function_address!(regexp_unicode_sets),
+            RegExpFlag::Sticky => jit_function_address!(regexp_sticky),
+        },
         Intrinsic::ArrayPrototypeConcat => jit_function_address!(array_concat),
         Intrinsic::ArrayPrototypeIncludes => jit_function_address!(array_includes),
         Intrinsic::ArrayPrototypeIndexOf => jit_function_address!(array_index_of),
@@ -689,6 +701,62 @@ extern "C" fn regexp_test(vm: &Vm, regexp: u64, string_value: u64) -> u64 {
 extern "C" fn regexp_exec(vm: &Vm, regexp: u64, string_value: u64) -> u64 {
     regexp_builtin_exec_running_no_code(vm, Value::from_bits(regexp), string(string_value).as_string())
         .map_or(Value::EMPTY.0, |result| result.0)
+}
+
+/// Whether the RegExp object a `this` value is has `flag`, as the getter of the flag returns it, or the empty value if
+/// it is no RegExp object.
+fn regexp_flag(regexp: u64, flag: RegExpFlags) -> u64 {
+    this_object::<RegExpObject>(regexp)
+        .map_or(Value::EMPTY, |regexp| Value::from_bool(regexp.flag_bits().has(flag)))
+        .0
+}
+
+/// `regexp.hasIndices`.
+#[jit_abi]
+extern "C" fn regexp_has_indices(_vm: &Vm, regexp: u64) -> u64 {
+    regexp_flag(regexp, RegExpFlags::HAS_INDICES)
+}
+
+/// `regexp.global`.
+#[jit_abi]
+extern "C" fn regexp_global(_vm: &Vm, regexp: u64) -> u64 {
+    regexp_flag(regexp, RegExpFlags::GLOBAL)
+}
+
+/// `regexp.ignoreCase`.
+#[jit_abi]
+extern "C" fn regexp_ignore_case(_vm: &Vm, regexp: u64) -> u64 {
+    regexp_flag(regexp, RegExpFlags::IGNORE_CASE)
+}
+
+/// `regexp.multiline`.
+#[jit_abi]
+extern "C" fn regexp_multiline(_vm: &Vm, regexp: u64) -> u64 {
+    regexp_flag(regexp, RegExpFlags::MULTILINE)
+}
+
+/// `regexp.dotAll`.
+#[jit_abi]
+extern "C" fn regexp_dot_all(_vm: &Vm, regexp: u64) -> u64 {
+    regexp_flag(regexp, RegExpFlags::DOT_ALL)
+}
+
+/// `regexp.unicode`.
+#[jit_abi]
+extern "C" fn regexp_unicode(_vm: &Vm, regexp: u64) -> u64 {
+    regexp_flag(regexp, RegExpFlags::UNICODE)
+}
+
+/// `regexp.unicodeSets`.
+#[jit_abi]
+extern "C" fn regexp_unicode_sets(_vm: &Vm, regexp: u64) -> u64 {
+    regexp_flag(regexp, RegExpFlags::UNICODE_SETS)
+}
+
+/// `regexp.sticky`.
+#[jit_abi]
+extern "C" fn regexp_sticky(_vm: &Vm, regexp: u64) -> u64 {
+    regexp_flag(regexp, RegExpFlags::STICKY)
 }
 
 /// `array.concat(argument)`, or the empty value where the call needs the ordinary path.
