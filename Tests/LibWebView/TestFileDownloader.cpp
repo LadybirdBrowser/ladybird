@@ -12,6 +12,7 @@
 #include <AK/ScopeGuard.h>
 #include <AK/String.h>
 #include <AK/StringBuilder.h>
+#include <LibCore/DirIterator.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/File.h>
 #include <LibCore/System.h>
@@ -701,10 +702,7 @@ TEST_CASE(file_downloader)
         Core::EventLoop::current().pump(Core::EventLoop::WaitMode::PollForEvents);
         auto next_session = WebView::Application::session_for_new_view(WebView::IsPrivate::Yes);
         downloader.retry_download(id);
-        auto download = downloader.download(id);
-        VERIFY(download->status == WebView::FileDownloader::DownloadStatus::Failed);
-        VERIFY(download->error == "The browsing session has ended"sv);
-        VERIFY(!download->can_retry);
+        VERIFY(!downloader.download(id).has_value());
         outln("private retries never switch to a later window's session");
 
 #if defined(AK_OS_MACOS)
@@ -784,6 +782,42 @@ TEST_CASE(file_downloader)
         expect_file_matches(destination, late_file_contents.bytes());
         expect_file_matches(LexicalPath::join(test_directory, "late (1).bin"sv).string(), body.bytes());
         outln("download beside a file created while downloading");
+    }
+
+    {
+        TestHttpServer server { body, RangeSupport::Yes };
+        auto& downloader = app->file_downloader();
+        auto url = URL::Parser::basic_parse(ByteString::formatted("http://127.0.0.1:{}/file", server.port())).release_value();
+        RefPtr<WebView::BrowsingSession> original = WebView::Application::session_for_new_view(WebView::IsPrivate::Yes);
+        app->reset_private_browsing_session();
+        auto current = WebView::Application::session_for_new_view(WebView::IsPrivate::Yes);
+        auto other_id = downloader.download_file(*current, url, LexicalPath::join(test_directory, "other-private.bin"sv));
+        downloader.cancel_download(other_id);
+
+        auto has_partial_file = [&] {
+            Core::DirIterator files(test_directory, Core::DirIterator::SkipParentAndBaseDir);
+            while (files.has_next()) {
+                if (files.next_path().starts_with("paused-private.bin."sv))
+                    return true;
+            }
+            return false;
+        };
+
+        DownloadWatcher watcher;
+        auto id = downloader.download_file(*original, url, LexicalPath::join(test_directory, "paused-private.bin"sv));
+        watcher.watch(id);
+        watcher.on_update = [&](auto const& download) {
+            if (download.status == WebView::FileDownloader::DownloadStatus::InProgress && download.can_resume && download.downloaded_size >= 1 * MiB)
+                downloader.pause_download(id);
+        };
+        Core::EventLoop::current().spin_until([&] { return watcher.status() == WebView::FileDownloader::DownloadStatus::Paused || watcher.is_finished(); });
+        VERIFY(watcher.status() == WebView::FileDownloader::DownloadStatus::Paused);
+        VERIFY(has_partial_file());
+        original = nullptr;
+        VERIFY(!has_partial_file());
+        VERIFY(!downloader.download(id).has_value());
+        VERIFY(downloader.download(other_id).has_value());
+        outln("ending a private session removes only its own paused downloads and partial files");
     }
 
     {

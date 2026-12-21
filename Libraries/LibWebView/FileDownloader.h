@@ -64,6 +64,8 @@ public:
 
         u64 id { 0 };
         IsPrivate is_private { IsPrivate::No };
+        // Standalone downloads don't belong to a window's private session.
+        Optional<u64> private_session_id {};
         URL::URL url;
         LexicalPath destination;
         DownloadStatus status { DownloadStatus::InProgress };
@@ -128,7 +130,7 @@ public:
     void append_download_data(u64 id, ReadonlyBytes);
     void finish_download(u64 id);
     void cancel_unresumable_downloads();
-    void discard_private_downloads();
+    void discard_private_downloads(Optional<u64> session_id = {});
     void cancel_download(u64 id);
     void pause_download(u64 id);
     void resume_download(u64 id);
