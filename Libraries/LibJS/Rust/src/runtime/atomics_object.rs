@@ -151,15 +151,15 @@ fn revalidate_atomic_access(
     // 3. Assert: byteIndexInBuffer ≥ ta.[[ByteOffset]].
     assert!(byte_index_in_buffer >= typed_array.byte_offset());
 
-    // 4. If byteIndexInBuffer ≥ taRecord.[[CachedBufferByteLength]], throw a RangeError exception.
-    // AD-HOC: The spec step strictly only bounds-checks the element's first byte. A length-tracking element whose start
-    //         is in bounds but end is past a buffer shrunk during argument coercion would otherwise reach the buffer
-    //         accessors and read/write out of bounds, violating their sufficient-bytes assertion. Bound-check the whole
-    //         element instead. That aligns with what V8, JSC, and SpiderMonkey already are all also functionally doing.
-    //         (The OOB access from #10759 isn’t reproducible in any of those engines.)
-    //         https://github.com/tc39/ecma262/issues/3924
+    // 4. Let elementSize be TypedArrayElementSize(ta).
+    let element_size = typed_array.element_size();
+
+    // 5. Let elementLastByteIndex be byteIndexInBuffer + elementSize - 1.
+    let element_last_byte_index = byte_index_in_buffer + element_size - 1;
+
+    // 6. If elementLastByteIndex ≥ taRecord.[[CachedBufferByteLength]], throw a RangeError exception.
     let buffer_byte_length = typed_array_record.cached_buffer_byte_length.length();
-    if byte_index_in_buffer + typed_array.element_size() > buffer_byte_length {
+    if element_last_byte_index >= buffer_byte_length {
         return vm.throw_completion(
             ErrorKind::RangeError,
             ErrorType::IndexOutOfRange,
@@ -167,7 +167,7 @@ fn revalidate_atomic_access(
         );
     }
 
-    // 5. Return unused.
+    // 7. Return unused.
     Ok(())
 }
 
@@ -474,30 +474,33 @@ impl AtomicsObject {
         Ok(typed_array.get_value_from_buffer(vm, byte_index_in_buffer, Order::SeqCst))
     }
 
-    // 25.4.10 Atomics.notify ( typedArray, index, count ), https://tc39.es/ecma262/#sec-atomics.notify
+    // 25.4.10 Atomics.notify ( ta, index, count ), https://tc39.es/ecma262/#sec-atomics.notify
     fn notify(vm: &Vm) -> ThrowCompletionOr<Value> {
         let typed_array = typed_array_from(vm, vm.argument(0))?;
         let index = vm.argument(1);
-        let count_value = vm.argument(2);
+        let count = vm.argument(2);
 
-        // 1. Let byteIndexInBuffer be ? ValidateAtomicAccessOnIntegerTypedArray(typedArray, index, true).
-        let byte_index_in_buffer = validate_atomic_access_on_integer_typed_array(vm, &typed_array, index, true)?;
+        // 1. Let taRecord be ? ValidateIntegerTypedArray(ta, true).
+        let typed_array_record = validate_integer_typed_array(vm, &typed_array, true)?;
 
-        // 2. If count is undefined, then
-        let count = if count_value.is_undefined() {
-            // a. Let c be +∞.
+        // 2. Let byteIndexInBuffer be ? ValidateAtomicAccess(taRecord, index).
+        let byte_index_in_buffer = validate_atomic_access(vm, &typed_array_record, index)?;
+
+        // 3. If count is undefined, then
+        let count = if count.is_undefined() {
+            // a. Set count to +∞.
             f64::INFINITY
         }
-        // 3. Else,
+        // 4. Else,
         else {
             // a. Let intCount be ? ToIntegerOrInfinity(count).
-            let int_count = count_value.to_integer_or_infinity(vm)?;
+            let int_count = count.to_integer_or_infinity(vm)?;
 
-            // b. Let c be max(intCount, 0).
+            // b. Set count to max(intCount, 0).
             int_count.max(0.0)
         };
 
-        // 4. Let buffer be typedArray.[[ViewedArrayBuffer]].
+        // 5. Let buffer be ta.[[ViewedArrayBuffer]].
         let buffer = typed_array.viewed_array_buffer();
 
         // 6. If IsSharedArrayBuffer(buffer) is false, return +0𝔽.
@@ -505,18 +508,26 @@ impl AtomicsObject {
             return Ok(Value::from_i32(0));
         }
 
-        // 7-15. AD-HOC: Wake up to 'count' agents on the WaiterList of the word (see do_wait).
-        // count is >= 0 (step 3b). But a huge finite value would overflow size_t (UB on the cast). So, treat anything at or
-        // beyond size_t's range (and non-finite counts) as "wake every waiter".
+        // NB: No waiter list can exceed usize::MAX entries, so this cap also handles +∞.
         let max_count = if count.is_finite() && count < usize::MAX as f64 {
             count as usize
         } else {
             usize::MAX
         };
-        let woken = buffer.atomic_notify(byte_index_in_buffer, max_count);
 
-        // 16. Return 𝔽(n).
-        Ok(Value::from_f64(woken as f64))
+        // 7. Let block be buffer.[[ArrayBufferData]].
+        // 8. Let waiterList be GetWaiterList(block, byteIndexInBuffer).
+        // 9. Perform EnterCriticalSection(waiterList).
+        // 10. Let waiters be RemoveWaiters(waiterList, count).
+        // 11. For each element waiterRecord of waiters, do
+        // 11.a. Perform NotifyWaiter(waiterList, waiterRecord).
+        // 12. Perform LeaveCriticalSection(waiterList).
+        // 13. Let waitersCount be the number of elements in waiters.
+        // NB: The shared buffer performs the waiter list operations under its lock.
+        let waiters_count = buffer.atomic_notify(byte_index_in_buffer, max_count);
+
+        // 14. Return 𝔽(waitersCount).
+        Ok(Value::from_f64(waiters_count as f64))
     }
 
     // 25.4.11 Atomics.or ( typedArray, index, value ), https://tc39.es/ecma262/#sec-atomics.or
