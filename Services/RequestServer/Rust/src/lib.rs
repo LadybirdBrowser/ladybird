@@ -52,7 +52,7 @@ mod tests;
 mod entry {
     use core::ffi::c_void;
     use libhttp_rust::disk_cache::{DiskCache, Mode as DiskCacheMode};
-    use libipc_rust::transport::Transport;
+    use libipc_rust::startup_transport::take_over_startup_transport;
     use std::ffi::CString;
     use std::path::{Path, PathBuf};
 
@@ -61,71 +61,6 @@ mod entry {
     use crate::server::{self, Options};
     use crate::stats_log::{SampleAllocators, StatsLog};
     use crate::tls;
-
-    /// Takes over the connection to the UI process, which is an inherited socket that `INHERITED_HANDLES` lists as
-    /// `ipc:socket:<fd>`.
-    #[cfg(all(unix, not(target_vendor = "apple")))]
-    fn take_over_transport(_: &str) -> Result<Transport, String> {
-        use std::os::fd::{FromRawFd, RawFd};
-        use std::os::unix::net::UnixStream;
-
-        const INHERITED_HANDLES: &str = "INHERITED_HANDLES";
-
-        let handles = std::env::var(INHERITED_HANDLES).map_err(|_| format!("{INHERITED_HANDLES} is not set"))?;
-        let fd: RawFd = handles
-            .split(';')
-            .find_map(|entry| entry.strip_prefix("ipc:socket:"))
-            .and_then(|fd| fd.parse().ok())
-            .ok_or_else(|| format!("{INHERITED_HANDLES} names no socket: '{handles}'"))?;
-        // NB: Our children must not think that they were handed this socket too.
-        // SAFETY: No other thread is running yet, so nothing reads the environment meanwhile.
-        unsafe { std::env::remove_var(INHERITED_HANDLES) };
-        // SAFETY: The UI process gave this process its end of a connected socket, which nothing else here owns.
-        let socket = unsafe { UnixStream::from_raw_fd(fd) };
-        socket2::SockRef::from(&socket)
-            .set_cloexec(true)
-            .map_err(|error| format!("could not keep the socket from children: {error}"))?;
-        Transport::new(socket.into()).map_err(|error| format!("could not start the transport: {error}"))
-    }
-
-    /// Takes over the connection to the UI process, which is an inherited pipe.
-    #[cfg(windows)]
-    fn take_over_transport(_: &str) -> Result<Transport, String> {
-        use libipc_rust::transport_windows::OwnedDescriptor;
-        use std::os::windows::io::{FromRawHandle, OwnedHandle, RawHandle};
-
-        unsafe extern "C" {
-            fn ipc_windows_take_over_startup_descriptor(handle: *mut RawHandle) -> bool;
-        }
-
-        let mut handle: RawHandle = std::ptr::null_mut();
-        // SAFETY: The call writes the handle that the UI process handed over to the place that it is given.
-        if !unsafe { ipc_windows_take_over_startup_descriptor(&raw mut handle) } {
-            return Err("the UI process handed this process no transport".to_owned());
-        }
-        // SAFETY: The UI process gave this process its end of a pipe, which nothing else here owns.
-        let descriptor = OwnedDescriptor::from_overlapped_handle(unsafe { OwnedHandle::from_raw_handle(handle) });
-        Transport::new(descriptor).map_err(|error| format!("could not start the transport: {error}"))
-    }
-
-    /// Takes over the connection to the UI process, which hands it out through the Mach bootstrap server it registered
-    /// as `server_name`.
-    #[cfg(target_vendor = "apple")]
-    fn take_over_transport(server_name: &str) -> Result<Transport, String> {
-        use libipc_rust::mach;
-
-        if server_name.is_empty() {
-            return Err("no --mach-server-name was given".to_owned());
-        }
-        let server_port = mach::look_up_from_bootstrap_server(server_name)
-            .map_err(|error| format!("could not look up Mach server '{server_name}': {error}"))?;
-        let (receive_right, send_right) = mach::bootstrap_transport_from_server_port(
-            &server_port,
-            mach::DEFAULT_BOOTSTRAP_REPLY_TIMEOUT_IN_MILLISECONDS,
-        )
-        .map_err(|error| format!("could not bootstrap the transport: {error}"))?;
-        Transport::new(receive_right, send_right).map_err(|error| format!("could not start the transport: {error}"))
-    }
 
     /// Bytes that one side of the C++ boundary lends to the other for the duration of a call.
     #[repr(C)]
@@ -344,7 +279,7 @@ mod entry {
 
         // SAFETY: The caller promises that the bytes are readable.
         let mach_server_name = unsafe { ffi_options.mach_server_name.to_string() };
-        let transport = take_over_transport(&mach_server_name)?;
+        let transport = take_over_startup_transport(&mach_server_name)?;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()

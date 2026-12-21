@@ -13,7 +13,7 @@ use tokio::net::TcpListener;
 use tokio::sync::{mpsc, oneshot};
 
 use super::cookie_responses::{
-    adopt, answer_cookie_request, designate_request_adopter, disconnect, stop_request, take_cookie_request,
+    adopt, answer_cookie_request, designate_request_adopter, disconnect, take_cookie_request,
 };
 use super::harness::{
     TestClient, TestService, default_options, network_isolation_key, run_test, start_request, wire_url,
@@ -282,9 +282,9 @@ fn canceling_a_queued_and_an_active_request_allows_the_next_client_to_proceed() 
         }
         let mut next = bind(&mut service, SITE, Private::No).await;
         next.post(request(1, &format!("{}hold", server.url()), Some(SITE)));
-        stop_request(&mut next, 1).await;
+        next.stop_request(1).await;
         next.post(request(2, &server.url(), None));
-        stop_request(&mut clients[0], 1).await;
+        clients[0].stop_request(1).await;
         finish(&mut next, 2).await;
         assert_eq!(server.accepted.get(), 7);
         assert!(server.held.is_empty());
