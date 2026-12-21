@@ -21,6 +21,7 @@
 #include <LibWeb/WebDriver/JSON.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWebCommon/Page/InputEvent.h>
+#include <LibWebCommon/PixelUnits.h>
 #include <LibWebCommon/UIEvents/MouseButton.h>
 #include <LibWebCommon/WebIDL/Types.h>
 
@@ -121,7 +122,7 @@ public:
     String data_list_suggestions();
     void choose_data_list_suggestion(WebIDL::UnsignedLong index);
     String select_picker_items();
-    GC::Ref<Geometry::DOMRect> last_select_picker_anchor();
+    CSSPixelRect last_select_picker_anchor();
     void choose_select_picker_item(Utf16String const& label);
     WebIDL::UnsignedLong select_picker_item_id(Utf16String const& label);
     WebIDL::UnsignedLongLong select_picker_request_id();

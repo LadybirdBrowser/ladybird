@@ -238,6 +238,22 @@ unsafe extern "C" {
         replacement_length: i32,
     );
     fn web_internals_unmark_text_from_input_method(internals: *mut c_void);
+    /// The labels of the datalist suggestions, an AK::Utf16String that the callee gives up.
+    fn web_internals_data_list_suggestions(internals: *mut c_void) -> usize;
+    fn web_internals_choose_data_list_suggestion(internals: *mut c_void, index: u32);
+    /// The labels of the items of the open select picker, an AK::Utf16String that the callee gives up.
+    fn web_internals_select_picker_items(internals: *mut c_void) -> usize;
+    fn web_internals_last_select_picker_anchor(
+        internals: *mut c_void,
+        x: &mut f64,
+        y: &mut f64,
+        width: &mut f64,
+        height: &mut f64,
+    );
+    fn web_internals_choose_select_picker_item(internals: *mut c_void, label: usize);
+    fn web_internals_select_picker_item_id(internals: *mut c_void, label: usize) -> u32;
+    fn web_internals_select_picker_request_id(internals: *mut c_void) -> u64;
+    fn web_internals_complete_select_picker(internals: *mut c_void, request_id: u64, item_id: u32);
 }
 
 /// The report that the given C++ function lends, as a script reads it, whose objects have the prototype, with the
@@ -2318,5 +2334,70 @@ pub(crate) fn commit_text_from_input_method(
 pub(crate) fn unmark_text_from_input_method(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
     // SAFETY: The Internals object is live.
     unsafe { web_internals_unmark_text_from_input_method(this.cell().as_ptr()) };
+    Ok(())
+}
+
+pub(crate) fn data_list_suggestions(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    // SAFETY: The Internals object is live, and the callee gives up the labels.
+    Ok(unsafe { Utf16String::from_raw_owned(web_internals_data_list_suggestions(this.cell().as_ptr())) })
+}
+
+pub(crate) fn choose_data_list_suggestion(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    index: u32,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_choose_data_list_suggestion(this.cell().as_ptr(), index) };
+    Ok(())
+}
+
+pub(crate) fn select_picker_items(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    // SAFETY: The Internals object is live, and the callee gives up the labels.
+    Ok(unsafe { Utf16String::from_raw_owned(web_internals_select_picker_items(this.cell().as_ptr())) })
+}
+
+pub(crate) fn last_select_picker_anchor(
+    this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+) -> WebIdlResult<Ref<DOMRect>> {
+    let (mut x, mut y, mut width, mut height) = (0.0, 0.0, 0.0, 0.0);
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_last_select_picker_anchor(this.cell().as_ptr(), &mut x, &mut y, &mut width, &mut height) };
+    Ok(allocate(cx.vm(), |_| DOMRect::new(x, y, width, height)))
+}
+
+pub(crate) fn choose_select_picker_item(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    label: Utf16String,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live, and the label is lent for the call.
+    unsafe { web_internals_choose_select_picker_item(this.cell().as_ptr(), label.raw_identity()) };
+    Ok(())
+}
+
+pub(crate) fn select_picker_item_id(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    label: Utf16String,
+) -> WebIdlResult<u32> {
+    // SAFETY: The Internals object is live, and the label is lent for the call.
+    Ok(unsafe { web_internals_select_picker_item_id(this.cell().as_ptr(), label.raw_identity()) })
+}
+
+pub(crate) fn select_picker_request_id(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<u64> {
+    // SAFETY: The Internals object is live.
+    Ok(unsafe { web_internals_select_picker_request_id(this.cell().as_ptr()) })
+}
+
+pub(crate) fn complete_select_picker(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    request_id: u64,
+    item_id: u32,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_complete_select_picker(this.cell().as_ptr(), request_id, item_id) };
     Ok(())
 }

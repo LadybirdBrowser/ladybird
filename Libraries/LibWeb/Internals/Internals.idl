@@ -134,18 +134,18 @@ interface Internals {
     [CreatesPromise] Promise<undefined> wheelThroughUIProcess(double x, double y, double deltaX, double deltaY, optional boolean precise = false, optional ScrollGesturePhase scrollGesturePhase = "none", optional WheelTicks ticks = {}, optional unsigned short modifiers = 0);
     [ImplementedIn=Rust] undefined sendKey(HTMLElement target, DOMString keyName, optional unsigned short modifiers = 0, optional unsigned long repeatCount = 1);
     // The labels of the items the open select picker shows, joined by " | ", with a "*" before the selected ones.
-    DOMString dataListSuggestions();
-    undefined chooseDataListSuggestion(unsigned long index);
-    DOMString selectPickerItems();
-    DOMRect lastSelectPickerAnchor();
+    [ImplementedIn=Rust] DOMString dataListSuggestions();
+    [ImplementedIn=Rust] undefined chooseDataListSuggestion(unsigned long index);
+    [ImplementedIn=Rust] DOMString selectPickerItems();
+    [ImplementedIn=Rust] DOMRect lastSelectPickerAnchor();
     // Closes the open select picker by choosing its item with the given label, as the user would.
-    undefined chooseSelectPickerItem(DOMString label);
+    [ImplementedIn=Rust] undefined chooseSelectPickerItem(DOMString label);
     // The ID the open select picker gives its item with the given label, or 0 if it shows no such item.
-    unsigned long selectPickerItemId(DOMString label);
+    [ImplementedIn=Rust] unsigned long selectPickerItemId(DOMString label);
     // The ID of the request that showed the open select picker, or of the last one that showed a picker.
-    unsigned long long selectPickerRequestId();
+    [ImplementedIn=Rust] unsigned long long selectPickerRequestId();
     // Closes a select picker as the UI does once the user chooses an item in it, reporting the given request and item.
-    undefined completeSelectPicker(unsigned long long requestId, unsigned long itemId);
+    [ImplementedIn=Rust] undefined completeSelectPicker(unsigned long long requestId, unsigned long itemId);
     // Presses the key at the position of the named key on a US keyboard, with a layout that types the given character,
     // and the unmodified character without modifiers, if one is given.
     [ImplementedIn=Rust] undefined sendKeyAtPosition(HTMLElement target, DOMString positionKeyName, DOMString character, optional unsigned short modifiers = 0, optional DOMString unmodifiedCharacter = "");
