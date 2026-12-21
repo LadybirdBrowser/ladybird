@@ -1483,11 +1483,17 @@ impl SnapshotBuilder<'_> {
         let target = call.target();
         let flags = call.flags.get();
         let monomorphic = flags & call_feedback_flags::POLYMORPHIC == 0;
+        // NB: A builtin takes its steps in its own realm, like the errors it throws, which code compiled for another
+        //     realm would not. The compiler knows one of another realm only as a native callee, which it calls in a
+        //     native frame of that realm: not as an intrinsic, and not as a builtin that forwards the site's calls.
+        let foreign_builtin = target
+            .and_then(|target| target.downcast::<RawNativeFunction>())
+            .is_some_and(|function| function.realm() != entry.realm);
         let mut snapshot = CallFeedbackSnapshot {
             target: self.optional_cell(target),
             flags,
             value: call.value.get(),
-            target_intrinsic: intrinsic_of(self.vm, target),
+            target_intrinsic: intrinsic_of(self.vm, target).filter(|_| !foreign_builtin),
             target_builtin: target.and_then(|target| target.downcast::<RawNativeFunction>()?.builtin()),
             ..CallFeedbackSnapshot::default()
         };
@@ -1499,7 +1505,7 @@ impl SnapshotBuilder<'_> {
             if flags & call_feedback_flags::SAW_CONSTRUCT != 0 {
                 snapshot.construct = self.construct_target(target, entry);
             }
-            if target.is_some() && flags & call_feedback_flags::FORWARDED_POLYMORPHIC == 0 {
+            if target.is_some() && !foreign_builtin && flags & call_feedback_flags::FORWARDED_POLYMORPHIC == 0 {
                 snapshot.forwarded = self.forwarded_call(call, entry);
             }
         }
