@@ -190,6 +190,7 @@ impl DataViewConstructor {
         // 15. Set O.[[ViewedArrayBuffer]] to buffer.
         // 16. Set O.[[ByteLength]] to viewByteLength.
         // 17. Set O.[[ByteOffset]] to offset.
+        data_view.update_cached_data_offset(vm);
 
         // 18. Return O.
         Ok(data_view.upcast())

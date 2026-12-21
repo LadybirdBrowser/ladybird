@@ -18,13 +18,15 @@ use crate::layout::cell::Gc;
 use crate::layout::object::{Object, TypedArrayBase};
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{can_be_held_weakly, preserve_identity_of_value_held_weakly};
-use crate::runtime::array_buffer::ArrayBuffer;
 use crate::runtime::array_buffer::Order;
+use crate::runtime::array_buffer::{ArrayBuffer, ElementType};
 use crate::runtime::array_buffer_prototype::array_buffer_byte_length_value;
 use crate::runtime::array_iterator::ArrayIterator;
 use crate::runtime::completion::Must;
 use crate::runtime::data_view::DataView;
-use crate::runtime::data_view_prototype::{data_view_byte_length_value, data_view_byte_offset_value};
+use crate::runtime::data_view_prototype::{
+    data_view_byte_length_value, data_view_byte_offset_value, get_view_value_at,
+};
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::function_prototype::FunctionPrototype;
 use crate::runtime::global_object::GlobalObject;
@@ -115,6 +117,9 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::DataViewPrototypeByteOffset => jit_function_address!(data_view_byte_offset),
         Intrinsic::ArrayBufferPrototypeByteLength => jit_function_address!(array_buffer_byte_length),
         Intrinsic::NewTypedArray => jit_function_address!(new_typed_array),
+        Intrinsic::DataViewPrototypeGetFloat16 => jit_function_address!(data_view_get_float16),
+        Intrinsic::DataViewPrototypeGetBigInt64 => jit_function_address!(data_view_get_big_int64),
+        Intrinsic::DataViewPrototypeGetBigUint64 => jit_function_address!(data_view_get_big_uint64),
         Intrinsic::MapIteratorPrototypeNext => jit_function_address!(map_iterator_next),
         Intrinsic::SetIteratorPrototypeNext => jit_function_address!(set_iterator_next),
         Intrinsic::StringIteratorPrototypeNext => jit_function_address!(string_iterator_next),
@@ -1007,4 +1012,34 @@ extern "C" fn new_typed_array(vm: &Vm, constructor_value: u64, length: i32) -> u
     construct_typed_array_of_length(vm, realm, kind, length, constructor)
         .map_or(Value::EMPTY, Value::from_object)
         .0
+}
+
+/// `data_view.get<type>(index, little_endian)` of the element type `element_type`, for an index and a byte order (not
+/// zero for little-endian) that are int32 values, or the empty value if the `this` value is no DataView, the index is
+/// negative or the access is out of bounds.
+fn data_view_get(vm: &Vm, data_view_value: u64, index: i32, little_endian: i32, element_type: ElementType) -> u64 {
+    let (Some(data_view), Ok(index)) = (this_object::<DataView>(data_view_value), usize::try_from(index)) else {
+        return Value::EMPTY.0;
+    };
+    get_view_value_at(vm, data_view, index, little_endian != 0, element_type)
+        .unwrap_or(Value::EMPTY)
+        .0
+}
+
+/// `data_view.getFloat16(index, little_endian)` (see `data_view_get()`).
+#[jit_abi]
+extern "C" fn data_view_get_float16(vm: &Vm, data_view_value: u64, index: i32, little_endian: i32) -> u64 {
+    data_view_get(vm, data_view_value, index, little_endian, ElementType::Float16)
+}
+
+/// `data_view.getBigInt64(index, little_endian)` (see `data_view_get()`).
+#[jit_abi]
+extern "C" fn data_view_get_big_int64(vm: &Vm, data_view_value: u64, index: i32, little_endian: i32) -> u64 {
+    data_view_get(vm, data_view_value, index, little_endian, ElementType::BigInt64)
+}
+
+/// `data_view.getBigUint64(index, little_endian)` (see `data_view_get()`).
+#[jit_abi]
+extern "C" fn data_view_get_big_uint64(vm: &Vm, data_view_value: u64, index: i32, little_endian: i32) -> u64 {
+    data_view_get(vm, data_view_value, index, little_endian, ElementType::BigUint64)
 }

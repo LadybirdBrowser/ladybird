@@ -157,6 +157,8 @@ pub enum BranchCondition {
     /// The input is a tagged value: is it a Date object, like `Op::CheckDate`
     /// checks?
     Date,
+    /// The input is the `Repr::Pointer` of an object: is it a DataView?
+    DataView,
     /// The input is the `Repr::Pointer` of an object: is it an array whose
     /// prototype is the realm's `%Array.prototype%`, and do that and
     /// `%Object.prototype%` have no indexed properties and nothing that may
@@ -264,6 +266,23 @@ impl TypedArrayElement {
         TypedArrayElement::Float32,
         TypedArrayElement::Float64,
     ];
+
+    /// How many bytes an element takes.
+    pub fn size(self) -> u8 {
+        match self {
+            TypedArrayElement::Uint8 | TypedArrayElement::Uint8Clamped | TypedArrayElement::Int8 => 1,
+            TypedArrayElement::Uint16 | TypedArrayElement::Int16 => 2,
+            TypedArrayElement::Int32 | TypedArrayElement::Uint32 | TypedArrayElement::Float32 => 4,
+            TypedArrayElement::Float64 => 8,
+        }
+    }
+
+    /// Whether the elements are floats, which loads and stores of typed
+    /// arrays and DataViews take as a `Repr::Float64`, and not integers,
+    /// which they take as a `Repr::Int32` of their bits.
+    pub fn is_float(self) -> bool {
+        matches!(self, TypedArrayElement::Float32 | TypedArrayElement::Float64)
+    }
 
     /// Whether the elements are integers that fit in an int32.
     pub fn is_int32(self) -> bool {
@@ -818,6 +837,20 @@ define_ops! {
         /// `LoadElementAt`.
         StoreElementAt {
             kind: ElementsKind,
+        },
+        /// The value of `element` in the bytes of a DataView from input 1, a
+        /// `Repr::Int32` byte index that must be below the view's
+        /// `LoadTypedArrayLength` (its byte length), back to `element.size()`
+        /// bytes before it, in little-endian byte order where the
+        /// `Repr::Int32` input 2 is not zero and in big-endian order where it
+        /// is: a `Repr::Float64` of floats, and a `Repr::Int32` of the bits of
+        /// integers, sign-extended for signed ones. Bounds checks refine the
+        /// index of the last byte, so the load depends on them. Input 0 is the
+        /// view's `TypedArrayDataAddress`, and the last input the
+        /// `Repr::Pointer` address of the view, like for `LoadElementAt`. It
+        /// reads the elements of the buffer, which typed arrays may share.
+        LoadDataViewValue {
+            element: TypedArrayElement,
         },
         /// The tagged input 0, which is known to be no hole (the empty value
         /// `LoadElementAt` finds there) from here on. Exits with

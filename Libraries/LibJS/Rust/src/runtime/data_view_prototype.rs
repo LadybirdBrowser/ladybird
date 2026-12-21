@@ -5,6 +5,7 @@
  */
 
 use libgc_api::Trace;
+use libjs_abi::Builtin;
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
@@ -42,6 +43,28 @@ fn this_data_view(vm: &Vm) -> ThrowCompletionOr<Gc<DataView>> {
     typed_this_value::<DataView>(vm, "DataView")
 }
 
+/// Why an access of a DataView throws once its index and its value are converted.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ViewAccessError {
+    /// The view is out of bounds of its buffer, or its buffer is detached: a TypeError.
+    OutOfBounds,
+    /// The element at the index does not fit in the view: a RangeError.
+    IndexOutOfRange { index: usize, view_size: usize },
+}
+
+fn throw_view_access_error<T>(vm: &Vm, error: ViewAccessError) -> ThrowCompletionOr<T> {
+    match error {
+        ViewAccessError::OutOfBounds => {
+            vm.throw_completion(ErrorKind::TypeError, ErrorType::BufferOutOfBounds, &[&"DataView"])
+        }
+        ViewAccessError::IndexOutOfRange { index, view_size } => vm.throw_completion(
+            ErrorKind::RangeError,
+            ErrorType::DataViewOutOfRangeByteOffset,
+            &[&index, &view_size],
+        ),
+    }
+}
+
 // 25.3.1.5 GetViewValue ( view, requestIndex, isLittleEndian, type ), https://tc39.es/ecma262/#sec-getviewvalue
 fn get_view_value(
     vm: &Vm,
@@ -59,6 +82,19 @@ fn get_view_value(
     // 4. Set isLittleEndian to ToBoolean(isLittleEndian).
     let little_endian = is_little_endian.to_boolean();
 
+    get_view_value_at(vm, view, get_index, little_endian, element_type)
+        .or_else(|error| throw_view_access_error(vm, error))
+}
+
+/// The steps of GetViewValue after its conversions, for the DataView view, the index getIndex and isLittleEndian,
+/// which JIT code also takes.
+pub(crate) fn get_view_value_at(
+    vm: &Vm,
+    view: Gc<DataView>,
+    get_index: usize,
+    little_endian: bool,
+    element_type: ElementType,
+) -> Result<Value, ViewAccessError> {
     // 5. Let viewOffset be view.[[ByteOffset]].
     let view_offset = view.byte_offset();
 
@@ -68,7 +104,7 @@ fn get_view_value(
     // 7. NOTE: Bounds checking is not a synchronizing operation when view's backing buffer is a growable SharedArrayBuffer.
     // 8. If IsViewOutOfBounds(viewRecord) is true, throw a TypeError exception.
     if is_view_out_of_bounds(&view_record) {
-        return vm.throw_completion(ErrorKind::TypeError, ErrorType::BufferOutOfBounds, &[&"DataView"]);
+        return Err(ViewAccessError::OutOfBounds);
     }
 
     // 9. Let viewSize be GetViewByteLength(viewRecord).
@@ -80,21 +116,17 @@ fn get_view_value(
     // 11. If getIndex + elementSize > viewSize, throw a RangeError exception.
     let end_index = get_index.checked_add(element_size);
 
-    if end_index.is_none_or(|end_index| end_index > view_size as usize) {
-        return vm.throw_completion(
-            ErrorKind::RangeError,
-            ErrorType::DataViewOutOfRangeByteOffset,
-            &[&get_index, &view_size],
-        );
+    let out_of_range = ViewAccessError::IndexOutOfRange {
+        index: get_index,
+        view_size,
+    };
+    if end_index.is_none_or(|end_index| end_index > view_size) {
+        return Err(out_of_range);
     }
 
     // 12. Let bufferIndex be getIndex + viewOffset.
-    let Some(buffer_index) = get_index.checked_add(view_offset as usize) else {
-        return vm.throw_completion(
-            ErrorKind::RangeError,
-            ErrorType::DataViewOutOfRangeByteOffset,
-            &[&get_index, &view_size],
-        );
+    let Some(buffer_index) = get_index.checked_add(view_offset) else {
+        return Err(out_of_range);
     };
 
     // 13. Return GetValueFromBuffer(view.[[ViewedArrayBuffer]], bufferIndex, type, false, unordered, isLittleEndian).
@@ -242,32 +274,90 @@ impl DataViewPrototype {
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
         let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        let define_function = |property_key: &PropertyKey, function, length| {
+        let define_function = |property_key: &PropertyKey, function, length, builtin| {
+            object.define_native_function(vm, realm, property_key, function, length, attr, Some(builtin));
+        };
+        let define_untagged_function = |property_key: &PropertyKey, function, length| {
             object.define_native_function(vm, realm, property_key, function, length, attr, None);
         };
 
-        define_function(&names.getBigInt64, raw_native!(DataViewPrototype::get_big_int_64), 1);
-        define_function(&names.getBigUint64, raw_native!(DataViewPrototype::get_big_uint_64), 1);
-        define_function(&names.getFloat16, raw_native!(DataViewPrototype::get_float_16), 1);
-        define_function(&names.getFloat32, raw_native!(DataViewPrototype::get_float_32), 1);
-        define_function(&names.getFloat64, raw_native!(DataViewPrototype::get_float_64), 1);
-        define_function(&names.getInt8, raw_native!(DataViewPrototype::get_int_8), 1);
-        define_function(&names.getInt16, raw_native!(DataViewPrototype::get_int_16), 1);
-        define_function(&names.getInt32, raw_native!(DataViewPrototype::get_int_32), 1);
-        define_function(&names.getUint8, raw_native!(DataViewPrototype::get_uint_8), 1);
-        define_function(&names.getUint16, raw_native!(DataViewPrototype::get_uint_16), 1);
-        define_function(&names.getUint32, raw_native!(DataViewPrototype::get_uint_32), 1);
-        define_function(&names.setBigInt64, raw_native!(DataViewPrototype::set_big_int_64), 2);
-        define_function(&names.setBigUint64, raw_native!(DataViewPrototype::set_big_uint_64), 2);
-        define_function(&names.setFloat16, raw_native!(DataViewPrototype::set_float_16), 2);
-        define_function(&names.setFloat32, raw_native!(DataViewPrototype::set_float_32), 2);
-        define_function(&names.setFloat64, raw_native!(DataViewPrototype::set_float_64), 2);
-        define_function(&names.setInt8, raw_native!(DataViewPrototype::set_int_8), 2);
-        define_function(&names.setInt16, raw_native!(DataViewPrototype::set_int_16), 2);
-        define_function(&names.setInt32, raw_native!(DataViewPrototype::set_int_32), 2);
-        define_function(&names.setUint8, raw_native!(DataViewPrototype::set_uint_8), 2);
-        define_function(&names.setUint16, raw_native!(DataViewPrototype::set_uint_16), 2);
-        define_function(&names.setUint32, raw_native!(DataViewPrototype::set_uint_32), 2);
+        define_function(
+            &names.getBigInt64,
+            raw_native!(DataViewPrototype::get_big_int_64),
+            1,
+            Builtin::DataViewPrototypeGetBigInt64,
+        );
+        define_function(
+            &names.getBigUint64,
+            raw_native!(DataViewPrototype::get_big_uint_64),
+            1,
+            Builtin::DataViewPrototypeGetBigUint64,
+        );
+        define_function(
+            &names.getFloat16,
+            raw_native!(DataViewPrototype::get_float_16),
+            1,
+            Builtin::DataViewPrototypeGetFloat16,
+        );
+        define_function(
+            &names.getFloat32,
+            raw_native!(DataViewPrototype::get_float_32),
+            1,
+            Builtin::DataViewPrototypeGetFloat32,
+        );
+        define_function(
+            &names.getFloat64,
+            raw_native!(DataViewPrototype::get_float_64),
+            1,
+            Builtin::DataViewPrototypeGetFloat64,
+        );
+        define_function(
+            &names.getInt8,
+            raw_native!(DataViewPrototype::get_int_8),
+            1,
+            Builtin::DataViewPrototypeGetInt8,
+        );
+        define_function(
+            &names.getInt16,
+            raw_native!(DataViewPrototype::get_int_16),
+            1,
+            Builtin::DataViewPrototypeGetInt16,
+        );
+        define_function(
+            &names.getInt32,
+            raw_native!(DataViewPrototype::get_int_32),
+            1,
+            Builtin::DataViewPrototypeGetInt32,
+        );
+        define_function(
+            &names.getUint8,
+            raw_native!(DataViewPrototype::get_uint_8),
+            1,
+            Builtin::DataViewPrototypeGetUint8,
+        );
+        define_function(
+            &names.getUint16,
+            raw_native!(DataViewPrototype::get_uint_16),
+            1,
+            Builtin::DataViewPrototypeGetUint16,
+        );
+        define_function(
+            &names.getUint32,
+            raw_native!(DataViewPrototype::get_uint_32),
+            1,
+            Builtin::DataViewPrototypeGetUint32,
+        );
+        define_untagged_function(&names.setBigInt64, raw_native!(DataViewPrototype::set_big_int_64), 2);
+        define_untagged_function(&names.setBigUint64, raw_native!(DataViewPrototype::set_big_uint_64), 2);
+        define_untagged_function(&names.setFloat16, raw_native!(DataViewPrototype::set_float_16), 2);
+        define_untagged_function(&names.setFloat32, raw_native!(DataViewPrototype::set_float_32), 2);
+        define_untagged_function(&names.setFloat64, raw_native!(DataViewPrototype::set_float_64), 2);
+        define_untagged_function(&names.setInt8, raw_native!(DataViewPrototype::set_int_8), 2);
+        define_untagged_function(&names.setInt16, raw_native!(DataViewPrototype::set_int_16), 2);
+        define_untagged_function(&names.setInt32, raw_native!(DataViewPrototype::set_int_32), 2);
+        define_untagged_function(&names.setUint8, raw_native!(DataViewPrototype::set_uint_8), 2);
+        define_untagged_function(&names.setUint16, raw_native!(DataViewPrototype::set_uint_16), 2);
+        define_untagged_function(&names.setUint32, raw_native!(DataViewPrototype::set_uint_32), 2);
 
         let configurable = PropertyAttributes::new(Attribute::CONFIGURABLE);
         let define_accessor = |property_key: &PropertyKey, getter| {

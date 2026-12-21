@@ -29,6 +29,7 @@ mod arguments;
 mod array_iterators;
 mod caches;
 mod checks;
+mod data_views;
 mod elements;
 mod environments;
 mod globals;

@@ -133,6 +133,17 @@ define_builtins! {
     StringPrototypeCharAt,
     StringPrototypeCodePointAt,
     StringPrototypeAt,
+    DataViewPrototypeGetBigInt64,
+    DataViewPrototypeGetBigUint64,
+    DataViewPrototypeGetFloat16,
+    DataViewPrototypeGetFloat32,
+    DataViewPrototypeGetFloat64,
+    DataViewPrototypeGetInt8,
+    DataViewPrototypeGetInt16,
+    DataViewPrototypeGetInt32,
+    DataViewPrototypeGetUint8,
+    DataViewPrototypeGetUint16,
+    DataViewPrototypeGetUint32,
 }
 
 /// How a property is being set.
