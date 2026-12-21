@@ -16,6 +16,31 @@ test("{ arguments } shorthand returns the arguments object", () => {
     expect(r.arguments[2]).toBe(3);
 });
 
+test("{ arguments } shorthand maps indices to the function's parameters", () => {
+    let value = 99;
+    function f(value) {
+        const box = { arguments };
+        const first = box.arguments[0];
+        value = 2;
+        const second = box.arguments[0];
+        box.arguments[0] = 3;
+        return [first, second, value];
+    }
+
+    expect(f(1)).toEqual([1, 2, 3]);
+    expect(value).toBe(99);
+});
+
+test("{ arguments } shorthand in an arrow captures the mapped arguments object", () => {
+    function f(value) {
+        const capture = () => ({ arguments });
+        value = 2;
+        return capture();
+    }
+
+    expect(f(1).arguments[0]).toBe(2);
+});
+
 test("{ arguments } shorthand inside a method", () => {
     const obj = {
         m() {
