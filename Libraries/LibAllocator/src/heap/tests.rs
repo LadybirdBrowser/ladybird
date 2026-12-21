@@ -328,8 +328,8 @@ fn the_smallest_layout_keeps_all_domains_separate() {
 fn exhausting_one_partition_does_not_consume_another() {
     let heap = Allocator::new();
     let state = heap.state().unwrap();
-    // Reserve, without touching, the whole usable large-object range.
-    let bytes = state.layout.run_stride() - state.page;
+    // Reserve, without touching, the whole range open to large objects.
+    let bytes = state.layout.first_run_shard_stride() - state.page;
     let p = heap.allocate(Domain::General, bytes, 1);
     assert!(!p.is_null());
     assert_eq!(state.run_partition(p), 0);
@@ -378,4 +378,69 @@ fn storage_stays_in_its_partition_across_emptying_and_reuse() {
     }
     assert!(local.calloc_in(Domain::ArrayBuffer, usize::MAX, 2).is_null());
     assert_eq!(heap.statistics().live_bytes, 0);
+}
+
+#[test]
+fn small_layouts_can_have_multiple_slab_shards_and_only_one_run_shard() {
+    let heap = Allocator::new();
+    let layout = Layout { slab_stride: 32 << 20 };
+    assert_eq!(layout.run_shard_stride(), 0);
+    let state = heap.initialize(layout).unwrap();
+    let _first = heap.local();
+    let second = heap.local();
+    assert_eq!(state.shards_in_use(), 2);
+    let small = second.malloc(Domain::Data, 64);
+    let large = second.malloc(Domain::Data, 4096);
+    assert!(!small.is_null() && !large.is_null());
+    assert_eq!(heap.statistics().live_bytes, 64 + 4096);
+    // SAFETY: Both allocations belong to this handle.
+    unsafe {
+        second.free(small);
+        second.free(large);
+    }
+    second.flush();
+    heap.collect();
+    assert_eq!(heap.statistics().cached_bytes, 0);
+}
+
+#[test]
+fn run_shards_stay_in_their_partition_and_accept_frees_from_other_threads() {
+    let heap = Allocator::new();
+    let state = heap.state().unwrap();
+    assert_ne!(state.layout.run_shard_stride(), 0);
+    let locals: std::vec::Vec<_> = (0..classes::SHARDS + 1).map(|_| heap.local()).collect();
+    let mut blocks = std::vec::Vec::new();
+    for local in &locals {
+        for domain in Domain::ALL {
+            for size in [1025, 4096, 65536, 65537, 1 << 20] {
+                let p = local.allocate(domain, size, 16);
+                assert!(!p.is_null());
+                let shard = if size <= 65536 { local.shard() } else { 0 };
+                assert_eq!(state.run_index(p), shard * PARTITIONS + domain as usize);
+                assert_eq!(heap.reserved_domain(p), Some(domain));
+                // SAFETY: p is live and has at least size bytes.
+                unsafe {
+                    p.write(domain as u8);
+                    p.add(size - 1).write(domain as u8);
+                }
+                blocks.push((domain, p, size));
+            }
+        }
+    }
+    // Grow past the limit in place or by moving, then free elsewhere.
+    for (k, (domain, p, size)) in blocks.into_iter().enumerate() {
+        let local = &locals[k % locals.len()];
+        // SAFETY: Each block is live until freed here.
+        unsafe {
+            assert_eq!(p.add(size - 1).read(), domain as u8);
+            let q = local.reallocate(domain, p, 3 * size);
+            assert_eq!(q.read(), domain as u8);
+            assert_eq!(q.add(size - 1).read(), domain as u8);
+            assert_eq!(local.domain_of(q), domain);
+            local.free(q);
+        }
+    }
+    heap.collect();
+    let total = heap.statistics();
+    assert_eq!((total.live_bytes, total.cached_bytes), (0, 0));
 }

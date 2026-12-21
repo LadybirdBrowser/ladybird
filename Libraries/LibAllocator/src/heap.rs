@@ -42,6 +42,17 @@ impl Layout {
         4 * self.slab_stride
     }
 
+    // The end of each run region is split between the thread shards. The
+    // first shard keeps the rest, which also serves all longer requests.
+    const fn run_shard_stride(self) -> usize {
+        let stride = self.run_stride() / 32;
+        if stride < 16 * 1024 * 1024 { 0 } else { stride }
+    }
+
+    const fn first_run_shard_stride(self) -> usize {
+        self.run_stride() - (classes::SHARDS - 1) * self.run_shard_stride()
+    }
+
     const fn slab_bytes(self) -> usize {
         PARTITIONS * self.slab_stride
     }
@@ -189,7 +200,7 @@ struct Shared {
     counters: Counters,
     bins: [Lock<bins::Bin>; classes::BINS],
     pools: [Lock<bins::Pool>; PARTITIONS],
-    runs: [Lock<runs::Runs>; PARTITIONS],
+    runs: [Lock<runs::Runs>; classes::SHARDS * PARTITIONS],
 }
 
 // MADV_FREE_REUSE charges every resident page in its range to the
@@ -249,11 +260,26 @@ impl Shared {
         self.bin(index, |bin, r| bin.put(r, &[p]));
     }
 
-    fn runs<R>(&self, partition: usize, f: impl FnOnce(&mut runs::Runs, &runs::Region) -> R) -> R {
+    // The first PARTITIONS indices are the first shard of each partition.
+    fn runs<R>(&self, index: usize, f: impl FnOnce(&mut runs::Runs, &runs::Region) -> R) -> R {
         // SAFETY: The run regions follow the slabs in this reservation.
-        // Each is exclusively accessed under its partition lock.
-        let region = unsafe { runs::Region::new(self, partition) };
-        self.runs[partition].with(|runs| f(runs, &region))
+        // Each is exclusively accessed under its own lock.
+        let region = unsafe { runs::Region::new(self, index) };
+        self.runs[index].with(|runs| f(runs, &region))
+    }
+
+    // Threads get shards in order, so the others are still untouched.
+    fn shards_in_use(&self) -> usize {
+        self.counters.caches.load(Ordering::Relaxed).clamp(1, classes::SHARDS)
+    }
+
+    // Small layouts still shard the slab bins, but share one run region per domain.
+    fn run_regions(&self, shards: usize) -> usize {
+        if self.layout.run_shard_stride() == 0 {
+            PARTITIONS
+        } else {
+            shards * PARTITIONS
+        }
     }
 
     #[inline(never)]
@@ -261,6 +287,22 @@ impl Shared {
         // A failed request must never fall back to a different partition
         // or to an address the OS could later hand to another partition.
         self.runs(partition, |runs, r| runs.allocate(r, size, alignment))
+    }
+
+    // Threads allocate buffers of moderate size from their own shard, so
+    // that they do not wait for each other. Longer ones share a region.
+    #[inline(never)]
+    fn large_in(&self, shard: usize, partition: usize, size: usize, alignment: usize) -> *mut u8 {
+        const SHARD_LIMIT: usize = 64 * 1024;
+        if shard != 0 && size <= SHARD_LIMIT && alignment <= SHARD_LIMIT && self.layout.run_shard_stride() != 0 {
+            let p = self.runs(shard * PARTITIONS + partition, |runs, r| {
+                runs.allocate(r, size, alignment)
+            });
+            if !p.is_null() {
+                return p;
+            }
+        }
+        self.large(partition, size, alignment)
     }
 
     // The discarded-page map follows the run metadata.
@@ -345,16 +387,29 @@ impl Shared {
         partition
     }
 
+    #[inline]
+    fn run_index(&self, p: *mut u8) -> usize {
+        let partition = self.run_partition(p);
+        let start = self.data.addr() + self.layout.slab_bytes() + partition * self.layout.run_stride();
+        let first = self.layout.first_run_shard_stride();
+        let offset = p.addr() - start;
+        if offset < first {
+            partition
+        } else {
+            (1 + (offset - first) / self.layout.run_shard_stride()) * PARTITIONS + partition
+        }
+    }
+
     #[inline(never)]
     unsafe fn free_large(&self, p: *mut u8) {
         // SAFETY: p starts a live run in this heap.
-        self.runs(self.run_partition(p), |runs, r| unsafe { runs.free(r, p) });
+        self.runs(self.run_index(p), |runs, r| unsafe { runs.free(r, p) });
     }
 
     #[inline]
     unsafe fn large_size(&self, p: *mut u8) -> usize {
         // SAFETY: p starts a live run in this heap.
-        self.runs(self.run_partition(p), |runs, r| unsafe { runs.size(r, p) })
+        self.runs(self.run_index(p), |runs, r| unsafe { runs.size(r, p) })
     }
 
     // Several workers may go idle together. Drain every local cache but
@@ -385,10 +440,11 @@ impl Shared {
 
     // An idle sweep releases empty slabs that have been empty for a while.
     fn collect_at(&self, force: bool, now: usize) {
-        for i in 0..classes::BINS {
+        let shards = self.shards_in_use();
+        for i in 0..shards * classes::COUNT {
             self.bin(i, |b, r| b.collect(r, self.page, force, now));
         }
-        for i in 0..PARTITIONS {
+        for i in 0..self.run_regions(shards) {
             self.runs(i, |runs, r| runs.collect(r));
         }
     }
@@ -396,7 +452,8 @@ impl Shared {
     fn statistics(&self) -> Statistics {
         let mut total = Statistics::default();
         let mut assigned = 0usize;
-        for i in 0..classes::BINS {
+        let shards = self.shards_in_use();
+        for i in 0..shards * classes::COUNT {
             assigned += self.bin(i, |b, _| b.statistics(i, &mut total));
         }
         for (i, pool) in self.pools.iter().enumerate() {
@@ -404,7 +461,7 @@ impl Shared {
         }
         // A concurrent allocation can become visible between samples.
         total.cached_bytes += assigned.saturating_sub(total.live_bytes);
-        for i in 0..PARTITIONS {
+        for i in 0..self.run_regions(shards) {
             self.runs(i, |runs, _| runs.statistics(&mut total));
         }
         total
@@ -603,6 +660,12 @@ pub struct Local<'a> {
 }
 
 impl Local<'_> {
+    #[inline]
+    fn shard(&self) -> usize {
+        // SAFETY: Only this thread can access the cache.
+        unsafe { self.cache.as_ref() }.map_or(0, Cache::shard)
+    }
+
     /// Allocate raw storage in a domain, for compatibility code and replay.
     /// Use the typed owners when storing Rust values. Returns null on
     /// invalid alignment or allocation failure.
@@ -616,7 +679,7 @@ impl Local<'_> {
         };
         let partition = domain as usize;
         let Some(i) = classes::index(partition, size, alignment) else {
-            return state.large(partition, size, alignment);
+            return state.large_in(self.shard(), partition, size, alignment);
         };
         // SAFETY: Only this thread can access the cache, and no client
         // code runs while a mutable reference is held.
@@ -753,8 +816,8 @@ impl Local<'_> {
             }
             old
         } else {
-            let region = state.run_partition(p);
-            if region == partition && size > classes::LIMIT {
+            let region = state.run_index(p);
+            if region % PARTITIONS == partition && size > classes::LIMIT {
                 // SAFETY: The caller owns this live run. A failed
                 // resize returns the capacity under the same lock.
                 match state.runs(region, |runs, r| unsafe { runs.resize(r, p, size) }) {

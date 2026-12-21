@@ -9,6 +9,7 @@
 //! holes merge at free time. An allocation can grow in place at the end
 //! of the region or into the next hole. All bookkeeping is out of line.
 
+use super::classes::SHARDS;
 use super::{Layout, PARTITIONS, Shared, Statistics, os};
 use core::ptr::null_mut;
 
@@ -66,6 +67,15 @@ fn bucket(units: u32) -> usize {
     EXACT + 8 * (log - EXACT.ilog2()) as usize + (units >> (log - 3) & 7)
 }
 
+// NB: Keep less dirty memory on macOS, but enough for the memory
+//     that a burst of frees returns shortly before it is reused.
+//     Each discarded page costs a system call and a fault to reuse.
+const MAX_DIRTY: usize = if cfg!(target_os = "macos") {
+    4 * 1024 * 1024
+} else {
+    32 * 1024 * 1024
+};
+
 pub(super) struct Runs {
     heads: [u32; BUCKETS],
     available: [u64; BUCKETS.div_ceil(64)],
@@ -83,7 +93,12 @@ pub(super) struct Region<'a> {
     state: &'a Shared,
     data: *mut u8,
     tags: *mut u8,
+    bitmap: *mut u64,
+    // The first shard keeps its first words apart from the rest.
     head: *mut u64,
+    head_words: usize,
+    granule: usize,
+    max_dirty: usize,
     stride: usize,
     page: usize,
 }
@@ -92,20 +107,44 @@ impl<'a> Region<'a> {
     /// # Safety
     /// Only use this region under the matching partition lock for
     /// the lifetime of the heap.
-    pub unsafe fn new(state: &'a Shared, partition: usize) -> Self {
-        debug_assert!(partition < PARTITIONS);
+    pub unsafe fn new(state: &'a Shared, index: usize) -> Self {
+        let (shard, partition) = (index / PARTITIONS, index % PARTITIONS);
+        debug_assert!(shard < SHARDS);
         let layout = state.layout;
         let base = state.data.wrapping_add(layout.slab_bytes());
         let stride = layout.run_stride();
+        let data = base.wrapping_add(partition * stride);
+        let tags = base.wrapping_add(PARTITIONS * stride + partition * metadata_stride(layout));
+        let bitmap = tags.wrapping_add(stride / UNIT).cast::<u64>();
+        if shard != 0 {
+            let stride = layout.run_shard_stride();
+            let offset = layout.first_run_shard_stride() + (shard - 1) * stride;
+            return Self {
+                state,
+                data: data.wrapping_add(offset),
+                tags: tags.wrapping_add(offset / UNIT),
+                bitmap: bitmap.wrapping_add(offset / UNIT / 64),
+                head: null_mut(),
+                head_words: 0,
+                granule: 128 * 1024,
+                max_dirty: MAX_DIRTY / 4,
+                stride,
+                page: state.page,
+            };
+        }
         Self {
             state,
-            data: base.wrapping_add(partition * stride),
-            tags: base.wrapping_add(PARTITIONS * stride + partition * metadata_stride(layout)),
+            data,
+            tags,
+            bitmap,
             head: base
                 .wrapping_add(PARTITIONS * (stride + metadata_stride(layout)))
                 .cast::<u64>()
                 .wrapping_add(partition * HEAD_WORDS),
-            stride,
+            head_words: HEAD_WORDS,
+            granule: os::DUMP_GRANULE,
+            max_dirty: MAX_DIRTY,
+            stride: layout.first_run_shard_stride(),
             page: state.page,
         }
     }
@@ -118,7 +157,7 @@ impl<'a> Region<'a> {
         if bytes <= *dumped {
             return true;
         }
-        let new = bytes.next_multiple_of(os::DUMP_GRANULE).min(self.stride - self.page);
+        let new = bytes.next_multiple_of(self.granule).min(self.stride - self.page);
         // A run may read the tag of the unit just past its end.
         let first = *dumped / UNIT;
         let last = (new / UNIT + 2).min(self.stride / UNIT);
@@ -135,8 +174,8 @@ impl<'a> Region<'a> {
         // page. The tags and live bits lie in its side metadata.
         unsafe {
             if !self.state.commit(self.tags.add(first), last - first)
-                || !words(from, to.min(HEAD_WORDS))
-                || !words(from.max(HEAD_WORDS), to)
+                || !words(from, to.min(self.head_words))
+                || !words(from.max(self.head_words), to)
                 || !self.state.commit(self.data.add(*dumped), new - *dumped)
             {
                 return false;
@@ -203,11 +242,7 @@ impl<'a> Region<'a> {
 
     fn bit(&self, i: u32) -> (*mut u64, u64) {
         let word = i as usize / 64;
-        let bitmap = if word < HEAD_WORDS {
-            self.head
-        } else {
-            self.tags.wrapping_add(self.stride / UNIT).cast::<u64>()
-        };
+        let bitmap = if word < self.head_words { self.head } else { self.bitmap };
         (bitmap.wrapping_add(word), 1 << (i % 64))
     }
 
@@ -470,15 +505,7 @@ impl Runs {
                 self.insert(r, start, units, dirty);
             }
         }
-        // NB: Keep less dirty memory on macOS, but enough for the memory
-        //     that a burst of frees returns shortly before it is reused.
-        //     Each discarded page costs a system call and a fault to reuse.
-        const MAX_DIRTY: usize = if cfg!(target_os = "macos") {
-            4 * 1024 * 1024
-        } else {
-            32 * 1024 * 1024
-        };
-        if self.cached_units() as usize * UNIT > MAX_DIRTY {
+        if self.cached_units() as usize * UNIT > r.max_dirty {
             self.collect(r);
         }
     }
