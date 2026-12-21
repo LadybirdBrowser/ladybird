@@ -42,6 +42,7 @@ public:
 
     void initialize(Web::PageId initial_page_id, Vector<Web::HTML::RemoteNavigableDescriptor> remote_navigables, Web::HTML::CrossProcessId root_navigable_id, Web::HTML::CrossProcessIdAllocator, Web::HTML::SessionHistoryEntryDescriptor initial_history_entry, Web::HTML::CrossProcessId initial_document_id, Web::HTML::EnvironmentId initial_environment_id, Web::HTML::VisibilityState system_visibility_state);
     Optional<PageClient&> page(Web::PageId page_id);
+    void create_top_level_page(Web::PageId page_id, Web::HTML::CrossProcessId root_navigable_id, Web::HTML::SessionHistoryEntryDescriptor initial_history_entry, Web::HTML::CrossProcessId initial_document_id, Web::HTML::EnvironmentId initial_environment_id, Web::HTML::VisibilityState system_visibility_state);
     PageClient& create_page(Web::PageId page_id, Optional<Web::HTML::CrossProcessId> pending_root_navigable_id = {});
     void remove_page(Badge<PageClient>, Web::PageId page_id);
     Web::HTML::CrossProcessId allocate_cross_process_id();

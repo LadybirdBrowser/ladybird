@@ -734,7 +734,7 @@ OwnPtr<WebView::ExtensionPopup> Application::create_extension_popup(WebView::Vie
     initial_state.is_tab = false;
     initial_state.is_extension_popup = true;
     auto device_pixel_ratio = initial_state.device_pixel_ratio;
-    auto* view = create_view_for_new_tab(move(initial_state));
+    auto* view = create_view(move(initial_state), create_traversable_for_extension_popup(owner_view, extension_id).ptr());
     if (!view)
         return {};
     // NB: The page is laid out at the popup's size until the UI shows it.

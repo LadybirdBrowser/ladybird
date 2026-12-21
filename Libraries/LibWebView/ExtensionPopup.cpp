@@ -202,12 +202,12 @@ class HeadlessExtensionPopupView final : public HeadlessWebView {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    static ErrorOr<NonnullOwnPtr<HeadlessExtensionPopupView>> create(ViewImplementation& owner_view)
+    static ErrorOr<NonnullOwnPtr<HeadlessExtensionPopupView>> create(ViewImplementation& owner_view, StringView extension_id)
     {
         auto theme_path = LexicalPath::join(s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
         auto theme = TRY(Gfx::load_system_theme(theme_path.string()));
         auto view = adopt_own(*new HeadlessExtensionPopupView(move(theme), owner_view));
-        TRY(view->initialize_tab(Web::HTML::VisibilityState::Visible));
+        TRY(view->initialize_tab(Web::HTML::VisibilityState::Visible, Application::the().create_traversable_for_extension_popup(owner_view, extension_id)));
         return view;
     }
 
@@ -247,7 +247,7 @@ private:
 
 OwnPtr<ExtensionPopup> Application::create_extension_popup(ViewImplementation& owner_view, String extension_id)
 {
-    auto view = HeadlessExtensionPopupView::create(owner_view);
+    auto view = HeadlessExtensionPopupView::create(owner_view, extension_id);
     if (view.is_error()) {
         warnln("Unable to open the popup of the extension {}: {}", extension_id, view.error());
         return {};
