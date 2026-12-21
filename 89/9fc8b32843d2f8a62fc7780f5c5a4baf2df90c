@@ -1,0 +1,24 @@
+Ladybird keeps undo and redo when a script assigns a text control
+its current value. Blink’s HTMLTextAreaElement::SetValueCommon()
+and WebKit’s HTMLTextAreaElement::setValueCommon() compare after
+normalizing newlines. For inputs, HTMLInputElement::SetValue() in
+Blink and HTMLInputElement::setValue() in WebKit compare after
+sanitization. Gecko’s TextControlState::SetValueWithTextEditor()
+returns for an equal value before it disables undo.
+
+In Chrome 159.0.8154.108 and Firefox 151.0, undo reverted just the
+second field after its input listener wrote back the same value.
+WebKit 26.5 kept the edit too, but often undid both fields at once.
+Keyboard shortcuts and execCommand() agreed with scripted focus.
+With clicks, WebKit undid just the second textarea.
+
+Ladybird shares history across editing hosts. With an untouched
+field focused, Chrome and WebKit undid an edit in another field,
+as Blink’s UndoStack::Undo() and WebKit’s WebEditorClient::undo()
+allow. Firefox kept undo local to the focused editor. When script
+replaced the second field’s value, Ladybird dropped that field’s
+steps. Firefox left both values alone. Chrome fired historyUndo
+on the second field. WebKit fired it on both, and undid the first
+edit. After either a value write or setRangeText() replaced 2 with
+3, redo produced 322 in Chrome and WebKit. Ladybird discards stale
+steps on value writes to avoid replaying them against other text.
