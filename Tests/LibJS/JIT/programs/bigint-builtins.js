@@ -102,6 +102,16 @@ const bigintObject = {
 };
 print("asN converted", [asIntN(bitsObject, bigintObject), asUintN(bitsObject, bigintObject), conversions]);
 
+// 64-bit arithmetic.
+let x = 0x123456789abcdefn;
+let sum = 0n;
+for (let i = 0; i < 2000; ++i) {
+    x = asUintN(64, x * 6364136223846793005n + 1442695040888963407n);
+    sum = asIntN(64, sum + x + bigIntOf(i));
+}
+print("64-bit", [x, sum]);
+
+// Replacements run instead, and the restored builtins run again.
 const originalBigInt = BigInt;
 const originalAsIntN = BigInt.asIntN;
 BigInt.asIntN = (bits, value) => "replaced " + bits;
@@ -112,12 +122,3 @@ const replacedBigInt = bigIntOf(1);
 globalThis.BigInt = originalBigInt;
 print("replaced", [replacedAsIntN, replacedBigInt, bigIntOf(1), asIntN(8, 255n)]);
 print("construct", [attempt(() => new BigInt(1))]);
-
-// 64-bit arithmetic.
-let x = 0x123456789abcdefn;
-let sum = 0n;
-for (let i = 0; i < 2000; ++i) {
-    x = asUintN(64, x * 6364136223846793005n + 1442695040888963407n);
-    sum = asIntN(64, sum + x + bigIntOf(i));
-}
-print("64-bit", [x, sum]);

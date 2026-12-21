@@ -191,11 +191,14 @@ function callAll(object) {
 for (let i = 0; i < 3000; ++i) callAll(warmObjects[i % 3]);
 console.log("before replacing", callAll(plain));
 const originals = [Object.hasOwn, Reflect.has, Reflect.get, Error.isError];
+const protoAccessor = Object.getOwnPropertyDescriptor(Object.prototype, "__proto__");
 Object.hasOwn = () => "replaced hasOwn";
 Reflect.has = () => "replaced has";
 Reflect.get = () => "replaced get";
 Error.isError = () => "replaced isError";
 Object.defineProperty(Object.prototype, "__proto__", { get: () => "replaced getter", configurable: true });
 console.log("after replacing", callAll(plain));
+// The restored builtins run again.
 [Object.hasOwn, Reflect.has, Reflect.get, Error.isError] = originals;
+Object.defineProperty(Object.prototype, "__proto__", protoAccessor);
 console.log("restored", callAll(plain));
