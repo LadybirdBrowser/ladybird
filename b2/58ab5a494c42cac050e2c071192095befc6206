@@ -1,0 +1,21 @@
+In Ladybird, Escape closes the find bar from the search field. Once
+the page has focus again, an Escape the page leaves unhandled closes
+the bar even during a load. A page that cancels Escape keeps the bar
+open. With the bar closed, Escape can stop the load.
+
+On Linux, with a local page both loaded and with an image still
+loading, Chromium 149.0.7827.0 and Firefox 151.0 both closed the bar
+from its field, and let the image keep loading.
+
+Ladybird follows Chromium after a click in the page. In Chromium,
+FindBarHost::AcceleratorPressed() handles Escape in the bar. With
+focus back in the page, the kActionCloseFindOrStop handler checks
+CanCloseFind() before calling Stop(). So, an unhandled Escape closes
+the bar even if the page is still loading.
+
+In Firefox, the keypress listener in findbar.js closes the bar and
+cancels Escape. With focus in the page, Escape left the bar open
+and stopped the pending image request through BrowserCommands.stop().
+
+Safari isn’t compared: Its find bar is part of the Safari app, not
+WebKit, so there’s no source for it, and it wasn’t run.
