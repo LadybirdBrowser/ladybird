@@ -589,11 +589,9 @@ impl Harness {
 
     fn wait_until_renderer_is_disconnected(&mut self) {
         self.pump_until("the server disconnects the renderer", |harness| {
-            harness.service.renderer_is_gone.get()
+            harness.service.renderer_is_gone.get() && !harness.renderer().transport.is_open()
         });
-        let renderer = self.renderer.take().unwrap();
-        renderer.transport.wait_until_readable(None);
-        assert!(!renderer.transport.is_open());
+        self.renderer = None;
     }
 
     fn wait_until_server_ends(&mut self) {
