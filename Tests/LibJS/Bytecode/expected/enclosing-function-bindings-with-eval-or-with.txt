@@ -13,7 +13,7 @@ block0:
 
 
 outer$6e5879f7 enclosing-function-bindings-with-eval-or-with.js:2:9
-  Registers: 10
+  Registers: 8
   Blocks:    1
   Function environment:
     [0] `a` Mutable = <Empty>
@@ -27,18 +27,18 @@ block0:
   [   0] Enter
   [   1] NewFunction dst:reg5, shared_function_data_index:0 (evaluates)
   [   6] SetInitializedBinding `evaluates`, src:reg5
-  [   b] NewFunction dst:reg6, shared_function_data_index:1 (withObject)
-  [  10] SetInitializedBinding `withObject`, src:reg6
+  [   b] NewFunction dst:reg5, shared_function_data_index:1 (withObject)
+  [  10] SetInitializedBinding `withObject`, src:reg5
   [  15] InitializeLexicalBinding `a`, src:Int32(1)
-  [  1a] GetInitializedBinding value_feedback:0, dst:reg7, `evaluates`
-  [  21] Call call_feedback:0, dst:reg7, callee:reg7, this_value:Undefined
-  [  28] Call call_feedback:1, dst:reg7, callee:reg7, this_value:Undefined
-  [  2f] GetInitializedBinding value_feedback:1, dst:reg8, `withObject`
-  [  36] NewObject dst:reg9
-  [  3a] Call call_feedback:2, dst:reg8, callee:reg8, this_value:Undefined, arguments:[reg9]
-  [  42] Call call_feedback:3, dst:reg8, callee:reg8, this_value:Undefined
-  [  49] NewArray dst:reg7, elements:[reg7, reg8]
-  [  4e] Return value:reg7
+  [  1a] GetInitializedBinding value_feedback:0, dst:reg5, `evaluates`
+  [  21] Call call_feedback:0, dst:reg5, callee:reg5, this_value:Undefined
+  [  28] Call call_feedback:1, dst:reg5, callee:reg5, this_value:Undefined
+  [  2f] GetInitializedBinding value_feedback:1, dst:reg6, `withObject`
+  [  36] NewObject dst:reg7
+  [  3a] Call call_feedback:2, dst:reg6, callee:reg6, this_value:Undefined, arguments:[reg7]
+  [  42] Call call_feedback:3, dst:reg6, callee:reg6, this_value:Undefined
+  [  49] NewArray dst:reg5, elements:[reg5, reg6]
+  [  4e] Return value:reg5
 
 
 evaluates$785a5910 enclosing-function-bindings-with-eval-or-with.js:4:13

@@ -23,7 +23,7 @@ block0:
 
 
 outer$dc95af52 enclosing-function-bindings.js:4:9
-  Registers: 7
+  Registers: 6
   Blocks:    1
   Function environment:
     [0] `a` Mutable = <Empty>
@@ -37,8 +37,8 @@ block0:
   [   b] SetInitializedBinding `callee`, src:reg5
   [  10] GetInitializedBinding value_feedback:0, dst:reg5, `a`
   [  17] InitializeLexicalBinding `b`, src:reg5
-  [  1c] NewFunction dst:reg6, shared_function_data_index:1
-  [  21] Return value:reg6
+  [  1c] NewFunction dst:reg5, shared_function_data_index:1
+  [  21] Return value:reg5
 
 
 $9f716739 enclosing-function-bindings.js:8:12
