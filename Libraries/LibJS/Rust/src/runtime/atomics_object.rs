@@ -26,8 +26,8 @@ use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::typed_array::{
-    ContentType, Kind, TypedArrayBase, TypedArrayWithBufferWitness, is_typed_array_out_of_bounds,
-    make_typed_array_with_buffer_witness_record, typed_array_from, typed_array_length, validate_typed_array,
+    ContentType, Kind, TypedArrayBase, TypedArrayWithBufferWitness, typed_array_from, typed_array_length,
+    validate_typed_array, validate_typed_array_bounds,
 };
 use ak::waiter_list::AtomicWaitResult;
 
@@ -135,25 +135,23 @@ fn validate_atomic_access_on_integer_typed_array(
     validate_atomic_access(vm, &typed_array_record, request_index)
 }
 
-// 25.4.3.4 RevalidateAtomicAccess ( typedArray, byteIndexInBuffer ), https://tc39.es/ecma262/#sec-revalidateatomicaccess
+// 25.4.3.4 RevalidateAtomicAccess ( ta, byteIndexInBuffer ), https://tc39.es/ecma262/#sec-revalidateatomicaccess
 fn revalidate_atomic_access(
     vm: &Vm,
     typed_array: &TypedArrayBase,
     byte_index_in_buffer: usize,
 ) -> ThrowCompletionOr<()> {
-    // 1. Let taRecord be MakeTypedArrayWithBufferWitnessRecord(typedArray, unordered).
-    let typed_array_record = make_typed_array_with_buffer_witness_record(typed_array, Order::Unordered);
+    // 1. NOTE: Bounds checking is not a synchronizing operation when ta's backing buffer is a growable SharedArrayBuffer.
 
-    // 2. NOTE: Bounds checking is not a synchronizing operation when typedArray's backing buffer is a growable SharedArrayBuffer.
-    // 3. If IsTypedArrayOutOfBounds(taRecord) is true, throw a TypeError exception.
-    if is_typed_array_out_of_bounds(&typed_array_record) {
+    // 2. Let taRecord be ? ValidateTypedArrayBounds(ta, unordered).
+    let Some(typed_array_record) = validate_typed_array_bounds(typed_array, Order::Unordered) else {
         return vm.throw_completion(ErrorKind::TypeError, ErrorType::BufferOutOfBounds, &[&"TypedArray"]);
-    }
+    };
 
-    // 4. Assert: byteIndexInBuffer ≥ typedArray.[[ByteOffset]].
+    // 3. Assert: byteIndexInBuffer ≥ ta.[[ByteOffset]].
     assert!(byte_index_in_buffer >= typed_array.byte_offset());
 
-    // 5. If byteIndexInBuffer ≥ taRecord.[[CachedBufferByteLength]], throw a RangeError exception.
+    // 4. If byteIndexInBuffer ≥ taRecord.[[CachedBufferByteLength]], throw a RangeError exception.
     // AD-HOC: The spec step strictly only bounds-checks the element's first byte. A length-tracking element whose start
     //         is in bounds but end is past a buffer shrunk during argument coercion would otherwise reach the buffer
     //         accessors and read/write out of bounds, violating their sufficient-bytes assertion. Bound-check the whole
@@ -169,7 +167,7 @@ fn revalidate_atomic_access(
         );
     }
 
-    // 6. Return unused.
+    // 5. Return unused.
     Ok(())
 }
 
