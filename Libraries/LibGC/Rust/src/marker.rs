@@ -153,6 +153,9 @@ unsafe impl Sync for Job<'_> {}
 ///
 /// Marking reenters the marker: a cell's visit_edges() hands the cells it finds back to the marker that visits it. So
 /// a marker is only ever used through shared references.
+// Each marker writes its own fields for every cell it visits. The markers of a job sit next to each other, so start
+// each on cache lines of its own.
+#[repr(align(128))]
 pub struct Marker {
     job: Cell<*const Job<'static>>,
     is_owner: bool,
@@ -167,13 +170,18 @@ pub struct Marker {
     /// visits these first: they are what only it can do, while the other markers take the rest.
     owner_only_queue: Worker<u32>,
     visitor: Cell<*mut c_void>,
-    marked_cell_bytes: Box<[Cell<usize>]>,
-    marked_external_bytes: Box<[Cell<usize>]>,
+    marked_cell_bytes: Box<[Count]>,
+    marked_external_bytes: Box<[Count]>,
     /// Ephemerons whose key was not marked yet when they were visited.
     pending_ephemerons: UnsafeCell<Vec<PendingEphemeron>>,
     /// The slots that point into evacuated blocks, which a collection that moves cells rewrites.
     recorded_slots: UnsafeCell<RecordedSlots>,
 }
+
+/// A count that one marker updates for every cell it marks. The owner allocates every marker's counts together, so
+/// each one needs cache lines of its own, or the markers would keep taking the same line from each other.
+#[repr(align(128))]
+struct Count(Cell<usize>);
 
 /// An ephemeron whose key was not marked yet when it was visited, with compressed addresses.
 #[derive(Clone, Copy)]
@@ -586,7 +594,7 @@ impl Marker {
                 return;
             }
         }
-        let marked_cell_bytes = &self.marked_cell_bytes[heap_index];
+        let marked_cell_bytes = &self.marked_cell_bytes[heap_index].0;
         marked_cell_bytes
             .set(marked_cell_bytes.get() + descriptor.accounted_cell_size(layout.block_cells_offset as usize));
         // SAFETY: The type info of a block outlives it, and the layout says where its functions are.
@@ -616,7 +624,7 @@ impl Marker {
                         Some(old.saturating_add(size))
                     });
             }
-            let marked_external_bytes = &self.marked_external_bytes[heap_index];
+            let marked_external_bytes = &self.marked_external_bytes[heap_index].0;
             marked_external_bytes.set(marked_external_bytes.get().saturating_add(size));
         }
         // SAFETY: The cell is a live cell of the type whose function this is, which may be visited on this thread, and
@@ -1068,8 +1076,8 @@ fn mark(request: &mut MarkRequest, heaps: &[*const c_void], roots: &[*const c_vo
             queue,
             owner_only_queue: Worker::new_lifo(),
             visitor: Cell::new(core::ptr::null_mut()),
-            marked_cell_bytes: (0..heaps.len()).map(|_| Cell::new(0)).collect(),
-            marked_external_bytes: (0..heaps.len()).map(|_| Cell::new(0)).collect(),
+            marked_cell_bytes: (0..heaps.len()).map(|_| Count(Cell::new(0))).collect(),
+            marked_external_bytes: (0..heaps.len()).map(|_| Count(Cell::new(0))).collect(),
             pending_ephemerons: UnsafeCell::new(Vec::new()),
             recorded_slots: UnsafeCell::new(RecordedSlots::default()),
         });
@@ -1135,8 +1143,8 @@ fn mark(request: &mut MarkRequest, heaps: &[*const c_void], roots: &[*const c_vo
         debug_assert!(heaps.len() == 1 || cached_external_bytes == 0);
         let mut external_bytes = cached_external_bytes;
         for marker in &job.markers {
-            cell_bytes += marker.marked_cell_bytes[heap_index].get();
-            external_bytes = external_bytes.saturating_add(marker.marked_external_bytes[heap_index].get());
+            cell_bytes += marker.marked_cell_bytes[heap_index].0.get();
+            external_bytes = external_bytes.saturating_add(marker.marked_external_bytes[heap_index].0.get());
         }
         // SAFETY: The caller passes arrays of heap_count entries.
         unsafe {
