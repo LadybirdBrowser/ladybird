@@ -1150,6 +1150,9 @@ static void set_ui_callbacks_for_tests(TestWebView& view, TestRunContext& contex
                         add_cpp_files = true;
                     if (extension.value == "bin"sv)
                         add_bin_files = true;
+                    if (extension.value.is_one_of("mov"sv, "docx"sv, "sql"sv)
+                        && (selected_files.is_empty() || allow_multiple_files == Web::HTML::AllowMultipleFiles::Yes))
+                        selected_files.empend(Utf16String::formatted("sample.{}", extension.value), MUST(ByteBuffer::copy("plain text"sv.bytes())));
                 });
         }
 

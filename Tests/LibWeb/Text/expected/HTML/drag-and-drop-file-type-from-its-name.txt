@@ -1,4 +1,8 @@
 console.log: file type "", item type ""
+recording.MOV: file type "video/quicktime", item type "video/quicktime"
+report.odt: file type "application/vnd.oasis.opendocument.text", item type "application/vnd.oasis.opendocument.text"
+data.tsv: file type "text/tab-separated-values", item type "text/tab-separated-values"
+backup.tar: file type "application/x-tar", item type "application/x-tar"
 clip.mp4: file type "video/mp4", item type "video/mp4"
 drawing.svg: file type "image/svg+xml", item type "image/svg+xml"
 README: file type "", item type ""

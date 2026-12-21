@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<input type="file" multiple accept=".mov,.docx,.sql">
+<script src="./include.js"></script>
+<script>
+    promiseTest(async () => {
+        const input = document.querySelector("input");
+        const changed = new Promise(resolve => input.addEventListener("change", resolve, { once: true }));
+        internals.dispatchUserActivatedEvent(input, new Event("mousedown"));
+        input.showPicker();
+        await changed;
+
+        for (const file of input.files)
+            println(`${file.name}: "${file.type}"`);
+    });
+</script>

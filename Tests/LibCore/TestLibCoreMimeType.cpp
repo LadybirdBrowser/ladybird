@@ -18,6 +18,7 @@ static void check_filename_mimetype(Vector<StringView> const& filepaths, StringV
 
 auto text_plain_filenames = Vector {
     "main.c"sv,
+    "settings.ini"sv,
     "hello.txt"sv,
     "CMakeList.txt"sv,
 };
@@ -38,6 +39,7 @@ auto gzip_filenames = Vector {
 auto markdown_filenames = Vector {
     "README.md"sv,
     "changelog.md"sv,
+    "changelog.markdown"sv,
 };
 auto shell_filenames = Vector {
     "script.sh"sv,
@@ -58,4 +60,35 @@ TEST_CASE(various_types_guessed)
     check_filename_mimetype(Vector { "smiley.jpg"sv, "apple.jpeg"sv }, "image/jpeg"sv);
     check_filename_mimetype(Vector { "cats.webp"sv }, "image/webp"sv);
     check_filename_mimetype(Vector { "dogs.avif"sv }, "image/avif"sv);
+    check_filename_mimetype(Vector { "photo.heif"sv }, "image/heif"sv);
+}
+
+TEST_CASE(uploaded_file_types)
+{
+    check_filename_mimetype(Vector { "clip.3gp"sv }, "video/3gpp"sv);
+    check_filename_mimetype(Vector { "clip.mov"sv, "recording.MOV"sv }, "video/quicktime"sv);
+    check_filename_mimetype(Vector { "clip.mpg"sv, "clip.mpeg"sv }, "video/mpeg"sv);
+    check_filename_mimetype(Vector { "clip.wmv"sv }, "video/x-ms-wmv"sv);
+    check_filename_mimetype(Vector { "track.aac"sv }, "audio/aac"sv);
+
+    check_filename_mimetype(Vector { "report.doc"sv }, "application/msword"sv);
+    check_filename_mimetype(Vector { "report.docx"sv }, "application/vnd.openxmlformats-officedocument.wordprocessingml.document"sv);
+    check_filename_mimetype(Vector { "budget.xls"sv }, "application/vnd.ms-excel"sv);
+    check_filename_mimetype(Vector { "budget.xlsx"sv }, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"sv);
+    check_filename_mimetype(Vector { "slides.ppt"sv }, "application/vnd.ms-powerpoint"sv);
+    check_filename_mimetype(Vector { "slides.pptx"sv }, "application/vnd.openxmlformats-officedocument.presentationml.presentation"sv);
+    check_filename_mimetype(Vector { "report.odt"sv }, "application/vnd.oasis.opendocument.text"sv);
+    check_filename_mimetype(Vector { "budget.ods"sv }, "application/vnd.oasis.opendocument.spreadsheet"sv);
+    check_filename_mimetype(Vector { "slides.odp"sv }, "application/vnd.oasis.opendocument.presentation"sv);
+    check_filename_mimetype(Vector { "diagram.odg"sv }, "application/vnd.oasis.opendocument.graphics"sv);
+
+    check_filename_mimetype(Vector { "book.epub"sv }, "application/epub+zip"sv);
+    check_filename_mimetype(Vector { "message.eml"sv }, "message/rfc822"sv);
+    check_filename_mimetype(Vector { "event.ics"sv }, "text/calendar"sv);
+    check_filename_mimetype(Vector { "contact.vcf"sv }, "text/vcard"sv);
+    check_filename_mimetype(Vector { "data.tsv"sv }, "text/tab-separated-values"sv);
+    check_filename_mimetype(Vector { "app.jar"sv }, "application/java-archive"sv);
+    check_filename_mimetype(Vector { "backup.tar"sv }, "application/x-tar"sv);
+    check_filename_mimetype(Vector { "backup.tar.xz"sv }, "application/x-xz"sv);
+    check_filename_mimetype(Vector { "console.log"sv, "query.sql"sv }, "application/octet-stream"sv);
 }
