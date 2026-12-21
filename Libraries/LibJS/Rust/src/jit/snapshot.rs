@@ -439,6 +439,10 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
         Intrinsic::DatePrototypeGetter(DateGetter::Hours),
     ),
     (
+        &date_prototype::GET_YEAR_FUNCTION,
+        Intrinsic::DatePrototypeGetter(DateGetter::Year),
+    ),
+    (
         &date_prototype::GET_MILLISECONDS_FUNCTION,
         Intrinsic::DatePrototypeGetter(DateGetter::Milliseconds),
     ),
