@@ -126,3 +126,61 @@ describe("setter - errors", () => {
         }).toThrowWithMessage(TypeError, "An operation was performed on a revoked Proxy object");
     });
 });
+
+describe("frames of builtins that forward their call", () => {
+    test("are left out of the stack and the frames the limit counts", () => {
+        function names(stack) {
+            return stack
+                .trim()
+                .split("\n")
+                .slice(1)
+                .map(line => line.trim().split(" ")[1]);
+        }
+        function Constructed() {
+            this.stack = new Error().stack;
+        }
+        function made() {
+            return new Error().stack;
+        }
+        const stacks = {
+            construct: () => Reflect.construct(Constructed, []).stack,
+            reflectApply: () => Reflect.apply(made, null, []),
+            call: () => made.call(null),
+            apply: () => made.apply(null, []),
+        };
+        const limit = Error.stackTraceLimit;
+        try {
+            Error.stackTraceLimit = 2;
+            for (const [name, stack] of Object.entries(stacks)) {
+                const target = name === "construct" ? "Constructed" : "made";
+                expect(names(stack())).toEqual([target, name]);
+            }
+        } finally {
+            Error.stackTraceLimit = limit;
+        }
+    });
+
+    test("are left out of captured stacks", () => {
+        function captured() {
+            const object = {};
+            Error.captureStackTrace(object);
+            return object.stack;
+        }
+        function capturedFromCaller() {
+            const object = {};
+            Error.captureStackTrace(object, capturedFromCaller);
+            return object.stack;
+        }
+        function callCaptured() {
+            return captured.call(null);
+        }
+        function applyCapturedFromCaller() {
+            return capturedFromCaller.apply(null, []);
+        }
+        const callFrames = callCaptured().split("\n");
+        expect(callFrames[1].startsWith("    at captured ")).toBeTrue();
+        expect(callFrames[2].startsWith("    at callCaptured ")).toBeTrue();
+        const applyFrames = applyCapturedFromCaller().split("\n");
+        expect(applyFrames[1].startsWith("    at applyCapturedFromCaller ")).toBeTrue();
+    });
+});
