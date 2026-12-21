@@ -97,7 +97,12 @@ static ErrorOr<int> run_hub_in_place_of_this_process(ByteString const& hub_path,
         .executable = hub_path,
         .arguments = hub_arguments,
     };
-    spawn_options.without_console = GetConsoleWindow() == nullptr;
+    // The console of the parent process is where the Hub is sent the Ctrl+C or Ctrl+Break that stops it.
+    if (Core::Environment::has("LADYBIRD_ATTACH_CONSOLE"sv))
+        AttachConsole(ATTACH_PARENT_PROCESS);
+
+    // A console that has no window still delivers Ctrl+C and Ctrl+Break.
+    spawn_options.without_console = GetConsoleCP() == 0;
 
     SetConsoleCtrlHandler(leave_console_interrupts_to_the_hub, TRUE);
     auto hub = TRY(Core::Process::spawn(spawn_options));

@@ -135,8 +135,8 @@
 #    include <LibWebView/HelperOutputRelay.h>
 #endif
 
+#include <signal.h>
 #if !defined(AK_OS_WINDOWS)
-#    include <signal.h>
 #    include <sys/wait.h>
 #endif
 
@@ -153,6 +153,13 @@ Application* Application::s_the = nullptr;
 
 static constexpr double default_display_refresh_rate = 60.0;
 static constexpr i32 browsing_database_busy_timeout_ms = 250;
+
+#if defined(AK_OS_WINDOWS)
+// Windows raises these for Ctrl+C and Ctrl+Break in the console of the process.
+static constexpr Array signals_that_stop_a_run { SIGINT, SIGBREAK };
+#else
+static constexpr Array signals_that_stop_a_run { SIGINT, SIGTERM };
+#endif
 
 static double sanitized_display_refresh_rate(double refresh_rate)
 {
@@ -325,11 +332,9 @@ Application::~Application()
     close_all_extension_popups();
     close_all_extension_sidebars();
 
-#if !defined(AK_OS_WINDOWS)
     // No event loop runs the handlers during teardown, so a signal from here on takes its default action again.
     for (auto handler : m_session_signal_handlers)
         Core::EventLoop::unregister_signal(handler);
-#endif
 
 #if defined(AK_OS_MACOS)
     // Stop bootstrap callbacks before destroying the state they use.
@@ -2985,26 +2990,24 @@ ErrorOr<void> Application::launch_services()
 
     m_file_downloader.adopt_download_store({}, *m_download_store);
 
-#if !defined(AK_OS_WINDOWS)
-    // A run stopped by SIGINT or SIGTERM ends like a quit, rather than like a crash: It saves the session, leaves its
-    // windows for the next launch to recover, and records a clean exit.
+    // A run stopped by one of these signals ends like a quit, rather than like a crash: It saves the session, leaves
+    // its windows for the next launch to recover, and records a clean exit.
     if (m_persists_sessions) {
-        for (auto signal_number : { SIGINT, SIGTERM }) {
+        for (auto signal_number : signals_that_stop_a_run) {
             m_session_signal_handlers.append(Core::EventLoop::register_signal(signal_number, [this](int) {
                 quit_for_signal();
             }));
         }
     }
-#    if defined(LADYBIRD_PGO_GENERATE)
+#if defined(LADYBIRD_PGO_GENERATE)
     // The default action of these signals would skip writing the profile at exit.
     else {
-        for (auto signal_number : { SIGINT, SIGTERM }) {
+        for (auto signal_number : signals_that_stop_a_run) {
             m_session_signal_handlers.append(Core::EventLoop::register_signal(signal_number, [this](int) {
                 m_event_loop->quit(0);
             }));
         }
     }
-#    endif
 #endif
 
     // No need to monitor the system time zone if the TZ environment variable is set, as it overrides system preferences.
