@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html>
+<style>
+div {
+    font-size: 30px;
+    line-height: 80px;
+}
+.removed, .moved, .recolored {
+    text-emphasis: circle red;
+}
+.changed .added, .changed .moved {
+    text-emphasis: circle green;
+}
+.changed .moved {
+    text-emphasis-position: under right;
+}
+.changed .recolored {
+    text-emphasis-color: green;
+}
+.changed .removed {
+    text-emphasis: none;
+}
+</style>
+<body class="changed">
+<div class="added">Added</div>
+<div class="moved">Moved</div>
+<div class="recolored">Recolored</div>
+<div class="removed">Removed</div>

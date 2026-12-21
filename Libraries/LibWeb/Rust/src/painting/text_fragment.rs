@@ -387,25 +387,35 @@ pub(crate) fn glyph_rect_of_fragment_at(
     run: &crate::layout::inline_content::GlyphRunRecord,
     rect: CssPixelRect,
 ) -> CssPixelRect {
-    let glyph = run.bounding_box;
+    rect_of_glyphs_at(run.bounding_box, fragment.baseline, fragment.writing_mode, rect)
+}
+
+/// The rect of the glyphs bounded by `glyph`, from the start of their baseline, in the box `rect` of a text whose
+/// baseline is `baseline` from the line-over edge of the box.
+pub(crate) fn rect_of_glyphs_at(
+    glyph: libgfx_rust::FloatRect,
+    baseline: CssPixels,
+    writing_mode: u8,
+    rect: CssPixelRect,
+) -> CssPixelRect {
     let pixel = CssPixels::nearest_value_for_f32;
-    if is_horizontal(fragment) {
+    if writing_mode == crate::css::css_enums::writing_mode::HORIZONTAL_TB {
         CssPixelRect::new(
             rect.x + pixel(glyph.x),
-            rect.y + fragment.baseline + pixel(glyph.y),
+            rect.y + baseline + pixel(glyph.y),
             pixel(glyph.width),
             pixel(glyph.height),
         )
-    } else if runs_upwards(fragment) {
+    } else if writing_mode == crate::css::css_enums::writing_mode::SIDEWAYS_LR {
         CssPixelRect::new(
-            rect.x + fragment.baseline + pixel(glyph.y),
+            rect.x + baseline + pixel(glyph.y),
             rect.bottom() - pixel(glyph.x + glyph.width),
             pixel(glyph.height),
             pixel(glyph.width),
         )
     } else {
         CssPixelRect::new(
-            rect.right() - fragment.baseline - pixel(glyph.y + glyph.height),
+            rect.right() - baseline - pixel(glyph.y + glyph.height),
             rect.y + pixel(glyph.x),
             pixel(glyph.height),
             pixel(glyph.width),

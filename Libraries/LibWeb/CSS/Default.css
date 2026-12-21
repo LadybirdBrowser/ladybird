@@ -560,6 +560,7 @@ rt {
 
 rtc, rt {
     font-size: 50%;
+    text-emphasis: none;
     text-indent: 0;
 }
 

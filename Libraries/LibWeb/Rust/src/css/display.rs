@@ -278,6 +278,16 @@ impl FfiDisplay {
         self.is_outside_and_inside() && self.inside == DISPLAY_INSIDE_RUBY
     }
 
+    /// Whether a box displayed like this holds ruby annotations, rather than ruby bases.
+    pub fn is_ruby_annotation(&self) -> bool {
+        self.is_internal_ruby()
+            && matches!(
+                self.internal,
+                crate::css::css_enums::display_internal::RUBY_TEXT
+                    | crate::css::css_enums::display_internal::RUBY_TEXT_CONTAINER
+            )
+    }
+
     pub fn is_math_inside(&self) -> bool {
         self.is_outside_and_inside() && self.inside == DISPLAY_INSIDE_MATH
     }

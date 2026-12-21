@@ -31,6 +31,7 @@ pub mod table_backgrounds;
 pub mod table_borders;
 pub mod text;
 pub mod text_decoration;
+pub(crate) mod text_emphasis;
 
 use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::css_pixels::CssPixels;

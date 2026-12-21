@@ -134,6 +134,8 @@ struct FontEntry {
     /// The fonts that draw the letters of `small_caps_synthesis`, one for the case mapping of each language, each made
     /// on first use.
     synthetic_small_caps_variants: [std::sync::OnceLock<FontHandle>; CaseLanguage::COUNT],
+    /// The font that draws the emphasis marks of text in this font, made on first use.
+    emphasis_mark_variant: std::sync::OnceLock<FontHandle>,
 }
 
 /// Mirrors `Gfx::SmallCapsVariant`: how a font maps the case of the text it shapes.
@@ -349,6 +351,7 @@ impl FontHandle {
             contains_space_glyph: LazyVerdict::default(),
             small_caps_synthesis: SmallCapsSynthesis::from_raw(snapshot.small_caps_synthesis),
             synthetic_small_caps_variants: Default::default(),
+            emphasis_mark_variant: Default::default(),
         }))
     }
 
@@ -463,6 +466,15 @@ impl FontHandle {
                 ))
             }
         }))
+    }
+
+    /// This font at the size of the emphasis marks of text in it, which is half its own.
+    pub fn emphasis_mark_variant(&self) -> &FontHandle {
+        self.0.emphasis_mark_variant.get_or_init(|| {
+            // SAFETY: The handle keeps the font live, and the variant arrives with one reference this handle takes
+            //         over.
+            unsafe { FontHandle::adopt(ladybird_gfx_font_emphasis_mark_variant(self.as_raw())) }
+        })
     }
 
     /// The case mapping the font shapes text with, as a small caps variant does, and the language of that mapping.
@@ -585,6 +597,7 @@ unsafe extern "C" {
     ) -> *const c_void;
     fn ladybird_gfx_font_invisible_variant(font: *const c_void) -> *const c_void;
     fn ladybird_gfx_font_synthetic_small_caps_variant(font: *const c_void, case_language: u8) -> *const c_void;
+    fn ladybird_gfx_font_emphasis_mark_variant(font: *const c_void) -> *const c_void;
 
     // The process-wide state this crate is not allowed to hold; see `LibGfx/RustProcessState.cpp`.
     fn ladybird_gfx_process_note_wanted_pending_face(face_id: u64);

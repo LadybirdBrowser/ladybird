@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/text-emphasis-under-translucent-selection-of-stroked-text-ref.html">
+<meta name="fuzzy" content="maxDifference=0-17;totalPixels=0-2">
+<style>
+    div { font: 40px/2 serif; text-emphasis: dot; -webkit-text-stroke: 1px black; }
+    ::selection { color: transparent; background: transparent; }
+</style>
+<!-- A selection with a transparent color leaves no marks over the text it selects. Its stroke takes that color too. -->
+<div id="text">abc</div>
+<script>
+    getSelection().selectAllChildren(text);
+</script>

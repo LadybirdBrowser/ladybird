@@ -33,6 +33,7 @@ extern "C" {
 void ladybird_gfx_font_snapshot(void const*, Gfx::FFI::FfiFontSnapshot*);
 bool ladybird_gfx_font_is_emoji_font(void const*);
 void const* ladybird_gfx_font_synthetic_small_caps_variant(void const*, u8);
+void const* ladybird_gfx_font_emphasis_mark_variant(void const*);
 void ladybird_gfx_font_ref(void const*);
 void ladybird_gfx_font_unref(void const*);
 }
@@ -511,6 +512,19 @@ extern "C" void const* ladybird_gfx_font_synthetic_small_caps_variant(void const
     VERIFY(font);
     VERIFY(case_language <= to_underlying(Gfx::CaseLanguage::Armenian));
     return &static_cast<Gfx::Font const*>(font)->synthetic_small_caps_variant(static_cast<Gfx::CaseLanguage>(case_language)).leak_ref();
+}
+
+// https://drafts.csswg.org/css-text-decor-4/#text-emphasis-style-property
+// NB: The marks of a text are drawn at half its font size.
+// Transfers one reference to the caller.
+extern "C" void const* ladybird_gfx_font_emphasis_mark_variant(void const* raw_font)
+{
+    VERIFY(raw_font);
+    auto const& font = *static_cast<Gfx::Font const*>(raw_font);
+    auto variant = font.typeface().font(font.point_size() / 2, font.variation_settings(), font.features(), font.synthesis(), font.metrics_overrides(), font.palette());
+    if (font.is_invisible())
+        variant = variant->invisible_variant();
+    return &variant.leak_ref();
 }
 
 extern "C" bool ladybird_gfx_font_is_emoji_font(void const* font)
