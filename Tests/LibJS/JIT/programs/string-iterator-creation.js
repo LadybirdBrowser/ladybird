@@ -71,6 +71,9 @@ String.prototype[Symbol.iterator] = function () {
 };
 run("replacing the iterator method", values);
 console.log("calls", count);
+// The realm stops watching %String.prototype%[@@iterator] and the next method of String iterators for good once one
+// changes, also once it is restored, so the loops from here on call the methods: the parts below check what they see,
+// not the String iterators that compiled code makes.
 String.prototype[Symbol.iterator] = iteratorMethod;
 run("restoring the iterator method", values);
 

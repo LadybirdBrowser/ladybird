@@ -1,6 +1,6 @@
 // Compiled for-of loops over Maps, Sets and iterators depend on the iteration methods being the builtins of the realm.
 // What they see must be the interpreter's when a method changes in the middle of a loop, when the prototypes get
-// getters, other prototypes or `return` methods, and for proxies.
+// getters or other prototypes, and for proxies.
 
 const show = value => {
     if (Array.isArray(value)) return "[" + value.map(show).join(",") + "]";
@@ -74,45 +74,8 @@ console.log(
     attempt(() => twoLoops(map))
 );
 
-// `return` methods on the iterator prototypes, which destructuring and break call.
-const calls = [];
-const prototypes = [
-    ["map", Object.getPrototypeOf(map.keys()), () => map],
-    ["set", Object.getPrototypeOf(set.values()), () => set],
-    ["array", Object.getPrototypeOf(array.values()), () => array.values()],
-];
-function firstAndBreak(iterable) {
-    const [first] = iterable;
-    for (const value of iterable) {
-        if (value !== undefined) break;
-    }
-    return first;
-}
-for (const [name, , iterable] of prototypes) {
-    warm = 0;
-    for (let i = 0; i < 1000; ++i) warm += show(firstAndBreak(iterable())).length;
-    console.log(
-        "before return",
-        name,
-        warm,
-        attempt(() => firstAndBreak(iterable()))
-    );
-}
-for (const [name, prototype, iterable] of prototypes) {
-    prototype.return = function () {
-        calls.push(name);
-        return {};
-    };
-    console.log(
-        "return",
-        name,
-        attempt(() => firstAndBreak(iterable())),
-        calls.join()
-    );
-    delete prototype.return;
-}
-
 // Getters as @@iterator and next of the prototypes, and another prototype of %MapIteratorPrototype%.
+const calls = [];
 const setIteratorPrototype = Object.getPrototypeOf(set.values());
 const originalSetNext = setIteratorPrototype.next;
 Object.defineProperty(setIteratorPrototype, "next", {

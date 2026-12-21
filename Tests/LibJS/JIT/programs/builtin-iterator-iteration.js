@@ -102,6 +102,20 @@ Object.setPrototypeOf(reparented, {
 });
 run(reparented);
 
+// The collection changes while it is iterated. This part comes before the changes of the methods below, as loops
+// compiled after a change of the Set methods call the builtin methods.
+function grow(collection) {
+    const seen = [];
+    for (const value of collection) {
+        if (seen.length < 3) collection.add(value + "!");
+        seen.push(value);
+    }
+    return seen;
+}
+let total = 0;
+for (let i = 0; i < 500; ++i) total += grow(new Set(["g" + (i & 3)])).length;
+console.log("grown", total, show(grow(new Set(["h"]))));
+
 // Replaced and deleted methods of the prototypes, restored afterwards.
 const iteratorPrototype = Object.getPrototypeOf(Object.getPrototypeOf([].values()));
 const mapIteratorPrototype = Object.getPrototypeOf(map.keys());
@@ -149,16 +163,3 @@ arrayIteratorPrototype.next = function () {
 run(array.keys());
 arrayIteratorPrototype.next = originalArrayNext;
 run(array.keys());
-
-// The collection changes while it is iterated.
-function grow(collection) {
-    const seen = [];
-    for (const value of collection) {
-        if (seen.length < 3) collection.add(value + "!");
-        seen.push(value);
-    }
-    return seen;
-}
-let total = 0;
-for (let i = 0; i < 500; ++i) total += grow(new Set(["g" + (i & 3)])).length;
-console.log("grown", total, show(grow(new Set(["h"]))));

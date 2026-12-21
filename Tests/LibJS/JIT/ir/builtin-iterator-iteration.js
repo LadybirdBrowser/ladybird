@@ -75,3 +75,30 @@ jit.compile(sumTyped);
 // CHECK-PASS: graph building
 // CHECK-NOT: CallIntrinsic GetArrayIterator
 // CHECK: CallSlowPath GetIterator
+
+// A loop over a Set that grows while it is iterated gets its iterator and steps it through the runtime. The code
+// depends on the realm watching the iteration methods of Sets, so a change of one discards it. This comes last, as
+// the change stops the realm from watching them for good.
+function grow(set) {
+    const seen = [];
+    for (const value of set) {
+        if (seen.length < 3) set.add(value + "!");
+        seen.push(value);
+    }
+    return seen.length;
+}
+jit.prepare(grow);
+for (let i = 0; i < 10; ++i) grow(new Set(["g" + i]));
+jit.compile(grow);
+if (grow(new Set(["h"])) !== 4) throw new Error("wrong growth");
+const builtinSetIterator = Set.prototype[Symbol.iterator];
+Set.prototype[Symbol.iterator] = builtinSetIterator;
+if (jit.discardCount(grow) !== 1) throw new Error("the code was not discarded");
+if (grow(new Set(["h"])) !== 4) throw new Error("wrong growth after the change");
+
+// CHECK-FUNCTION: grow
+// CHECK-PASS: graph building
+// CHECK: CallIntrinsic GetSetIterator
+// CHECK: CallIntrinsic SetIteratorStep
+// CHECK-PASS: frame initialization
+// CHECK-NOT: CallNative
