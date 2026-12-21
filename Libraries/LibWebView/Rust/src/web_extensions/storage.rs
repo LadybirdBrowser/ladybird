@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 
-use super::profile_files::{self, MissingDirectory};
+use super::profile_files::{self, FileLock, MissingDirectory};
 use super::resource_path::{self, ResourcePathError};
 
 /// The quotas of a storage area, which the page sees as the constants of the area's object.
@@ -316,8 +316,8 @@ impl Area {
         }
     }
 
-    /// Takes the lock of the area's file, if it has one, which is released when the returned file closes.
-    fn lock(&self) -> Result<Option<std::fs::File>, String> {
+    /// Takes the lock of the area's file, if it has one.
+    fn lock(&self) -> Result<Option<FileLock>, String> {
         self.file.as_deref().map(lock_storage_file).transpose()
     }
 
@@ -507,7 +507,7 @@ impl Area {
     }
 }
 
-fn lock_storage_file(file: &Path) -> Result<std::fs::File, String> {
+fn lock_storage_file(file: &Path) -> Result<FileLock, String> {
     // Hold the first lock only while taking the second. A waiter can then take the first lock during a write,
     // so the writer can't take the second lock again before the waiter gets it.
     let _turn = profile_files::lock(&file.with_extension("json.wait.lock"), MissingDirectory::Fail)?;
