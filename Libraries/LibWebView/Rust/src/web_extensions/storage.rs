@@ -318,10 +318,7 @@ impl Area {
 
     /// Takes the lock of the area's file, if it has one, which is released when the returned file closes.
     fn lock(&self) -> Result<Option<std::fs::File>, String> {
-        self.file
-            .as_ref()
-            .map(|file| profile_files::lock(&lock_path(file), MissingDirectory::Fail))
-            .transpose()
+        self.file.as_deref().map(lock_storage_file).transpose()
     }
 
     /// The items, under the lock of the area, which are read from the file if it was replaced since they last were. A
@@ -510,8 +507,11 @@ impl Area {
     }
 }
 
-fn lock_path(file: &Path) -> PathBuf {
-    file.with_extension("json.lock")
+fn lock_storage_file(file: &Path) -> Result<std::fs::File, String> {
+    // Hold the first lock only while taking the second. A waiter can then take the first lock during a write,
+    // so the writer can't take the second lock again before the waiter gets it.
+    let _turn = profile_files::lock(&file.with_extension("json.wait.lock"), MissingDirectory::Fail)?;
+    profile_files::lock(&file.with_extension("json.lock"), MissingDirectory::Fail)
 }
 
 /// The areas whose items are kept in files.
@@ -526,7 +526,7 @@ fn file_of(directory: &Path, area: AreaName) -> PathBuf {
 pub fn delete_directory(directory: &Path) -> Result<(), String> {
     let mut locks = Vec::new();
     for area in AREAS_WITH_FILES {
-        match profile_files::lock(&lock_path(&file_of(directory, area)), MissingDirectory::Fail) {
+        match lock_storage_file(&file_of(directory, area)) {
             Ok(lock) => locks.push(lock),
             Err(_) if !directory.exists() => return Ok(()),
             Err(error) => return Err(error),
@@ -689,7 +689,7 @@ impl ExtensionStorage {
         };
         // NB: Other processes of the profile may set the levels of other areas, so the file is read again under its
         //     lock, and written with the one level changed.
-        let _lock = profile_files::lock(&lock_path(&file), MissingDirectory::Fail)?;
+        let _lock = lock_storage_file(&file)?;
         // NB: A file that cannot be read stays as it is, so that its levels come back once it can be read again. One that
         //     is not valid is replaced, with every other area kept from content scripts.
         let (mut levels, _) = try_read_access_levels(&file)?;
