@@ -524,7 +524,7 @@ Application* Application::s_the = nullptr;
 ErrorOr<NonnullOwnPtr<Application>> Application::create(Main::Arguments const& arguments, Optional<ByteString> ladybird_binary_path)
 {
     auto application = adopt_own(*new Application);
-    application->m_command_line = MUST(String::join(' ', arguments.strings));
+    application->m_command_line = String::from_utf8_with_replacement_character(ByteString::join(' ', arguments.strings), String::WithBOMHandling::No);
     if (auto executable = Core::System::current_executable_path(); !executable.is_error()) {
         application->m_restart_command.executable = executable.release_value();
         // FIXME: Should we omit --new-window --private and its URLs so restarting doesn't reopen private windows?

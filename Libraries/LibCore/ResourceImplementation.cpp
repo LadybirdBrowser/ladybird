@@ -27,7 +27,7 @@ ResourceImplementation& ResourceImplementation::the()
 {
     auto& implementation = installed_resource_implementation();
     if (!implementation)
-        install(make<ResourceImplementationFile>("/res"_string));
+        install(make<ResourceImplementationFile>("/res"sv));
     return *implementation;
 }
 

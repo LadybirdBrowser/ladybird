@@ -18,7 +18,7 @@ TEST_CASE(a_process_without_fonts_has_no_fallback_fonts)
 
 TEST_CASE(default_font_is_the_bundled_font_without_installed_fonts)
 {
-    Core::ResourceImplementation::install(make<Core::ResourceImplementationFile>(MUST(String::formatted("{}/Base/res", LADYBIRD_SOURCE_DIR))));
+    Core::ResourceImplementation::install(make<Core::ResourceImplementationFile>(ByteString::formatted("{}/Base/res", LADYBIRD_SOURCE_DIR)));
     Gfx::FontDatabase::install_fonts_of_this_process("resource://fonts"sv);
     Web::Platform::FontPlugin::install(false);
 
