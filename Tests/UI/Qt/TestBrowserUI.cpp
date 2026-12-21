@@ -1915,6 +1915,18 @@ TEST_CASE(extension_side_panel_header_uses_the_selected_tabs_sidebar_action)
     set_extension_actions({}, false);
 }
 
+TEST_CASE(fractional_scale_preserves_the_widget_size_in_the_hub)
+{
+    BrowserWindow window({ URL::about_blank() });
+    auto& view = window.view();
+    view.resize(803, 603);
+    view.set_device_pixel_ratio(1.25);
+
+    auto page = HubConnection::the().view_page_description(view.view_id());
+    EXPECT_EQ(page.device_pixel_ratio(), 1.25);
+    EXPECT_EQ(page.viewport_size(), Gfx::IntSize(803, 603));
+}
+
 TEST_CASE(hub_applies_commands_before_answering_queries_for_the_same_view)
 {
     BrowserWindow window({ URL::about_blank() });

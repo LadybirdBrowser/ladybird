@@ -52,7 +52,7 @@ public:
     static OwnPtr<WaylandPageSurface> create();
     virtual ~WaylandPageSurface() override;
 
-    Optional<QRect> surface_rect(QWindow const&, QPoint logical_position, QRect device_pixel_target);
+    Optional<QRect> surface_rect(QWindow const&, QPoint logical_position, QRect logical_clip, QRect device_pixel_target);
 
     struct Frame {
         Gfx::SharedImageBuffer const& shared_image_buffer;
