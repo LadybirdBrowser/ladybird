@@ -70,7 +70,7 @@ TEST_SETUP
     add_font("Mongolian Test", "test-inputs/fonts/styles.ttc", FC_WEIGHT_BOLD, 2, { "en", "mn" }, { 0x1826, 0x1827 }, 1, false);
 
 #ifdef TEST_RESOURCE_ROOT
-    Core::ResourceImplementation::install(make<Core::ResourceImplementationFile>(MUST(String::from_utf8(TEST_RESOURCE_ROOT ""sv))));
+    Core::ResourceImplementation::install(make<Core::ResourceImplementationFile>(TEST_RESOURCE_ROOT ""sv));
     VERIFY(FcConfigAppFontAddFile(config, reinterpret_cast<FcChar8 const*>("test-inputs/fonts/colrv1-noname.ttf")));
     VERIFY(FcConfigAppFontAddFile(config, reinterpret_cast<FcChar8 const*>("test-inputs/fonts/mono-emoji.ttf")));
 #endif

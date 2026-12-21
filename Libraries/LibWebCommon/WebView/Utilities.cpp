@@ -83,7 +83,7 @@ void platform_init(Optional<ByteString> ladybird_binary_path)
 #endif
     }();
 
-    Core::ResourceImplementation::install(make<Core::ResourceImplementationFile>(MUST(String::from_byte_string(s_ladybird_resource_root))));
+    Core::ResourceImplementation::install(make<Core::ResourceImplementationFile>(s_ladybird_resource_root));
 }
 
 void set_helper_process_directory_for_testing(Optional<ByteString> directory)
