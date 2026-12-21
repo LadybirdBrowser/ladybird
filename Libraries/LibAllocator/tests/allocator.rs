@@ -691,9 +691,12 @@ fn aligned_run_reuses_the_middle_of_a_gap() {
 #[test]
 fn burst_without_explicit_collection_returns_memory() {
     const MIB: usize = 1024 * 1024;
+    // Empty slabs in all bins keep at most 256 MiB of pages between sweeps.
+    const KEPT: usize = 256 * MIB;
+    const BURST: usize = 288 * MIB;
     let heap = Allocator::new();
     let mut pointers = Vec::new();
-    for _ in 0..8192 {
+    for _ in 0..BURST / 1024 {
         let p = heap.allocate(Domain::General, 1024, 1);
         assert!(!p.is_null());
         unsafe { p.write(1) };
@@ -703,10 +706,10 @@ fn burst_without_explicit_collection_returns_memory() {
         unsafe { heap.free(p) };
     }
     let slabs = heap.statistics();
-    assert!(slabs.returned_bytes >= 4 * MIB as u64);
+    assert!(slabs.returned_bytes >= (BURST - KEPT) as u64);
     assert_eq!(slabs.slab_bytes, 0);
-    assert!(slabs.cached_bytes <= 4 * MIB);
-    assert_eq!(slabs.cached_bytes as u64 + slabs.returned_bytes, 8 * MIB as u64);
+    assert!(slabs.cached_bytes <= KEPT);
+    assert_eq!(slabs.cached_bytes as u64 + slabs.returned_bytes, BURST as u64);
 
     // Check an interior hole as well as a free suffix.
     let p = heap.allocate(Domain::ArrayBuffer, 40 * MIB, 1);

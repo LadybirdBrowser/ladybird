@@ -9,6 +9,7 @@
 
 use super::bins::SLAB_SIZE;
 use super::{PARTITIONS, Shared, classes, os};
+use classes::{COUNT, SHARDS};
 use core::ptr::null_mut;
 
 // Share the delay across size classes in a domain. A burst of buffer
@@ -24,6 +25,8 @@ struct Delayed {
 
 #[repr(C)]
 pub(super) struct Cache {
+    // The first bin of this thread's shard.
+    shard: usize,
     shuffle: Shuffle,
     next: [u8; PARTITIONS],
     delayed: [[Delayed; DELAY]; PARTITIONS],
@@ -32,6 +35,12 @@ pub(super) struct Cache {
 }
 
 impl Cache {
+    // The first cache, normally the main thread's, has a shard to itself.
+    pub fn set_shard(&mut self, n: usize) {
+        let shard = if n == 0 { 0 } else { 1 + (n - 1) % (SHARDS - 1) };
+        self.shard = shard * COUNT;
+    }
+
     #[inline]
     pub fn take(&mut self, state: &Shared, i: usize) -> *mut u8 {
         if self.lengths[i] == 0 {
@@ -48,7 +57,7 @@ impl Cache {
         let start = OFFSETS[i] as usize;
         let batch = ((OFFSETS[i + 1] as usize - start) / 2).max(2);
         let output = &mut self.slots[start..start + batch];
-        let count = state.bin(i, |bin, r| bin.take(r, output));
+        let count = state.bin(self.shard + i, |bin, r| bin.take(r, output));
         if count == 0 {
             return null_mut();
         }
@@ -57,19 +66,20 @@ impl Cache {
         output[count - 1]
     }
 
+    // The stacks hold slots by class. A slot can belong to any shard's bin.
     #[inline]
-    pub fn put(&mut self, state: &Shared, p: *mut u8, i: usize) {
+    pub fn put(&mut self, state: &Shared, p: *mut u8, bin: usize) {
         // A queued slot stays assigned in the central bitmap but has no live mark.
-        let domain = i / classes::CLASSES;
+        let domain = bin % COUNT / classes::CLASSES;
         debug_assert_eq!(domain, (p.addr() - state.data.addr()) / state.layout.slab_stride);
         let next = &mut self.next[domain];
         let index = *next as usize % DELAY;
-        let oldest = core::mem::replace(&mut self.delayed[domain][index], Delayed { p, bin: i });
+        let oldest = core::mem::replace(&mut self.delayed[domain][index], Delayed { p, bin });
         *next = next.wrapping_add(1);
         if oldest.p.is_null() {
             return;
         }
-        let i = oldest.bin;
+        let i = oldest.bin % COUNT;
         let start = OFFSETS[i] as usize;
         if start + self.lengths[i] as usize == OFFSETS[i + 1] as usize {
             self.drain(state, i);
@@ -78,12 +88,51 @@ impl Cache {
         self.lengths[i] += 1;
     }
 
+    // A full stack returns its older half. Keeping the rest means a thread
+    // that alternates between freeing and allocating does not go straight
+    // back to the bin lock for a refill.
     #[inline(never)]
     fn drain(&mut self, state: &Shared, i: usize) {
         let start = OFFSETS[i] as usize;
-        let items = &self.slots[start..start + self.lengths[i] as usize];
-        state.bin(i, |bin, r| bin.put(r, items));
+        let length = self.lengths[i] as usize;
+        let count = length.div_ceil(2);
+        self.release(state, i, start, count);
+        self.slots.copy_within(start + count..start + length, start);
+        self.lengths[i] = (length - count) as u8;
+    }
+
+    fn drain_all(&mut self, state: &Shared, i: usize) {
+        let start = OFFSETS[i] as usize;
+        self.release(state, i, start, self.lengths[i] as usize);
         self.lengths[i] = 0;
+    }
+
+    // Return slots to the bins of their slabs, one lock per shard.
+    fn release(&mut self, state: &Shared, i: usize, start: usize, count: usize) {
+        let items = &mut self.slots[start..start + count];
+        let mut own = 0;
+        for k in 0..count {
+            if state.tag(items[k]).index == self.shard + i {
+                items.swap(own, k);
+                own += 1;
+            }
+        }
+        if own != 0 {
+            state.bin(self.shard + i, |bin, r| bin.put(r, &items[..own]));
+        }
+        let mut rest = &mut items[own..];
+        while let Some(&first) = rest.first() {
+            let bin = state.tag(first).index;
+            let mut same = 1;
+            for k in 1..rest.len() {
+                if state.tag(rest[k]).index == bin {
+                    rest.swap(same, k);
+                    same += 1;
+                }
+            }
+            state.bin(bin, |b, r| b.put(r, &rest[..same]));
+            rest = &mut rest[same..];
+        }
     }
 
     pub fn flush(&mut self, state: &Shared) {
@@ -95,7 +144,7 @@ impl Cache {
         }
         for i in 0..classes::COUNT {
             if self.lengths[i] != 0 {
-                self.drain(state, i);
+                self.drain_all(state, i);
             }
         }
     }

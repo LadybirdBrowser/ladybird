@@ -8,7 +8,7 @@
 //! A bin tracks slabs by occupancy and fills the fullest available slab
 //! first. Tags, free bitmaps and exact live starts are outside the payload.
 
-use super::classes::{CLASSES, COUNT, SIZES, size};
+use super::classes::{BINS, CLASSES, COUNT, SIZES, size};
 use super::{Layout, Lock, PARTITIONS, Shared, Statistics, os};
 use core::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 
@@ -19,6 +19,7 @@ pub(super) const SLAB_SIZE: usize = 16 * 1024;
 const MAX_SLOTS: usize = SLAB_SIZE / SIZES[0];
 const _: () = assert!(MAX_SLOTS <= 32 * 64 && super::classes::LIMIT <= 1024);
 const MASK_BYTES: usize = MAX_SLOTS / 8 + MAX_SLOTS;
+const _: () = assert!(MASK_BYTES.is_multiple_of(64));
 
 pub(super) const fn metadata_size(layout: Layout) -> usize {
     let count = metadata_count(layout);
@@ -86,14 +87,14 @@ pub(super) struct Tag {
 impl Tag {
     // Addresses outside the slab pools have no tag in the table.
     const RUN: Self = Self {
-        index: COUNT,
+        index: BINS,
         shift: 0,
         distance: 0,
     };
 
     // Low to high: group shift (8 bits), bin (16), byte distance (40).
     fn encode(self) -> u64 {
-        const _: () = assert!(COUNT <= u16::MAX as usize && metadata_size(Layout::MAX) < 1 << 40);
+        const _: () = assert!(BINS <= u16::MAX as usize && metadata_size(Layout::MAX) < 1 << 40);
         (self.distance as u64) << 24 | (self.index as u64) << 8 | self.shift as u64
     }
 
@@ -179,6 +180,8 @@ struct Slab {
     prev: u32,
     used: u16,
     activity: Activity,
+    // When an empty slab joined its bin's spares, in milliseconds.
+    since: usize,
 }
 
 impl Slab {
@@ -239,8 +242,11 @@ pub(super) struct Pool {
 const LEVELS: usize = 8;
 pub(super) struct Bin {
     heads: [u32; LEVELS],
+    // Empty slabs, most recently emptied first. The first `dirty` still
+    // have their pages; `oldest` is the last of those.
     spare: u32,
     dirty: u32,
+    oldest: u32,
     available: u32,
     slabs: u32,
     assigned: usize,
@@ -264,7 +270,7 @@ impl<'a> Region<'a> {
     /// # Safety
     /// Access to the bin and the slabs it owns must be serialized by its lock.
     pub unsafe fn new(state: &'a Shared, index: usize) -> Self {
-        let partition = index / CLASSES;
+        let partition = index % COUNT / CLASSES;
         let layout = state.layout;
         let first = partition * layout.slab_stride / SLAB_SIZE;
         let metadata = state.data.wrapping_sub(metadata_size(layout));
@@ -305,7 +311,8 @@ impl Pool {
         let words = cap.div_ceil(64);
         let shift = size(r.index).ilog2();
         let groups = SLAB_SIZE >> shift;
-        let mask_words = words + groups / 8;
+        // Keep each slab's mask and live bytes on their own cache lines.
+        let mask_words = (words + groups / 8).next_multiple_of(8);
         // A failed commit must leave both cursors unchanged. Give each
         // Windows pool a disjoint range, sized for its densest slabs, so
         // retrying never needs to roll back another pool's reservation.
@@ -440,25 +447,90 @@ impl Bin {
         let id = self.spare;
         // SAFETY: No other bin can take this empty slab. Its free bits
         // already describe every slot and the live bytes are all zero.
-        self.spare = unsafe { (*r.slab(id)).next };
-        self.dirty = self.dirty.saturating_sub(1);
+        unsafe {
+            let next = (*r.slab(id)).next;
+            self.spare = next;
+            if next != 0 {
+                (*r.slab(next)).prev = 0;
+            }
+        }
+        // The most recently emptied slab is dirty if any is.
+        if self.dirty != 0 {
+            self.dirty -= 1;
+            r.state.counters.dirty_slabs.fetch_sub(1, Ordering::Relaxed);
+            if self.dirty == 0 {
+                self.oldest = 0;
+            }
+        }
         id
     }
 
-    fn discard(&mut self, r: &Region, keep: u32) {
-        let mut id = self.spare;
-        // Recently emptied slabs precede all previously discarded ones.
-        // SAFETY: The bin lock prevents reuse during the kernel call.
-        for n in 0..self.dirty {
-            unsafe {
-                if n >= keep {
-                    self.returned += r.state.discard(r.base(id), SLAB_SIZE) as u64;
-                    (*r.slab(id)).activity = Activity::Clean;
-                }
-                id = (*r.slab(id)).next;
+    fn add_spare(&mut self, r: &Region, id: u32, now: usize) {
+        // SAFETY: The bin lock protects the spare list. The slab has just
+        // left the level lists, so its links are free.
+        unsafe {
+            let slab = &mut *r.slab(id);
+            slab.next = self.spare;
+            slab.prev = 0;
+            slab.since = now;
+            if self.spare != 0 {
+                (*r.slab(self.spare)).prev = id;
             }
         }
-        self.dirty = self.dirty.min(keep);
+        self.spare = id;
+        if self.dirty == 0 {
+            self.oldest = id;
+        }
+        self.dirty += 1;
+        r.state.counters.dirty_slabs.fetch_add(1, Ordering::Relaxed);
+    }
+
+    // The oldest dirty slab moves to the clean part of the list, which
+    // starts right after it.
+    fn discard_oldest(&mut self, r: &Region) {
+        let id = self.oldest;
+        // SAFETY: The bin lock prevents reuse during the kernel call.
+        unsafe {
+            self.returned += r.state.discard(r.base(id), SLAB_SIZE) as u64;
+            let slab = &mut *r.slab(id);
+            slab.activity = Activity::Clean;
+            self.oldest = slab.prev;
+        }
+        self.dirty -= 1;
+        r.state.counters.dirty_slabs.fetch_sub(1, Ordering::Relaxed);
+    }
+
+    fn discard(&mut self, r: &Region, keep: u32) {
+        while self.dirty > keep {
+            self.discard_oldest(r);
+        }
+    }
+
+    // A program that frees a large structure often builds another one right
+    // away. Empty slabs keep their pages for a while so that it does not
+    // fault every page back in. A limit far above that working set bounds
+    // a burst between sweeps; past it, a bin that empties another slab
+    // gives up its oldest.
+    fn decay(&mut self, r: &Region, now: usize) {
+        const DECAY_MS: usize = 100;
+        const MAX_DIRTY_SLABS: usize = 256 * 1024 * 1024 / SLAB_SIZE;
+        // NB: A page discarded on macOS can stay resident until the kernel
+        //     needs it, so reusing it costs only a system call. Keep fewer
+        //     empty slabs there.
+        if cfg!(target_os = "macos") && self.dirty > 2 {
+            self.discard(r, 1);
+        }
+        while self.dirty != 0 {
+            // SAFETY: The oldest dirty slab is on this bin's spare list.
+            let since = unsafe { (*r.slab(self.oldest)).since };
+            // A sweep may have started before this slab joined the spare list.
+            if r.state.counters.dirty_slabs.load(Ordering::Relaxed) <= MAX_DIRTY_SLABS
+                && now.saturating_sub(since) < DECAY_MS
+            {
+                break;
+            }
+            self.discard_oldest(r);
+        }
     }
 
     pub fn take(&mut self, r: &Region, out: &mut [*mut u8]) -> usize {
@@ -549,27 +621,24 @@ impl Bin {
             // Keep the address and classification even when all of the
             // physical pages are discarded.
             self.slabs -= 1;
-            unsafe { (*r.slab(id)).next = self.spare };
-            self.spare = id;
-            self.dirty += 1;
-            // NB: A page discarded on macOS can stay resident until the
-            //     kernel needs it, so reusing it costs only a system call.
-            //     Keep fewer empty slabs there.
-            const MAX_SPARES: u32 = if cfg!(target_os = "macos") { 2 } else { 8 };
-            if self.dirty > MAX_SPARES {
-                self.discard(r, MAX_SPARES / 2);
-            }
+            let now = os::milliseconds();
+            self.add_spare(r, id, now);
+            self.decay(r, now);
         }
         self.changed = true;
         self.assigned -= slots.len();
     }
 
-    pub fn collect(&mut self, r: &Region, page: usize, force: bool) {
+    pub fn collect(&mut self, r: &Region, page: usize, force: bool, now: usize) {
+        if force {
+            self.discard(r, 0);
+        } else {
+            self.decay(r, now);
+        }
         if !self.changed {
             return;
         }
         self.changed = false;
-        self.discard(r, 0);
         // A live slab on a 16 KiB host cannot have a free page.
         if page == SLAB_SIZE {
             return;
@@ -602,6 +671,34 @@ impl Bin {
         total.returned_bytes += self.returned;
         self.assigned * size(bin)
     }
+}
+
+#[test]
+fn idle_sweeps_keep_newly_emptied_slabs_warm() {
+    let heap = crate::Allocator::new();
+    let state = heap.state().unwrap();
+    let local = heap.local();
+    let p = local.malloc(crate::Domain::Data, 64);
+    assert!(!p.is_null());
+    let index = state.tag(p).index;
+    // SAFETY: This handle owns the allocation until free.
+    unsafe { local.free(p) };
+    local.flush();
+    state.bin(index, |bin, r| {
+        assert_eq!(bin.dirty, 1);
+        // SAFETY: The bin lock protects the only dirty slab.
+        unsafe { (*r.slab(bin.oldest)).since = 1000 };
+    });
+
+    // The sweep can start before the slab empties and reach its bin afterwards.
+    for now in [999, 1000, 1099] {
+        state.collect_at(false, now);
+        assert_eq!(heap.statistics().cached_bytes, SLAB_SIZE);
+        assert_eq!(heap.statistics().returned_bytes, 0);
+    }
+    state.collect_at(false, 1100);
+    assert_eq!(heap.statistics().cached_bytes, 0);
+    assert_eq!(heap.statistics().returned_bytes, SLAB_SIZE as u64);
 }
 
 #[test]
@@ -645,7 +742,7 @@ fn irregular_stride_has_distinct_live_marks() {
             assert!(tag.try_release(data, p));
         }
         bin.put(region, &slots);
-        bin.collect(region, state.page, true);
+        bin.collect(region, state.page, true, 0);
         let mut stats = Statistics::default();
         assert_eq!(bin.statistics(index, &mut stats), 0);
         assert_eq!(stats.slab_bytes, 0);
