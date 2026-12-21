@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Fail
+Fail	focus({ focusVisible: true }) on the already focused element
+Fail	focus({ focusVisible: false }) on the already focused element

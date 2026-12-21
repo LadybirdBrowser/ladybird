@@ -1,0 +1,6 @@
+Element: first scrolled=true, again scrolled=false, focused=true
+Element after preventScroll: first scrolled=false, again scrolled=false, focused=true
+Shadow host: first scrolled=true, again scrolled=false, focused=true
+Shadow host of a focused element: first scrolled=true, again scrolled=false, focused=true
+Shadow host of a scroller: first scrolled=true, again scrolled=false, focused=true
+Unfocusable element: first scrolled=true, again scrolled=false, focused=true
