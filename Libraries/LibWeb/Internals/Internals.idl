@@ -178,27 +178,27 @@ interface Internals {
     [ImplementedIn=Rust] undefined resetZoom();
 
     // The URL of the link the page asks its client to show as hovered, or null when it shows none.
-    DOMString? hoveredLink();
-    DOMString currentCursor();
+    [ImplementedIn=Rust] DOMString? hoveredLink();
+    [ImplementedIn=Rust] DOMString currentCursor();
     // The color of one pixel of the current image cursor's bitmap, or null when the cursor is no image.
-    DOMString? currentCursorPixel(long x, long y);
+    [ImplementedIn=Rust] DOMString? currentCursorPixel(long x, long y);
     // The rect of the drag image in CSS pixels in the layout viewport, or null when none shows.
-    DOMString? dragImageRect();
+    [ImplementedIn=Rust] DOMString? dragImageRect();
     // The color of one pixel of the drag image's bitmap, or null when none shows.
-    DOMString? dragImagePixel(long x, long y);
-    DOMString themeColor();
+    [ImplementedIn=Rust] DOMString? dragImagePixel(long x, long y);
+    [ImplementedIn=Rust] DOMString themeColor();
 
     // Returns the text that would be placed on the clipboard if the user copied the current selection now.
     // Excludes nodes whose used value of user-select is 'none' — mirroring what browsers actually copy.
-    DOMString selectedTextForClipboard();
+    [ImplementedIn=Rust] DOMString selectedTextForClipboard();
 
-    undefined findInPage(DOMString query, optional boolean highlightAll = false, optional boolean caseSensitive = false, optional boolean dimPage = false);
-    undefined findInPageNextMatch();
-    undefined findInPageEnd();
-    boolean isDimmedForFindInPage();
+    [ImplementedIn=Rust] undefined findInPage(DOMString query, optional boolean highlightAll = false, optional boolean caseSensitive = false, optional boolean dimPage = false);
+    [ImplementedIn=Rust] undefined findInPageNextMatch();
+    [ImplementedIn=Rust] undefined findInPageEnd();
+    [ImplementedIn=Rust] boolean isDimmedForFindInPage();
 
-    undefined setClipboardFile(DOMString name, DOMString mimeType, DOMString data);
-    undefined setClipboardText(DOMString text);
+    [ImplementedIn=Rust] undefined setClipboardFile(DOMString name, DOMString mimeType, DOMString data);
+    [ImplementedIn=Rust] undefined setClipboardText(DOMString text);
 
     // Test-only entry point for the browser's "Copy Link to Highlight" generator.
     DOMString? generateTextFragmentURL(Range range, USVString currentURL);
