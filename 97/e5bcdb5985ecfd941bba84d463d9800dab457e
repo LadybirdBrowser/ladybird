@@ -1,0 +1,18 @@
+Ladybird checks each single-word search with a fresh random name.
+Both names go through the resolver the host would use, including
+any system-resolver exception. Only a negative answer for the random
+name permits an offer. A failed lookup suppresses the offer, as
+does a wildcard answer, even if the addresses differ.
+
+In Chromium, IntranetRedirectDetector::FinishSleep() starts three
+requests to random hosts. OnSimpleLoaderComplete() checks if two
+lead to the same domain or host. AlternativeNavigationURLLoader
+also sends a HEAD request for the alternative address. Ladybird
+checks DNS alone, so the host gets no HTTP request until the user
+follows the link above the search results.
+
+In Firefox, UrlbarInputBase gates checkKeywordURIFixup() on the
+dnsResolveSingleWordsAfterSearch preference, which defaults to zero.
+WebKit’s Mac MiniBrowser adds HTTP in “addProtocolIfNecessary:”
+without offering a search alternative. These DNS and notification
+comparisons are from source only.
