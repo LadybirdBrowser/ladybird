@@ -16,9 +16,18 @@ pub(super) fn page_size() -> usize {
 unsafe extern "C" {
     fn getentropy(buffer: *mut libc::c_void, length: libc::size_t) -> libc::c_int;
 }
-#[cfg(not(target_env = "musl"))]
+#[cfg(not(any(target_env = "musl", target_os = "macos")))]
 use libc::getentropy;
 
+// The system generator runs in user space, is seeded by the kernel, and
+// reseeds after fork. getentropy would take a system call for every refill.
+#[cfg(target_os = "macos")]
+pub(super) fn random(bytes: &mut [u8; 256]) {
+    // SAFETY: The buffer is writable for its whole length.
+    unsafe { libc::arc4random_buf(bytes.as_mut_ptr().cast(), bytes.len()) };
+}
+
+#[cfg(not(target_os = "macos"))]
 pub(super) fn random(bytes: &mut [u8; 256]) {
     // SAFETY: getentropy accepts at most 256 writable bytes. It either
     // fills the entire buffer or fails. Abort without allocating or
