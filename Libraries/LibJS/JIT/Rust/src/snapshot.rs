@@ -1124,6 +1124,9 @@ pub enum Intrinsic {
     StringPrototypeTrimStart,
     /// `String.prototype.trimEnd`.
     StringPrototypeTrimEnd,
+    /// `String.prototype.valueOf`, and `String.prototype.toString`, which
+    /// takes the same steps.
+    StringPrototypeValueOf,
     /// `RegExp.prototype.exec`.
     RegExpPrototypeExec,
     /// `RegExp.prototype.test`.

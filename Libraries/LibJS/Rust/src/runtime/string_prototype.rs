@@ -239,10 +239,10 @@ pub(crate) static TRIM_START_FUNCTION: RawNativeFunctionPointer = raw_native!(St
 pub(crate) static TRIM_END_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::trim_end);
 
 /// %String.prototype.toString%, which is_to_string_function() looks for.
-static TO_STRING_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::to_string);
+pub(crate) static TO_STRING_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::to_string);
 
 /// %String.prototype.valueOf%, which is_value_of_function() looks for.
-static VALUE_OF_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::value_of);
+pub(crate) static VALUE_OF_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::value_of);
 
 impl StringPrototype {
     /// Whether `value` is %String.prototype.toString% of some realm.
