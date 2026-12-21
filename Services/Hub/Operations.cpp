@@ -182,7 +182,7 @@ void hub_initialize(void* reply)
     state.raw_urls = options.raw_urls;
     state.new_window = options.new_window;
     state.crash_report_directory = WebView::CrashReportStore::the().directory();
-    state.devtools_port = options.devtools_port;
+    state.devtools_port = Application::the().devtools_enabled() ? Application::the().bound_devtools_port() : options.devtools_port;
     auto const& profile = Application::profile();
     state.config_directory = profile.paths().config;
     state.data_directory = profile.paths().data;
