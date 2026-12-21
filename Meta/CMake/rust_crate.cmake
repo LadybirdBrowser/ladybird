@@ -462,6 +462,7 @@ function(_rust_crate_common_setup)
     # Cargo would use these in place of the flags above, which carry the profile, and of the rustc that matches it.
     if (RUSTC_TARGET_PGO_FLAGS)
         list(APPEND cargo_env --unset=RUSTFLAGS --unset=CARGO_ENCODED_RUSTFLAGS --unset=RUSTC)
+        list(APPEND cargo_env ${RUSTC_TARGET_PGO_ENVIRONMENT})
     endif()
 
     # The optimized builds otherwise leave out every debug assertion, which then runs only in unit tests. A sanitizer
