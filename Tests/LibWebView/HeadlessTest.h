@@ -6,11 +6,25 @@
 
 #pragma once
 
+#include <AK/Function.h>
+#include <AK/NonnullOwnPtr.h>
+#include <AK/Time.h>
 #include <AK/Vector.h>
 #include <LibCore/EventLoop.h>
+#include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebView/Application.h>
+#include <LibWebView/Forward.h>
+#include <LibWebView/HeadlessWebView.h>
 
 namespace Test {
+
+// An ID that the client's process could allocate, past any it allocates in a test.
+Web::HTML::CrossProcessId next_renderer_allocated_id(WebView::WebContentClient const&);
+
+NonnullOwnPtr<WebView::HeadlessWebView> create_view();
+
+// Returns whether the condition held before the timeout.
+bool spin_until(Function<bool()> condition, AK::Duration timeout = AK::Duration::from_seconds(10));
 
 class HeadlessApplication : public WebView::Application {
     WEB_VIEW_APPLICATION(HeadlessApplication)

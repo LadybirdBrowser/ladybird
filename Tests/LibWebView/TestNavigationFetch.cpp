@@ -258,7 +258,7 @@ URL::Origin origin_of(StringView url)
 
 NonnullRefPtr<WebView::CanonicalSessionHistoryEntry> initial_history_entry()
 {
-    return MUST(WebView::CanonicalSessionHistoryEntry::create_from_descriptor(Web::HTML::create_initial_session_history_entry_descriptor({}, {}, {})));
+    return MUST(WebView::CanonicalSessionHistoryEntry::create_from_descriptor(Web::HTML::create_initial_session_history_entry_descriptor({}, {}, {}, {})));
 }
 
 WebView::CanonicalBrowsingContext::BrowsingContextAndDocument give_active_document(WebView::CanonicalTraversable& traversable, URL::Origin origin)
@@ -314,7 +314,7 @@ Web::HTML::SerializedEnvironmentSettingsObject settings_claiming_an_origin(WebVi
 
 Web::HTML::NavigationPopulationRequest population_request(WebView::CanonicalNavigable const& navigable, StringView url, Web::HTML::NavigationSourceSnapshot source_snapshot_params = Web::HTML::create_navigation_source_snapshot_without_a_source_document())
 {
-    auto history_entry = Web::HTML::create_pending_session_history_entry_descriptor(Web::HTML::create_initial_session_history_entry_descriptor({}, {}, {}));
+    auto history_entry = Web::HTML::create_pending_session_history_entry_descriptor(Web::HTML::create_initial_session_history_entry_descriptor({}, {}, {}, {}));
     history_entry.url = URL::Parser::basic_parse(url).release_value();
     return {
         .navigable_id = navigable.id(),

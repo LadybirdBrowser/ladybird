@@ -5,20 +5,50 @@
  */
 
 #include "HeadlessTest.h"
+#include <AK/LexicalPath.h>
 #include <AK/Random.h>
 #include <LibCore/Directory.h>
 #include <LibCore/Environment.h>
 #include <LibCore/StandardPaths.h>
 #include <LibCore/System.h>
 #include <LibCore/ThreadEventQueue.h>
+#include <LibCore/Timer.h>
 #include <LibFileSystem/FileSystem.h>
 #include <LibGamepad/SDLGamepadSource.h>
+#include <LibGfx/SystemTheme.h>
 #include <LibWebView/GamepadManager.h>
+#include <LibWebView/HeadlessWebView.h>
+#include <LibWebView/Utilities.h>
+#include <LibWebView/WebContentClient.h>
 #include <errno.h>
 #include <time.h>
 #include <unistd.h>
 
 namespace Test {
+
+Web::HTML::CrossProcessId next_renderer_allocated_id(WebView::WebContentClient const& client)
+{
+    static u64 s_next_local_id = 1'000'000'000;
+    return { .namespace_id = *client.cross_process_id_namespace(), .local_id = s_next_local_id++ };
+}
+
+NonnullOwnPtr<WebView::HeadlessWebView> create_view()
+{
+    static auto theme = [] {
+        auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+        return MUST(Gfx::load_system_theme(theme_path.string()));
+    }();
+    return WebView::HeadlessWebView::create(theme, { 800, 600 });
+}
+
+bool spin_until(Function<bool()> condition, AK::Duration timeout)
+{
+    bool timed_out = false;
+    auto timer = Core::Timer::create_single_shot(timeout, [&] { timed_out = true; });
+    timer->start();
+    Core::EventLoop::current().spin_until([&] { return timed_out || condition(); });
+    return condition();
+}
 
 HeadlessApplication::HeadlessApplication(Optional<ByteString> ladybird_binary_path)
     : WebView::Application(move(ladybird_binary_path))

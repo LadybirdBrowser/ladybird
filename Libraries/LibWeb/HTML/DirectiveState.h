@@ -19,7 +19,7 @@ namespace Web::HTML {
 // traversed.
 class DirectiveState final : public RefCounted<DirectiveState> {
 public:
-    static NonnullRefPtr<DirectiveState> create(CrossProcessId cross_process_id, Optional<String> value = {})
+    static NonnullRefPtr<DirectiveState> create(Optional<CrossProcessId> cross_process_id, Optional<String> value = {})
     {
         return adopt_ref(*new DirectiveState(cross_process_id, move(value)));
     }
@@ -27,10 +27,16 @@ public:
     Optional<String> const& value() const { return m_value; }
     void set_value(Optional<String> value) { m_value = move(value); }
 
-    CrossProcessId cross_process_id() const { return m_cross_process_id; }
+    Optional<CrossProcessId> const& optional_cross_process_id() const { return m_cross_process_id; }
+    CrossProcessId cross_process_id() const { return m_cross_process_id.value(); }
+    void set_cross_process_id(CrossProcessId cross_process_id)
+    {
+        VERIFY(!m_cross_process_id.has_value());
+        m_cross_process_id = cross_process_id;
+    }
 
 private:
-    DirectiveState(CrossProcessId cross_process_id, Optional<String> value)
+    DirectiveState(Optional<CrossProcessId> cross_process_id, Optional<String> value)
         : m_value(move(value))
         , m_cross_process_id(cross_process_id)
     {
@@ -40,7 +46,8 @@ private:
     Optional<String> m_value;
 
     // AD-HOC: Preserve object identity when entries cross process boundaries.
-    CrossProcessId m_cross_process_id;
+    // NB: A same-document navigation's new directive state has none until the Hub is told of it.
+    Optional<CrossProcessId> m_cross_process_id;
 };
 
 }

@@ -1062,9 +1062,33 @@ void WebContentPage::did_dispatch_dom_content_loaded(Web::HTML::CrossProcessId n
     navigable->document_did_dispatch_dom_content_loaded(*document);
 }
 
+// NB: A same-document entry inherits the active entry's directive state unless its URL has a fragment directive.
+//     The renderer's active entry may still be queued in the Hub.
+static bool holds_directive_state_of(CanonicalTraversable const& traversable, CanonicalNavigable const& navigable, Web::HTML::CrossProcessId directive_state_id)
+{
+    auto has_directive_state = [&](auto const& entry) { return entry->directive_state_id == directive_state_id; };
+    for (auto const& entry : { navigable.active_session_history_entry(), navigable.current_session_history_entry() }) {
+        if (entry && has_directive_state(entry))
+            return true;
+    }
+    if (auto entries = traversable.session_history().get_session_history_entries(navigable); entries.has_value() && any_of(*entries, has_directive_state))
+        return true;
+    return any_of(traversable.queued_same_document_session_history_entries(navigable), has_directive_state);
+}
+
 void WebContentPage::did_create_child_frame(Web::HTML::CrossProcessId parent_frame_id, Web::HTML::CrossProcessId container_document_id, Web::HTML::CrossProcessId frame_id, Web::HTML::ReplicatedContainerState container_state, Web::HTML::HostedNavigableState hosted_state, Web::HTML::PendingSessionHistoryEntryDescriptor initial_history_entry, URL::Origin origin, Web::HTML::EnvironmentId environment_id, Web::HTML::CrossProcessId document_id, Web::HTML::CrossProcessId operation_id)
 {
     auto& traversable = this->traversable();
+
+    if (!client().may_have_allocated(operation_id)) {
+        client().did_misbehave("did_create_child_frame"sv, "operation ID outside the process's namespace"sv);
+        return;
+    }
+    // NB: The IDs are taken even if the frame is then dropped.
+    if (auto admitted = client().admit_introduced_ids(Array { frame_id, document_id, initial_history_entry.document_state.id, initial_history_entry.directive_state_id }); admitted.is_error()) {
+        client().did_misbehave("did_create_child_frame"sv, admitted.error().string_literal());
+        return;
+    }
 
     // The parent can be gone by the time its frame is reported: its own container was removed meanwhile.
     auto parent_navigable = traversable.find(parent_frame_id);
@@ -1079,10 +1103,7 @@ void WebContentPage::did_create_child_frame(Web::HTML::CrossProcessId parent_fra
         return;
     }
 
-    if (traversable.find(frame_id).has_value()) {
-        client().did_misbehave("did_create_child_frame"sv, "frame created with an existing navigable's id"sv);
-        return;
-    }
+    VERIFY(!traversable.find(frame_id).has_value());
 
     // https://html.spec.whatwg.org/multipage/document-sequences.html#initialize-the-navigable
     // 2. Let entry be a new session history entry, with
@@ -3785,12 +3806,33 @@ static bool document_may_have_url(WebContentPage const& page, CanonicalNavigable
 
 void WebContentPage::request_history_operation(Web::HTML::CrossProcessId operation_id, Web::HistoryOperationParameters parameters)
 {
+    if (!client().may_have_allocated(operation_id)) {
+        client().did_misbehave("request_history_operation"sv, "operation ID outside the process's namespace"sv);
+        return;
+    }
+    if (auto* cross_document = parameters.get_pointer<Web::FinalizeCrossDocumentNavigationHistoryOperationParameters>(); cross_document && cross_document->javascript_url_history_entry.has_value()) {
+        auto const& entry = *cross_document->javascript_url_history_entry;
+        Vector<Web::HTML::CrossProcessId, 3> introduced_ids { entry.document_state_id, entry.directive_state_id };
+        if (cross_document->document_id.has_value())
+            introduced_ids.append(*cross_document->document_id);
+        if (auto admitted = client().admit_introduced_ids(introduced_ids); admitted.is_error()) {
+            client().did_misbehave("request_history_operation"sv, admitted.error().string_literal());
+            return;
+        }
+    }
+
     // Only the process hosting a navigable's active document appends its synchronous navigation steps, and only for a
     // URL its document could have.
     if (auto* same_document = parameters.get_pointer<Web::FinalizeSameDocumentNavigationHistoryOperationParameters>()) {
         (void)rebind_blob_url_entry(client().session().blob_url_store.ptr(), same_document->target_entry.url);
         auto navigable = hosted_navigable(same_document->navigable_id);
         if (!navigable.has_value() || !document_may_have_url(*this, *navigable, same_document->document_id, same_document->target_entry.url)) {
+            async_complete_history_operation(operation_id, {}, {}, traversable().session_history().size());
+            return;
+        }
+        // NB: An entry that held the directive state can have been pruned since, which drops the navigation.
+        auto directive_state_id = same_document->target_entry.directive_state_id;
+        if (!holds_directive_state_of(traversable(), *navigable, directive_state_id) && client().admit_introduced_ids({ &directive_state_id, 1 }).is_error()) {
             async_complete_history_operation(operation_id, {}, {}, traversable().session_history().size());
             return;
         }
@@ -5426,7 +5468,7 @@ Messages::WebContentClient::DidRequestNewWebViewResponse WebContentPage::did_req
 
     // A Picture-in-Picture window is not chosen by web content, so it skips the rules for choosing a navigable.
     auto [traversable, window_type] = picture_in_picture_navigable.has_value()
-        ? CanonicalNavigable::ChosenTopLevelTraversable { CanonicalTraversable::create_a_new_top_level_traversable(root_navigable_id, {}, Web::HTML::create_initial_session_history_entry_descriptor(Application::the().allocate_ui_process_cross_process_id(), {}, {}), document_id), Web::HTML::WindowType::NewAndUnrestricted }
+        ? CanonicalNavigable::ChosenTopLevelTraversable { CanonicalTraversable::create_a_new_top_level_traversable(root_navigable_id, {}, Web::HTML::create_initial_session_history_entry_descriptor(Application::the().allocate_ui_process_cross_process_id(), Application::the().allocate_ui_process_cross_process_id(), {}, {}), document_id), Web::HTML::WindowType::NewAndUnrestricted }
         : current_navigable->choose_a_new_top_level_traversable(*this, name, no_opener, move(current_document_base_url), root_navigable_id, document_id);
 
     auto new_page_id = Application::the().allocate_page_id();

@@ -12,7 +12,7 @@ TEST_CASE(sandboxed_popup_takes_the_origin_its_owner_determined)
     install_font_plugin();
     auto opener = create_test_document();
 
-    auto initial_history_entry = Web::HTML::create_initial_session_history_entry_descriptor({ 2, 1 }, {}, {});
+    auto initial_history_entry = Web::HTML::create_initial_session_history_entry_descriptor({ 2, 1 }, { 2, 2 }, {}, {});
     auto origin = URL::Origin::create_opaque();
     initial_history_entry.document_state.origin = origin;
 

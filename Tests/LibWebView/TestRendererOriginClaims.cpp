@@ -74,10 +74,9 @@ Web::HTML::NavigationSourceSnapshot source_snapshot_of(WebView::CanonicalDocumen
     return source_snapshot_params;
 }
 
-Web::HTML::CrossProcessId new_renderer_id()
+Web::HTML::CrossProcessId new_renderer_id(WebView::HeadlessWebView& view)
 {
-    static u64 next_local_id = 1;
-    return { .namespace_id = 0xfeed0000, .local_id = next_local_id++ };
+    return Test::next_renderer_allocated_id(view.page().client());
 }
 
 Utf16String new_navigation_id()
@@ -105,7 +104,7 @@ Web::HTML::SessionHistoryEntryIdentity report_pushed_entry(WebContentClientStub&
                 .navigation_api_id = identity.navigation_api_id,
                 .scroll_restoration_mode = Web::HTML::ScrollRestorationMode::Auto,
                 .scroll_position_data = {},
-                .directive_state_id = {},
+                .directive_state_id = traversable.active_session_history_entry()->directive_state_id,
                 .directive_state_value = {},
             },
             .entry_to_replace = {},
@@ -137,15 +136,15 @@ RefPtr<WebView::CanonicalNavigation> report_javascript_url_document(WebContentCl
     return navigation;
 }
 
-Web::JavaScriptURLHistoryEntry javascript_url_history_entry(URL::Origin initiator_origin, Web::HTML::SessionHistoryEntryIdentity entry_to_replace)
+Web::JavaScriptURLHistoryEntry javascript_url_history_entry(WebView::HeadlessWebView& view, URL::Origin initiator_origin, Web::HTML::SessionHistoryEntryIdentity entry_to_replace)
 {
     return {
         .initiator_origin = move(initiator_origin),
         .entry_to_replace = move(entry_to_replace),
-        .document_state_id = new_renderer_id(),
+        .document_state_id = new_renderer_id(view),
         .navigation_api_key = new_navigation_id(),
         .navigation_api_id = new_navigation_id(),
-        .directive_state_id = {},
+        .directive_state_id = new_renderer_id(view),
     };
 }
 
@@ -340,10 +339,10 @@ TEST_CASE(renderer_javascript_url_initiator_origin_claims)
         .precursor = victim_origin.tuple(),
     } };
 
-    auto document_id = new_renderer_id();
+    auto document_id = new_renderer_id(*view);
     auto navigation = report_javascript_url_document(stub, page_id, traversable,
-        javascript_url_history_entry(forged_origin, traversable.active_session_history_entry()->identity()),
-        document_id, new_renderer_id());
+        javascript_url_history_entry(*view, forged_origin, traversable.active_session_history_entry()->identity()),
+        document_id, new_renderer_id(*view));
 
     // NB: The populated document becomes navigable's active document when historyEntry is activated, which this test
     //     does not wait for.
@@ -375,14 +374,14 @@ TEST_CASE(renderer_javascript_url_entry_to_replace_claims)
     auto& traversable = view->traversable();
 
     auto earlier_entry = traversable.active_session_history_entry();
-    report_pushed_entry(stub, page_id, traversable, "about:blank#active"sv, new_renderer_id());
+    report_pushed_entry(stub, page_id, traversable, "about:blank#active"sv, new_renderer_id(*view));
     wait_for_queued_history_steps(traversable);
     VERIFY(traversable.active_document_url().serialize() == "about:blank#active"sv);
     VERIFY(traversable.session_history().size() == 2);
 
     auto navigation = report_javascript_url_document(stub, page_id, traversable,
-        javascript_url_history_entry(traversable.active_document().origin(), earlier_entry->identity()),
-        new_renderer_id(), new_renderer_id());
+        javascript_url_history_entry(*view, traversable.active_document().origin(), earlier_entry->identity()),
+        new_renderer_id(*view), new_renderer_id(*view));
 
     VERIFY(navigation->history_entry);
     VERIFY(navigation->history_entry->url.serialize() == "about:blank#active"sv);
@@ -406,20 +405,20 @@ TEST_CASE(renderer_javascript_url_queued_entry_to_replace)
     auto& traversable = view->traversable();
     auto const& origin = traversable.active_document().origin();
 
-    auto first = report_pushed_entry(stub, page_id, traversable, "about:blank#first"sv, new_renderer_id());
-    auto same_url = report_pushed_entry(stub, page_id, traversable, "about:blank#same"sv, new_renderer_id());
-    report_pushed_entry(stub, page_id, traversable, "about:blank#same"sv, new_renderer_id());
-    report_pushed_entry(stub, page_id, traversable, "about:blank#last"sv, new_renderer_id());
+    auto first = report_pushed_entry(stub, page_id, traversable, "about:blank#first"sv, new_renderer_id(*view));
+    auto same_url = report_pushed_entry(stub, page_id, traversable, "about:blank#same"sv, new_renderer_id(*view));
+    report_pushed_entry(stub, page_id, traversable, "about:blank#same"sv, new_renderer_id(*view));
+    report_pushed_entry(stub, page_id, traversable, "about:blank#last"sv, new_renderer_id(*view));
     VERIFY(traversable.queued_same_document_session_history_entries(traversable).size() == 4);
 
-    auto first_navigation = report_javascript_url_document(stub, page_id, traversable, javascript_url_history_entry(origin, first),
-        new_renderer_id(), new_renderer_id());
+    auto first_navigation = report_javascript_url_document(stub, page_id, traversable, javascript_url_history_entry(*view, origin, first),
+        new_renderer_id(*view), new_renderer_id(*view));
     VERIFY(first_navigation->history_entry);
     VERIFY(first_navigation->history_entry->url.serialize() == "about:blank#first"sv);
 
     // Of two queued entries with one URL, the first, as its identity names it.
-    auto same_url_navigation = report_javascript_url_document(stub, page_id, traversable, javascript_url_history_entry(origin, same_url),
-        new_renderer_id(), new_renderer_id());
+    auto same_url_navigation = report_javascript_url_document(stub, page_id, traversable, javascript_url_history_entry(*view, origin, same_url),
+        new_renderer_id(*view), new_renderer_id(*view));
     VERIFY(same_url_navigation->history_entry);
     VERIFY(same_url_navigation->history_entry->url.serialize() == "about:blank#same"sv);
 
@@ -514,7 +513,7 @@ TEST_CASE(renderer_same_document_blob_url_claims)
     auto active_entry = traversable.active_session_history_entry();
     VERIFY(active_entry);
 
-    stub.request_history_operation(page_id, new_renderer_id(),
+    stub.request_history_operation(page_id, new_renderer_id(*view),
         Web::FinalizeSameDocumentNavigationHistoryOperationParameters {
             .navigable_id = traversable.id(),
             .document_id = document.id(),
@@ -527,7 +526,7 @@ TEST_CASE(renderer_same_document_blob_url_claims)
                 .navigation_api_id = new_navigation_id(),
                 .scroll_restoration_mode = Web::HTML::ScrollRestorationMode::Auto,
                 .scroll_position_data = {},
-                .directive_state_id = {},
+                .directive_state_id = active_entry->directive_state_id,
                 .directive_state_value = {},
             },
             .entry_to_replace = active_entry->identity(),
