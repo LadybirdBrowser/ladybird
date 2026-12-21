@@ -6610,7 +6610,10 @@ impl LayoutNodeArena {
                 .map(|index| self.assigned_node_at(element, index))
                 .collect()
         } else {
-            self.with_style_store(|engine| engine.dom_children(element).collect())
+            self.with_style_store(|engine| {
+                let (shadow_root, _) = engine.shadow_root_and_assigned_nodes(element);
+                engine.dom_children(shadow_root.unwrap_or(element)).collect()
+            })
         };
         for child in children {
             let row = self.bound_row(child);

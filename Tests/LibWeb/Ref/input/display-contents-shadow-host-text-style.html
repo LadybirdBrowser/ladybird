@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/display-contents-shadow-host-text-style-ref.html">
+<style>
+.host { display: contents; color: green; font-size: 40px; }
+.preserved { white-space: pre; }
+.vertical { writing-mode: vertical-rl; }
+.combine { text-combine-upright: all; }
+</style>
+<!-- Text right below a shadow root takes the style of the host, even where the host has no box. -->
+<div><span class="host"></span></div>
+<div><span class="host" id="restyled"></span></div>
+<div><span id="toggled"></span></div>
+<div><span class="host preserved" data-text="a   b"></span></div>
+<div class="vertical"><span class="host combine" data-text="12"></span></div>
+<script>
+for (const host of document.querySelectorAll("span"))
+    host.attachShadow({ mode: "open" }).append(host.dataset.text ?? "Shadow text");
+document.body.offsetWidth;
+restyled.style.color = "blue";
+document.body.offsetWidth;
+restyled.style.fontSize = "60px";
+toggled.className = "host";
+</script>
