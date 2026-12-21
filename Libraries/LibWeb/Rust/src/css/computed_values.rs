@@ -256,6 +256,9 @@ impl_computed_payload_clone_and_eq!(InheritedTextValues {
     text_wrap_style,
     text_decoration_skip_ink,
     text_underline_position,
+    text_emphasis_style,
+    text_emphasis_position,
+    text_emphasis_color => paint_only,
     text_box_edge,
     text_underline_offset,
     overflow_wrap,
@@ -2725,6 +2728,9 @@ fn group_field_descriptors(group: usize) -> &'static [GroupFieldDescriptor] {
             TEXT_AUTOSPACE => RequireKeyword(k::NO_AUTOSPACE),
             TEXT_DECORATION_SKIP_INK @ text_decoration_skip_ink => EnumKeyword(enums::keyword_to_text_decoration_skip_ink),
             TEXT_UNDERLINE_POSITION => RequireKeyword(k::AUTO),
+            TEXT_EMPHASIS_STYLE @ text_emphasis_style => RetainedData,
+            TEXT_EMPHASIS_POSITION @ text_emphasis_position => RetainedData,
+            TEXT_EMPHASIS_COLOR @ text_emphasis_color => HeldColor,
             TEXT_BOX_EDGE => RequireKeyword(k::AUTO),
             TEXT_UNDERLINE_OFFSET => RequireKeyword(k::AUTO),
             TEXT_INDENT => RequireInitialValue,
@@ -3783,7 +3789,7 @@ const PAYLOAD_TYPED_LONGHANDS: [(u16, usize, usize, u8); 18] = {
 
 /// The longhands whose computed value a handle of their group's payload holds as it is, by the
 /// handle's offset: the group's values keep no second copy of them.
-const PAYLOAD_HANDLE_LONGHANDS: [(u16, usize, usize); 66] = {
+const PAYLOAD_HANDLE_LONGHANDS: [(u16, usize, usize); 68] = {
     use crate::css::computed_value_types::{BackgroundValues, EffectsValues, FontValues, MaskValues, SVGResetValues};
     use crate::css::property_metadata::property_id as p;
     use std::mem::offset_of;
@@ -3808,6 +3814,16 @@ const PAYLOAD_HANDLE_LONGHANDS: [(u16, usize, usize); 66] = {
             p::LETTER_SPACING,
             group_index::INHERITED_TEXT,
             offset_of!(InheritedTextValues, letter_spacing_style_value),
+        ),
+        (
+            p::TEXT_EMPHASIS_STYLE,
+            group_index::INHERITED_TEXT,
+            offset_of!(InheritedTextValues, text_emphasis_style),
+        ),
+        (
+            p::TEXT_EMPHASIS_POSITION,
+            group_index::INHERITED_TEXT,
+            offset_of!(InheritedTextValues, text_emphasis_position),
         ),
         (
             p::BACKGROUND_IMAGE,
@@ -6531,6 +6547,9 @@ impl InheritedTextValues {
                 horizontal: 0,
                 vertical: 0,
             },
+            text_emphasis_style: ComputedStyleValueHandle::keyword(css_enums::keyword::NONE),
+            text_emphasis_position: ComputedStyleValueHandle::keyword(css_enums::keyword::OVER),
+            text_emphasis_color: crate::css::computed_value_types::StyleColor::CURRENT_COLOR,
             text_box_edge: ComputedTextBoxEdge {
                 over: css_enums::text_box_edge_over::AUTO,
                 under: css_enums::text_box_edge_under::AUTO,

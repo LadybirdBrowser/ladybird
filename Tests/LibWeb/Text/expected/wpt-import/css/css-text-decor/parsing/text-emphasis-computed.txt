@@ -1,0 +1,12 @@
+Harness status: OK
+
+Found 7 tests
+
+7 Pass
+Pass	Property text-emphasis value 'none'
+Pass	Property text-emphasis value 'dot'
+Pass	Property text-emphasis value 'open sesame'
+Pass	Property text-emphasis value ''*''
+Pass	Property text-emphasis value 'currentColor'
+Pass	Property text-emphasis value 'black'
+Pass	Property text-emphasis value 'dot red'

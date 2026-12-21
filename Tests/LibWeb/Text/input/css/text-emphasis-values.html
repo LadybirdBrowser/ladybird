@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="parent"><span id="child"></span></div>
+<script>
+test(() => {
+    const parent = document.getElementById("parent");
+    const child = document.getElementById("child");
+    for (const value of ["none", "dot open", "filled triangle", "filled", "open", "'ab'", "dot dot", "open filled", "none dot", "'a' dot"]) {
+        parent.style.textEmphasisStyle = "";
+        parent.style.textEmphasisStyle = value;
+        println(`style ${value}: specified=${parent.style.textEmphasisStyle}, computed=${getComputedStyle(parent).textEmphasisStyle}`);
+    }
+    parent.style.textEmphasisStyle = "";
+    for (const value of ["dot red", "red open dot", "open red dot", "red", "'*' currentcolor", "red blue", "dot initial", "inherit dot", "red unset", ""]) {
+        parent.style.textEmphasis = "";
+        parent.style.textEmphasis = value;
+        println(`shorthand ${value}: specified=${parent.style.textEmphasis}, computed=${getComputedStyle(parent).textEmphasis}`);
+    }
+
+    // A lone fill takes its shape from the writing mode of the element that specifies it.
+    parent.style.textEmphasis = "open";
+    println(`horizontal: ${getComputedStyle(parent).textEmphasisStyle}`);
+    parent.style.writingMode = "vertical-rl";
+    println(`vertical: ${getComputedStyle(parent).textEmphasisStyle}`);
+    child.style.writingMode = "horizontal-tb";
+    println(`inherited: ${getComputedStyle(child).textEmphasisStyle}`);
+    parent.style.writingMode = "sideways-rl";
+    println(`sideways: ${getComputedStyle(parent).textEmphasisStyle}`);
+
+    // The color follows currentcolor of the element it applies to.
+    parent.style.color = "red";
+    child.style.color = "blue";
+    println(`color: ${getComputedStyle(parent).textEmphasisColor}, inherited=${getComputedStyle(child).textEmphasisColor}`);
+});
+</script>

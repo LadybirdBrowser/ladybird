@@ -607,6 +607,8 @@ pub struct InheritedTextValues {
     pub color_style_value: ComputedStyleValueHandle,
     pub webkit_text_stroke_width: f64,
     pub text_shadow: RetainedComputedShadowList,
+    pub text_emphasis_style: ComputedStyleValueHandle,
+    pub text_emphasis_position: ComputedStyleValueHandle,
     pub text_underline_offset: ComputedTextUnderlineOffset,
     pub block_ellipsis: ComputedStyleValueHandle,
     pub word_spacing_style_value: ComputedStyleValueHandle,
@@ -619,6 +621,7 @@ pub struct InheritedTextValues {
     pub color: u32,
     pub webkit_text_fill_color: u32,
     pub webkit_text_stroke_color: StyleColor,
+    pub text_emphasis_color: StyleColor,
     pub text_justify: u8,
     pub line_break: u8,
     pub tab_size_is_number: bool,
@@ -635,7 +638,7 @@ pub struct InheritedTextValues {
     pub text_autospace: u8,
 }
 
-const _: () = assert!(size_of::<InheritedTextValues>() == 160);
+const _: () = assert!(size_of::<InheritedTextValues>() == 184);
 
 /// The flags of a computed text-autospace value. No flags is no-autospace.
 /// https://drafts.csswg.org/css-text-4/#text-autospace-property

@@ -1,9 +1,9 @@
 Harness status: OK
 
-Found 379 tests
+Found 389 tests
 
-369 Pass
-10 Fail
+378 Pass
+11 Fail
 Pass	Setup
 Pass	isolation (type: discrete) has testAddition function
 Pass	isolation: "isolate" onto "auto"
@@ -298,9 +298,19 @@ Pass	text-decoration-skip-ink: "auto" onto "none"
 Pass	text-decoration-style (type: discrete) has testAddition function
 Pass	text-decoration-style: "dotted" onto "solid"
 Pass	text-decoration-style: "solid" onto "dotted"
+Pass	text-emphasis-color (type: color) has testAddition function
+Fail	text-emphasis-color supports animating as color of rgb() with overflowed  from and to values
+Pass	text-emphasis-color supports animating as color of #RGB
+Pass	text-emphasis-color supports animating as color of hsl()
+Pass	text-emphasis-color supports animating as color of #RGBa
+Pass	text-emphasis-color supports animating as color of rgba()
+Pass	text-emphasis-color supports animating as color of hsla()
 Pass	text-emphasis-position (type: discrete) has testAddition function
 Pass	text-emphasis-position: "under left" onto "over"
 Pass	text-emphasis-position: "over" onto "under left"
+Pass	text-emphasis-style (type: discrete) has testAddition function
+Pass	text-emphasis-style: "open dot" onto "circle"
+Pass	text-emphasis-style: "circle" onto "open dot"
 Pass	text-overflow (type: discrete) has testAddition function
 Pass	text-overflow: "ellipsis" onto "clip"
 Pass	text-overflow: "clip" onto "ellipsis"

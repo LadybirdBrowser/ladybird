@@ -3870,6 +3870,20 @@ fn serialize_shorthand(
         }
         return;
     }
+    if shorthand_property == property_id::TEXT_EMPHASIS {
+        let (Some(style), Some(color)) = (
+            longhand(property_id::TEXT_EMPHASIS_STYLE),
+            longhand(property_id::TEXT_EMPHASIS_COLOR),
+        ) else {
+            unreachable!("Shorthand style values must have valid value graphs");
+        };
+        serialize_style_value(sink, style, mode);
+        if !matches!(color, StyleValueData::Keyword { keyword: code } if *code == keyword::CURRENTCOLOR) {
+            sink.push_ascii(" ");
+            serialize_style_value(sink, color, mode);
+        }
+        return;
+    }
     if shorthand_property == property_id::WHITE_SPACE {
         let (Some(collapse), Some(wrap_mode), Some(trim)) = (
             longhand(property_id::WHITE_SPACE_COLLAPSE),
