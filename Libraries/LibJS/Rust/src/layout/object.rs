@@ -114,13 +114,23 @@ pub mod typed_array_kind {
 
 pub const TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID: usize = usize::MAX;
 
+/// What a view, a typed array or a DataView, sees of its buffer. Both keep it right after their object, so compiled
+/// code reads it alike in both.
+#[repr(C)]
+pub struct ViewWindow {
+    /// The length of a typed array, in elements, or the byte length of a DataView.
+    pub length: ByteLengthSlot,
+    pub byte_offset: Cell<usize>,
+    /// The offset of the view's data in the cage, while its buffer can say where that is (see
+    /// `ArrayBuffer::cacheable_view_data_offset()`), and `TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID` otherwise.
+    pub cached_data_offset: Cell<usize>,
+}
+
 #[repr(C)]
 pub struct TypedArrayBase {
     pub base: Object,
+    pub window: ViewWindow,
     pub kind: Cell<u8>,
     pub element_size: Cell<u8>,
-    pub array_length: ByteLengthSlot,
-    pub byte_offset: Cell<usize>,
-    pub cached_data_offset: Cell<usize>,
     pub storage: TypedArrayBaseStorage,
 }

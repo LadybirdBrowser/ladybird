@@ -45,7 +45,6 @@ use crate::bytecode::RESERVED_REGISTER_COUNT;
 use crate::code::Repr;
 use crate::debug_text::DebugText;
 use crate::ir::BlockId;
-use crate::ir::ElementsKind;
 use crate::ir::Graph;
 use crate::ir::Locations;
 use crate::ir::NodeId;
@@ -439,14 +438,7 @@ fn verify_nodes<'w>(graph: &Graph, places: &[Option<Place>], work: &'w Zone) -> 
             }
             // NB: Typed-array element accesses take the storage offset from
             //     its load or the check that it is valid, which they rely on.
-            if let Op::LoadElementAt {
-                kind: ElementsKind::TypedArray(_),
-            }
-            | Op::StoreElementAt {
-                kind: ElementsKind::TypedArray(_),
-            } = node.op
-                && graph.node(node.inputs[0]).op != Op::TypedArrayDataAddress
-            {
+            if node.op.accesses_view_storage() && graph.node(node.inputs[0]).op != Op::TypedArrayDataAddress {
                 write!(
                     errors,
                     "v{} ({}) takes no typed array data address",
@@ -457,14 +449,7 @@ fn verify_nodes<'w>(graph: &Graph, places: &[Option<Place>], work: &'w Zone) -> 
             // NB: A data address keeps no typed array alive, and the garbage
             //     collector knows no such address, so nothing but the
             //     accesses that take the typed array with it may use one.
-            let accesses_typed_array = matches!(
-                node.op,
-                Op::LoadElementAt {
-                    kind: ElementsKind::TypedArray(_),
-                } | Op::StoreElementAt {
-                    kind: ElementsKind::TypedArray(_),
-                }
-            );
+            let accesses_typed_array = node.op.accesses_view_storage();
             for (index, input) in node.inputs.iter().enumerate() {
                 if graph.node(*input).op == Op::TypedArrayDataAddress && !(accesses_typed_array && index == 0) {
                     write!(
@@ -476,12 +461,7 @@ fn verify_nodes<'w>(graph: &Graph, places: &[Option<Place>], work: &'w Zone) -> 
                     );
                 }
             }
-            if let Op::LoadElementAt {
-                kind: ElementsKind::TypedArray(_),
-            }
-            | Op::StoreElementAt {
-                kind: ElementsKind::TypedArray(_),
-            } = node.op
+            if node.op.accesses_view_storage()
                 && let Some(&array) = node.inputs.last()
             {
                 // NB: The typed array an address is of: the value it is the
