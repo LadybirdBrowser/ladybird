@@ -31,6 +31,7 @@ struct Context {
     size: IntSize,
     state: Canvas2DState,
     drew_since_presenting: bool,
+    drawing_count: u64,
     /// A canvas that is not double buffered shows the surface its context draws into, and holds no other.
     is_double_buffered: bool,
 }
@@ -81,6 +82,7 @@ impl Canvas2DContexts {
                     size: creation.size,
                     state: Canvas2DState::default(),
                     drew_since_presenting: false,
+                    drawing_count: 0,
                     // A canvas that draws in memory presents onto the GPU.
                     is_double_buffered: creation.will_read_frequently,
                 },
@@ -91,6 +93,11 @@ impl Canvas2DContexts {
 
     pub(crate) fn size(&self, client: WebContentClientId, canvas_id: CanvasId) -> Option<IntSize> {
         Some(self.clients.get(&client)?.contexts.get(&canvas_id)?.size)
+    }
+
+    /// The canvas shows the same pixels for as long as this answers the same.
+    pub(crate) fn drawing_count(&self, client: WebContentClientId, canvas_id: CanvasId) -> Option<u64> {
+        Some(self.clients.get(&client)?.contexts.get(&canvas_id)?.drawing_count)
     }
 
     pub fn destroy(&mut self, client: WebContentClientId, raster: &RasterHost, canvas_id: CanvasId) {
@@ -190,6 +197,7 @@ impl Canvas2DContexts {
             let Some(Context {
                 state,
                 drew_since_presenting,
+                drawing_count,
                 ..
             }) = contexts.contexts.get_mut(&segment.canvas_id)
             else {
@@ -197,7 +205,7 @@ impl Canvas2DContexts {
             };
             if !segment.tape.is_empty() {
                 let mut painting = raster.begin_canvas_2d_painting(client.0, segment.canvas_id);
-                painting.play_tape(&segment.tape, state);
+                *drawing_count += u64::from(painting.play_tape(&segment.tape, state));
                 if painting.end_reporting_whether_it_read_gpu_pixels_that_change_outside_skia()
                     && !contexts_that_read_gpu_pixels_that_change_outside_skia.contains(&segment.canvas_id)
                 {

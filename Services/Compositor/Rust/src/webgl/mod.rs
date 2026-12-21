@@ -67,6 +67,7 @@ struct WebGLContext {
     /// A drawing buffer that is not preserved is cleared before the next command that draws or reads after the frame
     /// was presented, which goes on being the content of the canvas until then.
     needs_clear_before_next_frame: bool,
+    drawing_count: u64,
     stashed_errors: Vec<u32>,
     /// Where what is replayed is copied to, so that WebContent cannot change it while it is checked and replayed. Its
     /// elements keep the data of the records aligned as WebContent wrote it.
@@ -82,6 +83,7 @@ impl WebGLContext {
             objects: ObjectMap::default(),
             command_buffer: None,
             needs_clear_before_next_frame: false,
+            drawing_count: 0,
             stashed_errors: Vec::new(),
             scratch: Vec::new(),
         }
@@ -333,10 +335,13 @@ impl WebGLContexts {
             page_color_mask: &mut context.page_color_mask,
             image_sources,
             payload_in_shared_memory: None,
+            drew: false,
         };
         // NB: This also masks the alpha of a new context's drawing buffer before the page first draws to it.
         replayer.keep_drawing_buffer_opaque();
-        commands(&mut replayer)
+        let result = commands(&mut replayer);
+        context.drawing_count += u64::from(replayer.drew);
+        result
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -470,8 +475,7 @@ impl WebGLContexts {
             return;
         };
         let defaults = host.make_webgl_context_current(client, canvas_id);
-        clear_buffer_to_default_values(gl, context.webgl2, context.alpha, defaults);
-        context.needs_clear_before_next_frame = false;
+        clear_drawing_buffer(context, gl, defaults);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -549,6 +553,12 @@ impl WebGLContexts {
         Ok(true)
     }
 
+    /// The canvas shows the same pixels for as long as this answers the same. Drawing into a framebuffer of the page
+    /// counts as well.
+    pub(crate) fn drawing_count(&self, client: WebContentClientId, canvas_id: CanvasId) -> Option<u64> {
+        Some(self.clients.get(&client)?.get(&canvas_id)?.drawing_count)
+    }
+
     pub fn read_back_drawing_buffer<H: WebGLHost>(
         &mut self,
         host: &H,
@@ -577,9 +587,13 @@ impl WebGLContexts {
 }
 
 fn clear_drawing_buffer_if_needed(context: &mut WebGLContext, gl: &GlFunctions, defaults: DefaultBuffers) {
-    if !context.needs_clear_before_next_frame {
-        return;
+    if context.needs_clear_before_next_frame {
+        clear_drawing_buffer(context, gl, defaults);
     }
+}
+
+fn clear_drawing_buffer(context: &mut WebGLContext, gl: &GlFunctions, defaults: DefaultBuffers) {
     clear_buffer_to_default_values(gl, context.webgl2, context.alpha, defaults);
     context.needs_clear_before_next_frame = false;
+    context.drawing_count += 1;
 }
