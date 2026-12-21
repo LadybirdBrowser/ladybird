@@ -12,7 +12,9 @@
 use libjs_jit::snapshot::Intrinsic;
 use libjs_runtime_macros::{jit_abi, jit_function_address};
 
+use crate::bytecode::property_access::{keyed_cache_applies, keyed_cache_property_value};
 use crate::gc::class::{Extends, GcCell};
+use crate::interpreter::slow_paths::property_access::try_get_indexed_element_without_lookup;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::{Object, TypedArrayBase};
@@ -27,6 +29,7 @@ use crate::runtime::data_view::DataView;
 use crate::runtime::data_view_prototype::{
     data_view_byte_length_value, data_view_byte_offset_value, get_view_value_at, set_view_value_at,
 };
+use crate::runtime::error_constructor::is_error;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::function_prototype::FunctionPrototype;
 use crate::runtime::global_object::GlobalObject;
@@ -94,6 +97,9 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::GetArrayIterator => jit_function_address!(get_array_iterator),
         Intrinsic::ObjectKeys => jit_function_address!(object_keys),
         Intrinsic::GetPrototypeOf => jit_function_address!(get_prototype_of),
+        Intrinsic::ObjectPrototypeProtoGetter => jit_function_address!(proto_getter),
+        Intrinsic::ReflectGet => jit_function_address!(reflect_get),
+        Intrinsic::ErrorIsError => jit_function_address!(error_is_error),
         Intrinsic::ObjectKeysLength => jit_function_address!(object_keys_length),
         Intrinsic::ObjectCreate => jit_function_address!(object_create),
         Intrinsic::FunctionPrototypeBind => jit_function_address!(function_bind),
@@ -149,6 +155,8 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         | Intrinsic::ArrayPrototypeSplice
         | Intrinsic::ObjectPrototypeHasOwnProperty
         | Intrinsic::ObjectPrototypeIsPrototypeOf
+        | Intrinsic::ObjectHasOwn
+        | Intrinsic::ReflectHas
         | Intrinsic::StringFromCharCode
         | Intrinsic::StringFromCodePoint
         | Intrinsic::StringConstructor
@@ -250,6 +258,54 @@ extern "C" fn function_bind(vm: &Vm, target: u64, this_argument: u64, first: u64
     let (target, arguments) = (target.as_function(), &arguments[..count]);
     let function = FunctionPrototype::bind_function(vm, target, this_argument, arguments, false).must();
     function.map_or(Value::EMPTY, Value::from_object).0
+}
+
+/// get Object.prototype.__proto__ of an object with the ordinary [[GetPrototypeOf]], or the empty value.
+#[jit_abi]
+extern "C" fn proto_getter(vm: &Vm, receiver: u64) -> u64 {
+    get_prototype_of(vm, Value::UNDEFINED.0, receiver)
+}
+
+/// Reflect.get(target, key) and Reflect.get(target, key, receiver) of a data property (or a missing one) that the VM's
+/// keyed property lookup cache knows for an object and a string key, or of an element that indexed storage alone
+/// decides for an index, as keyed gets read them, or the empty value.
+#[jit_abi]
+extern "C" fn reflect_get(vm: &Vm, _receiver: u64, target: u64, key: u64) -> u64 {
+    let (target, key) = (Value::from_bits(target), Value::from_bits(key));
+    // NB: The calls the helper declines return before the frame of the lookup. The VM's caches know nothing of
+    //     proxies, whose [[Get]] runs their handlers.
+    if !target.is_object() || !(key.is_string() || key.is_int32()) || target.as_object().is_proxy_object() {
+        return Value::EMPTY.0;
+    }
+    reflect_get_of_object(vm, target.as_object(), key)
+}
+
+#[inline(never)]
+fn reflect_get_of_object(vm: &Vm, target: Gc<Object>, key: Value) -> u64 {
+    // NB: A data property has its value whatever the receiver is.
+    if key.is_int32() {
+        if key.as_i32() < 0 {
+            return Value::EMPTY.0;
+        }
+        return try_get_indexed_element_without_lookup(target, key.as_i32() as u32)
+            .unwrap_or(Value::EMPTY)
+            .0;
+    }
+    // NB: ToPropertyKey of a string makes no cell and runs no code.
+    let key = key.to_property_key(vm).must();
+    if !keyed_cache_applies(&target, &key) {
+        return Value::EMPTY.0;
+    }
+    match keyed_cache_property_value(vm, target, &key) {
+        Some((value, _)) if !value.is_accessor() => value.0,
+        _ => Value::EMPTY.0,
+    }
+}
+
+/// Error.isError(argument).
+#[jit_abi]
+extern "C" fn error_is_error(_vm: &Vm, _receiver: u64, argument: u64) -> u64 {
+    Value::from_bool(is_error(Value::from_bits(argument))).0
 }
 
 /// Object.keys(argument).length, or -1 to resume at the call without running any user code.

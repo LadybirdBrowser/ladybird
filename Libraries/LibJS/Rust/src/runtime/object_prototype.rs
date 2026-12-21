@@ -126,6 +126,7 @@ pub fn builtin_tag(object: &Object, is_array: bool) -> &'static str {
 /// The native function of Object.prototype.hasOwnProperty, which JIT code knows.
 pub(crate) static HAS_OWN_PROPERTY_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectPrototype::has_own_property);
 pub(crate) static IS_PROTOTYPE_OF_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectPrototype::is_prototype_of);
+pub(crate) static PROTO_GETTER: RawNativeFunctionPointer = raw_native!(ObjectPrototype::proto_getter);
 
 impl ObjectPrototype {
     pub fn new(vm: &Vm, realm: Gc<Realm>) -> ObjectPrototype {
@@ -167,7 +168,7 @@ impl ObjectPrototype {
             vm,
             realm,
             &names.__proto__,
-            raw_native!(ObjectPrototype::proto_getter),
+            PROTO_GETTER,
             raw_native!(ObjectPrototype::proto_setter),
             PropertyAttributes::new(Attribute::CONFIGURABLE),
         );

@@ -578,6 +578,50 @@ impl<'a> GraphBuilder<'a, '_> {
         Ok(Some(Flow::Continue))
     }
 
+    /// Builds `Object.hasOwn(object, key)` and `Reflect.has(object, key)`
+    /// calls, if the site saw only that builtin, as a probe of whether the
+    /// object has the property (as its own, for `Object.hasOwn`). Where the
+    /// probe cannot tell, like for values that are no objects, keys that
+    /// are no strings or symbols and objects whose lookups run code, the
+    /// code exits, and once it did, takes the call's slow path there.
+    /// Returns `None`, having built nothing, if the `Call` is no such call.
+    pub(super) fn try_build_has_property_call(
+        &mut self,
+        instruction: &Instruction,
+    ) -> Result<Option<Flow>, CompileFailure> {
+        let Instruction::Call {
+            call_feedback,
+            dst,
+            callee,
+            arguments: &[object, key, ..],
+            ..
+        } = *instruction
+        else {
+            return Ok(None);
+        };
+        let Some((target, intrinsic @ (Intrinsic::ObjectHasOwn | Intrinsic::ReflectHas))) = self
+            .call_feedback(call_feedback)
+            .and_then(|feedback| feedback.monomorphic_intrinsic())
+        else {
+            return Ok(None);
+        };
+        // NB: The probe runs no code, and neither builtin depends on its realm for objects and keys it can tell.
+        if !self.may_speculate(ExitKind::BadCallTarget)
+            || self.holds_virtual_arguments(object)
+            || self.holds_virtual_arguments(key)
+        {
+            return Ok(None);
+        }
+        self.check_callee(callee, target)?;
+        let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
+        self.exit_instead_of_slow_path(&mut slow_paths);
+        let has = self.probe_has_property(intrinsic == Intrinsic::ObjectHasOwn, object, key)?;
+        let has = self.branch_if_empty(&mut slow_paths, has);
+        let result = self.join_slow_paths(slow_paths, Some(has));
+        self.write(dst, result.expect("calls have a value"))?;
+        Ok(Some(Flow::Continue))
+    }
+
     /// Builds `dst = lhs in rhs` as a probe of whether the object has the
     /// property, and the instruction's slow path where the probe cannot
     /// tell. Returns `None`, having built nothing, for virtual arguments
