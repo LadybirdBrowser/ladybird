@@ -1,0 +1,21 @@
+Ladybird locks the IOSurface the first time the CPU draws into a
+backing store for a frame. It unlocks the surface before reporting
+the frame ready, both for a remote Core Animation layer and for a
+bitmap the UI process imports. The bitmap and its Skia canvas can
+outlive a frame, so the next paint takes a fresh lock.
+
+The following comparisons are from source. In Chromium, the Mac
+software compositor locks the destination in SoftwareOutputDeviceMac::
+BeginPaint() and unlocks it in EndPaint() before handing the Mach port
+to the client. Chromium uses kIOSurfaceLockAvoidSync for both calls.
+Ladybird uses the default synchronization for writes.
+
+In WebKit, IOSurface::createBitmapPlatformContext() takes a read-
+write lock. ImageBufferShareableMappedIOSurfaceBitmapBackend::
+flushContext() releases it for the compositor, and context() takes
+it again when drawing resumes.
+
+In Firefox, NativeLayerMacSurfaceHandler::NextSurfaceAsDrawTarget()
+calls MacIOSurface::Lock(false) before it gets the draw target.
+NotifySurfaceReady() calls Unlock(false) before it makes the painted
+surface the front buffer.
