@@ -63,6 +63,14 @@ TEST_CASE(various_types_guessed)
     check_filename_mimetype(Vector { "photo.heif"sv }, "image/heif"sv);
 }
 
+TEST_CASE(binary_file_extension)
+{
+    EXPECT_EQ(Core::mime_type_from_filename("data.BIN"sv), Optional<StringView> { "application/octet-stream"sv });
+    EXPECT(!Core::mime_type_from_filename("data.unknownext"sv).has_value());
+    EXPECT_EQ(Core::common_extension_for_mime_type("application/octet-stream"sv), Optional<StringView> { ".bin"sv });
+    EXPECT(Core::mime_type_for_upload("data.BIN"sv).is_empty());
+}
+
 TEST_CASE(upload_mime_type)
 {
     for (auto name : { "settings.INI"sv, "scan.jb2"sv, "scan.jbig2"sv, "picture.pam"sv, "audio.qoa"sv }) {

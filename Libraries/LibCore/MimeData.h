@@ -13,6 +13,7 @@
 
 namespace Core {
 
+CORE_API Optional<StringView> mime_type_from_filename(StringView);
 CORE_API StringView guess_mime_type_based_on_filename(StringView);
 CORE_API StringView mime_type_for_upload(StringView);
 CORE_API Optional<StringView> common_extension_for_mime_type(StringView);
