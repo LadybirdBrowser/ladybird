@@ -2765,6 +2765,19 @@ ErrorOr<NonnullRefPtr<WebContentPage>> Application::open_page_for_new_tab(IsPriv
     return web_content_client->open_initial_page_for_new_top_level_traversable();
 }
 
+// A popup shows a page of its extension, and every page of an extension runs in that extension's process. A new view
+// normally starts with an empty document in a newly launched process. For a popup, that process would be dropped as
+// soon as the popup's page loads, and the page could not start loading until the process had started. So the
+// popup's empty document starts in the extension's process.
+Optional<CanonicalTraversable&> Application::create_traversable_for_extension_popup(ViewImplementation const& owner_view, StringView extension_id)
+{
+    auto extension = extension_registry().find_by_id(extension_id);
+    auto process = extension ? WebContentClient::process_hosting_extension(extension->uuid(), owner_view.is_private()) : nullptr;
+    if (!process)
+        return {};
+    return process->open_page_for_fresh_top_level_traversable().traversable();
+}
+
 ErrorOr<NonnullRefPtr<WebContentClient>> Application::launch_web_content_process_without_page(BrowsingSession& session)
 {
     return create_web_content_client(session, allocate_page_id());

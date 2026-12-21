@@ -22,6 +22,8 @@
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/HeadlessWebView.h>
 #include <LibWebView/Utilities.h>
+#include <LibWebView/WebContentClient.h>
+#include <LibWebView/WebContentPage.h>
 
 namespace {
 
@@ -166,4 +168,30 @@ TEST_CASE(extension_defaults_yield_to_the_browser_but_updates_still_show)
     EXPECT(registry.shortcuts().private_windows.contains_slow("Alt+Shift+P"sv));
     MUST(registry.command_request(extension->id(), "reset"sv, R"(["browser"])"sv));
     EXPECT(shortcut().is_empty());
+}
+
+TEST_CASE(extension_popup_starts_in_the_process_of_its_extension)
+{
+    Test::HeadlessTestEnvironment environment { "TestExtensionPopupProcess"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<CommandApplication>());
+    auto path = TRY_OR_FAIL(FileSystem::real_path("../LibWeb/Extensions/commands-popup"sv));
+    auto extension = MUST(app->load_extension(path));
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+    auto tab = WebView::HeadlessWebView::create(theme, { 800, 600 });
+    VERIFY(WebView::ExtensionTabs::window_did_report({ .window_key = 42, .bounds = {}, .view_ids = { tab->view_id() }, .current_index = 0, .moved_view_id = {} }));
+    Core::EventLoop::current().spin_until([&] { return WebView::ExtensionTabs::window_id_of(*tab).has_value(); });
+
+    MUST(app->open_extension_sidebar(WebView::ExtensionTabs::window_id_of(*tab).value(), *extension));
+    VERIFY(app->panel_id);
+    auto process_of_extension = [&] { return WebView::WebContentClient::process_hosting_extension(extension->uuid(), WebView::IsPrivate::No); };
+    Core::EventLoop::current().spin_until([&] { return process_of_extension() != nullptr; });
+
+    MUST(app->open_extension_popup(*tab, extension->id()));
+    auto* popup = app->extension_popup_of_tab(tab->view_id());
+    VERIFY(popup);
+    EXPECT_EQ(&popup->view().page().client(), process_of_extension().ptr());
+
+    app->close_extension_popup(tab->view_id());
+    app->close_extension_sidebar_view(app->panel_id);
 }

@@ -30,15 +30,21 @@ void PageHost::initialize(Web::PageId initial_page_id, Vector<Web::HTML::RemoteN
     // The process displays a tab, whose traversable takes the id the UI process gave it, or hosts an isolated iframe
     // of a tab whose graph it is given whole.
     if (remote_navigables.is_empty()) {
-        auto& first_page = create_page(initial_page_id, root_navigable_id);
-        first_page.page().set_system_visibility_state(system_visibility_state);
-        Web::HTML::LocalTraversableNavigable::create_a_fresh_top_level_traversable(first_page.page(), move(initial_history_entry), initial_document_id, move(initial_environment_id));
+        create_top_level_page(initial_page_id, root_navigable_id, move(initial_history_entry), initial_document_id, move(initial_environment_id), system_visibility_state);
         return;
     }
     auto& first_page = create_page(initial_page_id);
     first_page.page().set_system_visibility_state(system_visibility_state);
     first_page.page().create_remote_navigable_graph(move(remote_navigables));
     first_page.page().begin_hosting(root_navigable_id, initial_history_entry);
+}
+
+// A page with a new top-level traversable, which takes the id the UI process gave it, and an empty document.
+void PageHost::create_top_level_page(Web::PageId page_id, Web::HTML::CrossProcessId root_navigable_id, Web::HTML::SessionHistoryEntryDescriptor initial_history_entry, Web::HTML::CrossProcessId initial_document_id, Web::HTML::EnvironmentId initial_environment_id, Web::HTML::VisibilityState system_visibility_state)
+{
+    auto& page = create_page(page_id, root_navigable_id);
+    page.page().set_system_visibility_state(system_visibility_state);
+    Web::HTML::LocalTraversableNavigable::create_a_fresh_top_level_traversable(page.page(), move(initial_history_entry), initial_document_id, move(initial_environment_id));
 }
 
 PageClient& PageHost::create_page(Web::PageId page_id, Optional<Web::HTML::CrossProcessId> pending_root_navigable_id)

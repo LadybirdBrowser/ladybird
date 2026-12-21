@@ -551,6 +551,24 @@ WebContentPage& WebContentClient::open_initial_page_for_new_top_level_traversabl
     return page;
 }
 
+// A traversable that the browser creates in a process that runs already, in a page that the process creates for it.
+WebContentPage& WebContentClient::open_page_for_fresh_top_level_traversable()
+{
+    auto& application = Application::the();
+    auto page_id = application.allocate_page_id();
+    auto root_navigable_id = application.allocate_ui_process_cross_process_id();
+    auto document_id = application.allocate_ui_process_cross_process_id();
+    auto environment_id = Web::HTML::EnvironmentId::generate();
+    auto initial_history_entry = Web::HTML::create_initial_session_history_entry_descriptor(application.allocate_ui_process_cross_process_id(), {}, {});
+    initial_history_entry.document_state.origin = URL::Origin::create_opaque();
+    async_create_top_level_page(page_id, root_navigable_id, initial_history_entry, document_id, environment_id, Web::HTML::VisibilityState::Hidden);
+
+    auto& traversable = CanonicalTraversable::create_a_new_top_level_traversable(root_navigable_id, {}, move(initial_history_entry), document_id, move(environment_id));
+    auto& page = open_page_for_new_top_level_traversable(page_id, traversable);
+    page.async_set_browsing_context_group(traversable.active_browsing_context().group()->id());
+    return page;
+}
+
 void WebContentClient::set_compositor_connection_id(Badge<Application>, i32 compositor_connection_id)
 {
     m_compositor_connection_id = compositor_connection_id;
