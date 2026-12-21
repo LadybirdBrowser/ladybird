@@ -350,3 +350,12 @@ TEST_CASE(export_bitmap_to_float_red_rg)
     EXPECT_APPROXIMATE(rg_values[2], 0.0f);
     EXPECT_APPROXIMATE(rg_values[3], 1.0f);
 }
+
+TEST_CASE(export_bitmap_to_more_bytes_than_an_upload_can_have)
+{
+    // 2^27 pixels are 2^31 bytes of RGBA32F, which is one byte more than GL can count.
+    auto bitmap = MUST(Gfx::Bitmap::create(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, { 16384, 8192 }));
+    EXPECT(Gfx::export_bitmap_to_byte_buffer(*bitmap, {}, Gfx::ExportFormat::RGBA32F, 0).is_error());
+    // The 2^29 bytes of RGBA8888 fit, but the 2^31 bytes of floats that Red32F is packed from do not.
+    EXPECT(Gfx::export_bitmap_to_byte_buffer(*bitmap, {}, Gfx::ExportFormat::Red32F, 0).is_error());
+}

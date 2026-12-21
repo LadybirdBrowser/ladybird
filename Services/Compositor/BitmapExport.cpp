@@ -210,6 +210,18 @@ static ReadonlySpan<size_t> float_components_to_pack(ExportFormat format)
     }
 }
 
+// The size of a row of pixels to export. GL counts the bytes of an upload in a signed 32-bit integer, so an export of
+// more bytes than that is an error, and nothing is allocated for it.
+static ErrorOr<size_t> pitch_of_exported_pixels(int width, int height, size_t bytes_per_pixel)
+{
+    Checked<size_t> size = width;
+    size *= bytes_per_pixel;
+    size *= height;
+    if (size.has_overflow() || size.value() > static_cast<size_t>(NumericLimits<i32>::max()))
+        return Error::from_string_literal("Gfx::export_bitmap_to_byte_buffer size is too large");
+    return static_cast<size_t>(width) * bytes_per_pixel;
+}
+
 ErrorOr<BitmapExportResult> export_bitmap_to_byte_buffer(
     Bitmap const& bitmap,
     ColorSpace const& color_space,
@@ -219,30 +231,29 @@ ErrorOr<BitmapExportResult> export_bitmap_to_byte_buffer(
     int width = bitmap.width();
     int height = bitmap.height();
 
-    Checked<size_t> buffer_pitch = width;
-    int number_of_bytes = bytes_per_pixel_for_export_format(format);
-    buffer_pitch *= number_of_bytes;
-    if (buffer_pitch.has_overflow())
-        return Error::from_string_literal("Gfx::export_bitmap_to_byte_buffer size overflow");
+    // Skia has no color type for 24 bit RGB, for 16 bit RGBA with 1 bit of alpha, for 8-bit red or RG, or for a
+    // luminance that's the red channel (its gray color type weighs all three channels), so we draw into 32 bit RGBA and
+    // pack that. The floating-point formats with fewer than four components are packed from RGBA floats the same way.
+    auto float_components = float_components_to_pack(format);
+    auto packs_8_bit_rgba = format == ExportFormat::RGB888 || format == ExportFormat::RGBA5551 || format == ExportFormat::Luminance8 || format == ExportFormat::LuminanceAlpha88 || format == ExportFormat::Red8 || format == ExportFormat::RG88;
 
-    if (Checked<size_t>::multiplication_would_overflow(buffer_pitch.value(), height))
-        return Error::from_string_literal("Gfx::export_bitmap_to_byte_buffer size overflow");
-
-    auto buffer = TRY(ByteBuffer::create_zeroed(buffer_pitch.value() * height));
+    auto buffer_pitch = TRY(pitch_of_exported_pixels(width, height, bytes_per_pixel_for_export_format(format)));
+    size_t rgba_pitch = 0;
+    if (!float_components.is_empty())
+        rgba_pitch = TRY(pitch_of_exported_pixels(width, height, 4 * sizeof(float)));
+    else if (packs_8_bit_rgba)
+        rgba_pitch = TRY(pitch_of_exported_pixels(width, height, 4));
+    auto buffer = TRY(ByteBuffer::create_zeroed(buffer_pitch * height));
 
     if (width > 0 && height > 0) {
-        if (auto components = float_components_to_pack(format); !components.is_empty()) {
-            Checked<size_t> rgba_pitch = width;
-            rgba_pitch *= 4 * sizeof(float);
-            if (rgba_pitch.has_overflow() || Checked<size_t>::multiplication_would_overflow(rgba_pitch.value(), height))
-                return Error::from_string_literal("Gfx::export_bitmap_to_byte_buffer size overflow");
-            auto rgba_buffer = TRY(ByteBuffer::create_zeroed(rgba_pitch.value() * height));
-            TRY(draw_bitmap_into_pixels(bitmap, color_space, SkColorType::kRGBA_F32_SkColorType, flags, width, height, rgba_buffer.data(), rgba_pitch.value()));
+        if (!float_components.is_empty()) {
+            auto rgba_buffer = TRY(ByteBuffer::create_zeroed(rgba_pitch * height));
+            TRY(draw_bitmap_into_pixels(bitmap, color_space, SkColorType::kRGBA_F32_SkColorType, flags, width, height, rgba_buffer.data(), rgba_pitch));
 
             auto packs_half_floats = is_half_float_export_format(format);
             auto* destination = buffer.data();
             for (size_t offset = 0; offset < rgba_buffer.size(); offset += 4 * sizeof(float)) {
-                for (auto component : components) {
+                for (auto component : float_components) {
                     float value;
                     ByteReader::load(rgba_buffer.data() + offset + component * sizeof(float), value);
                     if (packs_half_floats) {
@@ -254,20 +265,13 @@ ErrorOr<BitmapExportResult> export_bitmap_to_byte_buffer(
                     }
                 }
             }
-        } else if (format == ExportFormat::RGB888 || format == ExportFormat::RGBA5551 || format == ExportFormat::Luminance8 || format == ExportFormat::LuminanceAlpha88 || format == ExportFormat::Red8 || format == ExportFormat::RG88) {
-            // Skia has no color type for 24 bit RGB, for 16 bit RGBA with 1 bit of alpha, for 8-bit red or RG, or for a
-            // luminance that's the red channel (its gray color type weighs all three channels), so we draw into 32 bit
-            // RGBA and pack that.
-            Checked<size_t> rgba_pitch = width;
-            rgba_pitch *= 4;
-            if (rgba_pitch.has_overflow() || Checked<size_t>::multiplication_would_overflow(rgba_pitch.value(), height))
-                return Error::from_string_literal("Gfx::export_bitmap_to_byte_buffer size overflow");
-            auto rgba_buffer = TRY(ByteBuffer::create_zeroed(rgba_pitch.value() * height));
-            TRY(draw_bitmap_into_pixels(bitmap, color_space, SkColorType::kRGBA_8888_SkColorType, flags, width, height, rgba_buffer.data(), rgba_pitch.value()));
+        } else if (packs_8_bit_rgba) {
+            auto rgba_buffer = TRY(ByteBuffer::create_zeroed(rgba_pitch * height));
+            TRY(draw_bitmap_into_pixels(bitmap, color_space, SkColorType::kRGBA_8888_SkColorType, flags, width, height, rgba_buffer.data(), rgba_pitch));
 
             for (auto y = 0; y < height; y++) {
-                auto const* source_row = rgba_buffer.data() + (y * rgba_pitch.value());
-                auto* destination_row = buffer.data() + (y * buffer_pitch.value());
+                auto const* source_row = rgba_buffer.data() + (y * rgba_pitch);
+                auto* destination_row = buffer.data() + (y * buffer_pitch);
                 for (auto x = 0; x < width; x++) {
                     auto const* source = source_row + (x * 4ull);
                     switch (format) {
@@ -299,7 +303,7 @@ ErrorOr<BitmapExportResult> export_bitmap_to_byte_buffer(
                 }
             }
         } else {
-            TRY(draw_bitmap_into_pixels(bitmap, color_space, export_format_to_skia_color_type(format), flags, width, height, buffer.data(), buffer_pitch.value()));
+            TRY(draw_bitmap_into_pixels(bitmap, color_space, export_format_to_skia_color_type(format), flags, width, height, buffer.data(), buffer_pitch));
         }
     } else {
         VERIFY(buffer.is_empty());
