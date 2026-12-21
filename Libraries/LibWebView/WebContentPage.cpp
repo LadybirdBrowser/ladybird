@@ -1076,7 +1076,7 @@ static bool holds_directive_state_of(CanonicalTraversable const& traversable, Ca
     return any_of(traversable.queued_same_document_session_history_entries(navigable), has_directive_state);
 }
 
-void WebContentPage::did_create_child_frame(Web::HTML::CrossProcessId parent_frame_id, Web::HTML::CrossProcessId container_document_id, Web::HTML::CrossProcessId frame_id, Web::HTML::ReplicatedContainerState container_state, Web::HTML::HostedNavigableState hosted_state, Web::HTML::PendingSessionHistoryEntryDescriptor initial_history_entry, URL::Origin origin, Web::HTML::EnvironmentId environment_id, Web::HTML::CrossProcessId document_id, Web::HTML::CrossProcessId operation_id)
+void WebContentPage::did_create_child_frame(Web::HTML::CrossProcessId parent_frame_id, Web::HTML::CrossProcessId container_document_id, Web::HTML::CrossProcessId frame_id, Web::HTML::ReplicatedContainerState container_state, Web::HTML::HostedNavigableState hosted_state, Web::HTML::PendingSessionHistoryEntryDescriptor initial_history_entry, Web::HTML::CrossProcessId document_id, Web::HTML::CrossProcessId operation_id)
 {
     auto& traversable = this->traversable();
 
@@ -1135,7 +1135,8 @@ void WebContentPage::did_create_child_frame(Web::HTML::CrossProcessId parent_fra
     traversable.adopt_nested_history_for_created_child(*parent_navigable, *container_document, frame_id);
 
     // 3. Let browsingContext and document be the result of creating a new browsing context and document given element's node document, element, and group.
-    auto document = CanonicalBrowsingContext::create_a_new_browsing_context_and_document(container_document.ptr(), container, *group, document_id, move(environment_id), move(origin)).document;
+    auto const& renderer_seed = *client().renderer_seed();
+    auto document = CanonicalBrowsingContext::create_a_new_browsing_context_and_document(container_document.ptr(), container, *group, document_id, Web::HTML::derive_environment_id(renderer_seed, document_id), {}, Web::HTML::derive_sandboxed_origin_nonce(renderer_seed, document_id)).document;
 
     // 6. Let documentState be a new document state, with
     //    document: document

@@ -38,7 +38,7 @@ bool is_url_of_an_about_page_of_the_browser(URL::URL const& url)
 }
 
 // https://whatpr.org/html/13110/document-sequences.html#determining-the-origin
-URL::Origin determine_the_origin(Optional<URL::URL const&> url, SandboxingFlagSet sandbox_flags, Optional<URL::Origin> source_origin)
+URL::Origin determine_the_origin(Optional<URL::URL const&> url, SandboxingFlagSet sandbox_flags, Optional<URL::Origin> source_origin, Optional<URL::Origin::OpaqueData::Nonce> sandboxed_origin_nonce)
 {
     // 1. Let origin be the result of running these steps:
     auto origin = [&] {
@@ -76,7 +76,7 @@ URL::Origin determine_the_origin(Optional<URL::URL const&> url, SandboxingFlagSe
         auto type = origin.is_file_origin()
             ? URL::Origin::OpaqueData::Type::SandboxedFile
             : URL::Origin::OpaqueData::Type::Standard;
-        origin = URL::Origin::create_an_opaque_origin(origin, type);
+        origin = URL::Origin::create_an_opaque_origin(origin, type, sandboxed_origin_nonce);
     }
 
     // 3. Return origin.

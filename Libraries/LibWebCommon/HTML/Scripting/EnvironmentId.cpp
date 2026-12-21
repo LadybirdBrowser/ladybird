@@ -17,6 +17,11 @@ EnvironmentId EnvironmentId::generate()
     return EnvironmentId { generate_random_uuid() };
 }
 
+EnvironmentId EnvironmentId::from_uuid_bytes(Array<u8, 16> bytes)
+{
+    return EnvironmentId { generate_uuid_from_bytes(bytes) };
+}
+
 }
 
 namespace IPC {
