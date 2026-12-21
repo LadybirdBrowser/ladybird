@@ -120,7 +120,10 @@ ContentDisposition parse_content_disposition(HeaderList const& headers)
             filename = parse_content_disposition_parameter_value(value);
     }
 
-    info.filename = extended_filename.has_value() ? move(extended_filename) : move(filename);
+    if (extended_filename.has_value() && !extended_filename->is_empty())
+        info.filename = move(extended_filename);
+    else if (filename.has_value() && !filename->is_empty())
+        info.filename = move(filename);
     return info;
 }
 

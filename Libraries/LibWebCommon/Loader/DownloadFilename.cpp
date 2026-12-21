@@ -156,9 +156,13 @@ ByteString suggested_download_filename(URL::URL const& url, HTTP::HeaderList con
 no_proposed_filename:
     // 12. Let filename be set to the user's preferred filename or to a filename selected by the user agent, and
     //     jump to the step labeled sanitize below.
-    // NB: In both cases the filename is derived from the URL of the response. URLs with an opaque path, such as
-    //     data: URLs, do not contain a usable filename, so the default filename is used instead.
-    if (!url.has_an_opaque_path())
+    // INTEROP: Chrome and Firefox select the filename of the `Content-Disposition` header here, whatever its
+    //          disposition type and whichever origin the response has.
+    // NB: Otherwise the filename is derived from the URL of the response. URLs with an opaque path, such as data:
+    //     URLs, do not contain a usable filename, so the default filename is used instead.
+    if (content_disposition.filename.has_value())
+        filename = content_disposition.filename.value();
+    else if (!url.has_an_opaque_path())
         filename = url.basename();
 
     // 13. Sanitize: Optionally, allow the user to influence filename. For example, a user agent could prompt the
