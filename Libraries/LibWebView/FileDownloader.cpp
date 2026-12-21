@@ -102,8 +102,8 @@ private:
 struct FileDownloader::ActiveDownload {
     AK_ALLOC_WITH_KMALLOC;
 
-    ActiveDownload(IsPrivate is_private, NonnullOwnPtr<Core::File> file, LexicalPath temporary_destination)
-        : request_session(is_private)
+    ActiveDownload(IsPrivate is_private, BrowsingSession* private_session, NonnullOwnPtr<Core::File> file, LexicalPath temporary_destination)
+        : request_session(is_private, private_session)
         , file(move(file))
         , temporary_destination(move(temporary_destination))
     {
@@ -973,17 +973,21 @@ u64 FileDownloader::start_download(IsPrivate is_private, URL::URL const& url, Le
         .bytes_per_second = {},
         .created_time = UnixDateTime::now(),
     });
-    if (retry_request.has_value() && url.scheme().is_one_of("http"sv, "https"sv))
+    auto private_session = is_private == IsPrivate::Yes ? Application::private_session_if_open() : nullptr;
+    if (retry_request.has_value() && url.scheme().is_one_of("http"sv, "https"sv)) {
+        if (private_session)
+            retry_request->private_session = private_session->make_weak_ptr();
         m_retry_requests.set(download_id, retry_request.release_value());
+    }
 
     auto& download = m_downloads.last();
     notify_download_added(download);
 
-    (void)create_active_download(download, may_replace_destination);
+    (void)create_active_download(download, may_replace_destination, private_session.ptr());
     return download_id;
 }
 
-FileDownloader::ActiveDownload* FileDownloader::create_active_download(Download const& download, MayReplaceDestination may_replace_destination)
+FileDownloader::ActiveDownload* FileDownloader::create_active_download(Download const& download, MayReplaceDestination may_replace_destination, BrowsingSession* private_session)
 {
     auto download_id = download.id;
     auto temporary_destination = temporary_destination_for(download.destination, download_id);
@@ -995,7 +999,7 @@ FileDownloader::ActiveDownload* FileDownloader::create_active_download(Download 
     auto file = file_or_error.release_value();
     mark_as_downloaded(*file, temporary_destination, download.is_private);
 
-    auto active = make<ActiveDownload>(download.is_private, move(file), temporary_destination);
+    auto active = make<ActiveDownload>(download.is_private, private_session, move(file), temporary_destination);
     active->may_replace_destination = may_replace_destination == MayReplaceDestination::Yes;
     m_active_downloads.set(download_id, move(active));
 
@@ -1343,7 +1347,16 @@ void FileDownloader::retry_download(u64 id)
     };
     notify_download_updated(*download);
 
-    auto* active = create_active_download(*download, retry_request.may_replace_destination);
+    RefPtr<BrowsingSession> private_session;
+    if (retry_request.private_session.has_value()) {
+        private_session = retry_request.private_session->strong_ref();
+        if (!private_session) {
+            m_retry_requests.remove(id);
+            fail_download(id, "The browsing session has ended"_string);
+            return;
+        }
+    }
+    auto* active = create_active_download(*download, retry_request.may_replace_destination, private_session.ptr());
     if (!active)
         return;
 
