@@ -157,6 +157,7 @@ define_builtins! {
     DataViewPrototypeSetUint8,
     DataViewPrototypeSetUint16,
     DataViewPrototypeSetUint32,
+    ArrayPrototypeAt,
 }
 
 /// How a property is being set.

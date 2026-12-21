@@ -10,6 +10,7 @@ use std::collections::HashSet;
 
 use ak::Utf16String;
 use libgc_api::Trace;
+use libjs_abi::Builtin;
 
 use crate::bytecode::executable::StaticPropertyLookupCacheSite;
 use crate::gc::class::{GcCell, define_cell};
@@ -156,7 +157,15 @@ impl ArrayPrototype {
                 object.define_native_javascript_backed_function(vm, name, function, 1, attributes);
             };
 
-        define_native_function(&names.at, raw_native!(ArrayPrototype::at), 1);
+        object.define_native_function(
+            vm,
+            realm,
+            &names.at,
+            raw_native!(ArrayPrototype::at),
+            1,
+            attributes,
+            Some(Builtin::ArrayPrototypeAt),
+        );
         define_native_function(&names.concat, CONCAT_FUNCTION, 1);
         define_native_function(&names.copyWithin, raw_native!(ArrayPrototype::copy_within), 2);
         define_native_function(&names.entries, ENTRIES_FUNCTION, 0);
