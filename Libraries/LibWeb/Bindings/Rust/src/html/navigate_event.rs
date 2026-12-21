@@ -118,6 +118,7 @@ pub(crate) struct NavigateEventFields {
     pub(crate) has_ua_visual_transition: bool,
     pub(crate) source_element: Option<CppCell>,
     pub(crate) classic_history_api_state: Option<Vec<u8>>,
+    pub(crate) paused_traversal_check_id: Option<(u64, u64)>,
 }
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#navigateevent
@@ -140,6 +141,9 @@ pub(crate) struct NavigateEvent {
     // namespace and the local ID of an HTML::CrossProcessId.
     #[gc(untraced)]
     resume_traversal_operation_id: Cell<Option<(u64, u64)>>,
+
+    #[gc(untraced)]
+    paused_traversal_check_id: Option<(u64, u64)>,
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-navigateevent-navigation-precommit-handler-list
     navigation_precommit_handler_list: GcRefCell<Vec<PromiseCallbackFunction>>,
@@ -234,6 +238,7 @@ impl NavigateEvent {
             interception_state: Cell::new(InterceptionState::None),
             has_started_navigate_event_intercept_commit_handler_steps: Cell::new(false),
             resume_traversal_operation_id: Cell::new(None),
+            paused_traversal_check_id: fields.paused_traversal_check_id,
             navigation_precommit_handler_list: GcRefCell::new(Vec::new()),
             navigation_handler_list: GcRefCell::new(Vec::new()),
             focus_reset_behavior: Cell::new(None),
@@ -269,6 +274,7 @@ impl NavigateEvent {
             interception_state: Cell::new(InterceptionState::None),
             has_started_navigate_event_intercept_commit_handler_steps: Cell::new(false),
             resume_traversal_operation_id: Cell::new(None),
+            paused_traversal_check_id: None,
             navigation_precommit_handler_list: GcRefCell::new(Vec::new()),
             navigation_handler_list: GcRefCell::new(Vec::new()),
             focus_reset_behavior: Cell::new(None),
@@ -345,6 +351,10 @@ impl NavigateEvent {
         self.resume_traversal_operation_id.get()
     }
 
+    pub(crate) fn paused_traversal_check_id(&self) -> Option<(u64, u64)> {
+        self.paused_traversal_check_id
+    }
+
     pub(crate) fn set_resume_traversal_operation_id(&self, id: (u64, u64)) {
         self.resume_traversal_operation_id.set(Some(id));
     }
@@ -359,10 +369,6 @@ impl NavigateEvent {
 
     pub(crate) fn destination_object(&self) -> Ref<NavigationDestination> {
         self.destination
-    }
-
-    pub(crate) fn is_user_initiated(&self) -> bool {
-        self.user_initiated
     }
 
     pub(crate) fn set_info(&self, info: StoredValue) {

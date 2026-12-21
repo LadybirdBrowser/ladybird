@@ -34,7 +34,7 @@ void web_rust_navigation_abort_the_ongoing_navigation(void* navigation);
 bool web_rust_navigation_suppress_normal_scroll_restoration_during_ongoing_navigation(void* navigation);
 void web_rust_navigation_set_focus_changed_during_ongoing_navigation(void* navigation, bool);
 void web_rust_navigation_set_was_initial_about_blank_opened(void* navigation);
-bool web_rust_navigation_fire_a_traverse_navigate_event(void* navigation, SessionHistoryEntry* destination_she, u8 user_involvement);
+bool web_rust_navigation_fire_a_traverse_navigate_event(void* navigation, SessionHistoryEntry* destination_she, u8 user_involvement, bool has_paused_traversal_check_id, u64 check_namespace_id, u64 check_local_id);
 bool web_rust_navigation_fire_a_push_replace_reload_navigate_event(void* navigation, u8 navigation_type, URL::FFI::RustUrl const* destination_url, bool is_same_document, u8 user_involvement, DOM::Element* source_element, void* form_data, bool has_navigation_api_state, ReadonlyBytes navigation_api_state, bool has_classic_history_api_state, ReadonlyBytes classic_history_api_state, NavigationAPIMethodTracker* api_method_tracker);
 bool web_rust_navigation_fire_a_download_request_navigate_event(void* navigation, URL::FFI::RustUrl const* destination_url, u8 user_involvement, DOM::Element* source_element, FlatPtr filename);
 void web_rust_navigation_initialize_the_navigation_api_entries_for_a_new_document(void* navigation, ReadonlySpan<SessionHistoryEntry*> new_shes, SessionHistoryEntry* initial_she);
@@ -50,7 +50,6 @@ void web_html_session_history_entry_unref(SessionHistoryEntry*);
 FlatPtr web_html_session_history_entry_navigation_api_key(SessionHistoryEntry*);
 FlatPtr web_html_session_history_entry_navigation_api_id(SessionHistoryEntry*);
 URL::FFI::RustUrl web_html_session_history_entry_url(SessionHistoryEntry*);
-i32 web_html_session_history_entry_step(SessionHistoryEntry*);
 size_t web_html_session_history_entry_navigation_api_state(SessionHistoryEntry*, u8 const** data);
 void web_html_session_history_entry_set_navigation_api_state(SessionHistoryEntry*, ReadonlyBytes);
 bool web_html_session_history_entry_document_is(SessionHistoryEntry*, DOM::Document*);
@@ -65,7 +64,7 @@ bool web_html_navigation_navigate(DOM::RustFFI::HookException*, DOM::Document*, 
 void web_html_navigation_reload(DOM::Document*, ReadonlyBytes navigation_api_state, NavigationAPIMethodTracker*);
 void web_html_navigation_request_traversal(void* navigation, DOM::Document*, FlatPtr key, NavigationAPIMethodTracker*);
 void web_html_navigation_revoke_history_operation(Window*, u64 namespace_id, u64 local_id);
-void web_html_navigation_resume_traverse(Window*, i32 target_step, u8 user_involvement, u64* namespace_id, u64* local_id);
+void web_html_navigation_resume_traverse(Window*, u64 check_namespace_id, u64 check_local_id, u64* namespace_id, u64* local_id);
 void web_html_navigation_perform_url_and_history_update_steps(DOM::Document*, URL::FFI::RustUrl const*, bool has_serialized_data, ReadonlyBytes serialized_data, bool is_push);
 SessionHistoryEntry* web_html_navigation_active_session_history_entry(Window*);
 bool web_html_navigation_navigable_is_top_level_traversable(Window*);
@@ -143,9 +142,10 @@ void Navigation::set_was_initial_about_blank_opened()
     web_rust_navigation_set_was_initial_about_blank_opened(to_abi(this));
 }
 
-bool Navigation::fire_a_traverse_navigate_event(SessionHistoryEntry& destination_she, UserNavigationInvolvement user_involvement)
+bool Navigation::fire_a_traverse_navigate_event(SessionHistoryEntry& destination_she, UserNavigationInvolvement user_involvement, Optional<CrossProcessId> paused_traversal_check_id)
 {
-    return web_rust_navigation_fire_a_traverse_navigate_event(to_abi(this), &destination_she, to_underlying(user_involvement));
+    auto check_id = paused_traversal_check_id.value_or({});
+    return web_rust_navigation_fire_a_traverse_navigate_event(to_abi(this), &destination_she, to_underlying(user_involvement), paused_traversal_check_id.has_value(), check_id.namespace_id, check_id.local_id);
 }
 
 bool Navigation::fire_a_push_replace_reload_navigate_event(
@@ -252,11 +252,6 @@ URL::FFI::RustUrl web_html_session_history_entry_url(SessionHistoryEntry* entry)
     return entry->url().to_rust();
 }
 
-i32 web_html_session_history_entry_step(SessionHistoryEntry* entry)
-{
-    return entry->step().get<int>();
-}
-
 size_t web_html_session_history_entry_navigation_api_state(SessionHistoryEntry* entry, u8 const** data)
 {
     auto bytes = entry->navigation_api_state().data.bytes();
@@ -358,16 +353,11 @@ void web_html_navigation_revoke_history_operation(Window* window, u64 namespace_
     window->page().history_executor().revoke_history_operation(CrossProcessId { .namespace_id = namespace_id, .local_id = local_id });
 }
 
-void web_html_navigation_resume_traverse(Window* window, i32 target_step, u8 user_involvement, u64* namespace_id, u64* local_id)
+void web_html_navigation_resume_traverse(Window* window, u64 check_namespace_id, u64 check_local_id, u64* namespace_id, u64* local_id)
 {
-    auto navigable = window->navigable();
     // Keep a record so the Navigation API can revoke the resumption until it starts.
-    auto operation_id = navigable->page().history_executor().request_history_operation(
-        ResumeTraverseHistoryOperationParameters {
-            .navigable_id = navigable->id(),
-            .target_step = target_step,
-            .user_involvement = static_cast<UserNavigationInvolvement>(user_involvement),
-        },
+    auto operation_id = window->page().history_executor().request_history_operation(
+        ResumeTraverseHistoryOperationParameters { .check_id = CrossProcessId { .namespace_id = check_namespace_id, .local_id = check_local_id } },
         {});
     *namespace_id = operation_id.namespace_id;
     *local_id = operation_id.local_id;

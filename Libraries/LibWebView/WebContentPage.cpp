@@ -3822,6 +3822,18 @@ void WebContentPage::request_history_operation(Web::HTML::CrossProcessId operati
         }
     }
 
+    // A traversal's initiator is the navigable of the document that asked for it, which the process hosts. The Hub
+    // checks the traversal against the sandboxing of that navigable's active document, so it takes no other navigable.
+    // NB: The document can have gone from the page since, which drops the traversal.
+    if (auto* traverse = parameters.get_pointer<Web::TraverseByDeltaHistoryOperationParameters>(); traverse && !hosted_navigable(traverse->initiator_to_check).has_value()) {
+        async_complete_history_operation(operation_id, {}, {}, traversable().session_history().size());
+        return;
+    }
+    if (auto* traverse = parameters.get_pointer<Web::NavigationAPITraverseHistoryOperationParameters>(); traverse && !hosted_navigable(traverse->navigable_id).has_value()) {
+        async_complete_history_operation(operation_id, Web::NavigationAPITraversalRejected {}, {}, traversable().session_history().size());
+        return;
+    }
+
     // Only the process hosting a navigable's active document appends its synchronous navigation steps, and only for a
     // URL its document could have.
     if (auto* same_document = parameters.get_pointer<Web::FinalizeSameDocumentNavigationHistoryOperationParameters>()) {

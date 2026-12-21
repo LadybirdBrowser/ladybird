@@ -21,7 +21,6 @@ unsafe extern "C" {
     fn web_html_session_history_entry_navigation_api_key(entry: *mut c_void) -> usize;
     fn web_html_session_history_entry_navigation_api_id(entry: *mut c_void) -> usize;
     fn web_html_session_history_entry_url(entry: *mut c_void) -> RustUrl;
-    fn web_html_session_history_entry_step(entry: *mut c_void) -> i32;
     fn web_html_session_history_entry_navigation_api_state(entry: *mut c_void, data: *mut *const u8) -> usize;
     fn web_html_session_history_entry_set_navigation_api_state(entry: *mut c_void, data: ak::Span<'_, u8>);
     fn web_html_session_history_entry_document_is(entry: *mut c_void, document: *mut c_void) -> bool;
@@ -85,12 +84,6 @@ impl SessionHistoryEntry {
     pub(crate) fn url(&self) -> Url {
         // SAFETY: The entry is live, and lends its URL, which this copies.
         unsafe { web_html_session_history_entry_url(self.as_ptr()).to_url() }
-    }
-
-    /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#she-step
-    pub(crate) fn step(&self) -> i32 {
-        // SAFETY: The entry is live.
-        unsafe { web_html_session_history_entry_step(self.as_ptr()) }
     }
 
     /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#she-navigation-api-state

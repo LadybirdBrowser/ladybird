@@ -67,10 +67,9 @@ struct NavigationAPITraverseHistoryOperationParameters {
     HTML::NavigationSourceSnapshot source_snapshot_params;
 };
 
+// https://html.spec.whatwg.org/multipage/browsing-the-web.html#resume-applying-the-traverse-history-step
 struct ResumeTraverseHistoryOperationParameters {
-    HTML::CrossProcessId navigable_id;
-    i32 target_step;
-    HTML::UserNavigationInvolvement user_involvement;
+    HTML::CrossProcessId check_id;
 };
 
 // NB: What made a same-document navigation, which extensions are told of.
