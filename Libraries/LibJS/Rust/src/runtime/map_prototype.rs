@@ -44,6 +44,11 @@ pub(crate) static HAS_FUNCTION: RawNativeFunctionPointer = raw_native!(MapProtot
 pub(crate) static DELETE_FUNCTION: RawNativeFunctionPointer = raw_native!(MapPrototype::delete_);
 /// The getter of %Map.prototype.size%, which JIT code calls through a runtime helper.
 pub(crate) static SIZE_GETTER: RawNativeFunctionPointer = raw_native!(MapPrototype::size_getter);
+/// %Map.prototype.entries%, which is also %Map.prototype%[@@iterator], and %Map.prototype.keys% and
+/// %Map.prototype.values%, which JIT code calls through runtime helpers.
+pub(crate) static ENTRIES_FUNCTION: RawNativeFunctionPointer = raw_native!(MapPrototype::entries);
+pub(crate) static KEYS_FUNCTION: RawNativeFunctionPointer = raw_native!(MapPrototype::keys);
+pub(crate) static VALUES_FUNCTION: RawNativeFunctionPointer = raw_native!(MapPrototype::values);
 
 /// %Map.prototype%.
 #[repr(C)]
@@ -94,7 +99,7 @@ impl MapPrototype {
 
         define_native_function(&names.clear, raw_native!(MapPrototype::clear), 0);
         define_native_function(&names.delete_, DELETE_FUNCTION, 1);
-        define_native_function(&names.entries, raw_native!(MapPrototype::entries), 0);
+        define_native_function(&names.entries, ENTRIES_FUNCTION, 0);
         let entries_function = object.get_without_side_effects(vm, &names.entries).as_function();
         object
             .as_gc()
@@ -111,9 +116,9 @@ impl MapPrototype {
             2,
         );
         define_native_function(&names.has, HAS_FUNCTION, 1);
-        define_native_function(&names.keys, raw_native!(MapPrototype::keys), 0);
+        define_native_function(&names.keys, KEYS_FUNCTION, 0);
         define_native_function(&names.set, SET_FUNCTION, 2);
-        define_native_function(&names.values, raw_native!(MapPrototype::values), 0);
+        define_native_function(&names.values, VALUES_FUNCTION, 0);
 
         object.define_native_accessor(
             vm,

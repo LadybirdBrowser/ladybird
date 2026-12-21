@@ -1536,9 +1536,23 @@ pub fn typed_array_create_same_type(
 
 // 23.2.4.4 ValidateTypedArray ( O ), https://tc39.es/ecma262/#sec-validatetypedarray
 pub fn validate_typed_array(vm: &Vm, object: &Object, order: Order) -> ThrowCompletionOr<TypedArrayWithBufferWitness> {
+    if let Some(typed_array_record) = typed_array_record_if_valid(object, order) {
+        return Ok(typed_array_record);
+    }
+    // NB: The steps that throw a TypeError are steps 1 and 4.
+    let error = if object.is_typed_array() {
+        ErrorType::BufferOutOfBounds
+    } else {
+        ErrorType::NotAnObjectOfType
+    };
+    vm.throw_completion(ErrorKind::TypeError, error, &[&"TypedArray"])
+}
+
+/// The record ValidateTypedArray returns for `object`, or None where it throws a TypeError.
+pub fn typed_array_record_if_valid(object: &Object, order: Order) -> Option<TypedArrayWithBufferWitness> {
     // 1. Perform ? RequireInternalSlot(O, [[TypedArrayName]]).
     if !object.is_typed_array() {
-        return vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAnObjectOfType, &[&"TypedArray"]);
+        return None;
     }
 
     // 2. Assert: O has a [[ViewedArrayBuffer]] internal slot.
@@ -1549,11 +1563,11 @@ pub fn validate_typed_array(vm: &Vm, object: &Object, order: Order) -> ThrowComp
 
     // 4. If IsTypedArrayOutOfBounds(taRecord) is true, throw a TypeError exception.
     if is_typed_array_out_of_bounds(&typed_array_record) {
-        return vm.throw_completion(ErrorKind::TypeError, ErrorType::BufferOutOfBounds, &[&"TypedArray"]);
+        return None;
     }
 
     // 5. Return taRecord.
-    Ok(typed_array_record)
+    Some(typed_array_record)
 }
 
 // 23.2.4.7 CompareTypedArrayElements ( x, y, comparefn ), https://tc39.es/ecma262/#sec-typedarray-create-same-type

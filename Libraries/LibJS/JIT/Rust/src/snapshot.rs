@@ -1096,6 +1096,30 @@ pub enum Intrinsic {
     /// of the realm makes, with the builtin next method of the realm, which
     /// the runtime makes without calling any method. No call site names it.
     GetStringIterator,
+    /// `Map.prototype.entries`, which is also `Map.prototype[@@iterator]`.
+    MapPrototypeEntries,
+    /// `Map.prototype.keys`.
+    MapPrototypeKeys,
+    /// `Map.prototype.values`.
+    MapPrototypeValues,
+    /// `Set.prototype.values`, which is also `Set.prototype.keys` and
+    /// `Set.prototype[@@iterator]`.
+    SetPrototypeValues,
+    /// `Set.prototype.entries`.
+    SetPrototypeEntries,
+    /// `Array.prototype.entries`.
+    ArrayPrototypeEntries,
+    /// `Array.prototype.keys`.
+    ArrayPrototypeKeys,
+    /// `Array.prototype.values`, which is also `Array.prototype[@@iterator]`.
+    ArrayPrototypeValues,
+    /// `%TypedArray%.prototype.entries`.
+    TypedArrayPrototypeEntries,
+    /// `%TypedArray%.prototype.keys`.
+    TypedArrayPrototypeKeys,
+    /// `%TypedArray%.prototype.values`, which is also
+    /// `%TypedArray%.prototype[@@iterator]`.
+    TypedArrayPrototypeValues,
     /// `Date.now`.
     DateNow,
     /// `Date.prototype.getTime`, which is `Date.prototype.valueOf` too.
@@ -1428,6 +1452,35 @@ impl Intrinsic {
                 result: HelperResult::Value,
                 reads: Locations::NAMED,
                 writes: Locations::NONE,
+            }),
+            // NB: The helpers decline for receivers the builtins throw for,
+            //     and the array iterators also for primitives, which they
+            //     convert to objects. The first iterator of a kind makes the
+            //     shape of such iterators (see `ObjectCreate`).
+            Intrinsic::MapPrototypeEntries
+            | Intrinsic::MapPrototypeKeys
+            | Intrinsic::MapPrototypeValues
+            | Intrinsic::SetPrototypeValues
+            | Intrinsic::SetPrototypeEntries
+            | Intrinsic::ArrayPrototypeEntries
+            | Intrinsic::ArrayPrototypeKeys
+            | Intrinsic::ArrayPrototypeValues => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[],
+                result: HelperResult::Value,
+                reads: Locations::SHAPES,
+                writes: Locations::SHAPES,
+            }),
+            // NB: Typed arrays that are out of bounds, like those of detached
+            //     buffers, are left to the builtins, which throw for them.
+            Intrinsic::TypedArrayPrototypeEntries
+            | Intrinsic::TypedArrayPrototypeKeys
+            | Intrinsic::TypedArrayPrototypeValues => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[],
+                result: HelperResult::Value,
+                reads: Locations::SHAPES.union(Locations::TYPED_ARRAY_STORAGE),
+                writes: Locations::SHAPES,
             }),
             Intrinsic::MapPrototypeSet | Intrinsic::WeakMapPrototypeSet => Some(HelperCall {
                 receiver: HelperOperand::Value,
