@@ -685,6 +685,28 @@ TEST_CASE(file_downloader)
         Core::EventLoop::current().spin_until([&] { return !session; });
         outln("cancel private download without a private window");
 
+        {
+            auto window_session = WebView::Application::session_for_new_view(WebView::IsPrivate::Yes);
+            retry_download(id);
+            session = private_download_session();
+            VERIFY(session && session.ptr() != window_session.ptr());
+            downloader.cancel_download(id);
+            Core::EventLoop::current().spin_until([&] { return !session; });
+
+            id = downloader.download_file(WebView::IsPrivate::Yes, url, LexicalPath::join(test_directory, "retry-private.bin"sv));
+            downloader.cancel_download(id);
+            retry_download(id);
+            downloader.cancel_download(id);
+        }
+        Core::EventLoop::current().pump(Core::EventLoop::WaitMode::PollForEvents);
+        auto next_session = WebView::Application::session_for_new_view(WebView::IsPrivate::Yes);
+        downloader.retry_download(id);
+        auto download = downloader.download(id);
+        VERIFY(download->status == WebView::FileDownloader::DownloadStatus::Failed);
+        VERIFY(download->error == "The browsing session has ended"sv);
+        VERIFY(!download->can_retry);
+        outln("private retries never switch to a later window's session");
+
 #if defined(AK_OS_MACOS)
         expect_file_is_quarantined(private_path, QuarantineEvent::No);
         outln("quarantine private download without an event");

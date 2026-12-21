@@ -16,11 +16,16 @@ namespace WebView {
 class UIRequestSession {
 public:
     explicit UIRequestSession(IsPrivate is_private)
+        : UIRequestSession(is_private, is_private == IsPrivate::Yes ? Application::private_session_if_open().ptr() : nullptr)
+    {
+    }
+
+    UIRequestSession(IsPrivate is_private, BrowsingSession* private_session)
     {
         if (is_private == IsPrivate::No) {
             m_session = Application::default_session().make_weak_ptr();
-        } else if (auto session = Application::private_session_if_open()) {
-            m_session = session->make_weak_ptr();
+        } else if (private_session) {
+            m_session = private_session->make_weak_ptr();
         } else {
             m_standalone_session = BrowsingSession::create(IsPrivate::Yes);
             m_session = m_standalone_session->make_weak_ptr();
@@ -32,7 +37,7 @@ public:
         auto session = m_session.strong_ref();
         if (!session)
             return Error::from_string_literal("The browsing session has ended");
-        // Request only holds its client weakly. Keep the connection alive even if the last view closes.
+        // Request only holds its client weakly. Keep it alive to receive completion or disconnection.
         m_client = TRY(Application::request_server_client(*session));
         return *m_client;
     }
