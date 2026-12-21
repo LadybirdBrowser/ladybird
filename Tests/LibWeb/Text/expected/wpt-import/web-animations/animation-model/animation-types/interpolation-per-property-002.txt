@@ -1,8 +1,8 @@
 Harness status: OK
 
-Found 473 tests
+Found 484 tests
 
-461 Pass
+472 Pass
 12 Fail
 Pass	Setup
 Pass	isolation (type: discrete) has testInterpolation function
@@ -366,10 +366,21 @@ Pass	text-decoration-style (type: discrete) has testInterpolation function
 Pass	text-decoration-style uses discrete animation when animating between "solid" and "dotted" with linear easing
 Pass	text-decoration-style uses discrete animation when animating between "solid" and "dotted" with effect easing
 Pass	text-decoration-style uses discrete animation when animating between "solid" and "dotted" with keyframe easing
+Pass	text-emphasis-color (type: color) has testInterpolation function
+Pass	text-emphasis-color supports animating as color of rgb()
+Pass	text-emphasis-color supports animating as color of #RGB
+Pass	text-emphasis-color supports animating as color of hsl()
+Pass	text-emphasis-color supports animating as color of #RGBa
+Pass	text-emphasis-color supports animating as color of rgba()
+Pass	text-emphasis-color supports animating as color of hsla()
 Pass	text-emphasis-position (type: discrete) has testInterpolation function
 Pass	text-emphasis-position uses discrete animation when animating between "over" and "under left" with linear easing
 Pass	text-emphasis-position uses discrete animation when animating between "over" and "under left" with effect easing
 Pass	text-emphasis-position uses discrete animation when animating between "over" and "under left" with keyframe easing
+Pass	text-emphasis-style (type: discrete) has testInterpolation function
+Pass	text-emphasis-style uses discrete animation when animating between "circle" and "open dot" with linear easing
+Pass	text-emphasis-style uses discrete animation when animating between "circle" and "open dot" with effect easing
+Pass	text-emphasis-style uses discrete animation when animating between "circle" and "open dot" with keyframe easing
 Pass	text-overflow (type: discrete) has testInterpolation function
 Pass	text-overflow uses discrete animation when animating between "clip" and "ellipsis" with linear easing
 Pass	text-overflow uses discrete animation when animating between "clip" and "ellipsis" with effect easing

@@ -1,0 +1,25 @@
+style none: specified=none, computed=none
+style dot open: specified=open dot, computed=open dot
+style filled triangle: specified=triangle, computed=triangle
+style filled: specified=filled, computed=circle
+style open: specified=open, computed=open circle
+style 'ab': specified="ab", computed="ab"
+style dot dot: specified=, computed=none
+style open filled: specified=, computed=none
+style none dot: specified=, computed=none
+style 'a' dot: specified=, computed=none
+shorthand dot red: specified=dot red, computed=dot rgb(255, 0, 0)
+shorthand red open dot: specified=open dot red, computed=open dot rgb(255, 0, 0)
+shorthand open red dot: specified=, computed=none rgb(0, 0, 0)
+shorthand red: specified=none red, computed=none rgb(255, 0, 0)
+shorthand '*' currentcolor: specified="*", computed="*" rgb(0, 0, 0)
+shorthand red blue: specified=, computed=none rgb(0, 0, 0)
+shorthand dot initial: specified=, computed=none rgb(0, 0, 0)
+shorthand inherit dot: specified=, computed=none rgb(0, 0, 0)
+shorthand red unset: specified=, computed=none rgb(0, 0, 0)
+shorthand : specified=, computed=none rgb(0, 0, 0)
+horizontal: open circle
+vertical: open sesame
+inherited: open sesame
+sideways: open circle
+color: rgb(255, 0, 0), inherited=rgb(0, 0, 255)

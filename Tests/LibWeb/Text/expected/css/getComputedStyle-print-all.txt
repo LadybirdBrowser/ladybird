@@ -86,7 +86,9 @@ text-autospace: no-autospace
 text-box-edge: auto
 text-combine-upright: none
 text-decoration-skip-ink: auto
+text-emphasis-color: rgb(0, 0, 0)
 text-emphasis-position: over
+text-emphasis-style: none
 text-indent: 0px
 text-justify: auto
 text-orientation: mixed

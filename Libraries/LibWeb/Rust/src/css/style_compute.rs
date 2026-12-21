@@ -4205,6 +4205,28 @@ pub(crate) unsafe fn drive_property_computation(
                         NativeValue::Unchanged
                     }
                 }
+                // https://drafts.csswg.org/css-text-decor-4/#text-emphasis-style-property
+                // If only filled or open is specified, the shape keyword computes to circle in horizontal typographic
+                // modes and sesame in vertical typographic modes.
+                (_, prop::TEXT_EMPHASIS_STYLE) => match value_data {
+                    StyleValueData::Keyword {
+                        keyword: fill @ (keyword::FILLED | keyword::OPEN),
+                    } => {
+                        let is_vertical = computed_writing_mode
+                            .is_some_and(|mode| matches!(mode, writing_mode::VERTICAL_RL | writing_mode::VERTICAL_LR));
+                        let shape = RetainedStyleValueData::shared_keyword(if is_vertical {
+                            keyword::SESAME
+                        } else {
+                            keyword::CIRCLE
+                        });
+                        NativeValue::StyleValue(if *fill == keyword::FILLED {
+                            shape.clone().into_arc()
+                        } else {
+                            crate::css::parser::value_parser::open_text_emphasis_style(shape.data().clone())
+                        })
+                    }
+                    _ => NativeValue::Unchanged,
+                },
                 (_, prop::POSITION_AREA) => match compute_position_area(value_data) {
                     Some(value) => NativeValue::StyleValue(value),
                     None => NativeValue::Unchanged,
@@ -4671,6 +4693,7 @@ fn longhand_computes_directly(property_id: u16) -> bool {
         property_id,
         // The drive computes these with rules of their own.
         prop::TEXT_EMPHASIS_POSITION
+            | prop::TEXT_EMPHASIS_STYLE
             | prop::BORDER_SPACING
             | prop::BORDER_SHAPE
             | prop::OFFSET_ROTATE

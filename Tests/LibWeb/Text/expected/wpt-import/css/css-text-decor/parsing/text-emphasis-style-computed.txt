@@ -1,0 +1,14 @@
+Harness status: OK
+
+Found 9 tests
+
+9 Pass
+Pass	Property text-emphasis-style value 'none'
+Pass	Property text-emphasis-style value 'dot'
+Pass	Property text-emphasis-style value 'filled circle'
+Pass	Property text-emphasis-style value 'filled'
+Pass	Property text-emphasis-style value 'open'
+Pass	Property text-emphasis-style value 'double-circle'
+Pass	Property text-emphasis-style value 'triangle'
+Pass	Property text-emphasis-style value 'open sesame'
+Pass	Property text-emphasis-style value '"*"'

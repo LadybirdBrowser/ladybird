@@ -1030,6 +1030,13 @@ impl ResolvedValueBox<'_> {
             property_id::_WEBKIT_TEXT_FILL_COLOR => {
                 self.resolved_color(property, style.inherited_text().webkit_text_fill_color)
             }
+            property_id::TEXT_EMPHASIS_COLOR => self.resolved_color(
+                property,
+                style
+                    .inherited_text()
+                    .text_emphasis_color
+                    .resolve(style.current_color()),
+            ),
             property_id::_WEBKIT_TEXT_STROKE_COLOR => self.resolved_color(
                 property,
                 style
@@ -1267,6 +1274,7 @@ pub unsafe extern "C" fn rust_resolved_value_of_style(
         }
         property_id::OUTLINE_COLOR => used_color(misc_layout.outline_color.resolve(current_color)),
         property_id::TEXT_DECORATION_COLOR => used_color(text_reset.text_decoration_color.resolve(current_color)),
+        property_id::TEXT_EMPHASIS_COLOR => used_color(text.text_emphasis_color.resolve(current_color)),
         property_id::_WEBKIT_TEXT_FILL_COLOR => used_color(text.webkit_text_fill_color),
         property_id::_WEBKIT_TEXT_STROKE_COLOR => used_color(text.webkit_text_stroke_color.resolve(current_color)),
         property_id::BOX_SHADOW => {

@@ -292,6 +292,7 @@ fn property_uses_special_keyword_parser(property: u16) -> bool {
             | property_id::TEXT_BOX_EDGE
             | property_id::TEXT_DECORATION_LINE
             | property_id::TEXT_EMPHASIS_POSITION
+            | property_id::TEXT_EMPHASIS_STYLE
             | property_id::TEXT_INDENT
             | property_id::TEXT_SHADOW
             | property_id::TEXT_UNDERLINE_POSITION
@@ -2057,6 +2058,52 @@ fn parse_text_emphasis_position_property(values: &[ComponentValue]) -> ParseOutc
         None => horizontal,
     };
     ParseOutcome::Parsed(shared_style_value(position))
+}
+
+// https://drafts.csswg.org/css-text-decor-4/#text-emphasis-style-property
+// none | [ [ filled | open ] || [ dot | circle | double-circle | triangle | sesame ] ] | <string>
+fn parse_text_emphasis_style_property(values: &[ComponentValue]) -> ParseOutcome {
+    if let [value] = owned_non_whitespace(values).as_slice()
+        && let Some(string) = value.string()
+    {
+        return ParseOutcome::Parsed(shared_style_value(string_style_value(string)));
+    }
+    let Some(keywords) = keyword_sequence(values) else {
+        return ParseOutcome::Invalid;
+    };
+    if let [keyword::NONE] = keywords[..] {
+        return ParseOutcome::Parsed(shared_style_value(StyleValueData::Keyword { keyword: keyword::NONE }));
+    }
+    let mut fill = None;
+    let mut shape = None;
+    for keyword in keywords {
+        match keyword {
+            keyword::FILLED | keyword::OPEN if fill.is_none() => fill = Some(keyword),
+            keyword::DOT | keyword::CIRCLE | keyword::DOUBLE_CIRCLE | keyword::TRIANGLE | keyword::SESAME
+                if shape.is_none() =>
+            {
+                shape = Some(keyword);
+            }
+            _ => return ParseOutcome::Invalid,
+        }
+    }
+    // If a shape keyword is specified but neither filled nor open is specified, filled is assumed.
+    let style = match (fill, shape) {
+        (None | Some(keyword::FILLED), Some(shape)) => StyleValueData::Keyword { keyword: shape },
+        (Some(fill), Some(shape)) => keyword_value_list(vec![fill, shape]),
+        (Some(fill), None) => StyleValueData::Keyword { keyword: fill },
+        (None, None) => return ParseOutcome::Invalid,
+    };
+    ParseOutcome::Parsed(shared_style_value(style))
+}
+
+/// The computed text-emphasis-style `open <shape>`.
+pub(crate) fn open_text_emphasis_style(shape: StyleValueData) -> crate::css::style_value_arc::StyleValueArc {
+    shared_style_value(value_list(
+        vec![StyleValueData::Keyword { keyword: keyword::OPEN }, shape],
+        0,
+        false,
+    ))
 }
 
 // https://drafts.csswg.org/css-inline-3/#typedef-text-edge
@@ -5139,6 +5186,51 @@ fn parse_text_decoration_shorthand(context: &ParseContext, values: &[ComponentVa
     )))
 }
 
+// https://drafts.csswg.org/css-text-decor-4/#text-emphasis-property
+// <'text-emphasis-style'> || <'text-emphasis-color'>
+fn parse_text_emphasis_shorthand(context: &ParseContext, values: &[ComponentValue]) -> ParseOutcome {
+    if combines_css_wide_keyword(values) {
+        return ParseOutcome::Invalid;
+    }
+    let components = owned_non_whitespace(values);
+    // The color is a single component at either end. Whatever is left is the style.
+    let color_at = |index: usize| match parse_css_value(
+        context,
+        property_id::TEXT_EMPHASIS_COLOR,
+        std::slice::from_ref(&components[index]),
+    ) {
+        ParseOutcome::Parsed(color) => Some((*color).clone()),
+        _ => None,
+    };
+    let Some(last) = components.len().checked_sub(1) else {
+        return ParseOutcome::Invalid;
+    };
+    let (style, color) = if let Some(color) = color_at(last) {
+        (&components[..last], Some(color))
+    } else if let Some(color) = color_at(0) {
+        (&components[1..], Some(color))
+    } else {
+        (&components[..], None)
+    };
+    let style = if style.is_empty() {
+        parse_initial_longhand(context, property_id::TEXT_EMPHASIS_STYLE)
+    } else {
+        match parse_text_emphasis_style_property(style) {
+            ParseOutcome::Parsed(style) => Some((*style).clone()),
+            _ => None,
+        }
+    };
+    let color = color.or_else(|| parse_initial_longhand(context, property_id::TEXT_EMPHASIS_COLOR));
+    let (Some(style), Some(color)) = (style, color) else {
+        return ParseOutcome::Invalid;
+    };
+    ParseOutcome::Parsed(shared_style_value(shorthand_value(
+        property_id::TEXT_EMPHASIS,
+        vec![property_id::TEXT_EMPHASIS_STYLE, property_id::TEXT_EMPHASIS_COLOR],
+        vec![style, color],
+    )))
+}
+
 /// The longhands of a shorthand with the grammar of border-image: border-image, mask-border and
 /// -webkit-mask-box-image.
 struct NinePieceImageShorthand {
@@ -6497,6 +6589,9 @@ fn parse_css_value_after_substitution_scan(
         if property_id == property_id::TEXT_DECORATION {
             return parse_text_decoration_shorthand(context, values);
         }
+        if property_id == property_id::TEXT_EMPHASIS {
+            return parse_text_emphasis_shorthand(context, values);
+        }
         if let Some(shorthand) = NinePieceImageShorthand::for_property(property_id) {
             return parse_nine_piece_image_shorthand(context, &shorthand, values);
         }
@@ -6612,6 +6707,9 @@ fn parse_css_value_after_substitution_scan(
     }
     if property_id == property_id::TEXT_EMPHASIS_POSITION {
         return parse_text_emphasis_position_property(values);
+    }
+    if property_id == property_id::TEXT_EMPHASIS_STYLE {
+        return parse_text_emphasis_style_property(values);
     }
     if property_id == property_id::TEXT_UNDERLINE_POSITION {
         return parse_text_underline_position_property(values);
