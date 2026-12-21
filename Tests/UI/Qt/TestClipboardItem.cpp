@@ -9,9 +9,23 @@
 
 #include <QMimeData>
 #include <QStringList>
+#include <QTemporaryFile>
+#include <QUrl>
 #include <QVariant>
 
 namespace {
+
+class CountingMimeData final : public QMimeData {
+public:
+    mutable QStringList reads;
+
+protected:
+    QVariant retrieveData(QString const& format, QMetaType type) const override
+    {
+        reads.append(format);
+        return QMimeData::retrieveData(format, type);
+    }
+};
 
 class WaylandMimeData final : public QMimeData {
 public:
@@ -55,6 +69,75 @@ protected:
     }
 };
 
+}
+
+TEST_CASE(pasting_an_image_reads_only_the_png)
+{
+    CountingMimeData mime_data;
+    mime_data.setData("image/png", "png");
+    mime_data.setData("image/jpeg", "jpeg");
+    mime_data.setData("image/webp", "webp");
+    mime_data.setData("image/eps", {});
+    mime_data.setData("application/x-kde-suggestedfilename", "screenshot.png");
+    mime_data.setUrls({ QUrl("https://example.org/") });
+    for (int i = 0; i < 35; ++i)
+        mime_data.setData(QStringLiteral("image/x-format-%1").arg(i), "image");
+
+    auto item = Ladybird::clipboard_item_from_mime_data(mime_data);
+    EXPECT_EQ(mime_data.reads.size(), 2);
+    EXPECT_EQ(mime_data.reads.count("text/uri-list"), 1);
+    EXPECT_EQ(mime_data.reads.count("image/png"), 1);
+    auto const& representations = item.system_clipboard_representations;
+    VERIFY(!representations.is_empty());
+    EXPECT_EQ(representations.first().name, "image/png"sv);
+    EXPECT_EQ(representations.first().data.get<ByteString>(), "png"sv);
+}
+
+TEST_CASE(an_unsupported_offer_is_distinct_from_an_empty_clipboard)
+{
+    CountingMimeData mime_data;
+    mime_data.setData("image/jpeg", "jpeg");
+
+    auto item = Ladybird::clipboard_item_from_mime_data(mime_data);
+    EXPECT(mime_data.reads.isEmpty());
+    auto const& representations = item.system_clipboard_representations;
+    VERIFY(representations.size() == 1);
+    EXPECT_EQ(representations.first().name, "image/jpeg"sv);
+}
+
+TEST_CASE(pasting_reads_html_and_png_as_offered)
+{
+    CountingMimeData mime_data;
+    mime_data.setData("text/html;charset=utf-8", "<p>hello</p>");
+    mime_data.setData("IMAGE/PNG", "png");
+    mime_data.setData("text/rtf", "rtf");
+
+    auto item = Ladybird::clipboard_item_from_mime_data(mime_data);
+    EXPECT_EQ(mime_data.reads.size(), 2);
+    auto const& representations = item.system_clipboard_representations;
+    VERIFY(representations.size() == 3);
+    EXPECT_EQ(representations[0].name, "text/html;charset=utf-8"sv);
+    EXPECT_EQ(representations[0].data.get<ByteString>(), "<p>hello</p>"sv);
+    EXPECT_EQ(representations[1].name, "IMAGE/PNG"sv);
+    EXPECT_EQ(representations[1].data.get<ByteString>(), "png"sv);
+    EXPECT_EQ(representations[2].name, "text/rtf"sv);
+}
+
+TEST_CASE(pasting_a_local_file_skips_the_other_formats)
+{
+    QTemporaryFile file;
+    VERIFY(file.open());
+    file.close();
+    CountingMimeData mime_data;
+    mime_data.setUrls({ QUrl::fromLocalFile(file.fileName()) });
+    mime_data.setData("image/png", "png");
+
+    auto item = Ladybird::clipboard_item_from_mime_data(mime_data);
+    EXPECT_EQ(mime_data.reads.size(), 1);
+    EXPECT_EQ(mime_data.reads.count("text/uri-list"), 1);
+    auto const& representations = item.system_clipboard_representations;
+    VERIFY(representations.size() == 1);
+    EXPECT(representations.first().data.has<Web::HTML::SelectedFile>());
 }
 
 TEST_CASE(wayland_pastes_utf8_instead_of_escaped_bytes)
