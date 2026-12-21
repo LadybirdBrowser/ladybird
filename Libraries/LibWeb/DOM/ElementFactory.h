@@ -25,10 +25,14 @@ template<typename T>
 GC::Ref<T> allocate_element(Document& document, QualifiedName const& qualified_name)
 {
     auto& element = *RustFFI::rust_dom_create_element(&document, NodeClassTraits<T>::id, qualified_name.identity(), 0, to_underlying(CustomElementState::Undefined));
-    if constexpr (element_class_has_payload<T>)
-        return GC::CellConstructionHook<T>::construct_payload(element);
-    else
-        return static_cast<T&>(element);
+    if constexpr (element_class_has_payload<T>) {
+        auto& constructed = GC::CellConstructionHook<T>::construct_payload(element);
+        // NB: The element is set up as every new element of T is, see construct_element_payload() in
+        //     DOM/ElementFactory.cpp.
+        static_cast<Element&>(constructed).initialize_element();
+        return constructed;
+    }
+    return static_cast<T&>(element);
 }
 
 struct Default { };

@@ -1,0 +1,5 @@
+video: new 0 0 0, createElement 0 0 0
+audio: new 0 0 0, createElement 0 0 0
+track: new [object TextTrack] subtitles, createElement [object TextTrack] subtitles
+img: new true, createElement true
+canvas: new 300x150, createElement 300x150
