@@ -978,6 +978,10 @@ pub enum Intrinsic {
     ArrayPrototypeConcat,
     /// `Array.prototype.push`.
     ArrayPrototypePush,
+    /// `Array.prototype.includes`.
+    ArrayPrototypeIncludes,
+    /// `Array.prototype.indexOf`.
+    ArrayPrototypeIndexOf,
     /// `Array.prototype.pop`.
     ArrayPrototypePop,
     /// `Array.prototype.shift`.
@@ -1595,6 +1599,15 @@ impl Intrinsic {
                 arguments: &[HelperOperand::Value],
                 result: HelperResult::Value,
                 reads: Locations::NAMED.union(Locations::ELEMENTS_AND_COUNTS),
+                writes: Locations::NONE,
+            }),
+            // NB: The helpers decline for receivers that are no simple packed arrays, whose elements a search may
+            //     read through getters and proxies.
+            Intrinsic::ArrayPrototypeIncludes | Intrinsic::ArrayPrototypeIndexOf => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[HelperOperand::Value, HelperOperand::Int32 { absent: Some(0) }],
+                result: HelperResult::Value,
+                reads: Locations::ELEMENTS_AND_COUNTS,
                 writes: Locations::NONE,
             }),
             Intrinsic::ArrayPrototypeShift => Some(HelperCall {
