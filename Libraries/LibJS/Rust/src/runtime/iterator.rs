@@ -27,6 +27,7 @@ use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Completion, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
+use crate::runtime::generator_object::GeneratorObject;
 use crate::runtime::object::{
     MayInterfereWithIndexedPropertyAccess, PropertyKind, ShouldThrowExceptions, allocate_object,
 };
@@ -474,35 +475,46 @@ fn iterator_step_impl(
     iterator_record: &IteratorRecordImpl,
     with_value: WithValue,
 ) -> ThrowCompletionOr<IterationResult> {
-    // OPTIMIZATION: Calling next can be skipped only if it would enter the current realm.
+    // OPTIMIZATION: Calling next can be skipped only if it would enter the current realm. Generators are checked
+    //               first, as loops step them most often.
     let next_method = iterator_record.next_method();
-    if next_method.is_function() && next_method.as_function().realm() == vm.current_realm() {
-        let iterator = iterator_record.iterator();
-        if let Some(builtin_iterator_next) = iterator.as_builtin_iterator_if_next_is_not_redefined(next_method) {
-            let step = match builtin_iterator_next(&iterator, vm) {
-                // 7.4.6 IteratorNext ( iteratorRecord [ , value ] ), https://tc39.es/ecma262/#sec-iteratornext
-                // 3. If result is a throw completion, then
-                Err(throw) => {
-                    // a. Set iteratorRecord.[[Done]] to true.
-                    iterator_record.set_done(true);
+    let iterator = iterator_record.iterator();
+    let builtin_step =
+        if let Some(generator) = GeneratorObject::with_builtin_next_of_current_realm(vm, iterator, next_method) {
+            Some(generator.builtin_step(vm))
+        } else if next_method.is_function()
+            && next_method.as_function().realm() == vm.current_realm()
+            && let Some(builtin_iterator_next) = iterator.as_builtin_iterator_if_next_is_not_redefined(next_method)
+        {
+            Some(builtin_iterator_next(&iterator, vm))
+        } else {
+            None
+        };
 
-                    // b. Return ? result.
-                    return Err(throw);
-                }
-                Ok(step) => step,
-            };
+    if let Some(step) = builtin_step {
+        let step = match step {
+            // 7.4.6 IteratorNext ( iteratorRecord [ , value ] ), https://tc39.es/ecma262/#sec-iteratornext
+            // 3. If result is a throw completion, then
+            Err(throw) => {
+                // a. Set iteratorRecord.[[Done]] to true.
+                iterator_record.set_done(true);
 
-            return match step {
-                BuiltinIteratorStep::Done => {
-                    iterator_record.set_done(true);
-                    Ok(IterationResult::Done)
-                }
-                BuiltinIteratorStep::Value(value) => Ok(IterationResult::Value(value)),
-                BuiltinIteratorStep::IteratorResult(result) => {
-                    complete_iterator_step(vm, iterator_record, result, with_value)
-                }
-            };
-        }
+                // b. Return ? result.
+                return Err(throw);
+            }
+            Ok(step) => step,
+        };
+
+        return match step {
+            BuiltinIteratorStep::Done => {
+                iterator_record.set_done(true);
+                Ok(IterationResult::Done)
+            }
+            BuiltinIteratorStep::Value(value) => Ok(IterationResult::Value(value)),
+            BuiltinIteratorStep::IteratorResult(result) => {
+                complete_iterator_step(vm, iterator_record, result, with_value)
+            }
+        };
     }
 
     // 7.4.9 IteratorStep ( iteratorRecord ), https://tc39.es/ecma262/#sec-iteratorstep

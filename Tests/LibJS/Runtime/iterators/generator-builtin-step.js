@@ -218,3 +218,16 @@ test("%GeneratorPrototype%.next rejects iterator helpers", () => {
         for (const value of helperWithGeneratorNext);
     }).toThrowWithMessage(TypeError, "Generator brand 'Iterator Helper' does not match generator brand '<empty>'");
 });
+
+test("%GeneratorPrototype%.next of an object that is not a generator throws", () => {
+    const iterator = {
+        next: GeneratorPrototype.next,
+        [Symbol.iterator]() {
+            return this;
+        },
+    };
+    expect(() => {
+        for (const value of iterator);
+    }).toThrowWithMessage(TypeError, "Not an object of type Generator");
+    expect(() => [...iterator]).toThrowWithMessage(TypeError, "Not an object of type Generator");
+});
