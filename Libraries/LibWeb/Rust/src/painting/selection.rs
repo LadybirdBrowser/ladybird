@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use crate::css::computed_value_types::text_decoration_thickness_kind;
 use crate::css::css_pixels::CssPixels;
 use crate::css::style::index::StyleAtomID;
 use crate::css::style::tree::StyleNodeID;
@@ -470,13 +471,14 @@ fn highlight_pseudo_style_of_record(
             .published_style_view(element, None)
             .map_or(CssPixels::from_raw(0), |element_style| element_style.font_size());
         decoration_metrics = Some(HighlightDecorationMetrics {
-            thickness: (text_reset.text_decoration_thickness_kind == 2).then(|| {
-                text_reset
-                    .text_decoration_thickness
-                    .length_percentage()
-                    .map_or(CssPixels::from_integer(1), |value| value.to_px(element_font_size))
-                    .max(CssPixels::from_integer(1))
-            }),
+            thickness: (text_reset.text_decoration_thickness_kind == text_decoration_thickness_kind::LENGTH_PERCENTAGE)
+                .then(|| {
+                    text_reset
+                        .text_decoration_thickness
+                        .length_percentage()
+                        .map_or(CssPixels::from_integer(1), |value| value.to_px(element_font_size))
+                        .max(CssPixels::from_integer(1))
+                }),
             underline_offset: inherited_text.text_underline_offset.used_value,
             underline_position_horizontal: inherited_text.text_underline_position.horizontal,
             underline_position_vertical: inherited_text.text_underline_position.vertical,

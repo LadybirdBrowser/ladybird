@@ -2827,9 +2827,13 @@ fn build_text_reset_group(
     // The builder reads the thickness value only for the length kind.
     let thickness_value = values.handle(property_id::TEXT_DECORATION_THICKNESS);
     let thickness_kind = match thickness_value.optional_data() {
-        Some(StyleValueData::Keyword { keyword: code }) if *code == keyword::AUTO => 0u8,
-        Some(StyleValueData::Keyword { keyword: code }) if *code == keyword::FROM_FONT => 1u8,
-        Some(_) => 2u8,
+        Some(StyleValueData::Keyword { keyword: code }) if *code == keyword::AUTO => {
+            crate::css::computed_value_types::text_decoration_thickness_kind::AUTO
+        }
+        Some(StyleValueData::Keyword { keyword: code }) if *code == keyword::FROM_FONT => {
+            crate::css::computed_value_types::text_decoration_thickness_kind::FROM_FONT
+        }
+        Some(_) => crate::css::computed_value_types::text_decoration_thickness_kind::LENGTH_PERCENTAGE,
         None => unreachable!("the table holds text-decoration-thickness"),
     };
 

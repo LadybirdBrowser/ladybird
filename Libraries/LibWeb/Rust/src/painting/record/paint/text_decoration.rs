@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use crate::css::computed_value_types::text_decoration_thickness_kind;
 use crate::painting::paint_read::{GeometryRead, PaintRead};
 use crate::painting::record::trace::Observer;
 
@@ -113,7 +114,7 @@ fn resolve_text_decoration_thickness(
     // https://drafts.csswg.org/css-text-decor-4/#valdef-text-decoration-thickness-from-font
     // If the first available font has metrics indicating a preferred underline width, use that width,
     // otherwise behaves as auto.
-    if text_reset.text_decoration_thickness_kind == 1
+    if text_reset.text_decoration_thickness_kind == text_decoration_thickness_kind::FROM_FONT
         && let Some(thickness) =
             first_available_font(arena, basis_node).and_then(|font| font.math_data().underline_thickness())
     {
@@ -121,7 +122,7 @@ fn resolve_text_decoration_thickness(
     }
     // https://drafts.csswg.org/css-text-decor-4/#valdef-text-decoration-thickness-auto
     // The UA chooses an appropriate thickness for text decoration lines; see below.
-    if text_reset.text_decoration_thickness_kind != 2 {
+    if text_reset.text_decoration_thickness_kind != text_decoration_thickness_kind::LENGTH_PERCENTAGE {
         return glyph_height.scaled(0.1).max(one);
     }
     // https://drafts.csswg.org/css-text-decor-4/#valdef-text-decoration-thickness-length-percentage
