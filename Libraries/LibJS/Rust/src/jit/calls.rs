@@ -50,13 +50,12 @@ use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::ecmascript_function_object::{as_ecmascript_function_object, value_as_ecmascript_function_object};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
-use crate::runtime::function_prototype;
+use crate::runtime::function_prototype::{self, with_list_from_array_like};
 use crate::runtime::iterator::get_iterator_values;
 use crate::runtime::math_object;
 use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFunction;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::DEFAULT_ATTRIBUTES;
-use crate::runtime::property_key::PropertyKey;
 use crate::runtime::reflect_object;
 use crate::runtime::shared_function_instance_data::{ConstructorKind, FunctionKind, ThisMode};
 use crate::runtime::temporal::now::system_utc_epoch_milliseconds;
@@ -596,44 +595,16 @@ fn call_with_array_like_from_jit(
             usize::try_from(length).unwrap_or(usize::MAX),
         );
     }
-    if !array_like.may_interfere_with_indexed_property_access()
-        && array_like.indexed_storage_kind() == IndexedStorageKind::Packed
-        && u64::from(array_like.indexed_packed_elements_span_size()) >= length
-    {
-        let mut arguments = ArgumentStorage::empty();
-        arguments.fill(vm, length as usize, |slots| {
-            array_like.copy_indexed_packed_elements(slots);
-        });
-        return Some(call_from_jit_or_generic(
-            vm,
-            site,
-            function,
-            target_this,
-            &arguments.values(),
-            unwrap_depth + 1,
-        ));
-    }
-    let argument_list = MarkedVec::with_capacity(vm, usize::try_from(length).unwrap_or(0).min(1 << 16));
-    for index in 0..length {
-        match array_like.get(vm, &PropertyKey::from_number(index)) {
-            Ok(element) => argument_list.push(element),
-            Err(throw) => return Some(handle_asm_exception(vm, site.pc, throw.value())),
-        }
-    }
-    Some(call_from_jit_or_generic(
-        vm,
-        site,
-        function,
-        target_this,
-        &argument_list.values(),
-        unwrap_depth + 1,
-    ))
+    let control = with_list_from_array_like(vm, &array_like, length, |arguments| {
+        call_from_jit_or_generic(vm, site, function, target_this, arguments, unwrap_depth + 1)
+    });
+    Some(control.unwrap_or_else(|throw| handle_asm_exception(vm, site.pc, throw.value())))
 }
 
 // 28.1.2 Reflect.construct ( target, argumentsList [ , newTarget ] ), https://tc39.es/ecma262/#sec-reflect.construct
 /// Reflect.construct (the callee) of an ECMAScript constructor that constructs in an inline frame, with itself as the
-/// new target, and a packed array as the argument list, whose elements are read without running code, from JIT code.
-/// Returns nothing, having done nothing observable, for other calls, which the generic call makes.
+/// new target, from JIT code. Returns nothing, having done nothing observable, for other calls and for argument lists
+/// that are no objects, which the generic call makes.
 fn construct_through_reflect_from_jit(
     vm: &Vm,
     site: &JitCallSite,
@@ -652,17 +623,16 @@ fn construct_through_reflect_from_jit(
         return None;
     }
     let array_like = argument_array.as_object();
-    if array_like.may_interfere_with_indexed_property_access()
-        || array_like.indexed_storage_kind() != IndexedStorageKind::Packed
-        || !array_like.has_magical_length_property()
-        || array_like.indexed_packed_elements_span_size() < array_like.indexed_array_like_size()
-        || u64::from(array_like.indexed_array_like_size())
-            > crate::interpreter::interpreter_stack::MAXIMUM_ARGUMENT_COUNT
-    {
-        return None;
+
+    // NB: From here on, reading the argument list may run JS code, so the call cannot fall back to the
+    //     generic slow path anymore.
+    let length = match length_of_array_like(vm, &array_like) {
+        Ok(length) => length,
+        Err(throw) => return Some(handle_asm_exception(vm, site.pc, throw.value())),
+    };
+    if let Err(throw) = throw_if_too_many_arguments(vm, length) {
+        return Some(handle_asm_exception(vm, site.pc, throw.value()));
     }
-    // NB: The length of an array is its own data property, which reading runs no code.
-    let length = array_like.indexed_array_like_size();
     if unwrap_depth == 0 {
         record_forwarded_call(
             vm,
@@ -671,20 +641,13 @@ fn construct_through_reflect_from_jit(
             callee.as_cell(),
             target.as_cell(),
             CallFeedbackForwarding::Construct,
-            length as usize,
+            usize::try_from(length).unwrap_or(usize::MAX),
         );
     }
-    let mut argument_list = ArgumentStorage::empty();
-    argument_list.fill(vm, length as usize, |slots| {
-        array_like.copy_indexed_packed_elements(slots);
+    let control = with_list_from_array_like(vm, &array_like, length, |arguments| {
+        construct_ecmascript_function_from_jit(vm, site, constructor, constructor.as_function_object_gc(), arguments)
     });
-    Some(construct_ecmascript_function_from_jit(
-        vm,
-        site,
-        constructor,
-        constructor.as_function_object_gc(),
-        &argument_list.values(),
-    ))
+    Some(control.unwrap_or_else(|throw| handle_asm_exception(vm, site.pc, throw.value())))
 }
 
 /// Like call_from_jit(), but makes the call through the generic call machinery if call_from_jit() does not.
