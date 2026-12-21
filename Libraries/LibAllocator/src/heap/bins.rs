@@ -21,18 +21,29 @@ const _: () = assert!(MAX_SLOTS <= 32 * 64 && super::classes::LIMIT <= 1024);
 const MASK_BYTES: usize = MAX_SLOTS / 8 + MAX_SLOTS;
 
 pub(super) const fn metadata_size(layout: Layout) -> usize {
-    let count = layout.slab_bytes() / SLAB_SIZE;
+    let count = metadata_count(layout);
     count * (size_of::<Slab>() + MASK_BYTES + size_of::<AtomicU64>()) + SLAB_SIZE
 }
 
-// Side metadata lists the partitions' slabs in turn, so the first slabs
-// of every partition share pages. A process that uses a few slabs in
-// many partitions then touches only a few pages of metadata.
+// Side metadata packs the first slabs of every partition together, so a
+// process that uses a few slabs in many partitions touches few pages. The
+// remaining slabs follow in address order, without gaps in a partition.
+const HEAD: usize = 64;
+
+const fn metadata_count(layout: Layout) -> usize {
+    PARTITIONS * HEAD + layout.slab_bytes() / SLAB_SIZE
+}
+
 #[inline(always)]
 fn metadata_index(layout: Layout, n: usize) -> usize {
     let per_partition = layout.slab_stride / SLAB_SIZE;
     debug_assert!(per_partition.is_power_of_two());
-    (n & (per_partition - 1)) * PARTITIONS + (n >> per_partition.trailing_zeros())
+    let i = n & (per_partition - 1);
+    if i < HEAD {
+        (n >> per_partition.trailing_zeros()) * HEAD + i
+    } else {
+        PARTITIONS * HEAD + n
+    }
 }
 
 // Tags grow backwards from the guard just before the payload. This keeps
@@ -246,7 +257,7 @@ impl<'a> Region<'a> {
         let layout = state.layout;
         let first = partition * layout.slab_stride / SLAB_SIZE;
         let metadata = state.data.wrapping_sub(metadata_size(layout));
-        let descriptors = layout.slab_bytes() / SLAB_SIZE * size_of::<Slab>();
+        let descriptors = metadata_count(layout) * size_of::<Slab>();
         Self {
             state,
             data: state.data.wrapping_add(partition * layout.slab_stride),
@@ -546,6 +557,20 @@ impl Bin {
         total.slab_bytes += self.slabs as usize * SLAB_SIZE;
         total.returned_bytes += self.returned;
         self.assigned * size(bin)
+    }
+}
+
+#[test]
+fn every_slab_has_its_own_metadata() {
+    for per_partition in [2, HEAD, 4 * HEAD] {
+        let layout = Layout {
+            slab_stride: per_partition * SLAB_SIZE,
+        };
+        let mut used = std::vec![false; metadata_count(layout)];
+        for n in 0..PARTITIONS * per_partition {
+            let i = metadata_index(layout, n);
+            assert!(!core::mem::replace(&mut used[i], true));
+        }
     }
 }
 
