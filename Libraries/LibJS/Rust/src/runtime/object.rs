@@ -1307,13 +1307,11 @@ impl Object {
             return true;
         }
         // NB: ECMAScript function objects only answer lazily created "length", "name" and "prototype" properties
-        //     themselves.
+        //     themselves, until they created them.
         core::ptr::fn_addr_eq(
             internal_get_own_property,
             ECMASCRIPT_FUNCTION_OBJECT_METHODS.internal_get_own_property,
-        ) && *property_key != NAMES.prototype
-            && *property_key != NAMES.length
-            && *property_key != NAMES.name
+        ) && !cast_ref::<Object, EcmascriptFunctionObject>(self).has_lazy_property(property_key)
     }
 
     // 7.3.13 HasOwnProperty ( O, P ), https://tc39.es/ecma262/#sec-hasownproperty

@@ -488,12 +488,29 @@ impl EcmascriptFunctionObject {
     }
 
     /// Whether the function has the property `property_key` without having made it yet, which looking it up makes.
-    #[cfg(feature = "jit")]
     pub(crate) fn has_lazy_property(&self, property_key: &PropertyKey) -> bool {
         (self.has_flag(ecmascript_function_flags::HAS_LAZY_LENGTH_AND_NAME)
             && (*property_key == NAMES.length || *property_key == NAMES.name))
             || (self.has_flag(ecmascript_function_flags::MAY_NEED_LAZY_PROTOTYPE_INSTANTIATION)
                 && *property_key == NAMES.prototype)
+    }
+
+    /// The value of "length" or "name" while the function has not made them yet, which is the value making them gives
+    /// them, or `None`.
+    pub(crate) fn lazy_length_or_name(&self, vm: &Vm, property_key: &PropertyKey) -> Option<Value> {
+        if !self.has_flag(ecmascript_function_flags::HAS_LAZY_LENGTH_AND_NAME) {
+            return None;
+        }
+        if *property_key == NAMES.length {
+            return Some(Value::from_i32(self.function_length()));
+        }
+        if *property_key == NAMES.name {
+            return Some(Value::from_string(PrimitiveString::create_from_fly_string(
+                vm,
+                &self.name(),
+            )));
+        }
+        None
     }
 
     pub(crate) fn reify_lazy_property(&self, vm: &Vm, property_key: &PropertyKey) {

@@ -502,9 +502,14 @@ impl FunctionPrototype {
 pub(crate) const STACK_ARGUMENT_CAPACITY: usize = 16;
 
 /// The value of an own data property of `object` named `property_key`, if [[GetOwnProperty]] of the object is the
-/// ordinary one for that key and finds such a property. Then HasOwnProperty is true and Get returns that value, and
-/// reading it runs no code.
+/// ordinary one for that key and finds such a property, or the object is an ECMAScript function that has not made its
+/// "length" or "name" yet. Then HasOwnProperty is true and Get returns that value, and reading it runs no code.
 fn own_data_property_value(vm: &Vm, object: &Object, property_key: &PropertyKey) -> Option<Value> {
+    if let Some(value) = as_ecmascript_function_object(object.as_gc())
+        .and_then(|function| function.lazy_length_or_name(vm, property_key))
+    {
+        return Some(value);
+    }
     if !object.has_ordinary_get_own_property_for(property_key) {
         return None;
     }
