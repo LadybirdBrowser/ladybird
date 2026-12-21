@@ -9,7 +9,7 @@
 //! first. Tags, free bitmaps and exact live starts are outside the payload.
 
 use super::classes::{CLASSES, COUNT, SIZES, size};
-use super::{Layout, Lock, Shared, Statistics, os};
+use super::{Layout, Lock, PARTITIONS, Shared, Statistics, os};
 use core::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 
 // A slab is a whole number of pages on both 4 KiB and 16 KiB hosts.
@@ -25,18 +25,33 @@ pub(super) const fn metadata_size(layout: Layout) -> usize {
     count * (size_of::<Slab>() + MASK_BYTES + size_of::<AtomicU64>()) + SLAB_SIZE
 }
 
+// Side metadata lists the partitions' slabs in turn, so the first slabs
+// of every partition share pages. A process that uses a few slabs in
+// many partitions then touches only a few pages of metadata.
+#[inline(always)]
+fn metadata_index(layout: Layout, n: usize) -> usize {
+    let per_partition = layout.slab_stride / SLAB_SIZE;
+    debug_assert!(per_partition.is_power_of_two());
+    (n & (per_partition - 1)) * PARTITIONS + (n >> per_partition.trailing_zeros())
+}
+
 // Tags grow backwards from the guard just before the payload. This keeps
 // the lookup independent of the number of slabs in the reservation.
 #[inline(always)]
-fn tag_address(data: *mut u8, n: usize) -> *mut AtomicU64 {
-    data.wrapping_sub(SLAB_SIZE).cast::<AtomicU64>().wrapping_sub(n + 1)
+fn tag_address(state: &Shared, n: usize) -> *mut AtomicU64 {
+    let i = metadata_index(state.layout, n);
+    state
+        .data
+        .wrapping_sub(SLAB_SIZE)
+        .cast::<AtomicU64>()
+        .wrapping_sub(i + 1)
 }
 
 #[inline(always)]
-unsafe fn read_tag(data: *mut u8, n: usize) -> Tag {
+unsafe fn read_tag(state: &Shared, n: usize) -> Tag {
     // SAFETY: n is the index of a slab in this heap.
     // Once published, a tag never changes, including after decommit.
-    let entry = unsafe { &*tag_address(data, n) };
+    let entry = unsafe { &*tag_address(state, n) };
     Tag::decode(entry.load(Ordering::Acquire))
 }
 
@@ -106,10 +121,11 @@ impl Tag {
 }
 
 #[inline(always)]
-pub(super) unsafe fn activate(data: *mut u8, p: *mut u8) {
+pub(super) unsafe fn activate(state: &Shared, p: *mut u8) {
+    let data = state.data;
     // SAFETY: p was just taken from a central bitmap or private cache.
     // There is a single writer until the allocation escapes to the caller.
-    let t = unsafe { read_tag(data, p.addr().wrapping_sub(data.addr()) / SLAB_SIZE) };
+    let t = unsafe { read_tag(state, p.addr().wrapping_sub(data.addr()) / SLAB_SIZE) };
     unsafe { (*t.location(data, p)).store(Tag::mark(p), Ordering::Relaxed) };
 }
 
@@ -121,7 +137,7 @@ pub(super) unsafe fn lookup(state: &Shared, p: *mut u8) -> Tag {
         return Tag::RUN;
     }
     // SAFETY: n is inside the slab portion of the reservation.
-    let t = unsafe { read_tag(data, n) };
+    let t = unsafe { read_tag(state, n) };
     assert!(t.distance != 0);
     t
 }
@@ -193,7 +209,6 @@ impl Slab {
 // A single bump cursor per pool. Only assigning a new slab takes this
 // lock. Reusing an empty slab needs just its existing size-class lock.
 pub(super) struct Pool {
-    words: usize,
     count: u32,
     // Slabs that core dumps include.
     dumped: u32,
@@ -217,6 +232,7 @@ pub(super) struct Region<'a> {
     data: *mut u8,
     state: &'a Shared,
     descriptors: *mut Slab,
+    first: usize,
     masks: *mut u64,
     pool: &'a Lock<Pool>,
     index: usize,
@@ -234,15 +250,17 @@ impl<'a> Region<'a> {
         Self {
             state,
             data: state.data.wrapping_add(partition * layout.slab_stride),
-            descriptors: metadata.cast::<Slab>().wrapping_add(first),
-            masks: metadata.wrapping_add(descriptors + first * MASK_BYTES).cast(),
+            descriptors: metadata.cast::<Slab>(),
+            first,
+            masks: metadata.wrapping_add(descriptors).cast(),
             pool: &state.pools[partition],
             index,
         }
     }
 
     fn slab(&self, id: u32) -> *mut Slab {
-        self.descriptors.wrapping_add(id as usize - 1)
+        let i = metadata_index(self.state.layout, self.first + id as usize - 1);
+        self.descriptors.wrapping_add(i)
     }
 
     fn base(&self, id: u32) -> *mut u8 {
@@ -279,8 +297,11 @@ impl Pool {
             slab.words = u32::MAX >> (32 - words);
             let shift = size(r.index).ilog2();
             let groups = SLAB_SIZE >> shift;
-            slab.mask = r.masks.add(self.words);
-            self.words += words + groups / 8;
+            // Masks are never freed. All partitions share one cursor so that
+            // their first masks share pages.
+            slab.mask = r
+                .masks
+                .add(r.state.mask_words.fetch_add(words + groups / 8, Ordering::Relaxed));
             slab.mask.write_bytes(0xff, words);
             *slab.mask.add(words - 1) >>= words * 64 - cap;
 
@@ -292,7 +313,7 @@ impl Pool {
                 distance: r.state.data.addr() - live.addr(),
             };
             let n = (r.base(id).addr() - r.state.data.addr()) / SLAB_SIZE;
-            (*tag_address(r.state.data, n)).store(tag.encode(), Ordering::Release);
+            (*tag_address(r.state, n)).store(tag.encode(), Ordering::Release);
         }
         id
     }
@@ -307,7 +328,7 @@ impl Pool {
             // live-byte locations never change after that point. Each
             // live byte may change concurrently via atomic accesses.
             unsafe {
-                let tag = read_tag(data, offset / SLAB_SIZE);
+                let tag = read_tag(state, offset / SLAB_SIZE);
                 let stride = size(tag.index);
                 let live = tag.location(data, data.add(offset));
                 let groups = SLAB_SIZE >> tag.shift;
@@ -539,7 +560,7 @@ fn irregular_stride_has_distinct_live_marks() {
         let mut slots = [core::ptr::null_mut(); SLAB_SIZE / 576];
         assert_eq!(bin.take(region, &mut slots), slots.len());
         for &p in &slots {
-            activate(data, p);
+            activate(state, p);
         }
         let mut stats = Statistics::default();
         let pool = index / CLASSES;

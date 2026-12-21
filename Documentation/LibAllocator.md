@@ -147,6 +147,9 @@ Two pieces of metadata track a slot independently.
 * An atomic mark records the exact start of a live allocation. Freeing
   a slot must clear that mark before the slot can enter any cache.
 
+The side metadata lists the slabs of all domains in turn, so a process
+that uses a few slabs in many domains touches only a few of its pages.
+
 Each [thread cache](../Libraries/LibAllocator/src/heap/cache.rs) has one
 stack per bin. It shuffles refills within each page using OS randomness.
 The last 16 slots freed to a cache in each domain wait in a separate

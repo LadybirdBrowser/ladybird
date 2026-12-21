@@ -249,7 +249,7 @@ fn only_one_thread_can_claim_a_slot() {
     // The winning thread cleared the bit without returning the slot.
     // Recreate the live state before releasing it through the public API.
     unsafe {
-        bins::activate(heap.state().unwrap().data, p);
+        bins::activate(heap.state().unwrap(), p);
         heap.free(p);
     }
 }
