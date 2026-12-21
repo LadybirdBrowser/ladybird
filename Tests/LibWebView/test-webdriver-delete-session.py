@@ -10,7 +10,6 @@ import http.client
 import http.server
 import json
 import os
-import socket
 import socketserver
 import subprocess
 import sys
@@ -27,12 +26,6 @@ class LocalHTTPServer(http.server.ThreadingHTTPServer):
         socketserver.TCPServer.server_bind(self)
         host, self.server_port = self.server_address[:2]
         self.server_name = str(host)
-
-
-def unused_port():
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
 
 
 def launch_webdriver(webdriver_binary, *arguments, output=None, gpu_painting=False, **popen_arguments):

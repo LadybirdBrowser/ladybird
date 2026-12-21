@@ -8,15 +8,15 @@
 import argparse
 import json
 import math
-import socket
 import statistics
 import subprocess
 import tempfile
-import time
 import urllib.error
 import urllib.request
 
 from pathlib import Path
+
+from Utils.webdriver import wait_for_webdriver
 
 DEFAULT_WEBDRIVER = "Build/release/bin/Ladybird.app/Contents/MacOS/ladybird-driver"
 
@@ -103,24 +103,6 @@ def request_json(base_url, method, path, body=None, timeout=600):
         return json.load(response)
 
 
-def unused_port():
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        return listener.getsockname()[1]
-
-
-def wait_for_webdriver(base_url, process):
-    for _ in range(200):
-        if process.poll() is not None:
-            raise RuntimeError("WebDriver exited before accepting connections")
-        try:
-            request_json(base_url, "GET", "/status", timeout=1)
-            return
-        except (OSError, urllib.error.URLError):
-            time.sleep(0.05)
-    raise RuntimeError("WebDriver did not accept connections within 10 seconds")
-
-
 def stop_process(process):
     if process.poll() is not None:
         return
@@ -133,25 +115,26 @@ def stop_process(process):
 
 
 def run_iteration(webdriver, document_size, cycles, warmup_cycles):
-    port = unused_port()
-    base_url = f"http://127.0.0.1:{port}"
     with tempfile.TemporaryDirectory(prefix="ladybird-stylegraph-scale-") as profiles_directory:
-        process = subprocess.Popen(
-            [
-                webdriver,
-                "--headless",
-                "--expose-internals-object",
-                "--profiles-directory",
-                profiles_directory,
-                "--port",
-                str(port),
-            ],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
+        log_path = Path(profiles_directory) / "webdriver.log"
+        with log_path.open("wb") as log:
+            process = subprocess.Popen(
+                [
+                    webdriver,
+                    "--headless",
+                    "--expose-internals-object",
+                    "--profiles-directory",
+                    profiles_directory,
+                    "--port",
+                    "0",
+                ],
+                stdout=log,
+                stderr=subprocess.DEVNULL,
+            )
+        base_url = None
         session = None
         try:
-            wait_for_webdriver(base_url, process)
+            base_url = wait_for_webdriver(process, log_path)
             session = request_json(
                 base_url,
                 "POST",
