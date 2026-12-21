@@ -1535,7 +1535,7 @@ impl<'a> GraphBuilder<'a, '_> {
         let Some((target, intrinsic)) = feedback.monomorphic_intrinsic() else {
             return Ok(None);
         };
-        if !self.may_speculate(ExitKind::SlowPath) || !self.may_speculate(ExitKind::BadCallTarget) {
+        if !self.may_speculate(ExitKind::BadCallTarget) {
             return Ok(None);
         }
         self.check_callee(callee, target)?;
