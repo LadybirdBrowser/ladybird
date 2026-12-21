@@ -387,14 +387,14 @@ GC::Ref<WebIDL::Promise> RTCPeerConnection::create_an_offer()
 }
 
 // https://www.w3.org/TR/webrtc/#dom-rtcpeerconnection-createanswer
-GC::Ref<WebIDL::Promise> RTCPeerConnection::create_answer(RTCAnswerOptions const& options)
+GC::Ref<WebIDL::Promise> RTCPeerConnection::create_answer()
 {
-    return chain_operation(GC::create_function(heap(), GC::captures(*this, options), [](auto& self, auto& options) -> WebIDL::ExceptionOr<GC::Ref<WebIDL::Promise>> {
-        return self.create_answer_impl(options);
+    return chain_operation(GC::create_function(heap(), GC::captures(*this), [](auto& self) -> WebIDL::ExceptionOr<GC::Ref<WebIDL::Promise>> {
+        return self.create_answer_impl();
     }));
 }
 
-GC::Ref<WebIDL::Promise> RTCPeerConnection::create_answer_impl(RTCAnswerOptions const&)
+GC::Ref<WebIDL::Promise> RTCPeerConnection::create_answer_impl()
 {
     auto& settings_object = relevant_settings_object();
     // 1. Let connection be the RTCPeerConnection object on which the method was invoked.
@@ -671,13 +671,6 @@ GC::Ref<WebIDL::Promise> RTCPeerConnection::add_ice_candidate_impl(RTCIceCandida
 }
 
 // https://www.w3.org/TR/webrtc/#dom-rtcpeerconnection-addtrack
-WebIDL::ExceptionOr<GC::Ref<RTCRtpSender>> RTCPeerConnection::add_track(GC::Ref<MediaCapture::MediaStreamTrack> track, GC::Ref<MediaCapture::MediaStream> stream)
-{
-    GC::RootVector<GC::Ref<MediaCapture::MediaStream>> streams;
-    streams.append(stream);
-    return add_track(track, streams);
-}
-
 WebIDL::ExceptionOr<GC::Ref<RTCRtpSender>> RTCPeerConnection::add_track(GC::Ref<MediaCapture::MediaStreamTrack> track, GC::RootVector<GC::Ref<MediaCapture::MediaStream>> const& streams)
 {
     // 1. Let connection be the RTCPeerConnection object on which this method was invoked.
@@ -796,8 +789,7 @@ WebIDL::ExceptionOr<GC::Ref<RTCRtpTransceiver>> RTCPeerConnection::add_transceiv
     }
     // FIXME: 7. Verify that each value in init.sendEncodings conforms to the set of "RTCRtpEncodingParameters dictionary" requirements provided in the send encodings parameters section. If one of the values does not meet these requirements, throw a RangeError.
     // FIXME: 8. ...remaining sendEncodings normalization steps from the spec.
-    // 9. Let sendEncodings be the value of init.sendEncodings.
-    (void)init.send_encodings;
+    // FIXME: 9. Let sendEncodings be the value of init.sendEncodings.
     // 10. Let direction be the value of init.direction.
     auto direction = init.direction;
     // 11. Create an RTCRtpSender, sender, from track, kind, init.streams, and sendEncodings.
@@ -2443,6 +2435,260 @@ void web_rtc_peer_connection_on_sender_track_changed(RTCPeerConnection& connecti
 void web_rtc_peer_connection_on_sender_transform_changed(RTCPeerConnection& connection, RTCRtpSender& sender)
 {
     connection.on_sender_transform_changed(sender);
+}
+
+// Bindings/Rust/src/web_rtc/rtc_peer_connection.rs shares these layouts.
+struct IceServerABI {
+    ReadonlySpan<FlatPtr> urls;
+    bool urls_is_sequence;
+    FlatPtr const* username;
+    FlatPtr const* credential;
+};
+
+struct ConfigurationABI {
+    ReadonlySpan<IceServerABI> ice_servers;
+    ReadonlySpan<FlatPtr> certificates;
+    Bindings::RTCIceTransportPolicy ice_transport_policy;
+    Bindings::RTCBundlePolicy bundle_policy;
+    Bindings::RTCRtcpMuxPolicy rtcp_mux_policy;
+    u8 ice_candidate_pool_size;
+};
+
+struct DataChannelInitABI {
+    bool ordered;
+    u16 const* max_packet_life_time;
+    u16 const* max_retransmits;
+    FlatPtr protocol;
+    bool negotiated;
+    u16 const* id;
+};
+
+enum class RTCPeerConnectionList : u8 {
+    Senders,
+    Receivers,
+    Transceivers,
+};
+
+extern "C" {
+
+// Called by Bindings/Rust/src/web_rtc/rtc_peer_connection.rs, for the members of the connection.
+Bindings::Wrappable* web_rtc_peer_connection_create(HTML::EnvironmentSettingsObject&, ConfigurationABI const&, DOM::RustFFI::HookException*);
+WebIDL::Promise* web_rtc_peer_connection_create_offer(RTCPeerConnection&, bool ice_restart);
+WebIDL::Promise* web_rtc_peer_connection_create_answer(RTCPeerConnection&);
+WebIDL::Promise* web_rtc_peer_connection_set_local_description(RTCPeerConnection&, Bindings::RTCSdpType const* type, FlatPtr sdp);
+WebIDL::Promise* web_rtc_peer_connection_set_remote_description(RTCPeerConnection&, Bindings::RTCSdpType, FlatPtr sdp);
+WebIDL::Promise* web_rtc_peer_connection_add_ice_candidate(RTCPeerConnection&, FlatPtr candidate, FlatPtr const* sdp_mid, u16 const* sdp_m_line_index, FlatPtr const* username_fragment);
+void web_rtc_peer_connection_get_configuration(RTCPeerConnection const&, void* steps_context, void (*steps)(void*, ConfigurationABI const&));
+bool web_rtc_peer_connection_set_configuration(RTCPeerConnection&, ConfigurationABI const&, DOM::RustFFI::HookException*);
+void web_rtc_peer_connection_list(RTCPeerConnection const&, RTCPeerConnectionList, void* list, void (*append)(void*, Bindings::RustInterfaceCell*));
+RTCRtpSender* web_rtc_peer_connection_add_track(RTCPeerConnection&, MediaCapture::MediaStreamTrack&, ReadonlySpan<MediaCapture::MediaStream*> streams, DOM::RustFFI::HookException*);
+bool web_rtc_peer_connection_remove_track(RTCPeerConnection&, RTCRtpSender&, DOM::RustFFI::HookException*);
+RTCRtpTransceiver* web_rtc_peer_connection_add_transceiver(RTCPeerConnection&, MediaCapture::MediaStreamTrack* track, FlatPtr kind, Bindings::RTCRtpTransceiverDirection, ReadonlySpan<MediaCapture::MediaStream*> streams, DOM::RustFFI::HookException*);
+RTCDataChannel* web_rtc_peer_connection_create_data_channel(RTCPeerConnection&, FlatPtr label, DataChannelInitABI const&, DOM::RustFFI::HookException*);
+WebIDL::Promise* web_rtc_peer_connection_get_stats(RTCPeerConnection&, MediaCapture::MediaStreamTrack* selector);
+}
+
+static Optional<Utf16String> string_from_abi(FlatPtr const* string)
+{
+    if (!string)
+        return {};
+    return Utf16String::from_raw(*string);
+}
+
+template<typename T>
+static Optional<T> value_from_abi(T const* value)
+{
+    if (!value)
+        return {};
+    return *value;
+}
+
+static RTCConfiguration configuration_from_abi(ConfigurationABI const& abi)
+{
+    RTCConfiguration configuration;
+    for (auto const& server : abi.ice_servers) {
+        Vector<Utf16String> entries;
+        entries.ensure_capacity(server.urls.size());
+        for (auto url : server.urls)
+            entries.unchecked_append(Utf16String::from_raw(url));
+        Variant<Utf16String, Vector<Utf16String>> urls = Utf16String {};
+        if (server.urls_is_sequence)
+            urls = move(entries);
+        else
+            urls = move(entries.first());
+        configuration.ice_servers.append({
+            .credential = string_from_abi(server.credential),
+            .urls = move(urls),
+            .username = string_from_abi(server.username),
+        });
+    }
+    for (auto certificate : abi.certificates)
+        configuration.certificates.append(*bit_cast<JS::Object*>(certificate));
+    configuration.ice_transport_policy = abi.ice_transport_policy;
+    configuration.bundle_policy = abi.bundle_policy;
+    configuration.rtcp_mux_policy = abi.rtcp_mux_policy;
+    configuration.ice_candidate_pool_size = abi.ice_candidate_pool_size;
+    return configuration;
+}
+
+static GC::RootVector<GC::Ref<MediaCapture::MediaStream>> streams_from_abi(ReadonlySpan<MediaCapture::MediaStream*> abi)
+{
+    GC::RootVector<GC::Ref<MediaCapture::MediaStream>> streams;
+    for (auto* stream : abi)
+        streams.append(*stream);
+    return streams;
+}
+
+Bindings::Wrappable* web_rtc_peer_connection_create(HTML::EnvironmentSettingsObject& settings_object, ConfigurationABI const& configuration, DOM::RustFFI::HookException* exception)
+{
+    auto connection = RTCPeerConnection::create_for_constructor(settings_object, configuration_from_abi(configuration));
+    if (!DOM::completed_normally(*exception, connection))
+        return nullptr;
+    return connection.release_value().ptr();
+}
+
+WebIDL::Promise* web_rtc_peer_connection_create_offer(RTCPeerConnection& connection, bool ice_restart)
+{
+    RTCOfferOptions options;
+    options.ice_restart = ice_restart;
+    return connection.create_offer(options).ptr();
+}
+
+WebIDL::Promise* web_rtc_peer_connection_create_answer(RTCPeerConnection& connection)
+{
+    return connection.create_answer().ptr();
+}
+
+WebIDL::Promise* web_rtc_peer_connection_set_local_description(RTCPeerConnection& connection, Bindings::RTCSdpType const* type, FlatPtr sdp)
+{
+    return connection.set_local_description({ .sdp = Utf16String::from_raw(sdp), .type = value_from_abi(type) }).ptr();
+}
+
+WebIDL::Promise* web_rtc_peer_connection_set_remote_description(RTCPeerConnection& connection, Bindings::RTCSdpType type, FlatPtr sdp)
+{
+    return connection.set_remote_description({ .sdp = Utf16String::from_raw(sdp), .type = type }).ptr();
+}
+
+WebIDL::Promise* web_rtc_peer_connection_add_ice_candidate(RTCPeerConnection& connection, FlatPtr candidate, FlatPtr const* sdp_mid, u16 const* sdp_m_line_index, FlatPtr const* username_fragment)
+{
+    return connection.add_ice_candidate({
+                                            .candidate = Utf16String::from_raw(candidate),
+                                            .sdp_m_line_index = value_from_abi(sdp_m_line_index),
+                                            .sdp_mid = string_from_abi(sdp_mid),
+                                            .username_fragment = string_from_abi(username_fragment),
+                                        })
+        .ptr();
+}
+
+void web_rtc_peer_connection_get_configuration(RTCPeerConnection const& connection, void* steps_context, void (*steps)(void*, ConfigurationABI const&))
+{
+    auto const& configuration = connection.get_configuration();
+    Vector<Vector<FlatPtr>> urls;
+    Vector<Optional<FlatPtr>> usernames;
+    Vector<Optional<FlatPtr>> credentials;
+    for (auto const& server : configuration.ice_servers) {
+        Vector<FlatPtr> server_urls;
+        server.urls.visit(
+            [&](Utf16String const& url) { server_urls.append(url.to_raw_leaked()); },
+            [&](Vector<Utf16String> const& entries) {
+                for (auto const& url : entries)
+                    server_urls.append(url.to_raw_leaked());
+            });
+        urls.append(move(server_urls));
+        usernames.append(server.username.map([](auto const& username) { return username.to_raw_leaked(); }));
+        credentials.append(server.credential.map([](auto const& credential) { return credential.to_raw_leaked(); }));
+    }
+    Vector<IceServerABI> servers;
+    for (size_t i = 0; i < configuration.ice_servers.size(); ++i) {
+        servers.append({
+            .urls = urls[i],
+            .urls_is_sequence = configuration.ice_servers[i].urls.has<Vector<Utf16String>>(),
+            .username = usernames[i].has_value() ? &*usernames[i] : nullptr,
+            .credential = credentials[i].has_value() ? &*credentials[i] : nullptr,
+        });
+    }
+    Vector<FlatPtr> certificates;
+    for (auto const& certificate : configuration.certificates)
+        certificates.append(bit_cast<FlatPtr>(certificate.ptr()));
+    steps(steps_context, ConfigurationABI {
+                             .ice_servers = servers,
+                             .certificates = certificates,
+                             .ice_transport_policy = configuration.ice_transport_policy,
+                             .bundle_policy = configuration.bundle_policy,
+                             .rtcp_mux_policy = configuration.rtcp_mux_policy,
+                             .ice_candidate_pool_size = configuration.ice_candidate_pool_size,
+                         });
+}
+
+bool web_rtc_peer_connection_set_configuration(RTCPeerConnection& connection, ConfigurationABI const& configuration, DOM::RustFFI::HookException* exception)
+{
+    return DOM::completed_normally(*exception, connection.set_configuration(configuration_from_abi(configuration)));
+}
+
+void web_rtc_peer_connection_list(RTCPeerConnection const& connection, RTCPeerConnectionList list_steps, void* list, void (*append)(void*, Bindings::RustInterfaceCell*))
+{
+    switch (list_steps) {
+    case RTCPeerConnectionList::Senders:
+        for (auto sender : connection.get_senders())
+            append(list, sender.ptr());
+        return;
+    case RTCPeerConnectionList::Receivers:
+        for (auto receiver : connection.get_receivers())
+            append(list, receiver.ptr());
+        return;
+    case RTCPeerConnectionList::Transceivers:
+        for (auto transceiver : connection.get_transceivers())
+            append(list, transceiver.ptr());
+        return;
+    }
+    VERIFY_NOT_REACHED();
+}
+
+RTCRtpSender* web_rtc_peer_connection_add_track(RTCPeerConnection& connection, MediaCapture::MediaStreamTrack& track, ReadonlySpan<MediaCapture::MediaStream*> streams, DOM::RustFFI::HookException* exception)
+{
+    auto sender = connection.add_track(track, streams_from_abi(streams));
+    if (!DOM::completed_normally(*exception, sender))
+        return nullptr;
+    return sender.release_value().ptr();
+}
+
+bool web_rtc_peer_connection_remove_track(RTCPeerConnection& connection, RTCRtpSender& sender, DOM::RustFFI::HookException* exception)
+{
+    return DOM::completed_normally(*exception, connection.remove_track(sender));
+}
+
+RTCRtpTransceiver* web_rtc_peer_connection_add_transceiver(RTCPeerConnection& connection, MediaCapture::MediaStreamTrack* track, FlatPtr kind, Bindings::RTCRtpTransceiverDirection direction, ReadonlySpan<MediaCapture::MediaStream*> streams, DOM::RustFFI::HookException* exception)
+{
+    Variant<GC::Ref<MediaCapture::MediaStreamTrack>, Utf16String> track_or_kind = Utf16String {};
+    if (track)
+        track_or_kind = GC::Ref { *track };
+    else
+        track_or_kind = Utf16String::from_raw(kind);
+    auto transceiver = connection.add_transceiver(track_or_kind, { .direction = direction, .streams = streams_from_abi(streams) });
+    if (!DOM::completed_normally(*exception, transceiver))
+        return nullptr;
+    return transceiver.release_value().ptr();
+}
+
+RTCDataChannel* web_rtc_peer_connection_create_data_channel(RTCPeerConnection& connection, FlatPtr label, DataChannelInitABI const& options, DOM::RustFFI::HookException* exception)
+{
+    auto channel = connection.create_data_channel(Utf16String::from_raw(label),
+        {
+            .ordered = options.ordered,
+            .max_packet_life_time = value_from_abi(options.max_packet_life_time),
+            .max_retransmits = value_from_abi(options.max_retransmits),
+            .protocol = Utf16String::from_raw(options.protocol),
+            .negotiated = options.negotiated,
+            .id = value_from_abi(options.id),
+        });
+    if (!DOM::completed_normally(*exception, channel))
+        return nullptr;
+    return channel.release_value().ptr();
+}
+
+WebIDL::Promise* web_rtc_peer_connection_get_stats(RTCPeerConnection& connection, MediaCapture::MediaStreamTrack* selector)
+{
+    return connection.get_stats(selector).ptr();
 }
 
 }

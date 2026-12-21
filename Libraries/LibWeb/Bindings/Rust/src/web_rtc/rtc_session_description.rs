@@ -39,10 +39,6 @@ pub(crate) struct RTCSessionDescriptionInit {
 }
 
 // https://w3c.github.io/webrtc-pc/#dom-rtclocalsessiondescriptioninit
-#[cfg_attr(
-    web_idl_bindings,
-    expect(dead_code, reason = "only RTCPeerConnection, in C++, takes the dictionary")
-)]
 pub(crate) struct RTCLocalSessionDescriptionInit {
     pub(crate) r#type: Option<RTCSdpType>,
     pub(crate) sdp: Utf16String,

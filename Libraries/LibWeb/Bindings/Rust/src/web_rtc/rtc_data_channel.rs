@@ -59,10 +59,6 @@ pub(crate) enum USVStringOrBlobOrBufferSource {
 }
 
 // https://w3c.github.io/webrtc-pc/#dom-rtcdatachannelinit
-#[cfg_attr(
-    web_idl_bindings,
-    expect(dead_code, reason = "only RTCPeerConnection, in C++, takes the dictionary")
-)]
 pub(crate) struct RTCDataChannelInit {
     pub(crate) ordered: bool,
     pub(crate) max_packet_life_time: Option<u16>,

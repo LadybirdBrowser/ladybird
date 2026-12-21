@@ -6,6 +6,7 @@ still stored: ["stun:127.0.0.1:3478"]
 ICE server without URLs: SyntaxError
 TURN server without credentials: InvalidAccessError
 TURN server with credentials: ok
+stored TURN server: [{"credential":"secret","urls":["turn:127.0.0.1:3478","stun:127.0.0.1:3478"],"username":"user"}]
 another bundle policy: InvalidModificationError
 another pool size before a local description: ok
 relayed candidates only: NotSupportedError
