@@ -7,8 +7,8 @@ SPDX-License-Identifier: BSD-2-Clause
 # LibAllocator
 
 [LibAllocator](../Libraries/LibAllocator/src/lib.rs) supplies the Rust
-allocation interface and Ladybird's default heap on 64-bit Linux and
-macOS with 4 or 16 KiB pages.
+allocation interface and Ladybird's default heap on 64-bit Linux, macOS
+and Windows with 4 or 16 KiB pages.
 
 ## Building
 
@@ -111,7 +111,9 @@ An [allocator](../Libraries/LibAllocator/src/heap.rs) chooses a layout
 on first use. Each of the 13 domains gets up to 1 GiB for slabs and
 4 GiB for runs, including guards. The largest layout occupies about
 68 GiB of virtual address space including side metadata. The OS supplies
-physical pages on demand.
+physical pages on demand. Windows charges memory when a process commits
+it, so there the heap reserves the layout and commits each part as it is
+handed out.
 
 The heap leaves room for other large mappings, including LibGC's object
 region, the primitive storage cage and the JavaScript parser's work area.
@@ -140,6 +142,11 @@ domain. Each [16 KiB slab](../Libraries/LibAllocator/src/heap/bins.rs)
 belongs permanently to one domain and class. A bin groups those slabs
 by occupancy and refills from the fullest available group first.
 
+Each domain and class has eight bins, one for each shard of threads. The
+first thread cache, normally that of the main thread, has a shard to
+itself. A slab stays in one bin, so a slot freed by another thread
+returns to the shard that owns its slab.
+
 Two pieces of metadata track a slot independently.
 
 * The bin's free bitmap records which slots it can hand out. A slot in a
@@ -152,7 +159,7 @@ a process that uses a few slabs in many domains touches only a few of
 its pages. The remaining slabs of each domain are contiguous.
 
 Each [thread cache](../Libraries/LibAllocator/src/heap/cache.rs) has one
-stack per bin. It shuffles refills within each page using OS randomness.
+stack per domain and class. It shuffles refills within each page using OS randomness.
 The last 16 slots freed to a cache in each domain wait in a separate
 queue before they can return to a stack. Frees in other domains cannot
 advance this queue. Collection and thread exit can shorten the delay.
@@ -167,8 +174,13 @@ of live starts all reside outside client storage. Each hole shorter than
 eight lists for each doubling of length, which a request searches for a
 fit.
 
-Each domain has a lock for its runs, a lock for assigning new slabs
-and one lock per bin. Only the bin lock can nest another lock, and only
+The last 7/32 of each run region is split evenly between the seven other
+shards. Their threads use it for requests of up to 64 KiB. Longer requests, and all those of the first shard, share the
+rest. Layouts too small to split keep each region whole.
+
+Each domain has a lock for the runs of each shard, a lock for assigning
+new slabs and one lock per bin. A thread that cannot take a lock after a
+short spin waits in the OS. Only the bin lock can nest another lock, and only
 to obtain a slab from its own pool. Thread-local stack operations and
 shuffling need no lock.
 
@@ -179,11 +191,19 @@ sweep when requests arrive within 64 ms of each other. A partial slab
 with newly freed slots waits one sweep before returning whole unused
 pages. `Allocator::collect` forces a sweep immediately. Neither operation
 flushes other threads' caches. Bins and runs also bound the empty storage
-they retain between sweeps. On macOS a bin keeps at most two empty slabs
-and each domain at most 4 MiB of dirty runs, enough for most bursts of
-frees that are soon followed by new requests.
+they retain between sweeps. Empty slabs keep their pages until they have
+been empty for 100 ms, up to 256 MiB in all bins, since a program that
+frees a large structure often builds another. On macOS a bin keeps at
+most two dirty empty slabs.
 
-Linux uses `MADV_DONTNEED`. macOS uses `MADV_FREE_REUSABLE`, which takes
+Each run shard triggers its own collection when its dirty storage
+exceeds a threshold. On macOS the first shard of each domain uses
+4 MiB and each additional shard uses 1 MiB. On Linux and Windows the
+corresponding thresholds are 32 MiB and 8 MiB.
+
+Linux uses `MADV_DONTNEED`. Windows uses `MEM_RESET` and then unlocks the
+pages, which takes them out of the working set but leaves them committed.
+macOS uses `MADV_FREE_REUSABLE`, which takes
 a page out of the process footprint at once but can leave it resident
 until the kernel needs it. A bitmap with one bit per page records the
 discarded pages, and the heap calls `MADV_FREE_REUSE` on them before it
