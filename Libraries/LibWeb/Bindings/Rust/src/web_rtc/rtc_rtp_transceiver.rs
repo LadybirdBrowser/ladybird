@@ -12,17 +12,18 @@ use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{Trace, Vm};
+use libjs_rust::api::{MarkedVec, Trace, Vm};
 
 use super::rtc_peer_connection::CppPeerConnection;
 use super::rtc_rtp_capabilities::{capabilities_for_receiving, capabilities_for_sending, codec_dictionary_match};
 use super::rtc_rtp_receiver::RTCRtpReceiver;
-use super::rtc_rtp_sender::{RTCRtpCodec, RTCRtpSender};
+use super::rtc_rtp_sender::{RTCRtpCodec, RTCRtpEncodingParameters, RTCRtpSender};
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_node::dom_exception;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
+use crate::media_capture::media_stream::MediaStream;
 use crate::media_capture::media_stream_track::MediaStreamTrackKind;
 
 /// A codec that the WebRTC process is told to prefer, as C++ reads it.
@@ -47,6 +48,17 @@ unsafe extern "C" {
         transceiver_id: u64,
         preferences: ak::Span<'_, CodecPreference<'_>>,
     );
+}
+
+// https://w3c.github.io/webrtc-pc/#dom-rtcrtptransceiverinit
+pub(crate) struct RTCRtpTransceiverInit<'vm> {
+    pub(crate) direction: RTCRtpTransceiverDirection,
+    pub(crate) streams: MarkedVec<'vm, Ref<MediaStream>>,
+    #[cfg_attr(
+        web_idl_bindings,
+        expect(dead_code, reason = "addTransceiver() ignores the encodings")
+    )]
+    pub(crate) send_encodings: Vec<RTCRtpEncodingParameters>,
 }
 
 // https://w3c.github.io/webrtc-pc/#dom-rtcrtptransceiverdirection

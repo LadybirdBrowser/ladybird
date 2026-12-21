@@ -14,8 +14,6 @@
 
 namespace Web::WebRTC {
 
-using Bindings::RTCDataChannelInit;
-
 // https://w3c.github.io/webrtc-pc/#rtcdatachannel
 // RTCDataChannel is implemented in Bindings/Rust/src/web_rtc/rtc_data_channel.rs.
 class RTCDataChannel final : public Bindings::RustInterfaceCell {

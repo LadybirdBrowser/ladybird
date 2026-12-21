@@ -101,37 +101,6 @@ template<typename Sequence, typename ElementWord>
     }
 }
 
-// The objects of a sequence that the C++ steps of a [RustBindings] member return, with the word of each, as the steps
-// would hand it on its own. The sequence keeps the objects rooted while the Rust bindings wrap them one after another,
-// which allocates, and the Rust bindings destroy it once they are done, see
-// Libraries/LibWeb/Bindings/Rust/src/bindings/cpp_steps.rs.
-struct CppStepsObjectSequence {
-    AK_ALLOC_WITH_KMALLOC;
-    GC::RootVector<GC::Ref<GC::Cell>> objects;
-    Vector<u64> words;
-};
-
-// The word in which the C++ steps of a [RustBindings] member hand a sequence of objects to the Rust bindings: a new
-// CppStepsObjectSequence of its elements, whose ownership the Rust bindings take, or 0 for null.
-template<typename Sequence, typename ElementWord>
-[[nodiscard]] u64 cpp_steps_object_sequence_word(Sequence& sequence, ElementWord element_word)
-{
-    if constexpr (IsSpecializationOf<RemoveCV<Sequence>, Optional>) {
-        if (!sequence.has_value())
-            return 0;
-        return cpp_steps_object_sequence_word(sequence.value(), element_word);
-    } else {
-        auto* objects_of_sequence = new CppStepsObjectSequence;
-        objects_of_sequence->objects.ensure_capacity(sequence.size());
-        objects_of_sequence->words.ensure_capacity(sequence.size());
-        for (auto& element : sequence) {
-            objects_of_sequence->objects.unchecked_append(GC::Ref<GC::Cell> { *element });
-            objects_of_sequence->words.unchecked_append(element_word(element));
-        }
-        return reinterpret_cast<FlatPtr>(objects_of_sequence);
-    }
-}
-
 // The word in which the C++ steps of a [RustBindings] member hand a union to the Rust bindings: a sequence of two words,
 // the index of the member type of its value and the word of that value, as the steps would hand it on its own.
 [[nodiscard]] inline u64 cpp_steps_union_word(u64 member_type_index, u64 member_word)

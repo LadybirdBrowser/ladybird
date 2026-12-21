@@ -216,8 +216,8 @@ impl<'w> BrandedCallContext<'w> {
 
     /// The promise that the C++ steps of an operation return, which is for the call alone, as script of the world of
     /// the call sees it: the promise itself if it is of that world, and else the promise of the realm of the call that
-    /// mirrors it, which reports its rejection in place of the promise. Only the bindings call this.
-    pub(in crate::bindings) fn operation_promise(&self, promise: Gc<raw::Promise>) -> Promise<'w> {
+    /// mirrors it, which reports its rejection in place of the promise.
+    pub(crate) fn operation_promise(&self, promise: Gc<raw::Promise>) -> Promise<'w> {
         Object::new(operation_promise_object_for_world_of_call(self.call_context(), promise))
     }
 

@@ -20,7 +20,8 @@
         println(`still stored: ${JSON.stringify(pc.getConfiguration().iceServers.map(server => server.urls))}`);
         attempt("ICE server without URLs", () => pc.setConfiguration({ iceServers: [{ urls: [] }] }));
         attempt("TURN server without credentials", () => pc.setConfiguration({ iceServers: [{ urls: "turn:127.0.0.1:3478" }] }));
-        attempt("TURN server with credentials", () => pc.setConfiguration({ iceServers: [{ urls: "turn:127.0.0.1:3478", username: "user", credential: "secret" }] }));
+        attempt("TURN server with credentials", () => pc.setConfiguration({ iceServers: [{ urls: ["turn:127.0.0.1:3478", "stun:127.0.0.1:3478"], username: "user", credential: "secret" }] }));
+        println(`stored TURN server: ${JSON.stringify(pc.getConfiguration().iceServers)}`);
         attempt("another bundle policy", () => pc.setConfiguration({ bundlePolicy: "max-bundle" }));
         attempt("another pool size before a local description", () => pc.setConfiguration({ iceCandidatePoolSize: 1 }));
         attempt("relayed candidates only", () => pc.setConfiguration({ iceCandidatePoolSize: 1, iceTransportPolicy: "relay" }));
