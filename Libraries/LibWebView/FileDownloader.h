@@ -73,6 +73,9 @@ public:
         Optional<u64> total_size;
         Optional<String> error;
 
+        // Private partial files cannot be restored after the browser quits.
+        bool can_resume_after_quit() const { return is_private == IsPrivate::No && can_resume; }
+
         bool is_detached { false };
         bool can_resume { false };
         bool can_retry { false };
@@ -126,6 +129,15 @@ public:
     };
     u64 adopt_download(BrowsingSession&, URL::URL const&, LexicalPath, Optional<u64> total_size, HTTP::Cookie::SameSiteContext, int request_server_client_id, u64 request_server_request_id, int owner_client_id, MayIssueOwnRequests, Optional<RequestCredentials> retry_credentials = {}, ResponseFinished = {});
     u64 start_download(DownloadSource const&, URL::URL const&, LexicalPath, Optional<u64> total_size = {}, MayReplaceDestination = MayReplaceDestination::No, Optional<RetryRequest> = {});
+    // A hyperlink download starts before the response determines its filename and destination.
+    struct PendingDownload {
+        NonnullRefPtr<BrowsingSession> session;
+        NonnullRefPtr<FetchController> controller;
+    };
+    void add_pending_download(u64, PendingDownload);
+    Optional<PendingDownload> pending_download(u64) const;
+    void finish_pending_download(u64);
+
     bool has_active_downloads() const;
     bool has_detached_downloads() const;
     bool has_unresumable_downloads() const;
@@ -201,10 +213,13 @@ private:
     void maybe_finish_download(u64 id);
     void discard_active_download(u64 id);
 
+    void notify_detached_downloads_changed();
+    void cancel_pending_private_downloads();
     void notify_download_added(Download const&);
     void notify_download_updated(Download const&);
     void notify_download_removed(u64 id, IsPrivate);
 
+    HashMap<u64, PendingDownload> m_pending_downloads;
     Vector<Download> m_downloads;
     HashMap<u64, NonnullOwnPtr<ActiveDownload>> m_active_downloads;
     HashMap<u64, RetryRequest> m_retry_requests;

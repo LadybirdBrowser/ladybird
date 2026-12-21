@@ -10,6 +10,7 @@
 #include <AK/JsonObject.h>
 #include <AK/JsonValue.h>
 #include <AK/Random.h>
+#include <AK/ScopeGuard.h>
 #include <LibCore/ElapsedTimer.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/StatsLog.h>
@@ -4783,7 +4784,8 @@ void WebContentPage::did_request_hyperlink_download(Web::HTML::SerializedEnviron
     request->set_traversable_for_user_prompts(source->page->traversable().id());
 
     // 10. Fetch request, with processResponse set to the following steps given response response:
-    // AD-HOC: The browsing session holds the download's fetch, so nothing its document does stops it.
+    // The downloader owns the fetch and its original session until the response can be handed off.
+    auto& downloader = Application::the().file_downloader();
     auto& session = client().session();
     auto may_read_local_file = client().may_read_local_files() ? MayReadLocalFile::Yes : MayReadLocalFile::No;
     static u64 s_next_pending_download_id = 0;
@@ -4794,12 +4796,15 @@ void WebContentPage::did_request_hyperlink_download(Web::HTML::SerializedEnviron
     auto network_loader = source_navigable.has_value() ? create_network_loader(may_read_local_file, source_navigable->navigation_frame()) : create_network_loader(may_read_local_file);
     auto fetch_controller = WebView::fetch(session, request, move(network_loader), FetchController::ResponseBody::LeftInRequestServer, FetchController::ManualRedirects::NotProcessed,
         {
-            .process_response = [weak_session = session.make_weak_ptr(), pending_download_id, request, proposed_filename = move(proposed_filename), interface_origin = source->client_context->origin, webdriver_bidi_context = move(webdriver_bidi_context)](NonnullRefPtr<Web::Fetch::Infrastructure::Response const> response, Web::Fetch::Engine::LocalBodyPresentation body) {
-                auto session = weak_session.strong_ref();
-                if (!session)
+            .process_response = [downloader = downloader.make_weak_ptr(), pending_download_id, request, proposed_filename = move(proposed_filename), interface_origin = source->client_context->origin, webdriver_bidi_context = move(webdriver_bidi_context)](NonnullRefPtr<Web::Fetch::Infrastructure::Response const> response, Web::Fetch::Engine::LocalBodyPresentation body) {
+                if (!downloader)
                     return;
-                auto fetch_controller = session->pending_download_fetches.take(pending_download_id);
-                if (!fetch_controller.has_value() || response->is_network_error())
+                auto pending = downloader->pending_download(pending_download_id);
+                if (!pending.has_value())
+                    return;
+                ArmedScopeGuard finish_pending = [&] { downloader->finish_pending_download(pending_download_id); };
+                auto& session = pending->session;
+                if (response->is_network_error())
                     return;
 
                 // 1. Handle as a download response with subject's node navigable and null.
@@ -4807,7 +4812,7 @@ void WebContentPage::did_request_hyperlink_download(Web::HTML::SerializedEnviron
                 auto response_url = internal_response->url().value_or(request->url());
                 auto header_list = internal_response->header_list();
                 auto* bidi = WebDriverBiDi::the();
-                auto webdriver_bidi_network_response = (*fetch_controller)->webdriver_bidi_network_response(*internal_response);
+                auto webdriver_bidi_network_response = pending->controller->webdriver_bidi_network_response(*internal_response);
                 // FIXME: Report the response's end to DevTools.
                 FileDownloader::ResponseFinished report_download_finished = [weak_bidi = bidi ? bidi->make_weak_ptr() : WeakPtr<WebDriverBiDi> {}, webdriver_bidi_context, webdriver_bidi_network_response = move(webdriver_bidi_network_response)](u64 decoded_size, Requests::RequestTimingInfo const* timing, Optional<StringView> error) {
                     if (weak_bidi && webdriver_bidi_context.has_value() && webdriver_bidi_network_response.is_object())
@@ -4859,12 +4864,17 @@ void WebContentPage::did_request_hyperlink_download(Web::HTML::SerializedEnviron
                 }
                 auto const& channel = delivered_body.handle().get<NonnullRefPtr<Web::Fetch::Engine::FetchByteChannel>>();
                 auto length = internal_response->body().has_value() ? internal_response->body()->length() : Optional<u64> {};
-                Web::Fetch::Engine::read_whole_body(Web::Fetch::Infrastructure::ResponseBody { channel, length }, [weak_session, response_url, header_list, proposed_filename, interface_origin, report_download_finished = move(report_download_finished)](Web::Fetch::Engine::WholeBodyReadResult result) mutable {
-                    auto session = weak_session.strong_ref();
-                    if (!session) {
+                finish_pending.disarm();
+                Web::Fetch::Engine::read_whole_body(Web::Fetch::Infrastructure::ResponseBody { channel, length }, [downloader, pending_download_id, response_url, header_list, proposed_filename, interface_origin, report_download_finished = move(report_download_finished)](Web::Fetch::Engine::WholeBodyReadResult result) mutable {
+                    if (!downloader)
+                        return;
+                    auto pending = downloader->pending_download(pending_download_id);
+                    if (!pending.has_value()) {
                         report_download_finished(0, nullptr, "The browsing session has ended"sv);
                         return;
                     }
+                    ScopeGuard finish_pending = [&] { downloader->finish_pending_download(pending_download_id); };
+                    auto& session = pending->session;
                     auto const* bytes = result.get_pointer<ByteBuffer>();
                     if (!bytes) {
                         report_download_finished(0, nullptr, "Response body could not be read"sv);
@@ -4882,7 +4892,7 @@ void WebContentPage::did_request_hyperlink_download(Web::HTML::SerializedEnviron
                 source_page->async_report_violation_of_environment(environment_id, client->policy_index, Web::ContentSecurityPolicy::RemoteViolationDirective::ConnectSrc, violation.resource); },
             .on_transport_activity = {},
         });
-    session.pending_download_fetches.set(pending_download_id, move(fetch_controller));
+    downloader.add_pending_download(pending_download_id, { session, move(fetch_controller) });
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#attempt-to-populate-the-history-entry's-document
