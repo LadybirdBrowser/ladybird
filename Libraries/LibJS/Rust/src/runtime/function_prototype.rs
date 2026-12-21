@@ -65,7 +65,7 @@ use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::value::ordinary_has_instance;
-use crate::utf16::{Utf16StringBuilder, Utf16View, concatenate};
+use crate::utf16::{Utf16View, concatenate};
 
 fn this_function_with_legacy_caller_and_arguments(vm: &Vm) -> ThrowCompletionOr<Gc<EcmascriptFunctionObject>> {
     match value_as_ecmascript_function_object(vm.this_value()) {
@@ -387,15 +387,15 @@ impl FunctionPrototype {
                 // OPTIMIZATION: F is not a native function, and targetName is a String by now, so SetFunctionName sets its
                 //               "name" to the string-concatenation of "bound", a space and targetName.
                 let target_name = target_name.is_string().then(|| target_name.as_string());
-                let target_name_length = target_name.map_or(0, |name| name.length_in_utf16_code_units());
-                let mut builder = Utf16StringBuilder::with_capacity("bound ".len() + target_name_length);
-                builder.append_ascii("bound ");
-                if let Some(target_name) = target_name {
-                    builder.append(target_name.utf16_string_view());
-                }
+                let target_name = target_name
+                    .as_ref()
+                    .map_or(Utf16View::EMPTY, |name| name.utf16_string_view());
                 function.initialize_direct(
                     BOUND_FUNCTION_NAME_OFFSET,
-                    Value::from_string(PrimitiveString::create(vm, builder.to_utf16_string())),
+                    Value::from_string(PrimitiveString::create_from_views(
+                        vm,
+                        &[Utf16View::Ascii(b"bound "), target_name],
+                    )),
                 );
             }
             LengthAndNameSlots::Absent => {
