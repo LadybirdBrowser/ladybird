@@ -92,6 +92,8 @@ use crate::runtime::shared_function_instance_data::ThisMode;
 use crate::runtime::source_text_module::SourceTextModule;
 use crate::runtime::string_constructor::StringConstructor;
 use crate::runtime::string_prototype;
+use crate::runtime::symbol_constructor::SymbolConstructor;
+use crate::runtime::symbol_prototype;
 use crate::runtime::typed_array::typed_array_constructor_kind;
 use crate::runtime::typed_array_prototype;
 use crate::runtime::weak_map_constructor::WeakMapConstructor;
@@ -244,6 +246,9 @@ fn intrinsic_of(vm: &Vm, cell: Option<Gc<CellHeader>>) -> Option<Intrinsic> {
     }
     if cell.downcast::<BigIntConstructor>().is_some() {
         return Some(Intrinsic::BigIntConstructor);
+    }
+    if cell.downcast::<SymbolConstructor>().is_some() {
+        return Some(Intrinsic::SymbolConstructor);
     }
     let function = cell.downcast::<RawNativeFunction>()?;
     match function.builtin() {
@@ -404,6 +409,10 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
     (&string_prototype::VALUE_OF_FUNCTION, Intrinsic::StringPrototypeValueOf),
     (&string_prototype::TO_STRING_FUNCTION, Intrinsic::StringPrototypeValueOf),
     (&string_prototype::CONCAT_FUNCTION, Intrinsic::StringPrototypeConcat),
+    (
+        &symbol_prototype::TO_STRING_FUNCTION,
+        Intrinsic::SymbolPrototypeToString,
+    ),
     (
         &string_prototype::PAD_START_FUNCTION,
         Intrinsic::StringPrototypePadStart,

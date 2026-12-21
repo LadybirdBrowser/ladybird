@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use ak::Utf16String;
 use libgc_api::Trace;
 
 use crate::gc::class::{GcCell, define_cell};
@@ -123,7 +124,12 @@ impl SymbolConstructor {
         };
 
         // 4. Return a new Symbol whose [[Description]] is descString.
-        Ok(Value::from_symbol(Symbol::create(vm, description_string, Kind::Unique)))
+        Ok(Self::create_symbol(vm, description_string))
+    }
+
+    /// A new Symbol whose [[Description]] is `description`.
+    pub(crate) fn create_symbol(vm: &Vm, description: Option<Utf16String>) -> Value {
+        Value::from_symbol(Symbol::create(vm, description, Kind::Unique))
     }
 
     // 20.4.1.1 Symbol ( [ description ] ), https://tc39.es/ecma262/#sec-symbol-description
