@@ -1338,7 +1338,8 @@ pub struct Canvas2DPainting<'a> {
 }
 
 impl Canvas2DPainting<'_> {
-    pub fn play_tape(&mut self, tape: &[u8], state: &mut Canvas2DState) {
+    /// Answers whether the tape drew.
+    pub fn play_tape(&mut self, tape: &[u8], state: &mut Canvas2DState) -> bool {
         let FfiCanvas2DPainter {
             painter,
             canvas_host,
@@ -1358,7 +1359,7 @@ impl Canvas2DPainting<'_> {
                     color_space,
                 } => put_pixels(*canvas_host, ak::Span::new(pixels), position, size, color_space),
             }
-        });
+        })
     }
 
     pub fn end_reporting_whether_it_read_gpu_pixels_that_change_outside_skia(self) -> bool {
