@@ -12,9 +12,7 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
-use crate::runtime::abstract_operations::{
-    add_disposable_resource, call_function_object, ordinary_create_from_constructor_of,
-};
+use crate::runtime::abstract_operations::{add_disposable_resource, call_function_object};
 use crate::runtime::async_disposable_stack::{AsyncDisposableStack, AsyncDisposableState};
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Completion, CompletionType, Must, ThrowCompletionOr};
@@ -23,7 +21,6 @@ use crate::runtime::environment::InitializeBindingHint;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
-use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::native_function::{NativeFunction, raw_native};
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
 use crate::runtime::primitive_string::PrimitiveString;
@@ -266,7 +263,7 @@ impl AsyncDisposableStackPrototype {
         ))
     }
 
-    // 12.4.3.5 AsyncDisposableStack.prototype.move(), https://tc39.es/proposal-explicit-resource-management/#sec-asyncdisposablestack.prototype.move
+    // 27.4.3.6 AsyncDisposableStack.prototype.move ( ), https://tc39.es/ecma262/#sec-asyncdisposablestack.prototype.move
     fn move_(vm: &Vm) -> ThrowCompletionOr<Value> {
         let realm = current_realm(vm);
 
@@ -283,18 +280,14 @@ impl AsyncDisposableStackPrototype {
             );
         }
 
-        // 4. Let newAsyncDisposableStack be ? OrdinaryCreateFromConstructor(%AsyncDisposableStack%, "%AsyncDisposableStack.prototype%", « [[AsyncDisposableState]], [[DisposeCapability]] »).
+        // 4. Let newAsyncDisposableStack be OrdinaryObjectCreate(%AsyncDisposableStack.prototype%, « [[AsyncDisposableState]], [[DisposableResourceStack]] »).
         // 5. Set newAsyncDisposableStack.[[AsyncDisposableState]] to pending.
-        let new_async_disposable_stack = ordinary_create_from_constructor_of(
-            vm,
-            realm,
-            realm.intrinsics().async_disposable_stack_constructor(vm).upcast(),
-            Intrinsics::async_disposable_stack_prototype,
-            |defer_gc, prototype| AsyncDisposableStack::new(defer_gc, vm, realm, prototype),
-        )?;
+        let prototype = realm.intrinsics().async_disposable_stack_prototype(vm);
+        let new_async_disposable_stack =
+            realm.create_object(vm, |defer_gc| AsyncDisposableStack::new(defer_gc, vm, realm, prototype));
 
-        // 6. Set newAsyncDisposableStack.[[DisposeCapability]] to asyncDisposableStack.[[DisposeCapability]].
-        // 7. Set asyncDisposableStack.[[DisposeCapability]] to NewDisposeCapability().
+        // 6. Set newAsyncDisposableStack.[[DisposableResourceStack]] to asyncDisposableStack.[[DisposableResourceStack]].
+        // 7. Set asyncDisposableStack.[[DisposableResourceStack]] to a new empty List.
         // NB: The new stack's capability is a new one, so swapping the two capabilities performs both steps.
         async_disposable_stack
             .dispose_capability()
