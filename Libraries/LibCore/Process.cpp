@@ -48,13 +48,6 @@ extern "C" {
 #if defined(AK_OS_FREEBSD)
 #    include <sys/user.h>
 #endif
-#if defined(LADYBIRD_PGO_GENERATE)
-#    include <AK/Atomic.h>
-#    include <sched.h>
-
-extern "C" int __llvm_profile_write_file();
-extern "C" void __llvm_profile_set_dumped();
-#endif
 
 namespace Core {
 
@@ -601,35 +594,6 @@ void Process::terminate_immediately(int status)
     VERIFY_NOT_REACHED();
 }
 
-#if defined(LADYBIRD_PGO_GENERATE)
-enum class ProfileCounterWrite : u8 {
-    Pending,
-    InProgress,
-    Finished,
-};
-static Atomic<ProfileCounterWrite> s_profile_counter_write { ProfileCounterWrite::Pending };
-
-void Process::write_profile_counters()
-{
-    // A second write would add the same counts to the file again.
-    auto expected = ProfileCounterWrite::Pending;
-    if (s_profile_counter_write.compare_exchange_strong(expected, ProfileCounterWrite::InProgress)) {
-        __llvm_profile_write_file();
-        s_profile_counter_write.store(ProfileCounterWrite::Finished);
-        return;
-    }
-    // Ending the process now would cut short the write of another thread.
-    while (s_profile_counter_write.load() == ProfileCounterWrite::InProgress)
-        sched_yield();
-}
-
-void Process::stop_writing_profile_counters()
-{
-    s_profile_counter_write.store(ProfileCounterWrite::Finished);
-    __llvm_profile_set_dumped();
-}
-#endif
-
 ErrorOr<void> Process::terminate_process(pid_t pid, TerminationMode mode)
 {
     return System::kill(pid, mode == TerminationMode::Graceful ? SIGTERM : SIGKILL);
@@ -792,10 +756,3 @@ ErrorOr<int> Process::wait_for_termination() const
 }
 
 }
-
-#if defined(LADYBIRD_PGO_GENERATE)
-extern "C" void ladybird_core_process_write_profile_counters()
-{
-    Core::Process::write_profile_counters();
-}
-#endif

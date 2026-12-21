@@ -384,6 +384,9 @@ ErrorOr<Process> Process::spawn(StringView path, ReadonlySpan<StringView> argume
 
 void Process::terminate_immediately(int status)
 {
+#if defined(LADYBIRD_PGO_GENERATE)
+    write_profile_counters();
+#endif
     // TerminateProcess() is stronger than the CRT's _exit(), since it skips
     // DLL detach notifications and the other ExitProcess() teardown paths.
     TerminateProcess(GetCurrentProcess(), static_cast<UINT>(status));
