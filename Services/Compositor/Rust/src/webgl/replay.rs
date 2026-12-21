@@ -71,6 +71,7 @@ pub struct Replayer<'a, H: WebGLHost> {
     pub page_color_mask: &'a mut [u8; 4],
     pub image_sources: &'a [ImageSource],
     pub payload_in_shared_memory: Option<PayloadInSharedMemory>,
+    pub drew: bool,
 }
 
 impl<H: WebGLHost> Replayer<'_, H> {
@@ -78,6 +79,7 @@ impl<H: WebGLHost> Replayer<'_, H> {
         for record in records(commands) {
             let (command_type, payload) = record.map_err(ReplayError)?;
             self.replay_record(command_type, payload)?;
+            self.drew |= draws(command_type);
             if matches!(command_type, CommandType::DeleteFramebuffers) {
                 bind_drawing_buffer_in_place_of_a_deleted_framebuffer(self.gl, self.webgl2, self.defaults);
             }
@@ -204,6 +206,25 @@ impl<H: WebGLHost> Replayer<'_, H> {
             ak::warnln!("Compositor: Discarding GL error {error:#x} raised by the Compositor's own work");
         }
     }
+}
+
+fn draws(command_type: CommandType) -> bool {
+    matches!(
+        command_type,
+        CommandType::BlitFramebuffer
+            | CommandType::Clear
+            | CommandType::ClearBufferfi
+            | CommandType::ClearBufferfv
+            | CommandType::ClearBufferiv
+            | CommandType::ClearBufferuiv
+            | CommandType::DrawArrays
+            | CommandType::DrawArraysInstanced
+            | CommandType::DrawArraysInstancedANGLE
+            | CommandType::DrawElements
+            | CommandType::DrawElementsInstanced
+            | CommandType::DrawElementsInstancedANGLE
+            | CommandType::DrawRangeElements
+    )
 }
 
 pub(super) fn decode<S: WireStruct>(payload: &[u8]) -> Result<S, ReplayError> {

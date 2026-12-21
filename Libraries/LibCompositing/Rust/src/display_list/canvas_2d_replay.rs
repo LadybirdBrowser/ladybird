@@ -99,14 +99,24 @@ fn draw_of_path<'a, P: ?Sized>(
 }
 
 impl Canvas2DState {
-    /// Plays a tape that passed `validate_canvas_2d_tape`.
+    /// Plays a tape that passed `validate_canvas_2d_tape`. Answers whether it drew, rather than only changed the state
+    /// that later commands draw with.
     pub fn play_tape<P: ReplayPainter + ?Sized>(
         &mut self,
         tape: &[u8],
         painter: &mut P,
         mut write_pixels: impl FnMut(Canvas2DPixelWrite<'_>),
-    ) {
+    ) -> bool {
+        let mut drew = false;
         for_each_canvas_2d_command(tape, |command_type, payload| {
+            drew |= !matches!(
+                command_type,
+                DisplayListCommandType::Canvas2DSetTransform
+                    | DisplayListCommandType::Canvas2DSave
+                    | DisplayListCommandType::Canvas2DRestore
+                    | DisplayListCommandType::Canvas2DClipPath
+                    | DisplayListCommandType::Canvas2DReset
+            );
             if self.saved_matrices.is_empty() {
                 painter.push();
                 self.saved_matrices.push(self.matrix);
@@ -189,6 +199,7 @@ impl Canvas2DState {
                 _ => {}
             }
         });
+        drew
     }
 
     fn fill_path<P: ReplayPainter + ?Sized>(&self, painter: &mut P, command: Canvas2DFillPath, payload: &[u8]) {

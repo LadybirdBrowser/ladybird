@@ -787,6 +787,7 @@ fn the_errors_of_the_compositor_are_collected_before_those_of_gl() {
         page_color_mask: &mut context.page_color_mask,
         image_sources: &[],
         payload_in_shared_memory: None,
+        drew: false,
     };
     assert!(replayer.stash_errors());
     let errors: Vec<u32> = (0..4).map(|_| replayer.get_error()).collect();

@@ -1,0 +1,9 @@
+playing red at 64x36
+2d
+playing blue at 64x36
+playing red at 64x36
+webgl
+playing blue at 64x36
+playing red at 64x36
+bitmaprenderer
+playing black at 64x36
