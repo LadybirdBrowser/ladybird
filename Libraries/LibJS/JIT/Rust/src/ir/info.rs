@@ -327,12 +327,16 @@ impl Op<'_> {
             Op::ToBoolean => OpInfo::pure(I::TAGGED).with_properties(P::CALL),
             Op::PrimitiveToString => OpInfo::pure(I::TAGGED).with_properties(P::ALLOCATING_CALL),
             Op::CallIntrinsic { intrinsic } => OpInfo::helper_call(*intrinsic),
+            // NB: The helper asks whether @@species is unchanged. The first
+            //     time a realm finds out, it makes the shape of %Array% a
+            //     prototype shape to watch it, which may invalidate code.
             Op::CallArraySplice => OpInfo::pure(I::AtLeast(&[Repr::Tagged, Repr::Int32, Repr::Int32], Repr::Tagged))
                 .with_properties(P {
                     is_call: true,
                     allocates: true,
                     reads: Locations::NAMED.union(Locations::ELEMENTS_AND_COUNTS),
-                    writes: Locations::ELEMENTS_AND_COUNTS,
+                    writes: Locations::ELEMENTS_AND_COUNTS.union(Locations::SHAPES),
+                    runs_code: true,
                     ..P::PURE
                 }),
             Op::ToObject => OpInfo::pure(I::TAGGED_2).with_properties(P::ALLOCATING_CALL),
