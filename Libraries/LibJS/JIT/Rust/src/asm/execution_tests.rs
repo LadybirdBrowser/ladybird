@@ -156,6 +156,12 @@ fn integer_arithmetic_and_logic() {
     }
     check_binary("move32", |m, d, l, _| m.move32(d, l), |a, _| u64::from(low32(a)));
     check_binary(
+        "byte_swap32",
+        |m, d, l, _| m.byte_swap32(d, l),
+        |a, _| u64::from(low32(a).swap_bytes()),
+    );
+    check_binary("byte_swap64", |m, d, l, _| m.byte_swap64(d, l), |a, _| a.swap_bytes());
+    check_binary(
         "sign_extend32_to_64",
         |m, d, l, _| m.sign_extend32_to_64(d, l),
         |a, _| i64::from(low32(a) as i32) as u64,
@@ -1088,6 +1094,47 @@ fn double_conversions() {
         assert_eq!(to_bits(value), value.to_bits());
         if value.is_finite() && value.abs() < 9e18 {
             assert_eq!(truncate(value), value.trunc() as i64 as u64, "{value}");
+        }
+    }
+
+    let from_float_bits = assemble(|masm| {
+        masm.move_float_bits_to_double(XMM3, RDI);
+        masm.move_double(XMM0, XMM3);
+        masm.ret();
+    });
+    let to_float_bits = assemble(|masm| {
+        masm.move_double_as_float_bits(RAX, XMM0);
+        masm.ret();
+    });
+    // SAFETY: The code implements `ToDouble` and `FromDouble`.
+    let (from_float_bits, to_float_bits): (ToDouble, FromDouble) =
+        unsafe { (from_float_bits.function(), to_float_bits.function()) };
+    let float_bits = VALUES.iter().copied().chain([
+        0x8000_0000,
+        0x3f80_0000,
+        0x7f80_0000,
+        0xff80_0000,
+        0x7fc0_0001,
+        0x7f80_0001,
+        0x0000_0001,
+        0xdead_beef_3f80_0000,
+    ]);
+    for bits in float_bits {
+        let expected = f64::from(f32::from_bits(low32(bits)));
+        assert!(same_double(from_float_bits(bits), expected), "{bits:#x}");
+    }
+    for value in DOUBLES
+        .iter()
+        .copied()
+        .chain([1.0 + f64::EPSILON, 3.4028235677973366e38, 1e-46, -1e-40])
+    {
+        let bits = to_float_bits(value);
+        assert_eq!(bits >> 32, 0, "{value}");
+        let expected = value as f32;
+        if expected.is_nan() {
+            assert!(f32::from_bits(bits as u32).is_nan(), "{value}");
+        } else {
+            assert_eq!(bits, u64::from(expected.to_bits()), "{value}");
         }
     }
 

@@ -1190,6 +1190,27 @@ impl<'a> Assembler<'a> {
         );
     }
 
+    /// `bswap r32/r64`: reverses the order of the bytes of `reg`.
+    pub fn bswap(&mut self, width: Width, reg: Gpr) {
+        self.emit_opcode(
+            width == Width::W64,
+            0,
+            &Rm::Reg(reg.0),
+            ByteRegisters::No,
+            &[0x0f, 0xc8 | (reg.0 & 7)],
+        );
+    }
+
+    /// `movd xmm, r32`, zeroing the upper bits of the low 64-bit lane.
+    pub fn movd_xr(&mut self, dst: Fpr, src: Gpr) {
+        self.sse_rr(Prefix::OperandSize, false, &[0x0f, 0x6e], dst.0, src.0);
+    }
+
+    /// `movd r32, xmm`, zero-extending.
+    pub fn movd_rx(&mut self, dst: Gpr, src: Fpr) {
+        self.sse_rr(Prefix::OperandSize, false, &[0x0f, 0x7e], src.0, dst.0);
+    }
+
     /// `movq xmm, r64`.
     pub fn movq_xr(&mut self, dst: Fpr, src: Gpr) {
         self.sse_rr(Prefix::OperandSize, true, &[0x0f, 0x6e], dst.0, src.0);
