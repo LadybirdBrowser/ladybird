@@ -442,7 +442,7 @@ impl Bin {
 
     fn take_slab(&mut self, r: &Region) -> u32 {
         if self.spare == 0 {
-            return r.pool.with(|pool| pool.take(r));
+            return r.pool.with(|pool| pool.take(r)).unwrap_or(0);
         }
         let id = self.spare;
         // SAFETY: No other bin can take this empty slab. Its free bits

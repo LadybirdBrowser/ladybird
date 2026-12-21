@@ -277,6 +277,12 @@ impl<'a> Region<'a> {
     }
 }
 
+// The caller holds the region's lock and owns the run at p.
+pub(super) unsafe fn size(r: &Region, p: *mut u8) -> usize {
+    // SAFETY: index verifies an allocated start under this lock.
+    unsafe { r.length(r.index(p), false) as usize * UNIT }
+}
+
 impl Runs {
     fn insert(&mut self, r: &Region, start: u32, units: u32, dirty: u32) {
         // SAFETY: Both ends are in the free interval owned by this lock.
@@ -419,11 +425,6 @@ impl Runs {
         r.reuse(start, units);
         self.live += units as usize * UNIT;
         r.data.wrapping_add((start as usize - 1) * UNIT)
-    }
-
-    pub unsafe fn size(&self, r: &Region, p: *mut u8) -> usize {
-        // SAFETY: index verifies an allocated start under this lock.
-        unsafe { r.length(r.index(p), false) as usize * UNIT }
     }
 
     // On failure the original run remains live. Return its capacity
@@ -623,7 +624,7 @@ mod tests {
                 runs.collect(region);
                 let merged = runs.allocate(region, 14 * page, page);
                 assert_eq!(merged, first);
-                assert_eq!(runs.size(region, merged), 14 * page);
+                assert_eq!(size(region, merged), 14 * page);
                 assert_eq!(runs.resize(region, merged, 15 * page), Err(14 * page));
                 assert_eq!(runs.resize(region, merged, page), Ok(()));
                 assert_eq!(runs.resize(region, merged, 14 * page), Ok(()));

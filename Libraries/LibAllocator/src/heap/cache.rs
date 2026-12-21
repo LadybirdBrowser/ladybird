@@ -62,7 +62,7 @@ impl Cache {
         let start = OFFSETS[i] as usize;
         let batch = ((OFFSETS[i + 1] as usize - start) / 2).max(2);
         let output = &mut self.slots[start..start + batch];
-        let count = state.bin(self.shard + i, |bin, r| bin.take(r, output));
+        let count = state.bin(self.shard + i, |bin, r| bin.take(r, output)).unwrap_or(0);
         if count == 0 {
             return null_mut();
         }

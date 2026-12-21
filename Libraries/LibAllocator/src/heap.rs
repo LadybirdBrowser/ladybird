@@ -129,8 +129,10 @@ const CONTENDED: u32 = 2;
 unsafe impl<T: Send> Sync for Lock<T> {}
 
 impl<T> Lock<T> {
+    // Returns None if a thread that no longer exists holds the lock, which
+    // only happens while a process exits. See os::is_exiting().
     #[inline]
-    fn with<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
+    fn with<R>(&self, f: impl FnOnce(&mut T) -> R) -> Option<R> {
         struct Guard<'a>(&'a AtomicU32);
         impl Drop for Guard<'_> {
             #[inline]
@@ -144,19 +146,20 @@ impl<T> Lock<T> {
             .state
             .compare_exchange(UNLOCKED, LOCKED, Ordering::Acquire, Ordering::Relaxed)
             .is_err()
+            && !self.lock_contended()
         {
-            self.lock_contended();
+            return None;
         }
         let _guard = Guard(&self.state);
         // SAFETY: Exclusively held until the guard drops.
-        f(unsafe { &mut *self.value.get() })
+        Some(f(unsafe { &mut *self.value.get() }))
     }
 
     // Spin briefly, as critical sections are short. A thread that keeps
     // spinning would take a core from the holder, which may be in the
     // kernel, so wait in the OS until the holder releases the lock.
     #[cold]
-    fn lock_contended(&self) {
+    fn lock_contended(&self) -> bool {
         let mut spins = 0;
         loop {
             let state = self.state.load(Ordering::Relaxed);
@@ -166,7 +169,7 @@ impl<T> Lock<T> {
                     .compare_exchange_weak(UNLOCKED, LOCKED, Ordering::Acquire, Ordering::Relaxed)
                     .is_ok()
                 {
-                    return;
+                    return true;
                 }
             } else if state == LOCKED && spins < 128 {
                 core::hint::spin_loop();
@@ -175,11 +178,15 @@ impl<T> Lock<T> {
                 break;
             }
         }
+        if os::is_exiting() {
+            return false;
+        }
         // Once a thread has waited, others may still wait. Take the lock
         // as contended, so that its release wakes the next one.
         while self.state.swap(CONTENDED, Ordering::Acquire) != UNLOCKED {
             os::wait(&self.state, CONTENDED);
         }
+        true
     }
 }
 
@@ -241,7 +248,7 @@ impl Shared {
         unsafe { bins::lookup(self, p) }
     }
 
-    fn bin<R>(&self, index: usize, f: impl FnOnce(&mut bins::Bin, &bins::Region) -> R) -> R {
+    fn bin<R>(&self, index: usize, f: impl FnOnce(&mut bins::Bin, &bins::Region) -> R) -> Option<R> {
         // SAFETY: The reservation lives as long as self, and we only
         // access slab metadata while holding the corresponding bin lock.
         let region = unsafe { bins::Region::new(self, index) };
@@ -261,7 +268,7 @@ impl Shared {
     }
 
     // The first PARTITIONS indices are the first shard of each partition.
-    fn runs<R>(&self, index: usize, f: impl FnOnce(&mut runs::Runs, &runs::Region) -> R) -> R {
+    fn runs<R>(&self, index: usize, f: impl FnOnce(&mut runs::Runs, &runs::Region) -> R) -> Option<R> {
         // SAFETY: The run regions follow the slabs in this reservation.
         // Each is exclusively accessed under its own lock.
         let region = unsafe { runs::Region::new(self, index) };
@@ -287,6 +294,7 @@ impl Shared {
         // A failed request must never fall back to a different partition
         // or to an address the OS could later hand to another partition.
         self.runs(partition, |runs, r| runs.allocate(r, size, alignment))
+            .unwrap_or(null_mut())
     }
 
     // Threads allocate buffers of moderate size from their own shard, so
@@ -298,7 +306,9 @@ impl Shared {
             let p = self.runs(shard * PARTITIONS + partition, |runs, r| {
                 runs.allocate(r, size, alignment)
             });
-            if !p.is_null() {
+            if let Some(p) = p
+                && !p.is_null()
+            {
                 return p;
             }
         }
@@ -409,7 +419,12 @@ impl Shared {
     #[inline]
     unsafe fn large_size(&self, p: *mut u8) -> usize {
         // SAFETY: p starts a live run in this heap.
-        self.runs(self.run_index(p), |runs, r| unsafe { runs.size(r, p) })
+        let index = self.run_index(p);
+        self.runs(index, |_, r| unsafe { runs::size(r, p) }).unwrap_or_else(|| {
+            // SAFETY: The process is exiting and has no other threads. The
+            // one that died cannot have been changing the caller's run.
+            unsafe { runs::size(&runs::Region::new(self, index), p) }
+        })
     }
 
     // Several workers may go idle together. Drain every local cache but
@@ -454,7 +469,7 @@ impl Shared {
         let mut assigned = 0usize;
         let shards = self.shards_in_use();
         for i in 0..shards * classes::COUNT {
-            assigned += self.bin(i, |b, _| b.statistics(i, &mut total));
+            assigned += self.bin(i, |b, _| b.statistics(i, &mut total)).unwrap_or(0);
         }
         for (i, pool) in self.pools.iter().enumerate() {
             pool.with(|p| p.statistics(self, i, &mut total));
@@ -508,50 +523,52 @@ impl Allocator {
     fn initialize(&self, layout: Layout) -> Option<&Shared> {
         // Racing reservations would compete for the same address space
         // and could cause a smaller heap to win even on an idle process.
-        self.initialization.with(|_| {
-            if let Some(state) = self.initialized() {
-                return Some(state);
-            }
-            let page = os::page_size();
-            if !matches!(page, 4096 | 16384) {
-                return None;
-            }
-            let (base, layout) = layout.reserve()?;
-            let state = base.cast::<Shared>();
-            // SAFETY: Anonymous pages are zeroed, aligned, and private until
-            // this state's publication. Keep the original mapping provenance.
-            unsafe {
-                let data = base
-                    .add(layout.data_offset())
-                    .map_addr(|a| a.next_multiple_of(bins::SLAB_SIZE));
-                // Separate the side metadata and every pair of payload
-                // regions with an inaccessible OS page. A failed protection
-                // request invalidates the entire unpublished heap.
-                let ends = (0..=PARTITIONS)
-                    .map(|i| i * layout.slab_stride)
-                    .chain((1..=PARTITIONS).map(|i| layout.slab_bytes() + i * layout.run_stride()));
-                for end in ends {
-                    if !os::guard(data.add(end).sub(page), page) {
+        self.initialization
+            .with(|_| {
+                if let Some(state) = self.initialized() {
+                    return Some(state);
+                }
+                let page = os::page_size();
+                if !matches!(page, 4096 | 16384) {
+                    return None;
+                }
+                let (base, layout) = layout.reserve()?;
+                let state = base.cast::<Shared>();
+                // SAFETY: Anonymous pages are zeroed, aligned, and private until
+                // this state's publication. Keep the original mapping provenance.
+                unsafe {
+                    let data = base
+                        .add(layout.data_offset())
+                        .map_addr(|a| a.next_multiple_of(bins::SLAB_SIZE));
+                    // Separate the side metadata and every pair of payload
+                    // regions with an inaccessible OS page. A failed protection
+                    // request invalidates the entire unpublished heap.
+                    let ends = (0..=PARTITIONS)
+                        .map(|i| i * layout.slab_stride)
+                        .chain((1..=PARTITIONS).map(|i| layout.slab_bytes() + i * layout.run_stride()));
+                    for end in ends {
+                        if !os::guard(data.add(end).sub(page), page) {
+                            os::unmap(base, layout.length());
+                            return None;
+                        }
+                    }
+                    // Slab tags are read for any address in the slab regions,
+                    // including that of a slab never handed out.
+                    let (tags, tags_length) = bins::tags(data, layout);
+                    if !os::commit(base, size_of::<Shared>()) || !os::commit(tags, tags_length) {
                         os::unmap(base, layout.length());
                         return None;
                     }
+                    os::set_dumpable(base, layout.length(), false);
+                    os::set_dumpable(base, size_of::<Shared>().next_multiple_of(page), true);
+                    (*state).data = data;
+                    (*state).layout = layout;
+                    (*state).page = page;
+                    self.state.store(state, Ordering::Release);
+                    Some(&*state)
                 }
-                // Slab tags are read for any address in the slab regions,
-                // including that of a slab never handed out.
-                let (tags, tags_length) = bins::tags(data, layout);
-                if !os::commit(base, size_of::<Shared>()) || !os::commit(tags, tags_length) {
-                    os::unmap(base, layout.length());
-                    return None;
-                }
-                os::set_dumpable(base, layout.length(), false);
-                os::set_dumpable(base, size_of::<Shared>().next_multiple_of(page), true);
-                (*state).data = data;
-                (*state).layout = layout;
-                (*state).page = page;
-                self.state.store(state, Ordering::Release);
-                Some(&*state)
-            }
-        })
+            })
+            .flatten()
     }
 
     /// A thread-private cache borrowing this heap. The cache flushes on drop.
@@ -821,8 +838,9 @@ impl Local<'_> {
                 // SAFETY: The caller owns this live run. A failed
                 // resize returns the capacity under the same lock.
                 match state.runs(region, |runs, r| unsafe { runs.resize(r, p, size) }) {
-                    Ok(()) => return p,
-                    Err(old) => old,
+                    Some(Ok(())) => return p,
+                    Some(Err(old)) => old,
+                    None => unsafe { state.large_size(p) },
                 }
             } else {
                 unsafe { state.large_size(p) }

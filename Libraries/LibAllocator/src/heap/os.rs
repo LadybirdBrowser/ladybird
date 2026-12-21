@@ -50,6 +50,13 @@ pub(super) unsafe fn commit(_base: *mut u8, _length: usize) -> bool {
     true
 }
 
+// Whether the system ended all other threads, wherever they were, before
+// this one runs the last destructors. Only Windows does.
+#[inline(always)]
+pub(super) fn is_exiting() -> bool {
+    false
+}
+
 // Wait while the value is as expected, or until woken. May return early.
 #[cfg(target_os = "linux")]
 pub(super) fn wait(value: &core::sync::atomic::AtomicU32, expected: u32) {
