@@ -87,6 +87,19 @@ unsafe extern "system" {
     fn WakeByAddressSingle(address: *const c_void);
 }
 
+#[link(name = "ntdll", kind = "raw-dylib")]
+unsafe extern "system" {
+    fn RtlDllShutdownInProgress() -> u8;
+}
+
+// ExitProcess() ends all other threads, wherever they are, before the
+// destructors of DLLs run. A lock that one of them held stays locked, and
+// the state behind it can be half updated.
+pub(super) fn is_exiting() -> bool {
+    // SAFETY: The function only reads the state of the loader.
+    unsafe { RtlDllShutdownInProgress() != 0 }
+}
+
 // Wait while the value is as expected, or until woken. May return early.
 pub(super) fn wait(value: &core::sync::atomic::AtomicU32, expected: u32) {
     // SAFETY: Both addresses are valid for 4 bytes. WaitOnAddress does not
