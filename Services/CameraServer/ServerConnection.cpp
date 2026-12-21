@@ -4,48 +4,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/Array.h>
-#include <CameraServer/PictureFeedClientEndpoint.h>
-#include <CameraServer/PictureFeedServerEndpoint.h>
 #include <CameraServer/ServerConnection.h>
 
 namespace CameraServer {
-
-class PictureReader final : public IPC::ConnectionFromClient<PictureFeedClientEndpoint, PictureFeedServerEndpoint> {
-    C_OBJECT(PictureReader);
-
-private:
-    PictureReader(NonnullOwnPtr<IPC::Transport> transport, CaptureSession& session)
-        : IPC::ConnectionFromClient<PictureFeedClientEndpoint, PictureFeedServerEndpoint>(*this, move(transport), 0)
-        , m_session(session)
-    {
-        auto size = session.size();
-        constexpr u8 i420 = 0;
-        async_stream_started(size.width, size.height, i420, 0, session.buffers());
-        session.set_reader([this](u32 buffer_index, MonotonicTime captured_at) {
-            m_frame_ids[buffer_index] = ++m_last_frame_id;
-            async_frame_captured(m_last_frame_id, buffer_index, captured_at);
-        });
-    }
-
-    virtual void release_frame(u64 frame_id) override
-    {
-        auto index = m_frame_ids.first_index_of(frame_id);
-        if (frame_id == 0 || !index.has_value())
-            return;
-        m_frame_ids[*index] = 0;
-        m_session->release_frame(*index);
-    }
-
-    virtual void die() override
-    {
-        m_session->set_reader(nullptr);
-    }
-
-    NonnullRefPtr<CaptureSession> m_session;
-    Array<u64, CaptureSession::BUFFER_COUNT> m_frame_ids {};
-    u64 m_last_frame_id { 0 };
-};
 
 ServerConnection::ServerConnection(NonnullOwnPtr<IPC::Transport> transport, int client_id, CameraBackend& backend, CapturePermissionRequest request_capture_permission)
     : IPC::ConnectionFromClient<CameraClientEndpoint, CameraServerEndpoint>(*this, move(transport), client_id)
@@ -74,9 +35,7 @@ void ServerConnection::close_streams()
 
 void ServerConnection::stream_gone(Stream& stream)
 {
-    if (stream.reader)
-        stream.reader->shutdown();
-    // Disable session callbacks before closing the camera.
+    // The session lets go of the reader and says nothing more before the camera closes.
     if (stream.session)
         stream.session->close();
     stream.camera = nullptr;
@@ -186,22 +145,19 @@ void ServerConnection::capture_permission_decided(u64 stream_id, u64 generation,
 
     // The client hears of the stream once the camera says what it gives, and of a camera that fails before that as one
     // that would not open.
-    auto session = CaptureSession::create({
-                                              .on_ready = [weak_self, stream_id](u32 width, u32 height, u32 frame_rate) {
-            auto self = weak_self.strong_ref();
-            if (!self)
-                return;
-            auto stream = self->m_streams.get(stream_id);
-            if (!stream.has_value())
-                return;
-            stream->is_open = true;
-            self->async_capture_stream_created(stream_id, width, height, frame_rate); },
-                                              .on_ended = [fail](auto reason) { fail(reason); },
-                                          },
-        request);
-    stream->session = session;
+    auto on_ready = [weak_self, stream_id](u32 width, u32 height, u32 frame_rate) {
+        auto self = weak_self.strong_ref();
+        if (!self)
+            return;
+        auto stream = self->m_streams.get(stream_id);
+        if (!stream.has_value())
+            return;
+        stream->is_open = true;
+        self->async_capture_stream_created(stream_id, width, height, frame_rate);
+    };
+    stream->session = CaptureSession::create({ .on_ready = move(on_ready), .on_ended = [fail](auto reason) { fail(reason); } }, request);
 
-    auto camera = m_backend.open(device_id, request, session);
+    auto camera = m_backend.open(device_id, request, stream->session->listener());
     if (camera.is_error()) {
         warnln("CameraServer: Unable to open a camera: {}", camera.error());
         fail(Camera::CaptureFailure::DeviceUnavailable);
@@ -215,15 +171,7 @@ void ServerConnection::attach_capture_stream_reader(u64 stream_id, IPC::Transpor
     auto stream = m_streams.get(stream_id);
     if (!stream.has_value() || !stream->is_open)
         return;
-
-    if (stream->reader)
-        stream->reader->shutdown();
-    auto transport = reader.create_transport();
-    if (transport.is_error()) {
-        warnln("CameraServer: Unable to connect a picture reader: {}", transport.error());
-        return;
-    }
-    stream->reader = PictureReader::construct(transport.release_value(), *stream->session);
+    stream->session->attach_reader(reader);
 }
 
 void ServerConnection::destroy_capture_stream(u64 stream_id)

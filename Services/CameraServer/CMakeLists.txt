@@ -2,14 +2,10 @@ set(SOURCES
     CameraBackend.cpp
     CaptureSession.cpp
     ControlConnection.cpp
-    FrameConversion.cpp
     ServerConnection.cpp
     SyntheticCameraBackend.cpp
     Tabs.cpp
 )
-
-compile_ipc(../../Libraries/LibMedia/PictureFeedClient.ipc PictureFeedClientEndpoint.h)
-compile_ipc(../../Libraries/LibMedia/PictureFeedServer.ipc PictureFeedServerEndpoint.h)
 
 add_library(cameraserverservice STATIC ${SOURCES})
 add_executable(CameraServer main.cpp)
@@ -23,8 +19,6 @@ endif()
 add_dependencies(cameraserverservice
     generate_CameraServerControlClientEndpoint.h
     generate_CameraServerControlEndpoint.h
-    generate_PictureFeedClientEndpoint.h
-    generate_PictureFeedServerEndpoint.h
 )
 
 target_include_directories(cameraserverservice PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/../..)
@@ -32,16 +26,22 @@ target_include_directories(cameraserverservice PRIVATE ${LADYBIRD_SOURCE_DIR}/Se
 
 target_link_libraries(CameraServer PRIVATE cameraserverservice LibCamera LibCore LibMain LibSandbox LibThreading)
 
-target_link_libraries(cameraserverservice PRIVATE LibCamera LibCore LibIPC LibThreading yuv)
-
 import_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME cameraserver_service FEATURES allocator FFI_HEADER RustFFI.h)
 # The crate calls into the C++ event loop and transports through their C interfaces, and converts and scales the
 # camera's pixels with libyuv. It leaves out the codecs, which would load FFmpeg at startup.
 target_link_libraries(cameraserver_service INTERFACE LibCore LibIPC yuv)
+if (WIN32)
+    # The linker here also resolves what only unreached code names, and libmedia_rust names some symbols of the codecs.
+    # They load on their first call, so never.
+    target_link_libraries(cameraserver_service INTERFACE LibMediaCodecs)
+    ladybird_delay_load(CameraServer "$<TARGET_FILE_NAME:LibMediaCodecs>")
+endif()
 test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME cameraserver_service
     ENVIRONMENT "LADYBIRD_BUILD_DIRECTORY=${CMAKE_BINARY_DIR}" "LADYBIRD_LIBRARY_DIRECTORY=$<TARGET_LINKER_FILE_DIR:LibCore>"
         "LADYBIRD_LIBYUV_LIBRARY=$<TARGET_LINKER_FILE:yuv>")
 add_dependencies(cameraserver_service-test LibCore LibIPC)
+
+target_link_libraries(cameraserverservice PRIVATE LibCamera LibCore LibIPC LibThreading cameraserver_service)
 
 # The platform backends: the only code in the tree that opens a camera.
 if (APPLE)

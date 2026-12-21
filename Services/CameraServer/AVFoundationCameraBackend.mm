@@ -6,7 +6,6 @@
 
 #include <AK/Math.h>
 #include <CameraServer/CameraBackend.h>
-#include <CameraServer/FrameConversion.h>
 #include <LibCore/EventLoop.h>
 
 #import <AVFoundation/AVFoundation.h>
@@ -21,7 +20,8 @@
     id errorObserver;
     bool closed;
     u32 frameRate;
-    CameraServer::PictureSize pictureSize;
+    u32 pictureWidth;
+    u32 pictureHeight;
 }
 - (void)startDevice:(AVCaptureDevice*)device request:(Camera::StreamRequest)request;
 @end
@@ -84,8 +84,9 @@
     }
     auto width = static_cast<u32>(CVPixelBufferGetWidth(image));
     auto height = static_cast<u32>(CVPixelBufferGetHeight(image));
-    if (pictureSize.width != width || pictureSize.height != height) {
-        pictureSize = { width, height };
+    if (pictureWidth != width || pictureHeight != height) {
+        pictureWidth = width;
+        pictureHeight = height;
         listener->format_decided(width, height, frameRate);
     }
     // The presentation time is on the session's clock, and its age on the host clock gives when it was captured.
