@@ -170,3 +170,34 @@ test("array-likes whose elements are read through internal methods", () => {
     };
     expect(() => collect.apply(null, throwing)).toThrowWithMessage(Error, "from a getter");
 });
+
+test("lists whose indexed storage is longer or shorter than their length", () => {
+    function collect() {
+        return Array.from(arguments);
+    }
+    const applies = [(f, list) => f.apply(null, list), (f, list) => Reflect.apply(f, null, list)];
+    const range = count => Array.from({ length: count }, (_, i) => i);
+    for (const apply of applies) {
+        const list = {};
+        for (let i = 0; i < 2000; ++i) list[i] = i;
+        for (const length of [0, 16, 17, 2000]) {
+            list.length = length;
+            expect(apply(collect, list)).toEqual(range(length));
+        }
+        list.length = 2001;
+        expect(apply(collect, list)).toEqual([...range(2000), undefined]);
+
+        const array = range(40);
+        array.length = 17;
+        expect(apply(collect, array)).toEqual(range(17));
+
+        // The callee gets the elements the list had when it was called.
+        const changed = range(20);
+        const changing = function () {
+            changed.length = 0;
+            changed[0] = "changed";
+            return Array.from(arguments);
+        };
+        expect(apply(changing, changed)).toEqual(range(20));
+    }
+});

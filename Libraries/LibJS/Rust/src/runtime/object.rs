@@ -5198,9 +5198,14 @@ impl Object {
         }
     }
 
-    // For FunctionPrototype.apply fast path
+    /// The elements of the packed storage, in a rooted list.
     pub fn indexed_packed_elements<'vm>(&self, vm: &'vm Vm) -> MarkedVec<'vm, Value> {
-        let count = self.indexed_packed_elements_span_size();
+        self.indexed_packed_elements_prefix(vm, self.indexed_packed_elements_span_size())
+    }
+
+    /// The first `count` elements of the packed storage, at most as many as its span has, in a rooted list.
+    pub fn indexed_packed_elements_prefix<'vm>(&self, vm: &'vm Vm, count: u32) -> MarkedVec<'vm, Value> {
+        let count = count.min(self.indexed_packed_elements_span_size());
         let elements = MarkedVec::with_capacity(vm, count as usize);
         for index in 0..count {
             elements.push(self.indexed_element(index));

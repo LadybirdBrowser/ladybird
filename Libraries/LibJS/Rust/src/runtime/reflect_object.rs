@@ -14,13 +14,13 @@ use crate::layout::function_object::RawNativeFunction;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
-use crate::runtime::abstract_operations::{call_function_object, construct, create_argument_list_from_array_like};
+use crate::runtime::abstract_operations::{construct, create_argument_list_from_array_like};
 use crate::runtime::array::Array;
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
-use crate::runtime::function_prototype::is_native_function;
+use crate::runtime::function_prototype::{call_with_array_like, is_native_function};
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::{
     MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, PropertyLookupPhase, define_object_class,
@@ -114,11 +114,11 @@ impl ReflectObject {
         }
 
         // 2. Let args be ? CreateListFromArrayLike(argumentsList).
-        let args = create_argument_list_from_array_like(vm, arguments_list)?;
-
         // 3. Perform PrepareForTailCall().
         // 4. Return ? Call(target, thisArgument, args).
-        call_function_object(vm, target.as_function(), this_argument, &args.values())
+        // NB: Function.prototype.apply takes the same steps for an argument list that is an object, and records the
+        //     call it forwards for the JIT.
+        call_with_array_like(vm, target, this_argument, arguments_list)
     }
 
     // 28.1.2 Reflect.construct ( target, argumentsList [ , newTarget ] ), https://tc39.es/ecma262/#sec-reflect.construct
