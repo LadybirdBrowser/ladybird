@@ -1,0 +1,3 @@
+Sandboxed document's origin: null
+Document with a tuple origin observed: observed=1
+Sandboxed document observed: nothing

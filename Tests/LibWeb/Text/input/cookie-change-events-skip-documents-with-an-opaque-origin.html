@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<script>
+    // A top-level document whose CSP sandboxes it has an opaque origin and may not read the cookies of its URL, so
+    // the cookie store fires no change event at it. A document of the same URL with a tuple origin gets one.
+    asyncTest(async done => {
+        const server = httpTestServer();
+        const runId = crypto.randomUUID();
+        const site = uniqueLocalhostHostname("cookie-change-opaque-origin");
+        const onSite = url => {
+            const result = new URL(url);
+            result.hostname = site;
+            return result.href;
+        };
+        const page = (name, headers) =>
+            server.createEcho("GET", `/cookie-change-opaque-origin/${runId}/${name}`, {
+                status: 200,
+                headers: { "Content-Type": "text/html", "Cache-Control": "no-store", ...headers },
+                body: `<!DOCTYPE html><script>
+                    const name = ${JSON.stringify(name)};
+                    cookieStore.addEventListener("change", event => {
+                        const changed = event.changed.map(cookie => cookie.name + "=" + cookie.value).join(", ");
+                        window.opener.postMessage({ name, changed }, "*");
+                    });
+                    window.addEventListener("message", event => {
+                        if (event.data === "set")
+                            document.cookie = "observed=1; Path=/";
+                        else if (event.data === "ping")
+                            setTimeout(() => window.opener.postMessage({ name, pong: true }, "*"), 0);
+                    });
+                    window.opener.postMessage({ name, ready: true, origin: self.origin }, "*");
+                <\/script>`,
+            }).then(onSite);
+
+        const messages = [];
+        const waiters = [];
+        window.addEventListener("message", event => {
+            messages.push(event.data);
+            for (const waiter of waiters.splice(0))
+                waiter();
+        });
+        const nextMessage = async predicate => {
+            for (;;) {
+                const message = messages.find(predicate);
+                if (message)
+                    return message;
+                await new Promise(resolve => waiters.push(resolve));
+            }
+        };
+
+        const sandboxedURL = await page("sandboxed", { "Content-Security-Policy": "sandbox allow-scripts" });
+        const tupleURL = await page("tuple", {});
+
+        const sandboxed = window.open(sandboxedURL);
+        const sandboxedReady = await nextMessage(message => message.name === "sandboxed" && message.ready);
+        const tuple = window.open(tupleURL);
+        await nextMessage(message => message.name === "tuple" && message.ready);
+        println(`Sandboxed document's origin: ${sandboxedReady.origin}`);
+
+        tuple.postMessage("set", "*");
+        const tupleChange = await nextMessage(message => message.name === "tuple" && message.changed !== undefined);
+        println(`Document with a tuple origin observed: ${tupleChange.changed}`);
+
+        sandboxed.postMessage("ping", "*");
+        await nextMessage(message => message.name === "sandboxed" && message.pong);
+        const sandboxedChange = messages.find(message => message.name === "sandboxed" && message.changed !== undefined);
+        println(`Sandboxed document observed: ${sandboxedChange ? sandboxedChange.changed : "nothing"}`);
+
+        sandboxed.close();
+        tuple.close();
+        done();
+    });
+</script>

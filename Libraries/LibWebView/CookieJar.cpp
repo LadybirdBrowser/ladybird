@@ -886,13 +886,20 @@ void CookieJar::TransientStorage::send_cookie_changed_notifications(ReadonlySpan
         Vector<HTTP::Cookie::Cookie> page_cookies;
         Vector<HTTP::Cookie::Cookie> host_cookies;
 
+        auto document_may_use_cookies = false;
+        if (view.has_traversable()) {
+            auto const& origin = view.traversable().active_document().origin();
+            document_may_use_cookies = !origin.is_opaque() && view.url().origin().is_same_origin(origin);
+        }
+
         for (auto const& cookie : cookies) {
             if (inform_web_view_about_changed_domains)
                 changed_domains.set(cookie.value.domain);
 
             // NB: Changes go to the view's top-level document, a first-party context for its URL, which never sees the
-            //     cookies set in third-party contexts.
-            if (cookie.value.partition_key.is_empty() && HTTP::Cookie::cookie_matches_url(cookie.value, view.url(), *retrieval_host_canonical, HTTP::Cookie::Source::NonHttp, HTTP::Cookie::SameSiteContext::same_site()))
+            //     cookies set in third-party contexts. A document whose origin is opaque or not that of the URL gets
+            //     none, as the URL's cookies are not its own.
+            if (document_may_use_cookies && cookie.value.partition_key.is_empty() && HTTP::Cookie::cookie_matches_url(cookie.value, view.url(), *retrieval_host_canonical, HTTP::Cookie::Source::NonHttp, HTTP::Cookie::SameSiteContext::same_site()))
                 page_cookies.append(cookie.value);
 
             if (cookie.value.host_only) {
