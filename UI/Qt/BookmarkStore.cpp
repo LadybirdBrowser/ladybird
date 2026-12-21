@@ -101,6 +101,20 @@ static Vector<BookmarkItem> parse_bookmark_items(JsonArray const& array)
     return items;
 }
 
+// Items are found by their IDs, so an item gets a new one if an item before it has the same. An empty ID is replaced as
+// well, since it stands for the bookmarks bar where the user chooses a folder.
+static void make_ids_unique(Vector<BookmarkItem>& items, HashTable<String>& seen_ids)
+{
+    for (auto& item : items) {
+        if (item.id.is_empty() || seen_ids.set(item.id) != HashSetResult::InsertedNewEntry) {
+            item.id = generate_random_uuid();
+            seen_ids.set(item.id);
+        }
+        if (item.is_folder())
+            make_ids_unique(item.folder().children, seen_ids);
+    }
+}
+
 static JsonObject serialize_bookmark_item(BookmarkItem const& item, BookmarkStore::FaviconReader const& read_favicon)
 {
     JsonObject object;
@@ -204,6 +218,9 @@ BookmarkStore BookmarkStore::create(ByteString bookmarks_path, WebView::FaviconS
 
     if (auto items = bookmarks_json.value().get_array(ITEMS_KEY); items.has_value())
         store.m_items = parse_bookmark_items(*items);
+
+    HashTable<String> ids;
+    make_ids_unique(store.m_items, ids);
 
     store.read_missing_favicons();
     return store;
@@ -336,6 +353,9 @@ void BookmarkStore::import_items(JsonArray const& items_array)
             .children = move(imported_items),
         },
     });
+
+    HashTable<String> ids;
+    make_ids_unique(m_items, ids);
 
     read_missing_favicons();
     persist_bookmarks();

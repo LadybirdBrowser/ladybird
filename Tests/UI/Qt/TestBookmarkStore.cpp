@@ -4,6 +4,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/JsonArray.h>
+#include <AK/JsonValue.h>
+#include <LibCore/File.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
 #include <LibWebView/FaviconStore.h>
@@ -19,6 +22,50 @@ static URL::URL parse_url(StringView url)
 static Optional<String> bookmark_favicon(Ladybird::BookmarkStore const& bookmarks, URL::URL const& url)
 {
     return bookmarks.find_bookmark_by_url(url).value().bookmark().favicon_hash;
+}
+
+TEST_CASE(loaded_and_imported_items_get_ids_of_their_own)
+{
+    QTemporaryDir directory;
+    VERIFY(directory.isValid());
+    ByteString path = qPrintable(directory.filePath("Bookmarks.json"));
+
+    auto items = R"~~~([
+        {"id":"a","type":"folder","title":"A","children":[{"id":"b","type":"bookmark","url":"https://one.example/"}]},
+        {"id":"b","type":"folder","title":"B","children":[{"id":"a","type":"bookmark","url":"https://two.example/"}]},
+        {"id":"","type":"folder","title":"C","children":[]}
+    ])~~~"sv;
+    auto json = MUST(String::formatted(R"~~~({{"version":2,"items":{}}})~~~", items));
+    auto file = MUST(Core::File::open(path, Core::File::OpenMode::Write));
+    MUST(file->write_until_depleted(json.bytes()));
+
+    auto favicons = WebView::FaviconStore::create();
+    auto bookmarks = Ladybird::BookmarkStore::create(path, *favicons);
+
+    HashTable<String> ids;
+    auto collect_ids = [&](auto& self, ReadonlySpan<Ladybird::BookmarkItem> items) -> void {
+        for (auto const& item : items) {
+            ids.set(item.id);
+            if (item.is_folder())
+                self(self, item.folder().children);
+        }
+    };
+    collect_ids(collect_ids, bookmarks.root_items());
+    EXPECT_EQ(ids.size(), 5u);
+    EXPECT(!ids.contains(String {}));
+
+    // The first item with an ID keeps it, so an import does not change the IDs of the items that were there before.
+    EXPECT_EQ(bookmarks.find_item_by_id("a"sv)->folder().title, "A"_string);
+    EXPECT_EQ(bookmarks.find_item_by_id("b"sv)->bookmark().url, parse_url("https://one.example/"sv));
+
+    auto ids_before_import = move(ids);
+    auto imported_items = MUST(JsonValue::from_string(items));
+    bookmarks.import_items(imported_items.as_array());
+    collect_ids(collect_ids, bookmarks.root_items());
+    EXPECT_EQ(ids.size(), 11u);
+    EXPECT(!ids.contains(String {}));
+    for (auto const& id : ids_before_import)
+        EXPECT(ids.contains(id));
 }
 
 TEST_CASE(editing_a_bookmark_replaces_the_favicon_for_a_new_page)
