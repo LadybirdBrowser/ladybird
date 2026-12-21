@@ -16,3 +16,8 @@ Requests for the web page: 0
 Shows: /popup/popup.html
 Entries in the session history of the popup: 2
 Closed by its script: null
+browserAction.openPopup(): opened
+Shows: /popup/popup.html
+browserAction.openPopup() again: opened
+Still the same popup: true
+Closed by its script: null

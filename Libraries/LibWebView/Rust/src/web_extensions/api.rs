@@ -527,7 +527,8 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
             | "show"
             | "hide"
             | "isShown"
-            | "getUserSettings",
+            | "getUserSettings"
+            | "openPopup",
         ) => Some(SMALL_ARGUMENTS_LENGTH),
         _ => None,
     }
