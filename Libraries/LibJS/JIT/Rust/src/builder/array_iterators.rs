@@ -30,6 +30,7 @@ use crate::ir::value;
 use crate::snapshot::CellId;
 use crate::snapshot::Intrinsic;
 use crate::snapshot::keyed_feedback_bits::ARRAY_ITERATOR;
+use crate::snapshot::keyed_feedback_bits::ITERATED_ITERATOR;
 use crate::snapshot::keyed_feedback_bits::ITERATOR_KINDS_MASK;
 use crate::snapshot::keyed_feedback_bits::MAP_ITERATOR;
 use crate::snapshot::keyed_feedback_bits::SET_ITERATOR;
@@ -73,7 +74,19 @@ impl<'a> GraphBuilder<'a, '_> {
     /// where the realm held no valid set for one when the snapshot was
     /// taken: it never holds one again then.
     ///
-    /// Returns `None`, having built nothing, where neither applies.
+    /// A Map or Set, an iterator of one, or an array iterator, gets the
+    /// iterator that the runtime gets for it without running any code
+    /// (`Intrinsic::GetMapIterator` and the like), where the instruction got
+    /// iterators of that kind before: a new one of a Map or Set, and the
+    /// iterator itself of an iterator, while the realm knows that their
+    /// iteration methods are its builtins, which it watches, and on which
+    /// the code depends like on the one of strings. Their next method is
+    /// then the builtin one of their kind, the one the snapshot has. The
+    /// runtime declines for other values, which go on to the next case.
+    /// Array iterators are only got where the instruction got iterators
+    /// that were the iterable itself (`ITERATED_ITERATOR`).
+    ///
+    /// Returns `None`, having built nothing, where none applies.
     pub(super) fn try_build_get_iterator(
         &mut self,
         instruction: &Instruction,
@@ -93,13 +106,52 @@ impl<'a> GraphBuilder<'a, '_> {
             (Some(next), Some(method)) if mode == GetIteratorMode::SyncAllowFastArray as u8 => Some([next, method]),
             _ => None,
         };
-        if string_iteration.is_none() && watchpoint_set_addresses.is_none() {
+        // NB: Only the kinds the instruction got are built, not array
+        //     iterators where it has no feedback, since each case is a call.
+        //     The array iterator case only gets iterators that are the
+        //     iterable itself, which arrays in fast array mode, typed arrays
+        //     and the like are not.
+        let kinds = self.keyed_feedback_bits(instruction).unwrap_or(0);
+        let runtime = &self.runtime;
+        let iterator_cases = [
+            (
+                MAP_ITERATOR,
+                runtime.map_iteration_watchpoint_set,
+                runtime.map_iterator_next,
+                Intrinsic::GetMapIterator,
+            ),
+            (
+                SET_ITERATOR,
+                runtime.set_iteration_watchpoint_set,
+                runtime.set_iterator_next,
+                Intrinsic::GetSetIterator,
+            ),
+            (
+                ARRAY_ITERATOR | ITERATED_ITERATOR,
+                runtime.array_iterator_iteration_watchpoint_set,
+                runtime.array_iterator_next,
+                Intrinsic::GetArrayIterator,
+            ),
+        ]
+        .map(|(feedback, watchpoint_set, next, intrinsic)| {
+            let seen = mode != GetIteratorMode::Async as u8 && kinds & feedback == feedback;
+            seen.then_some((watchpoint_set?, next?, intrinsic))
+        });
+        if string_iteration.is_none()
+            && watchpoint_set_addresses.is_none()
+            && iterator_cases.iter().all(Option::is_none)
+        {
             return Ok(None);
         }
         let iterable = self.read(iterable)?;
         let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
         let not_done = self.constant(value::FALSE);
+        let empty = self.constant(value::EMPTY);
+        // NB: Each case after the first starts where the values the case
+        //     before it did not take go on.
+        let mut first_case = true;
         if let Some((watchpoint_set, next)) = string_iteration {
+            first_case = false;
             let next = self.builtin_next(Some(next)).expect("the snapshot has the next method");
             let string = self.branch_to_next_case(&mut slow_paths, BranchCondition::String, &[iterable], true);
             self.embed(watchpoint_set);
@@ -113,12 +165,13 @@ impl<'a> GraphBuilder<'a, '_> {
             );
             let iterator = self.branch_if_empty(&mut slow_paths, iterator);
             self.end_hot_path(&mut slow_paths, &[iterator, next, not_done]);
-            if watchpoint_set_addresses.is_some() {
+        }
+        if let Some(watchpoint_set_addresses) = watchpoint_set_addresses {
+            if !first_case {
                 let started = self.start_next_case(&mut slow_paths);
                 debug_assert!(started, "values other than strings go on to the next case");
             }
-        }
-        if let Some(watchpoint_set_addresses) = watchpoint_set_addresses {
+            first_case = false;
             let first_index = self.constant(value::int32(0));
             self.embed(self.runtime.realm);
             for watchpoint_set_address in watchpoint_set_addresses {
@@ -144,8 +197,30 @@ impl<'a> GraphBuilder<'a, '_> {
             let started = self.start_next_case(&mut slow_paths);
             debug_assert!(started, "values that fail the checks go on to the next case");
             let array = self.emit(Op::OpenArrayIteration, &[iterable], Some(Repr::Tagged));
-            let array = self.branch_if_empty(&mut slow_paths, array);
+            let array = self.branch_to_next_case(
+                &mut slow_paths,
+                BranchCondition::TaggedEquals { equal: true },
+                &[array, empty],
+                false,
+            );
             self.end_hot_path(&mut slow_paths, &[first_index, array, not_done]);
+        }
+        for (watchpoint_set, next, intrinsic) in iterator_cases.into_iter().flatten() {
+            if !first_case && !self.start_next_case(&mut slow_paths) {
+                break;
+            }
+            first_case = false;
+            let next = self.builtin_next(Some(next)).expect("the snapshot has the next method");
+            self.embed(watchpoint_set);
+            self.assume(Dependency::WatchpointSetValid(watchpoint_set));
+            let iterator = self.emit(Op::CallIntrinsic { intrinsic }, &[iterable], Some(Repr::Tagged));
+            let iterator = self.branch_to_next_case(
+                &mut slow_paths,
+                BranchCondition::TaggedEquals { equal: true },
+                &[iterator, empty],
+                false,
+            );
+            self.end_hot_path(&mut slow_paths, &[iterator, next, not_done]);
         }
         let outputs = self.join_hot_paths_with(slow_paths, |_, _| {});
         self.write_joined_outputs(outputs).map(Some)
