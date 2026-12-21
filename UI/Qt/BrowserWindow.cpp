@@ -83,6 +83,8 @@
 
 namespace Ladybird {
 
+static BrowserWindow* s_resize_cursor_owner;
+
 static constexpr int LADYBIRD_MENU_WIDTH = 280;
 static constexpr int WINDOW_RESIZE_BORDER_WIDTH = 6;
 static constexpr int WINDOW_RESIZE_CORNER_WIDTH = WINDOW_RESIZE_BORDER_WIDTH * 2;
@@ -574,6 +576,7 @@ BrowserWindow::BrowserWindow(Vector<URL::URL> const& initial_urls, IsPopupWindow
 BrowserWindow::~BrowserWindow()
 {
     qApp->removeEventFilter(this);
+    clear_resize_cursor();
 
     // NB: A window that goes away without a close event tells the Hub that it closes too, before its tabs do.
     m_closing_for_hub = true;
@@ -2312,12 +2315,9 @@ bool BrowserWindow::event(QEvent* event)
         // A quit raises and closes windows in its own order, so the restore order keeps how they were used before it.
         if (!Application::the().is_quit_in_progress())
             report_activation_to_session_store();
-        QTimer::singleShot(0, this, [this] {
-            refresh_resize_cursor_at_current_position(true);
-        });
-        QTimer::singleShot(50, this, [this] {
-            refresh_resize_cursor_at_current_position(true);
-        });
+        auto refresh_cursor = [this] { refresh_resize_cursor(mapFromGlobal(QCursor::pos())); };
+        QTimer::singleShot(0, this, refresh_cursor);
+        QTimer::singleShot(50, this, refresh_cursor);
     } else if (event->type() == QEvent::WindowDeactivate || event->type() == QEvent::Hide) {
         clear_resize_cursor();
         m_alt_key_pressed_alone = false;
@@ -2330,6 +2330,12 @@ bool BrowserWindow::event(QEvent* event)
 bool BrowserWindow::eventFilter(QObject* object, QEvent* event)
 {
     auto* widget = as_if<QWidget>(object);
+    if (widget && s_resize_cursor_owner) {
+        if ((event->type() == QEvent::Show && widget->windowType() == Qt::Popup)
+            || (event->type() == QEvent::MouseButtonPress && static_cast<QMouseEvent*>(event)->button() == Qt::LeftButton)
+            || ((event->type() == QEvent::Enter || event->type() == QEvent::MouseMove) && widget->window() != s_resize_cursor_owner))
+            s_resize_cursor_owner->clear_resize_cursor();
+    }
     if (!widget || widget->window() != this)
         return QMainWindow::eventFilter(object, event);
     if constexpr (show_menu_bar_option_available())
@@ -2383,13 +2389,30 @@ bool BrowserWindow::eventFilter(QObject* object, QEvent* event)
         return true;
     }
 
+    if (event->type() == QEvent::Leave) {
+        if (widget == this)
+            clear_resize_cursor();
+        else if (s_resize_cursor_owner == this)
+            update_resize_cursor(mapFromGlobal(QCursor::pos()));
+        return QMainWindow::eventFilter(object, event);
+    }
+
+    if (event->type() == QEvent::MouseButtonRelease) {
+        auto* mouse_event = static_cast<QMouseEvent*>(event);
+        if (mouse_event->buttons() == Qt::NoButton && !QApplication::overrideCursor())
+            refresh_resize_cursor(mapFromGlobal(mouse_event->globalPosition().toPoint()));
+        return QMainWindow::eventFilter(object, event);
+    }
+
+    auto is_press = event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick;
+    if (!is_press && event->type() != QEvent::Enter && event->type() != QEvent::MouseMove)
+        return QMainWindow::eventFilter(object, event);
+
+    auto position = widget->mapTo(this, static_cast<QSinglePointEvent*>(event)->position().toPoint());
     auto is_button = qobject_cast<QAbstractButton*>(object) != nullptr;
 
     // The window controls run to the window's edge. While the window can be resized, that edge still resizes it.
     if (is_button && uses_client_side_decorations() && !isMaximized() && !isFullScreen()) {
-        auto is_press = event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick;
-        auto is_mouse_event = is_press || event->type() == QEvent::MouseMove;
-        auto position = is_mouse_event ? widget->mapTo(this, static_cast<QMouseEvent*>(event)->position().toPoint()) : mapFromGlobal(QCursor::pos());
         if (auto edges = resize_edges_for_position(position); edges & (Qt::LeftEdge | Qt::RightEdge)) {
             // NB: Even if the resize does not start, a press here must not reach the button and close the window.
             if (is_press) {
@@ -2402,25 +2425,13 @@ bool BrowserWindow::eventFilter(QObject* object, QEvent* event)
         }
     }
 
-    if (is_button && (event->type() == QEvent::Enter || event->type() == QEvent::MouseMove || event->type() == QEvent::Leave)) {
-        clear_resize_cursor();
-    } else if (event->type() == QEvent::Enter) {
-        update_resize_cursor(mapFromGlobal(QCursor::pos()));
-    } else if (event->type() == QEvent::MouseMove) {
-        auto* mouse_event = static_cast<QMouseEvent*>(event);
-        update_resize_cursor(widget->mapTo(this, mouse_event->position().toPoint()));
-    } else if (event->type() == QEvent::Leave) {
-        auto position = mapFromGlobal(QCursor::pos());
-        if (rect().contains(position))
-            update_resize_cursor(position);
-        else
+    if (!is_press) {
+        if (is_button)
             clear_resize_cursor();
-    } else if (event->type() != QEvent::MouseButtonPress && event->type() != QEvent::MouseButtonDblClick) {
+        else
+            update_resize_cursor(position);
         return QMainWindow::eventFilter(object, event);
     }
-
-    if (event->type() != QEvent::MouseButtonPress && event->type() != QEvent::MouseButtonDblClick)
-        return QMainWindow::eventFilter(object, event);
 
     if (is_button)
         return QMainWindow::eventFilter(object, event);
@@ -2429,7 +2440,6 @@ bool BrowserWindow::eventFilter(QObject* object, QEvent* event)
     if (mouse_event->button() != Qt::LeftButton)
         return QMainWindow::eventFilter(object, event);
 
-    auto position = widget->mapTo(this, mouse_event->position().toPoint());
     auto edges = uses_client_side_decorations() ? resize_edges_for_position(position) : Qt::Edges {};
     if (event->type() == QEvent::MouseButtonPress && !isMaximized() && !isFullScreen()) {
         if (edges != Qt::Edges {}) {
@@ -2508,7 +2518,8 @@ Optional<Qt::CursorShape> BrowserWindow::resize_cursor_for_edges(Qt::Edges edges
 
 void BrowserWindow::update_resize_cursor(QPoint const& position)
 {
-    if (!uses_client_side_decorations() || isMaximized() || isFullScreen() || !rect().contains(position)) {
+    if (!uses_client_side_decorations() || isMaximized() || isFullScreen() || !rect().contains(position)
+        || QApplication::activePopupWidget() || QApplication::mouseButtons() != Qt::NoButton) {
         clear_resize_cursor();
         return;
     }
@@ -2519,28 +2530,24 @@ void BrowserWindow::update_resize_cursor(QPoint const& position)
         return;
     }
 
-    if (m_resize_cursor_active)
+    if (s_resize_cursor_owner == this) {
         QApplication::changeOverrideCursor(*cursor_shape);
-    else {
+    } else if (!QApplication::overrideCursor()) {
+        s_resize_cursor_owner = this;
         QApplication::setOverrideCursor(*cursor_shape);
-        m_resize_cursor_active = true;
     }
 }
 
-void BrowserWindow::refresh_resize_cursor_at_current_position(bool force_reapply)
+void BrowserWindow::refresh_resize_cursor(QPoint const& position)
 {
-    auto position = mapFromGlobal(QCursor::pos());
+    if (!isActiveWindow() || !isVisible() || !underMouse() || (s_resize_cursor_owner && s_resize_cursor_owner != this))
+        return;
+
+    clear_resize_cursor();
     auto* child = childAt(position);
     for (auto* object = child; object; object = qobject_cast<QWidget*>(object->parent())) {
-        if (qobject_cast<QAbstractButton*>(object)) {
-            clear_resize_cursor();
+        if (qobject_cast<QAbstractButton*>(object) && !(resize_edges_for_position(position) & (Qt::LeftEdge | Qt::RightEdge)))
             return;
-        }
-    }
-
-    if (force_reapply && m_resize_cursor_active) {
-        QApplication::restoreOverrideCursor();
-        m_resize_cursor_active = false;
     }
 
     update_resize_cursor(position);
@@ -2548,11 +2555,11 @@ void BrowserWindow::refresh_resize_cursor_at_current_position(bool force_reapply
 
 void BrowserWindow::clear_resize_cursor()
 {
-    if (!m_resize_cursor_active)
+    if (s_resize_cursor_owner != this)
         return;
 
+    s_resize_cursor_owner = nullptr;
     QApplication::restoreOverrideCursor();
-    m_resize_cursor_active = false;
 }
 
 ExtensionSidePanel& BrowserWindow::open_extension_side_panel(Optional<u64> hub_view_id, String extension_id)
@@ -2628,6 +2635,8 @@ void BrowserWindow::changeEvent(QEvent* event)
         update_menu_bar_window_control_icons();
         update_tab_button_icons();
     } else if (event->type() == QEvent::WindowStateChange) {
+        if (isMaximized() || isFullScreen())
+            clear_resize_cursor();
         if (isFullScreen()) {
             m_alt_key_pressed_alone = false;
             hide_temporary_menu_bar();

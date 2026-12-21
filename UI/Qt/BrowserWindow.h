@@ -368,7 +368,7 @@ private:
     Qt::Edges resize_edges_for_position(QPoint const&) const;
     Optional<Qt::CursorShape> resize_cursor_for_edges(Qt::Edges) const;
     void update_resize_cursor(QPoint const&);
-    void refresh_resize_cursor_at_current_position(bool force_reapply = false);
+    void refresh_resize_cursor(QPoint const&);
     void clear_resize_cursor();
     void set_client_side_decoration_flags(bool);
 #if defined(AK_OS_WINDOWS)
@@ -474,8 +474,6 @@ private:
 
     ExclusiveAccessToast* m_toast { nullptr };
     FullscreenMode* m_fullscreen_mode { nullptr };
-    // Determine if window should restore to maximized or normal, when exiting fullscreen.
-    bool m_resize_cursor_active { false };
     // The widget the last left button press in the window landed on, so a double click can tell whether its first
     // click landed on the same widget as its second.
     QPointer<QWidget> m_last_left_press_widget;
