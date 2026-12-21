@@ -42,6 +42,9 @@ public:
     void for_each_process_statistics(Function<void(Process&, Core::Platform::ProcessInfo const&)>);
     Optional<Process> remove_process(u64 child_id);
     void remove_all_processes();
+#if defined(LADYBIRD_PGO_GENERATE)
+    Vector<Core::Process> take_removed_processes() { return move(m_removed_processes); }
+#endif
     Optional<Process&> find_process(pid_t);
     Optional<Process&> find_child(u64 child_id);
     ErrorOr<void> terminate_child(u64 child_id, Core::Process::TerminationMode);
@@ -78,6 +81,9 @@ private:
     void check_web_content_memory_use();
 
     Core::Platform::ProcessStatistics m_statistics;
+#if defined(LADYBIRD_PGO_GENERATE)
+    Vector<Core::Process> m_removed_processes;
+#endif
     HashMap<u64, Process> m_processes;
     // NB: Exit notifications and statistics name processes by PID.
     HashMap<pid_t, u64> m_child_ids_by_pid;

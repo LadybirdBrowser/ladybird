@@ -326,6 +326,35 @@ OwnPtr<MediaSessionPlatformBackend> Application::create_media_session_platform_b
     return {};
 }
 
+#if defined(LADYBIRD_PGO_GENERATE)
+static bool has_exited(Core::Process const& process)
+{
+#    if defined(AK_OS_WINDOWS)
+    return WaitForSingleObject(process.handle().native(), 0) == WAIT_OBJECT_0;
+#    else
+    auto result = Core::System::waitpid(process.pid(), WNOHANG);
+    if (result.is_error())
+        return result.error().code() == ECHILD;
+    return result.value().pid != 0;
+#    endif
+}
+
+// An instrumented helper writes its profile as it exits, and is ended along with this process. A helper exits once
+// every connection to it is closed. The last of those close with the members of the Application, so this is the first
+// member, which is destroyed after the others.
+Application::ExitingHelpers::~ExitingHelpers()
+{
+    static constexpr auto time_for_helpers_to_exit = AK::Duration::from_seconds(5);
+    auto deadline = MonotonicTime::now() + time_for_helpers_to_exit;
+    while (MonotonicTime::now() < deadline) {
+        processes.remove_all_matching(has_exited);
+        if (processes.is_empty())
+            return;
+        (void)Core::System::sleep_ms(10);
+    }
+}
+#endif
+
 Application::~Application()
 {
     close_all_extension_popups();
@@ -377,8 +406,12 @@ Application::~Application()
     PictureInPictureManager::the().destroy_all_windows();
 
     // Connection die() handlers use the process manager, so destroy the processes while it is still reachable.
-    if (m_process_manager)
+    if (m_process_manager) {
         m_process_manager->remove_all_processes();
+#if defined(LADYBIRD_PGO_GENERATE)
+        m_exiting_helpers.processes = m_process_manager->take_removed_processes();
+#endif
+    }
     m_process_manager = nullptr;
     m_browser_process = nullptr;
 
