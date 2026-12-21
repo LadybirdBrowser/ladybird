@@ -124,9 +124,8 @@ public:
         bool origin_clean { true };
     };
     PlaceholderCanvasPixels read_placeholder_canvas_pixels(ConnectionFromWebContent&, Compositing::CanvasId, Gfx::IntRect);
-    // The size of the frame that a capture of the client's placeholder reads, if it may read it. Its owner hears of
-    // the next frame committed to it, which the capture then follows.
-    Optional<Gfx::IntSize> begin_placeholder_canvas_capture(WebContentClientId, Compositing::CanvasId);
+    // The size of the frame that a capture of the client's placeholder reads, if it may read it.
+    Optional<Gfx::IntSize> placeholder_canvas_size_for_capture(WebContentClientId, Compositing::CanvasId);
     Optional<Gfx::IntSize> read_back_placeholder_canvas_for_capture(WebContentClientId, Compositing::CanvasId, Bytes pixels);
     // The size of an image frame that the client registered, or none if it has not registered one under the id.
     Optional<Gfx::IntSize> image_frame_size_for_capture(WebContentClientId, Compositing::ImageFrameResourceId) const;
@@ -335,7 +334,6 @@ private:
         RefPtr<Gfx::PaintingSurface> surface;
         Gfx::IntSize size;
         bool origin_clean { true };
-        bool notify_owner_of_next_commit { true };
     };
     HashMap<Compositing::CanvasId, PlaceholderCanvas> m_placeholder_canvases;
     PlaceholderCanvas* placeholder_canvas_of(WebContentClientId, Compositing::CanvasId);

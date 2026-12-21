@@ -302,7 +302,7 @@ CompositorState::PlaceholderCanvasAllocation CompositorState::allocate_placehold
 {
     auto canvas_id = m_canvas_surface_registry.allocate_canvas_id();
     auto secret = get_random<u64>();
-    m_placeholder_canvases.set(canvas_id, { .owner = &client, .secret = secret, .presented_surfaces = {}, .surface = nullptr, .size = size, .origin_clean = true, .notify_owner_of_next_commit = true });
+    m_placeholder_canvases.set(canvas_id, { .owner = &client, .secret = secret, .presented_surfaces = {}, .surface = nullptr, .size = size, .origin_clean = true });
     return { canvas_id, secret };
 }
 
@@ -337,13 +337,12 @@ void CompositorState::commit_placeholder_canvas(Compositing::CanvasId canvas_id,
         placeholder.surface = nullptr;
         m_canvas_surface_registry.remove_canvas_surface(canvas_id);
     }
-    RustFFI::compositor_core_canvas_content_changed(m_core, placeholder.owner->web_content_client_id().value(), canvas_id.value(), now_nanoseconds());
+    auto size_changed = exchange(placeholder.size, size) != size;
+    auto origin_clean_changed = exchange(placeholder.origin_clean, origin_clean) != origin_clean;
+    RustFFI::compositor_core_placeholder_canvas_was_committed(m_core, placeholder.owner->web_content_client_id().value(), canvas_id.value(), now_nanoseconds());
 
-    if (!exchange(placeholder.notify_owner_of_next_commit, false) && placeholder.size == size && placeholder.origin_clean == origin_clean)
-        return;
-    placeholder.size = size;
-    placeholder.origin_clean = origin_clean;
-    placeholder.owner->async_placeholder_canvas_committed(canvas_id, size, origin_clean);
+    if (size_changed || origin_clean_changed)
+        placeholder.owner->async_placeholder_canvas_committed(canvas_id, size, origin_clean);
 }
 
 CompositorState::PlaceholderCanvasPixels CompositorState::read_placeholder_canvas_pixels(ConnectionFromWebContent& client, Compositing::CanvasId canvas_id, Gfx::IntRect rect)
@@ -365,14 +364,12 @@ CompositorState::PlaceholderCanvas* CompositorState::placeholder_canvas_of(WebCo
     return &it->value;
 }
 
-Optional<Gfx::IntSize> CompositorState::begin_placeholder_canvas_capture(WebContentClientId client_id, Compositing::CanvasId canvas_id)
+Optional<Gfx::IntSize> CompositorState::placeholder_canvas_size_for_capture(WebContentClientId client_id, Compositing::CanvasId canvas_id)
 {
     auto* placeholder = placeholder_canvas_of(client_id, canvas_id);
     if (!placeholder)
         return {};
-    placeholder->notify_owner_of_next_commit = true;
-    // NB: The owner checked that the placeholder was origin-clean when it asked, but a frame committed from another
-    //     process since then can have tainted it.
+    // NB: The owner hears that a frame committed from another process tainted the placeholder only after the commit.
     if (!placeholder->origin_clean)
         return {};
     return placeholder->surface ? placeholder->surface->size() : placeholder->size;
@@ -1900,8 +1897,8 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
             *size = *read_size;
             return true; },
         .webgl_can_copy_images_into_textures = [](void* host, u64 client, Compositing::CanvasId canvas_id) { return state_of(host).canvas_host_of(WebContentClientId { client }).webgl_context(canvas_id).can_copy_images_into_textures(); },
-        .begin_placeholder_canvas_capture = [](void* host, u64 client, Compositing::CanvasId canvas_id, Gfx::IntSize* size) {
-            auto capture_size = state_of(host).begin_placeholder_canvas_capture(WebContentClientId { client }, canvas_id);
+        .placeholder_canvas_size_for_capture = [](void* host, u64 client, Compositing::CanvasId canvas_id, Gfx::IntSize* size) {
+            auto capture_size = state_of(host).placeholder_canvas_size_for_capture(WebContentClientId { client }, canvas_id);
             if (!capture_size.has_value())
                 return false;
             *size = *capture_size;
