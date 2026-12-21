@@ -28,7 +28,7 @@
         observeDeadBox();
         // Only the box is collected. The observer stays reachable, so the next gather prunes its dead observation.
         internals.markAsGarbage("deadBox");
-        internals.gc();
+        await internals.gcAsync();
 
         let activeCallbackCount = 0;
         let activeObserver = new ResizeObserver(entries => {
