@@ -27,8 +27,9 @@ class PageLoadFocusTests(LadybirdOrcaTestCase):
         from orca import structural_navigator
 
         structural_navigator.get_navigator().set_up_commands()
-        next_heading = command_manager.get_manager().get_command_for_keybinding("h", 0, 1)
-        self.assertEqual(next_heading.get_name(), "next_heading")
+        next_heading = command_manager.get_manager().get_command("next_heading")
+        binding = next_heading.get_keybinding()
+        self.assertEqual((binding.keysymstring, binding.modifiers, binding.click_count), ("h", 0, 1))
         events = []
 
         def on_focus(event):

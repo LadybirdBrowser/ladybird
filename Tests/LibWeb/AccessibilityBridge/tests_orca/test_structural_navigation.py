@@ -10,6 +10,8 @@ import pathlib
 import sys
 import unittest
 
+from unittest.mock import patch
+
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 import gi
@@ -31,11 +33,19 @@ class IKeyListItemNavigationTests(LadybirdOrcaTestCase):
     def _simulate_i_key_on(self, li: Atspi.Accessible):
         """Mimic what Orca's structural_navigator.next_list_item does to announce a listitem.
 
-        The structural navigator ultimately calls script.present_object(li, offset=0, interrupt=True) — which, for list
+        The structural navigator ultimately calls script.present_object(li, offset=0) — which, for list
         items, takes a fast path through web.Script.present_object → default.Script.present_object →
         speech_generator.generate_speech."""
         self.orca.clear_captured()
-        self.orca.script.present_object(li, offset=0, interrupt=True)
+        self.orca.script.present_object(li, offset=0)
+
+    def test_scroll_to_center_reaches_atspi(self):
+        from orca.ax_event_synthesizer import AXEventSynthesizer
+
+        item = find_all_by_role(self.doc, "list item")[0]
+        with patch.object(Atspi.Text, "scroll_substring_to", wraps=Atspi.Text.scroll_substring_to) as scroll:
+            AXEventSynthesizer.scroll_to_center(item, start_offset=1, end_offset=3)
+        scroll.assert_any_call(item, 1, 3, 0)
 
     def test_simple_listitem_speaks_full_text(self):
         """Orca speaks the full listitem text when no wrapping is involved."""

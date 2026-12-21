@@ -22,6 +22,14 @@ from harness import LadybirdOrcaTestCase  # noqa: E402
 class CollectionFallbackTests(LadybirdOrcaTestCase):
     FIXTURE = "roles.html"
 
+    def test_structural_navigation_finds_headings_and_links(self):
+        from orca.ax_utilities import AXUtilities
+
+        headings = AXUtilities.find_all_headings(self.doc)
+        names = [heading.get_name() for heading in headings]
+        self.assertEqual(names, ["First heading", "Second heading", "Third heading"])
+        self.assertEqual(len(AXUtilities.find_all_links(self.doc)), 2)
+
     def test_find_all_with_role_returns_headings(self):
         """Three headings in the fixture (h1, h2, h3) must be findable via Collection."""
         import gi

@@ -19,6 +19,7 @@ import sys
 from typing import Any
 from typing import List
 from typing import Optional
+from unittest.mock import patch
 
 import gi
 
@@ -132,8 +133,7 @@ class OrcaSession:
         self._app = app
         self._script = None
         self._captured: List[Any] = []
-        self._orig_speak = None
-        self._speech_module = None
+        self._speech_patch = None
 
     def __enter__(self) -> "OrcaSession":
         try:
@@ -160,23 +160,24 @@ class OrcaSession:
 
         script_manager.get_manager().set_active_script(self._script, "Layer 2 test harness")
 
-        # Intercept speech. Orca 50's speech.speak signature is (content, acss=None); 49 also accepted interrupt
-        # positionally — so we keep that name for back-compat with any code path that still passes it.
-        from orca import speech  # noqa: E402
+        from orca import speech_presenter
 
-        self._speech_module = speech
-        self._orig_speak = speech.speak
-
-        def _capture(content=None, acss=None, interrupt=True):
+        def _capture(content=None, *args, **kwargs):
             self._captured.append(content)
 
-        speech.speak = _capture
+        presenter = speech_presenter.get_presenter()
+        if hasattr(presenter, "_speak"):
+            self._speech_patch = patch.object(presenter, "_speak", _capture)
+        else:
+            from orca import speech
+
+            self._speech_patch = patch.object(speech, "speak", _capture)
+        self._speech_patch.start()
 
     def stop(self) -> None:
-        if self._speech_module is not None and self._orig_speak is not None:
-            self._speech_module.speak = self._orig_speak
-            self._orig_speak = None
-            self._speech_module = None
+        if self._speech_patch is not None:
+            self._speech_patch.stop()
+            self._speech_patch = None
         # Deregister the active script — without this, a subsequent test's OrcaSession.start() would deactivate our
         # previous instance's structural_navigator state via the set_active_script side effects.
         try:

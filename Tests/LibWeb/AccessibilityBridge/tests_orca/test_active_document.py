@@ -24,7 +24,7 @@ class ActiveDocumentTests(LadybirdOrcaTestCase):
         # simulate "user has focused a Ladybird window".
         from orca import focus_manager
 
-        focus_manager.get_manager().set_locus_of_focus(None, self.doc, False)
+        focus_manager.get_manager().set_locus_of_focus(None, self.doc, notify_script=False)
 
     def test_active_document_returns_document_web(self):
         """active_document() must resolve to the document web root — whether via EMBEDS or tree search."""

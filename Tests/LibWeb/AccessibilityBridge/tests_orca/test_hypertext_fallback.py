@@ -23,6 +23,14 @@ from harness import LadybirdOrcaTestCase  # noqa: E402
 from harness import find_all_by_role  # noqa: E402
 
 
+def _find_child_at_offset(obj, offset):
+    from orca.ax_hypertext import AXHypertext
+    from orca.ax_utilities import AXUtilities
+
+    lookup = AXUtilities if hasattr(AXUtilities, "find_child_at_offset") else AXHypertext
+    return lookup.find_child_at_offset(obj, offset)
+
+
 def _full_text(obj):
     try:
         count = Atspi.Text.get_character_count(obj)
@@ -44,27 +52,21 @@ class HypertextFallbackTests(LadybirdOrcaTestCase):
 
     def test_find_child_at_offset_returns_link_at_fffc_position(self):
         """§hypertext fallback: at a U+FFFC offset, find_child_at_offset returns the link."""
-        from orca.ax_hypertext import AXHypertext
-
         p = self._find_one_link_paragraph()
         self.assertIsNotNone(p)
         text = _full_text(p)
         fffc_offset = text.index("￼")
 
-        child = AXHypertext.find_child_at_offset(p, fffc_offset)
+        child = _find_child_at_offset(p, fffc_offset)
         self.assertIsNotNone(child, "find_child_at_offset returned None at U+FFFC — fallback didn't fire")
         self.assertEqual(child.get_role_name(), "link")
         self.assertEqual(child.get_name(), "one")
 
     def test_find_child_at_offset_returns_none_at_non_fffc(self):
         """find_child_at_offset returns None when offset is NOT at a U+FFFC."""
-        from orca.ax_hypertext import AXHypertext
-
         p = self._find_one_link_paragraph()
         self.assertIsNotNone(p)
-        self.assertIsNone(
-            AXHypertext.find_child_at_offset(p, 0), "fallback must return None when offset is regular text"
-        )
+        self.assertIsNone(_find_child_at_offset(p, 0), "fallback must return None when offset is regular text")
 
     def test_get_link_start_and_end_offset_correspond_to_fffc_position(self):
         """§hypertext ascent: get_link_start_offset(link) returns the position of its U+FFFC in the parent."""
@@ -114,25 +116,23 @@ class HeadingNavigationTests(LadybirdOrcaTestCase):
 
         heading = find_all_by_role(self.doc, "heading")[0]
         for offset, name in ((7, "first"), (12, "second")):
-            child = AXHypertext.find_child_at_offset(heading, offset)
+            child = _find_child_at_offset(heading, offset)
             self.assertIsNotNone(child)
             self.assertEqual(child.get_name(), name)
             self.assertEqual(AXHypertext.get_link_start_offset(child), offset)
             self.assertEqual(AXHypertext.get_link_end_offset(child), offset + 1)
         contents = self.orca.script.utilities.get_sentence_contents_at_offset(heading, 0)
         self.assertEqual("".join(text for _, _, _, text in contents).strip(), "Choose first or second now")
-        self.orca.script.present_object(heading, offset=0, interrupt=True)
+        self.orca.script.present_object(heading, offset=0)
         spoken = [word.strip() for word in self.orca.captured_strings() if not word.startswith("heading")]
         self.assertEqual(spoken, ["Choose", "first", "link", "or", "second", "link", "now"])
 
     def test_flat_review_keeps_a_link_that_repeats_heading_text(self):
-        import threading
-
         from orca.ax_utilities import AXUtilities
 
         heading = next(h for h in find_all_by_role(self.doc, "heading") if h.get_name() == "Read Read again")
         link = heading.get_child_at_index(0)
-        objects = AXUtilities._get_on_screen_objects(self.doc, threading.Event())
+        objects = AXUtilities.get_on_screen_objects(self.doc)
         self.assertIn(heading, objects)
         self.assertEqual(objects.count(link), 1)
 
