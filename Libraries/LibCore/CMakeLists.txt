@@ -70,6 +70,10 @@ else()
     )
 endif()
 
+if (LADYBIRD_PGO_GENERATE)
+    list(APPEND SOURCES ProcessProfileCounters.cpp)
+endif()
+
 include(CheckIncludeFile)
 
 check_include_file(sys/inotify.h HAVE_INOTIFY)

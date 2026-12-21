@@ -153,6 +153,10 @@ static LONG WINAPI crash_exception_filter(EXCEPTION_POINTERS* exception)
             exception->ExceptionRecord->ExceptionAddress);
     }
     dump_backtrace(2, 100);
+#    if defined(LADYBIRD_PGO_GENERATE)
+    // Writing the profile is not safe in a crashed process.
+    Core::Process::stop_writing_profile_counters();
+#    endif
     Core::Process::terminate_immediately(static_cast<int>(code));
 }
 
@@ -160,6 +164,10 @@ static void crash_abort_handler(int)
 {
     warnln("\n\033[31;1mCRASH\033[0m: Received signal SIGABRT ({})", SIGABRT);
     dump_backtrace(2, 100);
+#    if defined(LADYBIRD_PGO_GENERATE)
+    // Writing the profile is not safe in a crashed process.
+    Core::Process::stop_writing_profile_counters();
+#    endif
     Core::Process::terminate_immediately(128 + SIGABRT);
 }
 

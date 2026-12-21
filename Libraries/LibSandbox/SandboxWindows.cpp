@@ -8,6 +8,7 @@
 #include <LibSandbox/TokenWindows.h>
 
 #include <AK/Windows.h>
+#include <LibCore/Process.h>
 
 // Windows confines a helper from outside, as the helper is created, so most of its sandbox is already around a helper
 // when it gets here: see LaunchWindows.cpp. What is left to the helper is to give up what it was only given to start
@@ -62,6 +63,11 @@ ErrorOr<void> enter(Policy const& policy)
         TRY(put_back_token_that_a_library_took_off_this_thread(token_that_this_thread_started_on.get()));
     }
     token_that_this_thread_started_on.close();
+
+#if defined(LADYBIRD_PGO_GENERATE)
+    // A sandboxed process cannot write its profile.
+    Core::Process::stop_writing_profile_counters();
+#endif
 
     // What says where a helper crashed loads the library that walks the stack when it first needs it, which would be
     // too late for a helper that may not open a file anymore. A crash would then end in a second one.
