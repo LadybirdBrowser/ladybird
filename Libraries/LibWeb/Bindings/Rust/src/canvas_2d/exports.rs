@@ -18,9 +18,7 @@ use super::context::{ContextParameters, ContextState, Offscreen, OnScreen, Rende
 use crate::bindings::interface::{InterfaceCell, Ref, allocate};
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::dom::event::Event;
-use crate::html::canvas_draw_image::CanvasImageSource;
 use crate::html::canvas_rendering_context2d_settings::CanvasRenderingContext2DSettings;
-use crate::html::image_bitmap::ImageBitmap;
 
 fn with_context<R>(context: &InterfaceCell, function: impl FnOnce(&ContextState) -> R) -> R {
     if let Some(context) = context.object_if::<RenderingContext2D<OnScreen>>() {
@@ -61,16 +59,6 @@ pub(crate) fn create_offscreen_context(
     allocate(vm, |defer_gc| {
         RenderingContext2D::<Offscreen>::new(defer_gc, ContextState::new(defer_gc, parameters))
     })
-}
-
-/// The Web::HTML::CanvasHost of the canvas of the context.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_canvas_2d_context_canvas_host(context: &InterfaceCell) -> *mut c_void {
-    let canvas = with_context(context, ContextState::canvas_handle);
-    let Canvas::Element { host, .. } = canvas else {
-        unreachable!("C++ only asks a CanvasRenderingContext2D for its canvas element");
-    };
-    host.as_ptr()
 }
 
 #[unsafe(no_mangle)]
@@ -203,28 +191,4 @@ pub extern "C" fn web_canvas_2d_context_read_pixels(
 ) -> *mut c_void {
     with_context(context, |context| context.read_pixels(rect, alpha_type, color_space))
         .map_or(core::ptr::null_mut(), |frame| frame.hand_over_copy())
-}
-
-/// Draws the ImageBitmap at the point as drawImage() does, and returns whether that threw nothing.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_canvas_2d_context_draw_image_bitmap(
-    context: &InterfaceCell,
-    image_bitmap: &InterfaceCell,
-    x: f32,
-    y: f32,
-) -> bool {
-    let image_bitmap = image_bitmap.object::<ImageBitmap>();
-    let image = CanvasImageSource::ImageBitmap(image_bitmap);
-    // An ImageBitmap has a size of its own, so no default object size applies to it.
-    let (width, height) = image.size(IntSize::default());
-    #[allow(
-        clippy::cast_precision_loss,
-        reason = "a size of an image becomes a float, as the C++ had it"
-    )]
-    let (width, height) = (width as f32, height as f32);
-    with_context(context, |context| {
-        context
-            .draw_image_internal(image, 0.0, 0.0, width, height, x, y, width, height)
-            .is_ok()
-    })
 }

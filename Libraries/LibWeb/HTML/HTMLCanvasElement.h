@@ -34,7 +34,6 @@ public:
     virtual Page& canvas_page() override;
     virtual DOM::EventTarget& canvas_event_target() override { return *this; }
     virtual EnvironmentSettingsObject& canvas_relevant_settings_object() const override;
-    virtual GC::Ptr<Bindings::Wrappable> canvas_relevant_global_impl() const override;
     virtual void did_change_canvas_content() override;
     virtual void did_create_canvas_backing_storage() override;
     virtual CSS::FontComputer& canvas_font_computer() override;
@@ -44,8 +43,6 @@ public:
     virtual Optional<Gfx::DecodedImageFrame> get_srgb_frame_from_surface() override;
     virtual bool is_origin_clean() const override;
 
-    // Binds a new CanvasRenderingContext2D with the default settings to the canvas, which has no context.
-    void create_2d_context();
     RenderingContext const& context() const { return m_context; }
     void set_context(RenderingContext);
 

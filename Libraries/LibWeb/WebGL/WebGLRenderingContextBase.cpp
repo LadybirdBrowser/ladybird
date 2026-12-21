@@ -43,7 +43,6 @@ bool web_webgl_context_canvas_id(void* context, u64* out_canvas_id);
 void web_webgl_context_set_size(void* context, i32 width, i32 height);
 void web_webgl_context_flush_commands(void* context);
 void web_webgl_context_present_for_compositing(void* context);
-void web_webgl_context_clear_drawing_buffer(void* context);
 void* web_webgl_context_read_back_drawing_buffer(void* context, i32 x, i32 y, i32 width, i32 height);
 
 // What the Rust implementation asks of LibWeb, declared in Bindings/Rust/src/web_gl/canvas.rs.
@@ -87,11 +86,6 @@ void WebGLRenderingContextBase::flush_commands()
 void WebGLRenderingContextBase::prepare_for_compositing()
 {
     web_webgl_context_present_for_compositing(this);
-}
-
-void WebGLRenderingContextBase::clear_drawing_buffer()
-{
-    web_webgl_context_clear_drawing_buffer(this);
 }
 
 Optional<Gfx::DecodedImageFrame> WebGLRenderingContextBase::read_back_drawing_buffer(Gfx::IntRect const& rect)

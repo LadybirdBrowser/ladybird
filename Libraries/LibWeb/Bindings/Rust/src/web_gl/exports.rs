@@ -132,11 +132,6 @@ pub extern "C" fn web_webgl_context_present_for_compositing(context: &InterfaceC
     });
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_webgl_context_clear_drawing_buffer(context: &InterfaceCell) {
-    with_context(context, |context| context.proxy.clear_drawing_buffer());
-}
-
 /// A Gfx::DecodedImageFrame allocated with new that the caller takes over, or null.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_webgl_context_read_back_drawing_buffer(

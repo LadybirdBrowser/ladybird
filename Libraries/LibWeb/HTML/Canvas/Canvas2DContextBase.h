@@ -28,8 +28,6 @@ namespace Web::HTML {
 // LibWeb calls, and what the Rust code calls back.
 class WEB_API Canvas2DContextBase : public Bindings::RustInterfaceCell {
 public:
-    CanvasHost& canvas_host() const;
-
     // https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-origin-clean
     bool origin_clean() const;
 
@@ -40,8 +38,6 @@ public:
     void ensure_backing_storage();
     void discard_backing_storage();
 
-    // https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-context-lost
-
     Optional<Compositing::CanvasId> canvas_id() const;
 
     // https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-color-space
@@ -49,9 +45,6 @@ public:
 
     // The pixels of the rectangle of the output bitmap, converted to the color space.
     Optional<Gfx::DecodedImageFrame> read_pixels(Gfx::IntRect const&, Gfx::AlphaType = Gfx::AlphaType::Premultiplied, Bindings::PredefinedColorSpace = Bindings::PredefinedColorSpace::Srgb);
-
-    // Draws the ImageBitmap at the point as drawImage() does, and returns whether that threw nothing.
-    bool draw_image(ImageBitmap&, float x, float y);
 };
 
 }

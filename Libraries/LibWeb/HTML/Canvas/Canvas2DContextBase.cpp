@@ -141,7 +141,6 @@ static_assert(sizeof(Gfx::IntRect) == 4 * sizeof(int));
 extern "C" {
 
 // Defined in Bindings/Rust/src/canvas_2d/exports.rs. A context is the cell of a context of either kind.
-void* web_canvas_2d_context_canvas_host(void const* context);
 bool web_canvas_2d_context_origin_clean(void const* context);
 void web_canvas_2d_context_set_size(void* context, i32 width, i32 height);
 void web_canvas_2d_context_reset_to_default_state(void* context);
@@ -151,7 +150,6 @@ void web_canvas_2d_context_prepare_for_compositing(void* context);
 bool web_canvas_2d_context_canvas_id(void const* context, u64* out_canvas_id);
 u8 web_canvas_2d_context_color_space(void const* context);
 void* web_canvas_2d_context_read_pixels(void* context, Gfx::IntRect rect, u8 alpha_type, u8 color_space);
-bool web_canvas_2d_context_draw_image_bitmap(void* context, void* image_bitmap, float x, float y);
 
 // What the Rust implementation asks of LibWeb, declared in Bindings/Rust/src/canvas_2d/canvas.rs.
 void web_canvas_2d_canvas_did_change_content(void* canvas_host);
@@ -175,11 +173,6 @@ bool web_canvas_2d_video_transport(void* source, Compositor::CompositorHost::Can
 static void* cell_of(Canvas2DContextBase const& context)
 {
     return const_cast<Canvas2DContextBase*>(&context);
-}
-
-CanvasHost& Canvas2DContextBase::canvas_host() const
-{
-    return *static_cast<CanvasHost*>(web_canvas_2d_context_canvas_host(cell_of(*this)));
 }
 
 bool Canvas2DContextBase::origin_clean() const
@@ -231,11 +224,6 @@ Optional<Gfx::DecodedImageFrame> Canvas2DContextBase::read_pixels(Gfx::IntRect c
     if (!frame)
         return {};
     return move(*frame);
-}
-
-bool Canvas2DContextBase::draw_image(ImageBitmap& image_bitmap, float x, float y)
-{
-    return web_canvas_2d_context_draw_image_bitmap(this, &image_bitmap, x, y);
 }
 
 static CanvasHost& host_from(void* canvas_host)
