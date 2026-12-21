@@ -1,0 +1,16 @@
+Ladybird looks for the first draggable element in the flat tree,
+starting at the pressed node. So a handle inside a shadow tree can
+drag its host, and a slotted draggable still drags itself.
+
+With mouse input in Chrome 159.0.8154.108, Firefox 151.0 and WebKit
+26.5, a draggable in one or two shadow roots, a slotted draggable
+and an item made draggable on pointerdown all got dragstart and
+dragend, with a drop on the destination in between. Pressing inside
+a draggable host started the drag on the host. With no draggable
+element, the pointer left the handle, the destination got mouseup
+and the row got the click.
+
+Blink follows layout parents in DragController::DraggableNode().
+Gecko calls GetFlattenedTreeParent() from its EventStateManager::
+DetermineDragTargetAndDefaultData(). WebKit follows shadow hosts
+with parentOrShadowHostElement() in DragController::draggableElement().
