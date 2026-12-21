@@ -117,14 +117,20 @@ impl BoundFunction {
     //               When its prototype is %Function.prototype%, it is created with a premade shape that has both
     //               properties already, holding undefined until the caller writes them, which nothing can observe
     //               before then.
+    // NB: Where [[GetPrototypeOf]] of targetFunction may run other code and `may_run_code` is false, returns `None`
+    //     instead, having done nothing.
     pub fn create(
         vm: &Vm,
         realm: Gc<Realm>,
         target_function: Gc<FunctionObject>,
         bound_this: Value,
         bound_arguments: &[Value],
-    ) -> ThrowCompletionOr<(Gc<BoundFunction>, LengthAndNameSlots)> {
+        may_run_code: bool,
+    ) -> ThrowCompletionOr<Option<(Gc<BoundFunction>, LengthAndNameSlots)>> {
         // 1. Let proto be ? targetFunction.[[GetPrototypeOf]]().
+        if !may_run_code && !target_function.has_ordinary_get_prototype_of() {
+            return Ok(None);
+        }
         let prototype = target_function.internal_get_prototype_of(vm)?;
 
         let length_and_name_slots = if prototype == Some(realm.function_prototype()) {
@@ -179,7 +185,7 @@ impl BoundFunction {
         }
 
         // 10. Return obj.
-        Ok((object, length_and_name_slots))
+        Ok(Some((object, length_and_name_slots)))
     }
 
     pub fn bound_target_function(&self) -> Gc<FunctionObject> {

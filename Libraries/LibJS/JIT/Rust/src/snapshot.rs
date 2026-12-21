@@ -940,6 +940,8 @@ pub enum Intrinsic {
     FunctionPrototypeApply,
     /// `Function.prototype.call`.
     FunctionPrototypeCall,
+    /// `Function.prototype.bind`.
+    FunctionPrototypeBind,
     /// `Array.isArray`.
     ArrayIsArray,
     /// `Array.prototype.concat` with one argument.
@@ -1263,6 +1265,18 @@ impl Intrinsic {
                 arguments: &[HelperOperand::Value, HelperOperand::OptionalValue],
                 result: HelperResult::Value,
                 reads: Locations::SHAPES,
+                writes: Locations::SHAPES,
+            }),
+            // NB: The helper declines where binding may run other code. The
+            //     first bound function of a realm makes the shape of bound
+            //     functions, and one of a target with another prototype than
+            //     %Function.prototype% the shape of functions with it (see
+            //     `ObjectCreate`).
+            Intrinsic::FunctionPrototypeBind => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[HelperOperand::OptionalValue; 4],
+                result: HelperResult::Value,
+                reads: Locations::NAMED,
                 writes: Locations::SHAPES,
             }),
             Intrinsic::NumberConstructor => Some(HelperCall {
