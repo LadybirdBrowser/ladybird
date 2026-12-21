@@ -182,9 +182,9 @@ struct Slab {
 impl Slab {
     // SAFETY: The caller holds this slab's bin lock. All slots still
     // owned by a thread or client are marked as assigned in the mask.
-    unsafe fn discard_free_pages(&self, state: &Shared, base: *mut u8, size: usize, page: usize) -> u64 {
+    unsafe fn discard_free_pages(&self, state: &Shared, base: *mut u8, size: usize, page: usize) -> (u64, bool) {
         if self.used as usize * size + page > SLAB_SIZE {
-            return 0;
+            return (0, true);
         }
         let capacity = SLAB_SIZE / size;
         #[expect(
@@ -193,6 +193,13 @@ impl Slab {
         )]
         let mask = unsafe { core::slice::from_raw_parts(self.mask, capacity.div_ceil(64)) };
         let mut returned = 0;
+        let mut success = true;
+        let mut discard = |start, length| {
+            // SAFETY: Only complete free pages in this slab are selected.
+            let bytes = unsafe { state.discard(base.add(start), length) };
+            returned += bytes;
+            success &= bytes == length;
+        };
         let mut start = 0;
         for offset in (0..SLAB_SIZE).step_by(page) {
             // Include slots straddling either edge, ignoring tail padding.
@@ -202,11 +209,11 @@ impl Slab {
                 continue;
             }
             // Only the whole pages before this occupied page can go.
-            returned += unsafe { state.discard(base.add(start), offset - start) };
+            discard(start, offset - start);
             start = offset + page;
         }
-        returned += unsafe { state.discard(base.add(start), SLAB_SIZE - start) };
-        returned as u64
+        discard(start, SLAB_SIZE - start);
+        (returned as u64, success)
     }
 
     fn all_free(mask: &[u64], mut first: usize, end: usize) -> bool {
@@ -495,22 +502,28 @@ impl Bin {
 
     // The oldest dirty slab moves to the clean part of the list, which
     // starts right after it.
-    fn discard_oldest(&mut self, r: &Region) {
+    fn discard_oldest(&mut self, r: &Region) -> bool {
         let id = self.oldest;
         // SAFETY: The bin lock prevents reuse during the kernel call.
         unsafe {
-            self.returned += r.state.decommit(r.base(id), SLAB_SIZE) as u64;
+            if r.state.decommit(r.base(id), SLAB_SIZE) == 0 {
+                return false;
+            }
+            self.returned += SLAB_SIZE as u64;
             let slab = &mut *r.slab(id);
             slab.activity = Activity::Clean;
             self.oldest = slab.prev;
         }
         self.dirty -= 1;
         r.state.counters.dirty_slabs.fetch_sub(1, Ordering::Relaxed);
+        true
     }
 
     fn discard(&mut self, r: &Region, keep: u32) {
         while self.dirty > keep {
-            self.discard_oldest(r);
+            if !self.discard_oldest(r) {
+                break;
+            }
         }
     }
 
@@ -537,7 +550,9 @@ impl Bin {
             {
                 break;
             }
-            self.discard_oldest(r);
+            if !self.discard_oldest(r) {
+                break;
+            }
         }
     }
 
@@ -664,11 +679,14 @@ impl Bin {
                         self.changed = true;
                         continue;
                     }
-                    _ => slab.activity = Activity::Clean,
+                    _ => {}
                 }
                 // SAFETY: The bin lock protects this slab throughout
                 // the bitmap scan and the calls to the kernel.
-                self.returned += unsafe { slab.discard_free_pages(r.state, base, size, page) };
+                let (returned, success) = unsafe { slab.discard_free_pages(r.state, base, size, page) };
+                self.returned += returned;
+                slab.activity = if success { Activity::Clean } else { Activity::Idle };
+                self.changed |= !success;
             }
         }
     }

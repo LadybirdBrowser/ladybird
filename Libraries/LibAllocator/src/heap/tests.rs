@@ -98,6 +98,38 @@ fn forced_collection_drains_the_cache_and_sweeps_partial_slabs() {
 }
 
 #[test]
+fn failed_discards_are_retried_on_the_next_sweep() {
+    for size in [64, os::page_size()] {
+        let heap = Allocator::new();
+        let state = heap.state().unwrap();
+        let first = heap.allocate(Domain::Data, size, 1);
+        let second = heap.allocate(Domain::Data, size, 1);
+        assert!(!first.is_null() && !second.is_null());
+
+        // Test a partial slab and then an empty slab, or a hole and then
+        // the unallocated tail of the run region.
+        for pointer in [first, second] {
+            // SAFETY: Each allocation belongs to this test and is freed once.
+            unsafe { heap.free(pointer) };
+            if pointer == first && size == 64 && state.page == bins::SLAB_SIZE {
+                continue;
+            }
+            let before = heap.statistics();
+            state.fail_next_discard.store(true, Ordering::Relaxed);
+            heap.collect();
+            assert!(!state.fail_next_discard.load(Ordering::Relaxed));
+            let failed = heap.statistics();
+            assert_eq!(failed.returned_bytes, before.returned_bytes);
+            assert_eq!(failed.cached_bytes, before.cached_bytes);
+            heap.collect();
+            let retried = heap.statistics();
+            assert!(retried.returned_bytes > before.returned_bytes);
+            assert_eq!(retried.cached_bytes, 0);
+        }
+    }
+}
+
+#[test]
 fn partial_slabs_survive_one_idle_sweep() {
     let heap = Allocator::new();
     let state = heap.state().unwrap();
