@@ -588,13 +588,13 @@ void expect_leased_request_is_torn_down_when_transferred_after_finishing(TestHtt
     VERIFY(delivered_size == expected_body_size);
 }
 
-ByteString run_adopted_cross_site_download(TestHttpServer& server, StringView destination_directory, StringView destination_name, ByteBuffer const& body, WebView::FileDownloader::MayIssueOwnRequests may_issue_own_requests, Optional<WebView::FileDownloader::RequestCredentials> retry_credentials = {}, Function<void(u64)> during_download = {})
+ByteString run_adopted_cross_site_download(TestHttpServer& server, StringView destination_directory, StringView destination_name, ByteBuffer const& body, WebView::FileDownloader::MayIssueOwnRequests may_issue_own_requests, Optional<WebView::FileDownloader::RequestCredentials> retry_credentials = {}, Function<void(u64)> during_download = {}, WebView::BrowsingSession& session = WebView::Application::default_session())
 {
-    auto& request_client = *MUST(WebView::Application::request_server_client());
+    auto& request_client = *MUST(WebView::Application::request_server_client(session));
     auto url = URL::Parser::basic_parse(ByteString::formatted("http://127.0.0.1:{}/file", server.port()));
     VERIFY(url.has_value());
 
-    auto& cookie_jar = *WebView::Application::default_session().cookie_jar;
+    auto& cookie_jar = *session.cookie_jar;
     for (auto cookie_string : { "strict=1; SameSite=Strict"sv, "lax=1; SameSite=Lax"sv }) {
         auto cookie = HTTP::Cookie::parse_cookie(*url, cookie_string);
         VERIFY(cookie.has_value());
@@ -621,7 +621,7 @@ ByteString run_adopted_cross_site_download(TestHttpServer& server, StringView de
 
     DownloadWatcher watcher;
     auto destination = LexicalPath::join(destination_directory, destination_name);
-    auto download_id = WebView::Application::the().file_downloader().adopt_download(WebView::IsPrivate::No, *url, destination, body.size(), cross_site_navigation, request_client.request_server_client_id(), request->id(), request_client.request_server_client_id(), may_issue_own_requests, retry_credentials);
+    auto download_id = WebView::Application::the().file_downloader().adopt_download(session, *url, destination, body.size(), cross_site_navigation, request_client.request_server_client_id(), request->id(), request_client.request_server_client_id(), may_issue_own_requests, retry_credentials);
     watcher.watch(download_id);
 
     if (during_download)
@@ -898,6 +898,19 @@ TEST_CASE(file_downloader)
         VERIFY(server.refused_count() >= 1);
 
         VERIFY(server.request_count() <= 8);
+    }
+
+    {
+        auto original = WebView::Application::session_for_new_view(WebView::IsPrivate::Yes);
+        app->reset_private_browsing_session();
+        auto current = WebView::Application::session_for_new_view(WebView::IsPrivate::Yes);
+        TestHttpServer server { body, RangeSupport::Yes };
+        auto path = run_adopted_cross_site_download(server, test_directory, "adopted-private.bin"sv, body, WebView::FileDownloader::MayIssueOwnRequests::Yes, {}, {}, *original);
+        expect_file_matches(path, body.bytes());
+        VERIFY(!server.range_requests().is_empty());
+        for (auto const& cookies : server.request_cookies())
+            VERIFY(cookies == "lax=1"sv);
+        outln("adopted private ranges use the original window's cookies after a reset");
     }
 
     {
