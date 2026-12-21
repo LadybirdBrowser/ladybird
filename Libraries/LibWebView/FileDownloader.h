@@ -96,6 +96,8 @@ public:
     };
 
     struct RetryRequest {
+        // An empty optional denotes a standalone or ordinary download. An expired session cannot be retried.
+        Optional<WeakPtr<BrowsingSession>> private_session {};
         HTTP::Cookie::SameSiteContext same_site_context;
         RequestCredentials credentials { RequestCredentials::Include };
         MayReplaceDestination may_replace_destination { MayReplaceDestination::No };
@@ -145,7 +147,7 @@ private:
 
     Download* mutable_download_or_null(u64 id);
     ActiveDownload* active_download(u64 id);
-    ActiveDownload* create_active_download(Download const&, MayReplaceDestination);
+    ActiveDownload* create_active_download(Download const&, MayReplaceDestination, BrowsingSession* private_session);
     void start_download_request(u64 id, URL::URL const&);
     void follow_download_redirect(u64 id, HTTP::HeaderList const&);
     void attach_request_to_download(u64 id, size_t segment_index, NonnullRefPtr<Requests::Request>,
