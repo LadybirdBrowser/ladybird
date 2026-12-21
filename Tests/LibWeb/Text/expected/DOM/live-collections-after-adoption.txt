@@ -2,3 +2,22 @@ childNodes before adoption: 1
 childNodes after adoption: 2
 children before adoption: 1
 children after adoption: 2
+childNodes after removal in another document: 7
+childNodes has no item 7: true
+childNodes after insertion in another document: 8
+childNodes item 7 is the inserted element: true
+children after removal in another document: 7
+children has no item 7: true
+children after insertion in another document: 8
+children item 7 is the inserted element: true
+getElementsByTagName after removal in another document: 7
+getElementsByTagName has no item 7: true
+getElementsByTagName after insertion in another document: 8
+getElementsByTagName item 7 is the inserted element: true
+getElementsByClassName after removal in another document: 7
+getElementsByClassName has no item 7: true
+getElementsByClassName after insertion in another document: 8
+getElementsByClassName item 7 is the inserted element: true
+children finds the element by its id: true
+children no longer finds the old id: true
+children finds the id set in another document: true
