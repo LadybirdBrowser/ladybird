@@ -1467,6 +1467,36 @@ impl<'a> GraphBuilder<'a, '_> {
         Ok(Some(Flow::Continue))
     }
 
+    /// Builds a `Call` of a builtin that returns its `this` value
+    /// (`Intrinsic::ReturnsThisValue`), like `%IteratorPrototype%[@@iterator]`,
+    /// if the site saw only it: the `this` value, whatever it is, after the
+    /// check of the callee. Returns `None`, having built nothing, if the
+    /// `Call` is no such call.
+    pub(super) fn try_build_this_value_call(
+        &mut self,
+        instruction: &Instruction,
+    ) -> Result<Option<Flow>, CompileFailure> {
+        let Instruction::Call {
+            call_feedback,
+            dst,
+            callee,
+            this_value,
+            ..
+        } = *instruction
+        else {
+            return Ok(None);
+        };
+        if self.peek_intrinsic_callee(call_feedback) != Some(Intrinsic::ReturnsThisValue)
+            || self.holds_virtual_arguments(this_value)
+            || self.checked_intrinsic_callee(call_feedback, callee)?.is_none()
+        {
+            return Ok(None);
+        }
+        let value = self.read(this_value)?;
+        self.write(dst, value)?;
+        Ok(Some(Flow::Continue))
+    }
+
     /// The intrinsic a call site's feedback saw as its single callee, with
     /// the code checking that `callee` is still that function. Returns `None`,
     /// having built nothing, if the site saw another callee.
