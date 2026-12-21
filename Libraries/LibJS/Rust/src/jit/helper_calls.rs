@@ -174,6 +174,7 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         | Intrinsic::WeakSetConstructor
         | Intrinsic::TypedArrayConstructor
         | Intrinsic::ProxyConstructor
+        | Intrinsic::StringPrototypeValueOf
         | Intrinsic::ArrayConstructor
         | Intrinsic::ObjectConstructor
         | Intrinsic::BooleanConstructor
