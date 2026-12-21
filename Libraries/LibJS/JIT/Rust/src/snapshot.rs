@@ -22,6 +22,7 @@ use core::ops::{Deref, DerefMut, Index, IndexMut};
 use ak::{Column, RowBlock};
 
 use crate::ir::Builtin;
+use crate::ir::DateGetter;
 use crate::ir::Float64Function;
 use crate::ir::Locations;
 
@@ -1088,6 +1089,8 @@ pub enum Intrinsic {
     DateNow,
     /// `Date.prototype.getTime`, which is `Date.prototype.valueOf` too.
     DatePrototypeGetTime,
+    /// A getter of `Date.prototype` (but `getTime`).
+    DatePrototypeGetter(DateGetter),
 }
 
 /// A `this` value or argument of a builtin whose runtime helper JIT code

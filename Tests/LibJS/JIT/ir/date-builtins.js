@@ -109,3 +109,75 @@ jit.compile(timeOrThrow);
 // CHECK-NEXT: {{v[0-9]+}}:float64 = LoadDateValue ([[ADDRESS]])
 // CHECK: [[COLD]] <- {{b[0-9]+}} cold:
 // CHECK-NEXT: CallSlowPath Call @
+
+// The other getters call the function the builtin computes its result with,
+// of the time value. The local ones read the time zone with the dates, so
+// they leave loops that call nothing, like the load of the time value, and
+// stay in loops that call native functions, which may change either.
+
+function sumOfFields(date, n) {
+    let sum = 0;
+    for (let i = 0; i < n; ++i) sum += date.getHours() + date.getUTCMonth();
+    return sum;
+}
+jit.prepare(sumOfFields);
+for (let i = 0; i < 10; ++i) sumOfFields(new Date(0), 4);
+jit.compile(sumOfFields);
+
+// CHECK-FUNCTION: sumOfFields
+// CHECK-PASS: loop invariant code motion
+// CHECK: LoadDateValue
+// CHECK: CallFloat64DateGetHours
+// CHECK: CallFloat64DateGetUTCMonth
+// CHECK: loop:
+// CHECK-NOT: CallFloat64DateGet
+
+function hoursAfterChanges(date, n) {
+    let sum = 0;
+    for (let i = 0; i < n; ++i) {
+        date.setMinutes(i);
+        sum += date.getHours();
+    }
+    return sum;
+}
+jit.prepare(hoursAfterChanges);
+for (let i = 0; i < 10; ++i) hoursAfterChanges(new Date(0), 4);
+jit.compile(hoursAfterChanges);
+
+// CHECK-FUNCTION: hoursAfterChanges
+// CHECK-PASS: loop invariant code motion
+// CHECK: loop:
+// CHECK: CallNative
+// CHECK: LoadDateValue
+// CHECK: CallFloat64DateGetHours
+
+// Getters of one Date in a row load its time value once, and again after a
+// native call, which may change it.
+
+function dateParts(date) {
+    return date.getFullYear() * 10000 + date.getMonth() * 100 + date.getDate();
+}
+jit.prepare(dateParts);
+for (let i = 0; i < 10; ++i) dateParts(new Date(i * 1e9));
+jit.compile(dateParts);
+
+// CHECK-FUNCTION: dateParts
+// CHECK-PASS: check elimination
+// CHECK-COUNT-1: LoadDateValue
+// CHECK-COUNT-3: CallFloat64DateGet
+
+function partsAroundChange(date) {
+    const year = date.getFullYear();
+    date.setTime(0);
+    return year + date.getMonth() + date.getDate();
+}
+jit.prepare(partsAroundChange);
+for (let i = 0; i < 10; ++i) partsAroundChange(new Date(i * 1e9));
+jit.compile(partsAroundChange);
+
+// CHECK-FUNCTION: partsAroundChange
+// CHECK-PASS: check elimination
+// CHECK-COUNT-2: LoadDateValue
+// CHECK: LoadDateValue
+// CHECK: CallNative
+// CHECK: LoadDateValue

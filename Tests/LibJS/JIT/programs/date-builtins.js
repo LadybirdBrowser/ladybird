@@ -126,3 +126,78 @@ Date.prototype.getTime = function () {
 print("replaced getTime", [...times(dates), timeOrError(dates[0])]);
 Date.prototype.getTime = originalGetTime;
 print("getTime again", times(dates));
+
+// The other getters, of the same dates, in the time zone of the process (the
+// shell cannot change it; Runtime/jit/date-getters.js checks the compiled
+// getters in fixed time zones).
+
+const getterNames = [
+    "getDate",
+    "getDay",
+    "getFullYear",
+    "getHours",
+    "getMilliseconds",
+    "getMinutes",
+    "getMonth",
+    "getSeconds",
+    "getTimezoneOffset",
+    "getUTCDate",
+    "getUTCDay",
+    "getUTCFullYear",
+    "getUTCHours",
+    "getUTCMilliseconds",
+    "getUTCMinutes",
+    "getUTCMonth",
+    "getUTCSeconds",
+];
+
+function fields(date) {
+    return [
+        date.getDate(),
+        date.getDay(),
+        date.getFullYear(),
+        date.getHours(),
+        date.getMilliseconds(),
+        date.getMinutes(),
+        date.getMonth(),
+        date.getSeconds(),
+        date.getTimezoneOffset(),
+        date.getUTCDate(),
+        date.getUTCDay(),
+        date.getUTCFullYear(),
+        date.getUTCHours(),
+        date.getUTCMilliseconds(),
+        date.getUTCMinutes(),
+        date.getUTCMonth(),
+        date.getUTCSeconds(),
+    ];
+}
+
+function fieldsOrError(receiver, name) {
+    try {
+        return receiver[name]();
+    } catch (e) {
+        return e.constructor.name;
+    }
+}
+
+function sumOfHours(date, n) {
+    let sum = 0;
+    for (let i = 0; i < n; ++i) sum += date.getHours() + date.getUTCMinutes();
+    return sum;
+}
+
+for (let round = 0; round < 3; ++round) {
+    for (const date of dates) print("fields", fields(date));
+    const date = new Date(1.7e12);
+    const sums = [];
+    for (let i = 0; i < 100; ++i) {
+        sums.push(sumOfHours(date, 10));
+        date.setTime(date.getTime() + 3725000);
+    }
+    print("sums", sums);
+    const errors = [];
+    for (const name of getterNames)
+        for (const receiver of [...notDates, dates[3]]) errors.push(fieldsOrError(receiver, name));
+    print("receivers", errors);
+}

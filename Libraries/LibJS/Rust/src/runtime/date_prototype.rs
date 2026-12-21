@@ -41,8 +41,44 @@ use crate::unicode::intl::default_locale;
 use crate::unicode::time_zone::{InDST, current_time_zone};
 use crate::utf16::{Utf16StringBuilder, Utf16View};
 
+/// %Date.prototype.getDate%, which JIT code computes without calling it.
+pub(crate) static GET_DATE_FUNCTION: RawNativeFunctionPointer = raw_native!(DatePrototype::get_date);
+/// %Date.prototype.getDay%, which JIT code computes without calling it.
+pub(crate) static GET_DAY_FUNCTION: RawNativeFunctionPointer = raw_native!(DatePrototype::get_day);
+/// %Date.prototype.getFullYear%, which JIT code computes without calling it.
+pub(crate) static GET_FULL_YEAR_FUNCTION: RawNativeFunctionPointer = raw_native!(DatePrototype::get_full_year);
+/// %Date.prototype.getHours%, which JIT code computes without calling it.
+pub(crate) static GET_HOURS_FUNCTION: RawNativeFunctionPointer = raw_native!(DatePrototype::get_hours);
+/// %Date.prototype.getMilliseconds%, which JIT code computes without calling it.
+pub(crate) static GET_MILLISECONDS_FUNCTION: RawNativeFunctionPointer = raw_native!(DatePrototype::get_milliseconds);
+/// %Date.prototype.getMinutes%, which JIT code computes without calling it.
+pub(crate) static GET_MINUTES_FUNCTION: RawNativeFunctionPointer = raw_native!(DatePrototype::get_minutes);
+/// %Date.prototype.getMonth%, which JIT code computes without calling it.
+pub(crate) static GET_MONTH_FUNCTION: RawNativeFunctionPointer = raw_native!(DatePrototype::get_month);
+/// %Date.prototype.getSeconds%, which JIT code computes without calling it.
+pub(crate) static GET_SECONDS_FUNCTION: RawNativeFunctionPointer = raw_native!(DatePrototype::get_seconds);
 /// %Date.prototype.getTime% and %Date.prototype.valueOf%, which JIT code computes without calling them.
 pub(crate) static GET_TIME_FUNCTION: RawNativeFunctionPointer = raw_native!(DatePrototype::get_time);
+/// %Date.prototype.getTimezoneOffset%, which JIT code computes without calling it.
+pub(crate) static GET_TIMEZONE_OFFSET_FUNCTION: RawNativeFunctionPointer =
+    raw_native!(DatePrototype::get_timezone_offset);
+/// %Date.prototype.getUTCDate%, which JIT code computes without calling it.
+pub(crate) static GET_UTC_DATE_FUNCTION: RawNativeFunctionPointer = raw_native!(DatePrototype::get_utc_date);
+/// %Date.prototype.getUTCDay%, which JIT code computes without calling it.
+pub(crate) static GET_UTC_DAY_FUNCTION: RawNativeFunctionPointer = raw_native!(DatePrototype::get_utc_day);
+/// %Date.prototype.getUTCFullYear%, which JIT code computes without calling it.
+pub(crate) static GET_UTC_FULL_YEAR_FUNCTION: RawNativeFunctionPointer = raw_native!(DatePrototype::get_utc_full_year);
+/// %Date.prototype.getUTCHours%, which JIT code computes without calling it.
+pub(crate) static GET_UTC_HOURS_FUNCTION: RawNativeFunctionPointer = raw_native!(DatePrototype::get_utc_hours);
+/// %Date.prototype.getUTCMilliseconds%, which JIT code computes without calling it.
+pub(crate) static GET_UTC_MILLISECONDS_FUNCTION: RawNativeFunctionPointer =
+    raw_native!(DatePrototype::get_utc_milliseconds);
+/// %Date.prototype.getUTCMinutes%, which JIT code computes without calling it.
+pub(crate) static GET_UTC_MINUTES_FUNCTION: RawNativeFunctionPointer = raw_native!(DatePrototype::get_utc_minutes);
+/// %Date.prototype.getUTCMonth%, which JIT code computes without calling it.
+pub(crate) static GET_UTC_MONTH_FUNCTION: RawNativeFunctionPointer = raw_native!(DatePrototype::get_utc_month);
+/// %Date.prototype.getUTCSeconds%, which JIT code computes without calling it.
+pub(crate) static GET_UTC_SECONDS_FUNCTION: RawNativeFunctionPointer = raw_native!(DatePrototype::get_utc_seconds);
 
 /// %Date.prototype%, which is an ordinary object.
 #[repr(C)]
@@ -107,6 +143,193 @@ fn argument_or_empty(vm: &Vm, index: usize) -> ThrowCompletionOr<Option<f64>> {
     Ok(None)
 }
 
+/// The steps of Date.prototype.getDate after thisTimeValue, which JIT code also calls.
+pub fn get_date_of_time_value(time: f64) -> f64 {
+    // 2. If t is NaN, return NaN.
+    if time.is_nan() {
+        return f64::NAN;
+    }
+
+    // 3. Return DateFromTime(LocalTime(t)).
+    f64::from(date_from_time(local_time(time)))
+}
+
+/// The steps of Date.prototype.getDay after thisTimeValue, which JIT code also calls.
+pub fn get_day_of_time_value(time: f64) -> f64 {
+    // 2. If t is NaN, return NaN.
+    if time.is_nan() {
+        return f64::NAN;
+    }
+
+    // 3. Return WeekDay(LocalTime(t)).
+    f64::from(week_day(local_time(time)))
+}
+
+/// The steps of Date.prototype.getFullYear after thisTimeValue, which JIT code also calls.
+pub fn get_full_year_of_time_value(time: f64) -> f64 {
+    // 2. If t is NaN, return NaN.
+    if time.is_nan() {
+        return f64::NAN;
+    }
+
+    // 3. Return YearFromTime(LocalTime(t)).
+    f64::from(year_from_time(local_time(time)))
+}
+
+/// The steps of Date.prototype.getHours after thisTimeValue, which JIT code also calls.
+pub fn get_hours_of_time_value(time: f64) -> f64 {
+    // 2. If t is NaN, return NaN.
+    if time.is_nan() {
+        return f64::NAN;
+    }
+
+    // 3. Return HourFromTime(LocalTime(t)).
+    f64::from(hour_from_time(local_time(time)))
+}
+
+/// The steps of Date.prototype.getMilliseconds after thisTimeValue, which JIT code also calls.
+pub fn get_milliseconds_of_time_value(time: f64) -> f64 {
+    // 2. If t is NaN, return NaN.
+    if time.is_nan() {
+        return f64::NAN;
+    }
+
+    // 3. Return msFromTime(LocalTime(t)).
+    f64::from(ms_from_time(local_time(time)))
+}
+
+/// The steps of Date.prototype.getMinutes after thisTimeValue, which JIT code also calls.
+pub fn get_minutes_of_time_value(time: f64) -> f64 {
+    // 2. If t is NaN, return NaN.
+    if time.is_nan() {
+        return f64::NAN;
+    }
+
+    // 3. Return MinFromTime(LocalTime(t)).
+    f64::from(min_from_time(local_time(time)))
+}
+
+/// The steps of Date.prototype.getMonth after thisTimeValue, which JIT code also calls.
+pub fn get_month_of_time_value(time: f64) -> f64 {
+    // 2. If t is NaN, return NaN.
+    if time.is_nan() {
+        return f64::NAN;
+    }
+
+    // 3. Return MonthFromTime(LocalTime(t)).
+    f64::from(month_from_time(local_time(time)))
+}
+
+/// The steps of Date.prototype.getSeconds after thisTimeValue, which JIT code also calls.
+pub fn get_seconds_of_time_value(time: f64) -> f64 {
+    // 2. If t is NaN, return NaN.
+    if time.is_nan() {
+        return f64::NAN;
+    }
+
+    // 3. Return SecFromTime(LocalTime(t)).
+    f64::from(sec_from_time(local_time(time)))
+}
+
+/// The steps of Date.prototype.getTimezoneOffset after thisTimeValue, which JIT code also calls.
+pub fn get_timezone_offset_of_time_value(time: f64) -> f64 {
+    // 2. If t is NaN, return NaN.
+    if time.is_nan() {
+        return f64::NAN;
+    }
+
+    // 3. Return (t - LocalTime(t)) / msPerMinute.
+    (time - local_time(time)) / MS_PER_MINUTE
+}
+
+/// The steps of Date.prototype.getUTCDate after thisTimeValue, which JIT code also calls.
+pub fn get_utc_date_of_time_value(time: f64) -> f64 {
+    // 2. If t is NaN, return NaN.
+    if time.is_nan() {
+        return f64::NAN;
+    }
+
+    // 3. Return DateFromTime(t).
+    f64::from(date_from_time(time))
+}
+
+/// The steps of Date.prototype.getUTCDay after thisTimeValue, which JIT code also calls.
+pub fn get_utc_day_of_time_value(time: f64) -> f64 {
+    // 2. If t is NaN, return NaN.
+    if time.is_nan() {
+        return f64::NAN;
+    }
+
+    // 3. Return WeekDay(t).
+    f64::from(week_day(time))
+}
+
+/// The steps of Date.prototype.getUTCFullYear after thisTimeValue, which JIT code also calls.
+pub fn get_utc_full_year_of_time_value(time: f64) -> f64 {
+    // 2. If t is NaN, return NaN.
+    if time.is_nan() {
+        return f64::NAN;
+    }
+
+    // 3. Return YearFromTime(t).
+    f64::from(year_from_time(time))
+}
+
+/// The steps of Date.prototype.getUTCHours after thisTimeValue, which JIT code also calls.
+pub fn get_utc_hours_of_time_value(time: f64) -> f64 {
+    // 2. If t is NaN, return NaN.
+    if time.is_nan() {
+        return f64::NAN;
+    }
+
+    // 3. Return HourFromTime(t).
+    f64::from(hour_from_time(time))
+}
+
+/// The steps of Date.prototype.getUTCMilliseconds after thisTimeValue, which JIT code also calls.
+pub fn get_utc_milliseconds_of_time_value(time: f64) -> f64 {
+    // 2. If t is NaN, return NaN.
+    if time.is_nan() {
+        return f64::NAN;
+    }
+
+    // 3. Return msFromTime(t).
+    f64::from(ms_from_time(time))
+}
+
+/// The steps of Date.prototype.getUTCMinutes after thisTimeValue, which JIT code also calls.
+pub fn get_utc_minutes_of_time_value(time: f64) -> f64 {
+    // 2. If t is NaN, return NaN.
+    if time.is_nan() {
+        return f64::NAN;
+    }
+
+    // 3. Return MinFromTime(t).
+    f64::from(min_from_time(time))
+}
+
+/// The steps of Date.prototype.getUTCMonth after thisTimeValue, which JIT code also calls.
+pub fn get_utc_month_of_time_value(time: f64) -> f64 {
+    // 2. If t is NaN, return NaN.
+    if time.is_nan() {
+        return f64::NAN;
+    }
+
+    // 3. Return MonthFromTime(t).
+    f64::from(month_from_time(time))
+}
+
+/// The steps of Date.prototype.getUTCSeconds after thisTimeValue, which JIT code also calls.
+pub fn get_utc_seconds_of_time_value(time: f64) -> f64 {
+    // 2. If t is NaN, return NaN.
+    if time.is_nan() {
+        return f64::NAN;
+    }
+
+    // 3. Return SecFromTime(t).
+    f64::from(sec_from_time(time))
+}
+
 impl DatePrototype {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<DatePrototype> {
         realm.create_prototype_object(vm, |_| DatePrototype {
@@ -127,32 +350,24 @@ impl DatePrototype {
             object.define_native_function(vm, realm, name, function, length, attr, None);
         };
 
-        define_native_function(&names.getDate, raw_native!(DatePrototype::get_date), 0);
-        define_native_function(&names.getDay, raw_native!(DatePrototype::get_day), 0);
-        define_native_function(&names.getFullYear, raw_native!(DatePrototype::get_full_year), 0);
-        define_native_function(&names.getHours, raw_native!(DatePrototype::get_hours), 0);
-        define_native_function(&names.getMilliseconds, raw_native!(DatePrototype::get_milliseconds), 0);
-        define_native_function(&names.getMinutes, raw_native!(DatePrototype::get_minutes), 0);
-        define_native_function(&names.getMonth, raw_native!(DatePrototype::get_month), 0);
-        define_native_function(&names.getSeconds, raw_native!(DatePrototype::get_seconds), 0);
+        define_native_function(&names.getDate, GET_DATE_FUNCTION, 0);
+        define_native_function(&names.getDay, GET_DAY_FUNCTION, 0);
+        define_native_function(&names.getFullYear, GET_FULL_YEAR_FUNCTION, 0);
+        define_native_function(&names.getHours, GET_HOURS_FUNCTION, 0);
+        define_native_function(&names.getMilliseconds, GET_MILLISECONDS_FUNCTION, 0);
+        define_native_function(&names.getMinutes, GET_MINUTES_FUNCTION, 0);
+        define_native_function(&names.getMonth, GET_MONTH_FUNCTION, 0);
+        define_native_function(&names.getSeconds, GET_SECONDS_FUNCTION, 0);
         define_native_function(&names.getTime, GET_TIME_FUNCTION, 0);
-        define_native_function(
-            &names.getTimezoneOffset,
-            raw_native!(DatePrototype::get_timezone_offset),
-            0,
-        );
-        define_native_function(&names.getUTCDate, raw_native!(DatePrototype::get_utc_date), 0);
-        define_native_function(&names.getUTCDay, raw_native!(DatePrototype::get_utc_day), 0);
-        define_native_function(&names.getUTCFullYear, raw_native!(DatePrototype::get_utc_full_year), 0);
-        define_native_function(&names.getUTCHours, raw_native!(DatePrototype::get_utc_hours), 0);
-        define_native_function(
-            &names.getUTCMilliseconds,
-            raw_native!(DatePrototype::get_utc_milliseconds),
-            0,
-        );
-        define_native_function(&names.getUTCMinutes, raw_native!(DatePrototype::get_utc_minutes), 0);
-        define_native_function(&names.getUTCMonth, raw_native!(DatePrototype::get_utc_month), 0);
-        define_native_function(&names.getUTCSeconds, raw_native!(DatePrototype::get_utc_seconds), 0);
+        define_native_function(&names.getTimezoneOffset, GET_TIMEZONE_OFFSET_FUNCTION, 0);
+        define_native_function(&names.getUTCDate, GET_UTC_DATE_FUNCTION, 0);
+        define_native_function(&names.getUTCDay, GET_UTC_DAY_FUNCTION, 0);
+        define_native_function(&names.getUTCFullYear, GET_UTC_FULL_YEAR_FUNCTION, 0);
+        define_native_function(&names.getUTCHours, GET_UTC_HOURS_FUNCTION, 0);
+        define_native_function(&names.getUTCMilliseconds, GET_UTC_MILLISECONDS_FUNCTION, 0);
+        define_native_function(&names.getUTCMinutes, GET_UTC_MINUTES_FUNCTION, 0);
+        define_native_function(&names.getUTCMonth, GET_UTC_MONTH_FUNCTION, 0);
+        define_native_function(&names.getUTCSeconds, GET_UTC_SECONDS_FUNCTION, 0);
         define_native_function(&names.setDate, raw_native!(DatePrototype::set_date), 1);
         define_native_function(&names.setFullYear, raw_native!(DatePrototype::set_full_year), 3);
         define_native_function(&names.setHours, raw_native!(DatePrototype::set_hours), 4);
@@ -228,13 +443,7 @@ impl DatePrototype {
         // 1. Let t be ? thisTimeValue(this value).
         let time = this_time_value(vm, vm.this_value())?;
 
-        // 2. If t is NaN, return NaN.
-        if time.is_nan() {
-            return Ok(nan());
-        }
-
-        // 3. Return DateFromTime(LocalTime(t)).
-        Ok(Value::from_i32(i32::from(date_from_time(local_time(time)))))
+        Ok(Value::from_f64(get_date_of_time_value(time)))
     }
 
     // 21.4.4.3 Date.prototype.getDay ( ), https://tc39.es/ecma262/#sec-date.prototype.getday
@@ -242,13 +451,7 @@ impl DatePrototype {
         // 1. Let t be ? thisTimeValue(this value).
         let time = this_time_value(vm, vm.this_value())?;
 
-        // 2. If t is NaN, return NaN.
-        if time.is_nan() {
-            return Ok(nan());
-        }
-
-        // 3. Return WeekDay(LocalTime(t)).
-        Ok(Value::from_i32(i32::from(week_day(local_time(time)))))
+        Ok(Value::from_f64(get_day_of_time_value(time)))
     }
 
     // 21.4.4.4 Date.prototype.getFullYear ( ), https://tc39.es/ecma262/#sec-date.prototype.getfullyear
@@ -256,13 +459,7 @@ impl DatePrototype {
         // 1. Let t be ? thisTimeValue(this value).
         let time = this_time_value(vm, vm.this_value())?;
 
-        // 2. If t is NaN, return NaN.
-        if time.is_nan() {
-            return Ok(nan());
-        }
-
-        // 3. Return YearFromTime(LocalTime(t)).
-        Ok(Value::from_i32(year_from_time(local_time(time))))
+        Ok(Value::from_f64(get_full_year_of_time_value(time)))
     }
 
     // 21.4.4.5 Date.prototype.getHours ( ), https://tc39.es/ecma262/#sec-date.prototype.gethours
@@ -270,13 +467,7 @@ impl DatePrototype {
         // 1. Let t be ? thisTimeValue(this value).
         let time = this_time_value(vm, vm.this_value())?;
 
-        // 2. If t is NaN, return NaN.
-        if time.is_nan() {
-            return Ok(nan());
-        }
-
-        // 3. Return HourFromTime(LocalTime(t)).
-        Ok(Value::from_i32(i32::from(hour_from_time(local_time(time)))))
+        Ok(Value::from_f64(get_hours_of_time_value(time)))
     }
 
     // 21.4.4.6 Date.prototype.getMilliseconds ( ), https://tc39.es/ecma262/#sec-date.prototype.getmilliseconds
@@ -284,13 +475,7 @@ impl DatePrototype {
         // 1. Let t be ? thisTimeValue(this value).
         let time = this_time_value(vm, vm.this_value())?;
 
-        // 2. If t is NaN, return NaN.
-        if time.is_nan() {
-            return Ok(nan());
-        }
-
-        // 3. Return msFromTime(LocalTime(t)).
-        Ok(Value::from_i32(i32::from(ms_from_time(local_time(time)))))
+        Ok(Value::from_f64(get_milliseconds_of_time_value(time)))
     }
 
     // 21.4.4.7 Date.prototype.getMinutes ( ), https://tc39.es/ecma262/#sec-date.prototype.getminutes
@@ -298,13 +483,7 @@ impl DatePrototype {
         // 1. Let t be ? thisTimeValue(this value).
         let time = this_time_value(vm, vm.this_value())?;
 
-        // 2. If t is NaN, return NaN.
-        if time.is_nan() {
-            return Ok(nan());
-        }
-
-        // 3. Return MinFromTime(LocalTime(t)).
-        Ok(Value::from_i32(i32::from(min_from_time(local_time(time)))))
+        Ok(Value::from_f64(get_minutes_of_time_value(time)))
     }
 
     // 21.4.4.8 Date.prototype.getMonth ( ), https://tc39.es/ecma262/#sec-date.prototype.getmonth
@@ -312,13 +491,7 @@ impl DatePrototype {
         // 1. Let t be ? thisTimeValue(this value).
         let time = this_time_value(vm, vm.this_value())?;
 
-        // 2. If t is NaN, return NaN.
-        if time.is_nan() {
-            return Ok(nan());
-        }
-
-        // 3. Return MonthFromTime(LocalTime(t)).
-        Ok(Value::from_i32(i32::from(month_from_time(local_time(time)))))
+        Ok(Value::from_f64(get_month_of_time_value(time)))
     }
 
     // 21.4.4.9 Date.prototype.getSeconds ( ), https://tc39.es/ecma262/#sec-date.prototype.getseconds
@@ -326,13 +499,7 @@ impl DatePrototype {
         // 1. Let t be ? thisTimeValue(this value).
         let time = this_time_value(vm, vm.this_value())?;
 
-        // 2. If t is NaN, return NaN.
-        if time.is_nan() {
-            return Ok(nan());
-        }
-
-        // 3. Return SecFromTime(LocalTime(t)).
-        Ok(Value::from_i32(i32::from(sec_from_time(local_time(time)))))
+        Ok(Value::from_f64(get_seconds_of_time_value(time)))
     }
 
     // 21.4.4.10 Date.prototype.getTime ( ), https://tc39.es/ecma262/#sec-date.prototype.gettime
@@ -346,13 +513,7 @@ impl DatePrototype {
         // 1. Let t be ? thisTimeValue(this value).
         let time = this_time_value(vm, vm.this_value())?;
 
-        // 2. If t is NaN, return NaN.
-        if time.is_nan() {
-            return Ok(nan());
-        }
-
-        // 3. Return (t - LocalTime(t)) / msPerMinute.
-        Ok(Value::from_f64((time - local_time(time)) / MS_PER_MINUTE))
+        Ok(Value::from_f64(get_timezone_offset_of_time_value(time)))
     }
 
     // 21.4.4.12 Date.prototype.getUTCDate ( ), https://tc39.es/ecma262/#sec-date.prototype.getutcdate
@@ -360,13 +521,7 @@ impl DatePrototype {
         // 1. Let t be ? thisTimeValue(this value).
         let time = this_time_value(vm, vm.this_value())?;
 
-        // 2. If t is NaN, return NaN.
-        if time.is_nan() {
-            return Ok(nan());
-        }
-
-        // 3. Return DateFromTime(t).
-        Ok(Value::from_i32(i32::from(date_from_time(time))))
+        Ok(Value::from_f64(get_utc_date_of_time_value(time)))
     }
 
     // 21.4.4.13 Date.prototype.getUTCDay ( ), https://tc39.es/ecma262/#sec-date.prototype.getutcday
@@ -374,13 +529,7 @@ impl DatePrototype {
         // 1. Let t be ? thisTimeValue(this value).
         let time = this_time_value(vm, vm.this_value())?;
 
-        // 2. If t is NaN, return NaN.
-        if time.is_nan() {
-            return Ok(nan());
-        }
-
-        // 3. Return WeekDay(t).
-        Ok(Value::from_i32(i32::from(week_day(time))))
+        Ok(Value::from_f64(get_utc_day_of_time_value(time)))
     }
 
     // 21.4.4.14 Date.prototype.getUTCFullYear ( ), https://tc39.es/ecma262/#sec-date.prototype.getutcfullyear
@@ -388,13 +537,7 @@ impl DatePrototype {
         // 1. Let t be ? thisTimeValue(this value).
         let time = this_time_value(vm, vm.this_value())?;
 
-        // 2. If t is NaN, return NaN.
-        if time.is_nan() {
-            return Ok(nan());
-        }
-
-        // 3. Return YearFromTime(t).
-        Ok(Value::from_i32(year_from_time(time)))
+        Ok(Value::from_f64(get_utc_full_year_of_time_value(time)))
     }
 
     // 21.4.4.15 Date.prototype.getUTCHours ( ), https://tc39.es/ecma262/#sec-date.prototype.getutchours
@@ -402,13 +545,7 @@ impl DatePrototype {
         // 1. Let t be ? thisTimeValue(this value).
         let time = this_time_value(vm, vm.this_value())?;
 
-        // 2. If t is NaN, return NaN.
-        if time.is_nan() {
-            return Ok(nan());
-        }
-
-        // 3. Return HourFromTime(t).
-        Ok(Value::from_i32(i32::from(hour_from_time(time))))
+        Ok(Value::from_f64(get_utc_hours_of_time_value(time)))
     }
 
     // 21.4.4.16 Date.prototype.getUTCMilliseconds ( ), https://tc39.es/ecma262/#sec-date.prototype.getutcmilliseconds
@@ -416,13 +553,7 @@ impl DatePrototype {
         // 1. Let t be ? thisTimeValue(this value).
         let time = this_time_value(vm, vm.this_value())?;
 
-        // 2. If t is NaN, return NaN.
-        if time.is_nan() {
-            return Ok(nan());
-        }
-
-        // 3. Return msFromTime(t).
-        Ok(Value::from_i32(i32::from(ms_from_time(time))))
+        Ok(Value::from_f64(get_utc_milliseconds_of_time_value(time)))
     }
 
     // 21.4.4.17 Date.prototype.getUTCMinutes ( ), https://tc39.es/ecma262/#sec-date.prototype.getutcminutes
@@ -430,13 +561,7 @@ impl DatePrototype {
         // 1. Let t be ? thisTimeValue(this value).
         let time = this_time_value(vm, vm.this_value())?;
 
-        // 2. If t is NaN, return NaN.
-        if time.is_nan() {
-            return Ok(nan());
-        }
-
-        // 3. Return MinFromTime(t).
-        Ok(Value::from_i32(i32::from(min_from_time(time))))
+        Ok(Value::from_f64(get_utc_minutes_of_time_value(time)))
     }
 
     // 21.4.4.18 Date.prototype.getUTCMonth ( ), https://tc39.es/ecma262/#sec-date.prototype.getutcmonth
@@ -444,13 +569,7 @@ impl DatePrototype {
         // 1. Let t be ? thisTimeValue(this value).
         let time = this_time_value(vm, vm.this_value())?;
 
-        // 2. If t is NaN, return NaN.
-        if time.is_nan() {
-            return Ok(nan());
-        }
-
-        // 3. Return MonthFromTime(t).
-        Ok(Value::from_i32(i32::from(month_from_time(time))))
+        Ok(Value::from_f64(get_utc_month_of_time_value(time)))
     }
 
     // 21.4.4.19 Date.prototype.getUTCSeconds ( ), https://tc39.es/ecma262/#sec-date.prototype.getutcseconds
@@ -458,13 +577,7 @@ impl DatePrototype {
         // 1. Let t be ? thisTimeValue(this value).
         let time = this_time_value(vm, vm.this_value())?;
 
-        // 2. If t is NaN, return NaN.
-        if time.is_nan() {
-            return Ok(nan());
-        }
-
-        // 3. Return SecFromTime(t).
-        Ok(Value::from_i32(i32::from(sec_from_time(time))))
+        Ok(Value::from_f64(get_utc_seconds_of_time_value(time)))
     }
 
     // 21.4.4.20 Date.prototype.setDate ( date ), https://tc39.es/ecma262/#sec-date.prototype.setdate

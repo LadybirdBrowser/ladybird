@@ -1486,6 +1486,71 @@ pub enum Float64Function {
     Random,
     /// `Date.now()`, which takes no number and reads the system clock.
     DateNow,
+    /// A getter of `Date.prototype` of the time value of a Date object.
+    DateGetter(DateGetter),
+}
+
+/// The getters of `Date.prototype` that compute a number from the time value
+/// of a Date object, with the same function as the builtin does. The local
+/// ones (all but the UTC ones) depend on the system time zone too.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DateGetter {
+    Date,
+    Day,
+    FullYear,
+    Hours,
+    Milliseconds,
+    Minutes,
+    Month,
+    Seconds,
+    TimezoneOffset,
+    UtcDate,
+    UtcDay,
+    UtcFullYear,
+    UtcHours,
+    UtcMilliseconds,
+    UtcMinutes,
+    UtcMonth,
+    UtcSeconds,
+}
+
+impl DateGetter {
+    pub fn name(self) -> &'static str {
+        match self {
+            DateGetter::Date => "DateGetDate",
+            DateGetter::Day => "DateGetDay",
+            DateGetter::FullYear => "DateGetFullYear",
+            DateGetter::Hours => "DateGetHours",
+            DateGetter::Milliseconds => "DateGetMilliseconds",
+            DateGetter::Minutes => "DateGetMinutes",
+            DateGetter::Month => "DateGetMonth",
+            DateGetter::Seconds => "DateGetSeconds",
+            DateGetter::TimezoneOffset => "DateGetTimezoneOffset",
+            DateGetter::UtcDate => "DateGetUTCDate",
+            DateGetter::UtcDay => "DateGetUTCDay",
+            DateGetter::UtcFullYear => "DateGetUTCFullYear",
+            DateGetter::UtcHours => "DateGetUTCHours",
+            DateGetter::UtcMilliseconds => "DateGetUTCMilliseconds",
+            DateGetter::UtcMinutes => "DateGetUTCMinutes",
+            DateGetter::UtcMonth => "DateGetUTCMonth",
+            DateGetter::UtcSeconds => "DateGetUTCSeconds",
+        }
+    }
+
+    /// Whether the result depends on the system time zone.
+    pub fn is_local(self) -> bool {
+        !matches!(
+            self,
+            DateGetter::UtcDate
+                | DateGetter::UtcDay
+                | DateGetter::UtcFullYear
+                | DateGetter::UtcHours
+                | DateGetter::UtcMilliseconds
+                | DateGetter::UtcMinutes
+                | DateGetter::UtcMonth
+                | DateGetter::UtcSeconds
+        )
+    }
 }
 
 impl Float64Function {
@@ -1514,6 +1579,7 @@ impl Float64Function {
             Float64Function::Tanh => "Tanh",
             Float64Function::Random => "Random",
             Float64Function::DateNow => "DateNow",
+            Float64Function::DateGetter(getter) => getter.name(),
         }
     }
 

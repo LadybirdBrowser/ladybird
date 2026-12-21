@@ -1265,15 +1265,16 @@ impl<'a> GraphBuilder<'a, '_> {
         Ok(Some(Flow::Continue))
     }
 
-    /// Builds a `Call` of `Date.now` or `Date.prototype.getTime` (which is
-    /// `valueOf` too), if the site saw only that builtin, without a native
-    /// frame: the code reads the system clock like `Date.now` does, or loads
-    /// the time value of a Date object. The builtins of every realm do the
-    /// same, and take the Date objects of every realm. A `this` value that
-    /// is no Date object exits, where that did not happen at the site
-    /// before, and takes the slow path otherwise, which calls the builtin
-    /// and throws. Returns `None`, having built nothing, if it is no such
-    /// call.
+    /// Builds a `Call` of `Date.now` or a getter of `Date.prototype` (of
+    /// which `getTime` is `valueOf` too), if the site saw only that builtin,
+    /// without a native frame: the code reads the system clock like
+    /// `Date.now` does, or loads the time value of a Date object, and calls
+    /// the function the builtin computes its result from it with. The
+    /// builtins of every realm do the same, and take the Date objects of
+    /// every realm. A `this` value that is no Date object exits, where that
+    /// did not happen at the site before, and takes the slow path
+    /// otherwise, which calls the builtin and throws. Returns `None`, having
+    /// built nothing, if it is no such call.
     pub(super) fn try_build_date_call(&mut self, instruction: &Instruction) -> Result<Option<Flow>, CompileFailure> {
         let Instruction::Call {
             call_feedback,
@@ -1285,7 +1286,10 @@ impl<'a> GraphBuilder<'a, '_> {
         else {
             return Ok(None);
         };
-        let Some((target, intrinsic @ (Intrinsic::DateNow | Intrinsic::DatePrototypeGetTime))) = self
+        let Some((
+            target,
+            intrinsic @ (Intrinsic::DateNow | Intrinsic::DatePrototypeGetTime | Intrinsic::DatePrototypeGetter(_)),
+        )) = self
             .call_feedback(call_feedback)
             .and_then(|feedback| feedback.monomorphic_intrinsic())
         else {
@@ -1310,8 +1314,12 @@ impl<'a> GraphBuilder<'a, '_> {
             self.branch_to_slow_path(&mut slow_paths, BranchCondition::Date, &[value], true)
         };
         let address = self.cell_address(date);
-        let time = self.emit(Op::LoadDateValue, &[address], Some(Repr::Float64));
-        let result = self.emit(Op::BoxFloat64, &[time], Some(Repr::Tagged));
+        let mut number = self.emit(Op::LoadDateValue, &[address], Some(Repr::Float64));
+        if let Intrinsic::DatePrototypeGetter(getter) = intrinsic {
+            let function = Float64Function::DateGetter(getter);
+            number = self.emit(Op::CallFloat64Function { function }, &[number], Some(Repr::Float64));
+        }
+        let result = self.emit(Op::BoxFloat64, &[number], Some(Repr::Tagged));
         let result = self
             .join_slow_paths(slow_paths, Some(result))
             .expect("calls have a value");

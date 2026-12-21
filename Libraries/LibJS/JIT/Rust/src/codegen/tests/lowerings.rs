@@ -4476,6 +4476,12 @@ extern "C" fn fake_date_now() -> f64 {
     FAKE_NOW
 }
 
+/// Every getter of a Date (see `date_getter_calls`).
+#[jit_abi]
+extern "C" fn fake_date_getter(time: f64) -> f64 {
+    time / 1000.0
+}
+
 fn fake_float64_function(function: Float64Function) -> u64 {
     let function: *const () = match function {
         Float64Function::Exp => fake_exp as *const (),
@@ -4501,6 +4507,7 @@ fn fake_float64_function(function: Float64Function) -> u64 {
         Float64Function::Tanh => fake_tanh as *const (),
         Float64Function::Random => fake_random as *const (),
         Float64Function::DateNow => fake_date_now as *const (),
+        Float64Function::DateGetter(_) => fake_date_getter as *const (),
     };
     function as u64
 }
@@ -4596,7 +4603,18 @@ fn date_get_time_calls() {
     let get_time = fake_function(None);
     let intrinsic = crate::snapshot::Intrinsic::DatePrototypeGetTime;
     for exited in [false, true] {
-        for time in [0.0, -0.0, 1.0, -1.0, 1.7e12, -8.64e15, 8.64e15, 2147483647.0, 2147483648.0, f64::NAN] {
+        for time in [
+            0.0,
+            -0.0,
+            1.0,
+            -1.0,
+            1.7e12,
+            -8.64e15,
+            8.64e15,
+            2147483647.0,
+            2147483648.0,
+            f64::NAN,
+        ] {
             assert_eq!(
                 call_date_intrinsic(intrinsic, get_time, get_time, fake_date(time), exited),
                 box_number(time),
@@ -4621,6 +4639,30 @@ fn date_get_time_calls() {
             call_date_intrinsic(intrinsic, get_time, fake_function(None), fake_date(1.0), exited),
             EXITED
         );
+    }
+}
+
+/// The getters of a Date call the runtime's function of its time value (a
+/// fake that divides it by 1000), and box the result.
+#[test]
+fn date_getter_calls() {
+    let getter = fake_function(None);
+    for date_getter in [crate::ir::DateGetter::Hours, crate::ir::DateGetter::UtcSeconds] {
+        let intrinsic = crate::snapshot::Intrinsic::DatePrototypeGetter(date_getter);
+        for exited in [false, true] {
+            for time in [0.0, 2000.0, -8.64e15, 1500.0, f64::NAN] {
+                assert_eq!(
+                    call_date_intrinsic(intrinsic, getter, getter, fake_date(time), exited),
+                    box_number(time / 1000.0),
+                    "time value {time:?}"
+                );
+            }
+            let slow = if exited { MARKER } else { EXITED };
+            assert_eq!(
+                call_date_intrinsic(intrinsic, getter, getter, value::UNDEFINED, exited),
+                slow
+            );
+        }
     }
 }
 
