@@ -29,6 +29,7 @@ use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::global_object::{CppWindow, realm_window_associated_document, window_cell_of_global_object};
 use crate::bindings::interface::Ref;
 use crate::bindings::interface::{Inherits, allocate, with_temporary_execution_context};
+use crate::bindings::promise::{promise_from_abi, promise_object};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue, ToWorldValue, ValueOfOtherWorlds};
 use crate::bindings::world_realms::principal_realm_of_window;
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
@@ -305,6 +306,45 @@ unsafe extern "C" {
     fn web_internals_set_accessibility_focus_target(internals: *mut c_void, element: *mut c_void);
     fn web_internals_set_accessibility_interested(internals: *mut c_void);
     fn web_internals_set_listen_for_dom_mutations(internals: *mut c_void);
+    fn web_internals_clear_storage_for_testing(internals: *mut c_void, kind: usize);
+    fn web_internals_delete_all_cookies(internals: *mut c_void) -> *mut c_void;
+    fn web_internals_set_http_memory_cache_enabled(internals: *mut c_void, enabled: bool) -> bool;
+    fn web_internals_remove_css_by_handle(internals: *mut c_void, handle: u64) -> bool;
+    fn web_internals_compiled_script_cache_contains(internals: *mut c_void, url: usize) -> bool;
+    fn web_internals_set_disk_cache_enabled_for_navigations(internals: *mut c_void, enabled: bool) -> bool;
+    fn web_internals_simulate_request_server_connection_loss(internals: *mut c_void);
+    fn web_internals_send_bad_ipc_message_for_testing(
+        exception: *mut HookException,
+        internals: *mut c_void,
+        kind: usize,
+    ) -> bool;
+    fn web_internals_set_content_blockers(
+        exception: *mut HookException,
+        internals: *mut c_void,
+        patterns: usize,
+    ) -> bool;
+    fn web_internals_set_site_compatibility_data(
+        exception: *mut HookException,
+        internals: *mut c_void,
+        source: usize,
+    ) -> bool;
+    fn web_internals_set_content_blocking_enabled(internals: *mut c_void, enabled: bool);
+    fn web_internals_get_echo_server_port() -> u16;
+    fn web_internals_get_https_echo_server_port() -> u16;
+    fn web_internals_set_hsts_policy(
+        exception: *mut HookException,
+        internals: *mut c_void,
+        domain: usize,
+        max_age: u64,
+        include_sub_domains: bool,
+    ) -> bool;
+    fn web_internals_ingest_hsts_header(
+        exception: *mut HookException,
+        internals: *mut c_void,
+        url: usize,
+        header_value: usize,
+    ) -> bool;
+    fn web_internals_is_known_hsts_host(internals: *mut c_void, domain: usize) -> *mut c_void;
 }
 
 /// The report that the given C++ function lends, as a script reads it, whose objects have the prototype, with the
@@ -2673,4 +2713,170 @@ pub(crate) fn set_listen_for_dom_mutations(this: &CppInterface, _: &BrandedCallC
     // SAFETY: The Internals object is live.
     unsafe { web_internals_set_listen_for_dom_mutations(this.cell().as_ptr()) };
     Ok(())
+}
+
+/// The promise that C++ returns, as the result of an operation.
+fn cpp_promise<'w>(cx: &BrandedCallContext<'w>, promise: *mut c_void) -> world::Promise<'w> {
+    // SAFETY: C++ returns a live promise.
+    cx.operation_promise(promise_object(unsafe { promise_from_abi(promise) }))
+}
+
+pub(crate) fn clear_storage_for_testing(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    kind: Utf16String,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live, and the kind is lent for the call.
+    unsafe { web_internals_clear_storage_for_testing(this.cell().as_ptr(), kind.raw_identity()) };
+    Ok(())
+}
+
+pub(crate) fn delete_all_cookies<'w>(
+    this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+) -> WebIdlResult<world::Promise<'w>> {
+    // SAFETY: The Internals object is live.
+    let promise = unsafe { web_internals_delete_all_cookies(this.cell().as_ptr()) };
+    Ok(cpp_promise(cx, promise))
+}
+
+pub(crate) fn set_http_memory_cache_enabled(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    enabled: bool,
+) -> WebIdlResult<bool> {
+    // SAFETY: The Internals object is live.
+    Ok(unsafe { web_internals_set_http_memory_cache_enabled(this.cell().as_ptr(), enabled) })
+}
+
+pub(crate) fn remove_css_by_handle(this: &CppInterface, _: &BrandedCallContext<'_>, handle: u64) -> WebIdlResult<bool> {
+    // SAFETY: The Internals object is live.
+    Ok(unsafe { web_internals_remove_css_by_handle(this.cell().as_ptr(), handle) })
+}
+
+pub(crate) fn compiled_script_cache_contains(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    url: Utf16String,
+) -> WebIdlResult<bool> {
+    // SAFETY: The Internals object is live, and the URL is lent for the call.
+    Ok(unsafe { web_internals_compiled_script_cache_contains(this.cell().as_ptr(), url.raw_identity()) })
+}
+
+pub(crate) fn set_disk_cache_enabled_for_navigations(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    enabled: bool,
+) -> WebIdlResult<bool> {
+    // SAFETY: The Internals object is live.
+    Ok(unsafe { web_internals_set_disk_cache_enabled_for_navigations(this.cell().as_ptr(), enabled) })
+}
+
+pub(crate) fn simulate_request_server_connection_loss(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_simulate_request_server_connection_loss(this.cell().as_ptr()) };
+    Ok(())
+}
+
+pub(crate) fn send_bad_ipc_message_for_testing(
+    this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    kind: Utf16String,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live, the slot holds no exception, and the kind is lent for the call.
+    run_internals_steps(cx, |exception| unsafe {
+        web_internals_send_bad_ipc_message_for_testing(exception, this.cell().as_ptr(), kind.raw_identity())
+    })
+}
+
+pub(crate) fn set_content_blockers(
+    this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    patterns: Utf16String,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live, the slot holds no exception, and the patterns are lent for the call.
+    run_internals_steps(cx, |exception| unsafe {
+        web_internals_set_content_blockers(exception, this.cell().as_ptr(), patterns.raw_identity())
+    })
+}
+
+pub(crate) fn set_site_compatibility_data(
+    this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    source: Utf16String,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live, the slot holds no exception, and the source is lent for the call.
+    run_internals_steps(cx, |exception| unsafe {
+        web_internals_set_site_compatibility_data(exception, this.cell().as_ptr(), source.raw_identity())
+    })
+}
+
+pub(crate) fn set_content_blocking_enabled(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    enabled: bool,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_set_content_blocking_enabled(this.cell().as_ptr(), enabled) };
+    Ok(())
+}
+
+pub(crate) fn get_echo_server_port(_this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<u16> {
+    // SAFETY: The callee has no preconditions.
+    Ok(unsafe { web_internals_get_echo_server_port() })
+}
+
+pub(crate) fn get_https_echo_server_port(_this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<u16> {
+    // SAFETY: The callee has no preconditions.
+    Ok(unsafe { web_internals_get_https_echo_server_port() })
+}
+
+pub(crate) fn set_hsts_policy(
+    this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    domain: Utf16String,
+    max_age: u64,
+    include_sub_domains: bool,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live, the slot holds no exception, and the domain is lent for the call.
+    run_internals_steps(cx, |exception| unsafe {
+        web_internals_set_hsts_policy(
+            exception,
+            this.cell().as_ptr(),
+            domain.raw_identity(),
+            max_age,
+            include_sub_domains,
+        )
+    })
+}
+
+pub(crate) fn ingest_hsts_header(
+    this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    url: UsvString,
+    header_value: Utf16String,
+) -> WebIdlResult<()> {
+    let url = Utf16String::from(url);
+    // SAFETY: The Internals object is live, the slot holds no exception, and the strings are lent for the call.
+    run_internals_steps(cx, |exception| unsafe {
+        web_internals_ingest_hsts_header(
+            exception,
+            this.cell().as_ptr(),
+            url.raw_identity(),
+            header_value.raw_identity(),
+        )
+    })
+}
+
+pub(crate) fn is_known_hsts_host<'w>(
+    this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+    domain: Utf16String,
+) -> WebIdlResult<world::Promise<'w>> {
+    // SAFETY: The Internals object is live, and the domain is lent for the call.
+    let promise = unsafe { web_internals_is_known_hsts_host(this.cell().as_ptr(), domain.raw_identity()) };
+    Ok(cpp_promise(cx, promise))
 }

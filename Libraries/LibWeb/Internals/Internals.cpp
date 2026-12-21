@@ -4155,6 +4155,22 @@ FlatPtr web_internals_get_computed_aria_level(Internals&, GC::Cell& element);
 void web_internals_set_accessibility_focus_target(Internals&, GC::Cell& element);
 void web_internals_set_accessibility_interested(Internals&);
 void web_internals_set_listen_for_dom_mutations(Internals&);
+void web_internals_clear_storage_for_testing(Internals&, FlatPtr type);
+WebIDL::Promise* web_internals_delete_all_cookies(Internals&);
+bool web_internals_set_http_memory_cache_enabled(Internals&, bool enabled);
+bool web_internals_remove_css_by_handle(Internals&, WebIDL::UnsignedLongLong handle);
+bool web_internals_compiled_script_cache_contains(Internals&, FlatPtr url);
+bool web_internals_set_disk_cache_enabled_for_navigations(Internals&, bool enabled);
+void web_internals_simulate_request_server_connection_loss(Internals&);
+bool web_internals_send_bad_ipc_message_for_testing(DOM::RustFFI::HookException*, Internals&, FlatPtr kind);
+bool web_internals_set_content_blockers(DOM::RustFFI::HookException*, Internals&, FlatPtr patterns);
+bool web_internals_set_site_compatibility_data(DOM::RustFFI::HookException*, Internals&, FlatPtr source);
+void web_internals_set_content_blocking_enabled(Internals&, bool enabled);
+u16 web_internals_get_echo_server_port();
+u16 web_internals_get_https_echo_server_port();
+bool web_internals_set_hsts_policy(DOM::RustFFI::HookException*, Internals&, FlatPtr domain, u64 max_age, bool include_sub_domains);
+bool web_internals_ingest_hsts_header(DOM::RustFFI::HookException*, Internals&, FlatPtr url, FlatPtr header_value);
+WebIDL::Promise* web_internals_is_known_hsts_host(Internals&, FlatPtr domain);
 }
 
 void web_internals_mouse_down(Internals& internals, double x, double y, WebIDL::UnsignedShort click_count, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers, WebIDL::UnsignedShort const* buttons)
@@ -4425,6 +4441,86 @@ void web_internals_set_accessibility_interested(Internals& internals)
 void web_internals_set_listen_for_dom_mutations(Internals& internals)
 {
     internals.set_listen_for_dom_mutations();
+}
+
+void web_internals_clear_storage_for_testing(Internals& internals, FlatPtr type)
+{
+    internals.clear_storage_for_testing(Utf16String::from_raw(type));
+}
+
+WebIDL::Promise* web_internals_delete_all_cookies(Internals& internals)
+{
+    return internals.delete_all_cookies().ptr();
+}
+
+bool web_internals_set_http_memory_cache_enabled(Internals& internals, bool enabled)
+{
+    return internals.set_http_memory_cache_enabled(enabled);
+}
+
+bool web_internals_remove_css_by_handle(Internals& internals, WebIDL::UnsignedLongLong handle)
+{
+    return internals.remove_css_by_handle(handle);
+}
+
+bool web_internals_compiled_script_cache_contains(Internals& internals, FlatPtr url)
+{
+    return internals.compiled_script_cache_contains(Utf16String::from_raw(url));
+}
+
+bool web_internals_set_disk_cache_enabled_for_navigations(Internals& internals, bool enabled)
+{
+    return internals.set_disk_cache_enabled_for_navigations(enabled);
+}
+
+void web_internals_simulate_request_server_connection_loss(Internals& internals)
+{
+    internals.simulate_request_server_connection_loss();
+}
+
+bool web_internals_send_bad_ipc_message_for_testing(DOM::RustFFI::HookException* exception, Internals& internals, FlatPtr kind)
+{
+    return DOM::completed_normally(*exception, internals.send_bad_ipc_message_for_testing(Utf16String::from_raw(kind)));
+}
+
+bool web_internals_set_content_blockers(DOM::RustFFI::HookException* exception, Internals& internals, FlatPtr patterns)
+{
+    return DOM::completed_normally(*exception, internals.set_content_blockers(Utf16String::from_raw(patterns)));
+}
+
+bool web_internals_set_site_compatibility_data(DOM::RustFFI::HookException* exception, Internals& internals, FlatPtr source)
+{
+    return DOM::completed_normally(*exception, internals.set_site_compatibility_data(Utf16String::from_raw(source)));
+}
+
+void web_internals_set_content_blocking_enabled(Internals& internals, bool enabled)
+{
+    internals.set_content_blocking_enabled(enabled);
+}
+
+u16 web_internals_get_echo_server_port()
+{
+    return Internals::get_echo_server_port();
+}
+
+u16 web_internals_get_https_echo_server_port()
+{
+    return Internals::get_https_echo_server_port();
+}
+
+bool web_internals_set_hsts_policy(DOM::RustFFI::HookException* exception, Internals& internals, FlatPtr domain, u64 max_age, bool include_sub_domains)
+{
+    return DOM::completed_normally(*exception, internals.set_hsts_policy(Utf16String::from_raw(domain), max_age, include_sub_domains));
+}
+
+bool web_internals_ingest_hsts_header(DOM::RustFFI::HookException* exception, Internals& internals, FlatPtr url, FlatPtr header_value)
+{
+    return DOM::completed_normally(*exception, internals.ingest_hsts_header(Utf16String::from_raw(url), Utf16String::from_raw(header_value)));
+}
+
+WebIDL::Promise* web_internals_is_known_hsts_host(Internals& internals, FlatPtr domain)
+{
+    return internals.is_known_hsts_host(Utf16String::from_raw(domain)).ptr();
 }
 
 }

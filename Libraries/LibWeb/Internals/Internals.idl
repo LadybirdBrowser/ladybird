@@ -244,11 +244,11 @@ interface Internals {
 
     [ImplementedIn=Rust] undefined expireCookiesWithTimeOffset(long long seconds);
     // Clears the named storage endpoint ("local", "session", or "media-device-id") through the browser's storage jar.
-    undefined clearStorageForTesting(DOMString type);
-    Promise<undefined> deleteAllCookies();
+    [ImplementedIn=Rust] undefined clearStorageForTesting(DOMString type);
+    [ImplementedIn=Rust] Promise<undefined> deleteAllCookies();
     boolean hasCookieForURL(DOMString url, ByteString name, ByteString value);
 
-    boolean setHttpMemoryCacheEnabled(boolean enabled);
+    [ImplementedIn=Rust] boolean setHttpMemoryCacheEnabled(boolean enabled);
     // Whether two functions run the same compiled code, which compiles them if they did not run yet.
     [ImplementedIn=Rust] boolean functionsShareCode(any a, any b);
     // Adds a style sheet to this window's document with the given cascade origin, which no script of the document can
@@ -257,19 +257,19 @@ interface Internals {
     // Removes the sheets that insertCSS() added with this text and origin, and returns whether there were any.
     boolean removeCSS(DOMString css, InternalsCSSOrigin origin);
     // Removes the sheet that insertCSS() returned the handle of, and returns whether there was one.
-    boolean removeCSSByHandle(unsigned long long handle);
+    [ImplementedIn=Rust] boolean removeCSSByHandle(unsigned long long handle);
     // Whether a classic script from the given URL is in the compiled script cache for this window's partition.
-    boolean compiledScriptCacheContains(DOMString url);
-    boolean setDiskCacheEnabledForNavigations(boolean enabled);
-    undefined simulateRequestServerConnectionLoss();
+    [ImplementedIn=Rust] boolean compiledScriptCacheContains(DOMString url);
+    [ImplementedIn=Rust] boolean setDiskCacheEnabledForNavigations(boolean enabled);
+    [ImplementedIn=Rust] undefined simulateRequestServerConnectionLoss();
     [ImplementedIn=Rust] undefined simulateWorkerRequestServerConnectionLoss();
     [ImplementedIn=Rust] undefined terminateServiceWorker(ServiceWorker worker);
     [ImplementedIn=Rust] undefined killServiceWorkerProcess(ServiceWorker worker);
     [ImplementedIn=Rust] undefined reloadStoredServiceWorkerRegistrations();
-    undefined sendBadIpcMessageForTesting(DOMString kind);
-    undefined setContentBlockers(DOMString patterns);
-    undefined setSiteCompatibilityData(DOMString source);
-    undefined setContentBlockingEnabled(boolean enabled);
+    [ImplementedIn=Rust] undefined sendBadIpcMessageForTesting(DOMString kind);
+    [ImplementedIn=Rust] undefined setContentBlockers(DOMString patterns);
+    [ImplementedIn=Rust] undefined setSiteCompatibilityData(DOMString source);
+    [ImplementedIn=Rust] undefined setContentBlockingEnabled(boolean enabled);
     // Traces the layout passes of the document until takeLayoutTrace(), and its layout tree builds where asked.
     undefined beginLayoutTrace(optional LayoutTraceOptions options = {});
     undefined updateLayoutForTesting();
@@ -308,12 +308,12 @@ interface Internals {
     [ImplementedIn=Rust] undefined setAccessibilityInterested();
     [ImplementedIn=Rust] undefined setListenForDOMMutations();
     [ImplementedIn=Rust] DOMString getEchoServerHostname();
-    unsigned short getEchoServerPort();
-    unsigned short getHttpsEchoServerPort();
+    [ImplementedIn=Rust] unsigned short getEchoServerPort();
+    [ImplementedIn=Rust] unsigned short getHttpsEchoServerPort();
 
-    undefined setHSTSPolicy(DOMString domain, unsigned long long maxAge, boolean includeSubDomains);
-    undefined ingestHSTSHeader(USVString url, DOMString headerValue);
-    Promise<boolean> isKnownHSTSHost(DOMString domain);
+    [ImplementedIn=Rust] undefined setHSTSPolicy(DOMString domain, unsigned long long maxAge, boolean includeSubDomains);
+    [ImplementedIn=Rust] undefined ingestHSTSHeader(USVString url, DOMString headerValue);
+    [ImplementedIn=Rust] Promise<boolean> isKnownHSTSHost(DOMString domain);
 
     [ImplementedIn=Rust] undefined setBrowserZoom(double factor);
     [ImplementedIn=Rust] undefined setDevicePixelRatio(double ratio);
