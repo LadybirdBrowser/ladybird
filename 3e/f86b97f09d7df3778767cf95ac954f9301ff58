@@ -1,0 +1,32 @@
+Ladybird keeps one binding per output on Qt’s connection. Each
+page surface caches its scale until the window’s screen or the
+screen’s device pixel ratio changes. QScreen::devicePixelRatio()
+includes Qt’s application scale, and QNativeInterface::QWaylandScreen
+exposes the output proxy but no scale getter.
+
+With Mutter 50.1 and Qt 6.10.2, a Qt window using Ladybird’s probe
+crashed on a queued enter event after the probe released the output.
+Mutter’s handle_output_bound() sends the event to each surface on
+that output belonging to the same client. In libwayland 1.24.0,
+validate_closure_objects() clears the destroyed output argument.
+Qt 6.10.3 added null checks in both handlers in qtbase b740005d1fa1.
+
+QtWayland::wl_output::fromObject() rejects a foreign listener in
+Qt 6.10.1 and 6.10.2. So, QWaylandScreen::fromWlOutput() returns
+null for a live probe binding, and both surface handlers ignore it.
+The probe handles global_remove on its own queue. A wl_display
+sync on Qt’s default queue keeps the binding alive until Qt has
+dispatched the surface events already on that queue.
+
+Chromium’s WaylandOutputManager::BindOutput() binds each output
+and AddWaylandOutput() keeps it in output_list_ until removal.
+WaylandOutput::OnScale() records the integer scale for UpdateMetrics()
+to apply when the output sends its done event.
+
+Firefox’s nsWindow::RefreshScale() reads the integer scale from
+gdk_window_get_scale_factor(). On Wayland, it passes the value to
+WaylandSurface::SetCeiledScaleLocked(). The output listener that
+nsWaylandDisplay::MonitorConfig installs marks scale changes for
+RefreshScreens() on done. It releases the output when the monitor
+configuration goes away. Neither client binds and releases outputs
+to look up a window’s scale. Both comparisons are from source.
