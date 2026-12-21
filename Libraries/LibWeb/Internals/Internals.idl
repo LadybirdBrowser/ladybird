@@ -566,12 +566,12 @@ interface Internals {
     // Records what the rendering of the window agent does until takeRenderingTrace(), one event per line, a run of the
     // same event as one line with how many times it ran: rendering update requests, opportunities, updates and paints,
     // and the animation, compositor, style stabilization and environment work of its documents.
-    undefined beginRenderingTrace();
-    DOMString takeRenderingTrace();
-    undefined setManualRenderingOpportunities(boolean enabled);
+    [ImplementedIn=Rust] undefined beginRenderingTrace();
+    [ImplementedIn=Rust] DOMString takeRenderingTrace();
+    [ImplementedIn=Rust] undefined setManualRenderingOpportunities(boolean enabled);
     // With a cadence, in milliseconds, the opportunities after the injected one follow it at that interval, or come at
     // any time where it is zero.
-    undefined injectRenderingOpportunity(double frameTimeMs, optional double cadenceMs, optional boolean displayTick = false);
+    [ImplementedIn=Rust] undefined injectRenderingOpportunity(double frameTimeMs, optional double cadenceMs, optional boolean displayTick = false);
     // Hands the clock lanes of the current document a tick at the given time, and waits until it has run.
     // With a viewport scroll offset, the compositor had scrolled the viewport down to it at the tick.
     [ImplementedIn=Rust] undefined injectClockTick(double frameTimeMs, optional double viewportScrollY);
@@ -580,20 +580,20 @@ interface Internals {
     // Hands the clock lanes of the current document a pointer move to the given point in CSS pixels as the compositor
     // would, beside the mouse event with the given input event id, if any, and waits until the tick that hovers what is
     // under it has run, at the given frame time, or now.
-    undefined injectHoverPointer(double x, double y, optional double frameTimeMs, optional unsigned long long inputEventId, optional unsigned long buttons = 0);
+    [ImplementedIn=Rust] undefined injectHoverPointer(double x, double y, optional double frameTimeMs, optional unsigned long long inputEventId, optional unsigned long buttons = 0);
     // Hands the clock lanes of the current document the pointer leaving it, and waits as injectHoverPointer() does.
     [ImplementedIn=Rust] undefined injectHoverPointerLeft(double frameTimeMs);
     // Reports to the current document's navigable, as the compositor would, that a frame of a transform animation it
     // runs moved content under the pointer at rest, or away from it, as of the given frame time.
-    undefined noteAnimatedContentMovedUnderPointer(double frameTimeMs);
+    [ImplementedIn=Rust] undefined noteAnimatedContentMovedUnderPointer(double frameTimeMs);
     [ImplementedIn=Rust] undefined injectPointerRestsOnMovingContent(double frameTimeMs);
     // Queues a mouse move to the given point in CSS pixels, with the given mouse buttons held, as the UI process would
     // send it, which the next rendering update handles, and answers its input event id.
-    unsigned long long queueMouseMove(double x, double y, optional unsigned long buttons = 0);
+    [ImplementedIn=Rust] unsigned long long queueMouseMove(double x, double y, optional unsigned long buttons = 0);
     // Hands the clock lanes of the current document a pointer move to the given point in CSS pixels as the compositor
     // would, beside the mouse event with the given input event id, if any, which waits for the tick a test injects to
     // hover what is under it.
-    undefined moveHoverPointer(double x, double y, optional unsigned long long inputEventId);
+    [ImplementedIn=Rust] undefined moveHoverPointer(double x, double y, optional unsigned long long inputEventId);
     // What the clock lane of the document's presented frame does: "none" where there is none, "ticking" while it samples
     // animations, "parked" once a tick parked it, and "hovering" where it samples no animation and only follows the
     // pointer.
@@ -624,43 +624,43 @@ interface Internals {
     // steps after it yet, "in-flight" while a rendering update's frame or recording flies beside the event loop,
     // "landed" once the event loop took the frame in and the update has not run its steps from its style and layout on
     // yet, "idle" otherwise.
-    DOMString frameSchedulerState();
+    [ImplementedIn=Rust] DOMString frameSchedulerState();
     // Waits until the compositor has received every frame already rendered for this page in this process. This does
     // not start a rendering update or wait for frames hosted by another process.
-    undefined synchronizeCompositor();
+    [ImplementedIn=Rust] undefined synchronizeCompositor();
     // Keeps the next recording that flies in flight, before it reads its frame, until releaseHeldFrame(), or until a
     // read waits for it. With "layout", only the next rendering update's layout that flies, or recording, is held,
     // before it reads anything. With "style", the next style update that flies is held, before it reads anything.
     // With "claim", the Render thread does not begin the next style update that flies, which the read that waits for it
     // takes back and runs itself, and the event loop treats its rendering update as it treats any other.
-    undefined holdNextFrame(optional DOMString hold = "");
+    [ImplementedIn=Rust] undefined holdNextFrame(optional DOMString hold = "");
     // What presented the last frame of the document's navigable: "commit" for a frame a rendering update committed,
     // "clock" for a tick of the document's clock lane, or "none" before the first frame.
-    DOMString lastFramePresentedBy(Document document);
+    [ImplementedIn=Rust] DOMString lastFramePresentedBy(Document document);
     // The scroll positions that the window of the display list the compositor holds for the document's navigable was
     // placed at: one "(x, y)" in CSS pixels per scroller that was scrolled, separated by spaces.
-    DOMString displayListWindowScrollPositions(Document document);
+    [ImplementedIn=Rust] DOMString displayListWindowScrollPositions(Document document);
     // Whether the last frame of the page handed the compositor the keyboard scroll state the page holds now.
-    boolean lastFrameKeyboardScrollStateIsCurrent();
-    undefined releaseHeldFrame();
+    [ImplementedIn=Rust] boolean lastFrameKeyboardScrollStateIsCurrent();
+    [ImplementedIn=Rust] undefined releaseHeldFrame();
     // Whether the rendering update in flight holds back the tasks of the document, as it does where no test holds it.
-    boolean renderingUpdateHoldsTasksOf(Document document);
-    undefined updateCompositorAnimations();
+    [ImplementedIn=Rust] boolean renderingUpdateHoldsTasksOf(Document document);
+    [ImplementedIn=Rust] undefined updateCompositorAnimations();
     // Whether a frame can skip the style update of the effect of the animation associated with the element, as decided
     // from the document's state now.
-    boolean animationCanSkipPerFrameStyleUpdate(Element element);
-    boolean runEmptyAnimationStyleUpdateForTesting();
-    undefined armCompositorAnimationTimersForTesting();
-    undefined fireCompositorAnimationWakeupForTesting(double frameTimeMs);
-    undefined forceVisualContextTreeRebuildOnNextCompositorAnimationUpdateForTesting();
-    undefined requestReentrantAnimationStyleFlushForTesting(Node node);
+    [ImplementedIn=Rust] boolean animationCanSkipPerFrameStyleUpdate(Element element);
+    [ImplementedIn=Rust] boolean runEmptyAnimationStyleUpdateForTesting();
+    [ImplementedIn=Rust] undefined armCompositorAnimationTimersForTesting();
+    [ImplementedIn=Rust] undefined fireCompositorAnimationWakeupForTesting(double frameTimeMs);
+    [ImplementedIn=Rust] undefined forceVisualContextTreeRebuildOnNextCompositorAnimationUpdateForTesting();
+    [ImplementedIn=Rust] undefined requestReentrantAnimationStyleFlushForTesting(Node node);
     // Snapshots the current, incrementally-updated layout tree, rebuilds it from scratch, and
     // returns { matches }, plus { incremental, full } on mismatch. This is a test oracle for
     // incremental tree builds.
     [ImplementedIn=Rust] object compareLayoutTreeWithFullRebuild();
     // Makes the next layout update of the document build its layout tree again over the live one, as a full update
     // requested by the engine does, without tearing the tree down first.
-    undefined requestFullLayoutTreeUpdate();
+    [ImplementedIn=Rust] undefined requestFullLayoutTreeUpdate();
     // Makes the layout tree builds and layouts of the document split their work for the style and layout threads
     // however little of it there is, so that tests of a few dozen elements reach every parallel path. It lasts for the
     // life of the document.

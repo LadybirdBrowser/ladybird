@@ -53,9 +53,10 @@ use crate::webdriver::json::{
     ErrorSlot, Json, JsonBuilder, JsonCloneSteps, JsonNode, JsonNodeSteps, js_value_of_json_nodes, json_clone_steps,
     json_node_steps,
 };
+use libweb_rust::AnimationRecordRef;
 use libweb_rust::dom::collection::has_valid_cache;
 use libweb_rust::dom::node_directory::live_node_from_unique_id;
-use libweb_rust::web_animations::{TimelineDescription, TimelineRecordRef};
+use libweb_rust::web_animations::{TimelineDescription, TimelineRecordRef, associated_animations};
 
 unsafe extern "C" {
     /// Has the page client of the window make the request of a test with the arguments, AK::Utf16Strings that the
@@ -396,6 +397,43 @@ unsafe extern "C" {
         append: unsafe extern "C" fn(*mut c_void, usize),
     );
     fn web_internals_pump_gamepad_events(internals: *mut c_void);
+    fn web_internals_begin_rendering_trace(internals: *mut c_void);
+    fn web_internals_take_rendering_trace(internals: *mut c_void) -> usize;
+    fn web_internals_set_manual_rendering_opportunities(internals: *mut c_void, enabled: bool);
+    fn web_internals_inject_rendering_opportunity(
+        internals: *mut c_void,
+        frame_time_ms: f64,
+        cadence_ms: Option<&f64>,
+        display_tick: bool,
+    );
+    fn web_internals_inject_hover_pointer(
+        internals: *mut c_void,
+        x: f64,
+        y: f64,
+        frame_time_ms: Option<&f64>,
+        input_event_id: Option<&u64>,
+        buttons: u32,
+    );
+    fn web_internals_note_animated_content_moved_under_pointer(internals: *mut c_void, frame_time_ms: f64);
+    fn web_internals_queue_mouse_move(internals: *mut c_void, x: f64, y: f64, buttons: u32) -> u64;
+    fn web_internals_move_hover_pointer(internals: *mut c_void, x: f64, y: f64, input_event_id: Option<&u64>);
+    fn web_internals_frame_scheduler_state(internals: *mut c_void) -> usize;
+    fn web_internals_synchronize_compositor(internals: *mut c_void);
+    fn web_internals_hold_next_frame(internals: *mut c_void, hold: usize);
+    fn web_internals_last_frame_presented_by(internals: *mut c_void, document: *mut c_void) -> usize;
+    fn web_internals_display_list_window_scroll_positions(internals: *mut c_void, document: *mut c_void) -> usize;
+    fn web_internals_last_frame_keyboard_scroll_state_is_current(internals: *mut c_void) -> bool;
+    fn web_internals_release_held_frame(internals: *mut c_void);
+    fn web_internals_rendering_update_holds_tasks_of(internals: *mut c_void, document: *mut c_void) -> bool;
+    fn web_internals_update_compositor_animations(internals: *mut c_void);
+    fn web_internals_run_empty_animation_style_update_for_testing(internals: *mut c_void) -> bool;
+    fn web_internals_arm_compositor_animation_timers_for_testing(internals: *mut c_void);
+    fn web_internals_fire_compositor_animation_wakeup_for_testing(internals: *mut c_void, frame_time_ms: f64);
+    fn web_internals_force_visual_context_tree_rebuild_on_next_compositor_animation_update_for_testing(
+        internals: *mut c_void,
+    );
+    fn web_internals_request_reentrant_animation_style_flush_for_testing(internals: *mut c_void, node: *mut c_void);
+    fn web_internals_request_full_layout_tree_update(internals: *mut c_void);
 }
 
 /// The report that the given C++ function lends, as a script reads it, whose objects have the prototype, with the
@@ -3380,5 +3418,244 @@ pub(crate) fn get_shadow_root(
 pub(crate) fn pump_gamepad_events(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
     // SAFETY: The Internals object is live.
     unsafe { web_internals_pump_gamepad_events(this.cell().as_ptr()) };
+    Ok(())
+}
+
+pub(crate) fn begin_rendering_trace(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_begin_rendering_trace(this.cell().as_ptr()) };
+    Ok(())
+}
+
+pub(crate) fn take_rendering_trace(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    // SAFETY: The Internals object is live, and the callee gives up the string.
+    Ok(unsafe { Utf16String::from_raw_owned(web_internals_take_rendering_trace(this.cell().as_ptr())) })
+}
+
+pub(crate) fn set_manual_rendering_opportunities(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    enabled: bool,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_set_manual_rendering_opportunities(this.cell().as_ptr(), enabled) };
+    Ok(())
+}
+
+pub(crate) fn inject_rendering_opportunity(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    frame_time_ms: f64,
+    cadence_ms: Option<f64>,
+    display_tick: bool,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe {
+        web_internals_inject_rendering_opportunity(
+            this.cell().as_ptr(),
+            frame_time_ms,
+            cadence_ms.as_ref(),
+            display_tick,
+        );
+    }
+    Ok(())
+}
+
+pub(crate) fn inject_hover_pointer(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    x: f64,
+    y: f64,
+    frame_time_ms: Option<f64>,
+    input_event_id: Option<u64>,
+    buttons: u32,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe {
+        web_internals_inject_hover_pointer(
+            this.cell().as_ptr(),
+            x,
+            y,
+            frame_time_ms.as_ref(),
+            input_event_id.as_ref(),
+            buttons,
+        );
+    }
+    Ok(())
+}
+
+pub(crate) fn note_animated_content_moved_under_pointer(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    frame_time_ms: f64,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_note_animated_content_moved_under_pointer(this.cell().as_ptr(), frame_time_ms) };
+    Ok(())
+}
+
+pub(crate) fn queue_mouse_move(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    x: f64,
+    y: f64,
+    buttons: u32,
+) -> WebIdlResult<u64> {
+    // SAFETY: The Internals object is live.
+    Ok(unsafe { web_internals_queue_mouse_move(this.cell().as_ptr(), x, y, buttons) })
+}
+
+pub(crate) fn move_hover_pointer(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    x: f64,
+    y: f64,
+    input_event_id: Option<u64>,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_move_hover_pointer(this.cell().as_ptr(), x, y, input_event_id.as_ref()) };
+    Ok(())
+}
+
+pub(crate) fn frame_scheduler_state(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    // SAFETY: The Internals object is live, and the callee gives up the string.
+    Ok(unsafe { Utf16String::from_raw_owned(web_internals_frame_scheduler_state(this.cell().as_ptr())) })
+}
+
+pub(crate) fn synchronize_compositor(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_synchronize_compositor(this.cell().as_ptr()) };
+    Ok(())
+}
+
+pub(crate) fn hold_next_frame(this: &CppInterface, _: &BrandedCallContext<'_>, hold: Utf16String) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live, and the hold is lent for the call.
+    unsafe { web_internals_hold_next_frame(this.cell().as_ptr(), hold.raw_identity()) };
+    Ok(())
+}
+
+pub(crate) fn last_frame_presented_by(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    document: CppInterface,
+) -> WebIdlResult<Utf16String> {
+    // SAFETY: The Internals object and the document are live, and the callee gives up the string.
+    Ok(unsafe {
+        Utf16String::from_raw_owned(web_internals_last_frame_presented_by(
+            this.cell().as_ptr(),
+            document.cell().as_ptr(),
+        ))
+    })
+}
+
+pub(crate) fn display_list_window_scroll_positions(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    document: CppInterface,
+) -> WebIdlResult<Utf16String> {
+    // SAFETY: The Internals object and the document are live, and the callee gives up the string.
+    Ok(unsafe {
+        Utf16String::from_raw_owned(web_internals_display_list_window_scroll_positions(
+            this.cell().as_ptr(),
+            document.cell().as_ptr(),
+        ))
+    })
+}
+
+pub(crate) fn last_frame_keyboard_scroll_state_is_current(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+) -> WebIdlResult<bool> {
+    // SAFETY: The Internals object is live.
+    Ok(unsafe { web_internals_last_frame_keyboard_scroll_state_is_current(this.cell().as_ptr()) })
+}
+
+pub(crate) fn release_held_frame(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_release_held_frame(this.cell().as_ptr()) };
+    Ok(())
+}
+
+pub(crate) fn rendering_update_holds_tasks_of(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    document: CppInterface,
+) -> WebIdlResult<bool> {
+    // SAFETY: The Internals object and the document are live.
+    Ok(unsafe { web_internals_rendering_update_holds_tasks_of(this.cell().as_ptr(), document.cell().as_ptr()) })
+}
+
+pub(crate) fn update_compositor_animations(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_update_compositor_animations(this.cell().as_ptr()) };
+    Ok(())
+}
+
+pub(crate) fn animation_can_skip_per_frame_style_update(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    element: CppInterface,
+) -> WebIdlResult<bool> {
+    Ok(associated_animations(cx, node_of(&element), false)
+        .iter()
+        .find_map(AnimationRecordRef::effect)
+        .is_some_and(|effect| effect.can_skip_per_frame_style_update()))
+}
+
+pub(crate) fn run_empty_animation_style_update_for_testing(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+) -> WebIdlResult<bool> {
+    // SAFETY: The Internals object is live.
+    Ok(unsafe { web_internals_run_empty_animation_style_update_for_testing(this.cell().as_ptr()) })
+}
+
+pub(crate) fn arm_compositor_animation_timers_for_testing(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_arm_compositor_animation_timers_for_testing(this.cell().as_ptr()) };
+    Ok(())
+}
+
+pub(crate) fn fire_compositor_animation_wakeup_for_testing(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    frame_time_ms: f64,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_fire_compositor_animation_wakeup_for_testing(this.cell().as_ptr(), frame_time_ms) };
+    Ok(())
+}
+
+pub(crate) fn force_visual_context_tree_rebuild_on_next_compositor_animation_update_for_testing(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe {
+        web_internals_force_visual_context_tree_rebuild_on_next_compositor_animation_update_for_testing(
+            this.cell().as_ptr(),
+        );
+    }
+    Ok(())
+}
+
+pub(crate) fn request_reentrant_animation_style_flush_for_testing(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    node: CppInterface,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object and the node are live.
+    unsafe {
+        web_internals_request_reentrant_animation_style_flush_for_testing(this.cell().as_ptr(), node.cell().as_ptr());
+    }
+    Ok(())
+}
+
+pub(crate) fn request_full_layout_tree_update(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_request_full_layout_tree_update(this.cell().as_ptr()) };
     Ok(())
 }
