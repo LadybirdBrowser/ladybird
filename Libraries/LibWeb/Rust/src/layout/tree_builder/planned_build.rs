@@ -14,7 +14,7 @@ use crate::layout::tree_plan::content_items::{
     ContentCounters, DocumentStart, PendingContent, RemovedItem, fill_pending_content,
 };
 use crate::layout::tree_plan::planner::{PlanContext, PlanEvent, Planner, SubtreePlan};
-use crate::layout::tree_plan::{OneByOneRowSource, RowCommittedOneByOne, box_fact};
+use crate::layout::tree_plan::{OneByOneRowSource, RowCommittedOneByOne, TextWrapperKind, box_fact};
 
 /// Builds every box below `viewport`, the viewport just made for `document`, from a plan.
 pub(super) fn build_document_descendants(
@@ -394,6 +394,24 @@ fn commit_row_one_by_one(
             host.arena_mut().note_text_wrapper(wrapper, text, wrapper_kind);
             host.arena_mut().give_back_planned_row(slot, taken, !derived_on_commit);
         }
+        OneByOneRowSource::GeneratedTextCombine {
+            generator,
+            style_parent,
+        } => {
+            let taken = host.arena_mut().allocate_preallocated_row(slot);
+            let wrapper = host
+                .create_anonymous_box(
+                    style_parent,
+                    TextWrapperKind::TextCombine.style_kind(),
+                    AnonymousStyleOverrides::default(),
+                    TextWrapperKind::TextCombine.node_kind(),
+                )
+                .into_slot();
+            assert_eq!(wrapper, slot, "the builder stamps the row the plan made");
+            host.arena_mut()
+                .note_text_wrapper(wrapper, generator, TextWrapperKind::TextCombine);
+            host.arena_mut().give_back_planned_row(slot, taken, !derived_on_commit);
+        }
         OneByOneRowSource::ContentsWrapper {
             style_parent,
             style_kind,
@@ -641,17 +659,19 @@ fn run_event(host: &mut TreeBuilderHost<'_>, plan: &SubtreePlan, event: &PlanEve
 }
 
 /// Takes the rows of the items of generated content that turned out to make nothing out of the tree, each with the
-/// anonymous box that held it where that holds nothing else now, and gives the boxes they leave empty the flags they
+/// anonymous boxes that held it where they hold nothing else now, and gives the boxes they leave empty the flags they
 /// had before their items went in.
 fn remove_generated_items(host: &mut TreeBuilderHost<'_>, removed: &[RemovedItem]) {
     for item in removed {
-        let parent = host.parent(item.row);
-        host.arena_mut().detach_child(parent, item.row);
-        host.free_subtree(item.row);
-        if parent != item.box_row && host.first_child(parent).is_invalid() {
-            let grandparent = host.parent(parent);
-            host.arena_mut().detach_child(grandparent, parent);
-            host.free_subtree(parent);
+        let mut row = item.row;
+        loop {
+            let parent = host.parent(row);
+            host.arena_mut().detach_child(parent, row);
+            host.free_subtree(row);
+            if parent == item.box_row || !host.first_child(parent).is_invalid() {
+                break;
+            }
+            row = parent;
         }
         if host.first_child(item.box_row).is_invalid() {
             let children_are_inline = item.flags_before_items & NodeFlag::ChildrenAreInline as u32 != 0;

@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<style>
+@font-face { font-family: Ahem; src: url("../data/fonts/Ahem.ttf"); }
+body > * { font: 40px/1 Ahem; float: left; margin: 0 40px 0 0; writing-mode: vertical-rl; }
+.combine { text-combine-upright: all; color: green; }
+img { vertical-align: baseline; }
+.list { padding-top: 40px; }
+.nested::before { display: list-item; list-style: inside ""; content: "X"; }
+</style>
+<div><span class="combine">12</span>X</div>
+<div><span class="combine">12.3</span>X</div>
+<div><span class="combine">12<img src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='40' height='40'><rect width='40' height='40' fill='blue'/></svg>">34</span>X</div>
+<div>X</div>
+<div>X</div>
+<div>X</div>
+<div><span style="padding-top: 40px"></span>X</div>
+<div>X</div>
+<div>XX</div>
+<div><div class="combine">12</div>X</div>
+<div><span class="combine">12</span>X</div>
+<div>12X</div>
+<div class="list"><span class="combine" style="white-space: pre">12. </span>X</div>
+<div class="nested">X</div>

@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<link rel="match" href="../expected/text-combine-upright-generated-content-ref.html">
+<style>
+@font-face { font-family: Ahem; src: url("../data/fonts/Ahem.ttf"); }
+body > * { font: 40px/1 Ahem; float: left; margin: 0 40px 0 0; writing-mode: vertical-rl; }
+.combine::before, .combine::after, .toggled::before { text-combine-upright: all; color: green; }
+.text::before { content: "12"; }
+.items::before { counter-reset: n 12; content: counter(n) "." attr(data-x); }
+.image::before { content: "12" url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='40' height='40'><rect width='40' height='40' fill='blue'/></svg>") "34"; }
+.empty::before { content: ""; }
+.quotes::before { quotes: "" ""; content: open-quote; display: block; }
+.inline-quotes::before { quotes: none; content: open-quote; }
+.block::before { content: "12"; display: block; }
+ol { padding: 40px 0 0; list-style-position: inside; }
+li.combine::marker { text-combine-upright: all; color: green; }
+.nested::before { display: list-item; list-style: inside ""; content: "X"; }
+</style>
+<div class="combine text">X</div>
+<!-- The items of a content list are combined together. -->
+<div class="combine items" data-x="3">X</div>
+<div class="combine image">X</div>
+<!-- Empty content takes no space. -->
+<div class="combine empty">X</div>
+<div class="combine quotes">X</div>
+<div class="combine inline-quotes">X</div>
+<div><span style="text-combine-upright: all; padding-top: 10px; padding-bottom: 30px" id="empty"></span>X</div>
+<div><span style="text-combine-upright: all" id="emptied">12</span>X</div>
+<div><span style="text-combine-upright: all" id="refilled">12</span>X</div>
+<div class="combine block">X</div>
+<div class="text" id="toggled">X</div>
+<div class="combine text" id="untoggled">X</div>
+<ol start="12"><li class="combine">X</li></ol>
+<!-- An empty marker takes no space. -->
+<div class="nested" style="text-combine-upright: all">X</div>
+<script>
+empty.append("");
+document.body.offsetWidth;
+emptied.firstChild.data = "";
+refilled.firstChild.data = "";
+document.body.offsetWidth;
+refilled.firstChild.data = "34";
+document.getElementById("toggled").classList.add("combine");
+document.getElementById("untoggled").classList.remove("combine");
+</script>

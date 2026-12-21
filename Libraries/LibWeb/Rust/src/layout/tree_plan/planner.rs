@@ -3364,6 +3364,7 @@ impl<'a> Planner<'a> {
         let tree_scope = engine.counter_style_tree_scope(element);
         let display = view.display();
         let keeps_empty_text = display.is_inline_outside() && display.is_flow_inside();
+        let combines_text_upright = view.combines_text_upright();
 
         if shape.kind == NodeKind::ListItemBox {
             self.plan_nested_list_marker(element, generated_for, node, view, counters, tree_scope);
@@ -3394,8 +3395,13 @@ impl<'a> Planner<'a> {
                 }
                 MarkerContent::String(string) => {
                     if keeps_empty_text || !string.is_empty() {
-                        let row = self.push_generated_text_row(element, generated_for);
-                        self.place(node, row, true, ChildPosition::Append);
+                        let row = self.place_generated_text(
+                            element,
+                            generated_for,
+                            node,
+                            combines_text_upright && !string.is_empty(),
+                            &mut None,
+                        );
                         self.content.texts.push((row, string.to_vec()));
                     }
                     None
@@ -3404,8 +3410,7 @@ impl<'a> Planner<'a> {
                     if shows_counter_value {
                         self.report_list_item_counter_rendering(element);
                     }
-                    let row = self.push_generated_text_row(element, generated_for);
-                    self.place(node, row, true, ChildPosition::Append);
+                    let row = self.place_generated_text(element, generated_for, node, combines_text_upright, &mut None);
                     Some(self.push_pending_content(PendingContent {
                         owner,
                         kind: PendingKind::MarkerCounter(counter_style),
@@ -3435,6 +3440,7 @@ impl<'a> Planner<'a> {
             generates_content && resolved.is_list && shape.decision != PseudoElementDecision::ContentReplacement;
         let flags_before_items = self.tree.node(node).flags();
         let mut rows = Vec::new();
+        let mut composition = None;
         let mut is_pending = matches!(resolved.accessible_text, AccessibleText::Pending);
         for item in &resolved.items {
             if !decision_makes_items {
@@ -3446,24 +3452,30 @@ impl<'a> Planner<'a> {
                         rows.push(NodeSlotId::INVALID);
                         continue;
                     }
-                    let row = self.push_generated_text_row(element, generated_for);
-                    self.place(node, row, true, ChildPosition::Append);
+                    let row = self.place_generated_text(
+                        element,
+                        generated_for,
+                        node,
+                        combines_text_upright && !text.is_empty(),
+                        &mut composition,
+                    );
                     self.content.texts.push((row, text.clone()));
                     row
                 }
                 ContentItem::Text { text: None, .. } => {
                     is_pending = true;
-                    let row = self.push_generated_text_row(element, generated_for);
-                    self.place(node, row, true, ChildPosition::Append);
-                    row
+                    self.place_generated_text(element, generated_for, node, combines_text_upright, &mut composition)
                 }
-                ContentItem::Image(content_index) => self.place_generated_image(
-                    element,
-                    generated_for,
-                    node,
-                    node,
-                    super::GeneratedImage::Content(*content_index as u32),
-                ),
+                ContentItem::Image(content_index) => {
+                    composition = None;
+                    self.place_generated_image(
+                        element,
+                        generated_for,
+                        node,
+                        node,
+                        super::GeneratedImage::Content(*content_index as u32),
+                    )
+                }
             };
             rows.push(row);
         }
@@ -3564,7 +3576,14 @@ impl<'a> Planner<'a> {
             }
             MarkerContent::String(string) => {
                 let row = self.push_generated_text_row(element, generated_for);
-                self.tree.attach(marker, row, NodeSlotId::INVALID);
+                let holder = if marker_style.combines_text_upright() && !string.is_empty() {
+                    let composition = self.push_generated_text_combine(element, marker);
+                    self.tree.attach(marker, composition, NodeSlotId::INVALID);
+                    composition
+                } else {
+                    marker
+                };
+                self.tree.attach(holder, row, NodeSlotId::INVALID);
                 self.content.texts.push((row, string.to_vec()));
                 row
             }
@@ -3577,7 +3596,14 @@ impl<'a> Planner<'a> {
                     self.report_list_item_counter_rendering(element);
                 }
                 let row = self.push_generated_text_row(element, generated_for);
-                self.tree.attach(marker, row, NodeSlotId::INVALID);
+                let holder = if marker_style.combines_text_upright() {
+                    let composition = self.push_generated_text_combine(element, marker);
+                    self.tree.attach(marker, composition, NodeSlotId::INVALID);
+                    composition
+                } else {
+                    marker
+                };
+                self.tree.attach(holder, row, NodeSlotId::INVALID);
                 self.push_pending_content(PendingContent {
                     owner: CounterOwner { element, generated_for },
                     kind: PendingKind::MarkerCounter(counter_style),
@@ -3592,7 +3618,7 @@ impl<'a> Planner<'a> {
                 row
             }
         };
-        debug_assert_eq!(self.tree.node(item).parent(), marker);
+        debug_assert!(!self.tree.node(item).parent().is_invalid());
         self.tree.set_flag(marker, NodeFlag::ChildrenAreInline, true);
     }
 
@@ -3616,6 +3642,51 @@ impl<'a> Planner<'a> {
             ..Default::default()
         });
         self.content.text_rows.push(row);
+        row
+    }
+
+    /// Makes the row of a composition that generated text of a pseudo-element of `element` is set in, which takes its
+    /// style from that of `style_parent`.
+    fn push_generated_text_combine(&mut self, element: StyleNodeID, style_parent: NodeSlotId) -> NodeSlotId {
+        let kind = super::TextWrapperKind::TextCombine;
+        let node_kind = kind.node_kind();
+        let composition = self.tree.push(PlanNode::new(
+            node_kind,
+            node_facts::construction_flags(node_kind, true, 0) | NodeFlag::ChildrenAreInline as u32,
+            kind.box_facts(),
+        ));
+        self.commit_one_by_one(
+            composition,
+            OneByOneRowSource::GeneratedTextCombine {
+                generator: element,
+                style_parent,
+            },
+        );
+        composition
+    }
+
+    /// Makes the row of a text of generated content and places it in `node`, a pseudo-element's box. Consecutive
+    /// texts that are combined upright share the box in `composition`.
+    fn place_generated_text(
+        &mut self,
+        element: StyleNodeID,
+        generated_for: u8,
+        node: NodeSlotId,
+        combines_text_upright: bool,
+        composition: &mut Option<NodeSlotId>,
+    ) -> NodeSlotId {
+        let row = self.push_generated_text_row(element, generated_for);
+        // NB: An empty text makes no composition, but stays in one that texts before it made.
+        if !combines_text_upright && composition.is_none() {
+            self.place(node, row, true, ChildPosition::Append);
+            return row;
+        }
+        let holder = *composition.get_or_insert_with(|| {
+            let holder = self.push_generated_text_combine(element, node);
+            self.place(node, holder, true, ChildPosition::Append);
+            holder
+        });
+        self.tree.attach(holder, row, NodeSlotId::INVALID);
         row
     }
 
