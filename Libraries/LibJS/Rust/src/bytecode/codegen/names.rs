@@ -46,7 +46,6 @@ pub(super) enum NameClass {
     Undefined,
     NaN,
     Infinity,
-    Eval,
     Length,
 }
 
@@ -58,8 +57,6 @@ impl NameClass {
             Self::NaN
         } else if text == utf16!("Infinity") {
             Self::Infinity
-        } else if text == utf16!("eval") {
-            Self::Eval
         } else if text == utf16!("length") {
             Self::Length
         } else {
