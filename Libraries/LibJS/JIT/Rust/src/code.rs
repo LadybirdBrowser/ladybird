@@ -168,12 +168,11 @@ impl fmt::Write for TextWriter<'_> {
             return Err(fmt::Error);
         }
         // NB: The room for the last line of a dump that does not fit stays free.
-        let room = (self.column.limit() - self.column.len()).saturating_sub(Self::CUT.len() + 1);
-        if text.len() <= room {
-            return self
-                .column
-                .try_extend_from_slice(text.as_bytes())
-                .map_err(|_| fmt::Error);
+        let limit = |column: &Column<u8>| column.limit().saturating_sub(Self::CUT.len() + 1);
+        if text.len() <= limit(self.column).saturating_sub(self.column.len())
+            && self.column.try_extend_from_slice(text.as_bytes()).is_ok()
+        {
+            return Ok(());
         }
         self.full = true;
         if self.whole_lines {
@@ -185,11 +184,14 @@ impl fmt::Write for TextWriter<'_> {
             self.column.truncate(end);
             return Err(fmt::Error);
         }
-        let mut end = room;
-        while !text.is_char_boundary(end) {
-            end -= 1;
+        let end = limit(self.column);
+        if self.column.len() > end {
+            // NB: The first write can fill a smaller reservation, leaving no room for the last line.
+            self.column.truncate(text_of(self.column).floor_char_boundary(end));
+        } else {
+            let count = text.floor_char_boundary(end - self.column.len());
+            let _ = self.column.try_extend_from_slice(&text.as_bytes()[..count]);
         }
-        let _ = self.column.try_extend_from_slice(&text.as_bytes()[..end]);
         if self.column.last().is_some_and(|byte| *byte != b'\n') {
             let _ = self.column.try_push(b'\n');
         }
@@ -491,6 +493,60 @@ mod tests {
         assert!(writeln!(writer, "{}", "x".repeat(100)).is_err());
         assert!(writeln!(writer, "Jump").is_err());
         assert_eq!(text_of(&column), "Phi\nReturn\n");
+    }
+
+    #[test]
+    #[cfg(all(target_os = "linux", not(miri)))]
+    fn text_is_cut_at_a_smaller_reservation() {
+        const CHILD: &str = "JIT_TEST_IN_LIMITED_ADDRESS_SPACE";
+        if std::env::var_os(CHILD).is_none() {
+            let (_, module) = module_path!().split_once("::").unwrap();
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .arg(format!("{module}::text_is_cut_at_a_smaller_reservation"))
+                .arg("--exact")
+                .env(CHILD, "1")
+                .output()
+                .unwrap();
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(output.status.success() && stdout.contains("1 passed"), "{stdout}");
+            return;
+        }
+
+        const ROOM: usize = 1 << 20;
+        let text = "x".repeat(2 * ROOM);
+        let statm = std::fs::read_to_string("/proc/self/statm").unwrap();
+        let pages = statm.split_whitespace().next().unwrap().parse::<usize>().unwrap();
+        // SAFETY: sysconf() has no preconditions.
+        let page_size = usize::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).unwrap();
+        let bytes = (pages * page_size + ROOM + ROOM / 2) as libc::rlim_t;
+        let limit = libc::rlimit {
+            rlim_cur: bytes,
+            rlim_max: bytes,
+        };
+        // SAFETY: The limit applies only to this child process.
+        assert_eq!(unsafe { libc::setrlimit(libc::RLIMIT_AS, &limit) }, 0);
+
+        let mut column = Column::new(CompiledCode::MAX_TEXT_BYTES, c"test");
+        let mut writer = TextWriter::dump(&mut column);
+        writer.write_str("b0:\n").unwrap();
+        assert!(writer.write_str(&text).is_err());
+        let dump = text_of(&column);
+        let cut = (dump.len(), dump.ends_with(TextWriter::CUT));
+
+        column.clear();
+        let mut writer = TextWriter::lines(&mut column);
+        writer.write_str("Phi\nExit.").unwrap();
+        assert!(writer.write_str(&text).is_err());
+        assert_eq!((cut, text_of(&column)), ((ROOM, true), "Phi\n"));
+        assert_eq!(column.limit(), ROOM);
+        drop(column);
+
+        let mut column = Column::new(CompiledCode::MAX_TEXT_BYTES, c"test");
+        let mut writer = TextWriter::dump(&mut column);
+        writer.write_str(&text[..ROOM]).unwrap();
+        assert!(writer.write_str("more").is_err());
+        assert_eq!(column.len(), ROOM);
+        assert!(text_of(&column).ends_with(TextWriter::CUT));
     }
 
     #[test]
