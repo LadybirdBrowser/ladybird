@@ -64,6 +64,7 @@ int main(int argc, char** argv)
     ladybird_heap_free(rust);
     ladybird_heap_free(ladybird_heap_alloc(to_underlying(HeapPartition::Rust), 15, 64));
     ak_kmalloc_collect();
+    ak_kmalloc_collect(HeapCollection::Force);
     AK::AllocationTrace::poll_stop_request();
     AK::AllocationTrace::poll_stop_request();
 

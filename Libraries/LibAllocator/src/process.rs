@@ -49,6 +49,11 @@ pub fn collect() {
     with(|heap| heap.collect());
 }
 
+/// Flush this thread's cache and force a sweep of the process heap.
+pub fn force_collect() {
+    with(|heap| heap.force_collect());
+}
+
 /// Forget the inherited refill order after a quiescent, single-threaded fork.
 pub fn did_fork() {
     with(|heap| heap.did_fork());

@@ -926,12 +926,19 @@ impl Local<'_> {
     }
 
     /// Drain this cache and request a global sweep. Concurrent or closely
-    /// spaced requests share a sweep. Use Allocator::collect to force one.
+    /// spaced requests share a sweep. Use force_collect to bypass the idle interval.
     pub fn collect(&self) {
         if let Some(state) = self.owner.initialized() {
             self.flush();
             state.collect_if_due(os::milliseconds());
         }
+    }
+
+    /// Drain this cache and immediately sweep all partitions, including
+    /// free pages in partially occupied slabs.
+    pub fn force_collect(&self) {
+        self.flush();
+        self.owner.collect();
     }
 
     /// Call in the single surviving thread of a quiescent, single-threaded

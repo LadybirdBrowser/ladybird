@@ -38,6 +38,7 @@ class TestAllocationTrace(unittest.TestCase):
 
     def test_recorded_lifetimes(self):
         events = self.record()
+        self.assertEqual([event[4] for event in events if event[6] == COLLECT], [0, 1])
         live = {}
         sizes = []
         remote_frees = []

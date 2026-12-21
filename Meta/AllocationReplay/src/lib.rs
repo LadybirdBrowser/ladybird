@@ -30,7 +30,7 @@ unsafe extern "C" {
     fn replay_calloc(partition: u8, size: usize) -> *mut c_void;
     fn replay_reallocate(partition: u8, pointer: *mut c_void, size: usize) -> *mut c_void;
     fn replay_free(pointer: *mut c_void);
-    fn replay_collect();
+    fn replay_collect(force: bool);
 }
 
 // Slots own all live AK allocations, including any that survive the trace.
@@ -50,9 +50,9 @@ impl Drop for Slots {
 
 impl Slots {
     fn perform(&mut self, request: Request, page_size: usize) -> io::Result<()> {
-        if request.operation == Operation::Collect {
-            // SAFETY: Collecting the current thread's heaps takes no arguments.
-            unsafe { replay_collect() };
+        if let Operation::Collect { force } = request.operation {
+            // SAFETY: Collection acts on the calling thread and takes no pointers.
+            unsafe { replay_collect(force) };
             return Ok(());
         }
         let slot = &mut self.0[request.slot as usize];
@@ -74,7 +74,7 @@ impl Slots {
                     *slot = null_mut();
                     return Ok(());
                 }
-                Operation::Collect => unreachable!(),
+                Operation::Collect { .. } => unreachable!(),
             }
         };
         if pointer.is_null() {

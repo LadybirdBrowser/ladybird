@@ -80,7 +80,7 @@ pub(super) fn fragmentation(requests: &[Request], end_ns: u64, slots: &mut Slots
     let mut slack = Metric::default();
     for (index, &request) in requests.iter().enumerate() {
         let slot = request.slot as usize;
-        if request.operation != Operation::Collect {
+        if !matches!(request.operation, Operation::Collect { .. }) {
             let old = slots.0[slot];
             if !old.is_null() {
                 // SAFETY: Look up the old capacity before realloc or free can invalidate this slot.
@@ -89,7 +89,7 @@ pub(super) fn fragmentation(requests: &[Request], end_ns: u64, slots: &mut Slots
             }
         }
         slots.perform(request, page_size)?;
-        if !matches!(request.operation, Operation::Free | Operation::Collect) {
+        if !matches!(request.operation, Operation::Free | Operation::Collect { .. }) {
             let pointer = slots.0[slot];
             // SAFETY: The successful request just installed a live pointer.
             let capacity = unsafe { replay_usable_size(pointer, request.size) };
