@@ -2413,11 +2413,8 @@ void WebContentView::did_open_view()
 
 void WebContentView::update_viewport_size()
 {
-    auto scaled_width = int(width() * device_pixel_ratio());
-    auto scaled_height = int(height() * device_pixel_ratio());
-    Gfx::IntRect rect(0, 0, scaled_width, scaled_height);
-
-    set_viewport_rect(rect);
+    auto scaled_size = size() * device_pixel_ratio();
+    set_viewport_rect({ 0, 0, scaled_size.width(), scaled_size.height() });
 }
 
 void WebContentView::update_zoom()
