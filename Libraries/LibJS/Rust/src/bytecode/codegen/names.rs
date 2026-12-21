@@ -313,26 +313,6 @@ pub(super) struct NameTables {
     length_property_key: Option<u32>,
 }
 
-macro_rules! define_intern_methods {
-    ($name_method:ident, $text_method:ident, $index_type:ident, $table:ident, $slot_field:ident) => {
-        #[inline(always)]
-        pub(super) fn $name_method(&mut self, tree: &SyntaxTree<'_>, name: Name) -> $index_type {
-            let index = self.name_indices.slot_of(name).$slot_field;
-            if index != NO_INDEX {
-                return $index_type(index);
-            }
-            let hash = self.script_names.facts_of(tree, name).hash;
-            let index = self.$table.intern_name(tree, name, hash);
-            self.name_indices.slot_of(name).$slot_field = index;
-            $index_type(index)
-        }
-
-        pub(super) fn $text_method(&mut self, tree: &SyntaxTree<'_>, text: Utf16View<'_>) -> $index_type {
-            $index_type(self.$table.intern_text(tree, &mut self.script_names, text))
-        }
-    };
-}
-
 impl NameTables {
     pub(super) fn begin_compile(&mut self, script: &Arc<ScriptData>) {
         self.script_names.adopt(script);
@@ -346,13 +326,26 @@ impl NameTables {
         self.length_property_key = None;
     }
 
-    define_intern_methods!(
-        intern_identifier,
-        intern_identifier_text,
-        IdentifierTableIndex,
-        identifiers,
-        identifier
-    );
+    #[inline(always)]
+    pub(super) fn intern_identifier(&mut self, tree: &SyntaxTree<'_>, name: Name) -> IdentifierTableIndex {
+        let index = self.name_indices.slot_of(name).identifier;
+        if index != NO_INDEX {
+            return IdentifierTableIndex(index);
+        }
+        let hash = self.script_names.facts_of(tree, name).hash;
+        let index = self.identifiers.intern_name(tree, name, hash);
+        self.name_indices.slot_of(name).identifier = index;
+        IdentifierTableIndex(index)
+    }
+
+    pub(super) fn intern_identifier_text(
+        &mut self,
+        tree: &SyntaxTree<'_>,
+        text: Utf16View<'_>,
+    ) -> IdentifierTableIndex {
+        IdentifierTableIndex(self.identifiers.intern_text(tree, &mut self.script_names, text))
+    }
+
     pub(super) fn intern_string_text(&mut self, tree: &SyntaxTree<'_>, text: Utf16View<'_>) -> StringTableIndex {
         StringTableIndex(self.strings.intern_text(tree, &mut self.script_names, text))
     }
