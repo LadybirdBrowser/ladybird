@@ -222,10 +222,22 @@ static String status_to_error_string(Optional<Requests::NetworkError> const& net
     return MUST(String::formatted("Received error response code {} while downloading file", *response_code));
 }
 
-u64 FileDownloader::download_file(IsPrivate is_private, URL::URL const& url, LexicalPath destination, MayReplaceDestination may_replace_destination)
+FileDownloader::DownloadSource::DownloadSource(BrowsingSession& session)
+    : is_private(session.is_private())
+    , private_session(is_private == IsPrivate::Yes ? &session : nullptr)
+{
+}
+
+FileDownloader::DownloadSource::DownloadSource(IsPrivate privacy)
+    : is_private(privacy)
+    , private_session(is_private == IsPrivate::Yes ? Application::private_session_if_open() : nullptr)
+{
+}
+
+u64 FileDownloader::download_file(DownloadSource const& source, URL::URL const& url, LexicalPath destination, MayReplaceDestination may_replace_destination)
 {
     HTTP::Cookie::SameSiteContext same_site_context { .status = HTTP::Cookie::SameSiteStatus::SameSite, .is_safe_method = true };
-    auto download_id = start_download(is_private, url, move(destination), {}, may_replace_destination, RetryRequest { .same_site_context = same_site_context, .may_replace_destination = may_replace_destination });
+    auto download_id = start_download(source, url, move(destination), {}, may_replace_destination, RetryRequest { .same_site_context = same_site_context, .may_replace_destination = may_replace_destination });
     auto* active = active_download(download_id);
     if (!active)
         return download_id;
@@ -301,7 +313,7 @@ void FileDownloader::follow_download_redirect(u64 download_id, HTTP::HeaderList 
     start_download_request(download_id, redirect_url.release_value());
 }
 
-u64 FileDownloader::adopt_download(IsPrivate is_private, URL::URL const& url, LexicalPath destination, Optional<u64> total_size, HTTP::Cookie::SameSiteContext same_site_context, int request_server_client_id, u64 request_server_request_id, int owner_client_id, MayIssueOwnRequests may_issue_own_requests, Optional<RequestCredentials> retry_credentials, ResponseFinished on_response_finished)
+u64 FileDownloader::adopt_download(BrowsingSession& session, URL::URL const& url, LexicalPath destination, Optional<u64> total_size, HTTP::Cookie::SameSiteContext same_site_context, int request_server_client_id, u64 request_server_request_id, int owner_client_id, MayIssueOwnRequests may_issue_own_requests, Optional<RequestCredentials> retry_credentials, ResponseFinished on_response_finished)
 {
     ScopeGuard report_failure = [&] {
         if (on_response_finished)
@@ -311,7 +323,7 @@ u64 FileDownloader::adopt_download(IsPrivate is_private, URL::URL const& url, Le
     auto retry_request = retry_credentials.map([&](auto credentials) {
         return RetryRequest { .same_site_context = same_site_context, .credentials = credentials };
     });
-    auto download_id = start_download(is_private, url, move(destination), total_size, MayReplaceDestination::No, move(retry_request));
+    auto download_id = start_download(session, url, move(destination), total_size, MayReplaceDestination::No, move(retry_request));
     auto* active = active_download(download_id);
     if (!active)
         return download_id;
@@ -322,7 +334,7 @@ u64 FileDownloader::adopt_download(IsPrivate is_private, URL::URL const& url, Le
 
     // The response lives in the RequestServer of its owner.
     RefPtr<Requests::Request> request;
-    if (auto request_server = RequestServerManager::the().instance_for_client(owner_client_id))
+    if (auto request_server = RequestServerManager::the().instance_for_client(owner_client_id); request_server && request_server->session() == &session)
         request = request_server->ui_client().adopt_request(request_server_client_id, request_server_request_id, Requests::RequestClient::TransferLease::No, owner_client_id);
     if (!request) {
         fail_download(download_id, "Unable to adopt request to download file"_string);
@@ -959,8 +971,9 @@ void FileDownloader::restart_download_from_zero(u64 download_id, String reason_i
     start_download_request(download_id, active->effective_url);
 }
 
-u64 FileDownloader::start_download(IsPrivate is_private, URL::URL const& url, LexicalPath destination, Optional<u64> total_size, MayReplaceDestination may_replace_destination, Optional<RetryRequest> retry_request)
+u64 FileDownloader::start_download(DownloadSource const& source, URL::URL const& url, LexicalPath destination, Optional<u64> total_size, MayReplaceDestination may_replace_destination, Optional<RetryRequest> retry_request)
 {
+    auto const& [is_private, private_session] = source;
     auto download_id = m_next_download_id++;
 
     m_downloads.append(Download {
@@ -973,7 +986,6 @@ u64 FileDownloader::start_download(IsPrivate is_private, URL::URL const& url, Le
         .bytes_per_second = {},
         .created_time = UnixDateTime::now(),
     });
-    auto private_session = is_private == IsPrivate::Yes ? Application::private_session_if_open() : nullptr;
     if (retry_request.has_value() && url.scheme().is_one_of("http"sv, "https"sv)) {
         if (private_session)
             retry_request->private_session = private_session->make_weak_ptr();

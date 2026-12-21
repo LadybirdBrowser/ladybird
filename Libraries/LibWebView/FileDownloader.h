@@ -103,7 +103,17 @@ public:
         MayReplaceDestination may_replace_destination { MayReplaceDestination::No };
     };
 
-    u64 download_file(IsPrivate, URL::URL const&, LexicalPath, MayReplaceDestination = MayReplaceDestination::No);
+    // A view supplies its own session, which can differ from the current one after a reset.
+    // Callers without a view can request a private download even when no private window is open.
+    struct WEBVIEW_API DownloadSource {
+        DownloadSource(BrowsingSession&);
+        DownloadSource(IsPrivate);
+
+        IsPrivate is_private;
+        RefPtr<BrowsingSession> private_session;
+    };
+
+    u64 download_file(DownloadSource const&, URL::URL const&, LexicalPath, MayReplaceDestination = MayReplaceDestination::No);
     using ResponseFinished = Function<void(u64 decoded_body_size, Requests::RequestTimingInfo const*,
         Optional<StringView> error)>;
     // Whether an adopted download may make requests of its own.
@@ -111,8 +121,8 @@ public:
         No,
         Yes,
     };
-    u64 adopt_download(IsPrivate, URL::URL const&, LexicalPath, Optional<u64> total_size, HTTP::Cookie::SameSiteContext, int request_server_client_id, u64 request_server_request_id, int owner_client_id, MayIssueOwnRequests, Optional<RequestCredentials> retry_credentials = {}, ResponseFinished = {});
-    u64 start_download(IsPrivate, URL::URL const&, LexicalPath, Optional<u64> total_size = {}, MayReplaceDestination = MayReplaceDestination::No, Optional<RetryRequest> = {});
+    u64 adopt_download(BrowsingSession&, URL::URL const&, LexicalPath, Optional<u64> total_size, HTTP::Cookie::SameSiteContext, int request_server_client_id, u64 request_server_request_id, int owner_client_id, MayIssueOwnRequests, Optional<RequestCredentials> retry_credentials = {}, ResponseFinished = {});
+    u64 start_download(DownloadSource const&, URL::URL const&, LexicalPath, Optional<u64> total_size = {}, MayReplaceDestination = MayReplaceDestination::No, Optional<RetryRequest> = {});
     bool has_active_downloads() const;
     bool has_unresumable_downloads() const;
     void append_download_data(u64 id, ReadonlyBytes);
