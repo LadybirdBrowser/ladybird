@@ -24,6 +24,7 @@ use crate::ir::Float64Function;
 use crate::ir::Float64UnaryOp;
 use crate::ir::NodeId;
 use crate::ir::Op;
+use crate::ir::value;
 use crate::snapshot::CellId;
 use crate::snapshot::HelperOperand;
 use crate::snapshot::HelperResult;
@@ -1780,17 +1781,21 @@ impl<'a> GraphBuilder<'a, '_> {
         {
             return Ok(Some(flow));
         }
-        // The helper concatenates two arrays. Extra arguments are observable.
-        if intrinsic == Intrinsic::ArrayPrototypeConcat && arguments.len() != 1 {
+        // The helpers concatenate two arrays, and create objects without
+        // defining properties. Extra arguments are observable.
+        if matches!(intrinsic, Intrinsic::ArrayPrototypeConcat | Intrinsic::ObjectCreate)
+            && arguments.len() > call.arguments.len()
+        {
             return Ok(None);
         }
         // NB: Calls without a required argument pass undefined, which the
         //     slow path converts.
-        let passes_required_arguments = call
-            .arguments
-            .iter()
-            .skip(arguments.len())
-            .all(|operand| matches!(operand, HelperOperand::Int32 { absent: Some(_) }));
+        let passes_required_arguments = call.arguments.iter().skip(arguments.len()).all(|operand| {
+            matches!(
+                operand,
+                HelperOperand::Int32 { absent: Some(_) } | HelperOperand::OptionalValue
+            )
+        });
         if !passes_required_arguments
             || self.holds_virtual_arguments(*this_value)
             || arguments.iter().any(|operand| self.holds_virtual_arguments(*operand))
@@ -1804,7 +1809,7 @@ impl<'a> GraphBuilder<'a, '_> {
             .chain((0..call.arguments.len()).map(|index| arguments.get(index).copied()));
         for (operand, kind) in operands.zip(core::iter::once(call.receiver).chain(call.arguments.iter().copied())) {
             let input = match (operand, kind) {
-                (Some(operand), HelperOperand::Value) => self.read(operand)?,
+                (Some(operand), HelperOperand::Value | HelperOperand::OptionalValue) => self.read(operand)?,
                 (Some(operand), HelperOperand::String) => {
                     let value = self.read(operand)?;
                     self.branch_to_slow_path(&mut slow_paths, BranchCondition::String, &[value], true)
@@ -1814,6 +1819,7 @@ impl<'a> GraphBuilder<'a, '_> {
                     self.int32_or_slow_path(&mut slow_paths, value)
                 }
                 (None, HelperOperand::Int32 { absent: Some(absent) }) => self.int32_constant(absent),
+                (None, HelperOperand::OptionalValue) => self.constant(value::EMPTY),
                 (None, _) => unreachable!("calls pass the required arguments"),
             };
             inputs.push(input);

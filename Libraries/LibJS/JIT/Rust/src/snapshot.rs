@@ -962,6 +962,8 @@ pub enum Intrinsic {
     /// `Object.getPrototypeOf` and `Reflect.getPrototypeOf`, which agree
     /// for objects.
     GetPrototypeOf,
+    /// `Object.create`.
+    ObjectCreate,
     /// `Object.prototype.hasOwnProperty`.
     ObjectPrototypeHasOwnProperty,
     /// `Object.prototype.isPrototypeOf`.
@@ -1099,6 +1101,9 @@ pub enum Intrinsic {
 pub enum HelperOperand {
     /// Any value, which the helper checks itself.
     Value,
+    /// Any value like `Value`, or the empty value where the call passes no
+    /// such argument.
+    OptionalValue,
     /// A string, as a tagged value.
     String,
     /// An int32, as a `Repr::Int32`. Calls that pass no such argument pass
@@ -1134,9 +1139,11 @@ pub enum HelperResult {
 /// native frame, for operands of the kinds it checks: `u64 helper(VM*,
 /// receiver, arguments...)`, which runs no code, reads and writes only the
 /// locations listed, may allocate, and runs in the realm of the calling
-/// code, so only calls of the builtin of that realm use it. Arguments past
-/// those listed are ignored. For a variadic builtin the builder must
-/// check the argument count before using the helper.
+/// code, so only calls of the builtin of that realm use it. A helper that
+/// writes `SHAPES` moves objects off their shapes, which may invalidate the
+/// calling code (see `Dependency::StableShape`). Arguments past those
+/// listed are ignored. For a variadic builtin the builder must check the
+/// argument count before using the helper.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HelperCall {
     pub receiver: HelperOperand,
@@ -1149,7 +1156,7 @@ pub struct HelperCall {
 impl HelperOperand {
     pub fn repr(self) -> crate::code::Repr {
         match self {
-            HelperOperand::Value | HelperOperand::String => crate::code::Repr::Tagged,
+            HelperOperand::Value | HelperOperand::OptionalValue | HelperOperand::String => crate::code::Repr::Tagged,
             HelperOperand::Int32 { .. } => crate::code::Repr::Int32,
         }
     }
@@ -1239,6 +1246,17 @@ impl Intrinsic {
                 result: HelperResult::Lookup,
                 reads: Locations::SHAPES,
                 writes: Locations::NONE,
+            }),
+            // NB: The first object that inherits from an object makes the
+            //     shape of that object a prototype shape, and the transition
+            //     to the shape of objects with that prototype leaves the
+            //     realm's empty object shape unstable.
+            Intrinsic::ObjectCreate => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[HelperOperand::Value, HelperOperand::OptionalValue],
+                result: HelperResult::Value,
+                reads: Locations::SHAPES,
+                writes: Locations::SHAPES,
             }),
             Intrinsic::NumberConstructor => Some(HelperCall {
                 receiver: HelperOperand::Value,

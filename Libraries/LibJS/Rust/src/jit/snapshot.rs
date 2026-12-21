@@ -261,6 +261,7 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
         &crate::runtime::reflect_object::GET_PROTOTYPE_OF_FUNCTION,
         Intrinsic::GetPrototypeOf,
     ),
+    (&object_constructor::CREATE_FUNCTION, Intrinsic::ObjectCreate),
     (&array_constructor::IS_ARRAY_FUNCTION, Intrinsic::ArrayIsArray),
     (&array_prototype::PUSH_FUNCTION, Intrinsic::ArrayPrototypePush),
     (&regexp_prototype::TEST_FUNCTION, Intrinsic::RegExpPrototypeTest),

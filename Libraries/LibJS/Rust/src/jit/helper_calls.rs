@@ -67,6 +67,7 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::ObjectKeys => jit_function_address!(object_keys),
         Intrinsic::GetPrototypeOf => jit_function_address!(get_prototype_of),
         Intrinsic::ObjectKeysLength => jit_function_address!(object_keys_length),
+        Intrinsic::ObjectCreate => jit_function_address!(object_create),
         Intrinsic::MapPrototypeHas => jit_function_address!(map_has),
         Intrinsic::MapPrototypeSet => jit_function_address!(map_set),
         Intrinsic::MapPrototypeDelete => jit_function_address!(map_delete),
@@ -149,6 +150,21 @@ extern "C" fn get_prototype_of(_vm: &Vm, _receiver: u64, value: u64) -> u64 {
         return Value::EMPTY.0;
     }
     value.as_object().prototype().map_or(Value::NULL, Value::from_object).0
+}
+
+/// `Object.create(prototype, properties)` where `properties` is absent or undefined, or the empty value. The object is
+/// that of step 2 of the builtin, of the calling realm, whose builtin the builder checked it is.
+#[jit_abi]
+extern "C" fn object_create(vm: &Vm, _receiver: u64, prototype: u64, properties: u64) -> u64 {
+    let prototype = Value::from_bits(prototype);
+    let properties = Value::from_bits(properties);
+    // NB: The builtin throws for other prototypes, and defines the properties.
+    if !(prototype.is_object() || prototype.is_null()) || !(properties.is_empty() || properties.is_undefined()) {
+        return Value::EMPTY.0;
+    }
+    let realm = vm.current_realm().expect("JIT code runs in a realm");
+    let prototype = prototype.is_object().then(|| prototype.as_object());
+    Value::from_object(Object::create(vm, realm, prototype)).0
 }
 
 /// Object.keys(argument).length, or -1 to resume at the call without running any user code.
