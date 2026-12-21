@@ -51,11 +51,13 @@ impl NodeProperties {
             .helper_call()
             .expect("intrinsics called through a helper have one");
         // NB: Helpers that answer with a number or a boolean, and lookups,
-        //     make no cells.
+        //     make no cells. Objects leave their shapes where a helper writes
+        //     shapes, which may invalidate the code.
         Self {
             allocates: matches!(call.result, HelperResult::String | HelperResult::Value),
             reads: call.reads,
             writes: call.writes,
+            runs_code: call.writes.intersects(Locations::SHAPES),
             ..Self::CALL
         }
     }
