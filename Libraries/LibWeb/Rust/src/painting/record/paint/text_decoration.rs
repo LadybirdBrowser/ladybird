@@ -720,7 +720,10 @@ pub(crate) fn decoration_line_geometry(
             (text_decoration_line::OVERLINE, true) => text_decoration_line::UNDERLINE,
             _ => line,
         };
-        let device_line_thickness = converter.rounded_device_pixels(line_thickness);
+        // https://drafts.csswg.org/css-text-decor-4/#text-decoration-thickness-property
+        // The UA should round the actual value to the nearest integer device pixel, and ensure it is at least one
+        // device pixel.
+        let device_line_thickness = converter.rounded_device_pixels(line_thickness).max(1);
         let top = converter
             .rounded_device_point(fragment_box.location().translated(
                 CssPixels::from_raw(0),
@@ -752,7 +755,7 @@ pub(crate) fn decoration_line_geometry(
             text_decoration_style::DOTTED => DecorationStrokeGeometry::Single(LineStyle::Dotted),
             text_decoration_style::DOUBLE => {
                 // Two parallel lines with a 1px gap, expanding away from the text.
-                let step = device_line_thickness.max(1) + 1;
+                let step = device_line_thickness + 1;
                 let (first_top, second_top) = match effective_line {
                     text_decoration_line::UNDERLINE => (top, top + step),
                     text_decoration_line::OVERLINE => (top - step, top),
@@ -1066,7 +1069,7 @@ pub(crate) fn paint_decoration_lines<O: Observer>(
         let line_end_point = geometry.end;
         let device_line_thickness = geometry.thickness;
         let top_y = geometry.top;
-        let thickness = device_line_thickness.max(1);
+        let thickness = device_line_thickness;
         let line_color = geometry.color;
         let should_skip_ink = geometry.should_skip_ink;
         let segments = if !should_skip_ink {
@@ -1333,7 +1336,7 @@ mod decoration_layout_tests {
                         geometry.start.x,
                         geometry.top,
                         geometry.end.x - geometry.start.x,
-                        geometry.thickness.max(1),
+                        geometry.thickness,
                     ));
                     (painted.x, painted.width)
                 };

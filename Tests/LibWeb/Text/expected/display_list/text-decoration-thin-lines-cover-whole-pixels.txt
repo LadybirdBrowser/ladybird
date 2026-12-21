@@ -21,4 +21,32 @@ L0 DrawGlyphRun@s1/e0 font_id=font2 glyphs=5 rect=[8,98 37x16] glyph_bounding_re
 L0 FillRect@s1/e0 rect=[8,143 50x1] color=rgb(0, 0, 0) owner=BlockContainer<P> phase=text-fragment
 L0 FillRect@s1/e0 rect=[8,145 50x1] color=rgb(0, 0, 0) owner=BlockContainer<P> phase=text-fragment
 L0 DrawGlyphRun@s1/e0 font_id=font2 glyphs=6 rect=[8,128 51x16] glyph_bounding_rect=[8,128 55x15] translation=[8,141] color=rgb(0, 0, 0) text="double" owner=BlockContainer<P> phase=text-fragment
+L0 StrokePath@s1/e0 cap_style=Round join_style=Round miter_limit=0 path_bounding_rect=[7.5,171 32x4] path_data=[curved path: 22 commands] color=rgb(0, 0, 0) thickness=1 owner=BlockContainer<P> phase=text-fragment
+L0 DrawGlyphRun@s1/e0 font_id=font1 glyphs=4 rect=[8,158 32x14] glyph_bounding_rect=[8,158 37x13] translation=[8,169] color=rgb(0, 0, 0) text="wavy" owner=BlockContainer<P> phase=text-fragment
+
+AccumulatedVisualContext Tree:
+  spatial:
+    [s0] transform=[1,0,0,1,0,0] origin=(0,0) (Viewport<#document>)
+      [s1] scroll (Viewport<#document>)
+  effects:
+    [e0 in s0] effects=[]
+
+Layers (for a window server that shows tiles and filters what is below layers):
+  [L0] base space=viewport
+
+DisplayList:
+L0 FillRect@s1/e0 rect=[3,11 18x1] color=rgb(0, 0, 0) owner=BlockContainer<P> phase=text-fragment
+L0 FillRect@s1/e0 rect=[3,13 18x1] color=rgb(0, 0, 0) owner=BlockContainer<P> phase=text-fragment
+L0 DrawGlyphRun@s1/e0 font_id=font1 glyphs=6 rect=[3,5 18x7] glyph_bounding_rect=[3,6 19x5] translation=[3.2,10] scale=0.4 color=rgb(0, 0, 0) text="double" owner=BlockContainer<P> phase=text-fragment
+L0 StrokePath@s1/e0 dash_array=[1, 1] path_bounding_rect=[2.5,22 18x1] path_data=[path: M3 22.5L20 22.5] color=rgb(0, 0, 0) thickness=1 owner=BlockContainer<P> phase=text-fragment
+L0 DrawGlyphRun@s1/e0 font_id=font1 glyphs=6 rect=[3,16 18x7] glyph_bounding_rect=[3,17 19x5] translation=[3.2,21.2] scale=0.4 color=rgb(0, 0, 0) text="dotted" owner=BlockContainer<P> phase=text-fragment
+L0 StrokePath@s1/e0 dash_array=[2, 2] path_bounding_rect=[2.5,33 20x1] path_data=[path: M3 33.5L22 33.5] color=rgb(0, 0, 0) thickness=1 owner=BlockContainer<P> phase=text-fragment
+L0 DrawGlyphRun@s1/e0 font_id=font1 glyphs=6 rect=[3,28 19x6] glyph_bounding_rect=[3,28 20x5] translation=[3.2,32.4] scale=0.4 color=rgb(0, 0, 0) text="dashed" owner=BlockContainer<P> phase=text-fragment
+L0 FillRect@s1/e0 rect=[3,45 15x1] color=rgb(0, 0, 0) owner=BlockContainer<P> phase=text-fragment
+L0 DrawGlyphRun@s1/e0 font_id=font2 glyphs=5 rect=[3,39 15x7] glyph_bounding_rect=[3,39 17x6] translation=[3.2,44.4] scale=0.4 color=rgb(0, 0, 0) text="solid" owner=BlockContainer<P> phase=text-fragment
+L0 FillRect@s1/e0 rect=[3,57 20x1] color=rgb(0, 0, 0) owner=BlockContainer<P> phase=text-fragment
+L0 FillRect@s1/e0 rect=[3,59 20x1] color=rgb(0, 0, 0) owner=BlockContainer<P> phase=text-fragment
+L0 DrawGlyphRun@s1/e0 font_id=font2 glyphs=6 rect=[3,51 21x7] glyph_bounding_rect=[3,51 22x6] translation=[3.2,56.4] scale=0.4 color=rgb(0, 0, 0) text="double" owner=BlockContainer<P> phase=text-fragment
+L0 StrokePath@s1/e0 cap_style=Round join_style=Round miter_limit=0 path_bounding_rect=[2.5,68 14x4] path_data=[curved path: 10 commands] color=rgb(0, 0, 0) thickness=1 owner=BlockContainer<P> phase=text-fragment
+L0 DrawGlyphRun@s1/e0 font_id=font1 glyphs=4 rect=[3,63 13x6] glyph_bounding_rect=[3,63 15x5] translation=[3.2,67.6] scale=0.4 color=rgb(0, 0, 0) text="wavy" owner=BlockContainer<P> phase=text-fragment
 
