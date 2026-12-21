@@ -229,6 +229,11 @@ void HistoryExecutor::finalize_same_document_navigation(GC::Ref<LocalNavigable> 
     if (entry_to_replace)
         entry_to_replace_identity = session_history_entry_identity(*entry_to_replace);
 
+    // NB: Script can run between a directive state's creation and this, and the Hub requires a process to introduce
+    //     the IDs it allocates in order.
+    if (auto& directive_state = *target_entry->directive_state(); !directive_state.optional_cross_process_id().has_value())
+        directive_state.set_cross_process_id(m_page->client().allocate_cross_process_id());
+
     auto parameters = FinalizeSameDocumentNavigationHistoryOperationParameters {
         .navigable_id = target_navigable->id(),
         .document_id = target_navigable->active_document()->id(),

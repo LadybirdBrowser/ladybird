@@ -1973,6 +1973,7 @@ ErrorOr<NonnullRefPtr<WebContentClient>> Application::create_web_content_client(
     auto initial_environment_id = Web::HTML::EnvironmentId::generate();
 
     auto client = TRY(WebView::launch_web_content_process(session, initial_page_id, root_navigable_id));
+    client->set_cross_process_id_namespace({}, cross_process_id_allocator.namespace_id);
     // A process launched while there is no Compositor is connected to it along with every other process once it is up.
     // That goes for a Compositor that died too, whether we know of its death yet or learn of it from this connection.
     if (m_compositor_client && m_compositor_client->is_open()) {
@@ -1987,7 +1988,7 @@ ErrorOr<NonnullRefPtr<WebContentClient>> Application::create_web_content_client(
             return canonical_initial_history_entry.release_value();
         // The UI process determines the origin of the traversable's first document, which has no creator, before the
         // process creates it.
-        auto entry = Web::HTML::create_initial_session_history_entry_descriptor(*initial_document_state_id, {}, {});
+        auto entry = Web::HTML::create_initial_session_history_entry_descriptor(*initial_document_state_id, allocate_ui_process_cross_process_id(), {}, {});
         entry.document_state.origin = URL::Origin::create_opaque();
         return entry;
     }();

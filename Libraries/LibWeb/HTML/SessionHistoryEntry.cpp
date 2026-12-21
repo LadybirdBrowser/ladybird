@@ -21,31 +21,6 @@ static Utf16String generate_random_uuid_utf16()
     return Utf16String::from_ascii_without_validation(uuid.bytes());
 }
 
-static CrossProcessId generate_directive_state_id()
-{
-    auto uuid = Crypto::generate_random_uuid();
-    u64 namespace_id = 0;
-    u64 local_id = 0;
-    size_t digit_count = 0;
-    for (auto byte : uuid.bytes()) {
-        if (byte == '-')
-            continue;
-        auto const nibble = parse_ascii_hex_digit(byte);
-        if (digit_count < 16)
-            namespace_id = (namespace_id << 4) | nibble;
-        else
-            local_id = (local_id << 4) | nibble;
-        ++digit_count;
-    }
-    VERIFY(digit_count == 32);
-    return { namespace_id, local_id };
-}
-
-NonnullRefPtr<SessionHistoryEntry> SessionHistoryEntry::create()
-{
-    return create(DirectiveState::create(generate_directive_state_id()));
-}
-
 NonnullRefPtr<SessionHistoryEntry> SessionHistoryEntry::create(NonnullRefPtr<DirectiveState> directive_state)
 {
     return adopt_ref(*new SessionHistoryEntry(move(directive_state)));
@@ -64,11 +39,6 @@ UniqueNodeID SessionHistoryEntry::document_id() const
     auto id = m_document_state->document_id();
     VERIFY(id.has_value());
     return id.release_value();
-}
-
-SessionHistoryEntry::SessionHistoryEntry()
-    : SessionHistoryEntry(DirectiveState::create(generate_directive_state_id()))
-{
 }
 
 SessionHistoryEntry::SessionHistoryEntry(NonnullRefPtr<DirectiveState> directive_state)
@@ -193,7 +163,7 @@ void apply_session_history_entry_descriptor_from_ui_process(SessionHistoryEntry&
     entry.set_navigation_api_key(move(entry_descriptor.navigation_api_key));
     entry.set_navigation_api_id(move(entry_descriptor.navigation_api_id));
     entry.set_scroll_position_data(move(entry_descriptor.scroll_position_data));
-    if (entry.directive_state()->cross_process_id() == entry_descriptor.directive_state_id)
+    if (entry.directive_state()->optional_cross_process_id() == entry_descriptor.directive_state_id)
         entry.directive_state()->set_value(move(entry_descriptor.directive_state_value));
     else
         entry.set_directive_state(DirectiveState::create(entry_descriptor.directive_state_id, move(entry_descriptor.directive_state_value)));

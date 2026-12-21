@@ -567,7 +567,7 @@ void* web_html_create_and_initialize_a_child_navigable(Node* node, size_t target
     document_state->set_about_base_url(document.about_base_url());
 
     GC::Ref<HTML::LocalNavigable> navigable = *GC::Heap::the().allocate<HTML::LocalNavigable>(document.page(), false);
-    navigable->initialize_navigable(document_state, parent, document, parent.active_document()->visibility_state());
+    navigable->initialize_navigable(document_state, document.page().client().allocate_cross_process_id(), parent, document, parent.active_document()->visibility_state());
     navigable->inherit_page_state_from(parent);
     return static_cast<HTML::Navigable*>(navigable.ptr());
 }
@@ -589,10 +589,22 @@ void web_html_append_the_steps_for_creating_a_child_navigable(Node* node, void* 
     auto& navigable = as<HTML::LocalNavigable>(*static_cast<HTML::Navigable*>(raw_navigable));
     auto& container_document = container.document();
     auto& page = container_document.page();
+    auto& document = *navigable.active_document();
+
+    // AD-HOC: A navigable's first document is active in it from the navigable's initialization, before scripts may run
+    //         for it, and WebDriver BiDi creates its realm and runs its preload scripts then.
+    // NB: The preload scripts run once the Hub has heard of the navigable, as they can create objects the process
+    //     introduces to the Hub, which requires the IDs it allocates to be introduced in order.
+    auto run_preload_scripts = [&] {
+        if (WebDriver::BiDi::is_active())
+            WebDriver::BiDi::document_is_ready_for_scripts(document);
+    };
 
     // NB: An SVG image's page has no UI process to run the traversal steps.
-    if (page.client().is_svg_page_client())
+    if (page.client().is_svg_page_client()) {
+        run_preload_scripts();
         return;
+    }
 
     auto history_entry = navigable.active_session_history_entry();
     auto operation_id = page.history_executor().record_history_operation({
@@ -607,8 +619,8 @@ void web_html_append_the_steps_for_creating_a_child_navigable(Node* node, void* 
             container.document().schedule_html_parser_end_check();
         }),
     });
-    auto& document = *navigable.active_document();
     page.client().page_did_create_child_frame(navigable.parent()->id(), container_document, navigable.id(), container.replicated_container_state(), navigable.hosted_state(), HTML::create_pending_session_history_entry_descriptor(*history_entry), document.origin(), document.relevant_settings_object().id, document.id(), operation_id);
+    run_preload_scripts();
 }
 
 void web_html_navigable_container_destroy_the_child_navigable(Node* container)

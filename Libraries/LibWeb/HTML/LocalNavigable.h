@@ -104,7 +104,7 @@ class WEB_API LocalNavigable : public Navigable {
 public:
     virtual ~LocalNavigable() override;
 
-    void initialize_navigable(NonnullRefPtr<DocumentState> document_state, GC::Ptr<Navigable> parent, GC::Ref<DOM::Document> document, VisibilityState system_visibility_state, bool is_stand_in = false);
+    void initialize_navigable(NonnullRefPtr<DocumentState> document_state, CrossProcessId directive_state_id, GC::Ptr<Navigable> parent, GC::Ref<DOM::Document> document, VisibilityState system_visibility_state, bool is_stand_in = false);
     void inherit_page_state_from(LocalNavigable const& parent);
     void set_id_for_session_history_reconstruction(CrossProcessId id) { set_id(id); }
 

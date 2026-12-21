@@ -31,10 +31,8 @@ class WEB_API SessionHistoryEntry final : public RefCounted<SessionHistoryEntry>
 public:
     GC_HOLDS_NO_CELL_EDGES;
 
-    static NonnullRefPtr<SessionHistoryEntry> create();
     static NonnullRefPtr<SessionHistoryEntry> create(NonnullRefPtr<DirectiveState>);
 
-    SessionHistoryEntry();
     explicit SessionHistoryEntry(NonnullRefPtr<DirectiveState>);
     ~SessionHistoryEntry();
 

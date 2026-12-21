@@ -546,7 +546,7 @@ Vector<NonnullRefPtr<SessionHistoryEntry>> LocalNavigable::session_history_entri
             continue;
         }
 
-        auto entry = SessionHistoryEntry::create();
+        auto entry = SessionHistoryEntry::create(DirectiveState::create(entry_descriptor.directive_state_id));
         apply_session_history_entry_descriptor_from_ui_process(*entry, entry_descriptor, active_session_history_entry());
         entry->set_document_state(get_or_create_document_state_from_ui_process(entry_descriptor.document_state, reconstruction_state));
         entries.append(move(entry));
@@ -556,7 +556,7 @@ Vector<NonnullRefPtr<SessionHistoryEntry>> LocalNavigable::session_history_entri
 }
 
 // https://html.spec.whatwg.org/multipage/document-sequences.html#initialize-the-navigable
-void LocalNavigable::initialize_navigable(NonnullRefPtr<DocumentState> document_state, GC::Ptr<Navigable> parent, GC::Ref<DOM::Document> document, VisibilityState system_visibility_state, bool is_stand_in)
+void LocalNavigable::initialize_navigable(NonnullRefPtr<DocumentState> document_state, CrossProcessId directive_state_id, GC::Ptr<Navigable> parent, GC::Ref<DOM::Document> document, VisibilityState system_visibility_state, bool is_stand_in)
 {
     set_id(page().client().allocate_navigable_id());
 
@@ -564,7 +564,7 @@ void LocalNavigable::initialize_navigable(NonnullRefPtr<DocumentState> document_
     // NOTE: DocumentState no longer owns the document; it is passed separately and owned by the LocalNavigable.
 
     // 2. Let entry be a new session history entry, with
-    auto entry = SessionHistoryEntry::create();
+    auto entry = SessionHistoryEntry::create(DirectiveState::create(directive_state_id));
     // URL: document's URL
     entry->set_url(document->url());
     // document state: documentState
@@ -587,12 +587,6 @@ void LocalNavigable::initialize_navigable(NonnullRefPtr<DocumentState> document_
 
     // 6. Set the initial visibility state of documentState's document to navigable's traversable navigable's system visibility state.
     document->set_initial_visibility_state(system_visibility_state);
-
-    // AD-HOC: A navigable's first document is active in it from the navigable's initialization, before scripts may run
-    //         for it, and WebDriver BiDi creates its realm and runs its preload scripts then. WebDriver BiDi names a
-    //         top-level traversable by the window handle it gets once it is created, so it does that once it has one.
-    if (WebDriver::BiDi::is_active() && !is_top_level_traversable() && !is_stand_in)
-        WebDriver::BiDi::document_is_ready_for_scripts(document);
 
     // A child navigable's first document became active before it had a navigable, so the page client hears of it here,
     // as it hears of each document that later becomes active in the navigable.
@@ -2310,7 +2304,7 @@ void LocalNavigable::navigate_to_a_fragment(URL::URL const& url, HistoryHandling
     auto fragment_directive = remove_the_fragment_directive(stripped_url);
     auto const has_fragment_directive = fragment_directive.has_value();
     if (fragment_directive.has_value())
-        directive_state = DirectiveState::create(page().client().allocate_cross_process_id(), move(fragment_directive));
+        directive_state = DirectiveState::create({}, move(fragment_directive));
 
     // 1. Let navigation be navigable's active window's navigation API.
     VERIFY(active_window());
@@ -2696,7 +2690,7 @@ void LocalNavigable::navigate_to_a_javascript_url(NonnullRefPtr<Fetch::Infrastru
     // 12. Let historyEntry be a new session history entry, with
     //     URL: entryToReplace's URL
     //     document state: documentState
-    auto history_entry = SessionHistoryEntry::create();
+    auto history_entry = SessionHistoryEntry::create(DirectiveState::create(page().client().allocate_cross_process_id()));
     history_entry->set_url(entry_to_replace->url());
     history_entry->set_document_state(document_state);
 
@@ -2852,7 +2846,7 @@ void perform_url_and_history_update_steps(DOM::Document& document, URL::URL new_
         has_fragment_directive = fragment->find(":~:"sv).has_value();
     auto directive_state_value = remove_the_fragment_directive(new_url);
     if (has_fragment_directive)
-        directive_state = DirectiveState::create(navigable->page().client().allocate_cross_process_id(), move(directive_state_value));
+        directive_state = DirectiveState::create({}, move(directive_state_value));
 
     // 3. Let newEntry be a new session history entry, with
     //      URL: newURL
@@ -3005,7 +2999,7 @@ void LocalNavigable::initialize_stand_in(RemoteNavigable& remote_navigable, Sess
     document_state->set_about_base_url(document->about_base_url());
 
     // 8. Initialize the navigable navigable given documentState and parentNavigable.
-    initialize_navigable(document_state, remote_navigable.parent(), document, visibility_state, true);
+    initialize_navigable(document_state, page().client().allocate_cross_process_id(), remote_navigable.parent(), document, visibility_state, true);
     set_id_for_session_history_reconstruction(remote_navigable.id());
 
     // The WindowProxy scripts hold keeps standing for the document the navigable displays, which another page hosts,

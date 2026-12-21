@@ -22,7 +22,7 @@ TEST_CASE(concretizing_a_pending_entry_preserves_its_identity)
     auto vm = JS::VM::create();
 
     Web::HTML::CrossProcessIdAllocator cross_process_id_allocator { .namespace_id = 3 };
-    auto entry = Web::HTML::SessionHistoryEntry::create();
+    auto entry = Web::HTML::SessionHistoryEntry::create(Web::HTML::DirectiveState::create(cross_process_id_allocator.allocate()));
     entry->set_url(parse_url("https://example.com/pending"sv));
     entry->set_document_state(Web::HTML::DocumentState::create(
         cross_process_id_allocator.allocate()));

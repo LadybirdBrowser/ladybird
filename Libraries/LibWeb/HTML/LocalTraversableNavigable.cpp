@@ -51,7 +51,7 @@ GC::Ref<LocalTraversableNavigable> LocalTraversableNavigable::create_a_new_top_l
     // NB: A traversable with no owning process, such as an SVG image's, mints its own entry
     auto initial_entry = initial_history_entry_from_owner.has_value()
         ? initial_history_entry_from_owner.release_value()
-        : create_initial_session_history_entry_descriptor(page->client().allocate_cross_process_id(),
+        : create_initial_session_history_entry_descriptor(page->client().allocate_cross_process_id(), page->client().allocate_cross_process_id(),
               opener ? Optional<URL::URL> { opener->active_document()->base_url() } : Optional<URL::URL> {}, {});
 
     // 1. Let document be null.
@@ -89,7 +89,7 @@ GC::Ref<LocalTraversableNavigable> LocalTraversableNavigable::create_a_new_top_l
     auto traversable = GC::Heap::the().allocate<LocalTraversableNavigable>(page);
 
     // 6. Initialize the navigable traversable given documentState.
-    traversable->initialize_navigable(document_state, nullptr, *document, page->system_visibility_state());
+    traversable->initialize_navigable(document_state, initial_entry.directive_state_id, nullptr, *document, page->system_visibility_state());
 
     // 7. Let initialHistoryEntry be traversable's active session history entry.
     auto initial_history_entry = traversable->active_session_history_entry();

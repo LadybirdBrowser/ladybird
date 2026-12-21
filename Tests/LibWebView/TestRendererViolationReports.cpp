@@ -182,18 +182,20 @@ void expect(bool condition, StringView what)
 }
 
 // The liar's page holds a child frame whose document has the given environment's id.
-void claim_environment(WebView::HeadlessWebView& liar, Web::HTML::EnvironmentId const& environment_id, u64 namespace_id)
+void claim_environment(WebView::HeadlessWebView& liar, Web::HTML::EnvironmentId const& environment_id)
 {
-    auto& stub = static_cast<WebContentClientStub&>(liar.page().client());
+    auto& client = liar.page().client();
+    auto& stub = static_cast<WebContentClientStub&>(client);
     auto& traversable = liar.traversable();
 
     Web::HTML::PendingSessionHistoryEntryDescriptor initial_history_entry;
     initial_history_entry.url = URL::about_blank();
-    initial_history_entry.document_state.id = { .namespace_id = namespace_id, .local_id = 1 };
+    initial_history_entry.document_state.id = Test::next_renderer_allocated_id(client);
+    initial_history_entry.directive_state_id = Test::next_renderer_allocated_id(client);
 
-    Web::HTML::CrossProcessId frame_id { .namespace_id = namespace_id, .local_id = 2 };
-    Web::HTML::CrossProcessId document_id { .namespace_id = namespace_id, .local_id = 3 };
-    Web::HTML::CrossProcessId operation_id { .namespace_id = namespace_id, .local_id = 4 };
+    auto frame_id = Test::next_renderer_allocated_id(client);
+    auto document_id = Test::next_renderer_allocated_id(client);
+    auto operation_id = Test::next_renderer_allocated_id(client);
     stub.did_create_child_frame(liar.page().id(), traversable.id(), traversable.active_document().id(), frame_id, {}, {}, move(initial_history_entry), URL::Origin::create_opaque(), environment_id, document_id, operation_id);
     expect(liar.page().hosted_environment(environment_id).has_value(), "a liar claims the source's environment"sv);
 }
@@ -303,7 +305,7 @@ TEST_CASE(renderer_violation_reports)
     auto& target = *source_view->traversable().children().first();
     auto environment_id = source_view->traversable().active_document().relevant_global_object().relevant_settings_object().id();
     for (size_t i = 0; i < liars.size(); ++i)
-        claim_environment(*liars[i], environment_id, 0xfeed0000 + i);
+        claim_environment(*liars[i], environment_id);
 
     source_view->run_javascript("navigateTarget('blocked.test', '/blocked')"_string);
     expect(spin_until_or_timeout([&] { return saw_title("violation 1: frame-src"sv) && saw_title("loaded 2"sv); }, 10'000), "the source sees the violation of its frame-src"sv);
