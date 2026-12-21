@@ -222,6 +222,11 @@ void ConnectionFromClient::initialize(Web::PageId initial_page_id, Vector<Web::H
     m_page_host->initialize(initial_page_id, move(remote_navigables), root_navigable_id, cross_process_id_allocator, move(initial_history_entry), initial_document_id, move(initial_environment_id), system_visibility_state);
 }
 
+void ConnectionFromClient::create_top_level_page(Web::PageId page_id, Web::HTML::CrossProcessId root_navigable_id, Web::HTML::SessionHistoryEntryDescriptor initial_history_entry, Web::HTML::CrossProcessId initial_document_id, Web::HTML::EnvironmentId initial_environment_id, Web::HTML::VisibilityState system_visibility_state)
+{
+    m_page_host->create_top_level_page(page_id, root_navigable_id, move(initial_history_entry), initial_document_id, move(initial_environment_id), system_visibility_state);
+}
+
 void ConnectionFromClient::create_representing_page(Web::PageId page_id, Vector<Web::HTML::RemoteNavigableDescriptor> remote_navigables)
 {
     auto& page = m_page_host->create_page(page_id);
