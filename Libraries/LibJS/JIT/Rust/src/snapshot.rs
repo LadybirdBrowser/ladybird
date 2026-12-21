@@ -1091,6 +1091,8 @@ pub enum Intrinsic {
     /// of the realm makes, with the builtin next method of the realm, which
     /// the runtime makes without calling any method. No call site names it.
     GetStringIterator,
+    /// `Date.now`.
+    DateNow,
 }
 
 /// A `this` value or argument of a builtin whose runtime helper JIT code

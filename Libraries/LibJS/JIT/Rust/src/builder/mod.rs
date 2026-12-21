@@ -1854,6 +1854,9 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 if let Some(flow) = self.try_build_parse_int(instruction)? {
                     return Ok(Some(flow));
                 }
+                if let Some(flow) = self.try_build_date_call(instruction)? {
+                    return Ok(Some(flow));
+                }
                 if let Some(flow) = self.try_build_array_is_array(instruction)? {
                     return Ok(Some(flow));
                 }

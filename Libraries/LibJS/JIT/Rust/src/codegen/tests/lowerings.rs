@@ -4463,6 +4463,14 @@ extern "C" fn fake_random(_function: *const u8) -> f64 {
     0.25
 }
 
+/// What the fake clock of the tests says.
+const FAKE_NOW: f64 = 1_766_300_000_123.0;
+
+#[jit_abi]
+extern "C" fn fake_date_now() -> f64 {
+    FAKE_NOW
+}
+
 fn fake_float64_function(function: Float64Function) -> u64 {
     let function: *const () = match function {
         Float64Function::Exp => fake_exp as *const (),
@@ -4487,8 +4495,49 @@ fn fake_float64_function(function: Float64Function) -> u64 {
         Float64Function::Sinh => fake_sinh as *const (),
         Float64Function::Tanh => fake_tanh as *const (),
         Float64Function::Random => fake_random as *const (),
+        Float64Function::DateNow => fake_date_now as *const (),
     };
     function as u64
+}
+
+/// Makes the feedback of the `Call` of `builtin_call()` say it saw only the
+/// fake function `callee` (see `fake_function()`), which is `intrinsic`.
+fn saw_intrinsic(snapshot: &mut Snapshot, intrinsic: crate::snapshot::Intrinsic, callee: u64) {
+    snapshot.executables[0].feedback.call = snapshot.add(&[crate::snapshot::CallFeedbackSnapshot {
+        target: Some(crate::snapshot::CellId::from_address(callee & ((1 << 48) - 1))),
+        target_intrinsic: Some(intrinsic),
+        ..Default::default()
+    }]);
+}
+
+/// `Date.now()` calls the runtime's clock, where the callee is the function
+/// the site saw, and exits for others.
+#[test]
+fn date_now_calls() {
+    let date_now = fake_function(None);
+    let call = |callee: u64| {
+        let instruction = builtin_call(argument(1), vec![]);
+        let program = assemble(|_| {
+            vec![
+                Instruction::Enter,
+                instruction.clone(),
+                Instruction::Return { value: r(5) },
+            ]
+        });
+        let (result, _) = run_program_with_snapshot(
+            &program,
+            &[callee, value::UNDEFINED],
+            |snapshot| saw_intrinsic(snapshot, crate::snapshot::Intrinsic::DateNow, date_now),
+            |_| {},
+        );
+        if result.status == crate::code::JitStatus::Resume as u64 {
+            return EXITED;
+        }
+        assert_eq!(result.status, RETURNED);
+        result.value
+    };
+    assert_eq!(call(date_now), box_number(FAKE_NOW));
+    assert_eq!(call(fake_function(None)), EXITED);
 }
 
 /// `Math.random()` draws in the code from the generator state of the realm of

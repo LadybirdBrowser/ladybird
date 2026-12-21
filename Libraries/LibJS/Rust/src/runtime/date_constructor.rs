@@ -19,7 +19,9 @@ use crate::runtime::date_parser::DateParser;
 use crate::runtime::date_prototype::{this_time_value, to_date_string};
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intrinsics::Intrinsics;
-use crate::runtime::native_function::{NativeFunction, define_native_function_class, raw_native};
+use crate::runtime::native_function::{
+    NativeFunction, RawNativeFunctionPointer, define_native_function_class, raw_native,
+};
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
@@ -39,6 +41,9 @@ fn parse_date_string(vm: &Vm, date_string: Utf16View<'_>) -> f64 {
     }
     result
 }
+
+/// %Date.now%, which JIT code calls without a native frame.
+pub(crate) static NOW_FUNCTION: RawNativeFunctionPointer = raw_native!(DateConstructor::now);
 
 #[repr(C)]
 #[derive(Trace)]
@@ -89,7 +94,7 @@ impl DateConstructor {
         let define_native_function = |name: &PropertyKey, function, length| {
             object.define_native_function(vm, realm, name, function, length, attr, None);
         };
-        define_native_function(&names.now, raw_native!(DateConstructor::now), 0);
+        define_native_function(&names.now, NOW_FUNCTION, 0);
         define_native_function(&names.parse, raw_native!(DateConstructor::parse), 1);
         define_native_function(&names.UTC, raw_native!(DateConstructor::utc), 7);
 

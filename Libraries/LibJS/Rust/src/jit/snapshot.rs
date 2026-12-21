@@ -56,6 +56,7 @@ use crate::runtime::boolean_constructor::BooleanConstructor;
 use crate::runtime::bound_function::BoundFunction;
 use crate::runtime::class_field_definition::{ClassElementName, ClassFieldInitializer};
 use crate::runtime::common_property_names::NAMES;
+use crate::runtime::date_constructor;
 use crate::runtime::ecmascript_function_object::as_ecmascript_function_object;
 use crate::runtime::function_prototype::{self, FunctionPrototype};
 use crate::runtime::map_prototype;
@@ -332,6 +333,7 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
     (&weak_set_prototype::ADD_FUNCTION, Intrinsic::WeakSetPrototypeAdd),
     (&map_prototype::SIZE_GETTER, Intrinsic::MapPrototypeSize),
     (&set_prototype::SIZE_GETTER, Intrinsic::SetPrototypeSize),
+    (&date_constructor::NOW_FUNCTION, Intrinsic::DateNow),
 ];
 
 /// The builtin `%ArrayIteratorPrototype%.next` of the realm, if `%ArrayIteratorPrototype%` holds it.
