@@ -7,9 +7,9 @@
 //! Thread-local stacks share one array of slots. Their capacities are
 //! fixed at compile time. Only the stack lengths change at run time.
 
-use super::bins::SLAB_SIZE;
 use super::{PARTITIONS, Shared, classes, os};
 use classes::{COUNT, SHARDS};
+use core::hint::select_unpredictable;
 use core::ptr::null_mut;
 
 // Share the delay across size classes in a domain. A burst of buffer
@@ -193,25 +193,21 @@ impl Shuffle {
         self.left = 0;
     }
 
+    // Shuffling across pages tends to leave a few long-lived objects
+    // pinning each one in the batch, so permute the slots of each page among
+    // themselves. The slots arrive grouped by page. How many share one is
+    // hard to predict for larger classes, so grow each permutation slot by
+    // slot rather than branch on where the page ends.
     fn within_pages(&mut self, batch: &mut [*mut u8], page: usize) {
-        // A refill comes from one slab, which is a single page on hosts
-        // with 16 KiB pages.
-        if page >= SLAB_SIZE {
-            return self.permute(batch);
-        }
-        // Shuffling across pages tends to leave a few long-lived
-        // objects pinning each one in the batch.
         let mask = !(page - 1);
-        for group in batch.chunk_by_mut(|a, b| a.addr() & mask == b.addr() & mask) {
-            self.permute(group);
-        }
-    }
-
-    #[inline]
-    fn permute(&mut self, items: &mut [*mut u8]) {
-        for i in (1..items.len()).rev() {
-            let j = self.pick(i + 1);
-            items.swap(i, j);
+        let mut previous = 0;
+        let mut first = 0;
+        for i in 0..batch.len() {
+            let current = batch[i].addr() & mask;
+            first = select_unpredictable(current == previous, first, i);
+            previous = current;
+            let j = first + self.pick(i - first + 1);
+            batch.swap(i, j);
         }
     }
 
@@ -304,4 +300,34 @@ fn a_slot_has_only_one_exact_live_start() {
             assert_eq!(tag.index, state.tag(p).index);
         }
     }
+}
+
+#[test]
+fn shuffling_permutes_the_slots_of_each_page_uniformly() {
+    const PAGE: usize = 4096;
+    const ROUNDS: usize = 24_000;
+    // Pages with one, four and two slots.
+    let batch = [0x1000, 0x2000, 0x2400, 0x2800, 0x2c00, 0x5000, 0x5800];
+    let mut shuffle = Shuffle {
+        bytes: [0; 256],
+        left: 0,
+    };
+    let mut orders = std::collections::BTreeMap::<_, usize>::new();
+    let mut pairs = [0usize; 2];
+    for _ in 0..ROUNDS {
+        let mut slots = batch.map(core::ptr::without_provenance_mut::<u8>);
+        shuffle.within_pages(&mut slots, PAGE);
+        let slots = slots.map(|p| p.addr());
+        assert!(slots.iter().zip(batch).all(|(a, b)| a / PAGE == b / PAGE));
+        let mut sorted = slots;
+        sorted.sort();
+        assert_eq!(sorted, batch);
+        *orders.entry([slots[1], slots[2], slots[3], slots[4]]).or_default() += 1;
+        pairs[(slots[5] == batch[5]) as usize] += 1;
+    }
+    // Each of the 24 orders is expected 1000 times, with a standard
+    // deviation of about 31. Allow for eight of those.
+    assert_eq!(orders.len(), 24);
+    assert!(orders.values().all(|n| n.abs_diff(ROUNDS / 24) < 250), "{orders:?}");
+    assert!(pairs[0].abs_diff(ROUNDS / 2) < 620, "{pairs:?}");
 }
