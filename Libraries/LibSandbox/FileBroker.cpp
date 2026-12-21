@@ -760,6 +760,8 @@ static ErrorOr<void> confine_broker()
     policy.allow_memory_without_executable_mappings();
     policy.allow_signals();
     policy.allow_clocks();
+    // The heap draws fresh randomness while it runs, to shuffle the slots it hands out.
+    policy.allow_random_numbers();
     policy.allow_exit();
     return policy.install();
 }
