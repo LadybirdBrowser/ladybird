@@ -7,6 +7,7 @@
 #include <AK/HashMap.h>
 #include <AK/HashTable.h>
 #include <AK/QuickSort.h>
+#include <AK/StringBuilder.h>
 #include <LibDatabase/ResultRow.h>
 #include <LibURL/Parser.h>
 #include <LibURL/URL.h>
@@ -98,38 +99,29 @@ PersistedOrigin encode_origin(Optional<URL::Origin> const& origin)
 
 static ErrorOr<Optional<URL::Origin>> decode_tuple_origin(PersistedOrigin const& persisted)
 {
-    auto port = persisted.port;
-
     if (!persisted.scheme.has_value() || persisted.scheme->is_empty())
         return Error::from_string_literal("Persisted tuple origin has an empty scheme");
     if (!persisted.host.has_value())
         return Error::from_string_literal("Persisted tuple origin has no host");
 
-    auto host_is_empty = persisted.host->is_empty();
-    URL::Host host = String {};
-    if (!host_is_empty) {
-        auto parsed_host = URL::Parser::parse_host(*persisted.host);
-        if (!parsed_host.has_value())
-            return Error::from_string_literal("Persisted tuple origin has an unparseable host");
-        host = parsed_host.release_value();
-    }
+    // Only accept a tuple origin that URL::origin() produces: the origin of the URL of its scheme, host and port. The
+    // URL parser also decides the kind of the host by the scheme, as it did when the origin was created.
+    StringBuilder url_string;
+    url_string.appendff("{}://{}", *persisted.scheme, *persisted.host);
+    if (persisted.port.has_value())
+        url_string.appendff(":{}", *persisted.port);
+    url_string.append('/');
+    auto url = URL::Parser::basic_parse(url_string.string_view());
+    if (!url.has_value())
+        return Error::from_string_literal("Persisted tuple origin is not the origin of a URL");
+    auto url_origin = url->origin();
+    if (url_origin.is_opaque()
+        || url_origin.scheme() != persisted.scheme
+        || url_origin.host().serialize() != *persisted.host
+        || url_origin.port() != persisted.port)
+        return Error::from_string_literal("Persisted tuple origin is not the origin of a URL");
 
-    // Only accept the tuple-origin shapes URL::origin() actually produces.
-    auto scheme = persisted.scheme->bytes_as_string_view();
-    if (scheme.is_one_of("http"sv, "https"sv, "ws"sv, "wss"sv, "ftp"sv)) {
-        if (host_is_empty)
-            return Error::from_string_literal("Persisted network-scheme tuple origin has an empty host");
-    } else if (scheme == "resource"sv) {
-        if (!host_is_empty || port.has_value())
-            return Error::from_string_literal("Persisted resource tuple origin has a host or port");
-    } else if (scheme == "file"sv) {
-        if (!host_is_empty || port.has_value())
-            return Error::from_string_literal("Persisted file tuple origin has a host or port");
-        if (!URL::file_scheme_urls_have_tuple_origins())
-            return Error::from_string_literal("Persisted file tuple origin while file tuple origins are disabled");
-    } else {
-        return Error::from_string_literal("Persisted tuple origin has a scheme that cannot form a tuple origin");
-    }
+    auto host_is_empty = persisted.host->is_empty();
 
     // A domain must equal or suffix a non-empty host, so hostless origins never carry one.
     Optional<URL::Host> domain;
@@ -145,7 +137,7 @@ static ErrorOr<Optional<URL::Origin>> decode_tuple_origin(PersistedOrigin const&
         domain = parsed_domain.release_value();
     }
 
-    return Optional<URL::Origin> { URL::Origin { persisted.scheme, host, port, domain } };
+    return Optional<URL::Origin> { URL::Origin { url_origin.scheme(), url_origin.host(), url_origin.port(), move(domain) } };
 }
 
 static ErrorOr<Optional<URL::Origin>> decode_opaque_origin(PersistedOrigin const& persisted, URL::Origin::OpaqueData::Type type)
