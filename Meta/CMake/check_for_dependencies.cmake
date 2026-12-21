@@ -24,6 +24,18 @@ find_package(PDFJS QUIET)
 find_package(WebP REQUIRED)
 find_path(WUFFS_INCLUDE_DIR NAMES wuffs/wuffs-v0.3.c REQUIRED)
 
+# CameraServer dependencies
+find_package(libyuv CONFIG)
+if (NOT libyuv_FOUND)
+    find_path(LIBYUV_INCLUDE_DIR libyuv.h REQUIRED)
+    find_library(LIBYUV_LIBRARY yuv REQUIRED)
+    add_library(yuv UNKNOWN IMPORTED)
+    set_target_properties(yuv PROPERTIES
+        IMPORTED_LOCATION "${LIBYUV_LIBRARY}"
+        INTERFACE_INCLUDE_DIRECTORIES "${LIBYUV_INCLUDE_DIR}"
+    )
+endif()
+
 # TODO: Figure out if we can do this the same way on all platforms
 if (NOT ANDROID)
     pkg_check_modules(AVCODEC REQUIRED IMPORTED_TARGET libavcodec-ladybird)
