@@ -100,6 +100,24 @@ fn first_available_font(
     Some(arena.node_style_if_live(node)?.first_available_font())
 }
 
+// https://drafts.csswg.org/css-text-decor-4/#text-decoration-thickness
+fn automatic_text_decoration_thickness(
+    arena: &impl PaintRead,
+    basis_node: crate::layout::node_data::NodeSlotId,
+    glyph_height: CssPixels,
+) -> CssPixels {
+    let one = CssPixels::from_integer(1);
+    // Some font formats (such as OpenType) can offer information about the appropriate thickness of a line
+    // decoration. The UA should use such font-based information when choosing auto line thicknesses wherever
+    // appropriate.
+    if let Some(thickness) =
+        first_available_font(arena, basis_node).and_then(|font| font.math_data().underline_thickness())
+    {
+        return CssPixels::nearest_value_for_f32(thickness).max(one);
+    }
+    glyph_height.scaled(0.1).max(one)
+}
+
 fn resolve_text_decoration_thickness(
     arena: &impl PaintRead,
     value_node: crate::layout::node_data::NodeSlotId,
@@ -111,19 +129,13 @@ fn resolve_text_decoration_thickness(
         return one;
     };
     let text_reset = style.text_reset();
+    // https://drafts.csswg.org/css-text-decor-4/#valdef-text-decoration-thickness-auto
+    // The UA chooses an appropriate thickness for text decoration lines; see below.
     // https://drafts.csswg.org/css-text-decor-4/#valdef-text-decoration-thickness-from-font
     // If the first available font has metrics indicating a preferred underline width, use that width,
     // otherwise behaves as auto.
-    if text_reset.text_decoration_thickness_kind == text_decoration_thickness_kind::FROM_FONT
-        && let Some(thickness) =
-            first_available_font(arena, basis_node).and_then(|font| font.math_data().underline_thickness())
-    {
-        return CssPixels::nearest_value_for_f32(thickness).max(one);
-    }
-    // https://drafts.csswg.org/css-text-decor-4/#valdef-text-decoration-thickness-auto
-    // The UA chooses an appropriate thickness for text decoration lines; see below.
     if text_reset.text_decoration_thickness_kind != text_decoration_thickness_kind::LENGTH_PERCENTAGE {
-        return glyph_height.scaled(0.1).max(one);
+        return automatic_text_decoration_thickness(arena, basis_node, glyph_height);
     }
     // https://drafts.csswg.org/css-text-decor-4/#valdef-text-decoration-thickness-length-percentage
     let em = arena
@@ -377,7 +389,7 @@ pub(crate) fn decoration_sets_for_span(
         let thickness = match text_decoration.metrics {
             Some(metrics) => metrics
                 .thickness
-                .unwrap_or_else(|| glyph_height.scaled(0.1).max(CssPixels::from_integer(1))),
+                .unwrap_or_else(|| automatic_text_decoration_thickness(arena, text_parent, glyph_height)),
             None => resolve_text_decoration_thickness(arena, text_parent, text_parent, glyph_height),
         };
         sets.extend(make_set(
