@@ -78,7 +78,7 @@ ErrorOr<LocalResource, ByteString> load_resource(URL::URL const& url)
     }
 
     auto data = TRY(copy_bytes(resource_value->data()));
-    auto response_headers = response_headers_for_file(url.file_path(), data.size(), resource_value->modified_time());
+    auto response_headers = response_headers_for_resource(url.file_path(), data.size(), resource_value->modified_time());
     return LocalResource {
         .data = move(data),
         .response_headers = move(response_headers),

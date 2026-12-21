@@ -428,7 +428,7 @@ void NetworkLoader::load_local_file(Web::Fetch::Engine::NetworkLoadRequest& requ
                 on_complete(false, {}, error, {});
                 return;
             }
-            auto headers = Web::response_headers_for_file(path, local_file.value().contents.size(), local_file.value().modified_time);
+            auto headers = Web::response_headers_for_file(path, local_file.value().contents.bytes(), local_file.value().modified_time);
             on_headers_received(nullptr, *headers, {}, {}, Requests::CacheState::NotCached);
             on_data_received(nullptr, Requests::ResponseData::from_bytes(local_file.value().contents));
             on_complete(true, {}, {}, {});

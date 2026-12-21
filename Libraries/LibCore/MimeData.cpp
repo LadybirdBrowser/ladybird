@@ -26,6 +26,7 @@ static auto make_registered_mime_types()
         { .name = "application/java-archive"sv, .common_extensions = { ".jar"sv } },
         { .name = "application/json"sv, .common_extensions = { ".json"sv } },
         { .name = "application/msword"sv, .common_extensions = { ".doc"sv } },
+        { .name = "application/octet-stream"sv, .common_extensions = { ".bin"sv } },
         { .name = "application/pdf"sv, .common_extensions = { ".pdf"sv } },
         { .name = "application/rtf"sv, .common_extensions = { ".rtf"sv } },
         { .name = "application/vnd.iccprofile"sv, .common_extensions = { ".icc"sv } },
@@ -120,7 +121,7 @@ static auto const& registered_mime_types()
     return *mime_types;
 }
 
-StringView guess_mime_type_based_on_filename(StringView path)
+Optional<StringView> mime_type_from_filename(StringView path)
 {
     for (auto const& mime_type : registered_mime_types()) {
         for (auto const possible_extension : mime_type.common_extensions) {
@@ -129,7 +130,12 @@ StringView guess_mime_type_based_on_filename(StringView path)
         }
     }
 
-    return "application/octet-stream"sv;
+    return {};
+}
+
+StringView guess_mime_type_based_on_filename(StringView path)
+{
+    return mime_type_from_filename(path).value_or("application/octet-stream"sv);
 }
 
 StringView mime_type_for_upload(StringView filename)

@@ -714,6 +714,35 @@ TEST_CASE(a_navigation_to_a_local_file_reads_it_only_when_it_may)
     EXPECT(create_with(directory_url, MayReadLocalFile::Yes).has<Web::HTML::NavigationParamsNullOrError>());
 }
 
+TEST_CASE(navigation_to_a_local_file_with_an_unknown_type)
+{
+    Test::HeadlessTestEnvironment environment { "TestNavigationFetchFileType"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+    Test::TemporaryDirectory directory { "TestNavigationFetchFileType"sv };
+
+    auto check = [&](StringView name, StringView contents, StringView expected_type) {
+        auto path = directory.path().append(name).string();
+        auto file = TRY_OR_FAIL(Core::File::open(path, Core::File::OpenMode::Write));
+        TRY_OR_FAIL(file->write_until_depleted(contents.bytes()));
+        file->close();
+
+        Clients clients;
+        auto loader = clients.loader(NetworkLoader::ContentBlocking::Disabled, MayReadLocalFile::Yes);
+        auto request = navigation_request(ByteString::formatted("file://{}", path));
+        auto outcome = make_ref_counted<Outcome>();
+        auto fetch = WebView::fetch(WebView::Application::default_session(), move(request), loader, FetchController::ResponseBody::Delivered, FetchController::ManualRedirects::Processed, recording(outcome));
+        spin_until([&] { return outcome->responses.size() == 1; });
+        EXPECT_EQ(outcome->responses[0]->header_list()->get("Content-Type"sv), Optional<ByteString> { expected_type });
+    };
+
+    check("text.log"sv, "one\ntwo\n"sv, "text/plain"sv);
+    check("binary.log"sv, "one\0two"sv, "application/octet-stream"sv);
+    check("text.xyz"sv, "<!DOCTYPE html><b>text</b>"sv, "text/plain"sv);
+    check("binary.xyz"sv, "\x01\x02"sv, "application/octet-stream"sv);
+    check("text.BIN"sv, "one\n"sv, "application/octet-stream"sv);
+    check("binary.txt"sv, "one\0two"sv, "text/plain"sv);
+}
+
 TEST_CASE(a_navigation_to_a_bundled_resource_is_fetched_only_for_one_of_the_browsers_own_pages)
 {
     Test::HeadlessTestEnvironment environment { "TestNavigationFetchResource"sv };
