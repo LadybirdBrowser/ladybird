@@ -443,6 +443,10 @@ pub mod keyed_feedback_bits {
     pub const FAST_ARRAY_MODE: u32 = 1 << 31;
     pub const ITERATOR_KINDS_MASK: u32 =
         ARRAY_ITERATOR | MAP_ITERATOR | SET_ITERATOR | STRING_ITERATOR | OTHER_ITERATOR | FAST_ARRAY_MODE;
+    /// `GetIterator` got an iterator that was the iterable itself, like an
+    /// array iterator that a for-of loop iterates. `GetIterator` records no
+    /// keys, so this shares its bit with `INT32_INDEX`.
+    pub const ITERATED_ITERATOR: u32 = 1 << 0;
 }
 
 impl CallFeedbackSnapshot {
@@ -1096,6 +1100,18 @@ pub enum Intrinsic {
     /// of the realm makes, with the builtin next method of the realm, which
     /// the runtime makes without calling any method. No call site names it.
     GetStringIterator,
+    /// `GetIterator` of a value (the `this` value) whose iterator is a Map
+    /// iterator of the realm with the builtin next method of the realm, which
+    /// the runtime gets without calling any method: a new one of a Map, or a
+    /// Map iterator itself. No call site names it, nor those of Set and array
+    /// iterators below.
+    GetMapIterator,
+    /// `GetIterator` of a value whose iterator is a Set iterator, like
+    /// `GetMapIterator`.
+    GetSetIterator,
+    /// `GetIterator` of an array iterator, which gets itself, like
+    /// `GetMapIterator`.
+    GetArrayIterator,
     /// `Map.prototype.entries`, which is also `Map.prototype[@@iterator]`.
     MapPrototypeEntries,
     /// `Map.prototype.keys`.
@@ -1482,6 +1498,24 @@ impl Intrinsic {
                 reads: Locations::SHAPES.union(Locations::TYPED_ARRAY_STORAGE),
                 writes: Locations::SHAPES,
             }),
+            // NB: The helpers decline for other values, and where the
+            //     iteration methods of their kind are other functions, which
+            //     the runtime watches. Iterating a Map or Set makes a new
+            //     iterator (see `MapPrototypeEntries`).
+            Intrinsic::GetMapIterator | Intrinsic::GetSetIterator => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[],
+                result: HelperResult::Value,
+                reads: Locations::NAMED,
+                writes: Locations::SHAPES,
+            }),
+            Intrinsic::GetArrayIterator => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[],
+                result: HelperResult::Value,
+                reads: Locations::NAMED,
+                writes: Locations::NONE,
+            }),
             Intrinsic::MapPrototypeSet | Intrinsic::WeakMapPrototypeSet => Some(HelperCall {
                 receiver: HelperOperand::Value,
                 arguments: &[HelperOperand::Value, HelperOperand::Value],
@@ -1722,6 +1756,13 @@ pub struct RuntimeInfo {
     /// runtime). Code that depends on it must list it in
     /// `CompiledCode::embedded_cells`.
     pub string_iteration_watchpoint_set: Option<CellId>,
+    /// Likewise while Maps, Sets and their iterators are iterated with its
+    /// builtin iterators, and array iterators as themselves (see
+    /// `maps_are_iterated_with_builtin_iterators()` and the like in the
+    /// runtime).
+    pub map_iteration_watchpoint_set: Option<CellId>,
+    pub set_iteration_watchpoint_set: Option<CellId>,
+    pub array_iterator_iteration_watchpoint_set: Option<CellId>,
     /// The address of the cell of the realm of the compiled code that holds
     /// the watchpoint set that stays valid while `%ArrayIteratorPrototype%`
     /// has its builtin `next` method, if it held a valid one. Once the set

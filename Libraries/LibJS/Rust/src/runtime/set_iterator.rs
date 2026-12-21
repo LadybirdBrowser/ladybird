@@ -23,7 +23,9 @@ use crate::runtime::iterator::{BuiltinIteratorNext, BuiltinIteratorStep};
 use crate::runtime::object::{
     MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, PropertyKind, define_object_class,
 };
+use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
+use crate::runtime::realm_watchpoints::{inherits_without_own_properties, sets_are_iterated_with_builtin_iterators};
 use crate::runtime::set::{ConstIterator, Set};
 use crate::runtime::set_prototype::SetPrototype;
 
@@ -70,6 +72,30 @@ define_object_class!(SetIterator, extends: [Object], methods: {
 });
 
 impl SetIterator {
+    /// The Set iterator that GetIterator gets for `value` without running any code, whose next method is the builtin
+    /// %SetIteratorPrototype%.next of `realm`: a new iterator of the values of a Set that inherits from %Set.prototype%
+    /// of the realm without an own @@iterator, as %Set.prototype.values% makes it, or a Set iterator that inherits from
+    /// %SetIteratorPrototype% without an own @@iterator or `next`, which %IteratorPrototype%[@@iterator] returns (see
+    /// `realm_watchpoints::sets_are_iterated_with_builtin_iterators()`). None for other values.
+    pub fn get_iterator_without_running_code(vm: &Vm, realm: Gc<Realm>, value: Value) -> Option<Gc<SetIterator>> {
+        if !value.is_object() {
+            return None;
+        }
+        let object = value.as_object();
+        let iterator_key = PropertyKey::from(vm.well_known_symbols().iterator);
+        if let Some(set) = object.downcast::<Set>() {
+            let set_prototype = realm.intrinsics().set_prototype(vm);
+            return (inherits_without_own_properties(object, set_prototype, &[&iterator_key])
+                && sets_are_iterated_with_builtin_iterators(vm, realm))
+            .then(|| SetIterator::create(vm, realm, set, PropertyKind::Value));
+        }
+        let iterator = object.downcast::<SetIterator>()?;
+        let iterator_prototype = realm.intrinsics().set_iterator_prototype();
+        (inherits_without_own_properties(object, iterator_prototype, &[&iterator_key, &NAMES.next])
+            && sets_are_iterated_with_builtin_iterators(vm, realm))
+        .then_some(iterator)
+    }
+
     pub fn create(vm: &Vm, realm: Gc<Realm>, set: Gc<Set>, iteration_kind: PropertyKind) -> Gc<SetIterator> {
         realm.create_object(vm, |_| SetIterator {
             base: Object::new_with_prototype(
