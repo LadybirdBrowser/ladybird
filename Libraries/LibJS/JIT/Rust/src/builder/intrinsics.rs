@@ -28,6 +28,7 @@ use crate::ir::NodeId;
 use crate::ir::Op;
 use crate::ir::value;
 use crate::snapshot::CellId;
+use crate::snapshot::Forwarding;
 use crate::snapshot::HelperOperand;
 use crate::snapshot::HelperResult;
 use crate::snapshot::Intrinsic;
@@ -1968,11 +1969,35 @@ impl<'a> GraphBuilder<'a, '_> {
         else {
             return Ok(None);
         };
-        let Some((intrinsic, call)) = self
-            .peek_intrinsic_callee(*call_feedback)
-            .and_then(|intrinsic| Some((intrinsic, intrinsic.helper_call()?)))
-        else {
+        let Some(feedback) = self.call_feedback(*call_feedback) else {
             return Ok(None);
+        };
+        // NB: `builtin.call(receiver, ...arguments)` calls the builtin with the first argument as its `this` value and
+        //     the other arguments, which the code checks the callee and its `this` value are.
+        let through_call = feedback.function_prototype_call_target().and_then(|call_function| {
+            let forwarded = feedback
+                .forwarded
+                .filter(|forwarded| forwarded.forwarding == Forwarding::Call)?;
+            Some((
+                call_function,
+                forwarded.target,
+                forwarded.target_intrinsic?,
+                forwarded.native_call?,
+            ))
+        });
+        let (intrinsic, native_call) = match through_call {
+            Some((_, _, intrinsic, native_call)) => (intrinsic, Some(native_call)),
+            None => match feedback.monomorphic_intrinsic() {
+                Some((_, intrinsic)) => (intrinsic, feedback.native_call),
+                None => return Ok(None),
+            },
+        };
+        let Some(call) = intrinsic.helper_call() else {
+            return Ok(None);
+        };
+        let (receiver, arguments) = match through_call {
+            Some(_) => (arguments.first().copied(), arguments.get(1..).unwrap_or(&[])),
+            None => (Some(*this_value), &arguments[..]),
         };
         assert_ne!(
             (self.runtime.helper_calls.0)(intrinsic),
@@ -1985,14 +2010,11 @@ impl<'a> GraphBuilder<'a, '_> {
             .executable
             .function
             .map_or(self.runtime.realm, |function| function.realm);
-        let builtin_realm = self
-            .call_feedback(*call_feedback)
-            .and_then(|feedback| feedback.native_call)
-            .map(|native| native.realm);
-        if builtin_realm != Some(realm) {
+        if native_call.map(|native| native.realm) != Some(realm) {
             return Ok(None);
         }
         if intrinsic == Intrinsic::ObjectKeys
+            && through_call.is_none()
             && let Some(flow) = self.try_build_keys_length(instruction)?
         {
             return Ok(Some(flow));
@@ -2016,18 +2038,35 @@ impl<'a> GraphBuilder<'a, '_> {
             )
         });
         if !passes_required_arguments
+            || (receiver.is_none() && call.receiver != HelperOperand::Value)
             || self.holds_virtual_arguments(*this_value)
+            || receiver.is_some_and(|operand| self.holds_virtual_arguments(operand))
             || arguments.iter().any(|operand| self.holds_virtual_arguments(*operand))
-            || self.checked_intrinsic_callee(*call_feedback, *callee)?.is_none()
         {
             return Ok(None);
         }
+        match through_call {
+            Some((call_function, target, _, _)) => {
+                if !self.may_speculate(ExitKind::BadCallTarget) {
+                    return Ok(None);
+                }
+                self.check_callee(*callee, call_function)?;
+                self.check_callee(*this_value, target)?;
+            }
+            None => {
+                if self.checked_intrinsic_callee(*call_feedback, *callee)?.is_none() {
+                    return Ok(None);
+                }
+            }
+        }
         let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
         let mut inputs = self.node_list();
-        let operands = core::iter::once(Some(*this_value))
-            .chain((0..call.arguments.len()).map(|index| arguments.get(index).copied()));
+        let operands =
+            core::iter::once(receiver).chain((0..call.arguments.len()).map(|index| arguments.get(index).copied()));
         for (operand, kind) in operands.zip(core::iter::once(call.receiver).chain(call.arguments.iter().copied())) {
             let input = match (operand, kind) {
+                // NB: `builtin.call()` calls the builtin with an undefined `this` value.
+                (None, HelperOperand::Value) if through_call.is_some() => self.constant(value::UNDEFINED),
                 (Some(operand), HelperOperand::Value | HelperOperand::OptionalValue) => self.read(operand)?,
                 (Some(operand), HelperOperand::String) => {
                     let value = self.read(operand)?;
