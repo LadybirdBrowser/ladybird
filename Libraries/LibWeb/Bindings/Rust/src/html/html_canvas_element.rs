@@ -14,7 +14,7 @@ use ak::{Base64Alphabet, Utf16String, Utf16StringUnits, encode_base64};
 use libgfx_rust::IntSize;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libjs_rust::api::{ThrowCompletionOr, Trace, Value, Vm};
-use libweb_rust::dom::bindings::{self as dom_bindings, ReflectedAttribute};
+use libweb_rust::dom::bindings::{self as dom_bindings, CanvasContextMode, OnMainThread, ReflectedAttribute};
 use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::callback::CallbackFunction;
@@ -29,7 +29,7 @@ use crate::bindings::services::web_bindings_relevant_settings_object_of_node_doc
 use crate::bindings::world::{self, BrandedCallContext, on_main_thread};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::canvas_2d::canvas::Canvas;
-use crate::canvas_2d::exports::create_on_screen_context;
+use crate::canvas_2d::exports::{create_on_screen_context, notify_backing_storage_lost};
 use crate::file_api::blob::Blob;
 use crate::html::canvas_bitmap::{CanvasBitmap, ReadIn, bitmap_size_for_dimensions, read_in_for_serialization};
 use crate::html::canvas_rendering_context2d::CanvasRenderingContext2D;
@@ -40,7 +40,7 @@ use crate::html::offscreen_canvas::{OffscreenCanvas, PlaceholderLink, serialize_
 use crate::html::predefined_color_space::PredefinedColorSpace;
 use crate::media_capture::media_stream::MediaStream;
 use crate::web_gl::exports::create_context;
-use crate::web_gl::state::{ContextRef, ContextState as WebGLContext, WebGLVersion};
+use crate::web_gl::state::{ContextRef, ContextState as WebGLContext, WebGLVersion, drawing_buffer_dimension};
 use crate::web_gl::web_gl_rendering_context::WebGLRenderingContext;
 use crate::web_gl::web_gl_rendering_context_base::WebGLContextAttributes;
 use crate::web_gl::web_gl2_rendering_context::WebGL2RenderingContext;
@@ -69,22 +69,12 @@ unsafe extern "C" {
         steps: unsafe extern "C" fn(*mut c_void),
     );
 
-    /// The canvas context mode of the canvas element, and its context, if it has one.
-    fn web_html_canvas_element_context(canvas: *mut c_void, out_context: *mut CanvasElementContext);
+    /// Has the painting of the canvas element take note that it has a context.
+    fn web_html_canvas_element_did_set_context(canvas: *mut c_void);
 
-    /// Binds the context, which is of the canvas context mode, to the canvas element, whose canvas context mode is
-    /// none.
-    fn web_html_canvas_element_set_context(canvas: *mut c_void, mode: CanvasContextMode, context: *mut c_void);
-
-    /// Sets the canvas context mode of the canvas element, whose canvas context mode is none, to placeholder, and
-    /// writes the values of its width and height content attributes. Returns whether the page of the canvas element
-    /// linked it to a new canvas in the Compositor, which the link written names.
-    fn web_html_canvas_element_become_placeholder(
-        canvas: *mut c_void,
-        out_width: *mut u32,
-        out_height: *mut u32,
-        out_link: *mut PlaceholderLink,
-    ) -> bool;
+    /// Links the canvas element, whose canvas context mode is placeholder, to a new canvas in the Compositor. Returns
+    /// whether its page did, and writes the link to that canvas.
+    fn web_html_canvas_element_link_placeholder(canvas: *mut c_void, out_link: *mut PlaceholderLink) -> bool;
 
     /// The MediaStream of a new capture of the canvas element at the frame request rate, if it has one, or null if
     /// the bitmap of the canvas element is not origin-clean.
@@ -103,27 +93,6 @@ pub(crate) enum RenderingContext {
     ImageBitmapRenderingContext(Ref<ImageBitmapRenderingContext>),
     WebGLRenderingContext(Ref<WebGLRenderingContext>),
     WebGL2RenderingContext(Ref<WebGL2RenderingContext>),
-}
-
-/// https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-context-mode, in the order of the C++ enum of
-/// the same name.
-#[derive(Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-enum CanvasContextMode {
-    None,
-    TwoD,
-    BitmapRenderer,
-    WebGL,
-    WebGL2,
-    Placeholder,
-}
-
-/// What the canvas element tells of its context, in the layout of Web::HTML::CanvasElementContext.
-#[repr(C)]
-struct CanvasElementContext {
-    mode: CanvasContextMode,
-    /// The cell of the context, or null if the canvas context mode is none or placeholder.
-    context: *mut c_void,
 }
 
 /// The dictionary type that the options of getContext() are converted to, which its context id selects.
@@ -214,31 +183,40 @@ pub(crate) fn convert_rendering_context_options(
     })
 }
 
-fn element_context(this: &DomNode) -> CanvasElementContext {
-    let mut state = CanvasElementContext {
-        mode: CanvasContextMode::None,
-        context: core::ptr::null_mut(),
-    };
-    // SAFETY: The node is a live canvas element.
-    unsafe { web_html_canvas_element_context(this.as_ptr(), &raw mut state) };
-    state
+fn main_thread() -> impl OnMainThread {
+    on_main_thread(Vm::of_this_thread())
 }
 
-impl CanvasElementContext {
-    fn context(&self) -> Option<RenderingContext> {
-        let context = NonNull::new(self.context)?.as_ptr();
-        // SAFETY: The canvas element holds a live context of its canvas context mode.
-        Some(unsafe {
-            match self.mode {
-                CanvasContextMode::TwoD => RenderingContext::CanvasRenderingContext2D(cell_from_abi(context)),
-                CanvasContextMode::BitmapRenderer => {
-                    RenderingContext::ImageBitmapRenderingContext(cell_from_abi(context))
-                }
-                CanvasContextMode::WebGL => RenderingContext::WebGLRenderingContext(cell_from_abi(context)),
-                CanvasContextMode::WebGL2 => RenderingContext::WebGL2RenderingContext(cell_from_abi(context)),
-                CanvasContextMode::None | CanvasContextMode::Placeholder => return None,
-            }
-        })
+/// The canvas context mode of the canvas element, and its context, if it has one.
+fn context_of(this: &DomNode) -> (CanvasContextMode, Option<RenderingContext>) {
+    let (mode, context) = dom_bindings::canvas_context(main_thread(), this.cell());
+    // SAFETY: The canvas element holds a live context of its canvas context mode.
+    let context = context.map(NonNull::as_ptr).map(|context| unsafe {
+        match mode {
+            CanvasContextMode::TwoD => RenderingContext::CanvasRenderingContext2D(cell_from_abi(context)),
+            CanvasContextMode::BitmapRenderer => RenderingContext::ImageBitmapRenderingContext(cell_from_abi(context)),
+            CanvasContextMode::WebGL => RenderingContext::WebGLRenderingContext(cell_from_abi(context)),
+            CanvasContextMode::WebGL2 => RenderingContext::WebGL2RenderingContext(cell_from_abi(context)),
+            CanvasContextMode::None | CanvasContextMode::Placeholder => unreachable!("the mode is that of a context"),
+        }
+    });
+    (mode, context)
+}
+
+impl RenderingContext {
+    fn webgl_state(&self) -> Option<&WebGLContext> {
+        match self {
+            Self::WebGLRenderingContext(context) => Some(context),
+            Self::WebGL2RenderingContext(context) => Some(context),
+            _ => None,
+        }
+    }
+}
+
+fn context_2d(this: &DomNode) -> Option<Ref<CanvasRenderingContext2D>> {
+    match context_of(this).1 {
+        Some(RenderingContext::CanvasRenderingContext2D(context)) => Some(context),
+        _ => None,
     }
 }
 
@@ -251,7 +229,7 @@ pub(crate) fn canvas_element(canvas: CppInterface) -> DomNode {
 /// The size of the bitmap of the canvas element, which has the dimensions if it does not have the size of the valid
 /// output bitmap of an ImageBitmapRenderingContext.
 fn bitmap_size_or(this: &DomNode, size_for_dimensions: impl FnOnce(u32, u32) -> IntSize) -> IntSize {
-    if let Some(RenderingContext::ImageBitmapRenderingContext(context)) = element_context(this).context()
+    if let Some(RenderingContext::ImageBitmapRenderingContext(context)) = context_of(this).1
         && let Some(frame) = context.valid_output_bitmap()
     {
         return frame.map_or(IntSize::default(), |frame| IntSize {
@@ -259,7 +237,6 @@ fn bitmap_size_or(this: &DomNode, size_for_dimensions: impl FnOnce(u32, u32) -> 
             height: frame.height(),
         });
     }
-    let main_thread = || on_main_thread(Vm::of_this_thread());
     size_for_dimensions(
         dom_bindings::canvas_width(main_thread(), this.cell()),
         dom_bindings::canvas_height(main_thread(), this.cell()),
@@ -284,8 +261,8 @@ pub(crate) fn bitmap_size(this: &DomNode) -> IntSize {
 
 /// https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-origin-clean
 pub(crate) fn is_origin_clean(this: &DomNode) -> bool {
-    let state = element_context(this);
-    match state.context() {
+    let (mode, context) = context_of(this);
+    match context {
         Some(RenderingContext::CanvasRenderingContext2D(context)) => context.origin_clean(),
         Some(RenderingContext::ImageBitmapRenderingContext(context)) => context.origin_clean(),
         // NB: The texture uploads of a WebGL context throw a "SecurityError" DOMException for a source that is not
@@ -293,7 +270,7 @@ pub(crate) fn is_origin_clean(this: &DomNode) -> bool {
         Some(RenderingContext::WebGLRenderingContext(_) | RenderingContext::WebGL2RenderingContext(_)) => true,
         // SAFETY: The node is a live canvas element.
         None => {
-            state.mode != CanvasContextMode::Placeholder
+            mode != CanvasContextMode::Placeholder
                 || unsafe { web_html_canvas_element_placeholder_frame_is_origin_clean(this.as_ptr()) }
         }
     }
@@ -303,8 +280,7 @@ pub(crate) fn is_origin_clean(this: &DomNode) -> bool {
 /// buffer of a WebGL context keeps its contents.
 pub(crate) fn frame(this: &DomNode, read_in: ReadIn) -> Option<ImageFrameHandle> {
     let size = bitmap_size(this);
-    let state = element_context(this);
-    let context = state.context();
+    let (mode, context) = context_of(this);
     let bitmap = match &context {
         Some(RenderingContext::CanvasRenderingContext2D(context)) => CanvasBitmap::TwoD(context),
         Some(RenderingContext::WebGLRenderingContext(context)) => CanvasBitmap::WebGL(context),
@@ -323,7 +299,7 @@ pub(crate) fn frame(this: &DomNode, read_in: ReadIn) -> Option<ImageFrameHandle>
             CanvasBitmap::Nothing
         }
         None => {
-            if state.mode == CanvasContextMode::Placeholder && !size.is_empty() {
+            if mode == CanvasContextMode::Placeholder && !size.is_empty() {
                 // SAFETY: The node is a live canvas element.
                 let frame =
                     unsafe { web_html_canvas_element_placeholder_frame(this.as_ptr(), size.width, size.height) };
@@ -345,33 +321,32 @@ pub(crate) fn presented_frame(this: &DomNode) -> Option<ImageFrameHandle> {
     frame(this, ReadIn::ColorSpaceOfContext)
 }
 
+/// The id of the canvas that the context of the canvas element draws into, if it draws into one.
+fn canvas_id(this: &DomNode) -> Option<u64> {
+    let context = context_of(this).1?;
+    if let RenderingContext::CanvasRenderingContext2D(context) = context {
+        return context.canvas_id().map(|canvas_id| canvas_id.0);
+    }
+    let state = context.webgl_state().filter(|state| !state.is_context_lost())?;
+    state.proxy.canvas_id()
+}
+
 /// The id of the canvas that the context of the canvas element draws into, readied to be drawn, and whether a 2D
 /// context draws into it, if it is drawn by its id.
 pub(crate) fn canvas_id_to_draw(this: &DomNode) -> Option<(u64, bool)> {
-    let context = element_context(this).context()?;
-    let state: &WebGLContext = match &context {
-        RenderingContext::CanvasRenderingContext2D(context) => {
-            context.ensure_backing_storage();
-            return context.canvas_id().map(|canvas_id| (canvas_id.0, true));
-        }
-        RenderingContext::ImageBitmapRenderingContext(_) => return None,
-        RenderingContext::WebGLRenderingContext(context) => context,
-        RenderingContext::WebGL2RenderingContext(context) => context,
-    };
-    // SAFETY: The node is a live canvas element.
-    unsafe { web_html_canvas_element_prepare_for_compositing(this.as_ptr()) };
-    if state.is_context_lost() {
-        return None;
+    let context_2d = context_2d(this);
+    match context_2d {
+        Some(context) => context.ensure_backing_storage(),
+        // SAFETY: The node is a live canvas element.
+        None => unsafe { web_html_canvas_element_prepare_for_compositing(this.as_ptr()) },
     }
-    state.proxy.canvas_id().map(|canvas_id| (canvas_id, false))
+    canvas_id(this).map(|canvas_id| (canvas_id, context_2d.is_some()))
 }
 
 /// The id of the canvas of the 2D context of the canvas element, if it has one in sRGB, which a texture upload can copy
 /// in the Compositor. Every command drawn on it so far is sent there.
 pub(crate) fn canvas_id_to_upload(this: &DomNode) -> Option<u64> {
-    let Some(RenderingContext::CanvasRenderingContext2D(context)) = element_context(this).context() else {
-        return None;
-    };
+    let context = context_2d(this)?;
     // NB: The frame of a canvas in another color space is converted to sRGB, which the copy doesn't do.
     if context.context_attributes.color_space != PredefinedColorSpace::Srgb || bitmap_size(this).is_empty() {
         return None;
@@ -406,6 +381,90 @@ pub extern "C" fn web_html_canvas_element_frame(canvas: &NodeCell) -> *mut c_voi
         .map_or(core::ptr::null_mut(), |frame| frame.hand_over_copy())
 }
 
+/// Whether the canvas element, whose canvas context mode is not placeholder, draws into a canvas in the Compositor, whose
+/// id is written.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_canvas_element_canvas_id(canvas: &NodeCell, out_canvas_id: &mut u64) -> bool {
+    let canvas_id = canvas_id(&element_from(canvas));
+    *out_canvas_id = canvas_id.unwrap_or_default();
+    canvas_id.is_some()
+}
+
+/// The frame of the valid output bitmap of an ImageBitmapRenderingContext, which stays valid until the output bitmap
+/// changes, or null if the canvas element has none.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_canvas_element_bitmap_renderer_frame(canvas: &NodeCell) -> *const c_void {
+    match context_of(&element_from(canvas)).1 {
+        Some(RenderingContext::ImageBitmapRenderingContext(context)) => context.raw_frame(),
+        _ => core::ptr::null(),
+    }
+}
+
+/// Gives the bitmap of the canvas element the size that its dimensions have now, and resets its context.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_canvas_element_did_change_dimensions(canvas: &NodeCell) {
+    let canvas = element_from(canvas);
+    let size = bitmap_size(&canvas);
+    // NB: A blank output bitmap of an ImageBitmapRenderingContext takes the size of the canvas when something reads it,
+    //     and a valid one keeps the size of its bitmap data.
+    if let Some(context) = context_2d(&canvas) {
+        context.set_size(size);
+        context.reset_to_default_state();
+    } else if let Some(state) = context_of(&canvas).1.as_ref().and_then(RenderingContext::webgl_state) {
+        state.proxy.set_drawing_buffer_size(
+            drawing_buffer_dimension(size.width),
+            drawing_buffer_dimension(size.height),
+        );
+    }
+}
+
+/// Presents what the context of the canvas element drew.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_canvas_element_present(canvas: &NodeCell) {
+    let canvas = element_from(canvas);
+    // NB: The output bitmap of an ImageBitmapRenderingContext reaches the Compositor with the display list, as the
+    //     paint facts of the canvas.
+    if let Some(context) = context_2d(&canvas) {
+        context.prepare_for_compositing();
+    } else if let Some(state) = context_of(&canvas).1.as_ref().and_then(RenderingContext::webgl_state) {
+        state
+            .proxy
+            .present_canvas_for_compositing(state.context_creation_parameters.preserve_drawing_buffer);
+    }
+}
+
+/// Sends what the WebGL context of the canvas element drew to the Compositor. Returns whether it has one.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_canvas_element_flush_webgl_commands(canvas: &NodeCell) -> bool {
+    let context = context_of(&element_from(canvas)).1;
+    let state = context.as_ref().and_then(RenderingContext::webgl_state);
+    if let Some(state) = state {
+        state.proxy.flush_commands();
+    }
+    state.is_some()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_canvas_element_ensure_backing_storage(canvas: &NodeCell) {
+    if let Some(context) = context_2d(&element_from(canvas)) {
+        context.ensure_backing_storage();
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_canvas_element_discard_backing_storage(canvas: &NodeCell) {
+    if let Some(context) = context_2d(&element_from(canvas)) {
+        context.discard_backing_storage();
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_canvas_element_notify_backing_storage_lost(canvas: &NodeCell) {
+    if let Some(context) = context_2d(&element_from(canvas)) {
+        notify_backing_storage_lost(context);
+    }
+}
+
 /// https://html.spec.whatwg.org/multipage/canvas.html#attr-canvas-width
 fn set_dimension(
     this: &DomNode,
@@ -417,7 +476,7 @@ fn set_dimension(
     // When setting the value of the width or height attribute, if the context mode of the canvas element is set to
     // placeholder, the user agent must throw an "InvalidStateError" DOMException and leave the attribute's value
     // unchanged.
-    if element_context(this).mode == CanvasContextMode::Placeholder {
+    if context_of(this).0 == CanvasContextMode::Placeholder {
         return Err(Exception::Dom(
             "InvalidStateError",
             Utf16String::from_ascii(b"Cannot resize a placeholder canvas"),
@@ -530,8 +589,8 @@ pub(crate) fn get_context(
     // 2. Run the steps in the cell of the following table whose column header matches this's context mode and whose
     //    row header matches contextId:
     // NB: See the spec for the full table.
-    let state = element_context(this);
-    if state.mode == CanvasContextMode::Placeholder {
+    let (mode, bound_context) = context_of(this);
+    if mode == CanvasContextMode::Placeholder {
         return Err(Exception::Dom(
             "InvalidStateError",
             Utf16String::from_ascii(b"Canvas has transferred control to an OffscreenCanvas"),
@@ -541,7 +600,7 @@ pub(crate) fn get_context(
         return Ok(None);
     }
 
-    let context = if state.mode == CanvasContextMode::None {
+    let context = if mode == CanvasContextMode::None {
         let vm = cx.vm();
         let canvas = Canvas::Element(NonNull::new(this.as_ptr()).expect("a node is not null"));
         let context = match requested_mode {
@@ -585,13 +644,14 @@ pub(crate) fn get_context(
             RenderingContext::WebGLRenderingContext(context) => cell_into_abi(context),
             RenderingContext::WebGL2RenderingContext(context) => cell_into_abi(context),
         };
-        // SAFETY: The node is a live canvas element whose canvas context mode is none, and the context is live.
-        unsafe { web_html_canvas_element_set_context(this.as_ptr(), requested_mode, context_cell) };
+        dom_bindings::set_canvas_context(&*cx, this.cell(), requested_mode, NonNull::new(context_cell));
+        // SAFETY: The node is a live canvas element.
+        unsafe { web_html_canvas_element_did_set_context(this.as_ptr()) };
         // 3. Return context.
         context
-    } else if state.mode == requested_mode {
+    } else if mode == requested_mode {
         // Return the same object as was returned the last time the method was invoked with this same first argument.
-        return Ok(state.context());
+        return Ok(bound_context);
     } else {
         // Return null.
         return Ok(None);
@@ -605,8 +665,7 @@ pub(crate) fn transfer_control_to_offscreen(
     cx: &BrandedCallContext<'_>,
 ) -> WebIdlResult<Ref<OffscreenCanvas>> {
     // 1. If this canvas element's context mode is not set to none, throw an "InvalidStateError" DOMException.
-    let state = element_context(this);
-    if state.mode != CanvasContextMode::None {
+    if context_of(this).0 != CanvasContextMode::None {
         return Err(Exception::Dom(
             "InvalidStateError",
             Utf16String::from_ascii(b"Canvas already has a rendering context"),
@@ -615,16 +674,14 @@ pub(crate) fn transfer_control_to_offscreen(
 
     // NB: The placeholder canvas element of offscreenCanvas is linked to it through a canvas in the Compositor, which
     //     is allocated first so that offscreenCanvas is created with the link. Nothing can tell that the context mode
-    //     of this canvas element is set to placeholder at the same time.
-    let (mut width, mut height) = (0, 0);
+    //     of this canvas element is set to placeholder before that.
+    dom_bindings::set_canvas_context(cx, this.cell(), CanvasContextMode::Placeholder, None);
     let mut link = PlaceholderLink {
         canvas_id: 0,
         secret: 0,
     };
-    // SAFETY: The node is a live canvas element whose canvas context mode is none.
-    let has_link = unsafe {
-        web_html_canvas_element_become_placeholder(this.as_ptr(), &raw mut width, &raw mut height, &raw mut link)
-    };
+    // SAFETY: The node is a live canvas element whose canvas context mode is placeholder.
+    let has_link = unsafe { web_html_canvas_element_link_placeholder(this.as_ptr(), &raw mut link) };
 
     // 2. Let offscreenCanvas be a new OffscreenCanvas object with its width and height equal to the values of the
     //    width and height content attributes of this canvas element.
@@ -639,8 +696,8 @@ pub(crate) fn transfer_control_to_offscreen(
         cx.vm(),
         cx.realm(),
         environment_realm,
-        u64::from(width),
-        u64::from(height),
+        u64::from(dom_bindings::canvas_width(cx, this.cell())),
+        u64::from(dom_bindings::canvas_height(cx, this.cell())),
     );
 
     // 3. Set the placeholder canvas element of offscreenCanvas to a weak reference to this canvas element.
@@ -676,7 +733,7 @@ fn copy_of_bitmap(this: &DomNode, r#type: &Utf16String) -> WebIdlResult<Option<I
         return Err(security_error());
     }
     // NB: Every type can carry the ICC profile of the output bitmap of an ImageBitmapRenderingContext.
-    let read_in = if element_context(this).mode == CanvasContextMode::BitmapRenderer {
+    let read_in = if context_of(this).0 == CanvasContextMode::BitmapRenderer {
         ReadIn::ColorSpaceOfContext
     } else {
         read_in_for_serialization(r#type)

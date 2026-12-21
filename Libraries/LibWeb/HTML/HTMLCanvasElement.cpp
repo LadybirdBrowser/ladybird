@@ -15,9 +15,7 @@
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/Compositor/CompositorConnection.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/HTML/CanvasRenderingContext2D.h>
 #include <LibWeb/HTML/HTMLCanvasElement.h>
-#include <LibWeb/HTML/ImageBitmapRenderingContext.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
@@ -27,8 +25,6 @@
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/PaintFacts.h>
 #include <LibWeb/Platform/FontPlugin.h>
-#include <LibWeb/WebGL/WebGL2RenderingContext.h>
-#include <LibWeb/WebGL/WebGLRenderingContext.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
 
 // Defined in Bindings/Rust/src/html/html_canvas_element.rs.
@@ -36,6 +32,14 @@ extern "C" {
 void web_html_canvas_element_bitmap_size(Web::DOM::Node const*, Gfx::IntSize* out_size);
 bool web_html_canvas_element_is_origin_clean(Web::DOM::Node const*);
 Gfx::DecodedImageFrame* web_html_canvas_element_frame(Web::DOM::Node const*);
+bool web_html_canvas_element_canvas_id(Web::DOM::Node const*, u64* out_canvas_id);
+Gfx::DecodedImageFrame const* web_html_canvas_element_bitmap_renderer_frame(Web::DOM::Node const*);
+void web_html_canvas_element_did_change_dimensions(Web::DOM::Node*);
+void web_html_canvas_element_present(Web::DOM::Node*);
+bool web_html_canvas_element_flush_webgl_commands(Web::DOM::Node*);
+void web_html_canvas_element_ensure_backing_storage(Web::DOM::Node*);
+void web_html_canvas_element_discard_backing_storage(Web::DOM::Node*);
+void web_html_canvas_element_notify_backing_storage_lost(Web::DOM::Node*);
 }
 
 namespace Web::HTML {
@@ -62,8 +66,7 @@ void HTMLCanvasElement::finalize()
 {
     // The remote canvas context belongs to the 2D context; tear it down with the
     // element, since nothing will reach the context afterwards.
-    if (auto context = canvas_rendering_context_2d())
-        context->discard_backing_storage();
+    web_html_canvas_element_discard_backing_storage(this);
     if (m_placeholder_canvas_id.has_value()) {
         placeholder_canvas_elements().remove(*m_placeholder_canvas_id);
         if (document().page().has_compositor_host())
@@ -71,12 +74,6 @@ void HTMLCanvasElement::finalize()
     }
     Base::finalize();
     document().page().unregister_canvas_element({}, unique_id());
-}
-
-void HTMLCanvasElement::visit_edges(Cell::Visitor& visitor)
-{
-    Base::visit_edges(visitor);
-    visitor.visit(m_context);
 }
 
 // https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-width
@@ -93,39 +90,9 @@ WebIDL::UnsignedLong HTMLCanvasElement::height() const
     return DOM::RustFFI::rust_html_canvas_height(this);
 }
 
-void HTMLCanvasElement::reset_context_to_default_state()
+Gfx::DecodedImageFrame const* HTMLCanvasElement::bitmap_renderer_frame() const
 {
-    m_context.visit(
-        [](GC::Ref<CanvasRenderingContext2D>& context) {
-            context->reset_to_default_state();
-        },
-        [](GC::Ref<WebGL::WebGLRenderingContext>& context) {
-            context->reset_to_default_state();
-        },
-        [](GC::Ref<WebGL::WebGL2RenderingContext>& context) {
-            context->reset_to_default_state();
-        },
-        [](GC::Ref<ImageBitmapRenderingContext>&) {
-            // NB: An ImageBitmapRenderingContext has no state to reset.
-        },
-        [](Empty) {
-            // Do nothing.
-        });
-}
-
-ImageBitmapRenderingContext* HTMLCanvasElement::canvas_bitmap_renderer_context() const
-{
-    if (auto const* context = m_context.get_pointer<GC::Ref<ImageBitmapRenderingContext>>())
-        return context->ptr();
-    return nullptr;
-}
-
-WebGL::WebGLRenderingContextBase* HTMLCanvasElement::canvas_webgl_context() const
-{
-    return m_context.visit(
-        [](GC::Ref<WebGL::WebGLRenderingContext> const& context) -> WebGL::WebGLRenderingContextBase* { return context.ptr(); },
-        [](GC::Ref<WebGL::WebGL2RenderingContext> const& context) -> WebGL::WebGLRenderingContextBase* { return context.ptr(); },
-        [](auto const&) -> WebGL::WebGLRenderingContextBase* { return nullptr; });
+    return web_html_canvas_element_bitmap_renderer_frame(this);
 }
 
 // https://w3c.github.io/mediacapture-fromelement/#dom-htmlcanvaselement-capturestream
@@ -161,7 +128,7 @@ void HTMLCanvasElement::did_change_canvas_content()
 
     // NB: The output bitmap of an ImageBitmapRenderingContext reaches the Compositor in the paint facts of the canvas,
     //     so the display list has to record the canvas again.
-    if (canvas_bitmap_renderer_context()) {
+    if (context_mode() == ContextMode::BitmapRenderer) {
         Painting::push_canvas_paint_facts(*this);
         set_needs_repaint(InvalidateDisplayList::PaintCommands);
         return;
@@ -242,46 +209,15 @@ CSS::ComputationContext HTMLCanvasElement::canvas_font_computation_context()
     };
 }
 
-void HTMLCanvasElement::notify_context_about_canvas_size_change()
-{
-    m_context.visit(
-        [&](GC::Ref<CanvasRenderingContext2D>& context) {
-            context->set_size(bitmap_size_for_canvas());
-        },
-        [&](GC::Ref<WebGL::WebGLRenderingContext>& context) {
-            context->set_size(bitmap_size_for_canvas());
-        },
-        [&](GC::Ref<WebGL::WebGL2RenderingContext>& context) {
-            context->set_size(bitmap_size_for_canvas());
-        },
-        [](GC::Ref<ImageBitmapRenderingContext>&) {
-            // NB: A blank output bitmap takes the size of the canvas when something reads it, and a valid one keeps
-            //     the size of its bitmap data.
-        },
-        [](Empty) {
-            // Do nothing.
-        });
-    Painting::push_canvas_paint_facts(*this);
-}
-
 void HTMLCanvasElement::attribute_changed(Utf16FlyString const& local_name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_)
 {
     Base::attribute_changed(local_name, old_value, value, namespace_);
 
     if (local_name.is_one_of(HTML::AttributeNames::width, HTML::AttributeNames::height)) {
-        notify_context_about_canvas_size_change();
-        reset_context_to_default_state();
+        web_html_canvas_element_did_change_dimensions(this);
+        Painting::push_canvas_paint_facts(*this);
         set_needs_layout_update(DOM::SetNeedsLayoutReason::HTMLCanvasElementWidthOrHeightChange);
     }
-}
-
-void HTMLCanvasElement::set_context(RenderingContext context)
-{
-    VERIFY(m_context.has<Empty>());
-    VERIFY(!m_is_placeholder);
-    m_context = context;
-    // NB: Paint timing reads from the facts whether the canvas has a context.
-    Painting::push_canvas_paint_facts(*this);
 }
 
 Gfx::IntSize HTMLCanvasElement::bitmap_size_for_canvas() const
@@ -304,13 +240,12 @@ Compositor::CompositorConnection* HTMLCanvasElement::canvas_compositor() const
 
 Optional<Compositing::CanvasId> HTMLCanvasElement::canvas_id() const
 {
-    if (m_is_placeholder)
+    if (is_placeholder())
         return m_placeholder_canvas_id;
-    if (auto context = canvas_rendering_context_2d())
-        return context->canvas_id();
-    if (auto* webgl_context = canvas_webgl_context(); webgl_context && !webgl_context->is_context_lost())
-        return webgl_context->canvas_id();
-    return {};
+    u64 canvas_id = 0;
+    if (!web_html_canvas_element_canvas_id(this, &canvas_id))
+        return {};
+    return Compositing::CanvasId { canvas_id };
 }
 
 void HTMLCanvasElement::set_canvas_content_dirty()
@@ -324,39 +259,29 @@ void HTMLCanvasElement::prepare_for_compositing()
     //               presented, so what it draws stays unpresented until it has a box. That spares the Compositor a
     //               copy of every frame it draws, which for a canvas that draws in memory is an upload. The rendering
     //               update lays out before it prepares canvases, so a canvas presents in the update that gives it a box.
-    if (canvas_rendering_context_2d() && !has_layout_box())
+    if (context_mode() == ContextMode::TwoD && !has_layout_box())
         return;
 
     if (m_canvas_content_dirty) {
         m_canvas_content_dirty = false;
-
-        m_context.visit(
-            [](GC::Ref<CanvasRenderingContext2D>& context) {
-                context->prepare_for_compositing();
-            },
-            [](GC::Ref<WebGL::WebGLRenderingContext>& context) {
-                context->prepare_for_compositing();
-            },
-            [](GC::Ref<WebGL::WebGL2RenderingContext>& context) {
-                context->prepare_for_compositing();
-            },
-            [](GC::Ref<ImageBitmapRenderingContext>&) {
-                // NB: The output bitmap reaches the Compositor with the display list, as the paint facts of the canvas.
-            },
-            [](Empty) {
-                // Do nothing.
-            });
+        present_context();
     }
     Painting::push_canvas_paint_facts(*this);
 }
 
-// Defined in Bindings/Rust/src/canvas_2d/exports.rs.
-extern "C" void web_canvas_2d_context_notify_backing_storage_lost(Bindings::RustInterfaceCell*);
+void HTMLCanvasElement::present_context()
+{
+    web_html_canvas_element_present(this);
+}
+
+bool HTMLCanvasElement::flush_webgl_commands()
+{
+    return web_html_canvas_element_flush_webgl_commands(this);
+}
 
 void HTMLCanvasElement::notify_compositor_backing_storage_lost()
 {
-    if (auto context_2d = canvas_rendering_context_2d())
-        web_canvas_2d_context_notify_backing_storage_lost(context_2d.ptr());
+    web_html_canvas_element_notify_backing_storage_lost(this);
 }
 
 Optional<Gfx::IntSize> HTMLCanvasElement::canvas_surface_content_size() const
@@ -372,15 +297,12 @@ Optional<Gfx::IntSize> HTMLCanvasElement::canvas_surface_content_size() const
 
 void HTMLCanvasElement::ensure_backing_storage()
 {
-    if (auto context = canvas_rendering_context_2d())
-        context->ensure_backing_storage();
+    web_html_canvas_element_ensure_backing_storage(this);
 }
 
-bool HTMLCanvasElement::become_placeholder(u64& out_canvas_id, u64& out_secret)
+bool HTMLCanvasElement::link_placeholder(u64& out_canvas_id, u64& out_secret)
 {
-    VERIFY(!m_is_placeholder);
-    VERIFY(m_context.has<Empty>());
-    m_is_placeholder = true;
+    VERIFY(is_placeholder());
     if (!document().page().has_compositor_host())
         return false;
     auto& compositor_host = document().page().compositor_host();
@@ -484,33 +406,15 @@ void web_html_canvas_element_queue_blob_serialization_task(Web::DOM::Node* node,
     }));
 }
 
-// https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-context-mode
-// NB: This has the order of CanvasContextMode in Libraries/LibWeb/Bindings/Rust/src/html/html_canvas_element.rs.
-enum class CanvasContextMode : u8 {
-    None,
-    TwoD,
-    BitmapRenderer,
-    WebGL,
-    WebGL2,
-    Placeholder,
-};
-
 // NB: This has the layout of PlaceholderLink in Libraries/LibWeb/Bindings/Rust/src/html/offscreen_canvas.rs.
 struct PlaceholderLink {
     u64 canvas_id;
     u64 secret;
 };
 
-// NB: This has the layout of CanvasElementContext in Libraries/LibWeb/Bindings/Rust/src/html/html_canvas_element.rs.
-struct CanvasElementContext {
-    CanvasContextMode mode;
-    GC::Ptr<Web::Bindings::RustInterfaceCell> context;
-};
-
 extern "C" {
-void web_html_canvas_element_context(Web::DOM::Node*, CanvasElementContext* out_context);
-void web_html_canvas_element_set_context(Web::DOM::Node*, CanvasContextMode, Web::Bindings::RustInterfaceCell* context);
-bool web_html_canvas_element_become_placeholder(Web::DOM::Node*, u32* out_width, u32* out_height, PlaceholderLink* out_link);
+void web_html_canvas_element_did_set_context(Web::DOM::Node*);
+bool web_html_canvas_element_link_placeholder(Web::DOM::Node*, PlaceholderLink* out_link);
 Web::Bindings::RustInterfaceCell* web_html_canvas_element_capture_stream(Web::DOM::Node*, bool has_frame_request_rate, double frame_request_rate);
 }
 
@@ -522,65 +426,13 @@ Web::Bindings::RustInterfaceCell* web_html_canvas_element_capture_stream(Web::DO
     return canvas.capture_stream(has_frame_request_rate ? Optional<double> { frame_request_rate } : Optional<double> {}).ptr();
 }
 
-void web_html_canvas_element_context(Web::DOM::Node* node, CanvasElementContext* out_context)
+void web_html_canvas_element_did_set_context(Web::DOM::Node* node)
 {
-    using namespace Web;
-    auto& canvas = static_cast<HTML::HTMLCanvasElement&>(*node);
-    *out_context = {
-        .mode = CanvasContextMode::None,
-        .context = {},
-    };
-    canvas.context().visit(
-        [&](GC::Ref<HTML::CanvasRenderingContext2D> const& context) {
-            out_context->mode = CanvasContextMode::TwoD;
-            out_context->context = context.ptr();
-        },
-        [&](GC::Ref<HTML::ImageBitmapRenderingContext> const& context) {
-            out_context->mode = CanvasContextMode::BitmapRenderer;
-            out_context->context = context.ptr();
-        },
-        [&](GC::Ref<WebGL::WebGLRenderingContext> const& context) {
-            out_context->mode = CanvasContextMode::WebGL;
-            out_context->context = context.ptr();
-        },
-        [&](GC::Ref<WebGL::WebGL2RenderingContext> const& context) {
-            out_context->mode = CanvasContextMode::WebGL2;
-            out_context->context = context.ptr();
-        },
-        [&](Empty) {
-            if (canvas.is_placeholder())
-                out_context->mode = CanvasContextMode::Placeholder;
-        });
+    // NB: Paint timing reads from the facts whether the canvas has a context.
+    Web::Painting::push_canvas_paint_facts(static_cast<Web::HTML::HTMLCanvasElement&>(*node));
 }
 
-void web_html_canvas_element_set_context(Web::DOM::Node* node, CanvasContextMode mode, Web::Bindings::RustInterfaceCell* context)
+bool web_html_canvas_element_link_placeholder(Web::DOM::Node* node, PlaceholderLink* out_link)
 {
-    using namespace Web;
-    auto& canvas = static_cast<HTML::HTMLCanvasElement&>(*node);
-    switch (mode) {
-    case CanvasContextMode::TwoD:
-        canvas.set_context(GC::Ref { static_cast<HTML::CanvasRenderingContext2D&>(*context) });
-        return;
-    case CanvasContextMode::BitmapRenderer:
-        canvas.set_context(GC::Ref { static_cast<HTML::ImageBitmapRenderingContext&>(*context) });
-        return;
-    case CanvasContextMode::WebGL:
-        canvas.set_context(GC::Ref { static_cast<WebGL::WebGLRenderingContext&>(*context) });
-        return;
-    case CanvasContextMode::WebGL2:
-        canvas.set_context(GC::Ref { static_cast<WebGL::WebGL2RenderingContext&>(*context) });
-        return;
-    case CanvasContextMode::None:
-    case CanvasContextMode::Placeholder:
-        break;
-    }
-    VERIFY_NOT_REACHED();
-}
-
-bool web_html_canvas_element_become_placeholder(Web::DOM::Node* node, u32* out_width, u32* out_height, PlaceholderLink* out_link)
-{
-    auto& canvas = static_cast<Web::HTML::HTMLCanvasElement&>(*node);
-    *out_width = canvas.width();
-    *out_height = canvas.height();
-    return canvas.become_placeholder(out_link->canvas_id, out_link->secret);
+    return static_cast<Web::HTML::HTMLCanvasElement&>(*node).link_placeholder(out_link->canvas_id, out_link->secret);
 }

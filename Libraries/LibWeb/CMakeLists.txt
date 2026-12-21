@@ -258,7 +258,6 @@ set(SOURCES
     HTML/HTMLTrackElement.cpp
     HTML/HTMLVideoElement.cpp
     HTML/ImageBitmap.cpp
-    HTML/ImageBitmapRenderingContext.cpp
     HTML/LocalNavigable.cpp
     HTML/LocalTraversableNavigable.cpp
     HTML/Location.cpp

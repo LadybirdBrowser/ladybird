@@ -1,0 +1,14 @@
+2d: 0,255,0,255
+  same context: true
+  other context: null
+bitmaprenderer: 0,0,255,255
+  same context: true
+  other context: null
+webgl: 255,0,0,255
+  same context: true
+  other context: null
+webgl2: 255,0,0,255
+  same context: true
+  other context: null
+2d state: #00ff00
+placeholder: InvalidStateError

@@ -501,8 +501,6 @@ class AudioTrack;
 class AudioTrackList;
 class AutoplaySettings;
 class BrowsingContext;
-class Canvas2DContextBase;
-class CanvasRenderingContext2D;
 class CheckUnloadingCanceledState;
 class ClassicScript;
 class CustomElementDefinition;
@@ -593,7 +591,6 @@ class HTMLUListElement;
 class HTMLUnknownElement;
 class HTMLVideoElement;
 class ImageBitmap;
-class ImageBitmapRenderingContext;
 class LocalNavigable;
 class LocalTraversableNavigable;
 class Location;
@@ -884,10 +881,6 @@ class PeriodicWave;
 }
 
 namespace Web::WebGL {
-
-class WebGL2RenderingContext;
-class WebGLRenderingContext;
-class WebGLRenderingContextBase;
 
 }
 

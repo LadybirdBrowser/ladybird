@@ -194,6 +194,7 @@ use crate::html::attr_associated;
 pub use crate::html::attr_associated::ReflectedElementAttribute;
 use crate::html::autocomplete as html_autocomplete;
 use crate::html::button;
+pub use crate::html::canvas::CanvasContextMode;
 pub use crate::html::close_watcher::CloseWatcherException;
 pub use crate::html::close_watcher::CloseWatcherId;
 pub use crate::html::close_watcher::CloseWatcherScriptOps;
@@ -3647,6 +3648,22 @@ pub fn canvas_width(cx: impl OnMainThread, this: &NodeCell) -> u32 {
 pub fn canvas_height(cx: impl OnMainThread, this: &NodeCell) -> u32 {
     let (main_thread, canvas) = main_thread_and_node(cx, this);
     crate::html::canvas::height(&main_thread, canvas)
+}
+
+/// The canvas context mode of the canvas element, and the cell of its context, if it has one.
+pub fn canvas_context(cx: impl OnMainThread, this: &NodeCell) -> (CanvasContextMode, Option<NonNull<c_void>>) {
+    crate::html::canvas::context(node(cx, this))
+}
+
+/// Sets the canvas context mode of the canvas element, whose mode is none, and binds the context of that mode to it.
+pub fn set_canvas_context(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    mode: CanvasContextMode,
+    context: Option<NonNull<c_void>>,
+) {
+    let (mut main_thread, canvas) = main_thread_and_node(cx, this);
+    crate::html::canvas::set_context(&mut main_thread, canvas, mode, context);
 }
 
 /// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-width

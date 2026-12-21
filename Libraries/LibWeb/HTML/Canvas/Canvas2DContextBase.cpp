@@ -24,15 +24,12 @@
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/HTML/Canvas/Canvas2DContextBase.h>
 #include <LibWeb/HTML/Canvas/PredefinedColorSpace.h>
-#include <LibWeb/HTML/CanvasRenderingContext2D.h>
 #include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/HTMLCanvasElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLVideoElement.h>
 #include <LibWeb/HTML/ImageBitmap.h>
-#include <LibWeb/HTML/ImageBitmapRenderingContext.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
@@ -132,14 +129,6 @@ static_assert(sizeof(Gfx::IntRect) == 4 * sizeof(int));
 
 extern "C" {
 
-// Defined in Bindings/Rust/src/canvas_2d/exports.rs. A context is the cell of a context of either kind.
-void web_canvas_2d_context_set_size(void* context, i32 width, i32 height);
-void web_canvas_2d_context_reset_to_default_state(void* context);
-void web_canvas_2d_context_ensure_backing_storage(void* context);
-void web_canvas_2d_context_discard_backing_storage(void* context);
-void web_canvas_2d_context_prepare_for_compositing(void* context);
-bool web_canvas_2d_context_canvas_id(void const* context, u64* out_canvas_id);
-
 // What the Rust implementation asks of LibWeb, declared in Bindings/Rust/src/canvas_2d/canvas.rs.
 void web_canvas_2d_canvas_did_change_content(void* canvas);
 void web_canvas_2d_canvas_did_create_backing_storage(void* canvas);
@@ -155,44 +144,6 @@ void web_canvas_2d_image_source_facts(void* source, CanvasImageSourceKind, Image
 Gfx::DecodedImageFrame* web_canvas_2d_image_source_frame(void* source, CanvasImageSourceKind, i32 raster_width, i32 raster_height, bool* out_rasterized);
 bool web_canvas_2d_capture_video_frame(void* source, CapturedVideoFrame* out_frame);
 bool web_canvas_2d_video_transport(void* source, Compositor::CompositorHost::Canvas2DTransport* out_transport);
-}
-
-static void* cell_of(Canvas2DContextBase const& context)
-{
-    return const_cast<Canvas2DContextBase*>(&context);
-}
-
-void Canvas2DContextBase::set_size(Gfx::IntSize const& size)
-{
-    web_canvas_2d_context_set_size(this, size.width(), size.height());
-}
-
-void Canvas2DContextBase::reset_to_default_state()
-{
-    web_canvas_2d_context_reset_to_default_state(this);
-}
-
-void Canvas2DContextBase::prepare_for_compositing()
-{
-    web_canvas_2d_context_prepare_for_compositing(this);
-}
-
-void Canvas2DContextBase::ensure_backing_storage()
-{
-    web_canvas_2d_context_ensure_backing_storage(this);
-}
-
-void Canvas2DContextBase::discard_backing_storage()
-{
-    web_canvas_2d_context_discard_backing_storage(this);
-}
-
-Optional<Compositing::CanvasId> Canvas2DContextBase::canvas_id() const
-{
-    u64 canvas_id = 0;
-    if (!web_canvas_2d_context_canvas_id(cell_of(*this), &canvas_id))
-        return {};
-    return Compositing::CanvasId { canvas_id };
 }
 
 static HTMLCanvasElement& canvas_from(void* canvas)

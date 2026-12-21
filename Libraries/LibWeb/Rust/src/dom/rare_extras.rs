@@ -42,6 +42,7 @@ use super::trace::WrappableMember;
 use crate::css::scroll_state::DocumentScrollStateField;
 use crate::css::style::element_parts::PartNamesField;
 use crate::html::attr_associated::ExplicitlySetAttrElements;
+use crate::html::canvas::CanvasContextField;
 use crate::html::constraint_validation::ConstraintValidationState;
 use crate::html::custom_element_reactions::CustomElementReactionQueueField;
 use crate::html::custom_element_registry::CustomElementFields;
@@ -124,6 +125,8 @@ pub(crate) struct RarerExtras {
     pub(crate) form_values: FormValuesField,
     /// https://html.spec.whatwg.org/multipage/custom-elements.html#attached-internals
     pub(crate) attached_internals: WrappableMember,
+    /// The canvas context mode and the context of a canvas element.
+    pub(crate) canvas_context: CanvasContextField,
     /// The radio button groups of a form, document or shadow root.
     pub(crate) radio_button_groups: RadioButtonGroupsField,
     /// The DOMTokenLists of the reflected IDL attributes of an element, the objects of the reflecting IDL attributes
@@ -193,6 +196,7 @@ unsafe impl Trace for RareExtrasField {
                 rarer.pending_fullscreen_events.trace(visitor);
                 rarer.form_values.trace(visitor);
                 rarer.attached_internals.trace(visitor);
+                rarer.canvas_context.context.trace(visitor);
                 rarer.radio_button_groups.trace(visitor);
                 rarer.reflected_objects.trace(visitor);
                 rarer.date_time_fields.trace(visitor);

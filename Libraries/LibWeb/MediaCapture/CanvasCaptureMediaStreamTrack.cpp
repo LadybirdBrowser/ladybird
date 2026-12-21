@@ -17,7 +17,6 @@
 #include <LibWeb/MediaCapture/CanvasCaptureMediaStreamTrack.h>
 #include <LibWeb/MediaClient/RemoteLivePictureSource.h>
 #include <LibWeb/Page/Page.h>
-#include <LibWeb/WebGL/WebGLRenderingContextBase.h>
 
 namespace Web::MediaCapture {
 
@@ -52,7 +51,7 @@ void CanvasCaptureSource::did_lose_last_track()
 // A canvas without a context is transparent black, which a video shows as black.
 static bool has_no_bitmap(HTML::HTMLCanvasElement const& canvas)
 {
-    return canvas.context().has<Empty>() && !canvas.is_placeholder();
+    return canvas.context_mode() == HTML::HTMLCanvasElement::ContextMode::None;
 }
 
 Optional<Gfx::IntSize> CanvasCaptureSource::picture_size() const
@@ -116,7 +115,7 @@ double CanvasCaptureSource::maximum_frame_rate() const
 
 bool CanvasCaptureSource::capture_in_compositor(HTML::HTMLCanvasElement& canvas, bool requested)
 {
-    if (canvas.canvas_bitmap_renderer_context())
+    if (canvas.context_mode() == HTML::HTMLCanvasElement::ContextMode::BitmapRenderer)
         return capture_bitmap_in_compositor(canvas, requested);
     if (!canvas.is_placeholder()) {
         auto size = canvas.bitmap_size_for_canvas();
@@ -128,9 +127,7 @@ bool CanvasCaptureSource::capture_in_compositor(HTML::HTMLCanvasElement& canvas,
     auto* compositor = canvas.canvas_compositor();
     if (!canvas_id.has_value() || !compositor)
         return false;
-    if (auto* webgl = canvas.canvas_webgl_context())
-        webgl->flush_commands();
-    else
+    if (!canvas.flush_webgl_commands())
         canvas.document().page().compositor_host().flush_canvas_2d_stream();
     if (!compositor->can_send_message_to_compositor())
         return false;
