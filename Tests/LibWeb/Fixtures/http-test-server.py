@@ -516,17 +516,18 @@ class TestHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.iframe_connections[host] = count
         try:
             time.sleep(0.25)
-            body = str(count).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
         finally:
             with self.iframe_connections_lock:
                 self.iframe_connections[host] -= 1
                 if not self.iframe_connections[host]:
                     del self.iframe_connections[host]
+
+        body = str(count).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def do_GET(self):
         if self.headers.get("Upgrade", "").lower() == "websocket":
