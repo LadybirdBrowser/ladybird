@@ -210,7 +210,12 @@ impl MathObject {
             1,
             Some(Builtin::MathFround),
         );
-        define(&names.f16round, raw_native!(MathObject::f16round), 1, None);
+        define(
+            &names.f16round,
+            raw_native!(MathObject::f16round),
+            1,
+            Some(Builtin::MathF16round),
+        );
         define(&names.hypot, raw_native!(MathObject::hypot), 2, None);
         define(&names.imul, IMUL_FUNCTION, 2, Some(Builtin::MathImul));
         define(&names.log, raw_native!(MathObject::log), 1, Some(Builtin::MathLog));

@@ -530,6 +530,7 @@ mod macro_assembler {
             "movd xmm9, r8d; cvtss2sd xmm9, xmm9" => |m| m.move_float_bits_to_double(XMM9, R8);
             "cvtsd2ss xmm15, xmm1; movd eax, xmm15" => |m| m.move_double_as_float_bits(RAX, XMM1);
             "cvtsd2ss xmm15, xmm10; movd r11d, xmm15" => |m| m.move_double_as_float_bits(R11, XMM10);
+            "movq r11, xmm1; movsd xmm15, qword ptr [0x78]; andpd xmm15, xmm1; movsd xmm0, qword ptr [0x80]; maxsd xmm0, xmm15; movq r10, xmm0; shr r10, 0x34; sub r10, 0xa; shl r10, 0x34; movq xmm0, r10; divsd xmm15, xmm0; roundsd xmm15, xmm15, 8; mulsd xmm15, xmm0; movsd xmm0, qword ptr [0x88]; mulsd xmm15, xmm0; movsd xmm0, qword ptr [0x90]; mulsd xmm15, xmm0; shr r11, 0x3f; shl r11, 0x3f; movq r10, xmm15; or r10, r11; movq xmm0, r10" => |m| m.round_double_to_half(XMM0, XMM1);
             "mov r11, 0x10000000000; cmp qword ptr [rdi+8], r11; je short 0" => |m| {
                 let label = m.new_label();
                 m.bind(label);
