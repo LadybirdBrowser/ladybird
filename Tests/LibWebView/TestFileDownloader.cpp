@@ -17,6 +17,7 @@
 #include <LibCore/File.h>
 #include <LibCore/System.h>
 #include <LibCore/Timer.h>
+#include <LibGfx/SystemTheme.h>
 #include <LibHTTP/Cookie/ParsedCookie.h>
 #include <LibRequests/Request.h>
 #include <LibRequests/RequestClient.h>
@@ -26,7 +27,9 @@
 #include <LibWebView/Application.h>
 #include <LibWebView/CookieJar.h>
 #include <LibWebView/FileDownloader.h>
+#include <LibWebView/HeadlessWebView.h>
 #include <LibWebView/RequestServerManager.h>
+#include <LibWebView/Utilities.h>
 #include <signal.h>
 #include <stdlib.h>
 #include <sys/socket.h>
@@ -106,6 +109,8 @@ public:
     }
 
     u16 port() const { return m_port; }
+
+    void hold_responses(bool hold) { m_hold_responses.store(hold); }
 
     void answer_next_request_with(ByteString response)
     {
@@ -197,6 +202,9 @@ private:
                 return true;
             }
         }
+
+        while (m_hold_responses.load() && !m_shutting_down.load())
+            (void)Core::System::sleep_ms(10);
 
         if (range_header.has_value() && m_range_request_behavior != RangeRequestBehavior::Serve) {
             {
@@ -313,6 +321,7 @@ private:
     Vector<NonnullRefPtr<Threading::Thread>> m_stalled_connection_threads;
     StallBehavior m_stall_behavior { StallBehavior::None };
     Atomic<bool> m_shutting_down { false };
+    Atomic<bool> m_hold_responses { false };
     Atomic<bool> m_stall_pending { false };
 
     Mutex m_mutex;
@@ -633,6 +642,45 @@ ByteString run_adopted_cross_site_download(TestHttpServer& server, StringView de
     return destination.string();
 }
 
+}
+
+TEST_CASE(private_download_outlives_its_windows)
+{
+    Test::HeadlessTestEnvironment environment { "TestPrivateDownload"sv };
+    auto const& test_directory = environment.directory();
+    signal(SIGPIPE, SIG_IGN);
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto body = make_body(12 * MiB);
+    TestHttpServer server { body, RangeSupport::Yes };
+    server.hold_responses(true);
+    auto& downloader = app->file_downloader();
+    auto url = URL::Parser::basic_parse(ByteString::formatted("http://127.0.0.1:{}/file", server.port())).release_value();
+    auto path = LexicalPath::join(test_directory, "ongoing-private.bin"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv).string()));
+    WeakPtr<WebView::BrowsingSession> original;
+    u64 id;
+    {
+        auto view = WebView::HeadlessWebView::create(theme, { 800, 600 }, WebView::IsPrivate::Yes);
+        original = view->session().make_weak_ptr();
+        auto cookie = HTTP::Cookie::parse_cookie(url, "marker=original"sv).release_value();
+        original->cookie_jar->set_cookie(url, cookie, HTTP::Cookie::Source::Http, {}, HTTP::Cookie::SameSiteContext::same_site());
+        id = downloader.download_file(view->session(), url, path);
+    }
+    Core::EventLoop::current().spin_until([] { return !WebView::Application::private_session_if_open(); });
+    VERIFY(original);
+    VERIFY(downloader.has_detached_downloads());
+    auto next = WebView::HeadlessWebView::create(theme, { 800, 600 }, WebView::IsPrivate::Yes);
+    VERIFY(next->session().cookie_jar->get_cookie(url, HTTP::Cookie::Source::Http, {}, HTTP::Cookie::SameSiteContext::same_site()).is_empty());
+    VERIFY(downloader.downloads_of_session(WebView::IsPrivate::Yes).is_empty());
+
+    server.hold_responses(false);
+    Core::EventLoop::current().spin_until([&] { return !original; });
+    expect_file_matches(path.string(), body.bytes());
+    VERIFY(!downloader.has_detached_downloads());
+    VERIFY(!server.range_requests().is_empty());
+    for (auto const& cookies : server.request_cookies())
+        VERIFY(cookies == "marker=original"sv);
+    VERIFY(!downloader.download(id).has_value());
 }
 
 TEST_CASE(file_downloader)

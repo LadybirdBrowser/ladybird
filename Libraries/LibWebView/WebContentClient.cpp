@@ -308,6 +308,7 @@ WebContentClient::WebContentClient(NonnullOwnPtr<IPC::Transport> transport, Brow
     , m_audio_tab_id(allocate_audio_tab_id())
 {
     VERIFY(initial_page_id > 0);
+    session.add_browsing_owner();
     clients().set(this);
 }
 
@@ -325,6 +326,7 @@ WebContentClient::~WebContentClient()
     GamepadManager::the().client_disconnected(*this);
     forget_webdriver_bidi_observed_fetches();
     clients().remove(this);
+    session().remove_browsing_owner();
 }
 
 Optional<WebContentClient&> WebContentClient::client_for_compositor_context_id(Web::CompositorContextId context_id)
