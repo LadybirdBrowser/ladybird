@@ -14,6 +14,7 @@
 #include <LibURL/URL.h>
 #include <LibWebView/GamepadSource.h>
 #include <LibWebView/SpellChecker.h>
+#include <QEventLoopLocker>
 
 namespace Ladybird {
 
@@ -58,6 +59,8 @@ private:
 
     bool m_did_initialize { false };
     u64 m_next_request_id { 1 };
+    size_t m_pending_download_paths { 0 };
+    Optional<QEventLoopLocker> m_download_path_quit_lock;
     HashMap<u64, Function<void(RequestResponse)>> m_requests;
     HashMap<u64, Function<void(ByteString)>> m_platform_features_description_requests;
     OwnPtr<Core::GeolocationProvider> m_geolocation_provider;
@@ -171,6 +174,7 @@ private:
     virtual void app_read_clipboard_text(u64 request_id, WebView::Application::ClipboardType type) override;
     virtual void app_read_clipboard_item(u64 request_id) override;
     virtual void app_ask_user_for_download_path(u64 request_id, ByteString file) override;
+    virtual void app_did_handle_download_path() override;
     virtual void settings_changed(ByteString settings_json, u64 last_applied_change_id) override;
     virtual void private_host_settings_forgotten() override;
     virtual void web_ui_opened(u64 web_ui_id, String host, WebView::IsPrivate is_private) override;

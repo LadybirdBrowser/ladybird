@@ -518,7 +518,18 @@ void HubConnection::app_read_clipboard_item(u64 request_id)
 
 void HubConnection::app_ask_user_for_download_path(u64 request_id, ByteString file)
 {
+    // The picker can be the last window. Give the Hub time to report a canceled save
+    // before closing the picker lets Qt quit.
+    if (++m_pending_download_paths == 1 && QApplication::quitOnLastWindowClosed())
+        m_download_path_quit_lock.emplace();
     Application::the().ask_user_for_download_path(request_id, file);
+}
+
+void HubConnection::app_did_handle_download_path()
+{
+    VERIFY(m_pending_download_paths > 0);
+    if (--m_pending_download_paths == 0)
+        m_download_path_quit_lock.clear();
 }
 
 void HubConnection::download_added(Hub::DownloadState download)
