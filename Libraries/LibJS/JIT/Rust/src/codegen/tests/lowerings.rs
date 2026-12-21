@@ -4545,6 +4545,7 @@ fn fake_float64_function(function: Float64Function) -> u64 {
         Float64Function::Random => fake_random as *const (),
         Float64Function::DateNow => fake_date_now as *const (),
         Float64Function::DateGetter(_) => fake_date_getter as *const (),
+        Float64Function::TimeClip => fake_date_getter as *const (),
     };
     function as u64
 }

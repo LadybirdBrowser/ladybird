@@ -1542,6 +1542,9 @@ pub enum Float64Function {
     DateNow,
     /// A getter of `Date.prototype` of the time value of a Date object.
     DateGetter(DateGetter),
+    /// TimeClip of a number: the time value `new Date(number)` and
+    /// `Date.prototype.setTime` make of it.
+    TimeClip,
 }
 
 /// The getters of `Date.prototype` that compute a number from the time value
@@ -1640,6 +1643,7 @@ impl Float64Function {
             Float64Function::Random => "Random",
             Float64Function::DateNow => "DateNow",
             Float64Function::DateGetter(getter) => getter.name(),
+            Float64Function::TimeClip => "TimeClip",
         }
     }
 
