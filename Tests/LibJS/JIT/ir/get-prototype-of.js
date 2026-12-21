@@ -22,3 +22,23 @@ if (count(6) !== 6) throw new Error("wrong prototypes");
 // CHECK: CallIntrinsic GetPrototypeOf
 // CHECK: CallIntrinsic GetPrototypeOf
 // CHECK-NOT: CallNative
+
+// A site that got a value the helper declines for exits once, and keeps the helper in the next code, with the call's
+// slow path for such values.
+
+function prototypeOf(value) {
+    return Object.getPrototypeOf(value);
+}
+jit.prepare(prototypeOf);
+for (let i = 0; i < 10; ++i) prototypeOf(objects[i % 3]);
+jit.compile(prototypeOf);
+if (prototypeOf("string") !== String.prototype) throw new Error("wrong primitive");
+jit.discard(prototypeOf);
+jit.compile(prototypeOf);
+if (prototypeOf(objects[0]) !== A.prototype) throw new Error("wrong object");
+
+// CHECK-FUNCTION: prototypeOf
+// CHECK-PASS: frame initialization
+// CHECK: CallIntrinsic GetPrototypeOf
+// CHECK: CallSlowPath
+// CHECK-NOT: Exit SlowPath

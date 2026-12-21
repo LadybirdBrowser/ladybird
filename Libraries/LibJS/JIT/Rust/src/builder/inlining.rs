@@ -639,6 +639,41 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         self.graph.materialized_frame_bytes = self.graph.materialized_frame_bytes.max(frame_bytes);
     }
 
+    /// Embeds the native function that a generic call of the `Call`
+    /// instruction calls directly, and reserves the frame it calls it in
+    /// (see `CallFeedbackSnapshot::native_call_of_generic_call()`).
+    pub(super) fn prepare_native_call_of_generic_call(&mut self, instruction: &Instruction) {
+        let Instruction::Call {
+            call_feedback,
+            argument_count,
+            ..
+        } = instruction
+        else {
+            return;
+        };
+        let Some((native, call_function)) = self
+            .call_feedback(*call_feedback)
+            .and_then(|feedback| feedback.native_call_of_generic_call())
+        else {
+            return;
+        };
+        // NB: Through `call`, the native function gets the arguments but the first.
+        let count = if call_function.is_some() {
+            argument_count.saturating_sub(1)
+        } else {
+            *argument_count
+        };
+        let slots_offset = u64::from(self.runtime.offsets.execution_context_slots);
+        self.reserve_call_frame(slots_offset + 8 * u64::from(count));
+        self.embed(native.function);
+        self.embed(native.realm);
+        // NB: A call of a function of another realm makes this code's realm current again when it returns.
+        self.embed(self.runtime.realm);
+        if let Some(call_function) = call_function {
+            self.embed(call_function);
+        }
+    }
+
     /// Whether a call can take the values of its operands `inputs` as inputs
     /// at all: not if one is the arguments object the code never created,
     /// which only exists once read from the frame.
