@@ -65,7 +65,6 @@ public:
     OwnPtr<ServiceWorkerCacheStore> service_worker_cache_store;
     OwnPtr<PermissionManager> permission_manager;
     RefPtr<Web::Fetch::Engine::FetchExecutor> fetch_executor;
-    HashMap<u64, NonnullRefPtr<FetchController>> pending_download_fetches;
 
     struct CertificateException {
         ByteString host;

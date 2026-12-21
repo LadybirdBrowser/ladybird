@@ -113,6 +113,8 @@ public:
     // The number of requests for url(), not counting the page.
     size_t request_count() const { return m_request_count.load(); }
 
+    void hold_headers(bool hold) { m_hold_headers.store(hold); }
+
     // The head of the last request for url().
     ByteString last_request() const
     {
@@ -185,6 +187,8 @@ private:
             m_last_request = request.to_byte_string();
         }
         m_request_count.fetch_add(1);
+        while (m_hold_headers.load() && !m_shutting_down.load())
+            (void)Core::System::sleep_ms(10);
 
         auto head = ByteString::formatted("HTTP/1.1 {}\r\n{}Content-Length: {}\r\nConnection: close\r\n\r\n", m_status, m_headers, m_body.size());
         if (!write_all(client, head.bytes()))
@@ -226,6 +230,7 @@ private:
     u16 m_port { 0 };
     RefPtr<Threading::Thread> m_thread;
     Atomic<bool> m_shutting_down { false };
+    Atomic<bool> m_hold_headers { false };
     Atomic<size_t> m_request_count { 0 };
     Atomic<bool> m_served_changing_url { false };
     Atomic<int> m_held_client { -1 };
@@ -883,6 +888,40 @@ void expect_navigation_renders_sniffed_html(Core::AnonymousBuffer const& theme)
     }
 }
 
+}
+
+TEST_CASE(private_hyperlink_download_outlives_its_window_before_headers)
+{
+    Test::HeadlessTestEnvironment environment { "TestPrivateHyperlinkDownload"sv };
+    VERIFY(setenv("XDG_DOWNLOAD_DIR", environment.directory().characters(), 1) == 0);
+    signal(SIGPIPE, SIG_IGN);
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv).string()));
+    auto body = make_body(4096);
+    TestHttpServer server { "Content-Type: application/octet-stream\r\n"sv, body, {} };
+    FinishedDownloadRecorder recorder;
+    WeakPtr<WebView::BrowsingSession> original;
+    {
+        auto view = WebView::HeadlessWebView::create(theme, { 800, 600 }, WebView::IsPrivate::Yes);
+        original = view->session().make_weak_ptr();
+        load_page(*view, server.page_url());
+        server.hold_headers(true);
+        click_download_link(*view, server.url().serialize(), "private-link.bin"sv);
+        Core::EventLoop::current().spin_until([&] { return app->file_downloader().has_detached_downloads(); });
+    }
+    Core::EventLoop::current().spin_until([] { return !WebView::Application::private_session_if_open(); });
+    VERIFY(original);
+    auto next = WebView::HeadlessWebView::create(theme, { 800, 600 }, WebView::IsPrivate::Yes);
+    VERIFY(&next->session() != original.ptr());
+    server.hold_headers(false);
+    Core::EventLoop::current().spin_until([&] { return !original; });
+
+    EXPECT(!recorder.has_started());
+    EXPECT(!app->file_downloader().has_detached_downloads());
+    EXPECT(app->file_downloader().downloads_of_session(WebView::IsPrivate::Yes).is_empty());
+    auto file = TRY_OR_FAIL(Core::File::open(LexicalPath::join(environment.directory(), "private-link.bin"sv).string(), Core::File::OpenMode::Read));
+    auto contents = TRY_OR_FAIL(file->read_until_eof());
+    EXPECT(contents.bytes() == body.bytes());
 }
 
 TEST_CASE(navigation_downloads)

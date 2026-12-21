@@ -855,8 +855,10 @@ TEST_CASE(file_downloader)
         auto id = downloader.download_file(*original, url, LexicalPath::join(test_directory, "paused-private.bin"sv));
         watcher.watch(id);
         watcher.on_update = [&](auto const& download) {
-            if (download.status == WebView::FileDownloader::DownloadStatus::InProgress && download.can_resume && download.downloaded_size >= 1 * MiB)
+            if (download.status == WebView::FileDownloader::DownloadStatus::InProgress && download.can_resume && download.downloaded_size >= 1 * MiB) {
+                VERIFY(!download.can_resume_after_quit());
                 downloader.pause_download(id);
+            }
         };
         Core::EventLoop::current().spin_until([&] { return watcher.status() == WebView::FileDownloader::DownloadStatus::Paused || watcher.is_finished(); });
         VERIFY(watcher.status() == WebView::FileDownloader::DownloadStatus::Paused);

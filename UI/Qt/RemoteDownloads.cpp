@@ -100,7 +100,7 @@ bool RemoteDownloads::has_active_downloads() const
 
 bool RemoteDownloads::has_unresumable_downloads() const
 {
-    return m_has_detached_downloads || any_of(m_downloads, [](auto const& download) { return WebView::FileDownloader::status_is_active(download.status) && !download.can_resume; });
+    return m_has_detached_downloads || any_of(m_downloads, [](auto const& download) { return WebView::FileDownloader::status_is_active(download.status) && !download.can_resume_after_quit(); });
 }
 
 void RemoteDownloads::cancel_download(u64 id)
