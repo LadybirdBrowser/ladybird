@@ -20,6 +20,7 @@
 //! payload stays properly aligned; the reference count lives in the first
 //! usize of the header.
 
+use crate::css::computed_value_types::text_decoration_thickness_kind;
 use crate::css::style_value::{ContentPayload, CounterDefinitionsPayload, FunctionPayload};
 use crate::css::style_value_arc::StyleValueArc;
 use std::alloc::{Layout, alloc, dealloc};
@@ -6291,7 +6292,7 @@ impl TextResetValues {
 
         Self {
             text_decoration_lines: RetainedTextDecorationLineList::from_vec(Vec::new()),
-            text_decoration_thickness_kind: 0,
+            text_decoration_thickness_kind: text_decoration_thickness_kind::AUTO,
             text_decoration_thickness: ComputedStyleValueHandle::empty(),
             text_decoration_style: keyword_to_text_decoration_style(keyword::SOLID)
                 .expect("solid maps to TextDecorationStyle"),
@@ -7085,7 +7086,9 @@ pub(crate) fn rust_build_text_reset_group(
     let built = TextResetValues {
         text_decoration_lines: RetainedTextDecorationLineList::from_vec(lines.to_vec()),
         text_decoration_thickness_kind,
-        text_decoration_thickness: if text_decoration_thickness_kind == 2 {
+        text_decoration_thickness: if text_decoration_thickness_kind
+            == text_decoration_thickness_kind::LENGTH_PERCENTAGE
+        {
             ComputedStyleValueHandle::from_retained(text_decoration_thickness)
         } else {
             ComputedStyleValueHandle::empty()
