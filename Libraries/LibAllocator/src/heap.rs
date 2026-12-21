@@ -144,6 +144,8 @@ struct Shared {
     layout: Layout,
     page: usize,
     last_collection: AtomicUsize,
+    // Words of slab masks handed out, for all partitions.
+    mask_words: AtomicUsize,
     bins: [Lock<bins::Bin>; classes::COUNT],
     pools: [Lock<bins::Pool>; PARTITIONS],
     runs: [Lock<runs::Runs>; PARTITIONS],
@@ -547,7 +549,7 @@ impl Local<'_> {
             state.large(partition, size, alignment)
         } else {
             // SAFETY: p was assigned from a slab in this heap.
-            unsafe { bins::activate(state.data, p) };
+            unsafe { bins::activate(state, p) };
             p
         }
     }
