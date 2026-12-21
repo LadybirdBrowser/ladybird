@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/Array.h>
 #include <AK/Platform.h>
 #include <AK/Span.h>
 #include <AK/StdLibExtras.h>
@@ -32,6 +33,7 @@ u32 get_random_uniform(u32 max_bounds);
 u64 get_random_uniform_64(u64 max_bounds);
 
 String generate_random_uuid();
+String generate_uuid_from_bytes(Array<u8, 16>);
 
 // http://vigna.di.unimi.it/ftp/papers/xorshiftplus.pdf
 class XorShift128PlusRNG {
@@ -61,6 +63,7 @@ inline void shuffle(Collection& collection)
 #if USING_AK_GLOBALLY
 using AK::fill_with_random;
 using AK::generate_random_uuid;
+using AK::generate_uuid_from_bytes;
 using AK::get_random;
 using AK::get_random_uniform;
 using AK::shuffle;
