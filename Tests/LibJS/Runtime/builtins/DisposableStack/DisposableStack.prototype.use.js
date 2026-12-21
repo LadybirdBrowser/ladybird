@@ -22,6 +22,24 @@ describe("basic functionality", () => {
         expect(disposedCalled).toBe(1);
     });
 
+    test("moving the stack in the disposer getter preserves the resource being added", () => {
+        const stack = new DisposableStack();
+        const log = [];
+        stack.defer(() => log.push("first"));
+
+        let moved;
+        stack.use({
+            get [Symbol.dispose]() {
+                moved = stack.move();
+                return () => log.push("second");
+            },
+        });
+
+        expect(stack.disposed).toBeTrue();
+        moved.dispose();
+        expect(log).toEqual(["second", "first"]);
+    });
+
     test("can add null and undefined", () => {
         const stack = new DisposableStack();
 

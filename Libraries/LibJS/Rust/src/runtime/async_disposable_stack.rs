@@ -9,13 +9,13 @@ use core::ops::Deref;
 
 use libgc_api::Trace;
 
-use crate::gc::class::{Finalize, GcCell, define_cell};
+use crate::gc::class::{GcCell, define_cell};
 use crate::gc::defer_gc::DeferGc;
-use crate::gc::gc_ref_cell::GcRefCell;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
+use crate::layout::member::Member;
 use crate::layout::object::Object;
-use crate::runtime::abstract_operations::{DisposeCapability, new_dispose_capability};
+use crate::runtime::disposable_resource_stack::DisposableResourceStack;
 use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
 use crate::runtime::realm::Realm;
 
@@ -30,10 +30,10 @@ pub enum AsyncDisposableState {
 pub struct AsyncDisposableStack {
     base: Object,
     async_disposable_state: Cell<AsyncDisposableState>,
-    dispose_capability: GcRefCell<DisposeCapability>,
+    pub(super) disposable_resource_stack: Member<DisposableResourceStack>,
 }
 
-define_cell!(AsyncDisposableStack, Object, extends: [Object], finalize: finalize);
+define_cell!(AsyncDisposableStack, Object, extends: [Object]);
 
 impl Deref for AsyncDisposableStack {
     type Target = Object;
@@ -43,15 +43,14 @@ impl Deref for AsyncDisposableStack {
     }
 }
 
-impl Finalize for AsyncDisposableStack {
-    fn finalize(&self) {
-        drop(self.dispose_capability.replace(new_dispose_capability()));
-    }
-}
-
 impl AsyncDisposableStack {
-    /// A pending stack with a new dispose capability.
-    pub fn new(_: &DeferGc<'_>, vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) -> AsyncDisposableStack {
+    pub fn new(
+        _: &DeferGc<'_>,
+        vm: &Vm,
+        realm: Gc<Realm>,
+        prototype: Gc<Object>,
+        disposable_resource_stack: Gc<DisposableResourceStack>,
+    ) -> AsyncDisposableStack {
         AsyncDisposableStack {
             base: Object::new_with_prototype(
                 vm,
@@ -61,7 +60,7 @@ impl AsyncDisposableStack {
                 MayInterfereWithIndexedPropertyAccess::No,
             ),
             async_disposable_state: Cell::new(AsyncDisposableState::Pending),
-            dispose_capability: GcRefCell::new(new_dispose_capability()),
+            disposable_resource_stack: Member::new(disposable_resource_stack),
         }
     }
 
@@ -71,9 +70,5 @@ impl AsyncDisposableStack {
 
     pub fn set_disposed(&self) {
         self.async_disposable_state.set(AsyncDisposableState::Disposed);
-    }
-
-    pub fn dispose_capability(&self) -> &GcRefCell<DisposeCapability> {
-        &self.dispose_capability
     }
 }

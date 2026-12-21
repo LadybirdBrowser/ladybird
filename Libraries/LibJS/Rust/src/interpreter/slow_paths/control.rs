@@ -679,7 +679,7 @@ pub fn add_disposable_resource(
         InitializeBindingHint::SyncDispose
     };
     let stack = DisposableResourceStack::from_value(values.stack);
-    asm_try!(vm, pc, stack.add_disposable_resource(vm, values.value, hint));
+    asm_try!(vm, pc, stack.add_disposable_resource(vm, values.value, hint, None));
     SlowPathControl::continue_at(pc + op::AddDisposableResource::LENGTH)
 }
 
