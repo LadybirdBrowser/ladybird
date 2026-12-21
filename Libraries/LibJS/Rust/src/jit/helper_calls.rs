@@ -21,24 +21,30 @@ use crate::runtime::abstract_operations::{can_be_held_weakly, preserve_identity_
 use crate::runtime::array_buffer::Order;
 use crate::runtime::array_iterator::ArrayIterator;
 use crate::runtime::completion::Must;
+use crate::runtime::function_object::FunctionObject;
 use crate::runtime::function_prototype::FunctionPrototype;
 use crate::runtime::global_object::GlobalObject;
 use crate::runtime::iterator::create_iterator_result_object;
 use crate::runtime::keyed_collections::canonicalize_keyed_collection_key;
 use crate::runtime::map::Map;
+use crate::runtime::map_constructor::MapConstructor;
 use crate::runtime::map_iterator::MapIterator;
 use crate::runtime::number_prototype::NumberPrototype;
 use crate::runtime::object::PropertyKind;
+use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
 use crate::runtime::regexp_prototype::{RegExpPrototype, regexp_builtin_exec_running_no_code};
 use crate::runtime::set::Set;
+use crate::runtime::set_constructor::SetConstructor;
 use crate::runtime::set_iterator::SetIterator;
 use crate::runtime::string_constructor::StringConstructor;
 use crate::runtime::string_iterator::StringIterator;
 use crate::runtime::string_prototype::{StringPrototype, trim_primitive_string};
 use crate::runtime::typed_array::typed_array_record_if_valid;
 use crate::runtime::weak_map::WeakMap;
+use crate::runtime::weak_map_constructor::WeakMapConstructor;
 use crate::runtime::weak_set::WeakSet;
+use crate::runtime::weak_set_constructor::WeakSetConstructor;
 use crate::utf16::TrimMode;
 
 /// The address of the runtime helper of `intrinsic`, or 0 if JIT code calls it in another way. Every intrinsic with a
@@ -68,6 +74,10 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::ObjectIs => jit_function_address!(object_is),
         Intrinsic::ParseIntOfString => jit_function_address!(parse_int_of_string),
         Intrinsic::NewStringObject => jit_function_address!(new_string_object),
+        Intrinsic::NewMap => jit_function_address!(new_map),
+        Intrinsic::NewSet => jit_function_address!(new_set),
+        Intrinsic::NewWeakMap => jit_function_address!(new_weak_map),
+        Intrinsic::NewWeakSet => jit_function_address!(new_weak_set),
         Intrinsic::GetStringIterator => jit_function_address!(get_string_iterator),
         Intrinsic::GetMapIterator => jit_function_address!(get_map_iterator),
         Intrinsic::GetSetIterator => jit_function_address!(get_set_iterator),
@@ -119,6 +129,10 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         | Intrinsic::StringFromCharCode
         | Intrinsic::StringFromCodePoint
         | Intrinsic::StringConstructor
+        | Intrinsic::MapConstructor
+        | Intrinsic::SetConstructor
+        | Intrinsic::WeakMapConstructor
+        | Intrinsic::WeakSetConstructor
         | Intrinsic::ArrayConstructor
         | Intrinsic::ObjectConstructor
         | Intrinsic::BooleanConstructor
@@ -281,6 +295,66 @@ extern "C" fn new_string_object(vm: &Vm, constructor: u64, string_value: u64) ->
     let object =
         StringConstructor::create_string_object(vm, realm, string(string_value).as_string(), constructor).must();
     Value::from_object(object).0
+}
+
+/// The realm of the constructor `constructor` (a Map, Set, WeakMap or WeakSet constructor) with it as a function.
+fn constructor_and_realm(constructor: u64) -> (Gc<FunctionObject>, Gc<Realm>) {
+    let constructor = Value::from_bits(constructor).as_function();
+    (
+        constructor,
+        constructor.realm().expect("a builtin constructor has a realm"),
+    )
+}
+
+// NB: The constructors run in their realm and are their own NewTarget. Their "prototype" property is a data property
+//     that cannot change, so getting it runs no code and cannot throw.
+
+/// `new Map()` of the Map constructor `constructor`.
+#[jit_abi]
+extern "C" fn new_map(vm: &Vm, constructor: u64) -> u64 {
+    let (constructor, realm) = constructor_and_realm(constructor);
+    Value::from_object(
+        MapConstructor::create_map(vm, realm, constructor)
+            .must()
+            .upcast::<Object>(),
+    )
+    .0
+}
+
+/// `new Set()` of the Set constructor `constructor`.
+#[jit_abi]
+extern "C" fn new_set(vm: &Vm, constructor: u64) -> u64 {
+    let (constructor, realm) = constructor_and_realm(constructor);
+    Value::from_object(
+        SetConstructor::create_set(vm, realm, constructor)
+            .must()
+            .upcast::<Object>(),
+    )
+    .0
+}
+
+/// `new WeakMap()` of the WeakMap constructor `constructor`.
+#[jit_abi]
+extern "C" fn new_weak_map(vm: &Vm, constructor: u64) -> u64 {
+    let (constructor, realm) = constructor_and_realm(constructor);
+    Value::from_object(
+        WeakMapConstructor::create_weak_map(vm, realm, constructor)
+            .must()
+            .upcast::<Object>(),
+    )
+    .0
+}
+
+/// `new WeakSet()` of the WeakSet constructor `constructor`.
+#[jit_abi]
+extern "C" fn new_weak_set(vm: &Vm, constructor: u64) -> u64 {
+    let (constructor, realm) = constructor_and_realm(constructor);
+    Value::from_object(
+        WeakSetConstructor::create_weak_set(vm, realm, constructor)
+            .must()
+            .upcast::<Object>(),
+    )
+    .0
 }
 
 /// The String iterator that GetIterator gets for `string`: what %String.prototype%[@@iterator] of the realm returns for

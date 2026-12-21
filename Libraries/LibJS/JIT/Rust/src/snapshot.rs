@@ -985,6 +985,24 @@ pub enum Intrinsic {
     /// as the String constructor (the `this` value) makes it in its realm,
     /// being its own NewTarget. No call site names it.
     NewStringObject,
+    /// `Map`, the constructor, which JIT code only constructs.
+    MapConstructor,
+    /// `Set`, the constructor, which JIT code only constructs.
+    SetConstructor,
+    /// `WeakMap`, the constructor, which JIT code only constructs.
+    WeakMapConstructor,
+    /// `WeakSet`, the constructor, which JIT code only constructs.
+    WeakSetConstructor,
+    /// `new Map()`: a new empty Map, as the Map constructor (the `this`
+    /// value) makes it in its realm, being its own NewTarget. No call site
+    /// names it, nor the three like it.
+    NewMap,
+    /// `new Set()`, like `NewMap`.
+    NewSet,
+    /// `new WeakMap()`, like `NewMap`.
+    NewWeakMap,
+    /// `new WeakSet()`, like `NewMap`.
+    NewWeakSet,
     /// `Array`, the constructor, called as a function.
     ArrayConstructor,
     /// `Object`, the constructor, called as a function.
@@ -1347,6 +1365,15 @@ impl Intrinsic {
                 result: HelperResult::Value,
                 reads: Locations::NONE,
                 writes: Locations::NONE,
+            }),
+            // NB: The helpers never decline. The first object of a kind with
+            //     a prototype makes the shape of the prototype a prototype shape.
+            Intrinsic::NewMap | Intrinsic::NewSet | Intrinsic::NewWeakMap | Intrinsic::NewWeakSet => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[],
+                result: HelperResult::Value,
+                reads: Locations::NONE,
+                writes: Locations::SHAPES,
             }),
             // NB: Parsing makes a number, without a cell, and never declines.
             Intrinsic::ParseIntOfString => Some(HelperCall {

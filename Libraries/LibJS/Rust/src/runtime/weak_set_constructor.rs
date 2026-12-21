@@ -73,20 +73,29 @@ impl WeakSetConstructor {
         vm.throw_completion(ErrorKind::TypeError, ErrorType::ConstructorWithoutNew, &[&"WeakSet"])
     }
 
-    // 24.4.1.1 WeakSet ( [ iterable ] ), https://tc39.es/ecma262/#sec-weakset-iterable
-    fn construct(_: &NativeFunction, vm: &Vm, new_target: Gc<FunctionObject>) -> ThrowCompletionOr<Gc<Object>> {
-        let realm = vm.current_realm().expect("a constructor runs in a realm");
-        let iterable = vm.argument(0);
-
+    /// Steps 2 and 3 of `new WeakSet(iterable)` with NewTarget, in the realm of the constructor.
+    pub(crate) fn create_weak_set(
+        vm: &Vm,
+        realm: Gc<Realm>,
+        new_target: Gc<FunctionObject>,
+    ) -> ThrowCompletionOr<Gc<WeakSet>> {
         // 2. Let set be ? OrdinaryCreateFromConstructor(NewTarget, "%WeakSet.prototype%", « [[WeakSetData]] »).
         // 3. Set set.[[WeakSetData]] to a new empty List.
-        let set = ordinary_create_from_constructor_of(
+        ordinary_create_from_constructor_of(
             vm,
             realm,
             new_target,
             Intrinsics::weak_set_prototype,
             |defer_gc, prototype| WeakSet::new(defer_gc, vm, realm, prototype),
-        )?;
+        )
+    }
+
+    // 24.4.1.1 WeakSet ( [ iterable ] ), https://tc39.es/ecma262/#sec-weakset-iterable
+    fn construct(_: &NativeFunction, vm: &Vm, new_target: Gc<FunctionObject>) -> ThrowCompletionOr<Gc<Object>> {
+        let realm = vm.current_realm().expect("a constructor runs in a realm");
+        let iterable = vm.argument(0);
+
+        let set = Self::create_weak_set(vm, realm, new_target)?;
 
         // 4. If iterable is either undefined or null, return set.
         if iterable.is_nullish() {
