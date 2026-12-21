@@ -10,6 +10,7 @@
 use super::{CompositorCore, ContextOwnerCheckResult};
 use crate::async_scroll_update_outbox::FIRST_OPERATION_ID_THE_MAIN_THREAD_REQUESTS;
 use crate::canvas_2d_contexts::ContextCreation;
+use crate::canvas_capture::CapturedContent;
 use crate::client_work_queues::Completed;
 use crate::context_state::{ContextState, PreparedDisplayListInstallation};
 use crate::display_list_chunk_stores::DisplayListChunkStores;
@@ -766,32 +767,34 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
     }
 
     fn capture_canvas(&mut self, message: CaptureCanvas) -> Result<(), Misbehavior> {
-        self.core.canvas_captures.borrow_mut().add_frame(
+        self.core.add_canvas_frame_to_capture(
             self.client_id,
             message.capture_id,
-            message.canvas_id,
+            CapturedContent::Canvas(message.canvas_id),
             message.maximum_frame_rate,
             message.is_requested,
             self.now,
         );
-        self.core.capture_due_canvas_frames(self.now);
         Ok(())
     }
 
     fn capture_image_frame(&mut self, message: CaptureImageFrame) -> Result<(), Misbehavior> {
         let raster = self.core.raster();
-        let Some(size) = raster.image_frame_size_for_capture(self.client_id, message.image_frame_id) else {
+        if raster
+            .image_frame_size_for_capture(self.client_id, message.image_frame_id)
+            .is_none()
+        {
             return Err(Misbehavior(
                 "WebContent asked for a capture of an image frame it has not registered",
             ));
-        };
-        self.core.canvas_captures.borrow_mut().capture(
+        }
+        self.core.add_canvas_frame_to_capture(
             self.client_id,
             message.capture_id,
-            raster,
-            size,
+            CapturedContent::ImageFrame(message.image_frame_id),
+            message.maximum_frame_rate,
+            message.is_requested,
             self.now,
-            |pixels| raster.read_image_frame_for_capture(self.client_id, message.image_frame_id, pixels),
         );
         Ok(())
     }

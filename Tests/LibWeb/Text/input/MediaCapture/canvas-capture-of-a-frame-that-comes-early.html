@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script src="canvas-capture.js"></script>
+<script>
+    // The second drawing comes too early for the frame rate, and nothing but state changes follow it.
+    async function checkSecondOfTwoDrawings(type, secondColor, draw, changeState) {
+        const canvas = document.createElement("canvas");
+        canvas.width = 64;
+        canvas.height = 36;
+        const context = canvas.getContext(type);
+        const stream = canvas.captureStream(20);
+        const video = await playCanvas(stream);
+        draw(context, "red");
+        await checkCanvasPicture(video, "red");
+        draw(context, "red");
+        await new Promise(resolve => setTimeout(resolve, 0));
+        draw(context, secondColor);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        changeState(context);
+        println(type);
+        await checkCanvasPicture(video, secondColor);
+        stream.getVideoTracks()[0].stop();
+    }
+
+    promiseTest(async () => {
+        await checkSecondOfTwoDrawings(
+            "2d",
+            "blue",
+            (context, color) => paintCanvas(context.canvas, color),
+            context => {
+                context.save();
+                context.translate(1, 1);
+                context.restore();
+            }
+        );
+        await checkSecondOfTwoDrawings(
+            "webgl",
+            "blue",
+            (gl, color) => {
+                gl.clearColor(color === "red" ? 1 : 0, 0, color === "blue" ? 1 : 0, 1);
+                gl.clear(gl.COLOR_BUFFER_BIT);
+            },
+            gl => gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
+        );
+        await checkSecondOfTwoDrawings(
+            "bitmaprenderer",
+            "black",
+            (context, color) => {
+                if (color === "black") {
+                    context.transferFromImageBitmap(null);
+                    return;
+                }
+                const canvas = new OffscreenCanvas(64, 36);
+                paintCanvas(canvas, color);
+                context.transferFromImageBitmap(canvas.transferToImageBitmap());
+            },
+            () => {}
+        );
+    });
+</script>

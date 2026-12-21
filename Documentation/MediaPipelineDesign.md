@@ -186,11 +186,15 @@ each stream drops frames beyond the requested rate, then converts and scales the
 buffers on the camera's thread. It lends them through the picture feed writer in LibMedia's Rust
 crate, which tracks the reader's releases and takes every loan back when the reader goes.
 
-For a 2D or WebGL canvas the renderer checks that the canvas is origin-clean, flushes the drawing
-commands and asks for a picture on the same connection. The Compositor reads the pixels into
-one of three shared buffers while handling that request. It lends at most two buffers at once and
-keeps the latest picture for a slow or late reader. Resizing replaces the buffers. The MediaServer
-converts the premultiplied sRGB pixels directly into I420 in a pool slot.
+After each task that draws on a captured 2D or WebGL canvas, the renderer checks that the canvas is
+origin-clean, flushes the drawing commands and tells the Compositor of the new frame on the same
+connection. The Compositor keeps to the frame rate: it captures a frame that is due at once, and an
+early one a little later unless another takes its place. It never captures a canvas that was drawn
+to since it was told, as that drawing may be incomplete or have tainted the canvas.
+
+The Compositor reads the pixels into one of three shared buffers. It lends at most two buffers at
+once and keeps the latest picture for a slow or late reader. Resizing replaces the buffers. The
+MediaServer converts the premultiplied sRGB pixels directly into I420 in a pool slot.
 
 A placeholder canvas shows frames that its OffscreenCanvas commits, possibly from a worker in
 another process. The renderer names the placeholder and the frame rate once, and the Compositor
@@ -209,9 +213,8 @@ a context and for a WebRTC sender whose track is muted, disabled or ended.
 When the last subscriber leaves, the channel closes. The camera stays open for its live tracks,
 but the CameraServer skips conversion until another reader attaches. The renderer makes a new
 channel when a subscriber returns or the MediaServer is replaced. Without subscribers the renderer
-still asks the Compositor for the initial picture and each explicit `requestFrame()`. It defers
-automatic captures until a subscriber returns and checks origin-clean again before asking. The
-Compositor likewise defers those of a placeholder.
+still has the Compositor capture the initial picture and each explicit `requestFrame()`. Automatic
+captures wait in the Compositor until a subscriber returns.
 
 A new subscriber gets the latest picture if one is available. The source repeats that picture
 each second while idle, so playback can show a late last frame and a peer can tell the stream is
