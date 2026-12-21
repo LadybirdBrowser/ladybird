@@ -1762,7 +1762,7 @@ static void populate_navigation_error_document(GC::Ref<DOM::Document> document, 
             mention_certificate_setting = page.offers_to_trust_self_signed_certificates() ? MentionCertificateSetting::Invalid : MentionCertificateSetting::Both;
     }
     auto error_html = load_error_page(url, error_message.to_utf8(), mention_certificate_setting, certificate_kind != RejectedCertificateKind::None).release_value_but_fixme_should_propagate_errors();
-    document->set_deferred_parser_start(GC::create_function(document->heap(), GC::captures(document, move(error_html), offer_to_trust_certificate, url), [](auto& document_ref, auto& error_html, auto& offer_to_trust_certificate, auto& url) {
+    document->set_deferred_parser_start(GC::create_function(document->heap(), GC::captures(document, move(error_html), offer_to_trust_certificate), [](auto& document_ref, auto& error_html, auto& offer_to_trust_certificate) {
         auto& document = *document_ref;
         auto scripting_mode = document.is_scripting_enabled() ? HTML::ParserScriptingMode::Normal : HTML::ParserScriptingMode::Disabled;
         auto parser = HTMLParser::create_from_byte_string(document, error_html, scripting_mode, "utf-8"sv);
@@ -1772,7 +1772,7 @@ static void populate_navigation_error_document(GC::Ref<DOM::Document> document, 
         // FIXME: Directly calling parser->the_end results in a deadlock, because it waits for the warning image to load.
         //        However the response is never processed when parser->the_end is called.
         //        Queuing a global task is a workaround for now.
-        queue_a_task(Task::Source::Unspecified, HTML::main_thread_event_loop(), document, GC::create_function(document.heap(), GC::captures(document, parser, offer_to_trust_certificate, url), [](auto& document, auto& parser, auto const& offer_to_trust_certificate, auto const& url) {
+        queue_a_task(Task::Source::Unspecified, HTML::main_thread_event_loop(), document, GC::create_function(document.heap(), GC::captures(document, parser, offer_to_trust_certificate), [](auto& document, auto& parser, auto const& offer_to_trust_certificate) {
             HTMLParser::the_end(document, parser);
 
             // The UI process owns certificate trust and only accepts requests from the displayed document.
@@ -1784,7 +1784,7 @@ static void populate_navigation_error_document(GC::Ref<DOM::Document> document, 
             auto entry = navigable->active_session_history_entry();
             if (!entry || !entry->document_state())
                 return;
-            document.page().client().page_did_request_certificate_warning(url, entry->document_state()->cross_process_id());
+            document.page().client().page_did_request_certificate_warning(entry->document_state()->cross_process_id());
         }));
     }));
 

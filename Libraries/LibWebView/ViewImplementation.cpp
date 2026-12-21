@@ -1157,13 +1157,17 @@ void ViewImplementation::load_html(StringView html)
         set_loading_state(true);
 }
 
-void ViewImplementation::did_request_certificate_warning(Badge<WebContentPage>, URL::URL const& url, Web::HTML::CrossProcessId document_state_id)
+void ViewImplementation::did_request_certificate_warning(Badge<WebContentPage>, Web::HTML::CrossProcessId document_state_id)
 {
     if (!Application::settings().config_variable_as_bool(ConfigVariableID::OfferToTrustSelfSignedCertificates))
         return;
 
     // Only the error page the view still displays may ask, and not once another navigation has started.
     if (traversable().has_uncommitted_navigation() || traversable().session_history().current_entry().document_state->id != document_state_id)
+        return;
+
+    auto url = traversable().session_history().current_entry().url;
+    if (!url.host().has_value())
         return;
 
     // Snapshot the rejected certificate so trusting it cannot trust a later rejection for the same host.

@@ -24,6 +24,8 @@
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/CanonicalWindow.h>
 #include <LibWebView/HeadlessWebView.h>
+#include <LibWebView/RequestServerManager.h>
+#include <LibWebView/Settings.h>
 #include <LibWebView/Utilities.h>
 #include <LibWebView/WebContentClient.h>
 #include <LibWebView/WebContentPage.h>
@@ -575,4 +577,28 @@ TEST_CASE(renderer_blob_url_token_claims)
     VERIFY(!rebound_url.blob_url_entry().has_value());
 
     outln("PASS: renderers cannot resolve a blob URL entry under another URL by its token");
+}
+
+TEST_CASE(certificate_warning_is_for_the_current_entry)
+{
+    Test::HeadlessTestEnvironment environment { "TestCertificateWarningIsForTheCurrentEntry"sv };
+
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+    WebView::Application::settings().set_config_variable(WebView::ConfigVariableID::OfferToTrustSelfSignedCertificates, JsonValue { true });
+
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+
+    auto view = WebView::HeadlessWebView::create(theme, { 800, 600 });
+    auto& stub = static_cast<WebContentClientStub&>(view->page().client());
+    auto& traversable = view->traversable();
+    VERIFY(!traversable.has_uncommitted_navigation());
+
+    WebView::RequestServerManager::the().did_reject_certificate(view->page().client().session(),
+        { .host = "victim.example"sv, .port = 443, .fingerprint = "fingerprint"sv, .errors = Requests::CertificateError::SelfSigned, .error_details = {} });
+
+    stub.did_request_certificate_warning(view->page().id(), traversable.session_history().current_entry().document_state->id);
+    VERIFY(!view->certificate_warning().has_value());
+
+    outln("PASS: a certificate warning is only for the current entry's URL");
 }
