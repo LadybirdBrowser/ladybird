@@ -138,6 +138,7 @@ ViewImplementation::ViewImplementation(IsPrivate is_private)
     , m_document_cookie_version_buffer(Core::create_shared_version_buffer())
     , m_view_id(s_view_count++)
 {
+    session().add_browsing_owner();
     all_views().set(m_view_id, this);
     // NB: A view starts out hidden.
     TabDiscarder::did_hide_a_tab();
@@ -235,6 +236,7 @@ ViewImplementation::~ViewImplementation()
 
     if (m_top_level_traversable)
         CanonicalTraversable::remove_from_user_agent_top_level_traversable_set(*m_top_level_traversable);
+    session().remove_browsing_owner();
 }
 
 pid_t ViewImplementation::web_content_pid() const
@@ -6771,7 +6773,7 @@ void ViewImplementation::download_url(URL::URL const& url, PromptForPath prompt_
 
     Application::the().path_for_downloaded_file(suggested_filename)->when_resolved([weak_session = session().make_weak_ptr(), url](auto const& download_path) {
         auto session = weak_session.strong_ref();
-        if (!session) {
+        if (!session || session->browsing_has_ended()) {
             Application::the().display_error_dialog("The download was canceled because the private browsing session ended."sv);
             return;
         }

@@ -116,6 +116,8 @@ struct FileDownloader::ActiveDownload {
     {
     }
 
+    // A transfer can outlive its private windows. Keep the original network context for redirects and ranges.
+    RefPtr<BrowsingSession> detached_session;
     UIRequestSession request_session;
     Vector<Segment> segments;
     RefPtr<AdoptedResponseObserver> response_observer;
@@ -473,7 +475,7 @@ void FileDownloader::handle_segment_headers(u64 download_id, size_t segment_inde
 
     if (range_support.supports_ranges && may_use_range_support) {
         active->range_support = move(range_support);
-        download->can_resume = active->range_support.can_resume();
+        download->can_resume = !download->is_detached && active->range_support.can_resume();
 
         maybe_split_download(download_id);
         persist_download_snapshot(download_id, PersistUrgency::Immediate);
@@ -1033,6 +1035,11 @@ bool FileDownloader::has_active_downloads() const
     }
 
     return false;
+}
+
+bool FileDownloader::has_detached_downloads() const
+{
+    return any_of(m_downloads, [](auto const& download) { return download.is_detached && download.status == DownloadStatus::InProgress; });
 }
 
 bool FileDownloader::has_unresumable_downloads() const
@@ -1717,21 +1724,35 @@ void FileDownloader::cancel_unresumable_downloads()
 }
 
 // A private session leaves no record of its downloads behind for the next one.
-void FileDownloader::discard_private_downloads(Optional<u64> session_id)
+void FileDownloader::discard_private_downloads(BrowsingSession* session)
 {
     for (size_t i = m_downloads.size(); i > 0; --i) {
-        auto const& download = m_downloads[i - 1];
+        auto& download = m_downloads[i - 1];
 
-        if (download.is_private == IsPrivate::No || (session_id.has_value() && download.private_session_id != session_id))
+        if (download.is_private == IsPrivate::No || (session && download.private_session_id != session->id()))
             continue;
 
         auto id = download.id;
+        m_retry_requests.remove(id);
+        if (session && session->browsing_has_ended() && download.status == DownloadStatus::InProgress) {
+            if (auto* active = active_download(id)) {
+                active->detached_session = session;
+                download.is_detached = true;
+                // No window can resume the transfer once it leaves the downloads list.
+                download.can_resume = false;
+                for (auto& observer : m_observers)
+                    observer.detached_downloads_changed(true);
+                notify_download_removed(id, IsPrivate::Yes);
+                continue;
+            }
+        }
+
+        auto was_detached = download.is_detached;
         if (status_is_active(download.status))
             cancel_download(id);
-
-        m_retry_requests.remove(id);
         m_downloads.remove(i - 1);
-        notify_download_removed(id, IsPrivate::Yes);
+        if (!was_detached)
+            notify_download_removed(id, IsPrivate::Yes);
     }
 }
 
@@ -1771,7 +1792,7 @@ Vector<FileDownloader::Download> FileDownloader::downloads_of_session(IsPrivate 
 {
     Vector<Download> downloads;
     for (auto const& download : m_downloads) {
-        if (download.is_private == is_private)
+        if (!download.is_detached && download.is_private == is_private)
             downloads.append(download);
     }
     return downloads;
@@ -1784,12 +1805,14 @@ void FileDownloader::remove_inactive_download(u64 id)
         return;
 
     auto is_private = m_downloads[*index].is_private;
+    auto was_detached = m_downloads[*index].is_detached;
     forget_persisted_download(id);
     m_active_downloads.remove(id);
     m_retry_requests.remove(id);
     m_downloads.remove(*index);
 
-    notify_download_removed(id, is_private);
+    if (!was_detached)
+        notify_download_removed(id, is_private);
 }
 
 void FileDownloader::prune_inactive_downloads(IsPrivate is_private)
@@ -1826,8 +1849,15 @@ void FileDownloader::notify_download_updated(Download const& download)
             finished_download = download;
         }
     }
-    for (auto& observer : m_observers)
-        observer.download_updated(download);
+    if (!download.is_detached) {
+        for (auto& observer : m_observers)
+            observer.download_updated(download);
+    } else if (!status_is_active(download.status)) {
+        auto still_downloading = has_detached_downloads();
+        for (auto& observer : m_observers)
+            observer.detached_downloads_changed(still_downloading);
+        Core::deferred_invoke([this, id = download.id] { remove_inactive_download(id); });
+    }
     if (response_observer) {
         Optional<StringView> error;
         if (finished_download->status != DownloadStatus::Completed)

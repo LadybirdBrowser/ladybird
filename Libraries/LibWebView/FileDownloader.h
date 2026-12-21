@@ -73,6 +73,7 @@ public:
         Optional<u64> total_size;
         Optional<String> error;
 
+        bool is_detached { false };
         bool can_resume { false };
         bool can_retry { false };
         Optional<u64> bytes_per_second;
@@ -126,11 +127,12 @@ public:
     u64 adopt_download(BrowsingSession&, URL::URL const&, LexicalPath, Optional<u64> total_size, HTTP::Cookie::SameSiteContext, int request_server_client_id, u64 request_server_request_id, int owner_client_id, MayIssueOwnRequests, Optional<RequestCredentials> retry_credentials = {}, ResponseFinished = {});
     u64 start_download(DownloadSource const&, URL::URL const&, LexicalPath, Optional<u64> total_size = {}, MayReplaceDestination = MayReplaceDestination::No, Optional<RetryRequest> = {});
     bool has_active_downloads() const;
+    bool has_detached_downloads() const;
     bool has_unresumable_downloads() const;
     void append_download_data(u64 id, ReadonlyBytes);
     void finish_download(u64 id);
     void cancel_unresumable_downloads();
-    void discard_private_downloads(Optional<u64> session_id = {});
+    void discard_private_downloads(BrowsingSession* = nullptr);
     void cancel_download(u64 id);
     void pause_download(u64 id);
     void resume_download(u64 id);
@@ -219,6 +221,7 @@ public:
 
     virtual void download_added(FileDownloader::Download const&) { }
     virtual void download_updated(FileDownloader::Download const&) { }
+    virtual void detached_downloads_changed(bool) { }
     virtual void download_removed(u64, IsPrivate) { }
 
 private:

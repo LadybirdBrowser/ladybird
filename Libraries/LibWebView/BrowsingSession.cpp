@@ -9,7 +9,6 @@
 #include <LibWebView/BlobURLStore.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/CookieJar.h>
-#include <LibWebView/ExtensionDownloads.h>
 #include <LibWebView/FetchController.h>
 #include <LibWebView/FileSystemStore.h>
 #include <LibWebView/HSTSStore.h>
@@ -33,16 +32,22 @@ BrowsingSession::BrowsingSession(IsPrivate is_private)
 {
 }
 
+void BrowsingSession::remove_browsing_owner()
+{
+    VERIFY(m_browsing_owners);
+    if (--m_browsing_owners || m_is_private == IsPrivate::No || !Application::is_initialized())
+        return;
+
+    m_browsing_has_ended = true;
+    Application::the().private_browsing_did_end(*this);
+}
+
 BrowsingSession::~BrowsingSession()
 {
-    // A session that a reset replaced outlives it until its views are gone, and the overrides by then are the new one's.
     if (m_is_private == IsPrivate::Yes && Application::is_initialized()) {
         RequestServerManager::the().retire_session(*this);
-        if (!Application::the().another_private_session_is_current(*this))
-            Application::settings().forget_private_host_settings();
-        ExtensionDownloads::private_session_did_end(m_id);
-        // Paused downloads have no request to tell them that their session ended.
-        Application::the().file_downloader().discard_private_downloads(m_id);
+        if (!m_browsing_has_ended)
+            Application::the().private_browsing_did_end(*this);
     }
     if (fetch_executor)
         fetch_executor->shutdown();

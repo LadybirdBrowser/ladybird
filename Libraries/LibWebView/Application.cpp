@@ -2253,10 +2253,15 @@ void Application::reset_private_browsing_session()
     WorkerAgentManager::the().remove_private_workers_without_owners();
 }
 
-bool Application::another_private_session_is_current(BrowsingSession const& session) const
+void Application::private_browsing_did_end(BrowsingSession& session)
 {
-    auto const* current = m_private_session.ptr();
-    return current && current != &session;
+    // A reset may already have replaced this session.
+    if (m_private_session.ptr() == &session) {
+        m_private_session.clear();
+        settings().forget_private_host_settings();
+    }
+    ExtensionDownloads::private_session_did_end(session.id());
+    m_file_downloader.discard_private_downloads(&session);
 }
 
 Web::CompositorContextId Application::allocate_compositor_context_id()
