@@ -338,6 +338,7 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
     (&array_prototype::CONCAT_FUNCTION, Intrinsic::ArrayPrototypeConcat),
     (&array_prototype::INCLUDES_FUNCTION, Intrinsic::ArrayPrototypeIncludes),
     (&array_prototype::INDEX_OF_FUNCTION, Intrinsic::ArrayPrototypeIndexOf),
+    (&array_prototype::JOIN_FUNCTION, Intrinsic::ArrayPrototypeJoin),
     (&array_prototype::SHIFT_FUNCTION, Intrinsic::ArrayPrototypeShift),
     (&array_prototype::POP_FUNCTION, Intrinsic::ArrayPrototypePop),
     (&array_prototype::SLICE_FUNCTION, Intrinsic::ArrayPrototypeSlice),

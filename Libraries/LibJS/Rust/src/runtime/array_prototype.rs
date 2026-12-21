@@ -22,6 +22,7 @@ use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::abstract_operations::{
     call_function_object, checked_js_string_length_sum, construct, get_function_realm, length_of_array_like,
+    max_js_string_length,
 };
 use crate::runtime::array::{ARRAY_OBJECT_METHODS, Array, Holes, compare_array_elements, sort_indexed_properties};
 use crate::runtime::array_iterator::ArrayIterator;
@@ -66,6 +67,13 @@ fn see_object_unless_seen(object: Gc<Object>) -> Option<UnseeObjectGuard> {
     ARRAY_JOIN_SEEN_OBJECTS
         .with_borrow_mut(|seen_objects| seen_objects.insert(object_address))
         .then(|| UnseeObjectGuard { object_address })
+}
+
+/// Whether a join sees `object`: whether a join of it is running.
+#[cfg(feature = "jit")]
+fn is_object_seen(object: Gc<Object>) -> bool {
+    let object_address = object.as_ptr().addr();
+    ARRAY_JOIN_SEEN_OBJECTS.with_borrow(|seen_objects| seen_objects.contains(&object_address))
 }
 
 /// %Array.prototype%, which is an Array exotic object.
@@ -125,11 +133,12 @@ fn clamp(value: f64, min: f64, max: f64) -> f64 {
     value
 }
 
-/// The native functions of Array.prototype.concat, includes, indexOf, pop, push, shift, slice and splice, which JIT
-/// code knows.
+/// The native functions of Array.prototype.concat, includes, indexOf, join, pop, push, shift, slice and splice, which
+/// JIT code knows.
 pub(crate) static CONCAT_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::concat);
 pub(crate) static INCLUDES_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::includes);
 pub(crate) static INDEX_OF_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::index_of);
+pub(crate) static JOIN_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::join);
 pub(crate) static POP_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::pop);
 pub(crate) static PUSH_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::push);
 pub(crate) static SHIFT_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::shift);
@@ -187,7 +196,7 @@ impl ArrayPrototype {
         define_native_javascript_backed_function(&names.forEach, intrinsics.for_each_array_prototype_function(vm));
         define_native_function(&names.includes, INCLUDES_FUNCTION, 1);
         define_native_function(&names.indexOf, INDEX_OF_FUNCTION, 1);
-        define_native_function(&names.join, raw_native!(ArrayPrototype::join), 1);
+        define_native_function(&names.join, JOIN_FUNCTION, 1);
         define_native_function(&names.keys, KEYS_FUNCTION, 0);
         define_native_function(&names.lastIndexOf, raw_native!(ArrayPrototype::last_index_of), 1);
         define_native_javascript_backed_function(&names.map, intrinsics.map_array_prototype_function(vm));
@@ -717,11 +726,12 @@ impl ArrayPrototype {
         };
         let separator = separator.as_ref().map_or(Utf16View::Ascii(b","), Utf16View::of_string);
 
+        if let Some(result) = join_primitive_elements(this_object, length, separator) {
+            return Ok(Value::from_string(PrimitiveString::create(vm, result)));
+        }
+
         // 5. Let result be the empty String.
-        // NB: Most joins are of short strings and numbers, so start with room for a few code units of each.
-        let element_capacity = length.min(1024) as usize * 8;
-        let separator_capacity = length.saturating_sub(1).min(1024) as usize * separator.length_in_code_units().min(8);
-        let mut builder = Utf16StringBuilder::with_capacity(element_capacity + separator_capacity);
+        let mut builder = join_builder(length, separator);
         let check_length = |length, additional| {
             checked_js_string_length_sum(vm, length, additional, ErrorType::StringSizeMustNotOverflow)
         };
@@ -2034,6 +2044,84 @@ pub(crate) fn try_search_array(
     } else {
         packed_array_index_of(object, length, search_element, k)
     }
+}
+
+/// The builder of the result of Array.prototype.join of `length` elements with `separator`.
+fn join_builder(length: u64, separator: Utf16View) -> Utf16StringBuilder {
+    // NB: Most joins are of short strings and numbers, so start with room for a few code units of each.
+    let element_capacity = length.min(1024) as usize * 8;
+    let separator_capacity = length.saturating_sub(1).min(1024) as usize * separator.length_in_code_units().min(8);
+    Utf16StringBuilder::with_capacity(element_capacity + separator_capacity)
+}
+
+/// Array.prototype.join of a simple packed array of `length` elements with `separator`, where every element is a
+/// string, a number, a boolean, undefined or null, whose ToString runs no code, or `None` for other objects and
+/// elements, and for results longer than a string can be, for which the builtin throws.
+// OPTIMIZATION: The result is the same string the steps of the builtin make, without a Get of each element.
+fn join_primitive_elements(object: Gc<Object>, length: u64, separator: Utf16View) -> Option<Utf16String> {
+    let array = simple_packed_array(object, length)?;
+    // SAFETY: Nothing below runs code or collects garbage (resolving a rope does not), so nothing writes the elements.
+    unsafe {
+        array.with_indexed_packed_elements_from(0, |elements| {
+            if elements.len() as u64 != length {
+                return None;
+            }
+            // NB: Decline before copying anything where the result could pass the maximum length: the length of the
+            //     separators and the strings is known, and a number or a boolean adds at most
+            //     MAX_LENGTH_OF_NUMBER_OR_BOOLEAN code units. The builtin then throws for the results that are too long.
+            const MAX_LENGTH_OF_NUMBER_OR_BOOLEAN: u64 = 32;
+            let mut longest_result = length.saturating_sub(1) * separator.length_in_code_units() as u64;
+            for element in elements {
+                if element.is_string() {
+                    longest_result += element.as_string().length_in_utf16_code_units() as u64;
+                } else if element.is_number() || element.is_boolean() {
+                    longest_result += MAX_LENGTH_OF_NUMBER_OR_BOOLEAN;
+                } else if !element.is_nullish() {
+                    return None;
+                }
+            }
+            if longest_result > max_js_string_length() as u64 {
+                return None;
+            }
+            let mut builder = join_builder(length, separator);
+            for (k, element) in elements.iter().enumerate() {
+                if k > 0 {
+                    builder.append(separator);
+                }
+                if element.is_string() {
+                    builder.append(element.as_string().utf16_string_view());
+                } else if element.is_number() {
+                    append_number_to_string(&mut builder, element.as_f64());
+                } else if element.is_boolean() {
+                    builder.append(Utf16View::Ascii(if element.as_bool() { b"true" } else { b"false" }));
+                }
+            }
+            if builder.len() > max_js_string_length() {
+                return None;
+            }
+            Some(builder.to_utf16_string())
+        })
+    }
+}
+
+/// `array.join(separator)` of a simple packed array whose elements are strings, numbers, booleans, undefined or
+/// null, for an undefined or string separator, which runs no code, or `None` for other calls.
+#[cfg(feature = "jit")]
+pub(crate) fn try_join_array(vm: &Vm, object: Gc<Object>, separator: Value) -> Option<Value> {
+    let length = u64::from(object.downcast::<Array>()?.indexed_array_like_size());
+    let separator_string = separator.is_string().then(|| separator.as_string());
+    let separator = match &separator_string {
+        Some(string) => string.utf16_string_view(),
+        None if separator.is_undefined() => Utf16View::Ascii(b","),
+        None => return None,
+    };
+    // NB: A join of the array while a join of it runs (through the conversion of one of its elements) returns the
+    //     empty string, which the builtin makes. Since the join here runs no code, it need not see the array itself.
+    if is_object_seen(object) {
+        return None;
+    }
+    let result = join_primitive_elements(object, length, separator)?;
+    Some(Value::from_string(PrimitiveString::create(vm, result)))
 }
 
 /// Shift an array without invoking user code, or decline before changing anything.
