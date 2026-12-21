@@ -229,17 +229,20 @@ impl Generator<'_> {
     }
 
     pub(super) fn capture_environment_coordinate_scopes(&mut self) -> Option<Arc<EnclosingEnvironmentScope>> {
-        let mut parent = self.enclosing_environment_scope.clone();
-        for scope in &mut self.context.environment_coordinate_scope_stack {
-            let captured_scope = scope.captured_scope.get_or_insert_with(|| {
-                Arc::new(EnclosingEnvironmentScope {
-                    layout: OnceLock::new(),
-                    imports: HashMap::default(),
-                    stops_unresolved_lookups: scope.stops_unresolved_lookups,
-                    parent: parent.take(),
-                })
+        let scopes = &mut self.context.environment_coordinate_scope_stack;
+        let (mut parent, first_uncaptured) = match scopes.iter().rposition(|scope| scope.captured_scope.is_some()) {
+            Some(index) => (scopes[index].captured_scope.clone(), index + 1),
+            None => (self.enclosing_environment_scope.clone(), 0),
+        };
+        for scope in &mut scopes[first_uncaptured..] {
+            let captured_scope = Arc::new(EnclosingEnvironmentScope {
+                layout: OnceLock::new(),
+                imports: HashMap::default(),
+                stops_unresolved_lookups: scope.stops_unresolved_lookups,
+                parent,
             });
-            parent = Some(captured_scope.clone());
+            scope.captured_scope = Some(captured_scope.clone());
+            parent = Some(captured_scope);
         }
         parent
     }
