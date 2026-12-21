@@ -966,6 +966,8 @@ pub enum Intrinsic {
     FunctionPrototypeCall,
     /// `Function.prototype.bind`.
     FunctionPrototypeBind,
+    /// `Function.prototype.toString`.
+    FunctionPrototypeToString,
     /// `Reflect.apply`.
     ReflectApply,
     /// `Reflect.construct`.
@@ -1419,6 +1421,16 @@ impl Intrinsic {
                 arguments: &[],
                 result: HelperResult::Lookup,
                 reads: Locations::SHAPES,
+                writes: Locations::NONE,
+            }),
+            // NB: The helper declines for values that are no functions, for
+            //     which the builtin throws. The source text of a function
+            //     never changes.
+            Intrinsic::FunctionPrototypeToString => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[],
+                result: HelperResult::Value,
+                reads: Locations::NONE,
                 writes: Locations::NONE,
             }),
             // NB: The helper gives what the special property cache of the

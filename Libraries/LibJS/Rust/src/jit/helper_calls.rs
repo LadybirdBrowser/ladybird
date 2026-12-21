@@ -32,6 +32,7 @@ use crate::runtime::data_view_prototype::{
 use crate::runtime::error_constructor::is_error;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::function_prototype::FunctionPrototype;
+use crate::runtime::function_prototype::source_text_of_function;
 use crate::runtime::global_object::GlobalObject;
 use crate::runtime::iterator::create_iterator_result_object;
 use crate::runtime::keyed_collections::canonicalize_keyed_collection_key;
@@ -100,6 +101,7 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::GetPrototypeOf => jit_function_address!(get_prototype_of),
         Intrinsic::ObjectPrototypeProtoGetter => jit_function_address!(proto_getter),
         Intrinsic::ObjectPrototypeToString => jit_function_address!(object_prototype_to_string),
+        Intrinsic::FunctionPrototypeToString => jit_function_address!(function_prototype_to_string),
         Intrinsic::ReflectGet => jit_function_address!(reflect_get),
         Intrinsic::ErrorIsError => jit_function_address!(error_is_error),
         Intrinsic::ObjectKeysLength => jit_function_address!(object_keys_length),
@@ -281,6 +283,16 @@ extern "C" fn object_prototype_to_string(_vm: &Vm, receiver: u64) -> u64 {
     special_property_cache::object_to_string(&receiver.as_object())
         .map_or(Value::EMPTY, Value::from_string)
         .0
+}
+
+/// Function.prototype.toString of a function, or the empty value.
+#[jit_abi]
+extern "C" fn function_prototype_to_string(vm: &Vm, receiver: u64) -> u64 {
+    let receiver = Value::from_bits(receiver);
+    if !receiver.is_function() {
+        return Value::EMPTY.0;
+    }
+    Value::from_string(source_text_of_function(vm, receiver.as_function())).0
 }
 
 /// Reflect.get(target, key) and Reflect.get(target, key, receiver) of a data property (or a missing one) that the VM's
