@@ -793,6 +793,14 @@ private:
 
     static Application* s_the;
 
+#if defined(LADYBIRD_PGO_GENERATE)
+    struct ExitingHelpers {
+        ~ExitingHelpers();
+        Vector<Core::Process> processes;
+    };
+    ExitingHelpers m_exiting_helpers;
+#endif
+
     Optional<Profile> m_profile;
     OwnPtr<Settings> m_settings;
     OwnPtr<BrowserProcess> m_browser_process;
