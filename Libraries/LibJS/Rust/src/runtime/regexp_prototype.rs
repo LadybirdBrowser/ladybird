@@ -570,12 +570,27 @@ fn regexp_builtin_match(
     let realm = vm.current_realm().expect("RegExpBuiltinExec runs in a realm");
     let regexp_as_object: Gc<Object> = regexp_object.upcast();
 
-    let last_index_value = regexp_as_object.get_with_cache(
-        vm,
-        &NAMES.lastIndex,
-        cache(vm, CacheSite::RegExpBuiltinExecGetLastIndex),
-    )?;
+    // OPTIMIZATION: An object with the shape every RegExp object of the realm starts with has lastIndex as its only own
+    //               property, a writable data property, so Get and Set of lastIndex read and write its slot.
+    let initial_shape = realm.intrinsics().new_regexp_object_shape(vm);
+    let last_index_value = if regexp_as_object.shape() == initial_shape {
+        regexp_as_object.get_direct(NEW_REGEXP_OBJECT_LAST_INDEX_OFFSET)
+    } else {
+        regexp_as_object.get_with_cache(
+            vm,
+            &NAMES.lastIndex,
+            cache(vm, CacheSite::RegExpBuiltinExecGetLastIndex),
+        )?
+    };
     let mut last_index = last_index_value.to_length(vm)?;
+    // ToLength can run code that gives the object another shape.
+    let set_last_index = |value: Value, site: CacheSite| -> ThrowCompletionOr<()> {
+        if regexp_as_object.shape() == initial_shape {
+            regexp_as_object.replace_direct(vm, NEW_REGEXP_OBJECT_LAST_INDEX_OFFSET, value);
+            return Ok(());
+        }
+        regexp_as_object.set_with_cache(vm, &NAMES.lastIndex, value, cache(vm, site))
+    };
 
     let flag_bits = regexp_object.flag_bits();
 
@@ -587,12 +602,7 @@ fn regexp_builtin_match(
 
     if last_index > string.length_in_utf16_code_units() as u64 {
         if sticky || global {
-            regexp_as_object.set_with_cache(
-                vm,
-                &NAMES.lastIndex,
-                Value::from_i32(0),
-                cache(vm, CacheSite::RegExpBuiltinExecResetLastIndexPastEnd),
-            )?;
+            set_last_index(Value::from_i32(0), CacheSite::RegExpBuiltinExecResetLastIndexPastEnd)?;
         }
         return Ok(None);
     }
@@ -618,12 +628,7 @@ fn regexp_builtin_match(
 
     if !matched {
         if sticky || global {
-            regexp_as_object.set_with_cache(
-                vm,
-                &NAMES.lastIndex,
-                Value::from_i32(0),
-                cache(vm, CacheSite::RegExpBuiltinExecResetLastIndexNoMatch),
-            )?;
+            set_last_index(Value::from_i32(0), CacheSite::RegExpBuiltinExecResetLastIndexNoMatch)?;
         }
         return Ok(None);
     }
@@ -637,12 +642,7 @@ fn regexp_builtin_match(
     // In Unicode mode, match_index and end_index are already in code unit indices from the VM.
     // Update lastIndex.
     if global || sticky {
-        regexp_as_object.set_with_cache(
-            vm,
-            &NAMES.lastIndex,
-            index_value(end_index),
-            cache(vm, CacheSite::RegExpBuiltinExecSetLastIndex),
-        )?;
+        set_last_index(index_value(end_index), CacheSite::RegExpBuiltinExecSetLastIndex)?;
     }
 
     // Legacy RegExp static properties (lazy -- defer $1-$9 string creation).
