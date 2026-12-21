@@ -125,8 +125,11 @@ fn clamp(value: f64, min: f64, max: f64) -> f64 {
     value
 }
 
-/// The native functions of Array.prototype.concat, pop, push, shift, slice and splice, which JIT code knows.
+/// The native functions of Array.prototype.concat, includes, indexOf, pop, push, shift, slice and splice, which JIT
+/// code knows.
 pub(crate) static CONCAT_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::concat);
+pub(crate) static INCLUDES_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::includes);
+pub(crate) static INDEX_OF_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::index_of);
 pub(crate) static POP_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::pop);
 pub(crate) static PUSH_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::push);
 pub(crate) static SHIFT_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::shift);
@@ -182,8 +185,8 @@ impl ArrayPrototype {
         define_native_function(&names.flat, raw_native!(ArrayPrototype::flat), 0);
         define_native_function(&names.flatMap, raw_native!(ArrayPrototype::flat_map), 1);
         define_native_javascript_backed_function(&names.forEach, intrinsics.for_each_array_prototype_function(vm));
-        define_native_function(&names.includes, raw_native!(ArrayPrototype::includes), 1);
-        define_native_function(&names.indexOf, raw_native!(ArrayPrototype::index_of), 1);
+        define_native_function(&names.includes, INCLUDES_FUNCTION, 1);
+        define_native_function(&names.indexOf, INDEX_OF_FUNCTION, 1);
         define_native_function(&names.join, raw_native!(ArrayPrototype::join), 1);
         define_native_function(&names.keys, KEYS_FUNCTION, 0);
         define_native_function(&names.lastIndexOf, raw_native!(ArrayPrototype::last_index_of), 1);
@@ -616,25 +619,14 @@ impl ArrayPrototype {
         if length == 0 {
             return Ok(Value::FALSE);
         }
-        let mut from_index: u64 = 0;
-        if vm.argument_count() >= 2 {
-            let mut from_argument = vm.argument(1).to_integer_or_infinity(vm)?;
-
-            if from_argument == f64::INFINITY || from_argument >= length as f64 {
-                return Ok(Value::FALSE);
-            }
-
-            if from_argument == f64::NEG_INFINITY {
-                from_argument = 0.0;
-            }
-
-            from_index = if from_argument < 0.0 {
-                max(length as f64 + from_argument, 0.0) as u64
-            } else {
-                from_argument as u64
-            };
-        }
+        let from_argument = vm.argument(1).to_integer_or_infinity(vm)?;
+        let Some(from_index) = search_start(length, from_argument) else {
+            return Ok(Value::FALSE);
+        };
         let value_to_find = vm.argument(0);
+        if let Some(result) = packed_array_includes(this_object, length, value_to_find, from_index) {
+            return Ok(result);
+        }
         for i in from_index..length {
             let element = this_object.get(vm, &property_key(i))?;
             if same_value_zero(element, value_to_find) {
@@ -661,52 +653,19 @@ impl ArrayPrototype {
         }
 
         // 4. Let n be ? ToIntegerOrInfinity(fromIndex).
-        let mut n = from_index.to_integer_or_infinity(vm)?;
+        let n = from_index.to_integer_or_infinity(vm)?;
 
         // 5. Assert: If fromIndex is undefined, then n is 0.
         if from_index.is_undefined() {
             assert!(n == 0.0);
         }
 
-        // 6. If n is +∞, return -1𝔽.
-        if n == f64::INFINITY {
+        let Some(mut k) = search_start(length, n) else {
             return Ok(Value::from_i32(-1));
-        }
+        };
 
-        // 7. Else if n is -∞, set n to 0.
-        if n == f64::NEG_INFINITY {
-            n = 0.0;
-        }
-
-        let mut k: u64;
-
-        // 8. If n ≥ 0, then
-        if n >= 0.0 {
-            // AD-HOC: A fromIndex at or beyond len matches nothing. Return before converting it to an unsigned type.
-            if n >= length as f64 {
-                return Ok(Value::from_i32(-1));
-            }
-
-            // a. Let k be n.
-            k = n as u64;
-        }
-        // 9. Else,
-        else {
-            // a. Let k be len + n.
-            // b. If k < 0, set k to 0.
-            k = max(length as f64 + n, 0.0) as u64;
-        }
-
-        // OPTIMIZATION: Simple packed arrays have an own data property for every index below their length,
-        // so HasProperty and Get cannot produce side effects or observe prototype indexed properties.
-        if let Some(array) = object.downcast::<Array>()
-            && array.is_simple_packed_array()
-            && u64::from(array.indexed_array_like_size()) == length
-        {
-            return Ok(match array.indexed_packed_index_of(search_element, k as u32) {
-                Some(index) => number(u64::from(index)),
-                None => Value::from_i32(-1),
-            });
+        if let Some(result) = packed_array_index_of(object, length, search_element, k) {
+            return Ok(result);
         }
 
         // 10. Repeat, while k < len,
@@ -1995,6 +1954,86 @@ pub(crate) fn try_concat_arrays(vm: &Vm, receiver: Value, argument: Value) -> Op
         }
     }
     Some(Value::from_object(result))
+}
+
+/// Where Array.prototype.indexOf and includes of an object of `length` elements start to search for a fromIndex
+/// whose ToIntegerOrInfinity is `n`, or `None` where they search nothing.
+fn search_start(length: u64, mut n: f64) -> Option<u64> {
+    // 6. If n is +∞, return -1𝔽.
+    if n == f64::INFINITY {
+        return None;
+    }
+
+    // 7. Else if n is -∞, set n to 0.
+    if n == f64::NEG_INFINITY {
+        n = 0.0;
+    }
+
+    // 8. If n ≥ 0, then
+    if n >= 0.0 {
+        // AD-HOC: A fromIndex at or beyond len matches nothing. Return before converting it to an unsigned type.
+        if n >= length as f64 {
+            return None;
+        }
+
+        // a. Let k be n.
+        return Some(n as u64);
+    }
+
+    // 9. Else,
+    // a. Let k be len + n.
+    // b. If k < 0, set k to 0.
+    Some(max(length as f64 + n, 0.0) as u64)
+}
+
+/// The array that `object` is, if it is a simple packed array of `length` elements.
+// OPTIMIZATION: Simple packed arrays have an own data property for every index below their length, so HasProperty
+//               and Get cannot produce side effects or observe prototype indexed properties.
+fn simple_packed_array(object: Gc<Object>, length: u64) -> Option<Gc<Array>> {
+    let array = object.downcast::<Array>()?;
+    (array.is_simple_packed_array() && u64::from(array.indexed_array_like_size()) == length).then_some(array)
+}
+
+/// Array.prototype.indexOf of a simple packed array of `length` elements from `k` on, or `None` for other objects.
+fn packed_array_index_of(object: Gc<Object>, length: u64, search_element: Value, k: u64) -> Option<Value> {
+    let array = simple_packed_array(object, length)?;
+    Some(
+        match array.indexed_packed_index_of(search_element, k as u32, is_strictly_equal) {
+            Some(index) => number(u64::from(index)),
+            None => Value::from_i32(-1),
+        },
+    )
+}
+
+/// Array.prototype.includes of a simple packed array of `length` elements from `k` on, or `None` for other objects.
+fn packed_array_includes(object: Gc<Object>, length: u64, search_element: Value, k: u64) -> Option<Value> {
+    let array = simple_packed_array(object, length)?;
+    Some(Value::from_bool(
+        array
+            .indexed_packed_index_of(search_element, k as u32, same_value_zero)
+            .is_some(),
+    ))
+}
+
+/// `array.indexOf(search_element, from_index)` (with `includes` set, `array.includes(...)`) of a simple packed
+/// array, which runs no code, or `None` for other objects.
+#[cfg(feature = "jit")]
+pub(crate) fn try_search_array(
+    object: Gc<Object>,
+    search_element: Value,
+    from_index: i32,
+    includes: bool,
+) -> Option<Value> {
+    let length = u64::from(object.downcast::<Array>()?.indexed_array_like_size());
+    simple_packed_array(object, length)?;
+    let Some(k) = search_start(length, f64::from(from_index)) else {
+        return Some(if includes { Value::FALSE } else { Value::from_i32(-1) });
+    };
+    if includes {
+        packed_array_includes(object, length, search_element, k)
+    } else {
+        packed_array_index_of(object, length, search_element, k)
+    }
 }
 
 /// Shift an array without invoking user code, or decline before changing anything.

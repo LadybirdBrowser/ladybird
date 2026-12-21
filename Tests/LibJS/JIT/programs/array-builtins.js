@@ -1,5 +1,6 @@
-// Compiled code runs Array.prototype.at inline. Its results must be those
-// of the builtin for every array and index, and a replaced builtin or
+// Compiled code runs Array.prototype.at inline, and searches arrays for
+// includes and indexOf without a native frame. Their results must be those
+// of the builtins for every array and argument, and a replaced builtin or
 // another callee runs instead.
 
 // Prints the values in lines short enough for the shell to print whole.
@@ -121,3 +122,109 @@ for (let round = 0; round < 3; ++round) {
     changedKinds.push(atWarmedUp("xyz", -1), atWarmedUp(new Int16Array([7, 8]), 1), atWarmedUp([1, 2, 3], -1));
 }
 print("at changed kinds", changedKinds);
+
+// Array.prototype.includes and indexOf search simple packed arrays
+// without a native frame.
+function includesOf(array, value) {
+    return array.includes(value);
+}
+
+function includesFrom(array, value, from) {
+    return array.includes(value, from);
+}
+
+function indexOfOf(array, value) {
+    return array.indexOf(value);
+}
+
+function indexOfFrom(array, value, from) {
+    return array.indexOf(value, from);
+}
+
+const shared = { shared: true };
+const searchValues = [1, 2, -0, 0, NaN, "b", "bb", undefined, null, true, 2n, shared, 1.5, 4];
+const fromIndices = [0, 1, 2, -1, -3, -100, 100, 1.5, -0.5, "1", undefined, Infinity, -Infinity];
+
+function arraysForSearch() {
+    return [
+        [1, 2, 3, 2, 1],
+        [0, -0, NaN, 1.5],
+        ["a", "b", "b" + "b", "c"],
+        [undefined, null, true, 2n, shared],
+        [],
+        holey(),
+        sparse(),
+        withGetter,
+    ];
+}
+
+for (let round = 0; round < 3; ++round) {
+    const results = [];
+    for (let i = 0; i < 104; ++i) {
+        const arrays = arraysForSearch();
+        const array = arrays[i % arrays.length];
+        const value = searchValues[i % searchValues.length];
+        const from = fromIndices[i % fromIndices.length];
+        results.push(
+            includesOf(array, value),
+            includesFrom(array, value, from),
+            indexOfOf(array, value),
+            indexOfFrom(array, value, from)
+        );
+    }
+    print("search", results);
+}
+
+// Holes read the prototype chain.
+Array.prototype[1] = 30;
+print("search holes", [
+    includesOf(holey(), 30),
+    indexOfOf(holey(), 30),
+    includesOf(sparse(), 30),
+    indexOfOf(sparse(), 30),
+    includesOf(holey(), undefined),
+    indexOfOf(sparse(), undefined),
+]);
+delete Array.prototype[1];
+
+// Other receivers and callees.
+print("search others", [
+    Array.prototype.includes.call(arrayLike, "c"),
+    Array.prototype.indexOf.call(arrayLike, "c"),
+    includesOf("abc", "b"),
+    indexOfOf("abc", "c"),
+    includesOf(new Uint8Array([7, 8]), 8),
+    indexOfOf(new Uint8Array([7, 8]), 8),
+]);
+
+const originalIncludes = Array.prototype.includes;
+const originalIndexOf = Array.prototype.indexOf;
+Array.prototype.includes = value => "replaced includes " + value;
+Array.prototype.indexOf = value => "replaced indexOf " + value;
+print("search replaced", [includesOf([1], 1), indexOfOf([1], 1)]);
+Array.prototype.includes = originalIncludes;
+Array.prototype.indexOf = originalIndexOf;
+print("search restored", [includesOf([1], 1), indexOfOf([1], 1)]);
+
+// A fromIndex whose conversion changes the array.
+const changing = [1, 2, 3];
+print("search converted", [
+    indexOfFrom(changing, 4, {
+        valueOf() {
+            changing.push(4);
+            return 0;
+        },
+    }),
+    includesFrom(changing, 5, {
+        valueOf() {
+            changing.push(5);
+            return 0;
+        },
+    }),
+    changing.length,
+]);
+
+// Long arrays.
+let found = 0;
+for (let i = 0; i < 1000; i += 7) found += indexOfOf(long, i) + (includesOf(long, i) ? 1 : 0);
+print("search long", [found, indexOfFrom(long, 10, -500), includesFrom(long, 998, -1)]);

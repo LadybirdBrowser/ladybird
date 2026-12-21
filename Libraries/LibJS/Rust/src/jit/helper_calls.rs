@@ -86,6 +86,8 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::RegExpPrototypeTest => jit_function_address!(regexp_test),
         Intrinsic::RegExpPrototypeExec => jit_function_address!(regexp_exec),
         Intrinsic::ArrayPrototypeConcat => jit_function_address!(array_concat),
+        Intrinsic::ArrayPrototypeIncludes => jit_function_address!(array_includes),
+        Intrinsic::ArrayPrototypeIndexOf => jit_function_address!(array_index_of),
         Intrinsic::ArrayPrototypeShift => jit_function_address!(array_shift),
         Intrinsic::MapPrototypeGet => jit_function_address!(map_get),
         Intrinsic::NumberConstructor => jit_function_address!(number_constructor),
@@ -685,6 +687,33 @@ extern "C" fn array_concat(vm: &Vm, receiver: u64, argument: u64) -> u64 {
     crate::runtime::array_prototype::try_concat_arrays(vm, Value::from_bits(receiver), Value::from_bits(argument))
         .unwrap_or(Value::EMPTY)
         .0
+}
+
+/// `array.includes(search_element, from_index)` of a simple packed array, or the empty value.
+#[jit_abi]
+extern "C" fn array_includes(_vm: &Vm, receiver: u64, search_element: u64, from_index: i32) -> u64 {
+    search_array(receiver, search_element, from_index, true)
+}
+
+/// `array.indexOf(search_element, from_index)` of a simple packed array, or the empty value.
+#[jit_abi]
+extern "C" fn array_index_of(_vm: &Vm, receiver: u64, search_element: u64, from_index: i32) -> u64 {
+    search_array(receiver, search_element, from_index, false)
+}
+
+fn search_array(receiver: u64, search_element: u64, from_index: i32, includes: bool) -> u64 {
+    let receiver = Value::from_bits(receiver);
+    if !receiver.is_object() {
+        return Value::EMPTY.0;
+    }
+    crate::runtime::array_prototype::try_search_array(
+        receiver.as_object(),
+        Value::from_bits(search_element),
+        from_index,
+        includes,
+    )
+    .unwrap_or(Value::EMPTY)
+    .0
 }
 
 /// `array.shift()`, or the empty value where the call needs the ordinary path.
