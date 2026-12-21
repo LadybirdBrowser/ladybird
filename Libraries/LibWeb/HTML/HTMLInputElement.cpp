@@ -365,10 +365,7 @@ void HTMLInputElement::did_select_files(Span<SelectedFile> selected_files, Multi
 
         // INTEROP: Other engines take the type of a selected file from its name, and leave it empty when the name does
         //          not say. Sniffing the contents would type an SVG image as text/plain.
-        auto mime_type = Core::guess_mime_type_based_on_filename(file_name.to_utf8());
-        if (mime_type == "application/octet-stream"sv || mime_type.starts_with("extra/"sv))
-            mime_type = {};
-
+        auto mime_type = Core::mime_type_for_upload(file_name.to_utf8());
         auto file = FileAPI::File::create(contents.value(), file_name, Utf16String::from_ascii_without_validation(mime_type.bytes()), selected_file.last_modified());
         files->add_file(file);
     }

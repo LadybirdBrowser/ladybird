@@ -1,4 +1,5 @@
 console.log: file type "", item type ""
+settings.INI: file type "", item type ""
 recording.MOV: file type "video/quicktime", item type "video/quicktime"
 report.odt: file type "application/vnd.oasis.opendocument.text", item type "application/vnd.oasis.opendocument.text"
 data.tsv: file type "text/tab-separated-values", item type "text/tab-separated-values"

@@ -91,7 +91,7 @@ bool web_bindings_window_has_transient_activation(HTML::Window*);
 void web_bindings_window_consume_user_activation(HTML::Window*);
 void web_bindings_window_give_transient_activation(HTML::Window*);
 bool web_bindings_wrappable_is_dedicated_worker_global_scope(Wrappable*);
-void web_bindings_guess_mime_type_based_on_filename(u8 const* name, size_t name_length, void* ctx, void (*on_mime_type)(void*, u8 const*, size_t));
+void web_bindings_mime_type_for_upload(u8 const* name, size_t name_length, void* ctx, void (*on_mime_type)(void*, u8 const*, size_t));
 
 // What the bucket file system of an environment answered, declared on the Rust side in
 // Libraries/LibWeb/Bindings/Rust/src/file_system/entry.rs.
@@ -326,9 +326,9 @@ void web_bindings_file_system_request(HTML::EnvironmentSettingsObject* environme
     }
 }
 
-void web_bindings_guess_mime_type_based_on_filename(u8 const* name, size_t name_length, void* ctx, void (*on_mime_type)(void*, u8 const*, size_t))
+void web_bindings_mime_type_for_upload(u8 const* name, size_t name_length, void* ctx, void (*on_mime_type)(void*, u8 const*, size_t))
 {
-    auto mime_type = Core::guess_mime_type_based_on_filename({ name, name_length });
+    auto mime_type = Core::mime_type_for_upload({ name, name_length });
     on_mime_type(ctx, mime_type.bytes().data(), mime_type.length());
 }
 

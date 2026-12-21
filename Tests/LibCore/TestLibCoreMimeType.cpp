@@ -63,6 +63,20 @@ TEST_CASE(various_types_guessed)
     check_filename_mimetype(Vector { "photo.heif"sv }, "image/heif"sv);
 }
 
+TEST_CASE(upload_mime_type)
+{
+    for (auto name : { "settings.INI"sv, "scan.jb2"sv, "scan.jbig2"sv, "picture.pam"sv, "audio.qoa"sv }) {
+        EXPECT(Core::mime_type_for_upload(name).is_empty());
+        EXPECT_NE(Core::guess_mime_type_based_on_filename(name), "application/octet-stream"sv);
+    }
+
+    EXPECT(Core::mime_type_for_upload("disk.iso"sv).is_empty());
+    EXPECT(Core::mime_type_for_upload("README"sv).is_empty());
+    EXPECT_EQ(Core::mime_type_for_upload("settings.ini.txt"sv), "text/plain"sv);
+    EXPECT_EQ(Core::mime_type_for_upload("main.cpp"sv), "text/plain"sv);
+    EXPECT_EQ(Core::mime_type_for_upload("clip.MOV"sv), "video/quicktime"sv);
+}
+
 TEST_CASE(uploaded_file_types)
 {
     check_filename_mimetype(Vector { "clip.3gp"sv }, "video/3gpp"sv);

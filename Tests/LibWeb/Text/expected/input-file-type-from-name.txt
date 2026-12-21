@@ -1,3 +1,4 @@
 sample.mov: "video/quicktime"
 sample.docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 sample.sql: ""
+sample.ini: ""
