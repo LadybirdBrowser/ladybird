@@ -75,6 +75,7 @@ use crate::runtime::object_constructor::{self, ObjectConstructor};
 use crate::runtime::object_prototype;
 use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
+use crate::runtime::proxy_constructor::ProxyConstructor;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
 use crate::runtime::reflect_object::ReflectObject;
@@ -232,6 +233,9 @@ fn intrinsic_of(vm: &Vm, cell: Option<Gc<CellHeader>>) -> Option<Intrinsic> {
         .is_some_and(|object| typed_array_constructor_kind(&object).is_some())
     {
         return Some(Intrinsic::TypedArrayConstructor);
+    }
+    if cell.downcast::<ProxyConstructor>().is_some() {
+        return Some(Intrinsic::ProxyConstructor);
     }
     let function = cell.downcast::<RawNativeFunction>()?;
     match function.builtin() {

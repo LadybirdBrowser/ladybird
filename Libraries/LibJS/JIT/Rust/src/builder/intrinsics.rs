@@ -1848,6 +1848,61 @@ impl<'a> GraphBuilder<'a, '_> {
         Ok(Some(Flow::Continue))
     }
 
+    /// Builds `new Proxy(target, handler)` of the `Proxy` constructor, if the
+    /// site saw only it, through the runtime helper that makes the proxy
+    /// (`Intrinsic::NewProxy`): ProxyCreate runs no code. A target or handler
+    /// that is no object takes the cold slow path of the construct, where
+    /// the constructor throws. Returns `None`, having built nothing, if the
+    /// construct is no such construct.
+    pub(super) fn try_build_proxy_construct(
+        &mut self,
+        instruction: &Instruction,
+    ) -> Result<Option<Flow>, CompileFailure> {
+        let Instruction::CallConstruct {
+            call_feedback,
+            dst,
+            callee,
+            arguments: &[target, handler, ..],
+            ..
+        } = *instruction
+        else {
+            return Ok(None);
+        };
+        // NB: Helpers run in the realm of the calling code, which makes the proxy.
+        let realm = self
+            .function
+            .executable
+            .function
+            .map_or(self.runtime.realm, |function| function.realm);
+        if self.peek_intrinsic_callee(call_feedback) != Some(Intrinsic::ProxyConstructor)
+            || self
+                .call_feedback(call_feedback)
+                .and_then(|feedback| feedback.native_call)
+                .map(|native| native.realm)
+                != Some(realm)
+            || self.holds_virtual_arguments(target)
+            || self.holds_virtual_arguments(handler)
+            || self.checked_intrinsic_callee(call_feedback, callee)?.is_none()
+        {
+            return Ok(None);
+        }
+        let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
+        let inputs = [self.read(callee)?, self.read(target)?, self.read(handler)?];
+        let proxy = self.emit(
+            Op::CallIntrinsic {
+                intrinsic: Intrinsic::NewProxy,
+            },
+            &inputs,
+            Some(Repr::Tagged),
+        );
+        let proxy = self.branch_if_empty(&mut slow_paths, proxy);
+        let proxy = self
+            .join_slow_paths(slow_paths, Some(proxy))
+            .expect("constructs have a value");
+        self.write(dst, proxy)?;
+        Ok(Some(Flow::Continue))
+    }
+
     /// Builds calls of the `String`, `Array`, `Object` and `Boolean`
     /// constructors with at most one argument, if the site saw only that
     /// constructor: `Boolean(x)` is the truthiness of `x`, `String(x)` is a
