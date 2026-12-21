@@ -175,8 +175,8 @@ pub fn value_as_ecmascript_function_object(value: Value) -> Option<Gc<Ecmascript
 }
 
 /// Whether `function` is one of the builtins that forward their call to another function, whose frames the legacy
-/// `caller` property skips.
-fn forwards_its_call(vm: &Vm, function: Gc<FunctionObject>) -> bool {
+/// `caller` property and stack traces skip: JIT code calls and constructs their targets without them.
+pub(crate) fn forwards_its_call(vm: &Vm, function: Gc<FunctionObject>) -> bool {
     let Some(function) = function.upcast::<Object>().downcast::<RawNativeFunction>() else {
         return false;
     };
