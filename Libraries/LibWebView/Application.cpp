@@ -2297,7 +2297,7 @@ ErrorOr<void> Application::connect_web_content_to_compositor(WebContentClient& w
             ask_compositor_for_screenshot(request_id, response.web_content_connection_id());
     }
     m_compositor_client->async_connect_render_clock(response.web_content_connection_id(), move(render_clock_channel.first));
-    web_content_client.async_connect_to_compositor_process(response.take_handle(), move(render_clock_channel.second));
+    web_content_client.async_connect_to_compositor_process(response.take_handle(), move(render_clock_channel.second), web_content_client.last_keyboard_dispatch_id());
     return {};
 }
 
@@ -2607,13 +2607,21 @@ void Application::update_compositor_context_scales_frames_to_fit(Web::Compositor
     m_compositor_client->async_set_context_scales_frames_to_fit(context_id, scales_frames_to_fit);
 }
 
-bool Application::handle_and_dispatch_key_event_in_compositor(Web::CompositorContextId context_id, Web::KeyEvent const& event, bool allow_keyboard_scroll)
+bool Application::handle_and_dispatch_key_event_in_compositor(WebContentClient& client, Web::CompositorContextId context_id, u64 dispatch_id, Web::KeyEvent const& event, bool allow_keyboard_scroll)
 {
-    if (!can_send_compositor_process_ipc(m_compositor_presentation_client))
+    if (!client.compositor_connection_id({}).has_value() || !can_send_compositor_process_ipc(m_compositor_presentation_client))
         return false;
     VERIFY(m_compositor_presentation_client);
 
-    m_compositor_presentation_client->async_handle_and_dispatch_key_event(context_id, event.clone_without_browser_data(), allow_keyboard_scroll);
+    // Even keys that cannot scroll need a place in the compositor's input stream. Only send the
+    // fields used for scrolling, keeping typed text and editing commands in the Hub and WebContent.
+    Web::KeyEvent scroll_event { .type = event.type, .id = event.id };
+    if (allow_keyboard_scroll) {
+        scroll_event.key = event.key;
+        scroll_event.modifiers = event.modifiers;
+        scroll_event.repeat = event.repeat;
+    }
+    m_compositor_presentation_client->async_handle_and_dispatch_key_event(context_id, dispatch_id, scroll_event, allow_keyboard_scroll);
     return true;
 }
 

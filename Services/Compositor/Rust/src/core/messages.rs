@@ -168,10 +168,7 @@ fn is_valid_modifiers(modifiers: KeyModifier) -> bool {
 }
 
 fn is_valid_key_event(event: &KeyEvent) -> bool {
-    is_valid_modifiers(event.modifiers)
-        && event.code_point <= 0x10ffff
-        // Only the compositor sets this, on its way to WebContent.
-        && !event.async_scroll_performed_default_action
+    is_valid_modifiers(event.modifiers) && event.code_point <= 0x10ffff && !event.async_scroll_performed_default_action
 }
 
 fn is_valid_mouse_event(event: &MouseEvent) -> bool {
@@ -1274,6 +1271,7 @@ impl compositor_presentation_server::Stub for MessagesFromPresentation<'_> {
         if self.sender_gives_input_to(message.context_id, message.event.id) {
             self.core.handle_and_dispatch_key_event(
                 message.context_id,
+                message.dispatch_id,
                 message.event,
                 message.allow_keyboard_scroll,
                 self.now,

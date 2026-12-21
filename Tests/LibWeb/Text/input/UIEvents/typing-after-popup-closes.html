@@ -1,0 +1,22 @@
+<!doctype html>
+<script src="../include.js"></script>
+<input>
+<script>
+    // The popup and its opener share a WebContent process. Closing the popup with keys in
+    // flight must not leave the opener waiting for the popup's keyboard scroll results.
+    asyncTest(done => {
+        const popup = window.open("about:blank");
+        popup.internals.sendTextThroughUIProcess("popup");
+        popup.close();
+
+        const input = document.querySelector("input");
+        input.focus();
+        input.addEventListener("keyup", event => {
+            if (event.key === "k") {
+                println(input.value);
+                done();
+            }
+        });
+        internals.sendTextThroughUIProcess("ok");
+    });
+</script>
