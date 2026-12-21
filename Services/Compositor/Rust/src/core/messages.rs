@@ -63,9 +63,8 @@ use libcompositing_rust::ipc_types::render_clock_server::messages::{RequestClock
 use libcompositing_rust::ipc_types::{
     Compositing_RemoteLayerHostHandle, Compositing_RemoteLayerHostKind, Compositing_WebGL_WebGLVersion,
     Compositing_WheelEventAnswer as WheelEventAnswer, Compositing_WheelStepLetThrough as WheelStepLetThrough,
-    Compositing_WindowResizingInProgress as WindowResizingInProgress, Core_AnonymousBuffer, Gfx_AlphaType,
-    Web_Bindings_PredefinedColorSpace, compositor_control_server, compositor_presentation_server,
-    compositor_web_content_server, render_clock_server,
+    Compositing_WindowResizingInProgress as WindowResizingInProgress, Core_AnonymousBuffer, compositor_control_server,
+    compositor_presentation_server, compositor_web_content_server, render_clock_server,
 };
 use libcompositing_rust::scrolling::{
     CompositorContextId, KeyEvent, KeyModifier, MouseButton, MouseEvent, MouseEventType, PendingAsyncScrollUpdates,
@@ -767,55 +766,15 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
     }
 
     fn capture_canvas(&mut self, message: CaptureCanvas) -> Result<(), Misbehavior> {
-        enum CapturedCanvas {
-            TwoD,
-            WebGL,
-            Placeholder,
-        }
-        let raster = self.core.raster();
-        let client = self.client_id;
-        let canvas_id = message.canvas_id;
-        let Some((canvas, size)) = (self.core.canvas_2d_contexts().size(client, canvas_id))
-            .map(|size| (CapturedCanvas::TwoD, size))
-            .or_else(|| {
-                raster
-                    .webgl_drawing_buffer_size(client, canvas_id)
-                    .map(|size| (CapturedCanvas::WebGL, size))
-            })
-            .or_else(|| {
-                raster
-                    .begin_placeholder_canvas_capture(client, canvas_id)
-                    .map(|size| (CapturedCanvas::Placeholder, size))
-            })
-        else {
-            return Ok(());
-        };
-        let rect = IntRect::new(0, 0, size.width, size.height);
-        self.core.canvas_captures.borrow_mut().capture(
-            client,
+        self.core.canvas_captures.borrow_mut().add_frame(
+            self.client_id,
             message.capture_id,
-            raster,
-            size,
-            message.captured_at,
-            |pixels| match canvas {
-                CapturedCanvas::TwoD => raster.read_back_canvas_2d_pixels(
-                    client.0,
-                    canvas_id,
-                    rect,
-                    Gfx_AlphaType::Premultiplied,
-                    Web_Bindings_PredefinedColorSpace::Srgb,
-                    pixels,
-                ),
-                CapturedCanvas::WebGL => self
-                    .core
-                    .webgl_contexts()
-                    .read_back_drawing_buffer(raster, client, canvas_id, rect, Some(pixels))
-                    .ok(),
-                CapturedCanvas::Placeholder => {
-                    raster.read_back_placeholder_canvas_for_capture(client, canvas_id, pixels)
-                }
-            },
+            message.canvas_id,
+            message.maximum_frame_rate,
+            message.is_requested,
+            self.now,
         );
+        self.core.capture_due_canvas_frames(self.now);
         Ok(())
     }
 
@@ -831,7 +790,7 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
             message.capture_id,
             raster,
             size,
-            message.captured_at,
+            self.now,
             |pixels| raster.read_image_frame_for_capture(self.client_id, message.image_frame_id, pixels),
         );
         Ok(())
@@ -842,6 +801,11 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
             .canvas_captures
             .borrow_mut()
             .attach(self.client_id, message.capture_id, message.pictures);
+        self.core.capture_due_canvas_frames(self.now);
+        self.core
+            .canvas_captures
+            .borrow_mut()
+            .send_latest(self.client_id, message.capture_id);
         Ok(())
     }
 

@@ -198,13 +198,13 @@ pub extern "C" fn compositor_core_context_content_changed(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn compositor_core_canvas_content_changed(
+pub extern "C" fn compositor_core_placeholder_canvas_was_committed(
     core: &CompositorCore,
     web_content_client_id: u64,
     canvas_id: u64,
     now_nanoseconds: i64,
 ) {
-    core.canvas_content_changed(
+    core.placeholder_canvas_was_committed(
         WebContentClientId(web_content_client_id),
         canvas_id,
         time(now_nanoseconds),

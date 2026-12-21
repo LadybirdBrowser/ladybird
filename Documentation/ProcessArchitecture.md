@@ -89,7 +89,7 @@ A decoder sees the images of every process it serves, so a malicious image that 
 
 **MediaServer** plays the media of a renderer and encodes the audio and video it sends to peers. **WebContent** sends each live audio block once in its original format. **MediaServer** converts the samples for playback and runs an Opus encoder on a thread for each sender. **WebContent** handles RTP timing and script transforms, decodes received audio and resamples track audio for WebAudio.
 
-**WebContent** connects **MediaServer** directly to **CameraServer** for camera pictures and to the **Compositor** for canvas pictures. It schedules canvas captures. **MediaServer** keeps the latest picture and shares it with the playbacks and encoders of that source. It plays these pictures as raw video. Its decoders for compressed video run in a **VideoDecoderServer**, which **Hub** launches on its request. **AudioServer** talks to the audio devices of the system, for both a renderer's **MediaServer** and its WebAudio output.
+**WebContent** connects **MediaServer** directly to **CameraServer** for camera pictures and to the **Compositor** for canvas pictures. It schedules canvas captures, except for those of a placeholder canvas, which the **Compositor** captures as frames are committed to it. **MediaServer** keeps the latest picture and shares it with the playbacks and encoders of that source. It plays these pictures as raw video. Its decoders for compressed video run in a **VideoDecoderServer**, which **Hub** launches on its request. **AudioServer** talks to the audio devices of the system, for both a renderer's **MediaServer** and its WebAudio output.
 
 ### Process: CameraServer
 

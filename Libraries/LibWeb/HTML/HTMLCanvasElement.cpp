@@ -416,6 +416,7 @@ bool HTMLCanvasElement::become_placeholder(u64& out_canvas_id, u64& out_secret)
     placeholder_canvas_elements().set(placeholder_link->canvas_id, unique_id());
     out_canvas_id = placeholder_link->canvas_id.value();
     out_secret = placeholder_link->secret;
+    notify_capture_sources_about_changed_content();
     return true;
 }
 

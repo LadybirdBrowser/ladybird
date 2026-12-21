@@ -384,7 +384,7 @@ pub struct FfiRasterHost {
     /// Arguments: the client, its placeholder canvas, and where the size of the frame a capture reads is written.
     /// Answers false where there is no such placeholder or its frame is not origin-clean. The owner of the placeholder
     /// hears of the next frame committed to it.
-    pub begin_placeholder_canvas_capture: unsafe extern "C" fn(*mut c_void, u64, CanvasId, *mut IntSize) -> bool,
+    pub placeholder_canvas_size_for_capture: unsafe extern "C" fn(*mut c_void, u64, CanvasId, *mut IntSize) -> bool,
     /// Arguments: the client, its placeholder canvas, where the premultiplied sRGB pixels go, how many bytes fit there,
     /// and where the size of what was read is written.
     pub read_back_placeholder_canvas_for_capture:
@@ -995,14 +995,14 @@ impl RasterHost {
         unsafe { (self.0.webgl_drawing_buffer_size)(self.host(), client.0, canvas_id, &raw mut size) }.then_some(size)
     }
 
-    pub(crate) fn begin_placeholder_canvas_capture(
+    pub(crate) fn placeholder_canvas_size_for_capture(
         &self,
         client: WebContentClientId,
         canvas_id: CanvasId,
     ) -> Option<IntSize> {
         let mut size = IntSize::default();
         // SAFETY: The host outlives this and writes the size during the call.
-        unsafe { (self.0.begin_placeholder_canvas_capture)(self.host(), client.0, canvas_id, &raw mut size) }
+        unsafe { (self.0.placeholder_canvas_size_for_capture)(self.host(), client.0, canvas_id, &raw mut size) }
             .then_some(size)
     }
 
