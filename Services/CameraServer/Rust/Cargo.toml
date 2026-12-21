@@ -14,10 +14,13 @@ crate-type = ["staticlib"]
 [dependencies]
 ak = { path = "../../../AK/Rust" }
 ladybird_allocator = { path = "../../../Libraries/RustAllocator", optional = true }
+libcore_rust = { path = "../../../Libraries/LibCore/Rust" }
+libipc_rust = { path = "../../../Libraries/LibIPC/Rust" }
 libmedia_rust = { path = "../../../Libraries/LibMedia/Rust" }
 rustc-demangle = "0.1"
 
 [dev-dependencies]
+libcore_rust = { path = "../../../Libraries/LibCore/Rust", features = ["test-support"] }
 libmedia_rust = { path = "../../../Libraries/LibMedia/Rust", features = ["test-support"] }
 
 [features]
@@ -25,6 +28,7 @@ default = []
 allocator = ["dep:ladybird_allocator"]
 
 [build-dependencies]
+cbindgen = "0.29"
 ladybird_build_support = { path = "../../../Meta/RustBuildSupport" }
 
 [lints]

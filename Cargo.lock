@@ -469,8 +469,11 @@ name = "cameraserver_service"
 version = "0.1.0"
 dependencies = [
  "ak",
+ "cbindgen",
  "ladybird_allocator",
  "ladybird_build_support",
+ "libcore_rust",
+ "libipc_rust",
  "libmedia_rust",
  "rustc-demangle",
 ]
