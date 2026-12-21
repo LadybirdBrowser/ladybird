@@ -15,7 +15,6 @@ use libgfx_rust::IntSize;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libjs_rust::api::{ThrowCompletionOr, Trace, Value, Vm};
 use libweb_rust::dom::bindings::{self as dom_bindings, ReflectedAttribute};
-use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::callback::CallbackFunction;
 #[cfg(web_idl_bindings)]
@@ -32,11 +31,10 @@ use crate::canvas_2d::canvas::Canvas as Canvas2D;
 use crate::canvas_2d::exports::create_on_screen_context;
 use crate::file_api::blob::Blob;
 use crate::html::canvas_rendering_context2d::CanvasRenderingContext2D;
-use crate::html::canvas_rendering_context2d_settings::{CanvasColorType, CanvasRenderingContext2DSettings};
+use crate::html::canvas_rendering_context2d_settings::CanvasRenderingContext2DSettings;
 use crate::html::image_bitmap_rendering_context::ImageBitmapRenderingContext;
 use crate::html::image_bitmap_rendering_context_settings::ImageBitmapRenderingContextSettings;
 use crate::html::offscreen_canvas::{OffscreenCanvas, PlaceholderLink, serialize_bitmap};
-use crate::html::predefined_color_space::PredefinedColorSpace;
 use crate::media_capture::media_stream::MediaStream;
 use crate::web_gl::canvas::Canvas as WebGLCanvas;
 use crate::web_gl::exports::create_context;
@@ -504,40 +502,6 @@ pub(crate) fn transfer_control_to_offscreen(
 
     // 6. Return offscreenCanvas.
     Ok(offscreen_canvas)
-}
-
-/// Binds a new CanvasRenderingContext2D with the default settings to the canvas element, whose canvas context mode
-/// is none, for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_canvas_element_create_2d_context(canvas: &NodeCell) {
-    // SAFETY: C++ lends a live canvas element.
-    let this = unsafe { DomNode::from_cell(canvas) };
-    let state = element_context(&this);
-    assert!(
-        state.mode == CanvasContextMode::None,
-        "C++ creates the context of a canvas element without one"
-    );
-    let context = create_on_screen_context(
-        Vm::of_this_thread(),
-        Canvas2D::Element {
-            cell: NonNull::new(this.as_ptr()).expect("a node is not null"),
-            host: NonNull::new(state.host).expect("LibWeb passes the canvas host"),
-        },
-        // NB: These are the defaults of the members of CanvasRenderingContext2DSettings.
-        CanvasRenderingContext2DSettings {
-            alpha: true,
-            desynchronized: false,
-            color_space: PredefinedColorSpace::Srgb,
-            color_type: CanvasColorType::Unorm8,
-            will_read_frequently: false,
-        },
-        IntSize {
-            width: state.width,
-            height: state.height,
-        },
-    );
-    // SAFETY: The node is a live canvas element whose canvas context mode is none, and the context is live.
-    unsafe { web_html_canvas_element_set_context(this.as_ptr(), CanvasContextMode::TwoD, cell_into_abi(context)) };
 }
 
 /// The quality that the serialization of the bitmap as a file is passed.

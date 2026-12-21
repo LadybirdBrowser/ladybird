@@ -136,11 +136,6 @@ EnvironmentSettingsObject& HTMLCanvasElement::canvas_relevant_settings_object() 
     return HTML::relevant_settings_object(*this);
 }
 
-GC::Ptr<Bindings::Wrappable> HTMLCanvasElement::canvas_relevant_global_impl() const
-{
-    return document().window();
-}
-
 // https://w3c.github.io/mediacapture-fromelement/#dom-htmlcanvaselement-capturestream
 GC::Ref<MediaCapture::MediaStream> HTMLCanvasElement::capture_stream(Optional<double> frame_request_rate)
 {
@@ -285,13 +280,6 @@ void HTMLCanvasElement::attribute_changed(Utf16FlyString const& local_name, Opti
         reset_context_to_default_state();
         set_needs_layout_update(DOM::SetNeedsLayoutReason::HTMLCanvasElementWidthOrHeightChange);
     }
-}
-
-extern "C" void web_html_canvas_element_create_2d_context(DOM::Node&);
-
-void HTMLCanvasElement::create_2d_context()
-{
-    web_html_canvas_element_create_2d_context(*this);
 }
 
 void HTMLCanvasElement::set_context(RenderingContext context)

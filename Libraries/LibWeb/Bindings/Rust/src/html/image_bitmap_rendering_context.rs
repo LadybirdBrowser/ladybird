@@ -42,6 +42,7 @@ pub(crate) struct ImageBitmapRenderingContext {
     origin_clean: Cell<bool>,
     /// https://html.spec.whatwg.org/multipage/canvas.html#concept-imagebitmaprenderingcontext-alpha
     #[gc(untraced)]
+    #[expect(dead_code, reason = "FIXME: Paint the output bitmap as opaque if this is false.")]
     alpha: bool,
 }
 
@@ -177,9 +178,5 @@ impl ImageBitmapRenderingContext {
 
     pub(crate) fn origin_clean(&self) -> bool {
         self.origin_clean.get()
-    }
-
-    pub(crate) fn alpha(&self) -> bool {
-        self.alpha
     }
 }
