@@ -105,6 +105,10 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::StringPrototypePadEnd => jit_function_address!(string_pad_end),
         Intrinsic::RegExpPrototypeTest => jit_function_address!(regexp_test),
         Intrinsic::RegExpPrototypeExec => jit_function_address!(regexp_exec),
+        Intrinsic::RegExpPrototypeSymbolMatch => jit_function_address!(regexp_symbol_match),
+        Intrinsic::RegExpPrototypeSymbolSearch => jit_function_address!(regexp_symbol_search),
+        Intrinsic::RegExpPrototypeSymbolReplace => jit_function_address!(regexp_symbol_replace),
+        Intrinsic::RegExpPrototypeSymbolSplit => jit_function_address!(regexp_symbol_split),
         Intrinsic::SymbolConstructor => jit_function_address!(symbol),
         Intrinsic::SymbolPrototypeToString => jit_function_address!(symbol_to_string),
         Intrinsic::RegExpPrototypeFlag(flag) => match flag {
@@ -939,6 +943,73 @@ extern "C" fn regexp_test(vm: &Vm, regexp: u64, string_value: u64) -> u64 {
 extern "C" fn regexp_exec(vm: &Vm, regexp: u64, string_value: u64) -> u64 {
     regexp_builtin_exec_running_no_code(vm, Value::from_bits(regexp), string(string_value).as_string())
         .map_or(Value::EMPTY.0, |result| result.0)
+}
+
+/// `regexp[Symbol.match](string)`, or the empty value where it would run code or throw.
+#[jit_abi]
+extern "C" fn regexp_symbol_match(vm: &Vm, regexp: u64, string_value: u64) -> u64 {
+    let realm = vm.current_realm().expect("JIT code runs in a realm");
+    let Some(regexp) = RegExpPrototype::known_unmodified_regexp(realm, Value::from_bits(regexp)) else {
+        return declined(vm);
+    };
+    running_no_code(
+        vm,
+        RegExpPrototype::symbol_match_fast_path(vm, realm, regexp, string(string_value).as_string()).ok(),
+    )
+}
+
+/// `regexp[Symbol.search](string)`, or the empty value where it would run code or throw.
+#[jit_abi]
+extern "C" fn regexp_symbol_search(vm: &Vm, regexp: u64, string_value: u64) -> u64 {
+    let realm = vm.current_realm().expect("JIT code runs in a realm");
+    let Some(regexp) = RegExpPrototype::known_unmodified_regexp(realm, Value::from_bits(regexp)) else {
+        return declined(vm);
+    };
+    running_no_code(
+        vm,
+        RegExpPrototype::symbol_search_fast_path(vm, regexp, string(string_value).as_string()).ok(),
+    )
+}
+
+/// `regexp[Symbol.replace](string, replace_string)` of a string replacement, or the empty value where it would run
+/// code or throw.
+#[jit_abi]
+extern "C" fn regexp_symbol_replace(vm: &Vm, regexp: u64, string_value: u64, replace_string: u64) -> u64 {
+    let realm = vm.current_realm().expect("JIT code runs in a realm");
+    let Some(regexp) = RegExpPrototype::known_unmodified_regexp(realm, Value::from_bits(regexp)) else {
+        return declined(vm);
+    };
+    let string_value = string(string_value).as_string();
+    let replace_string = string(replace_string).as_string();
+    let Some(replacement) = StringPrototype::literal_replacement_that_fits(string_value, &replace_string) else {
+        return declined(vm);
+    };
+    running_no_code(
+        vm,
+        RegExpPrototype::symbol_replace_running_no_code(vm, realm, regexp, string_value, replacement)
+            .ok()
+            .flatten(),
+    )
+}
+
+/// `regexp[Symbol.split](string, limit)`, for a limit that is a number or absent (the empty value) or undefined, or the
+/// empty value where it would run code or throw.
+#[jit_abi]
+extern "C" fn regexp_symbol_split(vm: &Vm, regexp: u64, string_value: u64, limit: u64) -> u64 {
+    let realm = vm.current_realm().expect("JIT code runs in a realm");
+    let Some(regexp) = RegExpPrototype::known_unmodified_regexp(realm, Value::from_bits(regexp)) else {
+        return declined(vm);
+    };
+    let limit = match Value::from_bits(limit) {
+        absent if absent == Value::EMPTY => Value::UNDEFINED,
+        limit => limit,
+    };
+    running_no_code(
+        vm,
+        RegExpPrototype::symbol_split_running_no_code(vm, realm, regexp, string(string_value).as_string(), limit)
+            .ok()
+            .flatten(),
+    )
 }
 
 /// Whether the RegExp object a `this` value is has `flag`, as the getter of the flag returns it, or the empty value if

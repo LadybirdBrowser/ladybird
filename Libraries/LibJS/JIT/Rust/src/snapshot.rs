@@ -1166,6 +1166,14 @@ pub enum Intrinsic {
     RegExpPrototypeTest,
     /// The getter of a flag of `RegExp.prototype`, like `global`.
     RegExpPrototypeFlag(RegExpFlag),
+    /// `RegExp.prototype[@@match]`.
+    RegExpPrototypeSymbolMatch,
+    /// `RegExp.prototype[@@search]`.
+    RegExpPrototypeSymbolSearch,
+    /// `RegExp.prototype[@@replace]`.
+    RegExpPrototypeSymbolReplace,
+    /// `RegExp.prototype[@@split]`.
+    RegExpPrototypeSymbolSplit,
     /// `Map.prototype.get`.
     MapPrototypeGet,
     /// `Map.prototype.has`.
@@ -2017,6 +2025,35 @@ impl Intrinsic {
                 result: HelperResult::Value,
                 reads: Locations::NAMED,
                 writes: Locations::NONE,
+            }),
+            // NB: The helpers take the steps of the builtins where they run
+            //     no code, on RegExp objects that have the shape they were
+            //     made with and lastIndex values that are numbers, while the
+            //     properties of RegExp.prototype the steps read are the
+            //     builtins of the realm, and decline otherwise, also for
+            //     replacements with substitutions, limits that are no number
+            //     or undefined, and where the builtins throw. They read and
+            //     write lastIndex.
+            Intrinsic::RegExpPrototypeSymbolMatch | Intrinsic::RegExpPrototypeSymbolSearch => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[String],
+                result: HelperResult::Value,
+                reads: Locations::NAMED,
+                writes: Locations::NAMED_SLOTS,
+            }),
+            Intrinsic::RegExpPrototypeSymbolReplace => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[String, String],
+                result: HelperResult::Value,
+                reads: Locations::NAMED,
+                writes: Locations::NAMED_SLOTS,
+            }),
+            Intrinsic::RegExpPrototypeSymbolSplit => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[String, HelperOperand::OptionalValue],
+                result: HelperResult::Value,
+                reads: Locations::NAMED,
+                writes: Locations::NAMED_SLOTS,
             }),
             // NB: The helper declines for receivers that are no RegExp object,
             //     which the getter throws for, or returns undefined for if
