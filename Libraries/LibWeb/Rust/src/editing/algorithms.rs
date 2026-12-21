@@ -2543,6 +2543,11 @@ pub(crate) fn move_node_preserving_ranges(
         let new_next_sibling = child_at_index(new_parent, new_index as usize);
         history::insert_node_before(main_thread, node, new_parent, new_next_sibling);
 
+        // NB: The ranges only follow the node if it was inserted.
+        if node.parent() != Some(new_parent) {
+            return;
+        }
+
         for (index, preserved_range) in preserved_ranges.iter().enumerate() {
             let adjust_boundary = |(mut boundary_node, mut boundary_offset): BoundaryPoint| -> BoundaryPoint {
                 // 2. If a boundary point's node is the same as or a descendant of node, leave it unchanged, so it
