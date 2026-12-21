@@ -5,6 +5,7 @@
  */
 
 #include "HeadlessTest.h"
+#include "PageServer.h"
 #include <AK/LexicalPath.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/System.h>
@@ -89,6 +90,54 @@ TEST_CASE(request_server_snapshots_report_session_privacy)
         EXPECT(has_request_server(site_url, is_private));
         EXPECT(has_request_server({}, is_private));
     }
+}
+
+TEST_CASE(request_servers_retire_when_the_private_session_ends)
+{
+    Test::HeadlessTestEnvironment environment { "TestPrivateSessionLifetime"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+    auto& manager = WebView::Application::request_server_manager();
+    auto regular = TRY_OR_FAIL(manager.browser_instance(WebView::Application::default_session()));
+
+    RefPtr<WebView::BrowsingSession> session = WebView::Application::session_for_new_view(WebView::IsPrivate::Yes);
+    auto session_id = session->id();
+    auto browser = TRY_OR_FAIL(manager.browser_instance(*session));
+    auto site = TRY_OR_FAIL(manager.instance_for_site(*session, "https://example.com"_utf16));
+    EXPECT_EQ(WebView::Application::session_for_new_view(WebView::IsPrivate::Yes)->id(), session_id);
+
+    session = nullptr;
+    EXPECT(!WebView::Application::private_session_if_open());
+    EXPECT(browser->is_retired());
+    EXPECT(site->is_retired());
+    EXPECT(!regular->is_retired());
+    EXPECT_NE(WebView::Application::session_for_new_view(WebView::IsPrivate::Yes)->id(), session_id);
+}
+
+TEST_CASE(private_views_start_with_fresh_site_data_after_the_last_one_closes)
+{
+    Test::HeadlessTestEnvironment environment { "TestPrivateViewSiteData"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv).string()));
+    Test::PageServer server([](StringView path, StringView request) -> Test::PageResponse {
+        if (path == "/write"sv)
+            return { .headers = "Set-Cookie: marker=private; HttpOnly\r\n"sv, .body = "<script>localStorage.marker = 'private'; document.title = 'result:stored'</script>"sv };
+        if (request.contains("marker=private"sv))
+            return { .body = "<script>document.title = 'result:cookie:' + localStorage.marker</script>"sv };
+        return { .body = "<script>document.title = 'result:' + (localStorage.marker || 'empty')</script>"sv };
+    });
+    auto visit = [&](StringView path) {
+        auto view = WebView::HeadlessWebView::create(theme, { 800, 600 }, WebView::IsPrivate::Yes);
+        view->load_from_browser_ui(server.url("127.0.0.1"sv, path));
+        Core::EventLoop::current().spin_until([&] { return view->title().starts_with("result:"_utf16); });
+        return view;
+    };
+    {
+        auto first = visit("/write"sv);
+        EXPECT_EQ(first->title(), "result:stored"sv);
+        EXPECT_EQ(visit("/read"sv)->title(), "result:cookie:private"sv);
+    }
+    Core::EventLoop::current().spin_until([] { return !WebView::Application::private_session_if_open(); });
+    EXPECT_EQ(visit("/read"sv)->title(), "result:empty"sv);
 }
 
 // RequestServer asks the UI process for the cookies of a request by the ID of the client that made it. The UI process
