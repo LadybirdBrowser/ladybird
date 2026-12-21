@@ -101,8 +101,39 @@ void InternalGamepad::disconnect()
 
 // NB: Called by the Rust bindings, in Libraries/LibWeb/Bindings/Rust/src/internals/internal_gamepad.rs.
 extern "C" {
+void web_internal_gamepad_buttons(InternalGamepad const&, ReadonlySpan<i32>& out);
+void web_internal_gamepad_axes(InternalGamepad const&, ReadonlySpan<i32>& out);
+void web_internal_gamepad_triggers(InternalGamepad const&, ReadonlySpan<i32>& out);
+void web_internal_gamepad_set_button(InternalGamepad&, i32 button, bool down);
+void web_internal_gamepad_set_axis(InternalGamepad&, i32 axis, i16 value);
 void web_internal_gamepad_received_rumble_effects(InternalGamepad const&, void* context, WebDriver::JSONNodeSteps);
 void web_internal_gamepad_received_rumble_trigger_effects(InternalGamepad const&, void* context, WebDriver::JSONNodeSteps);
+void web_internal_gamepad_disconnect(InternalGamepad&);
+}
+
+void web_internal_gamepad_buttons(InternalGamepad const& gamepad, ReadonlySpan<i32>& out)
+{
+    out = gamepad.buttons();
+}
+
+void web_internal_gamepad_axes(InternalGamepad const& gamepad, ReadonlySpan<i32>& out)
+{
+    out = gamepad.axes();
+}
+
+void web_internal_gamepad_triggers(InternalGamepad const& gamepad, ReadonlySpan<i32>& out)
+{
+    out = gamepad.triggers();
+}
+
+void web_internal_gamepad_set_button(InternalGamepad& gamepad, i32 button, bool down)
+{
+    gamepad.set_button(button, down);
+}
+
+void web_internal_gamepad_set_axis(InternalGamepad& gamepad, i32 axis, i16 value)
+{
+    gamepad.set_axis(axis, value);
 }
 
 // The dual-rumble effects the virtual gamepad received, in the order it received them.
@@ -115,6 +146,11 @@ void web_internal_gamepad_received_rumble_effects(InternalGamepad const& gamepad
 void web_internal_gamepad_received_rumble_trigger_effects(InternalGamepad const& gamepad, void* context, WebDriver::JSONNodeSteps steps)
 {
     WebDriver::lend_json_nodes(gamepad.received_rumble_trigger_effects(), context, steps);
+}
+
+void web_internal_gamepad_disconnect(InternalGamepad& gamepad)
+{
+    gamepad.disconnect();
 }
 
 }
