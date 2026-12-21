@@ -6829,6 +6829,9 @@ void ViewImplementation::did_request_link_context_menu(Badge<WebContentPage>, We
 
 void ViewImplementation::download_url(URL::URL const& url, PromptForPath prompt_for_path, Optional<String> const& image_mime_type)
 {
+    if (!session().may_start_download())
+        return;
+
     // URLs with an opaque path, such as data: URLs, do not contain a usable filename, so the default filename is
     // used instead.
     auto suggested_filename = url.has_an_opaque_path() ? ByteString {} : url.basename();
@@ -6843,8 +6846,7 @@ void ViewImplementation::download_url(URL::URL const& url, PromptForPath prompt_
 
     Application::the().path_for_downloaded_file(suggested_filename)->when_resolved([weak_session = session().make_weak_ptr(), url](auto const& download_path) {
         auto session = weak_session.strong_ref();
-        // A private browsing reset can replace the session before its old windows close.
-        if (!session || (session->is_private() == IsPrivate::Yes && Application::private_session_if_open() != session)) {
+        if (!session || !session->may_start_download()) {
             Application::the().display_error_dialog("The download was canceled because the private browsing session ended."sv);
             return;
         }

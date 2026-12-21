@@ -125,7 +125,7 @@ static void start(WebContentPage& page, Extension const& extension, Web::HTML::C
     //     goes to must still be there.
     Optional<u64> private_session_id;
     if (session.is_private() == IsPrivate::Yes) {
-        if (!extension.may_run_in(IsPrivate::Yes) || Application::private_session_if_open().ptr() != &session) {
+        if (!extension.may_run_in(IsPrivate::Yes) || !session.may_start_download()) {
             respond_with(page, document_id, request_id, Error::from_string_view("private browsing access not allowed"sv));
             return;
         }
@@ -187,10 +187,14 @@ static void start(WebContentPage& page, Extension const& extension, Web::HTML::C
 
 void handle_request(WebContentPage& page, Extension const& extension, Web::HTML::CrossProcessId document_id, u64 request_id, StringView function_name, StringView arguments_json)
 {
-    auto answer = extension.handle_downloads_request(function_name, arguments_json, file_exists);
     auto respond_error = [&](String error) {
         page.async_deliver_extension_api_response(document_id, {}, request_id, move(error), {});
     };
+    if (!page.client().session().may_start_download()) {
+        respond_error("The browsing session has ended"_string);
+        return;
+    }
+    auto answer = extension.handle_downloads_request(function_name, arguments_json, file_exists);
     switch (answer.kind) {
     case ExtensionDownloadsAnswer::Kind::Result:
         page.async_deliver_extension_api_response(document_id, {}, request_id, {}, move(answer.value));

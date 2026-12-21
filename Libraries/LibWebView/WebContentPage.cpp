@@ -4758,7 +4758,7 @@ void WebContentPage::did_request_hyperlink_download(Web::HTML::SerializedEnviron
 
     // 2. If subject's node document's active sandboxing flag set has the sandboxed downloads browsing context flag
     //    set, then return.
-    if (!source->allows_downloading)
+    if (!source->allows_downloading || !client().session().may_start_download())
         return;
 
     // 8. Optionally, the user agent may return, if it believes doing so would safeguard the user from a potentially
@@ -4931,7 +4931,7 @@ void WebContentPage::handle_navigation_response_as_a_download(NavigationLoader& 
     //       4. Optionally, the user agent may set uaAllowsDownloading to false, if it believes doing so would safeguard
     //          the user from a potentially hostile download.
     //       5. If sourceAllowsDownloading, targetAllowsDownloading, and uaAllowsDownloading are true, then:
-    if (!source_allows_downloading || !target_allows_downloading) {
+    if (!source_allows_downloading || !target_allows_downloading || !client().session().may_start_download()) {
         report_download_finished(0, nullptr, "Navigation download was rejected"sv);
         return;
     }

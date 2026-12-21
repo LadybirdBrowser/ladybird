@@ -31,6 +31,12 @@ BrowsingSession::BrowsingSession(IsPrivate is_private)
 {
 }
 
+bool BrowsingSession::may_start_download() const
+{
+    // A reset can replace the session before the old windows finish closing.
+    return m_is_private == IsPrivate::No || Application::private_session_if_open().ptr() == this;
+}
+
 void BrowsingSession::remove_browsing_owner()
 {
     VERIFY(m_browsing_owners);
