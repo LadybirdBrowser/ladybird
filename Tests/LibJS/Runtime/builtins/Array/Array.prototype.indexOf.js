@@ -24,6 +24,27 @@ test("basic functionality", () => {
     expect([undefined].indexOf()).toBe(0);
 });
 
+test("strict equality for every type of search element", () => {
+    var object = {};
+    var symbol = Symbol("friends");
+    var array = [{}, object, null, undefined, true, symbol, 1n, "hello friends", 1, -0, NaN, object];
+
+    expect(array.indexOf(object)).toBe(1);
+    expect(array.indexOf(object, 2)).toBe(11);
+    expect(array.indexOf({})).toBe(-1);
+    expect(array.indexOf(null)).toBe(2);
+    expect(array.indexOf(undefined)).toBe(3);
+    expect(array.indexOf(true)).toBe(4);
+    expect(array.indexOf(false)).toBe(-1);
+    expect(array.indexOf(symbol)).toBe(5);
+    expect(array.indexOf(Symbol("friends"))).toBe(-1);
+    expect(array.indexOf(BigInt(1))).toBe(6);
+    expect(array.indexOf(["hello ", "friends"].join(""))).toBe(7);
+    expect(array.indexOf(0.5 * 2)).toBe(8);
+    expect(array.indexOf(0)).toBe(9);
+    expect(array.indexOf(NaN)).toBe(-1);
+});
+
 test("fromIndex side effects can mutate array length", () => {
     var array = ["hello", "friends"];
     var fromIndex = {
