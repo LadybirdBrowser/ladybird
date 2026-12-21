@@ -55,12 +55,14 @@ TEST_CASE(helper_environment_keeps_loader_and_session_variables_out)
 TEST_CASE(helper_environment_gives_each_helper_only_its_own_configuration)
 {
     MUST(Core::Environment::set("PULSE_SERVER"sv, "unix:/run/user/1000/pulse/native"sv, Core::Environment::Overwrite::Yes));
+    MUST(Core::Environment::set("XDG_CURRENT_DESKTOP"sv, "KDE:Plasma"sv, Core::Environment::Overwrite::Yes));
     MUST(Core::Environment::set("MESA_VK_DEVICE_SELECT"sv, "1002:15bf"sv, Core::Environment::Overwrite::Yes));
     MUST(Core::Environment::set("VK_ICD_FILENAMES"sv, "/usr/share/vulkan/icd.d/radeon_icd.json"sv, Core::Environment::Overwrite::Yes));
     MUST(Core::Environment::set("SSL_CERT_FILE"sv, "/etc/ssl/cert.pem"sv, Core::Environment::Overwrite::Yes));
 
     // Only the AudioServer plays audio.
     auto web_content_environment = WebView::Process::helper_process_environment(WebView::ProcessType::WebContent);
+    EXPECT(web_content_environment.contains_slow("XDG_CURRENT_DESKTOP=KDE:Plasma"sv));
     EXPECT(!web_content_environment.contains_slow("PULSE_SERVER=unix:/run/user/1000/pulse/native"sv));
     EXPECT(!web_content_environment.contains_slow("MESA_VK_DEVICE_SELECT=1002:15bf"sv));
     EXPECT(!web_content_environment.contains_slow("SSL_CERT_FILE=/etc/ssl/cert.pem"sv));
@@ -75,6 +77,7 @@ TEST_CASE(helper_environment_gives_each_helper_only_its_own_configuration)
 
     // Only the Compositor and the VideoDecoderServer talk to the GPU driver.
     auto compositor_environment = WebView::Process::helper_process_environment(WebView::ProcessType::Compositor);
+    EXPECT(compositor_environment.contains_slow("XDG_CURRENT_DESKTOP=KDE:Plasma"sv));
     EXPECT(compositor_environment.contains_slow("MESA_VK_DEVICE_SELECT=1002:15bf"sv));
     EXPECT(compositor_environment.contains_slow("VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/radeon_icd.json"sv));
     EXPECT(!compositor_environment.contains_slow("PULSE_SERVER=unix:/run/user/1000/pulse/native"sv));
@@ -82,6 +85,7 @@ TEST_CASE(helper_environment_gives_each_helper_only_its_own_configuration)
     // Only RequestServer verifies certificates.
     auto request_server_environment = WebView::Process::helper_process_environment(WebView::ProcessType::RequestServer);
     EXPECT(request_server_environment.contains_slow("SSL_CERT_FILE=/etc/ssl/cert.pem"sv));
+    EXPECT(!request_server_environment.contains_slow("XDG_CURRENT_DESKTOP=KDE:Plasma"sv));
     EXPECT(!request_server_environment.contains_slow("VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/radeon_icd.json"sv));
 }
 

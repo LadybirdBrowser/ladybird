@@ -240,6 +240,8 @@ Vector<ByteString> Process::helper_process_environment(ProcessType type)
             is_allowed |= is_one_of(entry.name, audio_names);
         if (type == ProcessType::CameraServer)
             is_allowed |= is_one_of(entry.name, camera_names);
+        if (first_is_one_of(type, ProcessType::WebContent, ProcessType::Compositor))
+            is_allowed |= entry.name == "XDG_CURRENT_DESKTOP"sv;
         if (uses_gpu_driver) {
             is_allowed |= starts_with_one_of(entry.name, gpu_prefixes);
             is_allowed &= !starts_with_one_of(entry.name, driver_shader_cache_prefixes);
