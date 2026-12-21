@@ -12,9 +12,7 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
-use crate::runtime::abstract_operations::{
-    add_disposable_resource, call_function_object, dispose_resources, ordinary_create_from_constructor_of,
-};
+use crate::runtime::abstract_operations::{add_disposable_resource, call_function_object, dispose_resources};
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Completion, ThrowCompletionOr};
 use crate::runtime::disposable_stack::{DisposableStack, DisposableState};
@@ -22,7 +20,6 @@ use crate::runtime::environment::InitializeBindingHint;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
-use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::native_function::{NativeFunction, raw_native};
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
 use crate::runtime::primitive_string::PrimitiveString;
@@ -227,7 +224,7 @@ impl DisposableStackPrototype {
         ))
     }
 
-    // 12.3.3.5 DisposableStack.prototype.move(), https://tc39.es/proposal-explicit-resource-management/#sec-disposablestack.prototype.move
+    // 27.3.3.6 DisposableStack.prototype.move ( ), https://tc39.es/ecma262/#sec-disposablestack.prototype.move
     fn move_(vm: &Vm) -> ThrowCompletionOr<Value> {
         let realm = current_realm(vm);
 
@@ -244,18 +241,14 @@ impl DisposableStackPrototype {
             );
         }
 
-        // 4. Let newDisposableStack be ? OrdinaryCreateFromConstructor(%DisposableStack%, "%DisposableStack.prototype%", « [[DisposableState]], [[DisposeCapability]] »).
+        // 4. Let newDisposableStack be OrdinaryObjectCreate(%DisposableStack.prototype%, « [[DisposableState]], [[DisposableResourceStack]] »).
         // 5. Set newDisposableStack.[[DisposableState]] to pending.
-        let new_disposable_stack = ordinary_create_from_constructor_of(
-            vm,
-            realm,
-            realm.intrinsics().disposable_stack_constructor(vm).upcast(),
-            Intrinsics::disposable_stack_prototype,
-            |defer_gc, prototype| DisposableStack::new(defer_gc, vm, realm, prototype),
-        )?;
+        let prototype = realm.intrinsics().disposable_stack_prototype(vm);
+        let new_disposable_stack =
+            realm.create_object(vm, |defer_gc| DisposableStack::new(defer_gc, vm, realm, prototype));
 
-        // 6. Set newDisposableStack.[[DisposeCapability]] to disposableStack.[[DisposeCapability]].
-        // 7. Set disposableStack.[[DisposeCapability]] to NewDisposeCapability().
+        // 6. Set newDisposableStack.[[DisposableResourceStack]] to disposableStack.[[DisposableResourceStack]].
+        // 7. Set disposableStack.[[DisposableResourceStack]] to a new empty List.
         // NB: The new stack's capability is a new one, so swapping the two capabilities performs both steps.
         disposable_stack
             .dispose_capability()
