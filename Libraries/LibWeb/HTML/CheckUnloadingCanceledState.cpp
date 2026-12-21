@@ -81,7 +81,7 @@ void CheckUnloadingCanceledState::run_traversal_steps(LocalTraversableNavigable&
         auto navigation = traversable.active_window()->navigation();
 
         // 4. Let navigateEventResult be the result of firing a traverse navigate event at navigation given targetEntry and userInvolvementForNavigateEvent.
-        auto navigate_event_result = navigation->fire_a_traverse_navigate_event(*target_entry, user_involvement);
+        auto navigate_event_result = navigation->fire_a_traverse_navigate_event(*target_entry, user_involvement, self.m_check_id);
 
         // 5. If navigateEventResult is false, then set finalStatus to "canceled-by-navigate".
         if (!navigate_event_result)

@@ -84,8 +84,8 @@ unsafe extern "C" {
     fn web_html_navigation_revoke_history_operation(window: *mut c_void, namespace_id: u64, local_id: u64);
     fn web_html_navigation_resume_traverse(
         window: *mut c_void,
-        target_step: i32,
-        user_involvement: UserNavigationInvolvement,
+        check_namespace_id: u64,
+        check_local_id: u64,
         namespace_id: &mut u64,
         local_id: &mut u64,
     );
@@ -1387,6 +1387,7 @@ impl Navigation {
         download_request_filename: Option<Utf16String>,
         classic_history_api_state: Option<Vec<u8>>,
         mut api_method_tracker: Option<TrackerRef>,
+        paused_traversal_check_id: Option<(u64, u64)>,
     ) -> bool {
         // NOTE: Specification assumes that ongoing navigation event is cancelled before dispatching next navigation event.
         if self.ongoing_navigate_event.get().is_some() {
@@ -1559,6 +1560,7 @@ impl Navigation {
                 has_ua_visual_transition,
                 source_element,
                 classic_history_api_state,
+                paused_traversal_check_id,
             },
         );
 
@@ -1739,36 +1741,29 @@ impl Navigation {
                         // 3. If event's userInitiated is true, then set userInvolvement to "activation".
                         // NOTE: At this point after interception, it is not consequential whether the
                         //       activation was a result of browser UI.
-                        let user_involvement_for_resume = if event.is_user_initiated() {
-                            UserNavigationInvolvement::Activation
-                        } else {
-                            UserNavigationInvolvement::None
-                        };
-
                         // 4. Append the following session history traversal steps to navigable's traversable navigable:
                         //    1. Resume applying the traverse history step given event's destination's entry's session history
                         //       entry's step, navigable's traversable navigable, and userInvolvement.
                         // NOTE: When resuming a traverse, we are already past the cancelation, initiator, and source snapshot
                         //       checks, and this traversal has already been determined to be a same-document traversal.
+                        // NB: Only the navigate event fired while checking whether unloading is canceled has a paused
+                        //     traversal to resume.
                         // NB: The committed navigate event remains ongoing until the same-document entry update runs the
                         //     navigate event intercept commit handler steps, so the operation must preserve it.
-                        let destination_entry = event
-                            .destination_object()
-                            .navigation_history_entry()
-                            .expect("a traverse destination has an entry");
-                        let target_step = destination_entry.session_history_entry().step();
-                        let (mut namespace_id, mut local_id) = (0, 0);
-                        // SAFETY: The Window is live.
-                        unsafe {
-                            web_html_navigation_resume_traverse(
-                                window.as_ptr(),
-                                target_step,
-                                user_involvement_for_resume,
-                                &mut namespace_id,
-                                &mut local_id,
-                            );
+                        if let Some((check_namespace_id, check_local_id)) = event.paused_traversal_check_id() {
+                            let (mut namespace_id, mut local_id) = (0, 0);
+                            // SAFETY: The Window is live.
+                            unsafe {
+                                web_html_navigation_resume_traverse(
+                                    window.as_ptr(),
+                                    check_namespace_id,
+                                    check_local_id,
+                                    &mut namespace_id,
+                                    &mut local_id,
+                                );
+                            }
+                            event.set_resume_traversal_operation_id((namespace_id, local_id));
                         }
-                        event.set_resume_traversal_operation_id((namespace_id, local_id));
                     }
 
                     // - "push"
@@ -1856,6 +1851,7 @@ impl Navigation {
         vm: &Vm,
         destination_she: SessionHistoryEntry,
         user_involvement: UserNavigationInvolvement,
+        paused_traversal_check_id: Option<(u64, u64)>,
     ) -> bool {
         // 1. Let event be the result of creating an event given NavigateEvent, in navigation's relevant realm.
         // 2. Set event's classic history API state to null.
@@ -1904,6 +1900,7 @@ impl Navigation {
             None,
             None,
             None,
+            paused_traversal_check_id,
         )
     }
 
@@ -1980,6 +1977,7 @@ impl Navigation {
             None,
             classic_history_api_state,
             api_method_tracker,
+            None,
         )
     }
 
@@ -2015,6 +2013,7 @@ impl Navigation {
             source_element,
             None,
             Some(filename),
+            None,
             None,
             None,
         )
@@ -2342,13 +2341,20 @@ pub extern "C" fn web_rust_navigation_fire_a_traverse_navigate_event(
     navigation: &InterfaceCell,
     destination_she: *mut c_void,
     user_involvement: UserNavigationInvolvement,
+    has_paused_traversal_check_id: bool,
+    check_namespace_id: u64,
+    check_local_id: u64,
 ) -> bool {
     let vm = navigation.vm();
     // SAFETY: LibWeb passes a live session history entry.
     let destination_she = unsafe { SessionHistoryEntry::from_raw(destination_she) };
-    navigation
-        .object::<Navigation>()
-        .fire_a_traverse_navigate_event(vm, destination_she, user_involvement)
+    let paused_traversal_check_id = has_paused_traversal_check_id.then_some((check_namespace_id, check_local_id));
+    navigation.object::<Navigation>().fire_a_traverse_navigate_event(
+        vm,
+        destination_she,
+        user_involvement,
+        paused_traversal_check_id,
+    )
 }
 
 #[allow(clippy::too_many_arguments, reason = "C++ passes each parameter of the algorithm")]

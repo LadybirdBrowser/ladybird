@@ -67,6 +67,7 @@ struct HistoryOperation : public Weakable<HistoryOperation> {
     // The entry synchronous navigation steps finalize, a created navigable's initial entry, or the reloaded entry.
     RefPtr<CanonicalSessionHistoryEntry> target_entry;
     Optional<CanonicalTraversable::ReloadRequest> reload_request;
+    Optional<CanonicalTraversable::PausedTraversal> resumed_traversal;
     // Jobs resolve their endpoints at dispatch. The requesting page owns the process-local operation state.
     RefPtr<WebContentPage> requesting_page;
     // The document the initiator's source snapshot named when the operation was accepted.
@@ -1327,6 +1328,7 @@ void CanonicalTraversable::did_lose_page(WebContentPage& page, WebContentProcess
     // NB: A dialog goes away with the page that opened it.
     if (m_dialog_page == &page)
         set_dialog_page(nullptr);
+    m_paused_traversals.remove_all_matching([&](auto const&, auto const& paused_traversal) { return paused_traversal.page == &page; });
     if (auto view = this->view(); view.has_value())
         view->did_lose_page({}, page, process_lost);
 }
@@ -2280,6 +2282,18 @@ void CanonicalTraversable::navigate_to_a_javascript_url(WebContentPage& source_p
 
 void CanonicalTraversable::enqueue_history_operation(Web::HTML::CrossProcessId operation_id, Web::HistoryOperationParameters request, RefPtr<WebContentPage> requesting_page, Optional<ReloadRequest> reload_request)
 {
+    // A page resumes the traversal that the navigate event it fired paused, once.
+    Optional<PausedTraversal> resumed_traversal;
+    if (auto const* resume = request.get_pointer<Web::ResumeTraverseHistoryOperationParameters>()) {
+        auto paused_traversal = m_paused_traversals.find(resume->check_id);
+        if (paused_traversal == m_paused_traversals.end() || paused_traversal->value.page != requesting_page.ptr()) {
+            if (requesting_page)
+                requesting_page->async_complete_history_operation(operation_id, {}, {}, m_session_history.size());
+            return;
+        }
+        resumed_traversal = m_paused_traversals.take(resume->check_id);
+    }
+
     auto sequence_number = next_sequence_number();
 
     if (auto const* parameters = request.get_pointer<Web::FinalizeCrossDocumentNavigationHistoryOperationParameters>(); parameters && requesting_page)
@@ -2316,6 +2330,7 @@ void CanonicalTraversable::enqueue_history_operation(Web::HTML::CrossProcessId o
     auto operation = make<HistoryOperation>(operation_id, move(request), sequence_number, move(requesting_page), move(target_entry));
     operation->source = move(source);
     operation->reload_request = move(reload_request);
+    operation->resumed_traversal = move(resumed_traversal);
     enqueue_history_operation(move(operation));
 }
 
@@ -2781,8 +2796,9 @@ void CanonicalTraversable::run_history_operation(HistoryOperation& operation)
             // Flush is a queue barrier; completing at the queue position is the whole operation.
             finish_history_operation(operation.operation_id);
         },
-        [&](Web::ResumeTraverseHistoryOperationParameters const& parameters) {
-            resume_applying_the_traverse_history_step(operation, parameters.target_step, parameters.user_involvement);
+        [&](Web::ResumeTraverseHistoryOperationParameters const&) {
+            auto const& resumed_traversal = *operation.resumed_traversal;
+            resume_applying_the_traverse_history_step(operation, resumed_traversal.target_step, resumed_traversal.user_involvement);
         },
         [&](Web::FinalizeCrossDocumentNavigationHistoryOperationParameters const&) {
             finalize_a_cross_document_navigation(operation);
@@ -2948,8 +2964,10 @@ void CanonicalTraversable::finish_history_operation(Web::HTML::CrossProcessId op
         m_browser_history_traversal = nullptr;
     if (auto check_id = operation->beforeunload_check_id; check_id.has_value()) {
         // A prompt for a superseded traversal can still be on its way from the page.
-        if (auto check = m_pending_beforeunload_checks.take(*check_id); check.has_value())
+        if (auto check = m_pending_beforeunload_checks.take(*check_id); check.has_value()) {
             check->groups[check->next_group - 1].endpoint->take_owed_reply({ OwedReply::Kind::BeforeunloadCheck, *check_id, {} });
+            m_paused_traversals.remove(*check_id);
+        }
     }
 
     // A changing job still pending when its operation finishes never activates the document it populated.
@@ -3314,8 +3332,19 @@ void CanonicalTraversable::dispatch_next_beforeunload_group(Web::HTML::CrossProc
         if (check->value.is_for_close())
             watch_page_for_close(check_id, check->value);
         Optional<Web::HTML::SessionHistoryEntryDescriptor> target_entry;
-        if (group.user_involvement_for_navigate_event.has_value())
+        if (group.user_involvement_for_navigate_event.has_value()) {
             target_entry = check->value.target_entry->descriptor();
+
+            // https://html.spec.whatwg.org/multipage/nav-history-apis.html#commit-a-navigate-event
+            // 7.2. Switch on event's navigationType:
+            //      "traverse":
+            //          2. Let userInvolvement be "none".
+            //          3. If event's userInitiated is true, then set userInvolvement to "activation".
+            auto user_involvement = *group.user_involvement_for_navigate_event == Web::HTML::UserNavigationInvolvement::None
+                ? Web::HTML::UserNavigationInvolvement::None
+                : Web::HTML::UserNavigationInvolvement::Activation;
+            m_paused_traversals.set(check_id, PausedTraversal { check_id, group.endpoint.ptr(), check->value.target_entry->step, user_involvement });
+        }
         group.endpoint->async_run_beforeunload_check(check_id, group.document_ids, navigation_id, target_entry, group.user_involvement_for_navigate_event, check->value.unload_prompt_shown);
         return;
     }
@@ -3338,6 +3367,14 @@ void CanonicalTraversable::did_receive_beforeunload_check_result(WebContentPage&
 
     // 4.3.5. Wait until eventsFired is true.
     auto const& group = check->value.groups[check->value.next_group - 1];
+
+    // NB: A navigate event that did not cancel the traversal did not pause it.
+    if (group.user_involvement_for_navigate_event.has_value()) {
+        if (result == Web::HTML::CheckIfUnloadingIsCanceledResult::CanceledByNavigate)
+            m_paused_traversals.remove_all_matching([&](auto const& paused_check_id, auto const&) { return paused_check_id != check_id; });
+        else
+            m_paused_traversals.remove(check_id);
+    }
 
     // 4.3.6. If finalStatus is not "continue", then return finalStatus.
     if (group.user_involvement_for_navigate_event.has_value() && result != Web::HTML::CheckIfUnloadingIsCanceledResult::Continue) {

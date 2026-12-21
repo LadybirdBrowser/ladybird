@@ -47,7 +47,7 @@ public:
     void set_focus_changed_during_ongoing_navigation(bool);
     void set_was_initial_about_blank_opened();
 
-    bool fire_a_traverse_navigate_event(SessionHistoryEntry& destination_she, UserNavigationInvolvement = UserNavigationInvolvement::None);
+    bool fire_a_traverse_navigate_event(SessionHistoryEntry& destination_she, UserNavigationInvolvement = UserNavigationInvolvement::None, Optional<CrossProcessId> paused_traversal_check_id = {});
     bool fire_a_push_replace_reload_navigate_event(
         NavigationType,
         URL::URL const& destination_url,

@@ -71,6 +71,16 @@ public:
         bool bypasses_cache { false };
     };
 
+    // A traversal that the traverse navigate event fired at the page's active window paused.
+    struct PausedTraversal {
+        Web::HTML::CrossProcessId check_id;
+        // NB: Only compared, never dereferenced: it is cleared as the page is lost.
+        WebContentPage const* page { nullptr };
+        i32 target_step { 0 };
+        Web::HTML::UserNavigationInvolvement user_involvement { Web::HTML::UserNavigationInvolvement::None };
+    };
+    void pause_traversal_for_testing(PausedTraversal paused_traversal) { m_paused_traversals.set(paused_traversal.check_id, paused_traversal); }
+
     // Apply-the-history-step coordination. Operations serialize on the traversable's session history traversal
     // queue; the algorithm runs here and dispatches its per-navigable jobs to the processes hosting the documents.
     void enqueue_history_operation(Web::HTML::CrossProcessId operation_id, Web::HistoryOperationParameters, RefPtr<WebContentPage> requesting_page, Optional<ReloadRequest> = {});
@@ -327,6 +337,9 @@ private:
 
     // NB: Only compared, never dereferenced: it is cleared as the page is lost.
     WebContentPage const* m_dialog_page { nullptr };
+
+    // NB: A navigate event that pauses its traversal aborts the navigate events of those paused before it.
+    HashMap<Web::HTML::CrossProcessId, PausedTraversal> m_paused_traversals;
     Optional<Web::HTML::CrossProcessId> m_beforeunload_prompt_check_id;
 
     // https://html.spec.whatwg.org/multipage/document-sequences.html#is-created-by-web-content
