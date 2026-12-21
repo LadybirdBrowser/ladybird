@@ -86,7 +86,7 @@ Utf16String generate_new_blob_url()
     // 7. Append serialized to result.
     result.append_ascii(serialized.bytes_as_string_view());
 
-    // 8. Append U+0024 SOLIDUS (/) to result.
+    // 8. Append U+002F SOLIDUS (/) to result.
     result.append_ascii('/');
 
     // 9. Generate a UUID [RFC4122] as a string and append it to result.
