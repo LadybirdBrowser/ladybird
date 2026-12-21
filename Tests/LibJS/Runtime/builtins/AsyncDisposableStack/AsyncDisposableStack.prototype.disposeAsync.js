@@ -70,6 +70,28 @@ describe("basic functionality", () => {
         expect(disposed).toEqual(["a"]);
     });
 
+    test("a disposed stack releases the rejection reason", () => {
+        const stack = new AsyncDisposableStack();
+        globalThis.__stack = stack;
+        evaluateSource(`
+            var __disposalError = {};
+            var __errorRef = new WeakRef(__disposalError);
+            __stack.defer(() => {
+                throw __disposalError;
+            });
+            __stack.disposeAsync().catch(() => {});
+        `);
+        delete globalThis.__stack;
+        const errorRef = globalThis.__errorRef;
+        runQueuedPromiseJobs();
+
+        markAsGarbage("__disposalError");
+        clearKeptObjects();
+        gc();
+        expect(errorRef.deref()).toBeUndefined();
+        expect(stack.disposed).toBeTrue();
+    });
+
     test("throws if dispose method throws", async () => {
         const stack = new AsyncDisposableStack();
         let disposedCalled = false;

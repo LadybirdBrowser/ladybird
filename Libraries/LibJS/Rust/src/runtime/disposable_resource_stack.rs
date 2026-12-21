@@ -19,6 +19,7 @@ use crate::runtime::abstract_operations::{
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Completion, Throw, ThrowCompletionOr};
 use crate::runtime::environment::InitializeBindingHint;
+use crate::runtime::function_object::FunctionObject;
 use crate::runtime::suppressed_error::SuppressedError;
 use libjs_abi::value as nan_box;
 
@@ -87,13 +88,14 @@ impl DisposableResourceStack {
         stack
     }
 
-    /// Takes the resources of the given dispose capability, which is left with an empty stack.
-    pub fn take_dispose_capability(&self, dispose_capability: &GcRefCell<DisposeCapability>) {
-        self.dispose_capability.swap(dispose_capability);
-    }
-
-    pub fn add_disposable_resource(&self, vm: &Vm, value: Value, hint: InitializeBindingHint) -> ThrowCompletionOr<()> {
-        add_disposable_resource(vm, &self.dispose_capability, value, hint, None)
+    pub fn add_disposable_resource(
+        &self,
+        vm: &Vm,
+        value: Value,
+        kind: InitializeBindingHint,
+        method: Option<Gc<FunctionObject>>,
+    ) -> ThrowCompletionOr<()> {
+        add_disposable_resource(vm, &self.dispose_capability, value, kind, method)
     }
 
     pub fn dispose_resources(&self, vm: &Vm, completion: Completion) -> Completion {
@@ -106,7 +108,7 @@ impl DisposableResourceStack {
     ///
     /// The first step receives the completion of the scope, and each later step the completion of the Await that the
     /// previous step asked for. Throws the completion of the DisposeResources if it is a throw completion.
-    // https://tc39.es/ecma262/#sec-disposeresources
+    // 7.5.4 DisposeResources ( disposableResourceStack, completion ), https://tc39.es/ecma262/#sec-disposeresources
     pub fn async_dispose_resources_step(
         &self,
         vm: &Vm,
@@ -220,7 +222,7 @@ impl DisposableResourceStack {
         self.dispose_capability.borrow_mut(vm).disposable_resource_stack = None;
 
         // 7. Return ? outputCompletion.
-        let output_completion_value = self.output_completion_value.get();
+        let output_completion_value = self.output_completion_value.replace(Value::EMPTY);
         if !output_completion_value.is_empty() {
             return Err(Throw::new(output_completion_value));
         }
