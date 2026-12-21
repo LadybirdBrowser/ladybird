@@ -2036,9 +2036,6 @@ pub enum FocusAction {
     /// Sets the focus changed during ongoing navigation flag of the navigation API of the relevant global object of
     /// the node to the value, 0 or 1.
     SetFocusChangedDuringOngoingNavigation,
-    /// Has the focused element of the node, a document, indicate focus where the value is 1 and not where it is 0, as
-    /// focus()'s focusVisible option asks.
-    RequestFocusVisibilityForFocusedElement,
     /// Records, in the node document of the node, a new focus target, the FocusTrigger of the focus in the low four
     /// bits of the value, and the RequestedFocusVisibility for the node in the high four bits.
     RecordFocusTrigger,
