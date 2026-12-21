@@ -11,6 +11,7 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
+use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::abstract_operations::get_prototype_from_constructor;
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
@@ -40,6 +41,24 @@ define_native_function_class!(
     call: ErrorConstructor::call,
     construct: ErrorConstructor::construct
 );
+
+pub(crate) static IS_ERROR_FUNCTION: RawNativeFunctionPointer = raw_native!(ErrorConstructor::is_error);
+
+// 20.5.2.1 Error.isError ( arg ), https://tc39.es/ecma262/#sec-error.iserror
+pub fn is_error(argument: Value) -> bool {
+    // 1. If arg is not an Object, return false.
+    if !argument.is_object() {
+        return false;
+    }
+
+    // 2. If arg does not have an [[ErrorData]] internal slot, return false.
+    if !argument.as_object().has_error_data() {
+        return false;
+    }
+
+    // 3. Return true.
+    true
+}
 
 impl ErrorConstructor {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<ErrorConstructor> {
@@ -79,15 +98,7 @@ impl ErrorConstructor {
         );
 
         let attributes = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_native_function(
-            vm,
-            realm,
-            &NAMES.isError,
-            raw_native!(ErrorConstructor::is_error),
-            1,
-            attributes,
-            None,
-        );
+        object.define_native_function(vm, realm, &NAMES.isError, IS_ERROR_FUNCTION, 1, attributes, None);
         object.define_native_function(
             vm,
             realm,
@@ -193,20 +204,7 @@ impl ErrorConstructor {
     // 20.5.2.1 Error.isError ( arg ), https://tc39.es/ecma262/#sec-error.iserror
     #[allow(clippy::unnecessary_wraps, reason = "native functions can throw")]
     fn is_error(vm: &Vm) -> ThrowCompletionOr<Value> {
-        let argument = vm.argument(0);
-
-        // 1. If arg is not an Object, return false.
-        if !argument.is_object() {
-            return Ok(Value::FALSE);
-        }
-
-        // 2. If arg does not have an [[ErrorData]] internal slot, return false.
-        if !argument.as_object().has_error_data() {
-            return Ok(Value::FALSE);
-        }
-
-        // 3. Return true.
-        Ok(Value::TRUE)
+        Ok(Value::from_bool(is_error(vm.argument(0))))
     }
 }
 

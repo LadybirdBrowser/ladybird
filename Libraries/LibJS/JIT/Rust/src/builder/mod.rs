@@ -1874,6 +1874,9 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 if let Some(flow) = self.try_build_has_own_property(instruction)? {
                     return Ok(Some(flow));
                 }
+                if let Some(flow) = self.try_build_has_property_call(instruction)? {
+                    return Ok(Some(flow));
+                }
                 if let Some(flow) = self.try_build_builtin_constructor_call(instruction)? {
                     return Ok(Some(flow));
                 }

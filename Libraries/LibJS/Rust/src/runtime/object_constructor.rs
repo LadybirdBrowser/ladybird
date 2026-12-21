@@ -50,6 +50,7 @@ define_native_function_class!(
 
 pub(crate) static IS_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::is);
 pub(crate) static KEYS_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::keys);
+pub(crate) static HAS_OWN_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::has_own);
 pub(crate) static GET_PROTOTYPE_OF_FUNCTION: RawNativeFunctionPointer =
     raw_native!(ObjectConstructor::get_prototype_of);
 pub(crate) static CREATE_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::object_create);
@@ -135,7 +136,7 @@ impl ObjectConstructor {
         define_native_function(&names.values, raw_native!(ObjectConstructor::values), 1);
         define_native_function(&names.entries, raw_native!(ObjectConstructor::entries), 1);
         define_native_function(&names.create, CREATE_FUNCTION, 2);
-        define_native_function(&names.hasOwn, raw_native!(ObjectConstructor::has_own), 2);
+        define_native_function(&names.hasOwn, HAS_OWN_FUNCTION, 2);
         define_native_function(&names.assign, raw_native!(ObjectConstructor::assign), 2);
 
         object.define_direct_property(

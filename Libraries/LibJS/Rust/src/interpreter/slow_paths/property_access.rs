@@ -1604,7 +1604,7 @@ pub fn object_property_iterator_next(
 /// The value that reading the element at `index` gives where indexed storage alone decides it: an element
 /// that an ordinary object holds in packed or holey storage, or undefined for an element
 /// that an array lacks while nothing above it in its default prototype chain can hold one.
-fn try_get_indexed_element_without_lookup(object: Gc<Object>, index: u32) -> Option<Value> {
+pub(crate) fn try_get_indexed_element_without_lookup(object: Gc<Object>, index: u32) -> Option<Value> {
     if object.may_interfere_with_indexed_property_access()
         || object.indexed_storage_kind() == IndexedStorageKind::Dictionary
     {
