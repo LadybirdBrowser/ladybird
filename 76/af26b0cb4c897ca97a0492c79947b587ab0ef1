@@ -1,0 +1,12 @@
+Ladybird reads the desktop color scheme with QtDBus on Linux and
+follows SettingChanged. It tries ReadOne first, and unwraps the extra
+variant in the reply to Read on older portals.
+
+From source, Chrome uses PortalSettingsLinux::OnPortalRequestResult
+to subscribe to SettingChanged and call Read. OnReadColorScheme and
+OnPortalSettingChanged pass the preference to SetColorScheme.
+
+In the Firefox GTK source, nsLookAndFeel::RecomputeDBusSettings calls
+ReadAll. It and settings_changed_signal_cb pass the appearance keys
+to RecomputeDBusAppearanceSetting. Both browsers follow the portal
+independently of the desktop toolkit’s palette.
