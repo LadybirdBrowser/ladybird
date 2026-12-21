@@ -11,7 +11,6 @@
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
-#include <LibWeb/Crypto/Crypto.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/FileAPI/Blob.h>
 #include <LibWeb/FileAPI/BlobURLStore.h>
@@ -61,42 +60,6 @@ static ErrorOr<SerializedBlobURLEntry> serialize_blob_url_entry(BlobURLEntry con
     return SerializedBlobURLEntry { .object = move(object), .origin = entry.environment->origin(), .environment_policy_container = entry.environment->policy_container()->serialize() };
 }
 
-// https://w3c.github.io/FileAPI/#unicodeBlobURL
-Utf16String generate_new_blob_url()
-{
-    // 1. Let result be the empty string.
-    Utf16StringBuilder result;
-
-    // 2. Append the string "blob:" to result.
-    result.append_ascii("blob:"sv);
-
-    // 3. Let settings be the current settings object
-    auto& settings = HTML::current_settings_object();
-
-    // 4. Let origin be settings’s origin.
-    auto origin = settings.origin();
-
-    // 5. Let serialized be the ASCII serialization of origin.
-    auto serialized = origin.serialize();
-
-    // 6. If serialized is "null", set it to an implementation-defined value.
-    if (serialized == "null"sv)
-        serialized = "ladybird"_string;
-
-    // 7. Append serialized to result.
-    result.append_ascii(serialized.bytes_as_string_view());
-
-    // 8. Append U+002F SOLIDUS (/) to result.
-    result.append_ascii('/');
-
-    // 9. Generate a UUID [RFC4122] as a string and append it to result.
-    auto uuid = Crypto::generate_random_uuid();
-    result.append_ascii(uuid.bytes_as_string_view());
-
-    // 10. Return result.
-    return result.to_string();
-}
-
 // https://w3c.github.io/FileAPI/#add-an-entry
 ErrorOr<Utf16String> add_entry_to_blob_url_store(BlobURLEntry::Object object)
 {
@@ -104,14 +67,18 @@ ErrorOr<Utf16String> add_entry_to_blob_url_store(BlobURLEntry::Object object)
     auto& store = blob_url_store();
 
     // 2. Let url be the result of generating a new blob URL.
-    auto url = generate_new_blob_url();
-
     // 3. Let entry be a new blob URL entry consisting of object and the current settings object.
+    // NB: The Hub generates the URL when registering the entry.
     auto& settings = HTML::current_settings_object();
     BlobURLEntry entry { object, settings };
 
     // 4. Set store[url] to entry.
-    entry.token = settings.page().client().page_did_add_blob_url_entry(settings, url, TRY(serialize_blob_url_entry(entry)));
+    auto added_entry = settings.page().client().page_did_add_blob_url_entry(settings, TRY(serialize_blob_url_entry(entry)));
+    // AD-HOC: An environment that the Hub does not know of gets a URL that only this agent's store has.
+    if (!added_entry.has_value())
+        added_entry = AddedBlobURLEntry { .url = generate_a_new_blob_url(settings.origin()), .token = 0 };
+    auto url = move(added_entry->url);
+    entry.token = added_entry->token;
     store.set(url, move(entry));
 
     // 5. Return url.

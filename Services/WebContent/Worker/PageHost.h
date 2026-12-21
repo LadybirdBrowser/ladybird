@@ -70,7 +70,7 @@ public:
     virtual void request_file(Web::FileRequest) override;
     virtual void request_extension_resource(URL::URL const&, StringView method, Optional<Web::HTML::CrossProcessId>, bool, Optional<URL::URL> const&, Optional<URL::URL> const&, StringView web_request_type, ExtensionResourceCallback) override;
     virtual Web::FileSystem::Response page_did_request_file_system_operation(Web::HTML::EnvironmentSettingsObject const&, Web::FileSystem::Request const&) override;
-    virtual URL::BlobURLEntry::Token page_did_add_blob_url_entry(Web::HTML::EnvironmentSettingsObject const&, Utf16String const& url, Web::FileAPI::SerializedBlobURLEntry const&) override;
+    virtual Optional<Web::FileAPI::AddedBlobURLEntry> page_did_add_blob_url_entry(Web::HTML::EnvironmentSettingsObject const&, Web::FileAPI::SerializedBlobURLEntry const&) override;
     virtual void page_did_remove_blob_url_entries(Web::HTML::EnvironmentSettingsObject const&, Vector<Utf16String> const& urls) override;
     virtual Optional<Web::FileAPI::SerializedBlobURLEntry> page_did_request_blob_url_entry(Utf16String const& url, Optional<URL::BlobURLEntry::Token> token) override;
     virtual RefPtr<Web::HTML::DedicatedWorkerThreadLink> start_dedicated_worker(Web::HTML::WorkerAgentStartRequest&&, Optional<Web::CompositorContextId>) override;

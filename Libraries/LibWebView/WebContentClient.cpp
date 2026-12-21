@@ -80,12 +80,12 @@ Messages::WebContentClient::DidRequestFileSystemOperationResponse WebContentClie
     return Web::FileSystem::Response::failure(Web::FileSystem::Error::Failed);
 }
 
-Messages::WebContentClient::DidAddBlobUrlEntryResponse WebContentClient::did_add_blob_url_entry(Web::PageId page_id, Web::HTML::EnvironmentId environment_id, Utf16String url, Web::FileAPI::SerializedBlobURLEntry entry)
+Messages::WebContentClient::DidAddBlobUrlEntryResponse WebContentClient::did_add_blob_url_entry(Web::PageId page_id, Web::HTML::EnvironmentId environment_id, Web::FileAPI::SerializedBlobURLEntry entry)
 {
     if (auto* page = this->page(page_id))
-        return page->did_add_blob_url_entry(move(environment_id), move(url), move(entry));
+        return page->did_add_blob_url_entry(move(environment_id), move(entry));
 
-    return URL::BlobURLEntry::Token { 0 };
+    return { {}, 0 };
 }
 
 void WebContentClient::did_remove_blob_url_entries(Web::PageId page_id, Web::HTML::EnvironmentId environment_id, Vector<Utf16String> urls)

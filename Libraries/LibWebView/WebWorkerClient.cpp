@@ -238,16 +238,16 @@ Messages::WebWorkerClient::DidRequestFileSystemOperationResponse WebWorkerClient
     return session->file_system_store->handle_request(storage_key->to_string(), bit_cast<FlatPtr>(this), environment_id, request);
 }
 
-Messages::WebWorkerClient::DidAddBlobUrlEntryResponse WebWorkerClient::did_add_blob_url_entry(Web::HTML::EnvironmentId environment_id, Utf16String url, Web::FileAPI::SerializedBlobURLEntry entry)
+Messages::WebWorkerClient::DidAddBlobUrlEntryResponse WebWorkerClient::did_add_blob_url_entry(Web::HTML::EnvironmentId environment_id, Web::FileAPI::SerializedBlobURLEntry entry)
 {
     auto session = m_session.strong_ref();
     auto environment = hosted_environment(environment_id);
-    if (!session || !environment.has_value())
-        return 0;
-    entry.origin = environment->origin();
+    if (!session || !session->blob_url_store || !environment.has_value())
+        return { {}, 0 };
 
     auto added_by_local_file_content = m_may_read_local_files ? AddedByLocalFileContent::Yes : AddedByLocalFileContent::No;
-    return session->blob_url_store->add_entry(move(url), move(entry), WeakPtr<WebWorkerClient> { *this }, added_by_local_file_content);
+    auto added_entry = session->blob_url_store->add_an_entry(move(entry), environment->origin(), WeakPtr<WebWorkerClient> { *this }, added_by_local_file_content);
+    return { move(added_entry.url), added_entry.token };
 }
 
 void WebWorkerClient::did_remove_blob_url_entries(Web::HTML::EnvironmentId environment_id, Vector<Utf16String> urls)
