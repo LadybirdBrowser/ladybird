@@ -113,7 +113,9 @@ on first use. Each of the 13 domains gets up to 1 GiB for slabs and
 68 GiB of virtual address space including side metadata. The OS supplies
 physical pages on demand. Windows charges memory when a process commits
 it, so there the heap reserves the layout and commits each part as it is
-handed out.
+handed out. Each region grows in steps of 64 KiB at first and of up to
+1 MiB once it is large, and slab tags and the state of each thread shard
+are committed along with their first use.
 
 The heap leaves room for other large mappings, including LibGC's object
 region, the primitive storage cage and the JavaScript parser's work area.
@@ -208,6 +210,9 @@ corresponding thresholds are 32 MiB and 8 MiB.
 
 Linux uses `MADV_DONTNEED`. Windows uses `MEM_RESET` and then unlocks the
 pages, which takes them out of the working set but leaves them committed.
+Whole empty slabs, holes of at least 64 KiB and the free end of each run
+region are decommitted instead, and committed again on reuse. If that
+fails at the commit limit, the allocation fails and changes nothing.
 macOS uses `MADV_FREE_REUSABLE`, which takes
 a page out of the process footprint at once but can leave it resident
 until the kernel needs it. A bitmap with one bit per page records the

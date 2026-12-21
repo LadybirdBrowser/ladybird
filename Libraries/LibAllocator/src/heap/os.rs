@@ -44,6 +44,15 @@ pub(super) fn reserve(length: usize) -> *mut u8 {
     map(length)
 }
 
+// Whether the heap decommits what it no longer needs. Discarded pages cost
+// nothing here, so there is no need to.
+pub(super) const DECOMMITS: bool = false;
+
+// SAFETY: Never called.
+pub(super) unsafe fn decommit(_base: *mut u8, _length: usize) -> usize {
+    0
+}
+
 // SAFETY: The caller owns the interval.
 #[inline(always)]
 pub(super) unsafe fn commit(_base: *mut u8, _length: usize) -> bool {
@@ -133,6 +142,11 @@ fn map_anonymous(address: *mut u8, length: usize, protection: libc::c_int) -> *m
 // How much more of a region a core dump includes at a time as the heap
 // hands out its address space.
 pub(super) const DUMP_GRANULE: usize = 1 << 20;
+pub(super) const FIRST_GRANULE: usize = DUMP_GRANULE;
+
+pub(super) const fn step(_so_far: usize, granule: usize) -> usize {
+    granule
+}
 
 // A core dump written to a pipe, as to a crash reporter, includes every
 // page of each touched mapping, so the untouched rest of a reservation
