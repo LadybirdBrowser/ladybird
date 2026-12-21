@@ -267,6 +267,28 @@ jit.compile(others);
 
 console.log(others(0.5, 2));
 
+// Math.hypot of two, three and four numbers calls the runtime's function of
+// that many doubles; a call of loop invariant numbers moves out of the loop.
+
+function lengths(x, y, n) {
+    let sum = 0;
+    for (let i = 0; i < n; ++i) sum += Math.hypot(x, y) + Math.hypot(x, y, i) + Math.hypot(x, y, x, i);
+    return sum;
+}
+jit.prepare(lengths);
+for (let i = 0; i < 10; ++i) lengths(i * 0.5, 3, 2);
+jit.compile(lengths);
+
+// CHECK-FUNCTION: lengths
+// CHECK-PASS: loop invariant code motion
+// CHECK: CallFloat64Hypot2
+// CHECK: Jump
+// CHECK: CallFloat64Hypot3
+// CHECK: CallFloat64Hypot4
+// CHECK-NOT: CallSlowPath
+
+console.log(lengths(3, 4, 3));
+
 // Calls that name the builtins otherwise are built from the callee that their
 // feedback saw.
 

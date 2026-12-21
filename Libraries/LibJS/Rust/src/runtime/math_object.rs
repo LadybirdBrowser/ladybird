@@ -216,7 +216,12 @@ impl MathObject {
             1,
             Some(Builtin::MathF16round),
         );
-        define(&names.hypot, raw_native!(MathObject::hypot), 2, None);
+        define(
+            &names.hypot,
+            raw_native!(MathObject::hypot),
+            2,
+            Some(Builtin::MathHypot),
+        );
         define(&names.imul, IMUL_FUNCTION, 2, Some(Builtin::MathImul));
         define(&names.log, raw_native!(MathObject::log), 1, Some(Builtin::MathLog));
         define(&names.log2, raw_native!(MathObject::log2), 1, Some(Builtin::MathLog2));
@@ -488,31 +493,7 @@ impl MathObject {
         //     b. Append n to coerced.
         let coerced = CoercedArguments::of(vm)?;
 
-        // 3. For each element number of coerced, do
-        //     a. If number is either +∞𝔽 or -∞𝔽, return +∞𝔽.
-        if coerced.iter().any(|number| number.is_infinite()) {
-            return Ok(js_infinity());
-        }
-
-        // 4. Let onlyZero be true.
-        // 5. For each element number of coerced, do
-        //     a. If number is NaN, return NaN.
-        if coerced.iter().any(|number| number.is_nan()) {
-            return Ok(js_nan());
-        }
-
-        //     b. If number is neither +0𝔽 nor -0𝔽, set onlyZero to false.
-        // 6. If onlyZero is true, return +0𝔽.
-        // 7. Return an implementation-approximated Number value representing the square root of the sum of squares of the mathematical values of the elements of coerced.
-        // NB: hypot() scales its inputs and maps zeros to +0, which covers steps 5.b to 7. NaN has to be checked first,
-        //     since a partial result that overflows to infinity would win over it.
-        let result = match &*coerced {
-            [] => 0.0,
-            [first, rest @ ..] => rest
-                .iter()
-                .fold(first.abs(), |result, &number| math::hypot(result, number)),
-        };
-        Ok(Value::from_f64(result))
+        Ok(Value::from_f64(hypot_of_numbers(&coerced)))
     }
 
     // 21.3.2.20 Math.imul ( x, y ), https://tc39.es/ecma262/#sec-math.imul
@@ -1252,6 +1233,34 @@ pub fn atanh_of_number(number: f64) -> f64 {
 
     // 6. Return an implementation-approximated Number value representing the result of the inverse hyperbolic tangent of ℝ(n).
     math::atanh(number)
+}
+
+/// The steps of Math.hypot after ToNumber, which JIT code also calls.
+pub fn hypot_of_numbers(coerced: &[f64]) -> f64 {
+    // 3. For each element number of coerced, do
+    //     a. If number is either +∞𝔽 or -∞𝔽, return +∞𝔽.
+    if coerced.iter().any(|number| number.is_infinite()) {
+        return f64::INFINITY;
+    }
+
+    // 4. Let onlyZero be true.
+    // 5. For each element number of coerced, do
+    //     a. If number is NaN, return NaN.
+    if coerced.iter().any(|number| number.is_nan()) {
+        return f64::NAN;
+    }
+
+    //     b. If number is neither +0𝔽 nor -0𝔽, set onlyZero to false.
+    // 6. If onlyZero is true, return +0𝔽.
+    // 7. Return an implementation-approximated Number value representing the square root of the sum of squares of the mathematical values of the elements of coerced.
+    // NB: hypot() scales its inputs and maps zeros to +0, which covers steps 5.b to 7. NaN has to be checked first,
+    //     since a partial result that overflows to infinity would win over it.
+    match coerced {
+        [] => 0.0,
+        [first, rest @ ..] => rest
+            .iter()
+            .fold(first.abs(), |result, &number| math::hypot(result, number)),
+    }
 }
 
 /// The steps of Math.atan2 after ToNumber, which JIT code also calls.
