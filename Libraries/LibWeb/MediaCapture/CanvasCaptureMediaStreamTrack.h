@@ -35,8 +35,9 @@ private:
     virtual void did_lose_last_track() override;
     void schedule_capture(bool requested);
     void capture(bool requested);
-    bool capture_in_compositor(HTML::HTMLCanvasElement&, MonotonicTime);
-    bool capture_bitmap_in_compositor(HTML::HTMLCanvasElement&, MonotonicTime);
+    double maximum_frame_rate() const;
+    bool capture_in_compositor(HTML::HTMLCanvasElement&, bool requested);
+    bool capture_bitmap_in_compositor(HTML::HTMLCanvasElement&);
     void attach_reader(MediaClient::RemoteLivePictureSource&);
     void set_tracks_muted(HTML::HTMLCanvasElement&, bool muted);
 

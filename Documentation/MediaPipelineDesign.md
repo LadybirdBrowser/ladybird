@@ -193,10 +193,10 @@ keeps the latest picture for a slow or late reader. Resizing replaces the buffer
 converts the premultiplied sRGB pixels directly into I420 in a pool slot.
 
 A placeholder canvas shows frames that its OffscreenCanvas commits, possibly from a worker in
-another process. The Compositor captures the last committed frame and checks that it is
-origin-clean itself, since a commit can taint it after the renderer checked. Each capture asks
-the Compositor to tell the renderer of the next commit, so that automatic captures follow the
-frames.
+another process. The renderer names the placeholder and the frame rate once, and the Compositor
+then captures each committed frame that is due at that rate, whatever the main thread of the page
+does meanwhile. It checks that the frame is origin-clean itself, and tells the renderer when that
+or the size changes.
 
 The bitmap of a bitmap renderer canvas stays in the renderer. The renderer registers it with the
 Compositor as it would for painting and asks for a picture of it, so its pictures take the same way
@@ -210,7 +210,8 @@ When the last subscriber leaves, the channel closes. The camera stays open for i
 but the CameraServer skips conversion until another reader attaches. The renderer makes a new
 channel when a subscriber returns or the MediaServer is replaced. Without subscribers the renderer
 still asks the Compositor for the initial picture and each explicit `requestFrame()`. It defers
-automatic captures until a subscriber returns and checks origin-clean again before asking.
+automatic captures until a subscriber returns and checks origin-clean again before asking. The
+Compositor likewise defers those of a placeholder.
 
 A new subscriber gets the latest picture if one is available. The source repeats that picture
 each second while idle, so playback can show a late last frame and a peer can tell the stream is
