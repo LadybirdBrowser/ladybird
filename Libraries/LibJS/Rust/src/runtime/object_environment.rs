@@ -224,7 +224,7 @@ impl ObjectEnvironment {
         }
 
         // 4. Perform ? Set(bindingObject, N, V, S).
-        let result_or_error = self.binding_object.set(
+        self.binding_object.set(
             vm,
             &name_key,
             value,
@@ -233,25 +233,7 @@ impl ObjectEnvironment {
             } else {
                 ShouldThrowExceptions::No
             },
-        );
-
-        // Note: Nothing like this in the spec, this is here to produce nicer errors instead of the generic one thrown by Object::set().
-        if let Err(error) = result_or_error
-            && strict
-        {
-            let property_or_error = self.binding_object.internal_get_own_property(vm, &name_key);
-            // Return the initial error instead of masking it with the new error
-            let Ok(property) = property_or_error else {
-                return Err(error);
-            };
-            if let Some(property) = property
-                && !property.writable.unwrap_or(true)
-            {
-                return vm.throw_completion(ErrorKind::TypeError, ErrorType::DescWriteNonWritable, &[name]);
-            }
-        }
-
-        result_or_error?;
+        )?;
 
         // 5. Return unused.
         Ok(())
