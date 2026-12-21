@@ -101,6 +101,8 @@ pub struct Statistics {
 
 // Locks in the shared mapping start zeroed and cannot allocate on first use.
 // Only a slab bin may nest a second lock, for its own pool.
+// Each lock and the state it guards start a cache line, so that threads
+// using neighboring bins do not slow each other down.
 #[repr(align(64))]
 struct Lock<T> {
     // Unlocked, locked, or locked with a thread waiting in the OS.
@@ -184,7 +186,8 @@ struct Shared {
     // Unix can pack the masks of all partitions together on demand.
     #[cfg(not(windows))]
     mask_words: AtomicUsize,
-    bins: [Lock<bins::Bin>; classes::COUNT],
+    counters: Counters,
+    bins: [Lock<bins::Bin>; classes::BINS],
     pools: [Lock<bins::Pool>; PARTITIONS],
     runs: [Lock<runs::Runs>; PARTITIONS],
 }
@@ -194,6 +197,16 @@ struct Shared {
 // ranges instead, so a reused buffer only costs the pages it touches.
 #[cfg(target_os = "macos")]
 const REPLACE_THRESHOLD: usize = 1024 * 1024;
+
+// Every allocation reads the fields before these, so they get a line of
+// their own.
+#[repr(align(64))]
+struct Counters {
+    // Empty slabs that still have their pages, in all bins.
+    dirty_slabs: AtomicUsize,
+    // Thread caches created so far, which spreads them over the shards.
+    caches: AtomicUsize,
+}
 
 impl Shared {
     // SAFETY: The caller owns the interval inside the heap reservation.
@@ -367,8 +380,13 @@ impl Shared {
     // Bins and runs limit how much free storage they keep during a burst.
     // Only an explicit collection needs to walk all partitions.
     fn collect(&self, force: bool) {
-        for i in 0..classes::COUNT {
-            self.bin(i, |b, r| b.collect(r, self.page, force));
+        self.collect_at(force, os::milliseconds());
+    }
+
+    // An idle sweep releases empty slabs that have been empty for a while.
+    fn collect_at(&self, force: bool, now: usize) {
+        for i in 0..classes::BINS {
+            self.bin(i, |b, r| b.collect(r, self.page, force, now));
         }
         for i in 0..PARTITIONS {
             self.runs(i, |runs, r| runs.collect(r));
@@ -378,7 +396,7 @@ impl Shared {
     fn statistics(&self) -> Statistics {
         let mut total = Statistics::default();
         let mut assigned = 0usize;
-        for i in 0..classes::COUNT {
+        for i in 0..classes::BINS {
             assigned += self.bin(i, |b, _| b.statistics(i, &mut total));
         }
         for (i, pool) in self.pools.iter().enumerate() {
@@ -489,6 +507,9 @@ impl Allocator {
         // Anonymous zero-filled storage describes an empty cache. On
         // failure the handle continues to use this heap's shared lists.
         let cache = os::map(size_of::<Cache>()).cast::<Cache>();
+        if let (Some(cache), Some(state)) = (unsafe { cache.as_mut() }, self.initialized()) {
+            cache.set_shard(state.counters.caches.fetch_add(1, Ordering::Relaxed));
+        }
         Local { owner: self, cache }
     }
 
@@ -636,7 +657,7 @@ impl Local<'_> {
     #[inline]
     unsafe fn release_slot(&self, state: &Shared, p: *mut u8, tag: bins::Tag) {
         let i = tag.index;
-        if i >= classes::COUNT {
+        if i >= classes::BINS {
             return unsafe { state.free_large(p) };
         }
         // Claim the live start before admitting anything to the cache.
@@ -677,7 +698,7 @@ impl Local<'_> {
         }
         let state = self.owner.initialized().unwrap();
         let tag = state.tag(p);
-        if tag.index < classes::COUNT {
+        if tag.index < classes::BINS {
             unsafe { tag.check(state.data, p) };
             classes::size(tag.index)
         } else {
@@ -694,9 +715,9 @@ impl Local<'_> {
         let state = self.owner.initialized().unwrap();
         let p = p.cast_mut();
         let tag = state.tag(p);
-        let id = if tag.index < classes::COUNT {
+        let id = if tag.index < classes::BINS {
             unsafe { tag.check(state.data, p) };
-            tag.index / classes::CLASSES
+            tag.index % classes::COUNT / classes::CLASSES
         } else {
             unsafe { state.large_size(p) };
             state.run_partition(p)
@@ -718,15 +739,15 @@ impl Local<'_> {
         let state = self.owner.initialized().unwrap();
         let tag = state.tag(p);
         let i = tag.index;
-        let old = if i < classes::COUNT {
+        let old = if i < classes::BINS {
             unsafe { tag.check(state.data, p) };
             let old = classes::size(i);
             // The input may have used a smaller explicit alignment. A raw
             // resize must satisfy the same alignment as a fresh malloc.
-            if partition == i / classes::CLASSES
+            if partition == i % classes::COUNT / classes::CLASSES
                 && (size <= 8 || p.addr().is_multiple_of(16))
                 && size <= old
-                && (old - size < 16 || classes::index(partition, size, 8) == Some(i))
+                && (old - size < 16 || classes::index(partition, size, 8) == Some(i % classes::COUNT))
             {
                 return p;
             }

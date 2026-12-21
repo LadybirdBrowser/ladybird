@@ -13,6 +13,11 @@ use crate::PARTITIONS;
 pub(super) const CLASSES: usize = 40;
 pub(super) const LIMIT: usize = 1024;
 pub(super) const COUNT: usize = PARTITIONS * CLASSES;
+// Threads take slots from separate bins so that they neither wait for one
+// another nor share cache lines in a slab. Bin `shard * COUNT + i` holds
+// class i for its shard.
+pub(super) const SHARDS: usize = 8;
+pub(super) const BINS: usize = SHARDS * COUNT;
 
 pub(super) const SIZES: [usize; CLASSES] = {
     let mut sizes = [LIMIT; CLASSES];

@@ -42,25 +42,23 @@ fn querying_an_unused_heap_needs_no_reservation() {
 }
 
 #[test]
-fn local_collection_releases_newly_idle_slabs_and_runs() {
-    for size in [64, 65536] {
-        let heap = Allocator::new();
-        let local = heap.local();
-        let p = local.malloc(Domain::Data, size);
-        assert!(!p.is_null());
-        // SAFETY: This handle owns the allocation until free.
-        unsafe {
-            p.write_bytes(1, size);
-            local.free(p);
-        }
-        let before = heap.statistics().returned_bytes;
-        local.collect();
-        let after = heap.statistics();
-        assert_eq!(after.cached_bytes, 0);
-        assert!(after.returned_bytes >= before + size as u64);
-        local.collect();
-        assert_eq!(heap.statistics().returned_bytes, after.returned_bytes);
+fn local_collection_releases_newly_idle_runs() {
+    let heap = Allocator::new();
+    let local = heap.local();
+    let p = local.malloc(Domain::Data, 65536);
+    assert!(!p.is_null());
+    // SAFETY: This handle owns the allocation until free.
+    unsafe {
+        p.write_bytes(1, 65536);
+        local.free(p);
     }
+    let before = heap.statistics().returned_bytes;
+    local.collect();
+    let after = heap.statistics();
+    assert_eq!(after.cached_bytes, 0);
+    assert!(after.returned_bytes >= before + 65536);
+    local.collect();
+    assert_eq!(heap.statistics().returned_bytes, after.returned_bytes);
 }
 
 #[test]
