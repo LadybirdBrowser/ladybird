@@ -69,6 +69,9 @@ const MAX_INLINE_PUSHED_VALUES: usize = 8;
 /// input limit of direct calls on every target.
 const MAX_INLINE_SPLICED_VALUES: usize = crate::codegen::DIRECT_CALL_MAX_INPUTS - 3;
 
+/// How many arguments `try_build_string_concat()` concatenates inline at most.
+const MAX_INLINE_CONCATENATED_STRINGS: usize = 4;
+
 /// How many arguments `try_build_math_min_max()` compares inline at most.
 const MAX_MIN_MAX_ARGUMENTS: usize = 8;
 
@@ -184,9 +187,9 @@ impl<'a> GraphBuilder<'a, '_> {
 
     /// Builds a `Call` whose feedback saw a builtin that compiled code runs
     /// inline: a function of `Math` that computes with numbers,
-    /// `String.prototype.charAt`, `charCodeAt`, `codePointAt`, `at`, `valueOf`
-    /// and `toString`, `String.fromCharCode`, `Array.prototype.at`, or an
-    /// accessor of
+    /// `String.prototype.charAt`, `charCodeAt`, `codePointAt`, `at`, `valueOf`,
+    /// `toString` and `concat`, `String.fromCharCode`, `Array.prototype.at`, or
+    /// an accessor of
     /// `DataView.prototype`.
     /// Returns `None`, having built nothing, if it is no such call.
     pub(super) fn try_build_builtin_call(&mut self, instruction: &Instruction) -> Result<Option<Flow>, CompileFailure> {
@@ -220,6 +223,11 @@ impl<'a> GraphBuilder<'a, '_> {
         }
         if feedback.target_intrinsic == Some(Intrinsic::StringPrototypeValueOf) {
             return self.try_build_string_value_of(call_feedback, dst, callee, this_value);
+        }
+        if feedback.target_intrinsic == Some(Intrinsic::StringPrototypeConcat)
+            && arguments.len() <= MAX_INLINE_CONCATENATED_STRINGS
+        {
+            return self.try_build_string_concat(call_feedback, dst, callee, this_value, arguments);
         }
         let Some(builtin) = feedback.target_builtin else {
             return Ok(None);
@@ -2524,6 +2532,51 @@ impl<'a> GraphBuilder<'a, '_> {
         let string = self.branch_to_slow_path(&mut slow_paths, BranchCondition::String, &[value], true);
         let result = self
             .join_slow_paths(slow_paths, Some(string))
+            .expect("calls have a value");
+        self.write(dst, result)?;
+        Ok(Some(Flow::Continue))
+    }
+
+    /// Builds `String.prototype.concat` of a string and string arguments as
+    /// their concatenation, with a `ConcatenateStrings` for each argument,
+    /// if the site saw only the builtin, and in a cold slow path otherwise,
+    /// which converts other values to strings, running their code, or makes
+    /// what the concatenations did not make (they make nothing observable
+    /// before). Returns `None`, having built nothing, if the site saw
+    /// something else.
+    fn try_build_string_concat(
+        &mut self,
+        call_feedback: u16,
+        dst: Operand,
+        callee: Operand,
+        this_value: Operand,
+        arguments: &[Operand],
+    ) -> Result<Option<Flow>, CompileFailure> {
+        // NB: Checks nothing yet, so building nothing is fine.
+        if self.peek_intrinsic_callee(call_feedback) != Some(Intrinsic::StringPrototypeConcat)
+            || self.checked_intrinsic_callee(call_feedback, callee)?.is_none()
+        {
+            return Ok(None);
+        }
+        let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
+        let value = self.read(this_value)?;
+        let mut result = self.branch_to_slow_path(&mut slow_paths, BranchCondition::String, &[value], true);
+        let mut strings = self.node_list();
+        for argument in arguments {
+            let value = self.read(*argument)?;
+            strings.push(self.branch_to_slow_path(&mut slow_paths, BranchCondition::String, &[value], true));
+        }
+        for &string in &strings {
+            let concatenation = self.emit(
+                Op::ConcatenateStrings { key: false },
+                &[result, string],
+                Some(Repr::Tagged),
+            );
+            result = self.branch_if_empty(&mut slow_paths, concatenation);
+        }
+        self.release_node_list(strings);
+        let result = self
+            .join_slow_paths(slow_paths, Some(result))
             .expect("calls have a value");
         self.write(dst, result)?;
         Ok(Some(Flow::Continue))

@@ -33,4 +33,19 @@ jit.compile(trims);
 // CHECK: CallIntrinsic StringPrototypeTrimEnd ({{v[0-9]+}})
 // CHECK-COUNT-0: CallNative
 
-console.log(valueOf("x"), trims(" y "));
+// String.prototype.concat of strings is a concatenation for each argument.
+
+function concat(s, t) {
+    return s.concat(t, "!");
+}
+jit.prepare(concat);
+for (let i = 0; i < 10; ++i) concat("a", "b");
+jit.compile(concat);
+
+// CHECK-FUNCTION: concat
+// CHECK-PASS: graph building
+// CHECK: [[FIRST:v[0-9]+]] = ConcatenateStrings
+// CHECK: ConcatenateStrings ({{v[0-9]+}}, #
+// CHECK-COUNT-0: CallNative
+
+console.log(valueOf("x"), trims(" y "), concat("a", "b"));

@@ -60,6 +60,14 @@ console.log(
     String.prototype.trimLeft === String.prototype.trimStart,
     String.prototype.trimRight === String.prototype.trimEnd
 );
+check("concat()", s => s.concat());
+check("concat(string)", s => s.concat("-x"));
+check("concat(string, string)", s => s.concat("-", s));
+check("concat(argument)", s => "a".concat(s));
+check("concat(string, argument, string)", s => "a".concat("b", s, "c"));
+check("concat of five", s => s.concat(s, s, s, s, s));
+check("concat(counted, counted)", s => s.concat(counted, counted));
+check("concat(number)", s => s.concat(1.5));
 
 // A site keeps its fast path after a rare receiver.
 function valueOfLoop(values) {
@@ -84,6 +92,11 @@ function replacing(name, f, replacement) {
 replacing(
     "valueOf",
     () => "v".valueOf(),
+    () => "replaced"
+);
+replacing(
+    "concat",
+    () => "v".concat("w"),
     () => "replaced"
 );
 replacing(

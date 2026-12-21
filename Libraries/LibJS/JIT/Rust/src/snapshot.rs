@@ -1127,6 +1127,8 @@ pub enum Intrinsic {
     /// `String.prototype.valueOf`, and `String.prototype.toString`, which
     /// takes the same steps.
     StringPrototypeValueOf,
+    /// `String.prototype.concat`.
+    StringPrototypeConcat,
     /// `RegExp.prototype.exec`.
     RegExpPrototypeExec,
     /// `RegExp.prototype.test`.
