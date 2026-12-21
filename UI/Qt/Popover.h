@@ -127,6 +127,7 @@ public:
 
     MessagePopover(QWidget* parent, int width, QString const& title, QString const& body, Optional<Action> dismiss, Action accept, QIcon const& icon = {}, Optional<Action> link = {});
 
+    void set_icon(QIcon const&);
     void update_chrome_style(QPalette const&);
 
 private:
@@ -134,6 +135,7 @@ private:
 
     QString m_body;
     QString m_link_label;
+    QLabel* m_icon_label { nullptr };
     QLabel* m_body_label { nullptr };
 };
 
