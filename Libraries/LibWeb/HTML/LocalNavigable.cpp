@@ -1611,11 +1611,6 @@ EnvironmentId const& PendingDocument::environment_id() const
     return m_navigation_params->initialization.environment_id;
 }
 
-ReferrerPolicy::ReferrerPolicy PendingDocument::iframe_element_referrer_policy() const
-{
-    return m_navigation_params->iframe_element_referrer_policy;
-}
-
 bool PendingDocument::takes_over_window_of(DOM::Document const& document) const
 {
     auto const* reused_window = m_navigation_params->initialization.window.get_pointer<ReusedWindow>();
@@ -2706,9 +2701,17 @@ void LocalNavigable::navigate_to_a_javascript_url(NonnullRefPtr<Fetch::Infrastru
     history_entry->set_document_state(document_state);
 
     // 13. Append session history traversal steps to targetNavigable's traversable navigable to finalize a cross-document navigation with targetNavigable, historyHandling, userInvolvement, and historyEntry.
-    // NB: The navigation ID lets the UI process match this to the navigation it admitted. It is not compared with the
+    // NB: The navigation ID lets the Hub match this to the navigation it admitted. It is not compared with the
     //     ongoing navigation, which step 3 set to null.
-    finalize_a_cross_document_navigation(*this, user_involvement, history_entry, new_document, navigation_id, true);
+    finalize_a_cross_document_navigation(*this, user_involvement, history_entry, new_document, navigation_id,
+        JavaScriptURLHistoryEntry {
+            .initiator_origin = initiator_origin,
+            .entry_to_replace = session_history_entry_identity(*entry_to_replace),
+            .document_state_id = document_state->cross_process_id(),
+            .navigation_api_key = history_entry->navigation_api_key(),
+            .navigation_api_id = history_entry->navigation_api_id(),
+            .directive_state_id = history_entry->directive_state()->cross_process_id(),
+        });
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#reload
@@ -2785,8 +2788,10 @@ bool navigation_must_be_a_replace(URL::URL const& url, DOM::Document const& docu
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#finalize-a-cross-document-navigation
 // NB: The UI process appends the steps finalizing the navigation, and runs them, once this process reports that
 //     populating historyEntry's document is over.
-void finalize_a_cross_document_navigation(GC::Ref<LocalNavigable> navigable, UserNavigationInvolvement user_involvement, RefPtr<SessionHistoryEntry> history_entry, GC::Ptr<PendingDocument> pending_document, Utf16String navigation_id, bool is_javascript_url)
+void finalize_a_cross_document_navigation(GC::Ref<LocalNavigable> navigable, UserNavigationInvolvement user_involvement, RefPtr<SessionHistoryEntry> history_entry, GC::Ptr<PendingDocument> pending_document, Utf16String navigation_id, Optional<JavaScriptURLHistoryEntry> javascript_url_history_entry)
 {
+    bool const is_javascript_url = javascript_url_history_entry.has_value();
+
     // NOTE: This is not in the spec but we should not navigate destroyed navigable.
     if (navigable->has_been_destroyed()) {
         if (pending_document)
@@ -2805,12 +2810,11 @@ void finalize_a_cross_document_navigation(GC::Ref<LocalNavigable> navigable, Use
     navigable->page().history_executor().request_history_operation(
         FinalizeCrossDocumentNavigationHistoryOperationParameters {
             .navigable_id = navigable->id(),
-            .history_entry = is_javascript_url ? Optional<PendingSessionHistoryEntryDescriptor> { create_pending_session_history_entry_descriptor(*history_entry) } : OptionalNone {},
+            .javascript_url_history_entry = move(javascript_url_history_entry),
             .navigation_id = navigation_id,
             .user_involvement = is_javascript_url ? Optional<UserNavigationInvolvement> { user_involvement } : OptionalNone {},
             .environment_id = is_javascript_url && pending_document ? Optional<EnvironmentId> { pending_document->environment_id() } : OptionalNone {},
             .document_id = is_javascript_url && pending_document ? Optional<CrossProcessId> { pending_document->id() } : OptionalNone {},
-            .iframe_element_referrer_policy = is_javascript_url && pending_document ? pending_document->iframe_element_referrer_policy() : ReferrerPolicy::ReferrerPolicy::EmptyString,
         },
         {
             .pending_document = pending_document,

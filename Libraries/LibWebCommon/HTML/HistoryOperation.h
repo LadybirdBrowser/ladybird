@@ -24,16 +24,23 @@
 
 namespace Web {
 
+struct JavaScriptURLHistoryEntry {
+    URL::Origin initiator_origin;
+    HTML::SessionHistoryEntryIdentity entry_to_replace;
+    HTML::CrossProcessId document_state_id;
+    Utf16String navigation_api_key;
+    Utf16String navigation_api_id;
+    HTML::CrossProcessId directive_state_id;
+};
+
 struct FinalizeCrossDocumentNavigationHistoryOperationParameters {
     HTML::CrossProcessId navigable_id;
     // A javascript: URL prepares its history entry in the active document's agent, which knows its user involvement.
-    Optional<HTML::PendingSessionHistoryEntryDescriptor> history_entry;
+    Optional<JavaScriptURLHistoryEntry> javascript_url_history_entry;
     Utf16String navigation_id;
     Optional<HTML::UserNavigationInvolvement> user_involvement;
     Optional<Web::HTML::EnvironmentId> environment_id;
     Optional<HTML::CrossProcessId> document_id;
-    // The iframe element referrer policy of the navigation params that the document is created from.
-    ReferrerPolicy::ReferrerPolicy iframe_element_referrer_policy { ReferrerPolicy::ReferrerPolicy::EmptyString };
 };
 
 struct ReloadHistoryOperationParameters {
@@ -112,6 +119,11 @@ template<>
 WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::NavigationAPITraversalRejected const&);
 template<>
 WEBCOMMON_API ErrorOr<Web::NavigationAPITraversalRejected> decode(Decoder&);
+
+template<>
+WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::JavaScriptURLHistoryEntry const&);
+template<>
+WEBCOMMON_API ErrorOr<Web::JavaScriptURLHistoryEntry> decode(Decoder&);
 
 template<>
 WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::FinalizeCrossDocumentNavigationHistoryOperationParameters const&);
