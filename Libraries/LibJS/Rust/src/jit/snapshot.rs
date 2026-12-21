@@ -81,6 +81,7 @@ use crate::runtime::proxy_constructor::ProxyConstructor;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
 use crate::runtime::reflect_object::ReflectObject;
+use crate::runtime::regexp_constructor::RegExpConstructor;
 use crate::runtime::regexp_prototype;
 use crate::runtime::set_constructor::SetConstructor;
 use crate::runtime::set_prototype;
@@ -252,6 +253,9 @@ fn intrinsic_of(vm: &Vm, cell: Option<Gc<CellHeader>>) -> Option<Intrinsic> {
     }
     if cell.downcast::<SymbolConstructor>().is_some() {
         return Some(Intrinsic::SymbolConstructor);
+    }
+    if cell.downcast::<RegExpConstructor>().is_some() {
+        return Some(Intrinsic::RegExpConstructor);
     }
     let function = cell.downcast::<RawNativeFunction>()?;
     match function.builtin() {

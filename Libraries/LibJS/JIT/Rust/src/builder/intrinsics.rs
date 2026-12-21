@@ -2275,6 +2275,63 @@ impl<'a> GraphBuilder<'a, '_> {
         Ok(Some(Flow::Continue))
     }
 
+    /// Builds `new RegExp(pattern, flags)` of the `RegExp` constructor, if
+    /// the site saw only it, through the runtime helper that makes the
+    /// RegExp object (`Intrinsic::NewRegExpObject`). The constructor is its
+    /// own NewTarget, and a string pattern is no RegExp object, so the
+    /// construct makes a RegExp object of the pattern and the flags, which
+    /// runs no code for flags that are a string or undefined. Other patterns
+    /// take the cold slow path of the construct, and so do the flags and
+    /// patterns the helper declines for. Returns `None`, having built
+    /// nothing, if the construct is no such construct.
+    pub(super) fn try_build_regexp_construct(
+        &mut self,
+        instruction: &Instruction,
+    ) -> Result<Option<Flow>, CompileFailure> {
+        let Instruction::CallConstruct {
+            call_feedback,
+            dst,
+            callee,
+            arguments,
+            ..
+        } = *instruction
+        else {
+            return Ok(None);
+        };
+        let (pattern, flags) = match *arguments {
+            [pattern] => (pattern, None),
+            [pattern, flags] => (pattern, Some(flags)),
+            _ => return Ok(None),
+        };
+        if self.peek_intrinsic_callee(call_feedback) != Some(Intrinsic::RegExpConstructor)
+            || arguments.iter().any(|operand| self.holds_virtual_arguments(*operand))
+            || self.checked_intrinsic_callee(call_feedback, callee)?.is_none()
+        {
+            return Ok(None);
+        }
+        let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
+        let constructor = self.read(callee)?;
+        let pattern = self.read(pattern)?;
+        let pattern = self.branch_to_slow_path(&mut slow_paths, BranchCondition::String, &[pattern], true);
+        let flags = match flags {
+            Some(flags) => self.read(flags)?,
+            None => self.constant(value::EMPTY),
+        };
+        let object = self.emit(
+            Op::CallIntrinsic {
+                intrinsic: Intrinsic::NewRegExpObject,
+            },
+            &[constructor, pattern, flags],
+            Some(Repr::Tagged),
+        );
+        let object = self.branch_if_empty(&mut slow_paths, object);
+        let object = self
+            .join_slow_paths(slow_paths, Some(object))
+            .expect("constructs have a value");
+        self.write(dst, object)?;
+        Ok(Some(Flow::Continue))
+    }
+
     /// Builds calls of the `String`, `Array`, `Object` and `Boolean`
     /// constructors with at most one argument, if the site saw only that
     /// constructor: `Boolean(x)` is the truthiness of `x`, `String(x)` is a
