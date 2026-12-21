@@ -23,5 +23,54 @@
         newDocument2.adoptNode(root2);
         root2.append(newDocument2.createElement("span"));
         println(`children after adoption: ${children.length}`);
+
+        const homeDocument = document.implementation.createHTMLDocument("");
+        const otherDocument = document.implementation.createHTMLDocument("");
+        const root3 = homeDocument.createElement("div");
+        const collections = {
+            childNodes: root3.childNodes,
+            children: root3.children,
+            getElementsByTagName: root3.getElementsByTagName("span"),
+            getElementsByClassName: root3.getElementsByClassName("item"),
+        };
+        for (const [name, collection] of Object.entries(collections)) {
+            root3.replaceChildren();
+            for (let i = 0; i < 8; ++i) {
+                const span = homeDocument.createElement("span");
+                span.className = "item";
+                root3.append(span);
+            }
+            void collection.length;
+            collection.item(3);
+            collection.item(6);
+
+            otherDocument.adoptNode(root3);
+            root3.lastChild.remove();
+            homeDocument.adoptNode(root3);
+            println(`${name} after removal in another document: ${collection.length}`);
+            println(`${name} has no item 7: ${collection.item(7) === null}`);
+
+            otherDocument.adoptNode(root3);
+            const replacement = otherDocument.createElement("span");
+            replacement.className = "item";
+            root3.append(replacement);
+            homeDocument.adoptNode(root3);
+            println(`${name} after insertion in another document: ${collection.length}`);
+            collection.item(8);
+            collection.item(0);
+            println(`${name} item 7 is the inserted element: ${collection.item(7) === replacement}`);
+        }
+
+        const root4 = homeDocument.createElement("div");
+        const named = homeDocument.createElement("span");
+        named.id = "before";
+        root4.append(named);
+        const namedChildren = root4.children;
+        println(`children finds the element by its id: ${namedChildren.namedItem("before") === named}`);
+        otherDocument.adoptNode(root4);
+        named.id = "after";
+        homeDocument.adoptNode(root4);
+        println(`children no longer finds the old id: ${namedChildren.namedItem("before") === null}`);
+        println(`children finds the id set in another document: ${namedChildren.namedItem("after") === named}`);
     });
 </script>

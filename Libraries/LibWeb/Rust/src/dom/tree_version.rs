@@ -27,6 +27,7 @@
 //! step that could run script follows.
 
 use super::node::NodeCell;
+use super::node_core::COLLECTION_ATTRIBUTE_TYPE_COUNT;
 use super::node_core::TreeVersions;
 use super::node_ref::NodeRef;
 use crate::stage::MainThread;
@@ -167,11 +168,18 @@ pub(super) fn child_list_changed(main_thread: &mut MainThread<'_>, parent: NodeR
 }
 
 /// Moves both versions of the tree `node` heads to a new stamp, as `node` is adopted into another document, so that a
-/// cache that read them before the tree left the counters of that document finds it changed on its return.
+/// cache that read them before the tree left the counters of that document finds it changed on its return. The same
+/// goes for the node tree version, the element tree version and the collection attribute versions of the document the
+/// tree joins, which the live collections in the tree follow.
 pub(super) fn tree_joined_another_document(main_thread: &mut MainThread<'_>, node: NodeRef) {
+    let stamp = take_next_stamp(main_thread);
+    let document = node.document_core();
+    document.set_tree_versions(stamp, true);
+    for attribute_type in 0..COLLECTION_ATTRIBUTE_TYPE_COUNT {
+        document.set_collection_attribute_version(attribute_type, stamp);
+    }
     with_tree_versions(node, |versions| {
         if let Some(versions) = versions {
-            let stamp = take_next_stamp(main_thread);
             versions.set_dom_tree_version(stamp);
             versions.set_character_data_version(stamp);
         }
