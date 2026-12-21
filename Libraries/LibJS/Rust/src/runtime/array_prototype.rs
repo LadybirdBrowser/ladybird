@@ -133,8 +133,8 @@ fn clamp(value: f64, min: f64, max: f64) -> f64 {
     value
 }
 
-/// The native functions of Array.prototype.concat, includes, indexOf, join, pop, push, shift, slice and splice, which
-/// JIT code knows.
+/// The native functions of Array.prototype.concat, includes, indexOf, join, pop, push, shift, slice, splice and
+/// unshift, which JIT code knows.
 pub(crate) static CONCAT_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::concat);
 pub(crate) static INCLUDES_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::includes);
 pub(crate) static INDEX_OF_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::index_of);
@@ -144,6 +144,7 @@ pub(crate) static PUSH_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPro
 pub(crate) static SHIFT_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::shift);
 pub(crate) static SLICE_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::slice);
 pub(crate) static SPLICE_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::splice);
+pub(crate) static UNSHIFT_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::unshift);
 /// %Array.prototype.entries%, %Array.prototype.keys%, and %Array.prototype.values%, which is also
 /// %Array.prototype%[@@iterator], which JIT code calls through runtime helpers.
 pub(crate) static ENTRIES_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::entries);
@@ -218,7 +219,7 @@ impl ArrayPrototype {
         define_native_function(&names.toSorted, raw_native!(ArrayPrototype::to_sorted), 1);
         define_native_function(&names.toSpliced, raw_native!(ArrayPrototype::to_spliced), 2);
         define_native_function(&names.toString, raw_native!(ArrayPrototype::to_string), 0);
-        define_native_function(&names.unshift, raw_native!(ArrayPrototype::unshift), 1);
+        define_native_function(&names.unshift, UNSHIFT_FUNCTION, 1);
         define_native_function(&names.values, VALUES_FUNCTION, 0);
         define_native_function(&names.with, raw_native!(ArrayPrototype::with), 2);
 
@@ -908,10 +909,7 @@ impl ArrayPrototype {
         let this_object = vm.this_value().to_object(vm)?;
 
         if let Some(array) = this_object.downcast::<Array>()
-            && is_simple_packed_or_empty_array(&array)
-            && array.default_prototype_chain_intact()
-            && array.extensible()
-            && array.length_is_writable()
+            && has_unobservable_element_writes(&array)
         {
             let arguments = vm.running_execution_context_ref().arguments();
             // OPTIMIZATION: A first push of several values can allocate their storage in one go,
@@ -1208,10 +1206,9 @@ impl ArrayPrototype {
         // produced a default Array result and the splice can mutate indexed
         // storage without going through observable accessors.
         if let Some(array) = this_object.downcast::<Array>()
-            && can_use_packed_array_fast_path(&array)
+            && array.is_simple_packed_array()
+            && has_unobservable_element_writes(&array)
             && u64::from(array.indexed_array_like_size()) == initial_length
-            && array.extensible()
-            && array.length_is_writable()
             && actual_start <= u64::from(u32::MAX)
             && actual_delete_count <= u64::from(u32::MAX)
             && item_count <= u64::from(u32::MAX)
@@ -1690,6 +1687,10 @@ impl ArrayPrototype {
     // 23.1.3.37 Array.prototype.unshift ( ...items ), https://tc39.es/ecma262/#sec-array.prototype.unshift
     fn unshift(vm: &Vm) -> ThrowCompletionOr<Value> {
         let this_object = vm.this_value().to_object(vm)?;
+        let arguments = vm.running_execution_context_ref().arguments();
+        if let Some(new_length) = try_unshift_array(this_object, arguments.iter().map(core::cell::Cell::get)) {
+            return Ok(new_length);
+        }
         let length = length_of_array_like(vm, &this_object)?;
         let arg_count = vm.argument_count() as u64;
         let new_length = length + arg_count;
@@ -1911,6 +1912,17 @@ fn can_use_packed_array_fast_path(array: &Array) -> bool {
     array.is_simple_packed_array() && array.default_prototype_chain_intact()
 }
 
+/// Whether Sets of the elements of `array`, new ones past its end included, and of its length are writes of its
+/// packed storage, without an observable step or a failure: it is a simple packed or empty array, which has an own
+/// data property for every index below its length, it is extensible, its length is writable, and its prototype
+/// chain is the realm's default one without indexed properties, so that new elements run no setter.
+pub(crate) fn has_unobservable_element_writes(array: &Array) -> bool {
+    is_simple_packed_or_empty_array(array)
+        && array.extensible()
+        && array.length_is_writable()
+        && array.default_prototype_chain_intact()
+}
+
 /// An empty array doesn't need storage yet. Like a packed array, it has no holes.
 fn is_simple_packed_or_empty_array(array: &Array) -> bool {
     if array.is_proxy_target() || array.may_interfere_with_indexed_property_access() {
@@ -2122,6 +2134,26 @@ pub(crate) fn try_join_array(vm: &Vm, object: Gc<Object>, separator: Value) -> O
     }
     let result = join_primitive_elements(object, length, separator)?;
     Some(Value::from_string(PrimitiveString::create(vm, result)))
+}
+
+/// Unshift `items` onto an array without invoking user code, or decline before changing anything. `items` must not
+/// come from the storage of the array.
+// OPTIMIZATION: Each Set of the steps writes an element, so the elements move as a whole.
+pub(crate) fn try_unshift_array(object: Gc<Object>, items: impl ExactSizeIterator<Item = Value>) -> Option<Value> {
+    let array = object.downcast::<Array>()?;
+    if !has_unobservable_element_writes(&array) {
+        return None;
+    }
+    let new_length = u64::from(array.indexed_array_like_size()) + items.len() as u64;
+    // NB: Longer arrays throw, for lengths past 2^53 - 1 and for array lengths past 2^32 - 1.
+    if new_length > u64::from(u32::MAX) {
+        return None;
+    }
+    // NB: Without items, the steps only set the length to what it is.
+    if items.len() > 0 {
+        array.splice_packed_indexed_elements(0, 0, items);
+    }
+    Some(number(new_length))
 }
 
 /// Shift an array without invoking user code, or decline before changing anything.

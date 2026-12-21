@@ -89,6 +89,7 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::ArrayPrototypeIncludes => jit_function_address!(array_includes),
         Intrinsic::ArrayPrototypeIndexOf => jit_function_address!(array_index_of),
         Intrinsic::ArrayPrototypeJoin => jit_function_address!(array_join),
+        Intrinsic::ArrayPrototypeUnshift => jit_function_address!(array_unshift),
         Intrinsic::ArrayPrototypeShift => jit_function_address!(array_shift),
         Intrinsic::MapPrototypeGet => jit_function_address!(map_get),
         Intrinsic::NumberConstructor => jit_function_address!(number_constructor),
@@ -733,6 +734,18 @@ extern "C" fn array_join(vm: &Vm, receiver: u64, separator: u64) -> u64 {
         separator
     };
     crate::runtime::array_prototype::try_join_array(vm, receiver.as_object(), separator)
+        .unwrap_or(Value::EMPTY)
+        .0
+}
+
+/// `array.unshift(item)`, or the empty value where the call needs the ordinary path.
+#[jit_abi]
+extern "C" fn array_unshift(_vm: &Vm, receiver: u64, item: u64) -> u64 {
+    let receiver = Value::from_bits(receiver);
+    if !receiver.is_object() {
+        return Value::EMPTY.0;
+    }
+    crate::runtime::array_prototype::try_unshift_array(receiver.as_object(), [Value::from_bits(item)].into_iter())
         .unwrap_or(Value::EMPTY)
         .0
 }

@@ -292,3 +292,58 @@ print("join others", [Array.prototype.join.call(arrayLike, "+"), joinWith(new Ui
 
 // Long arrays.
 print("join long", [joinOf(long).length, joinWith(long, "--").length, joinWith(long, "").slice(-12)]);
+
+// Array.prototype.unshift of one item moves the elements of simple packed
+// arrays without a native frame.
+function unshiftOne(array, item) {
+    return [array.unshift(item), array.join("|")];
+}
+
+function unshiftTwo(array, item) {
+    return [array.unshift(item, item), array.join("|")];
+}
+
+function arraysForUnshift() {
+    const frozen = Object.freeze([1, 2]);
+    const sealed = Object.seal([1, 2]);
+    const fixedLength = [1, 2];
+    Object.defineProperty(fixedLength, "length", { writable: false });
+    return [[1, 2, 3], [], ["a"], holey(), sparse(), withGetter.slice(), frozen, sealed, fixedLength];
+}
+
+for (let round = 0; round < 3; ++round) {
+    const results = [];
+    for (let i = 0; i < 72; ++i) {
+        const arrays = arraysForUnshift();
+        const array = arrays[i % arrays.length];
+        try {
+            results.push(...(i & 1 ? unshiftTwo(array, i) : unshiftOne(array, i)));
+        } catch (error) {
+            results.push(error.name);
+        }
+    }
+    print("unshift", results);
+}
+
+// New elements run setters of the prototype chain.
+let setterCalls = 0;
+Object.defineProperty(Array.prototype, 3, {
+    set(value) {
+        ++setterCalls;
+    },
+    configurable: true,
+});
+print("unshift setters", [...unshiftOne([1, 2, 3], 0), setterCalls]);
+delete Array.prototype[3];
+
+const originalUnshift = Array.prototype.unshift;
+Array.prototype.unshift = item => "replaced " + item;
+const replacedUnshifts = [unshiftOne([1], 2)[0]];
+Array.prototype.unshift = originalUnshift;
+print("unshift replaced", replacedUnshifts);
+print("unshift others", [Array.prototype.unshift.call(arrayLike, "z"), arrayLike[0], arrayLike.length]);
+
+// Long arrays grow their elements.
+const growing = [];
+for (let i = 0; i < 300; ++i) unshiftOne(growing, i);
+print("unshift long", [growing.length, growing[0], growing[299], growing.indexOf(100)]);

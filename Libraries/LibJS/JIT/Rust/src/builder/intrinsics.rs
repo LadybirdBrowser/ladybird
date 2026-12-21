@@ -2226,11 +2226,14 @@ impl<'a> GraphBuilder<'a, '_> {
             return Ok(Some(flow));
         }
         // The helpers concatenate two arrays, create objects without
-        // defining properties, and bind at most three arguments. Extra
-        // arguments are observable.
+        // defining properties, bind at most three arguments and unshift one
+        // item. Extra arguments are observable.
         if matches!(
             intrinsic,
-            Intrinsic::ArrayPrototypeConcat | Intrinsic::ObjectCreate | Intrinsic::FunctionPrototypeBind
+            Intrinsic::ArrayPrototypeConcat
+                | Intrinsic::ObjectCreate
+                | Intrinsic::FunctionPrototypeBind
+                | Intrinsic::ArrayPrototypeUnshift
         ) && arguments.len() > call.arguments.len()
         {
             return Ok(None);
