@@ -188,6 +188,9 @@ public:
     // The warnings about the list of installed extensions, given once. See installed.rs.
     Vector<String> take_installed_warnings();
     void set_allow_unsigned(bool);
+    // Disables the unsigned installed extensions if they are blocked now. Gives the IDs of those that run, which the
+    // caller unloads.
+    Vector<String> disable_blocked_unsigned();
     // Gives the IDs of the installed extensions that load at the start. The browser that owns the profile first deletes
     // those that the user removed, and the packages of installs that were never answered.
     Vector<String> prepare_installed_for_start(ProfileOwnership, Vector<String>& warnings);
@@ -209,7 +212,7 @@ public:
     ErrorOr<String> change_granted_permissions(Extension&, StringView permissions_json, bool is_grant);
     // What the installed extension with the ID may do, in plain words, as its package tells.
     ErrorOr<Vector<ExtensionPermissionGroup>, String> installed_permissions(StringView id) const;
-    ErrorOr<InstalledExtensionChange, String> set_installed_enabled(StringView id, bool enabled);
+    ErrorOr<InstalledExtensionChange, ExtensionError> set_installed_enabled(StringView id, bool enabled);
     ErrorOr<InstalledExtensionChange, String> remove_installed(StringView id);
     // Lets the extension run in private windows or not. A loaded one is to be loaded again, which ReloadNow says.
     ErrorOr<InstalledExtensionChange, String> set_private_browsing_allowed(StringView id, bool allowed);
