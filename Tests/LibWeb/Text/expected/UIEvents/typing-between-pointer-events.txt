@@ -1,0 +1,12 @@
+mousedown
+keydown a
+keyup a
+keydown c
+keyup c
+mouseup with value "ac"
+mousedown
+keydown ArrowLeft
+keyup ArrowLeft
+keydown b
+keyup b
+mouseup with value "abc"

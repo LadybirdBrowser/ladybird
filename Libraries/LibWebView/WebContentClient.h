@@ -133,6 +133,8 @@ public:
     void close_page_of_closed_tab(Web::PageId page_id);
 
     void set_compositor_connection_id(Badge<Application>, i32);
+    u64 last_keyboard_dispatch_id() const { return m_next_keyboard_dispatch_id - 1; }
+    u64 allocate_keyboard_dispatch_id(Badge<ViewImplementation>) { return m_next_keyboard_dispatch_id++; }
     Optional<i32> compositor_connection_id(Badge<Application>) const { return m_compositor_connection_id; }
 
     virtual void did_misbehave(StringView message_name, StringView reason) override;
@@ -381,6 +383,7 @@ private:
     HashMap<u64, Function<void(bool was_taken)>> m_unacknowledged_webdriver_bidi_network_interception_answers;
     u64 m_next_webdriver_bidi_network_interception_answer_id { 1 };
     Optional<i32> m_compositor_connection_id;
+    u64 m_next_keyboard_dispatch_id { 1 };
     Optional<Web::PageId> m_unassigned_initial_page_id;
     Web::HTML::CrossProcessId m_root_navigable_id;
     Optional<Web::HTML::SessionHistoryEntryDescriptor> m_initial_top_level_history_entry;

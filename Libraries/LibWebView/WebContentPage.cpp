@@ -630,9 +630,9 @@ Web::CompositorContextId WebContentPage::compositor_context_id()
     return client().compositor_context_id_for_page(*this);
 }
 
-bool WebContentPage::handle_and_dispatch_key_event_in_compositor(Web::KeyEvent const& event, bool allow_keyboard_scroll)
+bool WebContentPage::handle_and_dispatch_key_event_in_compositor(u64 dispatch_id, Web::KeyEvent const& event, bool allow_keyboard_scroll)
 {
-    auto posted = Application::the().handle_and_dispatch_key_event_in_compositor(compositor_context_id(), event, allow_keyboard_scroll);
+    auto posted = Application::the().handle_and_dispatch_key_event_in_compositor(client(), compositor_context_id(), dispatch_id, event, allow_keyboard_scroll);
     dbgln_if(COMPOSITOR_DEBUG, "[Compositor] UI posted key event {} for page {} to the compositor: {}", event.id, m_id, posted);
     return posted;
 }
@@ -4710,7 +4710,7 @@ void WebContentPage::did_forward_mouse_event_to_child_frame(Web::HTML::CrossProc
 
     auto& host = child_frame->remote_host();
     view().did_forward_input_event({}, *this, event.id, host);
-    host.async_mouse_event_in_hosted_root(frame_id, move(event));
+    host.async_mouse_event(frame_id, move(event), host.client().last_keyboard_dispatch_id());
 }
 
 // The page found a pinch over a child frame another process hosts, whose document gets the pinch's ctrl+wheel event.
@@ -4726,7 +4726,7 @@ void WebContentPage::did_forward_pinch_event_to_child_frame(Web::HTML::CrossProc
     view().did_forward_pinch_event({}, *this, event, host);
     // NB: The frame has yet to dispatch the event, whatever the page that forwards it claims.
     event.wheel_event_was_dispatched = false;
-    host.async_pinch_event_in_hosted_root(frame_id, event);
+    host.async_pinch_event(frame_id, event, host.client().last_keyboard_dispatch_id());
 }
 
 void WebContentPage::did_destroy_child_frame(Web::HTML::CrossProcessId frame_id, Optional<Web::HTML::CrossProcessId> parent_document_state_id)

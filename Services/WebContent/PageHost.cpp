@@ -73,6 +73,7 @@ void PageHost::remove_page(Badge<PageClient>, Web::PageId page_id)
         page.value()->page().hover_link().set_send({});
     }
     m_pages.remove(page_id);
+    m_client.finish_key_events_for_closed_page(page_id);
 }
 
 void PageHost::for_each_page(Function<void(PageClient&)> callback)
