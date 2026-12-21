@@ -330,26 +330,26 @@ interface Internals {
     DOMString dumpDisplayList(optional DisplayListDumpOptions options = {});
     // What changed in the display list since the previous call for the document, which the first call only summarizes.
     DOMString dumpDisplayListChanges(optional DisplayListDumpOptions options = {});
-    DOMString dumpAccessibilityTree();
+    [ImplementedIn=Rust] DOMString dumpAccessibilityTree();
     // The per-character offsets that the accessibility tree reports for a text node, as space-separated "x,y" pairs.
-    DOMString accessibilityCharacterOffsets(Node node);
+    [ImplementedIn=Rust] DOMString accessibilityCharacterOffsets(Node node);
     // The accessibility node data the UI process receives for a node and its exposed descendants, one line per node.
-    DOMString dumpAccessibilityNodeData(Node node);
+    [ImplementedIn=Rust] DOMString dumpAccessibilityNodeData(Node node);
     // Each accessible name or description kept between builds of the accessibility tree that differs from what
     // computing it again gives, one per line. Empty when every one is current.
-    DOMString accessibilityCachedTextMismatches();
+    [ImplementedIn=Rust] DOMString accessibilityCachedTextMismatches();
     // Each node whose accessibility data kept between builds of the tree differs from what computing it again gives,
     // one per line. Empty when all of it is current.
-    DOMString accessibilityCachedRecordMismatches();
-    DOMString accessibilityCachedGeometryMismatches();
-    DOMString accessibilityChangeTrackingMismatches();
-    DOMString accessibilityLastChangeSize();
-    DOMString dumpLayoutTree(Node node);
-    DOMString dumpStackingContextTree();
-    DOMString stackingContextStructureVerificationReport();
-    DOMString dumpGCGraph();
-    DOMString heapCensus();
-    DOMString dumpSessionHistory();
+    [ImplementedIn=Rust] DOMString accessibilityCachedRecordMismatches();
+    [ImplementedIn=Rust] DOMString accessibilityCachedGeometryMismatches();
+    [ImplementedIn=Rust] DOMString accessibilityChangeTrackingMismatches();
+    [ImplementedIn=Rust] DOMString accessibilityLastChangeSize();
+    [ImplementedIn=Rust] DOMString dumpLayoutTree(Node node);
+    [ImplementedIn=Rust] DOMString dumpStackingContextTree();
+    [ImplementedIn=Rust] DOMString stackingContextStructureVerificationReport();
+    [ImplementedIn=Rust] DOMString dumpGCGraph();
+    [ImplementedIn=Rust] DOMString heapCensus();
+    [ImplementedIn=Rust] DOMString dumpSessionHistory();
     [ImplementedIn=Rust] DOMString dumpUIProcessSessionHistory();
     [ImplementedIn=Rust] DOMString dumpUIProcessSessionHistoryWithoutUpdate();
     [ImplementedIn=Rust] boolean captureSessionHistorySnapshot();
@@ -358,14 +358,14 @@ interface Internals {
     [ImplementedIn=Rust] DOMString dumpReportedSessionHistory();
     [ImplementedIn=Rust] DOMString dumpSiteIsolationProcessTree();
     // Reports if the browser process has created a document for the iframe that it hasn't made active yet.
-    boolean hasPopulatedDocument(HTMLIFrameElement iframe);
+    [ImplementedIn=Rust] boolean hasPopulatedDocument(HTMLIFrameElement iframe);
     // Whether the canvas drew content that it has not presented to the compositor yet.
-    boolean canvasHasUnpresentedContent(HTMLCanvasElement canvas);
+    [ImplementedIn=Rust] boolean canvasHasUnpresentedContent(HTMLCanvasElement canvas);
     [ImplementedIn=Rust] undefined crashRemoteFrameProcesses();
     [ImplementedIn=Rust] long webContentProcessId();
     [ImplementedIn=Rust] boolean isWindowInThisProcess(WindowProxy window);
     // The URLs of the documents this process has not collected yet, whether or not they are still displayed.
-    sequence<USVString> documentsInThisProcess();
+    [ImplementedIn=Rust] sequence<USVString> documentsInThisProcess();
     // Whether the object lives in the realm of a window whose document has been destroyed, which the object keeps alive.
     [ImplementedIn=Rust] boolean isInRealmOfDestroyedDocument(object object);
     // Closes this tab as the browser's close button does when it has no beforeunload check to run.
@@ -377,24 +377,24 @@ interface Internals {
     [ImplementedIn=Rust] undefined reloadBypassingCacheThroughUIProcess();
     // Traverses the history by a delta as the browser's Back and Forward buttons do, with no source document.
     [ImplementedIn=Rust] undefined traverseHistoryThroughUIProcess(long delta);
-    Promise<undefined> flushSessionHistoryTraversalQueue();
+    [ImplementedIn=Rust] Promise<undefined> flushSessionHistoryTraversalQueue();
     // Uses up this navigable's navigations and history updates until the state reset between tests, as if the page had
     // just made as many as the rate limit allows.
-    undefined exhaustNavigationRateLimit();
+    [ImplementedIn=Rust] undefined exhaustNavigationRateLimit();
 
-    DOMString documentSource(Document document);
-    USVString highlightedSource(Document document);
-    sequence<DOMString> debuggerSources(Document document);
+    [ImplementedIn=Rust] DOMString documentSource(Document document);
+    [ImplementedIn=Rust] USVString highlightedSource(Document document);
+    [ImplementedIn=Rust] sequence<DOMString> debuggerSources(Document document);
 
-    boolean hasHTMLParserEndState(Document document);
-    boolean htmlParserBodyIsExhausted(Document document);
+    [ImplementedIn=Rust] boolean hasHTMLParserEndState(Document document);
+    [ImplementedIn=Rust] boolean htmlParserBodyIsExhausted(Document document);
 
-    boolean hasShadowRoot(Element element);
+    [ImplementedIn=Rust] boolean hasShadowRoot(Element element);
 
     // Returns the shadow root of the element, if it has one, even if it's not normally accessible to JS.
-    ShadowRoot? getShadowRoot(Element element);
+    [ImplementedIn=Rust] ShadowRoot? getShadowRoot(Element element);
 
-    undefined pumpGamepadEvents();
+    [ImplementedIn=Rust] undefined pumpGamepadEvents();
 
     undefined setEnvironmentsTopLevelURL(USVString url);
     undefined setGeolocationEmulatedPosition(double latitude, double longitude, optional double accuracy = 100, optional double? altitude = null, optional double? altitudeAccuracy = null, optional double? heading = null, optional double? speed = null);

@@ -24,7 +24,7 @@ use crate::animations::animation_timeline::{AnyAnimationTimeline, timeline_objec
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{CppInterface, UsvString, window_proxy_cell, window_proxy_from_object};
 use crate::bindings::cpp_cell::vm_of_cell;
-use crate::bindings::dom_node::{hook_exception, wrap_node_in_realm};
+use crate::bindings::dom_node::{hook_exception, wrap_node_in_realm, wrap_wrappable};
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::global_object::{CppWindow, realm_window_associated_document, window_cell_of_global_object};
 use crate::bindings::interface::Ref;
@@ -365,6 +365,37 @@ unsafe extern "C" {
     fn web_internals_media_element_video_sink_is_ticking(internals: *mut c_void, element: *mut c_void) -> bool;
     fn web_internals_disconnect_media_server(internals: *mut c_void);
     fn web_internals_disconnect_audio_server(internals: *mut c_void);
+    fn web_internals_dump_accessibility_tree(internals: *mut c_void) -> usize;
+    fn web_internals_accessibility_character_offsets(internals: *mut c_void, node: *mut c_void) -> usize;
+    fn web_internals_dump_accessibility_node_data(internals: *mut c_void, node: *mut c_void) -> usize;
+    fn web_internals_accessibility_cached_text_mismatches(internals: *mut c_void) -> usize;
+    fn web_internals_accessibility_cached_record_mismatches(internals: *mut c_void) -> usize;
+    fn web_internals_accessibility_cached_geometry_mismatches(internals: *mut c_void) -> usize;
+    fn web_internals_accessibility_change_tracking_mismatches(internals: *mut c_void) -> usize;
+    fn web_internals_accessibility_last_change_size(internals: *mut c_void) -> usize;
+    fn web_internals_dump_layout_tree(internals: *mut c_void, node: *mut c_void) -> usize;
+    fn web_internals_dump_stacking_context_tree(internals: *mut c_void) -> usize;
+    fn web_internals_stacking_context_structure_verification_report(internals: *mut c_void) -> usize;
+    fn web_internals_dump_gc_graph(internals: *mut c_void) -> usize;
+    fn web_internals_heap_census(internals: *mut c_void) -> usize;
+    fn web_internals_dump_session_history(internals: *mut c_void) -> usize;
+    fn web_internals_has_populated_document(internals: *mut c_void, iframe: *mut c_void) -> bool;
+    fn web_internals_documents_in_this_process(
+        internals: *mut c_void,
+        urls: *mut c_void,
+        append: unsafe extern "C" fn(*mut c_void, usize),
+    );
+    fn web_internals_flush_session_history_traversal_queue(internals: *mut c_void) -> *mut c_void;
+    fn web_internals_exhaust_navigation_rate_limit(internals: *mut c_void);
+    fn web_internals_document_source(internals: *mut c_void, document: *mut c_void) -> usize;
+    fn web_internals_highlighted_source(internals: *mut c_void, document: *mut c_void) -> usize;
+    fn web_internals_debugger_sources(
+        internals: *mut c_void,
+        document: *mut c_void,
+        sources: *mut c_void,
+        append: unsafe extern "C" fn(*mut c_void, usize),
+    );
+    fn web_internals_pump_gamepad_events(internals: *mut c_void);
 }
 
 /// The report that the given C++ function lends, as a script reads it, whose objects have the prototype, with the
@@ -3077,5 +3108,277 @@ pub(crate) fn disconnect_media_server(this: &CppInterface, _: &BrandedCallContex
 pub(crate) fn disconnect_audio_server(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
     // SAFETY: The Internals object is live.
     unsafe { web_internals_disconnect_audio_server(this.cell().as_ptr()) };
+    Ok(())
+}
+
+pub(crate) fn dump_accessibility_tree(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    // SAFETY: The Internals object is live, and the callee gives up the string.
+    Ok(unsafe { Utf16String::from_raw_owned(web_internals_dump_accessibility_tree(this.cell().as_ptr())) })
+}
+
+pub(crate) fn accessibility_character_offsets(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    node: CppInterface,
+) -> WebIdlResult<Utf16String> {
+    // SAFETY: The Internals object and the node are live, and the callee gives up the string.
+    Ok(unsafe {
+        Utf16String::from_raw_owned(web_internals_accessibility_character_offsets(
+            this.cell().as_ptr(),
+            node.cell().as_ptr(),
+        ))
+    })
+}
+
+pub(crate) fn dump_accessibility_node_data(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    node: CppInterface,
+) -> WebIdlResult<Utf16String> {
+    // SAFETY: The Internals object and the node are live, and the callee gives up the string.
+    Ok(unsafe {
+        Utf16String::from_raw_owned(web_internals_dump_accessibility_node_data(
+            this.cell().as_ptr(),
+            node.cell().as_ptr(),
+        ))
+    })
+}
+
+pub(crate) fn accessibility_cached_text_mismatches(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+) -> WebIdlResult<Utf16String> {
+    // SAFETY: The Internals object is live, and the callee gives up the string.
+    Ok(
+        unsafe {
+            Utf16String::from_raw_owned(web_internals_accessibility_cached_text_mismatches(this.cell().as_ptr()))
+        },
+    )
+}
+
+pub(crate) fn accessibility_cached_record_mismatches(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+) -> WebIdlResult<Utf16String> {
+    // SAFETY: The Internals object is live, and the callee gives up the string.
+    Ok(unsafe {
+        Utf16String::from_raw_owned(web_internals_accessibility_cached_record_mismatches(
+            this.cell().as_ptr(),
+        ))
+    })
+}
+
+pub(crate) fn accessibility_cached_geometry_mismatches(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+) -> WebIdlResult<Utf16String> {
+    // SAFETY: The Internals object is live, and the callee gives up the string.
+    Ok(unsafe {
+        Utf16String::from_raw_owned(web_internals_accessibility_cached_geometry_mismatches(
+            this.cell().as_ptr(),
+        ))
+    })
+}
+
+pub(crate) fn accessibility_change_tracking_mismatches(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+) -> WebIdlResult<Utf16String> {
+    // SAFETY: The Internals object is live, and the callee gives up the string.
+    Ok(unsafe {
+        Utf16String::from_raw_owned(web_internals_accessibility_change_tracking_mismatches(
+            this.cell().as_ptr(),
+        ))
+    })
+}
+
+pub(crate) fn accessibility_last_change_size(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+) -> WebIdlResult<Utf16String> {
+    // SAFETY: The Internals object is live, and the callee gives up the string.
+    Ok(unsafe { Utf16String::from_raw_owned(web_internals_accessibility_last_change_size(this.cell().as_ptr())) })
+}
+
+pub(crate) fn dump_layout_tree(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    node: CppInterface,
+) -> WebIdlResult<Utf16String> {
+    // SAFETY: The Internals object and the node are live, and the callee gives up the string.
+    Ok(unsafe {
+        Utf16String::from_raw_owned(web_internals_dump_layout_tree(
+            this.cell().as_ptr(),
+            node.cell().as_ptr(),
+        ))
+    })
+}
+
+pub(crate) fn dump_stacking_context_tree(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    // SAFETY: The Internals object is live, and the callee gives up the string.
+    Ok(unsafe { Utf16String::from_raw_owned(web_internals_dump_stacking_context_tree(this.cell().as_ptr())) })
+}
+
+pub(crate) fn stacking_context_structure_verification_report(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+) -> WebIdlResult<Utf16String> {
+    // SAFETY: The Internals object is live, and the callee gives up the string.
+    Ok(unsafe {
+        Utf16String::from_raw_owned(web_internals_stacking_context_structure_verification_report(
+            this.cell().as_ptr(),
+        ))
+    })
+}
+
+pub(crate) fn dump_gc_graph(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    // SAFETY: The Internals object is live, and the callee gives up the string.
+    Ok(unsafe { Utf16String::from_raw_owned(web_internals_dump_gc_graph(this.cell().as_ptr())) })
+}
+
+pub(crate) fn heap_census(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    // SAFETY: The Internals object is live, and the callee gives up the string.
+    Ok(unsafe { Utf16String::from_raw_owned(web_internals_heap_census(this.cell().as_ptr())) })
+}
+
+pub(crate) fn dump_session_history(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    // SAFETY: The Internals object is live, and the callee gives up the string.
+    Ok(unsafe { Utf16String::from_raw_owned(web_internals_dump_session_history(this.cell().as_ptr())) })
+}
+
+pub(crate) fn has_populated_document(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    iframe: CppInterface,
+) -> WebIdlResult<bool> {
+    // SAFETY: The Internals object and the iframe are live.
+    Ok(unsafe { web_internals_has_populated_document(this.cell().as_ptr(), iframe.cell().as_ptr()) })
+}
+
+pub(crate) fn canvas_has_unpresented_content(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    canvas: CppInterface,
+) -> WebIdlResult<bool> {
+    Ok(dom_bindings::canvas_presentation(cx, node_of(&canvas))
+        .has_unpresented_content
+        .get())
+}
+
+pub(crate) fn documents_in_this_process(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+) -> WebIdlResult<Vec<UsvString>> {
+    let mut urls: Vec<Utf16String> = Vec::new();
+    // SAFETY: The Internals object is live, and the URLs are lent for the call.
+    unsafe { web_internals_documents_in_this_process(this.cell().as_ptr(), (&raw mut urls).cast(), append_string) };
+    Ok(urls.into_iter().map(UsvString::from_ascii_string).collect())
+}
+
+pub(crate) fn flush_session_history_traversal_queue<'w>(
+    this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+) -> WebIdlResult<world::Promise<'w>> {
+    // SAFETY: The Internals object is live.
+    let promise = unsafe { web_internals_flush_session_history_traversal_queue(this.cell().as_ptr()) };
+    Ok(cpp_promise(cx, promise))
+}
+
+pub(crate) fn exhaust_navigation_rate_limit(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_exhaust_navigation_rate_limit(this.cell().as_ptr()) };
+    Ok(())
+}
+
+pub(crate) fn document_source(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    document: CppInterface,
+) -> WebIdlResult<Utf16String> {
+    // SAFETY: The Internals object and the document are live, and the callee gives up the string.
+    Ok(unsafe {
+        Utf16String::from_raw_owned(web_internals_document_source(
+            this.cell().as_ptr(),
+            document.cell().as_ptr(),
+        ))
+    })
+}
+
+pub(crate) fn highlighted_source(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    document: CppInterface,
+) -> WebIdlResult<UsvString> {
+    // SAFETY: The Internals object and the document are live, and the callee gives up the source.
+    let source = unsafe {
+        Utf16String::from_raw_owned(web_internals_highlighted_source(
+            this.cell().as_ptr(),
+            document.cell().as_ptr(),
+        ))
+    };
+    Ok(UsvString::from_utf16_string(&source))
+}
+
+pub(crate) fn debugger_sources(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    document: CppInterface,
+) -> WebIdlResult<Vec<Utf16String>> {
+    let mut sources: Vec<Utf16String> = Vec::new();
+    // SAFETY: The Internals object and the document are live, and the sources are lent for the call.
+    unsafe {
+        web_internals_debugger_sources(
+            this.cell().as_ptr(),
+            document.cell().as_ptr(),
+            (&raw mut sources).cast(),
+            append_string,
+        );
+    }
+    Ok(sources)
+}
+
+pub(crate) fn has_html_parser_end_state(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    document: CppInterface,
+) -> WebIdlResult<bool> {
+    Ok(dom_bindings::document_has_parser_end_state(cx, node_of(&document)))
+}
+
+pub(crate) fn html_parser_body_is_exhausted(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    document: CppInterface,
+) -> WebIdlResult<bool> {
+    Ok(dom_bindings::document_parser_body_is_exhausted(cx, node_of(&document)))
+}
+
+pub(crate) fn has_shadow_root(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    element: CppInterface,
+) -> WebIdlResult<bool> {
+    // SAFETY: The node is not used.
+    Ok(unsafe { dom_bindings::shadow_root(cx, node_of(&element)) }.is_some())
+}
+
+pub(crate) fn get_shadow_root(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    element: CppInterface,
+) -> WebIdlResult<Option<CppInterface>> {
+    let element = node_of(&element);
+    dom_bindings::ensure_input_shadow_tree(cx, element);
+    // SAFETY: The shadow root is wrapped before anything calls into C++, and is wrapped as a ShadowRoot.
+    Ok(
+        unsafe { dom_bindings::shadow_root(cx, element) }.map(|shadow_root| unsafe {
+            CppInterface::from_wrapper(wrap_wrappable(cx, NonNull::from(shadow_root).cast()))
+        }),
+    )
+}
+
+pub(crate) fn pump_gamepad_events(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_pump_gamepad_events(this.cell().as_ptr()) };
     Ok(())
 }

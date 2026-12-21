@@ -115,7 +115,6 @@ void rust_html_parser_abort(HTMLParser const*, bool update_readiness);
 enum class HtmlParserFlag : u8 {
     Aborted,
     Stopped,
-    StreamingBodyIsExhausted,
 };
 bool rust_html_parser_flag(HTMLParser const*, HtmlParserFlag);
 void rust_html_parser_set_allow_declarative_shadow_roots(HTMLParser const*, bool);
@@ -136,11 +135,6 @@ void HTMLParser::run()
 void HTMLParser::run_and_record_source()
 {
     Parser::rust_html_parser_run_and_record_source(this);
-}
-
-bool HTMLParser::streaming_body_is_exhausted() const
-{
-    return Parser::rust_html_parser_flag(this, Parser::HtmlParserFlag::StreamingBodyIsExhausted);
 }
 
 void HTMLParser::set_allow_declarative_shadow_roots(AllowDeclarativeShadowRoots allow)

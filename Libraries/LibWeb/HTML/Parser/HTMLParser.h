@@ -80,8 +80,6 @@ public:
     // subset.
     static bool try_parse_document_fast(DOM::Document&, Utf16View);
 
-    bool streaming_body_is_exhausted() const;
-
     void set_allow_declarative_shadow_roots(AllowDeclarativeShadowRoots);
 
     // https://html.spec.whatwg.org/multipage/parsing.html#parser-sanitizer-configuration
