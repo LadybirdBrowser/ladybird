@@ -1,0 +1,53 @@
+Ladybird records the decoded response in Document::source() for plain
+text and JSON. ConnectionFromClient::get_source() passes it to the
+source highlighter, as it does for HTML.
+
+Chrome 159.0.8154.108 and Firefox 151.0 both showed the text of the
+local files. Blink’s HTMLViewSourceParser switches its tokenizer to the
+plaintext state for non-HTML, non-XML input. PumpTokenizer() feeds
+HTMLViewSourceDocument::AddSource(). Gecko’s nsHtml5StreamParser starts
+plain text with StartPlainTextViewSource() and StartPlainText() when the
+parser is in VIEW_SOURCE_PLAIN mode.
+
+WebKit 26.5 canceled direct view-source navigation. Its inspector’s
+SourceCodeTextEditor calls requestContent() on the source object to
+retrieve the contents of the resource.
+
+Ladybird counts the lines of a script that document.write() adds from 1,
+in the script’s own text. Chrome 159.0.8154.108 and WebKit 26.5 reported
+line 1 for errors and console calls in both a one-line classic script
+and a one-line module. Blink’s ScriptLoader::PrepareScript() resets the
+starting position. WebKit does that in ScriptElement::prepareScript()
+for classic scripts, and in requestModuleScript() for modules.
+
+Firefox 151.0 reported line 14 for the classic script and 13 for the
+module. Gecko’s nsHtml5Parser::Parse() saves the tokenizer’s line, and
+restores it after a nested write. Ladybird matches Chrome and WebKit, so
+the line points into the text the debugger shows.
+
+Ladybird records the decoded response in Document::source() for plain
+text and JSON. ConnectionFromClient::get_source() passes it to the
+source highlighter, as it does for HTML.
+
+Chrome 159.0.8154.108 and Firefox 151.0 both showed the text of the
+local files. Blink’s HTMLViewSourceParser switches its tokenizer to the
+plaintext state for non-HTML, non-XML input. PumpTokenizer() feeds
+HTMLViewSourceDocument::AddSource(). Gecko’s nsHtml5StreamParser starts
+plain text with StartPlainTextViewSource() and StartPlainText() when the
+parser is in VIEW_SOURCE_PLAIN mode.
+
+WebKit 26.5 canceled direct view-source navigation. Its inspector’s
+SourceCodeTextEditor calls requestContent() on the source object to
+retrieve the contents of the resource.
+
+Ladybird counts the lines of a script that document.write() adds from 1,
+in the script’s own text. Chrome 159.0.8154.108 and WebKit 26.5 reported
+line 1 for errors and console calls in both a one-line classic script
+and a one-line module. Blink’s ScriptLoader::PrepareScript() resets the
+starting position. WebKit does that in ScriptElement::prepareScript()
+for classic scripts, and in requestModuleScript() for modules.
+
+Firefox 151.0 reported line 14 for the classic script and 13 for the
+module. Gecko’s nsHtml5Parser::Parse() saves the tokenizer’s line, and
+restores it after a nested write. Ladybird matches Chrome and WebKit, so
+the line points into the text the debugger shows.
