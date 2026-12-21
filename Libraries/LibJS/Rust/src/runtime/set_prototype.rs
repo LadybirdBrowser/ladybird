@@ -44,6 +44,10 @@ pub(crate) static DELETE_FUNCTION: RawNativeFunctionPointer = raw_native!(SetPro
 pub(crate) static HAS_FUNCTION: RawNativeFunctionPointer = raw_native!(SetPrototype::has);
 /// The getter of %Set.prototype.size%, which JIT code calls through a runtime helper.
 pub(crate) static SIZE_GETTER: RawNativeFunctionPointer = raw_native!(SetPrototype::size_getter);
+/// %Set.prototype.values%, which is also %Set.prototype.keys% and %Set.prototype%[@@iterator], and
+/// %Set.prototype.entries%, which JIT code calls through runtime helpers.
+pub(crate) static VALUES_FUNCTION: RawNativeFunctionPointer = raw_native!(SetPrototype::values);
+pub(crate) static ENTRIES_FUNCTION: RawNativeFunctionPointer = raw_native!(SetPrototype::entries);
 
 /// %Set.prototype%.
 #[repr(C)]
@@ -101,7 +105,7 @@ impl SetPrototype {
         define_native_function(&names.clear, raw_native!(SetPrototype::clear), 0);
         define_native_function(&names.delete_, DELETE_FUNCTION, 1);
         define_native_function(&names.difference, raw_native!(SetPrototype::difference), 1);
-        define_native_function(&names.entries, raw_native!(SetPrototype::entries), 0);
+        define_native_function(&names.entries, ENTRIES_FUNCTION, 0);
         define_native_function(&names.forEach, raw_native!(SetPrototype::for_each), 1);
         define_native_function(&names.has, HAS_FUNCTION, 1);
         define_native_function(&names.intersection, raw_native!(SetPrototype::intersection), 1);
@@ -122,7 +126,7 @@ impl SetPrototype {
             1,
         );
         define_native_function(&names.union_, raw_native!(SetPrototype::union_), 1);
-        define_native_function(&names.values, raw_native!(SetPrototype::values), 0);
+        define_native_function(&names.values, VALUES_FUNCTION, 0);
         let values_function = object.get_without_side_effects(vm, &names.values).as_function();
         object
             .as_gc()
