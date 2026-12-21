@@ -61,6 +61,8 @@ protected:
     explicit Popover(QWidget* parent);
 
     void set_leaves_input_to_window(bool);
+    void finish_fading_in();
+    bool is_fading_out() const { return m_is_fading_out; }
 
     // The user did not close the popover, so one that waits for an answer can come back with its window.
     virtual void will_close_for_other_window() { }
@@ -87,6 +89,7 @@ private:
     Optional<QPoint> m_anchor_point;
     bool m_shows_arrow { false };
     bool m_passes_scrolling_through { false };
+    bool m_is_fading_out { false };
     PopoverArrow* m_arrow { nullptr };
     bool m_arrow_reaches_tip { false };
     bool m_card_is_below_arrow_tip { false };
@@ -104,7 +107,6 @@ private:
     void show_fading_picture();
     void stop_fading();
     QPointer<QVariantAnimation> m_fading_animation;
-    bool m_is_fading_out { false };
     Optional<QPixmap> m_fading_picture;
     Optional<QPointF> m_fading_origin;
     qreal m_fading_progress { 1 };

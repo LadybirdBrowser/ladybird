@@ -36,10 +36,14 @@ class PageDialogs final : public QObject {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    explicit PageDialogs(WebContentView&);
+    explicit PageDialogs(WebContentView&, QString popup_extension_name = {});
+
+    JavaScriptDialog& javascript_dialog() { return *m_javascript_dialog; }
+    Function<bool()> prepare_to_open = [] { return true; };
 
     // Called before a JavaScript dialog or the question about an external URL opens.
     Function<void()> on_open;
+    Function<void(QDialog&)> on_open_modal_dialog;
     // Called before the page asks the user whether it may close.
     Function<void()> on_before_unload_prompt;
     // Called once the user keeps the page that asked, before the page answers whoever wanted to close it.
@@ -65,6 +69,7 @@ private:
     void connect_javascript_dialogs();
     void connect_questions();
     void connect_pickers();
+    void open_modal_dialog(QDialog&);
     void will_open_javascript_dialog(bool show_page_icon = true);
     // These close what a page asked the user, without an answer.
     void withdraw_javascript_dialog();
@@ -74,6 +79,7 @@ private:
     void update_page_cover();
 
     WebContentView& m_view;
+    QString m_popup_extension_name;
 
     PageCover* m_page_cover { nullptr };
     bool m_navigation_covers_page { false };

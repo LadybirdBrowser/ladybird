@@ -270,6 +270,14 @@ void JavaScriptDialog::open(Type type, QString const& title, QString const& mess
     if (ok_button && cancel_button)
         QWidget::setTabOrder(ok_button, cancel_button);
 
+    if (on_view_size_request) {
+        // heightForWidth() includes the minimum height set for the last message.
+        m_message_label->setMinimumHeight(0);
+        auto controls_height = measure_panel(DIALOG_WIDTH);
+        auto message_height = min(m_message_label->minimumHeight(), DIALOG_MAX_MESSAGE_HEIGHT);
+        on_view_size_request({ DIALOG_WIDTH + 2 * DIALOG_MARGIN, controls_height + message_height + 2 * DIALOG_MARGIN });
+    }
+
     // NB: A hidden native widget's platform window keeps the size it was created with (often Qt's default 100x30, from
     //     before the view was laid out) and reports that back as a resize, undoing the geometry the event filter set.
     //     So take the parent's rect again here, before laying out the panel.
@@ -345,6 +353,8 @@ void JavaScriptDialog::restore_focus_after_close()
             parentWidget()->setFocus();
     }
     hide();
+    if (on_view_size_request)
+        on_view_size_request({});
 }
 
 bool JavaScriptDialog::event(QEvent* event)
@@ -364,6 +374,12 @@ bool JavaScriptDialog::eventFilter(QObject* object, QEvent* event)
 {
     if (object == parentWidget() && event->type() == QEvent::Resize)
         setGeometry(parentWidget()->rect());
+
+    if (m_type.has_value() && filter_input && event->isInputEvent()) {
+        auto* widget = qobject_cast<QWidget*>(object);
+        if (widget && is_dialog_widget(*widget) && filter_input(*event))
+            return true;
+    }
 
     if (m_type.has_value() && event->type() == QEvent::FocusIn) {
         auto* widget = qobject_cast<QWidget*>(object);
@@ -540,10 +556,8 @@ void JavaScriptDialog::update_chrome_style()
     m_is_updating_chrome_style = false;
 }
 
-void JavaScriptDialog::update_geometry_constraints()
+int JavaScriptDialog::measure_panel(int panel_width)
 {
-    // The panel is as wide as the design's, unless the view is too narrow for it.
-    auto panel_width = min(DIALOG_WIDTH, max(0, width() - DIALOG_MARGIN * 2));
     m_panel->setFixedWidth(panel_width);
 
     auto message_width = max(1, panel_width - PANEL_HORIZONTAL_PADDING * 2);
@@ -552,7 +566,15 @@ void JavaScriptDialog::update_geometry_constraints()
 
     // Exclude the message area while measuring the height required by the other dialog controls.
     m_message_scroll_area->setFixedHeight(0);
-    auto reserved_height = m_panel->sizeHint().height();
+    return m_panel->sizeHint().height();
+}
+
+void JavaScriptDialog::update_geometry_constraints()
+{
+    // The panel is as wide as the design's, unless the view is too narrow for it.
+    auto panel_width = min(DIALOG_WIDTH, max(0, width() - DIALOG_MARGIN * 2));
+    auto reserved_height = measure_panel(panel_width);
+    auto desired_message_height = m_message_label->minimumHeight();
     auto available_message_height = max(0, height() - DIALOG_MARGIN * 2 - reserved_height);
     m_message_scroll_area->setFixedHeight(min(desired_message_height, min(DIALOG_MAX_MESSAGE_HEIGHT, available_message_height)));
 }

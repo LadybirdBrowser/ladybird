@@ -262,18 +262,6 @@ void View::forward_callbacks_to_ui(bool is_tab)
             }));
         };
 
-        on_request_external_url_confirmation = [this](URL::URL const& url, URL::Origin const& initiator_origin, WebView::ExternalURLHandler const& handler, Function<void(bool)> on_complete) {
-            auto* ui = ConnectionFromUI::the();
-            if (!ui) {
-                on_complete(false);
-                return;
-            }
-            push_state_to_ui();
-            FFI::async_view_request_external_url_confirmation(ui->service(), view_id(), url, initiator_origin, handler.application_name(), m_replies.track([on_complete = move(on_complete)](IPC::ReplyOr<bool> reply) {
-                on_complete(reply.value_or(false));
-            }));
-        };
-
         on_request_permission = [this](WebView::PermissionPromptRequest const& request, WebView::PermissionPromptCallback on_outcome) {
             auto* ui = ConnectionFromUI::the();
             if (!ui) {
@@ -356,6 +344,20 @@ void View::forward_callbacks_to_ui(bool is_tab)
             push_state_to_ui();
             FFI::async_view_request_passkey_choice(ui->service(), view_id(), kind, rp_id, options, m_replies.track([on_choice = move(on_choice)](IPC::ReplyOr<Optional<u32>> reply) {
                 on_choice(reply.value_or({}));
+            }));
+        };
+    }
+
+    if (is_tab || extension_sidebar_window().has_value() || is_extension_popup()) {
+        on_request_external_url_confirmation = [this](URL::URL const& url, URL::Origin const& initiator_origin, WebView::ExternalURLHandler const& handler, Function<void(bool)> on_complete) {
+            auto* ui = ConnectionFromUI::the();
+            if (!ui) {
+                on_complete(false);
+                return;
+            }
+            push_state_to_ui();
+            FFI::async_view_request_external_url_confirmation(ui->service(), view_id(), url, initiator_origin, handler.application_name(), m_replies.track([on_complete = move(on_complete)](IPC::ReplyOr<bool> reply) {
+                on_complete(reply.value_or(false));
             }));
         };
 

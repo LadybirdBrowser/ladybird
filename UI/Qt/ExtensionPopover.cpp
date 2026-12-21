@@ -12,6 +12,8 @@
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/ExtensionPopover.h>
 #include <UI/Qt/Icon.h>
+#include <UI/Qt/JavaScriptDialog.h>
+#include <UI/Qt/PageDialogs.h>
 #include <UI/Qt/RemoteView.h>
 #include <UI/Qt/StringUtils.h>
 #include <UI/Qt/Theme.h>
@@ -20,6 +22,7 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QDialog>
 #include <QFontMetrics>
 #include <QFrame>
 #include <QIcon>
@@ -168,6 +171,33 @@ ExtensionPopover::ExtensionPopover(QWidget* parent, RemoteView const& owner_view
         if (m_waiting_for_frame)
             show_when_ready();
     });
+    auto* dialogs = new PageDialogs(*m_view, extension_name);
+    dialogs->prepare_to_open = [this] {
+        // A script waiting for an answer may be the only thing keeping the page from painting.
+        show_if_still_open();
+        return is_open() && isVisible();
+    };
+    dialogs->on_open = [this] { finish_fading_in(); };
+    dialogs->javascript_dialog().on_view_size_request = [this](QSize size) {
+        m_dialog_size = size;
+        if (is_open() && !m_open_dialogs)
+            update_size();
+    };
+    dialogs->javascript_dialog().filter_input = [this](QEvent& event) { return should_block_input(event); };
+    dialogs->on_open_modal_dialog = [this](QDialog& dialog) {
+        finish_fading_in();
+        // Qt closes active popups before showing a dialog, and routes input to the popup while it stays active.
+        if (++m_open_dialogs == 1)
+            set_window_type(Qt::Tool);
+        QObject::connect(&dialog, &QDialog::finished, this, [this] {
+            if (--m_open_dialogs || !is_open())
+                return;
+            set_window_type(Qt::Popup);
+            update_size();
+        });
+    };
+    m_view->on_top_level_navigation_commit = [dialogs](bool) { dialogs->did_commit_navigation(); };
+    m_view->on_web_content_crashed = [dialogs](auto) { dialogs->did_crash(); };
     m_view->show_in_page_host_of_its_own();
     // A hidden page would neither render nor run animation frames, while the popover waits for it to show its content.
     m_view->set_system_visibility_state(Web::HTML::VisibilityState::Visible);
@@ -206,7 +236,18 @@ void ExtensionPopover::fit_title(int width)
 //     The card keeps to the room on the screen as well, and the page scrolls when it is cut down to fit.
 void ExtensionPopover::set_page_size(Gfx::IntSize size)
 {
-    auto clamped = WebView::ExtensionPopup::clamped_size(size);
+    if (!is_open())
+        return;
+
+    m_page_size = WebView::ExtensionPopup::clamped_size(size);
+    // A sheet can move its parent, and resizing the page under a dialog can make it ask for another size.
+    if (!m_open_dialogs && !m_dialog_size.isValid())
+        update_size();
+}
+
+void ExtensionPopover::update_size()
+{
+    auto size = QSize(m_page_size.width(), m_page_size.height()).expandedTo(m_dialog_size);
     auto room = room_for_card ? room_for_card() : QSize { NumericLimits<int>::max(), NumericLimits<int>::max() };
     // NB: The room is for the whole card, so its frame, as its style sheet draws it, and the margins of its layout come
     //     off it.
@@ -214,10 +255,10 @@ void ExtensionPopover::set_page_size(Gfx::IntSize size)
     auto margins = card().contentsMargins() + card().layout()->contentsMargins();
     auto room_width = max(room.width() - margins.left() - margins.right(), 1);
 
-    auto title_width = min(max(clamped.width(), MINIMUM_TITLE_WIDTH), room_width);
+    auto title_width = min(max(size.width(), MINIMUM_TITLE_WIDTH), room_width);
     fit_title(title_width);
     auto room_height = room.height() - margins.top() - margins.bottom() - m_title_label->sizeHint().height();
-    m_view->setFixedSize(min(clamped.width(), room_width), max(min(clamped.height(), room_height), 1));
+    m_view->setFixedSize(min(size.width(), room_width), max(min(size.height(), room_height), 1));
     // Qt tells the view of its size only once it is shown, and the page has to be laid out at that size before.
     if (!isVisible())
         m_view->push_viewport_size();
@@ -247,7 +288,7 @@ void ExtensionPopover::show_when_ready()
 void ExtensionPopover::show_if_still_open()
 {
     m_waiting_for_frame = false;
-    if (!m_did_show && !m_is_dismissed && on_ready_to_show)
+    if (!m_did_show && is_open() && on_ready_to_show)
         on_ready_to_show();
 }
 
@@ -360,6 +401,9 @@ static bool is_user_going_on(QEvent const& event)
 
 bool ExtensionPopover::eventFilter(QObject* object, QEvent* event)
 {
+    // Changing window flags hides the widget briefly. The page stays visible throughout the dialog.
+    if (m_is_changing_window_type && object == m_view && event->type() == QEvent::Hide)
+        return true;
     if (!m_did_show && object != m_view) {
         // The user went on to do something else, in this window or another, which the popover would take the keyboard
         // from. Only input from the system counts: the browser passes some on again later, such as a key that the page
@@ -371,7 +415,7 @@ bool ExtensionPopover::eventFilter(QObject* object, QEvent* event)
         }
         return false;
     }
-    if (object != m_view || !is_input_event(event->type()))
+    if (object != m_view)
         return Popover::eventFilter(object, event);
 
     // NB: Escape closes the popup, as it does other popovers, before the page could keep it.
@@ -389,21 +433,45 @@ bool ExtensionPopover::eventFilter(QObject* object, QEvent* event)
             return true;
         }
     }
+    return should_block_input(*event) || Popover::eventFilter(object, event);
+}
+
+bool ExtensionPopover::should_block_input(QEvent& event)
+{
+    if (!is_input_event(event.type()))
+        return false;
+
     // NB: The release of a press that the page got always reaches it, so that the page sees the press end. The release
     //     of a press that was held back is held back as well, so that the page never sees a release without its press.
-    auto releases_delivered_press = m_delivered_presses.is_release_of_press(*event);
-    if (!releases_delivered_press && (MonotonicTime::now() < m_takes_input_at || m_held_back_presses.is_release_of_press(*event))) {
-        m_held_back_presses.note(*event);
-        event->accept();
+    auto releases_delivered_press = m_delivered_presses.is_release_of_press(event);
+    if (!releases_delivered_press && (MonotonicTime::now() < m_takes_input_at || m_held_back_presses.is_release_of_press(event))) {
+        m_held_back_presses.note(event);
+        event.accept();
         return true;
     }
-    m_held_back_presses.note(*event);
-    m_delivered_presses.note(*event);
-    return Popover::eventFilter(object, event);
+    m_held_back_presses.note(event);
+    m_delivered_presses.note(event);
+    return false;
+}
+
+void ExtensionPopover::set_window_type(Qt::WindowType type)
+{
+    auto was_visible = isVisible();
+    // A native sheet can move its parent window to make room for itself.
+    if (type == Qt::Tool)
+        m_popup_geometry = geometry();
+    TemporaryChange changing_type { m_is_changing_window_type, true };
+    QWidget::setVisible(false);
+    setWindowFlags(type | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
+    setGeometry(m_popup_geometry);
+    if (was_visible)
+        QWidget::setVisible(true);
 }
 
 void ExtensionPopover::showEvent(QShowEvent* event)
 {
+    if (m_is_changing_window_type)
+        return QWidget::showEvent(event);
     Popover::showEvent(event);
     block_input_for_a_moment();
     m_view->setFocus(Qt::PopupFocusReason);
@@ -427,7 +495,7 @@ void ExtensionPopover::showEvent(QShowEvent* event)
 void ExtensionPopover::moveEvent(QMoveEvent* event)
 {
     Popover::moveEvent(event);
-    if (!m_is_moving_as_page_resizes)
+    if (!m_is_moving_as_page_resizes && !m_is_changing_window_type)
         block_input_for_a_moment();
 }
 
@@ -449,6 +517,8 @@ void ExtensionPopover::dismiss()
 // The popup closes once the user leaves it, which tears down its page.
 void ExtensionPopover::hideEvent(QHideEvent* event)
 {
+    if (m_is_changing_window_type)
+        return QWidget::hideEvent(event);
     Popover::hideEvent(event);
     tell_hub_it_is_dismissed();
     deleteLater();

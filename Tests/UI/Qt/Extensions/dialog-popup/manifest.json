@@ -1,0 +1,13 @@
+{
+    "manifest_version": 3,
+    "name": "Dialog popup",
+    "version": "1",
+    "browser_specific_settings": {
+        "gecko": {
+            "id": "dialog-popup@extensions.tests.ladybird.org"
+        }
+    },
+    "action": {
+        "default_popup": "popup.html"
+    }
+}

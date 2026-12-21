@@ -63,6 +63,9 @@ public:
     void dismiss();
     void reset();
 
+    Function<void(QSize)> on_view_size_request;
+    Function<bool(QEvent&)> filter_input;
+
     // The prompt text of a dialog that asks for authentication is the username.
     Function<void(Type, bool accepted, QString const& prompt_text, QString const& password)> on_complete;
     // Dims the page under the dialog, from 0 for not at all to 1 for fully.
@@ -85,6 +88,7 @@ private:
     void restore_focus_after_close();
     void restore_parent_focus_policy();
     void update_chrome_style();
+    int measure_panel(int width);
     void update_geometry_constraints();
 
     Optional<Type> m_type;

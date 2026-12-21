@@ -80,10 +80,6 @@ void ExtensionPopup::attach_to_view()
     };
     view.on_frame_presented = [this] { show_if_ready(); };
 
-    // NB: A popup has nowhere to show a dialog, so they close at once.
-    view.on_request_alert = [&view](auto const&, auto const&) { view.alert_closed(); };
-    view.on_request_confirm = [&view](auto const&, auto const&) { view.confirm_closed(false); };
-    view.on_request_prompt = [&view](auto const&, auto const&, auto const&) { view.prompt_closed({}); };
     view.on_request_before_unload = [](auto const&, auto on_complete) { on_complete(true); };
 
     ViewImplementation::NavigationListener listener;
@@ -258,6 +254,9 @@ private:
         : HeadlessWebView(move(theme), ExtensionPopup::minimum_size.to_type<Web::DevicePixels>(), owner_view.is_private())
     {
         m_is_extension_popup = true;
+        on_request_alert = [this](auto const&, auto const&) { alert_closed(); };
+        on_request_confirm = [this](auto const&, auto const&) { confirm_closed(false); };
+        on_request_prompt = [this](auto const&, auto const&, auto const&) { prompt_closed({}); };
         set_owner_view(owner_view);
     }
 };
