@@ -954,6 +954,33 @@ TEST_CASE(resetting_private_browsing_stops_a_pending_hyperlink_request)
     Core::EventLoop::current().spin_until([&] { return server.disconnected_before_headers(); });
 }
 
+TEST_CASE(old_private_views_cannot_start_downloads_after_reset)
+{
+    Test::HeadlessTestEnvironment environment { "TestPrivateDownloadsAfterReset"sv };
+    VERIFY(setenv("XDG_DOWNLOAD_DIR", environment.directory().characters(), 1) == 0);
+    signal(SIGPIPE, SIG_IGN);
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv).string()));
+    TestHttpServer server { "Content-Disposition: attachment\r\n"sv, make_body(4096), {} };
+    auto view = WebView::HeadlessWebView::create(theme, { 800, 600 }, WebView::IsPrivate::Yes);
+    load_page(*view, server.page_url());
+    FinishedDownloadRecorder recorder;
+    server.hold_headers(true);
+    view->load_from_browser_ui(server.url());
+    auto timer = Core::Timer::create_repeating(AK::Duration::from_milliseconds(10), [] { });
+    timer->start();
+    Core::EventLoop::current().spin_until([&] { return server.request_count() > 0; });
+
+    app->reset_private_browsing_session();
+    auto next = WebView::HeadlessWebView::create(theme, { 800, 600 }, WebView::IsPrivate::Yes);
+    EXPECT(next->session().may_start_download());
+    server.hold_headers(false);
+    view->download_url(server.url(), WebView::ViewImplementation::PromptForPath::No);
+    click_download_link(*view, server.url().serialize(), "late.bin"sv);
+    expect_nothing_downloads("an old private view after a reset"sv, recorder);
+    EXPECT_EQ(server.request_count(), 1uz);
+}
+
 TEST_CASE(navigation_downloads)
 {
     Test::HeadlessTestEnvironment environment { "TestNavigationDownloads"sv, 120 };
