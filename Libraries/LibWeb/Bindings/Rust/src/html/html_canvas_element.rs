@@ -27,7 +27,7 @@ use crate::bindings::promise::{deferred_invoke, pending_steps, run_pending_steps
 use crate::bindings::services::web_bindings_relevant_settings_object_of_node_document;
 use crate::bindings::world::{self, BrandedCallContext};
 use crate::bindings::{Exception, WebIdlResult};
-use crate::canvas_2d::canvas::Canvas as Canvas2D;
+use crate::canvas_2d::canvas::Canvas;
 use crate::canvas_2d::exports::create_on_screen_context;
 use crate::file_api::blob::Blob;
 use crate::html::canvas_rendering_context2d::CanvasRenderingContext2D;
@@ -36,7 +36,6 @@ use crate::html::image_bitmap_rendering_context::ImageBitmapRenderingContext;
 use crate::html::image_bitmap_rendering_context_settings::ImageBitmapRenderingContextSettings;
 use crate::html::offscreen_canvas::{OffscreenCanvas, PlaceholderLink, serialize_bitmap};
 use crate::media_capture::media_stream::MediaStream;
-use crate::web_gl::canvas::Canvas as WebGLCanvas;
 use crate::web_gl::exports::create_context;
 use crate::web_gl::state::{ContextRef, WebGLVersion};
 use crate::web_gl::web_gl_rendering_context::WebGLRenderingContext;
@@ -376,7 +375,7 @@ pub(crate) fn get_context(
                 };
                 RenderingContext::CanvasRenderingContext2D(create_on_screen_context(
                     vm,
-                    Canvas2D::Element { cell, host },
+                    Canvas::Element { cell, host },
                     settings.canvas_2d_settings(),
                     size,
                 ))
@@ -386,7 +385,7 @@ pub(crate) fn get_context(
                 //    this and options.
                 let alpha = settings.bitmap_renderer_settings().alpha;
                 RenderingContext::ImageBitmapRenderingContext(allocate(vm, |defer_gc| {
-                    ImageBitmapRenderingContext::new(defer_gc, Canvas2D::Element { cell, host }, alpha)
+                    ImageBitmapRenderingContext::new(defer_gc, Canvas::Element { cell, host }, alpha)
                 }))
             }
             _ => {
@@ -398,12 +397,7 @@ pub(crate) fn get_context(
                     WebGLVersion::WebGL2
                 };
                 // 2. If context is null, then return null; otherwise set this's context mode to webgl or webgl2.
-                match create_context(
-                    vm,
-                    WebGLCanvas::Element { cell, host },
-                    version,
-                    settings.webgl_attributes(),
-                ) {
+                match create_context(vm, Canvas::Element { cell, host }, version, settings.webgl_attributes()) {
                     Some(ContextRef::WebGL1(context)) => RenderingContext::WebGLRenderingContext(context),
                     Some(ContextRef::WebGL2(context)) => RenderingContext::WebGL2RenderingContext(context),
                     None => return Ok(None),

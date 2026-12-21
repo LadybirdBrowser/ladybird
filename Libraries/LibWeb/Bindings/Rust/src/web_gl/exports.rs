@@ -11,7 +11,6 @@ use core::ffi::c_void;
 
 use libjs_rust::api::Vm;
 
-use super::canvas::Canvas;
 use super::context_loss::{
     fire_webgl_context_event, lose_contexts_of_this_thread, register_context, restore_contexts_of_this_thread,
 };
@@ -23,18 +22,19 @@ use super::state::{
 };
 use super::web_gl_rendering_context_base::WebGLContextAttributes;
 use crate::bindings::interface::{InterfaceCell, allocate};
+use crate::canvas_2d::canvas::Canvas;
 
 pub(super) fn create_remote_context(
     canvas: Canvas,
     webgl2: bool,
     context_attributes: &WebGLContextAttributes,
 ) -> Option<(RemoteContext, Vec<Vec<u8>>)> {
-    let (width, height) = canvas.bitmap_size();
+    let size = canvas.bitmap_size();
     let creation = ContextCreation {
         webgl2,
         size: libgfx_rust::IntSize {
-            width: drawing_buffer_dimension(width),
-            height: drawing_buffer_dimension(height),
+            width: drawing_buffer_dimension(size.width),
+            height: drawing_buffer_dimension(size.height),
         },
         alpha: context_attributes.alpha,
         premultiplied_alpha: context_attributes.premultiplied_alpha,
