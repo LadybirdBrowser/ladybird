@@ -328,14 +328,12 @@ impl NameTables {
 
     #[inline(always)]
     pub(super) fn intern_identifier(&mut self, tree: &SyntaxTree<'_>, name: Name) -> IdentifierTableIndex {
-        let index = self.name_indices.slot_of(name).identifier;
-        if index != NO_INDEX {
-            return IdentifierTableIndex(index);
+        let slot = self.name_indices.slot_of(name);
+        if slot.identifier == NO_INDEX {
+            let hash = self.script_names.facts_of(tree, name).hash;
+            slot.identifier = self.identifiers.intern_name(tree, name, hash);
         }
-        let hash = self.script_names.facts_of(tree, name).hash;
-        let index = self.identifiers.intern_name(tree, name, hash);
-        self.name_indices.slot_of(name).identifier = index;
-        IdentifierTableIndex(index)
+        IdentifierTableIndex(slot.identifier)
     }
 
     pub(super) fn intern_identifier_text(
@@ -352,17 +350,15 @@ impl NameTables {
 
     #[inline(always)]
     pub(super) fn intern_property_key(&mut self, tree: &SyntaxTree<'_>, name: Name) -> PropertyKeyTableIndex {
-        let index = self.name_indices.slot_of(name).property_key;
-        if index != NO_INDEX {
-            return PropertyKeyTableIndex(index);
+        let slot = self.name_indices.slot_of(name);
+        if slot.property_key == NO_INDEX {
+            let facts = self.script_names.facts_of(tree, name);
+            slot.property_key = self.property_keys.intern_name(tree, name, facts.hash);
+            if facts.class == NameClass::Length {
+                self.length_property_key = Some(slot.property_key);
+            }
         }
-        let facts = self.script_names.facts_of(tree, name);
-        let index = self.property_keys.intern_name(tree, name, facts.hash);
-        self.name_indices.slot_of(name).property_key = index;
-        if facts.class == NameClass::Length {
-            self.length_property_key = Some(index);
-        }
-        PropertyKeyTableIndex(index)
+        PropertyKeyTableIndex(slot.property_key)
     }
 
     pub(super) fn intern_property_key_text(
