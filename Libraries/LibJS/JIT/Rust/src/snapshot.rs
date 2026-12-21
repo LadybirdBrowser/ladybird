@@ -976,6 +976,12 @@ pub enum Intrinsic {
     ArrayIsArray,
     /// `Array.of`.
     ArrayOf,
+    /// `BigInt`, the function, called.
+    BigIntConstructor,
+    /// `BigInt.asIntN`.
+    BigIntAsIntN,
+    /// `BigInt.asUintN`.
+    BigIntAsUintN,
     /// `Array.prototype.concat` with one argument.
     ArrayPrototypeConcat,
     /// `Array.prototype.push`.
@@ -1633,6 +1639,24 @@ impl Intrinsic {
                 result: HelperResult::Value,
                 reads: Locations::SHAPES.union(Locations::ELEMENTS_AND_COUNTS),
                 writes: Locations::ELEMENTS_AND_COUNTS,
+            }),
+            // NB: The helper declines for values whose ToPrimitive may run code, and for those that NumberToBigInt
+            //     or ToBigInt throw for or parse. Only calls use it: constructs of BigInt throw.
+            Intrinsic::BigIntConstructor => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[HelperOperand::Value],
+                result: HelperResult::Value,
+                reads: Locations::NONE,
+                writes: Locations::NONE,
+            }),
+            // NB: The helpers decline for negative numbers of bits, which ToIndex throws for, for values that are no
+            //     BigInts, whose ToBigInt may run code, throw or parse, and for results larger than a BigInt can be.
+            Intrinsic::BigIntAsIntN | Intrinsic::BigIntAsUintN => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[HelperOperand::Int32 { absent: None }, HelperOperand::Value],
+                result: HelperResult::Value,
+                reads: Locations::NONE,
+                writes: Locations::NONE,
             }),
             Intrinsic::ArrayPrototypeShift => Some(HelperCall {
                 receiver: HelperOperand::Value,

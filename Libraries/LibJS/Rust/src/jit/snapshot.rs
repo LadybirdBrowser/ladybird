@@ -54,6 +54,7 @@ use crate::runtime::array_buffer_prototype;
 use crate::runtime::array_constructor;
 use crate::runtime::array_constructor::ArrayConstructor;
 use crate::runtime::array_prototype;
+use crate::runtime::big_int_constructor::{self, BigIntConstructor};
 use crate::runtime::boolean_constructor::BooleanConstructor;
 use crate::runtime::bound_function::BoundFunction;
 use crate::runtime::class_field_definition::{ClassElementName, ClassFieldInitializer};
@@ -240,6 +241,9 @@ fn intrinsic_of(vm: &Vm, cell: Option<Gc<CellHeader>>) -> Option<Intrinsic> {
     if cell.downcast::<DateConstructor>().is_some() {
         return Some(Intrinsic::DateConstructor);
     }
+    if cell.downcast::<BigIntConstructor>().is_some() {
+        return Some(Intrinsic::BigIntConstructor);
+    }
     let function = cell.downcast::<RawNativeFunction>()?;
     match function.builtin() {
         Some(Builtin::NumberPrototypeToString) => return Some(Intrinsic::NumberPrototypeToString),
@@ -334,6 +338,8 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
     ),
     (&array_constructor::IS_ARRAY_FUNCTION, Intrinsic::ArrayIsArray),
     (&array_constructor::OF_FUNCTION, Intrinsic::ArrayOf),
+    (&big_int_constructor::AS_INT_N_FUNCTION, Intrinsic::BigIntAsIntN),
+    (&big_int_constructor::AS_UINT_N_FUNCTION, Intrinsic::BigIntAsUintN),
     (&array_prototype::PUSH_FUNCTION, Intrinsic::ArrayPrototypePush),
     (&regexp_prototype::TEST_FUNCTION, Intrinsic::RegExpPrototypeTest),
     (&array_prototype::CONCAT_FUNCTION, Intrinsic::ArrayPrototypeConcat),
