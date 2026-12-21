@@ -63,11 +63,16 @@ pub(super) fn binary_operator_of_assignment(operator: AssignmentOp) -> Option<Bi
 /// The tag after `row`, parentheses aside, which is what decides what `row` is for.
 #[inline(always)]
 pub(super) fn next_tag(tags: &[u8], row: usize) -> u8 {
+    tags[row_after_parentheses(tags, row)]
+}
+
+#[inline(always)]
+fn row_after_parentheses(tags: &[u8], row: usize) -> usize {
     let mut next = row + 1;
     while tags[next] == tag::PAREN {
         next += 1;
     }
-    tags[next]
+    next
 }
 
 #[inline(always)]
@@ -407,7 +412,16 @@ impl Generator<'_> {
                 tag::IF_FUNCTION_BLOCK => self.block_end(),
                 tag::RETURN => self.return_statement(a != 0),
                 tag::THROW => self.throw_statement(),
-                tag::AWAIT => self.await_value(),
+                tag::AWAIT => {
+                    let next = row_after_parentheses(tags, row);
+                    let consumed_immediately = match tags[next] {
+                        // NB: An arrow with an expression body has no explicit return row.
+                        tag::FUNCTION => next == end_row,
+                        tag::EXPR_STMT | tag::MARK_DISCARD | tag::RETURN | tag::THROW | tag::AWAIT => next < end_row,
+                        _ => false,
+                    };
+                    self.await_value(consumed_immediately);
+                }
                 tag::YIELD => self.yield_value(a != 0, false),
                 tag::YIELD_STAR => self.yield_value(true, true),
                 tag::BREAK => self.break_statement((a != NONE).then_some(Name(a))),
@@ -617,10 +631,7 @@ impl Generator<'_> {
 
 /// Whether the function expression at `row` is what the code around it calls, directly or through `call` or `apply`.
 fn is_called_right_away(tree: &SyntaxTree<'_>, row: usize) -> bool {
-    let mut next = row + 1;
-    while tree.ast.tag[next] == tag::PAREN {
-        next += 1;
-    }
+    let next = row_after_parentheses(tree.ast.tag, row);
     match tree.ast.tag[next] {
         tag::MARK_CALLEE => true,
         tag::MEMBER_CALLEE => {

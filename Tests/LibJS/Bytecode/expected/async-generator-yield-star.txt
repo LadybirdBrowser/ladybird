@@ -15,7 +15,7 @@ block0:
   [  30] End value:reg5
 
 
-delegate$1f11f305 async-generator-yield-star.js:2:5
+delegate$bf6a7127 async-generator-yield-star.js:2:5
   Registers: 13
   Blocks:    37
   Constants:
@@ -117,39 +117,37 @@ block26:
   [ 10d] Throw src:reg3
 
 block27:
-  [ 10f] Mov dst:reg11, src:reg3
-  [ 112] Return value:reg11
+  [ 10f] Return value:reg3
 
 block28:
-  [ 114] Call call_feedback:3, dst:reg7, callee:reg10, this_value:reg5, arguments:[reg3]
-  [ 11c] Await argument:reg7
+  [ 111] Call call_feedback:3, dst:reg7, callee:reg10, this_value:reg5, arguments:[reg3]
+  [ 119] Await argument:reg7
 
 block29:
-  [ 11e] JumpStrictlyEqualsRhsInt32 arith_feedback:7, lhs:reg0, rhs:1, true_target:block31, false_target:block30
+  [ 11b] JumpStrictlyEqualsRhsInt32 arith_feedback:7, lhs:reg0, rhs:1, true_target:block31, false_target:block30
 
 block30:
-  [ 12e] Throw src:reg3
+  [ 12b] Throw src:reg3
 
 block31:
-  [ 130] Mov dst:reg7, src:reg3
-  [ 133] ThrowIfNotObject src:reg7
-  [ 135] GetById dst:reg8, base:reg7, `done`
-  [ 13c] JumpFalseLoop condition:reg8, target:block8
+  [ 12d] Mov dst:reg7, src:reg3
+  [ 130] ThrowIfNotObject src:reg7
+  [ 132] GetById dst:reg8, base:reg7, `done`
+  [ 139] JumpFalseLoop condition:reg8, target:block8
 
 block32:
-  [ 142] GetById dst:reg12, base:reg7, `value`
-  [ 149] Return value:reg12
+  [ 13f] GetById dst:reg11, base:reg7, `value`
+  [ 146] Return value:reg11
 
 block33:
-  [ 14b] Mov dst:reg5, src:reg9
-  [ 14e] Await argument:reg5
+  [ 148] Mov dst:reg5, src:reg9
+  [ 14b] Await argument:reg5
 
 block34:
-  [ 150] JumpStrictlyEqualsRhsInt32 arith_feedback:8, lhs:reg0, rhs:1, true_target:block36, false_target:block35
+  [ 14d] JumpStrictlyEqualsRhsInt32 arith_feedback:8, lhs:reg0, rhs:1, true_target:block36, false_target:block35
 
 block35:
-  [ 160] Throw src:reg3
+  [ 15d] Throw src:reg3
 
 block36:
-  [ 162] Mov dst:reg5, src:reg3
-  [ 165] Return value:reg5
+  [ 15f] Return value:reg3

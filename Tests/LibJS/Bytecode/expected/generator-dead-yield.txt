@@ -59,7 +59,7 @@ block1:
   [   3] Return value:Int32(1)
 
 
-deadAsyncYield$5530751d generator-dead-yield.js:14:5
+deadAsyncYield$c45339c8 generator-dead-yield.js:14:5
   Registers: 6
   Blocks:    5
   Constants:
@@ -80,12 +80,11 @@ block3:
   [  15] Throw src:reg3
 
 block4:
-  [  17] Mov dst:reg5, src:reg3
-  [  1a] Return value:reg5
+  [  17] Return value:reg3
 
 
 deadAwait$e96a1e49 generator-dead-yield.js:20:5
-  Registers: 6
+  Registers: 5
   Blocks:    1
   Constants:
     [0] = Int32(1)
@@ -96,7 +95,7 @@ block0:
 
 
 deadReturnInTry$f62f228c generator-dead-yield.js:26:9
-  Registers: 8
+  Registers: 7
   Blocks:    6
   Constants:
     [0] = Undefined

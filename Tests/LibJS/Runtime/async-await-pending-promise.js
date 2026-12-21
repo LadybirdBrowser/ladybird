@@ -84,3 +84,19 @@ describe("await of a pending promise", () => {
         expect(log).toEqual(["await", "tick 1", "tick 2"]);
     });
 });
+
+test("an awaited value survives later suspensions in the expression and in finally", () => {
+    const identity = async value => await value;
+    async function sum() {
+        try {
+            return await identity((await identity(1)) + (await identity(2)));
+        } finally {
+            await identity(4);
+        }
+    }
+
+    let result;
+    sum().then(value => (result = value));
+    runQueuedPromiseJobs();
+    expect(result).toBe(3);
+});

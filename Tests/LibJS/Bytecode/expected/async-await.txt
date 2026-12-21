@@ -12,7 +12,7 @@ block0:
   [  13] End value:reg5
 
 
-f$de5e6198 async-await.js:7:5
+f$8b6e3177 async-await.js:7:5
   Registers: 7
   Blocks:    4
   Constants:
@@ -32,5 +32,4 @@ block2:
   [  2a] Throw src:reg3
 
 block3:
-  [  2c] Mov dst:reg5, src:reg3
-  [  2f] Return value:reg5
+  [  2c] Return value:reg3
