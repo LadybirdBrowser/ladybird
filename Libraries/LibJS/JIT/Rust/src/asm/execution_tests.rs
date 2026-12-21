@@ -1052,6 +1052,109 @@ fn double_arithmetic() {
     }
 }
 
+/// `value` rounded to the nearest half, ties to even, as a double: the
+/// integer significand shifted to the half's quantum with integer arithmetic.
+fn nearest_half(value: f64) -> f64 {
+    if value.is_nan() || value.is_infinite() || value == 0.0 {
+        return value;
+    }
+    let bits = value.to_bits();
+    let biased = ((bits >> 52) & 0x7ff) as i32;
+    let (significand, exponent) = if biased == 0 {
+        (bits & ((1 << 52) - 1), -1074)
+    } else {
+        ((bits & ((1 << 52) - 1)) | (1 << 52), biased - 1075)
+    };
+    // NB: The magnitude is significand * 2^exponent; halves are multiples of
+    //     2^(max(e, -14) - 10), for the exponent e of the leading bit.
+    let leading = exponent + 52 - (significand.leading_zeros() as i32 - 11);
+    let quantum = leading.max(-14) - 10;
+    let shift = quantum - exponent;
+    let multiple = if shift <= 0 {
+        significand << -shift
+    } else if shift > 60 {
+        0
+    } else {
+        let (whole, rest, half) = (
+            significand >> shift,
+            significand & ((1 << shift) - 1),
+            1u64 << (shift - 1),
+        );
+        if rest > half || (rest == half && whole & 1 == 1) {
+            whole + 1
+        } else {
+            whole
+        }
+    };
+    let magnitude = multiple as f64 * 2f64.powi(quantum);
+    let magnitude = if magnitude > 65504.0 { f64::INFINITY } else { magnitude };
+    magnitude.copysign(value)
+}
+
+#[test]
+fn round_double_to_half() {
+    type DoubleUnary = extern "sysv64" fn(f64) -> f64;
+    let smallest_subnormal = 2f64.powi(-24);
+    let mut inputs = vec![
+        0.0,
+        -0.0,
+        1.0,
+        -1.5,
+        0.1,
+        -0.3,
+        1.0 / 3.0,
+        65504.0,
+        65519.99,
+        65520.0,
+        -65520.0,
+        65536.0,
+        1e300,
+        f64::MAX,
+        f64::MIN_POSITIVE,
+        5e-324,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NAN,
+        smallest_subnormal,
+        smallest_subnormal / 2.0,
+        smallest_subnormal * 1.5,
+        smallest_subnormal * 2.5,
+        -smallest_subnormal * 0.5000001,
+        2f64.powi(-14),
+        2f64.powi(-14) * (1.0 - 2f64.powi(-11)),
+        2049.0,
+        2051.0,
+        1.0 + 2f64.powi(-11),
+        1.0 + 3.0 * 2f64.powi(-11),
+        // NB: Rounding through a float would round this up twice.
+        1.0 + 2f64.powi(-11) + 2f64.powi(-25),
+        1.0 + 2f64.powi(-11) - 2f64.powi(-40),
+    ];
+    let mut seed = 0x1234_5678_9abc_def0u64;
+    for _ in 0..10000 {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        let exponent = (seed >> 58) as i32 - 32;
+        inputs.push(f64::from_bits((seed >> 12) | 0x3ff0_0000_0000_0000) * 2f64.powi(exponent) - 0.75);
+    }
+    for (dst, src) in [(XMM0, XMM0), (XMM1, XMM0), (XMM0, XMM2)] {
+        let code = assemble(|masm| {
+            masm.move_double(src, XMM0);
+            masm.round_double_to_half(dst, src);
+            masm.move_double(XMM0, dst);
+            masm.ret();
+        });
+        // SAFETY: The code implements `DoubleUnary`.
+        let function: DoubleUnary = unsafe { code.function() };
+        for &input in &inputs {
+            let (actual, expected) = (function(input), nearest_half(input));
+            assert!(
+                same_double(actual, expected),
+                "f16round({input:e}) = {actual:e}, expected {expected:e}"
+            );
+        }
+    }
+}
+
 #[test]
 fn double_conversions() {
     type ToDouble = extern "sysv64" fn(u64) -> f64;

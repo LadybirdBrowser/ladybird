@@ -4241,10 +4241,25 @@ fn js_clz32(number: f64) -> f64 {
     f64::from(bits.leading_zeros())
 }
 
+/// `Math.f16round`: the magnitude rounded to a multiple of its binary16
+/// quantum, ties to even, and infinity above the largest finite half.
+fn js_f16round(number: f64) -> f64 {
+    if number.is_nan() || number.is_infinite() || number == 0.0 {
+        return number;
+    }
+    let exponent = ((((number.to_bits() >> 52) & 0x7ff) as i32) - 1023).max(-14) - 10;
+    let rounded = (number.abs() / 2f64.powi(exponent)).round_ties_even() * 2f64.powi(exponent);
+    if rounded > 65504.0 {
+        f64::INFINITY.copysign(number)
+    } else {
+        rounded.copysign(number)
+    }
+}
+
 #[test]
 fn math_builtin_calls() {
     type Reference = fn(f64) -> f64;
-    let functions: [(Builtin, Reference); 9] = [
+    let functions: [(Builtin, Reference); 10] = [
         (Builtin::MathAbs, f64::abs),
         (Builtin::MathFloor, f64::floor),
         (Builtin::MathCeil, f64::ceil),
@@ -4253,6 +4268,7 @@ fn math_builtin_calls() {
         (Builtin::MathSign, js_sign),
         (Builtin::MathClz32, js_clz32),
         (Builtin::MathFround, |number| f64::from(number as f32)),
+        (Builtin::MathF16round, js_f16round),
         (Builtin::MathSqrt, f64::sqrt),
     ];
     // NB: Where the code exited before, it calls the slow path instead.

@@ -1414,6 +1414,16 @@ impl<'a> Assembler<'a> {
         self.emit(0x1e62_4000 | vn(rn_) | vd(rd_));
     }
 
+    /// `fcvt hd, dn`: rounds a double to a half.
+    pub fn fcvt_half_from_double(&mut self, rd_: Fpr, rn_: Fpr) {
+        self.emit(0x1e63_c000 | vn(rn_) | vd(rd_));
+    }
+
+    /// `fcvt dd, hn`: widens a half to a double.
+    pub fn fcvt_double_from_half(&mut self, rd_: Fpr, rn_: Fpr) {
+        self.emit(0x1ee2_c000 | vn(rn_) | vd(rd_));
+    }
+
     /// `fcvtzs wd/xd, dn`: truncates toward zero, saturating; NaN gives 0.
     pub fn fcvtzs(&mut self, width: Width, rd_: Gpr, rn_: Fpr) {
         self.emit(0x1e78_0000 | sf(width) | vn(rn_) | rd(rd_));
