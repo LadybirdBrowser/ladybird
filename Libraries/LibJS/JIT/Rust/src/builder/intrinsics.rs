@@ -227,6 +227,17 @@ impl<'a> GraphBuilder<'a, '_> {
                 .build_math_call(builtin, function, dst, callee, arguments, call_feedback)
                 .map(Some);
         }
+        if builtin == Builtin::MathHypot {
+            let function = match arguments.len() {
+                2 => Float64Function::Hypot2,
+                3 => Float64Function::Hypot3,
+                4 => Float64Function::Hypot4,
+                _ => return Ok(None),
+            };
+            return self
+                .build_math_call(builtin, function, dst, callee, arguments, call_feedback)
+                .map(Some);
+        }
         // NB: Getters take an index and a byte order, and setters a value between them.
         for (accessors, is_setter) in [(&DATA_VIEW_GETTERS, false), (&DATA_VIEW_SETTERS, true)] {
             let Some(&(_, element)) = accessors.iter().find(|(id, _)| *id == builtin) else {

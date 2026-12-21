@@ -134,9 +134,11 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     }
 
     /// `CallFloat64Function`: calls the runtime's function of doubles. The
-    /// registers C calls take doubles in (and return the first in) are
-    /// lowering registers, which hold no values. `Random` draws its number
-    /// in the code (see `emit_math_random()`).
+    /// registers C calls take their first doubles in (and return the first
+    /// in) are lowering registers, which hold no values. A fourth argument
+    /// register may hold an input, so it is written after every other input
+    /// was read. `Random` draws its number in the code (see
+    /// `emit_math_random()`).
     pub(in crate::codegen) fn emit_call_float64_function(
         &mut self,
         node: NodeId,
@@ -152,7 +154,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         }
         for index in 0..function.argument_count() {
             let argument = M::ARGUMENT_FPRS[index];
-            assert_eq!(argument, Self::lowering_fpr(index));
+            assert!(index + 1 == function.argument_count() || argument == Self::lowering_fpr(index));
             let input = self.float_input(node, index);
             self.masm.move_double(argument, input);
         }

@@ -119,6 +119,7 @@ define_builtins! {
     MathClz32,
     MathFround,
     MathF16round,
+    MathHypot,
     RegExpPrototypeExec,
     RegExpPrototypeReplace,
     RegExpPrototypeSplit,
