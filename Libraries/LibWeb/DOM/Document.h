@@ -784,9 +784,6 @@ public:
         m_requested_focus_visibility = value.value_or(false);
     }
 
-    // A focus() call with a focusVisible option on the element that already has focus applies the option to it.
-    void request_focus_visibility_for_focused_element(bool focus_visible);
-
     Element const* active_element() const;
     void set_active_element(GC::Ptr<Element>);
 
