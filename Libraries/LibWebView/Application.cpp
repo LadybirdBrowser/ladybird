@@ -1461,9 +1461,12 @@ ErrorOr<void, String> Application::did_change_private_browsing_allowed(StringVie
         show_extension_error(*this, "Couldn’t save changes"_string, { "Try again."_string, change.error() });
         return change.release_error();
     }
-    if (change.value() == InstalledExtensionChange::ReloadNow)
-        return reload_extension(id);
-    return {};
+    if (change.value() != InstalledExtensionChange::ReloadNow)
+        return {};
+    auto result = reload_extension(id);
+    if (result.is_error())
+        show_extension_error(*this, "Couldn’t restart extension"_string, { "Your change was saved, but the extension stopped."_string, result.error() });
+    return result;
 }
 
 void Application::remove_installed_extension(StringView id)
