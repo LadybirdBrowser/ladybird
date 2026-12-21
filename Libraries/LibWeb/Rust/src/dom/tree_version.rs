@@ -49,6 +49,7 @@ mod last_stamp {
     unsafe impl Sync for LastStamp {}
 
     static LAST_STAMP: LastStamp = LastStamp(UnsafeCell::new(0));
+    static LAST_GARBAGE_COLLECTION_STAMP: LastStamp = LastStamp(UnsafeCell::new(0));
 
     /// The stable address at which a compiled collection length getter on the main thread can read the stamp.
     pub fn last_stamp_address() -> *const u64 {
@@ -66,6 +67,18 @@ mod last_stamp {
         // SAFETY: Only the main thread reaches the stamp, see LastStamp, and nothing borrows it across this.
         unsafe { *LAST_STAMP.0.get() = stamp };
     }
+
+    #[inline(always)]
+    pub(super) fn of_last_garbage_collection(_main_thread: &MainThread<'_>) -> u64 {
+        // SAFETY: Only the main thread reaches the stamp, see LastStamp.
+        unsafe { *LAST_GARBAGE_COLLECTION_STAMP.0.get() }
+    }
+
+    #[inline(always)]
+    pub(super) fn set_of_last_garbage_collection(_main_thread: &mut MainThread<'_>, stamp: u64) {
+        // SAFETY: Only the main thread reaches the stamp, see LastStamp, and nothing borrows it across this.
+        unsafe { *LAST_GARBAGE_COLLECTION_STAMP.0.get() = stamp };
+    }
 }
 
 #[cfg(not(test))]
@@ -80,6 +93,7 @@ mod last_stamp {
 
     std::thread_local! {
         static LAST_STAMP: Cell<u64> = const { Cell::new(0) };
+        static LAST_GARBAGE_COLLECTION_STAMP: Cell<u64> = const { Cell::new(0) };
     }
 
     pub(super) fn get(_main_thread: &MainThread<'_>) -> u64 {
@@ -88,6 +102,14 @@ mod last_stamp {
 
     pub(super) fn set(_main_thread: &mut MainThread<'_>, stamp: u64) {
         LAST_STAMP.set(stamp);
+    }
+
+    pub(super) fn of_last_garbage_collection(_main_thread: &MainThread<'_>) -> u64 {
+        LAST_GARBAGE_COLLECTION_STAMP.get()
+    }
+
+    pub(super) fn set_of_last_garbage_collection(_main_thread: &mut MainThread<'_>, stamp: u64) {
+        LAST_GARBAGE_COLLECTION_STAMP.set(stamp);
     }
 }
 
@@ -103,6 +125,32 @@ pub(super) fn take_next_stamp(main_thread: &mut MainThread<'_>) -> u64 {
 #[inline(always)]
 pub(super) fn last_stamp(main_thread: &MainThread<'_>) -> u64 {
     last_stamp::get(main_thread)
+}
+
+/// The stamp the last garbage collection of the main thread's heap took. A cache that holds nodes without keeping them
+/// alive reads none of them once it finds that its own stamp is older, as the collection may have freed them.
+#[inline(always)]
+pub(super) fn last_garbage_collection_stamp(main_thread: &MainThread<'_>) -> u64 {
+    last_stamp::of_last_garbage_collection(main_thread)
+}
+
+/// Takes a stamp for a garbage collection, see last_garbage_collection_stamp().
+pub(super) fn did_collect_garbage(main_thread: &mut MainThread<'_>) {
+    let stamp = take_next_stamp(main_thread);
+    last_stamp::set_of_last_garbage_collection(main_thread, stamp);
+}
+
+/// Tells the caches that hold nodes without keeping them alive that the heap of the main thread is collecting garbage.
+/// The heap calls this once it has found the cells that are dead, and before it frees any of them.
+///
+/// # Safety
+///
+/// The call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_did_collect_garbage() {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    did_collect_garbage(&mut main_thread);
 }
 
 /// Calls `f` with the counters that count the changes to the tree `node` is in: those of its document while it is
