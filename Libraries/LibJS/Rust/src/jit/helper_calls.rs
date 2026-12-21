@@ -167,6 +167,7 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         | Intrinsic::ReflectApply
         | Intrinsic::ReflectConstruct
         | Intrinsic::ArrayIsArray
+        | Intrinsic::ArrayOf
         | Intrinsic::ArrayPrototypePush
         | Intrinsic::ArrayPrototypePop
         | Intrinsic::ArrayPrototypeSlice
