@@ -355,6 +355,8 @@ Every floating surface has a 1 px hairline ring (`edge`). Shadows are added by l
 - Windows: the same rounded-square tile as on macOS.
 - Linux: the tile with a thin, slightly darker bottom edge (GNOME style).
 - Private windows: a violet-dark tile (`#2F2347` to `#1D1430`) with the bright artwork.
+- The icon inside the window in the dark theme, as in the update notice: a dark tile
+  (`#2C2A33` to `#1D1C22`) with the bright artwork.
 
 ---
 
