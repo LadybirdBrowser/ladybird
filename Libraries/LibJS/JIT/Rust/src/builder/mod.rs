@@ -1831,6 +1831,9 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 if let Some(flow) = self.try_build_typed_array_construct(instruction)? {
                     return Ok(Some(flow));
                 }
+                if let Some(flow) = self.try_build_proxy_construct(instruction)? {
+                    return Ok(Some(flow));
+                }
                 return self.try_inline_construct(instruction);
             }
             Instruction::Call { .. } => {

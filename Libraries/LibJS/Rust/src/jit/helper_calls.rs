@@ -41,6 +41,7 @@ use crate::runtime::map_constructor::MapConstructor;
 use crate::runtime::map_iterator::MapIterator;
 use crate::runtime::number_prototype::NumberPrototype;
 use crate::runtime::object::PropertyKind;
+use crate::runtime::proxy_constructor::proxy_create;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
 use crate::runtime::regexp_prototype::{RegExpPrototype, regexp_builtin_exec_running_no_code};
@@ -93,6 +94,7 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::NewSet => jit_function_address!(new_set),
         Intrinsic::NewWeakMap => jit_function_address!(new_weak_map),
         Intrinsic::NewWeakSet => jit_function_address!(new_weak_set),
+        Intrinsic::NewProxy => jit_function_address!(new_proxy),
         Intrinsic::GetStringIterator => jit_function_address!(get_string_iterator),
         Intrinsic::GetMapIterator => jit_function_address!(get_map_iterator),
         Intrinsic::GetSetIterator => jit_function_address!(get_set_iterator),
@@ -171,6 +173,7 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         | Intrinsic::WeakMapConstructor
         | Intrinsic::WeakSetConstructor
         | Intrinsic::TypedArrayConstructor
+        | Intrinsic::ProxyConstructor
         | Intrinsic::ArrayConstructor
         | Intrinsic::ObjectConstructor
         | Intrinsic::BooleanConstructor
@@ -464,6 +467,16 @@ extern "C" fn new_weak_set(vm: &Vm, constructor: u64) -> u64 {
             .upcast::<Object>(),
     )
     .0
+}
+
+/// `new Proxy(target, handler)` of an object target and handler, or the empty value.
+#[jit_abi]
+extern "C" fn new_proxy(vm: &Vm, _constructor: u64, target: u64, handler: u64) -> u64 {
+    let (target, handler) = (Value::from_bits(target), Value::from_bits(handler));
+    if !target.is_object() || !handler.is_object() {
+        return Value::EMPTY.0;
+    }
+    Value::from_object(proxy_create(vm, target, handler).must().upcast::<Object>()).0
 }
 
 /// The String iterator that GetIterator gets for `string`: what %String.prototype%[@@iterator] of the realm returns for
