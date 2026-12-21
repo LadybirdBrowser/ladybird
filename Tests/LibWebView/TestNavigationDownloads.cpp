@@ -114,6 +114,7 @@ public:
     size_t request_count() const { return m_request_count.load(); }
 
     void hold_headers(bool hold) { m_hold_headers.store(hold); }
+    bool disconnected_before_headers() const { return m_disconnected_before_headers.load(); }
 
     // The head of the last request for url().
     ByteString last_request() const
@@ -187,8 +188,17 @@ private:
             m_last_request = request.to_byte_string();
         }
         m_request_count.fetch_add(1);
-        while (m_hold_headers.load() && !m_shutting_down.load())
-            (void)Core::System::sleep_ms(10);
+        while (m_hold_headers.load() && !m_shutting_down.load()) {
+            pollfd poll_fd { .fd = client, .events = POLLIN, .revents = 0 };
+            auto ready = Core::System::poll({ &poll_fd, 1 }, 10);
+            if (!ready.is_error() && ready.value() > 0) {
+                auto read = Core::System::read(client, buffer);
+                if (read.is_error() || read.value() == 0) {
+                    m_disconnected_before_headers.store(true);
+                    return;
+                }
+            }
+        }
 
         auto head = ByteString::formatted("HTTP/1.1 {}\r\n{}Content-Length: {}\r\nConnection: close\r\n\r\n", m_status, m_headers, m_body.size());
         if (!write_all(client, head.bytes()))
@@ -231,6 +241,7 @@ private:
     RefPtr<Threading::Thread> m_thread;
     Atomic<bool> m_shutting_down { false };
     Atomic<bool> m_hold_headers { false };
+    Atomic<bool> m_disconnected_before_headers { false };
     Atomic<size_t> m_request_count { 0 };
     Atomic<bool> m_served_changing_url { false };
     Atomic<int> m_held_client { -1 };
@@ -922,6 +933,25 @@ TEST_CASE(private_hyperlink_download_outlives_its_window_before_headers)
     auto file = TRY_OR_FAIL(Core::File::open(LexicalPath::join(environment.directory(), "private-link.bin"sv).string(), Core::File::OpenMode::Read));
     auto contents = TRY_OR_FAIL(file->read_until_eof());
     EXPECT(contents.bytes() == body.bytes());
+}
+
+TEST_CASE(resetting_private_browsing_stops_a_pending_hyperlink_request)
+{
+    Test::HeadlessTestEnvironment environment { "TestResetPrivateHyperlink"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv).string()));
+    TestHttpServer server { "Content-Type: application/octet-stream\r\n"sv, make_body(4096), {} };
+    auto view = WebView::HeadlessWebView::create(theme, { 800, 600 }, WebView::IsPrivate::Yes);
+    load_page(*view, server.page_url());
+    server.hold_headers(true);
+    click_download_link(*view, server.url().serialize(), "reset.bin"sv);
+    auto timer = Core::Timer::create_repeating(AK::Duration::from_milliseconds(10), [] { });
+    timer->start();
+    Core::EventLoop::current().spin_until([&] { return server.request_count() > 0; });
+    VERIFY(app->file_downloader().has_detached_downloads());
+    app->reset_private_browsing_session();
+    EXPECT(!app->file_downloader().has_detached_downloads());
+    Core::EventLoop::current().spin_until([&] { return server.disconnected_before_headers(); });
 }
 
 TEST_CASE(navigation_downloads)

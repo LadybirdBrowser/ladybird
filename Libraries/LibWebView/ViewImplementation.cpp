@@ -6773,7 +6773,8 @@ void ViewImplementation::download_url(URL::URL const& url, PromptForPath prompt_
 
     Application::the().path_for_downloaded_file(suggested_filename)->when_resolved([weak_session = session().make_weak_ptr(), url](auto const& download_path) {
         auto session = weak_session.strong_ref();
-        if (!session || session->browsing_has_ended()) {
+        // A private browsing reset can replace the session before its old windows close.
+        if (!session || (session->is_private() == IsPrivate::Yes && Application::private_session_if_open() != session)) {
             Application::the().display_error_dialog("The download was canceled because the private browsing session ended."sv);
             return;
         }

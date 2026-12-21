@@ -1751,8 +1751,10 @@ void FileDownloader::cancel_pending_private_downloads()
 {
     for (auto id : m_pending_downloads.keys()) {
         auto pending = m_pending_downloads.get(id);
-        if (pending.has_value() && pending->session->is_private() == IsPrivate::Yes)
-            finish_pending_download(id);
+        if (!pending.has_value() || pending->session->is_private() == IsPrivate::No)
+            continue;
+        pending->controller->cancel();
+        finish_pending_download(id);
     }
 }
 
