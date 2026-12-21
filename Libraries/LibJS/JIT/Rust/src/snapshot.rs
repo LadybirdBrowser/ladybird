@@ -1615,13 +1615,14 @@ impl Intrinsic {
             // NB: The constructor is the receiver. Its helper constructs
             //     in the constructor's realm, and declines for negative
             //     lengths and lengths too long for a buffer, which the
-            //     construct throws for.
+            //     construct throws for. The first array of a kind makes
+            //     the shape of the prototype of the kind a prototype shape.
             Intrinsic::NewTypedArray => Some(HelperCall {
                 receiver: HelperOperand::Value,
                 arguments: &[Int32 { absent: Some(0) }],
                 result: HelperResult::Value,
                 reads: Locations::NONE,
-                writes: Locations::NONE,
+                writes: Locations::SHAPES,
             }),
             // NB: The calls pass the byte index and the byte order (not
             //     zero for little-endian) as int32 values. The helpers
