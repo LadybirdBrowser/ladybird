@@ -1544,19 +1544,32 @@ impl Intrinsic {
             | Intrinsic::StringPrototypeTrimStart
             | Intrinsic::StringPrototypeTrimEnd => call(&[], HelperResult::String),
             // NB: RegExpBuiltinExec reads and writes lastIndex.
-            Intrinsic::RegExpPrototypeExec | Intrinsic::RegExpPrototypeTest => Some(HelperCall {
+            Intrinsic::RegExpPrototypeExec => Some(HelperCall {
                 receiver: HelperOperand::Value,
                 arguments: &[String],
                 result: HelperResult::Value,
                 reads: Locations::NAMED,
                 writes: Locations::NAMED_SLOTS,
             }),
+            // NB: The helper asks whether the realm's RegExp intrinsics are
+            //     unchanged. The first time a realm finds out, it makes
+            //     the shape of %RegExp% a prototype shape to watch them.
+            Intrinsic::RegExpPrototypeTest => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[String],
+                result: HelperResult::Value,
+                reads: Locations::NAMED,
+                writes: Locations::NAMED_SLOTS.union(Locations::SHAPES),
+            }),
+            // NB: The helper asks whether @@species is unchanged. The first
+            //     time a realm finds out, it makes the shape of %Array% a
+            //     prototype shape to watch it.
             Intrinsic::ArrayPrototypeConcat => Some(HelperCall {
                 receiver: HelperOperand::Value,
                 arguments: &[HelperOperand::Value],
                 result: HelperResult::Value,
                 reads: Locations::NAMED.union(Locations::ELEMENTS_AND_COUNTS),
-                writes: Locations::NONE,
+                writes: Locations::SHAPES,
             }),
             Intrinsic::ArrayPrototypeShift => Some(HelperCall {
                 receiver: HelperOperand::Value,
