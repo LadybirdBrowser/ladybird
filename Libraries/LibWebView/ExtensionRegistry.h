@@ -216,6 +216,8 @@ public:
     ErrorOr<InstalledExtensionChange, String> remove_installed(StringView id);
     // Lets the extension run in private windows or not. A loaded one is to be loaded again, which ReloadNow says.
     ErrorOr<InstalledExtensionChange, String> set_private_browsing_allowed(StringView id, bool allowed);
+    // The same for the installed extension, even while one that is loaded from a folder runs with its ID.
+    ErrorOr<InstalledExtensionChange, String> set_installed_private_browsing_allowed(StringView id, bool allowed);
 
     // Runs management.getAll() or management.get() for the extension. See management.rs.
     struct ManagementAnswer {
