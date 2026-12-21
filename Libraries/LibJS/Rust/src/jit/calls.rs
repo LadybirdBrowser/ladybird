@@ -47,7 +47,6 @@ use crate::runtime::abstract_operations::{
 use crate::runtime::array::Array;
 use crate::runtime::bound_function::BoundFunction;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
-use crate::runtime::date_prototype;
 use crate::runtime::ecmascript_function_object::{as_ecmascript_function_object, value_as_ecmascript_function_object};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -62,6 +61,7 @@ use crate::runtime::reflect_object;
 use crate::runtime::shared_function_instance_data::{ConstructorKind, FunctionKind, ThisMode};
 use crate::runtime::temporal::now::system_utc_epoch_milliseconds;
 use crate::runtime::value_conversions;
+use crate::runtime::{date, date_prototype};
 
 /// Calls through Function.prototype.call/apply and bound functions are unwrapped this many times before the generic
 /// call machinery takes over.
@@ -1571,6 +1571,7 @@ pub fn float64_function_address(function: Float64Function) -> u64 {
         Float64Function::Tanh => jit_function_address!(libjs_jit_math_tanh),
         Float64Function::Random => jit_function_address!(libjs_jit_math_random),
         Float64Function::DateNow => jit_function_address!(libjs_jit_date_now),
+        Float64Function::TimeClip => jit_function_address!(libjs_jit_time_clip),
         Float64Function::DateGetter(DateGetter::Date) => jit_function_address!(libjs_jit_date_get_date),
         Float64Function::DateGetter(DateGetter::Day) => jit_function_address!(libjs_jit_date_get_day),
         Float64Function::DateGetter(DateGetter::FullYear) => jit_function_address!(libjs_jit_date_get_full_year),
@@ -1602,6 +1603,12 @@ extern "C" fn libjs_jit_date_now() -> f64 {
     system_utc_epoch_milliseconds()
 }
 
+/// TimeClip(time), which the Date constructor and `Date.prototype.setTime` apply to numbers.
+#[jit_abi]
+extern "C" fn libjs_jit_time_clip(time: f64) -> f64 {
+    date::time_clip(time)
+}
+
 // The getters of Date.prototype, of the time value of a Date object, with the functions the builtins compute them
 // with.
 
@@ -1611,13 +1618,13 @@ extern "C" fn libjs_jit_date_get_date(time: f64) -> f64 {
 }
 
 #[jit_abi]
-extern "C" fn libjs_jit_date_get_day(time: f64) -> f64 {
-    date_prototype::get_day_of_time_value(time)
+extern "C" fn libjs_jit_date_get_year(time: f64) -> f64 {
+    date_prototype::get_year_of_time_value(time).map_or(f64::NAN, f64::from)
 }
 
 #[jit_abi]
-extern "C" fn libjs_jit_date_get_year(time: f64) -> f64 {
-    date_prototype::get_year_of_time_value(time).map_or(f64::NAN, f64::from)
+extern "C" fn libjs_jit_date_get_day(time: f64) -> f64 {
+    date_prototype::get_day_of_time_value(time)
 }
 
 #[jit_abi]

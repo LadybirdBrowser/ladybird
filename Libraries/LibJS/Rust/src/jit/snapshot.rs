@@ -59,7 +59,7 @@ use crate::runtime::bound_function::BoundFunction;
 use crate::runtime::class_field_definition::{ClassElementName, ClassFieldInitializer};
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::data_view_prototype;
-use crate::runtime::date_constructor;
+use crate::runtime::date_constructor::{self, DateConstructor};
 use crate::runtime::date_prototype;
 use crate::runtime::ecmascript_function_object::as_ecmascript_function_object;
 use crate::runtime::function_prototype::{self, FunctionPrototype};
@@ -236,6 +236,9 @@ fn intrinsic_of(vm: &Vm, cell: Option<Gc<CellHeader>>) -> Option<Intrinsic> {
     }
     if cell.downcast::<ProxyConstructor>().is_some() {
         return Some(Intrinsic::ProxyConstructor);
+    }
+    if cell.downcast::<DateConstructor>().is_some() {
+        return Some(Intrinsic::DateConstructor);
     }
     let function = cell.downcast::<RawNativeFunction>()?;
     match function.builtin() {
@@ -422,6 +425,8 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
     (&set_prototype::SIZE_GETTER, Intrinsic::SetPrototypeSize),
     (&date_constructor::NOW_FUNCTION, Intrinsic::DateNow),
     (&date_prototype::GET_TIME_FUNCTION, Intrinsic::DatePrototypeGetTime),
+    (&date_prototype::SET_TIME_FUNCTION, Intrinsic::DatePrototypeSetTime),
+    (&date_constructor::PARSE_FUNCTION, Intrinsic::DateParse),
     (
         &date_prototype::GET_DATE_FUNCTION,
         Intrinsic::DatePrototypeGetter(DateGetter::Date),
@@ -435,12 +440,12 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
         Intrinsic::DatePrototypeGetter(DateGetter::FullYear),
     ),
     (
-        &date_prototype::GET_HOURS_FUNCTION,
-        Intrinsic::DatePrototypeGetter(DateGetter::Hours),
-    ),
-    (
         &date_prototype::GET_YEAR_FUNCTION,
         Intrinsic::DatePrototypeGetter(DateGetter::Year),
+    ),
+    (
+        &date_prototype::GET_HOURS_FUNCTION,
+        Intrinsic::DatePrototypeGetter(DateGetter::Hours),
     ),
     (
         &date_prototype::GET_MILLISECONDS_FUNCTION,

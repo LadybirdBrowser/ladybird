@@ -31,19 +31,29 @@ use crate::runtime::value::PreferredType;
 use crate::runtime::value_conversions::to_integer_or_infinity;
 use crate::utf16::Utf16View;
 
+#[inline]
 fn parse_date_string(vm: &Vm, date_string: Utf16View<'_>) -> f64 {
-    let result = DateParser::parse(date_string);
-    if result.is_nan() {
-        // NB: The view can be into the string an unresolved substring was taken from, which a collection may free
-        //     once the hook runs code that resolves the substring.
-        let date_string = date_string.to_utf16_string();
-        (vm.host_unrecognized_date_string())(vm, Utf16View::of_string(&date_string));
+    if let Some(result) = parse_recognized_date_string(date_string) {
+        return result;
     }
-    result
+    // NB: The view can be into the string an unresolved substring was taken from, which a collection may free once the
+    //     hook runs code that resolves the substring.
+    let date_string = date_string.to_utf16_string();
+    (vm.host_unrecognized_date_string())(vm, Utf16View::of_string(&date_string));
+    f64::NAN
+}
+
+/// The time value of a date string that parses, which JIT code also calls, or `None` for a string that does not, for
+/// which the host is told, which may run code.
+pub(crate) fn parse_recognized_date_string(date_string: Utf16View<'_>) -> Option<f64> {
+    let result = DateParser::parse(date_string);
+    (!result.is_nan()).then_some(result)
 }
 
 /// %Date.now%, which JIT code calls without a native frame.
 pub(crate) static NOW_FUNCTION: RawNativeFunctionPointer = raw_native!(DateConstructor::now);
+/// %Date.parse%, which JIT code calls without a native frame.
+pub(crate) static PARSE_FUNCTION: RawNativeFunctionPointer = raw_native!(DateConstructor::parse);
 
 #[repr(C)]
 #[derive(Trace)]
@@ -95,7 +105,7 @@ impl DateConstructor {
             object.define_native_function(vm, realm, name, function, length, attr, None);
         };
         define_native_function(&names.now, NOW_FUNCTION, 0);
-        define_native_function(&names.parse, raw_native!(DateConstructor::parse), 1);
+        define_native_function(&names.parse, PARSE_FUNCTION, 1);
         define_native_function(&names.UTC, raw_native!(DateConstructor::utc), 7);
 
         object.define_direct_property(
@@ -201,6 +211,16 @@ impl DateConstructor {
             }
         };
 
+        Self::create_date_object(vm, realm, new_target, date_value)
+    }
+
+    /// The steps of the Date constructor after it computed the time value, which JIT code also calls.
+    pub(crate) fn create_date_object(
+        vm: &Vm,
+        realm: Gc<Realm>,
+        new_target: Gc<FunctionObject>,
+        date_value: f64,
+    ) -> ThrowCompletionOr<Gc<Object>> {
         // 6. Let O be ? OrdinaryCreateFromConstructor(NewTarget, "%Date.prototype%", « [[DateValue]] »).
         // 7. Set O.[[DateValue]] to dv.
         // 8. Return O.
