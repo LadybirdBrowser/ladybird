@@ -1332,6 +1332,37 @@ TEST_CASE(extension_popup_scrolls_to_the_end_at_default_and_per_site_zoom)
     settings.apply_changes(R"({"content":{"defaultZoomLevelFactor":1,"zoomPerHost":{"blank":null}}})"sv);
 }
 
+TEST_CASE(link_menu_shows_copy_for_selected_link_text)
+{
+    auto& view = Application::the().new_window({ URL::about_blank() }).view();
+    view.load_html("<title>Selected link</title><a href=\"https://example.com/\" style=\"font-size: 64px\">link</a><script>getSelection().selectAllChildren(document.querySelector(\"a\"))</script>"sv);
+    VERIFY(QTest::qWaitFor([&] { return view.title() == "Selected link"_utf16 && !view.is_loading(); }));
+
+    // The menu runs a nested event loop, which the timer runs in.
+    bool is_link_menu = false;
+    bool shows_copy = false;
+    QTimer find_menu;
+    QObject::connect(&find_menu, &QTimer::timeout, [&] {
+        auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        if (!menu)
+            return;
+        find_menu.stop();
+        is_link_menu = menu->title() == "Link Context Menu";
+        shows_copy = menu_shows(*menu, *Application::the().copy_selection_action());
+        menu->close();
+    });
+    find_menu.start(10);
+
+    QPoint position { 40, 40 };
+    QMouseEvent press(QEvent::MouseButtonPress, position, view.mapToGlobal(position), Qt::RightButton, Qt::RightButton, Qt::NoModifier);
+    send_input_from_user(view, press);
+    QMouseEvent release(QEvent::MouseButtonRelease, position, view.mapToGlobal(position), Qt::RightButton, Qt::NoButton, Qt::NoModifier);
+    send_input_from_user(view, release);
+    VERIFY(QTest::qWaitFor([&] { return !find_menu.isActive(); }));
+    EXPECT(is_link_menu);
+    EXPECT(shows_copy);
+}
+
 TEST_CASE(vertical_text_cursor)
 {
     auto x11_fallback = draw_vertical_text_cursor(2, true);

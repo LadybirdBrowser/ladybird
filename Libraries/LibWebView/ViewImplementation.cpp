@@ -6899,6 +6899,8 @@ void ViewImplementation::did_request_link_context_menu(Badge<WebContentPage>, We
     // The page that asked for the menu sends the text that is selected where the menu was asked for, if any.
     auto selection = selected_text.to_utf8();
     auto collapsed_selection = selection_with_whitespace_collapsed(selection);
+    request.has_selection = !selection.is_empty();
+    request.selected_text = collapsed_selection;
     send_context_menu_request(move(request), content_position, collapsed_selection, requesting_page.id());
 }
 
