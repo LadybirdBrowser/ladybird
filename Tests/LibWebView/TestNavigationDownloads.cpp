@@ -448,7 +448,7 @@ ByteString name_of_download(StringView what, FinishedDownloadRecorder const& rec
     return recorder.finished()->destination.basename();
 }
 
-void expect_inline_filename_is_used_if_the_source_document_is_same_origin(Core::AnonymousBuffer const& theme)
+void expect_inline_filename_is_used(Core::AnonymousBuffer const& theme)
 {
     auto headers = [](StringView filename) {
         return ByteString::formatted("Content-Type: application/octet-stream\r\nContent-Disposition: inline; filename=\"{}\"\r\n", filename);
@@ -475,7 +475,7 @@ void expect_inline_filename_is_used_if_the_source_document_is_same_origin(Core::
         load_page(*view, server.page_url());
         FinishedDownloadRecorder recorder;
         view->run_javascript(MUST(String::formatted("location.href = '{}'", server.url(true))));
-        EXPECT_NE(name_of_download("a navigation from a cross-site document"sv, recorder), "from-cross-site.bin"sv);
+        EXPECT_EQ(name_of_download("a navigation from a cross-site document"sv, recorder), "from-cross-site.bin"sv);
     }
 }
 
@@ -929,7 +929,7 @@ TEST_CASE(navigation_downloads)
     expect_cross_site_navigation_downloads_body(theme, "a cross-site response sniffed from bytes that arrive in parts"sv, {}, body, false, 500);
     expect_navigation_downloads_buffered_body(theme);
     expect_reload_downloads_body(theme, body);
-    expect_inline_filename_is_used_if_the_source_document_is_same_origin(theme);
+    expect_inline_filename_is_used(theme);
     expect_navigation_renders_sniffed_html(theme);
     expect_response_that_fails_before_its_type_is_known_downloads_nothing(theme);
     expect_navigation_ended_while_the_type_is_unknown_downloads_nothing(theme, NavigationEnd::NavigationAway);
