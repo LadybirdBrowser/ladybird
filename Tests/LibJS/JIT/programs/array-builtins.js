@@ -1,7 +1,7 @@
-// Compiled code runs Array.prototype.at inline, and searches arrays for
-// includes and indexOf without a native frame. Their results must be those
-// of the builtins for every array and argument, and a replaced builtin or
-// another callee runs instead.
+// Compiled code runs builtins of arrays inline or without a native frame
+// for the arrays and arguments they handle without running code. Their
+// results must be those of the builtins for every array and argument, and
+// a replaced builtin or another callee runs instead.
 
 // Prints the values in lines short enough for the shell to print whole.
 function print(label, values) {
@@ -412,3 +412,75 @@ Array.of = value => "replaced " + value;
 const replacedOfs = [arrayOf1(1)];
 Array.of = originalOf;
 print("of replaced", replacedOfs);
+
+// Array.prototype.sort without a comparator sorts simple packed arrays of
+// strings in place.
+function sortOf(array) {
+    return array.sort();
+}
+
+function sortWith(array, comparator) {
+    return array.sort(comparator);
+}
+
+function arraysForSort() {
+    return [
+        ["pear", "fig", "apple", "Fig", "", "\u00e9", "\ud83d\ude00", "\uffff", "fig" + "s", "fig"],
+        [10, 9, 1, -1, -0, 0, 2.5, NaN, Infinity, 1e21, 100],
+        [true, false, null, undefined, "null", "true", 3n, -2n, undefined],
+        [],
+        ["only"],
+        holey(),
+        sparse(),
+        withGetter.slice(),
+        [{ toString: () => "b" }, "a", "c"],
+    ];
+}
+
+const comparators = [(a, b) => a - b, (a, b) => String(b).localeCompare(String(a)), () => 0, undefined];
+
+for (let round = 0; round < 3; ++round) {
+    const results = [];
+    for (let i = 0; i < 48; ++i) {
+        const arrays = arraysForSort();
+        const array = arrays[i % arrays.length];
+        try {
+            const sorted = i & 1 ? sortWith(array, comparators[(i >> 1) % comparators.length]) : sortOf(array);
+            results.push(
+                sorted === array,
+                sorted.map(value => (Object.is(value, -0) ? "-0" : String(value))).join(" ")
+            );
+        } catch (error) {
+            results.push(error.name);
+        }
+    }
+    print("sort", results);
+}
+
+// Stability, with objects that compare equal.
+const records = [];
+for (let i = 0; i < 300; ++i) records.push(String.fromCharCode(97 + ((i * 7) % 26)));
+const sortedRecords = sortOf(records.slice());
+print("sort stable", [sortedRecords.join("").slice(0, 40), sortedRecords.length]);
+
+// Symbols throw, and frozen arrays cannot be written.
+for (const array of [[Symbol(), 1], Object.freeze(["b", "a"])]) {
+    try {
+        sortOf(array);
+        print("sort throws", ["no"]);
+    } catch (error) {
+        print("sort throws", [error.name]);
+    }
+}
+
+const originalSort = Array.prototype.sort;
+Array.prototype.sort = () => "replaced";
+const replacedSorts = [sortOf([2, 1])];
+Array.prototype.sort = originalSort;
+print("sort replaced", replacedSorts);
+
+// Long arrays.
+const longStrings = [];
+for (let i = 0; i < 300; ++i) longStrings.push("s" + ((i * 7919) % 300));
+const longSorted = sortOf(longStrings);
+print("sort long", [longSorted[0], longSorted[1], longSorted[299], sortOf(long.slice())[1]]);
