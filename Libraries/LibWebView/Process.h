@@ -92,6 +92,9 @@ public:
             return *m_process;
         return {};
     }
+#if defined(LADYBIRD_PGO_GENERATE)
+    Optional<Core::Process> take_core_process(Badge<ProcessManager>) { return exchange(m_process, {}); }
+#endif
     ErrorOr<void> terminate(Core::Process::TerminationMode) const;
     u64 child_id() const { return m_child_id; }
     void did_register(Badge<ProcessManager>, u64 child_id);

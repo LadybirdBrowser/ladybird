@@ -247,6 +247,12 @@ void ProcessManager::remove_all_processes()
     // table rather than one being destroyed.
     m_child_ids_by_pid.clear();
     auto processes = move(m_processes);
+#if defined(LADYBIRD_PGO_GENERATE)
+    for (auto& entry : processes) {
+        if (auto process = entry.value.take_core_process({}); process.has_value())
+            m_removed_processes.append(process.release_value());
+    }
+#endif
     processes.clear();
 }
 
