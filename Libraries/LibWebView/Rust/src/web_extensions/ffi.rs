@@ -820,6 +820,8 @@ pub unsafe extern "C" fn web_extensions_registry_installed(
                     "loaded": state.is_loaded,
                     "loadError": registry.installed_load_error(&extension.id),
                     "canReview": registry.can_review(&extension.id),
+                    "blocked": registry.is_blocked(extension),
+                    "folderCopyLoaded": registry.is_folder_copy_loaded(&extension.id),
                     "updatePending": state.is_update_pending,
                     "removalPending": state.is_removal_pending,
                     "installTime": extension.install_time,

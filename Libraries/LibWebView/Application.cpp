@@ -1388,7 +1388,10 @@ void Application::answer_extension_install(u64 request_id, bool accepted)
     }
     switch (answer.value().change) {
     case InstalledExtensionChange::Nothing:
+        return;
     case InstalledExtensionChange::Done:
+        // NB: A new install is always enabled, so this is an update of an extension that the user disabled.
+        show_extension_notice("Extension updated"_string, "It’s still disabled. You can enable it in about:extensions."_string);
         return;
     case InstalledExtensionChange::UnloadNow:
         VERIFY_NOT_REACHED();
