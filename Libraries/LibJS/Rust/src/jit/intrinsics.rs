@@ -211,15 +211,22 @@ pub extern "C" fn libjs_jit_has_own_property(vm: &Vm, object: u64, key: u64) -> 
     if !object.is_object() || !has_ordinary_lookups(object.as_object()) {
         return Value::EMPTY.0;
     }
-    if let Some(name) = fly_string_key(key)
-        && let Some(result) = has_own_string_property(vm, object.as_object(), &name)
-    {
-        return Value::from_bool(result).0;
-    }
-    let Some(key) = string_or_symbol_key(vm, key) else {
-        return Value::EMPTY.0;
-    };
     let object = object.as_object();
+    let key = if key.is_int32() && key.as_i32() >= 0 {
+        PropertyKey::from(key.as_i32().cast_unsigned())
+    } else {
+        // NB: Objects with other own string-keyed properties, like the length of arrays, need no fly string.
+        if object.own_string_keyed_properties_are_in_shape()
+            && let Some(name) = fly_string_key(key)
+            && let Some(result) = has_own_string_property(vm, object, &name)
+        {
+            return Value::from_bool(result).0;
+        }
+        let Some(key) = string_or_symbol_key(vm, key) else {
+            return Value::EMPTY.0;
+        };
+        key
+    };
     if has_lazy_function_property(object, &key) {
         return Value::TRUE.0;
     }

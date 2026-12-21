@@ -582,8 +582,9 @@ impl<'a> GraphBuilder<'a, '_> {
     /// calls, if the site saw only that builtin, as a probe of whether the
     /// object has the property (as its own, for `Object.hasOwn`). Where the
     /// probe cannot tell, like for values that are no objects, keys that
-    /// are no strings or symbols and objects whose lookups run code, the
-    /// code exits, and once it did, takes the call's slow path there.
+    /// are no strings, symbols or array indices and objects whose lookups
+    /// run code, the code exits, and once it did, takes the call's slow
+    /// path there.
     /// Returns `None`, having built nothing, if the `Call` is no such call.
     pub(super) fn try_build_has_property_call(
         &mut self,
