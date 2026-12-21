@@ -32,7 +32,6 @@ import math
 import os
 import platform
 import signal
-import socket
 import statistics
 import subprocess
 import sys
@@ -43,6 +42,9 @@ import urllib.parse
 import urllib.request
 
 from pathlib import Path
+
+sys.path.append(str(Path(__file__).resolve().parent))
+from Utils.webdriver import wait_for_webdriver
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURE = ROOT / "Tests/LibWeb/Text/input/css/style-engine/resources/style-update-fixture.js"
@@ -154,10 +156,6 @@ class Browser:
     def __enter__(self):
         self.profile = tempfile.TemporaryDirectory(prefix="style-update-capture-")
         self.output = self.log.open("x")
-        with socket.socket() as listener:
-            listener.bind(("127.0.0.1", 0))
-            port = listener.getsockname()[1]
-        self.base = f"http://127.0.0.1:{port}"
         options = []
         if self.resource:
             url, source = self.resource
@@ -178,7 +176,7 @@ class Browser:
                 "--profiles-directory",
                 self.profile.name,
                 "--port",
-                str(port),
+                "0",
                 *options,
             ],
             stdout=self.output,
@@ -187,17 +185,7 @@ class Browser:
         )
         print(f"WebDriver pid={self.process.pid}, log={self.log}", flush=True)
         try:
-            deadline = time.monotonic() + 10
-            while True:
-                if self.process.poll() is not None:
-                    raise RuntimeError(f"WebDriver exited; inspect {self.log}")
-                try:
-                    request(self.base, "GET", "/status")
-                    break
-                except urllib.error.URLError:
-                    if time.monotonic() >= deadline:
-                        raise RuntimeError("WebDriver startup timed out") from None
-                    time.sleep(0.05)
+            self.base = wait_for_webdriver(self.process, self.log)
             self.session = request(self.base, "POST", "/session", {"capabilities": {"alwaysMatch": {}}})["sessionId"]
             self.command("timeouts", {"script": 60000, "pageLoad": 60000})
             return self
@@ -470,7 +458,7 @@ def capture(args):
         "cpu": platform.processor() or platform.machine() or None,
         "processors": os.cpu_count(),
         "governors": cpu_governors(),
-        "affinity": sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None,
+        "affinity": sorted(os.sched_getaffinity(0)) if sys.platform == "linux" else None,
         "workers": 1,
         "seed": args.seed,
         "scenario": "stylebench" if args.stylebench_url else args.scenario,
