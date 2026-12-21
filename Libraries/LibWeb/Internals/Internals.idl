@@ -238,9 +238,9 @@ interface Internals {
 
     [ImplementedIn=Rust] InternalAnimationTimeline createInternalAnimationTimeline();
 
-    undefined simulateDragStart(double x, double y, DOMString mimeType, DOMString contents);
-    undefined simulateDragMove(double x, double y);
-    undefined simulateDrop(double x, double y);
+    [ImplementedIn=Rust] undefined simulateDragStart(double x, double y, DOMString mimeType, DOMString contents);
+    [ImplementedIn=Rust] undefined simulateDragMove(double x, double y);
+    [ImplementedIn=Rust] undefined simulateDrop(double x, double y);
 
     [ImplementedIn=Rust] undefined expireCookiesWithTimeOffset(long long seconds);
     // Clears the named storage endpoint ("local", "session", or "media-device-id") through the browser's storage jar.
@@ -301,12 +301,12 @@ interface Internals {
     undefined recordDisplayListForTesting(optional boolean paintOverlay = false, optional boolean cold = false, optional boolean finestRuns = false);
     undefined setAutoplayPolicy(DOMString policy);
 
-    DOMString getComputedRole(Element element);
-    DOMString getComputedLabel(Element element);
-    DOMString getComputedAriaLevel(Element element);
-    undefined setAccessibilityFocusTarget(Element element);
-    undefined setAccessibilityInterested();
-    undefined setListenForDOMMutations();
+    [ImplementedIn=Rust] DOMString getComputedRole(Element element);
+    [ImplementedIn=Rust] DOMString getComputedLabel(Element element);
+    [ImplementedIn=Rust] DOMString getComputedAriaLevel(Element element);
+    [ImplementedIn=Rust] undefined setAccessibilityFocusTarget(Element element);
+    [ImplementedIn=Rust] undefined setAccessibilityInterested();
+    [ImplementedIn=Rust] undefined setListenForDOMMutations();
     [ImplementedIn=Rust] DOMString getEchoServerHostname();
     unsigned short getEchoServerPort();
     unsigned short getHttpsEchoServerPort();

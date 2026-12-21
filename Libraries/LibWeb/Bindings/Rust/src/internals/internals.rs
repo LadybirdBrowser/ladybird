@@ -286,6 +286,25 @@ unsafe extern "C" {
         data: usize,
     ) -> bool;
     fn web_internals_set_clipboard_text(internals: *mut c_void, text: usize);
+    fn web_internals_simulate_drag_start(
+        exception: *mut HookException,
+        internals: *mut c_void,
+        x: f64,
+        y: f64,
+        mime_type: usize,
+        contents: usize,
+    ) -> bool;
+    fn web_internals_simulate_drag_move(internals: *mut c_void, x: f64, y: f64);
+    fn web_internals_simulate_drop(internals: *mut c_void, x: f64, y: f64);
+    /// The computed role of the element, an AK::Utf16String that the callee gives up.
+    fn web_internals_get_computed_role(internals: *mut c_void, element: *mut c_void) -> usize;
+    /// The computed label of the element, an AK::Utf16String that the callee gives up.
+    fn web_internals_get_computed_label(internals: *mut c_void, element: *mut c_void) -> usize;
+    /// The computed aria-level of the element, an AK::Utf16String that the callee gives up.
+    fn web_internals_get_computed_aria_level(internals: *mut c_void, element: *mut c_void) -> usize;
+    fn web_internals_set_accessibility_focus_target(internals: *mut c_void, element: *mut c_void);
+    fn web_internals_set_accessibility_interested(internals: *mut c_void);
+    fn web_internals_set_listen_for_dom_mutations(internals: *mut c_void);
 }
 
 /// The report that the given C++ function lends, as a script reads it, whose objects have the prototype, with the
@@ -2556,5 +2575,102 @@ pub(crate) fn set_clipboard_text(
 ) -> WebIdlResult<()> {
     // SAFETY: The Internals object is live, and the text is lent for the call.
     unsafe { web_internals_set_clipboard_text(this.cell().as_ptr(), text.raw_identity()) };
+    Ok(())
+}
+
+pub(crate) fn simulate_drag_start(
+    this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    x: f64,
+    y: f64,
+    mime_type: Utf16String,
+    contents: Utf16String,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live, the slot holds no exception, and the strings are lent for the call.
+    run_internals_steps(cx, |exception| unsafe {
+        web_internals_simulate_drag_start(
+            exception,
+            this.cell().as_ptr(),
+            x,
+            y,
+            mime_type.raw_identity(),
+            contents.raw_identity(),
+        )
+    })
+}
+
+pub(crate) fn simulate_drag_move(this: &CppInterface, _: &BrandedCallContext<'_>, x: f64, y: f64) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_simulate_drag_move(this.cell().as_ptr(), x, y) };
+    Ok(())
+}
+
+pub(crate) fn simulate_drop(this: &CppInterface, _: &BrandedCallContext<'_>, x: f64, y: f64) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_simulate_drop(this.cell().as_ptr(), x, y) };
+    Ok(())
+}
+
+pub(crate) fn get_computed_role(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    element: CppInterface,
+) -> WebIdlResult<Utf16String> {
+    // SAFETY: The Internals object and the element are live, and the callee gives up the role.
+    Ok(unsafe {
+        Utf16String::from_raw_owned(web_internals_get_computed_role(
+            this.cell().as_ptr(),
+            element.cell().as_ptr(),
+        ))
+    })
+}
+
+pub(crate) fn get_computed_label(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    element: CppInterface,
+) -> WebIdlResult<Utf16String> {
+    // SAFETY: The Internals object and the element are live, and the callee gives up the label.
+    Ok(unsafe {
+        Utf16String::from_raw_owned(web_internals_get_computed_label(
+            this.cell().as_ptr(),
+            element.cell().as_ptr(),
+        ))
+    })
+}
+
+pub(crate) fn get_computed_aria_level(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    element: CppInterface,
+) -> WebIdlResult<Utf16String> {
+    // SAFETY: The Internals object and the element are live, and the callee gives up the level.
+    Ok(unsafe {
+        Utf16String::from_raw_owned(web_internals_get_computed_aria_level(
+            this.cell().as_ptr(),
+            element.cell().as_ptr(),
+        ))
+    })
+}
+
+pub(crate) fn set_accessibility_focus_target(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    element: CppInterface,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object and the element are live.
+    unsafe { web_internals_set_accessibility_focus_target(this.cell().as_ptr(), element.cell().as_ptr()) };
+    Ok(())
+}
+
+pub(crate) fn set_accessibility_interested(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_set_accessibility_interested(this.cell().as_ptr()) };
+    Ok(())
+}
+
+pub(crate) fn set_listen_for_dom_mutations(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_set_listen_for_dom_mutations(this.cell().as_ptr()) };
     Ok(())
 }

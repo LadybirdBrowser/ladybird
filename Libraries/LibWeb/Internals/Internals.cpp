@@ -4146,6 +4146,15 @@ void web_internals_find_in_page_end(Internals&);
 bool web_internals_is_dimmed_for_find_in_page(Internals&);
 bool web_internals_set_clipboard_file(DOM::RustFFI::HookException*, Internals&, FlatPtr name, FlatPtr mime_type, FlatPtr data);
 void web_internals_set_clipboard_text(Internals&, FlatPtr text);
+bool web_internals_simulate_drag_start(DOM::RustFFI::HookException*, Internals&, double x, double y, FlatPtr mime_type, FlatPtr contents);
+void web_internals_simulate_drag_move(Internals&, double x, double y);
+void web_internals_simulate_drop(Internals&, double x, double y);
+FlatPtr web_internals_get_computed_role(Internals&, GC::Cell& element);
+FlatPtr web_internals_get_computed_label(Internals&, GC::Cell& element);
+FlatPtr web_internals_get_computed_aria_level(Internals&, GC::Cell& element);
+void web_internals_set_accessibility_focus_target(Internals&, GC::Cell& element);
+void web_internals_set_accessibility_interested(Internals&);
+void web_internals_set_listen_for_dom_mutations(Internals&);
 }
 
 void web_internals_mouse_down(Internals& internals, double x, double y, WebIDL::UnsignedShort click_count, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers, WebIDL::UnsignedShort const* buttons)
@@ -4371,6 +4380,51 @@ bool web_internals_set_clipboard_file(DOM::RustFFI::HookException* exception, In
 void web_internals_set_clipboard_text(Internals& internals, FlatPtr text)
 {
     internals.set_clipboard_text(Utf16String::from_raw(text));
+}
+
+bool web_internals_simulate_drag_start(DOM::RustFFI::HookException* exception, Internals& internals, double x, double y, FlatPtr mime_type, FlatPtr contents)
+{
+    return DOM::completed_normally(*exception, internals.simulate_drag_start(x, y, Utf16String::from_raw(mime_type), Utf16String::from_raw(contents)));
+}
+
+void web_internals_simulate_drag_move(Internals& internals, double x, double y)
+{
+    internals.simulate_drag_move(x, y);
+}
+
+void web_internals_simulate_drop(Internals& internals, double x, double y)
+{
+    internals.simulate_drop(x, y);
+}
+
+FlatPtr web_internals_get_computed_role(Internals& internals, GC::Cell& element)
+{
+    return internals.get_computed_role(as<DOM::Element>(element)).into_raw();
+}
+
+FlatPtr web_internals_get_computed_label(Internals& internals, GC::Cell& element)
+{
+    return internals.get_computed_label(as<DOM::Element>(element)).into_raw();
+}
+
+FlatPtr web_internals_get_computed_aria_level(Internals& internals, GC::Cell& element)
+{
+    return internals.get_computed_aria_level(as<DOM::Element>(element)).into_raw();
+}
+
+void web_internals_set_accessibility_focus_target(Internals& internals, GC::Cell& element)
+{
+    internals.set_accessibility_focus_target(as<DOM::Element>(element));
+}
+
+void web_internals_set_accessibility_interested(Internals& internals)
+{
+    internals.set_accessibility_interested();
+}
+
+void web_internals_set_listen_for_dom_mutations(Internals& internals)
+{
+    internals.set_listen_for_dom_mutations();
 }
 
 }
