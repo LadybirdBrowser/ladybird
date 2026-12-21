@@ -1137,6 +1137,8 @@ pub enum Intrinsic {
     StringPrototypePadStart,
     /// `String.prototype.padEnd`.
     StringPrototypePadEnd,
+    /// `String.prototype.localeCompare`.
+    StringPrototypeLocaleCompare,
     /// `RegExp.prototype.exec`.
     RegExpPrototypeExec,
     /// `RegExp.prototype.test`.
@@ -1655,6 +1657,11 @@ impl Intrinsic {
                 reads: Locations::NONE,
                 writes: Locations::NONE,
             }),
+            // NB: Without locales and options, the builtin compares with the
+            //     default collator of the realm. The helper declines where
+            //     the realm has not made it yet: making it runs the
+            //     Intl.Collator constructor, which changes shapes.
+            Intrinsic::StringPrototypeLocaleCompare => call(&[String], HelperResult::Value),
             // NB: RegExpBuiltinExec reads and writes lastIndex.
             Intrinsic::RegExpPrototypeExec | Intrinsic::RegExpPrototypeTest => Some(HelperCall {
                 receiver: HelperOperand::Value,

@@ -64,4 +64,19 @@ jit.compile(pads);
 // CHECK: CallIntrinsic StringPrototypePadEnd ({{v[0-9]+}}, {{v[0-9]+}}, #empty)
 // CHECK-COUNT-0: CallNative
 
-console.log(valueOf("x"), trims(" y "), concat("a", "b"), pads("c", 3));
+// String.prototype.localeCompare of two strings, without locales and
+// options, calls its runtime helper.
+
+function compare(a, b) {
+    return a.localeCompare(b);
+}
+jit.prepare(compare);
+for (let i = 0; i < 10; ++i) compare("a", "b");
+jit.compile(compare);
+
+// CHECK-FUNCTION: compare
+// CHECK-PASS: graph building
+// CHECK: CallIntrinsic StringPrototypeLocaleCompare ({{v[0-9]+}}, {{v[0-9]+}})
+// CHECK-COUNT-0: CallNative
+
+console.log(valueOf("x"), trims(" y "), concat("a", "b"), pads("c", 3), compare("b", "a"));

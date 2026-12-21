@@ -87,6 +87,12 @@ console.log(
     call(s => s.padStart(), "ab"),
     call(s => s.padEnd(), "ab")
 );
+check("localeCompare(string)", s => s.localeCompare("abc"));
+check("localeCompare(argument)", s => "b".localeCompare(s));
+check("localeCompare(argument, locale)", s => "\u00e4".localeCompare(s, "sv"));
+check("localeCompare(argument, undefined, options)", s => "a".localeCompare(s, undefined, { sensitivity: "base" }));
+const compared = ["", "a", "A", "b", "\u00e9", "e", "\u00e9t\u00e9", "ete", "a\u0000", "\ud83d\ude00", "abc", "abd"];
+console.log("localeCompare pairs", compared.map(a => compared.map(b => a.localeCompare(b)).join(",")).join(" "));
 
 // A site keeps its fast path after a rare receiver.
 function valueOfLoop(values) {
@@ -126,6 +132,11 @@ replacing(
 replacing(
     "padEnd",
     () => "v".padEnd(3),
+    () => "replaced"
+);
+replacing(
+    "localeCompare",
+    () => "v".localeCompare("w"),
     () => "replaced"
 );
 replacing(
