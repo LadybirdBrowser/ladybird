@@ -70,6 +70,13 @@ click Open a link: ""
 onclick: none
 pageUrl is this page: true, tab: true
 onClicked: {"menuItemId":"link","viewType":"tab","editable":false,"frameId":0,"linkUrl":"https://a.example/link","selectionText":"a link","modifiers":[],"button":0}
+text under a link with z-index auto: PASS
+text of a link with z-index auto: PASS
+text under a link with z-index 1: PASS
+text of a link with z-index 1: PASS
+text of a slotted link: PASS
+text of a link in a shadow tree: PASS
+text beside the shadow tree of a link: PASS
 without host access: Everywhere
 link of a frame of another site: Open %s, In a frame
 click Open %s: ""

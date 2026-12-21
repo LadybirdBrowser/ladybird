@@ -32,7 +32,9 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{DOCUMENT_STYLE_HAS_SPELLING_MARKERS, NodeMember};
 use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::{is_before, is_shadow_including_inclusive_descendant_of};
-use crate::dom::range::{RangeCell, RangeException, RangeMember, is_point_in_range, range_boundary_points};
+use crate::dom::range::{
+    RangeCell, RangeException, RangeMember, is_point_in_range, range_boundary_points, range_contains_node,
+};
 use crate::dom::user_select::box_user_select_used_value;
 use crate::editing::spelling::spelling_marker_containing;
 use crate::html::focus::{
@@ -208,7 +210,8 @@ pub enum MouseSelectionStep {
     /// Selects the misspelled word under the pointer, for a context menu that offers guesses. Answers whether there is
     /// one.
     SelectContextMenuMisspelling,
-    /// Selects the text under the pointer for a context menu: the link, the URL-like token or the word.
+    /// Selects the text under the pointer for a context menu, on platforms that do so: the link, the URL-like token or
+    /// the word. Answers whether the selection then holds the position under the pointer.
     SelectContextMenuText,
     /// Focuses what a click of the middle button lands on, and places the caret there, if it pastes the primary
     /// selection. Answers whether it does.
@@ -903,6 +906,20 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         contains_position.exception == RangeException::None && contains_position.value != 0
     }
 
+    /// Whether the selection holds the whole of a shadow host whose shadow tree `caret` is in.
+    fn selection_contains_shadow_host_of(&mut self, caret: &Caret) -> bool {
+        let Some(node) = self.resolve(caret.boundary.node) else {
+            return false;
+        };
+        let Some(range) = get_selection(self.document).and_then(|selection| selection.range()) else {
+            return false;
+        };
+        // SAFETY: The selection keeps its range alive.
+        let range = unsafe { range.as_ref() };
+        core::iter::successors(node.root().host(), |host| host.root().host())
+            .any(|host| range_contains_node(self.main_thread, range, host.read(self.main_thread)))
+    }
+
     fn initiate_character_selection(&mut self, caret: &Caret, user_select: u8, shift_held: bool) -> bool {
         let Some(hit_node) = self.resolve(caret.boundary.node) else {
             return false;
@@ -1535,24 +1552,23 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         true
     }
 
-    fn select_context_menu_text(&mut self, input: &MouseSelectionInput<'_>) {
-        if !cfg!(target_os = "macos") {
-            return;
-        }
-
-        let viewport_point = input.viewport_point;
+    fn select_context_menu_text(&mut self, input: &MouseSelectionInput<'_>) -> bool {
         let Some(caret) = self.caret_position_from_point(input.point, None) else {
-            return;
+            return false;
         };
-        if self.selection_contains_position(&caret) {
-            return;
+        if cfg!(target_os = "macos") && !self.selection_contains_position(&caret) {
+            self.select_text_at_context_menu_position(input, &caret);
         }
+        self.selection_contains_position(&caret) || self.selection_contains_shadow_host_of(&caret)
+    }
 
-        let user_select = self.user_select_at(&caret);
+    fn select_text_at_context_menu_position(&mut self, input: &MouseSelectionInput<'_>, caret: &Caret) {
+        let viewport_point = input.viewport_point;
+        let user_select = self.user_select_at(caret);
         let hit_node = self
             .resolve(caret.boundary.node)
             .filter(|node| node.class_id().is_a(NodeClassId::Text));
-        let hit_text_row = self.boundary_text_row(&caret);
+        let hit_text_row = self.boundary_text_row(caret);
         let (Some(hit_node), Some(hit_text_row)) = (hit_node, hit_text_row) else {
             return;
         };
@@ -1948,10 +1964,7 @@ pub fn mouse_selection_step(
             range.is_some()
         }
         MouseSelectionStep::SelectContextMenuMisspelling => selector.select_context_menu_misspelling(input),
-        MouseSelectionStep::SelectContextMenuText => {
-            selector.select_context_menu_text(input);
-            false
-        }
+        MouseSelectionStep::SelectContextMenuText => selector.select_context_menu_text(input),
         MouseSelectionStep::PasteForMiddleClick => selector.paste_for_middle_click(input),
         MouseSelectionStep::CaretHitTestOverlay => selector.caret_hit_test_overlay(input),
     };

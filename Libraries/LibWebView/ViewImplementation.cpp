@@ -2631,16 +2631,6 @@ static Optional<String> selection_with_whitespace_collapsed(StringView selection
     return collapsed_selection;
 }
 
-NonnullRefPtr<Core::Promise<Optional<String>>> ViewImplementation::selected_text_with_whitespace_collapsed()
-{
-    return selected_text()->map<Optional<String>>([](auto& selection) -> Optional<String> {
-        auto collapsed_selection = MUST(Web::Infra::strip_and_collapse_whitespace(selection));
-        if (collapsed_selection.is_empty())
-            return {};
-        return collapsed_selection;
-    });
-}
-
 NonnullRefPtr<Core::Promise<Optional<DictionaryLookup>>> ViewImplementation::request_dictionary_lookup(Optional<Web::DevicePixelPoint> position)
 {
     auto promise = Core::Promise<Optional<DictionaryLookup>>::construct();
@@ -6893,7 +6883,7 @@ void ViewImplementation::did_request_page_context_menu(Badge<WebContentPage>, We
     });
 }
 
-void ViewImplementation::did_request_link_context_menu(Badge<WebContentPage>, WebContentPage& requesting_page, Gfx::IntPoint content_position, WebContentPage::NavigationFromPage navigation, Optional<ByteString> download_filename, Optional<u64> text_fragment_generation_id)
+void ViewImplementation::did_request_link_context_menu(Badge<WebContentPage>, WebContentPage& requesting_page, Gfx::IntPoint content_position, WebContentPage::NavigationFromPage navigation, Optional<ByteString> download_filename, Utf16String const& selected_text, Optional<u64> text_fragment_generation_id)
 {
     auto request_id = ++m_context_menu_request_id;
     request_text_fragment_url(text_fragment_generation_id);
@@ -6906,21 +6896,10 @@ void ViewImplementation::did_request_link_context_menu(Badge<WebContentPage>, We
     ContextMenuRequest request;
     request.kind = ContextMenuKind::Link;
     request.makes_link_to_highlight = text_fragment_generation_id.has_value();
-    // NB: Extensions see the text that is selected in a link too, while the menu of the link itself does not offer it.
-    //     The menu waits for it only if an extension may show an item for it, and only from the page that asked for the
-    //     menu, which holds the link.
-    if (!ExtensionMenus::shows_selection_items(*this) || &focused_navigable_host() != &requesting_page) {
-        send_context_menu_request(move(request), content_position);
-        return;
-    }
-    auto open_menu = [weak_this = make_weak_ptr(), request_id, request = move(request), content_position, selection_page = requesting_page.id()](Optional<String> selected_text) mutable {
-        if (!weak_this || request_id != weak_this->m_context_menu_request_id)
-            return;
-        weak_this->send_context_menu_request(move(request), content_position, selected_text, selection_page);
-    };
-    selected_text_with_whitespace_collapsed()
-        ->when_resolved([open_menu](auto& selected_text) mutable { open_menu(selected_text); })
-        .when_rejected([open_menu](auto&) mutable { open_menu({}); });
+    // The page that asked for the menu sends the text that is selected where the menu was asked for, if any.
+    auto selection = selected_text.to_utf8();
+    auto collapsed_selection = selection_with_whitespace_collapsed(selection);
+    send_context_menu_request(move(request), content_position, collapsed_selection, requesting_page.id());
 }
 
 static void choose_download_destination(BrowsingSession& session, ByteString const& suggested_filename, Function<void(WebContentPage::ChosenDownloadDestination)> on_chosen)
