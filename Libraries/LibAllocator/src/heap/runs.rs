@@ -22,8 +22,12 @@ const fn metadata_stride(layout: Layout) -> usize {
     units + units / 8
 }
 
+// The first words of every partition's live bitmap share a page after the
+// other metadata. They cover the first 512 KiB of runs.
+const HEAD_WORDS: usize = 128;
+
 pub(super) const fn metadata_size(layout: Layout) -> usize {
-    PARTITIONS * metadata_stride(layout)
+    PARTITIONS * (metadata_stride(layout) + HEAD_WORDS * size_of::<u64>())
 }
 
 // Store the same boundary tag at both ends of a run. One byte per unit
@@ -79,6 +83,7 @@ pub(super) struct Region<'a> {
     state: &'a Shared,
     data: *mut u8,
     tags: *mut u8,
+    head: *mut u64,
     stride: usize,
     page: usize,
 }
@@ -96,6 +101,10 @@ impl<'a> Region<'a> {
             state,
             data: base.wrapping_add(partition * stride),
             tags: base.wrapping_add(PARTITIONS * stride + partition * metadata_stride(layout)),
+            head: base
+                .wrapping_add(PARTITIONS * (stride + metadata_stride(layout)))
+                .cast::<u64>()
+                .wrapping_add(partition * HEAD_WORDS),
             stride,
             page: state.page,
         }
@@ -168,8 +177,13 @@ impl<'a> Region<'a> {
     }
 
     fn bit(&self, i: u32) -> (*mut u64, u64) {
-        let bitmap = self.tags.wrapping_add(self.stride / UNIT).cast::<u64>();
-        (bitmap.wrapping_add(i as usize / 64), 1 << (i % 64))
+        let word = i as usize / 64;
+        let bitmap = if word < HEAD_WORDS {
+            self.head
+        } else {
+            self.tags.wrapping_add(self.stride / UNIT).cast::<u64>()
+        };
+        (bitmap.wrapping_add(word), 1 << (i % 64))
     }
 
     fn index(&self, p: *mut u8) -> u32 {
