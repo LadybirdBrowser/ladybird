@@ -181,6 +181,11 @@ opens a camera stream and connects the CameraServer directly to the picture sour
 shares three I420 buffers with the MediaServer. The source copies each picture into a pool slot
 before releasing the buffer.
 
+The CameraServer's C++ asks Hub for permission and opens the platform's camera. A Rust session for
+each stream drops frames beyond the requested rate, then converts and scales the rest into free
+buffers on the camera's thread. It lends them through the picture feed writer in LibMedia's Rust
+crate, which tracks the reader's releases and takes every loan back when the reader goes.
+
 For a 2D or WebGL canvas the renderer checks that the canvas is origin-clean, flushes the drawing
 commands and asks for a picture on the same connection. The Compositor reads the pixels into
 one of three shared buffers while handling that request. It lends at most two buffers at once and

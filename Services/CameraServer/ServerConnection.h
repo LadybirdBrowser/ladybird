@@ -17,8 +17,6 @@
 
 namespace CameraServer {
 
-class PictureReader;
-
 class ServerConnection final
     : public IPC::ConnectionFromClient<CameraClientEndpoint, CameraServerEndpoint> {
     C_OBJECT(ServerConnection);
@@ -63,9 +61,8 @@ private:
         bool may_capture { false };
         // Whether the client has been told the camera is open.
         bool is_open { false };
-        RefPtr<CaptureSession> session;
+        OwnPtr<CaptureSession> session;
         OwnPtr<CameraStream> camera;
-        RefPtr<PictureReader> reader;
     };
 
     void send_device_list();

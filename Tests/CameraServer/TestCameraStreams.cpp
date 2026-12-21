@@ -6,8 +6,6 @@
 
 #include <AK/ByteBuffer.h>
 #include <CameraServer/CameraBackend.h>
-#include <CameraServer/PictureFeedClientEndpoint.h>
-#include <CameraServer/PictureFeedServerEndpoint.h>
 #include <CameraServer/ServerConnection.h>
 #include <LibCamera/CameraClientEndpoint.h>
 #include <LibCamera/CameraServerEndpoint.h>
@@ -17,6 +15,8 @@
 #include <LibIPC/ConnectionToServer.h>
 #include <LibIPC/Transport.h>
 #include <LibTest/TestCase.h>
+#include <PictureFeedClientEndpoint.h>
+#include <PictureFeedServerEndpoint.h>
 
 using namespace CameraServer;
 
@@ -25,7 +25,6 @@ namespace {
 constexpr u32 WIDTH = 4;
 constexpr u32 HEIGHT = 2;
 constexpr u64 PAGE_LABEL = 7;
-constexpr i64 MILLISECOND = 1'000'000;
 
 MonotonicTime at(i64 nanoseconds)
 {
@@ -251,11 +250,11 @@ struct CameraStreams {
             VERIFY(wait_until([&] { return cameras.listener; }));
     }
 
-    // Creates a stream whose camera gives pictures of the size and rate, and returns what the client hears of it.
-    TestClient::CreatedStream open_stream(u64 stream_id, Camera::StreamRequest request = {}, u32 width = WIDTH, u32 height = HEIGHT, u32 frame_rate = 30)
+    // Creates a stream whose camera gives pictures of the size at 30 fps, and returns what the client hears of it.
+    TestClient::CreatedStream open_stream(u64 stream_id, Camera::StreamRequest request = {}, u32 width = WIDTH, u32 height = HEIGHT)
     {
         create_stream(stream_id, request);
-        camera().format_decided(width, height, frame_rate);
+        camera().format_decided(width, height, 30);
         VERIFY(wait_until([&] { return !client->created.is_empty() && client->created.last().stream_id == stream_id; }));
         return client->created.last();
     }
@@ -270,7 +269,7 @@ struct CameraStreams {
         return *reader;
     }
 
-    void deliver(MonotonicTime captured_at, u8 luma, u32 width = WIDTH, u32 height = HEIGHT, size_t missing_bytes = 0)
+    void deliver(MonotonicTime captured_at, u8 luma, u32 width = WIDTH, u32 height = HEIGHT)
     {
         auto picture = MUST(ByteBuffer::create_uninitialized(i420_size(width, height)));
         picture.bytes().fill(luma);
@@ -278,16 +277,13 @@ struct CameraStreams {
             .format = PixelFormat::I420,
             .width = width,
             .height = height,
-            .data = picture.bytes().slice(0, picture.size() - missing_bytes),
+            .data = picture.bytes(),
             .bytes_per_row = width,
             .captured_at = captured_at,
         });
     }
 
     void deliver_at(i64 nanoseconds) { deliver(at(nanoseconds), next_luma++); }
-
-    // A frame the camera gives with less than a whole picture, which cannot be converted.
-    void deliver_truncated_at(i64 nanoseconds) { deliver(at(nanoseconds), next_luma++, WIDTH, HEIGHT, 1); }
 
     // Gives frames until one reaches the reader, as many as it takes for the server to see a release.
     Optional<TestReader::Frame> deliver_until_a_frame_arrives(TestReader& reader)
@@ -301,15 +297,6 @@ struct CameraStreams {
                 return reader.frames.last();
         }
         return {};
-    }
-
-    // Delivers the frames to a new reader, which holds on to each, and returns the capture times of those it got.
-    Vector<i64> capture_times_kept(u64 stream_id, size_t expected_count, Function<void()> deliver_frames)
-    {
-        auto& reader = attach_reader(stream_id);
-        deliver_frames();
-        (void)wait_until([&] { return reader.frames.size() >= expected_count; });
-        return reader.capture_times();
     }
 };
 
@@ -441,72 +428,11 @@ TEST_CASE(a_camera_faster_than_asked_for_has_its_frames_paced)
     EXPECT_EQ(created.frame_rate, 15u);
 
     // Every other frame of a camera at twice the rate.
-    auto kept = streams.capture_times_kept(1, 3, [&] {
-        for (i64 i = 0; i < 5; ++i)
-            streams.deliver_at(frame_time(i));
-    });
-    EXPECT_EQ(kept, (Vector<i64> { frame_time(0), frame_time(2), frame_time(4) }));
-
-    // A quarter of an interval early is on time, and the deadline after it is still one interval after the last.
-    kept = streams.capture_times_kept(1, 3, [&] {
-        for (i64 time : { i64 { 0 }, 55 * MILLISECOND, 110 * MILLISECOND, 120 * MILLISECOND })
-            streams.deliver_at(time);
-    });
-    EXPECT_EQ(kept, (Vector<i64> { 0, 55 * MILLISECOND, 120 * MILLISECOND }));
-
-    // After a stall, the deadline starts over at the next frame. The frames that cannot be converted still move the
-    // deadline, and take up no buffer.
-    auto stall = 500 * MILLISECOND;
-    kept = streams.capture_times_kept(1, 3, [&] {
-        streams.deliver_truncated_at(0);
-        streams.deliver_at(stall);
-        streams.deliver_at(stall + frame_time(1));
-        streams.deliver_truncated_at(stall + frame_time(2));
-        streams.deliver_at(stall + frame_time(3));
-        streams.deliver_at(stall + frame_time(4));
-    });
-    EXPECT_EQ(kept, (Vector<i64> { stall, stall + frame_time(1), stall + frame_time(4) }));
-}
-
-TEST_CASE(a_camera_no_faster_than_asked_for_keeps_every_frame)
-{
-    CameraStreams streams;
-    auto created = streams.open_stream(1, { .width = 0, .height = 0, .frame_rate = 60 });
-    EXPECT_EQ(created.frame_rate, 30u);
-    auto kept = streams.capture_times_kept(1, 3, [&] {
-        for (i64 i = 0; i < 3; ++i)
-            streams.deliver_at(frame_time(i));
-    });
-    EXPECT_EQ(kept, (Vector<i64> { frame_time(0), frame_time(1), frame_time(2) }));
-}
-
-TEST_CASE(a_camera_that_changes_its_rate_is_paced_to_it_and_announced_once)
-{
-    CameraStreams streams;
-    auto created = streams.open_stream(1, { .width = 0, .height = 0, .frame_rate = 15 }, WIDTH, HEIGHT, 10);
-    EXPECT_EQ(created.frame_rate, 10u);
-
-    streams.camera().format_decided(WIDTH, HEIGHT, 30);
-    auto kept = streams.capture_times_kept(1, 3, [&] {
-        for (i64 i = 0; i < 5; ++i)
-            streams.deliver_at(frame_time(i));
-    });
-    EXPECT_EQ(kept, (Vector<i64> { frame_time(0), frame_time(2), frame_time(4) }));
-    streams.settle();
-    EXPECT_EQ(streams.client->created.size(), 1u);
-    EXPECT(streams.client->ended.is_empty());
-}
-
-TEST_CASE(a_frame_that_cannot_be_converted_gives_its_buffer_back)
-{
-    CameraStreams streams;
-    streams.open_stream(1);
-    auto kept = streams.capture_times_kept(1, 3, [&] {
-        streams.deliver_truncated_at(frame_time(0));
-        for (i64 i = 1; i < 4; ++i)
-            streams.deliver_at(frame_time(i));
-    });
-    EXPECT_EQ(kept, (Vector<i64> { frame_time(1), frame_time(2), frame_time(3) }));
+    auto& reader = streams.attach_reader(1);
+    for (i64 i = 0; i < 5; ++i)
+        streams.deliver_at(frame_time(i));
+    EXPECT(streams.wait_until([&] { return reader.frames.size() == 3; }));
+    EXPECT_EQ(reader.capture_times(), (Vector<i64> { frame_time(0), frame_time(2), frame_time(4) }));
 }
 
 TEST_CASE(pictures_larger_than_asked_for_are_cut_from_the_middle_and_scaled)

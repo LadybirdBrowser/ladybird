@@ -6,8 +6,8 @@
 
 #include <CameraServer/BrokeredCameraDaemon.h>
 #include <CameraServer/CameraBackend.h>
+#include <CameraServer/CaptureSession.h>
 #include <CameraServer/ControlConnection.h>
-#include <CameraServer/FrameConversion.h>
 #include <CameraServer/Sandbox.h>
 #include <CameraServer/Tabs.h>
 #include <LibCore/ArgsParser.h>
