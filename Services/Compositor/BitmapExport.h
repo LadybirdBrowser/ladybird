@@ -27,8 +27,6 @@ struct BitmapExportResult {
     Bitmap const&,
     ColorSpace const&,
     ExportFormat,
-    int flags,
-    Optional<int> target_width,
-    Optional<int> target_height);
+    int flags);
 
 }
