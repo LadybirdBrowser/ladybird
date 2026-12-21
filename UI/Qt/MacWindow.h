@@ -73,6 +73,7 @@ void* latest_appkit_scroll_event_of_fingers_in(u64 gesture);
 NSView* appkit_view_of(QWidget&);
 #    endif
 void make_appkit_window_first_responder(QWidget&);
+void give_qt_focus_to_key_appkit_window(QWidget&);
 void install_appkit_first_responder_repair();
 // Rounds the corners of a native child widget's view, which shows what is below it through them, and outlines it.
 void round_appkit_view_corners(QWidget&, qreal radius, QColor const& border_color);
