@@ -95,8 +95,9 @@ impl ReplacedContentInput {
 }
 
 /// What the style mirror says about the element a text node's box takes its style from: the text's
-/// flat-tree parent, which is the slot it is assigned to or else its DOM parent. A text under a
-/// shadow root or the document has no element above it and answers with every field cleared.
+/// flat-tree parent, which is the slot it is assigned to, its DOM parent, or the host of the shadow
+/// root it is a child of. A text under the document has no element above it and answers with every
+/// field cleared.
 #[derive(Clone, Copy, Default)]
 pub struct TextStyleParentFacts {
     pub has_style_parent: bool,
@@ -871,12 +872,10 @@ impl RetainedState {
         dom_parent: Option<StyleNodeID>,
     ) -> TextStyleParentFacts {
         let parent = self
-            .projection
-            .assigned_slot_of(node)
-            .or(dom_parent)
-            .filter(|parent| self.projection.host_of(*parent).is_none() && !self.tree.is_relation_only(*parent));
+            .text_inheritance_parent(node, dom_parent)
+            .filter(|parent| !self.tree.is_relation_only(*parent));
         let Some(parent) = parent else {
-            return self.shadow_root_text_style_parent_facts(dom_parent);
+            return TextStyleParentFacts::default();
         };
         let style_record = self.published_element_record(parent);
         let Some(view) = self.published_style_record_view(style_record) else {
@@ -889,22 +888,6 @@ impl RetainedState {
                 == crate::css::css_enums::white_space_collapse::COLLAPSE,
             parent_combines_text_upright: view.combines_text_upright(),
             style_record: style_record.map_or(0, computed::FinalStyleRecordID::raw),
-        }
-    }
-
-    /// What a text right below the shadow root `dom_parent` takes from the host, which it inherits from, but which
-    /// isn't its style parent: only whether the host, if it has a box, combines it upright.
-    fn shadow_root_text_style_parent_facts(&self, dom_parent: Option<StyleNodeID>) -> TextStyleParentFacts {
-        let style_record = dom_parent
-            .and_then(|parent| self.projection.host_of(parent))
-            .and_then(|host| self.published_element_record(host));
-        match self.published_style_record_view(style_record) {
-            Some(view) if view.combines_text_upright() && !view.display().is_contents() => TextStyleParentFacts {
-                parent_combines_text_upright: true,
-                style_record: style_record.map_or(0, computed::FinalStyleRecordID::raw),
-                ..TextStyleParentFacts::default()
-            },
-            _ => TextStyleParentFacts::default(),
         }
     }
 
