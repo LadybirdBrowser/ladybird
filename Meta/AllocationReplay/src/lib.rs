@@ -152,10 +152,10 @@ fn run(mode: &[u8], path: &OsStr) -> io::Result<()> {
         return measurements::fragmentation(&requests, summary.end_ns, &mut slots, page_size);
     }
     if mode == b"footprint" {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         return measurements::footprint(&requests, summary.end_ns, &mut slots, page_size);
-        #[cfg(not(target_os = "linux"))]
-        return Err(io::Error::other("footprint requires Linux smaps_rollup"));
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        return Err(io::Error::other("footprint requires Linux or macOS"));
     }
     let before = usage()?;
     let start = Instant::now();

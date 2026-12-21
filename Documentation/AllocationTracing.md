@@ -138,6 +138,13 @@ time and at the end. Peaks between samples can be missed. The tool
 rejects samples with swapped pages because a drop in RSS can then
 obscure memory use.
 
+On macOS, footprint reports the change in the process's physical
+footprint, the figure that Activity Monitor shows and memory limits
+apply to, at the same intervals. An allocator that writes to a page it
+marked with `MADV_FREE_REUSABLE` without first marking it with
+`MADV_FREE_REUSE` makes this figure smaller than the memory it uses.
+Compare the fragmentation results to detect that.
+
 Fragmentation reports two differences after every operation.
 
 - The number of bytes in the union of pages containing live blocks,
