@@ -5,27 +5,44 @@
 #
 
 import json
+import os
+import select
 import socket
+import sys
 import time
 
 
-def free_port():
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
+def wait_for_port(process, log=None):
+    deadline = time.monotonic() + 30
+    offset = 0
+    pending = b""
+    while True:
+        if log is not None:
+            chunk = os.pread(log.fileno(), 65536, offset)
+        elif select.select([process.stderr], [], [], 0.05)[0]:
+            chunk = os.read(process.stderr.fileno(), 65536)
+            sys.stderr.buffer.write(chunk)
+        else:
+            chunk = b""
+        if chunk:
+            offset += len(chunk)
+            *lines, pending = (pending + chunk).split(b"\n")
+            for line in lines:
+                if line.startswith(b"Unable to launch devtools server:"):
+                    raise RuntimeError(line.decode(errors="replace"))
+                if line.startswith(b"DevTools server listening on port "):
+                    return int(line.rsplit(b" ", 1)[1])
+        elif process.poll() is not None:
+            raise RuntimeError(f"Browser exited with status {process.returncode} before reporting the DevTools port")
+        else:
+            time.sleep(0.05)
+        if time.monotonic() >= deadline:
+            raise TimeoutError("Timed out waiting for the browser to report the DevTools port")
 
 
 class Connection:
     def __init__(self, port, timeout):
-        deadline = time.monotonic() + timeout
-        while True:
-            try:
-                self.socket = socket.create_connection(("127.0.0.1", port), timeout=timeout)
-                break
-            except OSError:
-                if time.monotonic() > deadline:
-                    raise
-                time.sleep(0.1)
+        self.socket = socket.create_connection(("127.0.0.1", port), timeout=timeout)
         self.buffer = b""
 
     def receive(self):

@@ -560,6 +560,7 @@ public:
     void set_shows_compositor_layers(bool);
 
     bool devtools_enabled() const { return m_devtools; }
+    Optional<u16> bound_devtools_port() const { return m_bound_devtools_port; }
     void dump_cookies() const;
     void crash_compositor_process();
     bool has_compositor_process() const { return m_compositor_client; }
@@ -1034,6 +1035,7 @@ private:
 #endif
 
     OwnPtr<DevTools::DevToolsServer> m_devtools;
+    Optional<u16> m_bound_devtools_port;
     OwnPtr<DevTools::FirefoxClient> m_devtools_client;
 
     mutable HashMap<u64, u64> m_navigation_listener_ids;

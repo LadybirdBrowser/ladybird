@@ -638,7 +638,7 @@ void BrowserArguments::add_options(Core::ArgsParser& args_parser)
     args_parser.add_option(resource_substitution_map_path, "Path to JSON file mapping URLs to local files", "resource-map", 0, "path");
     args_parser.add_option(Core::ArgsParser::Option {
         .argument_mode = Core::ArgsParser::OptionArgumentMode::Optional,
-        .help_string = "Enable the Firefox DevTools server, with an optional port",
+        .help_string = "Enable the Firefox DevTools server (port 0 selects and reports an available port)",
         .long_name = "devtools",
         .value_name = "port",
         .accept_value = [&](StringView value) {
@@ -3818,10 +3818,18 @@ ErrorOr<void> Application::launch_devtools_server()
 {
     VERIFY(!m_devtools);
 
-    if (!m_browser_options.devtools_port.has_value())
-        m_browser_options.devtools_port = WebView::default_devtools_port;
+    auto port = m_browser_options.devtools_port.value_or(WebView::default_devtools_port);
+    auto server = TRY(DevTools::DevToolsServer::create(*this, port));
+    if (port == 0) {
+        auto bound_port = server->local_port();
+        if (!bound_port.has_value())
+            return Error::from_string_literal("Could not determine the DevTools server port");
+        port = *bound_port;
+        warnln("DevTools server listening on port {}", port);
+    }
 
-    m_devtools = TRY(DevTools::DevToolsServer::create(*this, *m_browser_options.devtools_port));
+    m_bound_devtools_port = port;
+    m_devtools = move(server);
     on_devtools_enabled();
 
     return {};
@@ -3829,7 +3837,7 @@ ErrorOr<void> Application::launch_devtools_server()
 
 ErrorOr<void> Application::launch_devtools_client()
 {
-    if (!m_devtools || !m_browser_options.devtools_port.has_value())
+    if (!m_devtools || !m_bound_devtools_port.has_value())
         return Error::from_string_literal("DevTools is not currently enabled");
 
     if (m_devtools->has_active_connection())
@@ -3842,7 +3850,7 @@ ErrorOr<void> Application::launch_devtools_client()
     if (!m_devtools_client)
         m_devtools_client = DevTools::FirefoxClient::create();
 
-    return m_devtools_client->ensure_running(*m_browser_options.devtools_port, view->view_id());
+    return m_devtools_client->ensure_running(*m_bound_devtools_port, view->view_id());
 }
 
 static NonnullRefPtr<Core::Timer> load_page_for_screenshot_and_exit(Core::EventLoop& event_loop, HeadlessWebView& view, URL::URL const& url, u32 screenshot_timeout)
@@ -4863,6 +4871,7 @@ ErrorOr<void> Application::toggle_devtools_enabled()
     if (m_devtools) {
         m_devtools_client.clear();
         m_devtools.clear();
+        m_bound_devtools_port.clear();
         on_devtools_disabled();
     } else {
         TRY(launch_devtools_server());

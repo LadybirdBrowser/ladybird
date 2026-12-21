@@ -612,7 +612,7 @@ void Application::on_devtools_enabled() const
 {
     WebView::Application::on_devtools_enabled();
     if (auto* ui = ConnectionFromUI::the())
-        ui->send<Messages::HubClient::AppDidEnableDevtools>(*browser_options().devtools_port);
+        ui->send<Messages::HubClient::AppDidEnableDevtools>(*bound_devtools_port());
 }
 
 void Application::on_devtools_disabled() const

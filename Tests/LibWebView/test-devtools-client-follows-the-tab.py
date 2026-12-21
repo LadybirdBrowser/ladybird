@@ -8,6 +8,7 @@ import argparse
 import http.server
 import json
 import runpy
+import shutil
 import socket
 import subprocess
 import sys
@@ -18,6 +19,7 @@ import time
 from pathlib import Path
 
 helpers = runpy.run_path(str(Path(__file__).with_name("test-webdriver-delete-session.py")))
+wait_for_port = runpy.run_path(str(Path(__file__).parents[1] / "LibWeb" / "devtools.py"))["wait_for_port"]
 TIMEOUT_SECONDS = helpers["EVENT_TIMEOUT_SECONDS"]
 LocalHTTPServer = helpers["LocalHTTPServer"]
 
@@ -54,19 +56,11 @@ class ConnectionClosed(Exception):
 
 
 class DevToolsClient:
-    def __init__(self, port, deadline=None):
+    def __init__(self, port):
         # The server takes one client at a time, and turns another away until it's done with the previous one.
-        if deadline is None:
-            deadline = time.monotonic() + TIMEOUT_SECONDS
+        deadline = time.monotonic() + TIMEOUT_SECONDS
         while True:
-            try:
-                self.socket = socket.create_connection(("127.0.0.1", port), timeout=TIMEOUT_SECONDS)
-            except OSError:
-                # The server isn't listening yet.
-                if time.monotonic() > deadline:
-                    raise
-                time.sleep(0.05)
-                continue
+            self.socket = socket.create_connection(("127.0.0.1", port), timeout=TIMEOUT_SECONDS)
             self.buffer = b""
             self.console = None
             try:
@@ -184,54 +178,23 @@ def wait_for_page(client, url, path):
     wait_until(f"the tab shows {url}", tab_shows_page)
 
 
-def launch(ladybird_binary, profile, url):
-    # Launches the browser with DevTools on a free port and connects the first client, whose connection doubles as the
-    # check that the server is up: a throwaway probe would hold the server's one connection slot until it noticed the
-    # probe had gone, and turn the client away meanwhile.
-    # Another process can take the port between unused_port() and the server's bind(), so try another one then. The
-    # attempts share one deadline, so a server that never comes up fails the test within it.
-    deadline = time.monotonic() + TIMEOUT_SECONDS
-    for _ in range(5):
-        if time.monotonic() >= deadline:
-            break
-        devtools_port = helpers["unused_port"]()
-        process = subprocess.Popen(
-            [
-                ladybird_binary,
-                "--headless=manual",
-                f"--profile-path={profile}",
-                f"--devtools={devtools_port}",
-                "--expose-internals-object",
-                url,
-            ],
-            stderr=subprocess.PIPE,
-            text=True,
-        )
-        bind_failed = threading.Event()
-
-        def forward_stderr(stderr=process.stderr, bind_failed=bind_failed):
-            assert stderr is not None
-            for line in stderr:
-                if line.startswith("Unable to launch devtools server"):
-                    bind_failed.set()
-                sys.stderr.write(line)
-
-        threading.Thread(target=forward_stderr, daemon=True).start()
-
-        try:
-            while not bind_failed.is_set() and process.poll() is None and time.monotonic() < deadline:
-                try:
-                    attempt_deadline = min(deadline, time.monotonic() + 1)
-                    return process, devtools_port, DevToolsClient(devtools_port, deadline=attempt_deadline)
-                except (OSError, ConnectionClosed):
-                    # A server that turns the client away may be another process's, on a port it took first.
-                    pass
-        except BaseException:
-            # The browser holds the test's output open, so one left running would keep the test from finishing.
-            stop(process)
-            raise
+def launch(ladybird_binary, profile, url, option="--expose-internals-object"):
+    command = [
+        ladybird_binary,
+        "--headless=manual",
+        f"--profile-path={profile}",
+        "--devtools=0",
+        option,
+        url,
+    ]
+    process = subprocess.Popen(command, stderr=subprocess.PIPE, bufsize=0)
+    try:
+        port = wait_for_port(process)
+        threading.Thread(target=shutil.copyfileobj, args=(process.stderr, sys.stderr.buffer), daemon=True).start()
+        return process, port, DevToolsClient(port)
+    except BaseException:
         stop(process)
-    raise AssertionError("The DevTools server didn't start")
+        raise
 
 
 def stop(process):
