@@ -24,6 +24,8 @@ use crate::runtime::array_buffer::Order;
 use crate::runtime::array_buffer::{ArrayBuffer, ElementType};
 use crate::runtime::array_buffer_prototype::array_buffer_byte_length_value;
 use crate::runtime::array_iterator::ArrayIterator;
+use crate::runtime::big_int::{BigInt, SignedBigInteger, number_to_bigint};
+use crate::runtime::big_int_algorithms;
 use crate::runtime::completion::Must;
 use crate::runtime::data_view::DataView;
 use crate::runtime::data_view_prototype::{
@@ -60,6 +62,7 @@ use crate::runtime::typed_array::{
     construct_typed_array_of_length, typed_array_constructor_kind, typed_array_length_fits,
 };
 use crate::runtime::typed_array_prototype::{typed_array_byte_length_value, typed_array_byte_offset_value};
+use crate::runtime::value_conversions::NumericOperationError;
 use crate::runtime::weak_map::WeakMap;
 use crate::runtime::weak_map_constructor::WeakMapConstructor;
 use crate::runtime::weak_set::WeakSet;
@@ -90,6 +93,9 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::ArrayPrototypeIndexOf => jit_function_address!(array_index_of),
         Intrinsic::ArrayPrototypeJoin => jit_function_address!(array_join),
         Intrinsic::ArrayPrototypeUnshift => jit_function_address!(array_unshift),
+        Intrinsic::BigIntConstructor => jit_function_address!(bigint_of_value),
+        Intrinsic::BigIntAsIntN => jit_function_address!(bigint_as_int_n),
+        Intrinsic::BigIntAsUintN => jit_function_address!(bigint_as_uint_n),
         Intrinsic::ArrayPrototypeShift => jit_function_address!(array_shift),
         Intrinsic::MapPrototypeGet => jit_function_address!(map_get),
         Intrinsic::NumberConstructor => jit_function_address!(number_constructor),
@@ -749,6 +755,52 @@ extern "C" fn array_unshift(_vm: &Vm, receiver: u64, item: u64) -> u64 {
     crate::runtime::array_prototype::try_unshift_array(receiver.as_object(), [Value::from_bits(item)].into_iter())
         .unwrap_or(Value::EMPTY)
         .0
+}
+
+/// `BigInt(value)` of an integral number or a BigInt, which converts without running code or throwing, or the
+/// empty value.
+#[jit_abi]
+extern "C" fn bigint_of_value(vm: &Vm, _receiver: u64, value: u64) -> u64 {
+    let value = Value::from_bits(value);
+    if value.is_bigint() {
+        return value.0;
+    }
+    if !value.is_number() || !value.is_integral_number() {
+        return Value::EMPTY.0;
+    }
+    Value::from_bigint(number_to_bigint(vm, value).must()).0
+}
+
+/// `BigInt.asIntN(bits, bigint)` of a BigInt and a non-negative number of bits, or the empty value.
+#[jit_abi]
+extern "C" fn bigint_as_int_n(vm: &Vm, _receiver: u64, bits: i32, bigint: u64) -> u64 {
+    bigint_modulo(vm, bits, bigint, big_int_algorithms::as_int_n)
+}
+
+/// `BigInt.asUintN(bits, bigint)` of a BigInt and a non-negative number of bits, or the empty value.
+#[jit_abi]
+extern "C" fn bigint_as_uint_n(vm: &Vm, _receiver: u64, bits: i32, bigint: u64) -> u64 {
+    bigint_modulo(vm, bits, bigint, big_int_algorithms::as_uint_n)
+}
+
+/// The BigInt `bigint` modulo 2^`bits` by `modulo`, for steps where ToIndex and ToBigInt convert nothing.
+fn bigint_modulo(
+    vm: &Vm,
+    bits: i32,
+    bigint: u64,
+    modulo: fn(u64, &SignedBigInteger) -> Result<SignedBigInteger, NumericOperationError>,
+) -> u64 {
+    let bigint = Value::from_bits(bigint);
+    let Ok(bits) = u64::try_from(bits) else {
+        return Value::EMPTY.0;
+    };
+    if !bigint.is_bigint() {
+        return Value::EMPTY.0;
+    }
+    match modulo(bits, bigint.as_bigint().big_integer()) {
+        Ok(result) => Value::from_bigint(BigInt::create(vm, result)).0,
+        Err(_) => Value::EMPTY.0,
+    }
 }
 
 /// `array.shift()`, or the empty value where the call needs the ordinary path.
