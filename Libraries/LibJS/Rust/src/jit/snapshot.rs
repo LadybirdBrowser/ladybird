@@ -2029,6 +2029,8 @@ pub(super) fn capture_snapshot<'d>(
         intrinsics.string_iterator_prototype(),
         Builtin::StringIteratorPrototypeNext,
     ));
+    runtime.string_iteration_watchpoint_set =
+        builder.optional_cell(realm_watchpoints::string_iteration_watchpoint_set(vm, realm));
     runtime.array_iterator_return_watchpoint_set = builder.optional_cell(
         realm
             .array_iterator_return_watchpoint_set
