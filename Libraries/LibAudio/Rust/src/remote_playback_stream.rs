@@ -141,7 +141,7 @@ impl RemotePlaybackStream {
 
     // Pump thread, which keeps the data callback from running meanwhile. The control thread then sends the request to
     // the server, or completes it if there is nothing for the server to do.
-    pub(crate) fn apply_request(self: Arc<Self>, request: StreamRequest, completion: PlaybackStreamRequestCompletion) {
+    pub(crate) fn apply_request(&self, request: StreamRequest, completion: PlaybackStreamRequestCompletion) {
         let mut attach_ring = None;
         let server_is_needed;
         {
@@ -164,17 +164,18 @@ impl RemotePlaybackStream {
             }
         }
 
-        let control_loop = self.control_loop().clone();
-        control_loop.deferred_invoke(move || {
-            if !server_is_needed {
+        let stream = self.weak_self.clone();
+        self.control_loop().deferred_invoke(move || {
+            // The server no longer knows the stream if it was dropped.
+            let Some(stream) = stream.upgrade().filter(|_| server_is_needed) else {
                 completion(Ok(()));
                 return;
-            }
+            };
             if let Some(attach_ring) = attach_ring {
-                self.connection().post(attach_ring);
+                stream.connection().post(attach_ring);
             }
-            self.connection().send_request(
-                self.stream_id,
+            stream.connection().send_request(
+                stream.stream_id,
                 request,
                 Box::new(move |stream| {
                     if request == StreamRequest::Drain
@@ -326,17 +327,17 @@ impl PlaybackStream for RemotePlaybackStream {
             return;
         }
         self.connection()
-            .queue_request(self.strong_self(), StreamRequest::Resume, completion);
+            .queue_request(self.weak_self.clone(), StreamRequest::Resume, completion);
     }
 
     fn drain_buffer_and_suspend(&self, completion: PlaybackStreamRequestCompletion) {
         self.connection()
-            .queue_request(self.strong_self(), StreamRequest::Drain, completion);
+            .queue_request(self.weak_self.clone(), StreamRequest::Drain, completion);
     }
 
     fn discard_buffer_and_suspend(&self, completion: PlaybackStreamRequestCompletion) {
         self.connection()
-            .queue_request(self.strong_self(), StreamRequest::Discard, completion);
+            .queue_request(self.weak_self.clone(), StreamRequest::Discard, completion);
     }
 
     fn notify_data_available(&self) {
