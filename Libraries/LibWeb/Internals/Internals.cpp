@@ -1003,10 +1003,9 @@ String Internals::select_picker_items()
     return builder.to_string_without_validation();
 }
 
-GC::Ref<Geometry::DOMRect> Internals::last_select_picker_anchor()
+CSSPixelRect Internals::last_select_picker_anchor()
 {
-    auto rect = page().last_select_dropdown_rect();
-    return Geometry::DOMRect::create(rect.x().to_double(), rect.y().to_double(), rect.width().to_double(), rect.height().to_double());
+    return page().last_select_dropdown_rect();
 }
 
 void Internals::choose_select_picker_item(Utf16String const& label)
@@ -4126,6 +4125,14 @@ void web_internals_commit_text(Internals&);
 void web_internals_set_marked_text_from_input_method(Internals&, FlatPtr text);
 void web_internals_commit_text_from_input_method(Internals&, FlatPtr text, WebIDL::Long replacement_start, WebIDL::Long replacement_length);
 void web_internals_unmark_text_from_input_method(Internals&);
+FlatPtr web_internals_data_list_suggestions(Internals&);
+void web_internals_choose_data_list_suggestion(Internals&, WebIDL::UnsignedLong index);
+FlatPtr web_internals_select_picker_items(Internals&);
+void web_internals_last_select_picker_anchor(Internals&, double& x, double& y, double& width, double& height);
+void web_internals_choose_select_picker_item(Internals&, FlatPtr label);
+WebIDL::UnsignedLong web_internals_select_picker_item_id(Internals&, FlatPtr label);
+WebIDL::UnsignedLongLong web_internals_select_picker_request_id(Internals&);
+void web_internals_complete_select_picker(Internals&, WebIDL::UnsignedLongLong request_id, WebIDL::UnsignedLong item_id);
 }
 
 void web_internals_mouse_down(Internals& internals, double x, double y, WebIDL::UnsignedShort click_count, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers, WebIDL::UnsignedShort const* buttons)
@@ -4234,6 +4241,50 @@ void web_internals_commit_text_from_input_method(Internals& internals, FlatPtr t
 void web_internals_unmark_text_from_input_method(Internals& internals)
 {
     internals.unmark_text_from_input_method();
+}
+
+FlatPtr web_internals_data_list_suggestions(Internals& internals)
+{
+    return Utf16String::from_utf8(internals.data_list_suggestions()).into_raw();
+}
+
+void web_internals_choose_data_list_suggestion(Internals& internals, WebIDL::UnsignedLong index)
+{
+    internals.choose_data_list_suggestion(index);
+}
+
+FlatPtr web_internals_select_picker_items(Internals& internals)
+{
+    return Utf16String::from_utf8(internals.select_picker_items()).into_raw();
+}
+
+void web_internals_last_select_picker_anchor(Internals& internals, double& x, double& y, double& width, double& height)
+{
+    auto rect = internals.last_select_picker_anchor();
+    x = rect.x().to_double();
+    y = rect.y().to_double();
+    width = rect.width().to_double();
+    height = rect.height().to_double();
+}
+
+void web_internals_choose_select_picker_item(Internals& internals, FlatPtr label)
+{
+    internals.choose_select_picker_item(Utf16String::from_raw(label));
+}
+
+WebIDL::UnsignedLong web_internals_select_picker_item_id(Internals& internals, FlatPtr label)
+{
+    return internals.select_picker_item_id(Utf16String::from_raw(label));
+}
+
+WebIDL::UnsignedLongLong web_internals_select_picker_request_id(Internals& internals)
+{
+    return internals.select_picker_request_id();
+}
+
+void web_internals_complete_select_picker(Internals& internals, WebIDL::UnsignedLongLong request_id, WebIDL::UnsignedLong item_id)
+{
+    internals.complete_select_picker(request_id, item_id);
 }
 
 }
