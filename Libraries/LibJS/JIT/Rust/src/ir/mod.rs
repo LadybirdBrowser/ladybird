@@ -852,6 +852,13 @@ define_ops! {
         LoadDataViewValue {
             element: TypedArrayElement,
         },
+        /// Stores input 2, a `Repr::Float64` for floats and a `Repr::Int32`
+        /// of the bits of integers otherwise, as an `element` in the bytes of
+        /// a DataView, in the byte order of input 3. The other inputs are
+        /// those of `LoadDataViewValue`. It writes the elements of the buffer.
+        StoreDataViewValue {
+            element: TypedArrayElement,
+        },
         /// The tagged input 0, which is known to be no hole (the empty value
         /// `LoadElementAt` finds there) from here on. Exits with
         /// `ExitKind::OutOfBounds` where it is one.

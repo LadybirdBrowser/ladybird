@@ -418,6 +418,14 @@ impl Op<'_> {
                 OpInfo::pure(I::Exactly(&[Repr::Pointer, Repr::Int32, Repr::Int32, Repr::Pointer]))
                     .with_properties(P::reading(Locations::ELEMENTS))
             }
+            Op::StoreDataViewValue { element } => {
+                let inputs = if element.is_float() {
+                    I::Exactly(&[Repr::Pointer, Repr::Int32, Repr::Float64, Repr::Int32, Repr::Pointer])
+                } else {
+                    I::Exactly(&[Repr::Pointer, Repr::Int32, Repr::Int32, Repr::Int32, Repr::Pointer])
+                };
+                OpInfo::pure(inputs).with_properties(P::writing(Locations::ELEMENTS))
+            }
             Op::CheckNotHole => OpInfo::check(ExitKind::OutOfBounds, I::TAGGED),
             Op::CheckInitialized => OpInfo::check(ExitKind::Uninitialized, I::TAGGED),
             Op::CellAddress => OpInfo::pure(I::TAGGED),
@@ -734,6 +742,7 @@ impl Op<'_> {
             } | Op::StoreElementAt {
                 kind: ElementsKind::TypedArray(_),
             } | Op::LoadDataViewValue { .. }
+                | Op::StoreDataViewValue { .. }
         )
     }
 }
