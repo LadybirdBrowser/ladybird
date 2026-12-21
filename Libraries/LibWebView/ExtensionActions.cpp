@@ -14,6 +14,7 @@
 #include <LibWebView/Application.h>
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionActions.h>
+#include <LibWebView/ExtensionPopup.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/ViewImplementation.h>
@@ -152,8 +153,78 @@ ErrorOr<Optional<String>, String> handle_sidebar_request(Extension& extension, O
     return Optional<String> { move(answer.value) };
 }
 
-void handle_request(WebContentPage& page, Extension& extension, Web::HTML::CrossProcessId document_id, u64 request_id, StringView namespace_name, StringView function_name, StringView arguments_json)
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/action/openPopup
+// NB: The popup opens as for a click of the user on the toolbar button, but the call is no click: it does not grant
+//     activeTab, and it does not fire onClicked for a button with no popup.
+static ErrorOr<void, String> open_popup(Extension& extension, Optional<u64> current_window, bool user_activation, StringView namespace_name, StringView arguments_json)
 {
+    if (extension.action_namespace() != namespace_name)
+        return MUST(String::formatted("The extension has no {} API", namespace_name));
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/pageAction/openPopup
+    if (namespace_name == "pageAction"sv && !user_activation)
+        return "pageAction.openPopup may only be called from a user input handler"_string;
+    auto arguments = JsonValue::from_string(arguments_json);
+    if (arguments.is_error() || !arguments.value().is_array() || arguments.value().as_array().size() != 1)
+        return "Invalid arguments"_string;
+    auto const& options = arguments.value().as_array().at(0);
+    if (!options.is_null() && !options.is_object())
+        return "Invalid arguments"_string;
+    static constexpr auto window_is_inactive = "Cannot show popup for an inactive window, only for the currently focused window."sv;
+    // NB: Tests run next to each other, each with windows of its own, of which at most one has the focus, so the window
+    //     of a test's page counts as the focused one.
+    auto focused_window = Application::web_content_options().is_test_mode == IsTestMode::Yes ? current_window : ExtensionTabs::focused_window();
+    auto window = focused_window;
+    auto names_a_window = false;
+    if (options.is_object() && options.as_object().has("windowId"sv)) {
+        auto id = options.as_object().get_i64("windowId"sv);
+        if (!id.has_value())
+            return "Invalid arguments"_string;
+        // NB: -2 is windows.WINDOW_ID_CURRENT.
+        if (*id == -2)
+            window = current_window;
+        else if (*id < 0)
+            return MUST(String::formatted("Invalid window ID: {}", *id));
+        else
+            window = static_cast<u64>(*id);
+        names_a_window = *id != -2;
+    }
+    if (!window.has_value())
+        return String::from_utf8_without_validation(window_is_inactive.bytes());
+    auto tab = ExtensionTabs::active_tab_of(*window);
+    if (!tab.has_value() || !ExtensionTabs::is_tab_of(extension, *tab)) {
+        // NB: A window that the extension does not see, as a private one, is no window to it, whether it has the focus
+        //     or not.
+        if (names_a_window)
+            return MUST(String::formatted("Invalid window ID: {}", *window));
+        return String::from_utf8_without_validation(window_is_inactive.bytes());
+    }
+    if (window != focused_window)
+        return String::from_utf8_without_validation(window_is_inactive.bytes());
+
+    auto state = extension.action_state(tab->view_id());
+    if (!state.has_value() || !state->enabled)
+        return "Popup is disabled"_string;
+    if (state->opens_sidebar || !state->popup_url_path.has_value())
+        return "No popup URL is set"_string;
+    auto& app = Application::the();
+    if (auto* popup = app.extension_popup_of_tab(tab->view_id())) {
+        // NB: A popup that is open stays as it is.
+        if (popup->extension_id() == extension.id())
+            return {};
+        return "openPopup() cannot be called while another panel is open"_string;
+    }
+    return app.open_extension_popup(*tab, extension.id());
+}
+
+void handle_request(WebContentPage& page, Extension& extension, Optional<u64> current_window, bool user_activation, Web::HTML::CrossProcessId document_id, u64 request_id, StringView namespace_name, StringView function_name, StringView arguments_json)
+{
+    if (function_name == "openPopup"sv) {
+        if (auto result = open_popup(extension, current_window, user_activation, namespace_name, arguments_json); result.is_error())
+            page.async_deliver_extension_api_response(document_id, {}, request_id, result.release_error(), {});
+        else
+            page.async_deliver_extension_api_response(document_id, {}, request_id, {}, {});
+        return;
+    }
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/action/getUserSettings
     // NB: The registry keeps whether the user put the button in the toolbar. A page action has no such setting.
     if (function_name == "getUserSettings"sv && namespace_name != "pageAction"sv && extension.action_namespace() == namespace_name) {

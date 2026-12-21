@@ -2141,7 +2141,9 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
     }
 
     if (namespace_name.is_one_of("action"sv, "browserAction"sv, "pageAction"sv)) {
-        ExtensionActions::handle_request(*this, *extension, document_id, request_id, namespace_name, function_name, arguments_json);
+        auto view = sender->navigable.top_level_traversable().view();
+        auto current_window = view.has_value() ? ExtensionTabs::window_id_of(*view) : Optional<u64> {};
+        ExtensionActions::handle_request(*this, *extension, current_window, has_extension_user_activation(document_id), document_id, request_id, namespace_name, function_name, arguments_json);
         return;
     }
 
