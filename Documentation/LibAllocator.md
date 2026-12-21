@@ -161,7 +161,10 @@ advance this queue. Collection and thread exit can shorten the delay.
 Larger or more strictly aligned requests use [runs](../Libraries/LibAllocator/src/heap/runs.rs)
 of 64-byte units. The allocator coalesces adjacent holes on free and can
 grow into a neighboring hole. Boundary tags, free lists and the bitmap
-of live starts all reside outside client storage.
+of live starts all reside outside client storage. Each hole shorter than
+32 KiB waits in the free list for its exact length. Longer holes share
+eight lists for each doubling of length, which a request searches for a
+fit.
 
 Each domain has a lock for its runs, a lock for assigning new slabs
 and one lock per bin. Only the bin lock can nest another lock, and only

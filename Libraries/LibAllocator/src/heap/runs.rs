@@ -45,13 +45,26 @@ const _: () = assert!(MIN as usize > LENGTH_OFFSET);
 const _: () = assert!(LONG as usize > LENGTH_OFFSET + 2 * size_of::<u32>());
 const _: () = assert!(Layout::MAX.run_stride() / UNIT * 3 < u32::MAX as usize);
 
-// Each bit in active covers 64 buckets. The last bucket also holds runs
-// over 256 KiB. Only that bucket and unusual alignments require a search.
-const BUCKETS: usize = 64 * 64;
-const LAST: usize = BUCKETS - 1;
+// Runs under 32 KiB have a bucket for each length. Longer runs share eight
+// buckets per doubling. Only a request's own shared bucket and unusual
+// alignments require a search. Each bit in active covers 64 buckets.
+const EXACT: usize = 512;
+const BUCKETS: usize = EXACT + 8 * (u32::BITS - EXACT.ilog2()) as usize;
+const _: () = assert!(BUCKETS.div_ceil(64) <= 64);
+
+#[inline]
+fn bucket(units: u32) -> usize {
+    let units = units as usize;
+    if units < EXACT {
+        return units;
+    }
+    let log = units.ilog2();
+    EXACT + 8 * (log - EXACT.ilog2()) as usize + (units >> (log - 3) & 7)
+}
+
 pub(super) struct Runs {
     heads: [u32; BUCKETS],
-    available: [u64; BUCKETS / 64],
+    available: [u64; BUCKETS.div_ceil(64)],
     active: u64,
     end: u32,
     high: u32,
@@ -203,7 +216,7 @@ impl Runs {
         // bound until we discard the whole hole or allocate it again.
         let dirty = dirty.min(units);
         self.dirty += dirty;
-        let i = LAST.min(units as usize);
+        let i = bucket(units);
         let head = self.heads[i];
         // SAFETY: Listed holes have room for a Links record after the tag.
         unsafe {
@@ -232,7 +245,7 @@ impl Runs {
             if links.prev != 0 {
                 (*r.links(links.prev)).next = links.next;
             } else {
-                let i = LAST.min(units as usize);
+                let i = bucket(units);
                 self.heads[i] = links.next;
                 if links.next == 0 {
                     self.available[i / 64] &= !(1 << (i % 64));
@@ -250,7 +263,7 @@ impl Runs {
     }
 
     fn find(&self, r: &Region, units: u32, multiple: u32) -> u32 {
-        let i = LAST.min(units as usize);
+        let i = bucket(units);
         let mut word = i / 64;
         let mut mask = self.available[word] & (u64::MAX << (i % 64));
         loop {
@@ -262,8 +275,10 @@ impl Runs {
                 word = later.trailing_zeros() as usize;
                 mask = self.available[word];
             }
-            let mut start = self.heads[word * 64 + mask.trailing_zeros() as usize];
-            if multiple == 1 && units as usize <= LAST {
+            let k = word * 64 + mask.trailing_zeros() as usize;
+            let mut start = self.heads[k];
+            // Every run in an exact or later bucket is long enough.
+            if multiple == 1 && (k < EXACT || k > i) {
                 return start;
             }
             while start != 0 {
@@ -483,6 +498,16 @@ impl Runs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn buckets_are_ordered_by_length() {
+        let mut previous = 0;
+        for units in (MIN..1 << 20).chain([u32::MAX / 2, u32::MAX]) {
+            let i = bucket(units);
+            assert!(i >= previous && i < BUCKETS);
+            previous = i;
+        }
+    }
 
     #[test]
     fn coalescing_recovers_the_padding_before_an_aligned_run() {
