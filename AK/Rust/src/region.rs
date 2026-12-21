@@ -63,11 +63,6 @@ pub(crate) mod system {
         Some(NonNull::new(mapping.cast()).expect("no mapping is at address zero"))
     }
 
-    /// Reserves `size` bytes of address space, which is no memory yet.
-    pub fn reserve(size: usize, name: &CStr) -> NonNull<u8> {
-        try_reserve(size, name).expect("mapping address space for a region failed")
-    }
-
     /// Reserves `size` bytes of address space, which is no memory yet, or returns `None` if the system has none left.
     pub fn try_reserve(size: usize, name: &CStr) -> Option<NonNull<u8>> {
         // SAFETY: The address is null.
@@ -78,7 +73,7 @@ pub(crate) mod system {
     ///
     /// # Safety
     ///
-    /// The range must be inside a reservation from `reserve()` or `try_reserve()`, and not be memory already.
+    /// The range must be inside a reservation from `try_reserve()`, and not be memory already.
     pub unsafe fn commit(address: NonNull<u8>, size: usize) {
         // SAFETY: The caller keeps the contract.
         let committed = unsafe { try_commit(address, size) };
@@ -90,7 +85,7 @@ pub(crate) mod system {
     ///
     /// # Safety
     ///
-    /// The range must be inside a reservation from `reserve()` or `try_reserve()`, and not be memory already.
+    /// The range must be inside a reservation from `try_reserve()`, and not be memory already.
     pub unsafe fn try_commit(address: NonNull<u8>, size: usize) -> bool {
         // SAFETY: The caller keeps the contract.
         unsafe { libc::mprotect(address.as_ptr().cast(), size, libc::PROT_READ | libc::PROT_WRITE) == 0 }
@@ -100,8 +95,8 @@ pub(crate) mod system {
     ///
     /// # Safety
     ///
-    /// The range must be inside a reservation from `reserve()` or `try_reserve()`, and nothing may read or write it
-    /// until it is committed again.
+    /// The range must be inside a reservation from `try_reserve()`, and nothing may read or write it until it is
+    /// committed again.
     pub unsafe fn decommit(address: NonNull<u8>, size: usize, name: &CStr) {
         // NB: A new mapping in place of the pages drops them at once on every Unix. Advice to the kernel either leaves
         //     the pages for it to take later, or is not the same call everywhere.
@@ -114,8 +109,7 @@ pub(crate) mod system {
     ///
     /// # Safety
     ///
-    /// `base` and `size` must be those of a reservation from `reserve()` or `try_reserve()` that nothing uses
-    /// anymore.
+    /// `base` and `size` must be those of a reservation from `try_reserve()` that nothing uses anymore.
     pub unsafe fn release(base: NonNull<u8>, size: usize) {
         // SAFETY: The caller keeps the contract.
         let result = unsafe { libc::munmap(base.as_ptr().cast(), size) };
@@ -160,11 +154,6 @@ pub(crate) mod system {
         4096
     }
 
-    /// Reserves `size` bytes of address space, which is no memory yet.
-    pub fn reserve(size: usize, name: &CStr) -> NonNull<u8> {
-        try_reserve(size, name).expect("reserving address space for a region failed")
-    }
-
     pub fn try_reserve(size: usize, _name: &CStr) -> Option<NonNull<u8>> {
         // SAFETY: A reservation at an address of the system's choosing has no preconditions.
         let base = unsafe { VirtualAlloc(core::ptr::null_mut(), size, MEM_RESERVE, PAGE_NOACCESS) };
@@ -175,7 +164,7 @@ pub(crate) mod system {
     ///
     /// # Safety
     ///
-    /// The range must be inside a reservation from `reserve()`, and not be memory already.
+    /// The range must be inside a reservation from `try_reserve()`, and not be memory already.
     pub unsafe fn commit(address: NonNull<u8>, size: usize) {
         // SAFETY: The caller keeps the contract.
         let committed = unsafe { try_commit(address, size) };
@@ -216,7 +205,7 @@ pub(crate) mod system {
     ///
     /// # Safety
     ///
-    /// The range must be inside a reservation from `reserve()`, and nothing may read or write it until `commit()`.
+    /// The range must be inside a reservation from `try_reserve()`, and nothing may read or write it until `commit()`.
     pub unsafe fn decommit(address: NonNull<u8>, size: usize, _name: &CStr) {
         // SAFETY: The caller keeps the contract.
         let result = unsafe { VirtualFree(address.as_ptr().cast(), size, MEM_DECOMMIT) };
@@ -227,7 +216,7 @@ pub(crate) mod system {
     ///
     /// # Safety
     ///
-    /// `base` must come from `reserve()`, and nothing may use the reservation anymore.
+    /// `base` must come from `try_reserve()`, and nothing may use the reservation anymore.
     pub unsafe fn release(base: NonNull<u8>, _size: usize) {
         // SAFETY: The caller keeps the contract.
         let result = unsafe { VirtualFree(base.as_ptr().cast(), 0, MEM_RELEASE) };
@@ -250,10 +239,10 @@ mod system {
         Layout::from_size_align(size, page_size()).expect("the size of a region is a multiple of its alignment")
     }
 
-    pub fn reserve(size: usize, _name: &CStr) -> NonNull<u8> {
+    pub fn try_reserve(size: usize, _name: &CStr) -> Option<NonNull<u8>> {
         // SAFETY: A region is at least a page, so the layout has a size.
         let base = unsafe { alloc_zeroed(layout(size)) };
-        NonNull::new(base).unwrap_or_else(|| handle_alloc_error(layout(size)))
+        Some(NonNull::new(base).unwrap_or_else(|| handle_alloc_error(layout(size))))
     }
 
     pub unsafe fn commit(_address: NonNull<u8>, _size: usize) {}
@@ -261,7 +250,7 @@ mod system {
     pub unsafe fn decommit(_address: NonNull<u8>, _size: usize, _name: &CStr) {}
 
     pub unsafe fn release(base: NonNull<u8>, size: usize) {
-        // SAFETY: The caller passes what `reserve()` allocated with this layout.
+        // SAFETY: The caller passes what `try_reserve()` allocated with this layout.
         unsafe { dealloc(base.as_ptr(), layout(size)) };
     }
 }
@@ -323,13 +312,36 @@ impl Region {
         if committed <= self.committed {
             return;
         }
-        let base = *self
-            .base
-            .get_or_insert_with(|| system::reserve(self.reserved, self.name));
+        self.reserve(committed);
+        let base = self.base.expect("a region has address space once it reserves it");
         // SAFETY: Both sizes are multiples of the page size and at most `reserved`, so the range is the part of the
         //         reservation from where its memory ends.
         unsafe { system::commit(base.add(self.committed), committed - self.committed) };
         self.committed = committed;
+    }
+
+    /// Reserves the address space of the region if it has none yet, with room for at least `size` bytes.
+    pub(crate) fn reserve(&mut self, size: usize) {
+        if self.base.is_none() {
+            let needed = size.next_multiple_of(system::page_size());
+            self.base = Some(self.take_address_space(needed));
+        }
+    }
+
+    /// Reserves the address space of the region, or as much of it as the system has room for, but at least `needed`
+    /// bytes. A process can have far less address space than the regions it makes reserve all together (on a kernel
+    /// with 39-bit addresses, or under an RLIMIT_AS), so a region that gets less can still give out what it got.
+    fn take_address_space(&mut self, needed: usize) -> NonNull<u8> {
+        let page_size = system::page_size();
+        let mut size = self.reserved;
+        loop {
+            if let Some(base) = system::try_reserve(size, self.name) {
+                self.reserved = size;
+                return base;
+            }
+            assert!(size > needed, "mapping address space for a region failed");
+            size = (size / 2).next_multiple_of(page_size).max(needed);
+        }
     }
 
     /// Gives the memory past the first `size` bytes back to the system.
