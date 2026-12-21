@@ -72,6 +72,7 @@ void Application::create_platform_arguments(Core::ArgsParser& args_parser)
     args_parser.add_option(test_dry_run, "List the tests that would be run, without running them", "dry-run");
     args_parser.add_option(rebaseline, "Rebaseline any executed layout or text tests", "rebaseline");
     args_parser.add_option(shuffle, "Shuffle the order of tests before running them", "shuffle", 's');
+    args_parser.add_option(run_extension_tests, "Run only the WebExtension tests", "run-extension-tests");
     args_parser.add_option(run_ui_process_session_history_tests, "Run tests that require UI-process session history seeding",
         "run-ui-process-session-history-tests");
     args_parser.add_option(verify_style, "Enable all style engine verification modes", "verify-style");
@@ -216,6 +217,11 @@ ErrorOr<void> Application::load_test_extensions()
 
 Optional<ByteString> Application::test_extension_directory(StringView name) const
 {
+    if (!run_extension_tests) {
+        outln("test-web: internals.loadTestExtension() requires --run-extension-tests and a test in WebExtensions/");
+        return {};
+    }
+
     // NB: A test names the extension, so only a plain name is taken, which names a directory in Extensions.
     if (name.is_empty() || !all_of(name, [](char c) { return is_ascii_lower_alpha(c) || is_ascii_digit(c) || c == '-'; }))
         return {};

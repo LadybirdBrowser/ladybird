@@ -16,6 +16,10 @@ The easiest way to run tests is to use the `ladybird.py` script. The LibWeb test
 just the LibWeb tests with `Meta/ladybird.py test LibWeb`. The second way is to invoke the `test-web` test runner
 directly with `Meta/ladybird.py run test-web`.
 
+A plain `test-web` run skips the tests in `Text/input/WebExtensions/`, since the extensions they load affect every
+other test in the same run. Run those on their own with
+`Meta/ladybird.py run test-web --run-extension-tests --results-dir test-dumps/extension-results`.
+
 A third way is to invoke `ctest` directly. The simplest method is to use the `Release` preset from `CMakePresets.json`:
 
 ```sh
