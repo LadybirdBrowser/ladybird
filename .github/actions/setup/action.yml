@@ -107,15 +107,16 @@ runs:
       run: |
         choco install -y sccache --no-progress
 
-        if ! where clang-cl > /dev/null 2>&1 ; then
-          # Keep the LLVM version in sync with GitHub's Windows runner image:
-          # https://github.com/actions/runner-images/blob/main/images/windows/Windows2025-Readme.md
-          choco install -y llvm --no-progress --version=20.1.8
+        # Keep the LLVM version in sync with the LLVM that the rustc of rust-toolchain.toml is built on, which
+        # `rustc --version --verbose` names.
+        LLVM_VERSION=22.1.8
+        if ! clang-cl --version 2> /dev/null | grep -qF "clang version ${LLVM_VERSION}" ; then
+          choco upgrade -y llvm --no-progress --allow-downgrade --version="${LLVM_VERSION}"
 
           echo "C:/Program Files/LLVM/bin" >> "${GITHUB_PATH}"
           export PATH="/c/Program Files/LLVM/bin:${PATH}"
         fi
-        clang-cl --version
+        clang-cl --version | grep -F "clang version ${LLVM_VERSION}"
 
     - name: 'Put rustup on the PATH'
       if: ${{ inputs.os == 'macOS' }}
