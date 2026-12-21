@@ -1723,6 +1723,54 @@ impl<'a> GraphBuilder<'a, '_> {
         Ok(Some(Flow::Continue))
     }
 
+    /// Builds `new Map()`, `new Set()`, `new WeakMap()` and `new WeakSet()`
+    /// of the constructor the site saw only, through the runtime helper
+    /// that makes the empty collection (like `Intrinsic::NewMap`). The
+    /// constructor is its own NewTarget, so the collection gets the
+    /// prototype of its realm. A first argument that is not undefined or
+    /// null (the iterable) takes the cold slow path of the construct, which
+    /// runs the constructor. Returns `None`, having built nothing, if the
+    /// construct is no such construct.
+    pub(super) fn try_build_collection_construct(
+        &mut self,
+        instruction: &Instruction,
+    ) -> Result<Option<Flow>, CompileFailure> {
+        let Instruction::CallConstruct {
+            call_feedback,
+            dst,
+            callee,
+            arguments,
+            ..
+        } = *instruction
+        else {
+            return Ok(None);
+        };
+        let intrinsic = match self.peek_intrinsic_callee(call_feedback) {
+            Some(Intrinsic::MapConstructor) => Intrinsic::NewMap,
+            Some(Intrinsic::SetConstructor) => Intrinsic::NewSet,
+            Some(Intrinsic::WeakMapConstructor) => Intrinsic::NewWeakMap,
+            Some(Intrinsic::WeakSetConstructor) => Intrinsic::NewWeakSet,
+            _ => return Ok(None),
+        };
+        if arguments.iter().any(|operand| self.holds_virtual_arguments(*operand))
+            || self.checked_intrinsic_callee(call_feedback, callee)?.is_none()
+        {
+            return Ok(None);
+        }
+        let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
+        let constructor = self.read(callee)?;
+        if let Some(&iterable) = arguments.first() {
+            let iterable = self.read(iterable)?;
+            self.branch_to_slow_path(&mut slow_paths, BranchCondition::Nullish, &[iterable], true);
+        }
+        let collection = self.emit(Op::CallIntrinsic { intrinsic }, &[constructor], Some(Repr::Tagged));
+        let collection = self
+            .join_slow_paths(slow_paths, Some(collection))
+            .expect("constructs have a value");
+        self.write(dst, collection)?;
+        Ok(Some(Flow::Continue))
+    }
+
     /// Builds calls of the `String`, `Array`, `Object` and `Boolean`
     /// constructors with at most one argument, if the site saw only that
     /// constructor: `Boolean(x)` is the truthiness of `x`, `String(x)` is a
