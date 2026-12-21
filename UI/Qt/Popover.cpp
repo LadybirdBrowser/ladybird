@@ -661,6 +661,12 @@ void Popover::hideEvent(QHideEvent* event)
     setWindowOpacity(1);
     if (auto picture = exchange(m_closing_picture, {}); picture.has_value() && !event->spontaneous())
         new ClosingPopoverSnapshot(picture.release_value(), geometry());
+
+    // Qt still has the popover's window as the focused one while it hides.
+    QTimer::singleShot(0, parentWidget(), [parent = QPointer { parentWidget() }] {
+        if (parent)
+            give_qt_focus_to_key_appkit_window(*parent);
+    });
 #else
     stop_fading();
 #endif
