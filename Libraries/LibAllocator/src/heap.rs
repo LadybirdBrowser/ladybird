@@ -213,6 +213,8 @@ struct Shared {
     page: usize,
     last_collection: AtomicUsize,
     #[cfg(test)]
+    fail_next_discard: core::sync::atomic::AtomicBool,
+    #[cfg(test)]
     fail_commit_at: AtomicPtr<u8>,
     #[cfg(test)]
     payload_commits: AtomicUsize,
@@ -396,6 +398,10 @@ impl Shared {
         // SAFETY: The caller keeps the contract.
         unsafe {
             if os::DECOMMITS {
+                #[cfg(test)]
+                if length != 0 && self.fail_next_discard.swap(false, Ordering::Relaxed) {
+                    return 0;
+                }
                 os::decommit(base, length)
             } else {
                 self.discard(base, length)
@@ -405,6 +411,10 @@ impl Shared {
 
     // SAFETY: The caller owns the unused, page-aligned interval.
     unsafe fn discard(&self, base: *mut u8, length: usize) -> usize {
+        #[cfg(test)]
+        if length != 0 && self.fail_next_discard.swap(false, Ordering::Relaxed) {
+            return 0;
+        }
         // Fresh pages need no reuse advice.
         #[cfg(target_os = "macos")]
         if length >= REPLACE_THRESHOLD {

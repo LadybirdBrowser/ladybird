@@ -267,27 +267,29 @@ impl<'a> Region<'a> {
 
     // Only advise complete OS pages. Live objects may share a page with
     // either edge of a hole, especially on 16 KiB hosts.
-    unsafe fn discard(&self, start: u32, end: usize) -> u64 {
+    unsafe fn discard(&self, start: u32, end: usize) -> Option<u64> {
         let lo = ((start as usize - 1) * UNIT).next_multiple_of(self.page);
         let hi = end & !(self.page - 1);
         if hi <= lo {
-            return 0;
+            return Some(0);
         }
         // SAFETY: The caller owns the unused range. Rounding is inward.
-        unsafe { self.state.discard(self.data.add(lo), hi - lo) as u64 }
+        let returned = unsafe { self.state.discard(self.data.add(lo), hi - lo) };
+        (returned != 0).then_some(returned as u64)
     }
 
     // As discard, but also give up the commitment for a long hole, or for
     // one that is partly decommitted already. Returns whether it did.
-    unsafe fn vacate(&self, start: u32, end: usize, gone: bool) -> (u64, bool) {
+    unsafe fn vacate(&self, start: u32, end: usize, gone: bool) -> Option<(u64, bool)> {
         let lo = ((start as usize - 1) * UNIT).next_multiple_of(self.page);
         let hi = end & !(self.page - 1);
         // SAFETY: The caller owns the unused range. Rounding is inward.
         unsafe {
             if os::DECOMMITS && hi > lo && (gone || hi - lo >= os::FIRST_GRANULE) {
-                (os::decommit(self.data.add(lo), hi - lo) as u64, true)
+                let returned = self.state.decommit(self.data.add(lo), hi - lo);
+                (returned != 0).then_some((returned as u64, true))
             } else {
-                (self.discard(start, end), gone)
+                Some((self.discard(start, end)?, gone))
             }
         }
     }
@@ -578,24 +580,27 @@ impl Runs {
             // No live run follows the tail. Include the last touched
             // page even when the previous end was partway through it.
             let end = ((self.high as usize - 1) * UNIT).next_multiple_of(r.page);
-            if os::DECOMMITS {
-                let keep = ((self.end as usize - 1) * UNIT)
+            let keep = if os::DECOMMITS {
+                ((self.end as usize - 1) * UNIT)
                     .next_multiple_of(os::FIRST_GRANULE)
-                    .min(self.dumped);
-                self.returned += r.discard(self.end, end.min(keep));
-                if self.committed > keep && os::decommit(r.data.add(keep), self.committed - keep) != 0 {
+                    .min(self.dumped)
+            } else {
+                end
+            };
+            if let Some(returned) = r.discard(self.end, end.min(keep)) {
+                self.returned += returned;
+                if !os::DECOMMITS || self.committed <= keep {
+                    self.high = self.end;
+                } else if r.state.decommit(r.data.add(keep), self.committed - keep) != 0 {
                     self.returned += end.saturating_sub(keep) as u64;
                     self.dumped = keep;
                     self.committed = keep;
+                    self.high = self.end;
                 }
-            } else {
-                self.returned += r.discard(self.end, end);
             }
-            self.high = self.end;
             if self.dirty == 0 {
                 return;
             }
-            self.dirty = 0;
             let mut active = self.active;
             while active != 0 {
                 let i = active.trailing_zeros() as usize;
@@ -606,10 +611,12 @@ impl Runs {
                         let links = &mut *r.links(start);
                         if links.dirty != 0 {
                             let end = (start + r.length(start, false) - 1) as usize * UNIT;
-                            let (returned, gone) = r.vacate(start, end, links.gone);
-                            self.returned += returned;
-                            links.gone = gone;
-                            links.dirty = 0;
+                            if let Some((returned, gone)) = r.vacate(start, end, links.gone) {
+                                self.returned += returned;
+                                self.dirty -= links.dirty;
+                                links.gone = gone;
+                                links.dirty = 0;
+                            }
                         }
                         start = links.next;
                     }
