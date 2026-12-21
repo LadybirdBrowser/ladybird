@@ -55,6 +55,8 @@ pub fn is_shared_accessor(value: Value) -> bool {
     value.is_accessor() && value.as_accessor().is_shared()
 }
 
+// NB: Inlined into the cached gets, whose common case is a data property.
+#[inline]
 pub fn get_cached_property_value(vm: &Vm, value: Value, this_value: Value) -> ThrowCompletionOr<Value> {
     if !value.is_accessor() {
         return Ok(value);
