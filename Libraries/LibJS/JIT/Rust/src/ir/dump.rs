@@ -122,6 +122,7 @@ impl fmt::Display for ConditionText {
             BranchCondition::HoleFillableArray => "HoleFillableArray",
             BranchCondition::ArrayIterator => "ArrayIterator",
             BranchCondition::ProxyObject => "ProxyObject",
+            BranchCondition::Date => "Date",
             BranchCondition::PlainArrayPrototypeChain => "PlainArrayPrototypeChain",
             BranchCondition::ArrayWithRealmArrayPrototypeAndNoNamedProperties => {
                 "ArrayWithRealmArrayPrototypeAndNoNamedProperties"
@@ -488,6 +489,8 @@ fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &
         | Op::CheckInitialized
         | Op::CheckTypedArray
         | Op::CheckArray
+        | Op::CheckDate
+        | Op::LoadDateValue
         | Op::CheckPropertyAbsenceCacheable
         | Op::CheckNonNegativeInt32
         | Op::CheckUint32IsInt32

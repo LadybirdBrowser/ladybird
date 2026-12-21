@@ -297,6 +297,7 @@ fn constant_condition(graph: &Graph, condition: BranchCondition, input: NodeId, 
         | BranchCondition::HoleFillableArray
         | BranchCondition::ArrayIterator
         | BranchCondition::ProxyObject
+        | BranchCondition::Date
         | BranchCondition::PlainArrayPrototypeChain
         | BranchCondition::ArrayWithRealmArrayPrototypeAndNoNamedProperties
         | BranchCondition::HoldsValidWatchpointSet

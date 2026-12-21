@@ -64,6 +64,7 @@ use crate::layout::value::Value;
 use crate::layout::vm::VmHead;
 use crate::runtime::array_iterator::ArrayIterator;
 use crate::runtime::bound_function::BoundFunction;
+use crate::runtime::date::Date;
 use crate::runtime::function_environment::{
     FUNCTION_ENVIRONMENT_FUNCTION_OBJECT_OFFSET, FUNCTION_ENVIRONMENT_THIS_VALUE_OFFSET,
 };
@@ -282,6 +283,8 @@ fn runtime_layout() -> RuntimeLayout {
         array_iterator_kind: offset(offset_of!(ArrayIterator, iteration_kind)),
         array_iterator_kind_value: PropertyKind::Value as u8,
         proxy_object_class: core::ptr::from_ref(ProxyObject::CLASS) as u64,
+        date_class: core::ptr::from_ref(Date::CLASS) as u64,
+        date_value: offset(offset_of!(Date, date_value)),
         declarative_environment_binding_values: offset(offset_of!(DeclarativeEnvironment, binding_values)),
         declarative_environment_serial: offset(offset_of!(GlobalDeclarativeEnvironment, serial_number)),
         realm_global_object: offset(offset_of!(Realm, global_object)),

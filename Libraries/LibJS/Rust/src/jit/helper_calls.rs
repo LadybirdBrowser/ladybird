@@ -112,7 +112,8 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         | Intrinsic::NumberIsNaN
         | Intrinsic::GlobalParseInt
         | Intrinsic::MathImul
-        | Intrinsic::DateNow => 0,
+        | Intrinsic::DateNow
+        | Intrinsic::DatePrototypeGetTime => 0,
     }
 }
 

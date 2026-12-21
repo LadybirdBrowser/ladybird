@@ -761,6 +761,7 @@ fn visit_node(graph: &mut Graph, node_id: NodeId, facts: &mut Facts, decisions: 
         | Op::LoadElementsCapacity
         | Op::LoadTypedArrayLength
         | Op::LoadTypedArrayDataOffset
+        | Op::LoadDateValue
         | Op::LoadElementAt { .. } => {
             let location = loaded_location(graph, decisions, node_id).expect("loads load a location");
             remove = reuse_contents(facts, location, node_id, decisions);
@@ -866,6 +867,10 @@ fn visit_node(graph: &mut Graph, node_id: NodeId, facts: &mut Facts, decisions: 
             // It exits for anything but arrays.
             facts.set_object(checked_input());
         }
+        Op::CheckDate => {
+            // It exits for anything but Date objects.
+            facts.set_object(checked_input());
+        }
         ref op => {
             refined = node.repr.and_then(|_| op.refined_input()).map(input);
             facts.apply(&op.properties(), &graph.stable_shapes);
@@ -911,6 +916,9 @@ fn loaded_location(graph: &Graph, decisions: &Decisions, load: NodeId) -> Option
             storage: storage_object(graph, decisions, input(0)),
             index: index_value(graph, decisions, input(1)),
             kind,
+        },
+        Op::LoadDateValue => Location::DateValue {
+            object: storage_object(graph, decisions, input(0)),
         },
         ref op => {
             let count = ElementCount::loaded_by(op);

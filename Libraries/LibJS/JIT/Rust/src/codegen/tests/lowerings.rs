@@ -183,6 +183,10 @@ const PLAIN_OBJECT_CLASS: u64 = 0x7000;
 const STRING_OBJECT_CLASS: u64 = 0x7200;
 const STRING_PROTOTYPE_CLASS: u64 = 0x7300;
 
+/// Word 0 of fake Date objects, whose time value is word 2 (see `date_class`
+/// and `date_value` in the test layout).
+const DATE_CLASS: u64 = 0x7400;
+
 /// What the fake cache probes find: objects whose word 0 is 1 have the
 /// property 42 in every cache, and accept every store into their word 1.
 #[jit_abi]
@@ -1390,6 +1394,8 @@ fn fake_object_layout() -> RuntimeLayout {
         array_iterator_kind: 0,
         array_iterator_kind_value: 0,
         proxy_object_class: 0,
+        date_class: DATE_CLASS,
+        date_value: 16,
         declarative_environment_binding_values: 48,
         declarative_environment_serial: 64,
         realm_global_object: 24,
@@ -4538,6 +4544,85 @@ fn date_now_calls() {
     };
     assert_eq!(call(date_now), box_number(FAKE_NOW));
     assert_eq!(call(fake_function(None)), EXITED);
+}
+
+/// A fake Date object of `time`.
+fn fake_date(time: f64) -> u64 {
+    let date: &'static mut [u64; 3] = Box::leak(Box::new([DATE_CLASS, 0, time.to_bits()]));
+    object_value(date)
+}
+
+/// Runs a call of the fake function `callee` on `this_value`, at a site that
+/// saw only the fake function `target`, which is `intrinsic`. Where
+/// `exited`, the site exited for a `this` value of another type before.
+fn call_date_intrinsic(
+    intrinsic: crate::snapshot::Intrinsic,
+    target: u64,
+    callee: u64,
+    this_value: u64,
+    exited: bool,
+) -> u64 {
+    let instruction = builtin_call(argument(1), vec![]);
+    let program = assemble(|_| {
+        vec![
+            Instruction::Enter,
+            instruction.clone(),
+            Instruction::Return { value: r(5) },
+        ]
+    });
+    let pc = program.offsets[1];
+    let (result, _) = run_program_with_snapshot(
+        &program,
+        &[callee, this_value],
+        |snapshot| {
+            saw_intrinsic(snapshot, intrinsic, target);
+            if exited {
+                snapshot.executables[0].exit_sites = snapshot.add(&[(pc, ExitKind::BadType)]);
+            }
+        },
+        |_| {},
+    );
+    if result.status == crate::code::JitStatus::Resume as u64 {
+        return EXITED;
+    }
+    assert_eq!(result.status, RETURNED);
+    result.value
+}
+
+/// `Date.prototype.getTime()` loads the time value of Date objects, and
+/// exits for other `this` values, or calls the slow path where that
+/// happened before.
+#[test]
+fn date_get_time_calls() {
+    let get_time = fake_function(None);
+    let intrinsic = crate::snapshot::Intrinsic::DatePrototypeGetTime;
+    for exited in [false, true] {
+        for time in [0.0, -0.0, 1.0, -1.0, 1.7e12, -8.64e15, 8.64e15, 2147483647.0, 2147483648.0, f64::NAN] {
+            assert_eq!(
+                call_date_intrinsic(intrinsic, get_time, get_time, fake_date(time), exited),
+                box_number(time),
+                "time value {time:?}"
+            );
+        }
+        let slow = if exited { MARKER } else { EXITED };
+        let plain_object: &'static mut [u64; 3] = Box::leak(Box::new([PLAIN_OBJECT_CLASS, 0, 0]));
+        for other in [
+            object_value(plain_object),
+            value::int32(1),
+            0.5f64.to_bits(),
+            value::UNDEFINED,
+        ] {
+            assert_eq!(
+                call_date_intrinsic(intrinsic, get_time, get_time, other, exited),
+                slow,
+                "this value {other:#x}"
+            );
+        }
+        assert_eq!(
+            call_date_intrinsic(intrinsic, get_time, fake_function(None), fake_date(1.0), exited),
+            EXITED
+        );
+    }
 }
 
 /// `Math.random()` draws in the code from the generator state of the realm of

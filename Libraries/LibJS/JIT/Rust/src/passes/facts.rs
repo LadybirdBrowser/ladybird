@@ -507,6 +507,8 @@ pub(super) enum Location {
     ElementCount { count: ElementCount, object: NodeId },
     /// The cached storage offset of a typed array.
     TypedArrayDataOffset { object: NodeId },
+    /// The time value of the Date object `object`.
+    DateValue { object: NodeId },
     /// The element at `index` of the elements of `kind` of `storage`: the
     /// object whose elements they are (a typed array for its data address
     /// where the address is known to be its), or else the data address.
@@ -556,6 +558,7 @@ impl Location {
             | Location::TypedArrayDataOffset { .. } => Locations::TYPED_ARRAY_STORAGE,
             Location::ElementCount { .. } => Locations::ELEMENT_COUNTS,
             Location::Element { .. } => Locations::ELEMENTS_AND_COUNTS,
+            Location::DateValue { .. } => Locations::DATES,
         }
     }
 
@@ -566,11 +569,13 @@ impl Location {
             | Location::ElementCount { object, .. }
             | Location::TypedArrayDataOffset { object } => Some(object),
             // NB: Typed arrays may share their buffers. Likewise a call may change a host field through
-            //     another object, e.g. removing a node changes its siblings.
+            //     another object, e.g. removing a node changes its siblings. Only native calls change the time
+            //     value of a Date, and they may reach it through other objects.
             Location::GlobalBinding { .. }
             | Location::Binding { .. }
             | Location::Element { .. }
-            | Location::DirectGetter { .. } => None,
+            | Location::DirectGetter { .. }
+            | Location::DateValue { .. } => None,
         }
     }
 }

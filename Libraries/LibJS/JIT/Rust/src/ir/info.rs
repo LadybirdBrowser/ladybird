@@ -377,6 +377,9 @@ impl Op<'_> {
             }
             Op::CheckTypedArray => OpInfo::check(ExitKind::BadElements, I::TAGGED),
             Op::CheckArray => OpInfo::check(ExitKind::BadType, I::TAGGED),
+            // NB: The class of an object never changes.
+            Op::CheckDate => OpInfo::check(ExitKind::BadType, I::TAGGED),
+            Op::LoadDateValue => OpInfo::pure(I::POINTER).with_properties(P::reading(Locations::DATES)),
             Op::CheckPropertyAbsenceCacheable => OpInfo::check(ExitKind::BadShape, I::TAGGED),
             Op::CheckNonNegativeInt32 => OpInfo::check(ExitKind::Overflow, I::INT32),
             Op::CheckUint32IsInt32 => OpInfo::check(ExitKind::NotInt32, I::INT32),
@@ -723,6 +726,7 @@ impl BranchCondition {
             | BranchCondition::Int32OrBoolean
             | BranchCondition::Double
             | BranchCondition::String
+            | BranchCondition::Date
             | BranchCondition::Builtin(_) => &[Repr::Tagged],
             BranchCondition::IndexInBounds | BranchCondition::Int32(_) => &[Repr::Int32, Repr::Int32],
             BranchCondition::MagicalLength

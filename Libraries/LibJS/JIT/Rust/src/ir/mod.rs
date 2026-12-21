@@ -154,6 +154,9 @@ pub enum BranchCondition {
     /// The input is the `Repr::Pointer` of an object: is it a Proxy exotic
     /// object?
     ProxyObject,
+    /// The input is a tagged value: is it a Date object, like `Op::CheckDate`
+    /// checks?
+    Date,
     /// The input is the `Repr::Pointer` of an object: is it an array whose
     /// prototype is the realm's `%Array.prototype%`, and do that and
     /// `%Object.prototype%` have no indexed properties and nothing that may
@@ -472,7 +475,7 @@ define_ops! {
     ///
     /// Refinements: a check that exits unless its input 0 passes it (`CheckObject`, `CheckObjectOrNull`,
     /// `CheckShape`, `CheckValue`, `CheckClosure`, `CheckAccessorFunction`,
-    /// `CheckElements`, `CheckTypedArray`, `CheckArray`, `CheckNonNegativeInt32`, `CheckUint32IsInt32`,
+    /// `CheckElements`, `CheckTypedArray`, `CheckArray`, `CheckDate`, `CheckNonNegativeInt32`, `CheckUint32IsInt32`,
     /// `CheckIdentityComparable`, `CheckAppendableArray`, `CheckBounds`,
     /// `CheckTypedArrayStorage`, `CheckNotHole`, `CheckInitialized`,
     /// `CheckPropertyAbsenceCacheable`), and a
@@ -744,6 +747,9 @@ define_ops! {
         /// Exits with `ExitKind::BadType` unless input 0 is an object with
         /// the magical length property of an array.
         CheckArray,
+        /// Exits with `ExitKind::BadType` unless input 0 is a Date object,
+        /// one with a `[[DateValue]]` internal slot, of any realm.
+        CheckDate,
         /// Exits with `ExitKind::BadShape` unless the object in input 0 has no
         /// other properties than those of its shape, for the names a
         /// `GetMissingProperty` cache entry can be for, like the interpreter
@@ -768,6 +774,11 @@ define_ops! {
         /// invalid: accesses must first check the index against
         /// `LoadTypedArrayLength`, which is zero without cached storage.
         LoadTypedArrayDataOffset,
+        /// The `[[DateValue]]` of the Date object at the `Repr::Pointer` input
+        /// 0, the address of what a `CheckDate` or a branch on
+        /// `BranchCondition::Date` checked, as a `Repr::Float64`: a time
+        /// value, or NaN for an invalid date.
+        LoadDateValue,
         /// The address of the elements of a typed array whose storage offset is
         /// the `Repr::Pointer` input 0: the primitive storage cage base plus the
         /// offset masked into the cage, as a `Repr::Pointer`. Whatever the
