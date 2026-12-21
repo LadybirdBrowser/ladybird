@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/upright-glyphs-centered-in-em-ref.html">
+<style>
+@font-face {
+    font-family: "Tall";
+    src: url("../data/fonts/Ahem.ttf");
+    ascent-override: 130%;
+    descent-override: 70%;
+    line-gap-override: 0%;
+}
+div {
+    font: 50px/100px "Tall";
+    writing-mode: vertical-rl;
+    text-orientation: upright;
+    height: 200px;
+    width: 100px;
+    color: green;
+}
+</style>
+<!-- The baseline of each glyph is (1em + 1.3em - 0.7em) / 2 = 0.8em into its em, which the glyph then fills. -->
+<div>XX</div>
