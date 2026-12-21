@@ -577,6 +577,13 @@ fn property_invalidation(property: u16, old: ComputedValuesView<'_>, new: Comput
     if property == property_id::CONTENT && old.content_is_single_image() != new.content_is_single_image() {
         return StyleInvalidation::full();
     }
+    // NB: The text of an element that combines text upright is set in anonymous inline-blocks, see
+    //     crate::layout::tree_plan::TextWrapperKind::TextCombine.
+    if matches!(property, property_id::TEXT_COMBINE_UPRIGHT | property_id::WRITING_MODE)
+        && old.combines_text_upright() != new.combines_text_upright()
+    {
+        return StyleInvalidation::rebuild_layout_tree_from(REBUILD_ROOT_SELF);
+    }
     if matches!(
         property,
         property_id::APPEARANCE

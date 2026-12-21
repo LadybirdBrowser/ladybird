@@ -6020,6 +6020,15 @@
       "text-box-trim"
     ]
   },
+  "text-combine-upright": {
+    "animation-type": "none",
+    "inherited": true,
+    "initial": "none",
+    "requires-computation": "never",
+    "valid-types": [
+      "text-combine-upright"
+    ]
+  },
   "text-decoration": {
     "affects-layout": false,
     "initial": "none",

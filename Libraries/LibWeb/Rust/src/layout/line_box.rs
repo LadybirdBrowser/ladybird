@@ -742,6 +742,35 @@ impl LineBoxData {
         self.calculate_or_trim_trailing_whitespace(false)
     }
 
+    /// Compresses the line to `inline_size` where it is longer, by drawing its fragments and their glyphs narrower.
+    // https://drafts.csswg.org/css-writing-modes-4/#text-combine-compression
+    // "The UA must ensure that the combined advance width of the composition fits within 1em by compressing the
+    //  combined text if necessary. [...] the UA may use any means to compress the text, including [...] scaling the
+    //  text geometrically [...]"
+    pub(crate) fn compress_to_inline_size(&mut self, inline_size: CssPixels) {
+        if self.inline_length <= inline_size || inline_size <= CssPixels::default() {
+            return;
+        }
+        let scale = inline_size.to_float() / self.inline_length.to_float();
+        let scaled = |length: CssPixels| CssPixels::nearest_value_for_f32(length.to_float() * scale);
+        for fragment in &mut self.fragments {
+            fragment.record.inline_offset = scaled(fragment.record.inline_offset);
+            fragment.record.inline_length = scaled(fragment.record.inline_length);
+            for whitespace in [
+                &mut fragment.trailing_whitespace,
+                &mut fragment.record.trimmed_trailing_whitespace,
+            ] {
+                whitespace.inline_size = scaled(whitespace.inline_size);
+                whitespace.ascii_inline_size = scaled(whitespace.ascii_inline_size);
+            }
+            if let Some(glyphs) = &mut fragment.glyphs {
+                glyphs.horizontal_scale *= scale;
+            }
+        }
+        self.hanging_space_inline_size = scaled(self.hanging_space_inline_size);
+        self.inline_length = inline_size;
+    }
+
     pub(crate) fn trim_trailing_whitespace(&mut self) {
         let trimmed_inline_size = self.calculate_or_trim_trailing_whitespace(true);
         // An inline box after the trimmed whitespace is at the end of what the line keeps.

@@ -1495,8 +1495,8 @@ pub(crate) struct LayoutNodeArena {
     image_resources_owed_to_host: OwedImageResourcesList,
     /// The image boxes among the rows that own the provider of the image they show.
     owned_image_providers: CowMap<NodeSlotId, OwnedImageProvider>,
-    /// The text node that each `display: contents` text wrapper box wraps.
-    display_contents_text_wrappers: CowMap<NodeSlotId, StyleNodeID>,
+    /// The text node that each text wrapper box wraps, and the kind of wrapper it is.
+    text_wrappers: CowMap<NodeSlotId, (StyleNodeID, super::tree_plan::TextWrapperKind)>,
     /// Whether a row has ever been given a style with `content-visibility: auto`.
     may_have_auto_content_visibility: bool,
     /// Whether a row has ever been given a style with a scroll snap type.
@@ -1679,7 +1679,7 @@ impl LayoutNodeArena {
             built_scroll_containers: Default::default(),
             image_resources_owed_to_host: Default::default(),
             owned_image_providers: Default::default(),
-            display_contents_text_wrappers: Default::default(),
+            text_wrappers: Default::default(),
             may_have_auto_content_visibility: false,
             may_have_scroll_snap_areas: false,
             pending_text_box_trim: CowSet::default(),
@@ -2176,7 +2176,7 @@ impl LayoutNodeArena {
         }
         self.owned_image_natural_sizes.remove(&id);
         self.owned_image_providers.remove(&id);
-        self.display_contents_text_wrappers.remove(&id);
+        self.text_wrappers.remove(&id);
         self.memo_invalidations.note_slot_freed(index);
         self.remove_layout_update_flag_node(id);
         self.math_layout_facts.remove(&id);
@@ -3333,8 +3333,17 @@ impl LayoutNodeArena {
                         .filter(|source| *source == row)
                         .map(|_| sample.record);
                     let child_host_record = host_record(self, child);
+                    // NB: A composition is derived from its parent again, so it keeps the style it is laid out in.
                     let derived =
-                        self.reinherit_anonymous_style_record(child_host_record, parent_record, column_source);
+                        if self.text_wrapper_kind(child) == Some(super::tree_plan::TextWrapperKind::TextCombine) {
+                            self.derive_anonymous_style_record(
+                                parent_record,
+                                AnonymousStyleKind::TextCombine,
+                                AnonymousStyleOverrides::default(),
+                            )
+                        } else {
+                            self.reinherit_anonymous_style_record(child_host_record, parent_record, column_source)
+                        };
                     parents.push((child, derived.record));
                     samples.push((child, derived));
                 }
@@ -4654,10 +4663,13 @@ impl LayoutNodeArena {
                             AnonymousStyleKind::WritingSuggestion,
                             AnonymousStyleOverrides::default(),
                         )
-                    } else if let Some(style_record) = self.display_contents_text_style_record(child) {
+                    } else if let Some((style_record, style_kind)) = self.display_contents_text_style(child) {
+                        self.derive_anonymous_style_record(style_record, style_kind, AnonymousStyleOverrides::default())
+                    } else if self.text_wrapper_kind(child) == Some(super::tree_plan::TextWrapperKind::TextCombine) {
+                        // NB: A composition is derived from its parent again, so it keeps the style it is laid out in.
                         self.derive_anonymous_style_record(
-                            style_record,
-                            AnonymousStyleKind::InlineStyleWrapper,
+                            parent_style_record,
+                            AnonymousStyleKind::TextCombine,
                             AnonymousStyleOverrides::default(),
                         )
                     } else {
@@ -6577,8 +6589,18 @@ impl LayoutNodeArena {
             .is_some_and(|state| state.precedes_writing_suggestion)
     }
 
-    pub(crate) fn note_display_contents_text_wrapper(&mut self, wrapper: NodeSlotId, text: StyleNodeID) {
-        self.display_contents_text_wrappers.insert(wrapper, text);
+    pub(crate) fn note_text_wrapper(
+        &mut self,
+        wrapper: NodeSlotId,
+        text: StyleNodeID,
+        kind: super::tree_plan::TextWrapperKind,
+    ) {
+        self.text_wrappers.insert(wrapper, (text, kind));
+    }
+
+    /// The kind of text wrapper `row` is, if it is one.
+    pub(crate) fn text_wrapper_kind(&self, row: NodeSlotId) -> Option<super::tree_plan::TextWrapperKind> {
+        self.text_wrappers.get(&row).map(|&(_, kind)| kind)
     }
 
     pub(crate) fn reinherit_display_contents_text(&mut self, host_calls: HostCalls<'_>, element: StyleNodeID) {
@@ -6599,14 +6621,11 @@ impl LayoutNodeArena {
             if wrapper.is_invalid() {
                 continue;
             }
-            let Some(style_record) = self.display_contents_text_style_record(wrapper) else {
+            let Some((style_record, style_kind)) = self.display_contents_text_style(wrapper) else {
                 continue;
             };
-            let derived = self.derive_anonymous_style_record(
-                style_record,
-                AnonymousStyleKind::InlineStyleWrapper,
-                AnonymousStyleOverrides::default(),
-            );
+            let derived =
+                self.derive_anonymous_style_record(style_record, style_kind, AnonymousStyleOverrides::default());
             let shown_record = self.node_style_record(wrapper);
             let damage = self
                 .with_style_engine(|engine| engine.element_record_damage(element, true, shown_record, derived.record));
@@ -6620,10 +6639,16 @@ impl LayoutNodeArena {
         }
     }
 
-    fn display_contents_text_style_record(&self, wrapper: NodeSlotId) -> Option<u64> {
-        let text = self.display_contents_text_wrappers.get(&wrapper).copied()?;
-        let style_record = self.text_style_parent_facts(Some(text)).style_record;
-        (style_record != 0).then_some(style_record)
+    /// The record of the `display: contents` element that the text in `wrapper` inherits from, and how the style of
+    /// `wrapper` derives from it, if it is the wrapper of such a text.
+    fn display_contents_text_style(&self, wrapper: NodeSlotId) -> Option<(u64, AnonymousStyleKind)> {
+        let &(text, kind) = self.text_wrappers.get(&wrapper)?;
+        // NB: The composition of generated text is noted with the generator, an element.
+        if text.element_index().is_some() {
+            return None;
+        }
+        let facts = self.text_style_parent_facts(Some(text));
+        (facts.parent_display_is_contents && facts.style_record != 0).then(|| (facts.style_record, kind.style_kind()))
     }
 
     /// Whether a box is the inline box that renders a writing suggestion, i.e. the one right after the text slice in

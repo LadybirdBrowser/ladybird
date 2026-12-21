@@ -531,6 +531,7 @@ fn draw_label<O: Observer>(recorder: &mut PaintRecorder<'_, O>, label: &OverlayL
         GlyphRunForRecording {
             font_smoothing: crate::css::css_enums::font_smoothing::AUTO,
             font_id: FontResourceId(label.font_id),
+            horizontal_scale: 1.0,
             glyphs: label.glyphs.placed().map(DisplayListGlyph::from),
         },
         color,

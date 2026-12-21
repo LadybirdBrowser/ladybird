@@ -2,8 +2,8 @@ Harness status: OK
 
 Found 96 tests
 
-74 Pass
-22 Fail
+76 Pass
+20 Fail
 Pass	Animation of font in ::marker
 Pass	Animation of font-family in ::marker
 Pass	Animation of font-feature-settings in ::marker
@@ -26,7 +26,7 @@ Pass	Animation of font-weight in ::marker
 Pass	Animation of line-height in ::marker
 Pass	Animation of white-space in ::marker
 Pass	Animation of color in ::marker
-Fail	Animation of text-combine-upright in ::marker
+Pass	Animation of text-combine-upright in ::marker
 Pass	Animation of unicode-bidi in ::marker
 Pass	Animation of direction in ::marker
 Pass	Animation of content in ::marker
@@ -74,7 +74,7 @@ Pass	Transition of font-weight in ::marker
 Pass	Transition of line-height in ::marker
 Pass	Transition of white-space in ::marker
 Pass	Transition of color in ::marker
-Fail	Transition of text-combine-upright in ::marker
+Pass	Transition of text-combine-upright in ::marker
 Pass	Transition of unicode-bidi in ::marker
 Pass	Transition of direction in ::marker
 Pass	Transition of content in ::marker

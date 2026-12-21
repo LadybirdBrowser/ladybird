@@ -375,19 +375,23 @@ fn commit_row_one_by_one(
             assert_eq!(stamped, slot, "the builder stamps the row the plan made");
             host.arena_mut().give_back_planned_row(slot, taken, !derived_on_commit);
         }
-        OneByOneRowSource::DisplayContentsTextWrapper { text, record } => {
+        OneByOneRowSource::TextWrapper {
+            text,
+            record,
+            kind: wrapper_kind,
+        } => {
             let kind = host.data(slot).kind.get();
             let taken = host.arena_mut().allocate_preallocated_row(slot);
             let wrapper = host
                 .create_anonymous_box_from_style_record(
                     record,
-                    AnonymousStyleKind::InlineStyleWrapper,
+                    wrapper_kind.style_kind(),
                     AnonymousStyleOverrides::default(),
                     kind,
                 )
                 .into_slot();
             assert_eq!(wrapper, slot, "the builder stamps the row the plan made");
-            host.arena_mut().note_display_contents_text_wrapper(wrapper, text);
+            host.arena_mut().note_text_wrapper(wrapper, text, wrapper_kind);
             host.arena_mut().give_back_planned_row(slot, taken, !derived_on_commit);
         }
         OneByOneRowSource::ContentsWrapper {

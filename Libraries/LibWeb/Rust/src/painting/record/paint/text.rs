@@ -475,7 +475,34 @@ fn compute_render_spans<O: Observer>(
             spans.push(span);
         }
     }
+    paint_highlight_decorations_of_compositions_once(recorder, spans.iter_mut().map(|span| (block, span)));
     spans
+}
+
+/// Leaves the decoration of each highlight of a horizontal-in-vertical composition to the first of `spans`, each with its
+/// block, that it covers there, as the decorations all go along the whole composition.
+fn paint_highlight_decorations_of_compositions_once<'spans, O: Observer>(
+    recorder: &PaintRecorder<'_, O>,
+    spans: impl Iterator<Item = (NodeSlotId, &'spans mut RenderSpan)>,
+) {
+    let mut painted = Vec::new();
+    for (block, span) in spans {
+        if span.highlights.iter().all(|overlay| overlay.text_decoration.is_none()) {
+            continue;
+        }
+        let side = recorder.source.committed_side_data(block);
+        let fragment = &side.fragments()[span.fragment_index as usize];
+        if super::text_decoration::composition_decoration_box(recorder.source, block, fragment).is_none() {
+            continue;
+        }
+        for overlay in &mut span.highlights {
+            if painted.contains(&(block, overlay.highlight)) {
+                overlay.text_decoration = None;
+            } else {
+                painted.push((block, overlay.highlight));
+            }
+        }
+    }
 }
 
 pub(crate) struct GlyphRunEmission {
@@ -907,6 +934,10 @@ pub(crate) fn paint_current_search_text_match<O: Observer>(
             matched_spans.push((block, span));
         }
     }
+    paint_highlight_decorations_of_compositions_once(
+        recorder,
+        matched_spans.iter_mut().map(|(block, span)| (*block, span)),
+    );
 
     let unscaled_transform = recorder.recorder.ambient_inline_transform();
     paint_current_match_backgrounds(recorder, background_rects);
@@ -1114,6 +1145,7 @@ fn paint_text_shadow<O: Observer>(
             GlyphRunForRecording {
                 font_smoothing,
                 font_id: FontResourceId(font_id),
+                horizontal_scale: run.horizontal_scale,
                 glyphs: run
                     .glyphs
                     .placed()
@@ -1324,6 +1356,7 @@ fn paint_text_fragment<O: Observer>(
     let run_for_recording = || GlyphRunForRecording {
         font_smoothing,
         font_id: FontResourceId(font_id),
+        horizontal_scale: run.horizontal_scale,
         glyphs: run
             .glyphs
             .placed()

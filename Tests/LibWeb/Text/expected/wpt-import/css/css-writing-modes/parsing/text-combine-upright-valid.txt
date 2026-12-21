@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	e.style['text-combine-upright'] = "none" should set the property value
+Pass	e.style['text-combine-upright'] = "all" should set the property value

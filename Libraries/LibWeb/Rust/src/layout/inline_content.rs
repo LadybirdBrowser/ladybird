@@ -227,7 +227,10 @@ pub enum InlineItem {
 
 impl PartialEq for GlyphRunRecord {
     fn eq(&self, other: &Self) -> bool {
-        self.font == other.font && self.glyphs == other.glyphs && self.is_upright == other.is_upright
+        self.font == other.font
+            && self.glyphs == other.glyphs
+            && self.is_upright == other.is_upright
+            && self.horizontal_scale == other.horizontal_scale
     }
 }
 
@@ -294,6 +297,8 @@ pub struct GlyphRunRecord {
     pub font: libgfx_rust::font::FontHandle,
     /// Whether the glyphs are set upright in vertical text.
     pub is_upright: bool,
+    /// How much the glyphs are drawn narrower than they are shaped, see [`super::line_box_fragment::GlyphData`].
+    pub horizontal_scale: f32,
     // Conservative painted bounds in CSS pixels, relative to the run's baseline origin.
     pub bounding_box: libgfx_rust::FloatRect,
     /// The font's ascent and descent in whole pixels, as layout counts them.
@@ -403,9 +408,14 @@ impl ClusterGeometry {
         let mut pen = 0.0f32;
         for placed in run.glyphs.placed() {
             // NB: Upright glyphs are placed across the line, so their advances give their inline positions.
-            let left = if run.is_upright { pen } else { placed.x };
-            let right = left + placed.glyph.advance;
-            pen += placed.glyph.advance;
+            let advance = placed.glyph.advance * run.horizontal_scale;
+            let left = if run.is_upright {
+                pen
+            } else {
+                placed.x * run.horizontal_scale
+            };
+            let right = left + advance;
+            pen += advance;
             let length = placed.glyph.length_in_code_units();
             if length > 0 {
                 let start = placed.cluster_start as usize;
@@ -736,15 +746,18 @@ impl InlineContent {
                     // OPTIMIZATION: A run merged from several keeps room for more, which the content holds for as
                     //               long as it is committed.
                     glyph_data.glyphs.shrink_to_fit();
-                    let bounding_box = libgfx_rust::FloatRect::from_array(
+                    let mut bounding_box = libgfx_rust::FloatRect::from_array(
                         libgfx_rust::text_layout::glyph_run_bounding_box(&glyph_data.font, &glyph_data.glyphs, 1.0),
                     );
+                    bounding_box.x *= glyph_data.horizontal_scale;
+                    bounding_box.width *= glyph_data.horizontal_scale;
                     std::sync::Arc::new(GlyphRunRecord {
                         ascent: super::line_builder::font_metric_in_whole_pixels(glyph_data.font.facts().ascent),
                         descent: super::line_builder::font_metric_in_whole_pixels(glyph_data.font.facts().descent),
                         glyphs: glyph_data.glyphs,
                         font: glyph_data.font,
                         is_upright: glyph_data.is_upright,
+                        horizontal_scale: glyph_data.horizontal_scale,
                         bounding_box,
                         cluster_geometry: Default::default(),
                     })
@@ -1047,6 +1060,7 @@ impl InlineContent {
                     glyphs,
                     font: run.font.clone(),
                     is_upright: true,
+                    horizontal_scale: 1.0,
                     bounding_box,
                     ascent: run.ascent,
                     descent: run.descent,

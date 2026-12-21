@@ -662,13 +662,14 @@ impl LayoutNodeArena {
     /// Whether `row` is an anonymous box that the child list it is in made around entries of the list, and which a build
     /// of that list makes again: a wrapper around a run of inline boxes, a box a button or fieldset lays its contents
     /// out in, or a box table fixup made. The anonymous boxes that belong to one entry are not: a table's wrapper, the
-    /// inline box a text renders in below a `display: contents` element, the box of a writing suggestion, and every
-    /// box of a pseudo-element.
+    /// anonymous box a text renders in (see [`crate::layout::tree_plan::TextWrapperKind`]), the box of a writing
+    /// suggestion, and every box of a pseudo-element.
     pub(crate) fn is_list_closure_wrapper(&self, row: NodeSlotId) -> bool {
         let data = self.data(row);
         let kind = data.kind.get();
         if !crate::layout::node_facts::has_flag(data, NodeFlag::Anonymous)
             || data.generated_for.get() != 0
+            || self.text_wrapper_kind(row).is_some()
             || kind == NodeKind::InlineNode
             || crate::layout::node_facts::kind_is_text(kind)
         {
@@ -688,7 +689,7 @@ impl LayoutNodeArena {
     }
 
     /// The top row of the entry of a child list the box `row` is the box of: the wrapper table fixup made around it
-    /// for a table, the anonymous inline box a text renders in below a `display: contents` element, or the row.
+    /// for a table, the anonymous box a text renders in (see [`crate::layout::tree_plan::TextWrapperKind`]), or the row.
     pub(crate) fn list_entry_top_row(&self, row: NodeSlotId) -> NodeSlotId {
         let parent = self.data(row).parent.get();
         if parent.is_invalid() {
@@ -697,9 +698,9 @@ impl LayoutNodeArena {
         let parent_data = self.data(parent);
         let is_entry_wrapper = match parent_data.kind.get() {
             NodeKind::TableWrapper => parent_data.first_child.get() == row && !self.is_list_made_table(row),
-            NodeKind::InlineNode => {
+            NodeKind::InlineNode | NodeKind::BlockContainer => {
                 crate::layout::node_facts::has_flag(parent_data, NodeFlag::Anonymous)
-                    && self.is_display_contents_text_wrapper(parent)
+                    && self.text_wrapper_kind(parent).is_some()
             }
             _ => false,
         };
@@ -719,11 +720,6 @@ impl LayoutNodeArena {
             ancestor = self.data(ancestor).parent.get();
         }
         true
-    }
-
-    /// Whether `row` is the anonymous inline box a text renders in below a `display: contents` element.
-    pub(crate) fn is_display_contents_text_wrapper(&self, row: NodeSlotId) -> bool {
-        self.display_contents_text_wrappers.contains_key(&row)
     }
 
     /// Links `row` as a child list planned again places it, writing only the links that change.

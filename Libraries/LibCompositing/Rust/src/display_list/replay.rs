@@ -1515,7 +1515,7 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                 glyphs: span_of_validated_values(payload, command.glyphs),
                 baseline_start: command.translation,
                 scale: command.scale,
-                horizontal_scale: 1.0,
+                horizontal_scale: command.horizontal_scale,
                 font_smoothing: command.font_smoothing,
                 lcd_antialiased: canvas.draws_glyph_run_with_lcd_antialiasing(&command),
                 stroke_width: command.stroke_width,
@@ -1533,7 +1533,7 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                     glyphs: span_of_validated_values(payload, command.glyphs),
                     baseline_start: command.translation,
                     scale: command.scale,
-                    horizontal_scale: 1.0,
+                    horizontal_scale: command.horizontal_scale,
                     font_smoothing: command.font_smoothing,
                     ..Default::default()
                 };

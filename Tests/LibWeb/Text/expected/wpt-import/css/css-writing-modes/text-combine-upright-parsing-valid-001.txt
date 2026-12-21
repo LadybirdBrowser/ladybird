@@ -1,0 +1,10 @@
+Harness status: OK
+
+Found 5 tests
+
+5 Pass
+Pass	Computed value for `text-combine-upright: none` is `none`
+Pass	Computed value for `text-combine-upright: all` is `all`
+Pass	Computed value for `text-combine-upright: initial` is `none`
+Pass	Computed value for `text-combine-upright: inherit` is `all` which is inherited from the parent element
+Pass	Computed value for `text-combine-upright: unset` is `all` which is inherited from the parent element

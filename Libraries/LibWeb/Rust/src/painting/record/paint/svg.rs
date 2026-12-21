@@ -779,6 +779,7 @@ fn paint_color_glyph_runs<O: Observer>(
             GlyphRunForRecording {
                 font_smoothing,
                 font_id: FontResourceId(font_id),
+                horizontal_scale: 1.0,
                 glyphs: run.glyphs.iter().map(|glyph| DisplayListGlyph {
                     position: libgfx_rust::FloatPoint { x: glyph.x, y: glyph.y },
                     glyph_id: glyph.glyph_id,

@@ -634,6 +634,8 @@ pub struct DrawGlyphRun {
     pub glyph_bounding_rect: IntRect,
     pub translation: FloatPoint,
     pub scale: f32,
+    /// How much the glyphs and their positions are drawn narrower than they are shaped.
+    pub horizontal_scale: f32,
     pub color: Color,
     pub orientation: GlyphRunOrientation,
     pub font_smoothing: u8,
@@ -646,6 +648,7 @@ display_list_record_fields!(DrawGlyphRun {
     glyph_bounding_rect,
     translation,
     scale = 1.0,
+    horizontal_scale = 1.0,
     color,
     orientation,
     font_smoothing
@@ -1069,6 +1072,8 @@ pub struct PaintTextShadow {
     pub rect: IntRect,
     pub translation: FloatPoint,
     pub scale: f32,
+    /// How much the glyphs and their positions are drawn narrower than they are shaped.
+    pub horizontal_scale: f32,
     pub orientation: GlyphRunOrientation,
     pub font_smoothing: u8,
 }
@@ -1080,6 +1085,7 @@ display_list_record_fields!(PaintTextShadow {
     rect,
     translation,
     scale = 1.0,
+    horizontal_scale = 1.0,
     orientation,
     font_smoothing
 });

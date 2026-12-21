@@ -87,6 +87,7 @@ pub(crate) fn paint_foreground<O: Observer>(
                 GlyphRunForRecording {
                     font_smoothing,
                     font_id: FontResourceId(font_id),
+                    horizontal_scale: 1.0,
                     glyphs: run.glyphs.iter().map(|glyph| DisplayListGlyph {
                         position: FloatPoint {
                             x: glyph.x,

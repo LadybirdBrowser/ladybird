@@ -3858,7 +3858,16 @@ impl<'a> Planner<'a> {
             text_is_ascii_whitespace,
             facts.parent_collapses_whitespace,
         );
-        if self.in_unit_list && self.plan_kept_text(text, needs_style_wrapper) {
+        // NB: SVG lays out its text by itself, without compositions.
+        let combines_text_upright = facts.parent_combines_text_upright
+            && (needs_style_wrapper || !facts.parent_display_is_contents)
+            && !self.tree.node(parent).is_svg_content();
+        let wrapper_kind = if combines_text_upright {
+            Some(super::TextWrapperKind::TextCombine)
+        } else {
+            needs_style_wrapper.then_some(super::TextWrapperKind::DisplayContents)
+        };
+        if self.in_unit_list && self.plan_kept_text(text, wrapper_kind) {
             return;
         }
         let mut flags = node_facts::construction_flags(NodeKind::TextNode, false, text_flags.construction_facts());
@@ -3888,24 +3897,21 @@ impl<'a> Planner<'a> {
                     ..Default::default()
                 }
             });
-        if needs_style_wrapper {
+        if let Some(kind) = wrapper_kind {
             // NB: The children of the wrapper are derived as the commit attaches them, as the wrapper's style is.
+            let node_kind = kind.node_kind();
             let wrapper = self.tree.push(PlanNode::new(
-                NodeKind::InlineNode,
-                node_facts::construction_flags(NodeKind::InlineNode, true, 0) | NodeFlag::ChildrenAreInline as u32,
-                box_facts_of_display(FfiDisplay::outside_and_inside(
-                    crate::css::css_enums::display_outside::INLINE,
-                    crate::css::css_enums::display_inside::FLOW,
-                    false,
-                )) | box_fact::HAS_STYLE
-                    | box_fact::OWN_CHILDREN_DERIVED_ON_COMMIT,
+                node_kind,
+                node_facts::construction_flags(node_kind, true, 0) | NodeFlag::ChildrenAreInline as u32,
+                kind.box_facts(),
             ));
             self.place(parent, wrapper, true, ChildPosition::Append);
             self.commit_one_by_one(
                 wrapper,
-                OneByOneRowSource::DisplayContentsTextWrapper {
+                OneByOneRowSource::TextWrapper {
                     text,
                     record: facts.style_record,
+                    kind,
                 },
             );
             self.tree.attach(wrapper, text_node, NodeSlotId::INVALID);
@@ -3918,7 +3924,7 @@ impl<'a> Planner<'a> {
     /// Plans `text`, an entry of the child list the walk plans again that renders, as the box it has, if the walk can keep
     /// it (see [`Self::keepable_row`]), and answers whether it did. A text whose box a `::first-letter` or a writing
     /// suggestion split is built again, which splits it again.
-    fn plan_kept_text(&mut self, text: StyleNodeID, needs_style_wrapper: bool) -> bool {
+    fn plan_kept_text(&mut self, text: StyleNodeID, wrapper_kind: Option<super::TextWrapperKind>) -> bool {
         let Some((row, entry_top)) = self.keepable_row(text) else {
             return false;
         };
@@ -3926,25 +3932,19 @@ impl<'a> Planner<'a> {
         if arena.text_has_source_range(row) || arena.data(row).kind.get() != NodeKind::TextNode {
             return false;
         }
-        let has_style_wrapper = entry_top != row;
-        if has_style_wrapper != needs_style_wrapper {
+        let kept_wrapper_kind = (entry_top != row).then(|| arena.text_wrapper_kind(entry_top)).flatten();
+        if kept_wrapper_kind != wrapper_kind {
+            // NB: A restyle of the parent that starts or stops combining its text doesn't mark the text.
+            let combining_changed =
+                [kept_wrapper_kind, wrapper_kind].contains(&Some(super::TextWrapperKind::TextCombine));
             assert!(
-                !self.unit.is_some_and(|unit| unit.verifies_kept_boxes),
+                combining_changed || !self.unit.is_some_and(|unit| unit.verifies_kept_boxes),
                 "the kept layout box of {text:?} is not in the style wrapper a fresh build makes"
             );
             return false;
         }
         let top = arena.data(entry_top);
-        let facts = if has_style_wrapper {
-            box_facts_of_display(FfiDisplay::outside_and_inside(
-                crate::css::css_enums::display_outside::INLINE,
-                crate::css::css_enums::display_inside::FLOW,
-                false,
-            )) | box_fact::HAS_STYLE
-                | box_fact::OWN_CHILDREN_DERIVED_ON_COMMIT
-        } else {
-            box_fact::INLINE_OUTSIDE
-        };
+        let facts = wrapper_kind.map_or(box_fact::INLINE_OUTSIDE, super::TextWrapperKind::box_facts);
         let node = PlanNode {
             style: top.style.get(),
             ..PlanNode::new(top.kind.get(), top.flags.get(), facts)

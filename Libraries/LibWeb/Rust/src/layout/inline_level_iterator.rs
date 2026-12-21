@@ -1731,6 +1731,95 @@ impl<'pass> InlineContentPreparer<'pass> {
         }
     }
 
+    /// Whether the box `node` combines its texts horizontally in vertical text.
+    fn is_composition(&self, node: Node) -> bool {
+        self.pass.arena().text_wrapper_kind(node) == Some(super::tree_plan::TextWrapperKind::TextCombine)
+    }
+
+    /// The first text of the composition `node` that isn't empty.
+    fn first_nonempty_combined_text(&self, node: Node) -> Option<Node> {
+        let mut text_node = self.pass.first_child(node);
+        while !text_node.is_invalid() {
+            if !self.pass.text_content(text_node).text.is_empty() {
+                return Some(text_node);
+            }
+            text_node = self.pass.next_sibling(text_node);
+        }
+        None
+    }
+
+    /// Whether there is a soft wrap opportunity before the composition `node`, whose first nonempty text is
+    /// `text_node`.
+    // https://drafts.csswg.org/css-writing-modes-4/#text-combine-layout
+    // "For line breaking before and after the composition, it is treated as a regular inline with its actual contents."
+    fn can_break_before_combined_text(&self, node: Node, text_node: Node) -> bool {
+        let (Some(previous_node), Some(previous_text)) = (self.previous_node, self.previous_text) else {
+            return false;
+        };
+        let text = &self.pass.text_content(text_node).text;
+        let previous_facts = self.facts(previous_node);
+        if !previous_facts.is_text_node() && !previous_facts.is_word_break_opportunity_node() {
+            return text_chunker::soft_wrap_opportunity_after_atomic_inline(text);
+        }
+        // NB: The boundary between two texts leaves the opportunity after a space to the space.
+        if previous_text.last().is_some_and(|&code_unit| is_ascii_space(code_unit)) {
+            return true;
+        }
+        let style = self.style(self.pass.parent(node));
+        let line_break_language = if style.line_break() == line_break::LOOSE {
+            self.pass.arena().text_line_break_language(text_node)
+        } else {
+            text_chunker::LineBreakLanguage::Other
+        };
+        let opportunity_with = |word_break| {
+            text_chunker::soft_wrap_opportunity_between(
+                previous_text,
+                text,
+                self.code_unit_before_previous_text,
+                self.previous_text_regional_indicators,
+                word_break,
+                style.line_break(),
+                line_break_language,
+                self.style(self.pass.parent(previous_node)).hyphens() != hyphens::NONE,
+            )
+        };
+        opportunity_with(style.word_break())
+            || (self.previous_text_breaks_all && opportunity_with(word_break::BREAK_ALL))
+    }
+
+    /// Makes the texts of the composition `node`, of which `text_node` is the first nonempty one, the text before what follows it.
+    fn leave_combined_texts(&mut self, node: Node, text_node: Node) {
+        let mut regional_indicators_before = if self.previous_text.is_some() {
+            self.previous_text_regional_indicators
+        } else {
+            0
+        };
+        let mut code_unit_before = self.previous_text.and_then(|text| text.last().copied());
+        // NB: A composition of generated content can hold several texts.
+        let mut text_node = text_node;
+        while !text_node.is_invalid() {
+            let text = &self.pass.text_content(text_node).text;
+            if !text.is_empty() {
+                let regional_indicators = text_chunker::trailing_regional_indicator_count(text);
+                // NB: Each regional indicator is a surrogate pair.
+                if regional_indicators * 2 == text.len() {
+                    regional_indicators_before += regional_indicators;
+                } else {
+                    regional_indicators_before = regional_indicators;
+                }
+                self.code_unit_before_previous_text = code_unit_before;
+                code_unit_before = text.last().copied();
+                self.previous_text = Some(text);
+                self.previous_node = Some(text_node);
+            }
+            text_node = self.pass.next_sibling(text_node);
+        }
+        self.previous_text_regional_indicators = regional_indicators_before;
+        let style = self.style(self.pass.parent(node));
+        self.previous_text_breaks_all =
+            style.text_wrap_mode() == text_wrap_mode::WRAP && style.word_break() == word_break::BREAK_ALL;
+    }
+
     /// The nearest node that's an ancestor of both `a` and `b`.
     fn nearest_common_ancestor(&self, a: Node, b: Node) -> Node {
         let mut ancestor = self.pass.parent(b);
@@ -1805,15 +1894,18 @@ impl<'pass> InlineContentPreparer<'pass> {
 
     fn exit_node_with_box_model_metrics(&mut self) {
         self.buffers.box_stack.pop().unwrap();
-        // The walk looks one node ahead, so a box usually ends while its last item is the current node. An inline box
-        // or an empty text node without a caret fragment has no item of its own. Its end edges precede the next item
-        // rather than follow that item's content.
+        // The walk looks one node ahead, so a box usually ends while its last item is the current node. An inline box,
+        // an empty text node without a caret fragment or a composition without any text has no item of its own. Its end
+        // edges precede the next item rather than follow that item's content.
         let before_item = !self.current_node.is_invalid() && {
             let facts = self.facts(self.current_node);
             facts.is_fragmented_inline()
                 || (facts.is_text_node()
                     && !facts.produces_line_box_fragment_when_empty()
                     && self.pass.text_content(self.current_node).text.is_empty())
+                || (facts.is_atomic_inline()
+                    && self.is_composition(self.current_node)
+                    && self.first_nonempty_combined_text(self.current_node).is_none())
         };
         // NB: A wbr has no item, so a box that ends right after one ends with the item before the wbr instead, and its
         //     end edges stay on the line of that item when the line breaks at the wbr.
@@ -2291,7 +2383,13 @@ impl<'pass> InlineContentPreparer<'pass> {
                         breaks_after_soft_hyphen,
                     )
                 };
-                can_break_before = opportunity_with(style.word_break())
+                // NB: A space at the end of ordinary text has an item that gives its opportunity. One in a composition
+                //     doesn't.
+                let follows_space_in_composition =
+                    previous_text.last().is_some_and(|&code_unit| is_ascii_space(code_unit))
+                        && previous_node.is_some_and(|node| self.is_composition(self.pass.parent(node)));
+                can_break_before = follows_space_in_composition
+                    || opportunity_with(style.word_break())
                     || (self.previous_text_breaks_all && opportunity_with(word_break::BREAK_ALL));
             }
         }
@@ -2506,6 +2604,22 @@ impl<'pass> InlineContentPreparer<'pass> {
                 .text_wrap_mode()
                 == text_wrap_mode::WRAP
         });
+        if self.is_composition(node) {
+            // NB: A composition without any text takes no space. Its text can be empty from the start, as that of
+            //     generated content is, or be emptied later.
+            let Some(text_node) = self.first_nonempty_combined_text(node) else {
+                self.skip_to_next();
+                return None;
+            };
+            let can_break_before = can_break_before && self.can_break_before_combined_text(node, text_node);
+            self.leave_combined_texts(node, text_node);
+            self.skip_to_next_within_item();
+            let mut flags = PreparedItem::TAKES_LEADING_EDGES | PreparedItem::TAKES_TRAILING_EDGES;
+            if can_break_before {
+                flags |= PreparedItem::CAN_BREAK_BEFORE;
+            }
+            return Some(PreparedItem::new(ItemType::Element, node, flags));
+        }
         self.previous_text = Some(&OBJECT_REPLACEMENT_CHARACTER);
         self.previous_node = Some(node);
         self.previous_text_breaks_all = false;

@@ -3423,6 +3423,8 @@ style_bit_fields! {
         INHERITED_BITS_TEXT_ALIGN_LAST_SHIFT, INHERITED_BITS_TEXT_ALIGN_LAST_WIDTH;
     Inherited Hyphens: HYPHENS, hyphens::MANUAL, keyword_to_hyphens,
         INHERITED_BITS_HYPHENS_SHIFT, INHERITED_BITS_HYPHENS_WIDTH;
+    Inherited TextCombineUpright: TEXT_COMBINE_UPRIGHT, text_combine_upright::NONE, keyword_to_text_combine_upright,
+        INHERITED_BITS_TEXT_COMBINE_UPRIGHT_SHIFT, INHERITED_BITS_TEXT_COMBINE_UPRIGHT_WIDTH;
     Reset Position: POSITION, positioning::STATIC, keyword_to_positioning,
         RESET_BITS_POSITION_SHIFT, RESET_BITS_POSITION_WIDTH;
     Reset Float: FLOAT, float::NONE, keyword_to_float,

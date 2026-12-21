@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<link rel="match" href="../expected/text-combine-upright-compression-and-decoration-ref.html">
+<style>
+@font-face { font-family: Ahem; src: url("../data/fonts/Ahem.ttf"); }
+div { font: 40px/1 Ahem; float: left; margin-right: 40px; }
+.vertical { writing-mode: vertical-rl; }
+.combine { text-combine-upright: all; }
+.decorated { color: transparent; text-decoration: underline line-through green 4px; }
+.horizontal { width: 40px; white-space: nowrap; color: blue; }
+</style>
+<!-- Text wider than 1em is drawn 1em wide, whether or not it was combined from the start. -->
+<div class="vertical"><span class="combine">XXXX</span></div>
+<div class="vertical"><span id="toggled">XXXX</span></div>
+<!-- Forced line breaks are ignored. -->
+<div class="vertical"><span class="combine" style="white-space: pre-line; color: red">X
+</span></div>
+<!-- Decorations run along the composition as they do along an upright glyph. -->
+<div class="vertical decorated">国<span class="combine">12</span>国</div>
+<!-- Horizontal text is never compressed. -->
+<div class="combine horizontal">XXX</div>
+<script>
+document.body.offsetWidth;
+document.getElementById("toggled").className = "combine";
+</script>

@@ -725,19 +725,22 @@ struct UncachedGlyphRun {
 
 }
 
-static Optional<UncachedGlyphRun> uncached_glyph_run(Gfx::Font const& font, RustFFI::GlyphRunDraw const& draw)
+static Optional<UncachedGlyphRun> uncached_glyph_run(Gfx::Font const& font, RustFFI::GlyphRunDraw const& draw, bool is_canvas_text)
 {
     if (font.is_invisible())
         return {};
-    auto sk_font = skia_font(font, draw.scale);
+    auto sk_font = skia_font(font, draw.scale, !is_canvas_text && draw.lcd_antialiased);
     if (!sk_font.has_value())
         return {};
+    if (!is_canvas_text)
+        apply_font_smoothing(*sk_font, static_cast<FontSmoothing>(draw.font_smoothing));
     // NB: Preserve canvas text's fractional baseline and unhinted outline geometry.
     sk_font->setHinting(SkFontHinting::kNone);
     sk_font->setForceAutoHinting(false);
     sk_font->setBaselineSnap(false);
     // NB: The scale goes on the font rather than the canvas, as it must not scale the paint of the text.
     sk_font->setScaleX(sk_font->getScaleX() * draw.horizontal_scale);
+    sk_font->setSkewX(sk_font->getSkewX() * draw.horizontal_scale);
 
     UncachedGlyphRun run { .font = sk_font.release_value(), .glyph_ids = {}, .positions = {} };
     run.glyph_ids.ensure_capacity(draw.glyphs.size());
@@ -782,8 +785,10 @@ void SkiaPainter::draw_glyph_run(RustFFI::GlyphRunDraw const& draw, RustFFI::Ffi
     }
     auto& canvas = canvas_for_drawing();
     auto baseline_start = to_skia_point(draw.baseline_start);
-    if (m_options.draws_text_unhinted_and_uncached) {
-        auto run = uncached_glyph_run(*font, draw);
+    // NB: Cached text blobs are not horizontally scaled, which only canvas text and the rare compressed run of
+    //     text-combine-upright are.
+    if (m_options.draws_text_unhinted_and_uncached || draw.horizontal_scale != 1.0f) {
+        auto run = uncached_glyph_run(*font, draw, m_options.draws_text_unhinted_and_uncached);
         if (!run.has_value())
             return;
         blur_glyphs(canvas, *paint, glyph_paint, [&] { return run->bounds().makeOffset(baseline_start); });
@@ -836,7 +841,7 @@ void SkiaPainter::draw_glyph_run(RustFFI::GlyphRunDraw const& draw, RustFFI::Ffi
 void SkiaPainter::bounds_of_glyph_run(RustFFI::GlyphRunDraw const& draw, Gfx::FloatRect& bounds)
 {
     auto const* font = m_resources.font(draw.font_id);
-    auto run = font ? uncached_glyph_run(*font, draw) : Optional<UncachedGlyphRun> {};
+    auto run = font ? uncached_glyph_run(*font, draw, m_options.draws_text_unhinted_and_uncached) : Optional<UncachedGlyphRun> {};
     if (!run.has_value())
         return;
     auto skia_bounds = run->bounds().makeOffset(to_skia_point(draw.baseline_start));

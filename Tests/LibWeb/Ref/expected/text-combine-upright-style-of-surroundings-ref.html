@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<style>
+@font-face { font-family: Ahem; src: url("../data/fonts/Ahem.ttf"); }
+@font-face { font-family: Narrow; src: url("../data/fonts/Ahem.ttf"); size-adjust: 50%; }
+body > div { font: 40px/1 Ahem; float: left; margin-right: 40px; height: 160px; writing-mode: vertical-rl; }
+.narrow { font-family: Narrow; writing-mode: horizontal-tb; width: 40px; text-align: center; }
+</style>
+<div>X</div>
+<div class="narrow">X</div>
+<div>X</div>
+<div style="color: green">X</div>
+<div style="color: green">X</div>
+<div>XX</div>
+<div style="width: 80px; height: 80px">X<br>X</div>
+<div style="width: 80px; height: 40px"><span style="text-combine-upright: all; white-space: break-spaces; color: green">1 </span><br>X</div>
+<div style="color: transparent; padding-left: 40px; text-combine-upright: all; text-decoration: underline 4px rgb(0 128 0 / 50%)">XX</div>
+<div><svg width="80" height="80" style="float: none"><text x="20" y="20" writing-mode="vertical-rl">XX</text></svg></div>

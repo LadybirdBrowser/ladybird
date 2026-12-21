@@ -269,6 +269,15 @@ pub(crate) fn text_fragments_of_content_are_producers(content: &crate::layout::i
     let (Some(first), Some(last)) = (content.lines.first(), content.lines.last()) else {
         return false;
     };
+    // NB: One horizontal line, which the text of a horizontal-in-vertical composition always is, is painted in one piece.
+    if content.lines.len() == 1
+        && content
+            .fragments
+            .iter()
+            .all(|fragment| fragment.writing_mode == crate::css::css_enums::writing_mode::HORIZONTAL_TB)
+    {
+        return false;
+    }
     let top = first.rect.y.min(last.rect.y);
     let bottom = (first.rect.y + first.rect.height).max(last.rect.y + last.rect.height);
     !content.fragments.is_empty()

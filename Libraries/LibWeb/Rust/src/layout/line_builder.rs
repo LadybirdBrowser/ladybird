@@ -2122,12 +2122,22 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         // "A sequence of collapsible spaces at the end of a line is removed"
         // NB: That happens before the line is aligned, so that its alignment doesn't count the spaces, and mirroring
         //     uses the retained line width, so that discarded trailing spaces don't become leading gaps.
+        let composition_inline_size = (self
+            .context()
+            .pass
+            .arena()
+            .text_wrapper_kind(self.context().containing_block)
+            == Some(super::tree_plan::TextWrapperKind::TextCombine))
+        .then_some(self.available_inline_size_for_current_line.to_px_or_zero());
         let mut line = self.line_mut(line_index);
         if line.inline_length_before_block_ellipsis.is_none() {
             line.trim_trailing_whitespace();
         }
         line.reorder_bidi_fragments(self.context());
         line.measure_hanging_spaces();
+        if let Some(inline_size) = composition_inline_size {
+            line.compress_to_inline_size(inline_size);
+        }
 
         let current_line_block_size = if line.inline_length_before_block_ellipsis.is_some() {
             line.visible_fragments()

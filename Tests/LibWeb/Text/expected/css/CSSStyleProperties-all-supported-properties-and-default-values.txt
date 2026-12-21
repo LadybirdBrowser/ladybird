@@ -1197,6 +1197,8 @@ All supported properties and their default values exposed from CSSStylePropertie
 'text-box-edge': 'auto'
 'textBoxTrim': 'none'
 'text-box-trim': 'none'
+'textCombineUpright': 'none'
+'text-combine-upright': 'none'
 'textDecoration': 'none'
 'text-decoration': 'none'
 'textDecorationColor': 'rgb(0, 0, 0)'
