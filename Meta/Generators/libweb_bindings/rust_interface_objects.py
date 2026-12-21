@@ -24,7 +24,7 @@ from Generators.libweb_bindings.intrinsics import interface_prototype_has_immuta
 from Generators.libweb_bindings.intrinsics import lookup_legacy_constructor
 from Generators.libweb_bindings.intrinsics import should_have_interface_object
 from Generators.libweb_bindings.named_and_indexed_properties import interface_supports_named_properties
-from Generators.libweb_bindings.named_and_indexed_properties import legacy_platform_object_info_functions
+from Generators.libweb_bindings.named_and_indexed_properties import verify_cpp_special_operations
 from Generators.libweb_bindings.overload_resolution import parameter_list_length
 from Generators.libweb_bindings.rust_bindings import direct_getter_fields
 from Generators.libweb_bindings.rust_bindings import rust_host_class_flag
@@ -734,7 +734,6 @@ WRAPPER_CLASSES_IMPORTS = """    use core::ffi::c_void;
         JS_HOST_CLASS_NOT_CACHEABLE_FOR_PROPERTY_ABSENCE, JS_HOST_CLASS_OBJECT,
         JS_HOST_CLASS_REQUIRES_SLOW_ADD_OWN_PROPERTY, JSHostClass,
     };
-    use libweb_rust::dom::bindings::HookException;
 
     use crate::bindings::intrinsics::{CppWrapperClass, WrapperCreation};
     use crate::bindings::platform_object::{
@@ -744,18 +743,6 @@ WRAPPER_CLASSES_IMPORTS = """    use core::ffi::c_void;
     };
     use crate::html::location_internal_methods::web_html_location_wrapper_hooks;
 """
-
-# The Rust signatures of the special operations of the interfaces implemented in C++, see
-# named_and_indexed_properties.legacy_platform_object_function_signature().
-CPP_SPECIAL_OPERATION_RUST_SIGNATURES = {
-    "wrappable_item": "(wrappable: *mut c_void, index: u32) -> *mut c_void",
-    "wrappable_set_value_of_new_indexed_property": (
-        "(wrappable: *mut c_void, index: u32, value: *mut c_void, exception: *mut HookException) -> bool"
-    ),
-    "wrappable_set_value_of_existing_indexed_property": (
-        "(wrappable: *mut c_void, index: u32, value: *mut c_void, exception: *mut HookException) -> bool"
-    ),
-}
 
 
 def cpp_wrapper_creation(context: GenerationContext, interface: Interface) -> str:
@@ -768,16 +755,11 @@ def cpp_wrapper_creation(context: GenerationContext, interface: Interface) -> st
 
 
 def write_cpp_wrapper_host_class(out: TextIO, context: GenerationContext, interface: Interface) -> None:
-    """The class of the wrappers of an interface implemented in C++, with the LegacyPlatformObjectInfo through which the
-    internal methods of a legacy platform object call the C++ functions of its special operations."""
+    """The class of the wrappers of an interface implemented in C++, with the LegacyPlatformObjectInfo of a legacy
+    platform object."""
+    verify_cpp_special_operations(interface)
     fields = legacy_platform_object_info_fields(context, interface)
-    functions = legacy_platform_object_info_functions(context, interface)
-    info_fields = None
-    if fields is not None:
-        info_fields = [(field, "true") for field in fields]
-        info_fields += [(function, f"Some({name})") for function, name in functions.items()]
-    elif functions:
-        raise RuntimeError(f"Interface '{interface.name}' has special operations but is not a legacy platform object")
+    info_fields = [(field, "true") for field in fields] if fields is not None else None
     parent = parent_interface(context, interface)
     write_rust_host_class(
         out,
@@ -813,23 +795,6 @@ pub(crate) mod wrapper_classes {{
         for interface in interfaces
         if interface_needs_wrapper(interface) and not is_implemented_in_rust(interface)
     ]
-
-    special_operations = sorted(
-        {
-            (function, name)
-            for interface in cpp_interfaces
-            for function, name in legacy_platform_object_info_functions(context, interface).items()
-        },
-        key=lambda entry: entry[1],
-    )
-    if special_operations:
-        out.write('\nunsafe extern "C" {\n')
-        out.write(
-            "    // The special operations of the interfaces implemented in C++, which the C++ bindings define.\n"
-        )
-        for function, name in special_operations:
-            out.write(f"    fn {name}{CPP_SPECIAL_OPERATION_RUST_SIGNATURES[function]};\n")
-        out.write("}\n\n")
 
     for interface in cpp_interfaces:
         write_cpp_wrapper_host_class(out, context, interface)

@@ -5353,6 +5353,19 @@ pub fn form_element_length(cx: impl OnMainThread, this: &NodeCell) -> u32 {
     form::length(&mut main_thread, form)
 }
 
+/// https://html.spec.whatwg.org/multipage/forms.html#dom-form-item
+///
+/// # Safety
+///
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
+#[inline(always)]
+pub unsafe fn form_element_item(cx: impl OnMainThread, this: &NodeCell, index: u32) -> Option<&NodeCell> {
+    let (mut main_thread, form) = main_thread_and_node(cx, this);
+    let element = form::item(&mut main_thread, form, index)?;
+    Some(cell_of(this, element))
+}
+
 /// What the named property of a form element is.
 pub enum FormNamedItem<'a> {
     None,

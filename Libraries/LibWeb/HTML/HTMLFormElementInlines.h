@@ -11,7 +11,6 @@
 #include <LibGC/RootVector.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/RustFFI.h>
-#include <LibWebCommon/WebIDL/Types.h>
 
 namespace Web::HTML {
 
@@ -32,12 +31,6 @@ inline ReadonlySpan<GC::Member<DOM::Node>> form_associated_elements_in_tree_orde
 inline void form_default_button_state_maybe_changed(HTMLFormElement& form, DOM::Element& element, bool was_default)
 {
     DOM::RustFFI::rust_html_form_default_button_state_maybe_changed(&form, &element, was_default);
-}
-
-// https://html.spec.whatwg.org/multipage/forms.html#dom-form-item
-inline DOM::Element* form_item(HTMLFormElement const& form, WebIDL::UnsignedLong index)
-{
-    return static_cast<DOM::Element*>(const_cast<DOM::Node*>(DOM::RustFFI::rust_html_form_item(&form, index)));
 }
 
 GC::RootVector<GC::Ref<DOM::Element>> form_submittable_elements(HTMLFormElement const&);

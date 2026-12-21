@@ -1,0 +1,53 @@
+<!doctype html>
+<form id="form"><input name="a"><select id="inner"></select><button>b</button></form>
+<iframe></iframe>
+<script src="../include.js"></script>
+<script>
+    function describe(value) {
+        if (value === undefined || value === null)
+            return String(value);
+        return value.localName + (value.id ? "#" + value.id : "") + (value.text !== undefined ? `(${value.text})` : "");
+    }
+
+    function options(select) {
+        return Array.from(select.options, option => option.text).join(",");
+    }
+
+    test(() => {
+        const form = document.getElementById("form");
+        println(`form: ${describe(form[0])} ${describe(form[1])} ${describe(form[2])} ${describe(form[3])}`);
+        println(`form in: ${0 in form} ${3 in form} ${Object.keys(form).join(",")}`);
+        const descriptor = Object.getOwnPropertyDescriptor(form, 1);
+        println(`form descriptor: ${describe(descriptor.value)} ${descriptor.writable} ${descriptor.enumerable} ${descriptor.configurable}`);
+        form[0] = null;
+        println(`form after set: ${describe(form[0])}`);
+
+        const select = document.createElement("select");
+        for (const text of ["one", "two"])
+            select.add(new Option(text));
+        println(`select: ${describe(select[0])} ${describe(select[1])} ${describe(select[2])} ${1 in select} ${2 in select}`);
+
+        select[1] = new Option("replaced");
+        println(`set existing: ${options(select)}`);
+        select[4] = new Option("five");
+        println(`set new: ${options(select)}`);
+        select[0] = null;
+        println(`set null: ${options(select)}`);
+        select[0] = document.createElement("div");
+        println(`set div: ${options(select)} ${select.children.length} ${select.firstElementChild.localName}`);
+        try {
+            select[0] = "text";
+            println("set string: no exception");
+        } catch (e) {
+            println(`set string: ${e.name}`);
+        }
+
+        const frameWindow = document.querySelector("iframe").contentWindow;
+        const frameSelect = frameWindow.document.createElement("select");
+        frameSelect.add(new frameWindow.Option("frame"));
+        println(`frame item realm: ${frameSelect[0] instanceof frameWindow.HTMLOptionElement} ${frameSelect[0] instanceof HTMLOptionElement}`);
+        const frameForm = frameWindow.document.createElement("form");
+        frameForm.append(frameWindow.document.createElement("input"));
+        println(`frame form item realm: ${frameForm[0] instanceof frameWindow.HTMLInputElement} ${frameForm[0] instanceof HTMLInputElement}`);
+    });
+</script>
