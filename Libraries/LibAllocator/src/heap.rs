@@ -16,6 +16,7 @@ mod os;
 mod runs;
 
 use core::cell::UnsafeCell;
+use core::mem::offset_of;
 use core::ptr::{self, null_mut};
 #[cfg(target_os = "macos")]
 use core::sync::atomic::AtomicU64;
@@ -204,6 +205,8 @@ impl<T> Lock<T> {
 
 // Every field accepts zero initialization. The payload and side metadata
 // follow this object in a single demand-paged virtual address reservation.
+// The two large arrays hold one part per shard, committed on first use.
+#[repr(C)]
 struct Shared {
     data: *mut u8,
     layout: Layout,
@@ -217,8 +220,8 @@ struct Shared {
     #[cfg(not(windows))]
     mask_words: AtomicUsize,
     counters: Counters,
-    bins: [Lock<bins::Bin>; classes::BINS],
     pools: [Lock<bins::Pool>; PARTITIONS],
+    bins: [Lock<bins::Bin>; classes::BINS],
     runs: [Lock<runs::Runs>; classes::SHARDS * PARTITIONS],
 }
 
@@ -236,6 +239,8 @@ struct Counters {
     dirty_slabs: AtomicUsize,
     // Thread caches created so far, which spreads them over the shards.
     caches: AtomicUsize,
+    // The bins and runs of every shard up to this one are committed.
+    last_shard: AtomicUsize,
 }
 
 impl Shared {
@@ -258,6 +263,39 @@ impl Shared {
     #[inline]
     fn tag(&self, p: *mut u8) -> bins::Tag {
         unsafe { bins::lookup(self, p) }
+    }
+
+    // SAFETY: state points to the reservation of a heap.
+    unsafe fn commit_shard(state: *mut Self, shard: usize) -> bool {
+        // SAFETY: Both parts lie inside the heap's shared state.
+        unsafe {
+            let bins = (&raw mut (*state).bins).cast::<Lock<bins::Bin>>();
+            let runs = (&raw mut (*state).runs).cast::<Lock<runs::Runs>>();
+            os::commit(
+                bins.add(shard * classes::COUNT).cast(),
+                classes::COUNT * size_of::<Lock<bins::Bin>>(),
+            ) && os::commit(
+                runs.add(shard * PARTITIONS).cast(),
+                PARTITIONS * size_of::<Lock<runs::Runs>>(),
+            )
+        }
+    }
+
+    // Make a shard usable by the first thread that gets it. Returns the
+    // first shard instead at the commit limit.
+    fn open_shard(&self, shard: usize) -> usize {
+        let last = self.counters.last_shard.load(Ordering::Acquire);
+        // Sweeps visit all shards up to the last. Another thread may be
+        // about to open one below this, so commit those too.
+        for i in last + 1..=shard {
+            // SAFETY: This heap's reservation holds every shard. Committing
+            // a page again leaves its contents alone.
+            if !unsafe { Self::commit_shard(ptr::from_ref(self).cast_mut(), i) } {
+                return 0;
+            }
+        }
+        self.counters.last_shard.fetch_max(shard, Ordering::AcqRel);
+        shard
     }
 
     fn bin<R>(&self, index: usize, f: impl FnOnce(&mut bins::Bin, &bins::Region) -> R) -> Option<R> {
@@ -289,7 +327,7 @@ impl Shared {
 
     // Threads get shards in order, so the others are still untouched.
     fn shards_in_use(&self) -> usize {
-        self.counters.caches.load(Ordering::Relaxed).clamp(1, classes::SHARDS)
+        1 + self.counters.last_shard.load(Ordering::Acquire)
     }
 
     // Small layouts still shard the slab bins, but share one run region per domain.
@@ -349,6 +387,19 @@ impl Shared {
             // SAFETY: The map covers every page of the payload.
             f(unsafe { &*self.discarded_map().add(page / 64) }, mask);
             page += count;
+        }
+    }
+
+    // As discard, but the caller commits the interval again before use.
+    // SAFETY: The caller owns the unused, page-aligned interval.
+    unsafe fn decommit(&self, base: *mut u8, length: usize) -> usize {
+        // SAFETY: The caller keeps the contract.
+        unsafe {
+            if os::DECOMMITS {
+                os::decommit(base, length)
+            } else {
+                self.discard(base, length)
+            }
         }
     }
 
@@ -564,10 +615,7 @@ impl Allocator {
                             return None;
                         }
                     }
-                    // Slab tags are read for any address in the slab regions,
-                    // including that of a slab never handed out.
-                    let (tags, tags_length) = bins::tags(data, layout);
-                    if !os::commit(base, size_of::<Shared>()) || !os::commit(tags, tags_length) {
+                    if !os::commit(base, offset_of!(Shared, bins)) || !Shared::commit_shard(state, 0) {
                         os::unmap(base, layout.length());
                         return None;
                     }
@@ -594,7 +642,8 @@ impl Allocator {
         // failure the handle continues to use this heap's shared lists.
         let cache = os::map(size_of::<Cache>()).cast::<Cache>();
         if let (Some(cache), Some(state)) = (unsafe { cache.as_mut() }, self.initialized()) {
-            cache.set_shard(state.counters.caches.fetch_add(1, Ordering::Relaxed));
+            let n = state.counters.caches.fetch_add(1, Ordering::Relaxed);
+            cache.set_shard(state.open_shard(Cache::nth_shard(n)));
         }
         Local { owner: self, cache }
     }

@@ -32,6 +32,7 @@ pub(super) const fn metadata_size(layout: Layout) -> usize {
 const HEAD: usize = 64;
 // Slabs committed in one step have adjacent descriptors.
 const _: () = assert!(HEAD.is_multiple_of(os::DUMP_GRANULE / SLAB_SIZE));
+const _: () = assert!(os::FIRST_GRANULE.is_power_of_two() && os::FIRST_GRANULE >= SLAB_SIZE);
 
 const fn metadata_count(layout: Layout) -> usize {
     PARTITIONS * HEAD + layout.slab_bytes() / SLAB_SIZE
@@ -59,12 +60,6 @@ fn tag_address(state: &Shared, n: usize) -> *mut AtomicU64 {
         .wrapping_sub(SLAB_SIZE)
         .cast::<AtomicU64>()
         .wrapping_sub(i + 1)
-}
-
-/// The tags of every slab in the heap, in any order.
-pub(super) fn tags(data: *mut u8, layout: Layout) -> (*mut u8, usize) {
-    let length = metadata_count(layout) * size_of::<AtomicU64>();
-    (data.wrapping_sub(SLAB_SIZE + length), length)
 }
 
 #[inline(always)]
@@ -332,15 +327,24 @@ impl Pool {
         };
         if id > self.dumped {
             let last = (r.state.layout.slab_stride / SLAB_SIZE - 1) as u32;
-            let dumped = (self.dumped + (os::DUMP_GRANULE / SLAB_SIZE) as u32).min(last);
+            // Steps are powers of two that divide what came before, so that
+            // one ends at HEAD, where the descriptors move.
+            let step = os::step(self.dumped as usize * SLAB_SIZE, os::DUMP_GRANULE);
+            let dumped = (self.dumped + (step / SLAB_SIZE) as u32).min(last);
             let slabs = (dumped - self.dumped) as usize;
             // SAFETY: These slabs lie inside the partition, before its guard
-            // page. Their descriptors lie in the side metadata, interleaved
-            // with those of the other partitions.
+            // page. Their descriptors and tags lie in the side metadata,
+            // interleaved with those of the other partitions. Looking up an
+            // address in a slab past them may fault on Windows, but no
+            // allocation has such an address.
             unsafe {
                 let first = r.slab(self.dumped + 1).cast::<u8>();
                 let end = r.slab(dumped).wrapping_add(1).cast::<u8>();
+                // Tags grow backwards.
+                let tag = |id: u32| tag_address(r.state, r.first + id as usize - 1);
+                let first_tag = tag(dumped).cast::<u8>();
                 if !r.state.commit(first, end.addr() - first.addr())
+                    || !r.state.commit(first_tag, slabs * size_of::<AtomicU64>())
                     || !r.state.commit(r.base(self.dumped + 1), slabs * SLAB_SIZE)
                 {
                     return 0;
@@ -445,6 +449,10 @@ impl Bin {
             return r.pool.with(|pool| pool.take(r)).unwrap_or(0);
         }
         let id = self.spare;
+        // SAFETY: This bin owns the slab. The clean ones were decommitted.
+        if self.dirty == 0 && !unsafe { os::commit(r.base(id), SLAB_SIZE) } {
+            return 0;
+        }
         // SAFETY: No other bin can take this empty slab. Its free bits
         // already describe every slot and the live bytes are all zero.
         unsafe {
@@ -491,7 +499,7 @@ impl Bin {
         let id = self.oldest;
         // SAFETY: The bin lock prevents reuse during the kernel call.
         unsafe {
-            self.returned += r.state.discard(r.base(id), SLAB_SIZE) as u64;
+            self.returned += r.state.decommit(r.base(id), SLAB_SIZE) as u64;
             let slab = &mut *r.slab(id);
             slab.activity = Activity::Clean;
             self.oldest = slab.prev;
@@ -790,6 +798,7 @@ fn failed_slab_commits_leave_the_pool_ready_to_retry() {
                 #[cfg(windows)]
                 r.masks.cast(),
                 r.slab(1).cast(),
+                tag_address(state, 0).cast(),
                 r.base(1),
             ];
             for address in failures {

@@ -15,6 +15,7 @@ use core::ptr::null_mut;
 
 const MEM_COMMIT: u32 = 0x1000;
 const MEM_RESERVE: u32 = 0x2000;
+const MEM_DECOMMIT: u32 = 0x4000;
 const MEM_RELEASE: u32 = 0x8000;
 const MEM_RESET: u32 = 0x80000;
 const PAGE_NOACCESS: u32 = 0x01;
@@ -137,6 +138,26 @@ pub(super) unsafe fn commit(base: *mut u8, length: usize) -> bool {
     unsafe { !VirtualAlloc(base.cast(), end - start, MEM_COMMIT, PAGE_READWRITE).is_null() }
 }
 
+// Discarded pages still count against the commit limit, so the heap also
+// gives up the commitment for whole slabs and longer stretches.
+pub(super) const DECOMMITS: bool = true;
+
+/// Give up pages and the commitment for them. They must be committed again
+/// before use. Pages that are not committed are fine.
+// SAFETY: The caller owns the page-aligned interval, and nothing uses it.
+pub(super) unsafe fn decommit(base: *mut u8, length: usize) -> usize {
+    // NB: A length of zero would mean the whole reservation.
+    if length == 0 {
+        return 0;
+    }
+    // SAFETY: The caller keeps the contract.
+    if unsafe { VirtualFree(base.cast(), length, MEM_DECOMMIT) } != 0 {
+        length
+    } else {
+        0
+    }
+}
+
 /// Reserve and commit a fresh, zeroed, readable and writable mapping.
 pub(super) fn map(length: usize) -> *mut u8 {
     // SAFETY: A new mapping at an address of the system's choice.
@@ -156,6 +177,21 @@ pub(super) fn can_reserve(length: usize) -> bool {
 // How much more of a region the heap commits at a time as it hands out
 // its address space.
 pub(super) const DUMP_GRANULE: usize = 1 << 20;
+
+// The first step of each region, which then grow with what the
+// region has committed, up to the size above. Most processes use little of most domains, and untouched memory
+// still counts against the commit limit.
+pub(super) const FIRST_GRANULE: usize = 64 * 1024;
+
+/// How much to commit next in a region that has committed `so_far` bytes: at
+/// most a quarter more, as a power of two.
+pub(super) const fn step(so_far: usize, granule: usize) -> usize {
+    let mut step = FIRST_GRANULE;
+    while step < granule && 8 * step <= so_far {
+        step *= 2;
+    }
+    step
+}
 
 // Windows writes minidumps of the memory a crash reporter asks for, not of
 // every mapping, so there is nothing to exclude.

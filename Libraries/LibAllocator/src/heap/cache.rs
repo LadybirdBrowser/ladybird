@@ -36,8 +36,11 @@ pub(super) struct Cache {
 
 impl Cache {
     // The first cache, normally the main thread's, has a shard to itself.
-    pub fn set_shard(&mut self, n: usize) {
-        let shard = if n == 0 { 0 } else { 1 + (n - 1) % (SHARDS - 1) };
+    pub const fn nth_shard(n: usize) -> usize {
+        if n == 0 { 0 } else { 1 + (n - 1) % (SHARDS - 1) }
+    }
+
+    pub fn set_shard(&mut self, shard: usize) {
         self.shard = shard * COUNT;
     }
 

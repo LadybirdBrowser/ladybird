@@ -44,6 +44,8 @@ struct Links {
     prev: u32,
     next: u32,
     dirty: u32,
+    // Parts of the hole may be decommitted.
+    gone: bool,
 }
 const LENGTH_OFFSET: usize = 1 + size_of::<Links>();
 const _: () = assert!(MIN as usize > LENGTH_OFFSET);
@@ -82,8 +84,10 @@ pub(super) struct Runs {
     active: u64,
     end: u32,
     high: u32,
-    // Payload bytes that are committed and that core dumps include.
+    // Payload bytes that are committed and that core dumps include, except
+    // in holes marked as gone. Nothing past `committed` is committed.
     dumped: usize,
+    committed: usize,
     dirty: u32,
     live: usize,
     returned: u64,
@@ -160,7 +164,8 @@ impl<'a> Region<'a> {
         if bytes <= *dumped {
             return true;
         }
-        let new = bytes.next_multiple_of(self.granule).min(self.stride - self.page);
+        let granule = os::step(*dumped, self.granule);
+        let new = bytes.next_multiple_of(granule).min(self.stride - self.page);
         // A run may read the tag of the unit just past its end.
         let first = *dumped / UNIT;
         let last = (new / UNIT + 2).min(self.stride / UNIT);
@@ -272,6 +277,31 @@ impl<'a> Region<'a> {
         unsafe { self.state.discard(self.data.add(lo), hi - lo) as u64 }
     }
 
+    // As discard, but also give up the commitment for a long hole, or for
+    // one that is partly decommitted already. Returns whether it did.
+    unsafe fn vacate(&self, start: u32, end: usize, gone: bool) -> (u64, bool) {
+        let lo = ((start as usize - 1) * UNIT).next_multiple_of(self.page);
+        let hi = end & !(self.page - 1);
+        // SAFETY: The caller owns the unused range. Rounding is inward.
+        unsafe {
+            if os::DECOMMITS && hi > lo && (gone || hi - lo >= os::FIRST_GRANULE) {
+                (os::decommit(self.data.add(lo), hi - lo) as u64, true)
+            } else {
+                (self.discard(start, end), gone)
+            }
+        }
+    }
+
+    // Commit what an allocation from start to end takes from a hole that is
+    // partly decommitted. A sliver left at either side forgets that it came
+    // from such a hole, so it is committed as well.
+    fn restore(&self, hole: u32, hole_end: u32, start: u32, end: u32) -> bool {
+        let start = start.saturating_sub(MIN).max(hole) as usize - 1;
+        let end = (end + MIN).min(hole_end) as usize - 1;
+        // SAFETY: The caller owns the hole, which lies inside the partition.
+        unsafe { os::commit(self.data.add(start * UNIT), (end - start) * UNIT) }
+    }
+
     fn reuse(&self, start: u32, units: u32) {
         self.state.reuse(
             self.data.wrapping_add((start as usize - 1) * UNIT),
@@ -287,7 +317,7 @@ pub(super) unsafe fn size(r: &Region, p: *mut u8) -> usize {
 }
 
 impl Runs {
-    fn insert(&mut self, r: &Region, start: u32, units: u32, dirty: u32) {
+    fn insert(&mut self, r: &Region, start: u32, units: u32, dirty: u32, gone: bool) {
         // SAFETY: Both ends are in the free interval owned by this lock.
         unsafe { r.mark(start, units, true) };
         if units < MIN {
@@ -307,6 +337,7 @@ impl Runs {
                 prev: 0,
                 next: head,
                 dirty,
+                gone,
             });
             if head != 0 {
                 (*r.links(head)).prev = start;
@@ -317,12 +348,14 @@ impl Runs {
         self.active |= 1 << (i / 64);
     }
 
-    fn remove(&mut self, r: &Region, start: u32) -> (u32, u32) {
+    // Returns the length of the hole, how much may be dirty, and whether
+    // parts may be decommitted.
+    fn remove(&mut self, r: &Region, start: u32) -> (u32, u32, bool) {
         // SAFETY: start came from a locked list or a free boundary tag.
         unsafe {
             let units = r.length(start, false);
             if units < MIN {
-                return (units, units);
+                return (units, units, false);
             }
             let links = r.links(start).read();
             if links.prev != 0 {
@@ -341,7 +374,7 @@ impl Runs {
                 (*r.links(links.next)).prev = links.prev;
             }
             self.dirty -= links.dirty;
-            (units, links.dirty)
+            (units, links.dirty, links.gone)
         }
     }
 
@@ -405,17 +438,24 @@ impl Runs {
                 return null_mut();
             }
             if start > first {
-                self.insert(r, first, start - first, self.high.saturating_sub(first));
+                self.insert(r, first, start - first, self.high.saturating_sub(first), false);
             }
+            self.committed = self.committed.max(self.dumped);
             self.end = end;
             self.high = self.high.max(end);
         } else {
-            let (available, dirty) = self.remove(r, hole);
+            // SAFETY: hole starts a listed hole under this lock.
+            let restored =
+                unsafe { !(*r.links(hole)).gone || r.restore(hole, hole + r.length(hole, false), start, end) };
+            if !restored {
+                return null_mut();
+            }
+            let (available, dirty, gone) = self.remove(r, hole);
             if hole < start {
-                self.insert(r, hole, start - hole, dirty);
+                self.insert(r, hole, start - hole, dirty, gone);
             }
             if hole + available > end {
-                self.insert(r, end, hole + available - end, dirty);
+                self.insert(r, end, hole + available - end, dirty, gone);
             }
         }
         // SAFETY: The run is unoccupied and lies inside the partition.
@@ -452,15 +492,20 @@ impl Runs {
                     if start + units > r.limit() || !r.extend(&mut self.dumped, start + units) {
                         return Err(old as usize * UNIT);
                     }
+                    self.committed = self.committed.max(self.dumped);
                     self.end = start + units;
                     self.high = self.high.max(self.end);
                 } else {
                     if *r.tag(next) & FREE == 0 || r.length(next, false) < extra {
                         return Err(old as usize * UNIT);
                     }
-                    let (available, dirty) = self.remove(r, next);
+                    let length = r.length(next, false);
+                    if length >= MIN && (*r.links(next)).gone && !r.restore(next, next + length, next, next + extra) {
+                        return Err(old as usize * UNIT);
+                    }
+                    let (available, dirty, gone) = self.remove(r, next);
                     if available > extra {
-                        self.insert(r, next + extra, available - extra, dirty);
+                        self.insert(r, next + extra, available - extra, dirty, gone);
                     }
                 }
                 r.reuse(start + old, extra);
@@ -468,7 +513,7 @@ impl Runs {
             } else {
                 let spare = old - units;
                 self.live -= spare as usize * UNIT;
-                self.release(r, start + units, spare, spare);
+                self.release(r, start + units, spare, spare, false);
             }
             r.mark(start, units, false);
         }
@@ -486,27 +531,32 @@ impl Runs {
             self.live -= units as usize * UNIT;
             if *r.tag(start - 1) & FREE != 0 {
                 start -= r.length(start - 1, true);
-                let (length, dirty) = self.remove(r, start);
-                self.release(r, start, units + length, units + dirty);
+                let (length, dirty, gone) = self.remove(r, start);
+                self.release(r, start, units + length, units + dirty, gone);
             } else {
-                self.release(r, start, units, units);
+                self.release(r, start, units, units, false);
             }
         }
     }
 
     // Merge a free neighbor to the right, or return the entire suffix
     // to the bump allocator. The left neighbor is already occupied.
-    fn release(&mut self, r: &Region, start: u32, units: u32, dirty: u32) {
+    fn release(&mut self, r: &Region, start: u32, units: u32, dirty: u32, gone: bool) {
         let next = start + units;
         if next == self.end {
             self.end = start;
+            if gone {
+                // The bump allocator commits what lies past here again.
+                let end = ((start as usize - 1) * UNIT).next_multiple_of(r.page);
+                self.dumped = self.dumped.min(end);
+            }
         } else {
             // SAFETY: next is the beginning of a run inside this partition.
             if unsafe { *r.tag(next) } & FREE != 0 {
-                let (length, right_dirty) = self.remove(r, next);
-                self.insert(r, start, units + length, dirty + right_dirty);
+                let (length, right_dirty, right_gone) = self.remove(r, next);
+                self.insert(r, start, units + length, dirty + right_dirty, gone || right_gone);
             } else {
-                self.insert(r, start, units, dirty);
+                self.insert(r, start, units, dirty, gone);
             }
         }
         if self.cached_units() as usize * UNIT > r.max_dirty {
@@ -528,7 +578,19 @@ impl Runs {
             // No live run follows the tail. Include the last touched
             // page even when the previous end was partway through it.
             let end = ((self.high as usize - 1) * UNIT).next_multiple_of(r.page);
-            self.returned += r.discard(self.end, end);
+            if os::DECOMMITS {
+                let keep = ((self.end as usize - 1) * UNIT)
+                    .next_multiple_of(os::FIRST_GRANULE)
+                    .min(self.dumped);
+                self.returned += r.discard(self.end, end.min(keep));
+                if self.committed > keep && os::decommit(r.data.add(keep), self.committed - keep) != 0 {
+                    self.returned += end.saturating_sub(keep) as u64;
+                    self.dumped = keep;
+                    self.committed = keep;
+                }
+            } else {
+                self.returned += r.discard(self.end, end);
+            }
             self.high = self.end;
             if self.dirty == 0 {
                 return;
@@ -544,7 +606,9 @@ impl Runs {
                         let links = &mut *r.links(start);
                         if links.dirty != 0 {
                             let end = (start + r.length(start, false) - 1) as usize * UNIT;
-                            self.returned += r.discard(start, end);
+                            let (returned, gone) = r.vacate(start, end, links.gone);
+                            self.returned += returned;
+                            links.gone = gone;
                             links.dirty = 0;
                         }
                         start = links.next;
@@ -642,6 +706,67 @@ mod tests {
             assert_eq!(stats.live_bytes, 0);
             assert_eq!(stats.cached_bytes, 0);
             assert!(stats.returned_bytes >= (15 * page) as u64);
+        });
+    }
+
+    // Holes and the tail lose their commitment at collection and get it back
+    // on reuse, whichever way they split and merge in between. Writing to
+    // every byte of every run would fault otherwise.
+    #[test]
+    fn decommitted_ranges_are_usable_again() {
+        let heap = crate::Allocator::new();
+        let state = heap.state().unwrap();
+        let mut seed = 0x2545_f491u32;
+        let mut random = |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed as usize % n
+        };
+        state.runs(0, |runs, region| {
+            let mut live = std::vec::Vec::<(*mut u8, usize, u8)>::new();
+            for step in 0..20_000 {
+                let fill = step as u8 | 1;
+                // SAFETY: Every block in the list is live and has its size.
+                unsafe {
+                    match random(8) {
+                        0..=3 if live.len() < 64 => {
+                            let limit = if random(4) == 0 { 1 << 19 } else { 1 << 14 };
+                            let size = 1 + random(limit);
+                            let p = runs.allocate(region, size, 64 << random(9));
+                            assert!(!p.is_null());
+                            p.write_bytes(fill, size);
+                            live.push((p, size, fill));
+                        }
+                        4 if !live.is_empty() => {
+                            let i = random(live.len());
+                            let (p, old, _) = live[i];
+                            let size = 1 + random(2 * old);
+                            if runs.resize(region, p, size).is_ok() {
+                                p.write_bytes(fill, size);
+                                live[i] = (p, size, fill);
+                            }
+                        }
+                        5 if random(4) == 0 => runs.collect(region),
+                        _ if !live.is_empty() => {
+                            let (p, size, fill) = live.swap_remove(random(live.len()));
+                            assert_eq!((p.read(), p.add(size - 1).read()), (fill, fill));
+                            assert_eq!(p.add(size / 2).read(), fill);
+                            runs.free(region, p);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            for (p, ..) in live {
+                // SAFETY: The block is live.
+                unsafe { runs.free(region, p) };
+            }
+            runs.collect(region);
+            assert_eq!((runs.live, runs.cached_units()), (0, 0));
+            if os::DECOMMITS {
+                assert_eq!((runs.dumped, runs.committed), (0, 0));
+            }
         });
     }
 }
