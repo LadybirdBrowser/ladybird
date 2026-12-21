@@ -88,6 +88,7 @@ use crate::runtime::shared_function_instance_data::ThisMode;
 use crate::runtime::source_text_module::SourceTextModule;
 use crate::runtime::string_constructor::StringConstructor;
 use crate::runtime::string_prototype;
+use crate::runtime::typed_array::typed_array_constructor_kind;
 use crate::runtime::typed_array_prototype;
 use crate::runtime::weak_map_constructor::WeakMapConstructor;
 use crate::runtime::weak_map_prototype;
@@ -224,6 +225,12 @@ fn intrinsic_of(vm: &Vm, cell: Option<Gc<CellHeader>>) -> Option<Intrinsic> {
     }
     if cell.downcast::<WeakSetConstructor>().is_some() {
         return Some(Intrinsic::WeakSetConstructor);
+    }
+    if cell
+        .downcast::<Object>()
+        .is_some_and(|object| typed_array_constructor_kind(&object).is_some())
+    {
+        return Some(Intrinsic::TypedArrayConstructor);
     }
     let function = cell.downcast::<RawNativeFunction>()?;
     match function.builtin() {
