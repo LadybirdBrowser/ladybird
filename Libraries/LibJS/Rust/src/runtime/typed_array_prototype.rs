@@ -582,6 +582,11 @@ fn set_typed_array_from_array_like(
 
 /// The native getter of %TypedArray%.prototype.length, which JIT code knows.
 pub(crate) static LENGTH_GETTER: RawNativeFunctionPointer = raw_native!(TypedArrayPrototype::length_getter);
+/// %TypedArray%.prototype.entries, keys and values, which is also %TypedArray%.prototype[@@iterator], which JIT code
+/// calls through runtime helpers.
+pub(crate) static ENTRIES_FUNCTION: RawNativeFunctionPointer = raw_native!(TypedArrayPrototype::entries);
+pub(crate) static KEYS_FUNCTION: RawNativeFunctionPointer = raw_native!(TypedArrayPrototype::keys);
+pub(crate) static VALUES_FUNCTION: RawNativeFunctionPointer = raw_native!(TypedArrayPrototype::values);
 
 impl TypedArrayPrototype {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<TypedArrayPrototype> {
@@ -614,7 +619,7 @@ impl TypedArrayPrototype {
         };
         define_function(&names.at, raw_native!(TypedArrayPrototype::at), 1);
         define_function(&names.copyWithin, raw_native!(TypedArrayPrototype::copy_within), 2);
-        define_function(&names.entries, raw_native!(TypedArrayPrototype::entries), 0);
+        define_function(&names.entries, ENTRIES_FUNCTION, 0);
         define_function(&names.every, raw_native!(TypedArrayPrototype::every), 1);
         define_function(&names.fill, raw_native!(TypedArrayPrototype::fill), 1);
         define_function(&names.filter, raw_native!(TypedArrayPrototype::filter), 1);
@@ -630,7 +635,7 @@ impl TypedArrayPrototype {
         define_function(&names.includes, raw_native!(TypedArrayPrototype::includes), 1);
         define_function(&names.indexOf, raw_native!(TypedArrayPrototype::index_of), 1);
         define_function(&names.join, raw_native!(TypedArrayPrototype::join), 1);
-        define_function(&names.keys, raw_native!(TypedArrayPrototype::keys), 0);
+        define_function(&names.keys, KEYS_FUNCTION, 0);
         define_function(&names.lastIndexOf, raw_native!(TypedArrayPrototype::last_index_of), 1);
         define_function(&names.map, raw_native!(TypedArrayPrototype::map), 1);
         define_function(&names.reduce, raw_native!(TypedArrayPrototype::reduce), 1);
@@ -649,7 +654,7 @@ impl TypedArrayPrototype {
         define_function(&names.toReversed, raw_native!(TypedArrayPrototype::to_reversed), 0);
         define_function(&names.toSorted, raw_native!(TypedArrayPrototype::to_sorted), 1);
         define_function(&names.with, raw_native!(TypedArrayPrototype::with), 2);
-        define_function(&names.values, raw_native!(TypedArrayPrototype::values), 0);
+        define_function(&names.values, VALUES_FUNCTION, 0);
 
         define_accessor(
             &PropertyKey::from(vm.well_known_symbols().to_string_tag),

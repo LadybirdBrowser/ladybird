@@ -18,6 +18,8 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{can_be_held_weakly, preserve_identity_of_value_held_weakly};
+use crate::runtime::array_buffer::Order;
+use crate::runtime::array_iterator::ArrayIterator;
 use crate::runtime::completion::Must;
 use crate::runtime::function_prototype::FunctionPrototype;
 use crate::runtime::global_object::GlobalObject;
@@ -26,6 +28,7 @@ use crate::runtime::keyed_collections::canonicalize_keyed_collection_key;
 use crate::runtime::map::Map;
 use crate::runtime::map_iterator::MapIterator;
 use crate::runtime::number_prototype::NumberPrototype;
+use crate::runtime::object::PropertyKind;
 use crate::runtime::realm_watchpoints;
 use crate::runtime::regexp_prototype::{RegExpPrototype, regexp_builtin_exec_running_no_code};
 use crate::runtime::set::Set;
@@ -33,6 +36,7 @@ use crate::runtime::set_iterator::SetIterator;
 use crate::runtime::string_constructor::StringConstructor;
 use crate::runtime::string_iterator::StringIterator;
 use crate::runtime::string_prototype::{StringPrototype, trim_primitive_string};
+use crate::runtime::typed_array::typed_array_record_if_valid;
 use crate::runtime::weak_map::WeakMap;
 use crate::runtime::weak_set::WeakSet;
 use crate::utf16::TrimMode;
@@ -89,6 +93,17 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::MapIteratorStep => jit_function_address!(map_iterator_step),
         Intrinsic::SetIteratorStep => jit_function_address!(set_iterator_step),
         Intrinsic::StringIteratorStep => jit_function_address!(string_iterator_step),
+        Intrinsic::MapPrototypeEntries => jit_function_address!(map_entries),
+        Intrinsic::MapPrototypeKeys => jit_function_address!(map_keys),
+        Intrinsic::MapPrototypeValues => jit_function_address!(map_values),
+        Intrinsic::SetPrototypeValues => jit_function_address!(set_values),
+        Intrinsic::SetPrototypeEntries => jit_function_address!(set_entries),
+        Intrinsic::ArrayPrototypeEntries => jit_function_address!(array_entries),
+        Intrinsic::ArrayPrototypeKeys => jit_function_address!(array_keys),
+        Intrinsic::ArrayPrototypeValues => jit_function_address!(array_values),
+        Intrinsic::TypedArrayPrototypeEntries => jit_function_address!(typed_array_entries),
+        Intrinsic::TypedArrayPrototypeKeys => jit_function_address!(typed_array_keys),
+        Intrinsic::TypedArrayPrototypeValues => jit_function_address!(typed_array_values),
         Intrinsic::FunctionPrototypeApply
         | Intrinsic::FunctionPrototypeCall
         | Intrinsic::ArrayIsArray
@@ -594,6 +609,119 @@ extern "C" fn set_size(_vm: &Vm, set_value: u64) -> u64 {
         return Value::EMPTY.0;
     };
     Value::from_f64(set.set_size() as f64).0
+}
+
+/// The Map iterator of `kind` that %Map.prototype.entries%, `keys` or `values` of the realm makes for `map_value`, or the
+/// empty value if it is no Map.
+fn map_iterator(vm: &Vm, map_value: u64, kind: PropertyKind) -> u64 {
+    let Some(map) = map(map_value) else {
+        return Value::EMPTY.0;
+    };
+    let realm = vm.current_realm().expect("JIT code runs in a realm");
+    Value::from_object(MapIterator::create(vm, realm, map, kind).upcast::<Object>()).0
+}
+
+/// `map.entries()`, or the empty value if the `this` value is no Map.
+#[jit_abi]
+extern "C" fn map_entries(vm: &Vm, map_value: u64) -> u64 {
+    map_iterator(vm, map_value, PropertyKind::KeyAndValue)
+}
+
+/// `map.keys()`, or the empty value if the `this` value is no Map.
+#[jit_abi]
+extern "C" fn map_keys(vm: &Vm, map_value: u64) -> u64 {
+    map_iterator(vm, map_value, PropertyKind::Key)
+}
+
+/// `map.values()`, or the empty value if the `this` value is no Map.
+#[jit_abi]
+extern "C" fn map_values(vm: &Vm, map_value: u64) -> u64 {
+    map_iterator(vm, map_value, PropertyKind::Value)
+}
+
+/// The Set iterator of `kind` that %Set.prototype.values% or `entries` of the realm makes for `set_value`, or the empty
+/// value if it is no Set.
+fn set_iterator(vm: &Vm, set_value: u64, kind: PropertyKind) -> u64 {
+    let Some(set) = this_object::<Set>(set_value) else {
+        return Value::EMPTY.0;
+    };
+    let realm = vm.current_realm().expect("JIT code runs in a realm");
+    Value::from_object(SetIterator::create(vm, realm, set, kind).upcast::<Object>()).0
+}
+
+/// `set.values()`, which is also `set.keys()`, or the empty value if the `this` value is no Set.
+#[jit_abi]
+extern "C" fn set_values(vm: &Vm, set_value: u64) -> u64 {
+    set_iterator(vm, set_value, PropertyKind::Value)
+}
+
+/// `set.entries()`, or the empty value if the `this` value is no Set.
+#[jit_abi]
+extern "C" fn set_entries(vm: &Vm, set_value: u64) -> u64 {
+    set_iterator(vm, set_value, PropertyKind::KeyAndValue)
+}
+
+/// The array iterator of `kind` that %Array.prototype.entries%, `keys` or `values` of the realm makes for `object`, or
+/// the empty value if it is no object, which ToObject would make a new one of.
+fn array_iterator(vm: &Vm, object: u64, kind: PropertyKind) -> u64 {
+    let object = Value::from_bits(object);
+    if !object.is_object() {
+        return Value::EMPTY.0;
+    }
+    let realm = vm.current_realm().expect("JIT code runs in a realm");
+    Value::from_object(ArrayIterator::create(vm, realm, object, kind).upcast::<Object>()).0
+}
+
+/// `array.entries()` of an object, or the empty value.
+#[jit_abi]
+extern "C" fn array_entries(vm: &Vm, object: u64) -> u64 {
+    array_iterator(vm, object, PropertyKind::KeyAndValue)
+}
+
+/// `array.keys()` of an object, or the empty value.
+#[jit_abi]
+extern "C" fn array_keys(vm: &Vm, object: u64) -> u64 {
+    array_iterator(vm, object, PropertyKind::Key)
+}
+
+/// `array.values()` of an object, or the empty value.
+#[jit_abi]
+extern "C" fn array_values(vm: &Vm, object: u64) -> u64 {
+    array_iterator(vm, object, PropertyKind::Value)
+}
+
+/// The array iterator of `kind` that %TypedArray%.prototype.entries, `keys` or `values` of the realm makes for
+/// `typed_array`, or the empty value if it is no typed array, or one that ValidateTypedArray throws for.
+fn typed_array_iterator(vm: &Vm, typed_array: u64, kind: PropertyKind) -> u64 {
+    let typed_array = Value::from_bits(typed_array);
+    let Some(typed_array_record) = typed_array
+        .is_object()
+        .then(|| typed_array_record_if_valid(&typed_array.as_object(), Order::SeqCst))
+        .flatten()
+    else {
+        return Value::EMPTY.0;
+    };
+    let realm = vm.current_realm().expect("JIT code runs in a realm");
+    let typed_array = Value::from_object(typed_array_record.object.upcast::<Object>());
+    Value::from_object(ArrayIterator::create(vm, realm, typed_array, kind).upcast::<Object>()).0
+}
+
+/// `typed_array.entries()`, or the empty value.
+#[jit_abi]
+extern "C" fn typed_array_entries(vm: &Vm, typed_array: u64) -> u64 {
+    typed_array_iterator(vm, typed_array, PropertyKind::KeyAndValue)
+}
+
+/// `typed_array.keys()`, or the empty value.
+#[jit_abi]
+extern "C" fn typed_array_keys(vm: &Vm, typed_array: u64) -> u64 {
+    typed_array_iterator(vm, typed_array, PropertyKind::Key)
+}
+
+/// `typed_array.values()`, or the empty value.
+#[jit_abi]
+extern "C" fn typed_array_values(vm: &Vm, typed_array: u64) -> u64 {
+    typed_array_iterator(vm, typed_array, PropertyKind::Value)
 }
 
 /// The iterator result object that the builtin `next` of Map, Set and String iterators makes of a step.
