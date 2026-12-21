@@ -41,8 +41,8 @@ class PageServer(helpers["LocalHTTPServer"]):
         pass
 
 
-def start_server(port=0, tls_context=None):
-    server = PageServer(("127.0.0.1", port), PageHandler)
+def start_server(tls_context=None):
+    server = PageServer(("127.0.0.1", 0), PageHandler)
     if tls_context is not None:
         # Run handshakes in request threads so an unfinished handshake cannot block other requests.
         server.socket = tls_context.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
@@ -116,17 +116,19 @@ class Session:
 
 
 def check_try_again(session):
-    port = helpers["unused_port"]()
-    url = f"http://127.0.0.1:{port}/try-again"
-    session.navigate(url)
-    session.wait_for_page("about:error", f"Can’t reach 127.0.0.1:{port}")
-    server = start_server(port)
-    try:
-        session.click("button[data-url]")
-        session.wait_for_page(url, "/try-again")
-    finally:
-        server.shutdown()
-        server.server_close()
+    with PageServer(("127.0.0.1", 0), PageHandler, bind_and_activate=False) as server:
+        server.server_bind()
+        port = server.server_port
+        url = f"http://127.0.0.1:{port}/try-again"
+        session.navigate(url)
+        session.wait_for_page("about:error", f"Can’t reach 127.0.0.1:{port}")
+        server.server_activate()
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            session.click("button[data-url]")
+            session.wait_for_page(url, "/try-again")
+        finally:
+            server.shutdown()
     print("PASS: Try again on a network error page loads the page")
 
 
