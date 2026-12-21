@@ -211,10 +211,10 @@ impl InlineData<'_> {
         }
     }
 
-    fn append_path(&mut self, path: &Path) -> DisplayListDataSpan {
+    fn append_path(&mut self, serialize: impl FnOnce(&mut Vec<u8>)) -> DisplayListDataSpan {
         let offset = self.align_to(std::mem::align_of::<u32>());
         let start = self.bytes.len();
-        path.serialize_into(self.bytes);
+        serialize(self.bytes);
         Self::span(offset, self.bytes.len() - start)
     }
 }
@@ -246,7 +246,7 @@ impl TapeWriter {
 
     pub fn fill_path(&mut self, path: &Path, paint: &Paint, winding_rule: WindingRule, compositing: &Compositing) {
         self.append_with_inline_data(|inline_data| Canvas2DFillPath {
-            path_data: inline_data.append_path(path),
+            path_data: inline_data.append_path(|bytes| path.serialize_into(bytes)),
             paint: inline_data.append_paint(paint),
             winding_rule,
             compositing: inline_data.append_compositing(compositing),
@@ -255,7 +255,7 @@ impl TapeWriter {
 
     pub fn stroke_path(&mut self, path: &Path, paint: &Paint, stroke: &Stroke, compositing: &Compositing) {
         self.append_with_inline_data(|inline_data| Canvas2DStrokePath {
-            path_data: inline_data.append_path(&path.without_zero_length_segments()),
+            path_data: inline_data.append_path(|bytes| path.serialize_for_canvas_stroke_into(bytes)),
             paint: inline_data.append_paint(paint),
             thickness: stroke.thickness,
             cap_style: stroke.cap_style,
@@ -357,7 +357,7 @@ impl TapeWriter {
 
     pub fn clip_path(&mut self, path: &Path, winding_rule: WindingRule) {
         self.append_with_inline_data(|inline_data| Canvas2DClipPath {
-            path_data: inline_data.append_path(path),
+            path_data: inline_data.append_path(|bytes| path.serialize_into(bytes)),
             winding_rule,
         });
     }
