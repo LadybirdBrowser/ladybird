@@ -979,6 +979,7 @@ u64 FileDownloader::start_download(DownloadSource const& source, URL::URL const&
     m_downloads.append(Download {
         .id = download_id,
         .is_private = is_private,
+        .private_session_id = private_session ? Optional<u64> { private_session->id() } : OptionalNone {},
         .url = url,
         .destination = move(destination),
         .total_size = total_size,
@@ -1350,6 +1351,7 @@ void FileDownloader::retry_download(u64 id)
     *download = Download {
         .id = id,
         .is_private = download->is_private,
+        .private_session_id = download->private_session_id,
         .url = download->url,
         .destination = download->destination,
         .total_size = {},
@@ -1715,12 +1717,12 @@ void FileDownloader::cancel_unresumable_downloads()
 }
 
 // A private session leaves no record of its downloads behind for the next one.
-void FileDownloader::discard_private_downloads()
+void FileDownloader::discard_private_downloads(Optional<u64> session_id)
 {
     for (size_t i = m_downloads.size(); i > 0; --i) {
         auto const& download = m_downloads[i - 1];
 
-        if (download.is_private == IsPrivate::No)
+        if (download.is_private == IsPrivate::No || (session_id.has_value() && download.private_session_id != session_id))
             continue;
 
         auto id = download.id;

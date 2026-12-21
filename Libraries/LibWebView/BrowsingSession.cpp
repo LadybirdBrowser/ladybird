@@ -41,6 +41,8 @@ BrowsingSession::~BrowsingSession()
         if (!Application::the().another_private_session_is_current(*this))
             Application::settings().forget_private_host_settings();
         ExtensionDownloads::private_session_did_end(m_id);
+        // Paused downloads have no request to tell them that their session ended.
+        Application::the().file_downloader().discard_private_downloads(m_id);
     }
     if (fetch_executor)
         fetch_executor->shutdown();
