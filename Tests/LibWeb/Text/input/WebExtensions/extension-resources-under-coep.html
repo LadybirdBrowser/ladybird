@@ -1,0 +1,43 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const extension = "moz-extension://c0ffee00-0000-4000-8000-000000000001";
+        const image = new Image();
+        image.src = extension + "/war/image.svg";
+        const imageResult = await image.decode().then(
+            () => "loaded",
+            () => "blocked"
+        );
+        println("extension image: " + imageResult);
+
+        const webURL = new URL(
+            await httpTestServer().createEcho("GET", "/frame", {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: "<!DOCTYPE html><iframe></iframe>",
+            })
+        );
+        webURL.hostname = uniqueLocalhostHostname("frame");
+
+        async function loadFrame(url) {
+            const frame = document.createElement("iframe");
+            frame.src = url;
+            await new Promise(resolve => {
+                frame.onload = resolve;
+                document.body.append(frame);
+            });
+            return frame.contentWindow;
+        }
+
+        function report(name, child) {
+            println(`${name}: ${child.length === 1 ? "loaded" : "blocked"}`);
+        }
+
+        const page = await loadFrame(extension + "/war/embeds-web.html#" + encodeURIComponent(webURL));
+        report("extension frame", page);
+        if (page.length) report("web frame inside extension frame", page[0]);
+        report("private extension frame", await loadFrame(extension + "/private.html"));
+        report("cross-origin web frame", await loadFrame(webURL));
+    });
+</script>
