@@ -1593,8 +1593,15 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
         self.ast.tag[node as usize] == tag::IDENT && self.ast.a[node as usize] == N_ARGUMENTS
     }
 
-    /// The mention of `arguments` that `parse_atom()` counted turned out to be the base of a read of `arguments.length`
-    /// or `arguments[key]`.
+    pub(crate) fn note_arguments_use(&mut self) {
+        self.might_need_arguments = true;
+        self.arguments_other_uses += 1;
+        if (!self.strict || self.arguments_of_sloppy_function) && !self.is_declared_in_current_function(N_ARGUMENTS) {
+            self.scopes.last_mut().unwrap().arguments_access = true;
+        }
+    }
+
+    /// The use of `arguments` turned out to be the base of a read of `arguments.length` or `arguments[key]`.
     pub(crate) fn note_arguments_read(&mut self) {
         debug_assert!(self.arguments_other_uses != 0);
         self.arguments_other_uses = self.arguments_other_uses.saturating_sub(1);
