@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // Names each texel by its color, with the rows of each slice from its first row up, and the slices from the first.
+    function textureSlices(gl, texture, width, height, depth) {
+        const framebuffer = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+        const slices = [];
+        for (let layer = 0; layer < depth; ++layer) {
+            gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, texture, 0, layer);
+            const pixels = new Uint8Array(width * height * 4);
+            gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+            let names = "";
+            for (let i = 0; i < pixels.length; i += 4) {
+                const [r, g, b, a] = pixels.subarray(i, i + 4);
+                names += r > 128 ? "R" : g > 128 ? "G" : b > 128 ? "B" : a ? "K" : "0";
+            }
+            slices.push(names.match(new RegExp(`.{${width}}`, "g")).join("|"));
+        }
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.deleteFramebuffer(framebuffer);
+        return slices.join(" / ");
+    }
+
+    function setUnpackState(gl, { skipPixels = 0, skipRows = 0, imageHeight = 0, skipImages = 0, flipY = false }) {
+        gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, skipPixels);
+        gl.pixelStorei(gl.UNPACK_SKIP_ROWS, skipRows);
+        gl.pixelStorei(gl.UNPACK_IMAGE_HEIGHT, imageHeight);
+        gl.pixelStorei(gl.UNPACK_SKIP_IMAGES, skipImages);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, flipY);
+    }
+
+    function errorName(gl, error) {
+        for (const name of ["NO_ERROR", "INVALID_ENUM", "INVALID_VALUE", "INVALID_OPERATION", "OUT_OF_MEMORY"]) {
+            if (error === gl[name])
+                return name;
+        }
+        return `${error}`;
+    }
+
+    test(() => {
+        // Top half: red then green. Bottom half: blue then black.
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 4;
+        const context = canvas.getContext("2d");
+        for (const [color, x, y] of [["red", 0, 0], ["lime", 2, 0], ["blue", 0, 2], ["black", 2, 2]]) {
+            context.fillStyle = color;
+            context.fillRect(x, y, 2, 2);
+        }
+
+        const gl = document.createElement("canvas").getContext("webgl2");
+        const aboveTheLargestSize = gl.getParameter(gl.MAX_3D_TEXTURE_SIZE) + 1;
+        const cases = [
+            ["whole source", 4, 4, 1, {}],
+            ["2x1", 2, 1, 1, {}],
+            ["2x1, flipY", 2, 1, 1, { flipY: true }],
+            ["2x1 at 2,0", 2, 1, 1, { skipPixels: 2 }],
+            ["2x1 at 2,1", 2, 1, 1, { skipPixels: 2, skipRows: 1 }],
+            ["2x2 at 0,1, with an image height of 1", 2, 2, 1, { skipRows: 1, imageHeight: 1 }],
+            ["2x1 at 0,1 in 2 slices, 2 rows apart", 2, 1, 2, { skipRows: 1, imageHeight: 2 }],
+            ["2x1 at 0,1 in 2 slices, past the first", 2, 1, 2, { skipRows: 1 }],
+            ["4x2 in 2 slices", 4, 2, 2, {}],
+            ["4x2 in 2 slices, flipY", 4, 2, 2, { flipY: true }],
+            ["2x1 in 2 slices, 2 rows apart", 2, 1, 2, { imageHeight: 2 }],
+            ["2x1, with 1 image to skip", 2, 1, 1, { imageHeight: 2, skipImages: 1 }],
+            ["6x4, wider than the source", 6, 4, 1, {}],
+            ["6x2, wider than the source", 6, 2, 1, {}],
+            ["4x4 at 0,1, past its bottom", 4, 4, 1, { skipRows: 1 }],
+            ["4x4 in 2 slices, past its bottom", 4, 4, 2, {}],
+            ["larger than a 3D texture can be", aboveTheLargestSize, aboveTheLargestSize, 1, {}],
+            ["as large as a size can be", 0x7fffffff, 0x7fffffff, 1, {}],
+        ];
+        for (const [label, width, height, depth, unpackState] of cases) {
+            const texture = gl.createTexture();
+            gl.bindTexture(gl.TEXTURE_3D, texture);
+            setUnpackState(gl, unpackState);
+            gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA, width, height, depth, 0, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+            const imageError = gl.getError();
+
+            const subTexture = gl.createTexture();
+            gl.bindTexture(gl.TEXTURE_3D, subTexture);
+            gl.texStorage3D(gl.TEXTURE_3D, 1, gl.RGBA8, 8, 8, 2);
+            gl.texSubImage3D(gl.TEXTURE_3D, 0, 1, 1, 0, width, height, depth, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+            const subImageError = gl.getError();
+            setUnpackState(gl, {});
+
+            if (imageError !== gl.NO_ERROR) {
+                println(`${label}: texImage3D ${errorName(gl, imageError)}, texSubImage3D ${errorName(gl, subImageError)}`);
+                continue;
+            }
+            println(`${label}: texImage3D ${textureSlices(gl, texture, width, height, depth)}`);
+            println(`${label}: texSubImage3D ${textureSlices(gl, subTexture, 8, 8, 2)}`);
+        }
+        println(`getError: ${gl.getError()}`);
+    });
+</script>
