@@ -1212,9 +1212,9 @@ define_ops! {
         /// `Repr::Float64`: NaN if either is NaN, and -0 below +0.
         Float64Min,
         Float64Max,
-        /// `Math.<function>` of the `Repr::Float64` inputs (two for Pow and
-        /// Atan2, one for the others), as a `Repr::Float64`, through the
-        /// runtime's function of doubles for it (see
+        /// `Math.<function>` of the `Repr::Float64` inputs (as many as
+        /// `Float64Function::argument_count()` says), as a `Repr::Float64`,
+        /// through the runtime's function of doubles for it (see
         /// `RuntimeInfo::float64_functions`), which only computes. `Random`
         /// and `DateNow` take no number (see `Float64Function`).
         CallFloat64Function {
@@ -1522,6 +1522,10 @@ pub enum Float64Function {
     Atan,
     Atanh,
     Atan2,
+    /// `Math.hypot` of two, three or four numbers.
+    Hypot2,
+    Hypot3,
+    Hypot4,
     Cbrt,
     Cosh,
     Expm1,
@@ -1619,6 +1623,9 @@ impl Float64Function {
             Float64Function::Atan => "Atan",
             Float64Function::Atanh => "Atanh",
             Float64Function::Atan2 => "Atan2",
+            Float64Function::Hypot2 => "Hypot2",
+            Float64Function::Hypot3 => "Hypot3",
+            Float64Function::Hypot4 => "Hypot4",
             Float64Function::Cbrt => "Cbrt",
             Float64Function::Cosh => "Cosh",
             Float64Function::Expm1 => "Expm1",
@@ -1636,7 +1643,9 @@ impl Float64Function {
     /// How many numbers the function takes.
     pub fn argument_count(self) -> usize {
         match self {
-            Float64Function::Pow | Float64Function::Atan2 => 2,
+            Float64Function::Pow | Float64Function::Atan2 | Float64Function::Hypot2 => 2,
+            Float64Function::Hypot3 => 3,
+            Float64Function::Hypot4 => 4,
             Float64Function::Random | Float64Function::DateNow => 0,
             _ => 1,
         }

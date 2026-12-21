@@ -145,6 +145,26 @@ function checkBinary(name, f) {
 }
 
 checkBinary("atan2", (y, x) => Math.atan2(y, x));
+checkBinary("hypot", (y, x) => Math.hypot(y, x));
+checkBinary("hypot of three", (y, x) => Math.hypot(y, x, y));
+checkBinary("hypot of four", (y, x) => Math.hypot(x, y, -x, 0.5));
+
+// Math.hypot returns Infinity for any infinite number, then NaN for any NaN, even where the numbers before overflow.
+function hypotEdges(a, b, c, d) {
+    return [Math.hypot(a, b), Math.hypot(a, b, c), Math.hypot(a, b, c, d)].map(show).join(" ");
+}
+for (let i = 0; i < 300; ++i) hypotEdges(i, 0.5, -i, 3);
+for (const [a, b, c, d] of [
+    [1e308, 1e308, NaN, 1],
+    [1e308, 1e308, 1e308, NaN],
+    [NaN, 1, 2, Infinity],
+    [NaN, -Infinity, NaN, NaN],
+    [-0, -0, -0, -0],
+    [3, 4, 12, 84],
+    [1e-310, 1e-310, 1e-310, 1e-310],
+    [1e200, 1e200, 1e200, -1e200],
+])
+    console.log("hypot edges", hypotEdges(a, b, c, d));
 
 // Calls with other argument counts call the function itself, which reads the missing ones as undefined and evaluates
 // the extra ones.
@@ -154,6 +174,9 @@ check("acos()", () => Math.acos());
 check("acos(x, extra)", x => Math.acos(x, extra()));
 check("atan2(y)", y => Math.atan2(y));
 check("atan2(y, x, extra)", y => Math.atan2(y, 0.5, extra()));
+check("hypot(x)", x => Math.hypot(x));
+check("hypot()", () => Math.hypot());
+check("hypot of five", x => Math.hypot(x, 1, 2, 3, extra()));
 
 // A site that saw several functions tests which one it calls.
 check("sinh or cosh", x => (x > 0 ? Math.sinh : Math.cosh)(x));

@@ -129,6 +129,8 @@ impl Inputs {
     const INT32_2: Self = Self::Exactly(&[Repr::Int32, Repr::Int32]);
     const FLOAT64: Self = Self::Exactly(&[Repr::Float64]);
     const FLOAT64_2: Self = Self::Exactly(&[Repr::Float64, Repr::Float64]);
+    const FLOAT64_3: Self = Self::Exactly(&[Repr::Float64, Repr::Float64, Repr::Float64]);
+    const FLOAT64_4: Self = Self::Exactly(&[Repr::Float64, Repr::Float64, Repr::Float64, Repr::Float64]);
     const BOOL: Self = Self::Exactly(&[Repr::Bool]);
     const POINTER: Self = Self::Exactly(&[Repr::Pointer]);
     const POINTER_2: Self = Self::Exactly(&[Repr::Pointer, Repr::Pointer]);
@@ -579,7 +581,9 @@ impl Op<'_> {
                 let inputs = match function {
                     Float64Function::Random => I::POINTER,
                     Float64Function::DateNow => I::NONE,
-                    Float64Function::Pow | Float64Function::Atan2 => I::FLOAT64_2,
+                    Float64Function::Pow | Float64Function::Atan2 | Float64Function::Hypot2 => I::FLOAT64_2,
+                    Float64Function::Hypot3 => I::FLOAT64_3,
+                    Float64Function::Hypot4 => I::FLOAT64_4,
                     _ => I::FLOAT64,
                 };
                 let properties = match function {

@@ -1558,6 +1558,9 @@ pub fn float64_function_address(function: Float64Function) -> u64 {
         Float64Function::Atan => jit_function_address!(libjs_jit_math_atan),
         Float64Function::Atanh => jit_function_address!(libjs_jit_math_atanh),
         Float64Function::Atan2 => jit_function_address!(libjs_jit_math_atan2),
+        Float64Function::Hypot2 => jit_function_address!(libjs_jit_math_hypot2),
+        Float64Function::Hypot3 => jit_function_address!(libjs_jit_math_hypot3),
+        Float64Function::Hypot4 => jit_function_address!(libjs_jit_math_hypot4),
         Float64Function::Cbrt => jit_function_address!(libjs_jit_math_cbrt),
         Float64Function::Cosh => jit_function_address!(libjs_jit_math_cosh),
         Float64Function::Expm1 => jit_function_address!(libjs_jit_math_expm1),
@@ -1757,6 +1760,21 @@ extern "C" fn libjs_jit_math_atanh(number: f64) -> f64 {
 #[jit_abi]
 extern "C" fn libjs_jit_math_atan2(y: f64, x: f64) -> f64 {
     math_object::atan2_of_numbers(y, x)
+}
+
+#[jit_abi]
+extern "C" fn libjs_jit_math_hypot2(a: f64, b: f64) -> f64 {
+    math_object::hypot_of_numbers(&[a, b])
+}
+
+#[jit_abi]
+extern "C" fn libjs_jit_math_hypot3(a: f64, b: f64, c: f64) -> f64 {
+    math_object::hypot_of_numbers(&[a, b, c])
+}
+
+#[jit_abi]
+extern "C" fn libjs_jit_math_hypot4(a: f64, b: f64, c: f64, d: f64) -> f64 {
+    math_object::hypot_of_numbers(&[a, b, c, d])
 }
 
 #[jit_abi]
