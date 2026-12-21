@@ -95,6 +95,44 @@ check("trunc", x => Math.trunc(x));
 check("sign", x => Math.sign(x));
 check("clz32", x => Math.clz32(x));
 check("fround", x => Math.fround(x));
+check("f16round", x => Math.f16round(x));
+
+// Math.f16round rounds once, to the nearest half: ties go to the even half, magnitudes from 65520 up overflow, and
+// subnormal halves are multiples of 2^-24. A double just above a tie between two halves rounds up, which rounding
+// through a float would not do.
+const halfEdges = [
+    65504,
+    65519.99,
+    65520,
+    -65520,
+    65536,
+    2 ** -14,
+    2 ** -14 * (1 - 2 ** -11),
+    2 ** -24,
+    2 ** -25,
+    -(2 ** -25),
+    2 ** -25 * 1.0000001,
+    2 ** -24 * 1.5,
+    2 ** -24 * 2.5,
+    2049,
+    2051,
+    1 + 2 ** -11,
+    1 + 3 * 2 ** -11,
+    1 + 2 ** -11 + 2 ** -25,
+    1 + 2 ** -11 - 2 ** -40,
+    5e-324,
+    -5e-324,
+    1.7976931348623157e308,
+    0.1,
+    1 / 3,
+];
+function f16Edges(values) {
+    const results = [];
+    for (const value of values) results.push(show(Math.f16round(value)));
+    return results.join(" ");
+}
+for (let i = 0; i < 300; ++i) f16Edges([i * 0.37, -i]);
+console.log("f16round edges", f16Edges(halfEdges));
 
 // Math.atan2 takes two numbers.
 function checkBinary(name, f) {
@@ -139,5 +177,6 @@ check("trunc(x - x)", x => kind(Math.trunc(x - x)));
 check("fround(x - x)", x => kind(Math.fround(x - x)));
 check("sign(x * 0)", x => kind(Math.sign(x * 0)));
 check("fround(sqrt(-x * x))", x => kind(Math.fround(Math.sqrt(-x * x))));
+check("f16round(x - x)", x => kind(Math.f16round(x - x)));
 
 console.log("conversions", conversions, "evaluated", evaluated);

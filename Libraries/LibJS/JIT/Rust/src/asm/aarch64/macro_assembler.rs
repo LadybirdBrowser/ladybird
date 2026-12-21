@@ -1173,6 +1173,11 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.assembler.fcvt_double_from_single(dst, dst);
     }
 
+    fn round_double_to_half(&mut self, dst: Fpr, src: Fpr) {
+        self.assembler.fcvt_half_from_double(dst, src);
+        self.assembler.fcvt_double_from_half(dst, dst);
+    }
+
     fn neg_double(&mut self, dst: Fpr, src: Fpr) {
         self.assembler.fneg(dst, src);
     }

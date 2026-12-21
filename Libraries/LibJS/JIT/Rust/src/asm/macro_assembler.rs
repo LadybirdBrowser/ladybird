@@ -358,6 +358,9 @@ pub trait PortableMacroAssembler: Sized {
     fn trunc_double(&mut self, dst: Fpr, src: Fpr);
     /// `src` rounded to the nearest float, ties to even, as a double.
     fn round_double_to_float(&mut self, dst: Fpr, src: Fpr);
+    /// `src` rounded to the nearest half (IEEE 754 binary16), ties to even,
+    /// as a double: infinity above the largest finite half.
+    fn round_double_to_half(&mut self, dst: Fpr, src: Fpr);
     fn neg_double(&mut self, dst: Fpr, src: Fpr);
     fn abs_double(&mut self, dst: Fpr, src: Fpr);
     fn convert_int32_to_double(&mut self, dst: Fpr, src: Gpr);
