@@ -329,11 +329,13 @@ void RequestServerManager::retire(RequestServerInstance& instance)
     instance.m_retired = true;
     // A navigation may still hold the instance. Ignore late control messages and idle timeouts.
     instance.revoke_weak_ptrs();
-    // The process exits once its last client is gone; dropping the control connection and the UI client sees to that.
     m_instances.remove_first_matching([&](auto const& candidate) { return candidate.ptr() == &instance; });
 
     if (m_dormant_site_caches.has_value() && instance.site().has_value() && instance.session()->is_private() == IsPrivate::No && !is_live_cache_path(instance.cache_path()))
         m_dormant_site_caches->set(instance.cache_path(), { .last_use = UnixDateTime::now(), .size = instance.m_disk_cache_size });
+
+    // Reject outstanding control requests even if a navigation still holds the retired instance.
+    instance.control_client().shutdown();
 }
 
 void RequestServerManager::retire_session(BrowsingSession& session)
