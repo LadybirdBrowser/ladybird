@@ -109,13 +109,20 @@ impl Zone {
     fn grow(&self, size: usize) {
         let mut region = self.region.borrow_mut();
         assert!(size <= self.limit, "a zone gives out no more than {} bytes", self.limit);
+        region.reserve(size);
         let step = region.committed().clamp(Self::MIN_GROWTH, Self::MAX_GROWTH);
         // NB: Memory that is taken and never written costs nothing on Unix, where a page becomes real when it is
         //     first written, so the steps can be large.
-        let size = size.max(region.committed() + step).min(region.reserved());
-        region.commit(size);
+        let wanted = size.max(region.committed() + step).min(region.reserved());
+        region.commit(wanted);
         self.base.set(region.base());
         self.usable.set(region.committed().min(self.limit));
+        // NB: A region can get less address space than the limit (see Region::take_address_space()).
+        assert!(
+            size <= self.usable.get(),
+            "a zone got address space for no more than {} bytes",
+            region.reserved()
+        );
     }
 
     /// Gives out `size` bytes at a multiple of `align`, which is a power of two and at most 4096.
@@ -835,6 +842,90 @@ mod tests {
         let zone = Zone::new(1, c"test");
         zone.alloc(0u8);
         zone.alloc(0u8);
+    }
+
+    /// Runs again in a process of its own with less address space than the limits of its zones take all together,
+    /// as the zones of a few threads do on a kernel with 39-bit addresses.
+    #[test]
+    #[cfg(all(target_os = "linux", not(miri)))]
+    fn zones_work_in_less_address_space_than_their_limits_take() {
+        use std::os::unix::process::CommandExt;
+
+        const LIMIT: usize = 16 << 30;
+        const ADDRESS_SPACE: libc::rlim_t = 48 << 30;
+        const IN_LIMITED_PROCESS: &str = "AK_TEST_IN_LIMITED_ADDRESS_SPACE";
+
+        if std::env::var_os(IN_LIMITED_PROCESS).is_none() {
+            let (_, module) = module_path!().split_once("::").expect("the module is in a crate");
+            let name = format!("{module}::zones_work_in_less_address_space_than_their_limits_take");
+            let mut command = std::process::Command::new(std::env::current_exe().expect("the test has a path"));
+            command.args([name.as_str(), "--exact"]).env(IN_LIMITED_PROCESS, "1");
+            // SAFETY: setrlimit() is async-signal-safe, and the closure reads nothing but its own copy of a number.
+            unsafe {
+                command.pre_exec(|| {
+                    let limit = libc::rlimit {
+                        rlim_cur: ADDRESS_SPACE,
+                        rlim_max: ADDRESS_SPACE,
+                    };
+                    if libc::setrlimit(libc::RLIMIT_AS, &limit) == 0 {
+                        Ok(())
+                    } else {
+                        Err(std::io::Error::last_os_error())
+                    }
+                });
+            }
+            let output = command.output().expect("the test runs again");
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(output.status.success() && stdout.contains("1 passed"), "{stdout}");
+            return;
+        }
+
+        let zones: Vec<Zone> = (0..8).map(|_| Zone::new(LIMIT, c"test")).collect();
+        for (index, zone) in zones.iter().enumerate() {
+            assert_eq!(*zone.alloc(index), index);
+        }
+        let smallest = zones.last().expect("there are zones");
+        let reserved = smallest.region.borrow().reserved();
+        assert!(reserved < LIMIT);
+        let result = std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
+            smallest.alloc_uninit_slice::<u8>(reserved + 1).len()
+        }));
+        let message = result.expect_err("a zone gives out no more than its address space");
+        let message = message.downcast_ref::<String>().expect("the panic has a message");
+        assert_eq!(
+            *message,
+            format!("a zone got address space for no more than {reserved} bytes")
+        );
+
+        // NB: With a single page of address space left, a zone still gives out what fits in it.
+        let last = Zone::new(LIMIT, c"test");
+        // SAFETY: sysconf() has no preconditions.
+        let page_size = usize::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).expect("pages have a size");
+        let mut size = 1 << 40;
+        let mut last_filler = None;
+        while size >= page_size {
+            // SAFETY: The mapping is new, inaccessible address space that nothing else uses.
+            let filler = unsafe {
+                libc::mmap(
+                    core::ptr::null_mut(),
+                    size,
+                    libc::PROT_NONE,
+                    libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE,
+                    -1,
+                    0,
+                )
+            };
+            if filler == libc::MAP_FAILED {
+                size /= 2;
+            } else {
+                last_filler = Some((filler, size));
+            }
+        }
+        let (filler, size) = last_filler.expect("the test maps some address space");
+        // SAFETY: The page is the last one of a mapping of the test's own, and nothing uses it.
+        assert_eq!(unsafe { libc::munmap(filler.byte_add(size - page_size), page_size) }, 0);
+        assert_eq!(*last.alloc(7u8), 7);
+        assert_eq!(last.region.borrow().reserved(), page_size);
     }
 
     #[test]

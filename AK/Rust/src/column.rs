@@ -61,9 +61,9 @@ impl<T: Copy> Column<T> {
         }
     }
 
-    /// The most elements the column can hold.
+    /// The most elements the column can hold. The first reservation can lower this limit.
     pub fn limit(&self) -> usize {
-        self.limit
+        self.limit.min(self.region.reserved() / size_of::<T>())
     }
 
     /// How many bytes of memory the column has taken from the system.
@@ -147,7 +147,7 @@ impl<T: Copy> Column<T> {
 
     #[cold]
     fn panic_at_limit(&self) -> ! {
-        panic!("a column holds no more than {} elements", self.limit);
+        panic!("a column holds no more than {} elements", self.limit());
     }
 
     /// Takes memory for `additional` more elements, if the column can hold that many.
@@ -156,8 +156,9 @@ impl<T: Copy> Column<T> {
         let needed = self
             .len
             .checked_add(additional)
-            .filter(|needed| *needed <= self.limit)
+            .filter(|needed| *needed <= self.limit())
             .ok_or(ColumnFull)?;
+        self.region.reserve(needed * size_of::<T>());
         let step = self.region.committed().clamp(Self::MIN_GROWTH, Self::MAX_GROWTH);
         // NB: Memory that is taken and never written costs nothing on Unix, where a page becomes real when it is
         //     first written, so the steps can be large.
@@ -298,6 +299,22 @@ mod tests {
         assert_eq!(column.try_push(4), Ok(()));
         assert_eq!(column.try_push(5), Err(ColumnFull));
         assert_eq!(column[..], [1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn a_column_with_a_smaller_reservation_refuses_growth_without_taking_memory() {
+        let mut column = Column::<[u8; 3]>::new(1 << 20, c"test");
+        assert_eq!(column.limit(), 1 << 20);
+        column.region = Region::new(256 * 1024, c"test");
+        column.push([1; 3]);
+        let memory = column.memory();
+        let room = column.region.reserved() / 3;
+        assert!(memory < column.region.reserved());
+        assert_eq!(column.try_resize(room + 1, [2; 3]), Err(ColumnFull));
+        assert_eq!((column.memory(), column.limit()), (memory, room));
+        assert_eq!(column[..], [[1; 3]]);
+        assert_eq!(column.try_resize(room, [2; 3]), Ok(()));
+        assert_eq!(column.try_push([3; 3]), Err(ColumnFull));
     }
 
     #[test]
