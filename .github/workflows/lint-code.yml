@@ -9,7 +9,7 @@ jobs:
   lint:
     runs-on: blacksmith-2vcpu-ubuntu-2404
     if: github.repository == 'LadybirdBrowser/ladybird'
-    container:
+    container: &ci_container
       image: ghcr.io/ladybirdbrowser/ladybird-ci:2026.12.01@sha256:29aa65d36daeedf9453856b3cf65175aea193b1ba6c845b82cc6c3c4b1857e81
 
     steps:
@@ -48,8 +48,7 @@ jobs:
       contents: read
     runs-on: blacksmith-2vcpu-ubuntu-2404
     if: github.repository == 'LadybirdBrowser/ladybird'
-    container:
-      image: ghcr.io/ladybirdbrowser/ladybird-ci:2026.12.01@sha256:29aa65d36daeedf9453856b3cf65175aea193b1ba6c845b82cc6c3c4b1857e81
+    container: *ci_container
 
     steps:
       - uses: actions/checkout@v7.0.1
