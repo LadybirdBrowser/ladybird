@@ -5,7 +5,6 @@
  */
 
 use std::cell::RefCell;
-use std::ffi::c_void;
 use std::sync::OnceLock;
 
 use foldhash::fast::RandomState;
@@ -25,6 +24,7 @@ mod curves;
 mod encoding;
 pub mod ffi;
 mod geometry;
+mod glyph_outlines;
 mod hit_test;
 mod measure;
 mod stroke;
@@ -32,13 +32,6 @@ mod svg_text;
 
 unsafe extern "C" {
     fn ladybird_gfx_process_next_path_identity() -> u64;
-    fn ladybird_gfx_font_glyph_outlines(
-        font: *const c_void,
-        glyphs: *const crate::text_layout::DrawGlyph,
-        glyph_count: usize,
-        visit: unsafe extern "C" fn(*mut c_void, usize, *const ffi::PathGeometryData),
-        context: *mut c_void,
-    );
 }
 
 /// A shaped run of glyphs in one font, as the path operations below take one.
@@ -55,37 +48,21 @@ struct CachedGlyphOutline {
     conic_weights: BoxedSlice<f32>,
 }
 
+impl CachedGlyphOutline {
+    fn of(outline: &PathGeometry) -> Self {
+        let (verbs, points, conic_weights) = outline.contours();
+        Self {
+            verbs: verbs.into(),
+            points: points.into(),
+            conic_weights: conic_weights.into(),
+        }
+    }
+}
+
 type GlyphOutlineCache = HashMap<(u64, u16), CachedGlyphOutline, RandomState>;
 
 thread_local! {
     static GLYPH_OUTLINE_CACHE: RefCell<GlyphOutlineCache> = RefCell::new(HashMap::with_hasher(RandomState::default()));
-}
-
-struct GlyphOutlineCacheSink<'a> {
-    cache: &'a mut GlyphOutlineCache,
-    font_id: u64,
-    glyphs: &'a [crate::text_layout::DrawGlyph],
-}
-
-unsafe extern "C" fn insert_cached_glyph_outline(
-    context: *mut c_void,
-    glyph_index: usize,
-    outline: *const ffi::PathGeometryData,
-) {
-    // SAFETY: `context` is the sink that populate_missing_glyph_outlines() passes, and the outline is a live path for
-    // this synchronous call.
-    unsafe {
-        let sink = &mut *context.cast::<GlyphOutlineCacheSink<'_>>();
-        let (verbs, points, conic_weights) = (*outline).as_slices();
-        sink.cache.insert(
-            (sink.font_id, sink.glyphs[glyph_index].glyph_id),
-            CachedGlyphOutline {
-                verbs: verbs.into(),
-                points: points.into(),
-                conic_weights: conic_weights.into(),
-            },
-        );
-    }
 }
 
 fn populate_missing_glyph_outlines(
@@ -97,31 +74,19 @@ fn populate_missing_glyph_outlines(
     if cache.len() >= MAX_CACHED_GLYPH_OUTLINES {
         cache.clear();
     }
-    let mut missing: Vec<crate::text_layout::DrawGlyph> = glyphs
+    let mut missing: Vec<u16> = glyphs
         .iter()
-        .filter(|glyph| !cache.contains_key(&(font_id, glyph.glyph_id)))
-        .copied()
+        .map(|glyph| glyph.glyph_id)
+        .filter(|&glyph_id| !cache.contains_key(&(font_id, glyph_id)))
         .collect();
-    missing.sort_unstable_by_key(|glyph| glyph.glyph_id);
-    missing.dedup_by_key(|glyph| glyph.glyph_id);
+    missing.sort_unstable();
+    missing.dedup();
     if missing.is_empty() {
         return;
     }
-    let mut sink = GlyphOutlineCacheSink {
-        cache,
-        font_id,
-        glyphs: &missing,
-    };
-    // SAFETY: The handle keeps the font live, and the glyphs and the sink stay valid for the synchronous call.
-    unsafe {
-        ladybird_gfx_font_glyph_outlines(
-            font.as_raw(),
-            missing.as_ptr(),
-            missing.len(),
-            insert_cached_glyph_outline,
-            (&raw mut sink).cast(),
-        );
-    }
+    glyph_outlines::draw_glyph_outlines(font, &missing, |glyph_id, outline| {
+        cache.insert((font_id, glyph_id), CachedGlyphOutline::of(outline));
+    });
 }
 
 /// Adds the outline of each glyph, in pixels with its origin on the baseline, mapped by the transform at the same
@@ -663,19 +628,9 @@ mod tests {
         path.move_to(point(0.0, 0.0));
         path.arc_to(point(20.0, 0.0), 10.0, false, true);
         let original = path.clone();
-        let data = ffi::PathGeometryData::of(&path.geometry);
-        let glyphs = [crate::text_layout::DrawGlyph::new(1.0, 12, 1, true)];
-        let mut cache = GlyphOutlineCache::default();
-        let mut sink = GlyphOutlineCacheSink {
-            cache: &mut cache,
-            font_id: 7,
-            glyphs: &glyphs,
-        };
-        // SAFETY: The sink, glyph and path stay live until the callback returns.
-        unsafe { insert_cached_glyph_outline(std::ptr::from_mut(&mut sink).cast(), 0, &data) };
+        let outline = CachedGlyphOutline::of(&path.geometry);
         drop(path);
 
-        let outline = &cache[&(7, 12)];
         assert_eq!(&*outline.verbs, original.geometry.verbs());
         assert_eq!(&*outline.points, original.geometry.points());
         assert_eq!(&*outline.conic_weights, original.geometry.conic_weights());
