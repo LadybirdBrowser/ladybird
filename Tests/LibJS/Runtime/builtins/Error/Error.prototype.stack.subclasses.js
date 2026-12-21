@@ -40,8 +40,8 @@ test("a new.target with no frame on the stack leaves out only the frame of the c
     function reflect() {
         return Reflect.construct(TypeError, ["reflected"], Unrelated);
     }
-    // NB: The frame of Reflect.construct() itself is not left out.
-    expect(framesOf(reflect()).slice(0, 2)).toEqual(["<unknown>", "reflect"]);
+    // NB: The frame of Reflect.construct() itself is left out, like those of the other builtins that forward their call.
+    expect(framesOf(reflect())[0]).toBe("reflect");
 });
 
 test("a function constructor that makes an error for its new.target is left out", () => {
