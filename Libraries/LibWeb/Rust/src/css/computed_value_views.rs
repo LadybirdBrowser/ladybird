@@ -1114,6 +1114,23 @@ impl<'a> ComputedValuesView<'a> {
     }
 
     #[inline]
+    pub(crate) fn text_combine_upright(self) -> u8 {
+        self.bit(StyleBitField::TextCombineUpright)
+    }
+
+    /// Whether text in this style is set as horizontal-in-vertical compositions.
+    // https://drafts.csswg.org/css-writing-modes-4/#text-combine-upright
+    // "This property only has an effect in vertical writing modes."
+    // NB: As in other engines, the sideways writing modes set no compositions, as they set text sideways.
+    pub(crate) fn combines_text_upright(self) -> bool {
+        self.text_combine_upright() == crate::css::css_enums::text_combine_upright::ALL
+            && matches!(
+                self.writing_mode(),
+                crate::css::css_enums::writing_mode::VERTICAL_RL | crate::css::css_enums::writing_mode::VERTICAL_LR
+            )
+    }
+
+    #[inline]
     fn bit(self, field: StyleBitField) -> u8 {
         self.0.0.style_bits().get(field)
     }

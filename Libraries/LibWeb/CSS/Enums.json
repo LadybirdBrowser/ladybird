@@ -1217,6 +1217,10 @@
     "trim-end",
     "trim-both"
   ],
+  "text-combine-upright": [
+    "none",
+    "all"
+  ],
   "text-decoration-line": [
     "none",
     "underline",

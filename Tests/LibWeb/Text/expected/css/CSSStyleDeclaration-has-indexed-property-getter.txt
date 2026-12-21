@@ -86,6 +86,7 @@ All properties associated with getComputedStyle(document.body):
     "text-anchor",
     "text-autospace",
     "text-box-edge",
+    "text-combine-upright",
     "text-decoration-skip-ink",
     "text-emphasis-position",
     "text-indent",

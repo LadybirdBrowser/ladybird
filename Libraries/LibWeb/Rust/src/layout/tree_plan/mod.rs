@@ -128,6 +128,49 @@ impl PlanNode {
     }
 }
 
+/// The anonymous box a text node renders in, between the text and the box of the element it inherits from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TextWrapperKind {
+    /// The inline box a text renders in below a `display: contents` element, which gives it that element's style.
+    DisplayContents,
+    /// The inline-block a text is set in as a horizontal-in-vertical composition.
+    // https://drafts.csswg.org/css-writing-modes-4/#text-combine-layout
+    // NB: As in other engines, the composition is laid out as an inline-block with a horizontal writing mode.
+    TextCombine,
+}
+
+impl TextWrapperKind {
+    pub(crate) fn display(self) -> FfiDisplay {
+        use crate::css::css_enums::{display_inside, display_outside};
+        match self {
+            Self::DisplayContents => {
+                FfiDisplay::outside_and_inside(display_outside::INLINE, display_inside::FLOW, false)
+            }
+            Self::TextCombine => FfiDisplay::inline_block(),
+        }
+    }
+
+    pub(crate) fn node_kind(self) -> NodeKind {
+        match self {
+            Self::DisplayContents => NodeKind::InlineNode,
+            Self::TextCombine => NodeKind::BlockContainer,
+        }
+    }
+
+    pub(crate) fn style_kind(self) -> crate::css::style::layout_style::AnonymousStyleKind {
+        use crate::css::style::layout_style::AnonymousStyleKind;
+        match self {
+            Self::DisplayContents => AnonymousStyleKind::InlineStyleWrapper,
+            Self::TextCombine => AnonymousStyleKind::TextCombine,
+        }
+    }
+
+    /// The box facts of the wrapper, whose children are derived as the commit attaches them, as its style is.
+    pub(crate) fn box_facts(self) -> u32 {
+        box_facts_of_display(self.display()) | box_fact::HAS_STYLE | box_fact::OWN_CHILDREN_DERIVED_ON_COMMIT
+    }
+}
+
 /// What the commit gives a row it commits one by one, besides what the walk wrote: see
 /// [`PlanTree::rows_committed_one_by_one`].
 #[derive(Clone, Copy, Debug)]
@@ -147,9 +190,12 @@ pub(crate) enum OneByOneRowSource {
         generated_for: u8,
         decision: crate::layout::tree_builder::PseudoElementDecision,
     },
-    /// The anonymous inline box a text node under a `display: contents` element renders in, which takes its style from
-    /// `record`.
-    DisplayContentsTextWrapper { text: StyleNodeID, record: u64 },
+    /// The anonymous box of `kind` a text node renders in, which takes its style from `record`.
+    TextWrapper {
+        text: StyleNodeID,
+        record: u64,
+        kind: TextWrapperKind,
+    },
     /// An anonymous block container, which takes its style from `style_parent`, the box it was made below: a wrapper
     /// a button's or a fieldset's contents go into later keeps the style it would have had there.
     AnonymousWrapper { style_parent: NodeSlotId },

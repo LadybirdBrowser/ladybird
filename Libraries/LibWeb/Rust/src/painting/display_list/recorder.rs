@@ -276,6 +276,8 @@ pub struct GlyphRunForRecording<Glyphs: IntoIterator<Item = DisplayListGlyph>> {
     pub font_smoothing: u8,
     pub font_id: FontResourceId,
     pub glyphs: Glyphs,
+    /// How much the glyphs and their positions are drawn narrower than they are shaped.
+    pub horizontal_scale: f32,
 }
 
 pub struct IsolatedGroupEffects {
@@ -1264,6 +1266,7 @@ impl DisplayListRecorder {
             glyph_bounding_rect,
             translation: baseline_start,
             scale: scale as f32,
+            horizontal_scale: run.horizontal_scale,
             color,
             orientation,
         };
@@ -1349,6 +1352,7 @@ impl DisplayListRecorder {
             rect,
             translation,
             scale: glyph_run_scale as f32,
+            horizontal_scale: run.horizontal_scale,
             orientation,
         };
         self.append_command(&command, payload.inline_data());

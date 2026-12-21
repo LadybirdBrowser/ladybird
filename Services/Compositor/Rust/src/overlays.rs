@@ -612,6 +612,7 @@ impl OverlayRecorder<'_> {
                 glyph_bounding_rect: rect,
                 translation: FloatPoint::default(),
                 scale,
+                horizontal_scale: 1.0,
                 color,
                 orientation: GlyphRunOrientation::Horizontal,
                 font_smoothing: 0,

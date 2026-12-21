@@ -156,6 +156,7 @@ impl TextOverflowEllipsis {
                 text_type: line_box_fragment::GLYPH_TEXT_TYPE_COMMON,
                 width: self.width,
                 is_upright: false,
+                horizontal_scale: 1.0,
                 derived_placements_end: None,
             }),
             line_box_fragment::FragmentBuildFacts {
@@ -842,6 +843,7 @@ fn apply_block_ellipsis(
             text_type: line_box_fragment::GLYPH_TEXT_TYPE_COMMON,
             width: ellipsis_width,
             is_upright: false,
+            horizontal_scale: 1.0,
             derived_placements_end: None,
         }),
         line_box_fragment::FragmentBuildFacts {
@@ -2597,6 +2599,12 @@ impl<'context> InlineFormattingContext<'context> {
     fn text_overflow_applies(&self) -> bool {
         let facts = self.facts(self.containing_block);
         if facts.is_anonymous() {
+            // NB: The text of a composition is compressed to fit rather than cut off.
+            if self.pass.arena().text_wrapper_kind(self.containing_block)
+                == Some(super::tree_plan::TextWrapperKind::TextCombine)
+            {
+                return false;
+            }
             return facts.inherits_text_overflow_ellipsis();
         }
         node_facts::node_applies_text_overflow_ellipsis(facts.computed_values_view_if_styled())

@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<meta charset="utf-8">
+<link rel="match" href="../expected/text-combine-upright-style-of-surroundings-ref.html">
+<style>
+@font-face { font-family: Ahem; src: url("../data/fonts/Ahem.ttf"); }
+body > div { font: 40px/1 Ahem; float: left; margin-right: 40px; height: 160px; writing-mode: vertical-rl; }
+.combine { text-combine-upright: all; }
+@font-face { font-family: Narrow; src: url("../data/fonts/Ahem.ttf"); size-adjust: 50%; }
+::highlight(underlined) { text-decoration: underline 4px rgb(0 128 0 / 50%); }
+::highlight(recolored) { color: rgb(0 0 0 / 0%); }
+@keyframes color { from, to { color: green; } }
+</style>
+<!-- Text right below a shadow root is combined as its host asks. -->
+<div class="combine" id="host"></div>
+<!-- Narrow text stays centered. -->
+<div class="combine" style="height: 40px; text-align-last: right; font-family: Narrow">X</div>
+<!-- Text that is too wide is compressed rather than cut off. -->
+<div class="combine" style="overflow: hidden; text-overflow: ellipsis">XXXXXXXXXX</div>
+<!-- A composition stays one while its color is animated. -->
+<div class="combine" style="animation: color 1000s">XX</div>
+<!-- Text below display: contents follows an animation above it. -->
+<div style="animation: color 1000s"><span class="combine" style="display: contents">XX</span></div>
+<!-- Boxes added next to a composition leave it as it is. -->
+<div class="combine" id="grows">XX</div>
+<!-- A line can break between a composition and a preserved space on either side. -->
+<div style="width: 80px; height: 80px; white-space: break-spaces">X <span class="combine">XX</span></div>
+<div style="width: 80px; height: 40px; white-space: break-spaces"><span class="combine" style="color: green">1 </span>X</div>
+<!-- A highlight that another one splits is decorated once. -->
+<div class="combine" id="highlighted" style="color: transparent; padding-left: 40px">XX</div>
+<!-- SVG text is still painted. -->
+<div><svg width="80" height="80" style="float: none"><text x="20" y="20" writing-mode="vertical-rl" style="text-combine-upright: all">XX</text></svg></div>
+<script>
+const range = (start, end) => new StaticRange({
+    startContainer: highlighted.firstChild, startOffset: start, endContainer: highlighted.firstChild, endOffset: end });
+CSS.highlights.set("underlined", new Highlight(range(0, 2)));
+CSS.highlights.set("recolored", new Highlight(range(1, 2)));
+host.attachShadow({ mode: "open" }).append("XX");
+document.body.offsetWidth;
+grows.append(document.createElement("span"));
+document.body.offsetWidth;
+grows.prepend(document.createElement("span"));
+grows.lastChild.append("XXXX");
+requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.className = ""));
+</script>
+</html>

@@ -24,6 +24,8 @@ pub(crate) struct GlyphData {
     pub(crate) width: f32,
     /// Whether the glyphs are set upright in vertical text, one em apart along the inline axis.
     pub(crate) is_upright: bool,
+    /// How much the glyphs are drawn narrower than they are shaped, to fit a horizontal-in-vertical composition in 1em.
+    pub(crate) horizontal_scale: f32,
     /// Where merging more glyphs into the run last left it.
     pub(crate) derived_placements_end: Option<libgfx_rust::text_layout::DerivedPlacementsEnd>,
 }
@@ -49,6 +51,7 @@ impl ItemGlyphRun<'_> {
             text_type: self.text_type,
             width: self.width,
             is_upright: self.is_upright,
+            horizontal_scale: 1.0,
             derived_placements_end: None,
         }
     }

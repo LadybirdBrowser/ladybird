@@ -1464,6 +1464,7 @@ fn append_text_clip_paths<O: Observer>(recorder: &mut PaintRecorder<'_, O>, frag
                         .inherited_text()
                         .font_smoothing,
                     font_id: crate::painting::display_list::commands::FontResourceId(font_id),
+                    horizontal_scale: run.horizontal_scale,
                     glyphs: run
                         .glyphs
                         .placed()

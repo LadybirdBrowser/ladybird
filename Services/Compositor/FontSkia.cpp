@@ -10,6 +10,7 @@
 #include <AK/ScopeGuard.h>
 #include <AK/TypeCasts.h>
 #include <Compositor/FontSkia.h>
+#include <LibCompositing/DisplayList/DisplayListResources.h>
 #include <LibGfx/Font/Font.h>
 #include <LibGfx/RasterizerData.h>
 
@@ -335,6 +336,28 @@ Optional<SkFont> skia_font(Gfx::Font const& font, float scale, [[maybe_unused]] 
 #endif
 
     return sk_font;
+}
+
+void apply_font_smoothing([[maybe_unused]] SkFont& sk_font, [[maybe_unused]] Compositing::FontSmoothing font_smoothing)
+{
+#ifdef AK_OS_MACOS
+    // INTEROP: Blink disables CoreGraphics outline dilation for antialiased text.
+    // https://source.chromium.org/chromium/chromium/src/+/main:third_party/blink/renderer/platform/fonts/mac/font_platform_data_mac.mm
+    switch (font_smoothing) {
+    case Compositing::FontSmoothing::Antialiased:
+        sk_font.setEdging(SkFont::Edging::kAntiAlias);
+        sk_font.setHinting(SkFontHinting::kNone);
+        break;
+    case Compositing::FontSmoothing::None:
+        sk_font.setEdging(SkFont::Edging::kAlias);
+        break;
+    case Compositing::FontSmoothing::SubpixelAntialiased:
+        sk_font.setEdging(SkFont::Edging::kSubpixelAntiAlias);
+        break;
+    default:
+        break;
+    }
+#endif
 }
 
 }

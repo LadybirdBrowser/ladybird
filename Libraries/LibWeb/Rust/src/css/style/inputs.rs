@@ -102,6 +102,8 @@ pub struct TextStyleParentFacts {
     pub has_style_parent: bool,
     pub parent_display_is_contents: bool,
     pub parent_collapses_whitespace: bool,
+    /// Whether the parent sets its text as horizontal-in-vertical compositions.
+    pub parent_combines_text_upright: bool,
     pub style_record: u64,
 }
 
@@ -874,7 +876,7 @@ impl RetainedState {
             .or(dom_parent)
             .filter(|parent| self.projection.host_of(*parent).is_none() && !self.tree.is_relation_only(*parent));
         let Some(parent) = parent else {
-            return TextStyleParentFacts::default();
+            return self.shadow_root_text_style_parent_facts(dom_parent);
         };
         let style_record = self.published_element_record(parent);
         let Some(view) = self.published_style_record_view(style_record) else {
@@ -885,7 +887,24 @@ impl RetainedState {
             parent_display_is_contents: view.display().is_contents(),
             parent_collapses_whitespace: view.white_space_collapse()
                 == crate::css::css_enums::white_space_collapse::COLLAPSE,
+            parent_combines_text_upright: view.combines_text_upright(),
             style_record: style_record.map_or(0, computed::FinalStyleRecordID::raw),
+        }
+    }
+
+    /// What a text right below the shadow root `dom_parent` takes from the host, which it inherits from, but which
+    /// isn't its style parent: only whether the host, if it has a box, combines it upright.
+    fn shadow_root_text_style_parent_facts(&self, dom_parent: Option<StyleNodeID>) -> TextStyleParentFacts {
+        let style_record = dom_parent
+            .and_then(|parent| self.projection.host_of(parent))
+            .and_then(|host| self.published_element_record(host));
+        match self.published_style_record_view(style_record) {
+            Some(view) if view.combines_text_upright() && !view.display().is_contents() => TextStyleParentFacts {
+                parent_combines_text_upright: true,
+                style_record: style_record.map_or(0, computed::FinalStyleRecordID::raw),
+                ..TextStyleParentFacts::default()
+            },
+            _ => TextStyleParentFacts::default(),
         }
     }
 

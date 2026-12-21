@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<link rel="match" href="../expected/text-combine-upright-display-contents-ref.html">
+<style>
+@font-face { font-family: Ahem; src: url("../data/fonts/Ahem.ttf"); }
+div { font: 40px/1 Ahem; float: left; margin-right: 40px; writing-mode: vertical-rl; }
+span { display: contents; }
+.combine { text-combine-upright: all; color: green; }
+</style>
+<div><span class="combine">12</span>X</div>
+<div><span id="toggled">12</span>X</div>
+<div><span class="combine" id="untoggled">12</span>X</div>
+<div><span class="combine" id="recolored" style="color: red">12</span>X</div>
+<div id="resized" style="font-size: 20px"><span class="combine">12</span>X</div>
+<script>
+document.body.offsetWidth;
+toggled.className = "combine";
+untoggled.className = "";
+recolored.style.color = "blue";
+resized.style.fontSize = "40px";
+</script>
