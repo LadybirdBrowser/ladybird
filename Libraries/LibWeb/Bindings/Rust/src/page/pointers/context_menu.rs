@@ -109,6 +109,7 @@ impl Pointers {
         };
         let position = menu.position_of_mouse();
         let mut misspelling = None;
+        let mut selection_contains_mouse = true;
         if let Some(position) = position {
             let input = MouseSelectionInput {
                 point: position.in_visual_viewport,
@@ -124,7 +125,8 @@ impl Pointers {
                 misspelling = outcome.misspelling.filter(|_| selects_misspelling);
             }
             if !selects_misspelling {
-                self.take_selection_step(vm, document, MouseSelectionStep::SelectContextMenuText, &input);
+                let step = MouseSelectionStep::SelectContextMenuText;
+                selection_contains_mouse = self.take_selection_step(vm, document, step, &input).answer;
             }
         }
         if link.is_none() {
@@ -132,6 +134,9 @@ impl Pointers {
             let page = PageState::of_document(&unsafe { CppDocument::from_raw(document.as_ptr()) });
             let word = page.set_context_menu_misspelling(vm, misspelling);
             text.misspelled_word = word.map_or(0, Utf16String::into_raw);
+        } else if !selection_contains_mouse {
+            // NB: The rects of the selected range contain the mouse even where the link covers the selected text.
+            return text;
         }
         let viewport_position = position.map(|position| position.in_layout_viewport);
         if let Some(range) = context_menu::selected_range(on_main_thread(vm), document.cell(), viewport_position) {

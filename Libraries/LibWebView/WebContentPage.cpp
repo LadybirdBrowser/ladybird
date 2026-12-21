@@ -4804,14 +4804,14 @@ void WebContentPage::did_request_page_translation_for_testing(String target_lang
     view().page_translation().translate_for_testing({}, move(target_language));
 }
 
-void WebContentPage::did_request_link_context_menu(Web::HTML::CrossProcessId local_root_id, Web::HTML::CrossProcessId navigable_id, Gfx::IntPoint content_position, Web::HTML::PreparedNavigationDescriptor navigation, ByteString, unsigned, Optional<u64> text_fragment_generation_id, Optional<ByteString> download_filename)
+void WebContentPage::did_request_link_context_menu(Web::HTML::CrossProcessId local_root_id, Web::HTML::CrossProcessId navigable_id, Gfx::IntPoint content_position, Web::HTML::PreparedNavigationDescriptor navigation, ByteString, unsigned, Utf16String selected_text, Optional<u64> text_fragment_generation_id, Optional<ByteString> download_filename)
 {
     auto verified_navigation = navigation_from_page(client(), move(navigation));
     if (!verified_navigation.has_value())
         return;
     if (auto target = view_position(local_root_id, content_position); target.has_value()) {
         ExtensionMenus::page_will_request_context_menu(target->view, *this, navigable_id);
-        target->view.did_request_link_context_menu({}, *this, target->position, verified_navigation.release_value(), move(download_filename), text_fragment_generation_id);
+        target->view.did_request_link_context_menu({}, *this, target->position, verified_navigation.release_value(), move(download_filename), selected_text, text_fragment_generation_id);
     }
 }
 

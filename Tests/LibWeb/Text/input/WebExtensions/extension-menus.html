@@ -38,8 +38,8 @@
                 println(`${label}: ${own.map(describe).join(", ")}`);
                 return { own, without };
             };
-            // NB: A menu that opens waits for the selected text, so this waits for the menu to differ from the last one,
-            //     whose items have IDs of their own.
+            // NB: A menu opens once its request reaches the browser, so this waits for the menu to differ from the last
+            //     one, whose items have IDs of their own.
             const openMenu = async open => {
                 const last = await internals.extensionMenuItemsForTesting("");
                 await open();
@@ -135,6 +135,80 @@
             await rightClickLink();
             await click((await items("selected link of this page", "")).own[0]);
             getSelection().removeAllRanges();
+
+            // The menu of a link has the selected text only where the click lands in it. Some platforms select a link that
+            // is right clicked outside of the selection.
+            const isMac = navigator.platform.includes("Mac");
+            const checkSelectionInLinkMenu = async (label, x, y, expected) => {
+                await openMenu(() => internals.click(x, y, 1, internals.BUTTON_RIGHT));
+                const openLink = JSON.parse(await internals.extensionMenuItemsForTesting("")).find(
+                    item => item.extension === id
+                );
+                await internals.extensionMenuItemClickForTesting(openLink.id);
+                const { clicked } = await nextMessage(message => message.clicked !== undefined);
+                const selectionText = clicked.selectionText;
+                println(`${label}: ${selectionText === expected ? "PASS" : `FAIL, got ${JSON.stringify(selectionText)}`}`);
+                getSelection().removeAllRanges();
+            };
+
+            // Text that a link covers stays out of its menu, even where the selection ends in the link.
+            const covered = document.createElement("p");
+            covered.textContent = "under the link";
+            covered.style = `position: absolute; z-index: -1; margin: 0; left: ${rect.left}px; top: ${rect.top}px`;
+            link.before(covered);
+            const middle = rect.top + rect.height / 2;
+            for (const zIndex of ["auto", "1"]) {
+                link.style = `position: relative; z-index: ${zIndex}`;
+                getSelection().setBaseAndExtent(covered.firstChild, 0, link.firstChild, 0);
+                await checkSelectionInLinkMenu(
+                    `text under a link with z-index ${zIndex}`,
+                    rect.right - 2,
+                    middle,
+                    isMac ? "a link" : undefined
+                );
+                getSelection().setBaseAndExtent(link.firstChild, 0, link.firstChild, 6);
+                await checkSelectionInLinkMenu(
+                    `text of a link with z-index ${zIndex}`,
+                    rect.right - 2,
+                    middle,
+                    "a link"
+                );
+            }
+            link.removeAttribute("style");
+            covered.remove();
+
+            // The shadow tree shows the link before the text that comes before it in the document.
+            const slots = document.createElement("div");
+            slots.innerHTML = `<span slot="last">one</span><a slot="first" href="https://a.example/slotted">two</a>`;
+            slots.attachShadow({ mode: "open" }).innerHTML = `<slot name="first"></slot><slot name="last"></slot>`;
+            document.body.prepend(slots);
+            const slotted = slots.lastChild.getBoundingClientRect();
+            getSelection().setBaseAndExtent(slots.firstChild.firstChild, 0, slots.lastChild.firstChild, 3);
+            await checkSelectionInLinkMenu(
+                "text of a slotted link",
+                slotted.left + 2,
+                slotted.top + slotted.height / 2,
+                "onetwo"
+            );
+            slots.remove();
+
+            // The selection of the document holds the shadow tree of an element in it.
+            const holder = document.createElement("div");
+            holder.innerHTML = `<span>before</span><div></div><span>after</span>`;
+            const host = holder.children[1];
+            host.attachShadow({ mode: "open" }).innerHTML = `<a href="https://a.example/shadow">shadow link</a>`;
+            document.body.prepend(holder);
+            const inShadow = host.shadowRoot.firstChild.getBoundingClientRect();
+            const clickInShadow = [inShadow.left + 2, inShadow.top + inShadow.height / 2];
+            getSelection().selectAllChildren(holder);
+            await checkSelectionInLinkMenu("text of a link in a shadow tree", ...clickInShadow, isMac ? "shadow link" : "before after");
+            getSelection().selectAllChildren(holder.firstChild);
+            await checkSelectionInLinkMenu(
+                "text beside the shadow tree of a link",
+                ...clickInShadow,
+                isMac ? "shadow link" : undefined
+            );
+            holder.remove();
 
             // NB: The frame is right below the link, so a right click at its top left is on its link.
             const server = httpTestServer();

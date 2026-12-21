@@ -116,11 +116,6 @@ void Extension::read_permission_state()
     }
 }
 
-bool Extension::has_selection_menu_items() const
-{
-    return m_extension && FFI::web_extensions_extension_has_selection_menu_items(m_extension);
-}
-
 String Extension::menu_items_json(StringView context_json) const
 {
     String items = "[]"_string;
