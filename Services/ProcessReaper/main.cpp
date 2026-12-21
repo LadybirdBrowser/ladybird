@@ -22,12 +22,7 @@
 // This program uses nothing but system libraries, so that it has no libraries of ours to load.
 
 static constexpr int browser_pipe_fd = 3;
-#if defined(LADYBIRD_PGO_GENERATE)
-// An instrumented helper writes its profile as it exits.
-static constexpr int grace_period_in_seconds = 30;
-#else
 static constexpr int grace_period_in_seconds = 2;
-#endif
 
 // The audit token of a process names that process instance, not just its PID: signals sent through it fail once the
 // process is gone, even if its PID has been given to another process.
