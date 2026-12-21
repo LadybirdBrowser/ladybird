@@ -48,4 +48,20 @@ jit.compile(concat);
 // CHECK: ConcatenateStrings ({{v[0-9]+}}, #
 // CHECK-COUNT-0: CallNative
 
-console.log(valueOf("x"), trims(" y "), concat("a", "b"));
+// String.prototype.padStart and padEnd of a string and an int32 length call
+// their runtime helpers, also without a fill string.
+
+function pads(s, n) {
+    return s.padStart(n, "0") + s.padEnd(n);
+}
+jit.prepare(pads);
+for (let i = 0; i < 10; ++i) pads("ab", 4);
+jit.compile(pads);
+
+// CHECK-FUNCTION: pads
+// CHECK-PASS: graph building
+// CHECK: CallIntrinsic StringPrototypePadStart ({{v[0-9]+}}, {{v[0-9]+}}, #
+// CHECK: CallIntrinsic StringPrototypePadEnd ({{v[0-9]+}}, {{v[0-9]+}}, #empty)
+// CHECK-COUNT-0: CallNative
+
+console.log(valueOf("x"), trims(" y "), concat("a", "b"), pads("c", 3));

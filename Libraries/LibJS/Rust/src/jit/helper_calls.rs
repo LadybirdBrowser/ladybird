@@ -58,7 +58,7 @@ use crate::runtime::set_iterator::SetIterator;
 use crate::runtime::special_property_cache;
 use crate::runtime::string_constructor::StringConstructor;
 use crate::runtime::string_iterator::StringIterator;
-use crate::runtime::string_prototype::{StringPrototype, trim_primitive_string};
+use crate::runtime::string_prototype::{PadPlacement, StringPrototype, pad_string, trim_primitive_string};
 use crate::runtime::typed_array::typed_array_record_if_valid;
 use crate::runtime::typed_array::{
     construct_typed_array_of_length, typed_array_constructor_kind, typed_array_length_fits,
@@ -88,6 +88,8 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::StringPrototypeTrim => jit_function_address!(string_trim),
         Intrinsic::StringPrototypeTrimStart => jit_function_address!(string_trim_start),
         Intrinsic::StringPrototypeTrimEnd => jit_function_address!(string_trim_end),
+        Intrinsic::StringPrototypePadStart => jit_function_address!(string_pad_start),
+        Intrinsic::StringPrototypePadEnd => jit_function_address!(string_pad_end),
         Intrinsic::RegExpPrototypeTest => jit_function_address!(regexp_test),
         Intrinsic::RegExpPrototypeExec => jit_function_address!(regexp_exec),
         Intrinsic::RegExpPrototypeFlag(flag) => match flag {
@@ -680,6 +682,38 @@ extern "C" fn string_trim_start(vm: &Vm, string_value: u64) -> u64 {
 #[jit_abi]
 extern "C" fn string_trim_end(vm: &Vm, string_value: u64) -> u64 {
     trim_primitive_string(vm, string(string_value).as_string(), TrimMode::Right).0
+}
+
+/// StringPad(string, max_length, fill_string, placement), for a fill string that is absent (the empty value) or no
+/// object, or the empty value for objects, whose conversion may run code, and where the builtin throws: for symbols,
+/// and where the result is too long for a string.
+fn pad(vm: &Vm, string_value: u64, max_length: i32, fill_string: u64, placement: PadPlacement) -> u64 {
+    let fill_string = match Value::from_bits(fill_string) {
+        absent if absent == Value::EMPTY => Value::UNDEFINED,
+        object if object.is_object() => return Value::EMPTY.0,
+        fill_string => fill_string,
+    };
+    pad_string(
+        vm,
+        string(string_value).as_string(),
+        Value::from_i32(max_length),
+        fill_string,
+        placement,
+    )
+    .unwrap_or(Value::EMPTY)
+    .0
+}
+
+/// `string.padStart(max_length, fill_string)`, or the empty value (see `pad()`).
+#[jit_abi]
+extern "C" fn string_pad_start(vm: &Vm, string_value: u64, max_length: i32, fill_string: u64) -> u64 {
+    pad(vm, string_value, max_length, fill_string, PadPlacement::Start)
+}
+
+/// `string.padEnd(max_length, fill_string)`, or the empty value (see `pad()`).
+#[jit_abi]
+extern "C" fn string_pad_end(vm: &Vm, string_value: u64, max_length: i32, fill_string: u64) -> u64 {
+    pad(vm, string_value, max_length, fill_string, PadPlacement::End)
 }
 
 /// `regexp.test(string)`, or the empty value when the call needs the ordinary path.

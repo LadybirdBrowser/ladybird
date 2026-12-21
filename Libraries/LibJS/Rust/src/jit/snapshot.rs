@@ -404,6 +404,11 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
     (&string_prototype::VALUE_OF_FUNCTION, Intrinsic::StringPrototypeValueOf),
     (&string_prototype::TO_STRING_FUNCTION, Intrinsic::StringPrototypeValueOf),
     (&string_prototype::CONCAT_FUNCTION, Intrinsic::StringPrototypeConcat),
+    (
+        &string_prototype::PAD_START_FUNCTION,
+        Intrinsic::StringPrototypePadStart,
+    ),
+    (&string_prototype::PAD_END_FUNCTION, Intrinsic::StringPrototypePadEnd),
     (&map_prototype::GET_FUNCTION, Intrinsic::MapPrototypeGet),
     (&map_prototype::HAS_FUNCTION, Intrinsic::MapPrototypeHas),
     (&map_prototype::SET_FUNCTION, Intrinsic::MapPrototypeSet),

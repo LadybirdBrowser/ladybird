@@ -223,6 +223,8 @@ fn clamp_to_index(value: i32, max: usize) -> usize {
 
 /// The native functions of String.prototype builtins that JIT code knows.
 pub(crate) static CONCAT_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::concat);
+pub(crate) static PAD_START_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::pad_start);
+pub(crate) static PAD_END_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::pad_end);
 pub(crate) static INDEX_OF_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::index_of);
 pub(crate) static TO_LOWERCASE_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::to_lowercase);
 pub(crate) static TO_UPPERCASE_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::to_uppercase);
@@ -358,8 +360,8 @@ impl StringPrototype {
         define(&names.match_, raw_native!(StringPrototype::match_), 1, None);
         define(&names.matchAll, raw_native!(StringPrototype::match_all), 1, None);
         define(&names.normalize, raw_native!(StringPrototype::normalize), 0, None);
-        define(&names.padEnd, raw_native!(StringPrototype::pad_end), 1, None);
-        define(&names.padStart, raw_native!(StringPrototype::pad_start), 1, None);
+        define(&names.padEnd, PAD_END_FUNCTION, 1, None);
+        define(&names.padStart, PAD_START_FUNCTION, 1, None);
         define(&names.repeat, raw_native!(StringPrototype::repeat), 1, None);
         define(&names.replace, raw_native!(StringPrototype::replace), 2, None);
         define(&names.replaceAll, raw_native!(StringPrototype::replace_all), 2, None);
@@ -2073,13 +2075,13 @@ fn try_fast_ascii_string_compare(a: &[u8], b: &[u8]) -> Option<i32> {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum PadPlacement {
+pub(crate) enum PadPlacement {
     Start,
     End,
 }
 
 // 22.1.3.17.1 StringPad ( O, maxLength, fillString, placement ), https://tc39.es/ecma262/#sec-stringpad
-fn pad_string(
+pub(crate) fn pad_string(
     vm: &Vm,
     string: Gc<PrimitiveString>,
     max_length: Value,
