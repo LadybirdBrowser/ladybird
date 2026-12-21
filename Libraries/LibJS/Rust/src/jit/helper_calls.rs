@@ -15,12 +15,16 @@ use libjs_runtime_macros::{jit_abi, jit_function_address};
 use crate::gc::class::{Extends, GcCell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
-use crate::layout::object::Object;
+use crate::layout::object::{Object, TypedArrayBase};
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{can_be_held_weakly, preserve_identity_of_value_held_weakly};
+use crate::runtime::array_buffer::ArrayBuffer;
 use crate::runtime::array_buffer::Order;
+use crate::runtime::array_buffer_prototype::array_buffer_byte_length_value;
 use crate::runtime::array_iterator::ArrayIterator;
 use crate::runtime::completion::Must;
+use crate::runtime::data_view::DataView;
+use crate::runtime::data_view_prototype::{data_view_byte_length_value, data_view_byte_offset_value};
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::function_prototype::FunctionPrototype;
 use crate::runtime::global_object::GlobalObject;
@@ -41,6 +45,7 @@ use crate::runtime::string_constructor::StringConstructor;
 use crate::runtime::string_iterator::StringIterator;
 use crate::runtime::string_prototype::{StringPrototype, trim_primitive_string};
 use crate::runtime::typed_array::typed_array_record_if_valid;
+use crate::runtime::typed_array_prototype::{typed_array_byte_length_value, typed_array_byte_offset_value};
 use crate::runtime::weak_map::WeakMap;
 use crate::runtime::weak_map_constructor::WeakMapConstructor;
 use crate::runtime::weak_set::WeakSet;
@@ -100,6 +105,12 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::WeakSetPrototypeAdd => jit_function_address!(weak_set_add),
         Intrinsic::MapPrototypeSize => jit_function_address!(map_size),
         Intrinsic::SetPrototypeSize => jit_function_address!(set_size),
+        Intrinsic::TypedArrayPrototypeByteLength => jit_function_address!(typed_array_byte_length),
+        Intrinsic::TypedArrayPrototypeByteOffset => jit_function_address!(typed_array_byte_offset),
+        Intrinsic::DataViewPrototypeBuffer => jit_function_address!(data_view_buffer),
+        Intrinsic::DataViewPrototypeByteLength => jit_function_address!(data_view_byte_length),
+        Intrinsic::DataViewPrototypeByteOffset => jit_function_address!(data_view_byte_offset),
+        Intrinsic::ArrayBufferPrototypeByteLength => jit_function_address!(array_buffer_byte_length),
         Intrinsic::MapIteratorPrototypeNext => jit_function_address!(map_iterator_next),
         Intrinsic::SetIteratorPrototypeNext => jit_function_address!(set_iterator_next),
         Intrinsic::StringIteratorPrototypeNext => jit_function_address!(string_iterator_next),
@@ -894,6 +905,78 @@ extern "C" fn set_iterator_step(vm: &Vm, iterator: u64) -> u64 {
 extern "C" fn string_iterator_step(vm: &Vm, iterator: u64) -> u64 {
     this_object::<StringIterator>(iterator)
         .and_then(|iterator| iterator.step(vm))
+        .unwrap_or(Value::EMPTY)
+        .0
+}
+
+/// Whether another thread may change the length of `buffer`, a growable SharedArrayBuffer. The helpers of the getters
+/// of its views decline: they are lookups, which compiled code may take out of a loop.
+fn is_growable_shared_array_buffer(buffer: &ArrayBuffer) -> bool {
+    buffer.is_shared_array_buffer() && !buffer.is_fixed_length()
+}
+
+/// `typed_array.byteLength`, or the empty value if the `this` value is no typed array or views a growable
+/// SharedArrayBuffer.
+#[jit_abi]
+extern "C" fn typed_array_byte_length(_vm: &Vm, typed_array_value: u64) -> u64 {
+    let Some(typed_array) = this_object::<TypedArrayBase>(typed_array_value)
+        .filter(|typed_array| !is_growable_shared_array_buffer(&typed_array.viewed_array_buffer()))
+    else {
+        return Value::EMPTY.0;
+    };
+    typed_array_byte_length_value(&typed_array).0
+}
+
+/// `typed_array.byteOffset`, or the empty value if the `this` value is no typed array or views a growable
+/// SharedArrayBuffer.
+#[jit_abi]
+extern "C" fn typed_array_byte_offset(_vm: &Vm, typed_array_value: u64) -> u64 {
+    let Some(typed_array) = this_object::<TypedArrayBase>(typed_array_value)
+        .filter(|typed_array| !is_growable_shared_array_buffer(&typed_array.viewed_array_buffer()))
+    else {
+        return Value::EMPTY.0;
+    };
+    typed_array_byte_offset_value(&typed_array).0
+}
+
+/// `data_view.buffer`, or the empty value if the `this` value is no DataView.
+#[jit_abi]
+extern "C" fn data_view_buffer(_vm: &Vm, data_view_value: u64) -> u64 {
+    let Some(data_view) = this_object::<DataView>(data_view_value) else {
+        return Value::EMPTY.0;
+    };
+    Value::from_object(data_view.viewed_array_buffer()).0
+}
+
+/// `data_view.byteLength`, or the empty value if the `this` value is no DataView or views a growable
+/// SharedArrayBuffer.
+#[jit_abi]
+extern "C" fn data_view_byte_length(_vm: &Vm, data_view_value: u64) -> u64 {
+    let Some(data_view) = this_object::<DataView>(data_view_value)
+        .filter(|data_view| !is_growable_shared_array_buffer(&data_view.viewed_array_buffer()))
+    else {
+        return Value::EMPTY.0;
+    };
+    data_view_byte_length_value(data_view).0
+}
+
+/// `data_view.byteOffset`, or the empty value if the `this` value is no DataView or views a growable
+/// SharedArrayBuffer.
+#[jit_abi]
+extern "C" fn data_view_byte_offset(_vm: &Vm, data_view_value: u64) -> u64 {
+    let Some(data_view) = this_object::<DataView>(data_view_value)
+        .filter(|data_view| !is_growable_shared_array_buffer(&data_view.viewed_array_buffer()))
+    else {
+        return Value::EMPTY.0;
+    };
+    data_view_byte_offset_value(data_view).0
+}
+
+/// `array_buffer.byteLength`, or the empty value if the `this` value is no ArrayBuffer or a shared one.
+#[jit_abi]
+extern "C" fn array_buffer_byte_length(_vm: &Vm, array_buffer_value: u64) -> u64 {
+    this_object::<ArrayBuffer>(array_buffer_value)
+        .and_then(|array_buffer| array_buffer_byte_length_value(&array_buffer))
         .unwrap_or(Value::EMPTY)
         .0
 }

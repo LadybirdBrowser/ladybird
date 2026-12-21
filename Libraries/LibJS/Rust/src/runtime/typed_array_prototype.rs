@@ -587,6 +587,41 @@ pub(crate) static LENGTH_GETTER: RawNativeFunctionPointer = raw_native!(TypedArr
 pub(crate) static ENTRIES_FUNCTION: RawNativeFunctionPointer = raw_native!(TypedArrayPrototype::entries);
 pub(crate) static KEYS_FUNCTION: RawNativeFunctionPointer = raw_native!(TypedArrayPrototype::keys);
 pub(crate) static VALUES_FUNCTION: RawNativeFunctionPointer = raw_native!(TypedArrayPrototype::values);
+/// The native getter of %TypedArray%.prototype.byteLength, which JIT code calls through a runtime helper.
+pub(crate) static BYTE_LENGTH_GETTER: RawNativeFunctionPointer = raw_native!(TypedArrayPrototype::byte_length_getter);
+/// The native getter of %TypedArray%.prototype.byteOffset, which JIT code calls through a runtime helper.
+pub(crate) static BYTE_OFFSET_GETTER: RawNativeFunctionPointer = raw_native!(TypedArrayPrototype::byte_offset_getter);
+
+/// The steps of get %TypedArray%.prototype.byteLength after its check of the this value, for the typed array O, which
+/// JIT code also takes.
+pub(crate) fn typed_array_byte_length_value(typed_array: &TypedArrayBase) -> Value {
+    // 4. Let taRecord be MakeTypedArrayWithBufferWitnessRecord(O, seq-cst).
+    let typed_array_record = make_typed_array_with_buffer_witness_record(typed_array, Order::SeqCst);
+
+    // 5. Let size be TypedArrayByteLength(taRecord).
+    let size = typed_array_byte_length(&typed_array_record);
+
+    // 6. Return 𝔽(size).
+    index_value(size)
+}
+
+/// The steps of get %TypedArray%.prototype.byteOffset after its check of the this value, for the typed array O, which
+/// JIT code also takes.
+pub(crate) fn typed_array_byte_offset_value(typed_array: &TypedArrayBase) -> Value {
+    // 4. Let taRecord be MakeTypedArrayWithBufferWitnessRecord(O, seq-cst).
+    let typed_array_record = make_typed_array_with_buffer_witness_record(typed_array, Order::SeqCst);
+
+    // 5. If IsTypedArrayOutOfBounds(taRecord) is true, return +0𝔽.
+    if is_typed_array_out_of_bounds(&typed_array_record) {
+        return Value::from_i32(0);
+    }
+
+    // 6. Let offset be O.[[ByteOffset]].
+    let offset = typed_array.byte_offset();
+
+    // 7. Return 𝔽(offset).
+    index_value(offset)
+}
 
 impl TypedArrayPrototype {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<TypedArrayPrototype> {
@@ -610,8 +645,8 @@ impl TypedArrayPrototype {
             object.define_native_accessor(vm, realm, property_key, getter, None, configurable);
         };
         define_accessor(&names.buffer, raw_native!(TypedArrayPrototype::buffer_getter));
-        define_accessor(&names.byteLength, raw_native!(TypedArrayPrototype::byte_length_getter));
-        define_accessor(&names.byteOffset, raw_native!(TypedArrayPrototype::byte_offset_getter));
+        define_accessor(&names.byteLength, BYTE_LENGTH_GETTER);
+        define_accessor(&names.byteOffset, BYTE_OFFSET_GETTER);
         define_accessor(&names.length, LENGTH_GETTER);
 
         let define_function = |property_key: &PropertyKey, function, length| {
@@ -741,15 +776,7 @@ impl TypedArrayPrototype {
         // 2. Perform ? RequireInternalSlot(O, [[TypedArrayName]]).
         // 3. Assert: O has a [[ViewedArrayBuffer]] internal slot.
         let typed_array = typed_array_from_this(vm)?;
-
-        // 4. Let taRecord be MakeTypedArrayWithBufferWitnessRecord(O, seq-cst).
-        let typed_array_record = make_typed_array_with_buffer_witness_record(&typed_array, Order::SeqCst);
-
-        // 5. Let size be TypedArrayByteLength(taRecord).
-        let size = typed_array_byte_length(&typed_array_record);
-
-        // 6. Return 𝔽(size).
-        Ok(index_value(size))
+        Ok(typed_array_byte_length_value(&typed_array))
     }
 
     // 23.2.3.4 get %TypedArray%.prototype.byteOffset, https://tc39.es/ecma262/#sec-get-%typedarray%.prototype.byteoffset
@@ -758,20 +785,7 @@ impl TypedArrayPrototype {
         // 2. Perform ? RequireInternalSlot(O, [[TypedArrayName]]).
         // 3. Assert: O has a [[ViewedArrayBuffer]] internal slot.
         let typed_array = typed_array_from_this(vm)?;
-
-        // 4. Let taRecord be MakeTypedArrayWithBufferWitnessRecord(O, seq-cst).
-        let typed_array_record = make_typed_array_with_buffer_witness_record(&typed_array, Order::SeqCst);
-
-        // 5. If IsTypedArrayOutOfBounds(taRecord) is true, return +0𝔽.
-        if is_typed_array_out_of_bounds(&typed_array_record) {
-            return Ok(Value::from_i32(0));
-        }
-
-        // 6. Let offset be O.[[ByteOffset]].
-        let offset = typed_array.byte_offset();
-
-        // 7. Return 𝔽(offset).
-        Ok(index_value(offset))
+        Ok(typed_array_byte_offset_value(&typed_array))
     }
 
     // 23.2.3.6 %TypedArray%.prototype.copyWithin ( target, start [ , end ] ), https://tc39.es/ecma262/#sec-%typedarray%.prototype.copywithin
