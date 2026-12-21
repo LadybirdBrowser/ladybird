@@ -101,7 +101,7 @@
                             <input type="checkbox" class="extension-private-allowed" />
                             Run in private windows
                         </label>
-                        <div class="extension-detail">
+                        <div class="extension-detail extension-private-detail">
                             Allows the extension to see and change what you do in private windows.
                         </div>
                     </div>
@@ -133,7 +133,13 @@
                 if (extension.removed) return "Couldn’t be removed. Try again.";
                 if (!extension.enabled && extension.loaded) return "Disabled when Ladybird restarts.";
                 if (extension.loaded && extension.updatePending) return "Updates when Ladybird restarts.";
-                if (extension.enabled && !extension.loaded) return extension.loadError ?? "Not running.";
+                if (extension.blocked && !extension.loaded)
+                    return "Unsigned extensions are blocked in Advanced settings.";
+                if (extension.enabled && !extension.loaded) {
+                    if (extension.folderCopyLoaded && !extension.canReview)
+                        return "Not running. A copy loaded from a folder is in use.";
+                    return extension.loadError ?? "Not running.";
+                }
                 return "";
             }
 
@@ -235,6 +241,11 @@
                     privateAllowed.checked = extension.privateBrowsingAllowed;
                     // NB: An extension whose manifest keeps it out of private windows cannot be let in.
                     privateAllowed.disabled = extension.removed || extension.privateBrowsingRefused;
+                    if (extension.privateBrowsingRefused) {
+                        row.querySelector(".extension-private-detail").textContent = extension.permissions
+                            ? "This extension doesn’t support private windows."
+                            : "Unavailable because the extension can’t be read.";
+                    }
                     privateAllowed.addEventListener("change", () =>
                         ladybird.sendMessage("setPrivateBrowsingAllowed", {
                             id: extension.id,

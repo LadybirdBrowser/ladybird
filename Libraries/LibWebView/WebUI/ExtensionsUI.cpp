@@ -111,6 +111,8 @@ void ExtensionsUI::load_extensions()
         object.set("enabled"sv, extension.enabled);
         object.set("loaded"sv, extension.is_loaded);
         object.set("canReview"sv, extension.can_review);
+        object.set("blocked"sv, extension.is_blocked);
+        object.set("folderCopyLoaded"sv, extension.is_folder_copy_loaded);
         object.set("installTime"sv, extension.install_time);
         if (extension.load_error.has_value())
             object.set("loadError"sv, *extension.load_error);
