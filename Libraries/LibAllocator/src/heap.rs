@@ -53,6 +53,18 @@ impl Layout {
         self.run_stride() - (classes::SHARDS - 1) * self.run_shard_stride()
     }
 
+    // Partitions are a power of two apart. If their runs all began at the
+    // same offset, the first pages of every one would compete for the same
+    // few sets of the TLB and caches, and those are the busiest pages of
+    // most programs. Start the runs of each partition elsewhere instead.
+    const fn run_stagger(self, partition: usize) -> usize {
+        if self.run_stride() < 64 * 1024 * 1024 {
+            0
+        } else {
+            (2 * partition + 1) * 80 * 1024
+        }
+    }
+
     const fn slab_bytes(self) -> usize {
         PARTITIONS * self.slab_stride
     }

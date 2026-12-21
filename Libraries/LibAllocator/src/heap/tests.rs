@@ -329,7 +329,7 @@ fn exhausting_one_partition_does_not_consume_another() {
     let heap = Allocator::new();
     let state = heap.state().unwrap();
     // Reserve, without touching, the whole range open to large objects.
-    let bytes = state.layout.first_run_shard_stride() - state.page;
+    let bytes = state.layout.first_run_shard_stride() - state.layout.run_stagger(0) - state.page;
     let p = heap.allocate(Domain::General, bytes, 1);
     assert!(!p.is_null());
     assert_eq!(state.run_partition(p), 0);
@@ -344,6 +344,25 @@ fn exhausting_one_partition_does_not_consume_another() {
         heap.free(p);
         heap.free(q);
     }
+}
+
+#[test]
+fn the_first_runs_of_the_partitions_do_not_share_low_address_bits() {
+    const SPAN: usize = 1 << 21;
+    let heap = Allocator::new();
+    let state = heap.state().unwrap();
+    assert_ne!(state.layout.run_stagger(0), 0);
+    let mut starts = Domain::ALL.map(|domain| {
+        let p = heap.allocate(domain, 1 << 20, 16);
+        assert!(!p.is_null());
+        assert_eq!(heap.reserved_domain(p), Some(domain));
+        let start = p.addr() % SPAN;
+        // SAFETY: p is live and belongs to this heap.
+        unsafe { heap.free(p) };
+        start
+    });
+    starts.sort();
+    assert!(starts.windows(2).all(|pair| pair[1] - pair[0] >= 64 * 1024));
 }
 
 #[test]
