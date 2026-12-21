@@ -1,0 +1,32 @@
+$b2b93d66 hoisted-function-temporaries.js:7:1
+  Registers: 7
+  Blocks:    1
+  Constants:
+    [0] = Undefined
+
+block0:
+  [   0] Enter
+  [   1] Mov dst:reg5, src:Undefined
+  [   4] GetGlobal value_feedback:0, dst:reg6, `outer`
+  [   c] Call call_feedback:0, dst:reg5, callee:reg6, this_value:Undefined
+  [  13] End value:reg5
+
+
+outer$75d79563 hoisted-function-temporaries.js:2:5
+  Registers: 6
+  Blocks:    1
+  Function environment:
+    [0] `second` Mutable = Undefined
+    [1] `first` Mutable = Undefined
+    [2] `third` Mutable = Undefined
+
+block0:
+  [   0] Enter
+  [   1] NewFunction dst:reg5, shared_function_data_index:0 (first)
+  [   6] SetInitializedBinding `first`, src:reg5
+  [   b] NewFunction dst:reg5, shared_function_data_index:1 (second)
+  [  10] SetInitializedBinding `second`, src:reg5
+  [  15] NewFunction dst:reg5, shared_function_data_index:2 (third)
+  [  1a] SetInitializedBinding `third`, src:reg5
+  [  1f] GetInitializedBinding value_feedback:0, dst:reg5, `first`
+  [  26] Return value:reg5

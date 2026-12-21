@@ -13,7 +13,7 @@ block0:
 
 
 outer$c9b3fe33 eval-scope-optimization.js:6:5
-  Registers: 7
+  Registers: 6
   Blocks:    1
   Function environment:
     [0] `inner` Mutable = Undefined
@@ -24,6 +24,6 @@ block0:
   [   0] Enter
   [   1] NewFunction dst:reg5, shared_function_data_index:0 (inner)
   [   6] SetInitializedBinding `inner`, src:reg5
-  [   b] GetGlobal value_feedback:0, dst:reg6, `Number`
-  [  13] CallConstruct call_feedback:0, dst:reg6, callee:reg6, arguments:[Int32(42)]
-  [  1a] Return value:reg6
+  [   b] GetGlobal value_feedback:0, dst:reg5, `Number`
+  [  13] CallConstruct call_feedback:0, dst:reg5, callee:reg5, arguments:[Int32(42)]
+  [  1a] Return value:reg5

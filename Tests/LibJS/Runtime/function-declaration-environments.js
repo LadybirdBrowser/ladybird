@@ -100,3 +100,15 @@ describe("a function in a block", () => {
         expect(iterator.next(2).value).toEqual([1, 3]);
     });
 });
+
+test("many captured function declarations retain distinct bindings", () => {
+    const declarations = Array.from({ length: 300 }, (_, i) => `function f${i}() { return f${(i + 1) % 300}; }`);
+    const outer = new Function(`${declarations.join("\n")} function local() { return f0; } return local();`);
+    const first = outer();
+    let current = first;
+    for (let i = 0; i < declarations.length; ++i) {
+        expect(current.name).toBe(`f${i}`);
+        current = current();
+    }
+    expect(current).toBe(first);
+});

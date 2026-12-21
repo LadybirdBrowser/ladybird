@@ -56,7 +56,7 @@ block0:
 
 
 functionDeclaration$7dcdc8d2 captured-var-creation.js:16:11
-  Registers: 7
+  Registers: 6
   Blocks:    1
   Function environment:
     [0] `declared` Mutable = Undefined
@@ -68,8 +68,8 @@ block0:
   [   6] SetInitializedBinding `declared`, src:reg5
   [   b] GetInitializedBinding value_feedback:0, dst:reg5, `declared`
   [  12] InitializeLexicalBinding `before`, src:reg5
-  [  17] NewFunction dst:reg6, shared_function_data_index:1
-  [  1c] Return value:reg6
+  [  17] NewFunction dst:reg5, shared_function_data_index:1
+  [  1c] Return value:reg5
 
 
 parameterWithDefault$6b8b1c85 captured-var-creation.js:21:31

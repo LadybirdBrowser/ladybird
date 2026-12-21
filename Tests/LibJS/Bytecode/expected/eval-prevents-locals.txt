@@ -69,9 +69,9 @@ block0:
   [  12] SetInitializedBinding `inner`, src:reg6
   [  17] DynamicGetCalleeAndThisFromEnvironment value_feedback:0, callee:reg6, this_value:reg7, `eval`
   [  20] CallDirectEval call_feedback:0, dst:reg6, callee:reg6, this_value:reg7, arguments:[String("")]
-  [  28] GetInitializedBinding value_feedback:1, dst:reg7, `inner`
-  [  2f] Call call_feedback:1, dst:reg7, callee:reg7, this_value:Undefined
-  [  36] Return value:reg7
+  [  28] GetInitializedBinding value_feedback:1, dst:reg6, `inner`
+  [  2f] Call call_feedback:1, dst:reg6, callee:reg6, this_value:Undefined
+  [  36] Return value:reg6
 
 
 eval$d8dbb89d
