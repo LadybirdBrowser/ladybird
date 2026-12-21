@@ -401,7 +401,7 @@ private:
 
     RefPtr<Gfx::PaletteImpl> m_palette_impl;
     Queue<QueuedInputEvent> m_input_event_queue;
-    HTML::CrossProcessIdAllocator m_cross_process_id_allocator { .namespace_id = NumericLimits<u64>::max() };
+    HTML::CrossProcessIdAllocator m_cross_process_id_allocator { .namespace_id = HTML::CrossProcessId::in_process_namespace_id };
 };
 
 GC_DEFINE_ALLOCATOR(HeadlessPageClient);
