@@ -1620,14 +1620,19 @@ impl Shape {
             return None;
         }
         if self.is_dictionary() {
-            return self
-                .dictionary_property_table()
-                .table
-                .borrow()
-                .get(property_key)
-                .copied();
+            return self.dictionary_lookup(property_key);
         }
         self.descriptors()?.lookup(property_key, self.property_count())
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn dictionary_lookup(&self, property_key: &PropertyKey) -> Option<PropertyMetadata> {
+        self.dictionary_property_table()
+            .table
+            .borrow()
+            .get(property_key)
+            .copied()
     }
 
     /// Calls `callback` with each property in insertion order, until it breaks. The shape stays borrowed meanwhile, so
