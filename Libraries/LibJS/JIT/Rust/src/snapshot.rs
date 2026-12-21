@@ -1109,6 +1109,12 @@ pub enum Intrinsic {
     DataViewPrototypeByteOffset,
     /// The getter of `ArrayBuffer.prototype.byteLength`.
     ArrayBufferPrototypeByteLength,
+    /// The constructor of a typed array class, like `Uint8Array`.
+    TypedArrayConstructor,
+    /// `new T(length)` of a typed array constructor `T` (the `this` value)
+    /// and an int32 length: the typed array that `T` constructs in its
+    /// realm, being its own NewTarget. No call site names it.
+    NewTypedArray,
     /// `%MapIteratorPrototype%.next`.
     MapIteratorPrototypeNext,
     /// `%SetIteratorPrototype%.next`.
@@ -1485,6 +1491,17 @@ impl Intrinsic {
                 arguments: &[],
                 result: HelperResult::Lookup,
                 reads: Locations::TYPED_ARRAY_STORAGE,
+                writes: Locations::NONE,
+            }),
+            // NB: The constructor is the receiver. Its helper constructs
+            //     in the constructor's realm, and declines for negative
+            //     lengths and lengths too long for a buffer, which the
+            //     construct throws for.
+            Intrinsic::NewTypedArray => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[Int32 { absent: Some(0) }],
+                result: HelperResult::Value,
+                reads: Locations::NONE,
                 writes: Locations::NONE,
             }),
             Intrinsic::DataViewPrototypeBuffer => Some(HelperCall {
