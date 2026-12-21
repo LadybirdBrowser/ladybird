@@ -27,7 +27,6 @@ fn frames_for_latency(latency_ms: u32, sample_rate: u32) -> usize {
 enum State {
     Suspended,
     Playing,
-    Draining,
     Lost,
 }
 
@@ -41,6 +40,8 @@ struct LockedState {
     // Set and cleared by the pump thread around the data callback. The stream is marked lost under the same lock, so a
     // loss either finds the callback running or keeps it from starting.
     callback_is_running: bool,
+    // The drains and discards that have yet to complete. No data is asked for until they have, even after a resume.
+    incomplete_suspension_count: usize,
 }
 
 #[expect(dead_code, reason = "the callbacks are only dropped")]
@@ -91,6 +92,7 @@ impl RemotePlaybackStream {
                 waiting_for_data: false,
                 data_notification_count: 0,
                 callback_is_running: false,
+                incomplete_suspension_count: 0,
             }),
         });
         stream.connection().register_stream(stream_id, Arc::downgrade(&stream));
@@ -148,8 +150,7 @@ impl RemotePlaybackStream {
             let mut locker = self.mutex.lock().unwrap();
             server_is_needed = match request {
                 StreamRequest::Resume => locker.state != State::Lost,
-                StreamRequest::Drain => matches!(locker.state, State::Playing | State::Draining),
-                StreamRequest::Discard => locker.state != State::Lost && locker.ring.is_some(),
+                StreamRequest::Drain | StreamRequest::Discard => locker.state != State::Lost && locker.ring.is_some(),
             };
             if server_is_needed {
                 match request {
@@ -158,8 +159,10 @@ impl RemotePlaybackStream {
                         locker.state = State::Playing;
                         locker.waiting_for_data = false;
                     }
-                    StreamRequest::Drain => locker.state = State::Draining,
-                    StreamRequest::Discard => locker.state = State::Suspended,
+                    StreamRequest::Drain | StreamRequest::Discard => {
+                        locker.state = State::Suspended;
+                        locker.incomplete_suspension_count = locker.incomplete_suspension_count.checked_add(1).unwrap();
+                    }
                 }
             }
         }
@@ -178,12 +181,12 @@ impl RemotePlaybackStream {
                 stream.stream_id,
                 request,
                 Box::new(move |stream| {
-                    if request == StreamRequest::Drain
+                    completion(Ok(()));
+                    if request != StreamRequest::Resume
                         && let Some(stream) = stream
                     {
-                        stream.drain_completed();
+                        stream.suspension_completed();
                     }
-                    completion(Ok(()));
                 }),
             );
         });
@@ -198,7 +201,7 @@ impl RemotePlaybackStream {
         let buffer_starts_playing_at;
         {
             let mut locker = self.mutex.lock().unwrap();
-            if locker.state != State::Playing || locker.waiting_for_data {
+            if locker.state != State::Playing || locker.waiting_for_data || locker.incomplete_suspension_count > 0 {
                 return;
             }
             let ring = locker.ring.as_ref().expect("a playing stream has a ring");
@@ -247,12 +250,13 @@ impl RemotePlaybackStream {
         ring.try_push(&scratch[..written]);
     }
 
-    // Control thread. The server has played this stream's ring out, or abandoned the drain for a resume or discard.
-    fn drain_completed(&self) {
-        let mut locker = self.mutex.lock().unwrap();
-        if locker.state == State::Draining {
-            locker.state = State::Suspended;
+    // Control thread.
+    fn suspension_completed(&self) {
+        {
+            let mut locker = self.mutex.lock().unwrap();
+            locker.incomplete_suspension_count = locker.incomplete_suspension_count.checked_sub(1).unwrap();
         }
+        self.connection().wake_pump();
     }
 
     // Control thread. The connection died or the server lost the stream's device. The owner is told now, or once
