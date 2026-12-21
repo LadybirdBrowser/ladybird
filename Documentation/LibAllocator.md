@@ -12,6 +12,34 @@ the system allocator.
 Direct OS mappings, garbage-collected heaps and third-party allocators
 can have independent lifetimes and accounting.
 
+## Security features
+
+An ArrayBuffer backing store cannot reuse the address of a native
+object allocated in the Object partition, even if both allocations
+have the same size. Each [heap partition](HeapPartitioning.md) occupies
+a separate address range for the lifetime of the heap, even when the OS
+reclaims its pages. Changing partitions requires a move. Different types
+in the same partition can reuse each other's storage, so choosing the
+right partition at allocation time matters.
+
+Guard pages separate regions from one another and from the allocator's
+metadata. The heap stores free list links, sizes and live marks outside
+the storage handed to callers. This keeps allocator metadata out of
+reach of writes confined to a freed block. Allocations within a region
+can still be adjacent.
+
+On free, the heap checks that the pointer identifies the start of a
+live allocation. It clears the live mark atomically for a slab slot or
+under the region lock for a run. A second free before reuse fails this
+check. Once the same address holds another allocation, the heap cannot
+distinguish a stale pointer from a pointer to the new allocation.
+
+Thread caches delay reuse and make the order of allocations less
+predictable. Each cache holds back the last 16 slots freed in each
+partition. Freeing slots in another partition cannot advance that
+queue. A cache flush or thread exit can shorten the delay. On refill,
+the cache uses OS randomness to shuffle slots within each page.
+
 ## Ownership
 
 * A standalone Rust client can create an `Allocator` and borrow a `Local`
@@ -105,30 +133,26 @@ capped at twice the largest heap. If either mapping fails, it halves
 every region and its metadata and retries, down to one usable slab per
 domain.
 
-Every layout separates all regions from each other and from the side
-metadata with inaccessible pages. The heap publishes the layout only
-after all guards are in place. A later request can retry a failed
-initialization.
+The heap publishes the layout only after all guard pages are in place.
+A later request can retry a failed initialization.
 
 Regions are a power of two apart, so equal offsets into them share the
 low bits of their addresses, and with that the sets of the TLB and the
 caches. The runs of each domain therefore start at a different offset,
 which keeps the first and busiest pages of the domains apart.
 
-The address of an allocation determines its domain for the lifetime of
-the heap. Changing domains requires a move. An exhausted slab pool can
-use a run in the same domain. If the reservation or allocation fails,
-the raw interface returns null. A failed resize leaves the old block
-live. If a thread cannot create its cache, it uses the shared lists
-directly, as it does during thread-local teardown.
+An exhausted slab pool can use a run in the same domain.
+If the reservation or allocation fails, the raw interface returns null.
+A failed resize leaves the old block live. If a thread cannot create
+its cache, it uses the shared lists directly, as it does during
+thread-local teardown.
 
 ### Slabs and thread caches
 
 Requests up to 1 KiB with alignment up to 1 KiB use the same
 [size classes](../Libraries/LibAllocator/src/heap/classes.rs) in every
 domain. Each [16 KiB slab](../Libraries/LibAllocator/src/heap/bins.rs)
-belongs permanently to one domain and class. A bin groups those slabs
-by occupancy and refills from the fullest available group first.
+belongs permanently to one domain and class.
 
 Each domain and class has eight bins, one for each shard of threads. The
 first thread cache, normally that of the main thread, has a shard to
@@ -147,24 +171,21 @@ a process that uses a few slabs in many domains touches only a few of
 its pages. The remaining slabs of each domain are contiguous.
 
 Each [thread cache](../Libraries/LibAllocator/src/heap/cache.rs) has one
-stack of up to 8 KiB of slots per domain and class, committed on first use. It shuffles refills within each page using OS randomness.
-The last 16 slots freed to a cache in each domain wait in a separate
-queue before they can return to a stack. Frees in other domains cannot
-advance this queue. Collection and thread exit can shorten the delay.
+stack per domain and class. A stack holds up to 128 slots or 8 KiB of
+slot storage, whichever is smaller. The cache commits stack space on
+first use.
 
 ### Runs and synchronization
 
-Larger or more strictly aligned requests use [runs](../Libraries/LibAllocator/src/heap/runs.rs)
-of 64-byte units. The allocator coalesces adjacent holes on free and can
-grow into a neighboring hole. Boundary tags, free lists and the bitmap
-of live starts all reside outside client storage. Each hole shorter than
-32 KiB waits in the free list for its exact length. Longer holes share
-eight lists for each doubling of length, which a request searches for a
-fit.
+Larger or more strictly aligned requests use
+[runs](../Libraries/LibAllocator/src/heap/runs.rs) of 64-byte units.
+Boundary tags record the length of a run at both ends so the allocator
+can find either neighbor without scanning the region.
 
 The last 7/32 of each run region is split evenly between the seven other
-shards. Their threads use it for requests of up to 64 KiB. Longer requests, and all those of the first shard, share the
-rest. Layouts too small to split keep each region whole.
+shards. Their threads use it for requests of up to 64 KiB. Longer
+requests, and all those of the first shard, share the rest. Layouts too
+small to split keep each region whole.
 
 Each domain has a lock for the runs of each shard, a lock for assigning
 new slabs and one lock per bin. A thread that cannot take a lock after a
@@ -172,7 +193,37 @@ short spin waits in the OS. Only the bin lock can nest another lock, and only
 to obtain a slab from its own pool. Thread-local stack operations and
 shuffling need no lock.
 
-### Reclamation and limits
+### Limiting fragmentation
+
+Small allocations lose some space to rounding. The allocator first
+rounds up for alignment, then chooses the smallest size class that
+fits. Classes are 8 bytes apart through 128 bytes, then there are eight
+classes per doubling up to 1 KiB. For example, a 257-byte request with
+8-byte alignment takes a 288-byte slot.
+
+A bin groups slabs by occupancy and refills from the fullest group
+with space left. Each refill draws from a single bitmap word in one
+slab, even if the cache has room for more. Packing allocations together
+gives less crowded slabs a chance to empty. A live slot can still keep
+a page resident, and a free slot in one class cannot serve another.
+
+For runs, the allocator searches for a hole before extending the
+region. It starts with the smallest size bucket that could fit the
+request and checks alignment. From 1 KiB up to but excluding 32 KiB,
+each possible run length has its own free list. Starting at 32 KiB,
+holes share eight lists per doubling of length.
+The allocator splits off unused space on either side of a new run and
+merges adjacent holes on free. A fragment smaller than the minimum
+1 KiB run can rejoin a neighbor when that neighbor is freed.
+
+A run can grow into the following hole or extend at the end of the
+region. When the requested size is a multiple of the page size, the
+allocator prefers a page boundary. That way, freeing the run can
+release all its pages even if both neighbors remain live. If the
+region would run out of space, the allocator retries with the
+alignment the caller requested.
+
+### Reclamation
 
 `Local::collect` flushes the calling cache. Idle workers share a global
 sweep when requests arrive within 64 ms of each other. A partial slab
@@ -203,10 +254,6 @@ every resident page in the range, written or not, so macOS replaces
 ranges of 1 MiB or more with fresh anonymous memory instead. Code
 requiring zeroes must initialize the bytes. Reclaiming a page never
 changes its domain.
-
-Different types within one domain can reuse the same address. The live
-mark cannot distinguish a stale pointer from a new allocation at that
-address.
 
 ## Tests
 
