@@ -90,13 +90,17 @@ class ReadingTests(LadybirdOrcaTestCase):
         from orca import focus_manager
 
         start = find_all_by_role(self.doc, "paragraph")[0]
-        focus_manager.get_manager().set_locus_of_focus(None, start, notify_script=False)
-        self.orca.script.utilities.set_caret_context(start, 0)
+        manager = focus_manager.get_manager()
+        manager.set_locus_of_focus(None, start, notify_script=False)
+        if hasattr(manager, "set_caret_position"):
+            manager.set_caret_position(self.orca.script, start, 0, root=self.doc)
+        else:
+            self.orca.script.utilities.set_caret_context(start, 0)
         return start
 
     def _say_all(self):
         from orca import say_all_presenter
-        from orca import speech
+        from orca import speech_presenter
 
         spoken = []
 
@@ -105,7 +109,7 @@ class ReadingTests(LadybirdOrcaTestCase):
                 spoken.append(context.utterance)
                 self.assertLess(len(spoken), 100, spoken)
 
-        with patch.object(speech, "say_all", capture):
+        with patch.object(speech_presenter.get_presenter(), "say_all", capture):
             say_all_presenter.get_presenter().say_all(self.orca.script, obj=self._start(), offset=0)
         return " ".join(" ".join(spoken).split())
 
@@ -153,6 +157,9 @@ class MixedContentTests(ReadingTests):
                     spoken = " ".join(" ".join(self.orca.captured_strings()).split())
                     if command == nav.next_heading:
                         spoken = spoken.removesuffix(" heading 2")
+                        if text == "Logo Title":
+                            self.assertIn(spoken, (text, "Logo image Title"))
+                            continue
                     self.assertEqual(spoken, text)
 
 
@@ -222,16 +229,13 @@ class SharedLineTests(ReadingTests):
                 self.assertEqual(" ".join(" ".join(self.orca.captured_strings()).split()), line)
 
     def test_layout_mode(self):
-        self.check_lines(
-            True,
-            [
-                "News heading 2 Sports heading 3 More link",
-                "Hello there link heading 2 Go button",
-                "See this link",
-                "Next link",
-                "After",
-            ],
-        )
+        from orca.ax_utilities import AXUtilities
+
+        if hasattr(AXUtilities, "get_nearest_block_ancestor"):
+            lines = ["News heading 2", "Sports heading 3", "More link", "Hello there link heading 2", "Go button"]
+        else:
+            lines = ["News heading 2 Sports heading 3 More link", "Hello there link heading 2 Go button"]
+        self.check_lines(True, [*lines, "See this link", "Next link", "After"])
 
     def test_object_mode(self):
         self.check_lines(

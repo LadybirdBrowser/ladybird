@@ -299,6 +299,26 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: ctest --output-on-failure --no-tests=error --test-dir Build -R LibWebAccessibilityBridge --timeout 1800
 
+      - name: Test - Import the Ladybird script with Orca 51.2
+        if: ${{ inputs.os_name == 'Linux' && inputs.build_preset == 'Release' }}
+        working-directory: ${{ github.workspace }}
+        shell: bash
+        run: |
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          curl --fail --location --silent --show-error --retry 3 --max-time 60 \
+              https://download.gnome.org/sources/orca/51/orca-51.2.tar.xz -o "$tmp/orca.tar.xz"
+          echo "5051c84a2892d80ded876404dbb712b7dbf7b9276ee56fedffdf66df40f0e2d2  $tmp/orca.tar.xz" | sha256sum --check
+          tar -xf "$tmp/orca.tar.xz" -C "$tmp" --strip-components=1 orca-51.2/src/orca orca-51.2/tools/generate_gsettings_schemas.py
+          for module in orca_platform orca_i18n; do
+              cp "$tmp/src/orca/$module.py.in" "$tmp/src/orca/$module.py"
+          done
+          export PYTHONPATH="$PWD/UI/Qt/OrcaScripts:$tmp/src"
+          export GSETTINGS_SCHEMA_DIR="$tmp"
+          /usr/bin/python3 "$tmp/tools/generate_gsettings_schemas.py" "$tmp/src" "$tmp/org.gnome.Orca.gschema.xml"
+          glib-compile-schemas "$tmp"
+          dbus-run-session -- xvfb-run -a /usr/bin/python3 -c 'from orca import script_manager; import Ladybird'
+
       - name: Upload LibWeb Test Artifacts
         if: ${{ always() && inputs.build_preset != 'Fuzzers' && inputs.build_preset != 'All_Debug' }}
         uses: actions/upload-artifact@v7.0.2
