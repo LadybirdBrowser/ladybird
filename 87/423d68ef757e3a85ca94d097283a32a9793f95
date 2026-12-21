@@ -1,0 +1,21 @@
+Ladybird breaks a word at grapheme boundaries, keeping a range of the
+shaped glyphs for the next line. In right-to-left text the logical start
+of the word is at the visual end of the glyph run.
+
+Blink’s LineBreaker::BreakText() uses views of shaped text, with
+ShapeResultView::Create() selecting a range. Gecko’s nsTextFrame calls
+gfxTextRun::BreakAndMeasureText() with a start and length. WebKit’s
+InlineContentBreaker::tryBreakingTextRun() uses TextUtil::breakWord() to
+find how much fits on the line.
+
+Chrome 159.0.8154.108, Firefox 151.0 and WebKit 26.5 all wrapped long
+Latin and Hebrew words under pre-wrap with overflow-wrap set to
+break-word. Ladybird’s source viewer uses white-space:pre, so even a
+single long word stays on one line.
+
+With 65,536 Ahem glyphs at 1024px and 0.5px letter spacing in a 3200px
+box, Ladybird and Firefox both fit three glyphs per full line and
+laid out 21,846 lines. WebKit kept the text within the box in 21,839
+lines. Chrome reported 10,919 line rectangles, some wider than the
+box. Ladybird keeps the remaining width in double precision so the
+last line fits as well as the first.
