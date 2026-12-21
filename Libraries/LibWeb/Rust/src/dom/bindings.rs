@@ -250,7 +250,7 @@ pub use crate::html::key_input::produces_keypress;
 use crate::html::label;
 use crate::html::legend;
 use crate::html::marquee;
-pub use crate::html::media::MediaException;
+pub use crate::html::media::{HAVE_ENOUGH_DATA, MediaException};
 use crate::html::named_properties;
 use crate::html::option;
 pub use crate::html::option::OptionMember;
@@ -5625,6 +5625,7 @@ pub enum MediaFlag {
     Ended,
     /// https://html.spec.whatwg.org/multipage/media.html#dom-media-muted
     Muted,
+    IsPlayingAudio,
 }
 
 /// Whether the flag `flag` of `this`, a media element, is set.
@@ -5639,9 +5640,25 @@ pub unsafe fn media_flag(this: &NodeCell, flag: MediaFlag) -> bool {
         MediaFlag::Paused => crate::html::media::MEDIA_PAUSED,
         MediaFlag::Ended => crate::html::media::MEDIA_ENDED,
         MediaFlag::Muted => crate::html::media::MEDIA_MUTED,
+        MediaFlag::IsPlayingAudio => crate::html::media::MEDIA_IS_PLAYING_AUDIO,
     };
     // SAFETY: Guaranteed by the caller.
     unsafe { media_core_of(this) }.has(flag)
+}
+
+pub fn set_media_ready_state(cx: impl OnMainThread, this: &NodeCell, ready_state: u8) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    crate::html::media::set_ready_state(&mut main_thread, element, ready_state);
+}
+
+pub fn set_media_paused(cx: impl OnMainThread, this: &NodeCell, paused: bool) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    crate::html::media::set_paused(&mut main_thread, element, paused);
+}
+
+pub fn set_media_seeking(cx: impl OnMainThread, this: &NodeCell, seeking: bool) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    crate::html::media::set_seeking(&mut main_thread, element, seeking);
 }
 
 /// The numbers of a media element that its duration, defaultPlaybackRate, playbackRate and volume attributes return.

@@ -360,8 +360,6 @@ private:
     void finish_seeking_element();
     void update_audio_play_state();
     void set_show_poster(bool);
-    void set_paused(bool);
-    void set_seeking(bool);
     void set_duration(double, Optional<double> playback_position_before_the_change = {});
     void update_ended_attribute();
 

@@ -16,7 +16,7 @@ use libjs_rust::api::{
     PropertyKey, Realm, Strict, Throw, Trace, Value, Vm, can_be_held_weakly,
     functions_share_code as js_functions_share_code, wrappable_of,
 };
-use libweb_rust::dom::bindings::HookException;
+use libweb_rust::dom::bindings::{self as dom_bindings, HookException, MediaFlag};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::render_state_testing;
 
@@ -345,6 +345,26 @@ unsafe extern "C" {
         header_value: usize,
     ) -> bool;
     fn web_internals_is_known_hsts_host(internals: *mut c_void, domain: usize) -> *mut c_void;
+    fn web_internals_copy_context_menu_image(internals: *mut c_void);
+    fn web_internals_toggle_media_context_menu_picture_in_picture(internals: *mut c_void);
+    fn web_internals_set_media_context_menu_playback_rate(internals: *mut c_void, playback_rate: f64);
+    fn web_internals_set_autoplay_policy(internals: *mut c_void, policy: usize);
+    fn web_internals_picture_in_picture_window_state(internals: *mut c_void) -> usize;
+    fn web_internals_audio_capture_is_pending(internals: *mut c_void) -> bool;
+    fn web_internals_media_element_is_fetching(internals: *mut c_void, element: *mut c_void) -> bool;
+    fn web_internals_wait_for_media_session_artwork(internals: *mut c_void) -> *mut c_void;
+    fn web_internals_document_is_playing_audio(internals: *mut c_void, document: *mut c_void) -> bool;
+    fn web_internals_camera_capture_stream_count(internals: *mut c_void) -> u32;
+    fn web_internals_picture_in_picture_window_page_id(internals: *mut c_void) -> u64;
+    fn web_internals_audio_capture_stream_count(internals: *mut c_void) -> u64;
+    fn web_internals_tab_audibility_transitions(
+        internals: *mut c_void,
+        transitions: *mut c_void,
+        append: unsafe extern "C" fn(*mut c_void, usize),
+    );
+    fn web_internals_media_element_video_sink_is_ticking(internals: *mut c_void, element: *mut c_void) -> bool;
+    fn web_internals_disconnect_media_server(internals: *mut c_void);
+    fn web_internals_disconnect_audio_server(internals: *mut c_void);
 }
 
 /// The report that the given C++ function lends, as a script reads it, whose objects have the prototype, with the
@@ -1112,6 +1132,11 @@ fn associated_document<'c>(cx: &'c BrandedCallContext<'_>) -> &'c NodeCell {
             .cast_const()
             .cast::<NodeCell>()
     }
+}
+
+fn node_of(node: &CppInterface) -> &NodeCell {
+    // SAFETY: The IDL names the interface of a node where this is used, and the wrapper keeps the node alive.
+    unsafe { node.cell_ptr().cast::<NodeCell>().as_ref() }
 }
 
 pub(crate) fn take_layout_trace(_this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
@@ -2879,4 +2904,178 @@ pub(crate) fn is_known_hsts_host<'w>(
     // SAFETY: The Internals object is live, and the domain is lent for the call.
     let promise = unsafe { web_internals_is_known_hsts_host(this.cell().as_ptr(), domain.raw_identity()) };
     Ok(cpp_promise(cx, promise))
+}
+
+pub(crate) fn copy_context_menu_image(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_copy_context_menu_image(this.cell().as_ptr()) };
+    Ok(())
+}
+
+pub(crate) fn toggle_media_context_menu_picture_in_picture(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_toggle_media_context_menu_picture_in_picture(this.cell().as_ptr()) };
+    Ok(())
+}
+
+pub(crate) fn set_media_context_menu_playback_rate(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    playback_rate: f64,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_set_media_context_menu_playback_rate(this.cell().as_ptr(), playback_rate) };
+    Ok(())
+}
+
+pub(crate) fn set_autoplay_policy(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    policy: Utf16String,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live, and the policy is lent for the call.
+    unsafe { web_internals_set_autoplay_policy(this.cell().as_ptr(), policy.raw_identity()) };
+    Ok(())
+}
+
+pub(crate) fn picture_in_picture_window_state(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+) -> WebIdlResult<Utf16String> {
+    // SAFETY: The Internals object is live, and the callee gives up the state.
+    Ok(unsafe { Utf16String::from_raw_owned(web_internals_picture_in_picture_window_state(this.cell().as_ptr())) })
+}
+
+pub(crate) fn audio_capture_is_pending(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+    // SAFETY: The Internals object is live.
+    Ok(unsafe { web_internals_audio_capture_is_pending(this.cell().as_ptr()) })
+}
+
+pub(crate) fn media_element_is_fetching(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    element: CppInterface,
+) -> WebIdlResult<bool> {
+    // SAFETY: The Internals object and the element are live.
+    Ok(unsafe { web_internals_media_element_is_fetching(this.cell().as_ptr(), element.cell().as_ptr()) })
+}
+
+pub(crate) fn media_element_is_playing_audio(
+    _this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    element: CppInterface,
+) -> WebIdlResult<bool> {
+    // SAFETY: The node is a live media element, and the bindings run on the main thread.
+    Ok(unsafe { dom_bindings::media_flag(node_of(&element), MediaFlag::IsPlayingAudio) })
+}
+
+pub(crate) fn wait_for_media_session_artwork<'w>(
+    this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+) -> WebIdlResult<world::Promise<'w>> {
+    // SAFETY: The Internals object is live.
+    let promise = unsafe { web_internals_wait_for_media_session_artwork(this.cell().as_ptr()) };
+    Ok(cpp_promise(cx, promise))
+}
+
+pub(crate) fn document_is_playing_audio(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    document: CppInterface,
+) -> WebIdlResult<bool> {
+    // SAFETY: The Internals object and the document are live.
+    Ok(unsafe { web_internals_document_is_playing_audio(this.cell().as_ptr(), document.cell().as_ptr()) })
+}
+
+pub(crate) fn camera_capture_stream_count(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
+    // SAFETY: The Internals object is live.
+    Ok(unsafe { web_internals_camera_capture_stream_count(this.cell().as_ptr()) })
+}
+
+pub(crate) fn picture_in_picture_window_page_id(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<u64> {
+    // SAFETY: The Internals object is live.
+    Ok(unsafe { web_internals_picture_in_picture_window_page_id(this.cell().as_ptr()) })
+}
+
+pub(crate) fn audio_capture_stream_count(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<u64> {
+    // SAFETY: The Internals object is live.
+    Ok(unsafe { web_internals_audio_capture_stream_count(this.cell().as_ptr()) })
+}
+
+/// Appends a string that C++ gives up to a vector of strings.
+unsafe extern "C" fn append_string(strings: *mut c_void, string: usize) {
+    // SAFETY: The context is a vector of strings, and C++ gives up the string.
+    unsafe { (*strings.cast::<Vec<Utf16String>>()).push(Utf16String::from_raw_owned(string)) };
+}
+
+pub(crate) fn tab_audibility_transitions(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+) -> WebIdlResult<Vec<Utf16String>> {
+    let mut transitions: Vec<Utf16String> = Vec::new();
+    // SAFETY: The Internals object is live, and the transitions are lent for the call.
+    unsafe {
+        web_internals_tab_audibility_transitions(this.cell().as_ptr(), (&raw mut transitions).cast(), append_string);
+    }
+    Ok(transitions)
+}
+
+pub(crate) fn media_element_video_sink_is_ticking(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    element: CppInterface,
+) -> WebIdlResult<bool> {
+    // SAFETY: The Internals object and the element are live.
+    Ok(unsafe { web_internals_media_element_video_sink_is_ticking(this.cell().as_ptr(), element.cell().as_ptr()) })
+}
+
+pub(crate) fn set_media_element_ready_state(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    element: CppInterface,
+    ready_state: u16,
+) -> WebIdlResult<()> {
+    let Some(ready_state) = u8::try_from(ready_state)
+        .ok()
+        .filter(|ready_state| *ready_state <= dom_bindings::HAVE_ENOUGH_DATA)
+    else {
+        return Ok(());
+    };
+    dom_bindings::set_media_ready_state(cx, node_of(&element), ready_state);
+    Ok(())
+}
+
+pub(crate) fn set_media_element_paused(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    element: CppInterface,
+    paused: bool,
+) -> WebIdlResult<()> {
+    dom_bindings::set_media_paused(cx, node_of(&element), paused);
+    Ok(())
+}
+
+pub(crate) fn set_media_element_seeking(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    element: CppInterface,
+    seeking: bool,
+) -> WebIdlResult<()> {
+    dom_bindings::set_media_seeking(cx, node_of(&element), seeking);
+    Ok(())
+}
+
+pub(crate) fn disconnect_media_server(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_disconnect_media_server(this.cell().as_ptr()) };
+    Ok(())
+}
+
+pub(crate) fn disconnect_audio_server(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe { web_internals_disconnect_audio_server(this.cell().as_ptr()) };
+    Ok(())
 }

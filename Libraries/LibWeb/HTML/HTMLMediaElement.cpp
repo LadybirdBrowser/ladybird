@@ -2796,16 +2796,6 @@ void HTMLMediaElement::set_show_poster(bool show_poster)
     DOM::RustFFI::rust_html_media_set_show_poster(this, show_poster);
 }
 
-void HTMLMediaElement::set_paused(bool paused)
-{
-    DOM::RustFFI::rust_html_media_set_paused(this, paused);
-}
-
-void HTMLMediaElement::set_seeking(bool seeking)
-{
-    DOM::RustFFI::rust_html_media_set_seeking(this, seeking);
-}
-
 bool HTMLMediaElement::stalled() const
 {
     // FIXME: Implement stall timeout. https://html.spec.whatwg.org/multipage/media.html#stall-timeout
