@@ -186,8 +186,6 @@ elseif (MSVC)
     add_cxx_compile_options(/Zc:inline)
     # equivalent of -fvisibility-inlines-hidden
     add_cxx_compile_options(/Zc:dllexportInlines-)
-    # clang-cl has this off by default unlike other clang versions
-    add_cxx_compile_options(-fstrict-aliasing)
     add_cxx_compile_options(/clang:-fstrict-flex-arrays=2)
     add_cxx_compile_options(/clang:-ftrivial-auto-var-init=zero)
     # create COMDATs from functions and data, enables deduplication
