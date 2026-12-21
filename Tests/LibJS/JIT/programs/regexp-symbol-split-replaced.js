@@ -1,0 +1,67 @@
+// Replacing RegExp.prototype[@@split] stops the runtime helpers of the String and RegExp builtins that compiled code
+// calls, which take the steps of the builtins without reading @@split. Compiled code that takes the helpers meets the
+// change, and its calls reach the new @@split. This is a file of its own, as the change stops those helpers in the
+// realm for good.
+
+function attempt(f) {
+    try {
+        return JSON.stringify(f()) ?? "undefined";
+    } catch (e) {
+        return "threw " + e.constructor.name;
+    }
+}
+
+let calls = 0;
+const original = RegExp.prototype[Symbol.split];
+const change = () => {
+    RegExp.prototype[Symbol.split] = function (...args) {
+        ++calls;
+        return original.apply(this, args);
+    };
+};
+const restore = () => {
+    RegExp.prototype[Symbol.split] = original;
+};
+
+// The sites of the helpers that compiled code calls.
+const sites = [];
+
+// replace, replaceAll and split of strings.
+sites.push(["split", () => "abcb".split(/b/)]);
+
+// Each site is compiled, and the helper it calls takes the steps of the builtin. Then the change comes, and each
+// site meets it: its compiled code is discarded where it depended on what changed, or declines in the helper, or
+// leaves the call, so that the call reaches the change. Where the JIT is on and compiled code does not exit at
+// random, a line tells where that does not happen. Modes that invalidate code at random discard compiled code on
+// purpose, and stop compiling a function after many discards: such sites are not judged.
+const judged = jit.enabled && !jit.forcesExits;
+function counts(f) {
+    return [jit.isCompiled(f), jit.discardCount(f), jit.exitCount(f), jit.helperDeclineCount()];
+}
+const before = sites.map(([name, f]) => {
+    jit.prepare(f);
+    // Twice, so that the functions a site calls have feedback too.
+    attempt(f);
+    attempt(f);
+    jit.compile(f);
+    const [compiled, discards, exits, declines] = counts(f);
+    const result = attempt(f);
+    const after = counts(f);
+    const live = after[0] && after[1] === discards && after[2] === exits && after[3] === declines;
+    if (judged && (compiled || discards === 0) && after[1] === discards && !live)
+        console.log(name, "took no runtime helper before the change");
+    return [result, live, after[1]];
+});
+change();
+sites.forEach(([name, f], i) => {
+    const [result, live, discards] = before[i];
+    const [, , exits, declines] = counts(f);
+    const callsBefore = calls;
+    const changed = attempt(f);
+    const after = counts(f);
+    if (judged && live && after[1] === discards && after[2] === exits && after[3] === declines)
+        console.log(name, "took the runtime helper after the change");
+    console.log([name, result, changed, "calls", calls - callsBefore].join(" "));
+});
+restore();
+for (const [name, f] of sites) console.log([name, "restored", attempt(f)].join(" "));

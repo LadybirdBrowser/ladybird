@@ -95,4 +95,71 @@ jit.compile(localeCases);
 // CHECK: CallIntrinsic StringPrototypeToLocaleUpperCase ({{v[0-9]+}})
 // CHECK-COUNT-0: CallNative
 
-console.log(valueOf("x"), trims(" y "), concat("a", "b"), pads("c", 3), compare("b", "a"), localeCases("Cd"));
+// String.prototype.replace, replaceAll and split of a string pattern call
+// their runtime helpers, split also without a limit.
+
+function replaces(s) {
+    return s.replace("-", "+") + s.replaceAll("-", "") + s.split("-").length;
+}
+jit.prepare(replaces);
+for (let i = 0; i < 10; ++i) replaces("a-b-c");
+jit.compile(replaces);
+
+// CHECK-FUNCTION: replaces
+// CHECK-PASS: graph building
+// CHECK: CallIntrinsic StringPrototypeReplace ({{v[0-9]+}}, {{[^,]+}}, {{[^,]+}})
+// CHECK: CallIntrinsic StringPrototypeReplaceAll ({{v[0-9]+}}, {{[^,]+}}, {{[^,]+}})
+// CHECK: CallIntrinsic StringPrototypeSplit ({{v[0-9]+}}, {{[^,]+}}, #empty)
+// CHECK-COUNT-0: CallNative
+
+// So do they for RegExp patterns.
+
+function regexpReplaces(s) {
+    return s.replace(/-/g, "+") + s.split(/-/).length;
+}
+jit.prepare(regexpReplaces);
+for (let i = 0; i < 10; ++i) regexpReplaces("a-b-c");
+jit.compile(regexpReplaces);
+
+// CHECK-FUNCTION: regexpReplaces
+// CHECK-PASS: graph building
+// CHECK: CallIntrinsic StringPrototypeReplace ({{v[0-9]+}}, {{v[0-9]+}}, {{[^,]+}})
+// CHECK: CallIntrinsic StringPrototypeSplit ({{v[0-9]+}}, {{v[0-9]+}}, #empty)
+// CHECK-COUNT-0: CallNative
+
+// So do replaceAll of a RegExp pattern, split with a limit, and calls
+// through Function.prototype.call.
+
+const S = String.prototype;
+function moreReplaces(s, r) {
+    return [
+        s.replaceAll(r, "+"),
+        s.split(r, 2),
+        S.replace.call(s, r, "+"),
+        S.replaceAll.call(s, "-", ""),
+        S.split.call(s, r),
+    ];
+}
+jit.prepare(moreReplaces);
+for (let i = 0; i < 10; ++i) moreReplaces("a-b-c", /-/g);
+jit.compile(moreReplaces);
+
+// CHECK-FUNCTION: moreReplaces
+// CHECK-PASS: graph building
+// CHECK: CallIntrinsic StringPrototypeReplaceAll ({{v[0-9]+}}, {{v[0-9]+}}, {{[^,]+}})
+// CHECK: CallIntrinsic StringPrototypeSplit ({{v[0-9]+}}, {{v[0-9]+}}, {{[^,]+}})
+// CHECK: CallIntrinsic StringPrototypeReplace ({{v[0-9]+}}, {{v[0-9]+}}, {{[^,]+}})
+// CHECK: CallIntrinsic StringPrototypeReplaceAll ({{v[0-9]+}}, {{[^,]+}}, {{[^,]+}})
+// CHECK: CallIntrinsic StringPrototypeSplit ({{v[0-9]+}}, {{v[0-9]+}}, #empty)
+// CHECK-COUNT-0: CallNative
+
+console.log(
+    valueOf("x"),
+    trims(" y "),
+    concat("a", "b"),
+    pads("c", 3),
+    compare("b", "a"),
+    localeCases("Cd"),
+    replaces("x-y"),
+    regexpReplaces("p-q")
+);

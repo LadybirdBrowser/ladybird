@@ -1222,6 +1222,15 @@ impl RegExpPrototype {
             .filter(|_| realm_watchpoints::regexp_primordial_properties_are_unchanged(vm, realm))
     }
 
+    /// unmodified_regexp() for JIT code, which takes only what the realm already knows: finding out whether the
+    /// properties of the prototype are as the realm made them starts watching them, and that changes the shapes of
+    /// %RegExp.prototype% and %RegExp% (see `realm_watchpoints::regexp_primordial_properties_are_known_unchanged()`).
+    #[inline(always)]
+    pub(crate) fn known_unmodified_regexp(realm: Gc<Realm>, value: Value) -> Option<Gc<RegExpObject>> {
+        Self::regexp_with_initial_shape(realm, value)
+            .filter(|_| realm_watchpoints::regexp_primordial_properties_are_known_unchanged(realm))
+    }
+
     /// The RegExp object `value` is, if it has the shape a RegExp object of this realm is made with. A realm makes that
     /// shape for its first RegExp object that it creates or matches with, and there is no such object before.
     #[inline(always)]

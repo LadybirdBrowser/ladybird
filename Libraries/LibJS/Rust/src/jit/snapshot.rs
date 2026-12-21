@@ -454,6 +454,12 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
         &string_prototype::LOCALE_COMPARE_FUNCTION,
         Intrinsic::StringPrototypeLocaleCompare,
     ),
+    (&string_prototype::REPLACE_FUNCTION, Intrinsic::StringPrototypeReplace),
+    (
+        &string_prototype::REPLACE_ALL_FUNCTION,
+        Intrinsic::StringPrototypeReplaceAll,
+    ),
+    (&string_prototype::SPLIT_FUNCTION, Intrinsic::StringPrototypeSplit),
     (
         &string_prototype::TO_LOCALE_LOWERCASE_FUNCTION,
         Intrinsic::StringPrototypeToLocaleLowerCase,

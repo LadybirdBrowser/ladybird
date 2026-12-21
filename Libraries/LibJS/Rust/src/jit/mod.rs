@@ -186,6 +186,8 @@ pub struct JitState {
     stress_invalidation_countdown: Cell<u32>,
     /// With the "coverage" option, how often each coverage key was counted.
     coverage: RefCell<BTreeMap<String, u64>>,
+    /// How often a runtime helper declined through `declined()` in helper_calls.rs (see `jit.helperDeclineCount()`).
+    helper_declines: Cell<u64>,
     /// The dispatch table of executables that warm up, see `InterpreterTier::WarmingUp`. Only built while the
     /// interpreter collects feedback.
     pub(crate) warming_up_dispatch_table: Option<Box<DispatchTable>>,
@@ -256,6 +258,7 @@ impl JitState {
             relocates_code: Cell::new(false),
             stress_invalidation_countdown,
             coverage: RefCell::default(),
+            helper_declines: Cell::new(0),
             warming_up_dispatch_table,
             unprofiled_dispatch_table,
             entry_table,
@@ -397,6 +400,17 @@ impl JitState {
             return;
         }
         self.count_coverage_key(&key.to_string());
+    }
+
+    /// Counts a decline of a runtime helper of a builtin, after which JIT code calls the builtin.
+    #[cold]
+    pub(crate) fn count_helper_decline(&self) {
+        self.helper_declines.set(self.helper_declines.get() + 1);
+    }
+
+    /// How often a runtime helper of a builtin declined.
+    pub(crate) fn helper_decline_count(&self) -> u64 {
+        self.helper_declines.get()
     }
 
     #[cold]

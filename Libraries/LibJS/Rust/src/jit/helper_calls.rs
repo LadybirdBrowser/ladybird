@@ -97,6 +97,9 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::StringPrototypeTrimEnd => jit_function_address!(string_trim_end),
         Intrinsic::StringPrototypePadStart => jit_function_address!(string_pad_start),
         Intrinsic::StringPrototypeLocaleCompare => jit_function_address!(string_locale_compare),
+        Intrinsic::StringPrototypeReplace => jit_function_address!(string_replace),
+        Intrinsic::StringPrototypeReplaceAll => jit_function_address!(string_replace_all),
+        Intrinsic::StringPrototypeSplit => jit_function_address!(string_split),
         Intrinsic::StringPrototypeToLocaleLowerCase => jit_function_address!(string_to_locale_lowercase),
         Intrinsic::StringPrototypeToLocaleUpperCase => jit_function_address!(string_to_locale_uppercase),
         Intrinsic::StringPrototypePadEnd => jit_function_address!(string_pad_end),
@@ -752,6 +755,71 @@ extern "C" fn string_trim_start(vm: &Vm, string_value: u64) -> u64 {
 #[jit_abi]
 extern "C" fn string_trim_end(vm: &Vm, string_value: u64) -> u64 {
     trim_primitive_string(vm, string(string_value).as_string(), TrimMode::Right).0
+}
+
+/// The empty value, for a helper that takes the steps of a String or RegExp builtin where they run no code and that
+/// declines, which JIT code then calls the builtin for. Counted for tests (see `jit.helperDeclineCount()`).
+fn declined(vm: &Vm) -> u64 {
+    vm.jit.count_helper_decline();
+    Value::EMPTY.0
+}
+
+/// The result of a function of the runtime that takes the steps of a builtin where they run no code and throw nothing,
+/// or the empty value where it does not take them (see `declined()`).
+fn running_no_code(vm: &Vm, result: Option<Value>) -> u64 {
+    match result {
+        Some(value) => value.0,
+        None => declined(vm),
+    }
+}
+
+/// `string.replace(search_value, replace_string)` of a string replacement, where it runs no code (see
+/// `StringPrototype::replace_running_no_code()`). The empty value otherwise.
+#[jit_abi]
+extern "C" fn string_replace(vm: &Vm, string_value: u64, search_value: u64, replace_string: u64) -> u64 {
+    running_no_code(
+        vm,
+        StringPrototype::replace_running_no_code(
+            vm,
+            string(string_value).as_string(),
+            Value::from_bits(search_value),
+            string(replace_string),
+        ),
+    )
+}
+
+/// `string.replaceAll(search_value, replace_string)` of a string replacement, where it runs no code (see
+/// `StringPrototype::replace_all_running_no_code()`). The empty value otherwise.
+#[jit_abi]
+extern "C" fn string_replace_all(vm: &Vm, string_value: u64, search_value: u64, replace_string: u64) -> u64 {
+    running_no_code(
+        vm,
+        StringPrototype::replace_all_running_no_code(
+            vm,
+            string(string_value).as_string(),
+            Value::from_bits(search_value),
+            string(replace_string),
+        ),
+    )
+}
+
+/// `string.split(separator, limit)` for a limit that is absent (the empty value) or anything else, where it runs no
+/// code (see `StringPrototype::split_running_no_code()`). The empty value otherwise.
+#[jit_abi]
+extern "C" fn string_split(vm: &Vm, string_value: u64, separator: u64, limit: u64) -> u64 {
+    let limit = match Value::from_bits(limit) {
+        absent if absent == Value::EMPTY => Value::UNDEFINED,
+        limit => limit,
+    };
+    running_no_code(
+        vm,
+        StringPrototype::split_running_no_code(
+            vm,
+            string(string_value).as_string(),
+            Value::from_bits(separator),
+            limit,
+        ),
+    )
 }
 
 /// `string.localeCompare(that_value)`, or the empty value where the comparison needs the default collator of the realm

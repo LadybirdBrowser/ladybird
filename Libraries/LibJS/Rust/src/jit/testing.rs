@@ -25,6 +25,9 @@
 //! - `jit.discardCount(f)`: how often the code of `f` was discarded.
 //! - `jit.inCompiledCode()`: whether the function calling it runs in compiled code as the compiled function itself
 //!   (calls from callees inlined into compiled code answer false).
+//! - `jit.helperDeclineCount()`: how often a runtime helper that takes the steps of a String or RegExp builtin where
+//!   they run no code declined, so that JIT code called the builtin, in this VM so far. Only those helpers count (see
+//!   `declined()` in helper_calls.rs); other helpers decline without counting.
 
 use super::code::CompileState;
 use super::feedback_dump::describe_feedback;
@@ -60,6 +63,7 @@ const FUNCTIONS: &[(&str, RawNativeFunctionPointer, i32)] = &[
     ("exitSites", raw_native!(exit_sites), 1),
     ("discardCount", raw_native!(discard_count), 1),
     ("inCompiledCode", raw_native!(in_compiled_code), 0),
+    ("helperDeclineCount", raw_native!(helper_decline_count), 0),
 ];
 
 fn key(name: &str) -> PropertyKey {
@@ -213,4 +217,9 @@ fn in_compiled_code(vm: &Vm) -> ThrowCompletionOr<Value> {
         core::ops::ControlFlow::Break(())
     });
     Ok(Value::from_bool(in_compiled_code))
+}
+
+#[allow(clippy::unnecessary_wraps, reason = "native functions return a completion")]
+fn helper_decline_count(vm: &Vm) -> ThrowCompletionOr<Value> {
+    Ok(Value::from_f64(vm.jit.helper_decline_count() as f64))
 }
