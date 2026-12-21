@@ -207,6 +207,8 @@ public:
     };
     ErrorOr<InstallAnswer, ExtensionError> answer_install(u64 request_id, bool accepted);
     Vector<InstalledExtension> installed() const;
+    // Describes the extensions that are loaded from folders, for about:extensions.
+    Vector<JsonObject> folder_extensions() const;
     // What the user is asked before the extension gets the permissions, as JSON that permissions.request() made, or
     // nothing if it gets them without asking. Returns false if the JSON is not that. See permissions.rs.
     bool permission_prompt(Extension const&, StringView permissions_json, Optional<ExtensionPermissionPrompt>&) const;
