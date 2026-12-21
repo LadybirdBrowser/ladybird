@@ -58,7 +58,7 @@ use crate::runtime::realm_watchpoints;
 use crate::runtime::shape::Shape;
 use crate::runtime::special_property_cache::{self, SpecialPropertyKey};
 use crate::runtime::symbol::Symbol;
-use crate::runtime::value::{PreferredType, is_strictly_equal, same_value};
+use crate::runtime::value::{PreferredType, same_value};
 use crate::runtime::value_storage;
 use crate::utf16::to_utf16_fly_string;
 
@@ -5234,17 +5234,35 @@ impl Object {
         visit(&elements[start.min(count) as usize..])
     }
 
-    pub fn indexed_packed_index_of(&self, value: Value, start: u32) -> Option<u32> {
+    pub fn indexed_packed_index_of(
+        &self,
+        value: Value,
+        start: u32,
+        equal: impl Fn(Value, Value) -> bool,
+    ) -> Option<u32> {
         let count = self.indexed_packed_elements_span_size();
         if start >= count {
             return None;
         }
-        // SAFETY: The count is within the elements buffer, and IsStrictlyEqual runs no code that could write it.
+        // SAFETY: The count is within the elements buffer, and the comparisons (IsStrictlyEqual, SameValueZero) run no
+        //         code that could write it.
         let elements = unsafe { ak::slice_from_raw_parts(self.indexed_elements.get(), count as usize) };
+<<<<<<< HEAD
         elements[start as usize..]
             .iter()
             .position(|element| is_strictly_equal(value, *element))
             .map(|offset| start + offset as u32)
+=======
+        let elements = &elements[start as usize..];
+        // OPTIMIZATION: IsStrictlyEqual and SameValueZero compare undefined, null, Booleans, Symbols and Objects by
+        //               their bits.
+        let offset = if value.is_number() || value.is_string() || value.is_bigint() {
+            elements.iter().position(|element| equal(value, *element))
+        } else {
+            elements.iter().position(|element| element.0 == value.0)
+        };
+        offset.map(|offset| start + offset as u32)
+>>>>>>> 5c29ec73 (LibJS: Search arrays for includes and indexOf in JIT code without frame)
     }
 
     /// Copies the first elements of packed storage into `destination`.
