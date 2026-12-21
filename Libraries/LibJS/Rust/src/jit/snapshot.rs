@@ -760,7 +760,7 @@ impl SnapshotBuilder<'_> {
         cache: &PropertyLookupCache,
         caller: &Entry,
         known_shape: Option<Gc<Shape>>,
-        primitive_prototypes: &[Gc<Object>; 3],
+        primitive_prototypes: &[Option<Gc<Object>>; 3],
     ) -> PropertyCacheSnapshot {
         let kind = match cache.tier() {
             PropertyLookupCacheTier::Empty => PropertyCacheKind::Empty,
@@ -793,7 +793,10 @@ impl SnapshotBuilder<'_> {
             }
             let shape = entry.shape.map(|key| key.shape);
             if let Some(shape) = shape
-                && primitive_prototypes.iter().any(|prototype| prototype.shape() == shape)
+                && primitive_prototypes
+                    .iter()
+                    .flatten()
+                    .any(|prototype| prototype.shape() == shape)
             {
                 sees_primitives = true;
                 // A monomorphic cache has just this one slot. Only look for a method once we know
@@ -802,7 +805,7 @@ impl SnapshotBuilder<'_> {
                     let [string, number, _] = *primitive_prototypes;
                     primitive_method = [(PrimitiveReceiver::String, string), (PrimitiveReceiver::Number, number)]
                         .into_iter()
-                        .find_map(|(receiver, prototype)| self.primitive_method(&entry, receiver, prototype));
+                        .find_map(|(receiver, prototype)| self.primitive_method(&entry, receiver, prototype?));
                 }
                 continue;
             }
@@ -1672,10 +1675,12 @@ impl SnapshotBuilder<'_> {
         let index = entry.function.and_then(|function| self.indices.get(&function));
         let construct_this_shape = index.and_then(|index| self.construct_this_shapes.get(index)).copied();
         let super_constructor = index.and_then(|index| self.super_constructors.get(index)).copied();
+        // NB: Realms create %Boolean.prototype% when something first asks for it, and no cache has an entry for its
+        //     shape before then.
         let primitive_prototypes = [
-            realm.string_prototype(vm),
-            realm.number_prototype(vm),
-            realm.boolean_prototype(vm),
+            Some(realm.string_prototype(vm)),
+            Some(realm.number_prototype(vm)),
+            realm.intrinsics().boolean_prototype_if_created(),
         ];
         let property_caches = self.snapshot.begin();
         for cache in executable.property_lookup_caches() {
@@ -1768,9 +1773,9 @@ impl SnapshotBuilder<'_> {
             supports_legacy_arguments: arguments_function
                 .is_some_and(|function| function.supports_legacy_caller_or_arguments()),
             new_object_shape: Some(self.shape(intrinsics.new_object_shape())),
-            string_prototype: Some(self.cell(string_prototype)),
-            number_prototype: Some(self.cell(number_prototype)),
-            boolean_prototype: Some(self.cell(boolean_prototype)),
+            string_prototype: string_prototype.map(|prototype| self.cell(prototype)),
+            number_prototype: number_prototype.map(|prototype| self.cell(prototype)),
+            boolean_prototype: boolean_prototype.map(|prototype| self.cell(prototype)),
             object_shape_caches,
             closure_templates: match entry.function {
                 None => self.closure_templates,

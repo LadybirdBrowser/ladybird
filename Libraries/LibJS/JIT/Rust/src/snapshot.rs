@@ -146,7 +146,8 @@ pub struct ExecutableSnapshot {
     /// looks up the properties of numbers, which have no own properties.
     pub number_prototype: Option<CellId>,
     /// `%Boolean.prototype%` of the executable's realm, where `GetById`
-    /// looks up the properties of booleans, which have no own properties.
+    /// looks up the properties of booleans, which have no own properties,
+    /// if the realm created it. Booleans take the slow path otherwise.
     pub boolean_prototype: Option<CellId>,
     /// The shapes object literals reached before (`NewObject` with a cache
     /// index creates its object with that shape if there is one), indexed
