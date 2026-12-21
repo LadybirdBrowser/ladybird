@@ -336,7 +336,7 @@ public:
         // A form another site submitted isn't sent again: the browser's UI would send it as the user's own.
         bool form_is_not_resent { false };
     };
-    void did_request_certificate_warning(Badge<WebContentPage>, URL::URL const&, Web::HTML::CrossProcessId document_state_id);
+    void did_request_certificate_warning(Badge<WebContentPage>, Web::HTML::CrossProcessId document_state_id);
     Optional<CertificateWarning> const& certificate_warning() const { return m_certificate_warning; }
     void answer_certificate_warning(Badge<CertificateUI>, URL::URL const& url, StringView fingerprint, bool trust);
     void open_url_in_new_tab(URL::URL const&, Web::HTML::ActivateTab);
