@@ -839,6 +839,17 @@ pub(crate) fn has_element_fact(data: &NodeData, fact: ElementFact) -> bool {
     data.element_facts.get() & fact as u8 != 0
 }
 
+/// Whether an anonymous box in `style`, whose parent has `parent_style`, is that of a horizontal-in-vertical composition.
+/// Every other anonymous box has the writing mode of its parent.
+// NB: The parent's text-combine-upright doesn't tell: the composition can be of the text of an element without a box.
+pub(crate) fn anonymous_box_holds_composition(
+    style: crate::layout::ComputedValuesView<'_>,
+    parent_style: crate::layout::ComputedValuesView<'_>,
+) -> bool {
+    use crate::css::css_enums::writing_mode;
+    style.writing_mode() == writing_mode::HORIZONTAL_TB && parent_style.writing_mode() != writing_mode::HORIZONTAL_TB
+}
+
 /// The flags a row of `kind` is built with, from its node's published construction facts.
 pub(crate) fn construction_flags(kind: NodeKind, is_anonymous: bool, construction_facts: u32) -> u32 {
     use crate::css::style::bridge::element_construction_fact as fact;

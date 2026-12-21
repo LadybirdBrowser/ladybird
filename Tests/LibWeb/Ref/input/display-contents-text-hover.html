@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/display-contents-text-hover-ref.html">
+<style>
+body, p { margin: 0; font-size: 40px; }
+span { display: contents; color: red; }
+div:hover span { color: green; }
+.vertical { writing-mode: vertical-rl; }
+.combine { text-combine-upright: all; }
+</style>
+<!-- The text of an element without a box follows its style on a hover, which nothing else on the page changes with. -->
+<div>
+    <p>Hover <span>text</span> <span id="host"></span></p>
+    <p class="vertical"><span class="combine">12</span></p>
+</div>
+<script>
+const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
+host.attachShadow({ mode: "open" }).append("shadow text");
+(async () => {
+    await nextFrame();
+    await nextFrame();
+    internals.mouseMove(20, 20);
+    await nextFrame();
+    await nextFrame();
+    document.documentElement.classList.remove("reftest-wait");
+})();
+</script>
+</html>

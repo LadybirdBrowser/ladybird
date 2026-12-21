@@ -244,11 +244,12 @@ pub(crate) fn composition_decoration_box(
     block: NodeSlotId,
     fragment: &crate::painting::paintable_data::FragmentRecord,
 ) -> Option<CssPixelRect> {
-    // NB: An anonymous box has the writing mode of its parent, unless it's the box of a composition.
     let row = arena.node(block)?;
     if !node_facts::has_flag(&row, NodeFlag::Anonymous)
-        || fragment.writing_mode != crate::css::css_enums::writing_mode::HORIZONTAL_TB
-        || !arena.node_style_if_live(row.parent())?.combines_text_upright()
+        || !node_facts::anonymous_box_holds_composition(
+            arena.node_style_if_live(block)?,
+            arena.node_style_if_live(row.parent())?,
+        )
     {
         return None;
     }
