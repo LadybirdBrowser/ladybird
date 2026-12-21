@@ -1830,6 +1830,9 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 if let Some(flow) = self.try_build_builtin_call(instruction)? {
                     return Ok(Some(flow));
                 }
+                if let Some(flow) = self.try_build_this_value_call(instruction)? {
+                    return Ok(Some(flow));
+                }
                 if let Some(flow) = self.try_build_array_push(instruction)? {
                     return Ok(Some(flow));
                 }
@@ -1961,6 +1964,11 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 }
                 if let Some(flow) = self.try_inline_polymorphic_accessor(instruction, dst, base, None, cache)? {
                     return Ok(Some(flow));
+                }
+                if let Some(entries) = self.cache_entries(cache)
+                    && self.try_build_this_value_getter(dst, base, entries, None)?
+                {
+                    return Ok(Some(Flow::Continue));
                 }
                 if self.try_build_helper_getter(dst, base, cache)? {
                     return Ok(Some(Flow::Continue));

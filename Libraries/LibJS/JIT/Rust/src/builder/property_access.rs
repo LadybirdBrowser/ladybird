@@ -511,7 +511,16 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
     /// or of one prototype) with the same raw native function, with the
     /// target through which JIT code calls it (see `try_build_native_getter()`).
     fn native_accessor_entries(&self, cache: u32, part: AccessorPart) -> Option<(&'a [CacheEntry], NativeCallTarget)> {
-        let entries = self.cache_entries(cache)?;
+        self.native_accessor_entries_of(self.cache_entries(cache)?, part)
+    }
+
+    /// Like `native_accessor_entries()`, of the entries of a cache for one
+    /// key.
+    fn native_accessor_entries_of(
+        &self,
+        entries: &'a [CacheEntry],
+        part: AccessorPart,
+    ) -> Option<(&'a [CacheEntry], NativeCallTarget)> {
         let first = entries[0];
         let accessor = first.accessor_function?;
         let target = accessor.native?;
@@ -617,6 +626,31 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             self.emit_native_accessor_call(AccessorPart::Getter, target, &[object], dst.raw(), inlined_frame_bytes)
         };
         self.write(dst, value)?;
+        Ok(true)
+    }
+
+    /// Builds `dst = base.property` (or `base[key]`, with the check of the
+    /// key) for a property that holds an accessor whose getter returns its
+    /// `this` value (`Intrinsic::ReturnsThisValue`), like `Map[@@species]`:
+    /// the receiver, after the checks of `try_build_native_getter()`. The
+    /// getter does nothing else, so it needs no call.
+    pub(super) fn try_build_this_value_getter(
+        &mut self,
+        dst: Operand,
+        base: Operand,
+        entries: &'a [CacheEntry],
+        key_check: Option<KeyCheck>,
+    ) -> Result<bool, CompileFailure> {
+        let Some((entries, _)) = self.native_accessor_entries_of(entries, AccessorPart::Getter) else {
+            return Ok(false);
+        };
+        if entries[0].accessor_function.and_then(|accessor| accessor.intrinsic) != Some(Intrinsic::ReturnsThisValue) {
+            return Ok(false);
+        }
+        self.check_key(key_check);
+        let (object, getter) = self.check_accessor_call(base, entries, AccessorPart::Getter)?;
+        debug_assert!(getter.is_none(), "all entries have the same checked getter");
+        self.write(dst, object)?;
         Ok(true)
     }
 
@@ -1014,6 +1048,9 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let Some((entries, key_check)) = self.keyed_cache_entries(cache, property)? else {
             return Ok(false);
         };
+        if self.try_build_this_value_getter(dst, base, entries, key_check)? {
+            return Ok(true);
+        }
         self.build_get(dst, base, entries, key_check)
     }
 
