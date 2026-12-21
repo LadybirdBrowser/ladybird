@@ -1663,6 +1663,12 @@ pub struct RuntimeInfo {
     /// Code that depends on it must list it in
     /// `CompiledCode::embedded_cells`.
     pub array_iterator_return_watchpoint_set: Option<CellId>,
+    /// The watchpoint set of the realm of the compiled code that stays valid
+    /// while strings are iterated with its builtin iterators, if they were
+    /// (see `strings_are_iterated_with_builtin_iterators()` in the
+    /// runtime). Code that depends on it must list it in
+    /// `CompiledCode::embedded_cells`.
+    pub string_iteration_watchpoint_set: Option<CellId>,
     /// The address of the cell of the realm of the compiled code that holds
     /// the watchpoint set that stays valid while `%ArrayIteratorPrototype%`
     /// has its builtin `next` method, if it held a valid one. Once the set
