@@ -1748,7 +1748,7 @@ void WebContentPage::webdriver_user_prompt_handling_complete(u64 request_id, Web
 
 void WebContentPage::webdriver_did_set_current_browsing_context(u64 command_id, Web::HTML::CrossProcessId navigable_id)
 {
-    view().did_set_webdriver_current_browsing_context({}, command_id, navigable_id);
+    view().did_set_webdriver_current_browsing_context({}, *this, command_id, navigable_id);
 }
 
 void WebContentPage::webdriver_command_complete(u64 command_id, Web::WebDriver::Response response)

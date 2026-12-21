@@ -5174,13 +5174,16 @@ void ViewImplementation::complete_webdriver_content_commands_after_process_repla
     }
 }
 
-void ViewImplementation::did_set_webdriver_current_browsing_context(Badge<WebContentPage>, u64 command_id, Web::HTML::CrossProcessId navigable_id)
+void ViewImplementation::did_set_webdriver_current_browsing_context(Badge<WebContentPage>, WebContentPage const& page, u64 command_id, Web::HTML::CrossProcessId navigable_id)
 {
-    if (!m_pending_webdriver_commands.contains(command_id))
+    auto command = m_pending_webdriver_commands.get(command_id);
+    if (!command.has_value() || command->page.ptr() != &page)
         return;
 
-    if (auto navigable = traversable().find(navigable_id); navigable.has_value())
-        set_webdriver_current_browsing_context(*navigable);
+    auto navigable = traversable().find(navigable_id);
+    if (!navigable.has_value() || (navigable->parent() && navigable->reporting_page() != &page))
+        return;
+    set_webdriver_current_browsing_context(*navigable);
 }
 
 void ViewImplementation::set_webdriver_current_browsing_context_to_top_level()
