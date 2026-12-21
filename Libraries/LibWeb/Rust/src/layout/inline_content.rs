@@ -471,22 +471,7 @@ impl ClusterGeometry {
         // OPTIMIZATION: Clusters that advance in the order of their text draw a range of it in one piece, and are
         //               found without sorting them.
         if self.advances_in_text_order {
-            let end = end.min(length);
-            let first = self.clusters.partition_point(|cluster| cluster.end() <= start);
-            let mut extent: Option<(f32, f32)> = None;
-            for cluster in self.clusters[first..]
-                .iter()
-                .take_while(|cluster| cluster.start() < end)
-            {
-                let (from, to) = (start.max(cluster.start()), end.min(cluster.end()));
-                if cluster.right <= cluster.left || from >= to {
-                    continue;
-                }
-                let (a, b) = (cluster.x_at(from), cluster.x_at(to));
-                let (left, right) = extent.unwrap_or((f32::INFINITY, f32::NEG_INFINITY));
-                extent = Some((left.min(a.min(b)), right.max(a.max(b))));
-            }
-            return extent.into_iter().collect();
+            return self.drawn_extent(start, end, length).into_iter().collect();
         }
         let mut clusters_left_to_right: Vec<&ClusterExtent> = self
             .clusters
@@ -512,6 +497,26 @@ impl ClusterGeometry {
         extents
     }
 
+    /// The physical extent (left, right) that all the pieces of [`Self::range_extents`] are in.
+    pub(crate) fn drawn_extent(&self, start: usize, end: usize, length: usize) -> Option<(f32, f32)> {
+        let end = end.min(length);
+        let first = self.clusters.partition_point(|cluster| cluster.end() <= start);
+        let mut extent: Option<(f32, f32)> = None;
+        for cluster in self.clusters[first..]
+            .iter()
+            .take_while(|cluster| cluster.start() < end)
+        {
+            let (from, to) = (start.max(cluster.start()), end.min(cluster.end()));
+            if cluster.right <= cluster.left || from >= to {
+                continue;
+            }
+            let (a, b) = (cluster.x_at(from), cluster.x_at(to));
+            let (left, right) = extent.unwrap_or((f32::INFINITY, f32::NEG_INFINITY));
+            extent = Some((left.min(a.min(b)), right.max(a.max(b))));
+        }
+        extent
+    }
+
     pub(crate) fn opposite_run_at(&self, offset: usize, rtl: bool) -> Option<std::ops::Range<usize>> {
         let index = self.clusters.partition_point(|cluster| cluster.end() < offset);
         let index = (index..self.clusters.len())
@@ -531,13 +536,10 @@ impl ClusterGeometry {
     /// The physical extent (left, right) of all pieces of the code units `start..end` of the first `length`, or where
     /// the caret at `start` is when they draw nothing.
     pub fn range_extent(&self, start: usize, end: usize, length: usize) -> (f32, f32) {
-        self.range_extents(start, end, length)
-            .into_iter()
-            .reduce(|(l1, r1), (l2, r2)| (l1.min(l2), r1.max(r2)))
-            .unwrap_or_else(|| {
-                let x = self.x_for_offset(start, true).unwrap_or_else(|| self.end_x(length));
-                (x, x)
-            })
+        self.drawn_extent(start, end, length).unwrap_or_else(|| {
+            let x = self.x_for_offset(start, true).unwrap_or_else(|| self.end_x(length));
+            (x, x)
+        })
     }
 
     /// Whether the cluster that ends at `offset` is set right to left.

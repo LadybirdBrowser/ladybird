@@ -2,8 +2,8 @@ Harness status: OK
 
 Found 11 tests
 
-9 Pass
-2 Fail
+10 Pass
+1 Fail
 Pass	Over ruby doesn't overflow the block
 Pass	Over ruby + vertical-align doesn't overflow the block
 Pass	Under ruby doesn't overflow the block
@@ -11,7 +11,7 @@ Pass	Under ruby + vertical-align doesn't overflow the block
 Pass	Under ruby doesn't overwrap with the next block
 Pass	Expand inter-lines spacing
 Pass	Consume half-leading of the previous line
-Fail	Don't Consume half-leading of the previous line with text-emphasis
+Pass	Don't Consume half-leading of the previous line with text-emphasis
 Pass	Consume half-leading of the next line
 Fail	Don't Consume half-leading of the next line with text-emphasis
 Pass	An atomic-inline should not overlap with an annotation in the next line

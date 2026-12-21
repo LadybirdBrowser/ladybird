@@ -32,6 +32,11 @@ extern "C" fn ladybird_gfx_font_invisible_variant(_font: *const c_void) -> *cons
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn ladybird_gfx_font_emphasis_mark_variant(_font: *const c_void) -> *const c_void {
+    unreachable!("no unit test reads a font");
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn ladybird_gfx_font_synthetic_small_caps_variant(
     _font: *const c_void,
     _case_language: u8,

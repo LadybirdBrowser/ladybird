@@ -14,6 +14,7 @@ use crate::painting::fragment_ownership;
 use crate::painting::paint_order_plan::PaintScope;
 use crate::painting::paint_read::{GeometryRead, PaintRead};
 use crate::painting::published_frame::PublishedPaintState;
+use crate::painting::record::paint::text_emphasis::EmphasisMarkRun;
 use crate::painting::record::paint::{
     border_image, column_rule, gap_decorations, outline, shadow, table_backgrounds, table_borders, text,
     text_decoration,
@@ -451,6 +452,13 @@ fn include_text_paint_effects(
                     metrics: answer.decoration_metrics,
                 }),
             });
+        }
+    }
+    if let Some(marks) = EmphasisMarkRun::of(source, root, index, 0..fragment.length_in_code_units(), None) {
+        let ink = marks.ink_rect();
+        bounds.unite(ink);
+        for &(reach, offset_x, offset_y) in &shadows {
+            bounds.unite(inflated(ink, reach).translated(offset_x, offset_y));
         }
     }
     if state.spelling_errors.by_node.contains_key(&fragment.layout_node) {

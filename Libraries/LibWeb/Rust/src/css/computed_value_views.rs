@@ -763,6 +763,20 @@ reference_accessors! {
 }
 
 impl<'a> ComputedValuesView<'a> {
+    pub(crate) fn text_emphasis_style(self) -> &'a StyleValueData {
+        self.inherited_text()
+            .text_emphasis_style
+            .data()
+            .expect("computed text-emphasis-style has a style value")
+    }
+
+    pub(crate) fn text_emphasis_position(self) -> &'a StyleValueData {
+        self.inherited_text()
+            .text_emphasis_position
+            .data()
+            .expect("computed text-emphasis-position has a style value")
+    }
+
     pub(crate) fn block_ellipsis(self) -> &'a StyleValueData {
         self.inherited_text()
             .block_ellipsis

@@ -83,10 +83,7 @@ impl Level {
             return level;
         }
         level.box_ = child;
-        level.annotation = matches!(
-            display.internal,
-            display_internal::RUBY_TEXT | display_internal::RUBY_TEXT_CONTAINER
-        );
+        level.annotation = display.is_ruby_annotation();
         level.anonymous = matches!(
             display.internal,
             display_internal::RUBY_BASE_CONTAINER | display_internal::RUBY_TEXT_CONTAINER
@@ -112,13 +109,7 @@ impl Level {
 
 pub(super) fn inside_annotation(pass: &LayoutPass<'_>, block: Node, mut node: Node) -> bool {
     while !node.is_invalid() && node != block {
-        let display = StyleValues::for_node(pass, node).display();
-        if display.is_internal_ruby()
-            && matches!(
-                display.internal,
-                display_internal::RUBY_TEXT | display_internal::RUBY_TEXT_CONTAINER
-            )
-        {
+        if StyleValues::for_node(pass, node).display().is_ruby_annotation() {
             return true;
         }
         node = pass.parent(node);
@@ -725,6 +716,9 @@ impl LineColumn {
             base_baseline,
             context.style(self.container),
         );
+        // The space that the emphasis marks of the base text take over and under everything else.
+        let mut marks_over = CssPixels::default();
+        let mut marks_under = CssPixels::default();
         for row in self.cells.chunk_by(|a, b| a.row == b.row) {
             let level = row[0].level;
             let share = if level.annotation {
@@ -754,6 +748,18 @@ impl LineColumn {
             if !level.annotation {
                 top = top.min(row_top);
                 bottom = bottom.max(row_bottom);
+                let base = row.iter().flat_map(|cell| &line.fragments[cell.fragments.clone()]);
+                for fragment in base.filter(|fragment| fragment.glyphs.is_some() && !fragment.is_ruby_annotation) {
+                    let Some(mark) = text_emphasis::EmphasisMark::of(*context.style(fragment.style_source)) else {
+                        continue;
+                    };
+                    let marks = if mark.is_over {
+                        &mut marks_over
+                    } else {
+                        &mut marks_under
+                    };
+                    *marks = (*marks).max(mark.block_size());
+                }
                 continue;
             }
             // https://drafts.csswg.org/css-ruby-1/#rubypos
@@ -782,7 +788,10 @@ impl LineColumn {
                 }
             }
         }
-        Some((top, bottom))
+        // https://drafts.csswg.org/css-text-decor-4/#text-emphasis-position-property
+        // "If emphasis marks are applied to characters for which ruby is drawn in the same position as the emphasis
+        //  mark, the emphasis marks are placed outside the ruby."
+        Some((top - marks_over, bottom + marks_under))
     }
 }
 
