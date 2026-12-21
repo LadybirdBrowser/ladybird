@@ -48,6 +48,7 @@ use libjs_abi::ArgumentsKind;
 use libjs_parser::columns::result_use;
 
 use super::bindings::*;
+use super::builtins::BuiltinOperation;
 use super::context::Generator;
 use super::emitter::AssembledBytecode;
 use super::emitter::BlockEncoder;
@@ -88,7 +89,7 @@ pub enum ValKind {
     Target(Target),
     /// `this`, on its way to being what a property of `super` gets looked up for.
     SuperThis,
-    BuiltinCallee(Name),
+    BuiltinCallee(BuiltinOperation),
     /// `arguments`, about to be the base of `arguments.length` or `arguments[key]`.
     FrameArguments(ArgumentsKind),
 }
@@ -2041,6 +2042,13 @@ impl Generator<'_> {
     // --- Callees ---
 
     pub(super) fn callee_of_identifier(&mut self, ident: Identifier, position: SourceOffset) {
+        if self.builtin_abstract_operations_enabled
+            && let Identifier::Global(name) = ident
+            && let Some(operation) = BuiltinOperation::from_name(self.tree.name_text(name))
+        {
+            self.push(ValKind::BuiltinCallee(operation), self.next_temporary());
+            return;
+        }
         let Identifier::Environment { name, initialized } = ident else {
             self.value_of_identifier(ident);
             return;
@@ -2059,11 +2067,6 @@ impl Generator<'_> {
             emit_dynamic_get_callee_and_this_from_environment(self, callee, this_value, identifier);
             self.push_callee(callee, this_value, first_temporary);
         }
-    }
-
-    /// A call of the abstract operation `name` comes up, whose arguments come next.
-    pub(super) fn callee_of_builtin_operation(&mut self, name: Name) {
-        self.push(ValKind::BuiltinCallee(name), self.next_temporary());
     }
 
     fn push_callee(&mut self, callee: Operand, this_value: Operand, first_temporary: u32) {
@@ -2141,11 +2144,11 @@ impl Generator<'_> {
     pub(super) fn call(&mut self, argument_count: usize) {
         let values = &self.context.stream.values;
         let callee = values[values.len() - argument_count - 1];
-        if let ValKind::BuiltinCallee(name) = callee.kind {
+        if let ValKind::BuiltinCallee(operation) = callee.kind {
             self.with_operands(argument_count, |generator, arguments| {
                 generator.pop_value();
                 generator.push_result(callee.first_temporary, |generator, dst| {
-                    generator.builtin_operation(name, arguments, dst);
+                    generator.emit_builtin_operation(operation, arguments, dst);
                 });
             });
             return;

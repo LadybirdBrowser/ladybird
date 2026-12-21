@@ -17,46 +17,61 @@ use crate::utf16::Utf16View;
 
 use super::context::Generator;
 
-/// The abstract operations that are calls of an intrinsic function.
-const INTRINSIC_OPERATIONS: &[(&[u16], AbstractOperationKind)] = &[
-    (utf16!("ArraySpeciesCreate"), AbstractOperationKind::ArraySpeciesCreate),
-    (utf16!("AsyncIteratorClose"), AbstractOperationKind::AsyncIteratorClose),
-    (utf16!("GetMethod"), AbstractOperationKind::GetMethod),
-    (utf16!("GetIteratorDirect"), AbstractOperationKind::GetIteratorDirect),
-    (
-        utf16!("GetIteratorFromMethod"),
-        AbstractOperationKind::GetIteratorFromMethod,
-    ),
-    (utf16!("IteratorComplete"), AbstractOperationKind::IteratorComplete),
-];
+#[derive(Clone, Copy, Debug)]
+pub enum BuiltinOperation {
+    IsCallable,
+    IsConstructor,
+    ToBoolean,
+    ToObject,
+    ToLength,
+    ThrowIfNotObject,
+    ThrowNotAFunction,
+    ArgumentCount,
+    ThrowTypeError,
+    NewTypeError,
+    NewObjectWithNoPrototype,
+    NewArrayWithLength,
+    CreateAsyncFromSyncIterator,
+    CreateDataPropertyOrThrow,
+    Call,
+    Intrinsic(AbstractOperationKind),
+}
 
-/// The abstract operations that have an instruction of their own.
-const INSTRUCTION_OPERATIONS: &[&[u16]] = &[
-    utf16!("IsCallable"),
-    utf16!("IsConstructor"),
-    utf16!("ToBoolean"),
-    utf16!("ToObject"),
-    utf16!("ToLength"),
-    utf16!("ThrowIfNotObject"),
-    utf16!("ThrowNotAFunction"),
-    utf16!("ArgumentCount"),
-    utf16!("ThrowTypeError"),
-    utf16!("NewTypeError"),
-    utf16!("NewObjectWithNoPrototype"),
-    utf16!("NewArrayWithLength"),
-    utf16!("CreateAsyncFromSyncIterator"),
-    utf16!("CreateDataPropertyOrThrow"),
-    utf16!("Call"),
-];
+impl BuiltinOperation {
+    pub(super) fn from_name(name: Utf16View<'_>) -> Option<Self> {
+        use AbstractOperationKind::*;
+        use BuiltinOperation::*;
+
+        const OPERATIONS: &[(&[u16], BuiltinOperation)] = &[
+            (utf16!("IsCallable"), IsCallable),
+            (utf16!("IsConstructor"), IsConstructor),
+            (utf16!("ToBoolean"), ToBoolean),
+            (utf16!("ToObject"), ToObject),
+            (utf16!("ToLength"), ToLength),
+            (utf16!("ThrowIfNotObject"), ThrowIfNotObject),
+            (utf16!("ThrowNotAFunction"), ThrowNotAFunction),
+            (utf16!("ArgumentCount"), ArgumentCount),
+            (utf16!("ThrowTypeError"), ThrowTypeError),
+            (utf16!("NewTypeError"), NewTypeError),
+            (utf16!("NewObjectWithNoPrototype"), NewObjectWithNoPrototype),
+            (utf16!("NewArrayWithLength"), NewArrayWithLength),
+            (utf16!("CreateAsyncFromSyncIterator"), CreateAsyncFromSyncIterator),
+            (utf16!("CreateDataPropertyOrThrow"), CreateDataPropertyOrThrow),
+            (utf16!("Call"), Call),
+            (utf16!("ArraySpeciesCreate"), Intrinsic(ArraySpeciesCreate)),
+            (utf16!("AsyncIteratorClose"), Intrinsic(AsyncIteratorClose)),
+            (utf16!("GetMethod"), Intrinsic(GetMethod)),
+            (utf16!("GetIteratorDirect"), Intrinsic(GetIteratorDirect)),
+            (utf16!("GetIteratorFromMethod"), Intrinsic(GetIteratorFromMethod)),
+            (utf16!("IteratorComplete"), Intrinsic(IteratorComplete)),
+        ];
+        OPERATIONS
+            .iter()
+            .find_map(|&(text, operation)| (name == text).then_some(operation))
+    }
+}
 
 impl Generator<'_> {
-    /// Whether a call of the global `name` is an abstract operation.
-    pub(super) fn is_builtin_operation(&self, name: Name) -> bool {
-        let text = self.tree.name_text(name);
-        INSTRUCTION_OPERATIONS.iter().any(|&operation| text == operation)
-            || INTRINSIC_OPERATIONS.iter().any(|&(operation, _)| text == operation)
-    }
-
     /// The text of the string constant `operand`, which an error of the engine gets as its message.
     fn intern_message(&mut self, operand: Operand) -> StringTableIndex {
         let Some(ConstantValue::String(text)) = self.context.constants.get(operand) else {
@@ -66,34 +81,32 @@ impl Generator<'_> {
         self.intern_string_text(Utf16View::of_string(&text))
     }
 
-    /// The abstract operation `name` with `arguments`, which writes its value to `dst` if it has one.
-    pub(super) fn builtin_operation(&mut self, name: Name, arguments: &[Operand], dst: Operand) {
-        let text = self.tree.name_text(name);
-        let is = |operation: &[u16]| text == operation;
-        match arguments {
-            [value] if is(utf16!("IsCallable")) => self.put(op::IsCallable { dst, value: *value }),
-            [value] if is(utf16!("IsConstructor")) => self.put(op::IsConstructor { dst, value: *value }),
-            [value] if is(utf16!("ToBoolean")) => self.put(op::ToBoolean { dst, value: *value }),
-            [value] if is(utf16!("ToObject")) => self.put(op::ToObject { dst, value: *value }),
-            [value] if is(utf16!("ToLength")) => self.put(op::ToLength { dst, value: *value }),
-            [src] if is(utf16!("ThrowIfNotObject")) => self.put(op::ThrowIfNotObject { src: *src }),
-            [src] if is(utf16!("ThrowNotAFunction")) => self.put(op::ThrowNotAFunction { src: *src }),
-            [] if is(utf16!("ArgumentCount")) => self.put(op::GetArgumentCount { dst }),
-            [message] if is(utf16!("ThrowTypeError")) => {
+    pub(super) fn emit_builtin_operation(&mut self, operation: BuiltinOperation, arguments: &[Operand], dst: Operand) {
+        use BuiltinOperation::*;
+        match (operation, arguments) {
+            (IsCallable, [value]) => self.put(op::IsCallable { dst, value: *value }),
+            (IsConstructor, [value]) => self.put(op::IsConstructor { dst, value: *value }),
+            (ToBoolean, [value]) => self.put(op::ToBoolean { dst, value: *value }),
+            (ToObject, [value]) => self.put(op::ToObject { dst, value: *value }),
+            (ToLength, [value]) => self.put(op::ToLength { dst, value: *value }),
+            (ThrowIfNotObject, [src]) => self.put(op::ThrowIfNotObject { src: *src }),
+            (ThrowNotAFunction, [src]) => self.put(op::ThrowNotAFunction { src: *src }),
+            (ArgumentCount, []) => self.put(op::GetArgumentCount { dst }),
+            (ThrowTypeError, [message]) => {
                 let error_string = self.intern_message(*message);
                 self.put(op::NewTypeError { dst, error_string });
                 self.put(op::Throw { src: dst });
             }
-            [message] if is(utf16!("NewTypeError")) => {
+            (NewTypeError, [message]) => {
                 let error_string = self.intern_message(*message);
                 self.put(op::NewTypeError { dst, error_string });
             }
-            [] if is(utf16!("NewObjectWithNoPrototype")) => self.put(op::NewObjectWithNoPrototype { dst }),
-            [array_length] if is(utf16!("NewArrayWithLength")) => self.put(op::NewArrayWithLength {
+            (NewObjectWithNoPrototype, []) => self.put(op::NewObjectWithNoPrototype { dst }),
+            (NewArrayWithLength, [array_length]) => self.put(op::NewArrayWithLength {
                 dst,
                 array_length: *array_length,
             }),
-            [iterator, next_method, done] if is(utf16!("CreateAsyncFromSyncIterator")) => {
+            (CreateAsyncFromSyncIterator, [iterator, next_method, done]) => {
                 self.put(op::CreateAsyncFromSyncIterator {
                     dst,
                     iterator: *iterator,
@@ -101,25 +114,22 @@ impl Generator<'_> {
                     done: *done,
                 });
             }
-            [object, property, value] if is(utf16!("CreateDataPropertyOrThrow")) => {
+            (CreateDataPropertyOrThrow, [object, property, value]) => {
                 self.put(op::CreateDataPropertyOrThrow {
                     object: *object,
                     property: *property,
                     value: *value,
                 });
             }
-            [callee, this_value, rest @ ..] if is(utf16!("Call")) => {
+            (Call, [callee, this_value, rest @ ..]) => {
                 self.put_call(dst, *callee, *this_value, rest);
             }
-            _ => {
-                let &(_, operation) = INTRINSIC_OPERATIONS
-                    .iter()
-                    .find(|&&(operation, _)| text == operation)
-                    .expect("a builtin operation takes the arguments it is declared with");
-                let callee = self.context.constants.add_abstract_operation(operation);
+            (Intrinsic(kind), _) => {
+                let callee = self.context.constants.add_abstract_operation(kind);
                 let undefined = self.context.constants.add_undefined();
                 self.put_call(dst, callee, undefined, arguments);
             }
+            _ => unreachable!("a builtin operation takes the arguments it is declared with"),
         }
     }
 
