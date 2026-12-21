@@ -2057,6 +2057,14 @@ Layout::Node const* Node::unsafe_layout_node(Layout::BegunRead const& read) cons
 
 void Node::set_needs_repaint(InvalidateDisplayList should_invalidate_display_list)
 {
+    // OPTIMIZATION: Keeping the display list produces no box marks. Request the frame
+    //               without sending empty marks to the layout host.
+    if (should_invalidate_display_list == InvalidateDisplayList::No) {
+        auto& document = this->document();
+        if (NodeIdentity::of(*this) && document.layout_node_arena_if_created())
+            document.set_needs_repaint(Badge<Node> {}, should_invalidate_display_list);
+        return;
+    }
     mark_box(Painting::repaint_marks(should_invalidate_display_list));
 }
 
