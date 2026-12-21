@@ -27,7 +27,10 @@ CanonicalEnvironmentSettingsObject::~CanonicalEnvironmentSettingsObject()
 
 bool CanonicalEnvironmentSettingsObject::may_use_cookies_of(URL::URL const& url) const
 {
-    return !origin().is_opaque() && url.origin().is_same_origin(origin());
+    // AD-HOC: Ignore the renderer-supplied blob URL entry when determining the URL's origin.
+    auto url_without_claimed_entry = url;
+    url_without_claimed_entry.set_blob_url_entry({});
+    return !origin().is_opaque() && url_without_claimed_entry.origin().is_same_origin(origin());
 }
 
 CanonicalWindowEnvironmentSettingsObject::CanonicalWindowEnvironmentSettingsObject(CanonicalWindow& window, Web::HTML::EnvironmentId id, URL::URL top_level_creation_url)

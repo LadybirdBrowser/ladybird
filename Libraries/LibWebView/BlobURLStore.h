@@ -36,7 +36,8 @@ public:
     void remove_entries_added_by(BlobURLEntryOwner const&);
     void remove_entries_added_by(Vector<Utf16String> const& urls, BlobURLEntryOwner const&);
 
-    Optional<Web::FileAPI::SerializedBlobURLEntry> resolve(Utf16String const& url, Optional<URL::BlobURLEntry::Token>, String* content_script_precursor = nullptr) const;
+    Optional<Web::FileAPI::SerializedBlobURLEntry> resolve(URL::URL const&, String* content_script_precursor = nullptr) const;
+    Optional<Web::FileAPI::SerializedBlobURLEntry> resolve(Utf16String const& url_string, Optional<URL::BlobURLEntry::Token>, String* content_script_precursor = nullptr) const;
 
     bool is_entry_of_local_file_content(Utf16String const& url, URL::Origin const&) const;
 
@@ -56,10 +57,14 @@ private:
     };
 
     void remove_entry(Utf16String const& url);
+    Entry const* entry_for(Utf16String const& url_string, Optional<URL::BlobURLEntry::Token>) const;
 
     HashMap<Utf16String, Entry> m_entries;
     HashMap<URL::BlobURLEntry::Token, Utf16String> m_entry_urls_by_token;
 };
+
+// NB: A renderer-supplied blob URL entry may have an incorrect origin.
+WEBVIEW_API Optional<Web::FileAPI::SerializedBlobURLEntry> rebind_blob_url_entry(BlobURLStore const*, URL::URL& url, String* content_script_precursor = nullptr);
 
 // Keeps a blob URL entry alive for as long as it is held.
 class WEBVIEW_API BlobURLHandle {
