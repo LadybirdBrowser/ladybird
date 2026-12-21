@@ -16,6 +16,7 @@
 #include <LibWebView/IndexedDBRegistry.h>
 #include <LibWebView/IndexedDBStore.h>
 #include <LibWebView/PermissionManager.h>
+#include <LibWebView/RequestServerManager.h>
 #include <LibWebView/ServiceWorkerCacheStore.h>
 #include <LibWebView/ServiceWorkerRegistry.h>
 #include <LibWebView/ServiceWorkerStore.h>
@@ -36,6 +37,7 @@ BrowsingSession::~BrowsingSession()
 {
     // A session that a reset replaced outlives it until its views are gone, and the overrides by then are the new one's.
     if (m_is_private == IsPrivate::Yes && Application::is_initialized()) {
+        RequestServerManager::the().retire_session(*this);
         if (!Application::the().another_private_session_is_current(*this))
             Application::settings().forget_private_host_settings();
         ExtensionDownloads::private_session_did_end(m_id);

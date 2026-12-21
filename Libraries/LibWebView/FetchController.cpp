@@ -163,7 +163,7 @@ NetworkLoader::ClientProvider NetworkLoader::client_provider_for(BrowsingSession
         if (previous_client && sites.has_value() && previous_client->sites() == sites && previous_client->client().is_open()) {
             auto id = previous_client->client_id();
             auto instance = RequestServerManager::the().instance_for_client(id);
-            if (instance && &instance->session() == session.ptr() && instance->navigation_client_matches(id, performance_owner, frame))
+            if (instance && instance->session() == session.ptr() && instance->navigation_client_matches(id, performance_owner, frame))
                 return NonnullRefPtr { *previous_client };
         }
         return PartitionedRequestServerClient::connect(*session, sites, performance_owner, frame);
