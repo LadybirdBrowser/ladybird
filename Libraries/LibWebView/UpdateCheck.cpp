@@ -499,7 +499,7 @@ void UpdateChecker::check(UpdateCheckTrigger trigger)
         return;
 
     m_check_started = UnixDateTime::now();
-    auto client = Application::request_server_client(IsPrivate::No);
+    auto client = Application::request_server_client();
     if (client.is_error()) {
         finish(client.release_error());
         return;

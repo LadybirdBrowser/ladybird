@@ -16,6 +16,7 @@
 #include <LibWebView/AutocompleteRanker.h>
 #include <LibWebView/AutocompleteService.h>
 #include <LibWebView/Settings.h>
+#include <LibWebView/UIRequestSession.h>
 #include <stdlib.h>
 
 namespace {
@@ -75,7 +76,8 @@ public:
             return [] { };
         }
         auto url = engine.suggestions_url_for_query(query);
-        auto client = WebView::Application::request_server_client(is_private);
+        WebView::UIRequestSession session(is_private);
+        auto client = session.client();
         if (!url.has_value() || client.is_error()) {
             on_response({ .had_network_error = true, .response_code = {}, .content_type = {}, .body = {} });
             return [] { };
@@ -83,7 +85,7 @@ public:
         auto request = client.value()->start_request("GET"sv, *url, HTTP::Cookie::SameSiteContext::same_site());
         auto request_id = m_next_request_id++;
         request->set_buffered_request_finished_callback(
-            [this, request_id, on_response = move(on_response)](u64, Requests::RequestTimingInfo const&, Optional<Requests::NetworkError> const& network_error,
+            [session = move(session), this, request_id, on_response = move(on_response)](u64, Requests::RequestTimingInfo const&, Optional<Requests::NetworkError> const& network_error,
                 HTTP::HeaderList const& headers, Optional<u32> response_code, Optional<String> const&, Requests::CacheState, Core::ImmutableBytes payload) {
                 // A canceled request can still finish before its deferred stop runs.
                 if (!m_requests.contains(request_id))
