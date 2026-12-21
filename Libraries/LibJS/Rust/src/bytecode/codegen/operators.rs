@@ -13,9 +13,16 @@ use crate::bytecode::instruction::typed as op;
 
 use super::context::Generator;
 
-pub(super) fn emit_binary_op(generator: &mut Generator<'_>, op: BinaryOp, dst: Operand, lhs: Operand, rhs: Operand) {
+pub(super) fn emit_binary_op(
+    generator: &mut Generator<'_>,
+    op: BinaryOp,
+    dst: Operand,
+    lhs: Operand,
+    rhs: Operand,
+) -> Option<u16> {
+    let mut comparison_feedback = None;
     macro_rules! arithmetic {
-        ($instruction:ident) => {{
+        ($instruction:ident $(, $feedback:ident)?) => {{
             let arith_feedback = generator.next_arith_feedback();
             generator.put_with_destination(op::$instruction {
                 arith_feedback,
@@ -23,6 +30,7 @@ pub(super) fn emit_binary_op(generator: &mut Generator<'_>, op: BinaryOp, dst: O
                 lhs,
                 rhs,
             });
+            $($feedback = Some(arith_feedback);)?
         }};
     }
 
@@ -33,14 +41,14 @@ pub(super) fn emit_binary_op(generator: &mut Generator<'_>, op: BinaryOp, dst: O
         BinaryOp::Division => arithmetic!(Div),
         BinaryOp::Modulo => arithmetic!(Mod),
         BinaryOp::Exponentiation => arithmetic!(Exp),
-        BinaryOp::StrictlyEquals => arithmetic!(StrictlyEquals),
-        BinaryOp::StrictlyInequals => arithmetic!(StrictlyInequals),
-        BinaryOp::LooselyEquals => arithmetic!(LooselyEquals),
-        BinaryOp::LooselyInequals => arithmetic!(LooselyInequals),
-        BinaryOp::GreaterThan => arithmetic!(GreaterThan),
-        BinaryOp::GreaterThanEquals => arithmetic!(GreaterThanEquals),
-        BinaryOp::LessThan => arithmetic!(LessThan),
-        BinaryOp::LessThanEquals => arithmetic!(LessThanEquals),
+        BinaryOp::StrictlyEquals => arithmetic!(StrictlyEquals, comparison_feedback),
+        BinaryOp::StrictlyInequals => arithmetic!(StrictlyInequals, comparison_feedback),
+        BinaryOp::LooselyEquals => arithmetic!(LooselyEquals, comparison_feedback),
+        BinaryOp::LooselyInequals => arithmetic!(LooselyInequals, comparison_feedback),
+        BinaryOp::GreaterThan => arithmetic!(GreaterThan, comparison_feedback),
+        BinaryOp::GreaterThanEquals => arithmetic!(GreaterThanEquals, comparison_feedback),
+        BinaryOp::LessThan => arithmetic!(LessThan, comparison_feedback),
+        BinaryOp::LessThanEquals => arithmetic!(LessThanEquals, comparison_feedback),
         BinaryOp::BitwiseAnd => arithmetic!(BitwiseAnd),
         // OPTIMIZATION: x | 0 and x >> 0 both convert x to Int32.
         BinaryOp::BitwiseOr | BinaryOp::RightShift if generator.context.constants.is_positive_zero(rhs) => {
@@ -59,6 +67,7 @@ pub(super) fn emit_binary_op(generator: &mut Generator<'_>, op: BinaryOp, dst: O
         BinaryOp::In => generator.put_with_destination(op::In { dst, lhs, rhs }),
         BinaryOp::InstanceOf => generator.put_with_destination(op::InstanceOf { dst, lhs, rhs }),
     }
+    comparison_feedback
 }
 
 /// Convert a property name to the primitive that ToPropertyKey turns into a property key without observable effects,

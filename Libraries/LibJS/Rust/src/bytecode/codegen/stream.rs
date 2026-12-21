@@ -2380,23 +2380,10 @@ impl Generator<'_> {
         let rhs = self.bitwise_constant_operand(operator, rhs);
         self.release_temporaries_from(first_temporary);
         let dst = self.temporary();
-        let is_comparison = matches!(
-            operator,
-            BinaryOp::LessThan
-                | BinaryOp::LessThanEquals
-                | BinaryOp::GreaterThan
-                | BinaryOp::GreaterThanEquals
-                | BinaryOp::LooselyEquals
-                | BinaryOp::LooselyInequals
-                | BinaryOp::StrictlyEquals
-                | BinaryOp::StrictlyInequals
-        );
         let stream = &self.context.stream;
         let start = u32_from_usize(stream.current.bytes.len());
         let operand_position_count = u32_from_usize(stream.current.operand_positions.len());
-        let arith_feedback = self.cache_counts.arith_feedback.min(UNCACHED_SITE);
-        emit_binary_op(self, operator, dst, lhs, rhs);
-        if is_comparison {
+        if let Some(arith_feedback) = emit_binary_op(self, operator, dst, lhs, rhs) {
             let stream = &mut self.context.stream;
             stream.current.last_comparison = Some(LastComparison {
                 start,
