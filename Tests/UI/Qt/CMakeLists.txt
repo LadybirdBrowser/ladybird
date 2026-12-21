@@ -26,6 +26,7 @@ ladybird_test("TestFullscreenDebounce.cpp" UI/Qt
     LIBS LibThreading ladybird_impl
 )
 
+ladybird_test("TestClipboardItem.cpp" UI/Qt LIBS ladybird_impl)
 ladybird_test("TestKeyEventModifiers.cpp" UI/Qt LIBS ladybird_impl)
 ladybird_test("TestVulkanWindowGeometry.cpp" UI/Qt LIBS Qt::Core)
 ladybird_test("TestWaylandSurfaceGeometry.cpp" UI/Qt LIBS Qt::Core)
@@ -34,7 +35,6 @@ set(TEST_SOURCES
     TestBackingStoreRelease.cpp
     TestBookmarkStore.cpp
     TestChromeIcons.cpp
-    TestClipboardItem.cpp
     TestDisplaySourcePicker.cpp
     TestDownloadPresentation.cpp
     TestHiddenPageSizing.cpp
@@ -169,7 +169,7 @@ if (APPLE AND LADYBIRD_ENABLE_SPARKLE)
     find_package(unofficial-sparkle CONFIG REQUIRED)
     get_target_property(sparkle_framework unofficial::sparkle::Sparkle IMPORTED_LOCATION)
     get_filename_component(sparkle_frameworks_directory "${sparkle_framework}" DIRECTORY)
-    set_property(TARGET TestUIQt TestEventLoopImplementation TestFullscreenDebounce TestAppKitView TestKeyEventModifiers
+    set_property(TARGET TestUIQt TestEventLoopImplementation TestFullscreenDebounce TestAppKitView TestClipboardItem TestKeyEventModifiers
         APPEND PROPERTY BUILD_RPATH "${sparkle_frameworks_directory}")
     foreach(target IN ITEMS TestBrowserUI TestBrowserPermissions)
         if (TARGET ${target})

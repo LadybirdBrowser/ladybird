@@ -3169,7 +3169,11 @@ Web::Clipboard::SystemClipboardItem clipboard_item_from_mime_data(QMimeData cons
             if (!parsed_mime_type.has_value())
                 continue;
 
-            auto data = ak_byte_string_from_qbytearray(mime_data.data(format));
+            // Keep unsupported names so an async read still asks for confirmation when no format is supported.
+            // An extra name tells is_clipboard_data_written_by() that the offer isn't the page's own clipboard write.
+            ByteString data;
+            if (parsed_mime_type->essence().is_one_of("text/html"sv, "image/png"sv))
+                data = ak_byte_string_from_qbytearray(mime_data.data(format));
             representations.empend(move(mime_type), move(data));
         }
     }
