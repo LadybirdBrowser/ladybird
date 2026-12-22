@@ -1,0 +1,22 @@
+Ladybird lets Fontconfig supply the desktop name for both queries.
+The display-wide query gets no default font size or style. Both
+the pixel order for the display and the settings for the selected
+font have to allow LCD text for the compositor to use it.
+
+In Chromium, gfx::GetFontRenderParams() calls QueryFontconfig(),
+which applies FcDefaultSubstitute() even for an empty query. It
+drops the size from the display pattern before applying font rules.
+Skia’s SkFontMgr_fontconfig::onMatchFamilyStyle() applies defaults
+before calling FcFontMatch(). In Gecko, gfxFontconfigFontEntry::
+CreateFontInstance() calls PreparePattern() before it passes the
+query to FcFontRenderPrepare(). PrepareFontOptions() reads the
+pixel order from the result.
+
+WebKit’s FontCache::createFontPlatformData() applies defaults before
+FcFontMatch() on FreeType. Its Cairo backend reads the pixel order
+in setCairoFontOptionsFromFontConfigPattern(). WebKit 26.5 rendered
+grayscale with either rule under Xvfb.
+
+Under Xvfb with XDG_CURRENT_DESKTOP set to KDE, Chromium 149.0.7827.0
+and Firefox 151.0 rendered the same RGB edges with and without the
+desktop test. With GNOME, only the unconditional rule gave RGB edges.
