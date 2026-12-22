@@ -1727,10 +1727,10 @@ ErrorOr<void> WebContentClient::ensure_audio_server_controller()
 
 ErrorOr<void> WebContentClient::initialize_audio_server_controller()
 {
-    m_audio_server_client->on_capture_requested = [weak_self = make_weak_ptr<WebContentClient>()](u64 tab_id, u64 request_id, ByteString const&, Audio::PlaybackGroupId group) {
+    m_audio_server_client->on_capture_requested = [weak_self = make_weak_ptr<WebContentClient>()](u64 tab_id, ByteString const&, Audio::PlaybackGroupId group, IPC::Reply<bool> reply) {
         auto self = weak_self.strong_ref();
         if (self && tab_id == self->m_audio_tab_id)
-            self->decide_audio_capture_request(request_id, group);
+            self->decide_audio_capture_request(group, move(reply));
     };
     m_audio_server_activity.watch(
         *m_audio_server_client,
@@ -1869,11 +1869,11 @@ static Web::PageId page_id_of_audio_playback_group(Audio::PlaybackGroupId group)
     return Web::PageId { group.value() };
 }
 
-void WebContentClient::decide_audio_capture_request(u64 request_id, Audio::PlaybackGroupId group)
+void WebContentClient::decide_audio_capture_request(Audio::PlaybackGroupId group, IPC::Reply<bool> reply)
 {
     auto* page = page_permitting_audio_capture();
     if (!page) {
-        send_audio_capture_decision(request_id, false);
+        send_audio_capture_decision(reply, false);
         return;
     }
 
@@ -1886,21 +1886,21 @@ void WebContentClient::decide_audio_capture_request(u64 request_id, Audio::Playb
     auto tab_view = page->view().tab_view();
 
     // Only a site the user allowed gets the system to ask the user, if it never has.
-    tab_view->ensure_capture_authorization(CaptureDevice::Microphone, [weak_self = make_weak_ptr<WebContentClient>(), request_id](bool authorized) {
+    tab_view->ensure_capture_authorization(CaptureDevice::Microphone, [weak_self = make_weak_ptr<WebContentClient>(), reply = move(reply)](bool authorized) {
         auto self = weak_self.strong_ref();
         if (!self || !self->m_audio_server_client || !self->m_audio_server_client->is_open())
             return;
         // The user may have taken the permission away while the system asked.
-        self->send_audio_capture_decision(request_id, authorized && self->audio_capture_permitted());
+        self->send_audio_capture_decision(reply, authorized && self->audio_capture_permitted());
     });
 }
 
-void WebContentClient::send_audio_capture_decision(u64 request_id, bool allowed)
+void WebContentClient::send_audio_capture_decision(IPC::Reply<bool> const& reply, bool allowed)
 {
     ++m_audio_capture_decision_count;
     if (!allowed)
         ++m_audio_capture_refusal_count;
-    m_audio_server_client->async_capture_decided(request_id, allowed);
+    reply(allowed);
 }
 
 // The pages that the helper serving the device holds capture streams for, as the renderer labelled the streams.
@@ -2087,10 +2087,10 @@ ErrorOr<void> WebContentClient::ensure_camera_server_controller()
     if (!preferred_camera().is_empty())
         m_camera_server_client->async_set_preferred_device(preferred_camera());
 
-    m_camera_server_client->on_capture_requested = [weak_self = make_weak_ptr<WebContentClient>()](u64 tab_id, u64 request_id, ByteString const&, u64 page_label) {
+    m_camera_server_client->on_capture_requested = [weak_self = make_weak_ptr<WebContentClient>()](u64 tab_id, ByteString const&, u64 page_label, IPC::Reply<bool> reply) {
         auto self = weak_self.strong_ref();
         if (self && tab_id == self->m_audio_tab_id)
-            self->decide_camera_capture_request(request_id, page_label);
+            self->decide_camera_capture_request(page_label, move(reply));
     };
     m_camera_server_client->on_capture_activity_changed = [weak_self = make_weak_ptr<WebContentClient>()](u64 tab_id, u64 page_label, bool capturing) {
         auto self = weak_self.strong_ref();
@@ -2178,11 +2178,11 @@ void WebContentClient::update_capture_permissions()
     update_camera_capture_permission();
 }
 
-void WebContentClient::decide_camera_capture_request(u64 request_id, u64 page_label)
+void WebContentClient::decide_camera_capture_request(u64 page_label, IPC::Reply<bool> reply)
 {
     auto* page = page_permitting_camera_capture();
     if (!page) {
-        m_camera_server_client->async_capture_decided(request_id, false);
+        reply(false);
         return;
     }
 
@@ -2190,12 +2190,12 @@ void WebContentClient::decide_camera_capture_request(u64 request_id, u64 page_la
     if (auto* named_page = this->page(Web::PageId { page_label }); named_page && page_permits_camera_capture(*named_page))
         page = named_page;
 
-    page->view().tab_view()->ensure_capture_authorization(CaptureDevice::Camera, [weak_self = make_weak_ptr<WebContentClient>(), request_id](bool authorized) {
+    page->view().tab_view()->ensure_capture_authorization(CaptureDevice::Camera, [weak_self = make_weak_ptr<WebContentClient>(), reply = move(reply)](bool authorized) {
         auto self = weak_self.strong_ref();
         if (!self || !self->m_camera_server_client || !self->m_camera_server_client->is_open())
             return;
         // The user may have taken the permission away while the system asked.
-        self->m_camera_server_client->async_capture_decided(request_id, authorized && self->page_permitting_camera_capture());
+        reply(authorized && self->page_permitting_camera_capture());
     });
 }
 

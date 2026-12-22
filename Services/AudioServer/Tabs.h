@@ -43,7 +43,6 @@ public:
     // Whether the tab's pages hold the permission: its clients, present and future, learn the devices' names only with
     // it, and the capture streams they have are closed without it.
     void set_capture_permission(u64 tab_id, bool granted);
-    void capture_decided(u64 request_id, bool allowed);
     // Whether the tab's streams of the group may play, and whether the user has muted them. Both hold for the tab's
     // clients, present and future, since a client can reconnect while the Browser's word stands.
     void set_playback_group_authorization(u64 tab_id, Audio::PlaybackGroupId, Audio::PlaybackGroupAuthorization);
@@ -69,8 +68,6 @@ private:
     Audio::AudioOutput m_audio_output { Audio::AudioOutput::Platform };
 
     WeakPtr<ControlConnection> m_control_connection;
-    HashMap<u64, Function<void(bool)>> m_pending_capture_decisions;
-    u64 m_next_capture_request_id { 1 };
     CaptureActivity m_capture_activity;
 };
 

@@ -37,11 +37,6 @@ void ControlConnection::set_capture_permission(u64 tab_id, bool granted)
     Tabs::the().set_capture_permission(tab_id, granted);
 }
 
-void ControlConnection::capture_decided(u64 request_id, bool allowed)
-{
-    Tabs::the().capture_decided(request_id, allowed);
-}
-
 void ControlConnection::authorize_playback_group(u64 tab_id, Audio::PlaybackGroupId group)
 {
     Tabs::the().set_playback_group_authorization(tab_id, group, Audio::PlaybackGroupAuthorization::Authorized);

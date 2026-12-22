@@ -42,9 +42,4 @@ void ControlConnection::set_preferred_device(ByteString device_id)
     Tabs::the().set_preferred_device(move(device_id));
 }
 
-void ControlConnection::capture_decided(u64 request_id, bool allowed)
-{
-    Tabs::the().capture_decided(request_id, allowed);
-}
-
 }

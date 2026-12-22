@@ -6,9 +6,8 @@ endpoint CameraServerControlClient
     // every change.
     devices_changed(Vector<Camera::DeviceInfo> devices) =|
 
-    // A client of the tab asks to capture from the camera; the Browser rules on every request with capture_decided. The
-    // label is the page the client says it captures for.
-    capture_requested(u64 tab_id, u64 request_id, ByteString device_id, u64 page_label) =|
+    // The page label names the page the client says it captures for.
+    capture_requested(u64 tab_id, ByteString device_id, u64 page_label) => async (bool allowed)
 
     // A capture stream of the tab with this label may capture, or the last such stream is gone. Nothing about what the
     // camera delivers counts.
