@@ -1015,13 +1015,7 @@ impl ArrayPrototype {
 
         let relative_start = vm.argument(0).to_integer_or_infinity(vm)?;
 
-        let actual_start = if relative_start == f64::NEG_INFINITY {
-            0.0
-        } else if relative_start < 0.0 {
-            max(initial_length as f64 + relative_start, 0.0)
-        } else {
-            min(relative_start, initial_length as f64)
-        };
+        let actual_start = slice_index(relative_start, initial_length as f64);
 
         let relative_end = if vm.argument(1).is_undefined() {
             initial_length as f64
@@ -1029,13 +1023,7 @@ impl ArrayPrototype {
             vm.argument(1).to_integer_or_infinity(vm)?
         };
 
-        let final_ = if relative_end == f64::NEG_INFINITY {
-            0.0
-        } else if relative_end < 0.0 {
-            max(initial_length as f64 + relative_end, 0.0)
-        } else {
-            min(relative_end, initial_length as f64)
-        };
+        let final_ = slice_index(relative_end, initial_length as f64);
 
         let count = max(final_ - actual_start, 0.0);
 
@@ -1915,6 +1903,53 @@ fn array_species_create_result(vm: &Vm, original_array: &Object, length: u64) ->
     }
 
     construct(vm, constructor.as_function(), &[number(length)], None).map(ArraySpeciesResult::Constructed)
+}
+
+/// The index where Array.prototype.slice starts or ends, for a relative start or end and the length of the array.
+fn slice_index(relative: f64, length: f64) -> f64 {
+    if relative == f64::NEG_INFINITY {
+        0.0
+    } else if relative < 0.0 {
+        max(length + relative, 0.0)
+    } else {
+        min(relative, length)
+    }
+}
+
+/// OPTIMIZATION: Array.prototype.slice(start, end) of a simple packed array of the initial array shape, whose
+///               ArraySpeciesCreate the realm already knows is ArrayCreate, for int32 values of start and end: the new
+///               array with the elements of the slice, which the steps of the builtin make without running code or
+///               throwing. Returns None, having
+///               done nothing, otherwise. An end of i32::MAX is the length of every array this takes, as an absent
+///               end is.
+#[cfg(feature = "jit")]
+pub(crate) fn try_slice_packed_array(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    object: Gc<Object>,
+    start: i32,
+    end: i32,
+) -> Option<Value> {
+    let array = object.downcast::<Array>()?;
+    // NB: Cheapest tests first. The initial array shape rules out an own constructor and gives the array the current
+    //     realm's %Array.prototype%.
+    let shape = realm.intrinsics().new_array_shape_if_created()?;
+    if array.shape() != shape
+        || !realm_watchpoints::array_species_is_known_unchanged(realm)
+        || !can_use_packed_array_fast_path(&array)
+    {
+        return None;
+    }
+    let length = array.indexed_array_like_size();
+    if length > i32::MAX as u32 {
+        return None;
+    }
+    let start = slice_index(f64::from(start), f64::from(length)) as u32;
+    let end = slice_index(f64::from(end), f64::from(length)) as u32;
+    let count = end.saturating_sub(start);
+    let result = Array::create(vm, realm, u64::from(count), None).ok()?;
+    result.set_packed_slice(&array, start, count);
+    Some(Value::from_object(result))
 }
 
 fn can_use_packed_array_fast_path(array: &Array) -> bool {

@@ -1377,6 +1377,11 @@ pub enum HelperOperand {
     /// interferes with indexed access (`ElementsKind::Packed`), as a tagged
     /// value. Other values take the slow path without a call of the helper.
     PackedElements,
+    /// Like `PackedElements`, an array whose shape has the realm's
+    /// `%Array.prototype%` as its prototype and no named properties, so that
+    /// it has no own constructor, as a tagged value. Other values take the
+    /// slow path without a call of the helper.
+    PackedArrayWithoutNamedProperties,
     /// An int32, as a `Repr::Int32`. Calls that pass no such argument pass
     /// `absent` instead, which the builtin treats the same, or else go to
     /// the slow path if there is none.
@@ -1430,7 +1435,8 @@ impl HelperOperand {
             HelperOperand::Value
             | HelperOperand::OptionalValue
             | HelperOperand::String
-            | HelperOperand::PackedElements => crate::code::Repr::Tagged,
+            | HelperOperand::PackedElements
+            | HelperOperand::PackedArrayWithoutNamedProperties => crate::code::Repr::Tagged,
             HelperOperand::Int32 { .. } => crate::code::Repr::Int32,
         }
     }
@@ -1842,6 +1848,21 @@ impl Intrinsic {
                 result: HelperResult::Value,
                 reads: Locations::NAMED,
                 writes: Locations::NAMED_SLOTS.union(Locations::SHAPES),
+            }),
+            // NB: The helper declines for receivers that are no simple
+            //     packed arrays, whose elements a slice may read through
+            //     getters and proxies, and where the realm does not know
+            //     yet that ArraySpeciesCreate makes a plain array, which the
+            //     builtin finds out. Holey arrays, arrays with named
+            //     properties like an own constructor and other objects take
+            //     the slow path before the call. An end of i32::MAX is the
+            //     length of every array it takes, as an absent end is.
+            Intrinsic::ArrayPrototypeSlice => Some(HelperCall {
+                receiver: HelperOperand::PackedArrayWithoutNamedProperties,
+                arguments: &[START, Int32 { absent: Some(i32::MAX) }],
+                result: HelperResult::Value,
+                reads: Locations::NAMED.union(Locations::ELEMENTS_AND_COUNTS),
+                writes: Locations::NONE,
             }),
             // NB: The helper asks whether @@species is unchanged. The first
             //     time a realm finds out, it makes the shape of %Array% a
