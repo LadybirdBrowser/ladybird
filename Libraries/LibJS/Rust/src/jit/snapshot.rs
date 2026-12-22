@@ -707,6 +707,15 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
         &array_buffer_prototype::BYTE_LENGTH_GETTER,
         Intrinsic::ArrayBufferPrototypeByteLength,
     ),
+    (&typed_array_prototype::SET_FUNCTION, Intrinsic::TypedArrayPrototypeSet),
+    (
+        &typed_array_prototype::FILL_FUNCTION,
+        Intrinsic::TypedArrayPrototypeFill,
+    ),
+    (
+        &typed_array_prototype::SUBARRAY_FUNCTION,
+        Intrinsic::TypedArrayPrototypeSubarray,
+    ),
 ];
 
 /// The builtin `%ArrayIteratorPrototype%.next` of the realm, if `%ArrayIteratorPrototype%` holds it.

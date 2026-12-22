@@ -7,6 +7,10 @@
 use ak::Utf16String;
 use libgc_api::Trace;
 
+#[cfg(feature = "jit")]
+use crate::bytecode::executable::StaticPropertyLookupCacheSite;
+#[cfg(feature = "jit")]
+use crate::bytecode::property_access::cached_property_slot;
 use crate::gc::class::{GcCell, define_cell};
 use crate::gc::root::MarkedVec;
 use crate::interpreter::vm::Vm;
@@ -14,9 +18,11 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
+#[cfg(feature = "jit")]
+use crate::runtime::abstract_operations::cached_species_getter_is_builtin;
 use crate::runtime::abstract_operations::{call_function_object, checked_js_string_length_sum, species_constructor};
 use crate::runtime::array::Array;
-use crate::runtime::array_buffer::{ElementType, Order, clone_array_buffer, numeric_to_raw_bytes};
+use crate::runtime::array_buffer::{ArrayBuffer, ElementType, Order, clone_array_buffer, numeric_to_raw_bytes};
 use crate::runtime::array_iterator::ArrayIterator;
 use crate::runtime::array_prototype::array_merge_sort;
 use crate::runtime::canonical_index::{CanonicalIndex, CanonicalIndexType};
@@ -34,6 +40,8 @@ use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
+#[cfg(feature = "jit")]
+use crate::runtime::typed_array::typed_array_constructor_kind;
 use crate::runtime::typed_array::{
     ContentType, Kind, TypedArrayBase, canonical_index_from_double, compare_typed_array_elements,
     initialize_typed_array_from_array_buffer, is_typed_array_out_of_bounds, is_valid_integer_index,
@@ -237,8 +245,8 @@ fn find_via_predicate(
 }
 
 /// The index that a relative index (an integer or an infinity) counts to in a list of `length` elements, as the steps of
-/// fill() find their start and end.
-fn clamped_relative_index(relative_index: f64, length: usize) -> usize {
+/// fill() and subarray() find their start and end.
+pub(crate) fn clamped_relative_index(relative_index: f64, length: usize) -> usize {
     if relative_index == f64::NEG_INFINITY {
         0
     } else if relative_index < 0.0 {
@@ -249,8 +257,8 @@ fn clamped_relative_index(relative_index: f64, length: usize) -> usize {
 }
 
 /// The steps of %TypedArray%.prototype.fill after it converted its arguments, for a `value` of the content type of the
-/// typed array O: false where they throw, having written nothing.
-fn fill_typed_array(
+/// typed array O, which JIT code also takes: false where they throw, having written nothing.
+pub(crate) fn fill_typed_array(
     vm: &Vm,
     typed_array: &TypedArrayBase,
     value: Value,
@@ -325,6 +333,97 @@ fn typed_array_element_types_have_same_bit_encoding(source: &TypedArrayBase, tar
     source.is_bigint_element_type() && target.is_bigint_element_type()
 }
 
+/// An error that SetTypedArrayFromTypedArray or SetTypedArrayFromArrayLike throws before it writes any element.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SetError {
+    /// The target or the source is out of bounds.
+    OutOfBounds,
+    /// The target offset is +∞.
+    InfiniteTargetOffset,
+    /// The target offset is past the largest index of an array-like.
+    TargetOffsetTooLarge,
+    /// The target has fewer elements from the target offset on than the source has.
+    TargetTooShort,
+    /// The target and the source have different content types.
+    ContentTypeMismatch,
+    /// The byte index of the target offset overflows.
+    TargetByteIndexOverflow,
+    /// The byte index past the last element to write overflows.
+    TargetLimitOverflow,
+}
+
+impl SetError {
+    /// Throws the error, of a set into `target` from `source`, which is a typed array for the errors of content types.
+    #[cold]
+    fn throw(self, vm: &Vm, target: &TypedArrayBase, source: Option<&TypedArrayBase>) -> ThrowCompletionOr<()> {
+        match self {
+            SetError::OutOfBounds => {
+                vm.throw_completion(ErrorKind::TypeError, ErrorType::BufferOutOfBounds, &[&"TypedArray"])
+            }
+            SetError::InfiniteTargetOffset => vm.throw_completion(
+                ErrorKind::RangeError,
+                ErrorType::TypedArrayInvalidTargetOffset,
+                &[&"finite"],
+            ),
+            SetError::TargetOffsetTooLarge => vm.throw_completion(
+                ErrorKind::RangeError,
+                ErrorType::TypedArrayOverflowOrOutOfBounds,
+                &[&"target offset"],
+            ),
+            SetError::TargetTooShort => vm.throw_completion(
+                ErrorKind::RangeError,
+                ErrorType::TypedArrayOverflowOrOutOfBounds,
+                &[&"target length"],
+            ),
+            SetError::ContentTypeMismatch => {
+                let source = source.expect("only typed arrays have content types to mismatch");
+                vm.throw_completion(
+                    ErrorKind::TypeError,
+                    ErrorType::TypedArrayInvalidCopy,
+                    &[&target.class_name(), &source.class_name()],
+                )
+            }
+            SetError::TargetByteIndexOverflow => vm.throw_completion(
+                ErrorKind::RangeError,
+                ErrorType::TypedArrayOverflow,
+                &[&"target byte index"],
+            ),
+            SetError::TargetLimitOverflow => {
+                vm.throw_completion(ErrorKind::RangeError, ErrorType::TypedArrayOverflow, &[&"target limit"])
+            }
+        }
+    }
+}
+
+/// The steps of SetTypedArrayFromTypedArray and SetTypedArrayFromArrayLike that check the target offset, and that
+/// `source_length` elements fit in the target of `target_length` elements from the target offset on.
+fn check_set_target_range(target_offset: f64, source_length: usize, target_length: usize) -> Result<(), SetError> {
+    if target_offset == f64::INFINITY {
+        return Err(SetError::InfiniteTargetOffset);
+    }
+    if target_offset > MAX_ARRAY_LIKE_INDEX {
+        return Err(SetError::TargetOffsetTooLarge);
+    }
+    let checked = source_length.checked_add(target_offset as usize);
+    if checked.is_none_or(|checked| checked > target_length) {
+        return Err(SetError::TargetTooShort);
+    }
+    Ok(())
+}
+
+/// How `set_typed_array_from_typed_array_with()` failed: with an error of its steps, or with the error of its clone of
+/// the source buffer.
+enum SetFromTypedArrayFailure<E> {
+    Steps(SetError),
+    Clone(E),
+}
+
+impl<E> From<SetError> for SetFromTypedArrayFailure<E> {
+    fn from(error: SetError) -> Self {
+        SetFromTypedArrayFailure::Steps(error)
+    }
+}
+
 // 23.2.3.26.2 SetTypedArrayFromTypedArray ( target, targetOffset, source ), https://tc39.es/ecma262/#sec-settypedarrayfromtypedarray
 fn set_typed_array_from_typed_array(
     vm: &Vm,
@@ -332,13 +431,32 @@ fn set_typed_array_from_typed_array(
     target_offset: f64,
     source: &TypedArrayBase,
 ) -> ThrowCompletionOr<()> {
+    let clone_source = |buffer, byte_offset, byte_length| clone_array_buffer(vm, buffer, byte_offset, byte_length);
+    match set_typed_array_from_typed_array_with(vm, target, target_offset, source, clone_source) {
+        Ok(()) => Ok(()),
+        Err(SetFromTypedArrayFailure::Steps(error)) => error.throw(vm, target, Some(source)),
+        Err(SetFromTypedArrayFailure::Clone(error)) => Err(error),
+    }
+}
+
+/// The steps of SetTypedArrayFromTypedArray, which JIT code also takes, with the CloneArrayBuffer of step 17 left to
+/// `clone_source`: it gets the source buffer, the source byte offset and the source byte length. They run no code, and
+/// write nothing where they fail.
+#[inline(always)]
+fn set_typed_array_from_typed_array_with<E>(
+    vm: &Vm,
+    target: &TypedArrayBase,
+    target_offset: f64,
+    source: &TypedArrayBase,
+    clone_source: impl FnOnce(Gc<ArrayBuffer>, usize, usize) -> Result<Gc<ArrayBuffer>, E>,
+) -> Result<(), SetFromTypedArrayFailure<E>> {
     // 1. Let targetBuffer be target.[[ViewedArrayBuffer]].
     let target_buffer = target.viewed_array_buffer();
 
     // 2. Let targetRecord be ? ValidateTypedArrayBounds(target, seq-cst).
     let target_record = make_typed_array_with_buffer_witness_record(target, Order::SeqCst);
     if is_typed_array_out_of_bounds(&target_record) {
-        return vm.throw_completion(ErrorKind::TypeError, ErrorType::BufferOutOfBounds, &[&"TypedArray"]);
+        return Err(SetError::OutOfBounds.into());
     }
 
     // 3. Let targetLength be TypedArrayLength(targetRecord).
@@ -350,7 +468,7 @@ fn set_typed_array_from_typed_array(
     // 5. Let sourceRecord be ? ValidateTypedArrayBounds(source, seq-cst).
     let source_record = make_typed_array_with_buffer_witness_record(source, Order::SeqCst);
     if is_typed_array_out_of_bounds(&source_record) {
-        return vm.throw_completion(ErrorKind::TypeError, ErrorType::BufferOutOfBounds, &[&"TypedArray"]);
+        return Err(SetError::OutOfBounds.into());
     }
 
     // 6. Let sourceLength be TypedArrayLength(sourceRecord).
@@ -373,39 +491,12 @@ fn set_typed_array_from_typed_array(
     let source_byte_offset = source.byte_offset();
 
     // 13. If targetOffset = +∞, throw a RangeError exception.
-    if target_offset == f64::INFINITY {
-        return vm.throw_completion(
-            ErrorKind::RangeError,
-            ErrorType::TypedArrayInvalidTargetOffset,
-            &[&"finite"],
-        );
-    }
-
     // 14. If sourceLength + targetOffset > targetLength, throw a RangeError exception.
-    if target_offset > MAX_ARRAY_LIKE_INDEX {
-        return vm.throw_completion(
-            ErrorKind::RangeError,
-            ErrorType::TypedArrayOverflowOrOutOfBounds,
-            &[&"target offset"],
-        );
-    }
-
-    let checked = source_length.checked_add(target_offset as usize);
-    if checked.is_none_or(|checked| checked > target_length) {
-        return vm.throw_completion(
-            ErrorKind::RangeError,
-            ErrorType::TypedArrayOverflowOrOutOfBounds,
-            &[&"target length"],
-        );
-    }
+    check_set_target_range(target_offset, source_length, target_length)?;
 
     // 15. If target.[[ContentType]] is not source.[[ContentType]], throw a TypeError exception.
     if target.content_type() != source.content_type() {
-        return vm.throw_completion(
-            ErrorKind::TypeError,
-            ErrorType::TypedArrayInvalidCopy,
-            &[&target.class_name(), &source.class_name()],
-        );
+        return Err(SetError::ContentTypeMismatch.into());
     }
 
     let mut same_shared_array_buffer = false;
@@ -430,7 +521,8 @@ fn set_typed_array_from_typed_array(
         let source_byte_length = typed_array_byte_length(&source_record);
 
         // b. Set sourceBuffer to ? CloneArrayBuffer(sourceBuffer, sourceByteOffset, sourceByteLength).
-        source_buffer = clone_array_buffer(vm, source_buffer, source_byte_offset, source_byte_length)?;
+        source_buffer = clone_source(source_buffer, source_byte_offset, source_byte_length)
+            .map_err(SetFromTypedArrayFailure::Clone)?;
 
         // c. Let sourceByteIndex be 0.
         source_byte_index = 0;
@@ -446,11 +538,7 @@ fn set_typed_array_from_typed_array(
         .checked_mul(target_element_size)
         .and_then(|byte_index| byte_index.checked_add(target_byte_offset))
     else {
-        return vm.throw_completion(
-            ErrorKind::RangeError,
-            ErrorType::TypedArrayOverflow,
-            &[&"target byte index"],
-        );
+        return Err(SetError::TargetByteIndexOverflow.into());
     };
 
     // 20. Let limit be targetByteIndex + (targetElementSize × sourceLength).
@@ -458,7 +546,7 @@ fn set_typed_array_from_typed_array(
         .checked_mul(target_element_size)
         .and_then(|limit| limit.checked_add(target_byte_index))
     else {
-        return vm.throw_completion(ErrorKind::RangeError, ErrorType::TypedArrayOverflow, &[&"target limit"]);
+        return Err(SetError::TargetLimitOverflow.into());
     };
 
     // 21. If sourceType is targetType, then
@@ -545,7 +633,7 @@ fn set_typed_array_from_array_like(
 
     // 2. If IsTypedArrayOutOfBounds(targetRecord) is true, throw a TypeError exception.
     if is_typed_array_out_of_bounds(&target_record) {
-        return vm.throw_completion(ErrorKind::TypeError, ErrorType::BufferOutOfBounds, &[&"TypedArray"]);
+        return SetError::OutOfBounds.throw(vm, target, None);
     }
 
     // 3. Let targetLength be TypedArrayLength(targetRecord).
@@ -558,30 +646,9 @@ fn set_typed_array_from_array_like(
     let source_length = crate::runtime::abstract_operations::length_of_array_like(vm, &source_object)? as usize;
 
     // 6. If targetOffset = +∞, throw a RangeError exception.
-    if target_offset == f64::INFINITY {
-        return vm.throw_completion(
-            ErrorKind::RangeError,
-            ErrorType::TypedArrayInvalidTargetOffset,
-            &[&"finite"],
-        );
-    }
-
     // 7. If srcLength + targetOffset > targetLength, throw a RangeError exception.
-    if target_offset > MAX_ARRAY_LIKE_INDEX {
-        return vm.throw_completion(
-            ErrorKind::RangeError,
-            ErrorType::TypedArrayOverflowOrOutOfBounds,
-            &[&"target offset"],
-        );
-    }
-
-    let checked = source_length.checked_add(target_offset as usize);
-    if checked.is_none_or(|checked| checked > target_length) {
-        return vm.throw_completion(
-            ErrorKind::RangeError,
-            ErrorType::TypedArrayOverflowOrOutOfBounds,
-            &[&"target length"],
-        );
+    if let Err(error) = check_set_target_range(target_offset, source_length, target_length) {
+        return error.throw(vm, target, None);
     }
 
     // 8. Let k be 0.
@@ -675,6 +742,205 @@ fn set_typed_array_from_packed_primitives(
     }
 }
 
+/// %TypedArray%.prototype.set(source, targetOffset) of the typed array `target`, for a nonnegative targetOffset, whose
+/// ToIntegerOrInfinity runs no code, as JIT code takes it: false, having done nothing, where the steps would run code,
+/// clone a buffer or throw.
+#[cfg(feature = "jit")]
+pub(crate) fn set_typed_array_without_running_code(
+    vm: &Vm,
+    target: &TypedArrayBase,
+    target_offset: usize,
+    source: Value,
+) -> bool {
+    if !source.is_object() {
+        return false;
+    }
+    let source = source.as_object();
+    if source.is::<TypedArrayBase>() {
+        return set_typed_array_from_typed_array_with(
+            vm,
+            target,
+            target_offset as f64,
+            typed_array_of_object(&source),
+            |_, _, _| Err(()),
+        )
+        .is_ok();
+    }
+    // NB: SetTypedArrayFromArrayLike runs no code for an array, whose ToObject is itself and whose LengthOfArrayLike
+    //     reads its length, before its Gets.
+    let Some(array) = source.downcast::<Array>() else {
+        return false;
+    };
+    let source_length = array.indexed_array_like_size() as usize;
+    let target_fits = || {
+        let target_record = make_typed_array_with_buffer_witness_record(target, Order::SeqCst);
+        !is_typed_array_out_of_bounds(&target_record)
+            && check_set_target_range(target_offset as f64, source_length, typed_array_length(&target_record)).is_ok()
+    };
+    // NB: Steps 2 and 7 throw before any element is read, so the calls they throw for are declined before the scan of
+    //     the elements. A view of a fixed length has that length or is out of bounds, so the range check of that
+    //     length declines them without a witness record.
+    let fits_before_scan = match target.array_length() {
+        crate::runtime::byte_length::ByteLength::Length(array_length) => {
+            check_set_target_range(target_offset as f64, source_length, array_length).is_ok()
+        }
+        _ => target_fits(),
+    };
+    if !fits_before_scan || packed_primitive_count(target, source, source_length) != source_length || !target_fits() {
+        return false;
+    }
+    set_typed_array_from_packed_primitives(vm, target, target_offset, source, source_length);
+    true
+}
+
+/// Steps 4 to 7 of %TypedArray%.prototype.subarray: srcLength, the length of the typed array O, or 0 if it is out of
+/// bounds.
+fn subarray_source_length(typed_array: &TypedArrayBase) -> usize {
+    // 5. Let srcRecord be MakeTypedArrayWithBufferWitnessRecord(O, seq-cst).
+    let source_record = make_typed_array_with_buffer_witness_record(typed_array, Order::SeqCst);
+
+    // 6. If IsTypedArrayOutOfBounds(srcRecord) is true, then
+    if is_typed_array_out_of_bounds(&source_record) {
+        // a. Let srcLength be 0.
+        0
+    }
+    // 7. Else,
+    else {
+        // a. Let srcLength be TypedArrayLength(srcRecord).
+        typed_array_length(&source_record)
+    }
+}
+
+/// The argumentsList of the TypedArraySpeciesCreate of %TypedArray%.prototype.subarray.
+struct SubarrayArguments {
+    buffer: Gc<ArrayBuffer>,
+    begin_byte_offset: usize,
+    /// The newLength, which argumentsList has unless O.[[ArrayLength]] is auto and end is undefined.
+    new_length: Option<usize>,
+}
+
+/// Steps 9 to 16 of %TypedArray%.prototype.subarray, after the conversion of begin and end (None if it is undefined):
+/// the argumentsList, which JIT code also finds.
+fn subarray_arguments(
+    typed_array: &TypedArrayBase,
+    source_length: usize,
+    relative_begin: f64,
+    relative_end: Option<f64>,
+) -> SubarrayArguments {
+    // 4. Let buffer be O.[[ViewedArrayBuffer]].
+    let buffer = typed_array.viewed_array_buffer();
+
+    // 7. If relativeBegin = -∞, let beginIndex be 0.
+    // 8. Else if relativeBegin < 0, let beginIndex be max(srcLength + relativeBegin, 0).
+    // 9. Else, let beginIndex be min(relativeBegin, srcLength).
+    let begin_index = clamped_relative_index(relative_begin, source_length);
+
+    // 12. Let elementSize be TypedArrayElementSize(O).
+    let element_size = typed_array.element_size();
+
+    // 13. Let srcByteOffset be O.[[ByteOffset]].
+    let source_byte_offset = typed_array.byte_offset();
+
+    // 14. Let beginByteOffset be srcByteOffset + beginIndex × elementSize.
+    let begin_byte_offset = source_byte_offset + begin_index * element_size;
+
+    // 15. If O.[[ArrayLength]] is auto and end is undefined, then
+    if typed_array.array_length().is_auto() && relative_end.is_none() {
+        // a. Let argumentsList be « buffer, 𝔽(beginByteOffset) ».
+        return SubarrayArguments {
+            buffer,
+            begin_byte_offset,
+            new_length: None,
+        };
+    }
+
+    // 16. Else,
+    // a. If end is undefined, let relativeEnd be srcLength; else let relativeEnd be ? ToIntegerOrInfinity(end).
+    let relative_end = relative_end.unwrap_or(source_length as f64);
+
+    // 11. If relativeEnd = -∞, let endIndex be 0.
+    // 12. Else if relativeEnd < 0, let endIndex be max(srcLength + relativeEnd, 0).
+    // 13. Else, let endIndex be min(relativeEnd, srcLength).
+    let end_index = clamped_relative_index(relative_end, source_length);
+
+    // e. Let newLength be max(endIndex - beginIndex, 0).
+    // f. Let argumentsList be « buffer, 𝔽(beginByteOffset), 𝔽(newLength) ».
+    SubarrayArguments {
+        buffer,
+        begin_byte_offset,
+        new_length: Some(end_index.saturating_sub(begin_index)),
+    }
+}
+
+/// The view that the default constructor of `realm` for the typed array O constructs from `arguments` in the
+/// TypedArraySpeciesCreate of %TypedArray%.prototype.subarray.
+fn create_subarray(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    typed_array: &TypedArrayBase,
+    arguments: &SubarrayArguments,
+) -> ThrowCompletionOr<Gc<TypedArrayBase>> {
+    let view = typed_array.create_default_view_on_buffer(vm, realm, arguments.buffer);
+    initialize_typed_array_from_array_buffer(
+        vm,
+        &view,
+        arguments.buffer,
+        index_value(arguments.begin_byte_offset),
+        arguments.new_length.map_or(Value::UNDEFINED, index_value),
+    )?;
+    Ok(view)
+}
+
+/// Whether SpeciesConstructor(O, defaultConstructor) of the typed array O gives the default constructor of `realm`, as
+/// the lookup caches of its Gets find without running code, creating anything or watching anything: they hold entries
+/// for the shapes of O and of the constructor they find in it, which is the constructor of the kind of O of `realm`, a
+/// data property, whose @@species is the builtin getter, which returns its this value. False is always safe.
+#[cfg(feature = "jit")]
+fn typed_array_species_is_known_default(vm: &Vm, realm: Gc<Realm>, typed_array: Gc<TypedArrayBase>) -> bool {
+    let constructor_cache =
+        vm.static_property_lookup_cache(StaticPropertyLookupCacheSite::SpeciesConstructorConstructor);
+    // NB: An accessor is no object.
+    let Some(constructor) = cached_property_slot(typed_array.upcast(), constructor_cache, 0) else {
+        return false;
+    };
+    if !constructor.is_object() {
+        return false;
+    }
+    let constructor = constructor.as_object();
+    let species_cache = vm.static_property_lookup_cache(StaticPropertyLookupCacheSite::SpeciesConstructorSpecies);
+    typed_array_constructor_kind(&constructor) == Some(typed_array.kind())
+        && constructor
+            .downcast::<FunctionObject>()
+            .and_then(|function| function.realm())
+            == Some(realm)
+        && cached_species_getter_is_builtin(vm, constructor, species_cache)
+}
+
+/// %TypedArray%.prototype.subarray(begin, end) of the typed array O for int32 arguments (and an undefined end for
+/// None), as JIT code takes it in `realm`, the realm of the builtin: the new view, or None, having done nothing
+/// observable, where the steps would throw or construct it with another constructor than the default one of `realm`.
+#[cfg(feature = "jit")]
+pub(crate) fn subarray_without_running_code(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    typed_array: Gc<TypedArrayBase>,
+    begin: i32,
+    end: Option<i32>,
+) -> Option<Gc<TypedArrayBase>> {
+    // NB: InitializeTypedArrayFromArrayBuffer throws only for views out of bounds, whose srcLength is 0.
+    let source_record = make_typed_array_with_buffer_witness_record(&typed_array, Order::SeqCst);
+    if is_typed_array_out_of_bounds(&source_record) || !typed_array_species_is_known_default(vm, realm, typed_array) {
+        return None;
+    }
+    let arguments = subarray_arguments(
+        &typed_array,
+        typed_array_length(&source_record),
+        f64::from(begin),
+        end.map(f64::from),
+    );
+    create_subarray(vm, realm, &typed_array, &arguments).ok()
+}
+
 /// The native getter of %TypedArray%.prototype.length, which JIT code knows.
 pub(crate) static LENGTH_GETTER: RawNativeFunctionPointer = raw_native!(TypedArrayPrototype::length_getter);
 /// %TypedArray%.prototype.entries, keys and values, which is also %TypedArray%.prototype[@@iterator], which JIT code
@@ -684,6 +950,10 @@ pub(crate) static KEYS_FUNCTION: RawNativeFunctionPointer = raw_native!(TypedArr
 pub(crate) static VALUES_FUNCTION: RawNativeFunctionPointer = raw_native!(TypedArrayPrototype::values);
 /// The native getter of %TypedArray%.prototype.byteLength, which JIT code calls through a runtime helper.
 pub(crate) static BYTE_LENGTH_GETTER: RawNativeFunctionPointer = raw_native!(TypedArrayPrototype::byte_length_getter);
+/// %TypedArray%.prototype.set, fill and subarray, which JIT code calls through runtime helpers.
+pub(crate) static SET_FUNCTION: RawNativeFunctionPointer = raw_native!(TypedArrayPrototype::set);
+pub(crate) static FILL_FUNCTION: RawNativeFunctionPointer = raw_native!(TypedArrayPrototype::fill);
+pub(crate) static SUBARRAY_FUNCTION: RawNativeFunctionPointer = raw_native!(TypedArrayPrototype::subarray);
 /// The native getter of %TypedArray%.prototype.byteOffset, which JIT code calls through a runtime helper.
 pub(crate) static BYTE_OFFSET_GETTER: RawNativeFunctionPointer = raw_native!(TypedArrayPrototype::byte_offset_getter);
 
@@ -751,7 +1021,7 @@ impl TypedArrayPrototype {
         define_function(&names.copyWithin, raw_native!(TypedArrayPrototype::copy_within), 2);
         define_function(&names.entries, ENTRIES_FUNCTION, 0);
         define_function(&names.every, raw_native!(TypedArrayPrototype::every), 1);
-        define_function(&names.fill, raw_native!(TypedArrayPrototype::fill), 1);
+        define_function(&names.fill, FILL_FUNCTION, 1);
         define_function(&names.filter, raw_native!(TypedArrayPrototype::filter), 1);
         define_function(&names.find, raw_native!(TypedArrayPrototype::find), 1);
         define_function(&names.findIndex, raw_native!(TypedArrayPrototype::find_index), 1);
@@ -771,11 +1041,11 @@ impl TypedArrayPrototype {
         define_function(&names.reduce, raw_native!(TypedArrayPrototype::reduce), 1);
         define_function(&names.reduceRight, raw_native!(TypedArrayPrototype::reduce_right), 1);
         define_function(&names.reverse, raw_native!(TypedArrayPrototype::reverse), 0);
-        define_function(&names.set, raw_native!(TypedArrayPrototype::set), 1);
+        define_function(&names.set, SET_FUNCTION, 1);
         define_function(&names.slice, raw_native!(TypedArrayPrototype::slice), 2);
         define_function(&names.some, raw_native!(TypedArrayPrototype::some), 1);
         define_function(&names.sort, raw_native!(TypedArrayPrototype::sort), 1);
-        define_function(&names.subarray, raw_native!(TypedArrayPrototype::subarray), 2);
+        define_function(&names.subarray, SUBARRAY_FUNCTION, 2);
         define_function(
             &names.toLocaleString,
             raw_native!(TypedArrayPrototype::to_locale_string),
@@ -2288,97 +2558,31 @@ impl TypedArrayPrototype {
         // 3. Assert: O has a [[ViewedArrayBuffer]] internal slot.
         let typed_array = typed_array_from_this(vm)?;
 
-        // 4. Let buffer be O.[[ViewedArrayBuffer]].
-        let buffer = typed_array.viewed_array_buffer();
-
         // 5. Let srcRecord be MakeTypedArrayWithBufferWitnessRecord(O, seq-cst).
-        let source_record = make_typed_array_with_buffer_witness_record(&typed_array, Order::SeqCst);
-
         // 6. If IsTypedArrayOutOfBounds(srcRecord) is true, then
-        let source_length = if is_typed_array_out_of_bounds(&source_record) {
-            // a. Let srcLength be 0.
-            0
-        }
+        //     a. Let srcLength be 0.
         // 7. Else,
-        else {
-            // a. Let srcLength be TypedArrayLength(srcRecord).
-            typed_array_length(&source_record)
-        };
+        //     a. Let srcLength be TypedArrayLength(srcRecord).
+        let source_length = subarray_source_length(&typed_array);
 
         // 8. Let relativeBegin be ? ToIntegerOrInfinity(begin).
         let relative_begin = begin.to_integer_or_infinity(vm)?;
 
-        // 7. If relativeBegin = -∞, let beginIndex be 0.
-        let begin_index: usize = if relative_begin == f64::NEG_INFINITY {
-            0
-        }
-        // 8. Else if relativeBegin < 0, let beginIndex be max(srcLength + relativeBegin, 0).
-        else if relative_begin < 0.0 {
-            (source_length as f64 + relative_begin).max(0.0) as usize
-        }
-        // 9. Else, let beginIndex be min(relativeBegin, srcLength).
-        else {
-            relative_begin.min(source_length as f64) as usize
+        // NB: Only the steps that use end convert it, unless it is undefined.
+        let relative_end = if end.is_undefined() {
+            None
+        } else {
+            Some(end.to_integer_or_infinity(vm)?)
         };
-
-        // 12. Let elementSize be TypedArrayElementSize(O).
-        let element_size = typed_array.element_size();
-
-        // 13. Let srcByteOffset be O.[[ByteOffset]].
-        let source_byte_offset = typed_array.byte_offset();
-
-        // 14. Let beginByteOffset be srcByteOffset + beginIndex × elementSize.
-        let begin_byte_offset = source_byte_offset + begin_index * element_size;
+        let arguments = subarray_arguments(&typed_array, source_length, relative_begin, relative_end);
 
         // NB: The arguments live on the stack, where the collector sees them.
-        let arguments: [Value; 3];
-        let argument_count;
-        let mut new_length: Option<usize> = None;
-
-        // 15. If O.[[ArrayLength]] is auto and end is undefined, then
-        if typed_array.array_length().is_auto() && end.is_undefined() {
-            // a. Let argumentsList be « buffer, 𝔽(beginByteOffset) ».
-            arguments = [
-                Value::from_object(buffer),
-                index_value(begin_byte_offset),
-                Value::UNDEFINED,
-            ];
-            argument_count = 2;
-        }
-        // 16. Else,
-        else {
-            // a. If end is undefined, let relativeEnd be srcLength; else let relativeEnd be ? ToIntegerOrInfinity(end).
-            let relative_end = if end.is_undefined() {
-                source_length as f64
-            } else {
-                end.to_integer_or_infinity(vm)?
-            };
-
-            // 11. If relativeEnd = -∞, let endIndex be 0.
-            let end_index: usize = if relative_end == f64::NEG_INFINITY {
-                0
-            }
-            // 12. Else if relativeEnd < 0, let endIndex be max(srcLength + relativeEnd, 0).
-            else if relative_end < 0.0 {
-                (source_length as f64 + relative_end).max(0.0) as usize
-            }
-            // 13. Else, let endIndex be min(relativeEnd, srcLength).
-            else {
-                relative_end.min(source_length as f64) as usize
-            };
-
-            // e. Let newLength be max(endIndex - beginIndex, 0).
-            let length = end_index.saturating_sub(begin_index);
-            new_length = Some(length);
-
-            // f. Let argumentsList be « buffer, 𝔽(beginByteOffset), 𝔽(newLength) ».
-            arguments = [
-                Value::from_object(buffer),
-                index_value(begin_byte_offset),
-                index_value(length),
-            ];
-            argument_count = 3;
-        }
+        let argument_values = [
+            Value::from_object(arguments.buffer),
+            index_value(arguments.begin_byte_offset),
+            arguments.new_length.map_or(Value::UNDEFINED, index_value),
+        ];
+        let argument_count = if arguments.new_length.is_some() { 3 } else { 2 };
 
         let realm = vm.current_realm().expect("a builtin runs in a realm");
 
@@ -2386,18 +2590,8 @@ impl TypedArrayPrototype {
         let result = typed_array_species_create(
             vm,
             &typed_array,
-            || {
-                let view = typed_array.create_default_view_on_buffer(vm, realm, buffer);
-                initialize_typed_array_from_array_buffer(
-                    vm,
-                    &view,
-                    buffer,
-                    index_value(begin_byte_offset),
-                    new_length.map_or(Value::UNDEFINED, index_value),
-                )?;
-                Ok(view)
-            },
-            &arguments[..argument_count],
+            || create_subarray(vm, realm, &typed_array, &arguments),
+            &argument_values[..argument_count],
         )?;
         Ok(Value::from_object(result))
     }

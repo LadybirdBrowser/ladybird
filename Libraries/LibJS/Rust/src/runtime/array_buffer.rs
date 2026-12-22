@@ -955,6 +955,7 @@ impl ArrayBuffer {
         data_block.copy_to_byte_buffer(0, data_block.size())
     }
 
+    #[inline(always)]
     pub fn copy_data_to(
         &self,
         destination: &ArrayBuffer,

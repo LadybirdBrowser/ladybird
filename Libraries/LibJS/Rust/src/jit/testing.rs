@@ -25,9 +25,9 @@
 //! - `jit.discardCount(f)`: how often the code of `f` was discarded.
 //! - `jit.inCompiledCode()`: whether the function calling it runs in compiled code as the compiled function itself
 //!   (calls from callees inlined into compiled code answer false).
-//! - `jit.helperDeclineCount()`: how often a runtime helper that takes the steps of a String or RegExp builtin where
-//!   they run no code declined, so that JIT code called the builtin, in this VM so far. Only those helpers count (see
-//!   `declined()` in helper_calls.rs); other helpers decline without counting.
+//! - `jit.helperDeclineCount()`: how often a runtime helper that takes the steps of a builtin where they run no code
+//!   declined, so that JIT code called the builtin, in this VM so far. Only the helpers that decline through
+//!   `declined()` in helper_calls.rs count; other helpers decline without counting.
 
 use super::code::CompileState;
 use super::feedback_dump::describe_feedback;
