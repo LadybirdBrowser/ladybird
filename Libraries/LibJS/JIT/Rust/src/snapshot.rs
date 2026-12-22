@@ -1377,6 +1377,9 @@ pub enum HelperOperand {
     OptionalValue,
     /// A string, as a tagged value.
     String,
+    /// A value that is not an object, as a tagged value. Objects take the
+    /// slow path without a call of the helper.
+    Primitive,
     /// An object with packed indexed storage or none, and nothing that
     /// interferes with indexed access (`ElementsKind::Packed`), as a tagged
     /// value. Other values take the slow path without a call of the helper.
@@ -1453,6 +1456,7 @@ impl HelperOperand {
             HelperOperand::Value
             | HelperOperand::OptionalValue
             | HelperOperand::String
+            | HelperOperand::Primitive
             | HelperOperand::PackedElements
             | HelperOperand::PackedArrayWithoutNamedProperties
             | HelperOperand::Values => crate::code::Repr::Tagged,
@@ -1838,7 +1842,7 @@ impl Intrinsic {
             }),
             Intrinsic::StringPrototypeReplace | Intrinsic::StringPrototypeReplaceAll => Some(HelperCall {
                 receiver: String,
-                arguments: &[HelperOperand::Value, String],
+                arguments: &[HelperOperand::Value, HelperOperand::Primitive],
                 result: HelperResult::Value,
                 reads: Locations::NAMED,
                 writes: Locations::NAMED_SLOTS,

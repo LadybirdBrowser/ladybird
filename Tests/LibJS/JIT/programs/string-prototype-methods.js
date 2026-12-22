@@ -134,6 +134,9 @@ console.log(
 check("replace(string, string)", s => s.replace("b", "[$&$$$`$'$1]"));
 check("replace(argument, string)", s => "a-b-c".replace(s, "+"));
 check("replace(string, argument)", s => "a-b-c".replace("-", s));
+check("replace(regexp, argument)", s => "a-b-c".replace(/-/g, s));
+check("replaceAll(string, argument)", s => "a-b-c".replaceAll("-", s));
+check("replaceAll(regexp, argument)", s => "a-b-c".replaceAll(/-/g, s));
 check("replace(empty, string)", s => s.replace("", "^"));
 check("replaceAll(string, string)", s => s.replaceAll("b", "<$&>"));
 check("replaceAll(empty, string)", s => s.replaceAll("", "."));
