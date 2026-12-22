@@ -15,10 +15,12 @@
 #include <AK/RefCounted.h>
 #include <AK/Time.h>
 #include <AK/Vector.h>
-#include <LibIPC/TransportHandle.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibMediaCodecs/CodecID.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/MediaClient/RustFFI.h>
+
+class MediaServerEndpoint;
 
 namespace MediaClient {
 
@@ -32,11 +34,11 @@ struct DemuxedVideoFrame {
 // A reference to the connection of this thread to its MediaServer, which the client in Rust holds.
 class WEB_API Client final : public RefCounted<Client> {
 public:
-    using TransportFactory = Function<ErrorOr<IPC::TransportHandle>()>;
+    using ServerConnector = Function<void(IPC::ChannelEnd<MediaServerEndpoint>)>;
 
-    // Installed by the process that reaches the Browser, which spawns the process's MediaServer and brokers the
-    // connection to it on request.
-    static void set_transport_factory(TransportFactory);
+    // Installed by the process that reaches the Browser, which spawns a MediaServer for each client that it is handed. If
+    // it cannot, the client is dropped, and the connection dies.
+    static void set_server_connector(ServerConnector);
 
     // The process's connection to its MediaServer, established on first use and dropped once it has had no
     // sessions for a while. Each connection is a fresh server process, so a holder of state tied to one keeps
@@ -46,6 +48,8 @@ public:
     ~Client();
 
     u64 generation() const;
+    // False for a client that was lost because no server could be launched for it.
+    bool did_server_start() const;
     void shutdown();
 
     // The synchronous query serves an API that must answer on the spot.

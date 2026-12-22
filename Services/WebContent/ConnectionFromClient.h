@@ -86,7 +86,6 @@ public:
     Function<void(IPC::TransportHandle const&, Optional<int> client_id, Optional<Utf16String> const& top_level_site)> on_request_server_connection;
 
     // Asks the Browser to spawn this process's MediaServer if it has none, and to connect a client to it.
-    ErrorOr<IPC::TransportHandle> request_media_server_transport_handle();
     // The transport to this process's ScreenCaptureServer, which the client of display capture sessions talks to it over.
     // A server hands it out once, so the client keeps it for as long as the server lives.
     ErrorOr<NonnullOwnPtr<IPC::Transport>> request_webrtc_client_transport();

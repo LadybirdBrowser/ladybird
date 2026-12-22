@@ -2443,7 +2443,7 @@ ErrorOr<void> Application::connect_web_content_to_compositor(WebContentClient& w
     return {};
 }
 
-bool Application::connect_video_presentation_to_compositor(WebContentClient& web_content_client, IPC::TransportHandle compositor_end)
+bool Application::connect_video_presentation_to_compositor(WebContentClient& web_content_client, IPC::ChannelEnd<VideoPresentationClientEndpoint> compositor_end)
 {
     auto compositor_connection_id = web_content_client.compositor_connection_id({});
     if (!compositor_connection_id.has_value() || !can_send_compositor_process_ipc(m_compositor_client))

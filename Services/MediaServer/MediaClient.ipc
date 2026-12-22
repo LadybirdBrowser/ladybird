@@ -6,6 +6,9 @@
 
 endpoint MediaClient
 {
+    // The first message, sent once the server has taken up the client.
+    server_started() =|
+
     media_stream_data_requested(u64 stream_id, Optional<u64> offset) =|
 
     playback_session_clock_changed(u64 session_id, Media::MediaTimeReader time_reader) =|

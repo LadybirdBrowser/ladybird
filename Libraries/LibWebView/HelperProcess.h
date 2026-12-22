@@ -26,6 +26,7 @@
 
 class AudioServerEndpoint;
 class CameraServerEndpoint;
+class MediaServerEndpoint;
 
 namespace WebView {
 
@@ -120,14 +121,10 @@ WEBVIEW_API ErrorOr<void> connect_new_camera_server_client(CameraServerControlCl
 WEBVIEW_API ErrorOr<NonnullRefPtr<ScreenCaptureServerControlClient>> launch_screen_capture_server_process(u64 owner_child_id, IsPrivate);
 // Whether the ScreenCaptureServers that this launches have synthetic sources.
 WEBVIEW_API bool screen_capture_server_uses_synthetic_sources();
-// Launches the MediaServer for a renderer if it has none, keeping its controller connection in the given slot, and
-// connects a new client to it. The server gets its AudioServer connection through connect_audio_server, and its
-// VideoDecoderServer from the Browser, which launches one for it on request. Both servers it launches are listed with
-// the renderer's process, which the owner child ID names.
-struct MediaServerClientConnection {
-    IPC::TransportHandle handle;
-    int client_id { -1 };
-};
-WEBVIEW_API ErrorOr<MediaServerClientConnection> connect_new_media_server_client(RefPtr<MediaClient::MediaServerControllerClient>& controller, u64 owner_child_id, IsPrivate, AudioServerConnector connect_audio_server);
+// Launches a MediaServer for the client of a renderer or worker, keeping its controller connection in the given slot in
+// place of the last one. The server reaches an AudioServer through connect_audio_server, and its VideoDecoderServer
+// through the Browser, which launches one for it on request. Both servers it launches are listed with the renderer's
+// process, which the owner child ID names.
+WEBVIEW_API ErrorOr<void> connect_new_media_server_client(RefPtr<MediaClient::MediaServerControllerClient>& controller, u64 owner_child_id, IsPrivate, IPC::ChannelEnd<MediaServerEndpoint> client, AudioServerConnector connect_audio_server);
 
 }

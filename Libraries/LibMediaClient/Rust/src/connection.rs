@@ -6,8 +6,7 @@
 
 use crate::ipc_types::{media_client, media_server};
 use core::ffi::c_void;
-use libipc_rust::transport::Transport;
-use libipc_rust::{Connection, DispatcherSlot, RequestCancellation};
+use libipc_rust::{ChannelEnd, Connection, DispatcherSlot, RequestCancellation};
 
 #[cfg(test)]
 pub(crate) mod scripted_peer;
@@ -15,16 +14,18 @@ pub(crate) mod scripted_peer;
 pub(crate) type ServerConnection = Connection<media_client::Endpoint, media_server::Endpoint>;
 pub(crate) type ServerDispatcherSlot = DispatcherSlot<media_client::Endpoint, media_server::Endpoint>;
 
-// Gets the transport of a new connection to a media server from the transport factory of this thread. The factory has
-// the Browser connect it.
-pub(crate) fn request_transport() -> Result<Transport, String> {
+pub(crate) type ServerEnd = ChannelEnd<{ media_server::ENDPOINT_MAGIC }>;
+
+// Has the Browser hand the client to a media server that it launches, or drop it. False if this thread has no way to
+// reach the Browser.
+pub(crate) fn connect_to_server(client: ServerEnd) -> bool {
     #[cfg(not(test))]
     {
-        browser::request_transport()
+        browser::connect_to_server(client)
     }
     #[cfg(test)]
     {
-        scripted_peer::request_transport()
+        scripted_peer::connect_to_server(client)
     }
 }
 
@@ -84,19 +85,12 @@ impl Drop for CancellableWait {
 
 #[cfg(not(test))]
 mod browser {
-    use super::CancellableWaitStart;
+    use super::{CancellableWaitStart, ServerEnd};
     use core::ffi::c_void;
-    use libipc_rust::transport::Transport;
-    use libipc_rust::transport_handle_ffi::{FfiTransportHandle, fail_transport_request, request_transport_from_cpp};
+    use libipc_rust::transport_handle_ffi::{FfiTransportHandle, with_transport_handle_for_cpp};
 
     unsafe extern "C" {
-        // Hands the transport that the transport factory of this thread gets to receive(), or the reason there is
-        // none to fail(), before returning.
-        fn media_client_request_media_server_transport(
-            receiver: *mut c_void,
-            receive: unsafe extern "C" fn(receiver: *mut c_void, handle: FfiTransportHandle),
-            fail: unsafe extern "C" fn(receiver: *mut c_void, error: ak::Span<'_, u8>),
-        );
+        fn media_client_connect_to_server(client: FfiTransportHandle) -> bool;
 
         // Registers a wait that may start, which cancel(context) ends from any thread until the wait is ended.
         fn media_client_begin_cancellable_wait(
@@ -119,20 +113,12 @@ mod browser {
         unsafe { media_client_end_cancellable_wait() };
     }
 
-    unsafe extern "C" fn fail(receiver: *mut c_void, error: ak::Span<'_, u8>) {
-        let error = std::io::Error::other(String::from_utf8_lossy(error.as_slice()).into_owned());
-        // SAFETY: The receiver is the one that request_transport() lends for the call.
-        unsafe { fail_transport_request(receiver, error) };
-    }
-
-    pub(super) fn request_transport() -> Result<Transport, String> {
-        let transport = request_transport_from_cpp(|receiver, receive| {
-            // SAFETY: The receiver outlives the call, which is the only time receive() or fail() writes it.
-            unsafe { media_client_request_media_server_transport(receiver, receive, fail) };
+    pub(super) fn connect_to_server(client: ServerEnd) -> bool {
+        let mut is_connecting = false;
+        with_transport_handle_for_cpp(client.into(), |client| {
+            // SAFETY: The handle owns what it names, and C++ takes it over.
+            is_connecting = unsafe { media_client_connect_to_server(client) };
         });
-        match transport {
-            Some(transport) => transport.map_err(|error| error.to_string()),
-            None => Err("The media server could not be reached".to_string()),
-        }
+        is_connecting
     }
 }

@@ -659,14 +659,6 @@ void ConnectionFromClient::connect_to_request_server(IPC::TransportHandle handle
         on_request_server_connection(handle, client_id, top_level_site);
 }
 
-ErrorOr<IPC::TransportHandle> ConnectionFromClient::request_media_server_transport_handle()
-{
-    auto answer = send_sync_but_allow_failure<Messages::WebContentClient::RequestMediaServerConnection>();
-    if (!answer || !answer->handle().has_value())
-        return Error::from_string_literal("The Browser did not connect a media server");
-    return answer->take_handle().release_value();
-}
-
 ErrorOr<NonnullOwnPtr<IPC::Transport>> ConnectionFromClient::request_webrtc_client_transport()
 {
     auto response = send_sync_but_allow_failure<Messages::WebContentClient::RequestWebrtcClientConnection>();

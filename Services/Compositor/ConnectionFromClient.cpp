@@ -58,10 +58,10 @@ void ConnectionFromClient::connect_render_clock(i32 web_content_connection_id, I
         (*connection)->install_render_clock_channel(move(handle));
 }
 
-void ConnectionFromClient::connect_video_presentation(i32 web_content_connection_id, IPC::TransportHandle handle)
+void ConnectionFromClient::connect_video_presentation(i32 web_content_connection_id, IPC::ChannelEnd<VideoPresentationClientEndpoint> end)
 {
     if (auto connection = m_web_content_connections.get(web_content_connection_id); connection.has_value())
-        m_compositor_state->connect_video_presentation((*connection)->web_content_client_id(), move(handle));
+        m_compositor_state->connect_video_presentation((*connection)->web_content_client_id(), end);
 }
 
 Messages::CompositorControlServer::CreatePresentationConnectionResponse ConnectionFromClient::create_presentation_connection(bool synthesizes_scroll_momentum, bool scrolls_elastically)

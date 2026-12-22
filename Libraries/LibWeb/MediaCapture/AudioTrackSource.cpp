@@ -105,10 +105,13 @@ void AudioTrackSource::ensure_remote_source(Subscription* joining)
     if (client.is_error())
         return;
 
-    set_remote_source(MediaClient::RemoteLiveAudioSource::create(*client.value(), [weak_self = make_weak_ptr()] {
+    set_remote_source(MediaClient::RemoteLiveAudioSource::create(*client.value(), [weak_self = make_weak_ptr(), client = client.value()] {
+        // NB: This callback goes with the source.
+        auto may_reconnect = client->did_server_start();
         if (auto self = weak_self.strong_ref()) {
             self->set_remote_source(nullptr);
-            self->ensure_remote_source();
+            if (may_reconnect)
+                self->ensure_remote_source();
         }
     }));
     if (!m_remote_source)

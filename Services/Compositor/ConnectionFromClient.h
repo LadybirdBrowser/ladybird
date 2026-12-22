@@ -17,6 +17,7 @@
 #include <LibIPC/TransportHandle.h>
 
 class FontClientEndpoint;
+class VideoPresentationClientEndpoint;
 
 namespace Compositor {
 
@@ -35,7 +36,7 @@ private:
     virtual void set_font_service(IPC::ChannelEnd<FontClientEndpoint>, IPC::File catalog, u64 catalog_size, u64 generation) override;
     virtual Messages::CompositorControlServer::ConnectWebContentResponse connect_web_content() override;
     virtual void connect_render_clock(i32 web_content_connection_id, IPC::TransportHandle) override;
-    virtual void connect_video_presentation(i32 web_content_connection_id, IPC::TransportHandle) override;
+    virtual void connect_video_presentation(i32 web_content_connection_id, IPC::ChannelEnd<VideoPresentationClientEndpoint>) override;
     virtual Messages::CompositorControlServer::CreatePresentationConnectionResponse create_presentation_connection(bool synthesizes_scroll_momentum, bool scrolls_elastically) override;
     virtual ErrorOr<OwnPtr<IPC::MessageBuffer>> handle_raw(IPC::RawMessage&) override;
     virtual void create_context(Web::CompositorContextId, Optional<u64> page_id, i32 web_content_connection_id) override;

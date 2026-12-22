@@ -324,26 +324,22 @@ void WebWorkerClient::did_request_file(ByteString path, IPC::Reply<i32, Optional
         reply(0, file.release_value());
 }
 
-void WebWorkerClient::request_media_server_connection(IPC::Reply<Optional<IPC::TransportHandle>> reply)
+void WebWorkerClient::request_media_server_connection(IPC::ChannelEnd<MediaServerEndpoint> client)
 {
     // A MediaServer cannot take in new platform features once it is running, so it is not launched without them.
-    Application::the().when_platform_features_are_current([weak_self = make_weak_ptr<WebWorkerClient>(), reply = move(reply)] {
+    Application::the().when_platform_features_are_current([weak_self = make_weak_ptr<WebWorkerClient>(), client = move(client)] mutable {
         auto self = weak_self.strong_ref();
         if (!self || !self->is_open())
             return;
-        auto connection = connect_new_media_server_client(self->m_media_server_client, self->child_id(), self->is_private(), [weak_self](IPC::ChannelEnd<AudioServerEndpoint> client) -> ErrorOr<void> {
+        auto result = connect_new_media_server_client(self->m_media_server_client, self->child_id(), self->is_private(), move(client), [weak_self](IPC::ChannelEnd<AudioServerEndpoint> client) -> ErrorOr<void> {
             auto self = weak_self.strong_ref();
             if (!self)
                 return Error::from_string_literal("The worker is gone");
             TRY(ensure_audio_server_is_running(self->m_audio_server_client, self->child_id(), self->is_private()));
             return connect_new_audio_server_client(*self->m_audio_server_client, self->m_audio_tab_id, move(client));
         });
-        if (connection.is_error()) {
-            warnln("Unable to connect a MediaServer client: {}", connection.error());
-            reply(OptionalNone {});
-            return;
-        }
-        reply(move(connection.value().handle));
+        if (result.is_error())
+            warnln("Unable to connect a MediaServer client: {}", result.error());
     });
 }
 

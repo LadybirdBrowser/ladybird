@@ -31,9 +31,11 @@
 #include <LibGfx/ShareableBitmap.h>
 #include <LibGfx/SharedImage.h>
 #include <LibGfx/Size.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibIPC/RawMessage.h>
 #include <LibIPC/Reply.h>
-#include <LibIPC/TransportHandle.h>
+
+class VideoPresentationClientEndpoint;
 
 namespace Compositor {
 
@@ -69,7 +71,7 @@ public:
     // color of the pixel of its snapshot, if the snapshot has the pixel.
     Optional<Gfx::FloatRect> drag_image_for_testing(ConnectionFromWebContent&, Web::CompositorContextId, Gfx::IntPoint pixel, Optional<Gfx::Color>& pixel_color);
     // Hands the logic in Rust the end of the client's video presentation channel that shows its videos.
-    void connect_video_presentation(WebContentClientId, IPC::TransportHandle);
+    void connect_video_presentation(WebContentClientId, IPC::ChannelEnd<VideoPresentationClientEndpoint> const&);
     void add_animated_image(ConnectionFromWebContent&, Compositing::ImageFrameResourceId, AnimatedImage::Description);
     void remove_animated_image(ConnectionFromWebContent&, Compositing::ImageFrameResourceId);
     void start_animated_image(ConnectionFromWebContent&, Compositing::ImageFrameResourceId);

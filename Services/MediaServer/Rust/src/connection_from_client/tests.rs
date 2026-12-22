@@ -15,6 +15,7 @@ use crate::ipc_types::media_server_control_client::{self, Message as ControlClie
 use crate::tests::{TimeLimit, read_test_file};
 use ak::time::Duration;
 use libaudio_rust::client_connection::AudioServerEnd;
+use libipc_rust::TransportHandle;
 use libaudio_rust::playback_group_id::PlaybackGroupId;
 use libcore_rust::core_event_loop::OwnedCoreEventLoop;
 use libipc_rust::wire::{Endpoint, EndpointMessage, SyncMessage, Utf8String};
@@ -175,12 +176,9 @@ impl Server {
     }
 
     fn connect_renderer(&self, controller: &ControllerPeer) -> (i32, RendererPeer) {
-        let response = controller.request(&self.event_loop, control_messages::ConnectNewClient);
-        let handle = response.handle.expect("The server connected no renderer");
-        (
-            response.client_id,
-            Peer::connect(Transport::from_handle(handle.0).unwrap()),
-        )
+        let (renderer, client) = ChannelEnd::with_transport_of_peer().unwrap();
+        controller.request(&self.event_loop, control_messages::ConnectNewClient { client });
+        (newest_connection().unwrap().client_id(), Peer::connect(renderer))
     }
 
     fn pump(&self) {
@@ -241,8 +239,7 @@ fn a_misbehaving_renderer_is_disconnected() {
     assert_eq!(take_termination_status(), None);
 
     controller_peer.post(control_messages::ConnectVideoPresentationChannel {
-        client_id: first_renderer_id,
-        handle: TransportHandle(Transport::create_paired().unwrap().1),
+        client: ChannelEnd::with_transport_of_peer().unwrap().1,
     });
     server.pump();
     assert_eq!(take_termination_status(), None);

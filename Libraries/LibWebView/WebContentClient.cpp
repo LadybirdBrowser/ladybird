@@ -15,8 +15,8 @@
 #include <LibCore/Timer.h>
 #include <LibDevTools/StorageHelpers.h>
 #include <LibHTTP/Cookie/ParsedCookie.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibIPC/Transport.h>
-#include <LibIPC/TransportHandle.h>
 #include <LibRequests/Request.h>
 #include <LibURL/Parser.h>
 #include <LibURL/Site.h>
@@ -1594,44 +1594,45 @@ Messages::WebContentClient::DidLoseRequestServerConnectionResponse WebContentCli
     return move(connection.value().handle);
 }
 
-void WebContentClient::request_media_server_connection(IPC::Reply<Optional<IPC::TransportHandle>> reply)
+void WebContentClient::request_media_server_connection(IPC::ChannelEnd<MediaServerEndpoint> client)
 {
     // A MediaServer cannot take in new platform features once it is running, so it is not launched without them.
-    Application::the().when_platform_features_are_current([weak_self = make_weak_ptr<WebContentClient>(), reply = move(reply)] {
+    Application::the().when_platform_features_are_current([weak_self = make_weak_ptr<WebContentClient>(), client = move(client)] mutable {
         auto self = weak_self.strong_ref();
         if (!self || !self->is_open())
             return;
-        auto connection = connect_new_media_server_client(self->m_media_server_client, self->child_id(), self->is_private(), [weak_self](IPC::ChannelEnd<AudioServerEndpoint> client) -> ErrorOr<void> {
+        auto result = connect_new_media_server_client(self->m_media_server_client, self->child_id(), self->is_private(), move(client), [weak_self](IPC::ChannelEnd<AudioServerEndpoint> client) -> ErrorOr<void> {
             auto self = weak_self.strong_ref();
             if (!self)
                 return Error::from_string_literal("The WebContent process is gone");
             return self->connect_audio_server_client(move(client));
         });
-        if (connection.is_error()) {
-            warnln("Unable to connect a MediaServer client: {}", connection.error());
-            reply(OptionalNone {});
-            return;
-        }
-        self->m_media_server_client_id = connection.value().client_id;
-        reply(move(connection.value().handle));
+        if (result.is_error())
+            warnln("Unable to connect a MediaServer client: {}", result.error());
     });
 }
 
 void WebContentClient::request_video_presentation_channel()
 {
-    if (!m_media_server_client || !m_media_server_client->is_open() || !m_media_server_client_id.has_value()) {
-        dbgln("WebContentClient: Process {} asked for a video presentation channel before connecting a media server", pid());
-        return;
-    }
+    // The MediaServer that the process asked for before this may still wait to be launched.
+    Application::the().when_platform_features_are_current([weak_self = make_weak_ptr<WebContentClient>()] {
+        auto self = weak_self.strong_ref();
+        if (!self || !self->is_open())
+            return;
+        if (!self->m_media_server_client || !self->m_media_server_client->is_open()) {
+            dbgln("WebContentClient: Process {} asked for a video presentation channel before connecting a media server", self->pid());
+            return;
+        }
 
-    auto channel = IPC::TransportHandle::create_pair();
-    if (channel.is_error()) {
-        warnln("Unable to create a video presentation channel: {}", channel.error());
-        return;
-    }
-    if (!Application::the().connect_video_presentation_to_compositor(*this, move(channel.value().first)))
-        return;
-    m_media_server_client->async_connect_video_presentation_channel(*m_media_server_client_id, move(channel.value().second));
+        auto channel = IPC::create_channel<VideoPresentationClientEndpoint, VideoPresentationServerEndpoint>();
+        if (channel.is_error()) {
+            warnln("Unable to create a video presentation channel: {}", channel.error());
+            return;
+        }
+        if (!Application::the().connect_video_presentation_to_compositor(*self, move(channel.value().first)))
+            return;
+        self->m_media_server_client->async_connect_video_presentation_channel(channel.value().second);
+    });
 }
 
 ErrorOr<void> WebContentClient::connect_audio_server_client(IPC::ChannelEnd<AudioServerEndpoint> client)
