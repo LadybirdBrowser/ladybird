@@ -9,6 +9,7 @@
 
 use super::Flow;
 use super::GraphBuilder;
+use super::atomics::ATOMICS_ACCESSES;
 use super::checks::SlowPaths;
 use super::data_views::DATA_VIEW_GETTERS;
 use super::data_views::DATA_VIEW_SETTERS;
@@ -200,9 +201,9 @@ impl<'a> GraphBuilder<'a, '_> {
     /// Builds a `Call` whose feedback saw a builtin that compiled code runs
     /// inline: a function of `Math` that computes with numbers,
     /// `String.prototype.charAt`, `charCodeAt`, `codePointAt`, `at` and
-    /// `concat`, `String.fromCharCode`, `Array.prototype.at`, or
-    /// an accessor of
-    /// `DataView.prototype`.
+    /// `concat`, `String.fromCharCode`, `Array.prototype.at`, an accessor of
+    /// `DataView.prototype`, or a function of `Atomics` that accesses an
+    /// element of a typed array.
     /// Returns `None`, having built nothing, if it is no such call.
     pub(super) fn try_build_builtin_call(&mut self, instruction: &Instruction) -> Result<Option<Flow>, CompileFailure> {
         let Instruction::Call {
@@ -280,6 +281,14 @@ impl<'a> GraphBuilder<'a, '_> {
                     arguments,
                     call_feedback,
                 )
+                .map(Some);
+        }
+        if let Some(&(_, op)) = ATOMICS_ACCESSES.iter().find(|(id, _)| *id == builtin) {
+            if arguments.len() != 2 + op.operand_count() {
+                return Ok(None);
+            }
+            return self
+                .build_atomics_access(builtin, op, dst, callee, arguments, call_feedback)
                 .map(Some);
         }
         let &[first] = arguments else {

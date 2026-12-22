@@ -30,6 +30,7 @@
 //! shifts unused.
 
 use crate::code::Repr;
+use crate::ir::AtomicsOperation;
 use crate::ir::BinaryOp;
 use crate::ir::ElementsKind;
 use crate::ir::FrameStateId;
@@ -64,6 +65,8 @@ fn reads_low_bits(graph: &Graph, user: NodeId, index: usize, wrapping: &[bool]) 
             op: BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul,
         } => true,
         Op::StoreDataViewValue { element } => index == 2 && !element.is_float(),
+        // NB: A store returns its operand, which compiled code then boxes.
+        Op::AtomicsAccess { op, .. } => op != AtomicsOperation::Store && (2..2 + op.operand_count()).contains(&index),
         // NB: Clamped elements clamp the value instead.
         Op::StoreElementAt {
             kind: ElementsKind::TypedArray(element),

@@ -55,7 +55,6 @@ pub mod number {
     /// 2^53 - 1, `Number.MAX_SAFE_INTEGER`: the largest magnitude that `Number.isSafeInteger` accepts.
     pub const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
 }
-
 /// The reserved registers at the start of every frame.
 pub mod register {
     pub const ACCUMULATOR: u32 = 0;
@@ -158,6 +157,15 @@ define_builtins! {
     DataViewPrototypeSetUint16,
     DataViewPrototypeSetUint32,
     ArrayPrototypeAt,
+    AtomicsAdd,
+    AtomicsAnd,
+    AtomicsCompareExchange,
+    AtomicsExchange,
+    AtomicsLoad,
+    AtomicsOr,
+    AtomicsStore,
+    AtomicsSub,
+    AtomicsXor,
 }
 
 /// How a property is being set.

@@ -69,9 +69,10 @@ impl Locations {
     /// `Date.prototype.setTime`, which writes this location. Another thread
     /// may change the time zone at any time, but without an order to the
     /// steps of the script: only native functions (`Atomics`, the event
-    /// loop) make the script synchronize with other threads. So code that
-    /// calls none may read the time zone once for all of it, as if the
-    /// change came after it.
+    /// loop) and the inline atomic accesses that write this location (see
+    /// `SYNCHRONIZED`) make the script synchronize with other threads. So
+    /// code that does neither may read the time zone once for all of it, as
+    /// if the change came after it.
     pub const DATES: Self = Self(1 << 14);
     /// Every location.
     pub const ALL: Self = Self(u16::MAX);
@@ -80,6 +81,17 @@ impl Locations {
     pub const NAMED: Self = Self::NAMED_SLOTS.union(Self::SHAPES);
     /// Indexed elements: their values and how they are stored.
     pub const ELEMENTS_AND_COUNTS: Self = Self::ELEMENTS.union(Self::ELEMENT_COUNTS);
+    /// What an atomic access of compiled code writes (see `Op::AtomicsAccess`):
+    /// it synchronizes the script with other threads, so it writes every
+    /// location that another thread may change. Those are the elements of
+    /// shared buffers, and the time zone in `DATES`. The other locations are
+    /// not: frames, objects, bindings, iterators, collections and the state of
+    /// `Math.random` belong to this thread. The lengths in
+    /// `TYPED_ARRAY_STORAGE` that another thread may change are those of
+    /// growable SharedArrayBuffers, whose views compiled code never caches. Host
+    /// fields change only outside compiled code. `HOST_TIME` and `INTERRUPT`
+    /// are read only by the nodes that also write them.
+    pub const SYNCHRONIZED: Self = Self::ELEMENTS.union(Self::DATES);
 
     pub const fn union(self, other: Self) -> Self {
         Self(self.0 | other.0)
