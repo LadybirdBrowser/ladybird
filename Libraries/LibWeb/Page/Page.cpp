@@ -1734,16 +1734,6 @@ void Page::select_dropdown_closed(u64 request_id, Optional<u32> const& selected_
     DOM::RustFFI::rust_html_select_did_select_item(&as<HTML::HTMLSelectElement>(*target), selected_item_id.has_value(), selected_item_id.value_or(0));
 }
 
-void Page::request_clipboard_entries_for_paste(ClipboardRequest request)
-{
-    client().page_did_request_clipboard_entries_for_paste(request);
-}
-
-void Page::request_clipboard_entries(ClipboardRequest request, HTML::CrossProcessId reading_document_id)
-{
-    client().page_did_request_clipboard_entries(reading_document_id, request);
-}
-
 void Page::request_spell_check(Utf16String const& text, SpellCheckRequest request)
 {
     ++m_pending_spell_check_requests;
@@ -1948,11 +1938,6 @@ u64 Page::register_emulated_position_data_observer(GC::Ref<GC::Function<void()>>
 void Page::unregister_emulated_position_data_observer(u64 observer_id)
 {
     m_emulated_position_data_observers.remove(observer_id);
-}
-
-void Page::request_permission(HTML::CrossProcessId requesting_document_id, Utf16String const& name, bool names_device, PermissionPromptCallback callback)
-{
-    client().page_did_request_permission(requesting_document_id, name, names_device, callback);
 }
 
 void Page::request_display_capture(HTML::CrossProcessId requesting_document_id, ScreenCapture::SelectionOptions options, bool show_cursor, DisplayCaptureCallback callback)

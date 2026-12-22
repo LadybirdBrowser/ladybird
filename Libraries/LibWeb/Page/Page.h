@@ -416,11 +416,6 @@ public:
     Vector<HTML::SelectItem> const& select_dropdown_items() const { return m_select_dropdown_items; }
     CSSPixelRect last_select_dropdown_rect() const { return device_to_css_rect(m_last_select_dropdown_rect); }
 
-    // NB: The data is missing if the page may not read the system clipboard.
-    using ClipboardRequest = GC::Ref<GC::Function<void(Optional<Vector<Clipboard::SystemClipboardItem>>)>>;
-    void request_clipboard_entries_for_paste(ClipboardRequest);
-    void request_clipboard_entries(ClipboardRequest, HTML::CrossProcessId reading_document_id);
-
     using SpellCheckRequest = GC::Ref<GC::Function<void(Vector<SpellingError>)>>;
     bool spell_checking_available() const { return m_spell_checking_available; }
     void set_spell_checking_available(bool available) { m_spell_checking_available = available; }
@@ -480,12 +475,6 @@ public:
     void cancel_geolocation_position_request(u64 request_id);
     void start_next_geolocation_position_request();
     void receive_geolocation_position(u64 request_id, GeolocationPositionResult);
-
-    // The browser-process bridge for the Permissions spec's "ask the user for express permission" step.
-    using PermissionPromptCallback = GC::Ref<GC::Function<void(Web::Permissions::EffectiveState)>>;
-    // The requester names the device where it has said which camera (e.g.) it wants, which leaves the user no choice of one
-    // to be offered.
-    void request_permission(HTML::CrossProcessId requesting_document_id, Utf16String const& name, bool names_device, PermissionPromptCallback);
 
     // Asks the UI process to have the user select a display to capture for the document, of the kinds of surface given,
     // of which there is at least one, and says whether the page wants the cursor in the frames. A grant names the
@@ -1068,7 +1057,7 @@ public:
     virtual HTTP::Cookie::VersionedCookie page_did_request_cookie(Optional<HTML::EnvironmentId> const&, URL::URL const&, HTTP::Cookie::Source) { return {}; }
     virtual void page_did_set_cookie(Optional<HTML::EnvironmentId> const&, URL::URL const&, HTTP::Cookie::ParsedCookie const&, HTTP::Cookie::Source) { }
     virtual void page_did_update_cookie(HTTP::Cookie::Cookie const&) { }
-    virtual void page_did_delete_all_cookies(URL::URL const&, GC::Ref<WebIDL::Promise>) { }
+    virtual void page_did_delete_all_cookies(URL::URL const&, GC::Ref<GC::Function<void(bool)>> callback) { callback->function()(false); }
     virtual void page_did_lose_request_server_connection([[maybe_unused]] Optional<Utf16String> const& top_level_site) { }
     virtual void page_did_store_hsts_policy_for_testing(String const&, HTTP::HSTS::ParsedHSTSPolicy const&) { }
     virtual void page_did_request_clear_storage_for_testing(StorageAPI::StorageEndpointType, HTML::EnvironmentSettingsObject const&) { }
@@ -1149,7 +1138,9 @@ public:
     virtual void page_did_cancel_geolocation_position_request([[maybe_unused]] u64 request_id) { }
     virtual void page_did_start_geolocation_position_watch([[maybe_unused]] u64 request_id, [[maybe_unused]] HTML::CrossProcessId requesting_document_id) { }
     virtual void page_did_stop_geolocation_position_watch([[maybe_unused]] u64 request_id) { }
-    virtual void page_did_request_permission([[maybe_unused]] HTML::CrossProcessId requesting_document_id, [[maybe_unused]] Utf16String const& name, [[maybe_unused]] bool names_device, Page::PermissionPromptCallback) { }
+    // A caller that names a camera leaves the user no choice of device.
+    using PermissionPromptCallback = GC::Ref<GC::Function<void(Web::Permissions::EffectiveState)>>;
+    virtual void page_did_request_permission([[maybe_unused]] HTML::CrossProcessId requesting_document_id, [[maybe_unused]] Utf16String const& name, [[maybe_unused]] bool names_device, PermissionPromptCallback) { }
     virtual void page_did_request_display_capture([[maybe_unused]] HTML::CrossProcessId requesting_document_id, [[maybe_unused]] ScreenCapture::SelectionOptions options, [[maybe_unused]] bool show_cursor, Page::DisplayCaptureCallback) { }
     // The page did not start capturing a session that a request of it was granted, and is done with it.
     virtual void page_did_fail_to_start_display_capture([[maybe_unused]] u64 session_id) { }
@@ -1185,8 +1176,10 @@ public:
     virtual void page_did_change_background_color(Gfx::Color) { }
 
     virtual void page_did_insert_clipboard_item(Clipboard::SystemClipboardItem const&, [[maybe_unused]] StringView presentation_style, [[maybe_unused]] Optional<HTML::CrossProcessId> writing_document_id) { }
-    virtual void page_did_request_clipboard_entries_for_paste(Page::ClipboardRequest) { }
-    virtual void page_did_request_clipboard_entries([[maybe_unused]] HTML::CrossProcessId reading_document_id, Page::ClipboardRequest) { }
+    // NB: The data is missing if the page may not read the system clipboard.
+    using ClipboardRequest = GC::Ref<GC::Function<void(Optional<Vector<Clipboard::SystemClipboardItem>>)>>;
+    virtual void page_did_request_clipboard_entries_for_paste(ClipboardRequest) { }
+    virtual void page_did_request_clipboard_entries([[maybe_unused]] HTML::CrossProcessId reading_document_id, ClipboardRequest) { }
     virtual void page_did_set_site_compatibility_data_for_testing(JsonValue const&) { }
     virtual void page_did_request_spell_check([[maybe_unused]] Utf16String const& text, Page::SpellCheckRequest) { }
     virtual void page_did_request_translation([[maybe_unused]] TranslationUnit const&, Page::TranslationCallback) { }
