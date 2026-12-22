@@ -55,8 +55,9 @@ set(CPACK_RPM_PACKAGE_LICENSE "BSD-2-Clause")
 set(CPACK_RPM_PACKAGE_RELEASE_DIST ON)
 set(CPACK_RPM_BROWSER_PACKAGE_NAME ladybird)
 set(CPACK_RPM_BROWSER_PACKAGE_DESCRIPTION "${CPACK_PACKAGE_DESCRIPTION}")
+# openSUSE packages all three Liberation fonts as liberation-fonts, which provides no font() capabilities.
 set(CPACK_RPM_BROWSER_PACKAGE_REQUIRES
-    "ca-certificates, fontconfig, liberation-mono-fonts, liberation-sans-fonts, liberation-serif-fonts")
+    "ca-certificates, fontconfig, (font(liberationmono) or liberation-fonts), (font(liberationsans) or liberation-fonts), (font(liberationserif) or liberation-fonts)")
 set(CPACK_RPM_BROWSER_PACKAGE_RECOMMENDS libavcodec-free)
 set(CPACK_RPM_DEBUGSYMBOLS_PACKAGE_NAME ladybird-debuginfo)
 set(CPACK_RPM_DEBUGSYMBOLS_PACKAGE_REQUIRES "ladybird = %{version}-%{release}")
