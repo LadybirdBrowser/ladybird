@@ -374,27 +374,3 @@ pub fn table_record(tag: u32, checksum: u32, offset: u32, length: u32) -> [u8; T
     record[12..16].copy_from_slice(&length.to_be_bytes());
     record
 }
-
-/// Finds a table of a face in font data, and writes where it is to `table_offset` and `table_length`. Returns false if
-/// the face has no such table.
-///
-/// # Safety
-/// `data` must be valid for `length` bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sfnt_rust_find_table(
-    data: *const u8,
-    length: usize,
-    face_index: u32,
-    tag: u32,
-    table_offset: &mut usize,
-    table_length: &mut usize,
-) -> bool {
-    // SAFETY: The caller guarantees that `data` is valid for `length` bytes.
-    let data = unsafe { ak::slice_from_raw_parts(data, length) };
-    let Some(table) = find_table(data, face_index, tag) else {
-        return false;
-    };
-    *table_offset = table.start;
-    *table_length = table.len();
-    true
-}

@@ -133,6 +133,16 @@ pub struct HbOtVarAxisInfo {
     pub reserved: c_uint,
 }
 
+/// `hb_aat_layout_feature_selector_info_t`
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct HbAatLayoutFeatureSelectorInfo {
+    pub name_id: c_uint,
+    pub enable: u32,
+    pub disable: u32,
+    pub reserved: c_uint,
+}
+
 /// `hb_draw_state_t`
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -252,6 +262,22 @@ pub const OT_MATH_CONSTANT_RADICAL_DEGREE_BOTTOM_RAISE_PERCENT: u32 = 55;
 /// `HB_OT_MATH_GLYPH_PART_FLAG_EXTENDER` of `hb_ot_math_glyph_part_flags_t`
 pub const OT_MATH_GLYPH_PART_FLAG_EXTENDER: u32 = 0x1;
 
+/// `HB_OT_LAYOUT_BASELINE_TAG_ROMAN` of `hb_ot_layout_baseline_tag_t`, the tag `romn`
+pub const OT_LAYOUT_BASELINE_TAG_ROMAN: u32 = 0x726F6D6E;
+
+/// `HB_AAT_LAYOUT_FEATURE_TYPE_LETTER_CASE` of `hb_aat_layout_feature_type_t`
+pub const AAT_LAYOUT_FEATURE_TYPE_LETTER_CASE: u32 = 3;
+/// `HB_AAT_LAYOUT_FEATURE_TYPE_LOWER_CASE`
+pub const AAT_LAYOUT_FEATURE_TYPE_LOWER_CASE: u32 = 37;
+/// `HB_AAT_LAYOUT_FEATURE_TYPE_UPPER_CASE`
+pub const AAT_LAYOUT_FEATURE_TYPE_UPPER_CASE: u32 = 38;
+/// `HB_AAT_LAYOUT_FEATURE_SELECTOR_SMALL_CAPS` of `hb_aat_layout_feature_selector_t`
+pub const AAT_LAYOUT_FEATURE_SELECTOR_SMALL_CAPS: u32 = 3;
+/// `HB_AAT_LAYOUT_FEATURE_SELECTOR_LOWER_CASE_SMALL_CAPS`
+pub const AAT_LAYOUT_FEATURE_SELECTOR_LOWER_CASE_SMALL_CAPS: u32 = 1;
+/// `HB_AAT_LAYOUT_FEATURE_SELECTOR_UPPER_CASE_SMALL_CAPS`
+pub const AAT_LAYOUT_FEATURE_SELECTOR_UPPER_CASE_SMALL_CAPS: u32 = 1;
+
 /// `HB_MEMORY_MODE_READONLY` of `hb_memory_mode_t`
 pub const MEMORY_MODE_READONLY: u32 = 1;
 
@@ -277,6 +303,8 @@ pub const OT_METRICS_TAG_HORIZONTAL_ASCENDER: u32 = 0x68617363;
 pub const OT_METRICS_TAG_HORIZONTAL_DESCENDER: u32 = 0x68647363;
 /// `HB_OT_METRICS_TAG_HORIZONTAL_LINE_GAP`, the tag `hlgp`
 pub const OT_METRICS_TAG_HORIZONTAL_LINE_GAP: u32 = 0x686C6770;
+/// `HB_OT_METRICS_TAG_CAP_HEIGHT`, the tag `cpht`
+pub const OT_METRICS_TAG_CAP_HEIGHT: u32 = 0x63706874;
 /// `HB_OT_METRICS_TAG_X_HEIGHT`, the tag `xhgt`
 pub const OT_METRICS_TAG_X_HEIGHT: u32 = 0x78686774;
 /// `HB_OT_METRICS_TAG_UNDERLINE_SIZE`, the tag `unds`
@@ -391,6 +419,13 @@ mod ffi {
         pub fn hb_face_reference_blob(face: *mut HbFace) -> *mut HbBlob;
         pub fn hb_face_reference_table(face: *const HbFace, tag: u32) -> *mut HbBlob;
 
+        pub fn hb_face_get_table_tags(
+            face: *const HbFace,
+            start_offset: c_uint,
+            table_count: *mut c_uint,
+            table_tags: *mut u32,
+        ) -> c_uint;
+
         pub fn hb_font_create(face: *mut HbFace) -> *mut HbFont;
         pub fn hb_font_destroy(font: *mut HbFont);
         pub fn hb_font_set_var_coords_normalized(font: *mut HbFont, coords: *const c_int, coords_length: c_uint);
@@ -456,6 +491,39 @@ mod ffi {
         ) -> c_uint;
         pub fn hb_ot_metrics_get_position(font: *mut HbFont, metrics_tag: u32, position: *mut i32) -> c_int;
         pub fn hb_ot_metrics_get_position_with_fallback(font: *mut HbFont, metrics_tag: u32, position: *mut i32);
+
+        pub fn hb_ot_metrics_get_variation(font: *mut HbFont, metrics_tag: u32) -> f32;
+
+        pub fn hb_ot_layout_get_baseline(
+            font: *mut HbFont,
+            baseline_tag: u32,
+            direction: u32,
+            script_tag: u32,
+            language_tag: u32,
+            coord: *mut i32,
+        ) -> c_int;
+        pub fn hb_ot_layout_has_substitution(face: *mut HbFace) -> c_int;
+        pub fn hb_ot_layout_table_get_feature_tags(
+            face: *mut HbFace,
+            table_tag: u32,
+            start_offset: c_uint,
+            feature_count: *mut c_uint,
+            feature_tags: *mut u32,
+        ) -> c_uint;
+        pub fn hb_aat_layout_get_feature_types(
+            face: *mut HbFace,
+            start_offset: c_uint,
+            feature_count: *mut c_uint,
+            features: *mut u32,
+        ) -> c_uint;
+        pub fn hb_aat_layout_feature_type_get_selector_infos(
+            face: *mut HbFace,
+            feature_type: u32,
+            start_offset: c_uint,
+            selector_count: *mut c_uint,
+            selectors: *mut HbAatLayoutFeatureSelectorInfo,
+            default_index: *mut c_uint,
+        ) -> c_uint;
 
         pub fn hb_ot_name_list_names(face: *mut HbFace, num_entries: *mut c_uint) -> *const HbOtNameEntry;
         pub fn hb_ot_name_get_utf16(

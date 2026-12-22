@@ -29,6 +29,7 @@ include = [
     "HbDrawState",
     "HbOtMathGlyphVariant",
     "HbOtMathGlyphPart",
+    "HbAatLayoutFeatureSelectorInfo",
     "HbOtNameEntry",
     "HbOtVarAxisInfo",
 ]

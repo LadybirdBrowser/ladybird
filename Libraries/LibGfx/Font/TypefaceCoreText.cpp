@@ -14,8 +14,8 @@
 #include <AK/TypeCasts.h>
 #include <AK/Vector.h>
 #include <LibGfx/Font/Font.h>
-#include <LibGfx/Font/FontTable.h>
 #include <LibGfx/Font/TypefaceCoreText.h>
+#include <LibGfx/RustFFI.h>
 #include <LibIPC/Encoder.h>
 
 #include <harfbuzz/hb-coretext.h>
@@ -433,10 +433,7 @@ TypefaceCoreText::~TypefaceCoreText()
 
 bool TypefaceCoreText::has_outlines_that_only_core_text_draws() const
 {
-    call_once(m_outline_format_once, [&] {
-        m_has_outlines_that_only_core_text_draws = face_has_table(harfbuzz_typeface(), FourCC { "hvgl" });
-    });
-    return m_has_outlines_that_only_core_text_draws;
+    return face_facts().has_hvgl_table;
 }
 
 hb_face_t* TypefaceCoreText::create_harfbuzz_face() const

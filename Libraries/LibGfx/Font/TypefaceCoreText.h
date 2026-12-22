@@ -48,8 +48,6 @@ private:
     CTFontRef m_core_text_font { nullptr };
     CGFontRef m_graphics_font { nullptr };
     Identity m_identity;
-    mutable OnceFlag m_outline_format_once;
-    mutable bool m_has_outlines_that_only_core_text_draws { false };
 };
 
 template<>

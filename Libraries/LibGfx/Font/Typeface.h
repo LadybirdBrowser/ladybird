@@ -170,6 +170,9 @@ struct FontCacheKey {
     }
 };
 
+// A name of a face from its name table, in US English, or else in the first language that the face has it in.
+Optional<String> face_name(hb_face_t*, u16 name_id);
+
 class Typeface : public AtomicRefCounted<Typeface> {
 public:
     struct FontDataBacking final : AtomicRefCounted<FontDataBacking> {
@@ -231,6 +234,7 @@ public:
     void set_file_path(ByteString file_path) { m_file_path = move(file_path); }
 
     hb_face_t* harfbuzz_typeface() const;
+    FFI::Face const& face() const;
     // What the tables of the face say about it.
     FFI::FfiFaceFacts const& face_facts() const;
 
@@ -292,8 +296,6 @@ private:
     Typeface(NonnullRefPtr<FontDataBacking>, u32 ttc_index);
 
     friend class Font;
-
-    FFI::Face const& face() const;
 
     template<typename T>
     friend ErrorOr<void> IPC::encode(IPC::Encoder&, T const&);
