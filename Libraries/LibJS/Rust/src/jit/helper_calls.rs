@@ -231,6 +231,7 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         | Intrinsic::GlobalParseInt
         | Intrinsic::MathImul
         | Intrinsic::ReturnsThisValue
+        | Intrinsic::ConsoleAssert
         | Intrinsic::DateNow
         | Intrinsic::DatePrototypeGetTime
         | Intrinsic::DatePrototypeGetter(_)

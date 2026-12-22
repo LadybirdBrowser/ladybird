@@ -1274,6 +1274,8 @@ pub enum Intrinsic {
     /// `%TypedArray%`, `Map`, `Set`, `Promise` and `RegExp`, which is one
     /// function.
     ReturnsThisValue,
+    /// `console.assert`, which does nothing where its condition is truthy.
+    ConsoleAssert,
     /// `Date.now`.
     DateNow,
     /// `Date.prototype.getTime`, which is `Date.prototype.valueOf` too.
