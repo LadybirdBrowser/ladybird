@@ -4,3 +4,4 @@ extension page, insecure URL of another host: TypeError: Request with 'cors' res
 worker of an extension page, insecure URL of a granted host: 200 granted
 extension page in a secure frame, insecure URL of a granted host: TypeError: Request was blocked
 worker of an extension page in a secure frame, insecure URL of a granted host: TypeError: Request was blocked
+extension page, frame of an insecure URL: loaded
