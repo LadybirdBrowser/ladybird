@@ -301,9 +301,9 @@ public:
     GC::Ref<WebIDL::Promise> set_permission(Utf16String const& name, Utf16String const& state);
     WebIDL::ExceptionOr<GC::Ref<WebIDL::Promise>> request_display_capture(bool monitors, bool windows);
     bool audio_capture_is_pending();
-    void deliver_audio_frames(MediaCapture::MediaStreamTrack&, u32 sample_rate, Vector<float> const& samples, u32 channels);
-    void deliver_audio_frames_while_main_thread_is_blocked(MediaCapture::MediaStreamTrack&, u32 sample_rate, Vector<float> const& samples, u32 channels);
-    WebIDL::ExceptionOr<GC::Ref<MediaCapture::MediaStreamTrack>> create_encoded_video_track(ErrorOr<ByteBuffer> media);
+    void deliver_audio_frames(MediaCapture::MediaStreamTrack&, u32 sample_rate, ReadonlySpan<float> samples, u32 channels);
+    void deliver_audio_frames_while_main_thread_is_blocked(MediaCapture::MediaStreamTrack&, u32 sample_rate, ReadonlySpan<float> samples, u32 channels);
+    WebIDL::ExceptionOr<GC::Ref<MediaCapture::MediaStreamTrack>> create_encoded_video_track(ReadonlyBytes media);
     GC::Ref<WebIDL::Promise> advance_permission_clock(WebIDL::UnsignedLongLong milliseconds);
     Vector<String> permission_cache_origins();
 
@@ -348,9 +348,9 @@ public:
     bool media_element_is_fetching(HTML::HTMLMediaElement&);
     JsonValue active_media_session_state();
     JsonValue now_playing_state_for_testing();
-    void trigger_now_playing_action_for_testing(Bindings::MediaSessionAction, Bindings::InternalMediaSessionActionDetails const&);
+    void trigger_now_playing_action_for_testing(Bindings::MediaSessionAction, Optional<double> seek_offset, Optional<double> seek_time, Optional<bool> fast_seek);
     GC::Ref<WebIDL::Promise> wait_for_media_session_artwork();
-    void trigger_media_session_action(Bindings::MediaSessionAction, Bindings::InternalMediaSessionActionDetails const&);
+    void trigger_media_session_action(Bindings::MediaSessionAction, Optional<double> seek_offset, Optional<double> seek_time, Optional<bool> fast_seek);
     bool document_is_playing_audio(DOM::Document&);
     unsigned long camera_capture_stream_count();
     WebIDL::UnsignedLongLong picture_in_picture_window_page_id();
@@ -361,7 +361,7 @@ public:
     void disconnect_audio_server();
     String viewport_overflow_x();
 
-    GC::Ref<Streams::ReadableStream> create_stream_pulling_from_bytes(String const& bytes, WebIDL::UnsignedLong pull_size);
+    GC::Ref<Streams::ReadableStream> create_stream_pulling_from_bytes(ReadonlyBytes bytes, WebIDL::UnsignedLong pull_size);
 
 private:
     JsonObject first_wheel_step_route_report(Compositing::FirstWheelStepRouteForTesting const&);

@@ -23,7 +23,9 @@ use libweb_rust::dom::render_state_testing;
 
 use crate::animations::animation_timeline::{AnyAnimationTimeline, timeline_object_of_record};
 use crate::bindings::WebIdlResult;
-use crate::bindings::conversions::{ByteString, CppInterface, UsvString, window_proxy_cell, window_proxy_from_object};
+use crate::bindings::conversions::{
+    BufferSource, ByteString, CppInterface, UsvString, window_proxy_cell, window_proxy_from_object,
+};
 use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::dom_node::{
     dom_exception, hook_exception, wrap_node_in_realm, wrap_wrappable, wrapped_cpp_object,
@@ -31,7 +33,9 @@ use crate::bindings::dom_node::{
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::global_object::{CppWindow, realm_window_associated_document, window_cell_of_global_object};
 use crate::bindings::interface::Ref;
-use crate::bindings::interface::{Inherits, allocate, cell_from_abi, cell_into_abi, with_temporary_execution_context};
+use crate::bindings::interface::{
+    Inherits, InterfaceCell, allocate, cell_from_abi, cell_into_abi, with_temporary_execution_context,
+};
 use crate::bindings::promise::{promise_from_abi, promise_object};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue, ToWorldValue, ValueOfOtherWorlds};
 use crate::bindings::world_realms::principal_realm_of_window;
@@ -55,8 +59,11 @@ use crate::html::timers::{GlobalTimersRef, timers_of, timers_of_window_if_any};
 use crate::html::window_proxy::web_html_window_proxy_window;
 use crate::infra::json::utf16_string_of_utf8;
 use crate::internals::internal_animation_timeline::InternalAnimationTimeline;
+use crate::media_capture::media_stream_track::AnyMediaStreamTrack;
+use crate::media_session::media_session::MediaSessionAction;
 use crate::notifications_api::notification::Notification;
 use crate::service_worker::service_worker::ServiceWorker;
+use crate::streams::readable_stream::ReadableStream;
 use crate::web_assembly::is_object_of_webassembly;
 use crate::web_rtc::rtc_encoded_audio_frame::{self, RTCEncodedAudioFrame};
 use crate::web_rtc::rtc_encoded_video_frame::{self, RTCEncodedVideoFrame};
@@ -172,6 +179,12 @@ pub(crate) struct MouseEventThroughUIProcessOptions {
 pub(crate) struct LockedPointerMovement {
     pub(crate) x: f64,
     pub(crate) y: f64,
+}
+
+pub(crate) struct InternalMediaSessionActionDetails {
+    pub(crate) seek_offset: Option<f64>,
+    pub(crate) seek_time: Option<f64>,
+    pub(crate) fast_seek: Option<bool>,
 }
 
 unsafe extern "C" {
@@ -744,6 +757,45 @@ unsafe extern "C" {
         ticks_y: Option<&f64>,
         promise: *mut c_void,
     );
+    fn web_internals_deliver_audio_frames(
+        internals: *mut c_void,
+        track: *mut c_void,
+        sample_rate: u32,
+        samples: ak::Span<'_, f32>,
+        channels: u32,
+    );
+    fn web_internals_deliver_audio_frames_while_main_thread_is_blocked(
+        internals: *mut c_void,
+        track: *mut c_void,
+        sample_rate: u32,
+        samples: ak::Span<'_, f32>,
+        channels: u32,
+    );
+    fn web_internals_create_encoded_video_track(
+        exception: *mut HookException,
+        internals: *mut c_void,
+        media: ak::Span<'_, u8>,
+    ) -> *mut c_void;
+    fn web_internals_connect_virtual_gamepad(internals: *mut c_void) -> *mut c_void;
+    fn web_internals_trigger_now_playing_action_for_testing(
+        internals: *mut c_void,
+        action: MediaSessionAction,
+        seek_offset: Option<&f64>,
+        seek_time: Option<&f64>,
+        fast_seek: Option<&bool>,
+    );
+    fn web_internals_trigger_media_session_action(
+        internals: *mut c_void,
+        action: MediaSessionAction,
+        seek_offset: Option<&f64>,
+        seek_time: Option<&f64>,
+        fast_seek: Option<&bool>,
+    );
+    fn web_internals_create_stream_pulling_from_bytes(
+        internals: *mut c_void,
+        bytes: ak::Span<'_, u8>,
+        pull_size: u32,
+    ) -> *mut c_void;
 }
 
 /// The report that the given C++ function lends, as a script reads it, whose objects have the prototype, with the
@@ -5057,4 +5109,126 @@ pub(crate) fn wheel(
         );
     }
     Ok(())
+}
+
+pub(crate) fn deliver_audio_frames(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    track: AnyMediaStreamTrack,
+    sample_rate: u32,
+    samples: Vec<f32>,
+    channels: u32,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object and the track are live, and the samples are lent for the call.
+    unsafe {
+        web_internals_deliver_audio_frames(
+            this.cell().as_ptr(),
+            track.as_abi(),
+            sample_rate,
+            ak::Span::new(&samples),
+            channels,
+        );
+    }
+    Ok(())
+}
+
+pub(crate) fn deliver_audio_frames_while_main_thread_is_blocked(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    track: AnyMediaStreamTrack,
+    sample_rate: u32,
+    samples: Vec<f32>,
+    channels: u32,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object and the track are live, and the samples are lent for the call.
+    unsafe {
+        web_internals_deliver_audio_frames_while_main_thread_is_blocked(
+            this.cell().as_ptr(),
+            track.as_abi(),
+            sample_rate,
+            ak::Span::new(&samples),
+            channels,
+        );
+    }
+    Ok(())
+}
+
+pub(crate) fn create_encoded_video_track(
+    this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    media: BufferSource,
+) -> WebIdlResult<AnyMediaStreamTrack> {
+    // SAFETY: Copying the bytes neither runs script nor allocates a cell.
+    let media = unsafe { media.with_bytes(<[u8]>::to_vec) };
+    let mut exception = HookException::new();
+    // SAFETY: The Internals object is live, the slot holds no exception, and the media is lent for the call.
+    let track = unsafe {
+        web_internals_create_encoded_video_track(&raw mut exception, this.cell().as_ptr(), ak::Span::new(&media))
+    };
+    if track.is_null() {
+        return Err(hook_exception(cx.vm(), &mut exception));
+    }
+    // SAFETY: C++ returns a live track.
+    Ok(AnyMediaStreamTrack::from_abi(unsafe { InterfaceCell::from_raw(track) }))
+}
+
+pub(crate) fn connect_virtual_gamepad(this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
+    // SAFETY: The Internals object is live.
+    let gamepad = unsafe { web_internals_connect_virtual_gamepad(this.cell().as_ptr()) };
+    // SAFETY: C++ returns a live InternalGamepad.
+    Ok(unsafe { wrapped_cpp_object(cx, gamepad) }.expect("C++ returns a gamepad"))
+}
+
+pub(crate) fn trigger_now_playing_action_for_testing(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    action: MediaSessionAction,
+    details: InternalMediaSessionActionDetails,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe {
+        web_internals_trigger_now_playing_action_for_testing(
+            this.cell().as_ptr(),
+            action,
+            details.seek_offset.as_ref(),
+            details.seek_time.as_ref(),
+            details.fast_seek.as_ref(),
+        );
+    }
+    Ok(())
+}
+
+pub(crate) fn trigger_media_session_action(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    action: MediaSessionAction,
+    details: InternalMediaSessionActionDetails,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live.
+    unsafe {
+        web_internals_trigger_media_session_action(
+            this.cell().as_ptr(),
+            action,
+            details.seek_offset.as_ref(),
+            details.seek_time.as_ref(),
+            details.fast_seek.as_ref(),
+        );
+    }
+    Ok(())
+}
+
+pub(crate) fn create_stream_pulling_from_bytes(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    bytes: ByteString,
+    pull_size: u32,
+) -> WebIdlResult<Ref<ReadableStream>> {
+    // SAFETY: The Internals object is live, the bytes are lent for the call, and C++ returns a live ReadableStream.
+    Ok(unsafe {
+        cell_from_abi(web_internals_create_stream_pulling_from_bytes(
+            this.cell().as_ptr(),
+            ak::Span::new(bytes.as_bytes()),
+            pull_size,
+        ))
+    })
 }

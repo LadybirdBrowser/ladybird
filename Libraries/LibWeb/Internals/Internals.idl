@@ -441,12 +441,12 @@ interface Internals {
     // Whether this process has a capture waiting on the AudioServer for its device.
     [ImplementedIn=Rust] boolean audioCaptureIsPending();
     // Supply interleaved PCM to a track with an idle producer.
-    undefined deliverAudioFrames(MediaStreamTrack track, unsigned long sampleRate, sequence<float> samples, optional unsigned long channels = 1);
+    [ImplementedIn=Rust] undefined deliverAudioFrames(MediaStreamTrack track, unsigned long sampleRate, sequence<float> samples, optional unsigned long channels = 1);
     // As deliverAudioFrames(), but another thread delivers the PCM, at the pace of a device, and this returns only then.
-    undefined deliverAudioFramesWhileMainThreadIsBlocked(MediaStreamTrack track, unsigned long sampleRate, sequence<float> samples, optional unsigned long channels = 1);
+    [ImplementedIn=Rust] undefined deliverAudioFramesWhileMainThreadIsBlocked(MediaStreamTrack track, unsigned long sampleRate, sequence<float> samples, optional unsigned long channels = 1);
     // A live video track that keeps delivering the encoded frames of the media's first video track, the way a track
     // received from a peer does.
-    MediaStreamTrack createEncodedVideoTrack(BufferSource media);
+    [ImplementedIn=Rust] MediaStreamTrack createEncodedVideoTrack(BufferSource media);
     [ImplementedIn=Rust] undefined releaseHeldPermissionPrompt(optional unsigned long waiters = 1);
     [ImplementedIn=Rust] Promise<undefined> advancePermissionClock(unsigned long long milliseconds);
     [ImplementedIn=Rust] sequence<DOMString> permissionCacheOrigins();
@@ -556,7 +556,7 @@ interface Internals {
     [ImplementedIn=Rust] undefined holdNextNotificationShowForTesting();
     [ImplementedIn=Rust] undefined failHeldNotificationShowForTesting();
 
-    InternalGamepad connectVirtualGamepad();
+    [ImplementedIn=Rust] InternalGamepad connectVirtualGamepad();
 
     [ImplementedIn=Rust] undefined setHighlightedNode(Node? node);
 
@@ -730,9 +730,9 @@ interface Internals {
     [ImplementedIn=Rust] boolean mediaElementIsPlayingAudio(HTMLMediaElement element);
     [ImplementedIn=Rust] any activeMediaSessionState();
     [ImplementedIn=Rust] any nowPlayingStateForTesting();
-    undefined triggerNowPlayingActionForTesting(MediaSessionAction action, optional InternalMediaSessionActionDetails details = {});
+    [ImplementedIn=Rust] undefined triggerNowPlayingActionForTesting(MediaSessionAction action, optional InternalMediaSessionActionDetails details = {});
     [ImplementedIn=Rust] Promise<undefined> waitForMediaSessionArtwork();
-    undefined triggerMediaSessionAction(MediaSessionAction action, optional InternalMediaSessionActionDetails details = {});
+    [ImplementedIn=Rust] undefined triggerMediaSessionAction(MediaSessionAction action, optional InternalMediaSessionActionDetails details = {});
     [ImplementedIn=Rust] boolean documentIsPlayingAudio(Document document);
     // Whether the UI process shows this window's tab as playing audio: while the AudioServer has recently heard the tab,
     // and for a while after.
@@ -772,7 +772,7 @@ interface Internals {
 
     // A byte stream that pulls at most pullSize of the bytes at a time through
     // https://streams.spec.whatwg.org/#readablestream-pull-from-bytes, and closes once it has pulled them all.
-    ReadableStream createStreamPullingFromBytes(ByteString bytes, unsigned long pullSize);
+    [ImplementedIn=Rust] ReadableStream createStreamPullingFromBytes(ByteString bytes, unsigned long pullSize);
 
 };
 
