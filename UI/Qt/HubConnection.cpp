@@ -227,52 +227,42 @@ void HubConnection::view_favicon_change(u64 view_id, Optional<Gfx::ShareableBitm
 
 void HubConnection::view_request_before_unload(u64 view_id, String source, IPC::Reply<bool> reply)
 {
-    auto* view = RemoteView::find(view_id);
-    if (!view || !view->on_request_before_unload) {
+    if (auto* view = RemoteView::find(view_id); view && view->on_request_before_unload)
+        view->on_request_before_unload(source, move(reply));
+    else
         reply(true);
-        return;
-    }
-    view->on_request_before_unload(source, move(reply));
 }
 
 void HubConnection::view_request_external_url_confirmation(u64 view_id, URL::URL url, URL::Origin initiator_origin, String application_name, IPC::Reply<bool> reply)
 {
-    auto* view = RemoteView::find(view_id);
-    if (!view || !view->on_request_external_url_confirmation) {
+    if (auto* view = RemoteView::find(view_id); view && view->on_request_external_url_confirmation)
+        view->on_request_external_url_confirmation(url, initiator_origin, application_name, move(reply));
+    else
         reply(false);
-        return;
-    }
-    view->on_request_external_url_confirmation(url, initiator_origin, application_name, move(reply));
 }
 
 void HubConnection::view_request_permission(u64 view_id, WebView::PermissionPromptRequest request, IPC::Reply<Web::Permissions::PromptOutcome> reply)
 {
-    auto* view = RemoteView::find(view_id);
-    if (!view || !view->on_request_permission) {
+    if (auto* view = RemoteView::find(view_id); view && view->on_request_permission)
+        view->on_request_permission(request, move(reply));
+    else
         reply(Web::Permissions::PromptOutcome::Dismissed);
-        return;
-    }
-    view->on_request_permission(request, move(reply));
 }
 
 void HubConnection::view_request_passkey_choice(u64 view_id, WebView::PasskeyChoiceKind kind, String rp_id, Vector<Utf16String> options, IPC::Reply<Optional<u32>> reply)
 {
-    auto* view = RemoteView::find(view_id);
-    if (!view || !view->on_request_passkey_choice) {
+    if (auto* view = RemoteView::find(view_id); view && view->on_request_passkey_choice)
+        view->on_request_passkey_choice(kind, rp_id, options, move(reply));
+    else
         reply({});
-        return;
-    }
-    view->on_request_passkey_choice(kind, rp_id, options, move(reply));
 }
 
 void HubConnection::view_request_security_key_prompt(u64 view_id, WebView::SecurityKeyPromptKind kind, String rp_id, ByteBuffer qr_code, IPC::Reply<> reply)
 {
-    auto* view = RemoteView::find(view_id);
-    if (!view || !view->on_request_security_key_prompt) {
+    if (auto* view = RemoteView::find(view_id); view && view->on_request_security_key_prompt)
+        view->on_request_security_key_prompt(kind, rp_id, qr_code, move(reply));
+    else
         reply();
-        return;
-    }
-    view->on_request_security_key_prompt(kind, rp_id, qr_code, move(reply));
 }
 
 void HubConnection::view_update_phone_prompt(u64 view_id, WebView::PhonePromptState state)
@@ -289,12 +279,10 @@ void HubConnection::view_dismiss_passkey_prompt(u64 view_id)
 
 void HubConnection::view_request_pin(u64 view_id, WebView::PinPromptReason reason, String rp_id, IPC::Reply<Optional<String>> reply)
 {
-    auto* view = RemoteView::find(view_id);
-    if (!view || !view->on_request_pin) {
+    if (auto* view = RemoteView::find(view_id); view && view->on_request_pin)
+        view->on_request_pin(reason, rp_id, move(reply));
+    else
         reply({});
-        return;
-    }
-    view->on_request_pin(reason, rp_id, move(reply));
 }
 
 void HubConnection::view_show_passkey_message(u64 view_id, WebView::PasskeyMessage message, String rp_id)
@@ -307,6 +295,8 @@ void HubConnection::view_request_date_picker(u64 view_id, Utf16String input_type
 {
     if (auto* view = RemoteView::find(view_id); view && view->on_request_date_picker)
         view->on_request_date_picker(input_type, value, minimum, maximum, move(reply));
+    else
+        reply({});
 }
 
 void HubConnection::view_request_dictionary_lookup(u64 view_id, WebView::DictionaryLookup lookup, Gfx::IntPoint position)
@@ -776,20 +766,16 @@ void HubConnection::geolocation_stop_watching(u64 id)
 void HubConnection::translator_detect_language(Web::TranslationLanguageSample sample, IPC::Reply<Optional<String>> reply)
 {
     auto* translator = Application::the().translator();
-    if (!translator) {
-        reply({});
-        return;
-    }
+    if (!translator)
+        return reply({});
     translator->detect_language(sample, move(reply));
 }
 
 void HubConnection::translator_target_languages(String source_language, Vector<String> candidates, IPC::Reply<Vector<WebView::Translator::TargetLanguage>> reply)
 {
     auto* translator = Application::the().translator();
-    if (!translator) {
-        reply({});
-        return;
-    }
+    if (!translator)
+        return reply({});
     translator->target_languages(source_language, candidates, move(reply));
 }
 
@@ -814,10 +800,8 @@ void HubConnection::translator_close_session(u64 session_id)
 void HubConnection::translator_translate(u64 session_id, Web::TranslationUnit unit, IPC::Reply<Optional<Vector<Web::TranslationRun>>> reply)
 {
     auto session = m_translator_sessions.get(session_id);
-    if (!session.has_value()) {
-        reply({});
-        return;
-    }
+    if (!session.has_value())
+        return reply({});
     Application::the().translator()->translate(*session, move(unit), move(reply));
 }
 
@@ -896,20 +880,16 @@ void HubConnection::spell_checker_close_document(i64 document_tag)
 void HubConnection::spell_checker_check(i64 document_tag, Utf16String text, IPC::Reply<Vector<Web::SpellingError>> reply)
 {
     auto* spell_checker = Application::the().spell_checker();
-    if (!spell_checker) {
-        reply({});
-        return;
-    }
+    if (!spell_checker)
+        return reply({});
     spell_checker->check(spell_document_tag(*spell_checker, document_tag), text, move(reply));
 }
 
 void HubConnection::spell_checker_guesses(i64 document_tag, Utf16String word, IPC::Reply<Vector<Utf16String>> reply)
 {
     auto* spell_checker = Application::the().spell_checker();
-    if (!spell_checker) {
-        reply({});
-        return;
-    }
+    if (!spell_checker)
+        return reply({});
     spell_checker->guesses(spell_document_tag(*spell_checker, document_tag), word, move(reply));
 }
 
@@ -928,20 +908,16 @@ void HubConnection::spell_checker_learn(i64 document_tag, Utf16String word)
 void HubConnection::spell_checker_suggest(i64 document_tag, Utf16String text, u32 caret_offset, IPC::Reply<Optional<Web::WritingSuggestion>> reply)
 {
     auto* spell_checker = Application::the().spell_checker();
-    if (!spell_checker) {
-        reply({});
-        return;
-    }
+    if (!spell_checker)
+        return reply({});
     spell_checker->suggest(spell_document_tag(*spell_checker, document_tag), text, caret_offset, move(reply));
 }
 
 void HubConnection::spell_checker_find_text_replacement(i64 document_tag, Utf16String text, IPC::Reply<Optional<Web::TextReplacement>> reply)
 {
     auto* spell_checker = Application::the().spell_checker();
-    if (!spell_checker) {
-        reply({});
-        return;
-    }
+    if (!spell_checker)
+        return reply({});
     spell_checker->find_text_replacement(spell_document_tag(*spell_checker, document_tag), text, move(reply));
 }
 
@@ -1223,18 +1199,24 @@ void HubConnection::view_request_alert(u64 view_id, Utf16String message, IPC::Re
 {
     if (auto* view = RemoteView::find(view_id); view && view->on_request_alert)
         view->on_request_alert(move(message), move(reply));
+    else
+        reply();
 }
 
 void HubConnection::view_request_confirm(u64 view_id, Utf16String message, IPC::Reply<bool> reply)
 {
     if (auto* view = RemoteView::find(view_id); view && view->on_request_confirm)
         view->on_request_confirm(move(message), move(reply));
+    else
+        reply(false);
 }
 
 void HubConnection::view_request_prompt(u64 view_id, Utf16String message, Utf16String default_value, IPC::Reply<Optional<Utf16String>> reply)
 {
     if (auto* view = RemoteView::find(view_id); view && view->on_request_prompt)
         view->on_request_prompt(move(message), move(default_value), move(reply));
+    else
+        reply({});
 }
 
 void HubConnection::view_request_authentication(u64 view_id, u64 request_id, URL::URL url, bool navigates_top_level_traversable, IPC::Reply<Optional<Utf16String>, Utf16String> reply)
@@ -1373,12 +1355,10 @@ void HubConnection::view_cancel_permission_prompt(u64 view_id, WebView::Permissi
 
 void HubConnection::view_request_paste_confirmation(u64 view_id, IPC::Reply<bool> reply)
 {
-    auto* view = RemoteView::find(view_id);
-    if (!view || !view->on_request_paste_confirmation) {
+    if (auto* view = RemoteView::find(view_id); view && view->on_request_paste_confirmation)
+        view->on_request_paste_confirmation(move(reply));
+    else
         reply(false);
-        return;
-    }
-    view->on_request_paste_confirmation(move(reply));
 }
 
 void HubConnection::view_cancel_paste_confirmation(u64 view_id)
@@ -1389,12 +1369,10 @@ void HubConnection::view_cancel_paste_confirmation(u64 view_id)
 
 void HubConnection::view_request_display_capture_choice(u64 view_id, u64 choice_id, ScreenCapture::SelectionOptions options, URL::Origin origin_of_asking_document, IPC::Reply<Optional<WebView::DisplayCaptureChoice>> reply)
 {
-    auto* view = RemoteView::find(view_id);
-    if (!view || !view->on_request_display_capture_choice) {
+    if (auto* view = RemoteView::find(view_id); view && view->on_request_display_capture_choice)
+        view->on_request_display_capture_choice(choice_id, options, origin_of_asking_document, move(reply));
+    else
         reply({});
-        return;
-    }
-    view->on_request_display_capture_choice(choice_id, options, origin_of_asking_document, move(reply));
 }
 
 void HubConnection::view_withdraw_display_capture_choice(u64 view_id, u64 choice_id)
@@ -1413,6 +1391,8 @@ void HubConnection::view_request_file_picker(u64 view_id, Web::HTML::FileFilter 
 {
     if (auto* view = RemoteView::find(view_id); view && view->on_request_file_picker)
         view->on_request_file_picker(move(accepted_file_types), move(allow_multiple_files), move(reply));
+    else
+        reply({});
 }
 
 void HubConnection::view_show_validation_message(u64 view_id, Gfx::IntPoint position, Utf16String message)
@@ -1431,6 +1411,8 @@ void HubConnection::view_request_select_dropdown(u64 view_id, u64 request_id, Gf
 {
     if (auto* view = RemoteView::find(view_id); view && view->on_request_select_dropdown)
         view->on_request_select_dropdown(request_id, select_rect, item_font_size, move(items), move(reply));
+    else
+        reply({});
 }
 
 void HubConnection::view_picture_in_picture_control_activated(u64 view_id, Compositing::PictureInPictureControl control)
