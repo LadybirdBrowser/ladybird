@@ -140,13 +140,13 @@ static void remove_cookie(CookieJar& jar, StringView json)
     });
 }
 
-void handle_request(WebContentPage& page, Extension const& extension, Web::HTML::CrossProcessId document_id, u64 request_id, StringView function_name, StringView arguments_json)
+void handle_request(WebContentPage& page, Extension const& extension, ExtensionAPIReply reply, StringView function_name, StringView arguments_json)
 {
     auto respond = [&](ExtensionAPIAnswer answer) {
         if (answer.kind == ExtensionAPIAnswer::Kind::Result)
-            page.async_deliver_extension_api_response(document_id, {}, request_id, {}, move(answer.value));
+            reply({}, move(answer.value));
         else
-            page.async_deliver_extension_api_response(document_id, {}, request_id, move(answer.value), {});
+            reply(move(answer.value), {});
     };
     // NB: The private store is open to an extension that runs in private windows, while there is a private session.
     auto& jar = *Application::default_session().cookie_jar;

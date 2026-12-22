@@ -216,13 +216,13 @@ static ErrorOr<void, String> open_popup(Extension& extension, Optional<u64> curr
     return app.open_extension_popup(*tab, extension.id());
 }
 
-void handle_request(WebContentPage& page, Extension& extension, Optional<u64> current_window, bool user_activation, Web::HTML::CrossProcessId document_id, u64 request_id, StringView namespace_name, StringView function_name, StringView arguments_json)
+void handle_request(Extension& extension, Optional<u64> current_window, bool user_activation, ExtensionAPIReply reply, StringView namespace_name, StringView function_name, StringView arguments_json)
 {
     if (function_name == "openPopup"sv) {
         if (auto result = open_popup(extension, current_window, user_activation, namespace_name, arguments_json); result.is_error())
-            page.async_deliver_extension_api_response(document_id, {}, request_id, result.release_error(), {});
+            reply(result.release_error(), {});
         else
-            page.async_deliver_extension_api_response(document_id, {}, request_id, {}, {});
+            reply({}, {});
         return;
     }
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/action/getUserSettings
@@ -230,16 +230,16 @@ void handle_request(WebContentPage& page, Extension& extension, Optional<u64> cu
     if (function_name == "getUserSettings"sv && namespace_name != "pageAction"sv && extension.action_namespace() == namespace_name) {
         JsonObject settings;
         settings.set("isOnToolbar"sv, Application::extension_registry().is_pinned_to_toolbar(extension.id()));
-        page.async_deliver_extension_api_response(document_id, {}, request_id, {}, settings.serialized());
+        reply({}, settings.serialized());
         return;
     }
     auto tab_ids = ExtensionTabs::tab_ids_of(extension);
     auto states_before = shown_states(extension);
     auto answer = extension.handle_action_request(namespace_name, function_name, arguments_json, tab_ids);
     if (answer.is_error)
-        page.async_deliver_extension_api_response(document_id, {}, request_id, move(answer.value), {});
+        reply(move(answer.value), {});
     else
-        page.async_deliver_extension_api_response(document_id, {}, request_id, {}, move(answer.value));
+        reply({}, move(answer.value));
     // NB: The UI hears of a change only if a window shows it, so that an extension that sets the values of tabs in the
     //     background, or the same values again, does not make the toolbars draw their buttons again.
     if (answer.changed && !shows_the_same(states_before, shown_states(extension)))

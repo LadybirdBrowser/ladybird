@@ -1130,7 +1130,7 @@ static void settle_awaited_tabs(Optional<u64> closing_view_id)
 
 // Calls the callback once each tab with one of the IDs is placed or gone, if each is a tab that is not placed yet, and
 // the page may have one more call wait. Returns whether it waits.
-bool when_placed(WebContentPage& page, ReadonlySpan<u64> tab_ids, Function<void()> callback)
+bool when_placed(WebContentPage& page, ReadonlySpan<u64> tab_ids, Function<void()>&& callback)
 {
     if (tab_ids.is_empty())
         return false;
@@ -1224,18 +1224,16 @@ Vector<u64> tab_ids(IsPrivate is_private)
     return ids;
 }
 
-ErrorOr<void, String> open_options_page(Extension const& extension, Optional<ViewImplementation&> opener, Function<void()> on_open)
+ErrorOr<void, String> open_options_page(Extension const& extension, Optional<ViewImplementation&> opener)
 {
     auto url = extension.options_url();
     if (!url.has_value())
         return "The extension has no options page"_string;
     // NB: The call answers once the UI was asked to show the tab, as another tab may be shown before this one is.
     // NB: The tab may be the current tab of a window behind the one that the user asked from, which comes forward too.
-    auto show = [&](ViewImplementation& view) {
+    auto show = [](ViewImplementation& view) {
         if (view.on_activate_tab_and_window)
             view.on_activate_tab_and_window();
-        if (on_open)
-            on_open();
     };
     // NB: The tab that was opened last for the options page of each extension, which may still load it.
     static NeverDestroyed<HashMap<String, WeakPtr<ViewImplementation>>> opened_tabs;
@@ -1459,19 +1457,26 @@ private:
 };
 
 struct PendingCall;
-static void place_created_tab(PendingCall const&, u64 view_id, u64 window_key, bool pinned, Optional<u32> index);
+static void place_created_tab(NonnullRefPtr<PendingCall> const&, u64 view_id, u64 window_key, bool pinned, Optional<u32> index);
 
 // A call that answers once the UI did what it asked for.
-struct PendingCall {
+struct PendingCall : public RefCounted<PendingCall> {
+    PendingCall(WebContentPage& page, Extension const& extension, Web::HTML::CrossProcessId document_id, ExtensionAPIReply reply)
+        : page(page)
+        , extension(extension)
+        , document_id(document_id)
+        , reply(move(reply))
+    {
+    }
+
     NonnullRefPtr<WebContentPage> page;
     NonnullRefPtr<Extension const> extension;
     Web::HTML::CrossProcessId document_id;
-    u64 request_id { 0 };
+    ExtensionAPIReply reply;
 
     void respond(Optional<String> error, Optional<String> json = {}) const
     {
-        if (page->is_open())
-            page->async_deliver_extension_api_response(document_id, {}, request_id, move(error), move(json));
+        reply(error, json);
     }
 
     // Answers with the tab, or, if it closed before extensions heard of it, with that.
@@ -1496,15 +1501,15 @@ struct PendingCall {
 };
 
 // Has the UI of the window pin the tab that tabs.create() opened, then move it to the index, and answers with the tab.
-static void place_created_tab(PendingCall const& call, u64 view_id, u64 window_key, bool pinned, Optional<u32> index)
+static void place_created_tab(NonnullRefPtr<PendingCall> const& call, u64 view_id, u64 window_key, bool pinned, Optional<u32> index)
 {
     // NB: The tab is open even if the UI could not pin or move it, so the call answers with the tab as it stands, and
     //     the extension does not open it again.
     auto answer = [call, view_id](Optional<String>) {
         if (auto view = ViewImplementation::find_view_by_id(view_id); view.has_value())
-            call.answer_with_tab(*view);
+            call->answer_with_tab(*view);
         else
-            call.respond(MUST(String::formatted("Invalid tab ID: {}", view_id)));
+            call->respond(MUST(String::formatted("Invalid tab ID: {}", view_id)));
     };
     auto move_tab = [view_id, window_key, index, answer](Optional<String> error, Optional<u64>) mutable {
         if (error.has_value() || !index.has_value()) {
@@ -1533,7 +1538,7 @@ static void place_created_tab(PendingCall const& call, u64 view_id, u64 window_k
 // that tab closes.
 class TabRemoval : public RefCounted<TabRemoval> {
 public:
-    TabRemoval(PendingCall call, WeakPtr<ViewImplementation> sender_tab)
+    TabRemoval(NonnullRefPtr<PendingCall> call, WeakPtr<ViewImplementation> sender_tab)
         : m_call(move(call))
         , m_sender_tab(move(sender_tab))
     {
@@ -1569,10 +1574,10 @@ private:
         Optional<String> error;
         if (m_declined || !sender_tab_closes)
             error = "A tab was not closed"_string;
-        m_call.respond(move(error));
+        m_call->respond(move(error));
     }
 
-    PendingCall m_call;
+    NonnullRefPtr<PendingCall> m_call;
     // NB: One more than the tabs whose checks run, until each was started, so that a check that answers at once does
     //     not finish the call early.
     size_t m_unanswered { 1 };
@@ -1585,14 +1590,14 @@ enum class WaitForPlacement : u8 {
     Yes,
 };
 
-static void handle_request(WebContentPage& page, Extension const& extension, CanonicalNavigable const& sender, URL::URL const& sender_url, Web::HTML::CrossProcessId document_id, u64 request_id, StringView function_name, StringView arguments_json, WaitForPlacement wait_for_placement)
+static void handle_request(WebContentPage& page, Extension const& extension, CanonicalNavigable const& sender, URL::URL const& sender_url, Web::HTML::CrossProcessId document_id, ExtensionAPIReply reply, StringView function_name, StringView arguments_json, WaitForPlacement wait_for_placement)
 {
-    PendingCall const call { page, extension, document_id, request_id };
+    auto call = adopt_ref(*new PendingCall(page, extension, document_id, move(reply)));
     auto reject = [&](String error) {
-        page.async_deliver_extension_api_response(document_id, {}, request_id, move(error), {});
+        call->reply(move(error), {});
     };
     auto resolve = [&](Optional<String> json) {
-        page.async_deliver_extension_api_response(document_id, {}, request_id, {}, move(json));
+        call->reply({}, move(json));
     };
 
     auto is_of_windows = function_name.starts_with("windows."sv);
@@ -1631,13 +1636,13 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
             }
         }
         auto retry = [call, sender = sender.make_weak_ptr(), sender_url, function_name = MUST(String::from_utf8(function_name)), arguments_json = MUST(String::from_utf8(arguments_json)), error = action.string] {
-            if (!call.page->is_open())
+            if (!call->page->is_open())
                 return;
             if (!sender) {
-                call.respond(error);
+                call->respond(error);
                 return;
             }
-            handle_request(call.page, call.extension, *sender, sender_url, call.document_id, call.request_id, function_name, arguments_json, WaitForPlacement::No);
+            handle_request(call->page, call->extension, *sender, sender_url, call->document_id, move(call->reply), function_name, arguments_json, WaitForPlacement::No);
         };
         if (when_placed(page, action.tab_ids, move(retry)))
             return;
@@ -1680,11 +1685,11 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
         when_ready(*view, action.active == true, [call, opens_window = action.opens_window, window_key = action.window_key, pinned = action.pinned.value_or(false), moves = move(action.moves)](ViewImplementation const& view) {
             auto placement = placement_of(view);
             if (opens_window && placement.has_value())
-                call.answer_with_window(placement->window_id, true);
+                call->answer_with_window(placement->window_id, true);
             else if (window_key != 0)
                 place_created_tab(call, view.view_id(), window_key, pinned, moves.is_empty() ? Optional<u32> {} : moves.first().index);
             else
-                call.answer_with_tab(view);
+                call->answer_with_tab(view);
         });
         return;
     }
@@ -1710,7 +1715,7 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
             send_window_request(action.window_key, move(request), [call](Optional<String> error, Optional<u64> new_window_key) {
                 if (!error.has_value() && !new_window_key.has_value())
                     error = "The window could not be opened"_string;
-                call.respond(move(error));
+                call->respond(move(error));
             });
             return;
         }
@@ -1766,22 +1771,22 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
             send_window_request(action.window_key, move(request), [call, tab_id = action.tab_id](Optional<String> error, Optional<u64>) {
                 auto view = ViewImplementation::find_view_by_id(tab_id);
                 if (!error.has_value() && view.has_value()) {
-                    call.answer_with_tab(*view);
+                    call->answer_with_tab(*view);
                     return;
                 }
-                call.respond(error.value_or(MUST(String::formatted("Invalid tab ID: {}", tab_id))));
+                call->respond(error.value_or(MUST(String::formatted("Invalid tab ID: {}", tab_id))));
             });
             return;
         }
         if (action.active != true) {
-            call.answer_with_tab(*view);
+            call->answer_with_tab(*view);
             return;
         }
         // NB: The tab is one of those that the request was given, so extensions know where it is.
         if (!placement_of(*view)->active && view->on_activate_tab)
             view->on_activate_tab();
         when_ready(*view, true, [call](ViewImplementation const& view) {
-            call.answer_with_tab(view);
+            call->answer_with_tab(view);
         });
         return;
     }
@@ -1861,7 +1866,7 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
         }
         send_window_request(window_key, move(request), [call, action = move(action)](Optional<String> error, Optional<u64> new_window_key) {
             if (error.has_value()) {
-                call.respond(move(error));
+                call->respond(move(error));
                 return;
             }
             switch (action.kind) {
@@ -1870,28 +1875,28 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
                 HashTable<u64> seen;
                 for (auto const& step : action.moves) {
                     auto view = ViewImplementation::find_view_by_id(step.tab_id);
-                    auto json = view.has_value() && seen.set(step.tab_id) == HashSetResult::InsertedNewEntry ? tab_json(call.extension, *view) : Optional<String> {};
+                    auto json = view.has_value() && seen.set(step.tab_id) == HashSetResult::InsertedNewEntry ? tab_json(call->extension, *view) : Optional<String> {};
                     if (json.has_value())
                         moved.must_append(MUST(JsonValue::from_string(*json)));
                 }
-                call.respond({}, moved.serialized());
+                call->respond({}, moved.serialized());
                 return;
             }
             case ExtensionTabsAction::Kind::ActivateTab:
             case ExtensionTabsAction::Kind::ChangeWindow:
-                call.answer_with_window(action.window_id, action.populate);
+                call->answer_with_window(action.window_id, action.populate);
                 return;
             case ExtensionTabsAction::Kind::OpenWindow: {
                 auto window_id = new_window_key.has_value() ? FFI::web_extensions_window_model_window_with_key(&window_model(), *new_window_key) : 0;
                 if (window_id == 0) {
-                    call.respond("The window could not be opened"_string);
+                    call->respond("The window could not be opened"_string);
                     return;
                 }
-                call.answer_with_window(window_id, true);
+                call->answer_with_window(window_id, true);
                 return;
             }
             default:
-                call.respond({});
+                call->respond({});
                 return;
             }
         });
@@ -1931,7 +1936,7 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
             reject(MUST(String::from_utf8(Extension::no_message_receiver_error)));
             return;
         }
-        page.send_extension_message_to_content_scripts(extension, document_id, sender_url, request_id, view->traversable(), action.frame_id, action.string);
+        page.send_extension_message_to_content_scripts(extension, document_id, sender_url, move(call->reply), view->traversable(), action.frame_id, action.string);
         return;
     }
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/connect
@@ -1941,7 +1946,7 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
             reject(MUST(String::from_utf8(Extension::no_message_receiver_error)));
             return;
         }
-        ExtensionPorts::connect_to_tab(extension, { page, document_id, {} }, sender_url, request_id, view->traversable(), action.frame_id, action.string);
+        ExtensionPorts::connect_to_tab(extension, { page, document_id, {} }, sender_url, call->reply, view->traversable(), action.frame_id, action.string);
         return;
     }
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/executeScript
@@ -1953,16 +1958,16 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
             reject("The tab has no document"_string);
             return;
         }
-        ExtensionContentScripts::inject(page, extension, document_id, request_id, view->traversable(), action);
+        ExtensionContentScripts::inject(extension, move(call->reply), view->traversable(), action);
         return;
     }
     }
     VERIFY_NOT_REACHED();
 }
 
-void handle_request(WebContentPage& page, Extension const& extension, CanonicalNavigable const& sender, URL::URL const& sender_url, Web::HTML::CrossProcessId document_id, u64 request_id, StringView function_name, StringView arguments_json)
+void handle_request(WebContentPage& page, Extension const& extension, CanonicalNavigable const& sender, URL::URL const& sender_url, Web::HTML::CrossProcessId document_id, ExtensionAPIReply reply, StringView function_name, StringView arguments_json)
 {
-    handle_request(page, extension, sender, sender_url, document_id, request_id, function_name, arguments_json, WaitForPlacement::Yes);
+    handle_request(page, extension, sender, sender_url, document_id, move(reply), function_name, arguments_json, WaitForPlacement::Yes);
 }
 
 }

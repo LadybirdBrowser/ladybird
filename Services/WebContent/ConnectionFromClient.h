@@ -300,7 +300,6 @@ private:
     virtual void set_window_size(Web::PageId page_id, Web::DevicePixelSize) override;
     virtual void set_hosted_extension(String uuid, String bootstrap_json) override;
     virtual void extension_did_unload(u64 extension_load_serial, bool hosted) override;
-    virtual void deliver_extension_api_response(Web::PageId page_id, Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, u64 request_id, Optional<String> error, Optional<String> result_json) override;
     virtual void deliver_extension_event(Web::PageId page_id, Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, u64 token, String event_name, String arguments_json) override;
     virtual void deliver_extension_web_request_event(Web::PageId page_id, Web::HTML::CrossProcessId document_id, u64 token, String event_name, String arguments_json, bool is_request_of_this_process) override;
     virtual void deliver_extension_response_filter_data(Web::PageId page_id, Web::HTML::CrossProcessId document_id, u64 filter_id, ByteBuffer data) override;

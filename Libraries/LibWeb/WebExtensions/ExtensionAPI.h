@@ -18,10 +18,9 @@
 // A process that hosts the pages of an extension gives each document of the extension's origin the extension's API,
 // in its main world. Before any script of the document runs, the API surface script (ExtensionAPI.js) builds the
 // `browser` and `chrome` objects there. It keeps the native functions that it gets to itself, among them:
-// - send(namespace, function, argumentsJSON): sends a request to the Hub, and returns the ID that its response has.
+// - send(namespace, function, argumentsJSON, callback) sends a request and calls callback(error, resultJSON).
 // - reply(token, hasListeners, hasResponse, responseJSON, error): answers the event with the token, once.
-// - setHandler(handler): the function that gets what the Hub sends, as handler("response", requestId, error,
-//   resultJSON) and handler("event", token, "namespace.event", argumentsJSON).
+// - setHandler(handler) receives events as handler("event", token, "namespace.event", argumentsJSON).
 // Values cross as JSON, which the surface script makes and reads. The Hub checks every request.
 //
 // The content scripts of an extension get the API of content scripts, a few of the functions of the API, which the
@@ -68,8 +67,6 @@ bool user_script_api_script_ran(DOM::Document&, String const& extension_uuid);
 // content scripts of the extension with the UUID in the document fires userScripts.onBeforeScript, if it has the API.
 void fire_before_user_script(DOM::Document&, String const& extension_uuid, GC::Cell& user_script_realm, String const& metadata_json);
 
-// The Hub's response to a request of the document, or of the content scripts of the extension with the UUID in it.
-WEB_API void deliver_response(HTML::CrossProcessId document_id, Optional<String> const& content_script_extension_uuid, u64 request_id, Optional<String> error, Optional<String> result_json);
 // An event of the API for the document, or for the content scripts of the extension with the UUID in it, which it
 // answers with the token, unless the token is 0. Returns false if there is no API to give it to, which leaves the
 // answer to the caller.

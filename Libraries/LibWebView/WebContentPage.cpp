@@ -1829,16 +1829,16 @@ static void reload_extension_soon(Extension const& extension)
 // NB: Only the documents of the extension's own origin, in the process that hosts its pages, get its API. A request
 //     that claims to come from any other document, or from one that is no longer active or to become active next,
 //     gets an error, so that the promise of its call settles.
-void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, u64 request_id, String namespace_name, String function_name, String arguments_json)
+void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, String namespace_name, String function_name, String arguments_json, ExtensionAPIReply reply)
 {
     // NB: The Hub reads only what it has a function for, and no more of it than that function takes.
     if (auto error = Extension::check_api_request(client().is_private(), namespace_name, function_name, arguments_json.bytes().size()); error.has_value()) {
-        async_deliver_extension_api_response(document_id, content_script_extension_uuid, request_id, move(error), {});
+        reply(move(error), {});
         return;
     }
 
     if (content_script_extension_uuid.has_value()) {
-        did_send_content_script_api_request(document_id, *content_script_extension_uuid, request_id, namespace_name, function_name, arguments_json);
+        did_send_content_script_api_request(document_id, *content_script_extension_uuid, move(reply), namespace_name, function_name, arguments_json);
         return;
     }
 
@@ -1847,28 +1847,28 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         return extension && document.extension_uuid() == extension->uuid();
     });
     if (!sender.has_value()) {
-        async_deliver_extension_api_response(document_id, {}, request_id, "The document cannot use the API of the extension"_string, {});
+        reply("The document cannot use the API of the extension"_string, {});
         return;
     }
 
     // NB: The process of a page of an extension in a private session is private only for one that runs there. A page
     //     that claims otherwise speaks for no such extension.
     if (!extension->may_run_in(client().is_private())) {
-        async_deliver_extension_api_response(document_id, {}, request_id, "The extension does not run in private browsing"_string, {});
+        reply("The extension does not run in private browsing"_string, {});
         return;
     }
 
     // NB: The browser looks up names for extensions in the session that is not private, which is to learn nothing of
     //     what a private session does.
     if (client().is_private() == IsPrivate::Yes && namespace_name == "dns"sv) {
-        async_deliver_extension_api_response(document_id, {}, request_id, "dns is not available in private browsing"_string, {});
+        reply("dns is not available in private browsing"_string, {});
         return;
     }
 
     if (namespace_name == "commands"sv) {
         auto answer = Application::extension_registry().command_request(extension->id(), function_name, arguments_json);
         if (answer.is_error()) {
-            async_deliver_extension_api_response(document_id, {}, request_id, answer.release_error(), {});
+            reply(answer.release_error(), {});
             return;
         }
         if (function_name != "getAll"sv)
@@ -1876,106 +1876,99 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         if (!answer.value().change.is_empty()) {
             for_each_extension_document(*extension, [&](WebContentPage& page, Web::HTML::CrossProcessId id) { page.async_deliver_extension_event(id, {}, 0, "commands.onChanged"_string, answer.value().change); }, IncludeDocumentsToCommit::Yes);
         }
-        async_deliver_extension_api_response(document_id, {}, request_id, {}, move(answer.value().result));
+        reply({}, move(answer.value().result));
         return;
     }
 
     if (namespace_name == "cookies"sv) {
-        ExtensionCookies::handle_request(*this, *extension, document_id, request_id, function_name, arguments_json);
+        ExtensionCookies::handle_request(*this, *extension, move(reply), function_name, arguments_json);
         return;
     }
 
     if (namespace_name == "downloads"sv) {
-        ExtensionDownloads::handle_request(*this, *extension, document_id, request_id, function_name, arguments_json);
+        ExtensionDownloads::handle_request(*this, *extension, move(reply), function_name, arguments_json);
         return;
     }
 
     // NB: Private sessions keep no history, and the closed tabs that are kept are those outside them.
     if (namespace_name.is_one_of("history"sv, "bookmarks"sv, "sessions"sv)) {
-        ExtensionPlaces::handle_request(*this, *extension, document_id, request_id, namespace_name, function_name, arguments_json);
+        ExtensionPlaces::handle_request(*extension, move(reply), namespace_name, function_name, arguments_json);
         return;
     }
 
     if (namespace_name == "webNavigation"sv && function_name.is_one_of("getFrame"sv, "getAllFrames"sv)) {
-        ExtensionWebNavigation::handle_frames_request(*this, *extension, document_id, request_id, function_name, arguments_json);
+        ExtensionWebNavigation::handle_frames_request(*extension, move(reply), function_name, arguments_json);
         return;
     }
 
     if (namespace_name.is_one_of("sidebarAction"sv, "sidePanel"sv)) {
-        auto run = [extension, document_id, request_id, namespace_name, function_name, arguments_json, activated = has_extension_user_activation(document_id)](WebContentPage& page, CanonicalNavigable const& source) {
-            auto view = source.top_level_traversable().view();
-            auto result = ExtensionActions::handle_sidebar_request(*extension, view.has_value() ? ExtensionTabs::window_id_of(*view) : Optional<u64> {}, activated, namespace_name, function_name, arguments_json);
-            if (result.is_error())
-                page.async_deliver_extension_api_response(document_id, {}, request_id, result.release_error(), {});
-            else
-                page.async_deliver_extension_api_response(document_id, {}, request_id, {}, result.release_value());
-        };
         Optional<u64> tab_id;
         if (auto arguments = JsonValue::from_string(arguments_json); !arguments.is_error() && arguments.value().is_array()) {
             auto const& array = arguments.value().as_array();
             if (array.size() == 1 && array[0].is_object())
                 tab_id = array[0].as_object().get_u64("tabId"sv);
         }
-        if (tab_id.has_value()) {
-            auto after_placement = [page = NonnullRefPtr { *this }, document_id, request_id, run, source = sender->navigable.make_weak_ptr()] {
-                if (!page->is_open())
-                    return;
-                if (!source || !page->hosted_document_with_id(document_id)) {
-                    page->async_deliver_extension_api_response(document_id, {}, request_id, "The document cannot use the API of the extension"_string, {});
-                    return;
-                }
-                run(*page, *source);
-            };
-            if (ExtensionTabs::when_placed(*this, { &*tab_id, 1 }, move(after_placement)))
+        Function<void()> run = [page = NonnullRefPtr { *this }, document_id, source = sender->navigable.make_weak_ptr(), extension, reply = move(reply), namespace_name, function_name, arguments_json, activated = has_extension_user_activation(document_id)] {
+            if (!page->is_open())
                 return;
-        }
-        run(*this, sender->navigable);
+            if (!source || !page->hosted_document_with_id(document_id)) {
+                reply("The document cannot use the API of the extension"_string, {});
+                return;
+            }
+            auto view = source->top_level_traversable().view();
+            auto result = ExtensionActions::handle_sidebar_request(*extension, view.has_value() ? ExtensionTabs::window_id_of(*view) : Optional<u64> {}, activated, namespace_name, function_name, arguments_json);
+            if (result.is_error())
+                reply(result.release_error(), {});
+            else
+                reply({}, result.release_value());
+        };
+        if (!tab_id.has_value() || !ExtensionTabs::when_placed(*this, { &*tab_id, 1 }, move(run)))
+            run();
         return;
     }
 
     if (namespace_name.is_one_of("action"sv, "browserAction"sv, "pageAction"sv)) {
         auto view = sender->navigable.top_level_traversable().view();
         auto current_window = view.has_value() ? ExtensionTabs::window_id_of(*view) : Optional<u64> {};
-        ExtensionActions::handle_request(*this, *extension, current_window, has_extension_user_activation(document_id), document_id, request_id, namespace_name, function_name, arguments_json);
+        ExtensionActions::handle_request(*extension, current_window, has_extension_user_activation(document_id), move(reply), namespace_name, function_name, arguments_json);
         return;
     }
 
     if (namespace_name == "management"sv) {
         auto answer = Application::extension_registry().management_request(*extension, function_name, arguments_json);
         if (answer.error.has_value())
-            async_deliver_extension_api_response(document_id, {}, request_id, answer.error.release_value(), {});
+            reply(answer.error.release_value(), {});
         else
-            async_deliver_extension_api_response(document_id, {}, request_id, {}, move(answer.result_json));
+            reply({}, move(answer.result_json));
         return;
     }
 
     if (namespace_name == "runtime"sv && function_name == "openOptionsPage"sv) {
         auto opener = sender->navigable.top_level_traversable().view();
-        auto result = ExtensionTabs::open_options_page(*extension, opener, [page = NonnullRefPtr { *this }, document_id, request_id] {
-            if (page->is_open())
-                page->async_deliver_extension_api_response(document_id, {}, request_id, {}, {});
-        });
+        auto result = ExtensionTabs::open_options_page(*extension, opener);
         if (result.is_error())
-            async_deliver_extension_api_response(document_id, {}, request_id, result.release_error(), {});
+            reply(result.release_error(), {});
+        else
+            reply({}, {});
         return;
     }
 
     if (namespace_name == "tabs"sv) {
-        ExtensionTabs::handle_request(*this, *extension, sender->navigable, sender->url, document_id, request_id, function_name, arguments_json);
+        ExtensionTabs::handle_request(*this, *extension, sender->navigable, sender->url, document_id, move(reply), function_name, arguments_json);
         return;
     }
 
     // NB: The windows that tabs are in are those of the tabs API, so its functions run under their qualified names.
     if (namespace_name == "windows"sv) {
         auto qualified_name = MUST(String::formatted("windows.{}", function_name));
-        ExtensionTabs::handle_request(*this, *extension, sender->navigable, sender->url, document_id, request_id, qualified_name, arguments_json);
+        ExtensionTabs::handle_request(*this, *extension, sender->navigable, sender->url, document_id, move(reply), qualified_name, arguments_json);
         return;
     }
 
     // NB: The functions of the search API load the search into a tab, as tabs.update() and tabs.create() do.
     if (namespace_name == "search"sv && function_name.is_one_of("get"sv, "query"sv, "search"sv)) {
         auto qualified_name = MUST(String::formatted("search.{}", function_name));
-        ExtensionTabs::handle_request(*this, *extension, sender->navigable, sender->url, document_id, request_id, qualified_name, arguments_json);
+        ExtensionTabs::handle_request(*this, *extension, sender->navigable, sender->url, document_id, move(reply), qualified_name, arguments_json);
         return;
     }
 
@@ -1983,7 +1976,7 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
     //     their qualified names.
     if (namespace_name == "scripting"sv && function_name.is_one_of("executeScript"sv, "insertCSS"sv, "removeCSS"sv)) {
         auto qualified_name = MUST(String::formatted("scripting.{}", function_name));
-        ExtensionTabs::handle_request(*this, *extension, sender->navigable, sender->url, document_id, request_id, qualified_name, arguments_json);
+        ExtensionTabs::handle_request(*this, *extension, sender->navigable, sender->url, document_id, move(reply), qualified_name, arguments_json);
         return;
     }
 
@@ -1992,7 +1985,7 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
     //     request takes the activation, as the renderer does, so that a page cannot ask again without the user acting
     //     again, and the two agree on what is left of it.
     if (namespace_name == "permissions"sv && function_name == "request"sv && !consume_extension_user_activation(document_id)) {
-        async_deliver_extension_api_response(document_id, {}, request_id, "permissions.request may only be called from a user input handler"_string, {});
+        reply("permissions.request may only be called from a user input handler"_string, {});
         return;
     }
 
@@ -2008,49 +2001,47 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         Application::the().extension_settings_may_have_changed();
     switch (answer.kind) {
     case ExtensionAPIAnswer::Kind::Result:
-        async_deliver_extension_api_response(document_id, {}, request_id, {}, move(answer.value));
+        reply({}, move(answer.value));
         break;
     case ExtensionAPIAnswer::Kind::Error:
-        async_deliver_extension_api_response(document_id, {}, request_id, move(answer.value), {});
+        reply(move(answer.value), {});
         break;
     case ExtensionAPIAnswer::Kind::DeliverMessage: {
-        send_extension_message(*extension, document_id, {}, extension_page_sender(*extension, *this, *sender), request_id, answer.value);
+        send_extension_message(*extension, document_id, {}, extension_page_sender(*extension, *this, *sender), move(reply), answer.value);
         break;
     }
     case ExtensionAPIAnswer::Kind::StorageChanged:
         fire_storage_changed(*extension, answer.value);
-        async_deliver_extension_api_response(document_id, {}, request_id, {}, {});
+        reply({}, {});
         break;
     case ExtensionAPIAnswer::Kind::Connect: {
-        ExtensionPorts::connect(*extension, { this, document_id, {} }, extension_page_sender(*extension, *this, *sender).serialized(), request_id, answer.value);
+        ExtensionPorts::connect(*extension, { this, document_id, {} }, extension_page_sender(*extension, *this, *sender).serialized(), reply, answer.value);
         break;
     }
     case ExtensionAPIAnswer::Kind::PostPortMessage:
-        ExtensionPorts::post_message(*extension, { this, document_id, {} }, request_id, answer.port_id, answer.value);
+        ExtensionPorts::post_message(*extension, { this, document_id, {} }, reply, answer.port_id, answer.value);
         break;
     case ExtensionAPIAnswer::Kind::DisconnectPort:
-        ExtensionPorts::disconnect(*extension, { this, document_id, {} }, request_id, answer.port_id);
+        ExtensionPorts::disconnect(*extension, { this, document_id, {} }, reply, answer.port_id);
         break;
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/reload
     case ExtensionAPIAnswer::Kind::Reload:
-        async_deliver_extension_api_response(document_id, {}, request_id, {}, {});
+        reply({}, {});
         reload_extension_soon(*extension);
         break;
     case ExtensionAPIAnswer::Kind::LaunchWebAuthFlow:
-        ExtensionIdentity::launch(*extension, *this, document_id, request_id, sender->navigable.top_level_traversable().view(), answer.value);
+        ExtensionIdentity::launch(*extension, *this, document_id, move(reply), sender->navigable.top_level_traversable().view(), answer.value);
         break;
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/dns/resolve
     case ExtensionAPIAnswer::Kind::ResolveHost: {
         // NB: The lookup goes through the resolver that the requests of the session use, so that the DNS settings of
         //     the browser apply to it. A lookup that cannot start is one that found nothing.
-        auto on_resolved = [page = NonnullRefPtr { *this }, extension = extension.release_nonnull(), document_id, request_id, arguments_json = move(arguments_json)](Vector<ByteString> addresses, ByteString canonical_name) {
+        auto on_resolved = [extension = extension.release_nonnull(), reply = move(reply), arguments_json = move(arguments_json)](Vector<ByteString> addresses, ByteString canonical_name) {
             auto record = extension->dns_record(arguments_json, addresses, canonical_name);
-            if (!page->is_open())
-                return;
             if (record.kind == ExtensionAPIAnswer::Kind::Result)
-                page->async_deliver_extension_api_response(document_id, {}, request_id, {}, move(record.value));
+                reply({}, move(record.value));
             else
-                page->async_deliver_extension_api_response(document_id, {}, request_id, move(record.value), {});
+                reply(move(record.value), {});
         };
         // NB: The Hub names the host, and how the lookup may use what the resolver remembers.
         auto lookup = MUST(JsonValue::from_string(answer.value)).as_object();
@@ -2067,17 +2058,17 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         break;
     }
     case ExtensionAPIAnswer::Kind::RequestPermissions:
-        Application::the().request_extension_permissions(*extension, *this, document_id, request_id, answer.value);
+        Application::the().request_extension_permissions(*extension, *this, move(reply), answer.value);
         break;
     case ExtensionAPIAnswer::Kind::RemovePermissions:
         if (!Application::the().remove_extension_permissions(*extension, answer.value)) {
-            async_deliver_extension_api_response(document_id, {}, request_id, "The permissions could not be removed"_string, {});
+            reply("The permissions could not be removed"_string, {});
             break;
         }
-        async_deliver_extension_api_response(document_id, {}, request_id, {}, "true"_string);
+        reply({}, "true"_string);
         break;
     case ExtensionAPIAnswer::Kind::ConnectNative:
-        ExtensionPorts::connect_to_native_application(*extension, { this, document_id, {} }, request_id, answer.value);
+        ExtensionPorts::connect_to_native_application(*extension, { this, document_id, {} }, reply, answer.value);
         break;
     }
 }
@@ -2088,36 +2079,33 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
 //     in which the content scripts of the extension run, and runs only the functions of the API of content scripts for
 //     it. Any other request gets an error, so that the
 //     promise of its call settles.
-void WebContentPage::did_send_content_script_api_request(Web::HTML::CrossProcessId document_id, String const& extension_uuid, u64 request_id, String const& namespace_name, String const& function_name, String const& arguments_json)
+void WebContentPage::did_send_content_script_api_request(Web::HTML::CrossProcessId document_id, String const& extension_uuid, ExtensionAPIReply reply, String const& namespace_name, String const& function_name, String const& arguments_json)
 {
     auto extension = Application::extension_registry().find_by_uuid(extension_uuid);
     auto sender = extension_request_sender(*this, document_id, [&](CanonicalNavigable const& navigable, CanonicalDocument const& document) {
         return extension && ExtensionContentScripts::run_in(*extension, *this, navigable, document);
     });
     if (!sender.has_value()) {
-        async_deliver_extension_api_response(document_id, extension_uuid, request_id, "The content scripts of the document cannot use the API of the extension"_string, {});
+        reply("The content scripts of the document cannot use the API of the extension"_string, {});
         return;
     }
 
-    auto respond = [&](Optional<String> error, Optional<String> result_json) {
-        async_deliver_extension_api_response(document_id, extension_uuid, request_id, move(error), move(result_json));
-    };
     // NB: The Hub refuses a storage area that the extension keeps from its content scripts.
     auto is_content_script_function = (namespace_name == "runtime"sv && function_name.is_one_of("sendMessage"sv, "connect"sv, "postPortMessage"sv, "disconnectPort"sv))
         || (namespace_name == "i18n"sv && function_name == "getPreferredSystemLanguages"sv)
         || namespace_name.is_one_of("storage.local"sv, "storage.sync"sv, "storage.session"sv);
     if (!is_content_script_function) {
-        respond(MUST(String::formatted("{}.{}() is not available to content scripts", namespace_name, function_name)), {});
+        reply(MUST(String::formatted("{}.{}() is not available to content scripts", namespace_name, function_name)), {});
         return;
     }
 
     auto answer = extension->handle_api_request(document_id, Extension::APIRequester::ContentScript, namespace_name, function_name, arguments_json);
     switch (answer.kind) {
     case ExtensionAPIAnswer::Kind::Result:
-        respond({}, move(answer.value));
+        reply({}, move(answer.value));
         break;
     case ExtensionAPIAnswer::Kind::Error:
-        respond(move(answer.value), {});
+        reply(move(answer.value), {});
         break;
     case ExtensionAPIAnswer::Kind::DeliverMessage:
     case ExtensionAPIAnswer::Kind::Connect: {
@@ -2135,20 +2123,20 @@ void WebContentPage::did_send_content_script_api_request(Web::HTML::CrossProcess
             message_sender.set("tab"sv, move(tab_json));
         }
         if (answer.kind == ExtensionAPIAnswer::Kind::Connect)
-            ExtensionPorts::connect(*extension, { this, document_id, extension_uuid }, message_sender.serialized(), request_id, answer.value);
+            ExtensionPorts::connect(*extension, { this, document_id, extension_uuid }, message_sender.serialized(), reply, answer.value);
         else
-            send_extension_message(*extension, document_id, extension_uuid, message_sender, request_id, answer.value);
+            send_extension_message(*extension, document_id, extension_uuid, message_sender, move(reply), answer.value);
         break;
     }
     case ExtensionAPIAnswer::Kind::StorageChanged:
         fire_storage_changed(*extension, answer.value);
-        respond({}, {});
+        reply({}, {});
         break;
     case ExtensionAPIAnswer::Kind::PostPortMessage:
-        ExtensionPorts::post_message(*extension, { this, document_id, extension_uuid }, request_id, answer.port_id, answer.value);
+        ExtensionPorts::post_message(*extension, { this, document_id, extension_uuid }, reply, answer.port_id, answer.value);
         break;
     case ExtensionAPIAnswer::Kind::DisconnectPort:
-        ExtensionPorts::disconnect(*extension, { this, document_id, extension_uuid }, request_id, answer.port_id);
+        ExtensionPorts::disconnect(*extension, { this, document_id, extension_uuid }, reply, answer.port_id);
         break;
     case ExtensionAPIAnswer::Kind::Reload:
     case ExtensionAPIAnswer::Kind::LaunchWebAuthFlow:
@@ -2156,7 +2144,7 @@ void WebContentPage::did_send_content_script_api_request(Web::HTML::CrossProcess
     case ExtensionAPIAnswer::Kind::RequestPermissions:
     case ExtensionAPIAnswer::Kind::RemovePermissions:
     case ExtensionAPIAnswer::Kind::ConnectNative:
-        respond(MUST(String::formatted("{}.{}() is not available to content scripts", namespace_name, function_name)), {});
+        reply(MUST(String::formatted("{}.{}() is not available to content scripts", namespace_name, function_name)), {});
         break;
     }
 }
@@ -2223,9 +2211,7 @@ struct PendingExtensionMessage {
     String extension_uuid;
     RefPtr<WebContentPage> sender_page;
     Web::HTML::CrossProcessId sender_document_id;
-    // The UUID of the extension whose content scripts sent the message, or none for an extension page.
-    Optional<String> sender_content_script_extension_uuid;
-    u64 request_id { 0 };
+    ExtensionAPIReply reply;
     // The UUID of the extension whose content scripts the message went to, or none if it went to extension pages.
     Optional<String> receiver_content_script_extension_uuid;
     // The documents that did not answer yet, with the page of each.
@@ -2237,12 +2223,6 @@ static HashMap<u64, PendingExtensionMessage>& pending_extension_messages()
 {
     static NeverDestroyed<HashMap<u64, PendingExtensionMessage>> messages;
     return *messages;
-}
-
-static void answer_extension_message(PendingExtensionMessage const& message, Optional<String> error, Optional<String> response_json)
-{
-    if (message.sender_page->is_open())
-        message.sender_page->async_deliver_extension_api_response(message.sender_document_id, message.sender_content_script_extension_uuid, message.request_id, move(error), move(response_json));
 }
 
 // NB: A document that kept a message waiting, but that another document answered, or whose sender went away, waits
@@ -2282,7 +2262,7 @@ static void forget_extension_message_receivers_of(WebContentPage& page)
         Optional<String> no_receiver_error;
         if (!message.has_receiver)
             no_receiver_error = MUST(String::from_utf8(Extension::no_message_receiver_error));
-        answer_extension_message(message, move(no_receiver_error), {});
+        message.reply(move(no_receiver_error), {});
     }
 }
 
@@ -2292,7 +2272,7 @@ void WebContentPage::extension_did_unload(String const& extension_uuid)
         if (message.extension_uuid != extension_uuid)
             return false;
         retire_extension_message(token, message);
-        answer_extension_message(message, MUST(String::from_utf8(Extension::no_message_receiver_error)), {});
+        message.reply(MUST(String::from_utf8(Extension::no_message_receiver_error)), {});
         return true;
     });
 }
@@ -2301,7 +2281,7 @@ void WebContentPage::extension_did_unload(String const& extension_uuid)
 // NB: The message goes to the runtime.onMessage listeners of every other active document of the extension's origin.
 //     The first that answers decides the result.
 // Whether the page may have one more message wait for an answer, which it rejects for the sender if not.
-static bool may_send_one_more_extension_message(WebContentPage& page, Web::HTML::CrossProcessId sender_document_id, Optional<String> const& sender_content_script_extension_uuid, u64 request_id)
+static bool may_send_one_more_extension_message(WebContentPage& page, ExtensionAPIReply const& reply)
 {
     // NB: A listener can keep a message waiting for as long as its page is open, so a page has only so many waiting.
     static constexpr size_t max_pending_messages_per_page = 1024;
@@ -2333,21 +2313,21 @@ static bool may_send_one_more_extension_message(WebContentPage& page, Web::HTML:
         pending_messages_of_page = count_pending_messages_of_page();
     }
     if (pending_messages_of_page >= max_pending_messages_per_page) {
-        page.async_deliver_extension_api_response(sender_document_id, sender_content_script_extension_uuid, request_id, "Too many messages are waiting for an answer"_string, {});
+        reply("Too many messages are waiting for an answer"_string, {});
         return false;
     }
     return true;
 }
 
-void WebContentPage::send_extension_message(Extension const& extension, Web::HTML::CrossProcessId sender_document_id, Optional<String> const& sender_content_script_extension_uuid, JsonObject const& sender, u64 request_id, String const& message_json)
+void WebContentPage::send_extension_message(Extension const& extension, Web::HTML::CrossProcessId sender_document_id, Optional<String> const& sender_content_script_extension_uuid, JsonObject const& sender, ExtensionAPIReply reply, String const& message_json)
 {
-    if (!may_send_one_more_extension_message(*this, sender_document_id, sender_content_script_extension_uuid, request_id))
+    if (!may_send_one_more_extension_message(*this, reply))
         return;
 
     auto token = Extension::allocate_event_token();
     auto arguments_json = MUST(String::formatted("[{},{}]", message_json, sender.serialized()));
 
-    PendingExtensionMessage message { extension.uuid(), this, sender_document_id, sender_content_script_extension_uuid, request_id, {}, {}, false };
+    PendingExtensionMessage message { extension.uuid(), this, sender_document_id, move(reply), {}, {}, false };
     for_each_extension_document(extension, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) {
         if (document_id == sender_document_id && !sender_content_script_extension_uuid.has_value())
             return;
@@ -2356,15 +2336,15 @@ void WebContentPage::send_extension_message(Extension const& extension, Web::HTM
     });
 
     if (message.awaited_documents.is_empty()) {
-        answer_extension_message(message, MUST(String::from_utf8(Extension::no_message_receiver_error)), {});
+        message.reply(MUST(String::from_utf8(Extension::no_message_receiver_error)), {});
         return;
     }
     pending_extension_messages().set(token, move(message));
 }
 
-void WebContentPage::send_extension_message_to_content_scripts(Extension const& extension, Web::HTML::CrossProcessId sender_document_id, URL::URL const& sender_url, u64 request_id, CanonicalTraversable const& traversable, Optional<u64> frame_id, String const& message_json)
+void WebContentPage::send_extension_message_to_content_scripts(Extension const& extension, Web::HTML::CrossProcessId sender_document_id, URL::URL const& sender_url, ExtensionAPIReply reply, CanonicalTraversable const& traversable, Optional<u64> frame_id, String const& message_json)
 {
-    if (!may_send_one_more_extension_message(*this, sender_document_id, {}, request_id))
+    if (!may_send_one_more_extension_message(*this, reply))
         return;
 
     auto token = Extension::allocate_event_token();
@@ -2373,7 +2353,7 @@ void WebContentPage::send_extension_message_to_content_scripts(Extension const& 
     sender.set("url"sv, sender_url.serialize());
     auto arguments_json = MUST(String::formatted("[{},{}]", message_json, sender.serialized()));
 
-    PendingExtensionMessage message { extension.uuid(), this, sender_document_id, {}, request_id, extension.uuid(), {}, false };
+    PendingExtensionMessage message { extension.uuid(), this, sender_document_id, move(reply), extension.uuid(), {}, false };
     ExtensionContentScripts::for_each_document(extension, [&](WebContentPage& page, CanonicalNavigable const& navigable) {
         if (&page.traversable() != &traversable || (frame_id.has_value() && navigable.extension_frame_id() != *frame_id))
             return;
@@ -2383,7 +2363,7 @@ void WebContentPage::send_extension_message_to_content_scripts(Extension const& 
     });
 
     if (message.awaited_documents.is_empty()) {
-        answer_extension_message(message, MUST(String::from_utf8(Extension::no_message_receiver_error)), {});
+        message.reply(MUST(String::from_utf8(Extension::no_message_receiver_error)), {});
         return;
     }
     pending_extension_messages().set(token, move(message));
@@ -2429,13 +2409,13 @@ void WebContentPage::did_reply_to_extension_event(Web::HTML::CrossProcessId docu
                 error = move(response_error);
             }
         }
-        answer_extension_message(message, move(error), move(response_json));
+        message.reply(move(error), move(response_json));
         retire_extension_message(token, message);
     } else if (message.awaited_documents.is_empty()) {
         Optional<String> no_receiver_error;
         if (!message.has_receiver)
             no_receiver_error = MUST(String::from_utf8(Extension::no_message_receiver_error));
-        answer_extension_message(message, move(no_receiver_error), {});
+        message.reply(move(no_receiver_error), {});
     } else {
         return;
     }

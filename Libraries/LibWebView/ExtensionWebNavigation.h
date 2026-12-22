@@ -68,6 +68,6 @@ void initial_about_blank_did_complete(CanonicalNavigable const&);
 
 // Runs webNavigation.getFrame() or webNavigation.getAllFrames() for the document of the extension, with the arguments
 // as a JSON array, and answers the page.
-void handle_frames_request(WebContentPage&, Extension const&, Web::HTML::CrossProcessId document_id, u64 request_id, StringView function_name, StringView arguments_json);
+void handle_frames_request(Extension const&, ExtensionAPIReply reply, StringView function_name, StringView arguments_json);
 
 }

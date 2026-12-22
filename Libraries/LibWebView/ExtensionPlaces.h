@@ -45,7 +45,7 @@ struct ExtensionHistorySearch {
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/bookmarks
 namespace WebView::ExtensionPlaces {
 
-void handle_request(WebContentPage&, Extension const&, Web::HTML::CrossProcessId document_id, u64 request_id, StringView namespace_name, StringView function_name, StringView arguments_json);
+void handle_request(Extension const&, ExtensionAPIReply reply, StringView namespace_name, StringView function_name, StringView arguments_json);
 
 struct UI {
     Function<void(ExtensionHistorySearch const&, Function<void(IPC::ReplyOr<Vector<ExtensionHistoryPage>>)>)> search_history;

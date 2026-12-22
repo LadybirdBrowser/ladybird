@@ -34,14 +34,14 @@ use crate::html::structured_serialize::{serialize_storage_record, structured_des
 const MAX_JSON_LENGTH: usize = 64 * 1024 * 1024;
 
 unsafe extern "C" {
-    /// Sends a request of the context to the Hub, given the strings, which the caller gives up, and returns its ID, or 0
-    /// if the context's API stopped working.
+    /// Sends the request and takes its strings. Returns false if the context's API stopped working.
     fn web_extensions_send_request(
         context: *mut c_void,
         namespace_name: usize,
         function_name: usize,
         arguments_json: usize,
-    ) -> f64;
+        callback: *mut c_void,
+    ) -> bool;
 
     /// Answers the event of the context with the token, given the strings, which the caller gives up, or 0 for null.
     fn web_extensions_reply(
@@ -106,22 +106,31 @@ fn send(vm: &Vm, context: &CppCell) -> ThrowCompletionOr<Value> {
             Utf16String::from_utf8("The arguments are too long"),
         );
     }
-    // SAFETY: The function keeps the context alive, and the strings are given up.
-    let request_id = unsafe {
+    let callback = vm.argument(3);
+    if !callback.is_function() {
+        return vm.throw_completion_with_utf16_message(
+            ErrorKind::TypeError,
+            Utf16String::from_utf8("The callback must be a function"),
+        );
+    }
+    let callback = CallbackFunction::create(vm, callback.as_object(), &current_settings_object(vm));
+    // SAFETY: The function keeps the context alive, which roots the callback. The strings are given up.
+    let sent = unsafe {
         web_extensions_send_request(
             context.as_ptr(),
             namespace_name.into_raw(),
             function_name.into_raw(),
             arguments_json.into_raw(),
+            callback.as_ptr(),
         )
     };
-    if request_id == 0.0 {
+    if !sent {
         return vm.throw_completion_with_utf16_message(
             ErrorKind::Error,
             Utf16String::from_utf8("The API of these scripts stopped working"),
         );
     }
-    Ok(Value::from_f64(request_id))
+    Ok(Value::UNDEFINED)
 }
 
 fn reply(vm: &Vm, context: &CppCell) -> ThrowCompletionOr<Value> {
@@ -517,7 +526,7 @@ pub unsafe extern "C" fn web_extensions_run_surface_script(
             vm,
             context.clone(),
             send,
-            3,
+            4,
             const { &PropertyKey::from_constant_string("send") },
             Some(realm),
             None,
@@ -638,8 +647,8 @@ pub unsafe extern "C" fn web_extensions_revoke_page_access(handler: NonNull<c_vo
         .set(false);
 }
 
-/// Calls the handler of a context with what the Hub sent: the kind of message, an ID, a string or null, and JSON or
-/// null. The caller gives the strings up, and passes 0 for null.
+/// Calls a request callback with the error and result, or an event handler with the kind and ID first.
+/// The caller gives the strings up and passes 0 for null.
 ///
 /// # Safety
 ///
@@ -655,11 +664,14 @@ pub unsafe extern "C" fn web_extensions_call_handler(
     let vm = Vm::of_this_thread();
     // SAFETY: The caller gives the strings up, and passes 0 for none.
     let string = |raw: usize| (raw != 0).then(|| unsafe { Utf16String::from_raw_owned(raw) });
-    let kind = string(kind).expect("the kind of a message is a string");
     let (text, json) = (string(text), string(json));
     // SAFETY: The caller passes a live callback function.
     let handler = unsafe { CallbackFunction::from_raw(handler.as_ptr()) };
-    handler.invoke_and_report(vm, (), (kind, id, text, json));
+    if let Some(kind) = string(kind) {
+        handler.invoke_and_report(vm, (), (kind, id, text, json));
+    } else {
+        handler.invoke_and_report(vm, (), (text, json));
+    }
 }
 
 /// Calls the handler of a context with the kind of message, which the caller gives up, an ID, null, and a new
