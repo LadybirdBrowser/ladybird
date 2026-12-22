@@ -16,8 +16,11 @@ use crate::layout::cell::Gc;
 use crate::layout::function_object::FunctionObject;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
-use crate::runtime::abstract_operations::{RoundingMode, get_options_object, ordinary_create_from_constructor_of};
+use crate::runtime::abstract_operations::{
+    RoundingMode, big_floor, get_options_object, ordinary_create_from_constructor_of,
+};
 use crate::runtime::big_int::{BigInt, SignedBigInteger};
+use crate::runtime::big_int_algorithms;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::date::{get_utc_epoch_nanoseconds, parse_date_time_utc_offset};
 use crate::runtime::error::ErrorKind;
@@ -47,6 +50,7 @@ use crate::runtime::temporal::time_zone::{
 use crate::runtime::temporal::zoned_date_time::ZonedDateTime;
 use crate::runtime::value::PreferredType;
 use crate::utf16::Utf16View;
+use num_traits::ToPrimitive;
 
 // 8 Temporal.Instant Objects, https://tc39.es/proposal-temporal/#sec-temporal-instant-objects
 #[repr(C)]
@@ -128,6 +132,17 @@ pub static HOURS_PER_DAY: LazyLock<SignedBigInteger> = LazyLock::new(|| SignedBi
 pub fn is_valid_epoch_nanoseconds(epoch_nanoseconds: &SignedBigInteger) -> bool {
     // 1. If ℝ(epochNanoseconds) < nsMinInstant or ℝ(epochNanoseconds) > nsMaxInstant, return false; else return true.
     *epoch_nanoseconds >= *NANOSECONDS_MIN_INSTANT && *epoch_nanoseconds <= *NANOSECONDS_MAX_INSTANT
+}
+
+/// floor(ℝ(ns) / 10**6) for the epoch nanoseconds `ns` of an Instant or a ZonedDateTime, as a Number.
+pub(crate) fn epoch_milliseconds(epoch_nanoseconds: &SignedBigInteger) -> Value {
+    // OPTIMIZATION: Valid epoch nanoseconds fit in an i128, and their milliseconds in a double without rounding, so
+    //               this divides without allocating.
+    if let Some(nanoseconds) = epoch_nanoseconds.to_i128() {
+        return Value::from_f64(nanoseconds.div_euclid(1_000_000) as f64);
+    }
+    let milliseconds = big_floor(epoch_nanoseconds, &NANOSECONDS_PER_MILLISECOND);
+    Value::from_f64(big_int_algorithms::to_double(&milliseconds))
 }
 
 // 8.5.2 CreateTemporalInstant ( epochNanoseconds [ , newTarget ] ), https://tc39.es/proposal-temporal/#sec-temporal-isvalidepochnanoseconds
