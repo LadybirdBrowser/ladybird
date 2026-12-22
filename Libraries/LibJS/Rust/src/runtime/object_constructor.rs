@@ -206,8 +206,8 @@ impl ObjectConstructor {
             // i. Let from be ! ToObject(nextSource).
             let from = next_source.to_object(vm).must();
 
-            // OPTIMIZATION: A new ordinary object takes a copy of the properties of an ordinary source directly.
-            if to != from && to.copy_properties_to_new_object(vm, &from, CopyPropertiesWith::Set) {
+            // OPTIMIZATION: An ordinary object takes a copy of the properties of an ordinary source in one go.
+            if to.copy_properties_in_one_go(vm, &from, CopyPropertiesWith::Set) {
                 continue;
             }
 

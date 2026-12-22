@@ -27,7 +27,7 @@ use crate::layout::property_lookup_cache::ObjectPropertyIteratorCacheData;
 pub use crate::layout::shape::Shape;
 use crate::layout::value::Value;
 use crate::runtime::descriptor_array::{DescriptorArray, MAX_DESCRIPTOR_COUNT, PropertyMetadata};
-use crate::runtime::object::IntegrityLevel;
+use crate::runtime::object::{CopyPropertiesWith, IntegrityLevel};
 use crate::runtime::property_attributes::PropertyAttributes;
 use crate::runtime::property_key::{NonSymbolPropertyKey, PropertyKey};
 use crate::runtime::realm::Realm;
@@ -123,9 +123,10 @@ struct RareData {
     delete_transitions: HashMap<PropertyKey, GcWeak<Shape>, RandomState>,
     child_prototype_shapes: Vec<GcWeak<Shape>>,
     own_string_keys: Option<OwnStringKeys>,
-    /// The shape a new object gets when it takes a copy of the properties of an object of this shape (see
-    /// `Object::copy_properties_to_new_object()`).
-    copy_shape: Option<Gc<Shape>>,
+    /// How objects of the new object shape and of up to two other shapes take a copy of the properties of an object of
+    /// this shape (see `Object::copy_properties_in_one_go()`). Boxed, as most shapes with rare data are never copied
+    /// from.
+    copy_plans: Option<Box<CopyPlans>>,
     /// The destination prototype chains under which [[Set]] of the properties of this shape creates them
     /// (see `Object::set_of_properties_of_creates_them()`).
     set_creates_properties: SetCreatesPropertiesCache,
@@ -138,6 +139,66 @@ struct RareData {
     watched_slots: HashMap<u32, WatchedSlot, RandomState>,
     /// The offsets of the slots whose value changed while watched (see `Shape::was_slot_replaced()`).
     replaced_slots: Vec<u32>,
+}
+
+/// How an object of the shape `target` takes a copy of the own enumerable properties of an object of the shape that
+/// keeps the plan, all of them data properties: it gets the shape `result`, `facts` tell the rest, and each slot of the
+/// source moves to a slot of the target. A slot below the property count of the target shape holds a property the
+/// target had. Both shapes are weak, so the plan keeps neither shape, nor a prototype, alive, and a collection clears
+/// them before anything reads them, or rewrites them where the shapes moved. A plan is only followed while both
+/// shapes live.
+pub struct CopyPlan {
+    pub target: GcWeak<Shape>,
+    pub result: GcWeak<Shape>,
+    pub facts: CopyFacts,
+    pub moves: Box<[CopyMove]>,
+}
+
+#[derive(Clone, Copy)]
+pub struct CopyFacts {
+    /// Whether the target has some of the properties.
+    pub changes_existing: bool,
+    /// Whether the properties the target has are all writable, so that [[Set]] of each only changes its value.
+    pub existing_are_writable: bool,
+    /// Whether the properties the target has all have the attributes of a new data property, so that
+    /// CreateDataProperty of each only changes its value.
+    pub existing_are_default: bool,
+    /// Whether the target has no properties and gets all properties of the source in their slots.
+    pub keeps_slots: bool,
+}
+
+/// The copy plans of a shape: the first place is for the new object shape of the realm, the shape of `{}`, which
+/// spreads and `Object.assign({}, ...)` copy onto, so that those keep their plan whatever else the shape is copied onto.
+/// The other two places are for other target shapes.
+#[derive(Default)]
+struct CopyPlans {
+    plans: [Option<CopyPlan>; 3],
+    /// How many copies onto other target shapes found no place since a plan last took one of the other places.
+    copies_without_place: Cell<u8>,
+    /// Which of the other places a plan takes next once both hold live plans.
+    next_replaced: Cell<u8>,
+}
+
+/// How many copies onto other target shapes find no place before a new plan replaces one of the two plans there, so
+/// that a target shape that lives but takes no more copies keeps a place for no longer than that, and a source copied
+/// onto many target shapes in turn makes a plan for one copy in this many.
+const COPIES_BEFORE_REPLACING_A_PLAN: u8 = 64;
+
+impl CopyFacts {
+    /// Whether the target takes the properties it has, by [[Set]] or by CreateDataProperty.
+    #[inline(always)]
+    pub fn takes_existing(self, copy_with: CopyPropertiesWith) -> bool {
+        match copy_with {
+            CopyPropertiesWith::Set => self.existing_are_writable,
+            CopyPropertiesWith::CreateDataProperty => self.existing_are_default,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct CopyMove {
+    pub from: u32,
+    pub to: u32,
 }
 
 /// Keep the usual single destination inline. Object.assign() can copy properties of the same
@@ -348,9 +409,9 @@ unsafe impl Trace for OwnStringKeys {
     }
 }
 
-// SAFETY: Visits the keys of delete transitions, the own string keys, the copy shape, the shapes of integrity levels and
-//         the watchpoint sets of slots. Transition targets, child prototype shapes and cached destination prototype
-//         chains are weak. Addresses used as keys are only compared.
+// SAFETY: Visits the keys of delete transitions, the own string keys, the shapes of integrity levels and the watchpoint
+//         sets of slots. Transition targets, child prototype shapes, cached destination prototype chains and the shapes
+//         of copy plans are weak. Addresses used as keys are only compared.
 unsafe impl Trace for RareData {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         // FIXME: The delete transition keys should be weak, but we have to mark them for now in case they go stale.
@@ -362,7 +423,6 @@ unsafe impl Trace for RareData {
         //     them here rather than keeping them where they are.
         // SAFETY: The rare data is the shape's own, which only the shape's own methods change, and only its destructor
         //         frees.
-        unsafe { visitor.visit_owned_option(&self.copy_shape) };
         for shape in &self.integrity_level_shapes {
             // SAFETY: See above.
             unsafe { visitor.visit_owned_option(shape) };
@@ -707,6 +767,7 @@ impl Shape {
     }
 
     /// The rare data of this shape, if it has any.
+    #[inline]
     fn rare_data(&self) -> Option<Ref<'_, RareData>> {
         Ref::filter_map(self.extra()?.rare_data.borrow(), |rare_data| rare_data.as_deref()).ok()
     }
@@ -1233,14 +1294,71 @@ impl Shape {
         callback(&own_string_keys.keys, enumerable_keys)
     }
 
-    /// The shape a new object gets when it takes a copy of the properties of an object of this shape, if it was kept.
-    pub fn cached_copy_shape(&self) -> Option<Gc<Shape>> {
-        self.rare_data().and_then(|rare_data| rare_data.copy_shape)
+    /// Which kept plan copies the properties of an object of this shape to an object of the shape `target`, if one
+    /// does, with the shape the target gets and the facts of the plan.
+    #[inline(always)]
+    pub fn find_copy_plan(&self, target: Gc<Shape>) -> Option<(usize, Gc<Shape>, CopyFacts)> {
+        let rare_data = self.rare_data()?;
+        let (index, plan) = rare_data
+            .copy_plans
+            .as_ref()?
+            .plans
+            .iter()
+            .enumerate()
+            .find_map(|(index, plan)| {
+                plan.as_ref()
+                    .filter(|plan| plan.target.get() == Some(target))
+                    .map(|plan| (index, plan))
+            })?;
+        Some((index, plan.result.get()?, plan.facts))
     }
 
-    pub fn set_cached_copy_shape(&self, vm: &Vm, copy_shape: Gc<Shape>) {
+    /// Calls `callback` with the kept plan that find_copy_plan() found at `index`.
+    #[inline]
+    pub fn with_copy_plan<R>(&self, index: usize, callback: impl FnOnce(&CopyPlan) -> R) -> R {
+        let rare_data = self.rare_data().expect("the shape keeps the plan");
+        let plans = rare_data.copy_plans.as_ref().expect("the shape keeps the plan");
+        callback(plans.plans[index].as_ref().expect("the shape keeps the plan"))
+    }
+
+    /// Where this shape keeps a new copy plan, for an object of the new object shape of the realm if
+    /// `onto_new_object_shape`: its own place, which no other target shape takes. A plan for another target shape takes
+    /// one of the other two places that holds none, or a plan one of whose shapes died. Where both hold live plans,
+    /// every COPIES_BEFORE_REPLACING_A_PLAN-th copy replaces one of them in turn, and the others take no place.
+    pub fn place_for_copy_plan(&self, onto_new_object_shape: bool) -> Option<usize> {
+        if onto_new_object_shape {
+            return Some(0);
+        }
+        let Some(rare_data) = self.rare_data() else {
+            return Some(1);
+        };
+        let Some(plans) = rare_data.copy_plans.as_ref() else {
+            return Some(1);
+        };
+        if let Some(index) = (1..3).find(|&index| {
+            plans.plans[index]
+                .as_ref()
+                .is_none_or(|plan| plan.target.get().is_none() || plan.result.get().is_none())
+        }) {
+            return Some(index);
+        }
+        let copies_without_place = plans.copies_without_place.get() + 1;
+        if copies_without_place < COPIES_BEFORE_REPLACING_A_PLAN {
+            plans.copies_without_place.set(copies_without_place);
+            return None;
+        }
+        plans.copies_without_place.set(0);
+        let next_replaced = plans.next_replaced.get() ^ 1;
+        plans.next_replaced.set(next_replaced);
+        Some(1 + usize::from(next_replaced))
+    }
+
+    /// Keeps `plan` at `index`, which place_for_copy_plan() gave.
+    pub fn keep_copy_plan(&self, vm: &Vm, index: usize, plan: CopyPlan) {
         assert!(!self.is_dictionary());
-        self.with_rare_data(vm, |rare_data| rare_data.copy_shape = Some(copy_shape));
+        self.with_rare_data(vm, |rare_data| {
+            rare_data.copy_plans.get_or_insert_with(Box::default).plans[index] = Some(plan);
+        });
     }
 
     /// Whether [[Set]] of the properties of this shape was found to create them under the prototype chain that has
