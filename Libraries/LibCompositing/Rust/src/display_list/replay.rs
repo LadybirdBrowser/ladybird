@@ -218,6 +218,7 @@ struct CanvasLevel {
     /// Pixels of the canvas outside of which the clips leave nothing, or None where nothing bounds them. They can hold
     /// more than the clips leave, never less.
     clip_bounds: Option<FloatRect>,
+    path_clip: Option<(ClipNodeIndex, SpatialNodeIndex)>,
     draws_onto_lcd_text_target: bool,
 }
 
@@ -249,6 +250,7 @@ impl<'p, Painter: ReplayPainter + ?Sized> ReplayCanvas<'p, Painter> {
                 matrix: start.matrix,
                 draw_space: None,
                 clip_bounds: Some(start.clip_bounds.to_float()),
+                path_clip: None,
                 draws_onto_lcd_text_target: start.allows_lcd_text,
             },
             saved: Vec::new(),
@@ -378,6 +380,9 @@ impl<'p, Painter: ReplayPainter + ?Sized> ReplayCanvas<'p, Painter> {
 
     pub fn push_layer(&mut self, layer: &ReplayLayer) {
         self.save();
+        if layer.filter_bytes_size != 0 {
+            self.level.path_clip = None;
+        }
         // SAFETY: The replay hands a painter filter bytes that outlive the call.
         self.grow_by_reach_of(unsafe { ak::slice_from_raw_parts(layer.filter_bytes, layer.filter_bytes_size) });
         let draws_content_onto_canvas_below = layer_draws_its_content_onto_the_canvas_below(layer);
@@ -1187,6 +1192,7 @@ fn rounded_rect(rect: IntRect, corner_radii: CornerRadii) -> RoundedRect {
 
 fn fill_rounded_rect_ring<Painter: ReplayPainter + ?Sized>(
     canvas: &mut ReplayCanvas<'_, Painter>,
+    tree: &VisualContextTree,
     command: &FillRoundedRectRing,
 ) {
     let rect = command.rect;
@@ -1235,9 +1241,17 @@ fn fill_rounded_rect_ring<Painter: ReplayPainter + ?Sized>(
         bottom_right: inner_corner(radii.bottom_right, right, bottom),
         bottom_left: inner_corner(radii.bottom_left, left, bottom),
     };
+    let inner = rounded_rect(inner, inner_radii);
+    if let Some((clip, space)) = canvas.level.path_clip
+        && canvas.draw_space() == Some(space)
+        && let ClipNodeData::Path(path) = &tree.clip_nodes[clip.0 as usize].data
+        && path.path.matches_rounded_rect(inner.rect, inner.corner_radii)
+    {
+        return;
+    }
     let ring = Shape::RoundedRectRing {
         outer: rounded_rect(rect, radii),
-        inner: rounded_rect(inner, inner_radii),
+        inner,
     };
     canvas.painter.fill(&ring, &paint);
 }
@@ -1930,7 +1944,7 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
         }
         DisplayListCommandType::DrawLine => draw_line(canvas.painter, &read_command::<DrawLine>(payload)),
         DisplayListCommandType::FillRoundedRectRing => {
-            fill_rounded_rect_ring(canvas, &read_command::<FillRoundedRectRing>(payload));
+            fill_rounded_rect_ring(canvas, tree, &read_command::<FillRoundedRectRing>(payload));
         }
         DisplayListCommandType::PaintOuterBoxShadow => {
             let command = read_command::<PaintOuterBoxShadow>(payload);
@@ -2711,6 +2725,7 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
                         ClipNodeData::Rect(clip) => self.canvas.push_clip(&replay_clip_of(clip)),
                         ClipNodeData::Path(clip_path) => {
                             self.canvas.push_clip_path(&clip_path.path, clip_path.fill_rule);
+                            self.canvas.level.path_clip = self.canvas.draw_space().map(|space| (clip, space));
                         }
                         ClipNodeData::Dead => unreachable!("a run never records under a tombstoned clip"),
                     }

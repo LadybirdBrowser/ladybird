@@ -285,6 +285,61 @@ impl Path {
         hit_test::surely_covers_rect(&self.geometry, rect, winding_rule)
     }
 
+    pub fn matches_rounded_rect(&self, rect: FloatRect, radii: [FloatSize; 4]) -> bool {
+        let [tl, tr, br, bl] = radii.map(|radius| {
+            if radius.is_empty() {
+                FloatSize::default()
+            } else {
+                radius
+            }
+        });
+        if tl.width + tr.width > rect.width
+            || bl.width + br.width > rect.width
+            || tl.height + bl.height > rect.height
+            || tr.height + br.height > rect.height
+        {
+            return false;
+        }
+        let (left, top, right, bottom) = (rect.x, rect.y, rect.right(), rect.bottom());
+        let point = |x, y| FloatPoint { x, y };
+        let start = point(left + tl.width, top);
+        let mut elements = self.geometry.elements();
+        if elements.next() != Some(PathElement::MoveTo(start)) {
+            return false;
+        }
+        let mut current = start;
+        for (from, corner, to) in [
+            (
+                point(right - tr.width, top),
+                point(right, top),
+                point(right, top + tr.height),
+            ),
+            (
+                point(right, bottom - br.height),
+                point(right, bottom),
+                point(right - br.width, bottom),
+            ),
+            (
+                point(left + bl.width, bottom),
+                point(left, bottom),
+                point(left, bottom - bl.height),
+            ),
+            (point(left, top + tl.height), point(left, top), start),
+        ] {
+            if elements.next() != Some(PathElement::Segment(Segment::Line([current, from]))) {
+                return false;
+            }
+            if from != to {
+                let arc = Segment::Conic([from, corner, to], std::f32::consts::FRAC_1_SQRT_2);
+                if elements.next() != Some(PathElement::Segment(arc)) {
+                    return false;
+                }
+            }
+            current = to;
+        }
+        elements.next() == Some(PathElement::Close([start, start])) && elements.next().is_none()
+    }
+
     /// The outline of the area that stroking this path with the given style covers, as a path to fill with the
     /// nonzero winding rule.
     pub fn stroke_to_fill(&self, style: &StrokeStyle) -> Path {

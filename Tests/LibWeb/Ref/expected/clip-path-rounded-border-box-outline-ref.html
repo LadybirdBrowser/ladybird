@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<style>
+    body { margin: 20px; font: 20px/1 sans-serif; }
+    div { width: 120px; height: 80px; }
+    span {
+        display: block;
+        width: 100px;
+        height: 60px;
+        border: 10px solid transparent;
+        background: green;
+    }
+    div, span { border-radius: 20px; }
+    .clip { clip-path: border-box; }
+    div span {
+        position: relative;
+        left: 10px;
+        outline: 5px solid red;
+    }
+</style>
+<span class="clip">xxxxx</span>
+<div class="clip"><span></span></div>
