@@ -45,8 +45,6 @@ class WEB_API WorkerGlobalScope
     WEB_WRAPPABLE(WorkerGlobalScope, DOM::EventTarget);
     GC_DECLARE_ALLOCATOR(WorkerGlobalScope);
 
-    friend void Bindings::initialize_worker_web_interfaces(WorkerGlobalScope&);
-
 public:
     using Owner = Variant<SerializedDocument, SerializedWorkerGlobalScope>;
 
@@ -108,8 +106,6 @@ protected:
     explicit WorkerGlobalScope(GC::Ref<Web::Page>);
 
     virtual void visit_edges(Cell::Visitor&) override;
-
-    virtual void initialize_web_interfaces_impl() { }
 
     void close_a_worker();
 
