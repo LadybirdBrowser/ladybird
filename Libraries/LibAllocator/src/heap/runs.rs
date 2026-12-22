@@ -9,7 +9,7 @@
 //! holes merge at free time. An allocation can grow in place at the end
 //! of the region or into the next hole. All bookkeeping is out of line.
 
-use super::classes::SHARDS;
+use super::classes::RUN_SHARDS;
 use super::{Layout, PARTITIONS, Shared, Statistics, os};
 use core::ptr::null_mut;
 
@@ -113,7 +113,7 @@ impl<'a> Region<'a> {
     /// the lifetime of the heap.
     pub unsafe fn new(state: &'a Shared, index: usize) -> Self {
         let (shard, partition) = (index / PARTITIONS, index % PARTITIONS);
-        debug_assert!(shard < SHARDS);
+        debug_assert!(shard < RUN_SHARDS);
         let layout = state.layout;
         let base = state.data.wrapping_add(layout.slab_bytes());
         let stride = layout.run_stride();

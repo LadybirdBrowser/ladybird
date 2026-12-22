@@ -51,7 +51,7 @@ impl Layout {
     }
 
     const fn first_run_shard_stride(self) -> usize {
-        self.run_stride() - (classes::SHARDS - 1) * self.run_shard_stride()
+        self.run_stride() - (classes::RUN_SHARDS - 1) * self.run_shard_stride()
     }
 
     // Partitions are a power of two apart. If their runs all began at the
@@ -224,7 +224,7 @@ struct Shared {
     counters: Counters,
     pools: [Lock<bins::Pool>; PARTITIONS],
     bins: [Lock<bins::Bin>; classes::BINS],
-    runs: [Lock<runs::Runs>; classes::SHARDS * PARTITIONS],
+    runs: [Lock<runs::Runs>; classes::RUN_SHARDS * PARTITIONS],
 }
 
 // MADV_FREE_REUSE charges every resident page in its range to the
@@ -273,13 +273,16 @@ impl Shared {
         unsafe {
             let bins = (&raw mut (*state).bins).cast::<Lock<bins::Bin>>();
             let runs = (&raw mut (*state).runs).cast::<Lock<runs::Runs>>();
-            os::commit(
-                bins.add(shard * classes::COUNT).cast(),
-                classes::COUNT * size_of::<Lock<bins::Bin>>(),
-            ) && os::commit(
-                runs.add(shard * PARTITIONS).cast(),
-                PARTITIONS * size_of::<Lock<runs::Runs>>(),
-            )
+            (shard >= classes::BIN_SHARDS
+                || os::commit(
+                    bins.add(shard * classes::COUNT).cast(),
+                    classes::COUNT * size_of::<Lock<bins::Bin>>(),
+                ))
+                && (shard >= classes::RUN_SHARDS
+                    || os::commit(
+                        runs.add(shard * PARTITIONS).cast(),
+                        PARTITIONS * size_of::<Lock<runs::Runs>>(),
+                    ))
         }
     }
 
@@ -332,12 +335,16 @@ impl Shared {
         1 + self.counters.last_shard.load(Ordering::Acquire)
     }
 
+    fn bins_in_use(&self, shards: usize) -> usize {
+        shards.min(classes::BIN_SHARDS) * classes::COUNT
+    }
+
     // Small layouts still shard the slab bins, but share one run region per domain.
     fn run_regions(&self, shards: usize) -> usize {
         if self.layout.run_shard_stride() == 0 {
             PARTITIONS
         } else {
-            shards * PARTITIONS
+            shards.min(classes::RUN_SHARDS) * PARTITIONS
         }
     }
 
@@ -529,7 +536,7 @@ impl Shared {
     // An idle sweep releases empty slabs that have been empty for a while.
     fn collect_at(&self, force: bool, now: usize) {
         let shards = self.shards_in_use();
-        for i in 0..shards * classes::COUNT {
+        for i in 0..self.bins_in_use(shards) {
             self.bin(i, |b, r| b.collect(r, self.page, force, now));
         }
         for i in 0..self.run_regions(shards) {
@@ -541,7 +548,7 @@ impl Shared {
         let mut total = Statistics::default();
         let mut assigned = 0usize;
         let shards = self.shards_in_use();
-        for i in 0..shards * classes::COUNT {
+        for i in 0..self.bins_in_use(shards) {
             assigned += self.bin(i, |b, _| b.statistics(i, &mut total)).unwrap_or(0);
         }
         for (i, pool) in self.pools.iter().enumerate() {
@@ -749,9 +756,9 @@ pub struct Local<'a> {
 
 impl Local<'_> {
     #[inline]
-    fn shard(&self) -> usize {
+    fn run_shard(&self) -> usize {
         // SAFETY: Only this thread can access the cache.
-        unsafe { self.cache.as_ref() }.map_or(0, Cache::shard)
+        unsafe { self.cache.as_ref() }.map_or(0, Cache::run_shard)
     }
 
     /// Allocate raw storage in a domain, for compatibility code and replay.
@@ -767,7 +774,7 @@ impl Local<'_> {
         };
         let partition = domain as usize;
         let Some(i) = classes::index(partition, size, alignment) else {
-            return state.large_in(self.shard(), partition, size, alignment);
+            return state.large_in(self.run_shard(), partition, size, alignment);
         };
         // SAFETY: Only this thread can access the cache, and no client
         // code runs while a mutable reference is held.

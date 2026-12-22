@@ -13,14 +13,23 @@ use crate::PARTITIONS;
 pub(super) const CLASSES: usize = 40;
 pub(super) const LIMIT: usize = 1024;
 pub(super) const COUNT: usize = PARTITIONS * CLASSES;
-// Threads take slots from separate bins so that they neither wait for one
-// another nor share cache lines in a slab. Bin `shard * COUNT + i` holds
-// class i for its shard.
-// NB: Each shard holds partly filled slabs and free runs of its own, which
-//     costs a process with many threads tens of megabytes. Locks are cheap
-//     enough elsewhere for all threads to share one shard.
-pub(super) const SHARDS: usize = if cfg!(windows) { 8 } else { 1 };
-pub(super) const BINS: usize = SHARDS * COUNT;
+// Threads can take slots from separate bins so that they neither wait for
+// one another nor share cache lines in a slab. Bin `shard * COUNT + i`
+// holds class i for its shard.
+// NB: Each shard holds partly filled slabs of its own, which costs a process
+//     with many threads tens of megabytes. Thread caches keep most requests
+//     away from the bins, and locks are cheap enough outside Windows for all
+//     threads to share one shard.
+pub(super) const BIN_SHARDS: usize = if cfg!(windows) { 8 } else { 1 };
+pub(super) const BINS: usize = BIN_SHARDS * COUNT;
+// Runs have no thread cache, so every request takes a lock. Threads that
+// compute styles in parallel wait for each other without shards here.
+pub(super) const RUN_SHARDS: usize = if cfg!(windows) { 8 } else { 4 };
+pub(super) const SHARDS: usize = if BIN_SHARDS > RUN_SHARDS {
+    BIN_SHARDS
+} else {
+    RUN_SHARDS
+};
 
 pub(super) const SIZES: [usize; CLASSES] = {
     let mut sizes = [LIMIT; CLASSES];
