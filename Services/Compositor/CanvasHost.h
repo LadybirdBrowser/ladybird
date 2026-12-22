@@ -50,13 +50,11 @@ class CanvasSurfaceRegistry;
 
 namespace Compositor {
 
-class VideoFrameHolds;
-
 sk_sp<SkImage> image_of_canvas_image_frame(Gfx::DecodedImageFrame const&, RefPtr<Gfx::SkiaBackendContext> const&);
 
 class CanvasHost {
 public:
-    CanvasHost(RefPtr<Gfx::SkiaBackendContext>, CanvasSurfaceRegistry&, VideoFrameHolds const&);
+    CanvasHost(RefPtr<Gfx::SkiaBackendContext>, CanvasSurfaceRegistry&);
     ~CanvasHost();
 
     bool create_2d_context(Compositing::CanvasId, Gfx::IntSize, bool alpha, bool will_read_frequently, Gfx::ColorSpace const&);
@@ -82,7 +80,6 @@ public:
     Optional<Gfx::IntSize> webgl_drawing_buffer_size(Compositing::CanvasId);
     RustFFI::PresentOutcome present_webgl_context(Compositing::CanvasId, bool preserve_drawing_buffer, bool show_presented_frame);
     Optional<Gfx::IntSize> read_back_webgl_drawing_buffer(Compositing::CanvasId, bool from_presented_frame, Gfx::IntRect, Bytes pixels);
-    Optional<RetainedVideoFrame> held_video_frame(Media::VideoSinkHandle, u64 generation) const;
     RustFFI::FfiImageConversionOutcome convert_image_for_webgl_upload(RustFFI::FfiImageSource, Compositing::RegisteredImageFrames const&, Gfx::ExportFormat, int export_flags, Gfx::BitmapExportResult& out_pixels) const;
     // The pixels come back in the color space.
     Optional<Gfx::IntSize> read_back_canvas_2d_pixels(Compositing::CanvasId, Gfx::IntRect, Gfx::AlphaType, Gfx::ColorSpace const&, Bytes pixels);
@@ -112,7 +109,7 @@ private:
     Context* context(Compositing::CanvasId);
     Canvas2DContext& canvas_2d_context(Compositing::CanvasId);
     bool present_copy_of_2d_context(Compositing::CanvasId, Canvas2DContext&, bool content_is_new);
-    sk_sp<SkImage> held_video_frame_image(Media::VideoSinkHandle, u64 generation, RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context_of_canvas, Gfx::IntSize& picture_size);
+    sk_sp<SkImage> held_video_frame_image(Media::VideoSinkHandle, LadybirdMediaRustVideoFrame const*, RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context_of_canvas, Gfx::IntSize& picture_size);
 
     class Canvas2DPainterResources final : public PainterResources {
     public:
@@ -127,7 +124,7 @@ private:
         Compositing::RegisteredImageFrame const* image_frame(Compositing::ImageFrameResourceId) const override;
         sk_sp<SkImage> image_of_image_frame(Compositing::RegisteredImageFrame const&, Compositing::ImageFrameResourceId) const override;
         sk_sp<SkImage> image_of_canvas(Compositing::CanvasId) const override;
-        sk_sp<SkImage> image_of_held_video_frame(Media::VideoSinkHandle, u64 generation, Gfx::IntSize& picture_size) const override;
+        sk_sp<SkImage> image_of_held_video_frame(Media::VideoSinkHandle, LadybirdMediaRustVideoFrame const*, Gfx::IntSize& picture_size) const override;
 
     private:
         CanvasHost& m_host;
@@ -144,7 +141,6 @@ private:
     Compositing::RegisteredImageFrames const* m_image_frames_registered_while_painting { nullptr };
     Canvas2DContext* m_painted_2d_context { nullptr };
 
-    VideoFrameHolds const& m_video_frame_holds;
     struct VideoFrameImage;
     HashMap<Media::VideoSinkHandle, NonnullOwnPtr<VideoFrameImage>> m_video_frame_images;
     bool m_painting_read_gpu_pixels_that_change_outside_skia { false };

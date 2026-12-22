@@ -23,6 +23,7 @@ use libcompositing_rust::display_list::commands::VideoSinkHandle;
 use libcompositing_rust::display_list::commands::{
     Canvas2DColorSpace, CanvasId, CompositorContextId, ImageFrameResourceId,
 };
+use libcompositing_rust::display_list::replay::OpaqueVideoFrame;
 use libcompositing_rust::display_list::storage::{
     ListChunk, PackedChunkSize, receive_packed_chunks_from_shared_memory,
 };
@@ -421,7 +422,8 @@ pub struct FfiImageSource {
     pub is_held_video_frame: bool,
     pub is_canvas_2d: bool,
     pub id: u64,
-    pub generation: u64,
+    /// The held video frame, lent for the call, which is null where the client holds none.
+    pub video_frame: *const VideoFrame,
 }
 
 #[repr(C)]
@@ -1086,12 +1088,13 @@ impl RasterHost {
         .then_some(size)
     }
 
-    pub fn begin_canvas_2d_painting(&self, client: u64, canvas_id: CanvasId) -> Canvas2DPainting<'_> {
+    pub fn begin_canvas_2d_painting(&self, client: WebContentClientId, canvas_id: CanvasId) -> Canvas2DPainting<'_> {
         let mut painter = std::mem::MaybeUninit::<FfiCanvas2DPainter>::uninit();
         // SAFETY: The host outlives this, and writes the painter.
-        unsafe { (self.0.begin_canvas_2d_painting)(self.host(), client, canvas_id, painter.as_mut_ptr()) };
+        unsafe { (self.0.begin_canvas_2d_painting)(self.host(), client.0, canvas_id, painter.as_mut_ptr()) };
         Canvas2DPainting {
             raster: self,
+            client,
             // SAFETY: The host wrote the painter.
             painter: unsafe { painter.assume_init() },
         }
@@ -1273,28 +1276,34 @@ impl WebGLHost for RasterHost {
         source: ImageSource,
         conversion: ImageConversion,
     ) -> ImageConversionOutcome<ConvertedPixels> {
+        let held_video_frame;
         let source = match source {
             ImageSource::RegisteredImageFrame(id) => FfiImageSource {
                 is_held_video_frame: false,
                 is_canvas_2d: false,
                 id: id.0,
-                generation: 0,
+                video_frame: std::ptr::null(),
             },
             ImageSource::Canvas2D(canvas_id) => FfiImageSource {
                 is_held_video_frame: false,
                 is_canvas_2d: true,
                 id: canvas_id.0,
-                generation: 0,
+                video_frame: std::ptr::null(),
             },
             ImageSource::HeldVideoFrame {
                 sink_handle,
                 generation,
-            } => FfiImageSource {
-                is_held_video_frame: true,
-                is_canvas_2d: false,
-                id: sink_handle.0,
-                generation,
-            },
+            } => {
+                held_video_frame = self.held_video_frame(client, sink_handle, generation);
+                FfiImageSource {
+                    is_held_video_frame: true,
+                    is_canvas_2d: false,
+                    id: sink_handle.0,
+                    video_frame: held_video_frame
+                        .as_ref()
+                        .map_or(std::ptr::null(), |(frame, _)| Arc::as_ptr(frame)),
+                }
+            }
         };
         let conversion = FfiImageConversion {
             export_format: conversion.export_format as u8,
@@ -1334,6 +1343,7 @@ impl WebGLHost for RasterHost {
 
 pub struct Canvas2DPainting<'a> {
     raster: &'a RasterHost,
+    client: WebContentClientId,
     painter: FfiCanvas2DPainter,
 }
 
@@ -1347,8 +1357,12 @@ impl Canvas2DPainting<'_> {
             put_image_frame,
             put_pixels,
         } = &mut self.painter;
+        let held_video_frame = |sink_handle, generation| -> Option<OpaqueVideoFrame> {
+            let (frame, _) = self.raster.held_video_frame(self.client, sink_handle, generation)?;
+            Some(frame)
+        };
         // SAFETY: The painting has not ended, and the host reads the pixels during the call.
-        state.play_tape(tape, painter, |write| unsafe {
+        state.play_tape(tape, painter, held_video_frame, |write| unsafe {
             match write {
                 Canvas2DPixelWrite::Clear(color) => clear(*canvas_host, color),
                 Canvas2DPixelWrite::PutImageFrame(id, position) => put_image_frame(*canvas_host, id, position),

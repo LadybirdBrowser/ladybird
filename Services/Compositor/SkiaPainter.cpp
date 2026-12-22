@@ -79,7 +79,7 @@ sk_sp<SkImage> PainterResources::image_of_current_video_frame(Media::VideoSinkHa
     return nullptr;
 }
 
-sk_sp<SkImage> PainterResources::image_of_held_video_frame(Media::VideoSinkHandle, u64, Gfx::IntSize&) const
+sk_sp<SkImage> PainterResources::image_of_held_video_frame(Media::VideoSinkHandle, LadybirdMediaRustVideoFrame const*, Gfx::IntSize&) const
 {
     return nullptr;
 }
@@ -360,7 +360,7 @@ void SkiaPainter::with_image(RustFFI::FfiImageSource const& source, ImageUse ima
         image = m_resources.image_of_current_video_frame(source.video_sink_handle, found_image.visible_size_of_video);
         break;
     case RustFFI::ImageSourceKind::HeldVideoFrame:
-        image = m_resources.image_of_held_video_frame(source.video_sink_handle, source.generation, found_image.visible_size_of_video);
+        image = m_resources.image_of_held_video_frame(source.video_sink_handle, static_cast<LadybirdMediaRustVideoFrame const*>(source.video_frame), found_image.visible_size_of_video);
         break;
     case RustFFI::ImageSourceKind::Surface:
         image = static_cast<Gfx::PaintingSurface*>(source.surface)->sk_image_snapshot<sk_sp<SkImage>>();

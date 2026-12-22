@@ -49,6 +49,8 @@ class RetainedVideoFrame {
 public:
     // Takes over the one reference that Rust handed over with the frame.
     static Optional<RetainedVideoFrame> adopt(LadybirdMediaRustVideoFrame const*);
+    // Takes a reference of its own to a frame that Rust lends.
+    static RetainedVideoFrame retain(LadybirdMediaRustVideoFrame const*);
 
     RetainedVideoFrame(RetainedVideoFrame const&);
     RetainedVideoFrame(RetainedVideoFrame&&);

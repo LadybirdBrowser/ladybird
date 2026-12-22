@@ -152,6 +152,12 @@ Optional<RetainedVideoFrame> RetainedVideoFrame::adopt(LadybirdMediaRustVideoFra
     return RetainedVideoFrame { frame };
 }
 
+RetainedVideoFrame RetainedVideoFrame::retain(LadybirdMediaRustVideoFrame const* frame)
+{
+    ladybird_media_rust_video_frame_retain(frame);
+    return RetainedVideoFrame { frame };
+}
+
 RetainedVideoFrame::RetainedVideoFrame(LadybirdMediaRustVideoFrame const* frame)
     : m_frame(frame)
 {
