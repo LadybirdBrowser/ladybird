@@ -29,6 +29,10 @@ impl DevicePixelConverter {
         self.device_pixels_per_css_pixel
     }
 
+    pub fn float_device_pixels(&self, css_pixels: CssPixels) -> f32 {
+        (css_pixels.to_double() * self.device_pixels_per_css_pixel) as f32
+    }
+
     pub fn rounded_device_pixels(&self, css_pixels: CssPixels) -> i32 {
         to_device_pixels((css_pixels.to_double() * self.device_pixels_per_css_pixel).round())
     }

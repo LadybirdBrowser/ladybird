@@ -1292,7 +1292,7 @@ impl DisplayListRecorder {
     pub fn paint_path_box_shadow(
         &mut self,
         color: Color,
-        blur_radius: i32,
+        blur_radius: f32,
         spread_distance: f32,
         offset: FloatPoint,
         shape_path: &libgfx_rust::path::Path,
