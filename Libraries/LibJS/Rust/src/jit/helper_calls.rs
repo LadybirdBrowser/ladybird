@@ -21,12 +21,14 @@ use crate::layout::cell::Gc;
 use crate::layout::object::{Object, TypedArrayBase};
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{can_be_held_weakly, preserve_identity_of_value_held_weakly};
+use crate::runtime::array::Array;
 use crate::runtime::array_buffer::Order;
 use crate::runtime::array_buffer::{ArrayBuffer, ElementType};
 use crate::runtime::array_buffer_prototype::array_buffer_byte_length_value;
 use crate::runtime::array_iterator::ArrayIterator;
 use crate::runtime::big_int::{BigInt, SignedBigInteger, number_to_bigint};
 use crate::runtime::big_int_algorithms;
+use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::Must;
 use crate::runtime::data_view::DataView;
 use crate::runtime::data_view_prototype::{
@@ -389,6 +391,18 @@ fn reflect_get_of_object(vm: &Vm, target: Gc<Object>, key: Value) -> u64 {
     }
     // NB: ToPropertyKey of a string makes no cell and runs no code.
     let key = key.to_property_key(vm).must();
+    // NB: A string that is an array index names an element, like the int32 of the index.
+    if key.is_number() {
+        return try_get_indexed_element_without_lookup(target, key.as_number())
+            .unwrap_or(Value::EMPTY)
+            .0;
+    }
+    // NB: The "length" of an array is its own data property, which no shape holds.
+    if key == NAMES.length
+        && let Some(array) = target.downcast::<Array>()
+    {
+        return Value::from_f64(f64::from(array.indexed_array_like_size())).0;
+    }
     if !keyed_cache_applies(&target, &key) {
         return Value::EMPTY.0;
     }

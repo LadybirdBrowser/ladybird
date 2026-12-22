@@ -1544,9 +1544,10 @@ impl Intrinsic {
             // NB: The helper looks up string keys in the VM's keyed property
             //     lookup cache, and declines where it misses and for values
             //     that are no data properties, whose getters are code. It
-            //     reads the elements of indices where indexed storage alone
-            //     decides what a keyed get gives. A data property has its
-            //     value whatever the receiver is.
+            //     reads the elements of indices, also of strings that are
+            //     array indices, where indexed storage alone decides what a
+            //     keyed get gives, and the length of arrays. A data property
+            //     has its value whatever the receiver is.
             Intrinsic::ReflectGet => Some(HelperCall {
                 receiver: HelperOperand::Value,
                 arguments: &[HelperOperand::Value, HelperOperand::Value],
