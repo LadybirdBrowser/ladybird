@@ -1119,6 +1119,35 @@ TEST_CASE(extension_popup_waits_for_a_frame_at_the_latest_size)
     EXPECT(QTest::qWaitFor([&] { return !popover; }));
 }
 
+TEST_CASE(extension_popup_opens_even_if_no_frame_matches_its_viewport)
+{
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    auto* button = button_of_slow_popup(window);
+    VERIFY(button);
+    auto popover = open_slow_popup(window, *button);
+    auto* view = popover->findChild<WebContentView*>();
+    VERIFY(view);
+
+    HubClientStub& hub = HubConnection::the();
+    bool requested_show = false;
+    popover->on_size_change = [&] {
+        if (view->size() != QSize(240, 100))
+            return;
+        view->set_system_visibility_state(Web::HTML::VisibilityState::Hidden);
+        hub.extension_popup_resize(popover->view_id(), { 250, 110 });
+        hub.extension_popup_show(popover->view_id());
+        EXPECT(!popover->isVisible());
+        requested_show = true;
+    };
+    VERIFY(QTest::qWaitFor([&] { return requested_show; }));
+    EXPECT(QTest::qWaitFor([&] { return popover && popover->isVisible(); }, 2000));
+
+    VERIFY(popover);
+    popover->dismiss();
+    EXPECT(QTest::qWaitFor([&] { return !popover; }));
+    EXPECT(!button->isChecked());
+}
+
 // QApplication::sendEvent() marks an event as one that did not come from the system, which input from the user does.
 // QEvent lets this class, which QtTest uses for the same, mark an event as such.
 class QSpontaneKeyEvent {

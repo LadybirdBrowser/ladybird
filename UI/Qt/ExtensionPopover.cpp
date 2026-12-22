@@ -236,12 +236,18 @@ void ExtensionPopover::set_page_size(Gfx::IntSize size)
 // The Hub can confirm the page's size before the Compositor presents a frame at that size.
 void ExtensionPopover::show_when_ready()
 {
-    if (m_did_show || m_is_dismissed)
-        return;
-    m_waiting_for_frame = !m_view->has_frame_at_viewport_size();
-    if (m_waiting_for_frame)
-        return;
-    if (on_ready_to_show)
+    if (m_view->has_frame_at_viewport_size()) {
+        show_if_still_open();
+    } else if (!m_waiting_for_frame) {
+        m_waiting_for_frame = true;
+        QTimer::singleShot(1000, this, &ExtensionPopover::show_if_still_open);
+    }
+}
+
+void ExtensionPopover::show_if_still_open()
+{
+    m_waiting_for_frame = false;
+    if (!m_did_show && !m_is_dismissed && on_ready_to_show)
         on_ready_to_show();
 }
 
