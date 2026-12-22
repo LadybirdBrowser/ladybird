@@ -33,6 +33,15 @@ VideoFramePresentationPage::VideoFramePresentationPage(Core::AnonymousBuffer buf
     : m_buffer(move(buffer))
     , m_shared_state(reinterpret_cast<SharedState*>(m_buffer.data<void>()))
 {
+    // libcompositing_rust's video_frame_presentation_page.rs asserts the same layout.
+    static_assert(offsetof(PresentedFrame, media_time) == 24);
+    static_assert(offsetof(PresentedFrame, presentation_time) == 40);
+    static_assert(offsetof(PresentedFrame, width) == 56);
+    static_assert(offsetof(PresentedFrame, height) == 60);
+    static_assert(offsetof(PresentedFrame, frame_is_up_to_date) == 64);
+    static_assert(sizeof(PresentedFrame) == 72);
+    static_assert(offsetof(SharedState, presented_frame) == 8);
+    static_assert(sizeof(SharedState) == 88);
 }
 
 u64 VideoFramePresentationPage::pack(GenerationAndHolds value)
