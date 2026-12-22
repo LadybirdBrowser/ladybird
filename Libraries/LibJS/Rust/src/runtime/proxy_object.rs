@@ -121,7 +121,7 @@ const _: () = assert!(size_of::<ProxyObject>() == 48);
 pub static PROXY_OBJECT_METHODS: ObjectMethods = ObjectMethods {
     internal_get_prototype_of: Some(ProxyObject::internal_get_prototype_of),
     internal_set_prototype_of: ProxyObject::internal_set_prototype_of,
-    internal_is_extensible: ProxyObject::internal_is_extensible,
+    internal_is_extensible: Some(ProxyObject::internal_is_extensible),
     internal_prevent_extensions: ProxyObject::internal_prevent_extensions,
     internal_get_own_property: ProxyObject::internal_get_own_property,
     internal_define_own_property: ProxyObject::internal_define_own_property,

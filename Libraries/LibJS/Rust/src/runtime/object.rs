@@ -263,7 +263,8 @@ pub struct ObjectMethods {
     /// code walks prototype chains as long as their objects have none.
     pub internal_get_prototype_of: Option<InternalGetPrototypeOf>,
     pub internal_set_prototype_of: fn(&Object, &Vm, Option<Gc<Object>>) -> ThrowCompletionOr<bool>,
-    pub internal_is_extensible: fn(&Object, &Vm) -> ThrowCompletionOr<bool>,
+    /// [[IsExtensible]], unless it is OrdinaryIsExtensible, which reads whether the object is extensible.
+    pub internal_is_extensible: Option<fn(&Object, &Vm) -> ThrowCompletionOr<bool>>,
     pub internal_prevent_extensions: fn(&Object, &Vm) -> ThrowCompletionOr<bool>,
     pub internal_get_own_property: InternalGetOwnPropertyMethod,
     /// For an exotic [[GetOwnProperty]] that can answer whether a numeric key is present without
@@ -324,7 +325,7 @@ pub static ORDINARY_OBJECT_METHODS: ObjectMethods = ObjectMethods {
     initialize: |_, _, _| {},
     internal_get_prototype_of: None,
     internal_set_prototype_of: Object::ordinary_set_prototype_of,
-    internal_is_extensible: Object::ordinary_is_extensible,
+    internal_is_extensible: None,
     internal_prevent_extensions: Object::ordinary_prevent_extensions,
     internal_get_own_property: Object::ordinary_get_own_property,
     has_own_index: None,
@@ -1262,11 +1263,15 @@ impl Object {
     /// Whether [[IsExtensible]] of this object is the ordinary one and the object is currently extensible.
     #[inline]
     pub fn is_ordinary_extensible(&self) -> bool {
-        !self.shape().is_non_extensible()
-            && core::ptr::fn_addr_eq(
-                self.methods().internal_is_extensible,
-                ORDINARY_OBJECT_METHODS.internal_is_extensible,
-            )
+        !self.shape().is_non_extensible() && self.methods().internal_is_extensible.is_none()
+    }
+
+    /// What [[IsExtensible]] of this object returns where it is the ordinary one, which runs no code, or `None`.
+    pub fn ordinary_extensibility(&self) -> Option<bool> {
+        self.methods()
+            .internal_is_extensible
+            .is_none()
+            .then(|| self.extensible())
     }
 
     /// What this object's storage says `self.[[GetOwnProperty]](property_key)` gives, for the objects whose storage
@@ -1691,10 +1696,7 @@ impl Object {
                 ORDINARY_OBJECT_METHODS.internal_define_own_property,
             )
             && core::ptr::fn_addr_eq(methods.internal_set, ORDINARY_OBJECT_METHODS.internal_set)
-            && core::ptr::fn_addr_eq(
-                methods.internal_is_extensible,
-                ORDINARY_OBJECT_METHODS.internal_is_extensible,
-            )
+            && methods.internal_is_extensible.is_none()
     }
 
     /// Whether the own properties of this object that are not array indices are the properties of its shape, with the
@@ -2306,7 +2308,10 @@ impl Object {
     }
 
     pub fn internal_is_extensible(&self, vm: &Vm) -> ThrowCompletionOr<bool> {
-        (self.methods().internal_is_extensible)(self, vm)
+        match self.methods().internal_is_extensible {
+            Some(internal_is_extensible) => internal_is_extensible(self, vm),
+            None => self.ordinary_is_extensible(vm),
+        }
     }
 
     pub fn internal_prevent_extensions(&self, vm: &Vm) -> ThrowCompletionOr<bool> {
