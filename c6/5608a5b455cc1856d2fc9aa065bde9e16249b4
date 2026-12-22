@@ -1,0 +1,16 @@
+Ladybird keeps the bytes of a font’s path from directory enumeration
+through the call that opens the file. The catalog identifies faces
+by ID, so no file name needs to be converted to UTF-8 or skipped.
+
+From source inspection, Gecko’s CreateFaceForPattern() passes the
+Fontconfig file name to Factory::NewSharedFTFace(). In WebKit’s
+FreeType port, FontCache::createFontPlatformData() passes the matched
+pattern to cairo_ft_font_face_create_for_pattern(). For Blink on
+Linux, FontServiceApp::MatchFamilyName() stores the path from Skia in
+a base::FilePath, and OpenStream() opens the file by its ID.
+
+On Linux ARM64, Ladybird and Chrome for Testing 161.0.8219.4 both
+used the Collection Test family by name. In each browser, the canvas
+text width matched the ASCII control when the file or its parent
+directory had a Latin-1 name, and differed from the fallback width.
+Fontconfig returned the exact path bytes in all three cases.
