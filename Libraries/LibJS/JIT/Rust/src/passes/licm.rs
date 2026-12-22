@@ -168,7 +168,8 @@ fn store_guard(graph: &Graph, loop_: &Loop, block_of: &[Option<usize>]) -> Optio
                 Op::StoreElementAt {
                     kind: ElementsKind::TypedArray(_),
                 }
-                | Op::StoreDataViewValue { .. } => continue,
+                | Op::StoreDataViewValue { .. }
+                | Op::AtomicsAccess { .. } => continue,
                 Op::StoreElementAt { .. } | Op::CallStoreHoleyElement => {}
                 _ => return None,
             }

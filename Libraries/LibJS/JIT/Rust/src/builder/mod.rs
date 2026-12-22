@@ -27,6 +27,7 @@
 mod allocation;
 mod arguments;
 mod array_iterators;
+mod atomics;
 mod caches;
 mod checks;
 mod data_views;

@@ -44,6 +44,7 @@ pub use call_stub::generate_construct_stub;
 pub use entry::generate_entry_trampoline;
 mod array_iterators;
 mod arrays;
+mod atomics;
 mod concatenation;
 mod data_views;
 mod dates;
@@ -1865,6 +1866,13 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             Op::LoadElementAt { kind } => self.emit_load_element_at(node_id, *kind),
             Op::StoreElementAt { kind } => self.emit_store_element_at(node_id, *kind),
             Op::LoadDataViewValue { element } => self.emit_load_data_view_value(node_id, *element),
+            Op::LoadAtomicTypedArrayLength => self.emit_load_atomic_typed_array_length(node_id),
+            Op::LoadAtomicTypedArrayDataOffset => self.emit_load_atomic_typed_array_data_offset(node_id),
+            Op::LoadTypedArrayKind => {
+                let address = Address::new(self.input(node_id, 0), self.runtime.layout.typed_array_kind as i32);
+                self.masm.load8(self.output(node_id), &address);
+            }
+            Op::AtomicsAccess { op, element } => self.emit_atomics_access(node_id, *op, *element),
             Op::StoreDataViewValue { element } => self.emit_store_data_view_value(node_id, *element),
             Op::CheckNotHole => self.emit_check_not_hole(node_id),
             Op::SameValue => self.emit_same_value(node_id),
@@ -2881,6 +2889,16 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 let class = self.runtime.layout.data_view_class;
                 self.masm
                     .branch64_imm(when(Condition::Equal), scratch, class as i64, target);
+            }
+            BranchCondition::TypedArray => {
+                self.masm
+                    .load16(scratch, &Address::new(input, self.runtime.offsets.object_flags as i32));
+                self.masm.branch_test32(
+                    when(Condition::NonZero),
+                    scratch,
+                    u32::from(self.runtime.layout.object_flag_is_typed_array),
+                    target,
+                );
             }
             BranchCondition::PlainArrayPrototypeChain => {
                 self.emit_branch_on_plain_array_prototype_chain(node, input, target, invert);

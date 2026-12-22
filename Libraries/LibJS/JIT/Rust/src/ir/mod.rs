@@ -163,6 +163,9 @@ pub enum BranchCondition {
     Date,
     /// The input is the `Repr::Pointer` of an object: is it a DataView?
     DataView,
+    /// The input is the `Repr::Pointer` of an object: is it a typed array, of
+    /// any kind, like `Op::CheckTypedArray` checks?
+    TypedArray,
     /// The input is the `Repr::Pointer` of an object: is it an array whose
     /// prototype is the realm's `%Array.prototype%`, and do that and
     /// `%Object.prototype%` have no indexed properties and nothing that may
@@ -294,6 +297,32 @@ impl TypedArrayElement {
             self,
             TypedArrayElement::Uint32 | TypedArrayElement::Float32 | TypedArrayElement::Float64
         )
+    }
+}
+
+/// What an `AtomicsAccess` does to its element, as the function of `Atomics`
+/// of the same name does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum AtomicsOperation {
+    Load,
+    Store,
+    Add,
+    Sub,
+    And,
+    Or,
+    Xor,
+    Exchange,
+    CompareExchange,
+}
+
+impl AtomicsOperation {
+    /// How many operands the operation takes after the index.
+    pub fn operand_count(self) -> usize {
+        match self {
+            AtomicsOperation::Load => 0,
+            AtomicsOperation::CompareExchange => 2,
+            _ => 1,
+        }
     }
 }
 
@@ -797,6 +826,20 @@ define_ops! {
         /// invalid: accesses must first check the index against
         /// `LoadTypedArrayLength`, which is zero without cached storage.
         LoadTypedArrayDataOffset,
+        /// Like `LoadTypedArrayLength`, and also the length of a typed array
+        /// of a fixed-length SharedArrayBuffer in a shared store, whose data
+        /// is not cached, so that only the atomic accesses of compiled code
+        /// reach it (see `AtomicsAccess`).
+        LoadAtomicTypedArrayLength,
+        /// Like `LoadTypedArrayDataOffset`, and also the offset of the data of
+        /// a typed array of a fixed-length SharedArrayBuffer in a shared store:
+        /// that of the store, which never moves, plus the typed array's byte
+        /// offset. Accesses check the index against
+        /// `LoadAtomicTypedArrayLength` first.
+        LoadAtomicTypedArrayDataOffset,
+        /// The `TypedArrayBase::Kind` of the typed array at the
+        /// `Repr::Pointer` input 0, as a `Repr::Int32`, which never changes.
+        LoadTypedArrayKind,
         /// The `[[DateValue]]` of the Date object at the `Repr::Pointer` input
         /// 0, the address of what a `CheckDate` or a branch on
         /// `BranchCondition::Date` checked, as a `Repr::Float64`: a time
@@ -861,6 +904,24 @@ define_ops! {
         /// a DataView, in the byte order of input 3. The other inputs are
         /// those of `LoadDataViewValue`. It writes the elements of the buffer.
         StoreDataViewValue {
+            element: TypedArrayElement,
+        },
+        /// `op` on the `element` (an integer type) at index input 1, a
+        /// `Repr::Int32` below the typed array's `LoadAtomicTypedArrayLength`,
+        /// sequentially consistent with every other atomic access: input 0 is
+        /// the typed array's `TypedArrayDataAddress` (of a
+        /// `LoadAtomicTypedArrayDataOffset`), then come the `Repr::Int32`
+        /// operands of `op` (the value of a store or a read-modify-write, the
+        /// expected and the replacement value of a compare-exchange), of which
+        /// the low bytes count, and the last input is the `Repr::Pointer`
+        /// address of the typed array, like for `LoadElementAt`. Its value
+        /// (but for stores) is the old element as a `Repr::Int32`: the bits of
+        /// a Uint32, and the others sign- or zero-extended. It reads the
+        /// elements of buffers and writes `Locations::SYNCHRONIZED`, even a
+        /// load: another thread may have written the elements and changed the
+        /// time zone by the time it synchronizes with that thread.
+        AtomicsAccess {
+            op: AtomicsOperation,
             element: TypedArrayElement,
         },
         /// The tagged input 0, which is known to be no hole (the empty value

@@ -125,6 +125,7 @@ impl fmt::Display for ConditionText {
             BranchCondition::ProxyObject => "ProxyObject",
             BranchCondition::Date => "Date",
             BranchCondition::DataView => "DataView",
+            BranchCondition::TypedArray => "TypedArray",
             BranchCondition::PlainArrayPrototypeChain => "PlainArrayPrototypeChain",
             BranchCondition::ArrayWithRealmArrayPrototypeAndNoNamedProperties => {
                 "ArrayWithRealmArrayPrototypeAndNoNamedProperties"
@@ -501,8 +502,12 @@ fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &
         | Op::CheckUint32IsInt32
         | Op::LoadTypedArrayLength
         | Op::LoadTypedArrayDataOffset
+        | Op::LoadAtomicTypedArrayLength
+        | Op::LoadAtomicTypedArrayDataOffset
+        | Op::LoadTypedArrayKind
         | Op::TypedArrayDataAddress
         | Op::CheckTypedArrayStorage => inputs.after(f, format_args!("{name}")),
+        Op::AtomicsAccess { op, element } => inputs.after(f, format_args!("Atomics{op:?} {element:?}")),
         Op::ConcatenateStrings { key: false } => inputs.after(f, format_args!("ConcatenateStrings")),
         Op::ConcatenateStrings { key: true } => inputs.after(f, format_args!("ConcatenateKeyStrings")),
         Op::ProbeHasProperty { own: true } => inputs.after(f, format_args!("ProbeHasOwnProperty")),
