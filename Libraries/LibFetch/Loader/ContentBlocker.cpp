@@ -94,46 +94,6 @@ static ErrorOr<String> join_lines(ReadonlySpan<Utf16FlyString> lines)
     return builder.to_string();
 }
 
-static bool line_looks_like_supported_cosmetic_rule(StringView line)
-{
-    auto trimmed_line = line.trim_whitespace();
-    if (trimmed_line.is_empty() || trimmed_line.starts_with('!') || trimmed_line.starts_with('['))
-        return false;
-
-    auto sharp_index = trimmed_line.find('#');
-    if (!sharp_index.has_value())
-        return false;
-
-    auto after_sharp_index = *sharp_index + 1;
-    if (after_sharp_index >= trimmed_line.length())
-        return false;
-
-    auto second_sharp_index = trimmed_line.find('#', after_sharp_index);
-    if (!second_sharp_index.has_value())
-        return false;
-
-    auto between_sharps = trimmed_line.substring_view(after_sharp_index, *second_sharp_index - after_sharp_index);
-    if (between_sharps.starts_with('@')) {
-        if (*sharp_index == 0)
-            return false;
-        between_sharps = between_sharps.substring_view(1);
-    }
-    if (between_sharps.starts_with('?'))
-        between_sharps = between_sharps.substring_view(1);
-
-    return between_sharps.is_empty();
-}
-
-static bool rules_contain_cosmetic_rules(ReadonlyBytes rules_bytes)
-{
-    bool has_cosmetic_rules = false;
-    StringView { rules_bytes }.for_each_split_view('\n', SplitBehavior::Nothing, [&](StringView line) {
-        if (line_looks_like_supported_cosmetic_rule(line))
-            has_cosmetic_rules = true;
-    });
-    return has_cosmetic_rules;
-}
-
 ErrorOr<void> ContentBlocker::set_patterns(ReadonlySpan<String> patterns)
 {
     StringBuilder builder;
@@ -151,21 +111,40 @@ ErrorOr<void> ContentBlocker::set_patterns(ReadonlySpan<String> patterns)
 
 ErrorOr<void> ContentBlocker::set_rules_from_bytes(ReadonlyBytes rules_bytes)
 {
+    return set_compiled_rules(Core::ImmutableBytes::adopt(TRY(compile_rules(rules_bytes))));
+}
+
+ErrorOr<ByteBuffer> ContentBlocker::compile_rules(ReadonlyBytes rules_bytes)
+{
     // OPTIMIZATION: Building an engine costs the same tokenizing and flatbuffer work whether or not there are any
     //               rules to put in it, and every caller already treats a missing engine as "nothing is blocked".
-    //               Drop the engine instead of rebuilding an empty one.
-    if (rules_bytes.is_empty()) {
-        MutexLocker locker(m_mutex);
-        ContentBlocking::FFI::rust_content_blocker_free(m_engine.exchange(nullptr));
-        m_has_cosmetic_rules = false;
-        return {};
+    //               Empty compiled rules stand for no engine.
+    if (rules_bytes.is_empty())
+        return ByteBuffer {};
+
+    auto compiled_rules = ContentBlocking::FFI::rust_content_blocker_compile(rules_bytes);
+    if (!compiled_rules.data)
+        return Error::from_string_literal("Failed to compile content blocker rules");
+    ScopeGuard free_compiled_rules = [&] {
+        ContentBlocking::FFI::rust_content_blocker_free_string(compiled_rules.data, compiled_rules.length);
+    };
+    return ByteBuffer::copy(compiled_rules.data, compiled_rules.length);
+}
+
+ErrorOr<void> ContentBlocker::set_compiled_rules(Core::ImmutableBytes compiled_rules)
+{
+    void* engine = nullptr;
+    if (!compiled_rules.is_empty()) {
+        // The engine keeps the compiled rules alive for as long as it reads them.
+        auto* context = new Core::ImmutableBytes(move(compiled_rules));
+        auto bytes = context->bytes();
+        engine = ContentBlocking::FFI::rust_content_blocker_create(bytes.data(), bytes.size(), context, [](void* context) {
+            delete static_cast<Core::ImmutableBytes*>(context);
+        });
+        if (!engine)
+            return Error::from_string_literal("Failed to create content blocker");
     }
-
-    auto* engine = ContentBlocking::FFI::rust_content_blocker_create(rules_bytes);
-    if (!engine)
-        return Error::from_string_literal("Failed to create content blocker");
-
-    auto has_cosmetic_rules = rules_contain_cosmetic_rules(rules_bytes);
+    auto has_cosmetic_rules = ContentBlocking::FFI::rust_content_blocker_has_cosmetic_rules(engine);
 
     MutexLocker locker(m_mutex);
     ContentBlocking::FFI::rust_content_blocker_free(m_engine.exchange(engine));
