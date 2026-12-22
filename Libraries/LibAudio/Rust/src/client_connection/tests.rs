@@ -63,8 +63,13 @@ impl ScriptedServer {
     }
 }
 
-fn send<Message: EndpointMessage<Endpoint = audio_client::Endpoint>>(server: &Transport, message: Message) {
-    let (bytes, attachments) = message.encode_message().unwrap();
+fn send<Message: EndpointMessage<Endpoint = audio_server::Endpoint>>(
+    server: &Transport,
+    request_id: u64,
+    message: Message,
+) {
+    let (mut bytes, attachments) = message.encode_message().unwrap();
+    libipc_rust::wire::set_request_id(&mut bytes, request_id);
     server.post_message(bytes, attachments).unwrap();
 }
 
@@ -87,7 +92,14 @@ fn what_arrives_while_a_handler_reenters_the_control_loop_is_handled_afterwards_
         let event_loop = scripted.event_loop.clone();
         move || {
             // The server sends more and goes away, all of which arrives while this handler runs the control loop.
-            send(&server, client_messages::StreamCreationFailed { stream_id: 2 });
+            send(
+                &server,
+                2,
+                messages::CreateStreamResponse {
+                    sample_specification: None,
+                    device_latency_ms: 0,
+                },
+            );
             server.close();
             wait_until_the_server_is_seen_gone(&client.upgrade().unwrap());
             assert!(event_loop.pump() > 0);
@@ -98,8 +110,10 @@ fn what_arrives_while_a_handler_reenters_the_control_loop_is_handled_afterwards_
 
     send(
         &scripted.server,
-        client_messages::StreamCreationFailed {
-            stream_id: first_stream,
+        first_stream,
+        messages::CreateStreamResponse {
+            sample_specification: None,
+            device_latency_ms: 0,
         },
     );
     assert!(
@@ -125,7 +139,7 @@ fn what_arrives_while_a_handler_reenters_the_control_loop_is_handled_afterwards_
 
 #[test]
 fn a_message_that_the_client_cannot_take_ends_the_connection() {
-    let header = MessageHeader::of::<client_messages::StreamCreationFailed>();
+    let header = MessageHeader::of::<client_messages::StreamLost>();
     let encoded_header = |header: MessageHeader| {
         let mut encoder = Encoder::new();
         encoder.encode(&header).unwrap();
@@ -146,15 +160,19 @@ fn a_message_that_the_client_cannot_take_ends_the_connection() {
         let second_stream = scripted.create_stream(|| {});
         send(
             &scripted.server,
-            client_messages::StreamCreationFailed {
-                stream_id: first_stream,
+            first_stream,
+            messages::CreateStreamResponse {
+                sample_specification: None,
+                device_latency_ms: 0,
             },
         );
         scripted.server.post_message(bytes, Vec::new()).unwrap();
         send(
             &scripted.server,
-            client_messages::StreamCreationFailed {
-                stream_id: second_stream,
+            second_stream,
+            messages::CreateStreamResponse {
+                sample_specification: None,
+                device_latency_ms: 0,
             },
         );
         assert!(
@@ -174,7 +192,7 @@ fn a_message_that_the_client_cannot_take_ends_the_connection() {
 }
 
 #[test]
-fn a_request_completed_for_another_stream_ends_the_connection_and_completes_the_request() {
+fn a_reply_for_another_stream_operation_ends_the_connection_and_completes_the_request() {
     let scripted = ScriptedServer::create();
     let completed = Arc::new(Mutex::new(false));
     scripted.client.send_request(
@@ -185,13 +203,7 @@ fn a_request_completed_for_another_stream_ends_the_connection_and_completes_the_
             move |_| *completed.lock().unwrap() = true
         }),
     );
-    send(
-        &scripted.server,
-        client_messages::StreamRequestCompleted {
-            stream_id: 2,
-            request_id: 1,
-        },
-    );
+    send(&scripted.server, 1, messages::DrainStreamResponse);
     assert!(
         scripted
             .event_loop

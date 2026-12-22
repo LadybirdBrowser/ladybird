@@ -18,8 +18,6 @@ use libcore_rust::event_loop_handle::EventLoopHandle;
 use libipc_rust::transport::{Transport, TransportCallback};
 use libipc_rust::wire::{EndpointMessage, Misbehavior};
 use libipc_rust::{Connection, DispatcherSlot};
-use std::collections::BTreeMap;
-use std::collections::btree_map::Entry;
 use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::thread::JoinHandle;
 
@@ -66,24 +64,9 @@ pub(crate) enum StreamRequest {
     Discard,
 }
 
-struct PendingRequest {
-    stream_id: u64,
-    on_complete: RequestCompletion,
-}
-
-struct PendingStream {
-    completion: StreamCreationCompletion,
-    session: Arc<OutputSession>,
-    callback: AudioDataRequestCallback,
-    initial_state: OutputState,
-    target_latency_ms: u32,
-}
-
 struct ControlState {
     next_stream_id: u64,
-    next_request_id: u64,
-    pending_streams: BTreeMap<u64, PendingStream>,
-    pending_requests: BTreeMap<u64, PendingRequest>,
+
     is_dead: bool,
 }
 
@@ -249,9 +232,7 @@ impl ClientConnection {
                 dispatcher,
                 control: Mutex::new(ControlState {
                     next_stream_id: 1,
-                    next_request_id: 1,
-                    pending_streams: BTreeMap::new(),
-                    pending_requests: BTreeMap::new(),
+
                     is_dead: false,
                 }),
                 pump,
@@ -302,13 +283,6 @@ impl ClientConnection {
             }
         }
 
-        let pending_streams = std::mem::take(&mut self.control.lock().unwrap().pending_streams);
-        for (_, pending) in pending_streams {
-            (pending.completion)(Err(Error::from_string_literal(
-                "Audio server connection died before the stream was created",
-            )));
-        }
-
         let live_streams: Vec<Arc<RemotePlaybackStream>> = {
             let pump_state = self.pump.mutex.lock().unwrap();
             pump_state
@@ -319,11 +293,6 @@ impl ClientConnection {
         };
         for stream in &live_streams {
             stream.connection_lost();
-        }
-
-        let pending_requests = std::mem::take(&mut self.control.lock().unwrap().pending_requests);
-        for (_, request) in pending_requests {
-            (request.on_complete)(self.find_live_stream(request.stream_id));
         }
     }
 
@@ -356,19 +325,54 @@ impl ClientConnection {
             let mut control = self.control.lock().unwrap();
             let stream_id = control.next_stream_id;
             control.next_stream_id = stream_id.wrapping_add(1);
-            control.pending_streams.insert(
-                stream_id,
-                PendingStream {
-                    completion,
-                    session,
-                    callback,
-                    initial_state,
-                    target_latency_ms,
-                },
-            );
             stream_id
         };
-        self.post(messages::CreateStream { stream_id, session_id });
+        let client = Arc::downgrade(self);
+        let result = self
+            .connection
+            .call(messages::CreateStream { stream_id, session_id }, move |response| {
+                let (Some(client), Ok(response)) = (client.upgrade(), response) else {
+                    return completion(Err(Error::from_string_literal(
+                        "Audio server connection died before the stream was created",
+                    )));
+                };
+                let Some(sample_specification) = response.sample_specification else {
+                    return completion(Err(Error::from_string_literal(
+                        "Audio server could not open an output device",
+                    )));
+                };
+                let device_latency_ms = response.device_latency_ms;
+                if !sample_specification.is_valid() || sample_specification.sample_rate() > MAX_AUDIO_SAMPLE_RATE {
+                    client.post(messages::DestroyStream { stream_id });
+                    completion(Err(Error::from_string_literal(
+                        "Audio server reported an invalid device format",
+                    )));
+                    return;
+                }
+                let mut ring_latency_ms = MINIMUM_RING_LATENCY_MS;
+                if target_latency_ms > device_latency_ms.wrapping_add(MINIMUM_RING_LATENCY_MS) {
+                    ring_latency_ms = target_latency_ms.wrapping_sub(device_latency_ms);
+                }
+                {
+                    let mut pump_state = client.pump.mutex.lock().unwrap();
+                    pump_state.pump_period = pump_state
+                        .pump_period
+                        .min(Duration::from_milliseconds(i64::from((ring_latency_ms / 4).max(1))));
+                }
+                let stream = RemotePlaybackStream::create(
+                    &client,
+                    stream_id,
+                    session,
+                    sample_specification,
+                    ring_latency_ms,
+                    initial_state,
+                    callback,
+                );
+                completion(Ok(stream));
+            });
+        if let Err(unsent) = result {
+            unsent.fail();
+        }
     }
 
     pub(crate) fn session_rebound(&self, session_id: u64, group: PlaybackGroupId) {
@@ -386,24 +390,25 @@ impl ClientConnection {
     }
 
     pub(crate) fn send_request(&self, stream_id: u64, request: StreamRequest, on_complete: RequestCompletion) {
-        let request_id = {
-            let mut control = self.control.lock().unwrap();
-            if control.is_dead {
-                drop(control);
-                on_complete(self.find_live_stream(stream_id));
-                return;
-            }
-            let request_id = control.next_request_id;
-            control.next_request_id = request_id.wrapping_add(1);
-            control
-                .pending_requests
-                .insert(request_id, PendingRequest { stream_id, on_complete });
-            request_id
+        let stream = self
+            .find_live_stream(stream_id)
+            .as_ref()
+            .map(Arc::downgrade)
+            .unwrap_or_default();
+        let finish = move || on_complete(stream.upgrade());
+        let result = match request {
+            StreamRequest::Resume => self
+                .connection
+                .call(messages::ResumeStream { stream_id }, move |_| finish()),
+            StreamRequest::Drain => self
+                .connection
+                .call(messages::DrainStream { stream_id }, move |_| finish()),
+            StreamRequest::Discard => self
+                .connection
+                .call(messages::DiscardStream { stream_id }, move |_| finish()),
         };
-        match request {
-            StreamRequest::Resume => self.post(messages::ResumeStream { stream_id, request_id }),
-            StreamRequest::Drain => self.post(messages::DrainStream { stream_id, request_id }),
-            StreamRequest::Discard => self.post(messages::DiscardStream { stream_id, request_id }),
+        if let Err(unsent) = result {
+            unsent.fail();
         }
     }
 
@@ -473,73 +478,6 @@ impl Drop for ClientConnection {
 }
 
 impl audio_client::Handler for Arc<ClientConnection> {
-    fn stream_created(&mut self, message: client_messages::StreamCreated) -> Result<(), Misbehavior> {
-        let client_messages::StreamCreated {
-            stream_id,
-            sample_specification,
-            device_latency_ms,
-        } = message;
-        let pending = self.control.lock().unwrap().pending_streams.remove(&stream_id);
-        let Some(pending) = pending else {
-            self.post(messages::DestroyStream { stream_id });
-            return Ok(());
-        };
-        if !sample_specification.is_valid() || sample_specification.sample_rate() > MAX_AUDIO_SAMPLE_RATE {
-            self.post(messages::DestroyStream { stream_id });
-            (pending.completion)(Err(Error::from_string_literal(
-                "Audio server reported an invalid device format",
-            )));
-            return Ok(());
-        }
-        let mut ring_latency_ms = MINIMUM_RING_LATENCY_MS;
-        if pending.target_latency_ms > device_latency_ms.wrapping_add(MINIMUM_RING_LATENCY_MS) {
-            ring_latency_ms = pending.target_latency_ms.wrapping_sub(device_latency_ms);
-        }
-        {
-            let mut pump_state = self.pump.mutex.lock().unwrap();
-            pump_state.pump_period = pump_state
-                .pump_period
-                .min(Duration::from_milliseconds(i64::from((ring_latency_ms / 4).max(1))));
-        }
-        let stream = RemotePlaybackStream::create(
-            self,
-            stream_id,
-            pending.session,
-            sample_specification,
-            ring_latency_ms,
-            pending.initial_state,
-            pending.callback,
-        );
-        (pending.completion)(Ok(stream));
-        Ok(())
-    }
-
-    fn stream_creation_failed(&mut self, message: client_messages::StreamCreationFailed) -> Result<(), Misbehavior> {
-        let pending = self.control.lock().unwrap().pending_streams.remove(&message.stream_id);
-        let Some(pending) = pending else {
-            return Ok(());
-        };
-        (pending.completion)(Err(Error::from_string_literal(
-            "Audio server could not open an output device",
-        )));
-        Ok(())
-    }
-
-    fn stream_request_completed(
-        &mut self,
-        message: client_messages::StreamRequestCompleted,
-    ) -> Result<(), Misbehavior> {
-        let request = match self.control.lock().unwrap().pending_requests.entry(message.request_id) {
-            Entry::Vacant(_) => return Ok(()),
-            Entry::Occupied(entry) if entry.get().stream_id != message.stream_id => {
-                return Err(Misbehavior("Request completed for another stream"));
-            }
-            Entry::Occupied(entry) => entry.remove(),
-        };
-        (request.on_complete)(self.find_live_stream(message.stream_id));
-        Ok(())
-    }
-
     fn stream_lost(&mut self, message: client_messages::StreamLost) -> Result<(), Misbehavior> {
         if let Some(stream) = self.find_live_stream(message.stream_id) {
             stream.connection_lost();
@@ -548,20 +486,6 @@ impl audio_client::Handler for Arc<ClientConnection> {
     }
 
     fn devices_changed(&mut self, _: client_messages::DevicesChanged) -> Result<(), Misbehavior> {
-        Ok(())
-    }
-
-    fn record_stream_created(&mut self, message: client_messages::RecordStreamCreated) -> Result<(), Misbehavior> {
-        self.post(messages::DestroyRecordStream {
-            stream_id: message.stream_id,
-        });
-        Ok(())
-    }
-
-    fn record_stream_creation_failed(
-        &mut self,
-        _: client_messages::RecordStreamCreationFailed,
-    ) -> Result<(), Misbehavior> {
         Ok(())
     }
 

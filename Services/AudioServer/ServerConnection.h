@@ -53,15 +53,15 @@ private:
     virtual void declare_session(u64 session_id, PlaybackGroupId group) override;
     virtual void rebind_session(u64 session_id, PlaybackGroupId group) override;
     virtual void destroy_session(u64 session_id) override;
-    virtual void create_stream(u64 stream_id, u64 session_id) override;
+    virtual void create_stream(u64 stream_id, u64 session_id, IPC::Reply<Optional<SampleSpecification>, u32> reply) override;
     virtual void destroy_stream(u64 stream_id) override;
     virtual void attach_stream_ring(u64 stream_id, SharedAudioFrameRing ring) override;
-    virtual void resume_stream(u64 stream_id, u64 request_id) override;
-    virtual void drain_stream(u64 stream_id, u64 request_id) override;
-    virtual void discard_stream(u64 stream_id, u64 request_id) override;
+    virtual void resume_stream(u64 stream_id, IPC::Reply<> reply) override;
+    virtual void drain_stream(u64 stream_id, IPC::Reply<> reply) override;
+    virtual void discard_stream(u64 stream_id, IPC::Reply<> reply) override;
     virtual void set_stream_volume(u64 stream_id, float volume) override;
     virtual void watch_devices() override;
-    virtual void create_record_stream(u64 stream_id, ByteString device_id, PlaybackGroupId group) override;
+    virtual void create_record_stream(u64 stream_id, ByteString device_id, PlaybackGroupId group, IPC::Reply<Optional<SharedAudioFrameRing>, Optional<RecordStreamFailure>> reply) override;
     virtual void destroy_record_stream(u64 stream_id) override;
 
     void devices_changed();
@@ -72,6 +72,7 @@ private:
     struct StreamState {
         MixerClientId mixer_client_id { 0 };
         u64 session_id { 0 };
+        Optional<IPC::Reply<Optional<SampleSpecification>, u32>> creation_reply;
         bool has_ring { false };
         // Requests that the client sent before hearing of the loss are answered as though they were carried out.
         bool is_lost { false };
@@ -84,6 +85,8 @@ private:
     // No subscriber while the Browser is being asked.
     struct RecordStreamState {
         PlaybackGroupId group;
+        Optional<IPC::Reply<Optional<SharedAudioFrameRing>, Optional<RecordStreamFailure>>> creation_reply;
+        u64 generation;
         Optional<CaptureSubscriberId> subscriber_id;
         bool may_capture { false };
     };
@@ -96,6 +99,7 @@ private:
     NonnullRefPtr<CaptureDevices> m_capture_devices;
     CapturePermissionRequest m_request_capture_permission;
     HashMap<u64, RecordStreamState> m_record_streams;
+    u64 m_next_record_stream_generation { 0 };
     bool m_capture_permitted { false };
 
     Optional<AudioDevices::ListenerId> m_devices_changed_listener_id;
