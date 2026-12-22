@@ -87,8 +87,6 @@ from Generators.libweb_bindings.rust_types import check_branded_types_are_suppor
 from Generators.libweb_bindings.rust_types import cpp_ancestor
 from Generators.libweb_bindings.rust_types import cpp_constructors
 from Generators.libweb_bindings.rust_types import cpp_defines_rust_attribute
-from Generators.libweb_bindings.rust_types import cpp_getter_attributes
-from Generators.libweb_bindings.rust_types import cpp_getter_export
 from Generators.libweb_bindings.rust_types import cpp_interface_name_constant
 from Generators.libweb_bindings.rust_types import cpp_steps_types
 from Generators.libweb_bindings.rust_types import dictionary_holds_sequence_of_cells
@@ -103,7 +101,6 @@ from Generators.libweb_bindings.rust_types import holds_dom_node_handles
 from Generators.libweb_bindings.rust_types import inheriting_interfaces
 from Generators.libweb_bindings.rust_types import is_branded_type
 from Generators.libweb_bindings.rust_types import is_constructor_implemented_in_rust
-from Generators.libweb_bindings.rust_types import is_cpp_getter
 from Generators.libweb_bindings.rust_types import is_dom_node_handle_union
 from Generators.libweb_bindings.rust_types import is_event_interface
 from Generators.libweb_bindings.rust_types import is_implemented_in_rust
@@ -849,7 +846,7 @@ def implementation_method_signatures(
         )
     for attribute in members.attributes:
         what = f"{interface.name}.{attribute.attribute.name}"
-        if is_cpp_getter(attribute.attribute) or has_cpp_steps(attribute.attribute):
+        if has_cpp_steps(attribute.attribute):
             continue
         if attribute.event_type is not None:
             # NB: The bindings get and set an event handler on the EventTarget that the object owns, unless the IDL
@@ -1460,8 +1457,6 @@ def write_rust_attributes(
             )
         if attribute.attribute.inherit:
             call = inherited_attribute_getter_call(context, interface, attribute)
-        if is_cpp_getter(attribute.attribute):
-            call = cpp_getter_call(context, interface, attribute)
         this_check = f'{this_function(interface, name, "getter")}(vm, "{name}", SecurityCheckType::Getter)?'
         if is_promise_type(attribute.attribute.type) and not attribute.attribute.type.nullable:
             # https://webidl.spec.whatwg.org/#dfn-attribute-getter
@@ -1484,7 +1479,7 @@ def write_rust_attributes(
             .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
         {conversion}
 """
-        if not has_cpp_steps(attribute.attribute) and not is_cpp_getter(attribute.attribute):
+        if not has_cpp_steps(attribute.attribute):
             # NB: The implementation takes a branded context, which its result may need until it is converted.
             unbranded_conversion = (
                 "Ok(result)"
@@ -1500,7 +1495,6 @@ def write_rust_attributes(
             )
         if (
             not has_cpp_steps(attribute.attribute)
-            and not is_cpp_getter(attribute.attribute)
             and not attribute.attribute.inherit
             and brands_member(interface, [attribute.attribute.type], f"{interface.name}.{name}", context)
         ):
@@ -1533,47 +1527,6 @@ def write_rust_attributes(
             write_rust_replaceable_setter(out, attribute, implementation_is_rust_interface)
         elif attribute.is_legacy_lenient_setter:
             write_rust_legacy_lenient_setter(out, attribute, implementation_is_rust_interface)
-
-
-def cpp_getter_call(context: GenerationContext, interface: Interface, attribute: RustAttribute) -> str:
-    """The call of a [CppGetter] getter, which gets the object that the attribute's C++ getter returns through the
-    export of the C++ bindings, see is_cpp_getter()."""
-    attribute_type = attribute.attribute.type
-    type_interface = context.interfaces.get(attribute_type.name)
-    # NB: The bindings write the members of an interface implemented in C++ from the interface with only its Rust
-    #     members, which inherits from nothing.
-    interface = context.interfaces[interface.name]
-    if node_class_name(interface, context) is None or type_interface is None or type_interface.is_namespace:
-        raise UnsupportedByRustBindings(
-            f"{interface.path}: {interface.name}.{attribute.attribute.name} is [CppGetter], which only an attribute of "
-            "a node interface whose type is an interface can be"
-        )
-    if is_implemented_in_rust(type_interface):
-        # SAFETY: See below.
-        object = f"crate::bindings::interface::cell_from_abi::<{rust_interface_path(type_interface)}>(cell)"
-        object = f"core::ptr::NonNull::new(cell).map(|_| unsafe {{ {object} }})"
-    elif node_class_name(type_interface, context) is not None:
-        object = (
-            "core::ptr::NonNull::new(cell).map(|cell| unsafe { "
-            "crate::bindings::dom_node::DomNode::from_cell(cell.cast().as_ref()) })"
-        )
-    else:
-        object = "cx.with_brand(|cx| unsafe { crate::bindings::dom_node::wrapped_cpp_object(cx, cell) })"
-    if not attribute_type.nullable:
-        object = f'{object}.expect("the C++ getter returns an object")'
-    # NB: The number of the attribute among the [CppGetter] attributes of the interface, which the export switches on.
-    number = [other.name for other in cpp_getter_attributes(interface)].index(attribute.attribute.name)
-    export = cpp_getter_export(interface)
-    return f"""{{
-            unsafe extern "C" {{
-                fn {export}(node: *mut core::ffi::c_void, attribute: u8) -> *mut core::ffi::c_void;
-            }}
-            // SAFETY: The node is a live node of the interface, and LibWeb returns null or the start of the live cell of
-            //         the object that the C++ getter returns, of the attribute's type, which the node keeps alive.
-            let cell = unsafe {{ {export}(implementation.as_ptr(), {number}) }};
-            #[allow(unused_unsafe)]
-            crate::bindings::WebIdlResult::Ok({object})
-        }}"""
 
 
 def write_rust_interface(
@@ -3721,10 +3674,7 @@ pub(crate) mod {rust_module_name(interface)} {{
     }}
 """
     if (
-        any(
-            not is_cpp_getter(attribute.attribute) and not has_cpp_steps(attribute.attribute)
-            for attribute in members.attributes
-        )
+        any(not has_cpp_steps(attribute.attribute) for attribute in members.attributes)
         or any(
             not has_cpp_steps(overload.operation)
             for operation_set in members.operation_sets + members.static_operation_sets

@@ -8,57 +8,13 @@ from typing import TextIO
 
 from Generators.libweb_bindings import interface_declaration
 from Generators.libweb_bindings.context import GenerationContext
-from Generators.libweb_bindings.cpp_types import fully_qualified_name_for_interface
-from Generators.libweb_bindings.cpp_types import idl_implementation_cpp_name
 from Generators.libweb_bindings.cpp_types import implementation_header_for_interface
 from Generators.libweb_bindings.includes import GeneratedIncludes
 from Generators.libweb_bindings.rust_cpp_steps import write_cpp_steps_export
-from Generators.libweb_bindings.rust_types import cpp_getter_attributes
-from Generators.libweb_bindings.rust_types import cpp_getter_export
-from Generators.libweb_bindings.rust_types import rust_implemented_members
 from Generators.libweb_bindings.rust_types import without_rust_bindings
 from Generators.libweb_bindings.wrappers import interface_needs_wrapper
 from Utils.webidl_parser import IDLType
 from Utils.webidl_parser import Interface
-
-
-def write_cpp_getter_export(
-    out: TextIO, context: GenerationContext, includes: GeneratedIncludes, interface: Interface
-) -> None:
-    """The export through which the Rust bindings of the [CppGetter] attributes of a node interface get the objects that
-    their C++ getters return, by the number of the attribute among them."""
-    attributes = cpp_getter_attributes(interface)
-    if not attributes:
-        return
-    includes.add("LibWeb/Bindings/RustInterface.h")
-    for attribute in attributes:
-        includes.add(implementation_header_for_interface(context.interfaces[attribute.type.name]))
-    export = cpp_getter_export(interface)
-    cases = "".join(
-        f"    case {number}:\n        return cell_of(implementation.{idl_implementation_cpp_name(attribute)}());\n"
-        for number, attribute in enumerate(attributes)
-    )
-    out.write(
-        f"""// NB: The Rust bindings of the [CppGetter] attributes of {interface.name} get their objects here, as the start of
-//     their cells.
-extern "C" void* {export}(DOM::Node*, u8 attribute);
-void* {export}(DOM::Node* node, u8 attribute)
-{{
-    auto cell_of = [](auto const& object) -> void* {{
-        auto const* pointer = object.ptr();
-        if constexpr (IsBaseOf<GC::Cell, RemoveCVReference<decltype(*pointer)>>)
-            return const_cast<GC::Cell*>(static_cast<GC::Cell const*>(pointer));
-        else
-            return const_cast<Bindings::RustInterfaceCell*>(static_cast<Bindings::RustInterfaceCell const*>(pointer));
-    }};
-    auto& implementation = static_cast<{fully_qualified_name_for_interface(interface)}&>(*node);
-    switch (attribute) {{
-{cases}    }}
-    VERIFY_NOT_REACHED();
-}}
-
-"""
-    )
 
 
 def write_declaration(
@@ -96,6 +52,4 @@ def write_implementation(
         includes.add_binding(parent_interface.implemented_name if parent_interface else interface.parent_name)
     includes.add(implementation_header_for_interface(interface))
 
-    if rust_implemented_members(interface) is not None:
-        write_cpp_getter_export(out, context, includes, interface)
     write_cpp_steps_export(out, context, includes, interface)
