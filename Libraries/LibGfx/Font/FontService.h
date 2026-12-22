@@ -11,8 +11,10 @@
 #include <AK/NonnullOwnPtr.h>
 #include <AK/String.h>
 #include <LibGfx/RustFFI.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibIPC/File.h>
-#include <LibIPC/TransportHandle.h>
+
+class FontClientEndpoint;
 
 namespace Gfx {
 
@@ -30,7 +32,7 @@ public:
     ~FontService();
 
     // Opens a connection, and returns the end for the other process.
-    ErrorOr<IPC::TransportHandle> connect();
+    ErrorOr<IPC::ChannelEnd<FontClientEndpoint>> connect();
 
     struct Catalog {
         IPC::File file;
