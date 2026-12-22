@@ -47,7 +47,7 @@ jobs:
           name="ladybird${RELEASE_VERSION:+-${RELEASE_VERSION}}"
           git archive --prefix= --add-virtual-file="${name}/REVISION:$(git rev-parse HEAD)" --prefix="${name}/" \
             --output="${name}-source.tar" HEAD
-          xz -9 -T0 "${name}-source.tar"
+          xz -9 -T2 --block-size=110MiB "${name}-source.tar"
 
       - name: Attest
         if: ${{ inputs.version != '' }}
