@@ -99,7 +99,7 @@ fn host_object_methods(table: &'static JSHostClass) -> ObjectMethods {
         methods.internal_set_prototype_of = Object::set_immutable_prototype;
     }
     if hooks.is_extensible.is_some() {
-        methods.internal_is_extensible = is_extensible_through_hook;
+        methods.internal_is_extensible = Some(is_extensible_through_hook);
     }
     if hooks.prevent_extensions.is_some() {
         methods.internal_prevent_extensions = prevent_extensions_through_hook;

@@ -59,7 +59,7 @@ pub static MODULE_NAMESPACE_OBJECT_METHODS: ObjectMethods = ObjectMethods {
     initialize: ModuleNamespaceObject::initialize,
     internal_get_prototype_of: Some(ModuleNamespaceObject::internal_get_prototype_of),
     internal_set_prototype_of: ModuleNamespaceObject::internal_set_prototype_of,
-    internal_is_extensible: ModuleNamespaceObject::internal_is_extensible,
+    internal_is_extensible: Some(ModuleNamespaceObject::internal_is_extensible),
     internal_prevent_extensions: ModuleNamespaceObject::internal_prevent_extensions,
     internal_get_own_property: ModuleNamespaceObject::internal_get_own_property,
     internal_define_own_property: ModuleNamespaceObject::internal_define_own_property,
