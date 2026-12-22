@@ -1,0 +1,12 @@
+Harness status: OK
+
+Found 7 tests
+
+7 Pass
+Pass	length on HTMLSelectElement must enqueue disconnectedCallback when removing a custom element
+Pass	The indexed setter on HTMLSelectElement must enqueue connectedCallback when inserting a custom element
+Pass	The indexed setter on HTMLSelectElement must enqueue disconnectedCallback when removing a custom element
+Pass	add on HTMLSelectElement must enqueue connectedCallback when inserting a custom element
+Pass	remove on HTMLSelectElement must enqueue disconnectedCallback when removing a custom element
+Pass	selectedIndex on HTMLSelectElement must enqueue connectedCallback when cloning a custom element into selectedcontent
+Pass	value on HTMLSelectElement must enqueue connectedCallback when cloning a custom element into selectedcontent

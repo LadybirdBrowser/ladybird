@@ -39,6 +39,7 @@ use crate::bindings::dom_node::DomNode;
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::define_to_string_tag;
 use crate::bindings::realm_data::wrapper_world_of;
+use crate::bindings::with_custom_element_reactions;
 use crate::bindings::world::with_call_context;
 use crate::bindings::world_boundary::verify_value_is_of_world_of_realm;
 use crate::bindings::wrapper::{
@@ -805,12 +806,14 @@ fn invoke_indexed_property_setter(
         // property for a select element, it must instead run the corresponding algorithm on the select element's
         // options collection.
         return with_call_context(Vm::of_this_thread(), wrapper.shape().realm(), |cx| {
-            dom_bindings::set_value_of_indexed_property_of_options(
-                cx,
-                select.cell(),
-                index,
-                value.as_ref().map(DomNode::cell),
-            )
+            with_custom_element_reactions(|| {
+                dom_bindings::set_value_of_indexed_property_of_options(
+                    cx,
+                    select.cell(),
+                    index,
+                    value.as_ref().map(DomNode::cell),
+                )
+            })
             .map_err(|exception| options_exception(exception).throw(cx))
         });
     }
