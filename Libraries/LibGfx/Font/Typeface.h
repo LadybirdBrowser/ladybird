@@ -160,7 +160,6 @@ public:
     static void set_destruction_observer(DestructionObserver);
 
     u32 glyph_count() const { return facts().glyph_count; }
-    u16 units_per_em() const { return facts().units_per_em; }
     Utf16FlyString const& family() const { return facts().family; }
     u16 weight() const { return facts().style.weight; }
     u16 width() const { return facts().style.width; }

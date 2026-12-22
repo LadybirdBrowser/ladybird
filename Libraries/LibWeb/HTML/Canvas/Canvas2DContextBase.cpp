@@ -34,7 +34,6 @@
 #include <LibWeb/HTML/WorkerGlobalScope.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Page/Page.h>
-#include <LibWeb/Platform/FontPlugin.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
 #include <LibWeb/SVG/SVGImageElement.h>
 #include <LibWebCommon/Bindings/PredefinedColorSpace.h>
