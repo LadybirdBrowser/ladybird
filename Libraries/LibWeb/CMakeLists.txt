@@ -438,20 +438,15 @@ set(SOURCES
     WebRTC/IncomingAudioThread.cpp
     WebRTC/OutgoingAudioSender.cpp
     WebRTC/PeerConnectionMedia.cpp
-    WebRTC/RTCDataChannel.cpp
     WebRTC/RTCEncodedAudioFrame.cpp
     WebRTC/RTCEncodedVideoFrame.cpp
-    WebRTC/RTCPeerConnection.cpp
     WebRTC/RTCRtpReceiver.cpp
     WebRTC/RTCRtpScriptTransform.cpp
     WebRTC/RTCRtpScriptTransformer.cpp
     WebRTC/RTCRtpSender.cpp
-    WebRTC/RTCRtpTransceiver.cpp
-    WebRTC/RTCSessionDescription.cpp
     WebRTC/RTCTransformEvent.cpp
     WebRTC/ReceivedMediaTiming.cpp
     WebRTC/TransformedAudioSink.cpp
-    WebRTC/WebRTCAgent.cpp
     WebSockets/WebSocket.cpp
     XHR/FormData.cpp
     XHR/XMLHttpRequest.cpp

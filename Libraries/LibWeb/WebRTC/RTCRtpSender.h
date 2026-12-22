@@ -6,7 +6,7 @@
 
 #pragma once
 
-#include <AK/Utf16String.h>
+#include <AK/Types.h>
 #include <LibGC/Ptr.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Forward.h>
@@ -19,18 +19,12 @@ class RTCRtpSender final : public Bindings::RustInterfaceCell {
     WEB_RUST_INTERFACE(RTCRtpSender, rtc_rtp_sender)
 
 public:
-    [[nodiscard]] static GC::Ref<RTCRtpSender> create(RTCPeerConnection&, u64 sender_id, u32 ssrc);
-
-    GC::Ref<RTCPeerConnection> connection() const;
     u64 sender_id() const;
 
     u32 ssrc() const;
     void set_ssrc(u32 ssrc);
 
     GC::Ptr<MediaCapture::MediaStreamTrack> track() const;
-    void set_track(GC::Ptr<MediaCapture::MediaStreamTrack>);
-
-    void set_associated_media_stream_ids(Vector<Utf16String>);
 
     bool has_transform() const;
     GC::Ptr<RTCRtpScriptTransform> script_transform() const;

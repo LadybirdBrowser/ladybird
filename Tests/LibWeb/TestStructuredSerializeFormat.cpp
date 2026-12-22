@@ -869,7 +869,7 @@ TEST_CASE(webidl_serializables_encode_to_frozen_bytes)
 {
     (void)test_settings();
     {
-        auto exception = Web::WebIDL::DOMException::create("AbortError"_utf16_fly_string, "stop"_utf16);
+        auto exception = create_test_value(test_settings(), "new DOMException(\"stop\", \"AbortError\")"sv);
         Vector<u8> body;
         append_storage_string(body, "AbortError"sv);
         append_storage_string(body, "stop"sv);

@@ -51,7 +51,7 @@
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/Platform/RemoteImageCodecPlugin.h>
 #include <LibWeb/WebAudio/AudioServerConnection.h>
-#include <LibWeb/WebRTC/WebRTCAgent.h>
+#include <LibWeb/WebRTC/HelperConnection.h>
 #include <LibWebCommon/WebView/Utilities.h>
 #include <Services/RendererSandbox.h>
 #include <WebContent/ConnectionFromClient.h>
@@ -388,7 +388,7 @@ NEVER_INLINE NO_STACK_PROTECTOR static ErrorOr<ProcessState> initialize_process(
         webcontent_client->async_request_screen_capture_server_connection(client);
     });
     // The sandbox keeps this process from spawning the WebRTC helper, so the Browser launches one for it.
-    Web::WebRTC::WebRTCAgent::set_helper_launcher([webcontent_client](auto client) {
+    Web::WebRTC::HelperConnection::set_launcher([webcontent_client](auto client) {
         webcontent_client->async_request_webrtc_client_connection(client);
     });
 

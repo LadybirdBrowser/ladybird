@@ -9,9 +9,7 @@
 # setter get and set the event handler of the C++ EventTarget, as the C++ implementations of the mixins and interfaces
 # did. The Rust bindings number the attributes in the order of the modules and of the attributes of each interface,
 # and the C++ bindings define each on its interface prototype object, or on the global object for a global interface,
-# through one entry point that takes that number, at the place of the attribute. For an interface that is neither a
-# node interface nor a global interface, it also takes the wrapper host class of the interface, by which the getter
-# and the setter check the this value.
+# through one entry point that takes that number, at the place of the attribute.
 
 from typing import Dict
 from typing import List
@@ -55,22 +53,8 @@ def is_event_handler_in_rust(interface: Interface, attribute: Attribute, context
         return False
     if interface.extended_attributes.get("ImplementedIn") == "Rust":
         return False
-    return is_event_target_interface(interface, context)
-
-
-def is_event_target_interface(interface: Interface, context: GenerationContext) -> bool:
-    ancestor: Optional[Interface] = interface
-    while ancestor is not None:
-        if ancestor.name == "EventTarget":
-            return True
-        ancestor = context.interfaces.get(ancestor.parent_name)
-    return False
-
-
-def checks_host_class(interface: Interface, context: GenerationContext) -> bool:
-    """Whether the getter and the setter of the event handler IDL attributes of an interface check the this value by
-    the wrapper host class of the interface, which the C++ bindings pass when they define the attribute."""
-    return node_class_name(interface, context) is None and global_scope_event_target_flag(interface) is None
+    # NB: The other event targets are implemented in Rust.
+    return node_class_name(interface, context) is not None or global_scope_event_target_flag(interface) is not None
 
 
 def event_type(interface: Interface, attribute: Attribute) -> str:
@@ -141,10 +125,8 @@ def write_rust_event_handler_attributes(out, context: GenerationContext) -> None
             receiver = f"Node(C::{class_name})"
         elif interface.name == "Window":
             receiver = "Window"
-        elif flag is not None:
-            receiver = f"GlobalScope(F::{flag})"
         else:
-            receiver = "Object"
+            receiver = f"GlobalScope(F::{flag})"
         arguments = [
             receiver,
             rust_string_literal(interface.namespaced_name),
@@ -164,7 +146,7 @@ def write_rust_event_handler_attributes(out, context: GenerationContext) -> None
 pub(crate) mod event_handler_attributes {
     use crate::bindings::event_handlers::EventHandlerAttribute as E;
     use crate::bindings::event_handlers::EventHandlerOwner as O;
-    use crate::bindings::event_handlers::EventHandlerReceiver::{GlobalScope, Node, Object, Window};
+    use crate::bindings::event_handlers::EventHandlerReceiver::{GlobalScope, Node, Window};
     use libweb_rust::dom::event_target as F;
     use crate::bindings::event_handlers::event_handler_attributes;
     use libweb_rust::dom::node_class::NodeClassId as C;

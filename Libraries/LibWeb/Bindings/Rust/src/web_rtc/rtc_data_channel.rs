@@ -7,23 +7,22 @@
 //! RTCDataChannel, https://w3c.github.io/webrtc-pc/#rtcdatachannel
 //!
 //! An RTCDataChannel holds what it was created with, its ready state, its buffered amount and its binary type. The
-//! underlying data transport lives in the WebRTC helper process, which WebRTC/WebRTCAgent.cpp talks to: it sends what
-//! the channel sends, and reports to the channel what the transport does.
+//! underlying data transport lives in the WebRTC helper process, which sends what the channel sends, and reports to the
+//! channel what the transport does.
 
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
+use libipc_rust::wire::Utf8String;
 use libjs_rust::api::{ArrayBuffer, ArrayBufferShared, Gc, Object, PrimitiveString, Realm, Trace, Value, Vm};
+use libwebrtcclient_rust::webrtc_client_server::messages;
 
+use super::agent::{self, utf16_string_from_helper};
 use crate::bindings::conversions::{BufferSource, UsvString};
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
-use crate::bindings::interface::{
-    InterfaceCell, Wrappable, allocate, cell_from_abi, cell_into_abi, with_temporary_execution_context, wrap,
-};
+use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context, wrap};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::with_call_context;
 use crate::bindings::{Exception, WebIdlResult};
@@ -32,17 +31,8 @@ use crate::file_api::blob::{AnyBlob, Blob};
 use crate::html::message_event::{MessageEvent, MessageEventInit};
 use crate::web_sockets::web_socket::BinaryType;
 
-unsafe extern "C" {
-    /// Closes the underlying data transport of the channel, and answers whether there is a WebRTC helper to ask.
-    fn web_rtc_data_channel_close(channel_id: u64) -> bool;
-    /// Queues the bytes, UTF-8 text or binary data, for transmission on the underlying data transport of the channel.
-    fn web_rtc_data_channel_send(channel_id: u64, bytes: ak::Span<'_, u8>, is_text: bool);
-}
-
 // https://w3c.github.io/webrtc-pc/#dom-rtcdatachannelstate
-#[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(web_idl_bindings, expect(dead_code, reason = "C++ passes the variants"))]
 pub(crate) enum RTCDataChannelState {
     Connecting,
     Open,
@@ -127,7 +117,60 @@ impl GetTheParent for RTCDataChannel {
     }
 }
 
+/// What the underlying data transport of a channel reported.
+pub(super) enum RTCDataChannelTransportEvent {
+    Open,
+    Closing,
+    Closed,
+    Error,
+    BufferedAmountLow,
+}
+
+/// What a new RTCDataChannel is created with.
+pub(super) struct RTCDataChannelSlots {
+    /// The ID under which the WebRTC helper knows the underlying data transport.
+    pub(super) channel_id: u64,
+    pub(super) label: Utf16String,
+    pub(super) ordered: bool,
+    pub(super) max_packet_life_time: Option<u16>,
+    pub(super) max_retransmits: Option<u16>,
+    pub(super) protocol: Utf16String,
+    pub(super) negotiated: bool,
+    pub(super) id: Option<u16>,
+    pub(super) ready_state: RTCDataChannelState,
+}
+
 impl RTCDataChannel {
+    pub(super) fn create(vm: &Vm, realm: Gc<Realm>, slots: RTCDataChannelSlots) -> Ref<Self> {
+        let channel = allocate(vm, |_| Self {
+            event_target: CppEventTarget::new(),
+            realm,
+            label: slots.label,
+            ordered: slots.ordered,
+            max_packet_life_time: slots.max_packet_life_time,
+            max_retransmits: slots.max_retransmits,
+            protocol: slots.protocol,
+            negotiated: slots.negotiated,
+            id: slots.id,
+            ready_state: Cell::new(slots.ready_state),
+            buffered_amount: Cell::new(0),
+            buffered_amount_low_threshold: Cell::new(0),
+            is_transferable: Cell::new(true),
+            channel_id: slots.channel_id,
+            binary_type: Cell::new(BinaryType::Arraybuffer),
+        });
+        channel.event_target.set_owner(channel);
+        channel
+    }
+
+    pub(super) fn channel_id(&self) -> u64 {
+        self.channel_id
+    }
+
+    pub(super) fn set_ready_state(&self, ready_state: RTCDataChannelState) {
+        self.ready_state.set(ready_state);
+    }
+
     // https://w3c.github.io/webrtc-pc/#dom-datachannel-label
     pub(crate) fn label(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
         Ok(UsvString::from_utf16_string(&self.label))
@@ -202,9 +245,11 @@ impl RTCDataChannel {
             return Ok(());
         }
         self.ready_state.set(RTCDataChannelState::Closing);
-        // SAFETY: The call runs no script.
-        if !unsafe { web_rtc_data_channel_close(self.channel_id) } {
-            self.ready_state.set(RTCDataChannelState::Closed);
+        match agent::existing_helper() {
+            Some(helper) => helper.post(messages::DataChannelClose {
+                channel_id: self.channel_id,
+            }),
+            None => self.ready_state.set(RTCDataChannelState::Closed),
         }
         Ok(())
     }
@@ -223,14 +268,17 @@ impl RTCDataChannel {
             ));
         }
 
+        // FIXME: 5. If the byte size of data exceeds the value of maxMessageSize on channel's associated
+        //           RTCSctpTransport, throw a TypeError.
+        // 6. Queue data for transmission on channel's underlying data transport.
         let channel_id = self.channel_id;
-        let send = |bytes: &[u8], is_text: bool| -> usize {
-            // FIXME: 5. If the byte size of data exceeds the value of maxMessageSize on channel's associated
-            //           RTCSctpTransport, throw a TypeError.
-            // 6. Queue data for transmission on channel's underlying data transport.
-            // SAFETY: The bytes are lent for the call, which runs no script.
-            unsafe { web_rtc_data_channel_send(channel_id, ak::Span::new(bytes), is_text) };
-            bytes.len()
+        let helper = agent::helper();
+        let send_binary = |data: Vec<u8>| -> usize {
+            let byte_size = data.len();
+            if let Some(helper) = &helper {
+                helper.post(messages::DataChannelSendBinary { channel_id, data });
+            }
+            byte_size
         };
 
         // 4. Execute the sub step that corresponds to the type of the methods argument:
@@ -238,18 +286,22 @@ impl RTCDataChannel {
             // string object: Let data be a byte buffer that represents the result of encoding the method's argument
             //                as UTF-8.
             USVStringOrBlobOrBufferSource::USVString(string) => {
-                let encoded_string = string.to_utf8();
-                send(encoded_string.as_bytes(), true)
+                let data = Utf8String::from(string.to_utf8());
+                let byte_size = data.as_bytes().len();
+                if let Some(helper) = &helper {
+                    helper.post(messages::DataChannelSendText { channel_id, data });
+                }
+                byte_size
             }
             // Blob object: Let data be the raw data represented by the Blob object.
-            USVStringOrBlobOrBufferSource::Blob(blob) => send(&blob.raw_bytes(), false),
+            USVStringOrBlobOrBufferSource::Blob(blob) => send_binary(blob.raw_bytes().to_vec()),
             // ArrayBuffer object: Let data be the data stored in the buffer described by the ArrayBuffer object.
             // ArrayBufferView object: Let data be the data stored in the section of the buffer described by the
             //                         ArrayBuffer object that the ArrayBufferView object references.
-            // SAFETY: Sending the bytes neither runs script nor allocates a cell.
-            USVStringOrBlobOrBufferSource::BufferSource(buffer_source) => unsafe {
-                buffer_source.with_bytes(|bytes| send(bytes, false))
-            },
+            // SAFETY: Copying the bytes neither runs script nor allocates a cell.
+            USVStringOrBlobOrBufferSource::BufferSource(buffer_source) => {
+                send_binary(unsafe { buffer_source.with_bytes(<[u8]>::to_vec) })
+            }
         };
 
         // FIXME: 6. ...If queuing data is not possible because not enough buffer space is available, throw an
@@ -264,126 +316,50 @@ impl RTCDataChannel {
         self.event_target
             .dispatch_event(Event::create(self.realm, event_name, false, false, false));
     }
-}
 
-/// What the underlying data transport of a channel reported, as web_rust_rtc_data_channel_on_transport_event() takes
-/// it.
-#[repr(u8)]
-#[cfg_attr(web_idl_bindings, expect(dead_code, reason = "C++ passes the variants"))]
-pub enum RTCDataChannelTransportEvent {
-    Open,
-    Closing,
-    Closed,
-    Error,
-    BufferedAmountLow,
-}
+    /// Applies what the underlying data transport of the channel reported, and fires the event that tells script.
+    pub(super) fn on_transport_event(&self, event: RTCDataChannelTransportEvent) {
+        with_temporary_execution_context(self.realm, || {
+            let (ready_state, event_name) = match event {
+                RTCDataChannelTransportEvent::Open => (Some(RTCDataChannelState::Open), "open"),
+                RTCDataChannelTransportEvent::Closing => (Some(RTCDataChannelState::Closing), "closing"),
+                RTCDataChannelTransportEvent::Closed => (Some(RTCDataChannelState::Closed), "close"),
+                // FIXME: Fire an RTCErrorEvent with the error detail.
+                RTCDataChannelTransportEvent::Error => (None, "error"),
+                RTCDataChannelTransportEvent::BufferedAmountLow => (None, "bufferedamountlow"),
+            };
+            if let Some(ready_state) = ready_state {
+                self.ready_state.set(ready_state);
+            }
+            self.fire_simple_event(event_name);
+        });
+    }
 
-/// A new RTCDataChannel in the realm of the settings object, whose underlying data transport the WebRTC helper knows by
-/// the channel ID. Takes over the label and the protocol. A negative maximum packet lifetime, maximum number of
-/// retransmits or ID stands for null.
-#[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments, reason = "the slots of an RTCDataChannel")]
-pub extern "C" fn web_rust_rtc_data_channel_create(
-    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-    channel_id: u64,
-    label: Utf16String,
-    ordered: bool,
-    max_packet_life_time: i32,
-    max_retransmits: i32,
-    protocol: Utf16String,
-    negotiated: bool,
-    id: i32,
-    ready_state: RTCDataChannelState,
-) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
-    let channel = allocate(vm, |_| RTCDataChannel {
-        event_target: CppEventTarget::new(),
-        realm,
-        label,
-        ordered,
-        max_packet_life_time: u16::try_from(max_packet_life_time).ok(),
-        max_retransmits: u16::try_from(max_retransmits).ok(),
-        protocol,
-        negotiated,
-        id: u16::try_from(id).ok(),
-        ready_state: Cell::new(ready_state),
-        buffered_amount: Cell::new(0),
-        buffered_amount_low_threshold: Cell::new(0),
-        is_transferable: Cell::new(true),
-        channel_id,
-        binary_type: Cell::new(BinaryType::Arraybuffer),
-    });
-    channel.event_target.set_owner(channel);
-    cell_into_abi(channel)
-}
+    /// Fires a message event for the text that the underlying data transport received.
+    pub(super) fn on_text_message(&self, vm: &Vm, text: &Utf8String) {
+        with_temporary_execution_context(self.realm, || {
+            let text = PrimitiveString::create(vm, utf16_string_from_helper(text));
+            self.fire_message_event(vm, Value::from_string(text));
+        });
+    }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_rtc_data_channel_set_ready_state(channel: &InterfaceCell, ready_state: RTCDataChannelState) {
-    channel.implementation::<RTCDataChannel>().ready_state.set(ready_state);
-}
+    /// Fires a message event for the binary data that the underlying data transport received.
+    pub(super) fn on_binary_message(&self, vm: &Vm, data: Vec<u8>) {
+        with_temporary_execution_context(self.realm, || {
+            let data = if self.binary_type.get() == BinaryType::Blob {
+                let blob = allocate(vm, |_| Blob::new(data, Utf16String::default()));
+                with_call_context(vm, self.realm, |cx| wrap(cx, blob)).upcast::<Object>()
+            } else {
+                ArrayBuffer::create_from_bytes(vm, self.realm, &data, ArrayBufferShared::No).upcast::<Object>()
+            };
+            self.fire_message_event(vm, Value::from_object(data));
+        });
+    }
 
-/// Whether the channel gives binary messages to script as Blobs, which C++ then creates.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_rtc_data_channel_binary_type_is_blob(channel: &InterfaceCell) -> bool {
-    channel.implementation::<RTCDataChannel>().binary_type.get() == BinaryType::Blob
-}
-
-/// Applies what the underlying data transport of the channel reported, and fires the event that tells script.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_rtc_data_channel_on_transport_event(
-    channel: &InterfaceCell,
-    event: RTCDataChannelTransportEvent,
-) {
-    let channel = channel.object::<RTCDataChannel>();
-    with_temporary_execution_context(channel.realm, || {
-        let (ready_state, event_name) = match event {
-            RTCDataChannelTransportEvent::Open => (Some(RTCDataChannelState::Open), "open"),
-            RTCDataChannelTransportEvent::Closing => (Some(RTCDataChannelState::Closing), "closing"),
-            RTCDataChannelTransportEvent::Closed => (Some(RTCDataChannelState::Closed), "close"),
-            // FIXME: Fire an RTCErrorEvent with the error detail.
-            RTCDataChannelTransportEvent::Error => (None, "error"),
-            RTCDataChannelTransportEvent::BufferedAmountLow => (None, "bufferedamountlow"),
-        };
-        if let Some(ready_state) = ready_state {
-            channel.ready_state.set(ready_state);
-        }
-        channel.fire_simple_event(event_name);
-    });
-}
-
-/// Fires a message event at the channel for a message that its underlying data transport received: UTF-8 text, or
-/// binary data, which is the Blob, if the channel's binary type made C++ create one of the bytes.
-///
-/// # Safety
-///
-/// `blob` must be null or the live cell of a Blob.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_rtc_data_channel_on_message(
-    channel: &InterfaceCell,
-    bytes: ak::Span<'_, u8>,
-    is_text: bool,
-    blob: *mut c_void,
-) {
-    let vm = Vm::of_this_thread();
-    let channel = channel.object::<RTCDataChannel>();
-    let realm = channel.realm;
-    with_temporary_execution_context(realm, || {
-        let data = if is_text {
-            let text = String::from_utf8_lossy(bytes.as_slice());
-            Value::from_string(PrimitiveString::create(vm, Utf16String::from_utf8(&text)))
-        } else if !blob.is_null() {
-            // SAFETY: The caller passes the live cell of a Blob.
-            let blob = unsafe { cell_from_abi::<Blob>(blob) };
-            Value::from_object(with_call_context(vm, realm, |cx| wrap(cx, blob)))
-        } else {
-            Value::from_object(
-                ArrayBuffer::create_from_bytes(vm, realm, bytes.as_slice(), ArrayBufferShared::No).upcast::<Object>(),
-            )
-        };
+    fn fire_message_event(&self, vm: &Vm, data: Value) {
         let mut event_init = MessageEventInit::new(vm);
         event_init.data = data.into();
-        let event = MessageEvent::create(vm, realm, &Utf16String::from_ascii(b"message"), event_init, None);
-        channel.event_target.dispatch_event(event);
-    });
+        let event = MessageEvent::create(vm, self.realm, &Utf16String::from_ascii(b"message"), event_init, None);
+        self.event_target.dispatch_event(event);
+    }
 }

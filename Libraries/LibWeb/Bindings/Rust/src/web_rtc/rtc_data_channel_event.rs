@@ -6,16 +6,13 @@
 
 //! RTCDataChannelEvent, https://w3c.github.io/webrtc-pc/#rtcdatachannelevent
 
-use core::ffi::c_void;
 use core::mem::offset_of;
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::event::{Event, EventInit};
 use crate::web_rtc::rtc_data_channel::RTCDataChannel;
@@ -45,7 +42,7 @@ impl Inherits<Event> for RTCDataChannelEvent {
 impl Wrappable for RTCDataChannelEvent {}
 
 impl RTCDataChannelEvent {
-    fn create(
+    pub(super) fn create(
         vm: &Vm,
         realm: Gc<Realm>,
         event_name: &Utf16String,
@@ -71,27 +68,4 @@ impl RTCDataChannelEvent {
     pub(crate) fn channel(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<RTCDataChannel>> {
         Ok(self.channel)
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_rtc_data_channel_event_create(
-    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-    channel: &InterfaceCell,
-) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
-    let event = RTCDataChannelEvent::create(
-        vm,
-        realm,
-        &Utf16String::from_ascii(b"datachannel"),
-        RTCDataChannelEventInit {
-            parent: EventInit {
-                bubbles: false,
-                cancelable: false,
-                composed: false,
-            },
-            channel: channel.object::<RTCDataChannel>(),
-        },
-    );
-    cell_into_abi(event)
 }

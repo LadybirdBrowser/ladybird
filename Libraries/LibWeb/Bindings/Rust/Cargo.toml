@@ -42,7 +42,9 @@ liburl_rust = { path = "../../../LibURL/Rust", default-features = false }
 libwasm_engine = { path = "../../../LibWasm/Engine", features = ["libgc"] }
 libweb_html_tokenizer = { path = "../../HTML/Parser/Rust" }
 libwebcommon_rust = { path = "../../../LibWebCommon/Rust" }
+libwebrtcclient_rust = { path = "../../../LibWebRTCClient/Rust" }
 rustc-demangle = "0.1"
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 smallvec = { version = "1.16.5", features = ["const_generics", "union"] }
 
 # The bindings' unit tests leave out the runtime. These crates have their own unit tests, and only
@@ -57,7 +59,6 @@ serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 
 [dev-dependencies]
 libgfx_rust = { path = "../../../LibGfx/Rust", default-features = false, features = ["link-harfbuzz"] }
-serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 
 [lints]
 workspace = true

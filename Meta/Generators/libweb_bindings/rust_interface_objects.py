@@ -27,10 +27,8 @@ from Generators.libweb_bindings.named_and_indexed_properties import interface_su
 from Generators.libweb_bindings.named_and_indexed_properties import verify_cpp_special_operations
 from Generators.libweb_bindings.overload_resolution import parameter_list_length
 from Generators.libweb_bindings.rust_bindings import rust_host_class_flag
-from Generators.libweb_bindings.rust_bindings import wrapper_class_path
 from Generators.libweb_bindings.rust_bindings import write_rust_host_class
 from Generators.libweb_bindings.rust_bindings import write_rust_wrapper_host_class
-from Generators.libweb_bindings.rust_event_handlers import checks_host_class
 from Generators.libweb_bindings.rust_event_handlers import event_handler_attribute_number
 from Generators.libweb_bindings.rust_event_handlers import is_event_handler_in_rust
 from Generators.libweb_bindings.rust_members import rust_members
@@ -139,10 +137,7 @@ class Writer:
                 continue
             if is_event_handler_in_rust(interface, attribute, self.context):
                 number = event_handler_attribute_number(interface, attribute, self.context)
-                host_class = "None"
-                if checks_host_class(interface, self.context):
-                    host_class = f"Some(&{wrapper_class_path(interface)})"
-                definition = f"define_event_handler_attribute(vm, realm, object, {number}, {host_class});"
+                definition = f"define_event_handler_attribute(vm, realm, object, {number});"
                 out.write(self.exposure_checks(attribute.extended_attributes, definition, experimental_name))
                 continue
             if "FIXME" in attribute.extended_attributes:

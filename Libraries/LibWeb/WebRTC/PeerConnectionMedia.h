@@ -51,11 +51,11 @@ public:
     // Returns the receiver if that leaves it with nothing to receive.
     GC::Ptr<RTCRtpReceiver> stop_receiving(u64 receiver_id);
 
-    // Inbound IPC event hooks (called by WebRTCAgent's dispatch).
+    // What the helper reports.
     void on_sender_track_ready(u64 sender_id, u32 ssrc);
-    void on_video_sender_codec(u64 sender_id, String codec, u8 payload_type);
+    void on_video_sender_codec(u64 sender_id, StringView codec, u8 payload_type);
     void on_key_frame_requested(u64 sender_id);
-    void on_encoded_video_frame_received(u64 receiver_id, u32 ssrc, Vector<u32> csrcs, u32 rtp_timestamp, u8 payload_type, String codec, bool is_key_frame, ByteBuffer payload);
+    void on_encoded_video_frame_received(u64 receiver_id, u32 ssrc, ReadonlySpan<u32> csrcs, u32 rtp_timestamp, u8 payload_type, StringView codec, bool is_key_frame, ReadonlyBytes payload);
 
 private:
     PeerConnectionMedia(DOM::EventTarget& relevant_global_object, u64 pc_id);

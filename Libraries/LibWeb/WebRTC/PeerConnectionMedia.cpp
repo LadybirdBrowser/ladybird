@@ -66,6 +66,22 @@ static Vector<StringView> sendable_video_codecs()
     return codecs;
 }
 
+extern "C" {
+// Called by Bindings/Rust/src/web_rtc/peer_connection_media.rs.
+PeerConnectionMedia* web_rtc_peer_connection_media_create(HTML::EnvironmentSettingsObject&, u64 pc_id);
+void web_rtc_peer_connection_media_close(PeerConnectionMedia&);
+void web_rtc_peer_connection_media_on_sender_track_changed(PeerConnectionMedia&, RTCRtpSender&);
+void web_rtc_peer_connection_media_on_sender_transform_changed(PeerConnectionMedia&, RTCRtpSender&);
+void web_rtc_peer_connection_media_stop_sender(PeerConnectionMedia&, RTCRtpSender&);
+void web_rtc_peer_connection_media_request_key_frames_for_all_outgoing_video(PeerConnectionMedia&);
+void web_rtc_peer_connection_media_start_receiving(PeerConnectionMedia&, u64 receiver_id, RTCRtpReceiver&);
+RTCRtpReceiver* web_rtc_peer_connection_media_stop_receiving(PeerConnectionMedia&, u64 receiver_id);
+void web_rtc_peer_connection_media_on_sender_track_ready(PeerConnectionMedia&, u64 sender_id, u32 ssrc);
+void web_rtc_peer_connection_media_on_video_sender_codec(PeerConnectionMedia&, u64 sender_id, ReadonlyBytes codec, u8 payload_type);
+void web_rtc_peer_connection_media_on_key_frame_requested(PeerConnectionMedia&, u64 sender_id);
+void web_rtc_peer_connection_media_on_encoded_video_frame_received(PeerConnectionMedia&, u64 receiver_id, u32 ssrc, ReadonlySpan<u32> csrcs, u32 rtp_timestamp, u8 payload_type, ReadonlyBytes codec, bool is_key_frame, ReadonlyBytes payload);
+}
+
 GC::Ref<PeerConnectionMedia> PeerConnectionMedia::create(DOM::EventTarget& relevant_global_object, u64 pc_id)
 {
     return GC::Heap::the().allocate<PeerConnectionMedia>(relevant_global_object, pc_id);
@@ -374,7 +390,7 @@ void PeerConnectionMedia::on_outgoing_encrypted_video_frame(u64 sender_id, Encod
 }
 
 // The session has settled on what a sender's video is sent in, or on something else than before.
-void PeerConnectionMedia::on_video_sender_codec(u64 sender_id, String codec, u8 payload_type)
+void PeerConnectionMedia::on_video_sender_codec(u64 sender_id, StringView codec, u8 payload_type)
 {
     if (m_is_closed)
         return;
@@ -509,7 +525,7 @@ void PeerConnectionMedia::stop_routing_all_incoming_audio()
         stop_routing_incoming_audio(m_pc_id, receiver_id);
 }
 
-void PeerConnectionMedia::on_encoded_video_frame_received(u64 receiver_id, u32 ssrc, Vector<u32> csrcs, u32 rtp_timestamp, u8 payload_type, String codec, bool is_key_frame, ByteBuffer payload)
+void PeerConnectionMedia::on_encoded_video_frame_received(u64 receiver_id, u32 ssrc, ReadonlySpan<u32> csrcs, u32 rtp_timestamp, u8 payload_type, StringView codec, bool is_key_frame, ReadonlyBytes payload)
 {
     if (m_is_closed)
         return;
@@ -528,7 +544,7 @@ void PeerConnectionMedia::on_encoded_video_frame_received(u64 receiver_id, u32 s
 
     FrameSourceLog::of(**receiver).received_frame(ssrc, rtp_timestamp, csrcs);
     EncodedFrame frame {
-        .payload = move(payload),
+        .payload = MUST(ByteBuffer::copy(payload)),
         .ssrc = ssrc,
         .payload_type = payload_type,
         .rtp_timestamp = rtp_timestamp,
@@ -603,6 +619,69 @@ void PeerConnectionMedia::deliver_received_video_frame(u64 receiver_id, EncodedF
         .captured_at = captured_at,
         .data = frame.payload.bytes(),
     });
+}
+
+PeerConnectionMedia* web_rtc_peer_connection_media_create(HTML::EnvironmentSettingsObject& settings_object, u64 pc_id)
+{
+    // NB: Only a Window has peer connections.
+    auto* global_object = HTML::global_window_or_worker_global_scope_if_any(settings_object);
+    VERIFY(global_object);
+    return PeerConnectionMedia::create(global_object->this_impl(), pc_id).ptr();
+}
+
+void web_rtc_peer_connection_media_close(PeerConnectionMedia& media)
+{
+    media.close();
+}
+
+void web_rtc_peer_connection_media_on_sender_track_changed(PeerConnectionMedia& media, RTCRtpSender& sender)
+{
+    media.on_sender_track_changed(sender);
+}
+
+void web_rtc_peer_connection_media_on_sender_transform_changed(PeerConnectionMedia& media, RTCRtpSender& sender)
+{
+    media.on_sender_transform_changed(sender);
+}
+
+void web_rtc_peer_connection_media_stop_sender(PeerConnectionMedia& media, RTCRtpSender& sender)
+{
+    media.stop_sender(sender);
+}
+
+void web_rtc_peer_connection_media_request_key_frames_for_all_outgoing_video(PeerConnectionMedia& media)
+{
+    media.request_key_frames_for_all_outgoing_video();
+}
+
+void web_rtc_peer_connection_media_start_receiving(PeerConnectionMedia& media, u64 receiver_id, RTCRtpReceiver& receiver)
+{
+    media.start_receiving(receiver_id, receiver);
+}
+
+RTCRtpReceiver* web_rtc_peer_connection_media_stop_receiving(PeerConnectionMedia& media, u64 receiver_id)
+{
+    return media.stop_receiving(receiver_id).ptr();
+}
+
+void web_rtc_peer_connection_media_on_sender_track_ready(PeerConnectionMedia& media, u64 sender_id, u32 ssrc)
+{
+    media.on_sender_track_ready(sender_id, ssrc);
+}
+
+void web_rtc_peer_connection_media_on_video_sender_codec(PeerConnectionMedia& media, u64 sender_id, ReadonlyBytes codec, u8 payload_type)
+{
+    media.on_video_sender_codec(sender_id, StringView { codec }, payload_type);
+}
+
+void web_rtc_peer_connection_media_on_key_frame_requested(PeerConnectionMedia& media, u64 sender_id)
+{
+    media.on_key_frame_requested(sender_id);
+}
+
+void web_rtc_peer_connection_media_on_encoded_video_frame_received(PeerConnectionMedia& media, u64 receiver_id, u32 ssrc, ReadonlySpan<u32> csrcs, u32 rtp_timestamp, u8 payload_type, ReadonlyBytes codec, bool is_key_frame, ReadonlyBytes payload)
+{
+    media.on_encoded_video_frame_received(receiver_id, ssrc, csrcs, rtp_timestamp, payload_type, StringView { codec }, is_key_frame, payload);
 }
 
 }

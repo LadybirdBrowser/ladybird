@@ -6,8 +6,6 @@
 
 //! RTCStatsReport, https://w3c.github.io/webrtc-pc/#rtcstatsreport-object
 
-use core::ffi::c_void;
-
 use ak::Utf16String;
 use libjs_rust::api::{
     Gc, JSONObject, Map, MarkedVec, Must, PropertyKey, PropertyKind, ThrowCompletionOr, Trace, Utf16View, Value, Vm,
@@ -16,7 +14,6 @@ use libjs_rust::api::{
 use crate::bindings::conversions::{ToJs, to_dom_string};
 use crate::bindings::interface::{Interface, SecurityCheckType, Wrappable, allocate, implementation_of, this_object};
 use crate::bindings::maplike::Maplike;
-use crate::bindings::promise::promise_from_abi;
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::{StoredPromise, StoredValue};
 
@@ -84,19 +81,8 @@ impl Maplike for RTCStatsReport {
 /// Resolves the promise with the wrapper, in the realm of the promise, of a new RTCStatsReport of the statistics that
 /// the WebRTC helper reported, as the UTF-8 JSON text of an object whose properties are the statistics. Returns false,
 /// and leaves the promise alone, where the text is not such an object.
-///
-/// # Safety
-///
-/// The promise must be live.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_rtc_stats_report_resolve_promise(
-    promise: *mut c_void,
-    reports: ak::Span<'_, u8>,
-) -> bool {
-    let vm = Vm::of_this_thread();
-    // SAFETY: The caller passes a live promise.
-    let promise = unsafe { promise_from_abi(promise) };
-    let Ok(reports) = core::str::from_utf8(reports.as_slice()) else {
+pub(super) fn resolve_promise_with_stats_report(vm: &Vm, promise: StoredPromise, reports: &[u8]) -> bool {
+    let Ok(reports) = core::str::from_utf8(reports) else {
         return false;
     };
     let reports = Utf16String::from_utf8(reports);
@@ -123,6 +109,6 @@ pub unsafe extern "C" fn web_rust_rtc_stats_report_resolve_promise(
             .map(|(name, entry)| (name, StoredValue::from(entry)))
             .collect(),
     });
-    StoredPromise::from(promise).resolve(vm, report);
+    promise.resolve(vm, report);
     true
 }

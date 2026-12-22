@@ -6,49 +6,27 @@
 
 //! RTCRtpTransceiver, https://w3c.github.io/webrtc-pc/#rtcrtptransceiver-interface
 //!
-//! NB: The connection that a transceiver belongs to updates it as it negotiates, see WebRTC/RTCPeerConnection.cpp.
+//! NB: The connection that a transceiver belongs to updates it as it negotiates.
 
 use core::cell::{Cell, RefCell};
-use core::ffi::c_void;
 
 use ak::Utf16String;
+use libipc_rust::wire::Utf8String;
 use libjs_rust::api::{MarkedVec, Trace, Vm};
+use libwebrtcclient_rust::webrtc_client_server::messages;
+use libwebrtcclient_rust::{CodecPreference, TransceiverState};
 
-use super::rtc_peer_connection::CppPeerConnection;
+use super::agent::{self, utf8_string_for_helper, utf16_string_from_helper};
+use super::rtc_peer_connection::RTCPeerConnection;
 use super::rtc_rtp_capabilities::{capabilities_for_receiving, capabilities_for_sending, codec_dictionary_match};
 use super::rtc_rtp_receiver::RTCRtpReceiver;
 use super::rtc_rtp_sender::{RTCRtpCodec, RTCRtpEncodingParameters, RTCRtpSender};
 use crate::bindings::WebIdlResult;
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_node::dom_exception;
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::media_capture::media_stream::MediaStream;
 use crate::media_capture::media_stream_track::MediaStreamTrackKind;
-
-/// A codec that the WebRTC process is told to prefer, as C++ reads it.
-#[repr(C)]
-struct CodecPreference<'a> {
-    /// A lent Utf16String.
-    mime_type: usize,
-    clock_rate: u32,
-    /// Negative if the codec has no channels.
-    channels: i32,
-    /// A lent Utf16String, or 0 if the codec has no such line.
-    sdp_fmtp_line: usize,
-    _lent: core::marker::PhantomData<&'a RTCRtpCodec>,
-}
-
-unsafe extern "C" {
-    // NB: These tell the WebRTC process, if it is running, which knows a transceiver by the ID of its sender.
-    safe fn web_rtc_rtp_transceiver_send_direction(pc_id: u64, sender_id: u64, direction: RTCRtpTransceiverDirection);
-    safe fn web_rtc_rtp_transceiver_send_stop(pc_id: u64, sender_id: u64);
-    safe fn web_rtc_rtp_transceiver_send_codec_preferences(
-        pc_id: u64,
-        transceiver_id: u64,
-        preferences: ak::Span<'_, CodecPreference<'_>>,
-    );
-}
 
 // https://w3c.github.io/webrtc-pc/#dom-rtcrtptransceiverinit
 pub(crate) struct RTCRtpTransceiverInit<'vm> {
@@ -62,31 +40,32 @@ pub(crate) struct RTCRtpTransceiverInit<'vm> {
 }
 
 // https://w3c.github.io/webrtc-pc/#dom-rtcrtptransceiverdirection
-#[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RTCRtpTransceiverDirection {
-    Sendrecv = 0,
-    Sendonly = 1,
-    Recvonly = 2,
-    Inactive = 3,
-    Stopped = 4,
+    Sendrecv,
+    Sendonly,
+    Recvonly,
+    Inactive,
+    Stopped,
 }
 
 impl RTCRtpTransceiverDirection {
-    /// The direction that C++ passes by its index, or None for a negative one.
-    fn from_abi(index: i32) -> Option<Self> {
-        match index {
-            0 => Some(Self::Sendrecv),
-            1 => Some(Self::Sendonly),
-            2 => Some(Self::Recvonly),
-            3 => Some(Self::Inactive),
-            4 => Some(Self::Stopped),
-            _ => None,
+    pub(super) fn as_str(self) -> &'static str {
+        match self {
+            Self::Sendrecv => "sendrecv",
+            Self::Sendonly => "sendonly",
+            Self::Recvonly => "recvonly",
+            Self::Inactive => "inactive",
+            Self::Stopped => "stopped",
         }
     }
 
-    fn into_abi(direction: Option<Self>) -> i32 {
-        direction.map_or(-1, |direction| i32::from(direction as u8))
+    pub(super) fn sends(self) -> bool {
+        matches!(self, Self::Sendrecv | Self::Sendonly)
+    }
+
+    pub(super) fn receives(self) -> bool {
+        matches!(self, Self::Sendrecv | Self::Recvonly)
     }
 }
 
@@ -94,7 +73,7 @@ impl RTCRtpTransceiverDirection {
 #[derive(Trace)]
 pub(crate) struct RTCRtpTransceiver {
     // [[Connection]]
-    connection: CppPeerConnection,
+    connection: Ref<RTCPeerConnection>,
 
     // [[Mid]]
     #[gc(untraced)]
@@ -136,7 +115,7 @@ pub(crate) struct RTCRtpTransceiver {
 
     /// The ID under which the WebRTC process knows the transceiver.
     #[gc(untraced)]
-    transceiver_id: Cell<u64>,
+    transceiver_id: u64,
 
     // [[FiredDirection]]
     #[gc(untraced)]
@@ -146,13 +125,14 @@ pub(crate) struct RTCRtpTransceiver {
 impl Wrappable for RTCRtpTransceiver {}
 
 impl RTCRtpTransceiver {
-    fn create(
+    pub(super) fn create(
         vm: &Vm,
-        connection: CppPeerConnection,
+        connection: Ref<RTCPeerConnection>,
         sender: Ref<RTCRtpSender>,
         receiver: Ref<RTCRtpReceiver>,
         direction: RTCRtpTransceiverDirection,
         kind: MediaStreamTrackKind,
+        transceiver_id: u64,
     ) -> Ref<Self> {
         allocate(vm, |_| Self {
             connection,
@@ -166,7 +146,7 @@ impl RTCRtpTransceiver {
             receptive: Cell::new(false),
             preferred_codecs: RefCell::default(),
             kind,
-            transceiver_id: Cell::new(0),
+            transceiver_id,
             fired_direction: Cell::new(None),
         })
     }
@@ -179,8 +159,56 @@ impl RTCRtpTransceiver {
         self.stopped.get()
     }
 
+    pub(super) fn sender_value(&self) -> Ref<RTCRtpSender> {
+        self.sender
+    }
+
     pub(super) fn receiver_value(&self) -> Ref<RTCRtpReceiver> {
         self.receiver
+    }
+
+    pub(super) fn kind(&self) -> MediaStreamTrackKind {
+        self.kind
+    }
+
+    pub(super) fn transceiver_id(&self) -> u64 {
+        self.transceiver_id
+    }
+
+    pub(super) fn direction_value(&self) -> RTCRtpTransceiverDirection {
+        self.direction.get()
+    }
+
+    pub(super) fn current_direction_value(&self) -> Option<RTCRtpTransceiverDirection> {
+        self.current_direction.get()
+    }
+
+    pub(super) fn fired_direction(&self) -> Option<RTCRtpTransceiverDirection> {
+        self.fired_direction.get()
+    }
+
+    pub(super) fn set_fired_direction(&self, direction: RTCRtpTransceiverDirection) {
+        self.fired_direction.set(Some(direction));
+    }
+
+    pub(super) fn set_receptive(&self, receptive: bool) {
+        self.receptive.set(receptive);
+    }
+
+    /// Takes on where the session description that has been applied leaves the transceiver.
+    pub(super) fn apply_state(&self, state: &TransceiverState) {
+        self.mid.replace(state.mid.as_ref().map(utf16_string_from_helper));
+        let current_direction = state.current_direction.as_ref().and_then(|direction| {
+            [
+                RTCRtpTransceiverDirection::Sendrecv,
+                RTCRtpTransceiverDirection::Sendonly,
+                RTCRtpTransceiverDirection::Recvonly,
+                RTCRtpTransceiverDirection::Inactive,
+            ]
+            .into_iter()
+            .find(|candidate| candidate.as_str().as_bytes() == direction.as_bytes())
+        });
+        self.current_direction.set(current_direction);
     }
 
     /// https://w3c.github.io/webrtc-pc/#dom-rtcrtptransceiver-mid
@@ -203,13 +231,19 @@ impl RTCRtpTransceiver {
         Ok(self.direction.get())
     }
 
-    fn set_direction_steps(&self, direction: RTCRtpTransceiverDirection) {
+    pub(super) fn set_direction_steps(&self, direction: RTCRtpTransceiverDirection) {
         if self.stopping.get() || self.connection.is_closed() || direction == self.direction.get() {
             return;
         }
         self.direction.set(direction);
-        web_rtc_rtp_transceiver_send_direction(self.connection.pc_id(), self.sender.sender_id(), direction);
-        self.connection.update_negotiation_needed_flag();
+        if let Some(helper) = agent::existing_helper() {
+            helper.post(messages::SetTransceiverDirection {
+                pc_id: self.connection.pc_id(),
+                transceiver_id: self.sender.sender_id(),
+                direction: Utf8String::from(direction.as_str()),
+            });
+        }
+        RTCPeerConnection::update_negotiation_needed_flag(&self.connection);
     }
 
     /// https://w3c.github.io/webrtc-pc/#dom-rtcrtptransceiver-direction
@@ -236,7 +270,7 @@ impl RTCRtpTransceiver {
     pub(crate) fn stop(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         // 1. Let transceiver be the RTCRtpTransceiver object on which the method is invoked.
         // 2. Let connection be the RTCPeerConnection object associated with transceiver.
-        let connection = &self.connection;
+        let connection = self.connection;
 
         // 3. If connection.[[IsClosed]] is true, throw an InvalidStateError.
         if connection.is_closed() {
@@ -252,7 +286,7 @@ impl RTCRtpTransceiver {
         self.stop_sending_and_receiving(cx.vm(), false);
 
         // 6. Update the negotiation-needed flag for connection.
-        connection.update_negotiation_needed_flag();
+        RTCPeerConnection::update_negotiation_needed_flag(&connection);
         Ok(())
     }
 
@@ -333,22 +367,25 @@ impl RTCRtpTransceiver {
 
     /// Tells the WebRTC process about [[PreferredCodecs]].
     fn send_codec_preferences(&self) {
-        let preferred_codecs = self.preferred_codecs.borrow();
-        let preferences: Vec<_> = preferred_codecs
+        let Some(helper) = agent::existing_helper() else {
+            return;
+        };
+        let codecs = self
+            .preferred_codecs
+            .borrow()
             .iter()
             .map(|codec| CodecPreference {
-                mime_type: codec.mime_type.raw_identity(),
+                mime_type: utf8_string_for_helper(&codec.mime_type),
                 clock_rate: codec.clock_rate,
-                channels: codec.channels.map_or(-1, i32::from),
-                sdp_fmtp_line: codec.sdp_fmtp_line.as_ref().map_or(0, Utf16String::raw_identity),
-                _lent: core::marker::PhantomData,
+                channels: codec.channels,
+                sdp_fmtp_line: codec.sdp_fmtp_line.as_ref().map(utf8_string_for_helper),
             })
             .collect();
-        web_rtc_rtp_transceiver_send_codec_preferences(
-            self.connection.pc_id(),
-            self.transceiver_id.get(),
-            ak::Span::new(&preferences),
-        );
+        helper.post(messages::SetCodecPreferences {
+            pc_id: self.connection.pc_id(),
+            transceiver_id: self.transceiver_id,
+            codecs,
+        });
     }
 
     /// https://w3c.github.io/webrtc-pc/#stop-sending-and-receiving
@@ -359,8 +396,13 @@ impl RTCRtpTransceiver {
         // 2. Let receiver be transceiver.[[Receiver]].
         let receiver = self.receiver;
 
-        self.connection.stop_sender(sender);
-        web_rtc_rtp_transceiver_send_stop(self.connection.pc_id(), sender.sender_id());
+        self.connection.media().stop_sender(sender);
+        if let Some(helper) = agent::existing_helper() {
+            helper.post(messages::StopTransceiver {
+                pc_id: self.connection.pc_id(),
+                transceiver_id: sender.sender_id(),
+            });
+        }
 
         // FIXME: 4. In parallel, stop receiving media with receiver.
 
@@ -377,7 +419,7 @@ impl RTCRtpTransceiver {
     }
 
     /// https://w3c.github.io/webrtc-pc/#stop-the-rtcrtptransceiver
-    fn stop_the_transceiver(&self, vm: &Vm, disappear: bool) {
+    pub(super) fn stop_the_transceiver(&self, vm: &Vm, disappear: bool) {
         // 1. If transceiver.[[Stopping]] is false, stop sending and receiving with transceiver and disappear.
         if !self.stopping.get() {
             self.stop_sending_and_receiving(vm, disappear);
@@ -392,134 +434,4 @@ impl RTCRtpTransceiver {
         // 4. Set transceiver.[[CurrentDirection]] to null.
         self.current_direction.set(None);
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_rtc_rtp_transceiver_create(
-    connection: &LentCppCell<cpp_class::RTCPeerConnection>,
-    sender: &InterfaceCell,
-    receiver: &InterfaceCell,
-    direction: RTCRtpTransceiverDirection,
-    kind: MediaStreamTrackKind,
-) -> *mut c_void {
-    cell_into_abi(RTCRtpTransceiver::create(
-        Vm::of_this_thread(),
-        CppPeerConnection::from_lent(connection),
-        sender.object(),
-        receiver.object(),
-        direction,
-        kind,
-    ))
-}
-
-/// Takes over the string of the mid, which is 0 for none.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_rtc_rtp_transceiver_set_mid(transceiver: &InterfaceCell, mid: usize) {
-    // SAFETY: The caller hands over the mid.
-    let mid = (mid != 0).then(|| unsafe { Utf16String::from_raw_owned(mid) });
-    transceiver.implementation::<RTCRtpTransceiver>().mid.replace(mid);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_rtc_rtp_transceiver_sender(transceiver: &InterfaceCell) -> *mut c_void {
-    cell_into_abi(transceiver.implementation::<RTCRtpTransceiver>().sender)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_rtc_rtp_transceiver_receiver(transceiver: &InterfaceCell) -> *mut c_void {
-    cell_into_abi(transceiver.implementation::<RTCRtpTransceiver>().receiver)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_rtc_rtp_transceiver_direction(transceiver: &InterfaceCell) -> RTCRtpTransceiverDirection {
-    transceiver.implementation::<RTCRtpTransceiver>().direction.get()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_rtc_rtp_transceiver_set_direction(
-    transceiver: &InterfaceCell,
-    direction: RTCRtpTransceiverDirection,
-) {
-    transceiver
-        .implementation::<RTCRtpTransceiver>()
-        .set_direction_steps(direction);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_rtc_rtp_transceiver_kind(transceiver: &InterfaceCell) -> MediaStreamTrackKind {
-    transceiver.implementation::<RTCRtpTransceiver>().kind
-}
-
-/// The index of [[CurrentDirection]], or a negative number if it is null.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_rtc_rtp_transceiver_current_direction(transceiver: &InterfaceCell) -> i32 {
-    RTCRtpTransceiverDirection::into_abi(
-        transceiver
-            .implementation::<RTCRtpTransceiver>()
-            .current_direction
-            .get(),
-    )
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_rtc_rtp_transceiver_set_current_direction(transceiver: &InterfaceCell, direction: i32) {
-    transceiver
-        .implementation::<RTCRtpTransceiver>()
-        .current_direction
-        .set(RTCRtpTransceiverDirection::from_abi(direction));
-}
-
-/// The index of [[FiredDirection]], or a negative number if it is null.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_rtc_rtp_transceiver_fired_direction(transceiver: &InterfaceCell) -> i32 {
-    RTCRtpTransceiverDirection::into_abi(transceiver.implementation::<RTCRtpTransceiver>().fired_direction.get())
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_rtc_rtp_transceiver_set_fired_direction(
-    transceiver: &InterfaceCell,
-    direction: RTCRtpTransceiverDirection,
-) {
-    transceiver
-        .implementation::<RTCRtpTransceiver>()
-        .fired_direction
-        .set(Some(direction));
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_rtc_rtp_transceiver_is_stopping(transceiver: &InterfaceCell) -> bool {
-    transceiver.implementation::<RTCRtpTransceiver>().is_stopping()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_rtc_rtp_transceiver_is_stopped(transceiver: &InterfaceCell) -> bool {
-    transceiver.implementation::<RTCRtpTransceiver>().is_stopped()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_rtc_rtp_transceiver_set_receptive(transceiver: &InterfaceCell, receptive: bool) {
-    transceiver
-        .implementation::<RTCRtpTransceiver>()
-        .receptive
-        .set(receptive);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_rtc_rtp_transceiver_id(transceiver: &InterfaceCell) -> u64 {
-    transceiver.implementation::<RTCRtpTransceiver>().transceiver_id.get()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_rtc_rtp_transceiver_set_id(transceiver: &InterfaceCell, transceiver_id: u64) {
-    transceiver
-        .implementation::<RTCRtpTransceiver>()
-        .transceiver_id
-        .set(transceiver_id);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_rtc_rtp_transceiver_stop(transceiver: &InterfaceCell, disappear: bool) {
-    transceiver
-        .implementation::<RTCRtpTransceiver>()
-        .stop_the_transceiver(Vm::of_this_thread(), disappear);
 }

@@ -58,8 +58,6 @@ pub(crate) mod cpp_class {
     pub(crate) enum PageClient {}
     /// A GC::Function<GC::Ref<WebIDL::Promise>()>, a Streams::PullAlgorithm.
     pub(crate) enum PromiseAlgorithm {}
-    /// A WebRTC::RTCPeerConnection.
-    pub(crate) enum RTCPeerConnection {}
     /// A Streams::ReadRequest.
     pub(crate) enum ReadRequest {}
     /// An HTML::RemoteWindow.

@@ -7,12 +7,9 @@
 #pragma once
 
 #include <AK/RefPtr.h>
-#include <AK/Vector.h>
 #include <LibGC/Ptr.h>
-#include <LibGC/RootVector.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Forward.h>
-#include <LibWebCommon/Bindings/MediaStreamTrack.h>
 
 namespace Web::MediaCapture {
 
@@ -28,16 +25,10 @@ class RTCRtpReceiver final : public Bindings::RustInterfaceCell {
     WEB_RUST_INTERFACE(RTCRtpReceiver, rtc_rtp_receiver)
 
 public:
-    [[nodiscard]] static GC::Ref<RTCRtpReceiver> create(Bindings::MediaStreamTrackKind);
-
     GC::Ref<MediaCapture::MediaStreamTrack> track() const;
 
     bool has_transform() const;
     GC::Ptr<RTCRtpScriptTransform> script_transform() const;
-
-    // [[AssociatedRemoteMediaStreams]]
-    GC::RootVector<GC::Ref<MediaCapture::MediaStream>> associated_remote_streams() const;
-    void set_associated_remote_streams(GC::RootVector<GC::Ref<MediaCapture::MediaStream>> const&);
 
     // What the receiver receives video from, which its track and that track's clones share.
     RefPtr<MediaCapture::EncodedVideoSource> encoded_video_source() const;
