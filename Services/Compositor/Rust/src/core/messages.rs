@@ -28,7 +28,7 @@ use libcompositing_rust::display_list::commands::CanvasId;
 use libcompositing_rust::display_list::raster_caches::RasterCaches;
 use libcompositing_rust::display_list::raster_inside_context::MAXIMUM_SNAPSHOT_LENGTH;
 use libcompositing_rust::display_list::replay::{
-    ReplayCanvas, ReplayFrame, ReplayPainter, ReplaySelection, replay_display_list,
+    OpaqueVideoFrame, ReplayCanvas, ReplayFrame, ReplayPainter, ReplaySelection, replay_display_list,
 };
 use libcompositing_rust::ipc_types::compositor_control_server::messages::{
     AwaitSynchronizedResizeFrame, BeginSynchronizedResize, BindPresentation, BindPresentationResponse,
@@ -342,9 +342,14 @@ impl MessagesFromWebContent<'_> {
             return not_rasterized("Display list draws resources that were not staged for it");
         }
         let time_ns = self.now.nanoseconds();
+        let current_video_frame = |sink_handle| -> Option<OpaqueVideoFrame> {
+            let frame = raster.current_video_frame(self.client_id, sink_handle)?;
+            Some(frame)
+        };
         let success = raster.rasterize_staged(client, token, snapshot, |painter| {
             let frame = ReplayFrame {
                 scroll_offsets: &scroll_offsets,
+                current_video_frame: &current_video_frame,
                 ..ReplayFrame::unscrolled(time_ns)
             };
             let mut start = painter.start;

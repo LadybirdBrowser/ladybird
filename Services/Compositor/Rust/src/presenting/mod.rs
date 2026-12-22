@@ -20,7 +20,7 @@ use crate::backing_stores::{AllocationOutcome, BackingStores, Publication, Store
 use crate::context_scene::ContextScene;
 use crate::core::messages::display_list_timing_enabled;
 use crate::frame_inputs::FrameInputs;
-use crate::host::{ContextTimer, Host, PendingFrame};
+use crate::host::{ContextTimer, Host, PendingFrame, WebContentClientId};
 use crate::layer_plan::{LayerPlan, LayerPlanForFrame, PendingLayerPlan, StackPreparationTask};
 use crate::raster_host::{LiveContent, PaintingResources, RasterHost, SurfaceBlend, SurfaceSampling};
 use crate::remote_layers::LayerOfContext;
@@ -31,12 +31,12 @@ use ak::time::{Duration, MonotonicTime};
 use damage::{FrameDamage, PaintedFrame, StoreDamage};
 use layer_overlay::LayerOverlaySwitch;
 use layers::ContextLayers;
-use libcompositing_rust::display_list::commands::CompositorContextId;
+use libcompositing_rust::display_list::commands::{CompositorContextId, VideoSinkHandle};
 use libcompositing_rust::display_list::layers::SpaceToFrame;
 use libcompositing_rust::display_list::raster_caches::RasterCaches;
 use libcompositing_rust::display_list::replay::{
-    CompositedContexts, CompositedInto, CompositingInsideEffects, NoCompositedContexts, ReplayCanvas, ReplayFrame,
-    ReplaySelection, ResolvedCompositedContext, composite_inside_effects, replay_display_list,
+    CompositedContexts, CompositedInto, CompositingInsideEffects, NoCompositedContexts, OpaqueVideoFrame, ReplayCanvas,
+    ReplayFrame, ReplaySelection, ResolvedCompositedContext, composite_inside_effects, replay_display_list,
 };
 use libcompositing_rust::host::{FfiRaster, FfiRasterPainter};
 use libcompositing_rust::ipc_types::Compositing_CompositorLayersDescription as CompositorLayersDescription;
@@ -82,6 +82,7 @@ impl NestedContexts for NoCompositedContexts {
 /// What presenting a frame of a context works with besides the context's own state.
 pub struct PresentingEnvironment<'a> {
     pub context_id: CompositorContextId,
+    pub web_content_client_id: WebContentClientId,
     /// The remote layer that the context belongs to, if it belongs to one.
     pub remote_layer: Option<LayerOfContext>,
     pub raster: &'a RasterHost,
@@ -94,6 +95,13 @@ pub struct PresentingEnvironment<'a> {
 }
 
 impl PresentingEnvironment<'_> {
+    fn current_video_frame(&self, sink_handle: VideoSinkHandle) -> Option<OpaqueVideoFrame> {
+        let frame = self
+            .raster
+            .current_video_frame(self.web_content_client_id, sink_handle)?;
+        Some(frame)
+    }
+
     pub fn window_server_of_remote_layer(&self) -> Option<&dyn WindowServer> {
         self.remote_layer
             .as_ref()
@@ -1749,6 +1757,7 @@ pub(crate) fn replay_with_scroll_offsets(
                 scrollbars: &frame_inputs.scrollbars,
                 time_ns: frame_inputs.painted_at.nanoseconds(),
                 composited_contexts: env.nested_contexts,
+                current_video_frame: &|sink_handle| env.current_video_frame(sink_handle),
             };
             let storage = display_list.storage();
             let tree = &frame_inputs.visual_context_tree;
@@ -1781,6 +1790,7 @@ pub(crate) fn composite_inside_effects_of_frame(
             scrollbars: &frame_inputs.scrollbars,
             time_ns: frame_inputs.painted_at.nanoseconds(),
             composited_contexts: env.nested_contexts,
+            current_video_frame: &|sink_handle| env.current_video_frame(sink_handle),
         };
         let storage = display_list.storage();
         let tree = &frame_inputs.visual_context_tree;

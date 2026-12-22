@@ -47,9 +47,8 @@ public:
     virtual Compositing::RegisteredImageFrame const* image_frame(Compositing::ImageFrameResourceId) const = 0;
     virtual sk_sp<SkImage> image_of_image_frame(Compositing::RegisteredImageFrame const&, Compositing::ImageFrameResourceId) const = 0;
     virtual sk_sp<SkImage> image_of_canvas(Compositing::CanvasId) const = 0;
-    // The image of the frame that the video sink shows now, which can be larger than the frame, whose size it gives.
-    virtual sk_sp<SkImage> image_of_current_video_frame(Media::VideoSinkHandle, Gfx::IntSize& visible_size) const;
-    virtual sk_sp<SkImage> image_of_held_video_frame(Media::VideoSinkHandle, LadybirdMediaRustVideoFrame const*, Gfx::IntSize& visible_size) const;
+    // The image of a frame of the video sink, which can be larger than the frame, whose size it gives.
+    virtual sk_sp<SkImage> image_of_video_frame(Media::VideoSinkHandle, LadybirdMediaRustVideoFrame const*, Gfx::IntSize& visible_size) const = 0;
     virtual DisplayListRasterCache* raster_cache() const { return nullptr; }
 
 protected:
@@ -58,15 +57,14 @@ protected:
 
 class DisplayListPainterResources final : public PainterResources {
 public:
-    // `current_video_frame` answers the frame that a video sink shows now, which is none for a sink that shows none.
-    DisplayListPainterResources(RefPtr<Gfx::SkiaBackendContext>, DrawnFonts const&, DisplayListRasterCache&, DrawnImageFrames const* = nullptr, OwnedCanvasSurfaces const* = nullptr, Function<Optional<RetainedVideoFrame>(Media::VideoSinkHandle)> current_video_frame = {});
+    DisplayListPainterResources(RefPtr<Gfx::SkiaBackendContext>, DrawnFonts const&, DisplayListRasterCache&, DrawnImageFrames const* = nullptr, OwnedCanvasSurfaces const* = nullptr);
 
     RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context() const override { return m_skia_backend_context; }
     Gfx::Font const* font(Compositing::FontResourceId) const override;
     Compositing::RegisteredImageFrame const* image_frame(Compositing::ImageFrameResourceId) const override;
     sk_sp<SkImage> image_of_image_frame(Compositing::RegisteredImageFrame const&, Compositing::ImageFrameResourceId) const override;
     sk_sp<SkImage> image_of_canvas(Compositing::CanvasId) const override;
-    sk_sp<SkImage> image_of_current_video_frame(Media::VideoSinkHandle, Gfx::IntSize& visible_size) const override;
+    sk_sp<SkImage> image_of_video_frame(Media::VideoSinkHandle, LadybirdMediaRustVideoFrame const*, Gfx::IntSize& visible_size) const override;
     DisplayListRasterCache* raster_cache() const override { return &m_raster_cache; }
 
 private:
@@ -75,7 +73,6 @@ private:
     DisplayListRasterCache& m_raster_cache;
     DrawnImageFrames const* m_image_frames { nullptr };
     OwnedCanvasSurfaces const* m_canvas_surfaces { nullptr };
-    Function<Optional<RetainedVideoFrame>(Media::VideoSinkHandle)> m_current_video_frame;
 };
 
 struct PainterOptions {
