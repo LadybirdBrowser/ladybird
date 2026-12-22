@@ -868,12 +868,11 @@ pub extern "C" fn rust_style_release_kept_data() {
     crate::render_state::process_style().release_kept_past_release();
 }
 
-/// Lets go of the shaped texts that the calling thread and the style and layout threads keep, for a process short of
-/// memory.
+/// Lets go of the shaped texts that the process keeps, for a process short of memory.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_style_release_shaped_texts() {
     libgfx_rust::text_layout::clear_shaping_cache();
-    crate::render_state::release_caches_of_style_layout_threads();
+    crate::render_state::release_unused_memory_of_style_layout_threads();
 }
 
 /// Writes whether the conditions of each rule hold, for the rules the engine has.
