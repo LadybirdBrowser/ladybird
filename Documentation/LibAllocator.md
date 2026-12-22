@@ -160,9 +160,9 @@ Each domain and class has one bin on Linux and macOS, which all threads
 share. Windows has eight, one for each shard of threads, as waiting for
 a lock costs more there. The first thread cache, normally that of the
 main thread, has a shard to itself. Every shard holds partly filled
-slabs and free runs of its own, so more shards use more memory. A slab
-stays in one bin, so a slot freed by another thread returns to the shard
-that owns its slab.
+slabs of its own, so more shards use more memory. A slab stays in one
+bin, so a slot freed by another thread returns to the shard that owns
+its slab.
 
 Two pieces of metadata track a slot independently.
 
@@ -187,10 +187,12 @@ Larger or more strictly aligned requests use
 Boundary tags record the length of a run at both ends so the allocator
 can find either neighbor without scanning the region.
 
-On Windows, the last 7/32 of each run region is split evenly between the
-seven other shards. Their threads use it for requests of up to 64 KiB. Longer
-requests, and all those of the first shard, share the rest. Layouts too
-small to split keep each region whole.
+Runs have no thread cache, so every request takes a lock. To keep threads
+from waiting for one another, runs have four shards on Linux and macOS and
+eight on Windows. Each shard but the first has 1/32 of each run region,
+which its threads use for requests of up to 64 KiB. Longer requests, and
+all those of the first shard, share the rest. Layouts too small to split
+keep each region whole.
 
 Each domain has a lock for the runs of each shard, a lock for assigning
 new slabs and one lock per bin. A thread that cannot take a lock after a

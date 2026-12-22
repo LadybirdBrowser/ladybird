@@ -460,7 +460,7 @@ fn small_layouts_can_have_multiple_slab_shards_and_only_one_run_shard() {
     let state = heap.initialize(layout).unwrap();
     let _first = heap.local();
     let second = heap.local();
-    assert_eq!(state.shards_in_use(), classes::SHARDS.min(2));
+    assert_eq!(state.shards_in_use(), 2);
     let small = second.malloc(Domain::Data, 64);
     let large = second.malloc(Domain::Data, 4096);
     assert!(!small.is_null() && !large.is_null());
@@ -487,7 +487,7 @@ fn run_shards_stay_in_their_partition_and_accept_frees_from_other_threads() {
             for size in [1025, 4096, 65536, 65537, 1 << 20] {
                 let p = local.allocate(domain, size, 16);
                 assert!(!p.is_null());
-                let shard = if size <= 65536 { local.shard() } else { 0 };
+                let shard = if size <= 65536 { local.run_shard() } else { 0 };
                 assert_eq!(state.run_index(p), shard * PARTITIONS + domain as usize);
                 assert_eq!(heap.reserved_domain(p), Some(domain));
                 // SAFETY: p is live and has at least size bytes.

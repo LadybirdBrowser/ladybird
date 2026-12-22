@@ -8,7 +8,7 @@
 //! fixed at compile time. Only the stack lengths change at run time.
 
 use super::{PARTITIONS, Shared, classes, os};
-use classes::{COUNT, SHARDS};
+use classes::{BIN_SHARDS, COUNT, RUN_SHARDS, SHARDS};
 use core::hint::select_unpredictable;
 use core::ptr::null_mut;
 
@@ -27,6 +27,7 @@ struct Delayed {
 pub(super) struct Cache {
     // The first bin of this thread's shard.
     shard: usize,
+    run_shard: usize,
     shuffle: Shuffle,
     next: [u8; PARTITIONS],
     delayed: [[Delayed; DELAY]; PARTITIONS],
@@ -101,12 +102,13 @@ impl Cache {
     }
 
     pub fn set_shard(&mut self, shard: usize) {
-        self.shard = shard * COUNT;
+        self.shard = shard % BIN_SHARDS * COUNT;
+        self.run_shard = shard % RUN_SHARDS;
     }
 
     #[inline]
-    pub fn shard(&self) -> usize {
-        self.shard / COUNT
+    pub fn run_shard(&self) -> usize {
+        self.run_shard
     }
 
     #[inline]
