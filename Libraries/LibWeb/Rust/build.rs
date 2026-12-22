@@ -3020,7 +3020,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "FFI".to_string(),
     ]);
     css_config.export.include = vec![
-        "CssHashType".to_string(),
         "CssNumberType".to_string(),
         "CssSyntaxToken".to_string(),
         "CssTokenType".to_string(),

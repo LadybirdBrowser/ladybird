@@ -193,7 +193,7 @@ impl<'a, U: Unit> Stream<'a, U> {
         self.advance();
         let (start, end) = (token.start as usize, token.end as usize);
         let Some(closer) = token.kind.closer() else {
-            return Ok(self.token_value(ParserTokenKind::from_lexer(self.units, token), start, end));
+            return Ok(self.token_value(ParserTokenKind::from_lexer(self.units, token, None), start, end));
         };
         if depth + 1 > MAXIMUM_COMPONENT_VALUE_NESTING_DEPTH {
             return Err(());
@@ -237,7 +237,7 @@ impl<'a, U: Unit> Stream<'a, U> {
                 }
             } else {
                 ComponentKind::SimpleBlock {
-                    opening: ParserTokenKind::from_lexer(self.units, token),
+                    opening: ParserTokenKind::from_lexer(self.units, token, None),
                     values,
                 }
             },
