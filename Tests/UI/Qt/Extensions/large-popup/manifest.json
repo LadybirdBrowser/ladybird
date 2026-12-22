@@ -1,0 +1,13 @@
+{
+    "manifest_version": 2,
+    "name": "Large popup",
+    "version": "1.0",
+    "browser_specific_settings": {
+        "gecko": {
+            "id": "large-popup@extensions.tests.ladybird.org"
+        }
+    },
+    "browser_action": {
+        "default_popup": "popup.html"
+    }
+}
