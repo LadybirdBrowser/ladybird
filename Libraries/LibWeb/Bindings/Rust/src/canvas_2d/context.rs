@@ -582,9 +582,14 @@ impl ContextState {
         if input_is_cacheable {
             let mut color_cache = self.color_cache.borrow_mut();
             if let Some(index) = color_cache.iter().rposition(|entry| entry.input == *value) {
-                let entry = color_cache.remove(index);
+                let entry = &color_cache[index];
                 cached = Some((entry.parsed_value.clone(), entry.resolved_color));
-                color_cache.push(entry);
+                // OPTIMIZATION: Alternating between two colors only swaps the last two entries.
+                match &mut color_cache[index..] {
+                    [_] => {}
+                    [a, b] => std::mem::swap(a, b),
+                    entries => entries.rotate_left(1),
+                }
             }
         }
 
