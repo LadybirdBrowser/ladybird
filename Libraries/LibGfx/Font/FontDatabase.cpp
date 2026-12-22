@@ -36,10 +36,10 @@ static RefPtr<Typeface> adopt_typeface_or_null(Typeface const* typeface)
     return adopt_ref(*const_cast<Typeface*>(typeface));
 }
 
-ErrorOr<void> install_font_service(IPC::TransportHandle handle, IPC::File catalog, u64 catalog_size, u64 generation)
+ErrorOr<void> install_font_service(IPC::ChannelEnd<FontClientEndpoint> const& end, IPC::File catalog, u64 catalog_size, u64 generation)
 {
     bool connected = false;
-    TRY(handle.hand_over_to_rust([&](LadybirdIPCTransportHandle transport) {
+    TRY(end.handle().hand_over_to_rust([&](LadybirdIPCTransportHandle transport) {
         connected = FFI::font_database_rust_install_font_service(transport, release_handle(catalog.take_handle()), catalog_size, generation);
     }));
     if (!connected)

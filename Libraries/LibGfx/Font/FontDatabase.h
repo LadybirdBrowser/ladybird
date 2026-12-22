@@ -12,8 +12,11 @@
 #include <AK/Utf16FlyString.h>
 #include <LibGfx/Font/Typeface.h>
 #include <LibGfx/Forward.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibIPC/File.h>
 #include <LibIPC/Forward.h>
+
+class FontClientEndpoint;
 
 namespace Gfx {
 
@@ -22,7 +25,7 @@ namespace Gfx {
 namespace FontDatabase {
 
 // Has the font service at the other end of the transport match and open the fonts.
-ErrorOr<void> install_font_service(IPC::TransportHandle, IPC::File catalog, u64 catalog_size, u64 generation);
+ErrorOr<void> install_font_service(IPC::ChannelEnd<FontClientEndpoint> const&, IPC::File catalog, u64 catalog_size, u64 generation);
 // Has this process load the fonts at a file:// or resource:// URI by itself, or without one, the fonts of the platform.
 void install_fonts_of_this_process(Optional<StringView> uri = {});
 bool is_installed();

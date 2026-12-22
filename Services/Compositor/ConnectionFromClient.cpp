@@ -33,9 +33,9 @@ void ConnectionFromClient::die()
     Core::Process::terminate_immediately(0);
 }
 
-void ConnectionFromClient::set_font_service(IPC::TransportHandle handle, IPC::File catalog, u64 catalog_size, u64 generation)
+void ConnectionFromClient::set_font_service(IPC::ChannelEnd<FontClientEndpoint> end, IPC::File catalog, u64 catalog_size, u64 generation)
 {
-    MUST(Gfx::FontDatabase::install_font_service(move(handle), move(catalog), catalog_size, generation));
+    MUST(Gfx::FontDatabase::install_font_service(end, move(catalog), catalog_size, generation));
 }
 
 Messages::CompositorControlServer::ConnectWebContentResponse ConnectionFromClient::connect_web_content()

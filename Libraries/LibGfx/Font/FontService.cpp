@@ -22,14 +22,14 @@ FontService::~FontService()
     FFI::font_service_rust_destroy(m_host);
 }
 
-ErrorOr<IPC::TransportHandle> FontService::connect()
+ErrorOr<IPC::ChannelEnd<FontClientEndpoint>> FontService::connect()
 {
     Optional<IPC::TransportHandle> handle;
     if (!FFI::font_service_rust_connect(m_host, &handle, [](void* handle, LadybirdIPCTransportHandle ffi_handle) {
             *static_cast<Optional<IPC::TransportHandle>*>(handle) = IPC::transport_handle_from_ffi(ffi_handle);
         }))
         return Error::from_string_literal("Unable to connect to the font service");
-    return handle.release_value();
+    return IPC::ChannelEnd<FontClientEndpoint> { handle.release_value() };
 }
 
 ErrorOr<FontService::Catalog> FontService::clone_catalog()
