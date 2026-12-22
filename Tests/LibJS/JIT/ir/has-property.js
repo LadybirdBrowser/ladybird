@@ -1,6 +1,6 @@
 // `hasOwnProperty` calls and `in` probe whether the object has the property
 // where the VM can tell without running code. Otherwise, `in` takes its slow
-// path in a cold block, and the call, whose slow path is a call, exits.
+// path in a cold block, and the call exits, until it did once.
 
 function own(o, k) {
     return o.hasOwnProperty(k);

@@ -1471,9 +1471,9 @@ impl<'a> GraphBuilder<'a, '_> {
 
     /// Builds `Array.isArray(argument)`, a `Call` of the builtin, as a
     /// boolean of whether the argument is an array, which branches on it can
-    /// test directly. The code exits for proxies, which the call checks (and
-    /// throws for if they are revoked). Returns `None`, having built nothing,
-    /// if the `Call` is no such call.
+    /// test directly. Proxies, which the call checks (and throws for if they
+    /// are revoked), exit, and once they did, take the call's slow path.
+    /// Returns `None`, having built nothing, if the `Call` is no such call.
     pub(super) fn try_build_array_is_array(
         &mut self,
         instruction: &Instruction,
@@ -1500,9 +1500,7 @@ impl<'a> GraphBuilder<'a, '_> {
         else {
             return Ok(None);
         };
-        // NB: The slow path is the call, whose result is tagged, so the
-        //     boolean below never joins it.
-        if !self.may_speculate(ExitKind::BadCallTarget) || !self.may_speculate(ExitKind::SlowPath) {
+        if !self.may_speculate(ExitKind::BadCallTarget) {
             return Ok(None);
         }
         self.check_callee(callee, target)?;
@@ -1521,9 +1519,12 @@ impl<'a> GraphBuilder<'a, '_> {
 
         // 2. If arg is an Array exotic object, return true.
         // NB: Only arrays have a magical length.
+        // NB: The slow path is the call, whose result is tagged, so the
+        //     booleans are boxed before they join it.
         let (array, other) = self.branch_both_ways(BranchCondition::MagicalLength, &[address]);
         self.block = array;
         let truth = self.typed_constant(1, Repr::Bool);
+        let truth = self.emit(Op::BoxBool, &[truth], Some(Repr::Tagged));
         self.end_hot_path(&mut slow_paths, &[truth]);
 
         // 3. If arg is a Proxy exotic object, then
@@ -1538,11 +1539,11 @@ impl<'a> GraphBuilder<'a, '_> {
         let not_proxy = self.block;
         self.join_blocks(&[not_object, not_proxy]);
         let falsity = self.typed_constant(0, Repr::Bool);
+        let falsity = self.emit(Op::BoxBool, &[falsity], Some(Repr::Tagged));
         let result = self
             .join_slow_paths(slow_paths, Some(falsity))
             .expect("the instruction has a value");
-        let boolean = self.emit(Op::BoxBool, &[result], Some(Repr::Tagged));
-        self.write(dst, boolean)?;
+        self.write(dst, result)?;
         Ok(Some(Flow::Continue))
     }
 
