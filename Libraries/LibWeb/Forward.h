@@ -165,6 +165,7 @@ class TrackMedia;
 
 namespace Web::WebRTC {
 
+class IncomingAudioReceiver;
 class OutgoingAudioSender;
 class RTCDataChannel;
 class RTCEncodedAudioFrame;
@@ -179,6 +180,7 @@ class RTCSctpTransport;
 class RTCSessionDescription;
 class RTCSFrameReceiverTransform;
 class RTCSFrameSenderTransform;
+class TransformedAudioSink;
 
 }
 

@@ -6,7 +6,8 @@
 
 //! RTCRtpReceiver, https://w3c.github.io/webrtc-pc/#rtcrtpreceiver-interface
 //!
-//! NB: C++ decodes the media of a receiver and gives it to its track, see WebRTC/RTCPeerConnection.cpp.
+//! NB: C++ gives the media of a receiver to its track, see WebRTC/RTCPeerConnection.cpp for its video and
+//!     WebRTC/IncomingAudioReceiver.cpp for its audio.
 
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
@@ -34,6 +35,9 @@ unsafe extern "C" {
     safe fn web_rtc_rtp_receiver_currently_running_task() -> u64;
     /// Lets go of a reference to a MediaCapture::EncodedVideoSource.
     fn web_rtc_rtp_receiver_release_encoded_video_source(source: NonNull<c_void>);
+    /// Lets go of a reference to an IncomingAudioReceiver.
+    fn web_rtc_rtp_receiver_release_incoming_audio(incoming_audio: NonNull<c_void>);
+    fn web_rtc_rtp_receiver_transform_changed(receiver: *mut c_void);
 }
 
 // https://w3c.github.io/webrtc-pc/#dom-rtcrtpcontributingsource
@@ -76,6 +80,16 @@ impl Drop for CppEncodedVideoSource {
     }
 }
 
+/// A reference to an IncomingAudioReceiver, which this owns.
+struct CppIncomingAudioReceiver(NonNull<c_void>);
+
+impl Drop for CppIncomingAudioReceiver {
+    fn drop(&mut self) {
+        // SAFETY: This owns the reference.
+        unsafe { web_rtc_rtp_receiver_release_incoming_audio(self.0) };
+    }
+}
+
 // https://w3c.github.io/webrtc-pc/#rtcrtpreceiver-interface
 #[derive(Trace)]
 pub(crate) struct RTCRtpReceiver {
@@ -100,6 +114,10 @@ pub(crate) struct RTCRtpReceiver {
     /// clones frames once the receiver's own track is stopped.
     #[gc(untraced)]
     encoded_video_source: RefCell<Option<CppEncodedVideoSource>>,
+
+    /// What takes the audio that an audio receiver receives to its track.
+    #[gc(untraced)]
+    incoming_audio: RefCell<Option<CppIncomingAudioReceiver>>,
 }
 
 impl Wrappable for RTCRtpReceiver {}
@@ -115,6 +133,7 @@ impl RTCRtpReceiver {
             transform: Cell::new(None),
             associated_remote_streams: GcRefCell::default(),
             encoded_video_source: RefCell::new(None),
+            incoming_audio: RefCell::new(None),
         })
     }
 
@@ -152,17 +171,19 @@ impl RTCRtpReceiver {
 
     /// https://w3c.github.io/webrtc-encoded-transform/#dom-rtcrtpreceiver-transform
     pub(crate) fn set_transform(
-        &self,
+        this: &Ref<Self>,
         _: &BrandedCallContext<'_>,
         value: Option<RTCRtpReceiverTransform>,
     ) -> WebIdlResult<()> {
         if let Some(RTCRtpReceiverTransform::RTCRtpScriptTransform(new_script_transform)) = value {
             new_script_transform.take_owner()?;
         }
-        if let Some(old_script_transform) = self.script_transform() {
+        if let Some(old_script_transform) = this.script_transform() {
             old_script_transform.detach();
         }
-        self.transform.set(value);
+        this.transform.set(value);
+        // SAFETY: The receiver is live.
+        unsafe { web_rtc_rtp_receiver_transform_changed(cell_into_abi(*this)) };
         Ok(())
     }
 
@@ -285,4 +306,29 @@ pub unsafe extern "C" fn web_rust_rtc_rtp_receiver_set_encoded_video_source(
         .implementation::<RTCRtpReceiver>()
         .encoded_video_source
         .replace(Some(CppEncodedVideoSource(source)));
+}
+
+/// The IncomingAudioReceiver of the receiver, or null if it receives video.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_rtc_rtp_receiver_incoming_audio(receiver: &InterfaceCell) -> *mut c_void {
+    receiver
+        .implementation::<RTCRtpReceiver>()
+        .incoming_audio
+        .borrow()
+        .as_ref()
+        .map_or(core::ptr::null_mut(), |incoming_audio| incoming_audio.0.as_ptr())
+}
+
+/// # Safety
+///
+/// `incoming_audio` must be a reference to an IncomingAudioReceiver that the caller hands over.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_rust_rtc_rtp_receiver_set_incoming_audio(
+    receiver: &InterfaceCell,
+    incoming_audio: NonNull<c_void>,
+) {
+    receiver
+        .implementation::<RTCRtpReceiver>()
+        .incoming_audio
+        .replace(Some(CppIncomingAudioReceiver(incoming_audio)));
 }

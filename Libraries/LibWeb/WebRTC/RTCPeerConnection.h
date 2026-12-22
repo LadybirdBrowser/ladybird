@@ -18,11 +18,11 @@
 #include <LibWeb/DOM/EventTarget.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/MediaCapture/MediaStreamTrack.h>
-#include <LibWeb/MediaClient/AudioDecoder.h>
 #include <LibWeb/MediaClient/RemoteAudioEncoder.h>
 #include <LibWeb/MediaClient/StreamFormatTracker.h>
 #include <LibWeb/WebIDL/Promise.h>
 #include <LibWeb/WebRTC/EncodedFrame.h>
+#include <LibWeb/WebRTC/ReceivedMediaTiming.h>
 
 namespace WebRTCClient {
 
@@ -230,31 +230,6 @@ private:
     // [[PendingRemoteDescription]]
     GC::Ptr<RTCSessionDescription> m_pending_remote_description;
 
-    // Times received media by its RTP timestamps, which keep its frames as far apart as they were captured, from the
-    // frame that arrived soonest after it was sent.
-    class ReceivedMediaTiming {
-    public:
-        MonotonicTime capture_time_of(u32 rtp_timestamp, u32 clock_rate, MonotonicTime arrived_at);
-
-    private:
-        // RTP timestamps wrap around every 13 hours or so, and are counted on from the first one received.
-        Optional<u32> m_last_rtp_timestamp;
-        i64 m_elapsed_rtp_ticks { 0 };
-        i64 m_anchor_rtp_ticks { 0 };
-        MonotonicTime m_anchor_time;
-    };
-
-    // Decoded audio goes to the receiver's track, and from there to whatever consumes it: media elements,
-    // WebAudio, or another peer connection.
-    struct ReceiverAudioDecoder {
-        Media::CodecID codec { Media::CodecID::Unknown };
-        NonnullOwnPtr<MediaClient::AudioDecoder> decoder;
-        ReceivedMediaTiming timing;
-    };
-    HashMap<u64, ReceiverAudioDecoder> m_receiver_audio_decoders;
-    Vector<float> m_decoded_audio_scratch;
-    void feed_decoded_audio(u64 receiver_id, u32 ssrc, u8 payload_type, ByteBuffer payload, u32 rtp_timestamp);
-
     // Received video stays encoded on its way to the receiver's track, and is decoded by whatever plays the track.
     struct ReceivedVideo {
         ReceivedMediaTiming timing;
@@ -270,10 +245,7 @@ private:
     // The transform whose written frames go to each receiver ID. A receiver can be given another source under another
     // ID while its transform keeps going, and the transform's frames then go to that one.
     HashMap<u64, GC::Weak<RTCRtpScriptTransform>> m_script_transforms_writing_to_receiver;
-    // The SSRC that each receiver ID's audio comes under, which tells the audio a transform hands back after the
-    // receiver was given another source from the new source's.
-    HashMap<u64, u32> m_receiver_audio_ssrcs;
-    void deliver_frames_written_by(RTCRtpScriptTransform&, u64 receiver_id, Function<void(RTCPeerConnection&, u64 receiver_id, EncodedFrame)>);
+    void deliver_received_video_written_by(RTCRtpScriptTransform&, u64 receiver_id);
     void deliver_received_video_frame(u64 receiver_id, EncodedFrame);
 
     struct OutgoingAudioPipeline {

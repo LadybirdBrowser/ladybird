@@ -22,19 +22,14 @@ NonnullRefPtr<OutgoingAudioSender> OutgoingAudioSender::create(u64 sender_id, No
 }
 
 OutgoingAudioSender::OutgoingAudioSender(u64 sender_id, NonnullRefPtr<IPC::ThreadSafeMessagePoster> helper, NonnullRefPtr<MediaCapture::AudioFrameFanout const> fanout)
-    : m_sender_id(sender_id)
+    : TransformedAudioSink(Nowhere {})
+    , m_sender_id(sender_id)
     , m_helper(move(helper))
     , m_fanout(move(fanout))
 {
 }
 
 OutgoingAudioSender::~OutgoingAudioSender() = default;
-
-void OutgoingAudioSender::set_route(Route route)
-{
-    MutexLocker locker(m_mutex);
-    m_route = move(route);
-}
 
 void OutgoingAudioSender::set_ssrc(u32 ssrc)
 {
@@ -53,7 +48,6 @@ void OutgoingAudioSender::send_packet(u64 first_sample_index, ByteBuffer packet)
     if (m_fanout->is_silenced())
         return;
 
-    // FIXME: An SFrame transform should encrypt the packet, rather than keep it from being sent.
     if (m_route.has<Nowhere>())
         return;
 
@@ -69,15 +63,6 @@ void OutgoingAudioSender::send_packet(u64 first_sample_index, ByteBuffer packet)
         transform->worker->rtc_transform_encoded_frame(transform->transform_id, move(frame));
     else
         send_to_helper(frame);
-}
-
-void OutgoingAudioSender::send_transformed_frame(u64 transform_id, EncodedFrame const& frame)
-{
-    MutexLocker locker(m_mutex);
-    auto const* transform = m_route.get_pointer<ToScriptTransform>();
-    if (!transform || transform->transform_id != transform_id)
-        return;
-    send_to_helper(frame);
 }
 
 void OutgoingAudioSender::send_to_helper(EncodedFrame const& frame)

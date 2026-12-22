@@ -9,7 +9,7 @@
 #include <LibWeb/HTML/Scripting/ScriptAbortHandle.h>
 #include <LibWeb/HTML/WorkerAgentParent.h>
 #include <LibWeb/WebLocks/AbstractOperations.h>
-#include <LibWeb/WebRTC/OutgoingAudioSender.h>
+#include <LibWeb/WebRTC/TransformedAudioSink.h>
 #include <WebContent/Worker/ConnectionFromClient.h>
 #include <WebContent/Worker/DedicatedWorkerThreadLink.h>
 
@@ -160,10 +160,10 @@ void DedicatedWorkerThreadLink::rtc_transform_encoded_frame(u64 transform_id, We
     });
 }
 
-void DedicatedWorkerThreadLink::rtc_transform_send_audio_through(u64 transform_id, NonnullRefPtr<Web::WebRTC::OutgoingAudioSender> sender)
+void DedicatedWorkerThreadLink::rtc_transform_give_audio_to(u64 transform_id, NonnullRefPtr<Web::WebRTC::TransformedAudioSink> sink)
 {
-    post_to_worker([transform_id, sender = move(sender)](ConnectionFromClient& connection) {
-        connection.rtc_transform_send_audio_through(transform_id, sender);
+    post_to_worker([transform_id, sink = move(sink)](ConnectionFromClient& connection) {
+        connection.rtc_transform_give_audio_to(transform_id, sink);
     });
 }
 
@@ -171,8 +171,8 @@ void DedicatedWorkerThreadLink::did_write_rtc_transform_encoded_frame(u64 transf
 {
     if (!m_worker_connection)
         return;
-    if (auto sender = m_worker_connection->audio_sender_of_rtc_transform(transform_id)) {
-        sender->send_transformed_frame(transform_id, frame);
+    if (auto sink = m_worker_connection->audio_sink_of_rtc_transform(transform_id)) {
+        sink->take_transformed_frame(transform_id, frame);
         return;
     }
     post_to_owner([owner_token = m_owner_token, transform_id, frame = move(frame)]() mutable {
