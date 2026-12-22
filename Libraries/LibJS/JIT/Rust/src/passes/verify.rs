@@ -468,15 +468,17 @@ fn verify_nodes<'w>(graph: &Graph, places: &[Option<Place>], work: &'w Zone) -> 
                 //     cell address of, whatever refines it, or the constant
                 //     address itself.
                 let typed_array_at = |address: NodeId| match graph.node(address).op {
-                    Op::CellAddress => Some(graph.unrefined(graph.node(address).inputs[0])),
-                    Op::Constant(_) => Some(address),
+                    Op::CellAddress => {
+                        let object = graph.unrefined(graph.node(address).inputs[0]);
+                        let constant = graph.constant_value(object).map(|bits| graph.cell_address_of(bits));
+                        Some((object, constant))
+                    }
+                    Op::Constant(bits) => Some((address, Some(bits))),
                     _ => None,
                 };
-                let same_typed_array = |a: NodeId, b: NodeId| {
-                    a == b
-                        || graph
-                            .constant_value(a)
-                            .is_some_and(|bits| graph.constant_value(b) == Some(bits))
+                let same_typed_array = |(a, a_address): (NodeId, Option<u64>),
+                                        (b, b_address): (NodeId, Option<u64>)| {
+                    a == b || a_address.is_some() && a_address == b_address
                 };
                 // NB: The data address is of a storage offset, which is
                 //     loaded from the typed array (see the check below).
