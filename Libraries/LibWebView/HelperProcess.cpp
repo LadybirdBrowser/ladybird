@@ -452,11 +452,8 @@ ErrorOr<NonnullRefPtr<WebView::WebContentClient>> launch_web_content_process(Bro
     TRY(connect_to_font_service(*client));
 
     // The test-only messages live on their own endpoint pair, over a transport that only exists in test mode.
-    if (web_content_options.is_test_mode == WebView::IsTestMode::Yes) {
-        auto test_transport = TRY(IPC::Transport::create_paired());
-        client->async_connect_to_test_endpoint(move(test_transport.remote_handle));
-        client->connect_test_endpoint(move(test_transport.local));
-    }
+    if (web_content_options.is_test_mode == WebView::IsTestMode::Yes)
+        TRY(client->connect_test_endpoint());
 
     if (auto system_font_family = WebView::Application::the().system_font_family(); system_font_family.has_value())
         client->async_set_system_font_family(system_font_family.release_value());

@@ -206,10 +206,13 @@ Messages::WebContentClient::DidRequestBlobUrlEntryResponse WebContentClient::did
     return m_session->blob_url_store->resolve(url, token);
 }
 
-void WebContentClient::connect_test_endpoint(NonnullOwnPtr<IPC::Transport> transport)
+ErrorOr<void> WebContentClient::connect_test_endpoint()
 {
-    m_test_connection = make_ref_counted<WebContentTestClient>(move(transport), *this);
+    auto channel = TRY(IPC::open_channel<WebContentTestClient>(*this));
+    m_test_connection = channel.connection;
+    async_connect_to_test_endpoint(channel.peer_end);
     GamepadManager::the().client_did_connect_test_endpoint(*this);
+    return {};
 }
 
 void WebContentClient::remove_blob_url_entries()

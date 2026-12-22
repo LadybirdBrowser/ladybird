@@ -103,9 +103,9 @@ endpoint WebContentServer routed by Web::PageId page_id
     run_webdriver_bidi_command(Web::PageId page_id, u64 command_id, Web::HTML::CrossProcessId navigable_id, String method, JsonValue params, Optional<Compositing::ScreenshotRequestId> screenshot_request_id) => async (Web::WebDriver::Response response)
     set_webdriver_bidi_session_state(Web::WebDriver::BiDiSessionState state) =|
     resolve_webdriver_bidi_network_interception(Web::Fetch::Infrastructure::FetchControllerToken controller, Web::Fetch::Engine::ContinuationId continuation, Web::Fetch::Engine::NetworkDecision decision) => async (bool was_taken)
-    connect_to_web_ui(Web::PageId page_id, IPC::TransportHandle handle) =|
+    connect_to_web_ui(Web::PageId page_id, IPC::ChannelEnd<WebUIServerEndpoint> end) =|
     connect_to_request_server(IPC::TransportHandle handle, int client_id, Optional<Utf16String> top_level_site) =|
-    connect_to_test_endpoint(IPC::TransportHandle handle) =|
+    connect_to_test_endpoint(IPC::ChannelEnd<WebContentTestServerEndpoint> end) =|
     disconnect_from_image_decoder() =|
     connect_to_compositor_process(IPC::TransportHandle handle, IPC::TransportHandle render_clock_handle, u64 last_keyboard_dispatch_id) =|
     compositor_process_reconnected() =|
