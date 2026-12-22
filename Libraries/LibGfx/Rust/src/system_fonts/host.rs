@@ -9,18 +9,18 @@
 use super::catalog::FaceId;
 use super::into_raw_file;
 use super::ipc_types::font_server::messages;
-use super::ipc_types::{font_client, font_server};
+use super::ipc_types::{font_client, font_server, name_for_wire, name_from_wire};
 use super::service::{FontService, GENERATION};
 use crate::face::FfiFaceStyle;
 use crate::font_database::FallbackQuery;
-use ak::{Span, Utf16FlyString};
+use ak::Span;
 use libcore_rust::anonymous_buffer::AnonymousBuffer;
 use libipc_rust::DispatcherSlot;
 use libipc_rust::TransportHandle;
 use libipc_rust::connection::DispatchStatus;
 use libipc_rust::transport::Transport;
 use libipc_rust::transport_handle_ffi::{FfiTransportHandle, with_transport_handle_for_cpp};
-use libipc_rust::wire::{Misbehavior, Utf8String, Utf16String};
+use libipc_rust::wire::Misbehavior;
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::io;
@@ -40,10 +40,6 @@ enum HostEvent {
 type FontServerConnection = DispatcherSlot<font_server::Endpoint, font_client::Endpoint>;
 
 struct Questions(Arc<FontService>);
-
-fn name_from_wire(name: &Utf8String) -> Utf16FlyString {
-    Utf16FlyString::from_utf8(&String::from_utf8_lossy(name.as_bytes()))
-}
 
 impl font_server::Handler for Questions {
     fn open_font(&mut self, message: messages::OpenFont) -> Result<messages::OpenFontResponse, Misbehavior> {
@@ -93,7 +89,8 @@ impl font_server::Handler for Questions {
         let resolved_family = self
             .0
             .resolve_family(&name_from_wire(&message.family), message.weight, message.slope)
-            .map(|family| Utf16String(family.to_utf16().into_owned()));
+            .as_ref()
+            .map(name_for_wire);
         Ok(messages::ResolveFamilyResponse { resolved_family })
     }
 }
@@ -236,6 +233,7 @@ mod tests {
     use crate::system_fonts::client::FontServiceClient;
     use crate::system_fonts::shared_font_provider::{FontServer, SharedFontProvider};
     use crate::system_fonts::test_support::font_directory;
+    use ak::Utf16FlyString;
 
     const REGULAR: FfiFaceStyle = FfiFaceStyle {
         weight: 400,

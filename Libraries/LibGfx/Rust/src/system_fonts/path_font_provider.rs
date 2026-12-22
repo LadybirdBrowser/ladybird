@@ -7,7 +7,7 @@
 //! Answers from the font files that this process loads itself.
 
 use super::font_files::{for_each_font_file_in_uri, installed_font_paths};
-use super::matcher;
+use super::{folded_units, matcher};
 use crate::face::FfiFaceStyle;
 use crate::font_database::{FallbackQuery, FamilyFace, SystemFontProvider};
 use crate::typeface::{FfiSystemFontIdentifier, Typeface};
@@ -19,19 +19,9 @@ use std::sync::Arc;
 /// A family name, whose ASCII letters match in either case.
 struct FamilyName(Utf16FlyString);
 
-impl FamilyName {
-    fn folded_units(&self) -> impl Iterator<Item = u16> {
-        let units = self.0.as_units();
-        (0..units.len()).map(move |index| match units.code_unit_at(index) {
-            unit @ 0x41..=0x5A => unit + 0x20,
-            unit => unit,
-        })
-    }
-}
-
 impl PartialEq for FamilyName {
     fn eq(&self, other: &Self) -> bool {
-        self.0 == other.0 || self.folded_units().eq(other.folded_units())
+        self.0 == other.0 || folded_units(&self.0).eq(folded_units(&other.0))
     }
 }
 
@@ -39,7 +29,7 @@ impl Eq for FamilyName {}
 
 impl Hash for FamilyName {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        self.folded_units().for_each(|unit| state.write_u16(unit));
+        folded_units(&self.0).for_each(|unit| state.write_u16(unit));
     }
 }
 

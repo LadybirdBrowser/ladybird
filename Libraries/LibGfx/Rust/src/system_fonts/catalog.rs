@@ -6,12 +6,14 @@
 
 //! The faces of the installed fonts, which the UI process lists once and every other process reads in shared memory.
 
+use super::{folded_unit, folded_units};
 use crate::face::FfiFaceStyle;
+use ak::Utf16FlyString;
 use libipc_rust::wire::{Decode, Encode};
 use std::collections::{HashMap, HashSet};
 
 const MAGIC: &[u8; 8] = b"LBFONTS\0";
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 const HEADER_SIZE: usize = 48;
 const RECORD_SIZE: usize = 32;
 
@@ -36,13 +38,14 @@ pub(crate) struct FontCatalogFace {
 
 pub(crate) struct FontCatalogBuilder {
     generation: u64,
-    faces: Vec<(Vec<u8>, FontCatalogFace)>,
+    faces: Vec<(Utf16FlyString, FontCatalogFace)>,
     face_ids: HashSet<FaceId>,
 }
 
 #[derive(Clone, Copy)]
 struct ParsedFace {
     family_offset: usize,
+    /// In code units.
     family_length: usize,
     face: FontCatalogFace,
 }
@@ -57,20 +60,28 @@ pub(crate) struct FontCatalog {
     faces_by_family: HashMap<u64, Vec<usize>>,
 }
 
-fn is_valid_face(family: &[u8], face: &FontCatalogFace) -> bool {
+fn is_valid_face(family_length: usize, face: &FontCatalogFace) -> bool {
     let style = face.style;
     face.face_id != FaceId(0)
-        && !family.is_empty()
-        && std::str::from_utf8(family).is_ok()
+        && family_length != 0
         && (1..=1000).contains(&style.weight)
         && (1..=9).contains(&style.width)
         && style.slope <= 2
 }
 
-fn family_hash(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf29ce484222325, |hash, byte| {
-        (hash ^ u64::from(byte.to_ascii_lowercase())).wrapping_mul(0x100000001b3)
+fn family_hash(folded_units: impl Iterator<Item = u16>) -> u64 {
+    folded_units.fold(0xcbf29ce484222325, |hash, unit| {
+        (hash ^ u64::from(unit)).wrapping_mul(0x100000001b3)
     })
+}
+
+/// The code units of a family name in the catalog, with ASCII letters in lower case.
+fn folded_units_of_bytes(bytes: &[u8]) -> impl Iterator<Item = u16> {
+    bytes
+        .as_chunks()
+        .0
+        .iter()
+        .map(|&unit| folded_unit(u16::from_le_bytes(unit)))
 }
 
 fn push_u16(output: &mut Vec<u8>, value: u16) {
@@ -114,20 +125,19 @@ impl FontCatalogBuilder {
     }
 
     /// Returns false if the face is not valid, or if the catalog has a face with its ID.
-    pub(crate) fn add_face(&mut self, family: &[u8], face: FontCatalogFace) -> bool {
-        if !is_valid_face(family, &face) || !self.face_ids.insert(face.face_id) {
+    pub(crate) fn add_face(&mut self, family: Utf16FlyString, face: FontCatalogFace) -> bool {
+        if !is_valid_face(family.as_units().len(), &face) || !self.face_ids.insert(face.face_id) {
             return false;
         }
-        self.faces.push((family.to_vec(), face));
+        self.faces.push((family, face));
         true
     }
 
     pub(crate) fn serialize(&self) -> Option<Vec<u8>> {
         let records_size = self.faces.len().checked_mul(RECORD_SIZE)?;
-        let strings_size = self
-            .faces
-            .iter()
-            .try_fold(0usize, |size, (family, _)| size.checked_add(family.len()))?;
+        let strings_size = self.faces.iter().try_fold(0usize, |size, (family, _)| {
+            size.checked_add(family.as_units().len().checked_mul(2)?)
+        })?;
         let total_size = HEADER_SIZE.checked_add(records_size)?.checked_add(strings_size)?;
         let face_count = u64::try_from(self.faces.len()).ok()?;
         let total_size_u64 = u64::try_from(total_size).ok()?;
@@ -145,17 +155,19 @@ impl FontCatalogBuilder {
         for (family, face) in &self.faces {
             push_u64(&mut output, face.face_id.0);
             push_u64(&mut output, u64::try_from(family_offset).ok()?);
-            push_u32(&mut output, u32::try_from(family.len()).ok()?);
+            push_u32(&mut output, u32::try_from(family.as_units().len()).ok()?);
             push_u32(&mut output, face.ttc_index);
             push_u16(&mut output, face.style.weight);
             push_u16(&mut output, face.style.width);
             output.push(face.style.slope);
             output.push(face.format as u8);
             push_u16(&mut output, 0);
-            family_offset = family_offset.checked_add(family.len())?;
+            family_offset = family_offset.checked_add(family.as_units().len() * 2)?;
         }
         for (family, _) in &self.faces {
-            output.extend_from_slice(family);
+            for &unit in family.to_utf16().iter() {
+                push_u16(&mut output, unit);
+            }
         }
 
         debug_assert_eq!(output.len(), total_size);
@@ -213,7 +225,7 @@ impl FontCatalog {
                 return None;
             }
 
-            let family_end = family_offset.checked_add(family_length)?;
+            let family_end = family_offset.checked_add(family_length.checked_mul(2)?)?;
             if family_offset < strings_offset || family_end > data.len() {
                 return None;
             }
@@ -224,7 +236,7 @@ impl FontCatalog {
                 style: FfiFaceStyle { weight, width, slope },
                 format,
             };
-            if !is_valid_face(family, &face) || face_by_id.contains_key(&face_id) {
+            if !is_valid_face(family_length, &face) || face_by_id.contains_key(&face_id) {
                 return None;
             }
 
@@ -234,7 +246,10 @@ impl FontCatalog {
                 face,
             });
             face_by_id.insert(face_id, index);
-            faces_by_family.entry(family_hash(family)).or_default().push(index);
+            faces_by_family
+                .entry(family_hash(folded_units_of_bytes(family)))
+                .or_default()
+                .push(index);
         }
 
         Some(Self {
@@ -265,21 +280,22 @@ impl FontCatalog {
     }
 
     /// The faces of a family, in the order in which they were added.
-    pub(crate) fn faces_of_family(&self, family: &[u8]) -> impl Iterator<Item = FontCatalogFace> {
+    pub(crate) fn faces_of_family(&self, family: &Utf16FlyString) -> impl Iterator<Item = FontCatalogFace> {
         let data = self.data.as_ref().as_ref();
         self.faces_by_family
-            .get(&family_hash(family))
+            .get(&family_hash(folded_units(family)))
             .into_iter()
             .flatten()
             .map(|index| self.faces[*index])
             .filter(move |face| {
                 // NB: parse() checked the range.
-                data[face.family_offset..][..face.family_length].eq_ignore_ascii_case(family)
+                let units = &data[face.family_offset..][..face.family_length * 2];
+                folded_units_of_bytes(units).eq(folded_units(family))
             })
             .map(|face| face.face)
     }
 
-    pub(crate) fn match_style(&self, family: &[u8], style: FfiFaceStyle) -> Option<FontCatalogFace> {
+    pub(crate) fn match_style(&self, family: &Utf16FlyString, style: FfiFaceStyle) -> Option<FontCatalogFace> {
         self.faces_of_family(family).find(|face| face.style == style)
     }
 }
@@ -297,14 +313,18 @@ mod tests {
         }
     }
 
+    fn name(name: &str) -> Utf16FlyString {
+        Utf16FlyString::from_utf8(name)
+    }
+
     fn parse(bytes: &[u8], generation: u64) -> Option<FontCatalog> {
         FontCatalog::parse(Box::new(bytes.to_vec()), generation)
     }
 
     fn serialized_catalog() -> Vec<u8> {
         let mut builder = FontCatalogBuilder::new(42);
-        assert!(builder.add_face(b"Example Sans", face(17, 400, 5, 0)));
-        assert!(builder.add_face(b"Example Sans", face(23, 700, 5, 1)));
+        assert!(builder.add_face(name("Example Sans"), face(17, 400, 5, 0)));
+        assert!(builder.add_face(name("Example Sans"), face(23, 700, 5, 1)));
         builder.serialize().unwrap()
     }
 
@@ -312,7 +332,7 @@ mod tests {
     fn round_trip_and_lookup() {
         let catalog = parse(&serialized_catalog(), 42).unwrap();
         assert_eq!(catalog.generation(), 42);
-        let faces: Vec<_> = catalog.faces_of_family(b"example sans").collect();
+        let faces: Vec<_> = catalog.faces_of_family(&name("example sans")).collect();
         assert_eq!(faces, [face(17, 400, 5, 0), face(23, 700, 5, 1)]);
 
         let style = |weight, slope| FfiFaceStyle {
@@ -321,10 +341,17 @@ mod tests {
             slope,
         };
         assert_eq!(
-            catalog.match_style(b"EXAMPLE SANS", style(700, 1)),
+            catalog.match_style(&name("EXAMPLE SANS"), style(700, 1)),
             Some(face(23, 700, 5, 1))
         );
-        assert_eq!(catalog.match_style(b"Example Sans", style(500, 0)), None);
+        assert_eq!(catalog.match_style(&name("Example Sans"), style(500, 0)), None);
+
+        // A name with other than ASCII letters matches as it is.
+        let mut builder = FontCatalogBuilder::new(42);
+        assert!(builder.add_face(name("Ärzte 明朝"), face(1, 400, 5, 0)));
+        let other_catalog = parse(&builder.serialize().unwrap(), 42).unwrap();
+        assert_eq!(other_catalog.faces_of_family(&name("ÄRZTE 明朝")).count(), 1);
+        assert_eq!(other_catalog.faces_of_family(&name("ärzte 明朝")).count(), 0);
 
         assert_eq!(catalog.face_by_id(FaceId(17)), Some(face(17, 400, 5, 0)));
         assert_eq!(catalog.face_by_id(FaceId(99)), None);
@@ -333,16 +360,15 @@ mod tests {
     #[test]
     fn builder_rejects_invalid_faces() {
         let mut builder = FontCatalogBuilder::new(1);
-        assert!(!builder.add_face(b"Invalid ID", face(0, 400, 5, 0)));
-        assert!(!builder.add_face(b"Invalid", face(1, 400, 5, 3)));
-        assert!(builder.add_face(b"Valid", face(1, 400, 5, 0)));
-        assert!(!builder.add_face(b"Duplicate", face(1, 400, 5, 0)));
-        assert!(!builder.add_face(b"", face(2, 400, 5, 0)));
-        assert!(!builder.add_face(b"\xff", face(2, 400, 5, 0)));
-        assert!(!builder.add_face(b"Bad Weight", face(3, 0, 5, 0)));
-        assert!(!builder.add_face(b"Bad Weight", face(3, 1001, 5, 0)));
-        assert!(!builder.add_face(b"Bad Width", face(3, 400, 0, 0)));
-        assert!(!builder.add_face(b"Bad Width", face(3, 400, 10, 0)));
+        assert!(!builder.add_face(name("Invalid ID"), face(0, 400, 5, 0)));
+        assert!(!builder.add_face(name("Invalid"), face(1, 400, 5, 3)));
+        assert!(builder.add_face(name("Valid"), face(1, 400, 5, 0)));
+        assert!(!builder.add_face(name("Duplicate"), face(1, 400, 5, 0)));
+        assert!(!builder.add_face(name(""), face(2, 400, 5, 0)));
+        assert!(!builder.add_face(name("Bad Weight"), face(3, 0, 5, 0)));
+        assert!(!builder.add_face(name("Bad Weight"), face(3, 1001, 5, 0)));
+        assert!(!builder.add_face(name("Bad Width"), face(3, 400, 0, 0)));
+        assert!(!builder.add_face(name("Bad Width"), face(3, 400, 10, 0)));
     }
 
     #[test]
@@ -352,8 +378,8 @@ mod tests {
         assert!(parse(&original, 41).is_none());
         assert!(parse(&[&original[..], &[0]].concat(), 42).is_none());
 
-        // The magic, the version, the ID, the slope, the format and the padding of a face, and a string.
-        for (offset, value) in [(0, b'X'), (8, 2), (48, 0), (76, 3), (77, 2), (78, 1), (112, 0xff)] {
+        // The magic, the version, and the ID, the slope, the format and the padding of a face.
+        for (offset, value) in [(0, b'X'), (8, 1), (48, 0), (76, 3), (77, 2), (78, 1)] {
             let mut bytes = original.clone();
             bytes[offset] = value;
             assert!(parse(&bytes, 42).is_none(), "byte {offset}");

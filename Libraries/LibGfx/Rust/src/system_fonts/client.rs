@@ -6,9 +6,8 @@
 
 use super::catalog::FaceId;
 use super::ipc_types::font_server::messages;
-use super::ipc_types::{BrokeredFont, font_client, font_server};
+use super::ipc_types::{BrokeredFont, font_client, font_server, name_for_wire, name_from_wire};
 use super::shared_font_provider::FontServer;
-use super::to_utf8;
 use crate::face::FfiFaceStyle;
 use crate::font_database::FallbackQuery;
 use ak::Utf16FlyString;
@@ -55,14 +54,14 @@ impl FontServer for FontServiceClient {
 
     fn match_local_font(&self, name: &Utf16FlyString) -> BrokeredFont {
         self.ask(messages::MatchLocalFont {
-            name: to_utf8(name).into(),
+            name: name_for_wire(name),
         })
         .font
     }
 
     fn match_font(&self, family: &Utf16FlyString, style: FfiFaceStyle) -> BrokeredFont {
         self.ask(messages::MatchFont {
-            family: to_utf8(family).into(),
+            family: name_for_wire(family),
             weight: style.weight,
             width: style.width,
             slope: style.slope,
@@ -73,7 +72,7 @@ impl FontServer for FontServiceClient {
     fn match_font_for_code_point(&self, query: &FallbackQuery) -> BrokeredFont {
         self.ask(messages::MatchFontForCodePoint {
             code_point: query.code_point,
-            base_family: to_utf8(&query.base_family).into(),
+            base_family: name_for_wire(&query.base_family),
             weight: query.style.weight,
             width: query.style.width,
             slope: query.style.slope,
@@ -84,10 +83,10 @@ impl FontServer for FontServiceClient {
 
     fn resolve_family(&self, family: &Utf16FlyString, weight: u16, slope: u8) -> Option<Utf16FlyString> {
         let resolved = self.ask(messages::ResolveFamily {
-            family: to_utf8(family).into(),
+            family: name_for_wire(family),
             weight,
             slope,
         });
-        Some(Utf16FlyString::from_utf16(&resolved.resolved_family?.0))
+        resolved.resolved_family.as_ref().map(name_from_wire)
     }
 }

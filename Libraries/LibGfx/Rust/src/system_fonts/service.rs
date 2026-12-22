@@ -10,7 +10,6 @@ use super::catalog::{FaceId, FontCatalogBuilder, FontCatalogFace};
 use super::font_files::{for_each_font_file_in_uri, installed_font_paths, open_file};
 use super::ipc_types::{BrokeredFont, BrokeredFontFile, BrokeredFontSource};
 use super::matcher::{self, PlatformFontName, SystemFontMatch};
-use super::to_utf8;
 use crate::face::FfiFaceStyle;
 use crate::font_database::FallbackQuery;
 use ak::{Span, Utf16FlyString, Utf16String};
@@ -85,7 +84,7 @@ impl ServedFonts {
 
     fn build_catalog(&mut self, additional_directories: Vec<Vec<u8>>) -> Option<Vec<u8>> {
         struct CollectedFace {
-            family: String,
+            family: Utf16FlyString,
             face: FontCatalogFace,
             is_symbol_font: bool,
         }
@@ -116,7 +115,7 @@ impl ServedFonts {
                     }
                     let facts = typeface.facts();
                     collected_faces.push(CollectedFace {
-                        family: to_utf8(&facts.family),
+                        family: facts.family.clone(),
                         face: FontCatalogFace {
                             face_id,
                             ttc_index: file.ttc_index,
@@ -136,7 +135,7 @@ impl ServedFonts {
         collected_faces.sort_by_key(|face| face.is_symbol_font);
         let mut builder = FontCatalogBuilder::new(GENERATION);
         for face in collected_faces {
-            if !builder.add_face(face.family.as_bytes(), face.face) {
+            if !builder.add_face(face.family, face.face) {
                 return None;
             }
         }
@@ -393,11 +392,9 @@ mod tests {
         let service = FontService::new(vec![font_directory()]);
         let bytes = service.clone_catalog().unwrap().map_read_only().unwrap().to_vec();
         let catalog = FontCatalog::parse(Box::new(bytes), GENERATION).unwrap();
-        assert_eq!(catalog.match_style(b"Symbol Face Test", REGULAR).unwrap().ttc_index, 1);
-        let indices: Vec<_> = catalog
-            .faces_of_family(b"Symbol Face Test")
-            .map(|face| face.ttc_index)
-            .collect();
+        let family = Utf16FlyString::from_utf8("Symbol Face Test");
+        assert_eq!(catalog.match_style(&family, REGULAR).unwrap().ttc_index, 1);
+        let indices: Vec<_> = catalog.faces_of_family(&family).map(|face| face.ttc_index).collect();
         assert_eq!(indices, [1, 0]);
     }
 

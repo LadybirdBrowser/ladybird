@@ -10,7 +10,8 @@
 #![allow(non_camel_case_types)]
 
 use super::catalog::{FaceId, FontFileFormat};
-use libipc_rust::wire::{Decode, Encode, File};
+use ak::Utf16FlyString;
+use libipc_rust::wire::{Decode, Encode, File, Utf16String};
 
 pub(crate) type Gfx_BrokeredFont = BrokeredFont;
 
@@ -36,6 +37,14 @@ pub(crate) struct BrokeredFontFile {
     pub(crate) ttc_index: u32,
     pub(crate) format: FontFileFormat,
     pub(crate) file: File,
+}
+
+pub(crate) fn name_for_wire(name: &Utf16FlyString) -> Utf16String {
+    Utf16String(name.to_utf16().into_owned())
+}
+
+pub(crate) fn name_from_wire(name: &Utf16String) -> Utf16FlyString {
+    Utf16FlyString::from_utf16(&name.0)
 }
 
 include!(concat!(env!("OUT_DIR"), "/FontClientEndpoint.rs"));
