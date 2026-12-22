@@ -1269,7 +1269,7 @@ impl<'a> Tokenizer<'a> {
 
             loop {
                 let (first, second) = self.peek_twin();
-                if is_eof(first) || is_eof(second) {
+                if is_eof(first) {
                     return;
                 }
 
