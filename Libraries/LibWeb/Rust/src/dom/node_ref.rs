@@ -58,6 +58,7 @@ use super::node_core::NodePointer;
 use super::node_core::NodeType;
 use super::node_core::ProcessingInstructionCore;
 use super::node_core::TreeVersions;
+use super::node_objects::DocumentObject;
 use super::node_objects::DocumentTypeObject;
 use super::node_objects::ProcessingInstructionObject;
 use super::prefix::AttrPrefix;
@@ -470,6 +471,13 @@ impl NodeRef {
             }
             _ => None,
         }
+    }
+
+    /// https://dom.spec.whatwg.org/#concept-node-document
+    #[inline(always)]
+    pub(crate) fn document_object(&self) -> &DocumentObject {
+        // SAFETY: A live node keeps its node document alive, and all document classes start with a DocumentObject.
+        unsafe { prefix_of::<DocumentObject, _>(self.document().pinned_cell()) }
     }
 
     /// The core of the node's node document, read for as long as the reference is borrowed, during which nothing may

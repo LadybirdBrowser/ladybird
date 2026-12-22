@@ -479,16 +479,6 @@ impl Image<'_> {
         self.step(main_thread, ImageRequestStep::ClearLoadEventDelayer);
     }
 
-    fn encoding_parse_and_serialize_url(
-        self,
-        main_thread: &mut MainThread<'_>,
-        url: &ak::Utf16String,
-    ) -> Option<ak::Utf16String> {
-        let raw = self.string_step(main_thread, ImageRequestStep::EncodingParseAndSerializeUrl, url, 0.0);
-        // SAFETY: The step passes a reference to the string, if any, to the caller.
-        (raw != 0).then(|| unsafe { ak::Utf16String::from_raw_owned(raw) })
-    }
-
     /// Tells paint timing that `request` became completely available and fires an event named load at the img element.
     fn fire_load_event(self, main_thread: &mut MainThread<'_>, request: &ImageRequest) {
         hooks::image_request_step(
@@ -748,7 +738,11 @@ fn update_the_image_data_once_fully_active(
         // 2. Let urlString be the result of encoding-parsing-and-serializing a URL given selected source, relative to
         //    element's node document.
         // 3. If urlString is failure, then abort this inner set of steps.
-        if let Some(url_string) = image.encoding_parse_and_serialize_url(main_thread, selected_source) {
+        if let Some(url_string) = image
+            .img
+            .document_object()
+            .encoding_parse_and_serialize_url(selected_source.as_units())
+        {
             // 4. Let key be a tuple consisting of urlString, element's crossorigin attribute's mode, and, if that mode
             //    is not No CORS, element's node document's origin.
             // 5. If the list of available images contains an entry for key:
@@ -880,7 +874,11 @@ fn rest_of_update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<
     // 14. Let urlString be the result of encoding-parsing-and-serializing a URL given selected source, relative to
     //     element's node document.
     // 15. If urlString is failure:
-    let Some(url_string) = image.encoding_parse_and_serialize_url(main_thread, &selected_source) else {
+    let Some(url_string) = image
+        .img
+        .document_object()
+        .encoding_parse_and_serialize_url(selected_source.as_units())
+    else {
         // 1. Abort the image request for the current request and the pending request.
         image.abort_current_and_pending_requests(main_thread);
         image.stop_delaying_the_load_event_for_aborted_requests(main_thread);
@@ -1417,7 +1415,11 @@ fn react_to_changes_in_the_environment(main_thread: &mut MainThread<'_>, image: 
     // 7. ⌛ Let urlString be the result of encoding-parsing-and-serializing a URL given selected source, relative to the
     //       element's node document.
     // 8. ⌛ If urlString is failure, then return.
-    let Some(url_string) = image.encoding_parse_and_serialize_url(main_thread, &selected_source) else {
+    let Some(url_string) = image
+        .img
+        .document_object()
+        .encoding_parse_and_serialize_url(selected_source.as_units())
+    else {
         return;
     };
 

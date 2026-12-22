@@ -15,7 +15,6 @@ use libjs_rust::api::{Gc, Object, Trace};
 use liburl_rust::url::form_urlencoded;
 
 use super::url::URL;
-use super::url_input;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::interface::{Ref, Wrappable, implementation_of};
 use crate::bindings::iterable::{IterationKind, PairIterable};
@@ -140,7 +139,7 @@ impl URLSearchParams {
         let list = self.list.borrow();
         form_urlencoded::serialize(
             list.iter()
-                .map(|(name, value)| (url_input(name.units()), url_input(value.units()))),
+                .map(|(name, value)| (name.units().into(), value.units().into())),
             UTF_8,
         )
     }

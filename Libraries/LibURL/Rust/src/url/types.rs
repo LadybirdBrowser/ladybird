@@ -724,4 +724,8 @@ impl Url {
     pub fn blob_url_entry(&self) -> Option<&BlobUrlEntry> {
         self.blob_url_entry.as_ref()
     }
+
+    pub fn set_blob_url_entry(&mut self, entry: Option<BlobUrlEntry>) {
+        self.blob_url_entry = entry;
+    }
 }

@@ -26,6 +26,7 @@ use liburl_rust::url::ExcludeFragment;
 use liburl_rust::{RustUrl, Url};
 use libweb_rust::NativeMediaList;
 use libweb_rust::dom::bindings::TokenListAttribute;
+use libweb_rust::domurl;
 use libweb_rust::html::image::referrer_policy_attribute_state;
 use libweb_rust::html::link::{
     LINK_TYPE_ICON, LINK_TYPE_STYLESHEET, current_fetch_generation, link_types_of, module_preload_destination,
@@ -46,7 +47,6 @@ use crate::dom::document::CppDocument;
 use crate::dom::dom_token_list::{DOMTokenList, reflected_token_list};
 use crate::dom::element::CppElement;
 use crate::dom::event::Event;
-use crate::domurl::url::parse_url;
 use crate::fetch::fetching::{
     BodyIntent, FetchAlgorithms, ProcessResponseConsumeBody, ProcessResponseConsumeBodySteps, UseParallelQueue, fetch,
 };
@@ -337,7 +337,7 @@ fn create_a_link_request(options: &LinkProcessingOptions) -> Option<Infrastructu
     // 2. Let url be the result of encoding-parsing a URL given options's href, relative to options's base URL.
     // FIXME: Spec issue: We should be parsing this URL relative to a document or environment settings object.
     //        https://github.com/whatwg/html/issues/9715
-    let url = parse_url((&options.href).into(), Some(&options.base_url));
+    let url = domurl::parse(options.href.as_units(), Some(options.base_url.as_url_ref()), None);
 
     // 3. If url is failure, then return null.
     let url = url?;
@@ -754,7 +754,7 @@ fn preconnect(options: &LinkProcessingOptions) {
     // 2. Let url be the result of encoding-parsing a URL given options's href, relative to options's base URL.
     // FIXME: Spec issue: We should be parsing this URL relative to a document or environment settings object.
     //        https://github.com/whatwg/html/issues/9715
-    let url = parse_url((&options.href).into(), Some(&options.base_url));
+    let url = domurl::parse(options.href.as_units(), Some(options.base_url.as_url_ref()), None);
 
     // 3. If url is failure, then return.
     let Some(url) = url else {
@@ -957,7 +957,7 @@ fn modulepreload(vm: &Vm, options: &LinkProcessingOptions) {
         return;
     }
 
-    let Some(url) = parse_url((&options.href).into(), Some(&options.base_url)) else {
+    let Some(url) = domurl::parse(options.href.as_units(), Some(options.base_url.as_url_ref()), None) else {
         return;
     };
 

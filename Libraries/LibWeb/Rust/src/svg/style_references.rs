@@ -13,7 +13,6 @@ use crate::css::style::host_atoms;
 use crate::css::style::index::StyleAtomID;
 use crate::css::style::tree::StyleNodeID;
 use crate::css::style_value::{RetainedString, StyleValueData};
-use crate::dom::hooks::encoding_parse_url;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
@@ -205,7 +204,9 @@ fn mask_layer_reference_atoms(main_thread: &mut MainThread<'_>, host: &DocumentH
             };
             // NB: Only a mask in the element's own document can be referenced.
             let is_local = url.first() == Some(&u16::from(b'#'))
-                || encoding_parse_url(main_thread, node, &ak::Utf16String::from_utf16(&url))
+                || node
+                    .document_object()
+                    .encoding_parse_url(url.as_slice())
                     .is_some_and(|resolved| resolved.serialize(ExcludeFragment::Yes) == document_url);
             if !is_local {
                 return 0;

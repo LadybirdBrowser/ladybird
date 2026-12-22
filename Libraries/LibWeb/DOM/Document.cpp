@@ -152,6 +152,7 @@
 #include <LibWeb/HTML/NavigationParams.h>
 #include <LibWeb/HTML/Numbers.h>
 #include <LibWeb/HTML/Parser/HTMLParser.h>
+#include <LibWeb/HTML/Parser/RustUtf16View.h>
 #include <LibWeb/HTML/PopStateEvent.h>
 #include <LibWeb/HTML/RemoteNavigable.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
@@ -1898,7 +1899,7 @@ void Document::set_url(URL::URL const& url)
 }
 
 // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#fallback-base-url
-URL::URL Document::fallback_base_url() const
+URL::URL const& Document::fallback_base_url() const
 {
     // 1. If document's URL matches about:blank or matches about:srcdoc, and document's about base URL is non-null,
     //    then return document's about base URL.
@@ -1910,7 +1911,7 @@ URL::URL Document::fallback_base_url() const
 }
 
 // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#document-base-url
-URL::URL Document::base_url() const
+URL::URL const& Document::base_url() const
 {
     // 1. If document has a descendant base element that has an href attribute, then return the frozen base URL of the
     //    first such base element in tree order.
@@ -1962,35 +1963,12 @@ void Document::update_hover_link_base()
         reporter.set_base(base_url(), move(encoding));
 }
 
-// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#encoding-parsing-a-url
 Optional<URL::URL> Document::encoding_parse_url(Utf16View url) const
 {
-    // 1. Let encoding be UTF-8.
-    // 2. If environment is a Document object, then set encoding to environment's character encoding.
-    auto encoding = encoding_or_default();
-
-    // 3. Otherwise, if environment's relevant global object is a Window object, set encoding to environment's relevant
-    //    global object's associated Document's character encoding.
-
-    // 4. Let baseURL be environment's base URL, if environment is a Document object; otherwise environment's API base URL.
-    auto base_url = this->base_url();
-
-    // 5. Return the result of applying the URL parser to url, with baseURL and encoding.
-    return DOMURL::parse(url, base_url, encoding.utf16_view());
-}
-
-// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#encoding-parsing-and-serializing-a-url
-Optional<Utf16String> Document::encoding_parse_and_serialize_url(Utf16View url) const
-{
-    // 1. Let url be the result of encoding-parsing a URL given url, relative to environment.
-    auto parsed_url = encoding_parse_url(url);
-
-    // 2. If url is failure, then return failure.
-    if (!parsed_url.has_value())
+    URL::URL result;
+    if (!RustFFI::rust_dom_document_encoding_parse_url(this, HTML::utf16_view_to_ffi(url), &result, URL::URL::set_from_rust_callback))
         return {};
-
-    // 3. Return the result of applying the URL serializer to url.
-    return utf16_string_from_url_ascii(parsed_url->serialize());
+    return result;
 }
 
 void Document::invalidate_layout_tree(InvalidateLayoutTreeReason reason)
@@ -3704,6 +3682,24 @@ HTML::EnvironmentSettingsObject& Document::relevant_settings_object() const
         return window->relevant_settings_object();
     auto& global_scope = HTML::relevant_window_or_worker_global_scope(*m_relevant_global_event_target);
     return HTML::relevant_settings_object(global_scope);
+}
+
+RustFfiHtmlUtf16View RustFFI::web_dom_document_encoding(Node const* node)
+{
+    auto const& document = as<Document>(*node);
+    if (!document.has_encoding())
+        return {};
+    return HTML::utf16_view_to_ffi(document.encoding().value().utf16_view());
+}
+
+URL::FFI::RustUrl RustFFI::web_dom_document_base_url(Node const* document)
+{
+    return as<Document>(*document).base_url().to_rust();
+}
+
+URL::FFI::RustUrl RustFFI::web_dom_document_fallback_base_url(Node const* document)
+{
+    return as<Document>(*document).fallback_base_url().to_rust();
 }
 
 bool RustFFI::web_dom_document_content_type_is_xhtml(Node* document)

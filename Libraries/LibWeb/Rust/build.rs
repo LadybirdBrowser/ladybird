@@ -3081,6 +3081,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "LibGC/CAPI.h".to_string(),
         "LibGC/Member.h".to_string(),
         "LibGC/Ptr.h".to_string(),
+        "LibURL/RustFFI.h".to_string(),
         "LibWeb/CSS/StyleEngineIdentifiers.h".to_string(),
         "LibWeb/DOM/ElementData.h".to_string(),
         "LibWeb/DOM/ClassNames.h".to_string(),
@@ -3088,6 +3089,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "LibWeb/DOM/NodeClassId.h".to_string(),
         "LibWeb/DOM/OpaqueCxx.h".to_string(),
         "LibWeb/DOM/QualifiedName.h".to_string(),
+        "LibWeb/HTMLTokenizerRustFFI.h".to_string(),
         "LibWeb/MediaClient/PlaybackManagerField.h".to_string(),
         "LibWebCommon/DOM/NodeType.h".to_string(),
     ];
@@ -3167,6 +3169,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         ("NodeCell", "Web::DOM::Node"),
         ("NodeRef", "GC::Ref<Web::DOM::Node>"),
         ("NullableNodeRef", "GC::Ptr<Web::DOM::Node>"),
+        ("RustUrl", "URL::FFI::RustUrl"),
         // NB: A function that crosses to C++ takes and returns a cell as a raw pointer, never as a GC::Ref or GC::Ptr,
         //     which MSVC returns through a hidden pointer where Rust expects a pointer back.
         ("RawNodeRef", "Web::DOM::Node*"),

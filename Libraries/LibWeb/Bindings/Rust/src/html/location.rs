@@ -25,7 +25,6 @@ use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::document::CppDocument;
-use crate::domurl::url_input;
 use crate::html::dom_string_list::DOMStringList;
 use crate::html::environments::{entry_settings_object, incumbent_window};
 use crate::html::location_internal_methods::initialize_location_object;
@@ -335,7 +334,7 @@ impl Location {
         }
 
         // 5. Basic URL parse the given value, with copyURL as url and host state as state override.
-        basic_parse_with_state_override(url_input(value.units()), &mut copy_url, State::Host, None);
+        basic_parse_with_state_override(value.units(), &mut copy_url, State::Host, None);
 
         // 6. Location-object navigate this to copyURL.
         self.navigate(cx.vm(), &copy_url, NavigationHistoryBehavior::Auto)
@@ -379,7 +378,7 @@ impl Location {
         }
 
         // 5. Basic URL parse the given value, with copyURL as url and hostname state as state override.
-        basic_parse_with_state_override(url_input(value.units()), &mut copy_url, State::Hostname, None);
+        basic_parse_with_state_override(value.units(), &mut copy_url, State::Hostname, None);
 
         // 6. Location-object navigate this to copyURL.
         self.navigate(cx.vm(), &copy_url, NavigationHistoryBehavior::Auto)
@@ -427,7 +426,7 @@ impl Location {
         }
         // 6. Otherwise, basic URL parse the given value, with copyURL as url and port state as state override.
         else {
-            basic_parse_with_state_override(url_input(value.units()), &mut copy_url, State::Port, None);
+            basic_parse_with_state_override(value.units(), &mut copy_url, State::Port, None);
         }
 
         // 7. Location-object navigate this to copyURL.
@@ -469,7 +468,7 @@ impl Location {
         copy_url.set_path([]);
 
         // 6. Basic URL parse the given value, with copyURL as url and path start state as state override.
-        basic_parse_with_state_override(url_input(value.units()), &mut copy_url, State::PathStart, None);
+        basic_parse_with_state_override(value.units(), &mut copy_url, State::PathStart, None);
 
         // 7. Location-object navigate this to copyURL.
         self.navigate(cx.vm(), &copy_url, NavigationHistoryBehavior::Auto)
@@ -520,7 +519,7 @@ impl Location {
             copy_url.set_query(Some(""));
 
             // 3. Basic URL parse input, with copyURL as url and query state as state override.
-            basic_parse_with_state_override(url_input(input.units()), &mut copy_url, State::Query, None);
+            basic_parse_with_state_override(input.units(), &mut copy_url, State::Query, None);
         }
 
         // 6. Location-object navigate this to copyURL.
@@ -569,7 +568,7 @@ impl Location {
         copy_url.set_fragment(Some(""));
 
         // 7. Basic URL parse input, with copyURL as url and fragment state as state override.
-        basic_parse_with_state_override(url_input(input.units()), &mut copy_url, State::Fragment, None);
+        basic_parse_with_state_override(input.units(), &mut copy_url, State::Fragment, None);
 
         // 8. If copyURL's fragment is thisURLFragment, then return.
         if copy_url.fragment() == Some(this_url_fragment.as_str()) {

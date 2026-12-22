@@ -12,7 +12,6 @@ use core::ptr::NonNull;
 
 use crate::dom::document::is_temporary_document_for_fragment_parsing;
 use crate::dom::element::as_element;
-use crate::dom::hooks;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
@@ -58,7 +57,7 @@ fn process_href(main_thread: &mut MainThread<'_>, fe_image: NodeRef, href: Optio
         return;
     }
 
-    let Some(url) = href.and_then(|href| hooks::encoding_parse_url(main_thread, fe_image, &href)) else {
+    let Some(url) = href.and_then(|href| fe_image.document_object().encoding_parse_url(href.as_units())) else {
         return;
     };
 

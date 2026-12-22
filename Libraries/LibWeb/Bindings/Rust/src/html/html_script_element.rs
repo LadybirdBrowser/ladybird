@@ -15,7 +15,6 @@ use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::Ref;
-use crate::bindings::services::web_bindings_encoding_parse_and_serialize_url_relative_to_node_document;
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::dom_token_list::{DOMTokenList, reflected_token_list};
 use crate::html::html_element::get_the_text;
@@ -101,7 +100,7 @@ pub(crate) fn set_text(
 }
 
 /// https://w3c.github.io/trusted-types/dist/spec/#the-src-idl-attribute
-pub(crate) fn src(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<TrustedScriptURLOrUSVString> {
+pub(crate) fn src(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<TrustedScriptURLOrUSVString> {
     // 1. Let element be the result of running this's get the element.
     // 2. Let contentAttributeValue be the result of running this's get the content attribute.
     // SAFETY: The node is a live element, and the bindings run on the main thread.
@@ -112,17 +111,8 @@ pub(crate) fn src(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Tr
     // 3. If contentAttributeValue is null, then return the empty string.
     // 4. Let urlString be the result of encoding-parsing-and-serializing a URL given contentAttributeValue, relative to
     //    element's node document.
-    let url_string = content_attribute_value.and_then(|value| {
-        // SAFETY: The node is live, and the string is lent for the call.
-        let url_string = unsafe {
-            web_bindings_encoding_parse_and_serialize_url_relative_to_node_document(
-                core::ptr::from_ref(this.cell()).cast_mut().cast(),
-                value.raw_identity(),
-            )
-        };
-        // SAFETY: A raw word other than zero is that of a string whose reference passes to the caller.
-        (url_string != 0).then(|| unsafe { Utf16String::from_raw_owned(url_string) })
-    });
+    let url_string = content_attribute_value
+        .and_then(|value| dom_bindings::encoding_parse_and_serialize_url(cx, this.cell(), value.as_units()));
 
     // 5. If urlString is not failure, then return urlString.
     // 6. Return contentAttributeValue, converted to a scalar value string.

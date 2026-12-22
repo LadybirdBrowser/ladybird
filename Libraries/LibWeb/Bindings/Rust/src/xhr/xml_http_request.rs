@@ -56,7 +56,6 @@ use crate::bindings::{Exception, MustNotThrow as _, WebIdlResult};
 use crate::css::css_rule::wrap_cpp_cell;
 use crate::dom::event::Event;
 use crate::dom::event::EventInit;
-use crate::domurl::url_input;
 use crate::domurl::url_search_params::URLSearchParams;
 use crate::fetch::body::{ProcessBodyIncrementally, incrementally_read};
 use crate::fetch::body_init::{XMLHttpRequestBodyInit, new_stream_with_byte_reading_support, safely_extract_body};
@@ -1225,11 +1224,11 @@ impl XMLHttpRequest {
         if parsed_url.serialized_host().is_some() {
             // 1. If the username argument is not null, set the username given parsedURL and username.
             if let Some(username) = &username {
-                parsed_url.set_username(url_input(username.units()));
+                parsed_url.set_username(username.units());
             }
             // 2. If the password argument is not null, set the password given parsedURL and password.
             if let Some(password) = &password {
-                parsed_url.set_password(url_input(password.units()));
+                parsed_url.set_password(password.units());
             }
         }
 

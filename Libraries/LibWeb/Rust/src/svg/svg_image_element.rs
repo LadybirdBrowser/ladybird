@@ -142,7 +142,7 @@ fn process_the_url(main_thread: &mut MainThread<'_>, image: NodeRef, href: Optio
     }
 
     let state = ensure_svg_image_state(main_thread, image);
-    let url = href.and_then(|href| hooks::encoding_parse_url(main_thread, image, &href));
+    let url = href.and_then(|href| image.document_object().encoding_parse_url(href.as_units()));
     state.href.replace(url.clone());
     match url {
         Some(url) => fetch_the_document(image, state, &url),

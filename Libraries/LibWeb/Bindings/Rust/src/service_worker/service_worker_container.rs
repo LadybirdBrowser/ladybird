@@ -36,7 +36,6 @@ use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::event::Event;
 use crate::dom::event::EventInterface;
-use crate::domurl::url_input;
 use crate::html::message_event::{MessageEvent, MessageEventInit, MessageEventSource};
 use crate::html::message_port::MessagePort;
 use crate::html::structured_serialize::cpp::OwnedSerializedTransferRecord;
@@ -160,7 +159,7 @@ pub(crate) fn service_worker_client(realm: Gc<Realm>) -> ServiceWorkerClient {
 
 // https://url.spec.whatwg.org/#concept-url-parser
 pub(crate) fn parse_with_base(input: &UsvString, base: &Url) -> Option<Url> {
-    basic_parse(url_input(input.units()), BasicParseOptions::new().base_url(base))
+    basic_parse(input.units(), BasicParseOptions::new().base_url(base))
 }
 
 fn has_scheme_http_or_https(url: &Url) -> bool {

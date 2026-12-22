@@ -342,7 +342,7 @@ fn run_object_representation_steps(main_thread: &mut MainThread<'_>, object: Nod
 
         // 2. Let url be the result of encoding-parsing a URL given the data attribute's value, relative to the
         //    element's node document.
-        let url = hooks::encoding_parse_url(main_thread, object, &data);
+        let url = object.document_object().encoding_parse_url(data.as_units());
 
         // 3. If url is failure, then fire an event named error at the element and jump to the step below labeled
         //    fallback.
@@ -690,7 +690,7 @@ fn run_object_representation_fallback_steps(main_thread: &mut MainThread<'_>, ob
 fn load_image(main_thread: &mut MainThread<'_>, object: NodeRef) {
     // FIXME: This currently reloads the image instead of reusing the resource we've already downloaded.
     let data = data_attribute(main_thread, object).unwrap_or_default();
-    let Some(url) = hooks::encoding_parse_url(main_thread, object, &data) else {
+    let Some(url) = object.document_object().encoding_parse_url(data.as_units()) else {
         run_object_representation_fallback_steps(main_thread, object);
         return;
     };

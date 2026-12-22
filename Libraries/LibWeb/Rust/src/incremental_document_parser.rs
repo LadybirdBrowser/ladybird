@@ -46,7 +46,6 @@ use crate::encoding_sniffing::with_document_facts;
 use crate::html::parser::EncodingConfidence as ParserEncodingConfidence;
 use crate::html::parser::HtmlParser;
 use crate::html::parser::create_parser_with_open_input_stream;
-use crate::html::parser::document_encoding;
 use crate::html::parser::set_document_encoding;
 use crate::html::parser::set_document_source;
 use crate::main_thread_cell::CellHeader;
@@ -268,7 +267,7 @@ impl IncrementalDocumentParser {
 
         // https://html.spec.whatwg.org/multipage/parsing.html#parsing-with-a-known-character-encoding
         // https://html.spec.whatwg.org/multipage/parsing.html#determining-the-character-encoding
-        if let Some(encoding) = document_encoding(self.document) {
+        if let Some(encoding) = self.document.document_object().encoding() {
             self.set_encoding(SniffedEncoding {
                 encoding,
                 confidence: EncodingConfidence::Certain,

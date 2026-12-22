@@ -116,7 +116,6 @@ use crate::html::sanitizer_configuration::sanitizer_config_allows_comments;
 use crate::html::script;
 use crate::html::script::with_parser_changing_children;
 use crate::html::speculative_html_parser::SpeculativeHtmlParser;
-use crate::html::speculative_html_parser::document_base_url;
 use crate::html::style_element;
 use crate::html::template::set_template_contents;
 use crate::html::template::template_contents;
@@ -161,8 +160,6 @@ unsafe extern "C" {
     /// Runs rust_html_parser_run_resume_check() for the parser from a deferred invocation.
     #[expect(improper_ctypes, reason = "C++ holds the parser opaque, by pointer")]
     fn web_html_parser_defer_resume_check(parser: &HtmlParser);
-    /// Sets `*out_encoding` to the name of the encoding the document has, if it has one, or else to nothing.
-    fn web_html_parser_document_encoding(document: &NodeCell, out_encoding: &mut ak::Span<'static, u8>);
     #[cfg(not(test))]
     fn web_html_parser_set_document_encoding(document: &NodeCell, encoding_name: ak::Span<'_, u8>);
     /// Records `source`, the raw word of a live string, as the source of `document`.
@@ -1553,7 +1550,7 @@ impl HtmlParser {
                 self.scripting_mode != ParserScriptingMode::Disabled,
             ))
         });
-        let document_base_url = document_base_url(self.document().cell());
+        let document_base_url = self.document.document_object().base_url();
         self.with_tokenizer(|tokenizer| speculative_parser.take_unscanned_input(tokenizer, document_base_url));
 
         // 4. Let speculativeDoc be a new isomorphic representation of parser's Document, where all elements are instead
@@ -2120,7 +2117,11 @@ impl HtmlParser {
     fn change_the_encoding(&self, mut new_encoding: &'static str) {
         assert_eq!(self.encoding_confidence.get(), EncodingConfidence::Tentative);
 
-        let current_encoding = document_encoding(self.document()).expect("the document has an encoding");
+        let current_encoding = self
+            .document
+            .document_object()
+            .encoding()
+            .expect("the document has an encoding");
 
         // 1. If the encoding that is already being used to interpret the input stream is UTF-16BE/LE, then set the
         //    confidence to certain and return. The new encoding is ignored; if it was anything but the same encoding,
@@ -2268,14 +2269,6 @@ pub extern "C" fn rust_html_active_parser(document: &NodeCell) -> Option<NonNull
     active_parser(document)
 }
 
-/// The name of the encoding that `document` has, if it has one.
-pub(crate) fn document_encoding(document: NodeRef) -> Option<&'static str> {
-    let mut encoding = ak::Span::default();
-    // SAFETY: The document is live.
-    unsafe { web_html_parser_document_encoding(document.cell(), &mut encoding) };
-    standardized_encoding(encoding.as_slice())
-}
-
 #[cfg(not(test))]
 pub(crate) fn set_document_encoding(document: NodeRef, encoding: &str) {
     // SAFETY: The document is live, and C++ copies the name.
@@ -2321,7 +2314,7 @@ pub(crate) fn create_parser_with_uncertain_encoding(
     input: &[u8],
     transport_layer_charset: Option<&str>,
 ) -> NonNull<HtmlParser> {
-    let (encoding, confidence) = if let Some(encoding) = document_encoding(document) {
+    let (encoding, confidence) = if let Some(encoding) = document.document_object().encoding() {
         (encoding, EncodingConfidence::Certain)
     } else {
         let sniffed = sniff_encoding_of_document(

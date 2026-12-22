@@ -217,14 +217,6 @@ fn ensure_hyperlink_url<'a>(main_thread: &mut MainThread<'_>, element: NodeRef) 
     }
 }
 
-/// The units of `string` as the URL parser takes them.
-pub(super) fn url_input(units: Utf16StringUnits<'_>) -> UrlInput<'_> {
-    match units {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => UrlInput::Latin1(units),
-        Utf16StringUnits::Utf16(units) => UrlInput::Utf16(units),
-    }
-}
-
 /// `string`, a serialization of a URL or a part of one, which is ASCII, as a string of the DOM.
 fn dom_string(string: &str) -> ak::Utf16String {
     ak::Utf16String::from_ascii(string.as_bytes())
@@ -318,9 +310,8 @@ fn set_the_url(main_thread: &mut MainThread<'_>, element: NodeRef) {
     // 2. If this element's href content attribute is absent, then return.
     // 3. Let url be the result of encoding-parsing a URL given this element's href content attribute's value, relative
     //    to this element's node document.
-    let url = href_value(main_thread, element)
-        .map(|href| href.to_utf16_string())
-        .and_then(|href| hooks::encoding_parse_url(main_thread, element, &href));
+    let url =
+        href_value(main_thread, element).and_then(|href| element.document_object().encoding_parse_url(href.units()));
 
     // 4. If url is not failure, then set this element's url to url.
     if let Some(url) = url {
@@ -438,12 +429,12 @@ pub(crate) fn set_href(main_thread: &mut MainThread<'_>, element: NodeRef, value
 /// https://html.spec.whatwg.org/multipage/links.html#dom-hyperlink-origin
 pub(crate) fn origin(main_thread: &mut MainThread<'_>, element: NodeRef) -> ak::Utf16String {
     // 1. Reinitialize url.
-    // 2. If this element's url is null, return the empty string.
-    // 3. Return the serialization of this element's url's origin.
+    // 2. If this's url is null, return the empty string.
+    // 3. Return the serialization of this's url's origin.
     let Some(url) = reinitialized_url(main_thread, element) else {
         return ak::Utf16String::default();
     };
-    hooks::serialize_origin_of_url(main_thread, url)
+    dom_string(&url.origin().serialize())
 }
 
 /// https://html.spec.whatwg.org/multipage/links.html#dom-hyperlink-protocol
@@ -511,7 +502,7 @@ pub(crate) fn set_username(main_thread: &mut MainThread<'_>, element: NodeRef, v
         }
 
         // 4. Set the username given this’s URL and the given value.
-        url.set_username(url_input(value.as_units()));
+        url.set_username(value.as_units());
 
         // 5. Update href.
         true
@@ -540,7 +531,7 @@ pub(crate) fn set_password(main_thread: &mut MainThread<'_>, element: NodeRef, v
         }
 
         // 4. Set the password, given url and the given value.
-        url.set_password(url_input(value.as_units()));
+        url.set_password(value.as_units());
 
         // 5. Update href.
         true
@@ -583,7 +574,7 @@ pub(crate) fn set_host(main_thread: &mut MainThread<'_>, element: NodeRef, value
         }
 
         // 4. Basic URL parse the given value, with url as url and host state as state override.
-        liburl_rust::basic_parse_with_state_override(url_input(value.as_units()), url, State::Host, None);
+        liburl_rust::basic_parse_with_state_override(value.as_units(), url, State::Host, None);
 
         // 5. Update href.
         true
@@ -613,7 +604,7 @@ pub(crate) fn set_hostname(main_thread: &mut MainThread<'_>, element: NodeRef, v
         }
 
         // 4. Basic URL parse the given value, with url as url and hostname state as state override.
-        liburl_rust::basic_parse_with_state_override(url_input(value.as_units()), url, State::Hostname, None);
+        liburl_rust::basic_parse_with_state_override(value.as_units(), url, State::Hostname, None);
 
         // 5. Update href.
         true
@@ -648,7 +639,7 @@ pub(crate) fn set_port(main_thread: &mut MainThread<'_>, element: NodeRef, value
         }
         // 5. Otherwise, basic URL parse the given value, with url as url and port state as state override.
         else {
-            liburl_rust::basic_parse_with_state_override(url_input(value.as_units()), url, State::Port, None);
+            liburl_rust::basic_parse_with_state_override(value.as_units(), url, State::Port, None);
         }
 
         // 6. Update href.
@@ -681,7 +672,7 @@ pub(crate) fn set_pathname(main_thread: &mut MainThread<'_>, element: NodeRef, v
         url.set_path(core::iter::empty());
 
         // 5. Basic URL parse the given value, with url as url and path start state as state override.
-        liburl_rust::basic_parse_with_state_override(url_input(value.as_units()), url, State::PathStart, None);
+        liburl_rust::basic_parse_with_state_override(value.as_units(), url, State::PathStart, None);
 
         // 6. Update href.
         true
@@ -734,7 +725,7 @@ pub(crate) fn set_search(main_thread: &mut MainThread<'_>, element: NodeRef, val
             // 3. Basic URL parse input, with null, this element's node document's document's character encoding, url
             //    as url, and query state as state override.
             // FIXME: Pass the character encoding of the element's node document.
-            liburl_rust::basic_parse_with_state_override(url_input(input), url, State::Query, None);
+            liburl_rust::basic_parse_with_state_override(input, url, State::Query, None);
         }
 
         // 6. Update href.
@@ -774,7 +765,7 @@ pub(crate) fn set_hash(main_thread: &mut MainThread<'_>, element: NodeRef, value
             url.set_fragment(Some(""));
 
             // 3. Basic URL parse input, with url as url and fragment state as state override.
-            liburl_rust::basic_parse_with_state_override(url_input(input), url, State::Fragment, None);
+            liburl_rust::basic_parse_with_state_override(input, url, State::Fragment, None);
         }
 
         // 6. Update href.

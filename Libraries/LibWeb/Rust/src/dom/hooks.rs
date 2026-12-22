@@ -657,12 +657,6 @@ pub struct ElementStepHooks {
         first_base_element_with_target: RawNullableNodeRef,
         href_of_first_base_element_with_href_changed: bool,
     ),
-    /// See [`encoding_parse_and_serialize_url`].
-    pub encoding_parse_and_serialize_url:
-        unsafe extern "C" fn(node: RawNodeRef, url: usize, serialized: &mut usize) -> bool,
-    /// See [`parse_and_serialize_url_with_fallback_base_url`].
-    pub parse_and_serialize_url_with_fallback_base_url:
-        unsafe extern "C" fn(document: RawNodeRef, url: usize, serialized: &mut usize) -> bool,
     /// See [`navigable_container`].
     pub navigable_container: unsafe extern "C" fn(node: RawNodeRef) -> RawNullableNodeRef,
     /// See [`appropriate_template_contents_owner_document`].
@@ -675,15 +669,6 @@ pub struct ElementStepHooks {
     pub invalidate_cached_accessibility_data: unsafe extern "C" fn(node: RawNodeRef),
     /// See [`set_link_color`].
     pub set_link_color: unsafe extern "C" fn(document: RawNodeRef, kind: LinkColor, has_color: bool, color: u32),
-    /// See [`encoding_parse_url`].
-    pub encoding_parse_url: unsafe extern "C" fn(
-        node: RawNodeRef,
-        url: usize,
-        context: *mut c_void,
-        on_url: unsafe extern "C" fn(context: *mut c_void, url: *const c_void),
-    ),
-    /// See [`serialize_origin_of_url`].
-    pub serialize_origin_of_url: unsafe extern "C" fn(url: *const c_void) -> usize,
     /// See [`hyperlink_state_changed`].
     pub hyperlink_state_changed: unsafe extern "C" fn(element: RawNodeRef, href_attribute_changed: bool),
     /// See [`hyperlink_activation_facts`].
@@ -2822,9 +2807,6 @@ pub enum ImageRequestStep {
     /// Takes the resource from a navigation response that the img element was given, which its next request presents
     /// instead of fetching the image, or answers 0.
     TakeResourceFromNavigationResponse,
-    /// The result of encoding-parsing-and-serializing a URL given the string, relative to the node document, as a
-    /// string whose reference passes to the caller, or 0 for failure.
-    EncodingParseAndSerializeUrl,
     /// Stops delaying the load event of the node document for the img element.
     ClearLoadEventDelayer,
     /// Delays the load event of the node document for the img element.
@@ -3192,71 +3174,6 @@ pub(crate) fn dom_token_list_attribute_changed(main_thread: &mut MainThread<'_>,
     unsafe { (hooks(main_thread).element_steps.dom_token_list_attribute_changed)(list) };
 }
 
-/// The result of encoding-parsing-and-serializing `url` relative to the node document of `node`, or none where that
-/// returns failure.
-/// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#encoding-parsing-and-serializing-a-url
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn encoding_parse_and_serialize_url(
-    main_thread: &mut MainThread<'_>,
-    node: NodeRef,
-    url: &ak::Utf16String,
-) -> Option<ak::Utf16String> {
-    let mut serialized = 0;
-    // SAFETY: The callback is called on the main thread with a live node and a live string, and passes one reference
-    //         to the string it writes to the caller.
-    unsafe {
-        (hooks(main_thread).element_steps.encoding_parse_and_serialize_url)(node, url.raw_identity(), &mut serialized)
-            .then(|| ak::Utf16String::from_raw_owned(serialized))
-    }
-}
-
-/// The result of encoding-parsing a URL given `url`, relative to the node document of `node`, or None where it is
-/// failure.
-/// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#encoding-parsing-a-url
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-pub(crate) fn encoding_parse_url(
-    main_thread: &mut MainThread<'_>,
-    node: NodeRef,
-    url: &ak::Utf16String,
-) -> Option<liburl_rust::Url> {
-    unsafe extern "C" fn on_url(context: *mut c_void, url: *const c_void) {
-        // SAFETY: The context is the result below, and C++ lends a live URL for the call.
-        unsafe {
-            *context.cast::<Option<liburl_rust::Url>>() = Some((*url.cast::<liburl_rust::RustUrl>()).to_url());
-        }
-    }
-    let mut result: Option<liburl_rust::Url> = None;
-    // SAFETY: The callback is called on the main thread with a live node and a live string, and calls on_url at most
-    //         once, with a live URL, before it returns.
-    unsafe {
-        (hooks(main_thread).element_steps.encoding_parse_url)(
-            node,
-            url.raw_identity(),
-            (&raw mut result).cast(),
-            on_url,
-        );
-    }
-    result
-}
-
-/// The serialization of the origin of `url`.
-/// https://html.spec.whatwg.org/multipage/browsers.html#ascii-serialisation-of-an-origin
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-pub(crate) fn serialize_origin_of_url(main_thread: &mut MainThread<'_>, url: &liburl_rust::Url) -> ak::Utf16String {
-    let url = liburl_rust::RustUrl::from_url(url);
-    // SAFETY: The callback is called on the main thread with a URL that lives for the call, and passes one reference
-    //         to the string it returns to the caller.
-    unsafe {
-        ak::Utf16String::from_raw_owned((hooks(main_thread).element_steps.serialize_origin_of_url)(
-            (&raw const url).cast(),
-        ))
-    }
-}
-
 /// Has the style of `element`, an element that creates hyperlinks, follow its hyperlink state, which changed, and where
 /// `href_attribute_changed` is set, the link that the page reports while it is hovered.
 ///
@@ -3364,28 +3281,6 @@ pub(crate) fn download_the_hyperlink(
 pub(crate) fn area_shape_changed(main_thread: &mut MainThread<'_>, area: NodeRef) {
     // SAFETY: The callback is called on the main thread with a live area element.
     unsafe { (hooks(main_thread).element_steps.area_shape_changed)(area) }
-}
-
-/// The serialization of the result of parsing `url` with the fallback base URL of `document` and its character
-/// encoding, or none where parsing returns failure.
-/// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#fallback-base-url
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn parse_and_serialize_url_with_fallback_base_url(
-    main_thread: &mut MainThread<'_>,
-    document: NodeRef,
-    url: &ak::Utf16String,
-) -> Option<ak::Utf16String> {
-    let mut serialized = 0;
-    // SAFETY: The callback is called on the main thread with a live document and a live string, and passes one
-    //         reference to the string it writes to the caller.
-    unsafe {
-        (hooks(main_thread)
-            .element_steps
-            .parse_and_serialize_url_with_fallback_base_url)(document, url.raw_identity(), &mut serialized)
-        .then(|| ak::Utf16String::from_raw_owned(serialized))
-    }
 }
 
 /// The container of the node navigable of the node document of `node`, if it has one.

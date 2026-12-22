@@ -35,7 +35,7 @@ use crate::html::body::changed_attribute_value;
 use crate::html::hyperlink::href_or_xlink_href_value;
 use crate::html::microsyntaxes::code_units;
 use crate::html::presentational_hints::{attribute, in_quirks_mode};
-use crate::html::speculative_html_parser::{document_base_url, document_url};
+use crate::html::speculative_html_parser::document_url;
 use crate::html::style_element::StyleCore;
 use crate::stage::MainThread;
 use crate::svg::referrers::{
@@ -599,11 +599,9 @@ fn process_the_url(main_thread: &mut MainThread<'_>, use_element: NodeRef, href:
     // it with the document base URL. If all parts other than the target fragment are equal, this is
     // a same-document URL reference, and processing the URL must continue as indicated in Identifying
     // the target element with the current document as the referenced document.
-    let href = hooks::encoding_parse_url(
-        main_thread,
-        node_containing_reference(use_element),
-        &href.unwrap_or_default(),
-    );
+    let href = node_containing_reference(use_element)
+        .document_object()
+        .encoding_parse_url(href.unwrap_or_default().as_units());
     let is_same_document = href
         .as_ref()
         .is_some_and(|href| is_referenced_element_same_document(use_element, href));
@@ -627,7 +625,7 @@ fn process_the_url(main_thread: &mut MainThread<'_>, use_element: NodeRef, href:
 fn is_referenced_element_same_document(use_element: NodeRef, href: &Url) -> bool {
     let document = node_containing_reference(use_element).document();
     let href = href.serialize(ExcludeFragment::Yes);
-    document_base_url(document.cell()).serialize(ExcludeFragment::Yes) == href
+    document.document_object().base_url().serialize(ExcludeFragment::Yes) == href
         || document_url(document.cell()).serialize(ExcludeFragment::Yes) == href
 }
 

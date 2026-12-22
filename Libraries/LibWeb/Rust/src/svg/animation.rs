@@ -2101,13 +2101,9 @@ fn referenced_element(main_thread: &mut MainThread<'_>, mpath: NodeRef) -> Optio
     // A URL reference to the ‘path’ element or shape element which defines the motion path.
     // Refer to the common handling defined for URL reference attributes and deprecated XLink attributes.
     // FIXME: Resolve references to elements in other documents.
-    let href = {
-        let view = as_element(main_thread, mpath);
-        attribute_in_no_namespace(view, ak::fly_string_raw!("href"))
-            .or_else(|| xlink_href_value(view))?
-            .to_utf16_string()
-    };
-    let url = hooks::encoding_parse_url(main_thread, mpath.document(), &href)?;
+    let view = as_element(main_thread, mpath);
+    let href = attribute_in_no_namespace(view, ak::fly_string_raw!("href")).or_else(|| xlink_href_value(view))?;
+    let url = mpath.document_object().encoding_parse_url(href.units())?;
     let fragment: Vec<u16> = url.fragment()?.encode_utf16().collect();
     get_an_element_by_id(
         mpath.root(),

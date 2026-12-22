@@ -1456,7 +1456,9 @@ fn presentational_hints_for_cxx(
             let value = match value {
                 HintValue::Value(value) => value,
                 HintValue::EncodingParsedUrlImage(url) => {
-                    let serialized = hooks::encoding_parse_and_serialize_url(main_thread, element, &url)?;
+                    let serialized = element
+                        .document_object()
+                        .encoding_parse_and_serialize_url(url.as_units())?;
                     html::image_list_value(&serialized)
                 }
                 HintValue::NavigableContainerPixelLength(attribute) => {

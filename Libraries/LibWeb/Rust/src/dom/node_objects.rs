@@ -247,7 +247,7 @@ unsafe fn payload_allocator_of<T: PayloadObject>(index: usize) -> Allocator {
 /// # Safety
 ///
 /// The type must be #[repr(C)], and start with the prefix of the class, which the C++ class asserts it starts with.
-unsafe trait PayloadObject: RustCell {
+pub(super) unsafe trait PayloadObject: RustCell {
     #[inline(always)]
     fn node(&self) -> &NodeCell {
         // SAFETY: The object starts with its NodePrefix, so it is a node.

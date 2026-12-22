@@ -43,7 +43,6 @@ use crate::html::dates::MS_PER_DAY;
 use crate::html::dates::MS_PER_HOUR;
 use crate::html::dates::MS_PER_MINUTE;
 use crate::html::dates::MS_PER_SECOND;
-use crate::html::hyperlink::url_input;
 use crate::html::input_state;
 use crate::html::input_state::INPUT_FACT_MULTIPLE_APPLIES;
 use crate::html::input_state::INPUT_FACT_PATTERN_APPLIES;
@@ -820,7 +819,7 @@ pub(crate) fn suffering_from_a_type_mismatch(main_thread: &mut MainThread<'_>, i
             //         We intentionally don't check if the value is a "valid absolute URL", because that's not what other
             //         engines actually do. So we instead just implement what matches the behavior in existing engines.
             let value = value(input);
-            !value.is_empty() && basic_parse(url_input(value.as_units()), BasicParseOptions::new()).is_none()
+            !value.is_empty() && basic_parse(value.as_units(), BasicParseOptions::new()).is_none()
         }
 
         // https://html.spec.whatwg.org/multipage/input.html#email-state-(type%3Demail)%3Asuffering-from-a-type-mismatch

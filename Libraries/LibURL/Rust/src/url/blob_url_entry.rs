@@ -27,6 +27,7 @@ unsafe extern "C" fn on_origin(origin: *mut c_void, lent: *const FfiOrigin) {
 }
 
 // https://w3c.github.io/FileAPI/#blob-url-entry
+#[repr(transparent)]
 pub struct BlobUrlEntry(NonNull<c_void>);
 
 impl BlobUrlEntry {

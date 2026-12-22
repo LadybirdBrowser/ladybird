@@ -16,7 +16,6 @@ use crate::css::css_enums::color_interpolation;
 use crate::css::style_value::RetainedString;
 use crate::dom::box_description::dom_node_of_row;
 use crate::dom::element::Element;
-use crate::dom::hooks::encoding_parse_url;
 use crate::dom::id_map::get_an_element_by_id;
 use crate::dom::node::Node;
 use crate::dom::node_class::NodeClassId;
@@ -92,7 +91,7 @@ pub(crate) fn referenced_id(main_thread: &mut MainThread<'_>, element: NodeRef) 
     if link.as_units().is_empty() {
         return None;
     }
-    let url = encoding_parse_url(main_thread, element, &link)?;
+    let url = element.document_object().encoding_parse_url(link.as_units())?;
     let id = url.fragment().filter(|id| !id.is_empty())?;
     Some(
         String::from_utf8_lossy(&liburl_rust::url::percent_decode_bytes(id.as_bytes()))

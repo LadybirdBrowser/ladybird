@@ -19,7 +19,6 @@ use crate::bindings::conversions::UsvString;
 use crate::bindings::interface::{Inherits, Ref, Wrappable};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
-use crate::domurl::url_input;
 
 /// https://w3c.github.io/webappsec-credential-management/#dictdef-federatedcredentialrequestoptions
 #[expect(dead_code, reason = "get() does not read the options yet")]
@@ -88,7 +87,7 @@ impl FederatedCredential {
         }
 
         // AD-HOC: Aligning with how Chromium retrieves the origin by parsing the URL from data.provider.
-        let Some(url) = basic_parse(url_input(data.provider.units()), BasicParseOptions::new()) else {
+        let Some(url) = basic_parse(data.provider.units(), BasicParseOptions::new()) else {
             return Err(Exception::Dom(
                 "SyntaxError",
                 Utf16String::from_ascii(b"'provider' is not a valid url."),

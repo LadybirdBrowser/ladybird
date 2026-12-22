@@ -10,7 +10,6 @@
 use crate::dom::bindings::cell_of;
 use crate::dom::editability;
 use crate::dom::element_core::INPUT_TYPE_STATE_TEXT;
-use crate::dom::hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
@@ -57,7 +56,7 @@ pub unsafe extern "C" fn rust_html_first_draggable_inclusive_ancestor(node: &Nod
 /// Step 7.2 of the drag-and-drop processing model for one of the dragged nodes: the URLs it adds to urls.
 /// https://html.spec.whatwg.org/multipage/dnd.html#drag-and-drop-processing-model
 pub fn urls_of_dragged_node(cx: impl OnMainThread, node: &NodeCell) -> Vec<ak::Utf16String> {
-    let (mut main_thread, node) = crate::dom::bindings::main_thread_and_node(cx, node);
+    let (main_thread, node) = crate::dom::bindings::main_thread_and_node(cx, node);
     let class_id = node.class_id();
     let url_attribute = if class_id.is_a(NodeClassId::HTMLAnchorElement) {
         // If the node is an a element with an href attribute
@@ -81,9 +80,9 @@ pub fn urls_of_dragged_node(cx: impl OnMainThread, node: &NodeCell) -> Vec<ak::U
         return Vec::new();
     }
     let value = attribute_in_no_namespace(element, url_attribute)
-        .map(|value| value.to_utf16_string())
-        .unwrap_or_default();
-    hooks::encoding_parse_and_serialize_url(&mut main_thread, node, &value)
+        .map_or(ak::Utf16StringUnits::Ascii(&[]), |value| value.units());
+    node.document_object()
+        .encoding_parse_and_serialize_url(value)
         .into_iter()
         .collect()
 }

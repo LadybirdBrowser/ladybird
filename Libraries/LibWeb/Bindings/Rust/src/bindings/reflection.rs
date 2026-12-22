@@ -26,7 +26,6 @@ use libjs_rust::api::{
 use libweb_rust::dom::bindings::{self as dom_bindings, ReflectedAttribute as ContentAttribute};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
-use libweb_rust::dom::strings::StringField;
 
 use crate::bindings::conversions::{
     UsvString, sequence_from_js, to_dom_string, to_dom_string_treating_null_as_empty, to_long, to_unsigned_long,
@@ -37,7 +36,6 @@ use crate::bindings::dom_node::{DomNode, this_node, to_dom_node, wrap_node, wrap
 use crate::bindings::generated::reflected_attributes::{REFLECTED_ATTRIBUTE_ACCESSORS, REFLECTED_ATTRIBUTES};
 use crate::bindings::interface::{SecurityCheckType, define_attribute, this_implementation};
 use crate::bindings::realm_data::wrapper_world_of;
-use crate::bindings::services::web_bindings_encoding_parse_and_serialize_url_relative_to_node_document;
 use crate::bindings::world::on_main_thread;
 use crate::bindings::{CallContext, Exception, with_custom_element_reactions};
 use crate::html::element_internals::ElementInternals;
@@ -506,7 +504,9 @@ pub(crate) fn reflected_getter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionO
                         //    2. Let urlString be the result of encoding-parsing-and-serializing a URL given
                         //       contentAttributeValue, relative to element's node document.
                         //    3. If urlString is not failure, then return urlString.
-                        if let Some(url_string) = encoding_parse_and_serialize_url(element, value) {
+                        if let Some(url_string) =
+                            dom_bindings::encoding_parse_and_serialize_url(cx, element, value.units())
+                        {
                             return Some(url_string);
                         }
                         // 4. Return contentAttributeValue, converted to a scalar value string.
@@ -653,22 +653,6 @@ pub(crate) fn reflected_getter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionO
         }
         ReflectedType::Element | ReflectedType::Elements => unreachable!("reflected_element_getter() gets it"),
     })
-}
-
-/// The result of encoding-parsing-and-serializing a URL given `url`, relative to the node document of the element, or
-/// none for failure, https://html.spec.whatwg.org/multipage/urls-and-fetching.html#encoding-parsing-and-serializing-a-url
-/// NB: The document's base URL and character encoding live in C++, which runs the steps.
-#[inline(always)]
-fn encoding_parse_and_serialize_url(element: &NodeCell, url: &StringField) -> Option<Utf16String> {
-    // SAFETY: The node is live, and the URL is a live string while the call borrows it.
-    let url_string = unsafe {
-        web_bindings_encoding_parse_and_serialize_url_relative_to_node_document(
-            core::ptr::from_ref(element).cast_mut().cast(),
-            url.raw(),
-        )
-    };
-    // SAFETY: A raw word other than zero is that of a string whose reference passes to the caller.
-    (url_string != 0).then(|| unsafe { Utf16String::from_raw_owned(url_string) })
 }
 
 /// The largest value of a reflected unsigned long, which is not clamped to a range.

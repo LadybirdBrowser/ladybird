@@ -13,7 +13,6 @@ use liburl_rust::basic_parse;
 
 use crate::dom::strings::units_start_with_ascii;
 use crate::html::hyperlink::XLINK_NAMESPACE;
-use crate::html::hyperlink::url_input;
 use crate::namespace;
 
 pub const HTML: &str = "http://www.w3.org/1999/xhtml";
@@ -113,7 +112,7 @@ pub(crate) fn sanitizer_action_for_element_name(
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#contains-a-javascript:-url
 fn contains_a_javascript_url(value: &Utf16String) -> bool {
     // 1. Let url be the result of running the basic URL parser on value.
-    let url = basic_parse(url_input(value.as_units()), BasicParseOptions::new());
+    let url = basic_parse(value.as_units(), BasicParseOptions::new());
 
     // 2. If url is failure, then return false.
     let Some(url) = url else {
