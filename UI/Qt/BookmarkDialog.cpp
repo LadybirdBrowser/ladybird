@@ -64,6 +64,11 @@ public:
         view()->window()->installEventFilter(this);
         setItemDelegate(new BookmarkFolderDelegate(view()));
         setIconSize({ 14, 14 });
+        // Long folder paths are cut short rather than widening the card.
+        setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        setMinimumContentsLength(1);
+        // The platform style pads drop-downs for its own frame, which would shift the label above.
+        setAttribute(Qt::WA_LayoutUsesWidgetRect);
     }
 
     void update_icons()
@@ -95,6 +100,16 @@ protected:
         if (event->type() == QEvent::PaletteChange)
             update_icons();
         return QComboBox::event(event);
+    }
+
+    virtual void initStyleOption(QStyleOptionComboBox* option) const override
+    {
+        QComboBox::initStyleOption(option);
+
+        // The styles cut a text that is too long off, even within a letter. The list shortens it in the middle.
+        static constexpr int space_after_icon = 4;
+        auto text_width = style()->subControlRect(QStyle::CC_ComboBox, option, QStyle::SC_ComboBoxEditField, this).width() - option->iconSize.width() - space_after_icon;
+        option->currentText = option->fontMetrics.elidedText(option->currentText, Qt::ElideMiddle, text_width);
     }
 
     virtual void paintEvent(QPaintEvent* event) override
