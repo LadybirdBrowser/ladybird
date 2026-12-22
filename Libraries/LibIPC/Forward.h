@@ -35,6 +35,9 @@ class MachBootstrapListener;
 
 class Transport;
 
+template<typename LocalEndpoint>
+class ChannelEnd;
+
 enum class ReplyError : u8;
 
 template<typename... Values>

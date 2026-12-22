@@ -1722,6 +1722,12 @@ def build(
         names.append("EnumBits")
     for name in sorted(names):
         out.write(f"#include <AK/{name}.h>\n")
+    # NB: A channel end names an endpoint, whose own header stays out of every header that mentions an end of its.
+    channel_endpoints = sorted(set(re.findall(r"\bIPC::ChannelEnd<(\w+)>", member_types)))
+    if channel_endpoints:
+        out.write("#include <LibIPC/ChannelEnd.h>\n\n")
+    for endpoint_class in channel_endpoints:
+        out.write(f"class {endpoint_class};\n")
 
     implementation.write(f'#include "{header_name}"\n\n')
     if document.endpoints:
@@ -1855,6 +1861,11 @@ def rust_type(cpp_type: str) -> str:
         # NB: The pointee goes by itself on the wire, so whether to share it is up to the crate.
         if template == "NonnullRefPtr":
             return rust_type(arguments[0])
+        # NB: The number of the endpoint is the same in every crate, unlike the type that stands for it in one.
+        if template == "IPC::ChannelEnd":
+            if not re.fullmatch(r"\w+Endpoint", arguments[0]):
+                raise RuntimeError(f"{cpp_type} does not name an endpoint")
+            return f"::libipc_rust::ChannelEnd<{string_hash(arguments[0].removesuffix('Endpoint'))}>"
         raise RuntimeError(f"No Rust type for {cpp_type}")
     # NB: Namespaced user types are supplied by the crate, with "::" as "_".
     if re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*(?:::[A-Za-z_][A-Za-z_0-9]*)+", cpp_type):
@@ -2052,6 +2063,7 @@ def write_rust_handler(out: TextIO, endpoint: Endpoint) -> None:
 
     impl ::libipc_rust::Endpoint for Endpoint {
         const MAGIC: u32 = ENDPOINT_MAGIC;
+        type End = ::libipc_rust::ChannelEnd<ENDPOINT_MAGIC>;
         type Message = Message;
         type Handler = dyn Handler;
 
