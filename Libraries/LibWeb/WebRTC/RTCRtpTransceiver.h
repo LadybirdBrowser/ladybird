@@ -7,6 +7,7 @@
 #pragma once
 
 #include <AK/Optional.h>
+#include <AK/String.h>
 #include <AK/Utf16String.h>
 #include <LibGC/Ptr.h>
 #include <LibWeb/Bindings/MediaStreamTrack.h>
@@ -43,5 +44,7 @@ public:
 
     void stop(bool disappear);
 };
+
+String transceiver_direction_to_string(Bindings::RTCRtpTransceiverDirection);
 
 }

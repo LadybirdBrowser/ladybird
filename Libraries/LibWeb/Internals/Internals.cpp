@@ -2567,6 +2567,19 @@ void Internals::set_geolocation_emulated_position_unavailable()
     page().set_emulated_position_data(Geolocation::GeolocationPositionErrorCode::PositionUnavailable);
 }
 
+static Utf16String permission_state_to_string(PermissionsAPI::PermissionState state)
+{
+    switch (state) {
+    case PermissionsAPI::PermissionState::Granted:
+        return "granted"_utf16;
+    case PermissionsAPI::PermissionState::Denied:
+        return "denied"_utf16;
+    case PermissionsAPI::PermissionState::Prompt:
+        return "prompt"_utf16;
+    }
+    VERIFY_NOT_REACHED();
+}
+
 WebIDL::ExceptionOr<GC::Ref<WebIDL::Promise>> Internals::request_permission(Utf16String const& name)
 {
     auto permission_name = PermissionsAPI::permission_name_from(name);
@@ -2577,7 +2590,7 @@ WebIDL::ExceptionOr<GC::Ref<WebIDL::Promise>> Internals::request_permission(Utf1
     auto& settings = window().associated_document().relevant_settings_object();
     PermissionsAPI::request_permission_with_user_prompt(*permission_name, settings, GC::create_function(heap(), GC::captures(settings, promise), [](auto& settings, auto& promise, PermissionsAPI::PermissionState state) {
         HTML::TemporaryExecutionContext execution_context { settings };
-        WebIDL::resolve_promise(promise, Bindings::idl_enum_to_string(state));
+        WebIDL::resolve_promise(promise, permission_state_to_string(state));
     }));
     return promise;
 }
@@ -2686,6 +2699,19 @@ void Internals::trigger_now_playing_action_for_testing(Bindings::MediaSessionAct
     window().page().client().page_did_trigger_now_playing_action_for_testing(action, seek_offset, seek_time, fast_seek);
 }
 
+static StringView media_session_playback_state_to_string(Bindings::MediaSessionPlaybackState state)
+{
+    switch (state) {
+    case Bindings::MediaSessionPlaybackState::None:
+        return "none"sv;
+    case Bindings::MediaSessionPlaybackState::Paused:
+        return "paused"sv;
+    case Bindings::MediaSessionPlaybackState::Playing:
+        return "playing"sv;
+    }
+    VERIFY_NOT_REACHED();
+}
+
 static JsonValue media_session_state_report(Optional<Web::MediaSession::MediaSessionState> const& state)
 {
     if (!state.has_value())
@@ -2696,7 +2722,7 @@ static JsonValue media_session_state_report(Optional<Web::MediaSession::MediaSes
     object.set("title"sv, state->title);
     object.set("artist"sv, state->artist);
     object.set("album"sv, state->album);
-    object.set("playbackState"sv, Bindings::idl_enum_to_string(state->playback_state).to_utf8());
+    object.set("playbackState"sv, media_session_playback_state_to_string(state->playback_state));
 
     JsonValue artwork;
     if (state->artwork) {
@@ -2719,7 +2745,7 @@ static JsonValue media_session_state_report(Optional<Web::MediaSession::MediaSes
 
     JsonArray actions;
     for (auto action : state->supported_actions)
-        actions.must_append(Bindings::idl_enum_to_string(action).to_utf8());
+        actions.must_append(MediaSession::MediaSession::action_to_string(action).to_utf8());
     object.set("supportedActions"sv, move(actions));
     return object;
 }
