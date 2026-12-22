@@ -4047,40 +4047,16 @@ void ConnectionFromClient::select_dropdown_closed(Web::PageId page_id, u64 reque
         page->page().select_dropdown_closed(request_id, selected_item_id);
 }
 
-void ConnectionFromClient::retrieved_clipboard_entries(Web::PageId page_id, u64 request_id, Optional<Vector<Web::Clipboard::SystemClipboardItem>> items)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().retrieved_clipboard_entries(request_id, move(items));
-}
-
 void ConnectionFromClient::set_spell_checking_available(Web::PageId page_id, bool available)
 {
     if (auto page = this->page(page_id); page.has_value())
         page->page().set_spell_checking_available(available);
 }
 
-void ConnectionFromClient::did_check_spelling(Web::PageId page_id, u64 request_id, Vector<Web::SpellingError> errors)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().did_check_spelling(request_id, move(errors));
-}
-
 void ConnectionFromClient::set_writing_suggestions_available(Web::PageId page_id, bool available)
 {
     if (auto page = this->page(page_id); page.has_value())
         page->page().set_writing_suggestions_available(available);
-}
-
-void ConnectionFromClient::did_get_writing_suggestion(Web::PageId page_id, u64 request_id, Optional<Web::WritingSuggestion> suggestion)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().did_get_writing_suggestion(request_id, move(suggestion));
-}
-
-void ConnectionFromClient::did_find_text_replacement(Web::PageId page_id, u64 request_id, Optional<Web::TextReplacement> replacement)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().did_find_text_replacement(request_id, move(replacement));
 }
 
 void ConnectionFromClient::request_translation_language_sample(Web::PageId page_id, IPC::Reply<Web::TranslationLanguageSample> reply)
@@ -4099,12 +4075,6 @@ void ConnectionFromClient::stop_translation(Web::PageId page_id)
 {
     if (auto page = this->page(page_id); page.has_value())
         page->page().stop_translation();
-}
-
-void ConnectionFromClient::did_translate(Web::PageId page_id, Web::TranslatedUnit unit)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().did_translate(move(unit));
 }
 
 void ConnectionFromClient::replace_context_menu_misspelling(Web::PageId page_id, Utf16String replacement)

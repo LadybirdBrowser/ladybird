@@ -31,14 +31,7 @@ struct TranslationRun {
 
 // A piece of a document's text that's translated as a whole, e.g. a paragraph.
 struct TranslationUnit {
-    u64 id { 0 };
     Vector<TranslationRun> runs;
-};
-
-// A unit's translation; nothing if the translator couldn't translate it.
-struct TranslatedUnit {
-    u64 id { 0 };
-    Optional<Vector<TranslationRun>> runs;
 };
 
 // What a page offers for working out which language it's in.
@@ -63,12 +56,6 @@ WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::TranslationUnit const&);
 
 template<>
 WEBCOMMON_API ErrorOr<Web::TranslationUnit> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::TranslatedUnit const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::TranslatedUnit> decode(Decoder&);
 
 template<>
 WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::TranslationLanguageSample const&);

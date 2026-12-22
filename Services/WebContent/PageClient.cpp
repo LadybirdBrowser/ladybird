@@ -2587,14 +2587,18 @@ void PageClient::page_did_insert_clipboard_item(Web::Clipboard::SystemClipboardI
     client().async_did_insert_clipboard_item(m_id, item, presentation_style, writing_document_id);
 }
 
-void PageClient::page_did_request_clipboard_entries_for_paste(u64 request_id)
+void PageClient::page_did_request_clipboard_entries_for_paste(Web::Page::ClipboardRequest callback)
 {
-    client().async_did_request_clipboard_entries_for_paste(m_id, request_id);
+    client().async_did_request_clipboard_entries_for_paste(m_id, m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<Optional<Vector<Web::Clipboard::SystemClipboardItem>>> reply) {
+        callback->function()(reply.is_error() ? Optional<Vector<Web::Clipboard::SystemClipboardItem>> {} : reply.release_value());
+    }));
 }
 
-void PageClient::page_did_request_clipboard_entries(u64 request_id, Web::HTML::CrossProcessId reading_document_id)
+void PageClient::page_did_request_clipboard_entries(Web::HTML::CrossProcessId reading_document_id, Web::Page::ClipboardRequest callback)
 {
-    client().async_did_request_clipboard_entries(m_id, request_id, reading_document_id);
+    client().async_did_request_clipboard_entries(m_id, reading_document_id, m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<Optional<Vector<Web::Clipboard::SystemClipboardItem>>> reply) {
+        callback->function()(reply.is_error() ? Optional<Vector<Web::Clipboard::SystemClipboardItem>> {} : reply.release_value());
+    }));
 }
 
 void PageClient::page_did_set_site_compatibility_data_for_testing(JsonValue const& data)
@@ -2602,14 +2606,18 @@ void PageClient::page_did_set_site_compatibility_data_for_testing(JsonValue cons
     client().async_did_set_site_compatibility_data_for_testing(m_id, data);
 }
 
-void PageClient::page_did_request_spell_check(u64 request_id, Utf16String const& text)
+void PageClient::page_did_request_spell_check(Utf16String const& text, Web::Page::SpellCheckRequest callback)
 {
-    client().async_did_request_spell_check(m_id, request_id, text);
+    client().async_did_request_spell_check(m_id, text, m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<Vector<Web::SpellingError>> reply) {
+        callback->function()(reply.is_error() ? Vector<Web::SpellingError> {} : reply.release_value());
+    }));
 }
 
-void PageClient::page_did_request_translation(Web::TranslationUnit const& unit)
+void PageClient::page_did_request_translation(Web::TranslationUnit const& unit, Web::Page::TranslationCallback callback)
 {
-    client().async_did_request_translation(m_id, unit);
+    client().async_did_request_translation(m_id, unit, m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<Optional<Vector<Web::TranslationRun>>> reply) {
+        callback->function()(reply.is_error() ? Optional<Vector<Web::TranslationRun>> {} : reply.release_value());
+    }));
 }
 
 void PageClient::page_did_request_page_translation_for_testing(String const& target_language)
@@ -2617,14 +2625,18 @@ void PageClient::page_did_request_page_translation_for_testing(String const& tar
     client().async_did_request_page_translation_for_testing(m_id, target_language);
 }
 
-void PageClient::page_did_request_writing_suggestion(u64 request_id, Utf16String const& text, u32 caret_offset)
+void PageClient::page_did_request_writing_suggestion(Utf16String const& text, u32 caret_offset, Web::Page::WritingSuggestionRequest callback)
 {
-    client().async_did_request_writing_suggestion(m_id, request_id, text, caret_offset);
+    client().async_did_request_writing_suggestion(m_id, text, caret_offset, m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<Optional<Web::WritingSuggestion>> reply) {
+        callback->function()(reply.is_error() ? Optional<Web::WritingSuggestion> {} : reply.release_value());
+    }));
 }
 
-void PageClient::page_did_request_text_replacement(u64 request_id, Utf16String const& text)
+void PageClient::page_did_request_text_replacement(Utf16String const& text, Web::Page::TextReplacementRequest callback)
 {
-    client().async_did_request_text_replacement(m_id, request_id, text);
+    client().async_did_request_text_replacement(m_id, text, m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<Optional<Web::TextReplacement>> reply) {
+        callback->function()(reply.is_error() ? Optional<Web::TextReplacement> {} : reply.release_value());
+    }));
 }
 
 void PageClient::page_did_request_primary_paste()

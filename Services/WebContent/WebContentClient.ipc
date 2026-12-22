@@ -290,18 +290,18 @@ endpoint WebContentClient routed by Web::PageId page_id
     did_change_background_color(Web::PageId page_id, Gfx::Color color) =|
 
     did_insert_clipboard_item(Web::PageId page_id, Web::Clipboard::SystemClipboardItem item, String presentation_style, Optional<Web::HTML::CrossProcessId> writing_document_id) =|
-    did_request_clipboard_entries_for_paste(Web::PageId page_id, u64 request_id) =|
-    did_request_clipboard_entries(Web::PageId page_id, u64 request_id, Web::HTML::CrossProcessId reading_document_id) =|
+    did_request_clipboard_entries_for_paste(Web::PageId page_id) => async (Optional<Vector<Web::Clipboard::SystemClipboardItem>> items)
+    did_request_clipboard_entries(Web::PageId page_id, Web::HTML::CrossProcessId reading_document_id) => async (Optional<Vector<Web::Clipboard::SystemClipboardItem>> items)
     did_run_clipboard_command(Web::PageId page_id) =|
     did_request_copy_selection_for_testing(Web::PageId page_id) =|
     did_request_cut_selection_for_testing(Web::PageId page_id) =|
     did_request_paste_from_clipboard_for_testing(Web::PageId page_id) =|
     did_set_disk_cache_enabled_for_navigations_for_testing(Web::PageId page_id, bool enabled) =|
     did_set_site_compatibility_data_for_testing(Web::PageId page_id, JsonValue data) =|
-    did_request_spell_check(Web::PageId page_id, u64 request_id, Utf16String text) =|
-    did_request_writing_suggestion(Web::PageId page_id, u64 request_id, Utf16String text, u32 caret_offset) =|
-    did_request_text_replacement(Web::PageId page_id, u64 request_id, Utf16String text) =|
-    did_request_translation(Web::PageId page_id, Web::TranslationUnit unit) =|
+    did_request_spell_check(Web::PageId page_id, Utf16String text) => async (Vector<Web::SpellingError> errors)
+    did_request_writing_suggestion(Web::PageId page_id, Utf16String text, u32 caret_offset) => async (Optional<Web::WritingSuggestion> suggestion)
+    did_request_text_replacement(Web::PageId page_id, Utf16String text) => async (Optional<Web::TextReplacement> replacement)
+    did_request_translation(Web::PageId page_id, Web::TranslationUnit unit) => async (Optional<Vector<Web::TranslationRun>> runs)
     did_request_primary_paste(Web::PageId page_id) =|
     did_update_primary_selection(Web::PageId page_id, String text) =|
 
