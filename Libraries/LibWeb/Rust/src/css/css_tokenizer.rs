@@ -18,7 +18,7 @@ use std::ptr;
 use std::sync::Arc;
 
 use crate::css::parser::block::Unit;
-use crate::css::parser::lexer::{Kind, Text, Token as LexerToken, flag, name_of, number_of, string_of, url_of};
+use crate::css::parser::lexer::{Kind, Lexer, Text, Token as LexerToken, flag, name_of, number_of, string_of, url_of};
 use crate::css::serialize::trim_ascii_whitespace_start;
 
 const REPLACEMENT_CHARACTER: u32 = char::REPLACEMENT_CHARACTER as u32;
@@ -294,19 +294,6 @@ impl FilteredTokenizerInput<'_> {
             Self::Borrowed(input) => *input,
             Self::Owned(units) => TokenizerInput::Utf16(units),
         }
-    }
-
-    /// Tokens for a value that does not keep its source or compare identifiers by identity.
-    /// The parser can consume each token as soon as the tokenizer produces it.
-    pub(crate) fn tokens_without_source(&self) -> impl Iterator<Item = ParserToken> {
-        let mut tokenizer = Tokenizer::new(self.as_input());
-        std::iter::from_fn(move || {
-            let token = tokenizer.next_token();
-            if matches!(token.token_type, TokenType::EndOfFile) {
-                return None;
-            }
-            Some(parser_token(token, ParserSource::Empty, ParserString::Inline))
-        })
     }
 }
 
@@ -868,6 +855,31 @@ impl PartialEq for ParserSource {
 }
 
 impl Eq for ParserSource {}
+
+fn positioned_tokens<U: Unit>(units: &[U]) -> impl Iterator<Item = (LexerToken, Range<SourcePosition>)> {
+    let mut lexer = Lexer::new(units);
+    let mut cursor = LineCursor::default();
+    let mut next_start = Some(SourcePosition::default());
+    std::iter::from_fn(move || {
+        let start = next_start?;
+        let token = lexer.next_with_whitespace();
+        let end = cursor.position(units, token.end as usize);
+        next_start = (token.kind != Kind::EndOfFile).then_some(end);
+        Some((token, start..end))
+    })
+}
+
+/// The component parser consumes these tokens without retaining their source.
+pub(crate) fn tokens_without_source<U: Unit>(units: &[U]) -> impl Iterator<Item = ParserToken> {
+    positioned_tokens(units)
+        .take_while(|(token, _)| token.kind != Kind::EndOfFile)
+        .map(|(token, range)| ParserToken {
+            kind: ParserTokenKind::from_lexer(units, token),
+            source: ParserSource::Empty,
+            start_position: range.start,
+            end_position: range.end,
+        })
+}
 
 pub(crate) fn tokenize_for_parser<'a>(input: impl Into<TokenizerInput<'a>>) -> Vec<ParserToken> {
     tokenize_for_parser_with_comments(input.into(), Comments::AsWhitespace)
@@ -2459,6 +2471,17 @@ mod tests {
             windows_1252,
             include_str!("../../../../../Tests/LibWeb/CSSTokenizer/expected/windows-1252-curly-quotes.txt"),
         );
+    }
+
+    #[test]
+    fn standalone_values_keep_the_same_tokens_with_or_without_source() {
+        let text = r#"var(--color, rgb(1 2 3)) /**/ -2.5e2px url(a\ b) "é" \61 bc"#;
+        let units: Vec<u16> = text.encode_utf16().collect();
+        let mut retained = tokenize_for_parser(&units);
+        for token in &mut retained {
+            token.source = ParserSource::Empty;
+        }
+        assert!(tokens_without_source(&units).eq(retained));
     }
 
     #[test]
