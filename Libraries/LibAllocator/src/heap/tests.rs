@@ -460,7 +460,7 @@ fn small_layouts_can_have_multiple_slab_shards_and_only_one_run_shard() {
     let state = heap.initialize(layout).unwrap();
     let _first = heap.local();
     let second = heap.local();
-    assert_eq!(state.shards_in_use(), 2);
+    assert_eq!(state.shards_in_use(), classes::SHARDS.min(2));
     let small = second.malloc(Domain::Data, 64);
     let large = second.malloc(Domain::Data, 4096);
     assert!(!small.is_null() && !large.is_null());

@@ -93,7 +93,11 @@ impl Cache {
 
     // The first cache, normally the main thread's, has a shard to itself.
     pub const fn nth_shard(n: usize) -> usize {
-        if n == 0 { 0 } else { 1 + (n - 1) % (SHARDS - 1) }
+        match SHARDS - 1 {
+            0 => 0,
+            _ if n == 0 => 0,
+            others => 1 + (n - 1) % others,
+        }
     }
 
     pub fn set_shard(&mut self, shard: usize) {
@@ -234,14 +238,16 @@ impl Cache {
     }
 }
 
-// A stack holds up to 8 KiB of slots or 128 pointers, whichever is less.
+// A stack holds up to 128 pointers and a limited number of bytes in slots.
+// Larger stacks take fewer locks, but keep more free memory per thread.
 // Every size class has room for a refill and at least one free.
 const MAX_REFILL: usize = 64;
+const MAX_BYTES: usize = if cfg!(windows) { 8192 } else { 4096 };
 const OFFSETS: [u16; classes::COUNT + 1] = {
     let mut offsets = [0; classes::COUNT + 1];
     let mut i = 0;
     while i < classes::COUNT {
-        let slots = 8192 / classes::size(i);
+        let slots = MAX_BYTES / classes::size(i);
         let capacity = if slots > 2 * MAX_REFILL { 2 * MAX_REFILL } else { slots };
         assert!(capacity >= 2 && capacity <= u8::MAX as usize);
         offsets[i + 1] = offsets[i] + capacity as u16;
