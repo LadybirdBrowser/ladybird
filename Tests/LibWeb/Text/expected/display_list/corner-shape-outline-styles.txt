@@ -1,0 +1,3 @@
+dotted: StrokePath
+dashed: StrokePath
+double: FillPath, FillPath

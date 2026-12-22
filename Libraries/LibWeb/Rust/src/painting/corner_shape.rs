@@ -11,7 +11,7 @@
 use crate::css::computed_value_views::ComputedValuesView;
 use ak::math;
 use libgfx_rust::path::Path;
-use libgfx_rust::{CornerRadii, CornerRadius, FloatPoint, FloatRect};
+use libgfx_rust::{CornerRadii, CornerRadius, FloatPoint, FloatRect, WindingRule};
 
 /// The superellipse parameter of each corner, in the order top-left, top-right, bottom-right,
 /// bottom-left.
@@ -535,34 +535,40 @@ pub(crate) fn append_border_contour_path(
         },
     ];
 
-    let mut first = true;
-    let mut extend = |point: Point| {
-        if first {
-            builder.move_to(FloatPoint {
-                x: point.x as f32,
-                y: point.y as f32,
-            });
-            first = false;
-        } else {
-            builder.line_to(FloatPoint {
-                x: point.x as f32,
-                y: point.y as f32,
-            });
-        }
+    let to_float = |point: Point| FloatPoint {
+        x: point.x as f32,
+        y: point.y as f32,
     };
-    let target_rect = (left, top, right, bottom);
+    let mut contour = Vec::new();
     for corner in corners {
         let corner_outer = corner.target_corner_outer;
-        // NB: Clipping the corner out of targetRect leaves the part of the clip-out path inside targetRect as the
-        //     contour, which also holds when an inset moves the clip-out path partly outside targetRect.
-        let inside = border_aligned_corner_clip_out_path(corner)
-            .map(|points| polyline_inside_rect(&points, target_rect))
-            .unwrap_or_default();
+        let Some(points) = border_aligned_corner_clip_out_path(corner) else {
+            contour.push(corner_outer);
+            continue;
+        };
+        let inside = polyline_inside_rect(&points, (left, top, right, bottom));
         if inside.is_empty() {
-            extend(corner_outer);
+            let mut cut = Path::new();
+            cut.move_to(to_float(corner_outer));
+            for point in points {
+                cut.line_to(to_float(point));
+            }
+            cut.close();
+            if cut.contains(
+                ((left + right) / 2.0) as f32,
+                ((top + bottom) / 2.0) as f32,
+                WindingRule::Nonzero,
+            ) {
+                return;
+            }
+            contour.push(corner_outer);
         } else {
-            inside.into_iter().for_each(&mut extend);
+            contour.extend(inside);
         }
+    }
+    builder.move_to(to_float(contour[0]));
+    for &point in &contour[1..] {
+        builder.line_to(to_float(point));
     }
     builder.close();
     // 13. Return path.

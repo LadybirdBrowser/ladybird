@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<head>
+<title>CSS Borders and Box Decorations 4: negative 'outline-offset' with a 'corner-shape: square' corner</title>
+<link rel="help" href="https://drafts.csswg.org/css-borders-4/#corner-shaping">
+<link rel="match" href="../../../../../expected/wpt-import/css/css-borders/corner-shape/corner-shape-outline-negative-offset-square-ref.html">
+<meta name="fuzzy" content="maxDifference=0-20; totalPixels=0-200">
+<meta name="assert" content="Test that an outline with negative offset is square when corner-shape is `square`">
+<style>
+    .target {
+        margin: 50px;
+        width: 200px;
+        height: 200px;
+        background: green;
+        border-top-right-radius: 150px 60px;
+        corner-top-right-shape: square;
+        outline: 20px solid black;
+        outline-offset: -30px;
+    }
+</style>
+</head>
+<div class=target></div>
