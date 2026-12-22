@@ -120,6 +120,7 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::BigIntAsIntN => jit_function_address!(bigint_as_int_n),
         Intrinsic::BigIntAsUintN => jit_function_address!(bigint_as_uint_n),
         Intrinsic::ArrayPrototypeShift => jit_function_address!(array_shift),
+        Intrinsic::ArrayPrototypeReverse => jit_function_address!(array_reverse),
         Intrinsic::MapPrototypeGet => jit_function_address!(map_get),
         Intrinsic::NumberConstructor => jit_function_address!(number_constructor),
         Intrinsic::NumberPrototypeToString => jit_function_address!(number_to_string),
@@ -990,6 +991,18 @@ extern "C" fn array_shift(_vm: &Vm, receiver: u64) -> u64 {
         return Value::EMPTY.0;
     }
     crate::runtime::array_prototype::try_shift_array(receiver.as_object())
+        .unwrap_or(Value::EMPTY)
+        .0
+}
+
+/// `array.reverse()`, or the empty value where the call needs the ordinary path.
+#[jit_abi]
+extern "C" fn array_reverse(_vm: &Vm, receiver: u64) -> u64 {
+    let receiver = Value::from_bits(receiver);
+    if !receiver.is_object() {
+        return Value::EMPTY.0;
+    }
+    crate::runtime::array_prototype::try_reverse_array(receiver.as_object())
         .unwrap_or(Value::EMPTY)
         .0
 }

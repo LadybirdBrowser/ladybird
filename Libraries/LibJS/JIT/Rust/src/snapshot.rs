@@ -1003,6 +1003,8 @@ pub enum Intrinsic {
     ArrayPrototypeSplice,
     /// `Array.prototype.unshift` with one argument.
     ArrayPrototypeUnshift,
+    /// `Array.prototype.reverse`.
+    ArrayPrototypeReverse,
     /// `Object.is`.
     ObjectIs,
     /// `Object.keys`.
@@ -1319,6 +1321,10 @@ pub enum HelperOperand {
     OptionalValue,
     /// A string, as a tagged value.
     String,
+    /// An object with packed indexed storage or none, and nothing that
+    /// interferes with indexed access (`ElementsKind::Packed`), as a tagged
+    /// value. Other values take the slow path without a call of the helper.
+    PackedElements,
     /// An int32, as a `Repr::Int32`. Calls that pass no such argument pass
     /// `absent` instead, which the builtin treats the same, or else go to
     /// the slow path if there is none.
@@ -1369,7 +1375,10 @@ pub struct HelperCall {
 impl HelperOperand {
     pub fn repr(self) -> crate::code::Repr {
         match self {
-            HelperOperand::Value | HelperOperand::OptionalValue | HelperOperand::String => crate::code::Repr::Tagged,
+            HelperOperand::Value
+            | HelperOperand::OptionalValue
+            | HelperOperand::String
+            | HelperOperand::PackedElements => crate::code::Repr::Tagged,
             HelperOperand::Int32 { .. } => crate::code::Repr::Int32,
         }
     }
@@ -1746,6 +1755,15 @@ impl Intrinsic {
                 result: HelperResult::Value,
                 reads: Locations::NONE,
                 writes: Locations::NONE,
+            }),
+            // NB: The helper declines for receivers that are no simple packed or empty arrays, whose Gets, Sets and
+            //     Deletes of elements may be observable or throw. It reverses the elements in place.
+            Intrinsic::ArrayPrototypeReverse => Some(HelperCall {
+                receiver: HelperOperand::PackedElements,
+                arguments: &[],
+                result: HelperResult::Value,
+                reads: Locations::ELEMENTS_AND_COUNTS,
+                writes: Locations::ELEMENTS,
             }),
             Intrinsic::ArrayPrototypeShift => Some(HelperCall {
                 receiver: HelperOperand::Value,

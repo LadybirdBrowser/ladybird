@@ -133,14 +133,15 @@ fn clamp(value: f64, min: f64, max: f64) -> f64 {
     value
 }
 
-/// The native functions of Array.prototype.concat, includes, indexOf, join, pop, push, shift, slice, splice and
-/// unshift, which JIT code knows.
+/// The native functions of Array.prototype.concat, includes, indexOf, join, pop, push, reverse, shift, slice, splice
+/// and unshift, which JIT code knows.
 pub(crate) static CONCAT_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::concat);
 pub(crate) static INCLUDES_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::includes);
 pub(crate) static INDEX_OF_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::index_of);
 pub(crate) static JOIN_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::join);
 pub(crate) static POP_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::pop);
 pub(crate) static PUSH_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::push);
+pub(crate) static REVERSE_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::reverse);
 pub(crate) static SHIFT_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::shift);
 pub(crate) static SLICE_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::slice);
 pub(crate) static SPLICE_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::splice);
@@ -208,7 +209,7 @@ impl ArrayPrototype {
             &names.reduceRight,
             intrinsics.reduce_right_array_prototype_function(vm),
         );
-        define_native_function(&names.reverse, raw_native!(ArrayPrototype::reverse), 0);
+        define_native_function(&names.reverse, REVERSE_FUNCTION, 0);
         define_native_function(&names.shift, SHIFT_FUNCTION, 0);
         define_native_function(&names.slice, SLICE_FUNCTION, 2);
         define_native_javascript_backed_function(&names.some, intrinsics.some_array_prototype_function(vm));
