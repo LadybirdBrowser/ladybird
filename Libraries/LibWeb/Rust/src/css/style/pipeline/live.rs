@@ -583,7 +583,7 @@ impl Live {
     /// they were.
     pub(in super::super) fn note_transaction(&mut self, state: &RetainedState, transaction: &StyleUpdate) {
         #[cfg(test)]
-        let _section = super::allocation_count::StyleSection::enter();
+        let _section = libweb_test_allocations::StyleSection::enter();
         self.generation += 1;
         // NB: An environment change or a restart can move how any element computes.
         if transaction.restyles_everything {
@@ -4748,7 +4748,7 @@ impl StyleEngine {
     /// document, and answer the rows installing the records that replaced the ones the host has.
     pub(in super::super) fn install_restyled(&mut self, root: StyleNodeID) -> Vec<PublishedStyleDeltaRecord> {
         #[cfg(test)]
-        let _section = super::allocation_count::StyleSection::enter();
+        let _section = libweb_test_allocations::StyleSection::enter();
         self.live_restyle(root);
         let kept_hidden = self.demand_kept_hidden();
         let Some(mut live) = self.retained.live_style.take() else {

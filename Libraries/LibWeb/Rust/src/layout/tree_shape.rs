@@ -403,7 +403,7 @@ mod tests {
         for _ in 0..rows {
             arena.allocate_unbound();
         }
-        let (clone, bytes) = crate::css::style::pipeline::allocation_count::count_live_bytes(|| arena.clone());
+        let (clone, bytes) = libweb_test_allocations::count_live_bytes(|| arena.clone());
         drop(clone);
         bytes
     }

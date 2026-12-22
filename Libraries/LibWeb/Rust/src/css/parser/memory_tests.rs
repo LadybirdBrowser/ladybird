@@ -16,7 +16,7 @@ use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::parser::syntax_parser::parse_stylesheet_uncached;
 use crate::css::parser::value_parser::ParseContext;
 use crate::css::rule::NativeRuleList;
-use crate::css::style::pipeline::allocation_count::count_live_bytes;
+use libweb_test_allocations::count_live_bytes;
 use std::sync::Arc;
 
 /// The bytes a parse of `text` leaves allocated, but for the text it keeps, and those the rules the

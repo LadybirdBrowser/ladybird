@@ -2521,6 +2521,7 @@ dependencies = [
  "libtextcodec_rust",
  "liburl_rust",
  "libweb_html_tokenizer",
+ "libweb_test_allocations",
  "libwebcommon_rust",
  "libxml_rust",
  "rayon",
@@ -2537,6 +2538,10 @@ dependencies = [
  "ladybird_build_support",
  "serde_json",
 ]
+
+[[package]]
+name = "libweb_test_allocations"
+version = "0.1.0"
 
 [[package]]
 name = "libwebcommon_rust"

@@ -9,10 +9,10 @@
 //! busy: it copies reference counts, not tables, and so allocates no more for a larger document.
 
 use super::super::*;
-use super::allocation_count::count_live_bytes;
 use super::test_support::*;
 use crate::css::computed_values::{BoxValues, StyleGroups};
 use crate::css::table_group_builder::group_index;
+use libweb_test_allocations::count_live_bytes;
 
 /// How many elements the smaller of the two documents a test forks holds.
 const ELEMENTS: usize = 32;

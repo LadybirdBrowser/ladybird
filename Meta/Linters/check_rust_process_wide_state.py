@@ -103,6 +103,10 @@ IN_ONE_LIBRARY = {
         {"test_js_runtime", "test_wasm"},
         "a dependency of the crates of the JavaScript test programs, each of which links one of its own",
     ),
+    "libweb_test_allocations": (
+        {"libweb_rust"},
+        "a dev-dependency that counts allocations in each unit test binary",
+    ),
     "libweb_rust": (
         {"libweb_bindings_rust", "ua_stylesheet_compiler"},
         "a dependency of libweb_bindings_rust, whose archive LibWeb's library links, and of the crate of the program "
@@ -295,13 +299,6 @@ RENDER_STATE_ALLOWED = {
             "css/style/font_resolution.rs:FORK_LIST",
             "css/style/font_resolution.rs:LIST",
             "css/style/font_resolution.rs:RESOLVES",
-            "css/style/pipeline/allocation_count.rs:ALLOCATIONS",
-            "css/style/pipeline/allocation_count.rs:COUNTING",
-            "css/style/pipeline/allocation_count.rs:LIVE_BYTES",
-            "css/style/pipeline/allocation_count.rs:PRINTS_BACKTRACES",
-            "css/style/pipeline/allocation_count.rs:PRINTS_BACKTRACES_CACHE",
-            "css/style/pipeline/allocation_count.rs:STYLE_ALLOCATIONS",
-            "css/style/pipeline/allocation_count.rs:STYLE_SECTION_DEPTH",
             "css/style/pipeline/test_support.rs:NAMES",
             "css/style_compute/ffi_test_stubs.rs:FLY_STRINGS",
             "css/style_compute/ffi_test_stubs.rs:NEXT",
