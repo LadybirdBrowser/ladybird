@@ -120,6 +120,16 @@ pub(super) fn map(length: usize) -> *mut u8 {
 }
 
 pub(super) fn can_reserve(length: usize) -> bool {
+    // Mapping and unmapping a range this long takes a good part of the time
+    // to start a small process. Without a limit there is always room.
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: getrlimit writes to a local.
+    if unsafe { libc::getrlimit(libc::RLIMIT_AS, &raw mut limit) } == 0 && limit.rlim_cur == libc::RLIM_INFINITY {
+        return true;
+    }
     let base = map_anonymous(null_mut(), length, libc::PROT_NONE);
     if base.is_null() {
         return false;
