@@ -1,0 +1,31 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    const transfer = port => structuredClone(port, { transfer: [port] });
+
+    promiseTest(async () => {
+        const { port1, port2 } = new MessageChannel();
+        const peer = transfer(port2);
+        peer.postMessage("last message");
+        peer.close();
+
+        // Transfer between queuing the close and running it.
+        port1.start();
+        const moved = transfer(port1);
+        moved.onmessage = event => println(event.data);
+
+        // Wait for the message and close tasks on the new port.
+        const barrier = new MessageChannel();
+        await new Promise(resolve => {
+            barrier.port2.onmessage = resolve;
+            barrier.port1.postMessage(null);
+        });
+
+        try {
+            transfer(moved);
+            println("FAIL: transferred a closed port");
+        } catch (error) {
+            println(error.name);
+        }
+    });
+</script>

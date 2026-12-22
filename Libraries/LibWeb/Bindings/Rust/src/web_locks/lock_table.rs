@@ -21,9 +21,9 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
 use ak::Utf16String;
+use libcore_rust::event_loop_handle::EventLoopHandle;
 use liburl_rust::origin::{Host, Origin};
 
-use crate::html::message_port::EventLoopReference;
 use crate::storage_api::storage_key::StorageKey;
 use crate::web_locks::agent::wake_agent;
 use crate::web_locks::lock_manager::{LockInfo, LockMode};
@@ -144,7 +144,7 @@ impl LockManager {
 
 /// An agent that the table takes requests from, and leaves notices for.
 struct Agent {
-    event_loop: EventLoopReference,
+    event_loop: EventLoopHandle,
     notices: Vec<Notice>,
     is_wake_pending: bool,
 }
@@ -174,7 +174,7 @@ impl Table {
         }
         record.is_wake_pending = true;
         // NB: The post only queues the wake on the event loop of the agent, which never locks the table to accept it.
-        record.event_loop.post(wake_agent, agent);
+        record.event_loop.deferred_invoke(wake_agent);
     }
 
     // https://w3c.github.io/web-locks/#process-the-lock-request-queue
@@ -257,7 +257,7 @@ impl Table {
 }
 
 /// Lets the table take requests from the agent and leave notices for it, which wake its event loop.
-pub(crate) fn add_agent(agent: AgentId, event_loop: EventLoopReference) {
+pub(crate) fn add_agent(agent: AgentId, event_loop: EventLoopHandle) {
     lock().agents.insert(
         agent,
         Agent {

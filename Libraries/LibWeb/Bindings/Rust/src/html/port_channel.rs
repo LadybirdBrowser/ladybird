@@ -9,8 +9,8 @@
 //! As in WebKit's MessagePortChannel, the channel owns the queues, so that a message waits in the queue of its side no
 //! matter who owns that side, and a port that is transferred leaves its messages where they are. Only plain data is ever
 //! in it: nothing of a heap crosses, and the receiver makes its record from the plain data on its own thread. An end
-//! holds a share of the channel, so either side can go first, and a wake only names a read hook that the event loop looks
-//! up on the thread of the receiver, where it finds nothing if the port went away.
+//! holds a share of the channel, so either side can go first, and a wake holds only a weak reference to the read hook on
+//! the receiver's thread.
 //!
 //! A channel stops being one when an end leaves the process. Its peer then finds a transport handle on its side, and
 //! changes over to that when it gets to it. This happens at most once: an end that goes away never comes back, and a
@@ -19,7 +19,9 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
-use crate::html::message_port::{MessagePortTransport, TransportHandle};
+use libipc_rust::TransportHandle;
+use libipc_rust::transport::Transport;
+
 use crate::html::structured_serialize::transfer_record::PortMessage;
 
 /// Tells the owner of an end that there is something to read. Any thread may call it.
@@ -57,6 +59,14 @@ type Sides = [Side; 2];
 
 fn lock(sides: &Mutex<Sides>) -> MutexGuard<'_, Sides> {
     sides.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn create_paired_handles() -> (TransportHandle, TransportHandle) {
+    let (local, remote) = Transport::create_paired().expect("a transport pair can be created");
+    let local = local
+        .release_for_transfer()
+        .expect("a new transport can be transferred");
+    (TransportHandle(local), TransportHandle(remote))
 }
 
 /// What read() found.
@@ -167,7 +177,7 @@ impl PortChannelEnd {
             let sides = lock(&self.sides);
             sides[self.index].transport.is_none() && !sides[self.peer_index()].is_gone
         };
-        let new_transport = needs_new_transport.then(MessagePortTransport::create_paired_handles);
+        let new_transport = needs_new_transport.then(create_paired_handles);
 
         // NB: The queue and the change over are one step: the peer can send until it finds its transport, and what it
         //     sends must be in the queue that goes along, or on that transport.
@@ -243,7 +253,7 @@ fn parked_ends() -> MutexGuard<'static, HashMap<u64, ParkedEnd>> {
 /// holder has to carry for that case.
 pub(crate) fn park_end(end: PortChannelEnd, may_leave_process: bool) -> (u64, Option<TransportHandle>) {
     let (carried_transport, peer_transport) = if may_leave_process {
-        let (carried_transport, peer_transport) = MessagePortTransport::create_paired_handles();
+        let (carried_transport, peer_transport) = create_paired_handles();
         (Some(carried_transport), Some(peer_transport))
     } else {
         (None, None)

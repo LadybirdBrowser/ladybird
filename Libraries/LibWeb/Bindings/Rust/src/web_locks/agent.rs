@@ -15,11 +15,11 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use ak::Utf16String;
+use libcore_rust::core_event_loop::CoreEventLoop;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, Trace, Vm};
 
 use crate::bindings::Exception;
 use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
-use crate::html::message_port::EventLoopReference;
 use crate::web_locks::lock::LockDataRef;
 use crate::web_locks::lock_manager::LockManager;
 use crate::web_locks::lock_request::LockRequestRef;
@@ -66,7 +66,7 @@ pub(crate) fn agent_id() -> AgentId {
         return id;
     }
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    lock_table::add_agent(id, EventLoopReference::current());
+    lock_table::add_agent(id, CoreEventLoop::current());
     AGENT_ID.set(Some(id));
     id
 }
@@ -147,7 +147,7 @@ pub(crate) fn act_on_notices(vm: &Vm) {
 }
 
 /// Runs on the thread of an agent that the lock table left notices for, from its event loop.
-pub(crate) unsafe extern "C" fn wake_agent(_: AgentId) {
+pub(crate) fn wake_agent() {
     unsafe extern "C" fn run() {
         act_on_notices(Vm::of_this_thread());
     }

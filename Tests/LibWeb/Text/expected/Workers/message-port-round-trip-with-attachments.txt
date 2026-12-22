@@ -1,0 +1,5 @@
+port: socket
+payload: 262144 bytes, last byte 42
+sent after transfer
+sent during transfer
+reply from the attached port

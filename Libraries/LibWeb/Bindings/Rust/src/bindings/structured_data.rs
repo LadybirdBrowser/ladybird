@@ -29,7 +29,7 @@ use crate::bindings::interface::{ConstructedObject, Interface, Ref, implementati
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::file_api::blob::SharedBytes;
-use crate::html::message_port::{TransferredTransport, TransportHandle};
+use crate::html::message_port::TransferredTransport;
 use crate::html::structured_serialize::cpp::{
     ImageBitmapSharedPixels, SharedPixelBuffers, data_clone_error_from_serialization_error,
 };
@@ -343,7 +343,7 @@ impl<'a> TransferDataWriter<'a> {
             }
             TransferredTransport::Socket(handle) => {
                 self.write_bool(false);
-                self.data_holder.with_encoder(|encoder| handle.encode_into(encoder));
+                self.data_holder.with_encoder(|encoder| encoder.encode_owned(handle));
             }
         }
     }
@@ -445,7 +445,7 @@ impl<'a> TransferDataReader<'a> {
     /// Reads what TransferDataWriter::write_transport() writes.
     pub(crate) fn read_transport(&mut self) -> WebIdlResult<TransferredTransport> {
         if !self.read::<bool>()? {
-            return Ok(TransferredTransport::Socket(self.decoded(TransportHandle::decode)?));
+            return Ok(TransferredTransport::Socket(self.read()?));
         }
         let end = self.channel_ends.pop_front().ok_or_else(|| {
             data_clone_error_from_serialization_error(self.realm, "Missing channel end in transfer data")

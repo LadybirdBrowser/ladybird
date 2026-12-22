@@ -4306,7 +4306,7 @@ pub(crate) fn message_port_transport_is_closed(
     _: &BrandedCallContext<'_>,
     port: Ref<MessagePort>,
 ) -> WebIdlResult<bool> {
-    Ok(port.transport_is_closed_for_testing())
+    Ok(port.transport_is_closed())
 }
 
 pub(crate) fn dictionary_lookup_at(
