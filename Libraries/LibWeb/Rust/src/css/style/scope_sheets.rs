@@ -183,7 +183,8 @@ pub const STYLE_SCOPE_NEEDS_COUNTER_STYLE_CACHE_UPDATE: u16 = 1 << 4;
 pub const STYLE_SCOPE_IS_DOING_COUNTER_STYLE_CACHE_UPDATE: u16 = 1 << 5;
 pub const STYLE_SCOPE_SHEETS_DEFINE_COUNTER_STYLES: u16 = 1 << 6;
 pub const STYLE_SCOPE_HAS_BUILT_COUNTER_STYLE_CACHE: u16 = 1 << 7;
-/// StyleScopeFlags: whether StyleScopeFields names what the layout node arena last received from the scope.
+/// StyleScopeFlags: whether the layout node arena received the counter styles of the scope, and whether it did with a
+/// parent scope, see PublishedCounterStyles.
 pub const STYLE_SCOPE_HAS_PUBLISHED_COUNTER_STYLE_ENVIRONMENT: u16 = 1 << 8;
 pub const STYLE_SCOPE_HAS_PUBLISHED_PARENT_COUNTER_STYLE_SCOPE: u16 = 1 << 9;
 
@@ -221,8 +222,7 @@ pub struct StyleScopeData {
     /// The counter styles the scope registers.
     counter_styles: Cell<Option<Arc<RegisteredCounterStyles>>>,
     counter_style_environment_identity: Cell<u64>,
-    /// What the layout node arena last received from the scope, see STYLE_SCOPE_HAS_PUBLISHED_COUNTER_STYLE_ENVIRONMENT
-    /// and STYLE_SCOPE_HAS_PUBLISHED_PARENT_COUNTER_STYLE_SCOPE.
+    /// What the layout node arena last received from the scope, see PublishedCounterStyles.
     published_counter_style_environment_identity: Cell<u64>,
     published_parent_counter_style_scope: Cell<u32>,
     /// https://drafts.csswg.org/cssom/#documentorshadowroot-document-or-shadow-root-css-style-sheets
@@ -1087,10 +1087,13 @@ pub(crate) fn layout_node_arena_host(document: NodeRef, create: bool) -> Option<
     }
 }
 
+/// The tree scope of a document.
+const DOCUMENT_TREE_SCOPE: u32 = 0;
+
 /// The scope a document or shadow root is numbered in the style engine of its document.
 pub(super) fn style_engine_tree_scope(scope: NodeRef) -> u32 {
     if !scope.is_shadow_root() {
-        return 0;
+        return DOCUMENT_TREE_SCOPE;
     }
     sheet_input::tree_scope_of(sheet_input::host_of(scope.document()), scope).0
 }
@@ -1518,18 +1521,60 @@ fn publish_counter_style_lookup_chain(mut scope: NodeRef, read: &BegunRead) {
     }
 }
 
+/// What the layout node arena last received of the counter styles of a scope.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct PublishedCounterStyles {
+    environment_identity: u64,
+    parent_tree_scope: Option<u32>,
+}
+
+impl PublishedCounterStyles {
+    /// What `scope` published last, if it published any.
+    fn of(scope: NodeRef) -> Option<Self> {
+        if !has_flag(scope, STYLE_SCOPE_HAS_PUBLISHED_COUNTER_STYLE_ENVIRONMENT) {
+            return None;
+        }
+        let data = field_of(scope).get();
+        let has_parent = has_flag(scope, STYLE_SCOPE_HAS_PUBLISHED_PARENT_COUNTER_STYLE_SCOPE);
+        Some(Self {
+            environment_identity: data.map_or(0, |data| data.published_counter_style_environment_identity.get()),
+            parent_tree_scope: has_parent.then(|| {
+                data.map_or(DOCUMENT_TREE_SCOPE, |data| {
+                    data.published_parent_counter_style_scope.get()
+                })
+            }),
+        })
+    }
+
+    /// Has `scope` keep that it published these.
+    fn store(self, scope: NodeRef) {
+        set_flag(scope, STYLE_SCOPE_HAS_PUBLISHED_COUNTER_STYLE_ENVIRONMENT, true);
+        set_flag(
+            scope,
+            STYLE_SCOPE_HAS_PUBLISHED_PARENT_COUNTER_STYLE_SCOPE,
+            self.parent_tree_scope.is_some(),
+        );
+        // OPTIMIZATION: A shadow root in the document tree that has no sheets, like each one of a use element, needs no
+        //               data for this: of() answers the same without.
+        if Self::of(scope) == Some(self) {
+            return;
+        }
+        let data = data_of(scope);
+        data.published_counter_style_environment_identity
+            .set(self.environment_identity);
+        data.published_parent_counter_style_scope
+            .set(self.parent_tree_scope.unwrap_or(DOCUMENT_TREE_SCOPE));
+    }
+}
+
 fn publish_counter_styles_if_changed(scope: NodeRef, parent_tree_scope: Option<u32>) {
-    let data = field_of(scope).get();
-    let identity = data.map_or(0, |data| data.counter_style_environment_identity.get());
-    let published_identity = has_flag(scope, STYLE_SCOPE_HAS_PUBLISHED_COUNTER_STYLE_ENVIRONMENT)
-        && data.is_some_and(|data| data.published_counter_style_environment_identity.get() == identity);
-    let published_parent = if has_flag(scope, STYLE_SCOPE_HAS_PUBLISHED_PARENT_COUNTER_STYLE_SCOPE) {
-        parent_tree_scope
-            .is_some_and(|parent| data.is_some_and(|data| data.published_parent_counter_style_scope.get() == parent))
-    } else {
-        parent_tree_scope.is_none()
+    let to_publish = PublishedCounterStyles {
+        environment_identity: field_of(scope)
+            .get()
+            .map_or(0, |data| data.counter_style_environment_identity.get()),
+        parent_tree_scope,
     };
-    if published_identity && published_parent {
+    if PublishedCounterStyles::of(scope) == Some(to_publish) {
         return;
     }
 
@@ -1540,16 +1585,7 @@ fn publish_counter_styles_if_changed(scope: NodeRef, parent_tree_scope: Option<u
         parent_tree_scope,
         counter_styles_of(scope),
     );
-    let data = data_of(scope);
-    data.published_counter_style_environment_identity.set(identity);
-    set_flag(scope, STYLE_SCOPE_HAS_PUBLISHED_COUNTER_STYLE_ENVIRONMENT, true);
-    data.published_parent_counter_style_scope
-        .set(parent_tree_scope.unwrap_or(0));
-    set_flag(
-        scope,
-        STYLE_SCOPE_HAS_PUBLISHED_PARENT_COUNTER_STYLE_SCOPE,
-        parent_tree_scope.is_some(),
-    );
+    to_publish.store(scope);
 }
 
 /// What the scope `scope` holds that is about the program rather than about any element, or null for none.
