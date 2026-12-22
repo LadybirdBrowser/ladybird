@@ -131,7 +131,6 @@ private:
     void register_dedicated_worker(DedicatedWorkerOwner const&, CanonicalEnvironmentSettingsObject const& outside_settings, Web::HTML::WorkerAgentStartRequest, IPC::TransportHandle worker_transport);
 
     static bool owner_process_may_host_shared_worker(Owner const&, CanonicalEnvironmentSettingsObject const& outside_settings);
-    static URL::Origin site_for_cookies_of(Web::HTML::SerializedEnvironmentSettingsObject const&);
     bool has_reached_worker_limit(IsPrivate, CanonicalEnvironmentSettingsObject const& outside_settings) const;
     bool has_reached_worker_limit(IsPrivate, Optional<URL::Origin> const& top_level_origin) const;
     ErrorOr<NonnullRefPtr<WebWorkerClient>> create_worker_client(NonnullOwnPtr<IPC::Transport>, Web::HTML::WorkerAgentId, Web::HTML::AgentType, WebContentClient& host, Function<void(RequestServerSiteBindings&)> const& bind_sites);

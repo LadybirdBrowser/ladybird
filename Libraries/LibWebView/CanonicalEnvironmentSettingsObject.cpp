@@ -4,16 +4,25 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibURL/ExtensionScheme.h>
 #include <LibURL/Site.h>
 #include <LibWebCommon/HTML/BrowsingContext.h>
+#include <LibWebCommon/SecureContexts/AbstractOperations.h>
+#include <LibWebView/CanonicalBrowsingContextGroup.h>
 #include <LibWebView/CanonicalDocument.h>
 #include <LibWebView/CanonicalEnvironmentSettingsObject.h>
+#include <LibWebView/CanonicalNavigable.h>
 #include <LibWebView/CanonicalWindow.h>
 #include <LibWebView/ServiceWorkerRegistry.h>
 
 namespace WebView {
 
 static u64 s_next_creation_order { 1 };
+
+static bool is_potentially_trustworthy(URL::Origin const& origin)
+{
+    return Web::SecureContexts::is_origin_potentially_trustworthy(origin) == Web::SecureContexts::Trustworthiness::PotentiallyTrustworthy;
+}
 
 CanonicalEnvironmentSettingsObject::CanonicalEnvironmentSettingsObject(Web::HTML::EnvironmentId id)
     : m_id(move(id))
@@ -72,6 +81,123 @@ bool CanonicalWindowEnvironmentSettingsObject::is_secure_context() const
 {
     // NB: A window's environment is neither a worker's nor a worklet's, so only the steps that LibWebCommon runs apply.
     return Web::HTML::is_secure_context(m_top_level_creation_url, top_level_origin());
+}
+
+// https://html.spec.whatwg.org/multipage/nav-history-apis.html#script-settings-for-window-objects:concept-settings-object-has-cross-site-ancestor
+bool CanonicalWindowEnvironmentSettingsObject::has_cross_site_ancestor() const
+{
+    // NB: A window whose navigable is gone has no ancestors left to compare, and gets the stricter answer.
+    auto const* navigable = m_window.navigable();
+    if (!navigable)
+        return true;
+
+    // 1. If window's navigable's parent is null, then return false.
+    auto const* parent = navigable->parent();
+    if (!parent)
+        return false;
+
+    // 2. Let parentDocument be window's navigable's parent's active document.
+    auto const& parent_document = parent->active_document();
+
+    // 3. If parentDocument's relevant settings object's has cross-site ancestor is true, then return true.
+    if (parent_document.relevant_global_object().relevant_settings_object().has_cross_site_ancestor())
+        return true;
+
+    // 4. If parentDocument's origin is not same site with window's associated Document's origin, then return true.
+    if (!parent_document.origin().is_same_site(m_window.associated_document().origin()))
+        return true;
+
+    // 5. Return false.
+    return false;
+}
+
+URL::Origin CanonicalWindowEnvironmentSettingsObject::site_for_cookies() const
+{
+    return m_window.associated_document().site_for_cookies();
+}
+
+// https://w3c.github.io/webappsec-mixed-content/#categorize-settings-object
+Web::MixedContent::ProhibitsMixedSecurityContexts CanonicalWindowEnvironmentSettingsObject::prohibits_mixed_security_contexts() const
+{
+    // 1. If settings' origin is a potentially trustworthy origin, then return "Prohibits Mixed Security Contexts".
+    // INTEROP: The origin of a WebExtension is potentially trustworthy, but as in other browsers, it does not prohibit
+    //          mixed security contexts by itself.
+    auto const& origin = this->origin();
+    auto is_origin_of_an_extension = !origin.is_opaque() && URL::is_extension_scheme(origin.scheme().value_or({}));
+    if (!is_origin_of_an_extension && is_potentially_trustworthy(origin))
+        return Web::MixedContent::ProhibitsMixedSecurityContexts::ProhibitsMixedSecurityContexts;
+
+    // 2. If settings' global object is a window, then:
+    //    1. Set document to settings' global object's associated Document.
+    auto const* navigable = m_window.navigable();
+
+    //    2. For each navigable navigable in document's ancestor navigables:
+    for (auto const* ancestor = navigable ? navigable->parent() : nullptr; ancestor; ancestor = ancestor->parent()) {
+        // 1. If navigable's active document's origin is a potentially trustworthy origin, then return "Prohibits Mixed
+        //    Security Contexts".
+        if (is_potentially_trustworthy(ancestor->active_document().origin()))
+            return Web::MixedContent::ProhibitsMixedSecurityContexts::ProhibitsMixedSecurityContexts;
+    }
+
+    // 3. Return "Does Not Restrict Mixed Security Contexts".
+    return Web::MixedContent::ProhibitsMixedSecurityContexts::DoesNotRestrictMixedSecurityContexts;
+}
+
+bool CanonicalWindowEnvironmentSettingsObject::is_part_of_the_browser() const
+{
+    auto const& document = m_window.associated_document();
+    return document.is_the_browsers_own() || Web::HTML::is_url_of_an_about_page_of_the_browser(document.creation_url());
+}
+
+Web::HTML::SerializedEnvironmentSettingsObject CanonicalWindowEnvironmentSettingsObject::serialize(Web::HTML::SerializedEnvironmentSettingsObject const& snapshot) const
+{
+    auto const& document = m_window.associated_document();
+    auto isolation_mode = m_window.agent().agent_cluster_cross_origin_isolation_mode();
+    auto const* claimed_window = snapshot.global.get_pointer<Web::HTML::SerializedWindow>();
+
+    // NB: The history API changes a document's URL before the Hub learns of it, but only to one that is same origin with
+    //     the document.
+    auto url = document.creation_url();
+    if (claimed_window && claimed_window->associated_document.url.origin().is_same_origin(document.origin()))
+        url = claimed_window->associated_document.url;
+
+    auto policy_container = snapshot.policy_container;
+    policy_container.embedder_policy = document.embedder_policy();
+    auto document_policy_container = claimed_window ? claimed_window->associated_document.relevant_settings_object_policy_container : snapshot.policy_container;
+    document_policy_container.embedder_policy = document.embedder_policy();
+
+    Web::HTML::SerializedWindow window {
+        .associated_document = {
+            .url = move(url),
+            .site_for_cookies = site_for_cookies(),
+            .relevant_settings_object_is_secure_context = is_secure_context(),
+            .relevant_settings_object_policy_container = move(document_policy_container),
+        },
+        .navigable_is_top_level = document.is_top_level(),
+    };
+
+    // NB: A window may use the APIs of a cross-origin isolated agent cluster only if it is in one.
+    auto cross_origin_isolated_capability = isolation_mode == Web::HTML::CrossOriginIsolationMode::None ? Web::HTML::CanUseCrossOriginIsolatedAPIs::No : snapshot.cross_origin_isolated_capability;
+
+    return {
+        .id = id(),
+        .environment = {
+            .creation_url = document.creation_url(),
+            .top_level_creation_url = m_top_level_creation_url,
+            .top_level_origin = top_level_origin(),
+        },
+        .api_base_url = snapshot.api_base_url,
+        .origin = document.origin(),
+        .has_cross_site_ancestor = has_cross_site_ancestor(),
+        .is_part_of_the_browser = is_part_of_the_browser(),
+        .policy_container = move(policy_container),
+        .cross_origin_isolated_capability = cross_origin_isolated_capability,
+        .prohibits_mixed_security_contexts = prohibits_mixed_security_contexts(),
+        .agent_cluster_id = snapshot.agent_cluster_id,
+        .agent_cluster_cross_origin_isolation_mode = isolation_mode,
+        .time_origin = snapshot.time_origin,
+        .global = move(window),
+    };
 }
 
 CanonicalWorkerEnvironmentSettingsObject::CanonicalWorkerEnvironmentSettingsObject(Records records, Web::HTML::EnvironmentId id)

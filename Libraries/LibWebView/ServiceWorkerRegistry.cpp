@@ -246,11 +246,10 @@ void ServiceWorkerRegistry::for_each_hosted_client(Function<IterationDecision(Ho
         if (&client.session() != &m_session)
             return IterationDecision::Continue;
         client.for_each_page([&](WebContentPage& page) {
-            page.for_each_hosted_environment([&](CanonicalEnvironmentSettingsObject const& settings, bool has_cross_site_ancestor) {
+            page.for_each_hosted_environment([&](CanonicalEnvironmentSettingsObject const& settings) {
                 decision = callback(HostedClient {
                     .connection = ServiceWorkerClientConnection { client },
                     .settings = settings,
-                    .has_cross_site_ancestor = has_cross_site_ancestor,
                     .is_window = true,
                     .agent_type = {},
                     .outside_settings_id = {},
@@ -270,7 +269,6 @@ void ServiceWorkerRegistry::for_each_hosted_client(Function<IterationDecision(Ho
         decision = callback(HostedClient {
             .connection = ServiceWorkerClientConnection { client },
             .settings = settings,
-            .has_cross_site_ancestor = settings.has_cross_site_ancestor(),
             .is_window = false,
             .agent_type = agent_type,
             .outside_settings_id = settings.outside_settings_id(),
@@ -540,7 +538,7 @@ RefPtr<Web::ServiceWorker::FetchEventChannel> ServiceWorkerRegistry::fetch_chann
 Optional<ServiceWorkerControllerMatch> ServiceWorkerRegistry::match_reserved_client_of_worker(ServiceWorkerClientEnvironment const& client, URL::URL const& url)
 {
     // A worker's reserved client is the worker's own environment settings object.
-    return match_reserved_client(partition_of(client.settings, client.has_cross_site_ancestor), client.settings.id(), url);
+    return match_reserved_client(partition_of(client.settings), client.settings.id(), url);
 }
 
 // https://w3c.github.io/ServiceWorker/#on-fetch-request-algorithm
@@ -701,7 +699,7 @@ Optional<ServiceWorkerDescriptor> ServiceWorkerRegistry::reserved_client_became_
     return active_service_worker;
 }
 
-Optional<ServiceWorkerRegistry::Partition> ServiceWorkerRegistry::partition_of(CanonicalEnvironmentSettingsObject const& settings, bool has_cross_site_ancestor)
+Optional<ServiceWorkerRegistry::Partition> ServiceWorkerRegistry::partition_of(CanonicalEnvironmentSettingsObject const& settings)
 {
     auto storage_key = obtain_a_storage_key(settings);
     if (!storage_key.has_value())
@@ -709,7 +707,7 @@ Optional<ServiceWorkerRegistry::Partition> ServiceWorkerRegistry::partition_of(C
     return Partition {
         .storage_key = storage_key.release_value(),
         .top_level_site = network_isolation_top_level_site(settings),
-        .has_cross_site_ancestor = has_cross_site_ancestor,
+        .has_cross_site_ancestor = settings.has_cross_site_ancestor(),
     };
 }
 
@@ -763,7 +761,7 @@ static bool start_register_accepts(URL::URL const& url)
 void ServiceWorkerRegistry::schedule_job(ServiceWorkerClientEnvironment const& client, ServiceWorkerJobRequest request)
 {
     // NB: The client's process runs the steps up to the creation of its job.
-    auto partition = partition_of(client.settings, client.has_cross_site_ancestor);
+    auto partition = partition_of(client.settings);
     if (!partition.has_value()) {
         // AD-HOC: Obtaining a storage key can fail, which the job algorithms do not expect.
         client.connection.service_worker_job_settled(request.request_id, ServiceWorkerJobError::TypeError);
@@ -2198,7 +2196,7 @@ void ServiceWorkerRegistry::pending_events_of_service_worker_ended(ServiceWorker
 // https://w3c.github.io/ServiceWorker/#service-worker-postmessage-options
 void ServiceWorkerRegistry::post_message_to_service_worker(ServiceWorkerClientEnvironment const& client, ServiceWorkerClientSnapshot source, ServiceWorkerId service_worker_id, Web::HTML::SerializedTransferRecord message)
 {
-    auto partition = partition_of(client.settings, client.has_cross_site_ancestor);
+    auto partition = partition_of(client.settings);
     if (!partition.has_value())
         return;
 
@@ -2289,8 +2287,8 @@ void ServiceWorkerRegistry::service_worker_did_post_message_to_client(Web::HTML:
         if (&client.session() != &m_session)
             return IterationDecision::Continue;
         client.for_each_page([&](WebContentPage& page) {
-            page.for_each_hosted_environment([&](CanonicalEnvironmentSettingsObject const& settings, bool has_cross_site_ancestor) {
-                if (settings.id().to_string() != client_id || partition_of(settings, has_cross_site_ancestor) != service_worker->partition)
+            page.for_each_hosted_environment([&](CanonicalEnvironmentSettingsObject const& settings) {
+                if (settings.id().to_string() != client_id || partition_of(settings) != service_worker->partition)
                     return IterationDecision::Continue;
                 target_connection = ServiceWorkerClientConnection { client };
                 target_client = settings.id();
@@ -2304,7 +2302,7 @@ void ServiceWorkerRegistry::service_worker_did_post_message_to_client(Web::HTML:
         WorkerAgentManager::the().for_each_agent_environment([&](WebWorkerClient& client, CanonicalWorkerEnvironmentSettingsObject const& settings, BrowsingSession const* session, Web::HTML::AgentType agent_type) {
             if (target_client.has_value() || agent_type == Web::HTML::AgentType::ServiceWorker || session != &m_session)
                 return;
-            if (settings.id().to_string() != client_id || partition_of(settings, settings.has_cross_site_ancestor()) != service_worker->partition)
+            if (settings.id().to_string() != client_id || partition_of(settings) != service_worker->partition)
                 return;
             target_connection = ServiceWorkerClientConnection { client };
             target_client = settings.id();
@@ -2393,8 +2391,8 @@ bool ServiceWorkerRegistry::has_client_in_partition(Partition const& partition) 
         if (&client.session() != &m_session)
             return IterationDecision::Continue;
         client.for_each_page([&](WebContentPage& page) {
-            page.for_each_hosted_environment([&](CanonicalEnvironmentSettingsObject const& settings, bool has_cross_site_ancestor) {
-                has_client = partition_of(settings, has_cross_site_ancestor) == partition;
+            page.for_each_hosted_environment([&](CanonicalEnvironmentSettingsObject const& settings) {
+                has_client = partition_of(settings) == partition;
                 return has_client ? IterationDecision::Break : IterationDecision::Continue;
             });
             return has_client ? IterationDecision::Break : IterationDecision::Continue;
@@ -2404,7 +2402,7 @@ bool ServiceWorkerRegistry::has_client_in_partition(Partition const& partition) 
     if (has_client)
         return true;
     WorkerAgentManager::the().for_each_agent_environment([&](WebWorkerClient&, CanonicalWorkerEnvironmentSettingsObject const& settings, BrowsingSession const* session, Web::HTML::AgentType agent_type) {
-        if (agent_type != Web::HTML::AgentType::ServiceWorker && session == &m_session && partition_of(settings, settings.has_cross_site_ancestor()) == partition)
+        if (agent_type != Web::HTML::AgentType::ServiceWorker && session == &m_session && partition_of(settings) == partition)
             has_client = true;
     });
     return has_client;
@@ -2476,7 +2474,7 @@ void ServiceWorkerRegistry::navigation_preload(ServiceWorkerClientEnvironment co
     // AD-HOC: Only an environment in the partition of the registration can have an object for it. The methods reject
     //         for a registration that was cleared, getState() too.
     auto* registration = registration_by_id(registration_id);
-    if (registration && partition_of(client.settings, client.has_cross_site_ancestor) != registration->key.partition)
+    if (registration && partition_of(client.settings) != registration->key.partition)
         registration = nullptr;
 
     // https://w3c.github.io/ServiceWorker/#navigation-preload-manager-setheadervalue
@@ -2578,7 +2576,7 @@ void ServiceWorkerRegistry::connect_fetch_channel(ServiceWorkerClientConnection 
 
 u64 ServiceWorkerRegistry::storage_usage(ServiceWorkerClientEnvironment const& client)
 {
-    auto partition = partition_of(client.settings, client.has_cross_site_ancestor);
+    auto partition = partition_of(client.settings);
     if (!partition.has_value())
         return 0;
 
@@ -2618,7 +2616,7 @@ void ServiceWorkerRegistry::cache_storage_operation(ServiceWorkerClientEnvironme
     // AD-HOC: The caches are keyed by the partition of the client, as its registrations are.
     // NB: The client's process runs the other steps of the method, and settles its promise with the result.
     // AD-HOC: A client for which obtaining a storage key fails is denied access with a "SecurityError" DOMException.
-    auto partition = partition_of(client.settings, client.has_cross_site_ancestor);
+    auto partition = partition_of(client.settings);
     if (!partition.has_value()) {
         reply(Web::ServiceWorker::CacheStorageError::SecurityError);
         return;
@@ -2706,7 +2704,7 @@ void ServiceWorkerRegistry::service_worker_did_request_claim(Web::HTML::WorkerAg
 
     Vector<Web::HTML::EnvironmentId> clients_to_claim;
     for_each_hosted_client([&](HostedClient const& client) {
-        if (partition_of(client.settings, client.has_cross_site_ancestor) != worker->partition)
+        if (partition_of(client.settings) != worker->partition)
             return IterationDecision::Continue;
 
         // 1. If client's execution ready flag is unset or client's discarded flag is set, continue.
@@ -2790,7 +2788,7 @@ void ServiceWorkerRegistry::request_clients(Web::HTML::WorkerAgentId agent_id, S
         for_each_hosted_client([&](HostedClient const& client) {
             if (client.settings.id().to_string() != client_id)
                 return IterationDecision::Continue;
-            if (!client.settings.execution_ready_flag() && partition_of(client.settings, client.has_cross_site_ancestor) == worker->partition)
+            if (!client.settings.execution_ready_flag() && partition_of(client.settings) == worker->partition)
                 names_a_client_that_is_not_execution_ready = true;
             return IterationDecision::Break;
         });
@@ -2839,8 +2837,8 @@ void ServiceWorkerRegistry::request_clients(Web::HTML::WorkerAgentId agent_id, S
             return IterationDecision::Continue;
         client.for_each_page([&](WebContentPage& page) {
             Vector<Web::HTML::EnvironmentId> ids;
-            page.for_each_hosted_environment([&](CanonicalEnvironmentSettingsObject const& settings, bool has_cross_site_ancestor) {
-                if (partition_of(settings, has_cross_site_ancestor) != worker->partition || !matches(settings.id(), ClientType::Window))
+            page.for_each_hosted_environment([&](CanonicalEnvironmentSettingsObject const& settings) {
+                if (partition_of(settings) != worker->partition || !matches(settings.id(), ClientType::Window))
                     return IterationDecision::Continue;
                 auto navigable = page.navigable_of_hosted_environment(settings.id());
                 request.clients.append({
@@ -2866,7 +2864,7 @@ void ServiceWorkerRegistry::request_clients(Web::HTML::WorkerAgentId agent_id, S
         if (agent_type == Web::HTML::AgentType::ServiceWorker || session != &m_session)
             return;
         auto client_type = agent_type == Web::HTML::AgentType::SharedWorker ? ClientType::Sharedworker : ClientType::Worker;
-        if (partition_of(settings, settings.has_cross_site_ancestor()) != worker->partition || !matches(settings.id(), client_type))
+        if (partition_of(settings) != worker->partition || !matches(settings.id(), client_type))
             return;
         request.clients.append({
             .id = settings.id(),
@@ -3008,8 +3006,8 @@ void ServiceWorkerRegistry::service_worker_did_request_client_navigation(Web::HT
             if (&client.session() != &m_session)
                 return IterationDecision::Continue;
             client.for_each_page([&](WebContentPage& page) {
-                page.for_each_hosted_environment([&](CanonicalEnvironmentSettingsObject const& settings, bool has_cross_site_ancestor) {
-                    if (settings.id().to_string() != client_id || partition_of(settings, has_cross_site_ancestor) != worker->partition)
+                page.for_each_hosted_environment([&](CanonicalEnvironmentSettingsObject const& settings) {
+                    if (settings.id().to_string() != client_id || partition_of(settings) != worker->partition)
                         return IterationDecision::Continue;
                     auto navigable = page.navigable_of_hosted_environment(settings.id());
                     if (!navigable.has_value())
@@ -3426,8 +3424,8 @@ void ServiceWorkerRegistry::for_each_process_in_partition(Partition const& parti
             return IterationDecision::Continue;
         bool hosts_an_environment_in_partition = false;
         client.for_each_page([&](WebContentPage& page) {
-            page.for_each_hosted_environment([&](CanonicalEnvironmentSettingsObject const& settings, bool has_cross_site_ancestor) {
-                hosts_an_environment_in_partition = partition_of(settings, has_cross_site_ancestor) == partition;
+            page.for_each_hosted_environment([&](CanonicalEnvironmentSettingsObject const& settings) {
+                hosts_an_environment_in_partition = partition_of(settings) == partition;
                 return hosts_an_environment_in_partition ? IterationDecision::Break : IterationDecision::Continue;
             });
             return hosts_an_environment_in_partition ? IterationDecision::Break : IterationDecision::Continue;
@@ -3438,7 +3436,7 @@ void ServiceWorkerRegistry::for_each_process_in_partition(Partition const& parti
     });
 
     WorkerAgentManager::the().for_each_agent_environment([&](WebWorkerClient& client, CanonicalWorkerEnvironmentSettingsObject const& settings, BrowsingSession const* session, Web::HTML::AgentType) {
-        if (session == &m_session && partition_of(settings, settings.has_cross_site_ancestor()) == partition)
+        if (session == &m_session && partition_of(settings) == partition)
             callback(ServiceWorkerClientConnection { client });
     });
 }
@@ -3613,7 +3611,7 @@ void ServiceWorkerRegistry::get_registration(ServiceWorkerClientEnvironment cons
 {
     // NB: The client's process runs the other steps, and settles its promise with what step 8.1 finds here.
     // 2. Let storage key be the result of running obtain a storage key given client.
-    auto partition = partition_of(client.settings, client.has_cross_site_ancestor);
+    auto partition = partition_of(client.settings);
 
     // 8. Run the following substeps in parallel:
     // 1. Let registration be the result of running Match Service Worker Registration given storage key and clientURL.
@@ -3633,7 +3631,7 @@ void ServiceWorkerRegistry::get_registrations(ServiceWorkerClientEnvironment con
 {
     // NB: The client's process runs the other steps, and settles its promise with what step 4 finds here.
     // 2. Let client storage key be the result of running obtain a storage key given client.
-    auto partition = partition_of(client.settings, client.has_cross_site_ancestor);
+    auto partition = partition_of(client.settings);
 
     // 4. Run the following steps in parallel:
     // 1. Let registrations be a new list.
@@ -3668,7 +3666,7 @@ void ServiceWorkerRegistry::get_ready_registration(ServiceWorkerClientEnvironmen
     // 3. If readyPromise is pending, run the following substeps in parallel:
     // 1. Let client by this's service worker client.
     // 2. Let storage key be the result of running obtain a storage key given client.
-    auto partition = partition_of(client.settings, client.has_cross_site_ancestor);
+    auto partition = partition_of(client.settings);
     if (!partition.has_value())
         return;
 

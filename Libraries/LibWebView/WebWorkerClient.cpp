@@ -396,7 +396,6 @@ void WebWorkerClient::did_schedule_service_worker_job(Web::ServiceWorker::Servic
     ServiceWorkerClientEnvironment client_environment {
         .connection = ServiceWorkerClientConnection { *this },
         .settings = *settings,
-        .has_cross_site_ancestor = settings->has_cross_site_ancestor(),
     };
     session->service_worker_registry->schedule_job(client_environment, move(request));
 }
@@ -410,7 +409,6 @@ void WebWorkerClient::did_request_service_worker_registration(Web::HTML::Environ
     ServiceWorkerClientEnvironment client_environment {
         .connection = ServiceWorkerClientConnection { *this },
         .settings = *settings,
-        .has_cross_site_ancestor = settings->has_cross_site_ancestor(),
     };
     session->service_worker_registry->get_registration(client_environment, request_id, move(client_url));
 }
@@ -424,7 +422,6 @@ void WebWorkerClient::did_request_service_worker_registrations(Web::HTML::Enviro
     ServiceWorkerClientEnvironment client_environment {
         .connection = ServiceWorkerClientConnection { *this },
         .settings = *settings,
-        .has_cross_site_ancestor = settings->has_cross_site_ancestor(),
     };
     session->service_worker_registry->get_registrations(client_environment, request_id);
 }
@@ -438,7 +435,6 @@ void WebWorkerClient::did_request_service_worker_ready(Web::HTML::EnvironmentId 
     ServiceWorkerClientEnvironment client_environment {
         .connection = ServiceWorkerClientConnection { *this },
         .settings = *settings,
-        .has_cross_site_ancestor = settings->has_cross_site_ancestor(),
     };
     session->service_worker_registry->get_ready_registration(client_environment, request_id, move(creation_url));
 }
@@ -467,7 +463,6 @@ void WebWorkerClient::did_post_message_to_service_worker(Web::ServiceWorker::Ser
     ServiceWorkerClientEnvironment client_environment {
         .connection = ServiceWorkerClientConnection { *this },
         .settings = *settings,
-        .has_cross_site_ancestor = settings->has_cross_site_ancestor(),
     };
     registry.post_message_to_service_worker(client_environment, move(source), service_worker_id, move(message));
 }
@@ -500,7 +495,6 @@ void WebWorkerClient::did_request_cache_storage_operation(Web::HTML::Environment
     ServiceWorkerClientEnvironment client_environment {
         .connection = ServiceWorkerClientConnection { *this },
         .settings = *settings,
-        .has_cross_site_ancestor = settings->has_cross_site_ancestor(),
     };
     session->service_worker_registry->cache_storage_operation(client_environment, request_id, request);
 }
@@ -514,7 +508,6 @@ void WebWorkerClient::did_request_navigation_preload(Web::HTML::EnvironmentId en
     ServiceWorkerClientEnvironment client_environment {
         .connection = ServiceWorkerClientConnection { *this },
         .settings = *settings,
-        .has_cross_site_ancestor = settings->has_cross_site_ancestor(),
     };
     session->service_worker_registry->navigation_preload(client_environment, request_id, registration_id, operation, move(header_value));
 }
@@ -555,7 +548,6 @@ void WebWorkerClient::did_request_service_worker_match(u64 request_id, Web::HTML
     ServiceWorkerClientEnvironment client_environment {
         .connection = ServiceWorkerClientConnection { *this },
         .settings = *settings,
-        .has_cross_site_ancestor = settings->has_cross_site_ancestor(),
     };
     async_service_worker_match_finished(request_id, session->service_worker_registry->match_reserved_client_of_worker(client_environment, url));
 }

@@ -38,6 +38,8 @@ public:
     CanonicalDocument const& associated_document() const;
     void set_associated_document(Badge<CanonicalDocument>, CanonicalDocument&);
 
+    CanonicalNavigable* navigable() const;
+
     // https://html.spec.whatwg.org/multipage/interaction.html#sticky-activation
     bool has_sticky_activation() const { return m_has_sticky_activation; }
     void set_has_sticky_activation(bool value) { m_has_sticky_activation = value; }

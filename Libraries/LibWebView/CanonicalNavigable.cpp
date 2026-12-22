@@ -95,6 +95,13 @@ RefPtr<WebContentPage> CanonicalNavigable::reporting_page() const
     return m_container->node_document->host();
 }
 
+void CanonicalNavigable::set_active_session_history_entry(RefPtr<CanonicalSessionHistoryEntry> entry)
+{
+    m_active_session_history_entry = move(entry);
+    if (m_active_session_history_entry && m_active_session_history_entry->document_state->document)
+        m_active_session_history_entry->document_state->document->set_navigable({}, this);
+}
+
 CanonicalDocument& CanonicalNavigable::active_document() const
 {
     // A navigable's active document is its active session history entry's document.
@@ -752,6 +759,7 @@ CanonicalNavigable::InitializedDocument CanonicalNavigable::create_and_initializ
     //    URL: creationURL
     // NB: The Hub holds the policy container's embedder policy. The document's agent initializes the remaining fields.
     auto document = CanonicalDocument::create(initialization.document_id, initialization.creation_url, initialization.origin, browsing_context, window.release_nonnull(), initialization.sandboxing_flags, CanonicalDocument::IsInitialAboutBlank::No);
+    document->set_navigable({}, this);
     document->set_opener_policy(initialization.opener_policy);
     document->set_embedder_policy(navigation_params.policy_container->embedder_policy);
     document->set_permissions_policy(initialization.permissions_policy);
@@ -1758,7 +1766,7 @@ Optional<Web::HTML::ReplicatedNavigableState> CanonicalNavigable::replicated_sta
         .top_level_origin = traversable.active_document().origin(),
         .top_level_is_created_by_web_content = traversable.is_created_by_web_content(),
         .top_level_session_history_entry_count = traversable.session_history().size(),
-        .has_cross_site_ancestor = active_document_has_cross_site_ancestor(),
+        .has_cross_site_ancestor = active_document().relevant_global_object().relevant_settings_object().has_cross_site_ancestor(),
         .browsing_context_group_id = browsing_context_group_id,
         .opener_policy = active_document().opener_policy(),
         .active_browsing_context_is_auxiliary = browsing_context.is_auxiliary(),
@@ -1833,60 +1841,6 @@ void CanonicalNavigable::did_set_opener_browsing_context(Optional<Web::HTML::Cro
     // A process can stop needing the tab of the previous opener.
     for (auto& client : clients)
         client->release_unneeded_representing_pages();
-}
-
-// https://html.spec.whatwg.org/multipage/nav-history-apis.html#script-settings-for-window-objects:concept-settings-object-has-cross-site-ancestor
-bool CanonicalNavigable::active_document_has_cross_site_ancestor() const
-{
-    // 1. If window's navigable's parent is null, then return false.
-    auto const* parent = this->parent();
-    if (!parent)
-        return false;
-
-    // 2. Let parentDocument be window's navigable's parent's active document.
-    // 3. If parentDocument's relevant settings object's has cross-site ancestor is true, then return true.
-    if (parent->active_document_has_cross_site_ancestor())
-        return true;
-
-    // 4. If parentDocument's origin is not same site with window's associated Document's origin, then return true.
-    if (!parent->active_document().origin().is_same_site(active_document().origin()))
-        return true;
-
-    // 5. Return false.
-    return false;
-}
-
-// https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-22#document-requests
-URL::Origin CanonicalNavigable::site_for_cookies(CanonicalDocument const& document) const
-{
-    // Note: This algorithm only applies when the entire chain of documents from top-document to document are all active.
-    // NB: document may be awaiting activation in this navigable, and stands in for its active document.
-    auto origin_for_cookies = [&](CanonicalNavigable const& navigable) {
-        auto const& item = &navigable == this ? document : navigable.active_document();
-        if (!has_flag(item.active_sandboxing_flag_set(), Web::HTML::SandboxingFlagSet::SandboxedOrigin))
-            return item.origin();
-        if (&item == &navigable.active_document())
-            return navigable.active_document_url().origin();
-        return item.creation_url().origin();
-    };
-
-    // 1. Let top-document be the active document in document's navigable's top-level traversable.
-    // 2. Let top-origin be the origin of top-document's URI if top-document's sandboxed origin browsing context flag
-    //    is set, and top-document's origin otherwise.
-    auto top_origin = origin_for_cookies(top_level_traversable());
-
-    // 3. Let documents be a list consisting of the active documents of document's inclusive ancestor navigables.
-    // 4. For each item in documents:
-    for (auto const* item = this; item; item = item->parent()) {
-        // 1. Let origin be the origin of item's URI if item's sandboxed origin browsing context flag is set, and
-        //    item's origin otherwise.
-        // 2. If origin is not same-site with top-origin, return an origin set to an opaque origin.
-        if (!origin_for_cookies(*item).is_same_site(top_origin))
-            return URL::Origin::create_opaque();
-    }
-
-    // 5. Return top-origin.
-    return top_origin;
 }
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#script-closable
@@ -2042,7 +1996,9 @@ void CanonicalNavigable::activate_history_entry(CanonicalSessionHistoryEntry& en
         displaced_document_state->document = nullptr;
 
     // 4. Set navigable's active session history entry to entry.
-    m_active_session_history_entry = entry;
+    if (activates_another_document && displaced_document)
+        displaced_document->set_navigable({}, nullptr);
+    set_active_session_history_entry(entry);
 
     // 5. Make active newDocument.
     if (activates_another_document) {

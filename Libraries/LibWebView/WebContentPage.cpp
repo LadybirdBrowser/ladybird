@@ -420,81 +420,70 @@ bool WebContentPage::hosts_active_document_of(CanonicalNavigable const& navigabl
 
 // The environments a page names are the window environments of the documents it hosts, and of those populated for it
 // to host.
-void WebContentPage::for_each_hosted_document(Function<IterationDecision(CanonicalNavigable const&, CanonicalDocument&)> const& callback) const
+void WebContentPage::for_each_hosted_document(Function<IterationDecision(CanonicalDocument&)> const& callback) const
 {
     traversable().for_each_in_inclusive_subtree([&](CanonicalNavigable const& navigable) {
         auto decision = IterationDecision::Continue;
         if (traversable().hosts(navigable, *this))
-            decision = callback(navigable, navigable.active_document());
+            decision = callback(navigable.active_document());
         navigable.for_each_populated_document_state([&](CanonicalDocumentState const& document_state) {
             auto& document = *document_state.populated_document;
             if (decision == IterationDecision::Continue && document.host() == this)
-                decision = callback(navigable, document);
+                decision = callback(document);
         });
         return decision;
     });
 }
 
-Optional<WebContentPage::HostedDocument> WebContentPage::document_with_hosted_environment(Web::HTML::EnvironmentId const& environment_id) const
+Optional<CanonicalDocument&> WebContentPage::document_with_hosted_environment(Web::HTML::EnvironmentId const& environment_id) const
 {
-    Optional<HostedDocument> found;
-    for_each_hosted_document([&](CanonicalNavigable const& navigable, CanonicalDocument& document) {
+    Optional<CanonicalDocument&> found;
+    for_each_hosted_document([&](CanonicalDocument& document) {
         if (document.relevant_global_object().relevant_settings_object().id() != environment_id)
             return IterationDecision::Continue;
-        found = HostedDocument { navigable, document };
+        found = document;
         return IterationDecision::Break;
     });
     return found;
 }
 
-static bool has_cross_site_ancestor(CanonicalNavigable const& navigable, CanonicalDocument const& document)
-{
-    if (&document == &navigable.active_document())
-        return navigable.active_document_has_cross_site_ancestor();
-
-    // NB: A document being populated has a cross-site ancestor if its navigable's parent's active document has one, or
-    //     is of another site.
-    auto const* parent = navigable.parent();
-    return parent && (parent->active_document_has_cross_site_ancestor() || !parent->active_document().origin().is_same_site(document.origin()));
-}
-
 bool WebContentPage::hosts_an_environment_with_storage_key(Web::StorageAPI::StorageKey const& storage_key) const
 {
     bool hosts_one = false;
-    for_each_hosted_document([&](CanonicalNavigable const&, CanonicalDocument& document) {
+    for_each_hosted_document([&](CanonicalDocument& document) {
         hosts_one = obtain_a_storage_key_for_non_storage_purposes(document.relevant_global_object().relevant_settings_object()) == storage_key;
         return hosts_one ? IterationDecision::Break : IterationDecision::Continue;
     });
     return hosts_one;
 }
 
-void WebContentPage::for_each_hosted_environment(Function<IterationDecision(CanonicalEnvironmentSettingsObject const&, bool has_cross_site_ancestor)> const& callback) const
+void WebContentPage::for_each_hosted_environment(Function<IterationDecision(CanonicalEnvironmentSettingsObject const&)> const& callback) const
 {
-    for_each_hosted_document([&](CanonicalNavigable const& navigable, CanonicalDocument& document) {
-        return callback(document.relevant_global_object().relevant_settings_object(), has_cross_site_ancestor(navigable, document));
+    for_each_hosted_document([&](CanonicalDocument& document) {
+        return callback(document.relevant_global_object().relevant_settings_object());
     });
 }
 
 Optional<CanonicalNavigable const&> WebContentPage::navigable_of_hosted_environment(Web::HTML::EnvironmentId const& environment_id) const
 {
-    auto hosted = document_with_hosted_environment(environment_id);
-    if (!hosted.has_value())
+    auto document = document_with_hosted_environment(environment_id);
+    if (!document.has_value() || !document->navigable())
         return {};
-    return hosted->navigable;
+    return *document->navigable();
 }
 
 Optional<CanonicalEnvironmentSettingsObject const&> WebContentPage::hosted_environment(Web::HTML::EnvironmentId const& environment_id) const
 {
-    auto hosted = document_with_hosted_environment(environment_id);
-    if (!hosted.has_value())
+    auto document = document_with_hosted_environment(environment_id);
+    if (!document.has_value())
         return {};
-    return hosted->document.relevant_global_object().relevant_settings_object();
+    return document->relevant_global_object().relevant_settings_object();
 }
 
 void WebContentPage::spoof_document_origin_for_testing(Web::HTML::EnvironmentId const& environment_id, URL::Origin origin)
 {
-    if (auto hosted = document_with_hosted_environment(environment_id); hosted.has_value())
-        hosted->document.set_origin_for_testing(move(origin));
+    if (auto document = document_with_hosted_environment(environment_id); document.has_value())
+        document->set_origin_for_testing(move(origin));
 }
 
 // A child frame's container speaks for it only in the page holding the container. Any other page naming it, the
@@ -5659,23 +5648,21 @@ void WebContentPage::request_traversable_close(bool prompt_to_unload)
 Messages::WebContentClient::StartWorkerAgentResponse WebContentPage::start_worker_agent(Web::HTML::WorkerAgentStartRequest request)
 {
     // A page hosting an isolated iframe's document belongs to its tab's view as much as the view's own page does.
-    auto outside_document = document_with_hosted_environment(request.outside_settings.id);
-    if (!outside_document.has_value())
+    auto outside_settings = hosted_environment(request.outside_settings.id);
+    if (!outside_settings.has_value())
         return { 0, {}, false };
-    request.outside_settings = serialize_settings_of(outside_document->navigable, outside_document->document, request.outside_settings);
-    auto const& outside_settings = outside_document->document.relevant_global_object().relevant_settings_object();
-    auto started_agent = WorkerAgentManager::the().start_worker_agent(client(), m_id, outside_settings, move(request));
+    request.outside_settings = outside_settings->serialize(request.outside_settings);
+    auto started_agent = WorkerAgentManager::the().start_worker_agent(client(), m_id, *outside_settings, move(request));
     return { started_agent.agent_id, move(started_agent.thread_transport), started_agent.is_hosted_in_owner_process };
 }
 
 void WebContentPage::register_dedicated_worker(Web::HTML::WorkerAgentStartRequest request, IPC::TransportHandle worker_transport)
 {
-    auto outside_document = document_with_hosted_environment(request.outside_settings.id);
-    if (!outside_document.has_value())
+    auto outside_settings = hosted_environment(request.outside_settings.id);
+    if (!outside_settings.has_value())
         return;
-    request.outside_settings = serialize_settings_of(outside_document->navigable, outside_document->document, request.outside_settings);
-    auto const& outside_settings = outside_document->document.relevant_global_object().relevant_settings_object();
-    WorkerAgentManager::the().register_dedicated_worker(client(), outside_settings, move(request), move(worker_transport));
+    request.outside_settings = outside_settings->serialize(request.outside_settings);
+    WorkerAgentManager::the().register_dedicated_worker(client(), *outside_settings, move(request), move(worker_transport));
 }
 
 Messages::WebContentClient::DidRequestMediaDeviceSaltResponse WebContentPage::did_request_media_device_salt(Web::HTML::EnvironmentId environment_id)
@@ -5707,7 +5694,6 @@ Messages::WebContentClient::DidRequestStorageUsageResponse WebContentPage::did_r
         ServiceWorkerClientEnvironment client_environment {
             .connection = ServiceWorkerClientConnection { client() },
             .settings = *settings,
-            .has_cross_site_ancestor = hosted_environment_has_cross_site_ancestor(environment_id).value_or(true),
         };
         usage += client().session().service_worker_registry->storage_usage(client_environment);
     }
@@ -5722,18 +5708,18 @@ void WebContentPage::did_post_broadcast_channel_message(Web::HTML::PostedBroadca
 
 void WebContentPage::did_schedule_service_worker_job(Web::ServiceWorker::ServiceWorkerJobRequest request)
 {
-    auto client_document = document_with_hosted_environment(request.client.id);
-    if (!client_document.has_value())
+    auto document = document_with_hosted_environment(request.client.id);
+    if (!document.has_value())
         return;
-    auto const& navigable = client_document->navigable;
-    request.client = serialize_settings_of(navigable, client_document->document, request.client);
+    request.client = document->relevant_global_object().relevant_settings_object().serialize(request.client);
     ServiceWorkerClientEnvironment client_environment {
         .connection = ServiceWorkerClientConnection { client() },
-        .settings = client_document->document.relevant_global_object().relevant_settings_object(),
-        .has_cross_site_ancestor = request.client.has_cross_site_ancestor,
+        .settings = document->relevant_global_object().relevant_settings_object(),
     };
-    client_environment.navigable_id = navigable.id();
-    client_environment.top_level_traversable_id = navigable.top_level_traversable().id();
+    if (auto const* navigable = document->navigable()) {
+        client_environment.navigable_id = navigable->id();
+        client_environment.top_level_traversable_id = navigable->top_level_traversable().id();
+    }
     client().session().service_worker_registry->schedule_job(client_environment, move(request));
 }
 
@@ -5747,7 +5733,6 @@ void WebContentPage::did_request_service_worker_registration(Web::HTML::Environm
     ServiceWorkerClientEnvironment client_environment {
         .connection = ServiceWorkerClientConnection { client() },
         .settings = *settings,
-        .has_cross_site_ancestor = hosted_environment_has_cross_site_ancestor(environment_id).value_or(true),
     };
     client().session().service_worker_registry->get_registration(client_environment, request_id, move(client_url));
 }
@@ -5762,7 +5747,6 @@ void WebContentPage::did_request_service_worker_registrations(Web::HTML::Environ
     ServiceWorkerClientEnvironment client_environment {
         .connection = ServiceWorkerClientConnection { client() },
         .settings = *settings,
-        .has_cross_site_ancestor = hosted_environment_has_cross_site_ancestor(environment_id).value_or(true),
     };
     client().session().service_worker_registry->get_registrations(client_environment, request_id);
 }
@@ -5775,7 +5759,6 @@ void WebContentPage::did_request_service_worker_ready(Web::HTML::EnvironmentId e
     ServiceWorkerClientEnvironment client_environment {
         .connection = ServiceWorkerClientConnection { client() },
         .settings = *settings,
-        .has_cross_site_ancestor = hosted_environment_has_cross_site_ancestor(environment_id).value_or(true),
     };
     client().session().service_worker_registry->get_ready_registration(client_environment, request_id, move(creation_url));
 }
@@ -5792,7 +5775,6 @@ void WebContentPage::did_post_message_to_service_worker(Web::ServiceWorker::Serv
     ServiceWorkerClientEnvironment client_environment {
         .connection = ServiceWorkerClientConnection { client() },
         .settings = *settings,
-        .has_cross_site_ancestor = hosted_environment_has_cross_site_ancestor(source.id).value_or(true),
     };
     client().session().service_worker_registry->post_message_to_service_worker(client_environment, move(source), service_worker_id, move(message));
 }
@@ -5808,7 +5790,6 @@ void WebContentPage::did_request_cache_storage_operation(Web::HTML::EnvironmentI
     ServiceWorkerClientEnvironment client_environment {
         .connection = ServiceWorkerClientConnection { client() },
         .settings = *settings,
-        .has_cross_site_ancestor = hosted_environment_has_cross_site_ancestor(environment_id).value_or(true),
     };
     client().session().service_worker_registry->cache_storage_operation(client_environment, request_id, request);
 }
@@ -5829,7 +5810,6 @@ void WebContentPage::did_request_navigation_preload(Web::HTML::EnvironmentId env
     ServiceWorkerClientEnvironment client_environment {
         .connection = ServiceWorkerClientConnection { client() },
         .settings = *settings,
-        .has_cross_site_ancestor = hosted_environment_has_cross_site_ancestor(environment_id).value_or(true),
     };
     client().session().service_worker_registry->navigation_preload(client_environment, request_id, registration_id, operation, move(header_value));
 }
@@ -5848,10 +5828,10 @@ void WebContentPage::did_fetch_subresource_with_service_worker(Web::HTML::Enviro
 // 4. Set window's relevant settings object's execution ready flag.
 void WebContentPage::did_set_execution_ready_flag(Web::HTML::EnvironmentId environment_id)
 {
-    auto hosted = document_with_hosted_environment(environment_id);
-    if (!hosted.has_value())
+    auto document = document_with_hosted_environment(environment_id);
+    if (!document.has_value())
         return;
-    hosted->document.relevant_global_object().relevant_settings_object().set_execution_ready_flag(true);
+    document->relevant_global_object().relevant_settings_object().set_execution_ready_flag(true);
     ServiceWorkerRegistry::environment_became_execution_ready(environment_id);
 }
 
@@ -6086,13 +6066,12 @@ Messages::WebContentClient::DidRequestFileSystemOperationResponse WebContentPage
 
 Messages::WebContentClient::DidAddBlobUrlEntryResponse WebContentPage::did_add_blob_url_entry(Web::HTML::EnvironmentId environment_id, Web::FileAPI::SerializedBlobURLEntry entry)
 {
-    auto hosted = document_with_hosted_environment(environment_id);
-    if (!hosted.has_value())
+    auto document = document_with_hosted_environment(environment_id);
+    if (!document.has_value())
         return { {}, 0 };
 
-    auto const& document = hosted->document;
     auto added_by_local_file_content = client().may_read_local_files() ? AddedByLocalFileContent::Yes : AddedByLocalFileContent::No;
-    auto added_entry = client().session().blob_url_store->add_an_entry(move(entry), document.origin(), WeakPtr<WebContentClient> { client() }, added_by_local_file_content, document.content_script_precursor());
+    auto added_entry = client().session().blob_url_store->add_an_entry(move(entry), document->origin(), WeakPtr<WebContentClient> { client() }, added_by_local_file_content, document->content_script_precursor());
     return { move(added_entry.url), added_entry.token };
 }
 
@@ -6107,71 +6086,10 @@ void WebContentPage::did_remove_blob_url_entries(Web::HTML::EnvironmentId enviro
 
 Optional<bool> WebContentPage::hosted_environment_is_cross_origin_isolated(Web::HTML::EnvironmentId const& environment_id) const
 {
-    auto hosted = document_with_hosted_environment(environment_id);
-    if (!hosted.has_value())
+    auto document = document_with_hosted_environment(environment_id);
+    if (!document.has_value())
         return {};
-    return hosted->document.relevant_global_object().agent().agent_cluster_cross_origin_isolation_mode() != Web::HTML::CrossOriginIsolationMode::None;
-}
-
-Optional<bool> WebContentPage::hosted_environment_has_cross_site_ancestor(Web::HTML::EnvironmentId const& environment_id) const
-{
-    auto hosted = document_with_hosted_environment(environment_id);
-    if (!hosted.has_value())
-        return {};
-    return has_cross_site_ancestor(hosted->navigable, hosted->document);
-}
-
-// The settings of a hosted document's environment that a worker or a service worker job takes. Of the snapshot that the
-// page's process sent, they keep only what the Hub keeps no record of.
-Web::HTML::SerializedEnvironmentSettingsObject WebContentPage::serialize_settings_of(CanonicalNavigable const& navigable, CanonicalDocument const& document, Web::HTML::SerializedEnvironmentSettingsObject const& snapshot)
-{
-    auto const& settings = document.relevant_global_object().relevant_settings_object();
-    auto isolation_mode = document.relevant_global_object().agent().agent_cluster_cross_origin_isolation_mode();
-    auto const* claimed_window = snapshot.global.get_pointer<Web::HTML::SerializedWindow>();
-
-    // NB: The history API changes a document's URL before the Hub learns of it, but only to one that is same origin with
-    //     the document.
-    auto url = &document == &navigable.active_document() ? navigable.active_document_url() : document.creation_url();
-    if (claimed_window && claimed_window->associated_document.url.origin().is_same_origin(document.origin()))
-        url = claimed_window->associated_document.url;
-
-    auto policy_container = snapshot.policy_container;
-    policy_container.embedder_policy = document.embedder_policy();
-    auto document_policy_container = claimed_window ? claimed_window->associated_document.relevant_settings_object_policy_container : snapshot.policy_container;
-    document_policy_container.embedder_policy = document.embedder_policy();
-
-    Web::HTML::SerializedWindow window {
-        .associated_document = {
-            .url = move(url),
-            .site_for_cookies = navigable.site_for_cookies(document),
-            .relevant_settings_object_is_secure_context = settings.is_secure_context(),
-            .relevant_settings_object_policy_container = move(document_policy_container),
-        },
-        .navigable_is_top_level = !navigable.parent(),
-    };
-
-    // NB: A window may use the APIs of a cross-origin isolated agent cluster only if it is in one.
-    auto cross_origin_isolated_capability = isolation_mode == Web::HTML::CrossOriginIsolationMode::None ? Web::HTML::CanUseCrossOriginIsolatedAPIs::No : snapshot.cross_origin_isolated_capability;
-
-    return {
-        .id = settings.id(),
-        .environment = {
-            .creation_url = document.creation_url(),
-            .top_level_creation_url = settings.top_level_creation_url(),
-            .top_level_origin = settings.top_level_origin(),
-        },
-        .api_base_url = snapshot.api_base_url,
-        .origin = document.origin(),
-        .has_cross_site_ancestor = has_cross_site_ancestor(navigable, document),
-        .is_part_of_the_browser = document.is_the_browsers_own() || Web::HTML::is_url_of_an_about_page_of_the_browser(document.creation_url()),
-        .policy_container = move(policy_container),
-        .cross_origin_isolated_capability = cross_origin_isolated_capability,
-        .prohibits_mixed_security_contexts = does_settings_prohibit_mixed_security_contexts(navigable, document),
-        .agent_cluster_id = snapshot.agent_cluster_id,
-        .agent_cluster_cross_origin_isolation_mode = isolation_mode,
-        .time_origin = snapshot.time_origin,
-        .global = move(window),
-    };
+    return document->relevant_global_object().agent().agent_cluster_cross_origin_isolation_mode() != Web::HTML::CrossOriginIsolationMode::None;
 }
 
 // Script reaches cookies through an environment the page hosts, and only those of that environment's origin. This is
@@ -6192,7 +6110,7 @@ static Optional<HTTP::Cookie::PartitionContext> cookie_partition_context_for(Web
 
     return HTTP::Cookie::PartitionContext {
         .top_level_site = top_level_site.release_value(),
-        .has_cross_site_ancestor = page.hosted_environment_has_cross_site_ancestor(*environment_id).value_or(true),
+        .has_cross_site_ancestor = environment->has_cross_site_ancestor(),
     };
 }
 

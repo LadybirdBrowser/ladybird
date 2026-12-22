@@ -45,6 +45,16 @@ public:
     virtual Optional<URL::Origin> top_level_origin() const = 0;
 
     virtual bool is_secure_context() const = 0;
+    virtual bool has_cross_site_ancestor() const = 0;
+    virtual URL::Origin site_for_cookies() const = 0;
+    virtual Web::MixedContent::ProhibitsMixedSecurityContexts prohibits_mixed_security_contexts() const = 0;
+
+    // Whether the environment is one of a page that the browser made itself.
+    virtual bool is_part_of_the_browser() const = 0;
+
+    // The settings that a worker or a service worker job takes from this environment. Of the snapshot that the
+    // environment's process sent, they keep only what the Hub keeps no record of.
+    virtual Web::HTML::SerializedEnvironmentSettingsObject serialize(Web::HTML::SerializedEnvironmentSettingsObject const& snapshot) const = 0;
 
     bool may_use_cookies_of(URL::URL const&) const;
 
@@ -67,6 +77,11 @@ public:
     virtual Optional<URL::URL> top_level_creation_url() const override { return m_top_level_creation_url; }
     virtual Optional<URL::Origin> top_level_origin() const override;
     virtual bool is_secure_context() const override;
+    virtual bool has_cross_site_ancestor() const override;
+    virtual URL::Origin site_for_cookies() const override;
+    virtual Web::MixedContent::ProhibitsMixedSecurityContexts prohibits_mixed_security_contexts() const override;
+    virtual bool is_part_of_the_browser() const override;
+    virtual Web::HTML::SerializedEnvironmentSettingsObject serialize(Web::HTML::SerializedEnvironmentSettingsObject const& snapshot) const override;
 
 private:
     CanonicalWindow& m_window;
@@ -95,15 +110,11 @@ public:
     virtual Optional<URL::Origin> top_level_origin() const override { return m_top_level_origin; }
     // NB: A worker is a secure context if the first of its owners is.
     virtual bool is_secure_context() const override { return m_is_secure_context; }
-
-    // https://html.spec.whatwg.org/multipage/webappapis.html#concept-settings-object-has-cross-site-ancestor
-    bool has_cross_site_ancestor() const { return m_has_cross_site_ancestor; }
-
-    URL::Origin const& site_for_cookies() const { return m_site_for_cookies; }
-
-    // The settings that a worker this one starts, or a service worker job for it, takes. Of the snapshot that the
-    // worker's process sent, they keep only what the Hub keeps no record of.
-    Web::HTML::SerializedEnvironmentSettingsObject serialize(Web::HTML::SerializedEnvironmentSettingsObject const& snapshot) const;
+    virtual bool has_cross_site_ancestor() const override { return m_has_cross_site_ancestor; }
+    virtual URL::Origin site_for_cookies() const override { return m_site_for_cookies; }
+    virtual Web::MixedContent::ProhibitsMixedSecurityContexts prohibits_mixed_security_contexts() const override { return m_prohibits_mixed_security_contexts; }
+    virtual bool is_part_of_the_browser() const override { return m_is_part_of_the_browser; }
+    virtual Web::HTML::SerializedEnvironmentSettingsObject serialize(Web::HTML::SerializedEnvironmentSettingsObject const& snapshot) const override;
 
     // The id of the environment settings object that started the worker, which is the client of the request for the
     // worker's script.
