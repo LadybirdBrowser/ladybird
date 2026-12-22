@@ -454,6 +454,9 @@ impl Op<'_> {
                     ..P::PURE
                 })
             }
+            // NB: Atomics.pause() is no synchronization point: the memory model
+            //     gives it no events, so it writes no more than `HOST_TIME`.
+            Op::SpinLoopHint => OpInfo::pure(I::NONE).with_properties(P::writing(Locations::HOST_TIME)),
             Op::CheckNotHole => OpInfo::check(ExitKind::OutOfBounds, I::TAGGED),
             Op::CheckInitialized => OpInfo::check(ExitKind::Uninitialized, I::TAGGED),
             Op::CellAddress => OpInfo::pure(I::TAGGED),

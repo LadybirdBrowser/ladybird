@@ -5,7 +5,7 @@
  */
 
 //! Calls of the functions of `Atomics` that compiled code runs inline: the
-//! accesses of the elements of integer typed arrays.
+//! accesses of the elements of integer typed arrays, `isLockFree` and `pause`.
 
 use super::Flow;
 use super::GraphBuilder;
@@ -13,11 +13,15 @@ use crate::CompileFailure;
 use crate::bytecode::Operand;
 use crate::code::Repr;
 use crate::ir::AtomicsOperation;
+use crate::ir::BinaryOp;
 use crate::ir::BranchCondition;
 use crate::ir::Builtin;
 use crate::ir::Comparison;
+use crate::ir::NodeId;
 use crate::ir::Op;
 use crate::ir::TypedArrayElement;
+use crate::ir::value;
+use libjs_abi::atomics::LOCK_FREE_SIZES;
 
 /// The functions of `Atomics` that compiled code runs inline on an element of
 /// an integer typed array, and what they do to it.
@@ -131,6 +135,63 @@ impl GraphBuilder<'_, '_> {
             }
         }
         let result = self.join_slow_paths(slow_paths, result).expect("calls have a value");
+        self.write(dst, result)?;
+        Ok(Flow::Continue)
+    }
+
+    /// Builds `dst = Atomics.isLockFree(size)`, a `Call` of the builtin (see
+    /// `start_builtin_call()`), for an int32 size: whether its bit is set in
+    /// the mask of lock-free sizes that the builtin tests too. Sizes of 32 and
+    /// more, and negative ones, test bit 31, which no size sets. Other
+    /// operands take the slow path.
+    pub(super) fn build_atomics_is_lock_free(
+        &mut self,
+        dst: Operand,
+        callee: Operand,
+        size: Operand,
+        call_feedback: u16,
+    ) -> Result<Flow, CompileFailure> {
+        let (_, mut slow_paths) = self.start_builtin_call(Builtin::AtomicsIsLockFree, callee, call_feedback)?;
+        let size = self.read(size)?;
+        let size = self.int32_or_slow_path(&mut slow_paths, size);
+        const { assert!(LOCK_FREE_SIZES >> 31 == 0) };
+        let last_bit = self.int32_constant(31);
+        let bit = self.emit(Op::Uint32Min, &[size, last_bit], Some(Repr::Int32));
+        let mask = self.int32_constant(LOCK_FREE_SIZES as i32);
+        let shifted = self.int32_binary(BinaryOp::RightShift, mask, bit);
+        let one = self.int32_constant(1);
+        let flag = self.int32_binary(BinaryOp::BitwiseAnd, shifted, one);
+        let zero = self.int32_constant(0);
+        let is_lock_free = self.emit(
+            Op::Int32Compare {
+                comparison: Comparison::StrictlyInequals,
+            },
+            &[flag, zero],
+            Some(Repr::Bool),
+        );
+        let result = self.emit(Op::BoxBool, &[is_lock_free], Some(Repr::Tagged));
+        let result = self
+            .join_slow_paths(slow_paths, Some(result))
+            .expect("calls have a value");
+        self.write(dst, result)?;
+        Ok(Flow::Continue)
+    }
+
+    /// Builds `dst = Atomics.pause(...)`, a `Call` of the builtin (see
+    /// `start_builtin_call()`), which reads no arguments: the hint that the
+    /// code spins in a loop, and `undefined`.
+    pub(super) fn build_atomics_pause(
+        &mut self,
+        dst: Operand,
+        callee: Operand,
+        call_feedback: u16,
+    ) -> Result<Flow, CompileFailure> {
+        let (_, slow_paths) = self.start_builtin_call(Builtin::AtomicsPause, callee, call_feedback)?;
+        self.emit(Op::SpinLoopHint, &[], None);
+        let undefined: NodeId = self.constant(value::UNDEFINED);
+        let result = self
+            .join_slow_paths(slow_paths, Some(undefined))
+            .expect("calls have a value");
         self.write(dst, result)?;
         Ok(Flow::Continue)
     }

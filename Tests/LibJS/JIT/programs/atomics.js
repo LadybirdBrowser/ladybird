@@ -4,6 +4,7 @@
 // throws for clamped, float and BigInt elements, other receivers, indices out of bounds and of other types, detached
 // buffers, and buffers shrunk under the view. Sites that warmed up with one kind of typed array must keep working when
 // another one comes.
+// Atomics.isLockFree and Atomics.pause run inline too.
 
 const show = value => {
     if (typeof value === "number" && Object.is(value, -0)) return "-0";
@@ -172,6 +173,24 @@ print(
     integerKinds.map(Kind => addOne(new Kind(new SharedArrayBuffer(8))) + "/" + addOne(new Kind(8))).join(" "),
     otherKinds.map(Kind => attempt(addOne, new Kind(8))).join(" ")
 );
+
+// Atomics.isLockFree of int32 sizes, and of others; Atomics.pause with and without an argument.
+function isLockFree(size) {
+    return Atomics.isLockFree(size);
+}
+function pause(argument) {
+    return Atomics.pause(argument);
+}
+for (let i = 0; i < 300; ++i) {
+    isLockFree(i & 15);
+    pause(i);
+}
+print(
+    "isLockFree",
+    [-1, 0, 1, 2, 3, 4, 5, 8, 16, 31, 32, 33, 64, 2 ** 31 - 1, -(2 ** 31)].map(isLockFree).join(" "),
+    [4.0, 4.5, "4", null, true, NaN, Infinity].map(size => attempt(isLockFree, size)).join(" ")
+);
+print("pause", attempt(pause), attempt(pause, 5), attempt(pause, -0));
 
 // Replaced builtins.
 const original = Atomics.add;

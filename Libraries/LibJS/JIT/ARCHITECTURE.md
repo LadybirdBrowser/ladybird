@@ -79,7 +79,8 @@ node against. Every pass decides what it may do with a node from its effects alo
   declarative environments), `ITERATORS` (the state of iterators), `COLLECTIONS` (the
   entries of Map, Set, WeakMap and WeakSet objects), `HOST_FIELDS` (fields of wrapped host objects
   and their cached wrappers), `HOST_TIME` (the system clock, which `Date.now()` reads and counts
-  as writing, so that every call reads the time anew), `DATES` (the time values of Date
+  as writing, so that every call reads the time anew, and which the spin loop hint of
+  `Atomics.pause()` writes, so that nothing removes it), `DATES` (the time values of Date
   objects and the system time zone; only native functions and the helper of `setTime` change them, and another thread changes
   the time zone without an order to the script's steps), and `INTERRUPT`, which only `CheckInterrupt`
   writes, so that loop invariant code motion leaves it in its loop and nothing else cares. Passes ask
@@ -206,6 +207,7 @@ Exits: E = eager, L = lazy. Every node that can exit has a frame state. "Call" m
 | LoadDataViewValue | A value of a known type in the bytes of a DataView, from a byte index in bounds back to its first byte, without checks, in the byte order of a flag input (big-endian where it is zero): its bytes are swapped where the order is not that of the target, behind a branch where the flag is not constant. Integers load as the int32 of their bits, floats as float64. It takes the `TypedArrayDataAddress` and the address of the DataView, like typed array element accesses. | | Elements | | |
 | StoreDataViewValue | Stores an int32 (the bits of integers) or a float64 as a value of a known type in the bytes of a DataView, like `LoadDataViewValue` loads one. | | | Elements | |
 | AtomicsAccess | An atomic load, store, read-modify-write (add, sub, and, or, xor, exchange) or compare-exchange of the element of a known integer type of a typed array at an index in bounds, without checks, sequentially consistent with the other atomic accesses of every thread: what the functions of `Atomics` of those names do. Operands are int32 values of which the low bytes count; the value is the old element as an int32 (the bits of a Uint32, the others extended by their sign or zero). It takes the `TypedArrayDataAddress` of a `LoadAtomicTypedArrayDataOffset` and the address of the typed array, like typed array element accesses. Even loads write elements: another thread may have written any of them by the time a load synchronizes with it, so no load is reused or moved across it, and it stays in its loop. | | Elements | Elements | |
+| SpinLoopHint | The hint of `Atomics.pause()` that the code spins waiting for another thread (`pause` on x86-64, `isb` on AArch64). | | | Host time | |
 | LoadDateValue | The time value of a Date object (NaN for an invalid date), at the address of what a `CheckDate` or a branch on `BranchCondition::Date` checked. | | Dates | | |
 | LoadTypedArrayLength | The length of a typed array, or 0 while its data is not cached (detached or resizable buffers). A DataView has its byte length, byte offset and cached data offset at the offsets of those of a typed array, so this and the two ops below are also its byte length, its data offset and the address of its bytes. | | Typed array storage | | |
 | LoadTypedArrayDataOffset | The offset of the cached data of a typed array in the primitive storage cage, invalid while its data is not cached. Calls that may detach or resize a buffer invalidate it. Growing an ordinary array preserves it. | | Typed array storage | | |

@@ -351,7 +351,12 @@ impl AtomicsObject {
             3,
             Some(Builtin::AtomicsExchange),
         );
-        define(&names.isLockFree, raw_native!(AtomicsObject::is_lock_free), 1, None);
+        define(
+            &names.isLockFree,
+            raw_native!(AtomicsObject::is_lock_free),
+            1,
+            Some(Builtin::AtomicsIsLockFree),
+        );
         define(
             &names.load,
             raw_native!(AtomicsObject::load),
@@ -359,7 +364,12 @@ impl AtomicsObject {
             Some(Builtin::AtomicsLoad),
         );
         define(&names.or_, raw_native!(AtomicsObject::or), 3, Some(Builtin::AtomicsOr));
-        define(&names.pause, raw_native!(AtomicsObject::pause), 0, None);
+        define(
+            &names.pause,
+            raw_native!(AtomicsObject::pause),
+            0,
+            Some(Builtin::AtomicsPause),
+        );
         define(
             &names.store,
             raw_native!(AtomicsObject::store),
@@ -483,6 +493,7 @@ impl AtomicsObject {
     // 25.4.8 Atomics.isLockFree ( size ), https://tc39.es/ecma262/#sec-atomics.islockfree
     fn is_lock_free(vm: &Vm) -> ThrowCompletionOr<Value> {
         let size = vm.argument(0).to_integer_or_infinity(vm)?;
+        // NB: Compiled code tests int32 sizes against `libjs_abi::atomics::LOCK_FREE_SIZES`, which says the same.
         if size == 1.0 {
             return Ok(Value::from_bool(cfg!(target_has_atomic = "8")));
         }
