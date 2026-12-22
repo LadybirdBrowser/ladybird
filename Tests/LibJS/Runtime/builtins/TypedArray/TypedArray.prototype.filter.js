@@ -250,3 +250,19 @@ describe("normal behavior", () => {
         });
     });
 });
+
+test("filter reads each element after the previous callback and converts it for the result", () => {
+    class Source extends Uint16Array {
+        static get [Symbol.species]() {
+            return Int8Array;
+        }
+    }
+
+    const source = new Source(new Uint16Array([0, 130, 42, 3]).buffer, 2);
+    const result = source.filter((value, index) => {
+        if (index === 0) source[1] = 255;
+        return value > 100;
+    });
+    expect(result).toBeInstanceOf(Int8Array);
+    expect([...result]).toEqual([-126, -1]);
+});
