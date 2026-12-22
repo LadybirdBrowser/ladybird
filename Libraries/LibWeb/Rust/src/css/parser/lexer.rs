@@ -769,67 +769,14 @@ pub(crate) fn number_of<U: Unit>(units: &[U]) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{Kind, Lexer, Text, Token, flag, name_of, number_of, string_of, url_of};
-    use crate::css::css_tokenizer::{CssNumberType, ParserTokenKind, TokenizerInput, tokenize_for_parser};
+    use super::{Kind, Lexer, Text, flag, name_of, number_of};
+    use crate::css::css_tokenizer::{ParserTokenKind, TokenizerInput, tokenize_for_parser};
     use crate::css::parser::block::Unit;
 
     fn text(text: Text<'_>) -> Vec<u16> {
         let mut units = Vec::new();
         text.input().append_to(&mut units);
         units
-    }
-
-    /// The token as the tokenizer the lexer replaces has it.
-    fn old_kind<U: Unit>(units: &[U], token: Token) -> ParserTokenKind {
-        let name = || text(name_of(units, token)).into_boxed_slice().into();
-        let (start, end) = token.number_range();
-        let number = || number_of(&units[start..end]);
-        let number_type = if !token.has(flag::INTEGER) {
-            CssNumberType::Number
-        } else if token.has(flag::SIGNED) {
-            CssNumberType::IntegerWithExplicitSign
-        } else {
-            CssNumberType::Integer
-        };
-        match token.kind {
-            Kind::EndOfFile => ParserTokenKind::EndOfFile,
-            Kind::Ident => ParserTokenKind::Ident(name()),
-            Kind::Function => ParserTokenKind::Function(name()),
-            Kind::AtKeyword => ParserTokenKind::AtKeyword(name()),
-            Kind::Hash => ParserTokenKind::Hash {
-                value: name(),
-                is_id: token.has(flag::ID),
-            },
-            Kind::String => ParserTokenKind::String(text(string_of(units, token)).into_boxed_slice().into()),
-            Kind::BadString => ParserTokenKind::BadString,
-            Kind::Url => ParserTokenKind::Url(text(url_of(units, token)).into_boxed_slice().into()),
-            Kind::BadUrl => ParserTokenKind::BadUrl,
-            Kind::Delim => ParserTokenKind::Delim(units[token.start as usize].code()),
-            Kind::Number => ParserTokenKind::Number {
-                value: number(),
-                number_type,
-            },
-            Kind::Percentage => ParserTokenKind::Percentage {
-                value: number(),
-                number_type,
-            },
-            Kind::Dimension => ParserTokenKind::Dimension {
-                value: number(),
-                number_type,
-                unit: name(),
-            },
-            Kind::Cdo => ParserTokenKind::Cdo,
-            Kind::Cdc => ParserTokenKind::Cdc,
-            Kind::Colon => ParserTokenKind::Colon,
-            Kind::Semicolon => ParserTokenKind::Semicolon,
-            Kind::Comma => ParserTokenKind::Comma,
-            Kind::OpenSquare => ParserTokenKind::OpenSquare,
-            Kind::CloseSquare => ParserTokenKind::CloseSquare,
-            Kind::OpenParen => ParserTokenKind::OpenParen,
-            Kind::CloseParen => ParserTokenKind::CloseParen,
-            Kind::OpenCurly => ParserTokenKind::OpenCurly,
-            Kind::CloseCurly => ParserTokenKind::CloseCurly,
-        }
     }
 
     /// Checks that the lexer finds the tokens in `units` that the tokenizer it replaces finds: the same kinds and
@@ -868,7 +815,7 @@ mod tests {
                     Err(format!("{token:?} is past the last token {}", at()))
                 };
             };
-            let kind = old_kind(units, token);
+            let kind = ParserTokenKind::from_lexer(units, token);
             if kind != expected.kind {
                 return Err(format!("{kind:?} is not {:?} {}", expected.kind, at()));
             }
