@@ -3083,7 +3083,8 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 | crate::bytecode::OpCode::SuperCallWithForwardedArguments
         ) && self.runtime.construct_stub != 0
         {
-            self.emit_generic_construct(executable, pc)?;
+            let call = call.and_then(|call| self.graph.generic_calls.get(call as usize).copied());
+            self.emit_generic_construct(executable, pc, call)?;
             return Ok(None);
         }
         let decoded = self.decoded(executable, pc)?;

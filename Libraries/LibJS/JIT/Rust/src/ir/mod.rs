@@ -49,8 +49,9 @@ use crate::snapshot::Intrinsic;
 /// callback has the feedback of the builtin's call site, not its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GenericCall {
-    /// The single native function that the call makes in a native frame,
-    /// with `Function.prototype.call` where every call went through it (see
+    /// The single native function that the call makes (or the construct
+    /// constructs) in a native frame, with `Function.prototype.call` where
+    /// every call went through it (see
     /// `CallFeedbackSnapshot::native_call_of_generic_call()`). The code embeds
     /// their cells and has room for the frame.
     pub native: Option<(crate::snapshot::NativeCallTarget, Option<CellId>)>,
@@ -662,7 +663,7 @@ define_ops! {
             /// and its offset there.
             executable: u32,
             pc: u32,
-            /// For a `Call`: what the call may assume of its callee, the graph's
+            /// For a `Call` or `CallConstruct`: what it may assume of its callee, the graph's
             /// `generic_calls[call]`.
             call: Option<u32>,
         },
@@ -703,7 +704,11 @@ define_ops! {
         /// lightweight frame the interpreter's `Call` fast path builds for raw
         /// native functions. Other callees go through the `Generic` slow path.
         /// `inlined_frame_bytes`, `stores_operands` and the inputs are like
-        /// `CallDirect`'s, but always with the `this` value.
+        /// `CallDirect`'s, but with the `this` value.
+        ///
+        /// For a `CallConstruct` instruction, the node constructs its call
+        /// feedback's `NativeCallTarget`, whose entry constructs it, in that
+        /// frame without a `this` value, and the inputs have none.
         ///
         /// With `through_call`, the callee is `Function.prototype.call`, which
         /// forwards the call to its `this` value, the target: the node calls
@@ -1254,7 +1259,7 @@ define_ops! {
             executable: u32,
             pc: u32,
             saves_registers: bool,
-            /// For a `Call`: what the call may assume of its callee, the graph's
+            /// For a `Call` or `CallConstruct`: what it may assume of its callee, the graph's
             /// `generic_calls[call]`.
             call: Option<u32>,
         },

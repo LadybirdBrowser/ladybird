@@ -302,6 +302,22 @@ impl NativeFunction {
         })
     }
 
+    /// The entry at which JIT code constructs this function with itself as the new target, in the frame of a call of
+    /// it that it built like `internal_construct()` builds the frame of the construct, or nothing if it is no
+    /// constructor or its frame needs a function environment.
+    #[cfg(feature = "jit")]
+    pub(crate) fn construct_entry(&self) -> RawNativeFunctionPointer {
+        if !self.has_constructor() || self.function_environment_needed() {
+            return None;
+        }
+        crate::raw_native!(|vm| {
+            let function = vm.active_function_object().expect("the native frame has its function");
+            let native_function: &NativeFunction = cast_ref(&*function);
+            // NB: Step 10 of [[Construct]] (see internal_construct()), with the function as the new target.
+            native_function.construct(vm, function).map(Value::from_object)
+        })
+    }
+
     pub fn as_native_function_gc(&self) -> Gc<NativeFunction> {
         Gc::from_ref(self)
     }

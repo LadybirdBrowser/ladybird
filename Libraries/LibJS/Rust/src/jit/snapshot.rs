@@ -998,6 +998,14 @@ fn native_call_target(
     {
         return None;
     }
+    // NB: The site of a construct records its constructs only, which JIT code makes at the construct entry.
+    if feedback.flags.get() & call_feedback_flags::SAW_CONSTRUCT != 0 {
+        let function = target.downcast::<NativeFunction>()?;
+        let entry = function
+            .construct_entry()
+            .and_then(|pointer| NonZeroU64::new(pointer as usize as u64));
+        return Some((function, entry));
+    }
     native_function_call_target(vm, target, realm)
 }
 

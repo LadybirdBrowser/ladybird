@@ -1831,6 +1831,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 }
             }
             Instruction::CallConstruct { .. } => {
+                self.prepare_generic_call(instruction);
                 if let Some(flow) = self.try_build_object_construct(instruction)? {
                     return Ok(Some(flow));
                 }
@@ -1853,6 +1854,9 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                     return Ok(Some(flow));
                 }
                 if let Some(flow) = self.try_build_regexp_construct(instruction)? {
+                    return Ok(Some(flow));
+                }
+                if let Some(flow) = self.try_native_construct(instruction)? {
                     return Ok(Some(flow));
                 }
                 return self.try_inline_construct(instruction);
