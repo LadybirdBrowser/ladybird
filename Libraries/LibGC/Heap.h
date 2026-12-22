@@ -203,6 +203,8 @@ public:
     AK::JsonObject census();
 
     void register_sweep_callback(AK::Function<void()>);
+    // The callback runs before every collection that a timer starts, and may allocate.
+    void register_before_timer_collection_callback(AK::Function<void()>);
 
     void register_cell_allocator(Badge<CellAllocator>, CellAllocator&);
 
@@ -465,6 +467,7 @@ private:
     Vector<AK::Function<void()>> m_post_move_tasks;
     Vector<AK::Function<void()>> m_post_gc_tasks;
     Vector<AK::Function<void()>> m_sweep_callbacks;
+    Vector<AK::Function<void()>> m_before_timer_collection_callbacks;
 
     WeakBlock::List m_usable_weak_blocks;
     WeakBlock::List m_full_weak_blocks;
