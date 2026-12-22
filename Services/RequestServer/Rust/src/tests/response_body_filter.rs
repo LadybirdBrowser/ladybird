@@ -177,12 +177,12 @@ async fn fetch_filtered(
     let mut client = service.connect_client(RequestServer_SiteBinding::Unrestricted).await;
     client.post(filtered_request(1, url));
     let headers = service
-        .handle_messages_until(client.wait_for_headers(1), |service, message| {
+        .handle_messages_until(client.wait_for_headers(1), |service, message, _| {
             act_as_filter(service, message, action, log);
         })
         .await;
     let body = service
-        .handle_messages_until(client.read_whole_body(1), |service, message| {
+        .handle_messages_until(client.read_whole_body(1), |service, message, _| {
             act_as_filter(service, message, action, log);
         })
         .await;
@@ -406,7 +406,7 @@ fn a_filter_is_fed_no_faster_than_the_client_reads_what_it_writes() {
         client.post(filtered_request(2, &url));
         let log = Rc::new(RefCell::new(FilterLog::default()));
         service
-            .handle_messages_until(client.wait_for_headers(2), |service, message| {
+            .handle_messages_until(client.wait_for_headers(2), |service, message, _| {
                 act_as_filter(service, message, FilterAction::PassThrough, &log);
             })
             .await;
@@ -429,13 +429,13 @@ fn a_filter_is_fed_no_faster_than_the_client_reads_what_it_writes() {
         assert_eq!(log.borrow().failed, None);
 
         service
-            .handle_messages_until(client.wait_until_messages_are_handled(), |service, message| {
+            .handle_messages_until(client.wait_until_messages_are_handled(), |service, message, _| {
                 act_as_filter(service, message, FilterAction::PassThrough, &log);
             })
             .await;
         client.start_reading_response_of(2);
         let received = service
-            .handle_messages_until(client.read_whole_body(2), |service, message| {
+            .handle_messages_until(client.read_whole_body(2), |service, message, _| {
                 act_as_filter(service, message, FilterAction::PassThrough, &log);
             })
             .await;
@@ -468,7 +468,7 @@ fn the_filter_of_a_response_that_fails_ends_while_a_transfer_lease_keeps_the_req
         });
         let log = Rc::new(RefCell::new(FilterLog::default()));
         let finished = service
-            .handle_messages_until(client.wait_for_request_finished(1), |service, message| {
+            .handle_messages_until(client.wait_for_request_finished(1), |service, message, _| {
                 act_as_filter(service, message, FilterAction::TakeOnly, &log);
             })
             .await;
@@ -514,7 +514,7 @@ fn a_filter_that_writes_far_more_than_the_client_reads_fails_with_the_request() 
         });
         let log = Rc::new(RefCell::new(FilterLog::default()));
         let finished = service
-            .handle_messages_until(client.wait_for_request_finished(1), |service, message| {
+            .handle_messages_until(client.wait_for_request_finished(1), |service, message, _| {
                 if let request_server_control_client::Message::ResponseBodyFilterData(_) = &message {
                     // NB: The client reads nothing, so the output passes its cap.
                     for _ in 0..=MAXIMUM_BUFFERED_OUTPUT_SIZE / (4 * 1024 * 1024) {

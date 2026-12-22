@@ -94,6 +94,4 @@ endpoint RequestServerControl
     looked_up_authentication_entry(int client_id, u64 lookup_id, Optional<u64> entry_id) =|
     prompted_for_credentials(int client_id, u64 prompt_id, Optional<u64> entry_id) =|
     stored_response_cookies_and_hsts_policy(int client_id, u64 request_id, u64 store_request_id) =|
-    // The addresses that the system resolver found for a name, or nothing if the lookup failed.
-    resolved_host_with_system_resolver(u64 resolution_id, Optional<Vector<ByteString>> addresses, Optional<ByteString> canonical_name) =|
 }

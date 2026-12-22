@@ -174,12 +174,10 @@ void RequestControlClient::store_url_credentials(int client_id, URL::URL url, Op
 // DNS::Resolver sets for a system resolution.
 static constexpr auto SYSTEM_LOOKUP_DEADLINE = AK::Duration::from_seconds(15);
 
-void RequestControlClient::resolve_host_with_system_resolver(u64 resolution_id, ByteString host, bool ipv6)
+void RequestControlClient::resolve_host_with_system_resolver(ByteString host, bool ipv6, IPC::Reply<Optional<Vector<ByteString>>, Optional<ByteString>> reply)
 {
-    // getaddrinfo() blocks, for as long as the lookup takes, so it runs on a worker, and the answer goes back to
-    // RequestServer from this thread.
     auto queued_at = MonotonicTime::now();
-    Threading::ThreadPool::for_name_resolution().submit([weak_this = make_weak_ptr<RequestControlClient>(), resolution_id, host = move(host), ipv6, queued_at, event_loop = Core::EventLoop::current_weak()] mutable {
+    Threading::ThreadPool::for_name_resolution().submit([reply = move(reply), host = move(host), ipv6, queued_at] {
         // A lookup that waited in the queue past the deadline has no one left to answer, so it isn't made, and
         // RequestServer gets a failure for it, which it drops.
         Optional<Vector<ByteString>> addresses;
@@ -194,10 +192,7 @@ void RequestControlClient::resolve_host_with_system_resolver(u64 resolution_id, 
             }
         }
 
-        event_loop->deferred_invoke([weak_this = move(weak_this), resolution_id, addresses = move(addresses), canonical_name = move(canonical_name)] mutable {
-            if (auto self = weak_this.strong_ref())
-                self->async_resolved_host_with_system_resolver(resolution_id, move(addresses), move(canonical_name));
-        });
+        reply(addresses, canonical_name);
     });
 }
 

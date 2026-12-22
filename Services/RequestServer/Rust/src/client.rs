@@ -165,7 +165,12 @@ pub struct Client {
     pub dispatcher: RefCell<Dispatcher<request_server::Endpoint, request_client::Endpoint>>,
     pub site_binding: RequestServer_SiteBinding,
     pub host_probe_in_flight: Cell<bool>,
-    pub queued_host_probe: Cell<Option<request_server::messages::ProbeHost>>,
+    pub queued_host_probe: Cell<
+        Option<(
+            request_server::messages::ProbeHost,
+            libipc_rust::Reply<request_server::messages::ProbeHostResponse>,
+        )>,
+    >,
     pub is_private: bool,
     local_connections: HttpConnections,
     /// The multi handle that the WebSockets of the client connect in.

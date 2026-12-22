@@ -217,8 +217,6 @@ enum Connection {
 /// A name that the system resolver is looking up for the resolver.
 struct SystemRequest {
     task: JoinHandle<()>,
-    /// The UI process's id for the lookup, if the UI process is making it.
-    remote_resolution_id: Option<u64>,
     /// Tells a lookup that is still waiting for a thread that it is no longer wanted.
     is_abandoned: Arc<AtomicBool>,
 }
@@ -357,9 +355,8 @@ mod system_resolver {
     }
 }
 
-/// Looks a name up with the system resolver, which blocks. Gives the addresses, and the canonical name that the aliases
-/// of the name lead to, if the system resolver told it.
-fn resolve_with_system_resolver(name: &str, family: AddressFamily) -> Result<(Vec<IpAddr>, Option<String>), String> {
+/// Looks a name up with the system resolver, which blocks.
+fn resolve_with_system_resolver(name: &str, family: AddressFamily) -> Result<SystemResolution, String> {
     use system_resolver::{
         AF_INET, AF_INET6, AI_CANONNAME, SOCK_STREAM, address_of, addrinfo, freeaddrinfo, getaddrinfo,
     };
@@ -1221,11 +1218,6 @@ impl Resolver {
         };
         system_request.is_abandoned.store(true, Ordering::Relaxed);
         system_request.task.abort();
-        if let Some(resolution_id) = system_request.remote_resolution_id
-            && let Some(server) = self.server.upgrade()
-        {
-            server.cancel_system_resolution(resolution_id);
-        }
     }
 
     fn resolve_with_system_resolver(&self, request: SystemRequestId, name: String, family: AddressFamily) {
@@ -1252,16 +1244,11 @@ impl Resolver {
 
         // The Linux sandbox denies the service the files that the system resolver reads, like /etc/resolv.conf, so the
         // UI process looks the name up there.
-        let mut remote_resolution_id = None;
         let task = if cfg!(target_os = "linux") {
-            let resolution = self
+            let receiver = self
                 .server
                 .upgrade()
                 .and_then(|server| server.resolve_with_system_resolver(&name, family == AddressFamily::V6));
-            let receiver = resolution.map(|(resolution_id, receiver)| {
-                remote_resolution_id = Some(resolution_id);
-                receiver
-            });
             tokio::task::spawn_local(async move {
                 let result = match receiver {
                     Some(receiver) => match receiver.await {
@@ -1287,14 +1274,9 @@ impl Resolver {
             })
         };
 
-        self.system_requests.borrow_mut().insert(
-            request,
-            SystemRequest {
-                task,
-                remote_resolution_id,
-                is_abandoned,
-            },
-        );
+        self.system_requests
+            .borrow_mut()
+            .insert(request, SystemRequest { task, is_abandoned });
     }
 }
 
