@@ -116,7 +116,7 @@ void web_canvas_2d_canvas_did_change_content(void* canvas);
 void web_canvas_2d_canvas_did_create_backing_storage(void* canvas);
 bool web_canvas_2d_create_transport(EnvironmentSettingsObject&, Compositor::CompositorHost::Canvas2DTransport* out_transport);
 void web_canvas_2d_canvas_update_style_for_font(void* canvas);
-void web_canvas_2d_canvas_with_font_environment(void* canvas, CanvasFontSteps, void* steps_context);
+void web_canvas_2d_canvas_with_font_environment(void* canvas, bool update_layout, CanvasFontSteps, void* steps_context);
 void web_canvas_2d_canvas_environment(void* canvas, bool with_color_style, double* out_viewport_width, double* out_viewport_height, CSS::StyleValueFFI::FfiColorResolutionStyle* out_color_style);
 void web_canvas_2d_canvas_update_style_for_filter(void* canvas);
 Gfx::DecodedImageFrame* web_canvas_2d_image_frame_from_pixels(u8 const* first_row, size_t pitch, i32 width, i32 height, u8 color_space);
@@ -172,7 +172,7 @@ void web_canvas_2d_canvas_update_style_for_font(void* canvas)
 
 // Runs the steps with what the font of a context resolves against beside the font source of its canvas: what the font
 // inherits, and for a canvas element, what its lengths resolve against. The canvas is null for an OffscreenCanvas.
-void web_canvas_2d_canvas_with_font_environment(void* canvas, CanvasFontSteps steps, void* steps_context)
+void web_canvas_2d_canvas_with_font_environment(void* canvas, bool update_layout, CanvasFontSteps steps, void* steps_context)
 {
     CanvasFontEnvironment environment;
     environment.inherited_font_size_raw = CSSPixels { 10 }.raw_value();
@@ -191,6 +191,9 @@ void web_canvas_2d_canvas_with_font_environment(void* canvas, CanvasFontSteps st
     //     display:none, where style updates leave it stale. Only then is its style computed again.
     auto& document = canvas_element.document();
     Layout::ForcedReadScope read { document };
+    // NB: Container query length units are relative to the size of a container, which layout decides.
+    if (update_layout)
+        document.update_layout(DOM::UpdateLayoutReason::CanvasFont);
     document.update_style_for_element(DOM::AbstractElement { canvas_element }, DOM::Document::StyleUpdateMode::OnlyIfNeeded);
     auto const& style = canvas_element.installed_style();
     if (!style || has_flag(style.dependency_flags(), CSS::StyleRecordDependencyFlag::InDisplayNoneSubtree))

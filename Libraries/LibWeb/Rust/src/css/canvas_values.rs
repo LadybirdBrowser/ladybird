@@ -44,8 +44,8 @@ use crate::css::style::bridge::{
 use crate::css::style::{FontRequest, PublishedFontFaces, ResolvedFor};
 pub use crate::css::style_compute::FfiLengthResolutionContext;
 use crate::css::style_compute::{
-    FfiComputedNumber, FfiFontMetrics, compute_font_style, initial_value_handle, length_unit_is_absolute,
-    px_length_unit, rust_compute_font_size, rust_compute_font_weight, rust_compute_font_width,
+    FfiComputedNumber, FfiFontMetrics, collect_external_value_dependencies, compute_font_style, initial_value_handle,
+    length_unit_is_absolute, px_length_unit, rust_compute_font_size, rust_compute_font_weight, rust_compute_font_width,
 };
 use crate::css::style_value::{
     RetainedPropertyIdList, RetainedStyleValueData, RetainedStyleValueDataList, ShadowPayload, ShorthandPayload,
@@ -515,6 +515,11 @@ impl CanvasParsedFont {
     /// Whether the font resolves to the same font whatever the style of the canvas and the size of the viewport are.
     pub fn is_context_independent(&self) -> bool {
         self.is_context_independent
+    }
+
+    /// Whether a length in the font is relative to the size of a query container.
+    pub fn uses_container_units(&self) -> bool {
+        collect_external_value_dependencies(self.value.data()).container_relative_length_unit_mask != 0
     }
 }
 

@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    .container { container-type: inline-size; }
+</style>
+<div id="outer" class="container" style="width: 600px"></div>
+<script>
+    test(() => {
+        const inner = document.createElement("div");
+        inner.className = "container";
+        inner.style.width = "400px";
+        const canvas = document.createElement("canvas");
+        inner.append(canvas);
+        const context = canvas.getContext("2d");
+        const fontSize = () => {
+            context.font = "10px serif";
+            context.font = "10cqw serif";
+            return context.font.split(" ")[0];
+        };
+
+        println(`Disconnected: ${fontSize()}, a tenth of the viewport: ${innerWidth / 10}px`);
+
+        outer.append(inner);
+        println(`In a container that was not laid out yet: ${fontSize()}`);
+
+        inner.style.width = "300px";
+        println(`After the container changed its width: ${fontSize()}`);
+
+        inner.style.display = "none";
+        println(`In a container without a box: ${fontSize()}`);
+
+        inner.style.display = "";
+        inner.style.containerType = "normal";
+        println(`In an element that is no container anymore: ${fontSize()}`);
+
+        inner.style.containerType = "";
+        outer.style.display = "none";
+        println(`With no container that has a box: ${fontSize()}`);
+    });
+</script>
