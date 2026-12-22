@@ -105,21 +105,6 @@ public:
     Optional<Gfx::ShareableBitmap> take_frame_snapshot(Web::CompositorContextId);
     void presented_bitmap_ready_to_paint(Web::CompositorContextId, i32 bitmap_id);
 
-    struct PlaceholderCanvasAllocation {
-        Compositing::CanvasId canvas_id;
-        u64 secret { 0 };
-    };
-    PlaceholderCanvasAllocation allocate_placeholder_canvas(ConnectionFromWebContent&, Gfx::IntSize);
-    void release_placeholder_canvas(ConnectionFromWebContent&, Compositing::CanvasId);
-    void commit_placeholder_canvas(Compositing::CanvasId, u64 secret, RefPtr<Gfx::PaintingSurface> source_surface, Gfx::IntSize, bool origin_clean);
-    struct PlaceholderCanvasPixels {
-        Gfx::ShareableBitmap pixels;
-        bool origin_clean { true };
-    };
-    PlaceholderCanvasPixels read_placeholder_canvas_pixels(ConnectionFromWebContent&, Compositing::CanvasId, Gfx::IntRect);
-    // The size of the frame that a capture of the client's placeholder reads, if it may read it.
-    Optional<Gfx::IntSize> placeholder_canvas_size_for_capture(WebContentClientId, Compositing::CanvasId);
-    Optional<Gfx::IntSize> read_back_placeholder_canvas_for_capture(WebContentClientId, Compositing::CanvasId, Bytes pixels);
     // The size of an image frame that the client registered, or none if it has not registered one under the id.
     Optional<Gfx::IntSize> image_frame_size_for_capture(WebContentClientId, Compositing::ImageFrameResourceId) const;
     Optional<Gfx::IntSize> read_image_frame_for_capture(WebContentClientId, Compositing::ImageFrameResourceId, Bytes pixels) const;
@@ -172,6 +157,7 @@ private:
     void begin_canvas_2d_painting(WebContentClientId, Compositing::CanvasId, RustFFI::FfiCanvas2DPainter&);
     bool end_canvas_2d_painting_reporting_whether_it_read_gpu_pixels_that_change_outside_skia();
     Gfx::PaintingSurface const* canvas_surface(WebContentClientId, Compositing::CanvasId) const;
+    void set_canvas_surface(WebContentClientId, Compositing::CanvasId, PresentableSurface*);
     void report_live_content(Web::CompositorContextId, ReadonlySpan<u64> canvas_ids, void* receiver, void (*receive)(void*, RustFFI::FfiLiveContent const*));
     bool window_server_gpu_device(RustFFI::FfiWindowServerGpuDevice&);
     Gfx::PaintingSurface const* wrap_d3d12_resource_as_surface(void* resource, Gfx::IntSize);
@@ -274,16 +260,6 @@ private:
     HashMap<ConnectionFromWebContent*, HashMap<u64, NonnullOwnPtr<AnimatedImage>>> m_animated_images;
     RefPtr<Core::Timer> m_animated_image_update_timer;
 
-    struct PlaceholderCanvas {
-        ConnectionFromWebContent* owner { nullptr };
-        u64 secret { 0 };
-        PresentableSurfacePool presented_surfaces;
-        RefPtr<Gfx::PaintingSurface> surface;
-        Gfx::IntSize size;
-        bool origin_clean { true };
-    };
-    HashMap<Compositing::CanvasId, PlaceholderCanvas> m_placeholder_canvases;
-    PlaceholderCanvas* placeholder_canvas_of(WebContentClientId, Compositing::CanvasId);
     RefPtr<Compositing::RegisteredImageFrame> registered_image_frame_of(WebContentClientId, Compositing::ImageFrameResourceId) const;
 
     // What the threads that prepare the messages of WebContent wake the event loop through, to have it resume the

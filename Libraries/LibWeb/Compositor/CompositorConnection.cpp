@@ -422,13 +422,18 @@ Web::Compositor::PlaceholderCanvasPixels CompositorConnection::get_placeholder_c
     if (!can_send_message_to_compositor())
         return {};
 
-    auto response = send_sync_but_allow_failure<Messages::CompositorWebContentServer::GetPlaceholderCanvasPixels>(canvas_id, rect);
+    auto bitmap = Gfx::Bitmap::create_shareable(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, rect.size());
+    if (bitmap.is_error())
+        return {};
+
+    auto response = send_sync_but_allow_failure<Messages::CompositorWebContentServer::GetPlaceholderCanvasPixels>(canvas_id, rect, bitmap.value()->anonymous_buffer());
     if (!response) {
         did_lose_compositor();
         return {};
     }
-    auto pixels = response->take_pixels();
-    return { pixels.is_valid() ? pixels.bitmap() : nullptr, response->origin_clean() };
+    if (response->size() != rect.size())
+        return { nullptr, response->origin_clean() };
+    return { bitmap.release_value(), response->origin_clean() };
 }
 
 bool CompositorConnection::rasterize_image(Layout::RustFFI::FfiImageRasterization const& image, NonnullRefPtr<Gfx::Bitmap> target)
