@@ -51,6 +51,7 @@ public:
     // The owner of this client's canvases, which are the only ones its contexts may draw.
     Compositing::CanvasSurfaceOwnerId canvas_surface_owner_id() const { return m_canvas_host.canvas_surface_owner_id(); }
     CanvasHost& canvas_host() { return m_canvas_host; }
+    VideoFrameHolds const& video_frame_holds() const { return m_video_frame_holds; }
     Compositing::RegisteredImageFrames const& registered_image_frames() const { return m_registered_image_frames; }
 
 private:

@@ -9,7 +9,6 @@
 #include <Compositor/PaintingSurface.h>
 #include <Compositor/SkiaBackendContext.h>
 #include <Compositor/SkiaPainter.h>
-#include <Compositor/VideoFrameHolds.h>
 #include <LibCompositing/DisplayList/RegisteredImageFrames.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/DecodedImageFrame.h>
@@ -31,7 +30,7 @@ public:
         return Compositor::image_of_canvas_image_frame(image_frame.frame(), skia_backend_context_of_canvas);
     }
     sk_sp<SkImage> image_of_canvas(Compositing::CanvasId) const override { return nullptr; }
-    sk_sp<SkImage> image_of_held_video_frame(Media::VideoSinkHandle, u64, Gfx::IntSize& picture_size) const override
+    sk_sp<SkImage> image_of_held_video_frame(Media::VideoSinkHandle, LadybirdMediaRustVideoFrame const*, Gfx::IntSize& picture_size) const override
     {
         picture_size = video_frame_picture_size;
         return video_frame_image;
@@ -176,8 +175,7 @@ TEST_CASE(a_webgl_canvas_drawn_into_a_2d_canvas_is_read_before_its_next_frame)
     }
 
     Compositor::CanvasSurfaceRegistry canvas_surface_registry;
-    Compositor::VideoFrameHolds video_frame_holds;
-    Compositor::CanvasHost host(context, canvas_surface_registry, video_frame_holds);
+    Compositor::CanvasHost host(context, canvas_surface_registry);
     Compositing::CanvasId const webgl_canvas { 1 };
     Compositing::CanvasId const canvas_2d { 2 };
     VERIFY(host.create_webgl_context(webgl_canvas, Compositing::WebGL::WebGLVersion::WebGL2, {}, { 1, 1 }));

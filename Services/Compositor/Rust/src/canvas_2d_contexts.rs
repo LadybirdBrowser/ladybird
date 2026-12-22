@@ -204,7 +204,7 @@ impl Canvas2DContexts {
                 continue;
             };
             if !segment.tape.is_empty() {
-                let mut painting = raster.begin_canvas_2d_painting(client.0, segment.canvas_id);
+                let mut painting = raster.begin_canvas_2d_painting(client, segment.canvas_id);
                 *drawing_count += u64::from(painting.play_tape(&segment.tape, state));
                 if painting.end_reporting_whether_it_read_gpu_pixels_that_change_outside_skia()
                     && !contexts_that_read_gpu_pixels_that_change_outside_skia.contains(&segment.canvas_id)

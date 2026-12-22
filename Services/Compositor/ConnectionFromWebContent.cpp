@@ -15,7 +15,7 @@ ConnectionFromWebContent::ConnectionFromWebContent(NonnullOwnPtr<IPC::Transport>
     : IPC::ConnectionFromClient<CompositorWebContentClientEndpoint, CompositorWebContentServerEndpoint>(*this, move(transport), client_id)
     , m_compositor_state(move(compositor_state))
     , m_web_content_client_id(m_compositor_state->register_web_content_client(*this))
-    , m_canvas_host(m_compositor_state->skia_backend_context(), m_compositor_state->canvas_surface_registry(), m_video_frame_holds)
+    , m_canvas_host(m_compositor_state->skia_backend_context(), m_compositor_state->canvas_surface_registry())
 {
     set_message_readiness_check([this](IPC::Message const& message) {
         return m_compositor_state->is_web_content_message_ready(m_web_content_client_id, message.message_id());
