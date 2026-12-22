@@ -23,12 +23,10 @@ TEST_CASE(canvas_surfaces_resolve_only_for_their_owner)
     auto canvas_id = registry.allocate_canvas_id();
     registry.set_canvas_surface(owner, canvas_id, surface);
 
-    Compositor::OwnedCanvasSurfaces owned { registry, owner };
-    Compositor::OwnedCanvasSurfaces other { registry, other_owner };
-    EXPECT_EQ(owned.canvas_surface(canvas_id), surface.ptr());
-    EXPECT_NE(owned.canvas_content_generation(canvas_id), 0u);
-    EXPECT_EQ(other.canvas_surface(canvas_id), nullptr);
-    EXPECT_EQ(other.canvas_content_generation(canvas_id), 0u);
+    EXPECT_EQ(registry.canvas_surface(owner, canvas_id), surface.ptr());
+    EXPECT_NE(registry.canvas_content_generation(owner, canvas_id), 0u);
+    EXPECT_EQ(registry.canvas_surface(other_owner, canvas_id), nullptr);
+    EXPECT_EQ(registry.canvas_content_generation(other_owner, canvas_id), 0u);
 }
 
 TEST_CASE(removed_canvas_surfaces_resolve_for_nobody)

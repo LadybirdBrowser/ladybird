@@ -29,7 +29,7 @@ public:
     {
         return Compositor::image_of_canvas_image_frame(image_frame.frame(), skia_backend_context_of_canvas);
     }
-    sk_sp<SkImage> image_of_canvas(Compositing::CanvasId) const override { return nullptr; }
+    sk_sp<SkImage> image_of_canvas(Gfx::PaintingSurface const&) const override { return nullptr; }
     sk_sp<SkImage> image_of_video_frame(Media::VideoSinkHandle, LadybirdMediaRustVideoFrame const*, Gfx::IntSize& picture_size) const override
     {
         picture_size = video_frame_picture_size;
@@ -198,8 +198,9 @@ TEST_CASE(a_webgl_canvas_drawn_into_a_2d_canvas_is_read_before_its_next_frame)
     Compositing::RegisteredImageFrames image_frames;
     Compositing::RustFFI::FfiImageSource source {};
     source.kind = Compositing::RustFFI::ImageSourceKind::Canvas;
-    source.canvas_id = webgl_canvas;
-    draw_image(host.begin_2d_painting(canvas_2d, image_frames), source, { 0, 0, 1, 1 }, { 0, 0, 1, 1 }, Gfx::ScalingMode::NearestNeighbor);
+    auto& painter = host.begin_2d_painting(canvas_2d, image_frames);
+    source.surface = const_cast<Gfx::PaintingSurface*>(host.surface_drawn_into_painted_2d_context(webgl_canvas));
+    draw_image(painter, source, { 0, 0, 1, 1 }, { 0, 0, 1, 1 }, Gfx::ScalingMode::NearestNeighbor);
     EXPECT(host.end_2d_painting_reporting_whether_it_read_gpu_pixels_that_change_outside_skia());
     host.flush_2d_contexts({ &canvas_2d, 1 });
     for (int frame = 0; frame < 4; ++frame)

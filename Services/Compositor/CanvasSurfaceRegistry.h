@@ -126,22 +126,4 @@ private:
     HashMap<Compositing::CanvasId, Entry> m_entries;
 };
 
-// The canvases of one owner, which is what a display list of that owner's contexts may draw.
-class OwnedCanvasSurfaces {
-public:
-    OwnedCanvasSurfaces(CanvasSurfaceRegistry const& registry, Compositing::CanvasSurfaceOwnerId owner_id)
-        : m_registry(&registry)
-        , m_owner_id(owner_id)
-    {
-    }
-
-    Gfx::PaintingSurface const* canvas_surface(Compositing::CanvasId id) const { return m_registry->canvas_surface(m_owner_id, id); }
-    u64 canvas_content_generation(Compositing::CanvasId id) const { return m_registry->canvas_content_generation(m_owner_id, id); }
-    RefPtr<PresentableSurface> presentable_canvas_surface(Compositing::CanvasId id) const { return m_registry->presentable_canvas_surface(m_owner_id, id); }
-
-private:
-    CanvasSurfaceRegistry const* m_registry { nullptr };
-    Compositing::CanvasSurfaceOwnerId m_owner_id;
-};
-
 }
