@@ -320,6 +320,10 @@ endif()
 qt_add_executable(ladybird main.cpp ladybird.qrc)
 target_link_libraries(ladybird PRIVATE ladybird_impl)
 
+if (LINUX AND (LADYBIRD_BUILD_QT OR LADYBIRD_BUNDLED_QT))
+    target_compile_definitions(ladybird PRIVATE LADYBIRD_BUNDLED_QT)
+endif()
+
 if (LINUX AND TARGET TestUIQt)
     # TestUIQt also launches the browser offscreen. Static Qt needs the plugin in both executables.
     ladybird_import_qt_plugin(ladybird QOffscreenIntegrationPlugin)

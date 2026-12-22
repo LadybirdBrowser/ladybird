@@ -18,6 +18,7 @@
 #include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/HubConnection.h>
+#include <UI/Qt/InputMethodModules.h>
 #include <UI/Qt/SystemAppearance.h>
 #if defined(LADYBIRD_QT_HAVE_POSITIONING)
 #    include <UI/Qt/GeolocationProviderQt.h>
@@ -140,6 +141,15 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         auto executable_dir = QFileInfo(QFile::decodeName(executable_path.value().characters())).absolutePath();
         QCoreApplication::addLibraryPath(executable_dir + QStringLiteral("/" LADYBIRD_QT_PLUGINS_PATH));
     }
+#endif
+
+#ifdef LADYBIRD_BUNDLED_QT
+    // Fcitx 5 serves the IBus portal even without ibus-daemon, which Qt checks for outside portal mode.
+    auto fallbacks = Ladybird::input_method_fallbacks(qgetenv("QT_IM_MODULE"), qEnvironmentVariableIsSet("QT_IM_MODULES"), qEnvironmentVariableIsSet("IBUS_USE_PORTAL"));
+    if (!fallbacks.modules.isEmpty())
+        qputenv("QT_IM_MODULES", fallbacks.modules);
+    if (fallbacks.set_ibus_use_portal)
+        qputenv("IBUS_USE_PORTAL", "1");
 #endif
 
     // The web content view is presented in a native child window. Without this attribute, a widget
