@@ -1250,6 +1250,85 @@ fn a_failed_lookup_that_bypasses_the_cache_keeps_the_cached_answer() {
 }
 
 #[test]
+fn an_empty_lookup_that_bypasses_the_cache_discards_the_cached_answers() {
+    let mut harness = Harness::new(None);
+    let first = harness.lookup("example.com");
+    let (a, aaaa) = system_requests(&mut harness);
+    harness.system_resolved(a, Ok(vec![IpAddr::V4(A_ADDRESS)]));
+    harness.system_resolved(aaaa.unwrap(), Ok(vec![]));
+    assert_eq!(harness.addresses(first), vec![IpAddr::V4(A_ADDRESS)]);
+
+    let bypass = LookupOptions {
+        bypass_cache: true,
+        ..LookupOptions::default()
+    };
+    let fresh = harness.lookup_with("example.com", &[ResourceType::A, ResourceType::AAAA], bypass);
+    let (a, aaaa) = system_requests(&mut harness);
+    harness.system_resolved(a, Ok(vec![]));
+    harness.system_resolved(aaaa.unwrap(), Ok(vec![]));
+    assert!(harness.addresses(fresh).is_empty());
+
+    harness.lookup("example.com");
+    assert_eq!(harness.system.len(), 2);
+    assert_eq!(harness.resolver.cached_entry_count(), 0);
+}
+
+fn system_resolver_with_both_families_cached() -> Harness {
+    let mut harness = Harness::new(None);
+    let first = harness.lookup("example.com");
+    let (a, aaaa) = system_requests(&mut harness);
+    harness.system_resolved(a, Ok(vec![IpAddr::V4(A_ADDRESS)]));
+    harness.system_resolved(aaaa.unwrap(), Ok(vec![IpAddr::V6(Ipv6Addr::LOCALHOST)]));
+    assert_eq!(harness.addresses(first).len(), 2);
+    harness
+}
+
+#[test]
+fn an_empty_lookup_that_bypasses_the_cache_for_one_type_keeps_the_others() {
+    let mut harness = system_resolver_with_both_families_cached();
+    let bypass = LookupOptions {
+        bypass_cache: true,
+        ..LookupOptions::default()
+    };
+    let fresh = harness.lookup_with("example.com", &[ResourceType::A], bypass);
+    let (a, _) = system_requests(&mut harness);
+    harness.system_resolved(a, Ok(vec![]));
+    assert!(harness.addresses(fresh).is_empty());
+
+    let cached = harness.lookup_with("example.com", &[ResourceType::AAAA], LookupOptions::default());
+    assert!(harness.system.is_empty());
+    assert_eq!(harness.addresses(cached), vec![IpAddr::V6(Ipv6Addr::LOCALHOST)]);
+    harness.lookup_with("example.com", &[ResourceType::A], LookupOptions::default());
+    assert_eq!(harness.system.len(), 1);
+}
+
+#[test]
+fn an_empty_lookup_that_bypasses_the_cache_keeps_only_the_newer_answer() {
+    let mut harness = system_resolver_with_both_families_cached();
+    let bypass = LookupOptions {
+        bypass_cache: true,
+        ..LookupOptions::default()
+    };
+    let older = harness.lookup_with("example.com", &[ResourceType::A, ResourceType::AAAA], bypass);
+    let (a, stalled_aaaa) = system_requests(&mut harness);
+    harness.system_resolved(a, Ok(vec![]));
+
+    let new_address = IpAddr::V4(Ipv4Addr::new(192, 0, 2, 7));
+    let newer = harness.lookup_with("example.com", &[ResourceType::A], bypass);
+    let (a, _) = system_requests(&mut harness);
+    harness.system_resolved(a, Ok(vec![new_address]));
+    assert_eq!(harness.addresses(newer), vec![new_address]);
+    harness.system_resolved(stalled_aaaa.unwrap(), Ok(vec![]));
+    assert!(harness.addresses(older).is_empty());
+
+    let cached = harness.lookup_with("example.com", &[ResourceType::A], LookupOptions::default());
+    assert!(harness.system.is_empty());
+    assert_eq!(harness.addresses(cached), vec![new_address]);
+    harness.lookup_with("example.com", &[ResourceType::AAAA], LookupOptions::default());
+    assert_eq!(harness.system.len(), 1);
+}
+
+#[test]
 fn a_lookup_that_bypasses_the_cache_for_one_type_keeps_the_others() {
     let mut harness = Harness::new(None);
     let aaaa_address = "2001:db8::1".parse::<IpAddr>().unwrap();
@@ -1304,6 +1383,134 @@ fn an_older_lookup_that_bypasses_the_cache_keeps_a_newer_answer() {
     let mut addresses = harness.addresses(later);
     addresses.sort();
     assert_eq!(addresses, vec![IpAddr::V4(new_address), aaaa_address]);
+}
+
+#[test]
+fn an_older_lookup_cant_restore_a_discarded_answer_when_another_type_is_cached() {
+    check_older_lookup_after_discard(system_resolver_with_both_families_cached());
+}
+
+#[test]
+fn an_older_lookup_cant_restore_the_last_discarded_answer() {
+    let mut harness = Harness::new(None);
+    let first = harness.lookup_with("example.com", &[ResourceType::A], LookupOptions::default());
+    let (a, _) = system_requests(&mut harness);
+    harness.system_resolved(a, Ok(vec![IpAddr::V4(A_ADDRESS)]));
+    assert_eq!(harness.addresses(first), vec![IpAddr::V4(A_ADDRESS)]);
+    check_older_lookup_after_discard(harness);
+}
+
+fn check_older_lookup_after_discard(mut harness: Harness) {
+    let bypass = LookupOptions {
+        bypass_cache: true,
+        ..LookupOptions::default()
+    };
+    let older = harness.lookup_with("example.com", &[ResourceType::A, ResourceType::AAAA], bypass);
+    let (a, aaaa) = system_requests(&mut harness);
+    let newer = harness.lookup_with("example.com", &[ResourceType::A], bypass);
+    let (newer_a, _) = system_requests(&mut harness);
+    harness.system_resolved(newer_a, Ok(vec![]));
+    assert!(harness.addresses(newer).is_empty());
+
+    let address = "2001:db8::1".parse::<IpAddr>().unwrap();
+    harness.system_resolved(a, Ok(vec![IpAddr::V4(A_ADDRESS)]));
+    harness.system_resolved(aaaa.unwrap(), Ok(vec![address]));
+    assert_eq!(harness.addresses(older), vec![IpAddr::V4(A_ADDRESS), address]);
+
+    let cached = harness.lookup_with("example.com", &[ResourceType::AAAA], LookupOptions::default());
+    assert!(harness.system.is_empty());
+    assert_eq!(harness.addresses(cached), vec![address]);
+    harness.lookup_with("example.com", &[ResourceType::A], LookupOptions::default());
+    assert_eq!(harness.system.len(), 1);
+}
+
+#[test]
+fn a_newer_empty_lookup_discards_an_older_answer_that_finished_first() {
+    let mut harness = system_resolver_with_both_families_cached();
+    let bypass = LookupOptions {
+        bypass_cache: true,
+        ..LookupOptions::default()
+    };
+    let older = harness.lookup_with("example.com", &[ResourceType::A, ResourceType::AAAA], bypass);
+    let (a, aaaa) = system_requests(&mut harness);
+    let newer = harness.lookup_with("example.com", &[ResourceType::A], bypass);
+    let (newer_a, _) = system_requests(&mut harness);
+    harness.system_resolved(a, Ok(vec![IpAddr::V4(A_ADDRESS)]));
+    harness.system_resolved(aaaa.unwrap(), Ok(vec![]));
+    assert_eq!(harness.addresses(older), vec![IpAddr::V4(A_ADDRESS)]);
+    harness.system_resolved(newer_a, Ok(vec![]));
+    assert!(harness.addresses(newer).is_empty());
+
+    harness.lookup_with("example.com", &[ResourceType::A], LookupOptions::default());
+    assert_eq!(harness.system.len(), 1);
+}
+
+#[test]
+fn a_new_lookup_does_not_join_a_settled_one_with_a_discarded_answer() {
+    check_new_lookup_after_discard(true);
+}
+
+#[test]
+fn a_new_lookup_does_not_join_a_pending_one_with_a_discarded_answer() {
+    check_new_lookup_after_discard(false);
+}
+
+fn check_new_lookup_after_discard(settles_first: bool) {
+    let mut harness = system_resolver_with_both_families_cached();
+    let bypass = LookupOptions {
+        bypass_cache: true,
+        ..LookupOptions::default()
+    };
+    let older = harness.lookup_with("example.com", &[ResourceType::A, ResourceType::AAAA], bypass);
+    let (a, aaaa) = system_requests(&mut harness);
+    harness.system_resolved(a, Ok(vec![IpAddr::V4(A_ADDRESS)]));
+    if settles_first {
+        harness.advance(IPV6_RESOLUTION_DELAY);
+        assert_eq!(harness.addresses(older), vec![IpAddr::V4(A_ADDRESS)]);
+    }
+
+    let newer = harness.lookup_with("example.com", &[ResourceType::A], bypass);
+    let (newer_a, _) = system_requests(&mut harness);
+    harness.system_resolved(newer_a, Ok(vec![]));
+    assert!(harness.addresses(newer).is_empty());
+
+    let joining = harness.lookup("example.com");
+    let (joining_a, joining_aaaa) = system_requests(&mut harness);
+    assert!(!harness.done.contains_key(&joining));
+
+    let address = "2001:db8::1".parse::<IpAddr>().unwrap();
+    harness.system_resolved(aaaa.unwrap(), Ok(vec![address]));
+    if !settles_first {
+        assert_eq!(harness.addresses(older), vec![IpAddr::V4(A_ADDRESS), address]);
+    }
+    assert!(!harness.done.contains_key(&joining));
+    harness.system_resolved(joining_a, Ok(vec![]));
+    harness.system_resolved(joining_aaaa.unwrap(), Ok(vec![address]));
+    assert_eq!(harness.addresses(joining), vec![address]);
+}
+
+#[test]
+fn a_discarded_answer_leaves_a_pending_lookup_of_the_other_family_joinable() {
+    let v4 = (ResourceType::A, IpAddr::V4(A_ADDRESS));
+    let v6 = (ResourceType::AAAA, IpAddr::V6(Ipv6Addr::LOCALHOST));
+    for ((pending_type, address), (discarded_type, _)) in [(v4, v6), (v6, v4)] {
+        let mut harness = Harness::new(None);
+        let first = harness.lookup_with("example.com", &[pending_type], LookupOptions::default());
+        let pending = std::mem::take(&mut harness.system)[0].0;
+        let bypass = LookupOptions {
+            bypass_cache: true,
+            ..LookupOptions::default()
+        };
+        harness.lookup_with("example.com", &[discarded_type], bypass);
+        let refresh = std::mem::take(&mut harness.system)[0].0;
+        harness.system_resolved(refresh, Ok(vec![]));
+
+        let joining = harness.lookup_with("example.com", &[pending_type], LookupOptions::default());
+        assert!(harness.system.is_empty());
+        harness.system_resolved(pending, Ok(vec![address]));
+        assert_eq!(harness.addresses(first), vec![address]);
+        assert_eq!(harness.addresses(joining), vec![address]);
+    }
 }
 
 #[test]
@@ -1383,6 +1590,34 @@ fn negative_answers_are_cached_for_as_long_as_the_soa_says() {
     let only_a = harness.lookup_with("example.com", &[ResourceType::A], LookupOptions::default());
     assert!(harness.writes.is_empty());
     assert_eq!(harness.addresses(only_a), vec![IpAddr::V4(A_ADDRESS)]);
+}
+
+#[test]
+fn empty_answers_from_a_dns_server_are_cached_for_the_negative_ttl() {
+    for code in [ResponseCode::NAME_ERROR, ResponseCode::NO_ERROR] {
+        let mut harness = Harness::udp();
+        let first = harness.lookup("example.com");
+        harness.connected(harness.connects[0].connection);
+        for (connection, query) in harness.take_writes() {
+            let response = respond(&query, |response| {
+                response.header.options.set_response_code(code);
+                response.answers.clear();
+                response.authorities.push(soa(3600, 5));
+                response.header.authority_count = 1;
+            });
+            harness.receive(connection, &response);
+        }
+        assert!(harness.addresses(first).is_empty());
+
+        harness.advance(Duration::from_secs(4));
+        let cached = harness.lookup("example.com");
+        assert!(harness.writes.is_empty());
+        assert!(harness.addresses(cached).is_empty());
+
+        harness.advance(Duration::from_secs(1));
+        harness.lookup("example.com");
+        assert_eq!(harness.writes.len(), 2);
+    }
 }
 
 #[test]
@@ -1471,16 +1706,50 @@ fn system_resolver_answers_say_nothing_about_types_it_was_not_asked_about() {
 }
 
 #[test]
-fn system_resolver_finding_no_addresses_is_the_same_answer_before_and_after_caching() {
+fn system_resolver_retries_when_neither_family_has_addresses() {
     let mut harness = Harness::new(None);
-    let first = harness.lookup_with("example.com", &[ResourceType::A], LookupOptions::default());
-    let (a, _) = system_requests(&mut harness);
+    let first = harness.lookup("example.com");
+    let (a, aaaa) = system_requests(&mut harness);
+    harness.system_resolved(a, Ok(vec![]));
+    harness.system_resolved(aaaa.unwrap(), Ok(vec![]));
+    assert!(harness.addresses(first).is_empty());
+    assert_eq!(harness.resolver.cached_entry_count(), 0);
+
+    let retry = harness.lookup("example.com");
+    assert_eq!(harness.system.len(), 2);
+    let (a, aaaa) = system_requests(&mut harness);
+    harness.system_resolved(a, Ok(vec![IpAddr::V4(A_ADDRESS)]));
+    harness.system_resolved(aaaa.unwrap(), Ok(vec![]));
+    assert_eq!(harness.addresses(retry), vec![IpAddr::V4(A_ADDRESS)]);
+}
+
+#[test]
+fn system_resolver_retries_an_empty_answer_when_ipv6_is_unreachable() {
+    let mut harness = Harness::new(None);
+    harness.ipv6_reachable.set(false);
+    let first = harness.lookup("example.com");
+    let (a, aaaa) = system_requests(&mut harness);
+    assert_eq!(aaaa, None);
     harness.system_resolved(a, Ok(vec![]));
     assert!(harness.addresses(first).is_empty());
 
-    let cached = harness.lookup_with("example.com", &[ResourceType::A], LookupOptions::default());
+    harness.lookup("example.com");
+    assert_eq!(harness.system.len(), 1);
+}
+
+#[test]
+fn system_resolver_caches_the_empty_aaaa_answer_of_an_ipv4_only_host() {
+    let mut harness = Harness::new(None);
+    let first = harness.lookup("example.com");
+    let (a, aaaa) = system_requests(&mut harness);
+    harness.system_resolved(aaaa.unwrap(), Ok(vec![]));
+    harness.system_resolved(a, Ok(vec![IpAddr::V4(A_ADDRESS)]));
+    assert_eq!(harness.addresses(first), vec![IpAddr::V4(A_ADDRESS)]);
+
+    harness.advance(Duration::from_secs(59));
+    let cached = harness.lookup("example.com");
     assert!(harness.system.is_empty());
-    assert!(harness.addresses(cached).is_empty());
+    assert_eq!(harness.addresses(cached), vec![IpAddr::V4(A_ADDRESS)]);
 }
 
 #[test]
