@@ -8,12 +8,12 @@
 
 #include <AK/String.h>
 #include <AK/Utf16String.h>
-#include <LibWeb/Bindings/ShadowRoot.h>
 #include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/DOM/AnchorNameMap.h>
 #include <LibWeb/DOM/DocumentFragment.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
+#include <LibWebCommon/Bindings/ShadowRoot.h>
 
 namespace Web::DOM {
 

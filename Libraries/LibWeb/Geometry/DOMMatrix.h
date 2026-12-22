@@ -7,7 +7,6 @@
 
 #pragma once
 
-#include <LibWeb/Bindings/DOMMatrix.h>
 #include <LibWeb/Geometry/DOMMatrixReadOnly.h>
 
 namespace Web::Geometry {

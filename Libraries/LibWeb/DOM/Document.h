@@ -36,8 +36,6 @@
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
 #include <LibUnicode/Forward.h>
-#include <LibWeb/Bindings/Document.h>
-#include <LibWeb/Bindings/NavigationType.h>
 #include <LibWeb/CSS/CustomPropertyRegistration.h>
 #include <LibWeb/CSS/RustInlineStyleBlocks.h>
 #include <LibWeb/CSS/StyleScope.h>
@@ -70,6 +68,8 @@
 #include <LibWeb/TrustedTypes/TrustedHTML.h>
 #include <LibWeb/ValueParserRustFFI.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
+#include <LibWebCommon/Bindings/Document.h>
+#include <LibWebCommon/Bindings/NavigationType.h>
 #include <LibWebCommon/CSS/PreferredColorScheme.h>
 #include <LibWebCommon/Fullscreen/FullscreenRequestType.h>
 #include <LibWebCommon/HTML/CrossOrigin/OpenerPolicy.h>

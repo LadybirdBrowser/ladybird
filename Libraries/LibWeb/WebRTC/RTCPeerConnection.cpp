@@ -10,7 +10,6 @@
 #include <AK/JsonObject.h>
 #include <LibGC/Heap.h>
 #include <LibMediaCodecs/CodecID.h>
-#include <LibWeb/Bindings/RTCPeerConnection.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/HTML/DedicatedWorkerThreadLink.h>
@@ -40,6 +39,7 @@
 #include <LibWeb/WebRTC/RTCSctpTransport.h>
 #include <LibWeb/WebRTC/RTCSessionDescription.h>
 #include <LibWeb/WebRTC/WebRTCAgent.h>
+#include <LibWebCommon/Bindings/RTCPeerConnection.h>
 #include <LibWebRTCClient/Client.h>
 
 namespace Web::WebRTC {

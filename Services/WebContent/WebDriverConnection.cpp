@@ -30,7 +30,6 @@
 #include <LibHTTP/Cookie/ParsedCookie.h>
 #include <LibIPC/Transport.h>
 #include <LibURL/Parser.h>
-#include <LibWeb/Bindings/CSS.h>
 #include <LibWeb/Bindings/PlatformObject.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
@@ -79,6 +78,7 @@
 #include <LibWeb/WebDriver/Properties.h>
 #include <LibWeb/WebDriver/Screenshot.h>
 #include <LibWeb/WebDriver/UserPrompt.h>
+#include <LibWebCommon/Bindings/CSS.h>
 #include <LibWebCommon/HTML/SelectedFile.h>
 #include <LibWebCommon/WebDriver/Screenshot.h>
 #include <WebContent/PageClient.h>

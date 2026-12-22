@@ -10,7 +10,6 @@
 
 #include <LibGC/Ptr.h>
 #include <LibWeb/Bindings/RustInterface.h>
-#include <LibWeb/Bindings/ServiceWorkerContainer.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWebCommon/HTML/SerializationRecords.h>

@@ -13,11 +13,11 @@
 #include <AK/HashTable.h>
 #include <AK/Utf16String.h>
 #include <AK/Vector.h>
-#include <LibWeb/Bindings/NavigationType.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/HTML/ApplyHistoryStep.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/Page/Page.h>
+#include <LibWebCommon/Bindings/NavigationType.h>
 #include <LibWebCommon/HTML/VisibilityState.h>
 
 namespace Web::HTML {

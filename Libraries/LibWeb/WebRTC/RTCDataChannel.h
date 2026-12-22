@@ -8,9 +8,9 @@
 
 #include <AK/Utf16String.h>
 #include <LibGC/Ptr.h>
-#include <LibWeb/Bindings/RTCDataChannel.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Forward.h>
+#include <LibWebCommon/Bindings/RTCDataChannel.h>
 
 namespace Web::WebRTC {
 

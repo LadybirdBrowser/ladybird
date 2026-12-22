@@ -9,8 +9,6 @@
 #include <AK/ScopeGuard.h>
 #include <LibCore/System.h>
 #include <LibIPC/Limits.h>
-#include <LibWeb/Bindings/ImageData.h>
-#include <LibWeb/Bindings/Module.h>
 #include <LibWeb/Crypto/CryptoKeySerializationTags.h>
 #include <LibWeb/FileAPI/File.h>
 #include <LibWeb/FileAPI/FileList.h>
@@ -21,6 +19,8 @@
 #include <LibWeb/HTML/ImageBitmap.h>
 #include <LibWeb/HTML/MessagePort.h>
 #include <LibWeb/WebIDL/DOMException.h>
+#include <LibWebCommon/Bindings/ImageData.h>
+#include <LibWebCommon/Bindings/Module.h>
 
 #if !defined(AK_OS_WINDOWS)
 #    include <fcntl.h>

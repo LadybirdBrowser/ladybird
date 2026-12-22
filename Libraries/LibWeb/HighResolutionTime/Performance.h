@@ -7,7 +7,6 @@
 
 #pragma once
 
-#include <LibWeb/Bindings/Performance.h>
 #include <LibWeb/Bindings/RustInterface.h>
 
 namespace Web::HighResolutionTime {

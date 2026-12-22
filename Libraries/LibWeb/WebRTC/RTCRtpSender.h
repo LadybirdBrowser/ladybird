@@ -8,7 +8,6 @@
 
 #include <AK/Utf16String.h>
 #include <LibGC/Ptr.h>
-#include <LibWeb/Bindings/RTCRtpSender.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Forward.h>
 

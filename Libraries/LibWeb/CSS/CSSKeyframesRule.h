@@ -8,7 +8,6 @@
 #pragma once
 
 #include <LibGC/Ptr.h>
-#include <LibWeb/Bindings/CSSKeyframesRule.h>
 #include <LibWeb/CSS/CSSRule.h>
 #include <LibWeb/Forward.h>
 

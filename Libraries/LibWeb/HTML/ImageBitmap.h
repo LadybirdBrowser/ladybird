@@ -13,7 +13,6 @@
 #include <LibCore/AnonymousBuffer.h>
 #include <LibGfx/DecodedImageFrame.h>
 #include <LibGfx/Forward.h>
-#include <LibWeb/Bindings/ImageBitmap.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
@@ -21,6 +20,7 @@
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLVideoElement.h>
 #include <LibWeb/SVG/SVGImageElement.h>
+#include <LibWebCommon/Bindings/ImageBitmap.h>
 #include <LibWebCommon/WebIDL/Types.h>
 
 namespace Web::HTML {

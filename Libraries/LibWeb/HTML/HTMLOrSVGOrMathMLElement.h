@@ -9,8 +9,8 @@
 #include <AK/Utf16String.h>
 #include <AK/Utf16View.h>
 #include <LibGC/Ptr.h>
-#include <LibWeb/Bindings/HTMLElement.h>
 #include <LibWeb/HTML/DOMStringMap.h>
+#include <LibWebCommon/Bindings/HTMLElement.h>
 
 namespace Web::HTML {
 

@@ -11,8 +11,6 @@
 #include <LibCompositing/Scrolling/AsyncScrollingState.h>
 #include <LibCompositing/Types.h>
 #include <LibGC/Root.h>
-#include <LibWeb/Bindings/Internals.h>
-#include <LibWeb/Bindings/MediaSession.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
@@ -20,6 +18,8 @@
 #include <LibWeb/Painting/Forward.h>
 #include <LibWeb/WebDriver/JSON.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
+#include <LibWebCommon/Bindings/Internals.h>
+#include <LibWebCommon/Bindings/MediaSession.h>
 #include <LibWebCommon/Page/InputEvent.h>
 #include <LibWebCommon/PixelUnits.h>
 #include <LibWebCommon/UIEvents/MouseButton.h>

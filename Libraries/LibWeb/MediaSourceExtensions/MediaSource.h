@@ -8,9 +8,9 @@
 #pragma once
 
 #include <LibGC/Ptr.h>
-#include <LibWeb/Bindings/MediaSource.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Forward.h>
+#include <LibWebCommon/Bindings/MediaSource.h>
 
 namespace Web::MediaSourceExtensions {
 

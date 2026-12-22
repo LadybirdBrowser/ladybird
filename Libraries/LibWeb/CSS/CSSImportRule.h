@@ -8,7 +8,6 @@
 
 #pragma once
 
-#include <LibWeb/Bindings/CSSImportRule.h>
 #include <LibWeb/CSS/CSSRule.h>
 #include <LibWeb/CSS/StyleSheetImport.h>
 #include <LibWeb/Export.h>

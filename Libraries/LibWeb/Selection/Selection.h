@@ -11,7 +11,6 @@
 #include <AK/Utf16String.h>
 #include <LibGC/Ptr.h>
 #include <LibWeb/Bindings/RustInterface.h>
-#include <LibWeb/Bindings/Selection.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/TextAffinity.h>

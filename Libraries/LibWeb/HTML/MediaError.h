@@ -7,7 +7,6 @@
 #pragma once
 
 #include <AK/Utf16String.h>
-#include <LibWeb/Bindings/MediaError.h>
 #include <LibWeb/Bindings/RustInterface.h>
 
 namespace Web::HTML {

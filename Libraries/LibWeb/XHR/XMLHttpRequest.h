@@ -9,8 +9,8 @@
 #pragma once
 
 #include <LibWeb/Bindings/RustInterface.h>
-#include <LibWeb/Bindings/XMLHttpRequest.h>
 #include <LibWeb/Forward.h>
+#include <LibWebCommon/Bindings/XMLHttpRequest.h>
 
 namespace Web::XHR {
 

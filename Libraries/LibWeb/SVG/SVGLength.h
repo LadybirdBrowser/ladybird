@@ -7,7 +7,6 @@
 #pragma once
 
 #include <LibWeb/Bindings/RustInterface.h>
-#include <LibWeb/Bindings/SVGLength.h>
 #include <LibWeb/Forward.h>
 
 namespace Web::SVG {

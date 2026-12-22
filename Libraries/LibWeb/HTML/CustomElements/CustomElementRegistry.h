@@ -7,7 +7,6 @@
 
 #pragma once
 
-#include <LibWeb/Bindings/CustomElementRegistry.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/HTML/CustomElements/CustomElementDefinition.h>

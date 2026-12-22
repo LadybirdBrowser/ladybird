@@ -6,7 +6,7 @@
 
 #pragma once
 
-#include <LibWeb/Bindings/Document.h>
+#include <LibWebCommon/Bindings/Document.h>
 
 namespace Web::HTML {
 

@@ -22,7 +22,6 @@
 #include <LibGfx/ImageFormats/PNGWriter.h>
 #include <LibIPC/Decoder.h>
 #include <LibIPC/Encoder.h>
-#include <LibWeb/Bindings/CSS.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
@@ -67,6 +66,7 @@
 #include <LibWeb/PointerLock/PointerLock.h>
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/WebIDL/Promise.h>
+#include <LibWebCommon/Bindings/CSS.h>
 #include <LibWebCommon/Clipboard/SystemClipboard.h>
 #include <LibWebCommon/Fetch/Engine/NetworkActivity.h>
 #include <LibWebCommon/HTML/NavigationPopulationRequest.h>

@@ -7,7 +7,6 @@
 
 #pragma once
 
-#include <LibWeb/Bindings/AbortController.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/DOM/AbortSignal.h>
 #include <LibWeb/Export.h>

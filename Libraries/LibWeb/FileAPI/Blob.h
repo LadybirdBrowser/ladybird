@@ -10,10 +10,10 @@
 #include <AK/Utf16String.h>
 #include <LibCore/AnonymousBuffer.h>
 #include <LibCore/ImmutableBytes.h>
-#include <LibWeb/Bindings/Blob.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
+#include <LibWebCommon/Bindings/Blob.h>
 
 namespace Web::FileAPI {
 

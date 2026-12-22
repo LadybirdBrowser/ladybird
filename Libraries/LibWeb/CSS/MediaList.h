@@ -9,7 +9,6 @@
 #pragma once
 
 #include <LibGC/Ptr.h>
-#include <LibWeb/Bindings/MediaList.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/CSS/RustMediaList.h>
 #include <LibWeb/Forward.h>

@@ -17,7 +17,6 @@
 #include <LibGC/Heap.h>
 #include <LibGC/RootVector.h>
 #include <LibURL/Parser.h>
-#include <LibWeb/Bindings/HTMLMediaElement.h>
 #include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/DOM/Document.h>
@@ -68,6 +67,7 @@
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/StorageAPI/StorageKey.h>
 #include <LibWeb/WebIDL/Promise.h>
+#include <LibWebCommon/Bindings/HTMLMediaElement.h>
 #include <LibWebCommon/MimeSniff/MimeType.h>
 
 namespace Web::HTML {

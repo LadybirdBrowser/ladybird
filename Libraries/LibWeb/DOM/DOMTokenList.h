@@ -10,7 +10,6 @@
 
 #include <AK/Utf16FlyString.h>
 #include <LibGC/Ptr.h>
-#include <LibWeb/Bindings/DOMTokenList.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Forward.h>
 

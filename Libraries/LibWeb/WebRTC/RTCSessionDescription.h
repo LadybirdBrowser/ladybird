@@ -8,8 +8,8 @@
 
 #include <AK/Utf16String.h>
 #include <LibGC/Ptr.h>
-#include <LibWeb/Bindings/RTCSessionDescription.h>
 #include <LibWeb/Bindings/RustInterface.h>
+#include <LibWebCommon/Bindings/RTCSessionDescription.h>
 
 namespace Web::WebRTC {
 

@@ -10,11 +10,11 @@
 #include <AK/Utf16String.h>
 #include <LibGfx/Size.h>
 #include <LibScreenCapture/ScreenCaptureTypes.h>
-#include <LibWeb/Bindings/MediaStreamTrack.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/MediaCapture/TrackMedia.h>
+#include <LibWebCommon/Bindings/MediaStreamTrack.h>
 
 namespace Web::MediaCapture {
 

@@ -7,7 +7,6 @@
 
 #pragma once
 
-#include <LibWeb/Bindings/StaticRange.h>
 #include <LibWeb/DOM/AbstractRange.h>
 
 namespace Web::DOM {

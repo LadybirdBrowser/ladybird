@@ -7,7 +7,6 @@
 
 #pragma once
 
-#include <LibWeb/Bindings/CSSStyleRule.h>
 #include <LibWeb/CSS/CSSGroupingRule.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/CSS/Selector.h>

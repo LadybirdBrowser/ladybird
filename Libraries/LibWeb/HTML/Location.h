@@ -7,7 +7,6 @@
 
 #pragma once
 
-#include <LibWeb/Bindings/Location.h>
 #include <LibWeb/Bindings/RustInterface.h>
 
 namespace Web::HTML {

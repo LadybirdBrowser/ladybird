@@ -19,8 +19,6 @@
 #include <LibGC/Root.h>
 #include <LibIPC/ConnectionFromClient.h>
 #include <LibJS/Forward.h>
-#include <LibWeb/Bindings/Navigation.h>
-#include <LibWeb/Bindings/NavigationType.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/SessionHistoryEntry.h>
 #include <LibWeb/IndexedDB/IndexedDBClient.h>
@@ -28,6 +26,8 @@
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Platform/Timer.h>
 #include <LibWeb/StorageAPI/StorageAreaMirrorClient.h>
+#include <LibWebCommon/Bindings/Navigation.h>
+#include <LibWebCommon/Bindings/NavigationType.h>
 #include <LibWebCommon/CSS/PreferredColorScheme.h>
 #include <LibWebCommon/CSS/PreferredContrast.h>
 #include <LibWebCommon/CSS/PreferredMotion.h>

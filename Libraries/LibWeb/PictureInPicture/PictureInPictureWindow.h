@@ -8,7 +8,6 @@
 
 #include <LibGC/Ptr.h>
 #include <LibGfx/Size.h>
-#include <LibWeb/Bindings/PictureInPictureWindow.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Forward.h>
 

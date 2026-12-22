@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <LibWeb/Bindings/CSSNestedDeclarations.h>
 #include <LibWeb/CSS/CSSRule.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/CSS/Selector.h>

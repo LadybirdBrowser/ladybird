@@ -9,7 +9,6 @@
 
 #pragma once
 
-#include <LibWeb/Bindings/NamedNodeMap.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Forward.h>
 

@@ -17,10 +17,6 @@
 #include <LibJS/Forward.h>
 #include <LibMedia/Forward.h>
 #include <LibWeb/Bindings/Forward.h>
-#include <LibWeb/Bindings/MediaStreamTrack.h>
-#include <LibWeb/Bindings/RTCPeerConnection.h>
-#include <LibWeb/Bindings/RTCRtpTransceiver.h>
-#include <LibWeb/Bindings/RTCSessionDescription.h>
 #include <LibWeb/DOM/EventTarget.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/MediaCapture/MediaStreamTrack.h>
@@ -29,6 +25,10 @@
 #include <LibWeb/WebIDL/Promise.h>
 #include <LibWeb/WebRTC/EncodedFrame.h>
 #include <LibWeb/WebRTC/ReceivedMediaTiming.h>
+#include <LibWebCommon/Bindings/MediaStreamTrack.h>
+#include <LibWebCommon/Bindings/RTCPeerConnection.h>
+#include <LibWebCommon/Bindings/RTCRtpTransceiver.h>
+#include <LibWebCommon/Bindings/RTCSessionDescription.h>
 
 namespace WebRTCClient {
 

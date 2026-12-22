@@ -7,7 +7,6 @@
 #pragma once
 
 #include <AK/Optional.h>
-#include <LibWeb/Bindings/GeolocationCoordinates.h>
 #include <LibWeb/Bindings/RustInterface.h>
 
 namespace Web::Geolocation {

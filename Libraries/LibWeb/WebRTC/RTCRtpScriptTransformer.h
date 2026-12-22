@@ -7,7 +7,6 @@
 #pragma once
 
 #include <LibGC/Function.h>
-#include <LibWeb/Bindings/RTCRtpScriptTransformer.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>

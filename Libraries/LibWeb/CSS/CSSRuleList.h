@@ -10,7 +10,6 @@
 
 #include <AK/Badge.h>
 #include <LibGC/Ptr.h>
-#include <LibWeb/Bindings/CSSRuleList.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/CSS/CSSRule.h>
 #include <LibWeb/CSS/RustRule.h>

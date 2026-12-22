@@ -7,7 +7,6 @@
 #pragma once
 
 #include <AK/Variant.h>
-#include <LibWeb/Bindings/Geolocation.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/Geolocation/GeolocationCoordinates.h>

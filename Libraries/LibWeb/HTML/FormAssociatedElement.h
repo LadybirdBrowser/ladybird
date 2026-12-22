@@ -11,11 +11,11 @@
 #include <AK/Utf16String.h>
 #include <AK/Utf16View.h>
 #include <LibGC/Weak.h>
-#include <LibWeb/Bindings/HTMLFormElement.h>
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/TextAffinity.h>
+#include <LibWebCommon/Bindings/HTMLFormElement.h>
 #include <LibWebCommon/HTML/FocusTrigger.h>
 #include <LibWebCommon/PixelUnits.h>
 #include <LibWebCommon/WebIDL/Types.h>

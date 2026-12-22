@@ -8,7 +8,6 @@
 
 #include <AK/Optional.h>
 #include <LibGfx/DecodedImageFrame.h>
-#include <LibWeb/Bindings/CanvasCaptureMediaStreamTrack.h>
 #include <LibWeb/MediaCapture/MediaStreamTrack.h>
 #include <LibWeb/MediaCapture/VideoPictureSource.h>
 

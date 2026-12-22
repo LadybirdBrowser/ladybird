@@ -11,7 +11,6 @@
 #include <AK/Span.h>
 #include <AK/Utf16FlyString.h>
 #include <LibGC/Ptr.h>
-#include <LibWeb/Bindings/NodeList.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/Forward.h>
