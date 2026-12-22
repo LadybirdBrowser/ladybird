@@ -9,22 +9,20 @@
 
 namespace MediaClient {
 
-NonnullOwnPtr<RemoteAudioEncoder> RemoteAudioEncoder::create(RemoteLiveAudioSource const& source, Media::CodecID codec, OnFrame on_frame, Function<void()> on_refused)
+OwnPtr<RemoteAudioEncoder> RemoteAudioEncoder::create(RemoteLiveAudioSource const& source, Media::CodecID codec, OnPacket on_packet, Function<void()> on_refused)
 {
-    struct Callbacks {
-        AK_ALLOC_WITH_KMALLOC;
-
-        OnFrame on_frame;
-        Function<void()> on_refused;
-    };
     auto const* encoder = RustFFI::media_client_audio_encoder_create(
-        &source.rust_source(), to_underlying(codec), new Callbacks { move(on_frame), move(on_refused) },
+        &source.rust_source(), to_underlying(codec),
+        new OnPacket(move(on_packet)),
         [](void* context, u64 first_sample_index, ReadonlyBytes data) {
-            static_cast<Callbacks*>(context)->on_frame(first_sample_index, MUST(ByteBuffer::copy(data)));
+            (*static_cast<OnPacket*>(context))(first_sample_index, MUST(ByteBuffer::copy(data)));
         },
-        [](void* context) { static_cast<Callbacks*>(context)->on_refused(); },
-        [](void* context) { delete static_cast<Callbacks*>(context); });
-    VERIFY(encoder);
+        [](void* context) { delete static_cast<OnPacket*>(context); },
+        new Function<void()>(move(on_refused)),
+        [](void* context) { (*static_cast<Function<void()>*>(context))(); },
+        [](void* context) { delete static_cast<Function<void()>*>(context); });
+    if (!encoder)
+        return {};
     return adopt_own(*new RemoteAudioEncoder(encoder));
 }
 

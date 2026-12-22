@@ -9,7 +9,7 @@
 #include <AK/ByteBuffer.h>
 #include <AK/Function.h>
 #include <AK/Noncopyable.h>
-#include <AK/NonnullOwnPtr.h>
+#include <AK/OwnPtr.h>
 #include <LibMediaCodecs/CodecID.h>
 #include <LibWeb/MediaClient/Forward.h>
 
@@ -21,9 +21,11 @@ class RemoteAudioEncoder {
     AK_ALLOC_WITH_KMALLOC;
 
 public:
-    using OnFrame = Function<void(u64 first_sample_index, ByteBuffer)>;
+    // Runs on a thread that sends audio, and may run once more while the encoder is destroyed. What it captures is
+    // released on either thread.
+    using OnPacket = Function<void(u64 first_sample_index, ByteBuffer)>;
 
-    static NonnullOwnPtr<RemoteAudioEncoder> create(RemoteLiveAudioSource const&, Media::CodecID, OnFrame, Function<void()> on_refused);
+    static OwnPtr<RemoteAudioEncoder> create(RemoteLiveAudioSource const&, Media::CodecID, OnPacket, Function<void()> on_refused);
     ~RemoteAudioEncoder();
 
 private:

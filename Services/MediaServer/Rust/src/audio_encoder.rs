@@ -5,13 +5,17 @@
  */
 
 use crate::audio::audio_converter::AudioConverter;
-use crate::connection_from_client::{ClientConnection, ConnectionFromClient};
+use crate::connection_from_client::ConnectionFromClient;
 use crate::decoders::ffi::FFmpegAudioConverter;
-use crate::ipc_types::media_client::messages;
-use ak::time::{Duration, MonotonicTime};
+use crate::ipc_types::encoded_audio_reader::{self, messages::PacketEncoded};
+use crate::ipc_types::encoded_audio_writer::{self, messages::PacketTaken};
+use ak::time::Duration;
 use libaudio_rust::channel_map::ChannelMap;
 use libaudio_rust::sample_specification::SampleSpecification;
 use libcore_rust::event_loop_handle::LoopBoundWeak;
+use libipc_rust::transport::Transport;
+use libipc_rust::wire::Misbehavior;
+use libipc_rust::{Connection, DispatcherSlot, TransportHandle};
 use libmedia_rust::audio_block::AudioBlock;
 use libmedia_rust::codec_id::CodecID;
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
@@ -20,13 +24,16 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 use std::sync::{Arc, Condvar, Mutex};
 
+type PacketConnection = Connection<encoded_audio_writer::Endpoint, encoded_audio_reader::Endpoint>;
+type PacketDispatcher = DispatcherSlot<encoded_audio_writer::Endpoint, encoded_audio_reader::Endpoint>;
+
 const MAXIMUM_WAIT: Duration = Duration::from_milliseconds(100);
+const MAXIMUM_PACKETS_IN_FLIGHT: usize = 5;
 
 #[derive(Default)]
 struct State {
     blocks: VecDeque<Arc<AudioBlock>>,
     duration: Duration,
-    frames_in_flight: usize,
     stopped: bool,
 }
 
@@ -39,19 +46,70 @@ pub(crate) struct AudioEncoder {
     queue: Arc<Queue>,
 }
 
+struct PacketWriter {
+    connection: Arc<PacketConnection>,
+    dispatcher: PacketDispatcher,
+    packets_in_flight: PacketsInFlight,
+}
+
+#[derive(Default)]
+struct PacketsInFlight(usize);
+
+impl encoded_audio_writer::Handler for PacketsInFlight {
+    fn packet_taken(&mut self, _: PacketTaken) -> Result<(), Misbehavior> {
+        self.0 = self.0.saturating_sub(1);
+        Ok(())
+    }
+}
+
+impl PacketWriter {
+    fn connect(transport: Transport) -> Self {
+        let (connection, dispatcher) = PacketDispatcher::connect(transport, || {});
+        Self {
+            connection,
+            dispatcher,
+            packets_in_flight: PacketsInFlight::default(),
+        }
+    }
+
+    fn post(&mut self, first_sample_index: u64, data: Vec<u8>) {
+        self.dispatcher.dispatch_arrived(&mut self.packets_in_flight);
+        if self.packets_in_flight.0 >= MAXIMUM_PACKETS_IN_FLIGHT {
+            return;
+        }
+        let message = PacketEncoded {
+            first_sample_index,
+            data,
+        };
+        if self.connection.post(message).is_ok() {
+            self.packets_in_flight.0 = self.packets_in_flight.0.saturating_add(1);
+        }
+    }
+}
+
 impl AudioEncoder {
     pub(crate) fn try_create(
         id: u64,
-        connection: Arc<ClientConnection>,
+        packets: TransportHandle,
         owner: LoopBoundWeak<ConnectionFromClient>,
     ) -> Option<Rc<Self>> {
+        let packets = match Transport::from_handle(packets.0) {
+            Ok(transport) => PacketWriter::connect(transport),
+            Err(error) => {
+                ak::dbgln!(
+                    "AudioEncoder: Unable to connect to the reader of the packets: {}",
+                    error
+                );
+                return None;
+            }
+        };
         let queue = Arc::new(Queue {
             state: Mutex::default(),
             wake: Condvar::new(),
         });
         let worker = queue.clone();
         if let Err(error) = std::thread::Builder::new().name("AudioEncoder".into()).spawn(move || {
-            if let Err(error) = worker.run(id, connection) {
+            if let Err(error) = worker.run(packets) {
                 ak::dbgln!("AudioEncoder: Unable to initialize encoder: {}", error.description());
                 owner.post(move |owner| {
                     // A destroyed encoder's ID may already belong to another sender.
@@ -65,11 +123,6 @@ impl AudioEncoder {
             return None;
         }
         Some(Rc::new(Self { queue }))
-    }
-
-    pub(crate) fn frame_taken(&self) {
-        let mut state = self.queue.state.lock().unwrap();
-        state.frames_in_flight = state.frames_in_flight.saturating_sub(1);
     }
 
     pub(crate) fn add_block(&self, block: Arc<AudioBlock>) {
@@ -109,24 +162,7 @@ impl Queue {
         Some(block)
     }
 
-    fn post(&self, connection: &ClientConnection, encoder_id: u64, first_sample_index: u64, data: Vec<u8>) {
-        // Serialize posting with destruction, since the renderer may reuse the ID.
-        let mut state = self.state.lock().unwrap();
-        if state.stopped || state.frames_in_flight >= 5 {
-            return;
-        }
-        let message = messages::AudioFrameEncoded {
-            encoder_id,
-            first_sample_index,
-            encoded_at: MonotonicTime::now(),
-            data,
-        };
-        if connection.post(message).is_ok() {
-            state.frames_in_flight = state.frames_in_flight.wrapping_add(1);
-        }
-    }
-
-    fn run(&self, encoder_id: u64, connection: Arc<ClientConnection>) -> DecoderErrorOr<()> {
+    fn run(&self, mut packet_writer: PacketWriter) -> DecoderErrorOr<()> {
         const RATE: u32 = 48_000;
         const FRAME_SIZE: usize = 960;
         let format = SampleSpecification::new(RATE, ChannelMap::stereo());
@@ -193,7 +229,7 @@ impl Queue {
                         continue;
                     };
                     for data in packets {
-                        self.post(&connection, encoder_id, index, data);
+                        packet_writer.post(index, data);
                     }
                 }
             }

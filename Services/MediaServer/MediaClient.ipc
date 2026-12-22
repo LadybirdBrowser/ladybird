@@ -35,8 +35,6 @@ endpoint MediaClient
     playback_session_live_source_keyframe_needed(u64 session_id, u64 source_id) =|
 
     audio_encoder_refused(u64 encoder_id) =|
-    // The sample index counts time at the encoder's rate, including any audio it dropped.
-    audio_frame_encoded(u64 encoder_id, u64 first_sample_index, MonotonicTime encoded_at, ByteBuffer data) =|
 
     // An encoder sends its frames in order. It may drop a picture to meet its bitrate.
     video_encoder_frame_encoded(u64 encoder_id, bool is_keyframe, MonotonicTime captured_at, ByteBuffer data) =|

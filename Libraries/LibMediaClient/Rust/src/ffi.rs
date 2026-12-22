@@ -861,17 +861,41 @@ pub extern "C" fn media_client_live_picture_source_add_black_picture(
     source.add_black_picture(IntSize::new(width, height));
 }
 
+// C++ state that a callback uses on whichever thread it is called, and that is destroyed on whichever thread lets go of
+// the callback last.
+struct CppCallbackContextForAnyThread(CppCallbackContext);
+
+// SAFETY: C++ hands over only contexts that may be used and destroyed on any thread.
+unsafe impl Send for CppCallbackContextForAnyThread {}
+// SAFETY: As above.
+unsafe impl Sync for CppCallbackContextForAnyThread {}
+
+impl CppCallbackContextForAnyThread {
+    fn get(&self) -> *mut c_void {
+        self.0.get()
+    }
+}
+
+// Any thread may call on_packet and destroy its context. Null if there is no channel for the packets.
 #[unsafe(no_mangle)]
-pub extern "C" fn media_client_audio_encoder_create(
+pub unsafe extern "C" fn media_client_audio_encoder_create(
     source: &RemoteLiveAudioSource,
     codec_id: u8,
-    context: *mut c_void,
-    on_frame: unsafe extern "C" fn(*mut c_void, u64, ak::Span<'_, u8>),
+    packet_context: *mut c_void,
+    on_packet: unsafe extern "C" fn(*mut c_void, u64, ak::Span<'_, u8>),
+    destroy_packet_context: unsafe extern "C" fn(*mut c_void),
+    refusal_context: *mut c_void,
     on_refused: unsafe extern "C" fn(*mut c_void),
-    destroy: unsafe extern "C" fn(*mut c_void),
+    destroy_refusal_context: unsafe extern "C" fn(*mut c_void),
 ) -> *const RemoteAudioEncoder {
-    let callback = Rc::new(CppCallbackContext { context, destroy });
-    let refusal = callback.clone();
+    let packet_context = CppCallbackContextForAnyThread(CppCallbackContext {
+        context: packet_context,
+        destroy: destroy_packet_context,
+    });
+    let refusal_context = CppCallbackContext {
+        context: refusal_context,
+        destroy: destroy_refusal_context,
+    };
     let Some(codec_id) = codec_id_of(codec_id) else {
         return std::ptr::null();
     };
@@ -880,14 +904,20 @@ pub extern "C" fn media_client_audio_encoder_create(
         codec_id,
         Box::new(move |first_sample_index, data| {
             // SAFETY: The callback owns its context and C++ copies the bytes during the call.
-            unsafe { on_frame(callback.get(), first_sample_index, ak::Span::new(data)) };
+            unsafe { on_packet(packet_context.get(), first_sample_index, ak::Span::new(data)) };
         }),
         Box::new(move || {
-            // SAFETY: The callbacks share ownership of the context.
-            unsafe { on_refused(refusal.get()) };
+            // SAFETY: The callback owns its context.
+            unsafe { on_refused(refusal_context.get()) };
         }),
     );
-    Rc::into_raw(encoder)
+    match encoder {
+        Ok(encoder) => Rc::into_raw(encoder),
+        Err(error) => {
+            ak::warnln!("Unable to create the packet channel of an audio encoder: {error}");
+            std::ptr::null()
+        }
+    }
 }
 
 #[unsafe(no_mangle)]

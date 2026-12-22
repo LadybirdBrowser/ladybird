@@ -16,6 +16,7 @@
 #include <LibCamera/ClientConnection.h>
 #include <LibCompositing/DisplayList/DisplayListResources.h>
 #include <LibCore/EventLoop.h>
+#include <LibCore/System.h>
 #include <LibCore/ThreadEventQueue.h>
 #include <LibCore/TimeZone.h>
 #include <LibCore/Timer.h>
@@ -29,6 +30,7 @@
 #include <LibHTTP/Cache/Utilities.h>
 #include <LibHTTP/HSTS/ParsedHSTSPolicy.h>
 #include <LibMediaCodecs/Limits.h>
+#include <LibThreading/Thread.h>
 #include <LibURL/Parser.h>
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/Bindings/Internals.h>
@@ -1856,13 +1858,37 @@ struct EncodedVideoFilePlayer final : public RefCounted<EncodedVideoFilePlayer> 
 
 }
 
-void Internals::deliver_audio_frames(MediaCapture::MediaStreamTrack& track, u32 sample_rate, Vector<float> const& samples, u32 channels)
+static bool can_deliver_audio_frames(MediaCapture::MediaStreamTrack& track, u32 sample_rate, size_t sample_count, u32 channels)
 {
     if (!track.is_audio() || track.media().device_id().has_value() || Media::audio_sample_rate_is_outside_limits(sample_rate))
-        return;
-    if (channels == 0 || channels > 2 || samples.size() % channels != 0 || samples.size() / channels > sample_rate)
+        return false;
+    return channels != 0 && channels <= 2 && sample_count % channels == 0 && sample_count / channels <= sample_rate;
+}
+
+void Internals::deliver_audio_frames(MediaCapture::MediaStreamTrack& track, u32 sample_rate, Vector<float> const& samples, u32 channels)
+{
+    if (!can_deliver_audio_frames(track, sample_rate, samples.size(), channels))
         return;
     track.media().deliver_audio_frames(samples.data(), samples.size() / channels, static_cast<u8>(channels), sample_rate, MonotonicTime::now());
+}
+
+void Internals::deliver_audio_frames_while_main_thread_is_blocked(MediaCapture::MediaStreamTrack& track, u32 sample_rate, Vector<float> const& samples, u32 channels)
+{
+    static constexpr u32 BLOCK_DURATION_MS = 10;
+
+    if (!can_deliver_audio_frames(track, sample_rate, samples.size(), channels))
+        return;
+    auto producer = Threading::Thread::construct("Audio Producer"sv, [&samples, fanout = track.media().audio_fanout(), sample_rate, channels] -> intptr_t {
+        size_t const samples_per_block = sample_rate * BLOCK_DURATION_MS / 1000 * channels;
+        for (size_t offset = 0; offset < samples.size(); offset += samples_per_block) {
+            auto block = samples.span().slice(offset, min(samples_per_block, samples.size() - offset));
+            fanout->deliver(block.data(), block.size() / channels, static_cast<u8>(channels), sample_rate, MonotonicTime::now());
+            MUST(Core::System::sleep_ms(BLOCK_DURATION_MS));
+        }
+        return 0;
+    });
+    producer->start();
+    (void)producer->join();
 }
 
 WebIDL::ExceptionOr<GC::Ref<MediaCapture::MediaStreamTrack>> Internals::create_encoded_video_track(ErrorOr<ByteBuffer> media)

@@ -66,9 +66,9 @@ endpoint MediaServer
     destroy_live_picture_source(u64 picture_source_id) =|
     add_black_picture_to_live_picture_source(u64 picture_source_id, Gfx::IntSize size) =|
 
-    create_audio_encoder(u64 encoder_id, Media::CodecID codec_id, u64 audio_source_id) =|
+    // The packets go to whichever thread of the renderer sends them, so they have a channel of their own.
+    create_audio_encoder(u64 encoder_id, Media::CodecID codec_id, u64 audio_source_id, IPC::TransportHandle packets) =|
     destroy_audio_encoder(u64 encoder_id) =|
-    audio_frame_taken(u64 encoder_id) =|
 
     // Each encoder takes the latest picture when it is ready for another.
     create_video_encoder(u64 encoder_id, Media::CodecID codec_id, u64 picture_source_id) =|

@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+// Audio goes through a sender's script transform, and from there to the other end, without waiting for the main thread.
+asyncTest(async done => {
+    await internals.setPermission("microphone", "granted");
+    const a = new RTCPeerConnection();
+    const b = new RTCPeerConnection();
+    a.onicecandidate = event => event.candidate && b.addIceCandidate(event.candidate).catch(() => {});
+    b.onicecandidate = event => event.candidate && a.addIceCandidate(event.candidate).catch(() => {});
+    const context = new AudioContext();
+    await context.suspend();
+    const destination = context.createMediaStreamDestination();
+    const track = destination.stream.getAudioTracks()[0];
+    const worker = new Worker(URL.createObjectURL(new Blob([`
+        let framesRead = 0;
+        onmessage = () => postMessage(framesRead);
+        onrtctransform = async event => {
+            const reader = event.transformer.readable.getReader();
+            const writer = event.transformer.writable.getWriter();
+            for (;;) {
+                const { value, done } = await reader.read();
+                if (done)
+                    return;
+                ++framesRead;
+                if (event.transformer.options.writesFrames)
+                    await writer.write(value);
+            }
+        };
+    `], { type: "text/javascript" })));
+    const framesReadByWorker = () => new Promise(resolve => {
+        worker.onmessage = event => resolve(event.data);
+        worker.postMessage(null);
+    });
+    const packetsReceived = async () => {
+        for (const entry of (await b.getStats()).values()) {
+            if (entry.type === "inbound-rtp" && entry.kind === "audio")
+                return entry.packetsReceived ?? 0;
+        }
+        return 0;
+    };
+    const SAMPLE_RATE = 8000;
+    const samplesFor = seconds => new Float32Array(SAMPLE_RATE * seconds).fill(0.25);
+    try {
+        const sender = a.addTrack(track, destination.stream);
+        sender.transform = new RTCRtpScriptTransform(worker, { writesFrames: true });
+        await a.setLocalDescription(await a.createOffer());
+        await b.setRemoteDescription(a.localDescription);
+        await b.setLocalDescription(await b.createAnswer());
+        await a.setRemoteDescription(b.localDescription);
+        for (let attempt = 0; attempt < 200 && await packetsReceived() === 0; ++attempt) {
+            internals.deliverAudioFrames(track, SAMPLE_RATE, samplesFor(0.05));
+            await timeout(50);
+        }
+
+        // A second of audio is fifty packets. What waited for the main thread would have been dropped, or would arrive
+        // only after these statistics.
+        let packetsBefore = await packetsReceived();
+        let framesBefore = await framesReadByWorker();
+        internals.deliverAudioFramesWhileMainThreadIsBlocked(track, SAMPLE_RATE, samplesFor(1));
+        println(`packets arrive while the main thread is blocked: ${await packetsReceived() - packetsBefore > 10}`);
+        println(`packets go through the transform: ${await framesReadByWorker() - framesBefore > 10}`);
+
+        // From here on, the worker keeps every frame, so none may arrive.
+        sender.transform = new RTCRtpScriptTransform(worker, { writesFrames: false });
+        await timeout(300);
+        packetsBefore = await packetsReceived();
+        framesBefore = await framesReadByWorker();
+        internals.deliverAudioFramesWhileMainThreadIsBlocked(track, SAMPLE_RATE, samplesFor(0.3));
+        await timeout(100);
+        println(`packets bypass a transform that writes nothing: ${await packetsReceived() > packetsBefore}`);
+        println(`packets reach the transform that writes nothing: ${await framesReadByWorker() > framesBefore}`);
+    } catch (error) {
+        println(`FAIL: ${error.name}: ${error.message}`);
+    } finally {
+        a.close();
+        b.close();
+        worker.terminate();
+        await context.close();
+        done();
+    }
+});
+</script>

@@ -10,7 +10,9 @@ use std::error::Error;
 use std::path::PathBuf;
 
 // Each endpoint's definition, by its directory under the source root and its name.
-const ENDPOINTS: [(&str, &str); 8] = [
+const ENDPOINTS: [(&str, &str); 10] = [
+    ("Services/MediaServer", "EncodedAudioReader"),
+    ("Services/MediaServer", "EncodedAudioWriter"),
     ("Services/MediaServer", "LiveAudioFeedReader"),
     ("Services/MediaServer", "LiveAudioFeedWriter"),
     ("Services/MediaServer", "MediaClient"),

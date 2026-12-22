@@ -442,6 +442,8 @@ interface Internals {
     boolean audioCaptureIsPending();
     // Supply interleaved PCM to a track with an idle producer.
     undefined deliverAudioFrames(MediaStreamTrack track, unsigned long sampleRate, sequence<float> samples, optional unsigned long channels = 1);
+    // As deliverAudioFrames(), but another thread delivers the PCM, at the pace of a device, and this returns only then.
+    undefined deliverAudioFramesWhileMainThreadIsBlocked(MediaStreamTrack track, unsigned long sampleRate, sequence<float> samples, optional unsigned long channels = 1);
     // A live video track that keeps delivering the encoded frames of the media's first video track, the way a track
     // received from a peer does.
     MediaStreamTrack createEncodedVideoTrack(BufferSource media);

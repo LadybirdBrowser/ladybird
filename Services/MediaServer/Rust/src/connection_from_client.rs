@@ -1037,8 +1037,7 @@ impl media_server::Handler for Rc<ConnectionFromClient> {
         }
         if encoders.len() < MAXIMUM_AUDIO_ENCODERS_PER_CLIENT
             && let Some(source) = self.audio_sources.borrow().get(&message.audio_source_id)
-            && let Some(encoder) =
-                AudioEncoder::try_create(message.encoder_id, self.connection.clone(), self.weak_self.clone())
+            && let Some(encoder) = AudioEncoder::try_create(message.encoder_id, message.packets, self.weak_self.clone())
         {
             source.add_encoder(&encoder);
             encoders.insert(message.encoder_id, encoder);
@@ -1050,13 +1049,6 @@ impl media_server::Handler for Rc<ConnectionFromClient> {
 
     fn destroy_audio_encoder(&mut self, message: messages::DestroyAudioEncoder) -> Result<(), Misbehavior> {
         self.audio_encoders.borrow_mut().remove(&message.encoder_id);
-        Ok(())
-    }
-
-    fn audio_frame_taken(&mut self, message: messages::AudioFrameTaken) -> Result<(), Misbehavior> {
-        if let Some(encoder) = self.audio_encoders.borrow().get(&message.encoder_id) {
-            encoder.frame_taken();
-        }
         Ok(())
     }
 
