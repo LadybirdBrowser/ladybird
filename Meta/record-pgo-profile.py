@@ -46,10 +46,13 @@ def exit_for_signal(signal_number: int, frame: object) -> NoReturn:
 
 
 def stop_run(runner: subprocess.Popen[bytes]) -> None:
-    try:
-        os.killpg(runner.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
+    if sys.platform == "win32":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(runner.pid)], capture_output=True, check=False)
+    else:
+        try:
+            os.killpg(runner.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
     runner.wait()
 
 
