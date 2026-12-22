@@ -98,10 +98,11 @@ impl ServedFonts {
                 faces.retain(|(_, typeface)| !typeface.facts().family.is_empty());
                 // The compositor draws the faces of installed fonts with CoreText, which does not load every face that
                 // HarfBuzz reads, such as one with hvgl outlines.
-                #[cfg(all(target_os = "macos", not(test)))]
+                #[cfg(all(feature = "core-text", not(test)))]
                 {
                     let ttc_indices: Vec<_> = faces.iter().map(|(file, _)| file.ttc_index).collect();
-                    let mut accepted = _data.faces_that_core_text_loads(&ttc_indices).into_iter();
+                    let mut accepted =
+                        super::core_text_font::faces_that_core_text_loads(_data, &ttc_indices).into_iter();
                     faces.retain(|_| accepted.next() == Some(true));
                 }
                 for (file, typeface) in faces {

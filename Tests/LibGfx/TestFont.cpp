@@ -18,9 +18,6 @@
 #include <LibGfx/Font/Font.h>
 #include <LibGfx/Font/FontDatabase.h>
 #include <LibGfx/Font/Typeface.h>
-#ifdef AK_OS_MACOS
-#    include <LibGfx/Font/TypefaceCoreText.h>
-#endif
 #include <LibGfx/FontCascadeList.h>
 #include <LibIPC/Decoder.h>
 #include <LibIPC/Encoder.h>
@@ -220,7 +217,7 @@ TEST_CASE(system_ui_italic_keeps_its_slope_with_variations)
     // A system UI font is one variable face for every style, so its typeface and its fonts answer with the style
     // that they were asked for, also after the typeface crosses IPC.
     float const font_size = 28;
-    auto typeface = Gfx::system_ui_typeface({ Gfx::SystemUIFontKind::System, 400, Gfx::FontWidth::Normal, 1 });
+    auto typeface = Gfx::FontDatabase::system_ui_typeface({ Gfx::SystemUIFontKind::System, 400, Gfx::FontWidth::Normal, 1 });
     EXPECT(typeface);
 
     Gfx::FontVariationSettings variations;

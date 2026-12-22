@@ -13,17 +13,17 @@ use crate::typeface::Typeface;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
+#[cfg(all(feature = "core-text", not(test)))]
+use super::matcher_core_text as platform;
 #[cfg(all(feature = "direct-write", not(test)))]
 use super::matcher_direct_write as platform;
 #[cfg(all(feature = "fontconfig", not(test)))]
 use super::matcher_fontconfig as platform;
-#[cfg(all(target_os = "macos", not(test)))]
-use super::matcher_platform as platform;
 #[cfg(test)]
 use super::test_support::matcher as platform;
 
 /// A platform without a font matcher matches no installed fonts.
-#[cfg(not(any(feature = "fontconfig", feature = "direct-write", target_os = "macos", test)))]
+#[cfg(not(any(feature = "fontconfig", feature = "direct-write", feature = "core-text", test)))]
 mod platform {
     use super::SystemFontMatch;
     use crate::face::FfiFaceStyle;
@@ -108,8 +108,8 @@ fn find_loadable_file(path: &[u8], ttc_index: u32) -> Option<SystemFontFile> {
     data.typeface(ttc_index, None).ok()?;
     // The compositor draws the faces of installed fonts with CoreText, which does not load every face that HarfBuzz
     // reads, such as one with hvgl outlines.
-    #[cfg(all(target_os = "macos", not(test)))]
-    if data.faces_that_core_text_loads(&[ttc_index]) != [true] {
+    #[cfg(all(feature = "core-text", not(test)))]
+    if super::core_text_font::faces_that_core_text_loads(&data, &[ttc_index]) != [true] {
         return None;
     }
     Some(SystemFontFile {
@@ -146,14 +146,27 @@ pub(super) fn load(font: SystemFontMatch) -> Option<Arc<Typeface>> {
 }
 
 /// The installed font that has a PostScript name.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(feature = "core-text", test))]
 pub(super) use platform::open_platform_font;
 
 /// Only CoreText gives fonts by name.
-#[cfg(not(any(target_os = "macos", test)))]
+#[cfg(not(any(feature = "core-text", test)))]
 pub(super) fn open_platform_font(
     _name: &PlatformFontName,
     _system_font_identifier: Option<crate::typeface::FfiSystemFontIdentifier>,
+) -> Option<Arc<Typeface>> {
+    None
+}
+
+/// The system UI font of a design, which answers with the style that it was asked for.
+#[cfg(all(feature = "core-text", not(test)))]
+pub(super) use platform::system_ui_typeface;
+
+/// Only CoreText has system UI fonts that no family name matches.
+#[cfg(not(all(feature = "core-text", not(test))))]
+pub(super) fn system_ui_typeface(
+    _kind: crate::typeface::SystemUiFontKind,
+    _style: crate::face::FfiFaceStyle,
 ) -> Option<Arc<Typeface>> {
     None
 }

@@ -35,11 +35,13 @@ impl CodePointText {
     }
 
     /// The text from a position on, or nothing if the position is past the text.
+    #[cfg(any(feature = "direct-write", test))]
     pub(super) fn text_from(&self, position: u32) -> &[u16] {
         self.code_units().get(position as usize..).unwrap_or_default()
     }
 
     /// The text before a position, or nothing if the position is past the end of the text.
+    #[cfg(any(feature = "direct-write", test))]
     pub(super) fn text_before(&self, position: u32) -> &[u16] {
         self.code_units().get(..position as usize).unwrap_or_default()
     }

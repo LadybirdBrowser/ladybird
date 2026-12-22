@@ -10,11 +10,11 @@ use super::catalog::{FaceId, FontCatalog, FontCatalogFace};
 use super::font_data::FontData;
 use super::font_files::load_face;
 use super::ipc_types::{BrokeredFont, BrokeredFontFile, BrokeredFontSource};
-use super::matcher::{PlatformFontName, open_platform_font};
+use super::matcher::{PlatformFontName, open_platform_font, system_ui_typeface};
 use super::path_font_provider::PathFontProvider;
 use crate::face::FfiFaceStyle;
 use crate::font_database::{FallbackQuery, FamilyFace, SystemFontProvider};
-use crate::typeface::{FfiSystemFontIdentifier, Typeface};
+use crate::typeface::{FfiSystemFontIdentifier, SystemUiFontKind, Typeface};
 use ak::Utf16FlyString;
 use libcore_rust::anonymous_buffer::{AnonymousBuffer, SharedMemoryHandle, SharedMemoryMapping};
 use std::collections::HashMap;
@@ -224,6 +224,10 @@ impl<Server: FontServer> SystemFontProvider for SharedFontProvider<Server> {
             .entry((family.clone(), weight, slope))
             .or_insert_with(|| self.server.resolve_family(family, weight, slope))
             .clone()
+    }
+
+    fn system_ui_typeface(&self, kind: SystemUiFontKind, style: FfiFaceStyle) -> Option<Arc<Typeface>> {
+        system_ui_typeface(kind, style)
     }
 }
 

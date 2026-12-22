@@ -143,22 +143,7 @@ pub(super) fn names_any_family(request: &FontRequest, families: &[Utf16FlyString
 mod macos {
     use super::*;
     use crate::css::style::bridge::GenericFontLanguage;
-    use std::ffi::c_void;
-
-    unsafe extern "C" {
-        /// The typeface that the system draws its user interface in, by a `Gfx::SystemUIFontKind`, or null. It lives as
-        /// long as the process.
-        safe fn ladybird_gfx_system_ui_typeface(kind: u8, weight: u16, width: u16, slope: u8) -> *const c_void;
-    }
-
-    #[repr(u8)]
-    #[derive(Clone, Copy)]
-    pub(super) enum SystemUIFontKind {
-        System,
-        Serif,
-        Monospace,
-        Rounded,
-    }
+    use libgfx_rust::typeface::SystemUiFontKind;
 
     pub(super) fn generic_font_name(family: u8, language: GenericFontLanguage) -> Option<Utf16FlyString> {
         let serif = match family {
@@ -180,7 +165,7 @@ mod macos {
         Some(Utf16FlyString::from_utf8(name))
     }
 
-    pub(super) fn system_ui_font_kind(family: &[u16]) -> Option<SystemUIFontKind> {
+    pub(super) fn system_ui_font_kind(family: &[u16]) -> Option<SystemUiFontKind> {
         let is = |name: &str| ak::Utf16View::Utf16(family).code_units().eq(name.encode_utf16());
         if [
             "-apple-system",
@@ -192,27 +177,19 @@ mod macos {
         .into_iter()
         .any(is)
         {
-            return Some(SystemUIFontKind::System);
+            return Some(SystemUiFontKind::System);
         }
         [
-            ("ui-serif", SystemUIFontKind::Serif),
-            ("ui-monospace", SystemUIFontKind::Monospace),
-            ("ui-rounded", SystemUIFontKind::Rounded),
+            ("ui-serif", SystemUiFontKind::Serif),
+            ("ui-monospace", SystemUiFontKind::Monospace),
+            ("ui-rounded", SystemUiFontKind::Rounded),
         ]
         .into_iter()
         .find_map(|(name, kind)| is(name).then_some(kind))
     }
 
-    pub(super) fn system_ui_typeface(kind: SystemUIFontKind, style: FfiFaceStyle) -> Option<Arc<Typeface>> {
-        // SAFETY: The hook answers with null or a live typeface.
-        unsafe {
-            Typeface::retain(ladybird_gfx_system_ui_typeface(
-                kind as u8,
-                style.weight,
-                style.width,
-                style.slope,
-            ))
-        }
+    pub(super) fn system_ui_typeface(kind: SystemUiFontKind, style: FfiFaceStyle) -> Option<Arc<Typeface>> {
+        FontDatabase::of_process().provider.system_ui_typeface(kind, style)
     }
 
     /// Whether a generic family of a request, in its language, names a family whose `@font-feature-values` the request

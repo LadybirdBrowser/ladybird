@@ -10,7 +10,7 @@ use super::font_files::{for_each_font_file_in_uri, installed_font_paths};
 use super::{folded_units, matcher};
 use crate::face::FfiFaceStyle;
 use crate::font_database::{FallbackQuery, FamilyFace, SystemFontProvider};
-use crate::typeface::{FfiSystemFontIdentifier, Typeface};
+use crate::typeface::{FfiSystemFontIdentifier, SystemUiFontKind, Typeface};
 use ak::Utf16FlyString;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
@@ -120,6 +120,10 @@ impl SystemFontProvider for PathFontProvider {
 
     fn resolve_family(&self, family: &Utf16FlyString, weight: u16, slope: u8) -> Option<Utf16FlyString> {
         matcher::resolve_family(family, weight, slope)
+    }
+
+    fn system_ui_typeface(&self, kind: SystemUiFontKind, style: FfiFaceStyle) -> Option<Arc<Typeface>> {
+        matcher::system_ui_typeface(kind, style)
     }
 }
 
