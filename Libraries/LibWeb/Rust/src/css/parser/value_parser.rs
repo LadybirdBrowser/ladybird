@@ -60,7 +60,7 @@ use crate::css::style_value::{
 use crate::css::style_value::{
     RetainedByteList, RetainedCounterDefinition, RetainedCounterDefinitionList, RetainedNumericRangeList,
     RetainedPropertyIdList, RetainedRequestUrlModifier, RetainedRequestUrlModifierList, RetainedString,
-    RetainedStyleValueData, RetainedStyleValueDataList, StyleValueData, UnresolvedValueComponents, shared_style_value,
+    RetainedStyleValueData, RetainedStyleValueDataList, StyleValueData, shared_style_value,
 };
 use crate::css::style_value_arc::StyleValueArc;
 use crate::css::value_codes::*;
@@ -6381,19 +6381,10 @@ pub(crate) fn unresolved_value(
     values: &[ComponentValue],
     presence: SubstitutionFunctionsPresence,
 ) -> StyleValueData {
-    unresolved_value_with_components(unresolved_source, UnresolvedValueComponents::OfText(values), presence)
-}
-
-/// An unresolved value whose source text is `unresolved_source`, made of `components`.
-fn unresolved_value_with_components(
-    unresolved_source: &[u16],
-    components: UnresolvedValueComponents<'_>,
-    presence: SubstitutionFunctionsPresence,
-) -> StyleValueData {
     let source_text = trim_component_value_boundary_whitespace(unresolved_source);
     StyleValueData::Unresolved(crate::css::style_value::UnresolvedBox::new(
         TokenizerInput::Utf16(source_text),
-        components,
+        values,
         presence,
         false,
         RetainedStyleValueData::none(),
@@ -6408,7 +6399,7 @@ pub(crate) fn unresolved_value_from_component_values(
         &values,
         crate::css::parser::component_value::ComponentSerializationMode::Retokenize,
     );
-    unresolved_value_with_components(&source, UnresolvedValueComponents::OfSerialization(&values), presence)
+    unresolved_value(&source, &values, presence)
 }
 
 pub(crate) fn parse_css_value_with_source(
@@ -6464,11 +6455,7 @@ fn parse_css_value_after_substitution_scan(
                 values,
                 crate::css::parser::component_value::ComponentSerializationMode::Retokenize,
             );
-            unresolved_value_with_components(
-                &serialization,
-                UnresolvedValueComponents::OfSerialization(values),
-                substitution_presence,
-            )
+            unresolved_value(&serialization, values, substitution_presence)
         } else {
             serialization = Vec::new();
             unresolved_value(unresolved_source, values, substitution_presence)

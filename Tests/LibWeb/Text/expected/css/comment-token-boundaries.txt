@@ -1,0 +1,9 @@
+both matches .a/**/.b: true
+both matches .a /**/.b: false
+both color: rgb(0, 128, 0)
+child matches .a/**/.b: false
+child matches .a /**/.b: true
+child color: rgb(0, 0, 255)
+red/* keep */blue
+a/**/b
+a/**/b

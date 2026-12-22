@@ -592,7 +592,8 @@ impl ParserTokenKind {
         };
         match token.kind {
             Kind::EndOfFile => ParserTokenKind::EndOfFile,
-            Kind::Whitespace | Kind::Comment => ParserTokenKind::Whitespace,
+            Kind::Whitespace => ParserTokenKind::Whitespace,
+            Kind::Comment => unreachable!("comments are discarded before parsing"),
             Kind::Ident => ParserTokenKind::Ident(string(name_of(units, token))),
             Kind::Function => ParserTokenKind::Function(string(name_of(units, token))),
             Kind::AtKeyword => ParserTokenKind::AtKeyword(string(name_of(units, token))),
@@ -900,6 +901,7 @@ fn positioned_tokens<U: Unit>(units: &[U]) -> impl Iterator<Item = (Token, Range
 pub(crate) fn tokens_without_source<U: Unit>(units: &[U]) -> impl Iterator<Item = ParserToken> {
     positioned_tokens(units)
         .take_while(|(token, _)| token.kind != Kind::EndOfFile)
+        .filter(|(token, _)| token.kind != Kind::Comment)
         .map(|(token, range)| ParserToken {
             kind: ParserTokenKind::from_lexer(units, token, None),
             source: ParserSource::Empty,
@@ -909,26 +911,21 @@ pub(crate) fn tokens_without_source<U: Unit>(units: &[U]) -> impl Iterator<Item 
 }
 
 pub(crate) fn tokenize_for_parser<'a>(input: impl Into<TokenizerInput<'a>>) -> Vec<ParserToken> {
-    tokenize_for_parser_with_comments(input.into(), Comments::AsWhitespace)
-}
-
-/// The tokens of `input`, whose comments tokenize as `comments` says.
-pub(crate) fn tokenize_for_parser_with_comments(input: TokenizerInput<'_>, comments: Comments) -> Vec<ParserToken> {
-    let source = Arc::new(SourceStorage::from_input(filter_code_points(input).as_input()));
+    let source = Arc::new(SourceStorage::from_input(filter_code_points(input.into()).as_input()));
     match source.as_ref() {
-        SourceStorage::Latin1(units) => tokens_with_source(units, &source, comments),
-        SourceStorage::Utf16(units) => tokens_with_source(units, &source, comments),
+        SourceStorage::Latin1(units) => tokens_with_source(units, &source),
+        SourceStorage::Utf16(units) => tokens_with_source(units, &source),
     }
 }
 
-fn tokens_with_source<U: Unit>(units: &[U], source: &Arc<SourceStorage>, comments: Comments) -> Vec<ParserToken> {
+fn tokens_with_source<U: Unit>(units: &[U], source: &Arc<SourceStorage>) -> Vec<ParserToken> {
     let mut tokens = Vec::with_capacity(units.len() / 3);
     let mut string_storage = Vec::new();
     for (token, range) in positioned_tokens(units) {
         if token.kind == Kind::EndOfFile {
             break;
         }
-        if comments == Comments::Separating && token.kind == Kind::Comment {
+        if token.kind == Kind::Comment {
             continue;
         }
         let kind = ParserTokenKind::from_lexer(units, token, Some(&mut string_storage));
@@ -941,16 +938,6 @@ fn tokens_with_source<U: Unit>(units: &[U], source: &Arc<SourceStorage>, comment
     }
     finish_shared_strings(&mut tokens, string_storage);
     tokens
-}
-
-/// What a comment between two tokens tokenizes as.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Comments {
-    /// A whitespace token, as in text an author wrote, for serializing custom properties as written.
-    AsWhitespace,
-    /// Nothing: in text the engine serialized from tokens, a comment only keeps two tokens apart
-    /// that would otherwise tokenize as one.
-    Separating,
 }
 
 fn finish_shared_strings(tokens: &mut [ParserToken], string_storage: Vec<u16>) {
@@ -1109,6 +1096,7 @@ mod tests {
             unreachable!();
         };
         let actual = positioned_tokens(units)
+            .filter(|(token, _)| token.kind != Kind::Comment)
             .map(|(token, range)| debug_token(token, range, units))
             .collect::<Vec<_>>();
         assert_eq!(actual.join("\n") + "\n", expected);
@@ -1201,19 +1189,14 @@ mod tests {
     }
 
     #[test]
-    fn separating_comments_keep_tokens_apart_without_adding_whitespace() {
-        let input = TokenizerInput::Latin1(b"a/**/b /**/ c");
-        let authored = tokenize_for_parser(input);
-        let serialized = tokenize_for_parser_with_comments(input, Comments::Separating);
-        let sources = |tokens: &[ParserToken]| {
-            tokens
-                .iter()
-                .map(|token| String::from_utf16(&token.source.to_vec()).unwrap())
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(sources(&authored), ["a", "/**/", "b", " ", "/**/", " ", "c"]);
-        assert_eq!(sources(&serialized), ["a", "b", " ", " ", "c"]);
-        assert_eq!(serialized[1].start_position.column, 5);
+    fn comments_separate_tokens_without_adding_whitespace() {
+        let tokens = tokenize_for_parser(b"a/**/b /**/ c");
+        let sources = tokens
+            .iter()
+            .map(|token| String::from_utf16(&token.source.to_vec()).unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(sources, ["a", "b", " ", " ", "c"]);
+        assert_eq!(tokens[1].start_position.column, 5);
     }
 
     #[test]

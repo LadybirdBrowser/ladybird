@@ -2,8 +2,7 @@ Harness status: OK
 
 Found 72 tests
 
-71 Pass
-1 Fail
+72 Pass
 Pass	Serialization of consecutive foo and bar tokens.
 Pass	Serialization of consecutive foo and bar() tokens.
 Pass	Serialization of consecutive foo and url(bar) tokens.
@@ -70,7 +69,7 @@ Pass	Serialization of consecutive + and 123% tokens.
 Pass	Serialization of consecutive + and 123em tokens.
 Pass	Serialization of consecutive / and * tokens.
 Pass	Comments are handled correctly when computing a/* comment */b using t1:.
-Fail	Comments are handled correctly when computing a/* comment */var(--t1) using t1:b.
+Pass	Comments are handled correctly when computing a/* comment */var(--t1) using t1:b.
 Pass	Comments are handled correctly when computing var(--t1)b using t1:a/* comment */.
 Pass	Comments are handled correctly when computing var(--t1)b using t1:'a/* unfinished '.
 Pass	Comments are handled correctly when computing var(--t1)b using t1:"a/* unfinished ".

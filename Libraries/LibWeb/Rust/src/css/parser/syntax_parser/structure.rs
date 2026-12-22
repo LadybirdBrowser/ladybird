@@ -154,33 +154,27 @@ impl<'a, U: Unit> Stream<'a, U> {
         }
     }
 
-    /// Appends the whitespace and comments before the next token to `values`, as the whitespace tokens that component
-    /// values have for them: one for each run of whitespace, and one for each run of comments.
-    ///
-    /// The next token then no longer says that it follows them: a block that the source ends in has them, and what
-    /// the block is in must not have them too.
     #[inline]
     fn push_gap(&mut self, values: &mut Vec<ComponentValue>) {
-        if self.token.follows_a_gap() {
-            self.push_gap_slow(values);
-            self.token.flags &= !(flag::SPACE_BEFORE | flag::COMMENT_BEFORE);
+        if !self.token.has(flag::SPACE_BEFORE) {
+            return;
         }
-    }
-
-    fn push_gap_slow(&self, values: &mut Vec<ComponentValue>) {
-        let (start, end) = (self.previous_end, self.token.start as usize);
+        // NB: Whitespace at EOF belongs to the innermost open block.
+        self.token.flags &= !flag::SPACE_BEFORE;
+        let (mut start, end) = (self.previous_end, self.token.start as usize);
         if !self.token.has(flag::COMMENT_BEFORE) {
             values.push(self.token_value(ParserTokenKind::Whitespace, start, end));
             return;
         }
-        let mut position = start;
-        while position < end {
-            let (_, next) = self
+        while start < end {
+            let (kind, next) = self
                 .lexer
-                .gap_at(position)
+                .gap_at(start)
                 .expect("only comments and whitespace precede the token");
-            values.push(self.token_value(ParserTokenKind::Whitespace, position, next));
-            position = next;
+            if kind == Kind::Whitespace {
+                values.push(self.token_value(ParserTokenKind::Whitespace, start, next.min(end)));
+            }
+            start = next;
         }
     }
 
@@ -1250,9 +1244,10 @@ mod tests {
     }
 
     #[test]
-    fn a_comment_that_the_source_ends_in_is_whitespace() {
-        assert_eq!(values_of("a /* b"), values_of("a /* b*/").replace("/* b*/", "/* b"));
-        assert_eq!(values_of("a/*"), "ident \"a\" \"a\", Whitespace \"/*\", ");
+    fn comments_are_not_component_values() {
+        assert_eq!(values_of("a /* b"), values_of("a "));
+        assert_eq!(values_of("a/*"), values_of("a"));
+        assert_eq!(values_of("a/**/b"), "ident \"a\" \"a\", ident \"b\" \"b\", ");
     }
 
     #[test]
