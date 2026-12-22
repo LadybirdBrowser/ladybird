@@ -204,7 +204,7 @@ static Optional<Gfx::FontVariationSettings> variations_with_face_descriptors(Fon
 
     auto variations = requested_variations;
     if (clamps_width) {
-        auto width = requested_variations.axes.get(Gfx::FourCC("wdth")).value_or(100);
+        auto width = requested_variations.get(Gfx::FourCC("wdth")).value_or(100);
         variations.set_width(clamp(width, face.width_descriptor->min, face.width_descriptor->max));
     }
 
@@ -216,7 +216,7 @@ static Optional<Gfx::FontVariationSettings> variations_with_face_descriptors(Fon
     for (auto const& [tag, value] : face.variation_settings.axes) {
         if (size.axes_set_by_property.contains_slow(tag))
             continue;
-        variations.axes.set(tag, value);
+        variations.set(tag, value);
     }
     return variations;
 }
@@ -234,7 +234,7 @@ static RefPtr<Gfx::FontCascadeListBuilder> font_for_face(FontFaceSnapshot::Face 
     auto adjusted_variations = variations_with_face_descriptors(face, size, requested_variations);
     if (size.apply_size_adjust && face.size_adjust != 1) {
         point_size = clamp(size.points * face.size_adjust, 0.0, CSSPixels::max().to_double() * 0.75);
-        if (size.automatic_optical_size && !face.variation_settings.axes.contains(Gfx::FourCC("opsz"))) {
+        if (size.automatic_optical_size && !face.variation_settings.get(Gfx::FourCC("opsz")).has_value()) {
             if (!adjusted_variations.has_value())
                 adjusted_variations = requested_variations;
             adjusted_variations->set_optical_sizing(point_size / 0.75f);
@@ -272,7 +272,7 @@ static Optional<Gfx::FontVariationSettings> variations_clamped_to_weight_descrip
 {
     if (weight_axis_follows_font_weight == WeightAxisFollowsFontWeight::No)
         return {};
-    auto weight = variations.axes.get(Gfx::FourCC("wght"));
+    auto weight = variations.get(Gfx::FourCC("wght"));
     if (!weight.has_value())
         return {};
     auto clamped_weight = clamp(*weight, static_cast<float>(weight_range.min), static_cast<float>(weight_range.max));
@@ -543,7 +543,7 @@ NonnullRefPtr<Gfx::FontCascadeList const> resolve_font_cascade(FontFaceSnapshot 
                 weight_axis_follows_font_weight = WeightAxisFollowsFontWeight::No;
             if (four_cc == Gfx::FourCC("opsz"))
                 automatic_optical_size = false;
-            variation.axes.set(four_cc, value);
+            variation.set(four_cc, value);
             axes_set_by_property.append(four_cc);
         });
 

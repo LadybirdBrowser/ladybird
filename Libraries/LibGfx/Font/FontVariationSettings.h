@@ -6,8 +6,7 @@
 
 #pragma once
 
-#include <AK/HashMap.h>
-#include <AK/QuickSort.h>
+#include <AK/Optional.h>
 #include <AK/Vector.h>
 #include <LibGfx/FourCC.h>
 #include <LibIPC/Forward.h>
@@ -18,58 +17,48 @@ struct FontVariationAxis {
     FourCC tag;
     float value;
 
-    FontVariationAxis(FourCC t, float v)
-        : tag(t)
-        , value(v)
-    {
-    }
-
-    bool operator==(FontVariationAxis const& other) const
-    {
-        return tag == other.tag && value == other.value;
-    }
+    bool operator==(FontVariationAxis const&) const = default;
 };
 
 // FIXME: Support other named axes like 'slnt', 'ital', 'opsz', 'GRAD', etc.
 struct FontVariationSettings {
-    HashMap<FourCC, float> axes;
+    // Sorted by tag.
+    Vector<FontVariationAxis, 4> axes;
 
-    FontVariationSettings() = default;
+    void set(FourCC tag, float value)
+    {
+        auto index = axes.find_first_index_if([&](auto const& axis) { return !(axis.tag < tag); }).value_or(axes.size());
+        if (index < axes.size() && axes[index].tag == tag)
+            axes[index].value = value;
+        else
+            axes.insert(index, { tag, value });
+    }
+
+    Optional<float> get(FourCC tag) const
+    {
+        auto axis = axes.find_if([&](auto const& axis) { return axis.tag == tag; });
+        return axis == axes.end() ? Optional<float> {} : axis->value;
+    }
 
     // https://learn.microsoft.com/en-us/typography/opentype/spec/dvaraxistag_wght
     void set_weight(float value)
     {
-        axes.set(FourCC("wght"), value);
+        set(FourCC("wght"), value);
     }
 
     // https://learn.microsoft.com/en-us/typography/opentype/spec/dvaraxistag_wdth
     void set_width(float value)
     {
-        axes.set(FourCC("wdth"), value);
+        set(FourCC("wdth"), value);
     }
 
     // https://learn.microsoft.com/en-us/typography/opentype/spec/dvaraxistag_opsz
     void set_optical_sizing(float value)
     {
-        axes.set(FourCC("opsz"), value);
+        set(FourCC("opsz"), value);
     }
 
     bool is_empty() const { return axes.is_empty(); }
-
-    Vector<FontVariationAxis> to_sorted_list() const
-    {
-        Vector<FontVariationAxis> list;
-        list.ensure_capacity(axes.size());
-
-        for (auto const& entry : axes)
-            list.unchecked_append(FontVariationAxis(entry.key, entry.value));
-
-        quick_sort(list, [](auto const& a, auto const& b) {
-            return a.tag < b.tag;
-        });
-
-        return list;
-    }
 };
 
 }

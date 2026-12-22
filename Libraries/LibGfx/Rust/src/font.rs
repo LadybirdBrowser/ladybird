@@ -656,7 +656,7 @@ pub struct FfiCascadeSnapshot {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FfiVariationAxis {
-    pub tag: u32,
+    pub tag: [u8; 4],
     pub value: f32,
 }
 

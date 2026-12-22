@@ -181,7 +181,7 @@ sk_sp<SkTypeface> typeface_with_variations(Gfx::Font const& font)
     auto const& typeface = skia_typeface(font.typeface());
     if (!typeface)
         return nullptr;
-    auto axes = font.variation_settings().to_sorted_list();
+    auto const& axes = font.variation_settings().axes;
     auto const& palette = font.palette();
     if (axes.is_empty() && palette.is_default())
         return typeface;

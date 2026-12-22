@@ -491,6 +491,18 @@ TEST_CASE(font_collection_preserves_each_face_style)
     EXPECT(Gfx::Typeface::try_load_from_temporary_memory(file->bytes(), 3).is_error());
 }
 
+TEST_CASE(variations_decide_the_weight_of_a_font)
+{
+    // The weight axis of the face goes from 300 to 700.
+    auto typeface = MUST(Gfx::Typeface::try_load_from_mapped_file(MUST(Core::MappedFile::map(TEST_INPUT("fonts/mono-emoji.ttf"sv))), 0));
+    EXPECT_EQ(typeface->weight(), 400u);
+    Gfx::FontVariationSettings variations;
+    variations.set_weight(650);
+    EXPECT_EQ(typeface->font(12, variations)->weight(), 650u);
+    variations.set_weight(900);
+    EXPECT_EQ(typeface->font(12, variations)->weight(), 700u);
+}
+
 TEST_CASE(face_with_a_symbol_cmap_subtable_is_a_symbol_font)
 {
     auto file = MUST(Core::MappedFile::map(TEST_INPUT("fonts/symbol-face.ttc"sv)));
@@ -775,8 +787,8 @@ TEST_CASE(system_fallback_applies_variations_and_synthesis_on_each_lookup)
             auto const& font = oblique->font_for_code_point(code_point, {}, lookup);
             if (&font == last_resort.ptr())
                 continue;
-            EXPECT_EQ(font.variation_settings().axes.get(Gfx::FourCC("wght")).value_or(0), 450.0f);
-            EXPECT_EQ(heavier->font_for_code_point(code_point, {}, lookup).variation_settings().axes.get(Gfx::FourCC("wght")).value_or(0), 630.0f);
+            EXPECT_EQ(font.variation_settings().get(Gfx::FourCC("wght")).value_or(0), 450.0f);
+            EXPECT_EQ(heavier->font_for_code_point(code_point, {}, lookup).variation_settings().get(Gfx::FourCC("wght")).value_or(0), 630.0f);
             EXPECT_EQ(upright->font_for_code_point(code_point, {}, lookup).synthesis().oblique_angle, 0.0f);
             auto const& face = font.typeface();
             if (face.slope() == 0 && !face.has_slope_axis())

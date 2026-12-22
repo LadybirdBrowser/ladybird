@@ -49,7 +49,7 @@ Font::Font(NonnullRefPtr<Typeface const> typeface, float point_width, float poin
     , m_palette(move(palette))
 {
     m_pixel_size = m_point_height * (DEFAULT_DPI / POINTS_PER_INCH);
-    m_style = m_typeface->style_for_variations(m_font_variation_settings.to_sorted_list());
+    m_style = m_typeface->style_for_variations(m_font_variation_settings.axes);
     m_harfbuzz_font = create_harfbuzz_font();
     m_pixel_metrics = compute_pixel_metrics();
 }
@@ -197,7 +197,7 @@ hb_font_t* Font::create_harfbuzz_font() const
         hb_list.ensure_capacity(variations.size());
 
         for (auto const& axis : variations) {
-            hb_list.unchecked_append(hb_variation_t { axis.key.to_u32(), axis.value });
+            hb_list.unchecked_append(hb_variation_t { axis.tag.to_u32(), axis.value });
         }
 
         hb_font_set_variations(font, hb_list.data(), hb_list.size());

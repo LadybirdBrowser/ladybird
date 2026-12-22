@@ -173,7 +173,7 @@ NonnullRefPtr<Font> Typeface::font(float point_size, FontVariationSettings const
     RefPtr<Font> font;
     {
         MutexLocker locker { m_fonts_mutex };
-        FontCacheKey key { point_size, variations.to_sorted_list(), shape_features, synthesis, metrics_overrides, palette };
+        FontCacheKey key { point_size, variations.axes, shape_features, synthesis, metrics_overrides, palette };
 
         // A font that another thread is destroying cannot be referenced any more, and a new font replaces it.
         if (auto it = m_fonts.find(key); it != m_fonts.end() && it->value->try_ref())
@@ -196,7 +196,7 @@ NonnullRefPtr<Font> Typeface::invisible_font(float point_size, FontVariationSett
 void Typeface::forget_font(Font const& font) const
 {
     MutexLocker locker { m_fonts_mutex };
-    FontCacheKey key { font.point_size(), font.variation_settings().to_sorted_list(), font.features(), font.synthesis(), font.metrics_overrides(), font.palette() };
+    FontCacheKey key { font.point_size(), font.variation_settings().axes, font.features(), font.synthesis(), font.metrics_overrides(), font.palette() };
     // Invisible variants are not in the cache, and a newer font may have replaced this one.
     if (auto it = m_fonts.find(key); it != m_fonts.end() && it->value == &font)
         m_fonts.remove(it);
@@ -263,7 +263,7 @@ static constexpr float max_synthetic_oblique_angle = 89;
 
 FontSynthesis Typeface::synthesis_for(FontSynthesisRequest const& request, FontVariationSettings const& variations) const
 {
-    auto style = style_for_variations(variations.to_sorted_list());
+    auto style = style_for_variations(variations.axes);
     FontSynthesis synthesis;
     synthesis.allows_small_caps = request.allows_small_caps;
     // A face that is lighter than bold is drawn bolder for a bold request. A variable face whose weight axis stops

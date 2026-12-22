@@ -731,7 +731,7 @@ void FontFaceState::apply_descriptor(DescriptorID descriptor, StyleValue const& 
         text = serialize_style_value_to_utf16(value);
         m_variation_settings = {};
         Parser::ValueParserFFI::rust_font_variation_axes(value.absolutized(computation_context())->rust_style_value_data(), &m_variation_settings, [](void* variations, u32 tag, double axis_value) {
-            static_cast<Gfx::FontVariationSettings*>(variations)->axes.set(Gfx::FourCC::from_u32(tag), axis_value);
+            static_cast<Gfx::FontVariationSettings*>(variations)->set(Gfx::FourCC::from_u32(tag), axis_value);
         });
         break;
     case DescriptorID::FontDisplay:
