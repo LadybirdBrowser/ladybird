@@ -37,6 +37,8 @@ pub enum CanvasContextMode {
 /// What a canvas element keeps about its canvas in the Compositor.
 #[derive(Default)]
 pub struct CanvasPresentation {
+    /// Whether the context drew something since it was presented last.
+    pub has_unpresented_content: Cell<bool>,
     /// The id of the canvas that the OffscreenCanvas of a placeholder canvas element commits frames to.
     pub placeholder_canvas_id: Cell<Option<u64>>,
     /// Whether the last frame that a placeholder canvas element heard of is not origin-clean.
