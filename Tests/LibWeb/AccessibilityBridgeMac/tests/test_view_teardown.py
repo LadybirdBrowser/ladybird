@@ -10,7 +10,6 @@ import unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 from AppKit import NSApplicationActivateIgnoringOtherApps  # noqa: E402
-from AppKit import NSRunningApplication  # noqa: E402
 from AppKit import NSWorkspace  # noqa: E402
 from ApplicationServices import kAXRoleAttribute  # noqa: E402
 from ApplicationServices import kAXTitleAttribute  # noqa: E402
@@ -54,11 +53,11 @@ class HeldElementOutlivesItsViewTests(unittest.TestCase):
         self.assertEqual(_ax_attr(beta, kAXTitleAttribute), "Beta")
 
         # A second tab keeps the window open once the first one closes.
-        send_native_key(self.ctx.pid, KEY_CODE_T, kCGEventFlagMaskCommand)
+        send_native_key(self.ctx, KEY_CODE_T, kCGEventFlagMaskCommand)
         time.sleep(1.0)
-        send_native_key(self.ctx.pid, KEY_CODE_1, kCGEventFlagMaskCommand)
+        send_native_key(self.ctx, KEY_CODE_1, kCGEventFlagMaskCommand)
         time.sleep(0.5)
-        send_native_key(self.ctx.pid, KEY_CODE_W, kCGEventFlagMaskCommand)
+        send_native_key(self.ctx, KEY_CODE_W, kCGEventFlagMaskCommand)
 
         # Once the first tab's view is gone, its element answers nothing, and Ladybird keeps running.
         def element_is_gone():
@@ -69,11 +68,7 @@ class HeldElementOutlivesItsViewTests(unittest.TestCase):
             _ax_attr(beta, kAXTitleAttribute)
             _ax_attr(beta, kAXRoleAttribute)
             time.sleep(0.05)
-        application = NSRunningApplication.runningApplicationWithProcessIdentifier_(self.ctx.pid)
-        self.assertTrue(
-            application is not None and not application.isTerminated(),
-            "Ladybird exited after an element of a closed tab was read",
-        )
+        self.ctx.assert_running()
 
 
 if __name__ == "__main__":

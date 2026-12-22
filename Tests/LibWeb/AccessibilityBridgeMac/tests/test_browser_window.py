@@ -12,11 +12,6 @@ import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-from AppKit import NSApplicationActivateIgnoringOtherApps  # noqa: E402
-from AppKit import NSDate  # noqa: E402
-from AppKit import NSRunLoop  # noqa: E402
-from AppKit import NSRunningApplication  # noqa: E402
-from AppKit import NSWorkspace  # noqa: E402
 from ApplicationServices import AXUIElementPerformAction  # noqa: E402
 from ApplicationServices import AXValueGetValue  # noqa: E402
 from ApplicationServices import kAXChildrenAttribute  # noqa: E402
@@ -129,37 +124,22 @@ def _press_menu_bar_item(app, title):
     _press(items[0])
 
 
-def _activate(pid):
-    """Brings Ladybird to the front, so that it gets the mouse events posted at its windows."""
-    NSRunningApplication.runningApplicationWithProcessIdentifier_(pid).activateWithOptions_(
-        NSApplicationActivateIgnoringOtherApps
-    )
-
-    # NSWorkspace learns of the change only as this process's run loop runs.
-    def is_active():
-        NSRunLoop.currentRunLoop().runUntilDate_(NSDate.dateWithTimeIntervalSinceNow_(0.01))
-        return NSWorkspace.sharedWorkspace().frontmostApplication().processIdentifier() == pid
-
-    if not wait_for(is_active):
-        raise AssertionError("Ladybird couldn't become the active application")
-
-
 def _frame(element):
     _, position = AXValueGetValue(_ax_attr(element, kAXPositionAttribute), kAXValueCGPointType, None)
     _, size = AXValueGetValue(_ax_attr(element, kAXSizeAttribute), kAXValueCGSizeType, None)
     return position, size
 
 
-def _choose_from_context_menu(pid, window, element, *item_titles):
+def _choose_from_context_menu(ctx, window, element, *item_titles):
     """Right-clicks element, the way a user opens its context menu, and picks the menu's item_titles in turn."""
     position, size = _frame(element)
-    _choose_from_context_menu_at(pid, window, (position.x + size.width / 2, position.y + size.height / 2), *item_titles)
+    _choose_from_context_menu_at(ctx, window, (position.x + size.width / 2, position.y + size.height / 2), *item_titles)
 
 
-def _choose_from_context_menu_at(pid, window, point, *item_titles):
+def _choose_from_context_menu_at(ctx, window, point, *item_titles):
     """Right-clicks at point, and picks the context menu's item_titles in turn: each one before the last opens a
     submenu."""
-    _activate(pid)
+    ctx.activate()
 
     def menu_item(title):
         items = _find_all(
@@ -212,7 +192,7 @@ class TabContextMenuTests(_ServedTabsTestCase):
         current_loads = self.server.count("current")
         background_loads = self.server.count("background")
 
-        _choose_from_context_menu(self.ctx.pid, self.window, _tab(self.window, "background"), "Reload")
+        _choose_from_context_menu(self.ctx, self.window, _tab(self.window, "background"), "Reload")
 
         self.assertTrue(
             wait_for(lambda: self.server.count("background") > background_loads),
@@ -269,7 +249,7 @@ class SidebarTests(unittest.TestCase):
         window_position, window_size = _frame(window)
         tabs_bottom = tabs_position.y + tabs_size.height
         point = (tabs_position.x + tabs_size.width / 2, (tabs_bottom + window_position.y + window_size.height) / 2)
-        _choose_from_context_menu_at(self.ctx.pid, window, point, "Tab Layout", "Down the Right Side")
+        _choose_from_context_menu_at(self.ctx, window, point, "Tab Layout", "Down the Right Side")
         self.assertTrue(wait_for(lambda: self._sidebar_buttons() == (0, 2)), f"got {self._sidebar_buttons()}")
 
 

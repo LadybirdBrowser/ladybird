@@ -15,6 +15,8 @@ from typing import Callable
 from typing import Optional
 from typing import Sequence
 
+from AppKit import NSApplicationActivateIgnoringOtherApps
+from AppKit import NSRunningApplication
 from AppKit import NSWorkspace
 from ApplicationServices import AXIsProcessTrusted
 from ApplicationServices import AXUIElementCopyAttributeValue
@@ -131,7 +133,7 @@ class LadybirdContext:
             self._binary = pathlib.Path(os.environ["LADYBIRD_BINARY"])
         else:
             self._binary = DEFAULT_BINARY
-        self._process: Optional[subprocess.Popen] = None
+        self._process: Optional[subprocess.Popen | LaunchServicesProcess] = None
         self._app = None
         self._web = None
         self._stderr_file: Optional[tempfile.NamedTemporaryFile] = None
@@ -392,6 +394,40 @@ class LadybirdContext:
         if self._process is None:
             raise RuntimeError("Ladybird context not started. Call start() or use as context manager.")
         return self._process.pid
+
+    def assert_running(self) -> None:
+        pid = self.pid
+        NSRunLoop.currentRunLoop().runUntilDate_(NSDate.dateWithTimeIntervalSinceNow_(0.01))
+        if self._process.poll() is not None or (
+            isinstance(self._process, LaunchServicesProcess) and self._process.application.isTerminated()
+        ):
+            raise AssertionError(f"Ladybird (pid {pid}) exited")
+
+    def running_application(self) -> NSRunningApplication:
+        pid = self.pid
+        if isinstance(self._process, LaunchServicesProcess):
+            self.assert_running()
+            return self._process.application
+
+        def find_application():
+            self.assert_running()
+            return NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
+
+        application = wait_for(find_application)
+        if not application:
+            raise RuntimeError(f"Timed out waiting for Ladybird (pid {pid}) to register with LaunchServices")
+        return application
+
+    def activate(self) -> None:
+        application = self.running_application()
+        application.activateWithOptions_(NSApplicationActivateIgnoringOtherApps)
+
+        def is_active():
+            self.assert_running()
+            return application.isActive()
+
+        if not wait_for(is_active):
+            raise AssertionError(f"Timed out waiting for Ladybird (pid {self.pid}) to become active")
 
     def find_web_area(self):
         """A fresh lookup of the AXWebArea from the application's window, bypassing the handle start() cached.

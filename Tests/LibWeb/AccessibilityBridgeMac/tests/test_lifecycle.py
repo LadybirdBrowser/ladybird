@@ -11,7 +11,6 @@ import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-from AppKit import NSRunningApplication  # noqa: E402
 from AppKit import NSWorkspace  # noqa: E402
 from ApplicationServices import AXUIElementCreateApplication  # noqa: E402
 from ApplicationServices import AXUIElementSetAttributeValue  # noqa: E402
@@ -240,38 +239,26 @@ class _ReaderArrivesAfterLoad(unittest.TestCase):
             raise unittest.SkipTest("VoiceOver is on, so the web view fetches its tree while the page loads")
         previous = _frontmost_app()
         cls._server = _FixtureServer()
+        cls.addClassCleanup(cls._server.close)
         cls._ctx = LadybirdContext(cls._server.url("late_reader.html"), wait_for_web_area=False)
         cls._ctx.start()
+        cls.addClassCleanup(cls._ctx.stop)
         if not cls._server.loaded.wait(timeout=30):
-            cls._ctx.stop()
-            cls._server.close()
             raise RuntimeError("late_reader.html never reported its load; the page didn't load")
         # The load event has fired; give WebContent's load-finish report to the UI a moment to land too.
         time.sleep(0.5)
         # NSRunningApplication answers this without an accessibility query into Ladybird; it learns of activations
         # through the run loop, so that runs first.
-        running = NSRunningApplication.runningApplicationWithProcessIdentifier_(cls._ctx.pid)
+        running = cls._ctx.running_application()
 
         def ladybird_is_active():
             CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, False)
-            return running is not None and running.isActive()
+            return running.isActive()
 
         if ladybird_is_active() and previous is not None:
             _bring_to_front(previous)
             if not wait_for(lambda: not ladybird_is_active(), description="Ladybird to leave the front"):
-                cls._ctx.stop()
-                cls._server.close()
                 raise unittest.SkipTest("Ladybird started as the active app, and stayed there")
-
-    @classmethod
-    def tearDownClass(cls):
-        ctx = getattr(cls, "_ctx", None)
-        if ctx is not None:
-            ctx.stop()
-        server = getattr(cls, "_server", None)
-        if server is not None:
-            server.close()
-        super().tearDownClass()
 
     @property
     def ctx(self) -> LadybirdContext:
