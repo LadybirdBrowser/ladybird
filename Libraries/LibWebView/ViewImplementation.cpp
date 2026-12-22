@@ -4416,6 +4416,11 @@ void ViewImplementation::update_zoom()
 
 void ViewImplementation::apply_zoom_for_current_host()
 {
+    // A popup can fill its entire size limit in CSS pixels. Applying the browser's page zoom would put part of it
+    // outside the viewport, even at the end of its own scroll range.
+    if (is_extension_popup())
+        return;
+
     auto zoom_level = Application::settings().zoom_for_host(current_host_for_settings(), m_is_private);
     m_zoom_level_of_host = zoom_level;
     if (zoom_level == m_zoom_level)
