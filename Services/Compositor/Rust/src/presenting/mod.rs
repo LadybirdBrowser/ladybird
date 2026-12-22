@@ -758,16 +758,12 @@ impl ContextPresenting {
     }
 
     /// Retires every store, the one that holds the latest frame too, and answers false while one is rendered into.
-    /// Stores that the window server shows from a remote layer stay, as it goes on showing the latest one there.
     pub fn retire_every_store_of_hidden_context(
         &mut self,
         raster: &RasterHost,
         context_id: CompositorContextId,
         publishing_presentation: Option<u64>,
     ) -> bool {
-        if self.backing_stores.publication() == StorePublication::ShownInRemoteLayer {
-            return true;
-        }
         let Some(retired_bitmap_ids) = self.backing_stores.retire_every_store() else {
             return false;
         };

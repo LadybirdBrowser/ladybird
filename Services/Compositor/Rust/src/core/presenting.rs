@@ -1004,6 +1004,11 @@ impl CompositorCore {
         if context.borrow().visibility() == ContextVisibility::Visible {
             return;
         }
+        // A remote layer that shows the context goes on showing the store. Once it shows another of its contexts, it
+        // holds nothing of this one.
+        if self.remote_layers.borrow().layer_showing(context_id).is_some() {
+            return;
+        }
         let bound_presentation = context.borrow().bound_presentation();
         let mut presenting = presenting.borrow_mut();
         if !presenting.presents_to_client {
@@ -1048,15 +1053,17 @@ impl CompositorCore {
         self.raster.purge_unused_gpu_resources_once_idle();
     }
 
-    /// A hidden context kept its tiles for as long as the layer showed them, so it drops them once it has stayed hidden
-    /// for as long again as a context is before it drops its tiles.
+    /// A hidden context kept its tiles and its last store for as long as the layer showed them, so it drops each once it
+    /// has stayed hidden for as long again as a context is before it drops them.
     pub(super) fn remote_layer_stopped_showing_context(&self, context_id: CompositorContextId) {
         let (Some(context), Some(presenting)) = (self.context_if_present(context_id), self.presenting_of(context_id))
         else {
             return;
         };
         if context.borrow().visibility() == ContextVisibility::Hidden {
-            presenting.borrow().schedule_hidden_tile_drop(context_id, &self.host);
+            let presenting = presenting.borrow();
+            presenting.schedule_hidden_last_store_retirement(context_id, &self.host);
+            presenting.schedule_hidden_tile_drop(context_id, &self.host);
         }
     }
 
