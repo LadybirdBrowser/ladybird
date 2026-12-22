@@ -208,20 +208,11 @@ PageStyleActor::PageStyleActor(DevToolsServer& devtools, String name, WeakPtr<In
     : Actor(devtools, move(name))
     , m_inspector(move(inspector))
 {
-    if (auto tab = InspectorActor::tab_for(m_inspector)) {
-        devtools.delegate().listen_for_dom_properties(tab->description(),
-            weak_callback(*this, [](auto& self, WebView::DOMNodeProperties const& properties) {
-                self.received_dom_node_properties(properties);
-            }));
-    }
 }
 
 PageStyleActor::~PageStyleActor()
 {
     clear_style_rule_actors();
-
-    if (auto tab = InspectorActor::tab_for(m_inspector))
-        devtools().delegate().stop_listening_for_dom_properties(tab->description());
 }
 
 void PageStyleActor::clear_style_rule_actors()
@@ -308,15 +299,14 @@ void PageStyleActor::inspect_dom_node(Message const& message, WebView::DOMNodePr
             options.set("filter"sv, *filter);
     }
 
-    devtools().delegate().inspect_dom_node(dom_node->tab->description(), property_type, dom_node->identifier.id, dom_node->identifier.pseudo_element, move(options));
-    m_pending_inspect_requests.append({ .id = message.id });
+    devtools().delegate().inspect_dom_node(dom_node->tab->description(), property_type, dom_node->identifier.id, dom_node->identifier.pseudo_element, move(options),
+        weak_callback(*this, [id = message.id](auto& self, WebView::DOMNodeProperties const& properties) {
+            self.received_dom_node_properties({ .id = id }, properties);
+        }));
 }
 
-void PageStyleActor::received_dom_node_properties(WebView::DOMNodeProperties const& properties)
+void PageStyleActor::received_dom_node_properties(Message const& message, WebView::DOMNodeProperties const& properties)
 {
-    if (m_pending_inspect_requests.is_empty())
-        return;
-
     JsonObject response;
 
     switch (properties.type) {
@@ -334,7 +324,6 @@ void PageStyleActor::received_dom_node_properties(WebView::DOMNodeProperties con
         break;
     }
 
-    auto message = m_pending_inspect_requests.take_first();
     send_response(message, move(response));
 }
 

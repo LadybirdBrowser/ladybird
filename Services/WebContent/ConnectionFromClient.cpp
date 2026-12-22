@@ -1724,25 +1724,25 @@ void ConnectionFromClient::get_source(Web::PageId page_id)
     }
 }
 
-void ConnectionFromClient::inspect_dom_tree(Web::PageId page_id)
+void ConnectionFromClient::inspect_dom_tree(Web::PageId page_id, IPC::Reply<String> reply)
 {
     if (auto page = this->page(page_id); page.has_value()) {
         if (auto doc = page->page().local_traversable()->active_document())
-            async_did_inspect_dom_tree(page_id, doc->dump_dom_tree_as_json().to_utf8());
+            reply(doc->dump_dom_tree_as_json().to_utf8());
     }
 }
 
-void ConnectionFromClient::inspect_storage(Web::PageId page_id, Web::StorageAPI::StorageEndpointType storage_endpoint, u64 request_id)
+void ConnectionFromClient::inspect_storage(Web::PageId page_id, Web::StorageAPI::StorageEndpointType storage_endpoint, IPC::Reply<JsonValue> reply)
 {
     auto page = this->page(page_id);
     if (!page.has_value()) {
-        async_did_inspect_storage(page_id, request_id, "[]"_string);
+        reply(JsonArray {});
         return;
     }
 
     auto document = page->page().local_traversable()->active_document();
     if (!document || !document->window()) {
-        async_did_inspect_storage(page_id, request_id, "[]"_string);
+        reply(JsonArray {});
         return;
     }
 
@@ -1754,7 +1754,7 @@ void ConnectionFromClient::inspect_storage(Web::PageId page_id, Web::StorageAPI:
     }();
 
     if (storage_or_error.is_error()) {
-        async_did_inspect_storage(page_id, request_id, "[]"_string);
+        reply(JsonArray {});
         return;
     }
 
@@ -1766,7 +1766,7 @@ void ConnectionFromClient::inspect_storage(Web::PageId page_id, Web::StorageAPI:
         storage_items.must_append(move(item));
     });
 
-    async_did_inspect_storage(page_id, request_id, storage_items.serialized());
+    reply(move(storage_items));
 }
 
 Web::StorageAPI::StorageAreaConnection ConnectionFromClient::connect_to_storage_area(Web::PageId page_id, Web::StorageAPI::StorageEndpointType storage_endpoint, Web::HTML::EnvironmentId const& environment_id)
@@ -1857,7 +1857,7 @@ void ConnectionFromClient::indexed_db_events(u64 client_id, ByteBuffer events)
     Web::IndexedDB::indexed_db_did_receive_events(client_id, events);
 }
 
-void ConnectionFromClient::inspect_dom_node(Web::PageId page_id, WebView::DOMNodeProperties::Type property_type, Web::UniqueNodeID node_id, Optional<Web::CSS::PseudoElement> pseudo_element, JsonValue options_value)
+void ConnectionFromClient::inspect_dom_node(Web::PageId page_id, WebView::DOMNodeProperties::Type property_type, Web::UniqueNodeID node_id, Optional<Web::CSS::PseudoElement> pseudo_element, JsonValue options_value, IPC::Reply<JsonValue> reply)
 {
     auto page = this->page(page_id);
     if (!page.has_value())
@@ -1867,7 +1867,7 @@ void ConnectionFromClient::inspect_dom_node(Web::PageId page_id, WebView::DOMNod
 
     auto* node = Web::DOM::Node::from_unique_id(node_id);
     if (!node || !node->is_element()) {
-        async_did_inspect_dom_node(page_id, { property_type, {} });
+        reply({});
         return;
     }
 
@@ -1880,7 +1880,7 @@ void ConnectionFromClient::inspect_dom_node(Web::PageId page_id, WebView::DOMNod
     auto computed_values = element.computed_style(pseudo_element);
 
     if (!computed_values) {
-        async_did_inspect_dom_node(page_id, { property_type, {} });
+        reply({});
         return;
     }
 
@@ -1890,7 +1890,7 @@ void ConnectionFromClient::inspect_dom_node(Web::PageId page_id, WebView::DOMNod
     // Nodes without layout (aka non-visible nodes) do not have box metrics, but DevTools can still ask for their style
     // rules and computed properties.
     if (property_type == WebView::DOMNodeProperties::Type::Layout && !node->layout_node(read)) {
-        async_did_inspect_dom_node(page_id, { property_type, {} });
+        reply({});
         return;
     }
 
@@ -1995,7 +1995,7 @@ void ConnectionFromClient::inspect_dom_node(Web::PageId page_id, WebView::DOMNod
         break;
     }
 
-    async_did_inspect_dom_node(page_id, { property_type, move(serialized) });
+    reply(serialized);
 }
 
 static Optional<JsonObject> flex_layout_for_node(Web::DOM::Node const& node)
@@ -2062,7 +2062,7 @@ static void append_grid_layouts_for_node_and_frame_descendants(Web::DOM::Node& r
     });
 }
 
-void ConnectionFromClient::inspect_grid_layouts(Web::PageId page_id, Web::UniqueNodeID root_node_id)
+void ConnectionFromClient::inspect_grid_layouts(Web::PageId page_id, Web::UniqueNodeID root_node_id, IPC::Reply<JsonValue> reply)
 {
     auto page = this->page(page_id);
     if (!page.has_value())
@@ -2070,7 +2070,7 @@ void ConnectionFromClient::inspect_grid_layouts(Web::PageId page_id, Web::Unique
 
     auto* root_node = Web::DOM::Node::from_unique_id(root_node_id);
     if (!root_node) {
-        async_did_inspect_grid_layouts(page_id, "[]"_string);
+        reply(JsonArray {});
         return;
     }
 
@@ -2079,10 +2079,10 @@ void ConnectionFromClient::inspect_grid_layouts(Web::PageId page_id, Web::Unique
     JsonArray grid_layouts;
     append_grid_layouts_for_node_and_frame_descendants(*root_node, grid_layouts);
 
-    async_did_inspect_grid_layouts(page_id, grid_layouts.serialized());
+    reply(move(grid_layouts));
 }
 
-void ConnectionFromClient::inspect_current_grid(Web::PageId page_id, Web::UniqueNodeID node_id)
+void ConnectionFromClient::inspect_current_grid(Web::PageId page_id, Web::UniqueNodeID node_id, IPC::Reply<JsonValue> reply)
 {
     auto page = this->page(page_id);
     if (!page.has_value())
@@ -2090,7 +2090,7 @@ void ConnectionFromClient::inspect_current_grid(Web::PageId page_id, Web::Unique
 
     auto* node = Web::DOM::Node::from_unique_id(node_id);
     if (!node) {
-        async_did_inspect_current_grid(page_id, "null"_string);
+        reply({});
         return;
     }
 
@@ -2098,15 +2098,15 @@ void ConnectionFromClient::inspect_current_grid(Web::PageId page_id, Web::Unique
 
     for (auto const* current = node; current; current = current->parent_or_shadow_host_node()) {
         if (auto grid_layout = grid_layout_for_node(*current); grid_layout.has_value()) {
-            async_did_inspect_current_grid(page_id, grid_layout->serialized());
+            reply(grid_layout.release_value());
             return;
         }
     }
 
-    async_did_inspect_current_grid(page_id, "null"_string);
+    reply({});
 }
 
-void ConnectionFromClient::inspect_current_flexbox(Web::PageId page_id, Web::UniqueNodeID node_id, bool only_look_at_parents)
+void ConnectionFromClient::inspect_current_flexbox(Web::PageId page_id, Web::UniqueNodeID node_id, bool only_look_at_parents, IPC::Reply<JsonValue> reply)
 {
     auto page = this->page(page_id);
     if (!page.has_value())
@@ -2114,7 +2114,7 @@ void ConnectionFromClient::inspect_current_flexbox(Web::PageId page_id, Web::Uni
 
     auto* node = Web::DOM::Node::from_unique_id(node_id);
     if (!node) {
-        async_did_inspect_current_flexbox(page_id, "null"_string);
+        reply({});
         return;
     }
 
@@ -2122,15 +2122,15 @@ void ConnectionFromClient::inspect_current_flexbox(Web::PageId page_id, Web::Uni
 
     for (auto const* current = only_look_at_parents ? node->parent_or_shadow_host_node() : node; current; current = current->parent_or_shadow_host_node()) {
         if (auto flex_layout = flex_layout_for_node(*current); flex_layout.has_value()) {
-            async_did_inspect_current_flexbox(page_id, flex_layout->serialized());
+            reply(flex_layout.release_value());
             return;
         }
     }
 
-    async_did_inspect_current_flexbox(page_id, "null"_string);
+    reply({});
 }
 
-void ConnectionFromClient::inspect_indexed_database_storage(Web::PageId page_id, u64 request_id)
+void ConnectionFromClient::inspect_indexed_database_storage(Web::PageId page_id, IPC::Reply<JsonValue> reply)
 {
     auto page = this->page(page_id);
     if (!page.has_value())
@@ -2138,14 +2138,14 @@ void ConnectionFromClient::inspect_indexed_database_storage(Web::PageId page_id,
 
     auto document = page->page().local_traversable()->active_document();
     if (!document) {
-        async_did_inspect_indexed_database(page_id, request_id, "{}"_string);
+        reply(JsonObject {});
         return;
     }
 
-    async_did_inspect_indexed_database(page_id, request_id, DevToolsIndexedDB::serialize_storage(*document).serialized());
+    reply(DevToolsIndexedDB::serialize_storage(*document));
 }
 
-void ConnectionFromClient::inspect_indexed_database_objects(Web::PageId page_id, u64 request_id, String host, JsonValue names, JsonValue options)
+void ConnectionFromClient::inspect_indexed_database_objects(Web::PageId page_id, String host, JsonValue names, JsonValue options, IPC::Reply<JsonValue> reply)
 {
     auto page = this->page(page_id);
     if (!page.has_value())
@@ -2153,26 +2153,14 @@ void ConnectionFromClient::inspect_indexed_database_objects(Web::PageId page_id,
 
     auto document = page->page().local_traversable()->active_document();
     if (!document) {
-        async_did_inspect_indexed_database(page_id, request_id, "{}"_string);
+        reply(JsonObject {});
         return;
     }
 
-    async_did_inspect_indexed_database(page_id, request_id, DevToolsIndexedDB::serialize_objects(*document, host, names, options).serialized());
+    reply(DevToolsIndexedDB::serialize_objects(*document, host, names, options));
 }
 
-static void send_indexed_database_operation_result(ConnectionFromClient& connection, Web::PageId page_id, u64 request_id, ErrorOr<JsonObject> result)
-{
-    if (result.is_error()) {
-        JsonObject error;
-        error.set("error"sv, result.error().string_literal());
-        connection.async_did_inspect_indexed_database(page_id, request_id, error.serialized());
-        return;
-    }
-
-    connection.async_did_inspect_indexed_database(page_id, request_id, result.release_value().serialized());
-}
-
-void ConnectionFromClient::delete_indexed_database(Web::PageId page_id, u64 request_id, String host, String name)
+void ConnectionFromClient::delete_indexed_database(Web::PageId page_id, String host, String name, IPC::Reply<JsonValue> reply)
 {
     auto page = this->page(page_id);
     if (!page.has_value())
@@ -2180,14 +2168,16 @@ void ConnectionFromClient::delete_indexed_database(Web::PageId page_id, u64 requ
 
     auto document = page->page().local_traversable()->active_document();
     if (!document) {
-        async_did_inspect_indexed_database(page_id, request_id, "{}"_string);
+        reply(JsonObject {});
         return;
     }
 
-    send_indexed_database_operation_result(*this, page_id, request_id, DevToolsIndexedDB::delete_database(*document, host, name));
+    auto result = DevToolsIndexedDB::delete_database(*document, host, name);
+    if (!result.is_error())
+        reply(result.release_value());
 }
 
-void ConnectionFromClient::clear_indexed_database_object_store(Web::PageId page_id, u64 request_id, String host, String name)
+void ConnectionFromClient::clear_indexed_database_object_store(Web::PageId page_id, String host, String name, IPC::Reply<JsonValue> reply)
 {
     auto page = this->page(page_id);
     if (!page.has_value())
@@ -2195,14 +2185,16 @@ void ConnectionFromClient::clear_indexed_database_object_store(Web::PageId page_
 
     auto document = page->page().local_traversable()->active_document();
     if (!document) {
-        async_did_inspect_indexed_database(page_id, request_id, "{}"_string);
+        reply(JsonObject {});
         return;
     }
 
-    send_indexed_database_operation_result(*this, page_id, request_id, DevToolsIndexedDB::clear_object_store(*document, host, name));
+    auto result = DevToolsIndexedDB::clear_object_store(*document, host, name);
+    if (!result.is_error())
+        reply(result.release_value());
 }
 
-void ConnectionFromClient::delete_indexed_database_record(Web::PageId page_id, u64 request_id, String host, String name)
+void ConnectionFromClient::delete_indexed_database_record(Web::PageId page_id, String host, String name, IPC::Reply<JsonValue> reply)
 {
     auto page = this->page(page_id);
     if (!page.has_value())
@@ -2210,11 +2202,13 @@ void ConnectionFromClient::delete_indexed_database_record(Web::PageId page_id, u
 
     auto document = page->page().local_traversable()->active_document();
     if (!document) {
-        async_did_inspect_indexed_database(page_id, request_id, "{}"_string);
+        reply(JsonObject {});
         return;
     }
 
-    send_indexed_database_operation_result(*this, page_id, request_id, DevToolsIndexedDB::delete_record(*document, host, name));
+    auto result = DevToolsIndexedDB::delete_record(*document, host, name);
+    if (!result.is_error())
+        reply(result.release_value());
 }
 
 void ConnectionFromClient::clear_inspected_dom_node(Web::PageId page_id)
@@ -2373,11 +2367,11 @@ void ConnectionFromClient::clear_grid_highlight(Web::PageId page_id, Web::Unique
     }
 }
 
-void ConnectionFromClient::inspect_accessibility_tree(Web::PageId page_id)
+void ConnectionFromClient::inspect_accessibility_tree(Web::PageId page_id, IPC::Reply<String> reply)
 {
     if (auto page = this->page(page_id); page.has_value() && page->page().has_local_traversable()) {
         if (auto doc = page->page().local_traversable()->active_document())
-            async_did_inspect_accessibility_tree(page_id, doc->dump_accessibility_tree_as_json().to_utf8());
+            reply(doc->dump_accessibility_tree_as_json().to_utf8());
     }
 }
 
@@ -2497,27 +2491,27 @@ void ConnectionFromClient::perform_accessibility_action(Web::PageId page_id, i64
     }
 }
 
-void ConnectionFromClient::get_node_id_at_position(Web::PageId page_id, u64 request_id, Web::DevicePixelPoint position)
+void ConnectionFromClient::get_node_id_at_position(Web::PageId page_id, Web::DevicePixelPoint position, IPC::Reply<Web::UniqueNodeID> reply)
 {
     auto page = this->page(page_id);
     if (!page.has_value()) {
-        async_did_get_node_id_at_position(page_id, request_id, 0);
+        reply(0);
         return;
     }
 
-    async_did_get_node_id_at_position(page_id, request_id, page->page().node_id_at_position(position));
+    reply(page->page().node_id_at_position(position));
 }
 
-void ConnectionFromClient::list_style_sheets(Web::PageId page_id)
+void ConnectionFromClient::list_style_sheets(Web::PageId page_id, IPC::Reply<Vector<Web::CSS::StyleSheetIdentifier>> reply)
 {
     auto page = this->page(page_id);
     if (!page.has_value())
         return;
 
-    async_did_list_style_sheets(page_id, page->list_style_sheets());
+    reply(page->list_style_sheets());
 }
 
-void ConnectionFromClient::request_style_sheet_source(Web::PageId page_id, Web::CSS::StyleSheetIdentifier identifier)
+void ConnectionFromClient::request_style_sheet_source(Web::PageId page_id, Web::CSS::StyleSheetIdentifier identifier, IPC::Reply<Utf16String> reply)
 {
     auto page = this->page(page_id);
     if (!page.has_value())
@@ -2525,26 +2519,26 @@ void ConnectionFromClient::request_style_sheet_source(Web::PageId page_id, Web::
 
     if (auto document = page->page().local_traversable()->active_document()) {
         if (auto stylesheet = document->get_style_sheet_source(identifier); stylesheet.has_value())
-            async_did_get_style_sheet_source(page_id, identifier, document->base_url(), stylesheet.value());
+            reply(*stylesheet);
     }
 }
 
-void ConnectionFromClient::list_devtools_sources(Web::PageId page_id, u64 request_id)
+void ConnectionFromClient::list_devtools_sources(Web::PageId page_id, IPC::Reply<Vector<Web::HTML::ScriptRegistryDescription>> reply)
 {
     auto page = this->page(page_id);
     if (!page.has_value())
         return;
 
-    async_did_list_devtools_sources(page_id, request_id, page->list_devtools_sources());
+    reply(page->list_devtools_sources());
 }
 
-void ConnectionFromClient::request_devtools_source(Web::PageId page_id, Web::HTML::ScriptRegistry::Identifier source_id)
+void ConnectionFromClient::request_devtools_source(Web::PageId page_id, Web::HTML::ScriptRegistry::Identifier source_id, IPC::Reply<Optional<Web::HTML::ScriptRegistryContent>> reply)
 {
     auto page = this->page(page_id);
     if (!page.has_value())
         return;
 
-    async_did_get_devtools_source(page_id, source_id, page->devtools_source_content(source_id));
+    reply(page->devtools_source_content(source_id));
 }
 
 void ConnectionFromClient::attach_debugger(Web::PageId page_id)
@@ -2604,90 +2598,83 @@ void ConnectionFromClient::update_debugger_blackboxing(Web::PageId page_id, Utf1
     m_devtools_debugger->update_blackboxing(*page, move(url), move(ranges), operation);
 }
 
-static Optional<String> debugger_breakpoint_operation_error(ErrorOr<void> result)
-{
-    if (!result.is_error())
-        return {};
-    return String::from_utf8_without_validation(result.error().string_literal().bytes());
-}
-
-void ConnectionFromClient::set_debugger_breakpoint(Web::PageId page_id, u64 request_id, WebView::DebuggerBreakpointLocation location, WebView::DebuggerBreakpointOptions options)
+void ConnectionFromClient::set_debugger_breakpoint(Web::PageId page_id, WebView::DebuggerBreakpointLocation location, WebView::DebuggerBreakpointOptions options, IPC::Reply<bool> reply)
 {
     auto page = this->page(page_id);
     if (!page.has_value()) {
-        async_did_complete_debugger_breakpoint_operation(page_id, request_id, "Unable to locate page"_string);
+        reply(false);
         return;
     }
 
     if (!m_devtools_debugger)
         m_devtools_debugger = make<DevToolsDebugger>(*this);
-    async_did_complete_debugger_breakpoint_operation(page_id, request_id, debugger_breakpoint_operation_error(m_devtools_debugger->set_breakpoint(*page, move(location), move(options))));
+    reply(!m_devtools_debugger->set_breakpoint(*page, move(location), move(options)).is_error());
 }
 
-void ConnectionFromClient::remove_debugger_breakpoint(Web::PageId page_id, u64 request_id, WebView::DebuggerBreakpointLocation location)
+void ConnectionFromClient::remove_debugger_breakpoint(Web::PageId page_id, WebView::DebuggerBreakpointLocation location, IPC::Reply<bool> reply)
 {
     auto page = this->page(page_id);
     if (!page.has_value() || !m_devtools_debugger) {
-        async_did_complete_debugger_breakpoint_operation(page_id, request_id, {});
+        reply(true);
         return;
     }
 
-    async_did_complete_debugger_breakpoint_operation(page_id, request_id, debugger_breakpoint_operation_error(m_devtools_debugger->remove_breakpoint(*page, location)));
+    reply(!m_devtools_debugger->remove_breakpoint(*page, location).is_error());
 }
 
-void ConnectionFromClient::get_debugger_source_positions(Web::PageId page_id, u64 request_id, Web::HTML::ScriptRegistry::Identifier source_id)
+void ConnectionFromClient::get_debugger_source_positions(Web::PageId page_id, Web::HTML::ScriptRegistry::Identifier source_id, IPC::Reply<Vector<WebView::DebuggerSourcePosition>> reply)
 {
     auto page = this->page(page_id);
     if (!page.has_value()) {
-        async_did_get_debugger_source_positions(page_id, request_id, {});
+        reply({});
         return;
     }
-    async_did_get_debugger_source_positions(page_id, request_id, page->devtools_source_breakpoint_positions(source_id));
+    reply(page->devtools_source_breakpoint_positions(source_id));
 }
 
-void ConnectionFromClient::get_debugger_environments(Web::PageId page_id, u64 request_id, u64 frame_id)
+void ConnectionFromClient::get_debugger_environments(Web::PageId page_id, u64 frame_id, IPC::Reply<Optional<String>, Vector<WebView::DebuggerEnvironment>> reply)
 {
     auto page = this->page(page_id);
     if (!page.has_value()) {
-        async_did_get_debugger_environments(page_id, request_id, "Unable to locate page"_string, {});
+        reply("Unable to locate page"_string, {});
         return;
     }
     if (!m_devtools_debugger) {
-        async_did_get_debugger_environments(page_id, request_id, "No debugger client is attached"_string, {});
+        reply("No debugger client is attached"_string, {});
         return;
     }
-    async_did_get_debugger_environments(page_id, request_id, {}, m_devtools_debugger->environments_for_frame(*page, frame_id));
+    reply({}, m_devtools_debugger->environments_for_frame(*page, frame_id));
 }
 
-void ConnectionFromClient::evaluate_javascript_in_debugger_frame(Web::PageId page_id, u64 request_id, u64 frame_id, Utf16String source_text)
+void ConnectionFromClient::evaluate_javascript_in_debugger_frame(Web::PageId page_id, u64 frame_id, Utf16String source_text, IPC::Reply<Optional<String>, WebView::DebuggerEvaluationResult> reply)
 {
     auto page = this->page(page_id);
     if (!page.has_value()) {
-        async_did_evaluate_javascript_in_debugger_frame(page_id, request_id, "Unable to locate page"_string, {});
+        reply("Unable to locate page"_string, {});
         return;
     }
     if (!m_devtools_debugger) {
-        async_did_evaluate_javascript_in_debugger_frame(page_id, request_id, "No debugger client is attached"_string, {});
+        reply("No debugger client is attached"_string, {});
         return;
     }
 
     auto result = m_devtools_debugger->evaluate_in_frame(*page, frame_id, source_text);
     if (result.is_error()) {
-        async_did_evaluate_javascript_in_debugger_frame(page_id, request_id, MUST(String::from_utf8(result.release_error().string_literal())), {});
+        reply(MUST(String::from_utf8(result.release_error().string_literal())), {});
         return;
     }
-    async_did_evaluate_javascript_in_debugger_frame(page_id, request_id, {}, result.release_value());
+    reply({}, result.release_value());
 }
 
-void ConnectionFromClient::get_debugger_object_properties(Web::PageId page_id, u64 request_id, u64 object_id, WebView::DebuggerObjectScope scope)
+void ConnectionFromClient::get_debugger_object_properties(Web::PageId page_id, u64 object_id, WebView::DebuggerObjectScope scope, IPC::Reply<Optional<String>, WebView::DebuggerObjectProperties> reply)
 {
     auto page = this->page(page_id);
     if (!page.has_value()) {
-        async_did_get_debugger_object_properties(page_id, request_id, "Unable to locate page"_string, {});
+        reply("Unable to locate page"_string, {});
         return;
     }
     if (scope == WebView::DebuggerObjectScope::Pause && !m_devtools_debugger) {
-        async_did_get_debugger_object_properties(page_id, request_id, "No debugger client is attached"_string, {});
+        reply("No debugger client is attached"_string, {});
         return;
     }
 
@@ -2695,17 +2682,17 @@ void ConnectionFromClient::get_debugger_object_properties(Web::PageId page_id, u
         ? page->console_object_properties(object_id)
         : m_devtools_debugger->properties_for_object(*page, object_id);
     if (properties.is_error()) {
-        async_did_get_debugger_object_properties(page_id, request_id, MUST(String::from_utf8(properties.release_error().string_literal())), {});
+        reply(MUST(String::from_utf8(properties.release_error().string_literal())), {});
         return;
     }
-    async_did_get_debugger_object_properties(page_id, request_id, {}, properties.release_value());
+    reply({}, properties.release_value());
 }
 
-void ConnectionFromClient::resolve_dom_node_url(Web::PageId page_id, u64 request_id, Optional<Web::UniqueNodeID> node_id, String url)
+void ConnectionFromClient::resolve_dom_node_url(Web::PageId page_id, Optional<Web::UniqueNodeID> node_id, String url, IPC::Reply<String> reply)
 {
     auto page = this->page(page_id);
     if (!page.has_value()) {
-        async_did_resolve_dom_node_url(page_id, request_id, move(url));
+        reply(move(url));
         return;
     }
 
@@ -2727,7 +2714,7 @@ void ConnectionFromClient::resolve_dom_node_url(Web::PageId page_id, u64 request
               .value_or(url)
         : url;
 
-    async_did_resolve_dom_node_url(page_id, request_id, move(resolved_url));
+    reply(move(resolved_url));
 }
 
 void ConnectionFromClient::set_listen_for_dom_mutations(Web::PageId page_id, bool listen_for_dom_mutations)
@@ -2781,7 +2768,7 @@ void ConnectionFromClient::log_console_warning(Web::PageId page_id, Web::HTML::C
         Web::HTML::log_console_warning(*document, move(message));
 }
 
-void ConnectionFromClient::get_dom_node_inner_html(Web::PageId page_id, Web::UniqueNodeID node_id)
+void ConnectionFromClient::get_dom_node_inner_html(Web::PageId, Web::UniqueNodeID node_id, IPC::Reply<String> reply)
 {
     auto* dom_node = Web::DOM::Node::from_unique_id(node_id);
     if (!dom_node)
@@ -2799,10 +2786,10 @@ void ConnectionFromClient::get_dom_node_inner_html(Web::PageId page_id, Web::Uni
         return;
     }
 
-    async_did_get_dom_node_html(page_id, html.to_utf8_but_should_be_ported_to_utf16());
+    reply(html.to_utf8_but_should_be_ported_to_utf16());
 }
 
-void ConnectionFromClient::get_dom_node_outer_html(Web::PageId page_id, Web::UniqueNodeID node_id)
+void ConnectionFromClient::get_dom_node_outer_html(Web::PageId, Web::UniqueNodeID node_id, IPC::Reply<String> reply)
 {
     auto* dom_node = Web::DOM::Node::from_unique_id(node_id);
     if (!dom_node)
@@ -2820,14 +2807,14 @@ void ConnectionFromClient::get_dom_node_outer_html(Web::PageId page_id, Web::Uni
         return;
     }
 
-    async_did_get_dom_node_html(page_id, html.to_utf8_but_should_be_ported_to_utf16());
+    reply(html.to_utf8_but_should_be_ported_to_utf16());
 }
 
-void ConnectionFromClient::set_dom_node_outer_html(Web::PageId page_id, Web::UniqueNodeID node_id, String html)
+void ConnectionFromClient::set_dom_node_outer_html(Web::PageId, Web::UniqueNodeID node_id, String html, IPC::Reply<Optional<Web::UniqueNodeID>> reply)
 {
     auto* dom_node = Web::DOM::Node::from_unique_id(node_id);
     if (!dom_node) {
-        async_did_finish_editing_dom_node(page_id, {});
+        reply({});
         return;
     }
 
@@ -2839,32 +2826,32 @@ void ConnectionFromClient::set_dom_node_outer_html(Web::PageId page_id, Web::Uni
         auto& character_data = static_cast<Web::DOM::CharacterData&>(*dom_node);
         character_data.set_data(Utf16String::from_utf8(html));
     } else {
-        async_did_finish_editing_dom_node(page_id, {});
+        reply({});
         return;
     }
 
-    async_did_finish_editing_dom_node(page_id, node_id);
+    reply(node_id);
 }
 
-void ConnectionFromClient::set_dom_node_text(Web::PageId page_id, Web::UniqueNodeID node_id, String text)
+void ConnectionFromClient::set_dom_node_text(Web::PageId, Web::UniqueNodeID node_id, String text, IPC::Reply<Optional<Web::UniqueNodeID>> reply)
 {
     auto* dom_node = Web::DOM::Node::from_unique_id(node_id);
     if (!dom_node || (!dom_node->is_text() && !dom_node->is_comment())) {
-        async_did_finish_editing_dom_node(page_id, {});
+        reply({});
         return;
     }
 
     auto& character_data = static_cast<Web::DOM::CharacterData&>(*dom_node);
     character_data.set_data(Utf16String::from_utf8(text));
 
-    async_did_finish_editing_dom_node(page_id, character_data.unique_id());
+    reply(character_data.unique_id());
 }
 
-void ConnectionFromClient::set_dom_node_tag(Web::PageId page_id, Web::UniqueNodeID node_id, Utf16FlyString name)
+void ConnectionFromClient::set_dom_node_tag(Web::PageId, Web::UniqueNodeID node_id, Utf16FlyString name, IPC::Reply<Optional<Web::UniqueNodeID>> reply)
 {
     auto* dom_node = Web::DOM::Node::from_unique_id(node_id);
     if (!dom_node || !dom_node->is_element() || !dom_node->parent()) {
-        async_did_finish_editing_dom_node(page_id, {});
+        reply({});
         return;
     }
 
@@ -2881,14 +2868,14 @@ void ConnectionFromClient::set_dom_node_tag(Web::PageId page_id, Web::UniqueNode
     }
 
     element.parent()->replace_child(*new_element, element).release_value_but_fixme_should_propagate_errors();
-    async_did_finish_editing_dom_node(page_id, new_element->unique_id());
+    reply(new_element->unique_id());
 }
 
-void ConnectionFromClient::add_dom_node_attributes(Web::PageId page_id, Web::UniqueNodeID node_id, Vector<WebView::Attribute> attributes)
+void ConnectionFromClient::add_dom_node_attributes(Web::PageId, Web::UniqueNodeID node_id, Vector<WebView::Attribute> attributes, IPC::Reply<Optional<Web::UniqueNodeID>> reply)
 {
     auto* dom_node = Web::DOM::Node::from_unique_id(node_id);
     if (!dom_node || !dom_node->is_element()) {
-        async_did_finish_editing_dom_node(page_id, {});
+        reply({});
         return;
     }
 
@@ -2899,14 +2886,14 @@ void ConnectionFromClient::add_dom_node_attributes(Web::PageId page_id, Web::Uni
         element.set_attribute_value(attribute.name, attribute.value);
     }
 
-    async_did_finish_editing_dom_node(page_id, element.unique_id());
+    reply(element.unique_id());
 }
 
-void ConnectionFromClient::replace_dom_node_attribute(Web::PageId page_id, Web::UniqueNodeID node_id, Utf16FlyString name, Vector<WebView::Attribute> replacement_attributes)
+void ConnectionFromClient::replace_dom_node_attribute(Web::PageId, Web::UniqueNodeID node_id, Utf16FlyString name, Vector<WebView::Attribute> replacement_attributes, IPC::Reply<Optional<Web::UniqueNodeID>> reply)
 {
     auto* dom_node = Web::DOM::Node::from_unique_id(node_id);
     if (!dom_node || !dom_node->is_element()) {
-        async_did_finish_editing_dom_node(page_id, {});
+        reply({});
         return;
     }
 
@@ -2924,30 +2911,30 @@ void ConnectionFromClient::replace_dom_node_attribute(Web::PageId page_id, Web::
     if (should_remove_attribute)
         element.remove_attribute(name);
 
-    async_did_finish_editing_dom_node(page_id, element.unique_id());
+    reply(element.unique_id());
 }
 
-void ConnectionFromClient::create_child_element(Web::PageId page_id, Web::UniqueNodeID node_id)
+void ConnectionFromClient::create_child_element(Web::PageId, Web::UniqueNodeID node_id, IPC::Reply<Optional<Web::UniqueNodeID>> reply)
 {
     auto* dom_node = Web::DOM::Node::from_unique_id(node_id);
     if (!dom_node) {
-        async_did_finish_editing_dom_node(page_id, {});
+        reply({});
         return;
     }
 
     auto element = Web::DOM::create_element(dom_node->document(), Web::HTML::TagNames::div, Web::Namespace::HTML).release_value_but_fixme_should_propagate_errors();
     dom_node->append_child(element).release_value_but_fixme_should_propagate_errors();
 
-    async_did_finish_editing_dom_node(page_id, element->unique_id());
+    reply(element->unique_id());
 }
 
-void ConnectionFromClient::insert_dom_node_before(Web::PageId page_id, Web::UniqueNodeID node_id, Web::UniqueNodeID parent_node_id, Optional<Web::UniqueNodeID> sibling_node_id)
+void ConnectionFromClient::insert_dom_node_before(Web::PageId, Web::UniqueNodeID node_id, Web::UniqueNodeID parent_node_id, Optional<Web::UniqueNodeID> sibling_node_id, IPC::Reply<Optional<Web::UniqueNodeID>> reply)
 {
     auto* dom_node = Web::DOM::Node::from_unique_id(node_id);
     auto* parent_dom_node = Web::DOM::Node::from_unique_id(parent_node_id);
 
     if (!dom_node || !parent_dom_node) {
-        async_did_finish_editing_dom_node(page_id, {});
+        reply({});
         return;
     }
 
@@ -2956,30 +2943,30 @@ void ConnectionFromClient::insert_dom_node_before(Web::PageId page_id, Web::Uniq
         sibling_dom_node = Web::DOM::Node::from_unique_id(*sibling_node_id);
 
         if (!sibling_dom_node) {
-            async_did_finish_editing_dom_node(page_id, {});
+            reply({});
             return;
         }
     }
 
     parent_dom_node->insert_before(*dom_node, sibling_dom_node);
-    async_did_finish_editing_dom_node(page_id, dom_node->unique_id());
+    reply(dom_node->unique_id());
 }
 
-void ConnectionFromClient::clone_dom_node(Web::PageId page_id, Web::UniqueNodeID node_id)
+void ConnectionFromClient::clone_dom_node(Web::PageId, Web::UniqueNodeID node_id, IPC::Reply<Optional<Web::UniqueNodeID>> reply)
 {
     auto* dom_node = Web::DOM::Node::from_unique_id(node_id);
     if (!dom_node || !dom_node->parent_node()) {
-        async_did_finish_editing_dom_node(page_id, {});
+        reply({});
         return;
     }
 
     auto dom_node_clone = MUST(dom_node->clone_node(nullptr, true));
     dom_node->parent_node()->insert_before(dom_node_clone, dom_node->next_sibling());
 
-    async_did_finish_editing_dom_node(page_id, dom_node_clone->unique_id());
+    reply(dom_node_clone->unique_id());
 }
 
-void ConnectionFromClient::remove_dom_node(Web::PageId page_id, Web::UniqueNodeID node_id)
+void ConnectionFromClient::remove_dom_node(Web::PageId page_id, Web::UniqueNodeID node_id, IPC::Reply<Optional<Web::UniqueNodeID>> reply)
 {
     auto page = this->page(page_id);
     if (!page.has_value())
@@ -2987,13 +2974,13 @@ void ConnectionFromClient::remove_dom_node(Web::PageId page_id, Web::UniqueNodeI
 
     auto active_document = page->page().local_traversable()->active_document();
     if (!active_document) {
-        async_did_finish_editing_dom_node(page_id, {});
+        reply({});
         return;
     }
 
     auto* dom_node = Web::DOM::Node::from_unique_id(node_id);
     if (!dom_node) {
-        async_did_finish_editing_dom_node(page_id, {});
+        reply({});
         return;
     }
 
@@ -3003,7 +2990,7 @@ void ConnectionFromClient::remove_dom_node(Web::PageId page_id, Web::UniqueNodeI
 
     dom_node->remove();
 
-    async_did_finish_editing_dom_node(page_id, previous_dom_node->unique_id());
+    reply(previous_dom_node->unique_id());
 }
 
 void ConnectionFromClient::take_document_screenshot(Web::PageId page_id, Compositing::ScreenshotRequestId request_id, bool from_the_viewport)
@@ -4079,25 +4066,26 @@ void ConnectionFromClient::reset_zoom(Web::PageId page_id)
         page->page().local_traversable()->reset_zoom();
 }
 
-void ConnectionFromClient::js_console_input(Web::PageId page_id, String js_source)
+void ConnectionFromClient::js_console_input(Web::PageId page_id, String js_source, IPC::Reply<WebView::DebuggerValue> reply)
 {
     auto page = this->page(page_id);
     if (!page.has_value())
         return;
 
-    page->js_console_input(js_source);
+    if (auto result = page->js_console_input(js_source); result.has_value())
+        reply(*result);
 }
 
-void ConnectionFromClient::complete_js_console_input(Web::PageId page_id, u64 request_id, String input)
+void ConnectionFromClient::complete_js_console_input(Web::PageId page_id, String input, IPC::Reply<Optional<Vector<String>>, String> reply)
 {
     auto page = this->page(page_id);
     auto completion = page.has_value() ? page->complete_js_console_input(input) : OptionalNone {};
     if (!completion.has_value()) {
-        async_did_complete_js_console_input(page_id, request_id, OptionalNone {}, String {});
+        reply(OptionalNone {}, String {});
         return;
     }
 
-    async_did_complete_js_console_input(page_id, request_id, move(completion->matches), move(completion->match_prop));
+    reply(move(completion->matches), move(completion->match_prop));
 }
 
 void ConnectionFromClient::run_javascript(Web::PageId page_id, String js_source)

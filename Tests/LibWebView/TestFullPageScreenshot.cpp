@@ -85,8 +85,7 @@ TEST_CASE(element_screenshots_on_a_scrolled_page_start_where_the_elements_show)
     Core::EventLoop::current().spin_until([&]() { return title == "scrolled 900"sv; });
 
     Optional<JsonObject> tree;
-    view->on_received_dom_tree = [&](JsonObject received_tree) { tree = move(received_tree); };
-    view->inspect_dom_tree();
+    view->inspect_dom_tree([&](ErrorOr<JsonValue> received_tree) { tree = move(MUST(move(received_tree)).as_object()); });
     Core::EventLoop::current().spin_until([&]() { return tree.has_value(); });
 
     auto take = [&](StringView name) {

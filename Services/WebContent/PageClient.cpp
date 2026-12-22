@@ -2994,11 +2994,6 @@ void PageClient::page_did_finish_network_request(u64 request_id, u64 body_size, 
     client().async_did_finish_network_request(m_id, request_id, body_size, timing_info, network_error);
 }
 
-void PageClient::did_execute_js_console_input(WebView::DebuggerValue const& result)
-{
-    client().async_did_execute_js_console_input(m_id, result);
-}
-
 // An object of a console result is in the top-level document's console, but a logged one is in the console of whichever
 // document logged it.
 ErrorOr<WebView::DebuggerObjectProperties> PageClient::console_object_properties(u64 object_id)
@@ -3013,10 +3008,11 @@ ErrorOr<WebView::DebuggerObjectProperties> PageClient::console_object_properties
     return Web::HTML::devtools_console_object_properties(*console_document, object_id);
 }
 
-void PageClient::js_console_input(StringView js_source)
+Optional<WebView::DebuggerValue> PageClient::js_console_input(StringView js_source)
 {
     if (auto document = m_top_level_console_document.ptr())
-        Web::HTML::run_devtools_console_input(*document, js_source);
+        return Web::HTML::run_devtools_console_input(*document, js_source);
+    return {};
 }
 
 Optional<Web::HTML::ConsoleInputCompletion> PageClient::complete_js_console_input(StringView input)

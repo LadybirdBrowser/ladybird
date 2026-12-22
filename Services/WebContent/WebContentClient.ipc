@@ -83,7 +83,6 @@
 #include <LibWebCommon/WebView/AccessibilityNodeData.h>
 #include <LibWebCommon/WebView/Attribute.h>
 #include <LibWebCommon/WebView/ConsoleOutput.h>
-#include <LibWebCommon/WebView/DOMNodeProperties.h>
 #include <LibWebCommon/WebView/Debugger.h>
 #include <LibWebCommon/WebView/DictionaryLookup.h>
 #include <LibWebCommon/Permissions/Permissions.h>
@@ -156,35 +155,14 @@ endpoint WebContentClient routed by Web::PageId page_id
     did_request_dismiss_dialog(Web::PageId page_id) =|
     did_get_highlighted_source(Web::PageId page_id, String html) =|
 
-    did_inspect_dom_tree(Web::PageId page_id, String dom_tree) =|
-    did_inspect_storage(Web::PageId page_id, u64 request_id, String storage_items) =|
-    did_inspect_dom_node(Web::PageId page_id, WebView::DOMNodeProperties properties) =|
-    did_inspect_grid_layouts(Web::PageId page_id, String grid_layouts) =|
-    did_inspect_current_grid(Web::PageId page_id, String grid_layout) =|
-    did_inspect_current_flexbox(Web::PageId page_id, String flexbox_layout) =|
-    did_inspect_indexed_database(Web::PageId page_id, u64 request_id, String result) =|
-    did_inspect_accessibility_tree(Web::PageId page_id, String accessibility_tree) =|
     did_get_accessibility_tree(Web::PageId page_id, u64 sequence, WebView::EncodedAccessibilityTree tree) =|
     did_change_accessibility_tree(Web::PageId page_id, u64 base_sequence, u64 sequence, WebView::EncodedAccessibilityTreeDelta delta) =|
     did_accessibility_focus_change(Web::PageId page_id, i64 focused_node_id) =|
-    did_get_node_id_at_position(Web::PageId page_id, u64 request_id, Web::UniqueNodeID node_id) =|
-    did_finish_editing_dom_node(Web::PageId page_id, Optional<Web::UniqueNodeID> node_id) =|
     did_mutate_dom(Web::PageId page_id, WebView::Mutation mutation) =|
-    did_get_dom_node_html(Web::PageId page_id, String html) =|
 
-    did_list_style_sheets(Web::PageId page_id, Vector<Web::CSS::StyleSheetIdentifier> style_sheets) =|
-    did_get_style_sheet_source(Web::PageId page_id, Web::CSS::StyleSheetIdentifier identifier, URL::URL base_url, Utf16String source) =|
-    did_list_devtools_sources(Web::PageId page_id, u64 request_id, Vector<Web::HTML::ScriptRegistryDescription> sources) =|
-    did_get_devtools_source(Web::PageId page_id, Web::HTML::ScriptRegistryIdentifier source_id, Optional<Web::HTML::ScriptRegistryContent> source) =|
     did_add_devtools_source(Web::PageId page_id, Web::HTML::ScriptRegistryDescription source) =|
     did_pause_debugger(Web::PageId page_id, WebView::DebuggerPause pause) =|
     did_resume_debugger(Web::PageId page_id) =|
-    did_complete_debugger_breakpoint_operation(Web::PageId page_id, u64 request_id, Optional<String> error) =|
-    did_get_debugger_environments(Web::PageId page_id, u64 request_id, Optional<String> error, Vector<WebView::DebuggerEnvironment> environments) =|
-    did_evaluate_javascript_in_debugger_frame(Web::PageId page_id, u64 request_id, Optional<String> error, WebView::DebuggerEvaluationResult result) =|
-    did_get_debugger_object_properties(Web::PageId page_id, u64 request_id, Optional<String> error, WebView::DebuggerObjectProperties properties) =|
-    did_get_debugger_source_positions(Web::PageId page_id, u64 request_id, Vector<WebView::DebuggerSourcePosition> positions) =|
-    did_resolve_dom_node_url(Web::PageId page_id, u64 request_id, String resolved_url) =|
 
     // The screenshot the Browser asked for won't be taken.
     did_cancel_screenshot(Web::PageId page_id, Compositing::ScreenshotRequestId request_id) =|
@@ -383,8 +361,6 @@ endpoint WebContentClient routed by Web::PageId page_id
     gamepad_play_effect(Web::Gamepad::GamepadHandle handle, Web::Gamepad::GamepadEffect effect) =|
     gamepad_stop_effects(Web::Gamepad::GamepadHandle handle) =|
 
-    did_execute_js_console_input(Web::PageId page_id, WebView::DebuggerValue result) =|
-    did_complete_js_console_input(Web::PageId page_id, u64 request_id, Optional<Vector<String>> matches, String match_prop) =|
     did_output_js_console_message(Web::PageId page_id, WebView::ConsoleOutput console_output) =|
 
     did_block_resource(Web::PageId page_id, URL::URL url, String kind) =|

@@ -982,7 +982,6 @@ public:
     virtual bool devtools_takes_console_messages() const { return false; }
     virtual bool devtools_takes_console_errors() const { return false; }
     virtual void did_output_js_console_message(WebView::ConsoleOutput const&) { }
-    virtual void did_execute_js_console_input(WebView::DebuggerValue const&) { }
 
     virtual void request_navigation_start(HTML::LocalNavigable&, URL::URL const& url, Utf16String navigation_id, Optional<HTML::NavigationStartRequest>);
     virtual void request_navigation_of_navigable(HTML::Navigable&, HTML::Navigable&, DOM::Document const&, HTML::PreparedNavigationDescriptor) { VERIFY_NOT_REACHED(); }

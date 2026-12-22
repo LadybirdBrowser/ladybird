@@ -96,9 +96,7 @@ public:
     virtual void inspect_accessibility_tree(TabDescription const&, OnAccessibilityTreeInspectionComplete) const { }
 
     using OnDOMNodePropertiesReceived = Function<void(WebView::DOMNodeProperties)>;
-    virtual void listen_for_dom_properties(TabDescription const&, OnDOMNodePropertiesReceived) const { }
-    virtual void stop_listening_for_dom_properties(TabDescription const&) const { }
-    virtual void inspect_dom_node(TabDescription const&, WebView::DOMNodeProperties::Type, Web::UniqueNodeID, Optional<Web::CSS::PseudoElement>, JsonObject options = {}) const { (void)options; }
+    virtual void inspect_dom_node(TabDescription const&, WebView::DOMNodeProperties::Type, Web::UniqueNodeID, Optional<Web::CSS::PseudoElement>, JsonObject options, OnDOMNodePropertiesReceived) const { (void)options; }
     virtual void clear_inspected_dom_node(TabDescription const&) const { }
 
     struct NodePickerEvent {
@@ -162,11 +160,9 @@ public:
     virtual void complete_console_input(TabDescription const&, String const&, OnConsoleInputCompleted on_complete) const { on_complete(ConsoleInputCompletion {}); }
 
     using OnStyleSheetsReceived = Function<void(ErrorOr<Vector<Web::CSS::StyleSheetIdentifier>>)>;
-    using OnStyleSheetSourceReceived = Function<void(Web::CSS::StyleSheetIdentifier const&, Utf16String)>;
+    using OnStyleSheetSourceReceived = Function<void(Utf16String)>;
     virtual void retrieve_style_sheets(TabDescription const&, OnStyleSheetsReceived) const { }
-    virtual void retrieve_style_sheet_source(TabDescription const&, Web::CSS::StyleSheetIdentifier const&) const { }
-    virtual void listen_for_style_sheet_sources(TabDescription const&, OnStyleSheetSourceReceived) const { }
-    virtual void stop_listening_for_style_sheet_sources(TabDescription const&) const { }
+    virtual void retrieve_style_sheet_source(TabDescription const&, Web::CSS::StyleSheetIdentifier const&, OnStyleSheetSourceReceived) const { }
 
     using OnSourcesReceived = Function<void(ErrorOr<Vector<Web::HTML::ScriptRegistryDescription>>)>;
     using OnSourceReceived = Function<void(ErrorOr<Web::HTML::ScriptRegistryContent>)>;
