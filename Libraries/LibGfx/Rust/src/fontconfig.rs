@@ -7,7 +7,6 @@
 //! The configuration of Fontconfig, and how it asks for fonts to be drawn.
 
 use crate::font::Font;
-use ak::Span;
 use std::cell::UnsafeCell;
 use std::ffi::{CStr, CString, c_char, c_double, c_int, c_uint, c_void};
 use std::ops::Deref;
@@ -648,18 +647,16 @@ pub extern "C" fn fontconfig_rust_subpixel_order() -> FontSubpixelOrder {
     subpixel_order_of(&Configuration::of_process().resolve_rendering_pattern(&FcPattern::create(), None))
 }
 
-/// Calls `visit` with the path of each directory that has fonts.
-#[unsafe(no_mangle)]
-pub extern "C" fn fontconfig_rust_for_each_font_directory(
-    context: *mut c_void,
-    visit: extern "C" fn(*mut c_void, Span<u8>),
-) {
+/// The path of each directory that has fonts.
+pub(crate) fn font_directories() -> Vec<Vec<u8>> {
+    let mut paths = Vec::new();
     // SAFETY: The configuration is live, and the list keeps its strings until it is done.
     unsafe {
         let directories = FcConfigGetFontDirs(Configuration::of_process().0.as_ptr());
         while let Some(directory) = NonNull::new(FcStrListNext(directories)) {
-            visit(context, Span::new(CStr::from_ptr(directory.as_ptr()).to_bytes()));
+            paths.push(CStr::from_ptr(directory.as_ptr()).to_bytes().to_vec());
         }
         FcStrListDone(directories);
     }
+    paths
 }

@@ -301,7 +301,7 @@ struct MatchingFontCandidate {
     [[nodiscard]] RefPtr<Gfx::FontCascadeListBuilder> font_with_point_size(FontFaceSnapshot const& snapshot, FontFaceSize size, Gfx::FontVariationSettings const& variations, WeightAxisFollowsFontWeight weight_axis_follows_font_weight, RequestedShapeFeatures const& shape_features, Gfx::FontSynthesisRequest const& synthesis_request) const
     {
         if (system_face.has_value()) {
-            auto system_typeface = Gfx::FontDatabase::the().load_face(*system_face);
+            auto system_typeface = Gfx::FontDatabase::load_face(*system_face);
             if (!system_typeface)
                 return {};
             auto font_list = Gfx::FontCascadeListBuilder::create();
@@ -353,7 +353,7 @@ static RefPtr<Gfx::FontCascadeListBuilder> font_matching_algorithm(FontFaceSnaps
         }
     }
     auto add_installed_family = [&](Utf16FlyString const& name) {
-        Gfx::FontDatabase::the().for_each_face_with_family_name(name, [&](Gfx::SystemFontFace const& face) {
+        Gfx::FontDatabase::for_each_face_with_family_name(name, [&](Gfx::SystemFontFace const& face) {
             matching_family_fonts.append({
                 .key = {
                     .family_name = name,
@@ -375,10 +375,9 @@ static RefPtr<Gfx::FontCascadeListBuilder> font_matching_algorithm(FontFaceSnaps
     // NB: A quoted generic family name, such as "monospace", names a family, so the platform's default font for that
     //     generic family isn't an alias of it.
     if (matching_family_fonts.is_empty()) {
-        auto family_name_utf8 = MUST(family_name.view().to_utf8());
-        auto keyword = keyword_from_string(family_name_utf8);
+        auto keyword = keyword_from_string(MUST(family_name.view().to_utf8()));
         auto names_generic_family = keyword.has_value() && keyword_to_generic_font_family(*keyword).has_value();
-        auto alias = names_generic_family ? Optional<Utf16FlyString> {} : Gfx::FontDatabase::the().resolve_family(family_name_utf8, 400, 0);
+        auto alias = names_generic_family ? Optional<Utf16FlyString> {} : Gfx::FontDatabase::resolve_family(family_name, 400, 0);
         if (alias.has_value() && !alias->equals_ignoring_ascii_case(family_name))
             add_installed_family(*alias);
     }

@@ -187,7 +187,7 @@ impl HarfBuzzFace {
     }
 
     /// A name of the face from its name table, in US English, or else in the first language that the face has it in.
-    fn name(&self, name_id: u32) -> Option<Vec<u16>> {
+    pub(crate) fn name(&self, name_id: u32) -> Option<Vec<u16>> {
         let face = self.0.as_ptr();
         let mut entry_count: c_uint = 0;
         // SAFETY: See above. HarfBuzz keeps every language that it gives.
@@ -361,7 +361,7 @@ const ITALIC_MAC_STYLE_BIT: u16 = 1 << 1;
 /// The weight and the width use the scales of the OS/2 table. The slope is 0 for upright, 1 for italic and 2 for
 /// oblique.
 #[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct FfiFaceStyle {
     pub weight: u16,
     pub width: u16,

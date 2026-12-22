@@ -4,24 +4,19 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Matches installed fonts by the rules of Fontconfig, for `Gfx::SystemFontMatcher`.
+//! Matches installed fonts by the rules of Fontconfig.
 
+use super::font_data::visit_font_files;
+use super::matcher::{SystemFontMatch, loadable_file};
+use super::to_utf8;
 use crate::face::FfiFaceStyle;
 use crate::fontconfig::*;
-use ak::{FastHasher, Span, Utf16FlyString};
+use ak::{FastHasher, Utf16FlyString};
 use hashbrown::HashMap;
-use std::ffi::{CStr, CString, c_int, c_uint, c_void};
+use std::ffi::{CStr, CString, c_int, c_uint};
 use std::hash::BuildHasherDefault;
 use std::ptr;
 use std::sync::{LazyLock, Mutex, MutexGuard};
-
-unsafe extern "C" {
-    /// Writes a match for the face of a font file to `result`, an optional `Gfx::SystemFontMatch`, if a typeface loads
-    /// from it.
-    fn ladybird_gfx_match_font_file(path: Span<u8>, ttc_index: u32, result: *mut c_void) -> bool;
-    /// Gives the path of the color emoji font that comes with Ladybird to `sink`, if there is one.
-    fn ladybird_gfx_bundled_emoji_font_path(context: *mut c_void, sink: extern "C" fn(*mut c_void, Span<u8>));
-}
 
 /// The file and the face index of a matched font. The face is loaded after the lock is released.
 struct MatchedFile {
@@ -37,18 +32,10 @@ impl MatchedFile {
             ttc_index: font.integer(FC_INDEX).unwrap_or(0) as u32,
         })
     }
-}
 
-/// The optional `Gfx::SystemFontMatch` that C++ asks for.
-struct MatchResult(*mut c_void);
-
-impl MatchResult {
-    /// Writes the match for the file, unless there is no file or it does not load.
-    fn set(&self, file: Option<MatchedFile>) -> bool {
-        file.is_some_and(|file| {
-            // SAFETY: C++ lends the result for the call that this belongs to.
-            unsafe { ladybird_gfx_match_font_file(Span::new(file.path.to_bytes()), file.ttc_index, self.0) }
-        })
+    /// The match for the file, unless it does not load.
+    fn load(self) -> Option<SystemFontMatch> {
+        loadable_file(self.path.to_bytes(), self.ttc_index).map(SystemFontMatch::File)
     }
 }
 
@@ -127,9 +114,9 @@ fn matcher() -> MutexGuard<'static, Matcher> {
 
 impl Matcher {
     /// The font for a family and a style, if it has the family or one that the configuration substitutes for it.
-    fn match_font_for_family(&self, family: &[u8], style: FfiFaceStyle) -> Option<Owned<FcPattern>> {
+    fn match_font_for_family(&self, family: &str, style: FfiFaceStyle) -> Option<Owned<FcPattern>> {
         let pattern = FcPattern::create();
-        let family_name = c_string(family);
+        let family_name = c_string(family.as_bytes());
         pattern.add_string(FC_FAMILY, &family_name);
         pattern.add_string(FC_FAMILY, END_OF_SUBSTITUTES);
         add_style(&pattern, style);
@@ -157,8 +144,8 @@ impl Matcher {
         // them as it would any unknown family, to whichever font ranks first, so a monospaced match for either needs an
         // alias.
         match family {
-            b"monospace" => return Some(font),
-            b"serif" | b"sans-serif" if font.integer(FC_SPACING).unwrap_or(FC_PROPORTIONAL) < FC_MONO => {
+            "monospace" => return Some(font),
+            "serif" | "sans-serif" if font.integer(FC_SPACING).unwrap_or(FC_PROPORTIONAL) < FC_MONO => {
                 return Some(font);
             }
             _ => {}
@@ -282,18 +269,11 @@ impl Matcher {
 
     fn bundled_emoji_font(&mut self, code_point: u32) -> Option<MatchedFile> {
         let fonts = self.bundled_emoji_fonts.get_or_insert_with(|| {
-            extern "C" fn take(path: *mut c_void, bytes: Span<u8>) {
-                // SAFETY: This is the path below, which nothing else uses during the call.
-                unsafe { *path.cast::<Option<CString>>() = Some(c_string(bytes.as_slice())) };
-            }
-
             let mut fonts = FcFontSet::create();
-            let mut path = None::<CString>;
-            // SAFETY: The sink gets the context that it goes with.
-            unsafe { ladybird_gfx_bundled_emoji_font_path((&raw mut path).cast(), take) };
-            if let Some(path) = path {
-                fonts.scan_file(&path);
-            }
+            // The color emoji font that comes with Ladybird.
+            visit_font_files(b"resource://ladybird/Noto-COLRv1.ttf", |file| {
+                fonts.scan_file(&c_string(file.path));
+            });
             fonts
         });
         let font = fonts.fonts().first()?;
@@ -309,8 +289,7 @@ fn match_installed_code_point(
     code_point: u32,
     style: FfiFaceStyle,
     prefer_color_emoji: bool,
-    result: &MatchResult,
-) -> bool {
+) -> Option<SystemFontMatch> {
     let configuration = Configuration::of_process();
     let fonts = matcher().fallback_fonts(style, prefer_color_emoji);
     for font in fonts.iter().filter(|font| font.char_set.contains(code_point)) {
@@ -335,60 +314,46 @@ fn match_installed_code_point(
                     .filter(|prepared| covers_code_point(prepared, code_point))
                     .and_then(|prepared| MatchedFile::of(&prepared))
             };
-            if result.set(file) {
-                return true;
+            if let Some(font) = file.and_then(MatchedFile::load) {
+                return Some(font);
             }
         }
     }
-    false
+    None
 }
 
-/// Writes the face for a family and a style to `result`, an optional `Gfx::SystemFontMatch`, if the family is
-/// installed.
-#[unsafe(no_mangle)]
-pub extern "C" fn system_font_rust_match_family_style(family: Span<u8>, style: &FfiFaceStyle, result: *mut c_void) {
+pub(super) fn match_family_style(family: &Utf16FlyString, style: FfiFaceStyle) -> Option<SystemFontMatch> {
     let file = matcher()
-        .match_font_for_family(family.as_slice(), *style)
+        .match_font_for_family(&to_utf8(family), style)
         .and_then(|font| MatchedFile::of(&font));
-    MatchResult(result).set(file);
+    file?.load()
 }
 
-/// Writes the face for a code point that the fonts of a page do not have to `result`, an
-/// optional `Gfx::SystemFontMatch`, if an installed font has it.
-#[unsafe(no_mangle)]
-pub extern "C" fn system_font_rust_match_code_point(
+/// NB: Fontconfig keeps no fallback fonts per family, so the base family does not matter.
+pub(super) fn match_code_point(
     code_point: u32,
-    style: &FfiFaceStyle,
+    _base_family: &Utf16FlyString,
+    style: FfiFaceStyle,
     prefer_color_emoji: bool,
-    result: *mut c_void,
-) {
-    let result = MatchResult(result);
-    if match_installed_code_point(code_point, *style, prefer_color_emoji, &result) {
-        return;
+) -> Option<SystemFontMatch> {
+    let font = match_installed_code_point(code_point, style, prefer_color_emoji);
+    if font.is_some() || !cfg!(target_os = "linux") || !prefer_color_emoji {
+        return font;
     }
-    if cfg!(target_os = "linux") && prefer_color_emoji {
-        let bundled = matcher().bundled_emoji_font(code_point);
-        if !result.set(bundled) {
-            match_installed_code_point(code_point, *style, false, &result);
-        }
-    }
+    let bundled = matcher().bundled_emoji_font(code_point);
+    bundled
+        .and_then(MatchedFile::load)
+        .or_else(|| match_installed_code_point(code_point, style, false))
 }
 
-/// The installed family that Fontconfig matches for a family name, as the word of an `AK::Utf16FlyString` that the
-/// caller takes over, or zero.
-#[unsafe(no_mangle)]
-pub extern "C" fn system_font_rust_resolve_family(family: Span<u8>, weight: u16, slope: u8) -> usize {
+pub(super) fn resolve_family(family: &Utf16FlyString, weight: u16, slope: u8) -> Option<Utf16FlyString> {
     let style = FfiFaceStyle {
         weight,
         width: 5,
         slope,
     };
-    let name = matcher()
-        .match_font_for_family(family.as_slice(), style)
-        .and_then(|font| {
-            Some(Utf16FlyString::from_utf8(
-                font.strings(FC_FAMILY).next()?.to_str().ok()?,
-            ))
-        });
-    name.map_or(0, Utf16FlyString::into_raw)
+    let font = matcher().match_font_for_family(&to_utf8(family), style)?;
+    Some(Utf16FlyString::from_utf8(
+        font.strings(FC_FAMILY).next()?.to_str().ok()?,
+    ))
 }

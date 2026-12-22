@@ -136,6 +136,17 @@ pub fn with_transport_handle_for_cpp(handle: TransportHandle, callback: impl FnO
     });
 }
 
+#[cfg(windows)]
+pub fn with_transport_handle_for_cpp(handle: TransportHandle, callback: impl FnOnce(FfiTransportHandle)) {
+    let handle = handle.0;
+    let (pipe, _) = handle.descriptor.into_raw();
+    callback(FfiTransportHandle {
+        pipe: pipe as *mut c_void,
+        unprocessed_bytes: handle.unprocessed_bytes.as_ptr(),
+        unprocessed_bytes_size: handle.unprocessed_bytes.len(),
+    });
+}
+
 // A non-empty span must be readable for as long as the slice is used.
 #[cfg(not(target_vendor = "apple"))]
 unsafe fn bytes_of<'a>(data: *const u8, size: usize) -> &'a [u8] {
@@ -192,7 +203,6 @@ mod tests {
         assert_eq!(transport.unwrap().err().unwrap().to_string(), "No server was launched");
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_request_gets_the_transport_whose_handle_was_handed_over() {
         let (_peer, handle) = Transport::create_paired().unwrap();

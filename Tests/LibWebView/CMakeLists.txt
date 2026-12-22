@@ -147,9 +147,7 @@ if (APPLE OR LINUX)
         TestCrashReport.cpp
         TestCrashReportReview.cpp
         TestCrashReportStore.cpp
-        TestFontService.cpp
         TestOpenLocalFileForRenderer.cpp
-        TestRendererFontService.cpp
     )
 endif()
 

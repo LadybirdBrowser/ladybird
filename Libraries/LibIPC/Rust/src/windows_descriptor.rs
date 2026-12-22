@@ -163,3 +163,9 @@ impl From<std::os::windows::io::OwnedHandle> for OwnedDescriptor {
         }
     }
 }
+
+impl From<std::fs::File> for OwnedDescriptor {
+    fn from(file: std::fs::File) -> Self {
+        std::os::windows::io::OwnedHandle::from(file).into()
+    }
+}

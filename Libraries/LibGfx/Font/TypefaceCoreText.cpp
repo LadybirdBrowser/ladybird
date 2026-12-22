@@ -460,12 +460,6 @@ bool CoreTextFaceChecker::accepts(NonnullRefPtr<Typeface::FontDataBacking> backi
     return true;
 }
 
-bool core_text_accepts_font_data(NonnullRefPtr<Typeface::FontDataBacking> backing, u32 ttc_index)
-{
-    CoreTextFaceChecker checker;
-    return checker.accepts(move(backing), ttc_index);
-}
-
 void CoreTextSource::encode_for_ipc(IPC::Encoder& encoder, u32) const
 {
     identity.visit(

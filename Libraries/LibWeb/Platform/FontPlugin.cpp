@@ -12,7 +12,6 @@
 #include <LibCore/StandardPaths.h>
 #include <LibGfx/Font/Font.h>
 #include <LibGfx/Font/FontDatabase.h>
-#include <LibGfx/Font/PathFontProvider.h>
 #include <LibGfx/Font/Typeface.h>
 #include <LibWeb/Platform/FontPlugin.h>
 
@@ -32,17 +31,11 @@ void FontPlugin::install(FontPlugin& plugin)
     s_the = &plugin;
 }
 
-FontPlugin::FontPlugin(bool is_layout_test_mode, Gfx::SystemFontProvider* font_provider)
+FontPlugin::FontPlugin(bool is_layout_test_mode)
     : m_is_layout_test_mode(is_layout_test_mode)
 {
-    if (!font_provider)
-        font_provider = &static_cast<Gfx::PathFontProvider&>(Gfx::FontDatabase::the().install_system_font_provider(make<Gfx::PathFontProvider>()));
-    if (is<Gfx::PathFontProvider>(*font_provider)) {
-        auto& path_font_provider = static_cast<Gfx::PathFontProvider&>(*font_provider);
-        // Load anything we can find in the system's font directories
-        for (auto const& path : Gfx::FontDatabase::font_paths())
-            path_font_provider.load_all_fonts_from_uri(ByteString::formatted("file://{}", path));
-    }
+    if (!Gfx::FontDatabase::is_installed())
+        Gfx::FontDatabase::install_fonts_of_this_process();
 
     update_generic_fonts();
 
@@ -55,10 +48,10 @@ FontPlugin::~FontPlugin() = default;
 RefPtr<Gfx::Font> FontPlugin::default_font(float point_size, Optional<Gfx::FontVariationSettings> const& font_variation_settings, Optional<Gfx::ShapeFeatures> const& shape_features)
 {
     auto font_name = generic_font_name(GenericFont::UiSansSerif);
-    if (auto font = Gfx::FontDatabase::the().get(font_name, point_size, 400, Gfx::FontWidth::Normal, 0, font_variation_settings, shape_features))
+    if (auto font = Gfx::FontDatabase::get(font_name, point_size, 400, Gfx::FontWidth::Normal, 0, font_variation_settings, shape_features))
         return font;
     // NB: On a system with no fonts installed, text is drawn in the font that comes with Ladybird.
-    return Gfx::FontDatabase::the().get("SerenitySans"_utf16_fly_string, point_size, 400, Gfx::FontWidth::Normal, 0, font_variation_settings, shape_features);
+    return Gfx::FontDatabase::get("SerenitySans"_utf16_fly_string, point_size, 400, Gfx::FontWidth::Normal, 0, font_variation_settings, shape_features);
 }
 
 Vector<Utf16FlyString> FontPlugin::symbol_font_names()
@@ -132,45 +125,45 @@ Utf16FlyString FontPlugin::compute_generic_font_name(GenericFont generic_font)
 
     auto const& fallbacks = m_generic_font_fallbacks[to_underlying(generic_font)];
 
-    StringView generic_family_name;
+    Utf16FlyString generic_family_name;
     switch (generic_font) {
     case GenericFont::Cursive:
-        generic_family_name = "cursive"sv;
+        generic_family_name = "cursive"_utf16_fly_string;
         break;
     case GenericFont::Fantasy:
-        generic_family_name = "fantasy"sv;
+        generic_family_name = "fantasy"_utf16_fly_string;
         break;
     case GenericFont::Math:
-        generic_family_name = "math"sv;
+        generic_family_name = "math"_utf16_fly_string;
         break;
     case GenericFont::Monospace:
     case GenericFont::UiMonospace:
-        generic_family_name = "monospace"sv;
+        generic_family_name = "monospace"_utf16_fly_string;
         break;
     case GenericFont::SansSerif:
     case GenericFont::UiRounded:
     case GenericFont::UiSansSerif:
-        generic_family_name = "sans-serif"sv;
+        generic_family_name = "sans-serif"_utf16_fly_string;
         break;
     case GenericFont::Serif:
     case GenericFont::UiSerif:
-        generic_family_name = "serif"sv;
+        generic_family_name = "serif"_utf16_fly_string;
         break;
     default:
         VERIFY_NOT_REACHED();
     }
 
-    if (generic_font == GenericFont::UiSansSerif && m_system_font_family.has_value() && Gfx::FontDatabase::the().has_typeface_with_family_name(m_system_font_family.value()))
+    if (generic_font == GenericFont::UiSansSerif && m_system_font_family.has_value() && Gfx::FontDatabase::has_typeface_with_family_name(m_system_font_family.value()))
         return m_system_font_family.value();
 
-    auto name = Gfx::FontDatabase::the().resolve_family(generic_family_name, 400, 0);
+    auto name = Gfx::FontDatabase::resolve_family(generic_family_name, 400, 0);
     if (name.has_value()) {
-        if (Gfx::FontDatabase::the().get(name.value(), 16, 400, Gfx::FontWidth::Normal, 0))
+        if (Gfx::FontDatabase::get(name.value(), 16, 400, Gfx::FontWidth::Normal, 0))
             return name.release_value();
     }
 
     for (auto const& family : fallbacks) {
-        if (Gfx::FontDatabase::the().has_typeface_with_family_name(family))
+        if (Gfx::FontDatabase::has_typeface_with_family_name(family))
             return family;
     }
 

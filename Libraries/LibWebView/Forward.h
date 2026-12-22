@@ -54,8 +54,6 @@ class ExternalURLHandler;
 class FaviconStore;
 class FetchController;
 class FileSystemStore;
-class FontService;
-class FontServiceHost;
 class HelperOutputRelay;
 class HistoryStore;
 class HSTSStore;

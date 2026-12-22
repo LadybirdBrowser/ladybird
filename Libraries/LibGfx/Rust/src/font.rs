@@ -6,10 +6,11 @@
 
 use crate::face::FfiFaceStyle;
 use crate::font_capitals::{self, SmallCapsSynthesis, SmallCapsVariant};
+use crate::font_database::FontDatabase;
 use crate::font_metrics::{self, FfiFontPixelMetrics};
 use crate::harfbuzz::{HarfBuzzFont, HbFont};
 use crate::math_table::MathData;
-use crate::typeface::{RasterizerData, Typeface};
+use crate::typeface::{FfiFontSynthesisRequest, RasterizerData, Typeface};
 use ak::{FastHasher, Span};
 use std::borrow::Cow;
 use std::ffi::c_void;
@@ -105,6 +106,24 @@ pub struct FfiFontRequest<'a> {
 }
 
 impl FfiFontRequest<'_> {
+    /// The request for a font at a size and nothing else.
+    pub(crate) fn at_size(point_size: f32) -> Self {
+        Self {
+            point_size,
+            is_invisible: false,
+            palette_index: 0,
+            synthesis: FfiFontSynthesis::default(),
+            metrics_overrides: FfiFontMetricsOverrides {
+                ascent: f32::NAN,
+                descent: f32::NAN,
+                line_gap: f32::NAN,
+            },
+            variations: Span::default(),
+            features: Span::default(),
+            palette_overrides: Span::default(),
+        }
+    }
+
     /// The request for the font that draws the emphasis marks of text at half its size, or none where that is the same
     /// request, as half of zero is zero.
     fn for_emphasis_marks(&self) -> Option<Self> {
@@ -720,20 +739,6 @@ unsafe extern "C" {
     /// The font that a face has by now, with a reference that the caller takes over, or null.
     fn ladybird_gfx_pending_face_font(font: *mut c_void) -> *const c_void;
     fn ladybird_gfx_pending_face_font_release(font: *mut c_void);
-    fn ladybird_gfx_system_fallback_font(
-        code_point: u32,
-        base_font: *const c_void,
-        weight: u16,
-        width: u16,
-        slope: u8,
-        prefer_color_emoji: bool,
-        point_size: f32,
-        features: *const FfiShapeFeature,
-        feature_count: usize,
-        variations: *const FfiVariationAxis,
-        variation_count: usize,
-        synthesis: FfiFallbackSynthesis,
-    ) -> *const c_void;
 
     // The process-wide state this crate is not allowed to hold; see `LibGfx/RustProcessState.cpp`.
     safe fn ladybird_gfx_process_next_font_id() -> u64;
@@ -1519,26 +1524,31 @@ impl FrozenFontList {
         } else {
             self.first_available_font()
         };
-        // SAFETY: The first available font stays live for the call. The service answers with a font it transfers one
-        // reference to, or with null.
-        let raw = unsafe {
-            ladybird_gfx_system_fallback_font(
-                code_point,
-                base_font.as_raw(),
-                style.weight,
-                style.width,
-                style.slope,
-                presentation.is_emoji,
-                style.point_size,
-                style.features.as_ptr(),
-                style.features.len(),
-                style.variations.as_ptr(),
-                style.variations.len(),
-                style.synthesis,
-            )
+        let face_style = FfiFaceStyle {
+            weight: style.weight,
+            width: style.width,
+            slope: style.slope,
         };
-        // SAFETY: A non-null answer carries the reference this handle takes over.
-        (!raw.is_null()).then(|| unsafe { FontHandle::adopt(raw) })
+        let typeface = FontDatabase::of_process().fallback_typeface(
+            code_point,
+            &base_font.0,
+            face_style,
+            presentation.is_emoji,
+        )?;
+        let synthesis_request = FfiFontSynthesisRequest {
+            weight: style.weight.into(),
+            slope: style.slope.into(),
+            oblique_angle: style.synthesis.oblique_angle,
+            allows_weight: style.synthesis.allows_weight,
+            allows_style: style.synthesis.allows_style,
+            allows_small_caps: style.synthesis.allows_small_caps,
+        };
+        Some(FontHandle(typeface.font(&FfiFontRequest {
+            synthesis: typeface.synthesis_for(&synthesis_request, &style.variations),
+            variations: Span::new(&style.variations),
+            features: Span::new(&style.features),
+            ..FfiFontRequest::at_size(style.point_size)
+        })))
     }
 
     /// https://drafts.csswg.org/css-fonts-4/#font-matching-algorithm

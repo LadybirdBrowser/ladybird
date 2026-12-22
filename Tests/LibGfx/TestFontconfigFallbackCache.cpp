@@ -4,9 +4,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include "FallbackFont.h"
+
 #include <AK/ScopeGuard.h>
 #include <LibGfx/Font/Font.h>
-#include <LibGfx/Font/SystemFontMatcher.h>
+#include <LibGfx/Font/FontDatabase.h>
 #include <LibTest/TestCase.h>
 #include <dlfcn.h>
 #include <fontconfig/fontconfig.h>
@@ -32,12 +34,16 @@ TEST_CASE(fallback_sorts_once_per_emoji_preference_without_style_rules)
     VERIFY(FcConfigAppFontAddFile(config, reinterpret_cast<FcChar8 const*>("test-inputs/fonts/text.ttf")));
     VERIFY(FcConfigAppFontAddFile(config, reinterpret_cast<FcChar8 const*>("test-inputs/fonts/colrv1-noname.ttf")));
     VERIFY(FcConfigSetCurrent(config));
+    Gfx::FontDatabase::install_fonts_of_this_process();
+    auto base_font = load_test_font();
 
     for (bool emoji : { false, true }) {
         auto before = sort_count;
         for (auto weight : { 100, 200, 300, 400, 450, 500, 600, 650, 700, 800, 900 }) {
-            for (auto slope : { 0, 1, 2 })
-                EXPECT(Gfx::SystemFontMatcher::match_code_point(emoji ? 0x1f600 : 'A', {}, weight, Gfx::FontWidth::Normal, slope, emoji).has_value());
+            for (auto slope : { 0, 1, 2 }) {
+                auto cascade = make_fallback_cascade(base_font, weight, slope);
+                EXPECT(emoji ? fallback_font(cascade, 0x1f600, Gfx::EmojiPresentation::Emoji) : fallback_font(cascade, 'A'));
+            }
         }
         EXPECT_EQ(sort_count - before, 1);
     }

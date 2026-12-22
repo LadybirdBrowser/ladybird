@@ -20,7 +20,7 @@ pub mod face;
 pub mod filter;
 pub mod font;
 mod font_capitals;
-pub mod font_catalog;
+mod font_database;
 mod font_metrics;
 #[cfg(feature = "fontconfig")]
 mod fontconfig;
@@ -35,14 +35,31 @@ pub mod paint_enums;
 pub mod path;
 pub mod png_encoder;
 pub mod sfnt;
-#[cfg(feature = "fontconfig")]
-mod system_font_matcher;
+// NB: LibGfx's copy of the crate has this on every platform. Another copy has it where nothing in it depends on the
+//     features of the crate.
+#[cfg(any(
+    feature = "fontconfig",
+    target_vendor = "apple",
+    target_os = "android",
+    windows,
+    test
+))]
+mod system_fonts;
 pub mod text_layout;
 mod text_shaping;
 pub mod typeface;
 pub mod woff;
 pub mod woff2;
 pub mod yuv;
+
+#[cfg(any(
+    feature = "fontconfig",
+    target_vendor = "apple",
+    target_os = "android",
+    windows,
+    test
+))]
+use system_fonts::ipc_types;
 
 pub use color::*;
 pub use corner_radii::*;

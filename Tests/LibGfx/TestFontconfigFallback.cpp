@@ -4,12 +4,15 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include "FallbackFont.h"
+
 #include <AK/ScopeGuard.h>
 #include <LibCore/ResourceImplementation.h>
 #include <LibCore/ResourceImplementationFile.h>
 #include <LibFileSystem/FileSystem.h>
 #include <LibGfx/Font/Font.h>
-#include <LibGfx/Font/SystemFontMatcher.h>
+#include <LibGfx/Font/FontDatabase.h>
+#include <LibGfx/Font/FontService.h>
 #include <LibTest/TestCase.h>
 
 #include <fontconfig/fontconfig.h>
@@ -102,154 +105,168 @@ TEST_SETUP
     </fontconfig>)";
     VERIFY(FcConfigParseAndLoadFromMemory(config, reinterpret_cast<FcChar8 const*>(rules), FcTrue));
     VERIFY(FcConfigSetCurrent(config));
+
+    static auto service = Gfx::FontService::create();
+    auto catalog = MUST(service->clone_catalog());
+    MUST(Gfx::FontDatabase::install_font_service(MUST(service->connect()), move(catalog.file), catalog.size, catalog.generation));
+}
+
+static RefPtr<Gfx::Font const> match_code_point(u32 code_point, u16 weight, u8 slope, bool prefer_color_emoji)
+{
+    auto cascade = make_fallback_cascade(load_test_font(), weight, slope);
+    return fallback_font(cascade, code_point, prefer_color_emoji ? Gfx::EmojiPresentation::Emoji : Gfx::EmojiPresentation::Text);
+}
+
+static bool is_from_file(Gfx::Font const& font, StringView path)
+{
+    auto file = MUST(Core::File::open(path, Core::File::OpenMode::Read));
+    auto bytes = MUST(file->read_until_eof());
+    return font.typeface().font_data() == bytes.bytes();
 }
 
 TEST_CASE(fallback_skips_an_unloadable_face_with_identical_coverage)
 {
-    auto path = MUST(FileSystem::real_path("test-inputs/fonts/text.ttf"sv));
-    auto match = Gfx::SystemFontMatcher::match_code_point('A', {}, 400, Gfx::FontWidth::Normal, 0, false);
-    EXPECT(match.has_value());
-    if (match.has_value())
-        EXPECT_EQ(match->get<Gfx::SystemFontFile>().path, path);
+    auto path = "test-inputs/fonts/text.ttf"sv;
+    auto match = match_code_point('A', 400, 0, false);
+    EXPECT(match);
+    if (match)
+        EXPECT(is_from_file(*match, path));
 }
 
 TEST_CASE(fallback_prefers_regular_weight_then_the_newer_font)
 {
-    auto path = MUST(FileSystem::real_path("test-inputs/fonts/styles.ttc"sv));
+    auto path = "test-inputs/fonts/styles.ttc"sv;
     for (auto code_point : { 0x1825u, 0x11660u }) {
-        auto match = Gfx::SystemFontMatcher::match_code_point(code_point, {}, 400, Gfx::FontWidth::Normal, 0, false);
-        EXPECT(match.has_value());
-        if (match.has_value())
-            EXPECT_EQ(match->get<Gfx::SystemFontFile>().path, path);
+        auto match = match_code_point(code_point, 400, 0, false);
+        EXPECT(match);
+        if (match)
+            EXPECT(is_from_file(*match, path));
     }
 }
 
 TEST_CASE(italic_fallback_honors_a_family_rule_for_slant)
 {
-    auto path = MUST(FileSystem::real_path("test-inputs/fonts/text.ttf"sv));
-    auto match = Gfx::SystemFontMatcher::match_code_point(0x1825, {}, 400, Gfx::FontWidth::Normal, 1, false);
-    EXPECT(match.has_value());
-    if (match.has_value())
-        EXPECT_EQ(match->get<Gfx::SystemFontFile>().path, path);
+    auto path = "test-inputs/fonts/text.ttf"sv;
+    auto match = match_code_point(0x1825, 400, 1, false);
+    EXPECT(match);
+    if (match)
+        EXPECT(is_from_file(*match, path));
 }
 
 TEST_CASE(bold_fallback_honors_a_family_rule_for_weight)
 {
-    auto path = MUST(FileSystem::real_path("test-inputs/fonts/text.ttf"sv));
-    auto match = Gfx::SystemFontMatcher::match_code_point(0x11660, {}, 700, Gfx::FontWidth::Normal, 0, false);
-    EXPECT(match.has_value());
-    if (match.has_value())
-        EXPECT_EQ(match->get<Gfx::SystemFontFile>().path, path);
+    auto path = "test-inputs/fonts/text.ttf"sv;
+    auto match = match_code_point(0x11660, 700, 0, false);
+    EXPECT(match);
+    if (match)
+        EXPECT(is_from_file(*match, path));
 }
 
 TEST_CASE(bold_fallback_keeps_the_regular_family_when_the_preferred_family_lacks_the_character)
 {
-    auto path = MUST(FileSystem::real_path("test-inputs/fonts/styles.ttc"sv));
-    auto match = Gfx::SystemFontMatcher::match_code_point(0x1825, {}, 700, Gfx::FontWidth::Normal, 0, false);
-    EXPECT(match.has_value());
-    if (match.has_value())
-        EXPECT_EQ(match->get<Gfx::SystemFontFile>().path, path);
+    auto path = "test-inputs/fonts/styles.ttc"sv;
+    auto match = match_code_point(0x1825, 700, 0, false);
+    EXPECT(match);
+    if (match)
+        EXPECT(is_from_file(*match, path));
 }
 
 TEST_CASE(fallback_respects_configured_character_coverage)
 {
-    auto path = MUST(FileSystem::real_path("test-inputs/fonts/styles.ttc"sv));
-    auto match = Gfx::SystemFontMatcher::match_code_point('B', {}, 700, Gfx::FontWidth::Normal, 0, false);
-    EXPECT(match.has_value());
-    if (match.has_value())
-        EXPECT_EQ(match->get<Gfx::SystemFontFile>().path, path);
+    auto path = "test-inputs/fonts/styles.ttc"sv;
+    auto match = match_code_point('B', 700, 0, false);
+    EXPECT(match);
+    if (match)
+        EXPECT(is_from_file(*match, path));
 }
 
 TEST_CASE(bold_fallback_uses_the_bold_face_of_the_selected_family)
 {
-    auto match = Gfx::SystemFontMatcher::match_code_point('B', {}, 700, Gfx::FontWidth::Normal, 0, false);
-    EXPECT(match.has_value());
-    if (match.has_value())
-        EXPECT_EQ(match->get<Gfx::SystemFontFile>().ttc_index, 1u);
+    auto match = match_code_point('B', 700, 0, false);
+    EXPECT(match);
+    if (match)
+        EXPECT_EQ(match->typeface().collection_index(), 1u);
 }
 
 TEST_CASE(bitmap_fallback_only_applies_when_no_scalable_face_covers_the_character)
 {
     auto match = [](u32 code_point) {
-        return Gfx::SystemFontMatcher::match_code_point(code_point, {}, 700, Gfx::FontWidth::Normal, 0, false);
+        return match_code_point(code_point, 700, 0, false);
     };
     auto both = match(0x1826);
     auto bitmap_only = match(0x1827);
-    EXPECT(both.has_value());
-    EXPECT(bitmap_only.has_value());
-    if (both.has_value())
-        EXPECT_EQ(both->get<Gfx::SystemFontFile>().ttc_index, 0u);
-    if (bitmap_only.has_value())
-        EXPECT_EQ(bitmap_only->get<Gfx::SystemFontFile>().ttc_index, 1u);
+    EXPECT(both);
+    EXPECT(bitmap_only);
+    if (both)
+        EXPECT_EQ(both->typeface().collection_index(), 0u);
+    if (bitmap_only)
+        EXPECT_EQ(bitmap_only->typeface().collection_index(), 1u);
 }
 
 TEST_CASE(normal_fallback_prefers_regular_even_when_only_bold_matches_the_locale)
 {
-    auto match = Gfx::SystemFontMatcher::match_code_point(0x1824, {}, 400, Gfx::FontWidth::Normal, 0, false);
-    EXPECT(match.has_value());
-    if (match.has_value())
-        EXPECT_EQ(match->get<Gfx::SystemFontFile>().ttc_index, 0u);
+    auto match = match_code_point(0x1824, 400, 0, false);
+    EXPECT(match);
+    if (match)
+        EXPECT_EQ(match->typeface().collection_index(), 0u);
 }
 
 TEST_CASE(fallback_uses_the_same_substituted_weight_as_family_matching)
 {
-    auto family = Gfx::SystemFontMatcher::match_family_style("Collection Test"sv, 500, Gfx::FontWidth::Normal, 0);
-    auto fallback = Gfx::SystemFontMatcher::match_code_point('B', {}, 500, Gfx::FontWidth::Normal, 0, false);
-    EXPECT(family.has_value());
-    EXPECT(fallback.has_value());
-    if (family.has_value() && fallback.has_value()) {
-        EXPECT_EQ(family->get<Gfx::SystemFontFile>().ttc_index, 1u);
-        EXPECT(family->get<Gfx::SystemFontFile>() == fallback->get<Gfx::SystemFontFile>());
+    auto family = Gfx::FontDatabase::get("Collection Test"_utf16_fly_string, 12, 500, Gfx::FontWidth::Normal, 0);
+    auto fallback = match_code_point('B', 500, 0, false);
+    EXPECT(family);
+    EXPECT(fallback);
+    if (family && fallback) {
+        EXPECT_EQ(family->typeface().collection_index(), 1u);
+        EXPECT_EQ(&family->typeface(), &fallback->typeface());
     }
 }
 
 TEST_CASE(italic_fallback_keeps_a_family_without_an_italic_face)
 {
-    auto path = MUST(FileSystem::real_path("test-inputs/fonts/text.ttf"sv));
-    auto match = Gfx::SystemFontMatcher::match_code_point('C', {}, 400, Gfx::FontWidth::Normal, 1, false);
-    EXPECT(match.has_value());
-    if (match.has_value())
-        EXPECT_EQ(match->get<Gfx::SystemFontFile>().path, path);
+    auto path = "test-inputs/fonts/text.ttf"sv;
+    auto match = match_code_point('C', 400, 1, false);
+    EXPECT(match);
+    if (match)
+        EXPECT(is_from_file(*match, path));
 }
 
 #ifdef TEST_RESOURCE_ROOT
 TEST_CASE(emoji_fallback_prefers_installed_color_glyphs)
 {
     auto match = [](u32 code_point, bool emoji) {
-        return Gfx::SystemFontMatcher::match_code_point(code_point, {}, 400, Gfx::FontWidth::Normal, 0, emoji);
+        return match_code_point(code_point, 400, 0, emoji);
     };
     for (auto code_point : { 0x1f41eu, 0x1f537u, 0x1f539u }) {
         auto glyph = match(code_point, true);
-        EXPECT(glyph.has_value());
-        if (glyph.has_value()) {
-            auto font = MUST(Gfx::SystemFontMatcher::load(*glyph))->font(12);
-            EXPECT(font->is_emoji_font());
-            EXPECT(font->horizontal_advance_of_code_point(code_point).has_value());
+        EXPECT(glyph);
+        if (glyph) {
+            EXPECT(glyph->is_emoji_font());
+            EXPECT(glyph->horizontal_advance_of_code_point(code_point).has_value());
         }
-        EXPECT(!match(code_point, false).has_value());
+        EXPECT(!match(code_point, false));
     }
-    EXPECT(!match(0x10ffff, true).has_value());
+    EXPECT(!match(0x10ffff, true));
 
     auto grin = match(0x1f600, true);
-    EXPECT(grin.has_value());
-    if (grin.has_value()) {
-        auto installed = MUST(FileSystem::real_path("test-inputs/fonts/colrv1-noname.ttf"sv));
-        EXPECT_EQ(grin->get<Gfx::SystemFontFile>().path, installed);
-    }
+    EXPECT(grin);
+    if (grin)
+        EXPECT(is_from_file(*grin, "test-inputs/fonts/colrv1-noname.ttf"sv));
 }
 
 TEST_CASE(emoji_fallback_uses_bundled_color_before_an_installed_outline)
 {
     auto match = [](bool emoji) {
-        return Gfx::SystemFontMatcher::match_code_point(0x1f600, {}, 700, Gfx::FontWidth::Normal, 0, emoji);
+        return match_code_point(0x1f600, 700, 0, emoji);
     };
     auto text = match(false);
     auto emoji = match(true);
-    EXPECT(text.has_value());
-    EXPECT(emoji.has_value());
-    if (text.has_value() && emoji.has_value()) {
-        EXPECT(!MUST(Gfx::SystemFontMatcher::load(*text))->font(12)->is_emoji_font());
-        EXPECT(MUST(Gfx::SystemFontMatcher::load(*emoji))->font(12)->is_emoji_font());
+    EXPECT(text);
+    EXPECT(emoji);
+    if (text && emoji) {
+        EXPECT(!text->is_emoji_font());
+        EXPECT(emoji->is_emoji_font());
     }
 }
 #endif

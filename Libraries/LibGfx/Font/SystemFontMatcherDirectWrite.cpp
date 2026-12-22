@@ -7,14 +7,28 @@
 #include <AK/Vector.h>
 #include <AK/Windows.h>
 #include <LibGfx/Font/Font.h>
-#include <LibGfx/Font/SystemFontMatcher.h>
+#include <LibGfx/RustFFI.h>
 
 #include <dwrite.h>
 #include <dwrite_2.h>
 // NB: WRL instead of WinRT, because WinRT reports errors with exceptions.
 #include <wrl/client.h>
 
-namespace Gfx::SystemFontMatcher {
+namespace Gfx {
+
+// The functions through which Rust matches installed fonts with DirectWrite; see Rust/src/system_fonts/matcher_platform.rs.
+// A match goes to the receiver of font files, with the result that it writes to.
+
+// Returns false if no typeface loads from the face of the file.
+using ReceiveFontFile = bool (*)(void* result, ReadonlyBytes path, u32 ttc_index);
+// NB: Only CoreText gives fonts by name.
+using ReceivePlatformFont = void (*)(void* result, ReadonlyBytes postscript_name);
+
+extern "C" {
+void ladybird_gfx_match_family_style(ReadonlyBytes family, FFI::FfiFaceStyle const*, void* result, ReceiveFontFile, ReceivePlatformFont);
+void ladybird_gfx_match_code_point(u32 code_point, ReadonlyBytes base_family, FFI::FfiFaceStyle const*, bool prefer_color_emoji, void* result, ReceiveFontFile, ReceivePlatformFont);
+size_t ladybird_gfx_resolve_family(ReadonlyBytes family, u16 weight, u8 slope);
+}
 
 using Microsoft::WRL::ComPtr;
 
@@ -174,49 +188,46 @@ static DWRITE_FONT_STYLE direct_write_style(u8 slope)
     return DWRITE_FONT_STYLE_NORMAL;
 }
 
-// The face of a font that DirectWrite gives, if it is in a local file that Typeface loads. DirectWrite gives a named
+// Gives the face of a font that DirectWrite gives, if it is in a local file that a typeface loads. DirectWrite gives a named
 // instance of a variable font as the face at its default coordinates.
-static Optional<SystemFontMatch> match_of(IDWriteFont* font)
+static void receive_match(IDWriteFont* font, void* result, ReceiveFontFile receive_file)
 {
     ComPtr<IDWriteFontFace> face;
     if (FAILED(font->CreateFontFace(&face)))
-        return {};
+        return;
 
     // A face whose data is in several files cannot be loaded from one of them.
     UINT32 file_count = 0;
     if (FAILED(face->GetFiles(&file_count, nullptr)) || file_count != 1)
-        return {};
+        return;
     ComPtr<IDWriteFontFile> file;
     if (FAILED(face->GetFiles(&file_count, file.GetAddressOf())))
-        return {};
+        return;
 
     void const* reference_key = nullptr;
     UINT32 reference_key_size = 0;
     ComPtr<IDWriteFontFileLoader> loader;
     ComPtr<IDWriteLocalFontFileLoader> local_loader;
     if (FAILED(file->GetReferenceKey(&reference_key, &reference_key_size)) || FAILED(file->GetLoader(&loader)) || FAILED(loader.As(&local_loader)))
-        return {};
+        return;
 
     UINT32 path_length = 0;
     if (FAILED(local_loader->GetFilePathLengthFromKey(reference_key, reference_key_size, &path_length)))
-        return {};
+        return;
     Vector<wchar_t> path;
     path.resize(path_length + 1);
     if (FAILED(local_loader->GetFilePathFromKey(reference_key, reference_key_size, path.data(), path_length + 1)))
-        return {};
+        return;
     auto utf8_path = from_wide_string(path.data(), path_length);
     if (!utf8_path.has_value())
-        return {};
+        return;
 
-    auto loadable = loadable_file(*utf8_path, face->GetIndex());
-    if (!loadable.has_value())
-        return {};
-    return SystemFontMatch { loadable.release_value() };
+    receive_file(result, utf8_path->bytes(), face->GetIndex());
 }
 
-static ComPtr<IDWriteFont> match_font_for_family(StringView family, u16 weight, u16 width, u8 slope)
+static ComPtr<IDWriteFont> match_font_for_family(StringView family, FFI::FfiFaceStyle style)
 {
-    auto const* direct_write = SystemFontMatcher::direct_write();
+    auto const* direct_write = Gfx::direct_write();
     if (!direct_write)
         return {};
 
@@ -229,44 +240,39 @@ static ComPtr<IDWriteFont> match_font_for_family(StringView family, u16 weight, 
         return {};
 
     ComPtr<IDWriteFont> font;
-    if (FAILED(font_family->GetFirstMatchingFont(direct_write_weight(weight), direct_write_stretch(width), direct_write_style(slope), &font)))
+    if (FAILED(font_family->GetFirstMatchingFont(direct_write_weight(style.weight), direct_write_stretch(style.width), direct_write_style(style.slope), &font)))
         return {};
     return font;
 }
 
-Optional<SystemFontMatch> match_family_style(StringView family, u16 weight, u16 width, u8 slope)
+extern "C" void ladybird_gfx_match_family_style(ReadonlyBytes family, FFI::FfiFaceStyle const* style, void* result, ReceiveFontFile receive_file, ReceivePlatformFont)
 {
-    auto font = match_font_for_family(family, weight, width, slope);
+    auto font = match_font_for_family(StringView { family }, *style);
     if (!font)
-        return {};
-    return match_of(font.Get());
+        return;
+    receive_match(font.Get(), result, receive_file);
 }
 
-bool code_point_match_depends_on_base_family()
+extern "C" void ladybird_gfx_match_code_point(u32 code_point, ReadonlyBytes base_family, FFI::FfiFaceStyle const* style, bool prefer_color_emoji, void* result, ReceiveFontFile receive_file, ReceivePlatformFont)
 {
-    return true;
-}
-
-Optional<SystemFontMatch> match_code_point(u32 code_point, StringView base_family, u16 weight, u16 width, u8 slope, bool prefer_color_emoji)
-{
-    auto const* direct_write = SystemFontMatcher::direct_write();
+    auto const* direct_write = Gfx::direct_write();
     if (!direct_write || code_point > 0x10FFFF)
-        return {};
+        return;
 
     // https://www.unicode.org/reports/tr51/#Emoji_Script
     // The script subtag Zsye asks for emoji presentation, which DirectWrite gives with a color emoji font.
     // A base family with a monochrome glyph for the code point would win over the color emoji font, so an emoji search
     // goes without one.
     CodePointText text { code_point, prefer_color_emoji ? L"und-Zsye" : direct_write->user_locale.data() };
-    auto base_family_name = to_wide_string(base_family);
+    auto base_family_name = to_wide_string(StringView { base_family });
     UINT32 mapped_length = 0;
     ComPtr<IDWriteFont> font;
     FLOAT scale = 1;
-    if (FAILED(direct_write->system_fallback->MapCharacters(&text, 0, text.length(), direct_write->system_fonts.Get(), base_family.is_empty() || prefer_color_emoji ? nullptr : base_family_name.data(), direct_write_weight(weight), direct_write_style(slope), direct_write_stretch(width), &mapped_length, &font, &scale)))
-        return {};
+    if (FAILED(direct_write->system_fallback->MapCharacters(&text, 0, text.length(), direct_write->system_fonts.Get(), base_family.is_empty() || prefer_color_emoji ? nullptr : base_family_name.data(), direct_write_weight(style->weight), direct_write_style(style->slope), direct_write_stretch(style->width), &mapped_length, &font, &scale)))
+        return;
     if (!font)
-        return {};
-    return match_of(font.Get());
+        return;
+    receive_match(font.Get(), result, receive_file);
 }
 
 // The family for a generic family, such as 'monospace'. DirectWrite has no families for the generic families, unlike
@@ -288,16 +294,16 @@ static StringView windows_family_for_generic_family(StringView family)
     return family;
 }
 
-Optional<Utf16FlyString> resolve_family(StringView family, u16 weight, u8 slope)
+extern "C" size_t ladybird_gfx_resolve_family(ReadonlyBytes family, u16 weight, u8 slope)
 {
-    auto font = match_font_for_family(windows_family_for_generic_family(family), weight, FontWidth::Normal, slope);
+    auto font = match_font_for_family(windows_family_for_generic_family(StringView { family }), { .weight = weight, .width = FontWidth::Normal, .slope = slope });
     if (!font)
-        return {};
+        return 0;
 
     ComPtr<IDWriteFontFamily> font_family;
     ComPtr<IDWriteLocalizedStrings> family_names;
     if (FAILED(font->GetFontFamily(&font_family)) || FAILED(font_family->GetFamilyNames(&family_names)))
-        return {};
+        return 0;
 
     // The US English name, or else the first name.
     UINT32 name_index = 0;
@@ -307,15 +313,15 @@ Optional<Utf16FlyString> resolve_family(StringView family, u16 weight, u8 slope)
 
     UINT32 name_length = 0;
     if (FAILED(family_names->GetStringLength(name_index, &name_length)))
-        return {};
+        return 0;
     Vector<wchar_t> name;
     name.resize(name_length + 1);
     if (FAILED(family_names->GetString(name_index, name.data(), name_length + 1)))
-        return {};
+        return 0;
     auto resolved_family = from_wide_string(name.data(), name_length);
     if (!resolved_family.has_value())
-        return {};
-    return Utf16FlyString::from_utf8(resolved_family.release_value());
+        return 0;
+    return Utf16FlyString::from_utf8(resolved_family.release_value()).into_raw();
 }
 
 }

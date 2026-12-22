@@ -31,11 +31,8 @@ CTFontRef core_text_font_of(Typeface const&);
 // not load the face.
 CTFontRef create_core_text_font_from_data(NonnullRefPtr<Typeface::FontDataBacking>, ReadonlyBytes, u32 ttc_index);
 
-// Whether CoreText loads a face of font data the way the compositor does to draw it.
-bool core_text_accepts_font_data(NonnullRefPtr<Typeface::FontDataBacking>, u32 ttc_index);
-
-// Checks the faces of font data the way core_text_accepts_font_data() does. It keeps what CoreText made of the last data
-// that it was given, for the next face of the same data.
+// Checks whether CoreText loads a face of font data the way the compositor does to draw it. It keeps what CoreText made of
+// the last data that it was given, for the next face of the same data.
 class CoreTextFaceChecker {
     AK_MAKE_NONCOPYABLE(CoreTextFaceChecker);
     AK_MAKE_NONMOVABLE(CoreTextFaceChecker);

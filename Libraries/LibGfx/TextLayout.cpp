@@ -211,6 +211,8 @@ static_assert(Gfx::FFI::AAT_LAYOUT_FEATURE_SELECTOR_UPPER_CASE_SMALL_CAPS == sta
 static_assert(Gfx::FFI::OT_METRICS_TAG_CAP_HEIGHT == static_cast<u32>(HB_OT_METRICS_TAG_CAP_HEIGHT));
 static_assert(Gfx::FFI::MEMORY_MODE_READONLY == static_cast<u32>(HB_MEMORY_MODE_READONLY));
 static_assert(Gfx::FFI::OT_NAME_ID_FONT_FAMILY == static_cast<u32>(HB_OT_NAME_ID_FONT_FAMILY));
+static_assert(Gfx::FFI::OT_NAME_ID_FULL_NAME == static_cast<u32>(HB_OT_NAME_ID_FULL_NAME));
+static_assert(Gfx::FFI::OT_NAME_ID_POSTSCRIPT_NAME == static_cast<u32>(HB_OT_NAME_ID_POSTSCRIPT_NAME));
 static_assert(Gfx::FFI::OT_NAME_ID_TYPOGRAPHIC_FAMILY == static_cast<u32>(HB_OT_NAME_ID_TYPOGRAPHIC_FAMILY));
 static_assert(Gfx::FFI::OT_NAME_ID_WWS_FAMILY == static_cast<u32>(HB_OT_NAME_ID_WWS_FAMILY));
 static_assert(Gfx::FFI::OT_TAG_VAR_AXIS_ITALIC == static_cast<u32>(HB_OT_TAG_VAR_AXIS_ITALIC));

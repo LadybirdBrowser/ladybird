@@ -20,6 +20,7 @@ foldhash = "0.2"
 hashbrown = { version = "0.17.1", default-features = false }
 liballocator = { path = "../../LibAllocator" }
 libcompress_rust = { path = "../../LibCompress/Rust" }
+libcore_rust = { path = "../../LibCore/Rust" }
 libipc_rust = { path = "../../LibIPC/Rust" }
 ladybird_allocator = { path = "../../RustAllocator", optional = true }
 png = "0.18"
