@@ -323,8 +323,10 @@ fn run_removing_steps_for_subtree(
                 for descendant in shadow_including_inclusive_descendants(node) {
                     links::settle_root(descendant, old_root, root);
                     descendant.core().set_is_connected(false);
-                    id_map::element_disconnected(main_thread, descendant, parent_root);
-                    named_properties::element_disconnected(main_thread, descendant);
+                    if descendant.is_element() {
+                        id_map::element_disconnected(main_thread, descendant, parent_root);
+                        named_properties::element_disconnected(main_thread, descendant);
+                    }
                 }
             }
         }
