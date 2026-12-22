@@ -277,3 +277,94 @@ test("very large targetOffset", () => {
         }).toThrowWithMessage(RangeError, "Overflow or out of bounds in target offset");
     });
 });
+
+test("overlapping ranges in one buffer", () => {
+    const forward = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
+    forward.set(forward.subarray(0, 5), 2);
+    expect(Array.from(forward)).toEqual([1, 2, 1, 2, 3, 4, 5, 8]);
+
+    const backward = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
+    backward.set(backward.subarray(3, 8), 0);
+    expect(Array.from(backward)).toEqual([4, 5, 6, 7, 8, 6, 7, 8]);
+
+    const words = new Int32Array([1, -2, 3, 4]);
+    new Uint32Array(words.buffer, 4).set(new Int32Array(words.buffer, 0, 3));
+    expect(Array.from(words)).toEqual([1, 1, -2, 3]);
+
+    const clamped = new Uint8ClampedArray([1, 2, 3, 4]);
+    new Uint8Array(clamped.buffer, 1).set(clamped.subarray(0, 3));
+    expect(Array.from(clamped)).toEqual([1, 1, 2, 3]);
+
+    const widened = new Uint8Array([1, 2, 3, 4, 0, 0, 0, 0]);
+    new Uint16Array(widened.buffer, 2, 3).set(new Uint8Array(widened.buffer, 0, 3));
+    expect(Array.from(widened)).toEqual([1, 2, 1, 0, 2, 0, 3, 0]);
+});
+
+test("array of primitives", () => {
+    const doubles = new Float64Array(6);
+    doubles.set([1.5, "2", true, null, undefined, " 0x10 "]);
+    expect(Array.from(doubles)).toEqual([1.5, 2, 1, 0, NaN, 16]);
+
+    const clamped = new Uint8ClampedArray(4);
+    clamped.set([-1, 2.5, 300, "x"]);
+    expect(Array.from(clamped)).toEqual([0, 2, 255, 0]);
+
+    const ints = new Int8Array(3);
+    ints.set([1, , 3]);
+    expect(Array.from(ints)).toEqual([1, 0, 3]);
+});
+
+test("array of primitives with objects in it", () => {
+    const log = [];
+    const target = new Int8Array(4);
+    target.set([
+        1,
+        2,
+        {
+            valueOf() {
+                log.push(Array.from(target));
+                return 9;
+            },
+        },
+        4,
+    ]);
+    expect(log).toEqual([[1, 2, 0, 0]]);
+    expect(Array.from(target)).toEqual([1, 2, 9, 4]);
+
+    const buffer = new ArrayBuffer(4, { maxByteLength: 8 });
+    const tracking = new Uint8Array(buffer);
+    tracking.set([
+        5,
+        {
+            valueOf() {
+                buffer.resize(2);
+                return 6;
+            },
+        },
+        7,
+        8,
+    ]);
+    expect(Array.from(tracking)).toEqual([5, 6]);
+
+    const source = [1, 2, 3];
+    const mutating = new Int8Array(3);
+    source[1] = {
+        valueOf() {
+            source[2] = 30;
+            return 20;
+        },
+    };
+    mutating.set(source);
+    expect(Array.from(mutating)).toEqual([1, 20, 30]);
+});
+
+test("shared buffers", () => {
+    const shared = new Uint8Array(new SharedArrayBuffer(8));
+    shared.set([1, 2, 3, 4]);
+    shared.set(shared.subarray(0, 4), 2);
+    expect(Array.from(shared)).toEqual([1, 2, 1, 2, 3, 4, 0, 0]);
+
+    const floats = new Float32Array(new SharedArrayBuffer(8));
+    floats.set([1.5, "2"]);
+    expect(Array.from(floats)).toEqual([1.5, 2]);
+});

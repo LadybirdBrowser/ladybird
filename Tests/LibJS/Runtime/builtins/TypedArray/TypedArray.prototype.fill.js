@@ -86,3 +86,28 @@ test("negative start after negative end", () => {
         for (let i = 0; i < 5; ++i) expect(typedArray[i]).toBe(0);
     });
 });
+
+test("fill values of every element type", () => {
+    expect(Array.from(new Float64Array(3).fill(-0.5, 1))).toEqual([0, -0.5, -0.5]);
+    expect(Object.is(new Float64Array(1).fill(-0)[0], -0)).toBeTrue();
+    expect(Array.from(new Float32Array(2).fill(NaN))).toEqual([NaN, NaN]);
+    expect(Array.from(new Float16Array(2).fill(1 / 3))).toEqual([0.333251953125, 0.333251953125]);
+    expect(Array.from(new Uint8ClampedArray(3).fill(300.5))).toEqual([255, 255, 255]);
+    expect(Array.from(new Int16Array(3).fill(-1.9, 0, 2))).toEqual([-1, -1, 0]);
+    expect(Array.from(new Uint32Array(2).fill(-1))).toEqual([4294967295, 4294967295]);
+    expect(Array.from(new BigInt64Array(3).fill(-5n, 1))).toEqual([0n, -5n, -5n]);
+    expect(Array.from(new BigUint64Array(2).fill(-1n))).toEqual([18446744073709551615n, 18446744073709551615n]);
+    expect(Array.from(new Int32Array(new SharedArrayBuffer(12)).fill(-2, 1))).toEqual([0, -2, -2]);
+});
+
+test("fill with a value that resizes the buffer", () => {
+    const buffer = new ArrayBuffer(8, { maxByteLength: 16 });
+    const tracking = new Uint8Array(buffer);
+    tracking.fill({
+        valueOf() {
+            buffer.resize(3);
+            return 1;
+        },
+    });
+    expect(Array.from(tracking)).toEqual([1, 1, 1]);
+});

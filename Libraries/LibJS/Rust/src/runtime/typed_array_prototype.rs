@@ -15,7 +15,8 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::abstract_operations::{call_function_object, checked_js_string_length_sum, species_constructor};
-use crate::runtime::array_buffer::{ElementType, Order, clone_array_buffer};
+use crate::runtime::array::Array;
+use crate::runtime::array_buffer::{ElementType, Order, clone_array_buffer, numeric_to_raw_bytes};
 use crate::runtime::array_iterator::ArrayIterator;
 use crate::runtime::array_prototype::array_merge_sort;
 use crate::runtime::canonical_index::{CanonicalIndex, CanonicalIndexType};
@@ -235,48 +236,73 @@ fn find_via_predicate(
     })
 }
 
-// NOTE: This function assumes that the index is valid within the TypedArray,
-//       and that the TypedArray is not detached.
-fn fast_typed_array_fill(typed_array: &TypedArrayBase, begin: usize, end: usize, element: &[u8]) {
-    // NB: The range is empty when it was clamped from both sides, e.g. fill(v, -1, -3).
-    //     The byte count below is unsigned, so an inverted range must not reach it.
-    if begin >= end {
-        return;
-    }
-
-    let element_size = element.len();
-    let computed_begin = begin
-        .checked_mul(element_size)
-        .and_then(|begin| begin.checked_add(typed_array.byte_offset()));
-    let computed_end = end
-        .checked_mul(element_size)
-        .and_then(|end| end.checked_add(typed_array.byte_offset()));
-
-    let (Some(computed_begin), Some(computed_end)) = (computed_begin, computed_end) else {
-        return;
-    };
-
-    let array_buffer = typed_array.viewed_array_buffer();
-    if computed_begin >= array_buffer.byte_length() || computed_end > array_buffer.byte_length() {
-        return;
-    }
-
-    // This fast path is only taken for a non-shared buffer (fill() routes a shared buffer through the per-element
-    // SetValueInBuffer path — so a bulk memcpy never races another agent's access).
-    let mut byte_index = computed_begin;
-    const PATTERN_BYTE_SIZE: usize = 256;
-    let pattern_element_count = (PATTERN_BYTE_SIZE / element_size).max(1);
-    let pattern: Vec<u8> = element.repeat(pattern_element_count);
-
-    let mut remaining_bytes = (end - begin) * element_size;
-    while remaining_bytes > 0 {
-        let chunk_size = remaining_bytes.min(pattern.len());
-        array_buffer.overwrite(byte_index, &pattern[..chunk_size]);
-        byte_index += chunk_size;
-        remaining_bytes -= chunk_size;
+/// The index that a relative index (an integer or an infinity) counts to in a list of `length` elements, as the steps of
+/// fill() find their start and end.
+fn clamped_relative_index(relative_index: f64, length: usize) -> usize {
+    if relative_index == f64::NEG_INFINITY {
+        0
+    } else if relative_index < 0.0 {
+        (length as f64 + relative_index).max(0.0) as usize
+    } else {
+        relative_index.min(length as f64) as usize
     }
 }
 
+/// The steps of %TypedArray%.prototype.fill after it converted its arguments, for a `value` of the content type of the
+/// typed array O: false where they throw, having written nothing.
+fn fill_typed_array(
+    vm: &Vm,
+    typed_array: &TypedArrayBase,
+    value: Value,
+    mut k: usize,
+    final_: usize,
+) -> bool {
+    // 14. Set taRecord to MakeTypedArrayWithBufferWitnessRecord(O, seq-cst).
+    let typed_array_record = make_typed_array_with_buffer_witness_record(typed_array, Order::SeqCst);
+
+    // 15. If IsTypedArrayOutOfBounds(taRecord) is true, throw a TypeError exception.
+    if is_typed_array_out_of_bounds(&typed_array_record) {
+        return false;
+    }
+
+    // 16. Set len to TypedArrayLength(taRecord).
+    let length = typed_array_length(&typed_array_record);
+
+    // 17. Set final to min(final, len).
+    let final_ = final_.min(length);
+
+    // OPTIMIZATION: Every element gets the same bytes, which one pass writes into a buffer that is not shared. A shared
+    //               buffer takes the steps below, which write each element tear-free with a relaxed atomic access.
+    let buffer = typed_array.viewed_array_buffer();
+    if !buffer.is_shared_array_buffer() {
+        if k < final_ {
+            let element_type = typed_array.kind().element_type();
+            let size = element_type.size();
+            let bits = u64::from_le_bytes(numeric_to_raw_bytes(vm, element_type, value, true));
+            buffer.fill_elements(typed_array.byte_offset() + k * size, size, bits, final_ - k);
+        }
+        return true;
+    }
+
+    // 18. Repeat, while k < final,
+    while k < final_ {
+        // a. Let Pk be ! ToString(𝔽(k)).
+        // b. Perform ! Set(O, Pk, value, true).
+        // NB: A CanonicalIndex holds a u32, which indexes every element except those of a view over a wasm
+        //     memory64 buffer larger than 4 GiB.
+        let Ok(index) = u32::try_from(k) else {
+            break;
+        };
+        let canonical_index = CanonicalIndex::new(CanonicalIndexType::Index, index);
+        let _ = typed_array_set_element(vm, typed_array, canonical_index, value);
+
+        // c. Set k to k + 1.
+        k += 1;
+    }
+    true
+}
+
+#[inline(always)]
 fn typed_array_element_types_have_same_bit_encoding(source: &TypedArrayBase, target: &TypedArrayBase) -> bool {
     if source.kind() == target.kind() {
         return true;
@@ -395,7 +421,11 @@ fn set_typed_array_from_typed_array(
     let mut source_byte_index;
 
     // 17. If SameValue(sourceBuffer, targetBuffer) is true or sameSharedArrayBuffer is true, then
-    if same_shared_array_buffer || same_value(Value::from_object(source_buffer), Value::from_object(target_buffer)) {
+    // OPTIMIZATION: Elements of the same bit encoding in a buffer that is not shared move in one pass that reads every
+    //               byte before it overwrites it, as a copy from a clone of the source would, so they need no clone.
+    if (same_shared_array_buffer || same_value(Value::from_object(source_buffer), Value::from_object(target_buffer)))
+        && (source_buffer.is_shared_array_buffer() || !typed_array_element_types_have_same_bit_encoding(source, target))
+    {
         // a. Let sourceByteLength be TypedArrayByteLength(sourceRecord).
         let source_byte_length = typed_array_byte_length(&source_record);
 
@@ -439,10 +469,10 @@ fn set_typed_array_from_typed_array(
         //     ii. Perform SetValueInBuffer(targetBuffer, targetByteIndex, uint8, value, true, unordered).
         //     iii. Set sourceByteIndex to sourceByteIndex + 1.
         //     iv. Set targetByteIndex to targetByteIndex + 1.
-        // OPTIMIZATION: If neither buffer is shared, a single bulk copy realizes the byte-granular Unordered events
-        //               above. A shared buffer instead uses per-byte relaxed-atomic accesses so the copy never races
-        //               another agent with a non-atomic memcpy. (Step 17 above cloned sourceBuffer if it aliased
-        //               targetBuffer — so the two never overlap here.)
+        // OPTIMIZATION: If neither buffer is shared, a single bulk move realizes the byte-granular Unordered events
+        //               above, also within one buffer. A shared buffer instead uses per-byte relaxed-atomic accesses so
+        //               the copy never races another agent with a non-atomic memmove. (Step 17 above cloned
+        //               sourceBuffer if it shared its storage with targetBuffer, so the two never overlap here.)
         if !source_buffer.is_shared_array_buffer() && !target_buffer.is_shared_array_buffer() {
             source_buffer.copy_data_to(
                 &target_buffer,
@@ -555,7 +585,10 @@ fn set_typed_array_from_array_like(
     }
 
     // 8. Let k be 0.
-    let mut k = 0;
+    // OPTIMIZATION: The leading elements of a simple packed array that are primitives convert in one pass, without a
+    //               Get of each.
+    let mut k = packed_primitive_count(target, source_object, source_length);
+    set_typed_array_from_packed_primitives(vm, target, target_offset as usize, source_object, k);
 
     // 9. Repeat, while k < srcLength,
     while k < source_length {
@@ -578,6 +611,68 @@ fn set_typed_array_from_array_like(
 
     // 10. Return unused.
     Ok(())
+}
+
+/// Whether ToNumber of `value` runs no code and throws nothing: it is a Number, a String, a Boolean, undefined or null.
+fn converts_to_number_without_running_code(value: Value) -> bool {
+    value.is_number() || value.is_string() || value.is_boolean() || value.is_nullish()
+}
+
+/// How many of the leading elements of `source`, a source of SetTypedArrayFromArrayLike with `source_length` elements,
+/// the iterations of its step 9 from k = 0 on take without running code, where `set_typed_array_from_packed_primitives()`
+/// takes them: if the source is a simple packed array and the target an array of Numbers of a buffer that is not
+/// shared, the Gets of the leading elements that are primitives whose ToNumber runs no code, and their conversions, run
+/// no code. This writes nothing.
+fn packed_primitive_count(target: &TypedArrayBase, source: Gc<Object>, source_length: usize) -> usize {
+    let Some(array) = source.downcast::<Array>() else {
+        return 0;
+    };
+    if source_length == 0
+        || target.content_type() != ContentType::Number
+        || target.viewed_array_buffer().is_shared_array_buffer()
+        || !array.is_simple_packed_array()
+        || array.indexed_array_like_size() as usize != source_length
+    {
+        return 0;
+    }
+    // SAFETY: Nothing below runs code or allocates, so nothing writes the elements.
+    unsafe {
+        array.with_indexed_packed_elements_from(0, |elements| {
+            let elements = &elements[..source_length.min(elements.len())];
+            elements
+                .iter()
+                .position(|element| !converts_to_number_without_running_code(*element))
+                .unwrap_or(elements.len())
+        })
+    }
+}
+
+/// The first `count` iterations of step 9 of SetTypedArrayFromArrayLike, which `packed_primitive_count()` found to run
+/// no code, in one pass, where the elements fit in the target from `target_offset` on.
+fn set_typed_array_from_packed_primitives(
+    vm: &Vm,
+    target: &TypedArrayBase,
+    target_offset: usize,
+    source: Gc<Object>,
+    count: usize,
+) {
+    if count == 0 {
+        return;
+    }
+    let element_type = target.kind().element_type();
+    let byte_offset = target.byte_offset() + target_offset * element_type.size();
+    // SAFETY: Nothing below runs code or collects garbage (resolving a rope does not), so nothing writes the elements.
+    unsafe {
+        source.with_indexed_packed_elements_from(0, |elements| {
+            let numbers = elements[..count].iter().map(|element| {
+                // NB: ToNumber of these values throws nothing.
+                element.to_number(vm).map_or(f64::NAN, Value::as_f64)
+            });
+            target
+                .viewed_array_buffer()
+                .write_number_elements(byte_offset, element_type, numbers);
+        });
+    }
 }
 
 /// The native getter of %TypedArray%.prototype.length, which JIT code knows.
@@ -1036,7 +1131,7 @@ impl TypedArrayPrototype {
         let typed_array_record = validate_typed_array(vm, &typed_array, Order::SeqCst)?;
 
         // 3. Let len be TypedArrayLength(taRecord).
-        let mut length = typed_array_length(&typed_array_record);
+        let length = typed_array_length(&typed_array_record);
 
         // 4. If O.[[ContentType]] is BigInt, set value to ? ToBigInt(value).
         if typed_array.content_type() == ContentType::BigInt {
@@ -1051,17 +1146,9 @@ impl TypedArrayPrototype {
         let relative_start = start.to_integer_or_infinity(vm)?;
 
         // 7. If relativeStart = -∞, let k be 0.
-        let mut k: usize = if relative_start == f64::NEG_INFINITY {
-            0
-        }
         // 8. Else if relativeStart < 0, let k be max(len + relativeStart, 0).
-        else if relative_start < 0.0 {
-            (length as f64 + relative_start).max(0.0) as usize
-        }
         // 9. Else, let k be min(relativeStart, len).
-        else {
-            relative_start.min(length as f64) as usize
-        };
+        let k = clamped_relative_index(relative_start, length);
 
         // 10. If end is undefined, let relativeEnd be len; else let relativeEnd be ? ToIntegerOrInfinity(end).
         let relative_end = if end.is_undefined() {
@@ -1071,85 +1158,12 @@ impl TypedArrayPrototype {
         };
 
         // 11. If relativeEnd = -∞, let final be 0.
-        let mut final_: usize = if relative_end == f64::NEG_INFINITY {
-            0
-        }
         // 12. Else if relativeEnd < 0, let final be max(len + relativeEnd, 0).
-        else if relative_end < 0.0 {
-            (length as f64 + relative_end).max(0.0) as usize
-        }
         // 13. Else, let final be min(relativeEnd, len).
-        else {
-            relative_end.min(length as f64) as usize
-        };
+        let final_ = clamped_relative_index(relative_end, length);
 
-        // 14. Set taRecord to MakeTypedArrayWithBufferWitnessRecord(O, seq-cst).
-        let typed_array_record = make_typed_array_with_buffer_witness_record(&typed_array, Order::SeqCst);
-
-        // 15. If IsTypedArrayOutOfBounds(taRecord) is true, throw a TypeError exception.
-        if is_typed_array_out_of_bounds(&typed_array_record) {
+        if !fill_typed_array(vm, &typed_array, value, k, final_) {
             return vm.throw_completion(ErrorKind::TypeError, ErrorType::BufferOutOfBounds, &[&"TypedArray"]);
-        }
-
-        // 16. Set len to TypedArrayLength(taRecord).
-        length = typed_array_length(&typed_array_record);
-
-        // 17. Set final to min(final, len).
-        final_ = final_.min(length);
-
-        // The int32 fast path uses a bulk memcpy — so it's only safe for a non-shared buffer; a shared buffer falls through
-        // to the per-element SetValueInBuffer loop below (a tear-free relaxed-atomic write per element).
-        if value.is_int32() && !typed_array.viewed_array_buffer().is_shared_array_buffer() {
-            let int_value = value.as_i32();
-            let fast_fill = |element: &[u8]| fast_typed_array_fill(&typed_array, k, final_, element);
-            match typed_array.kind() {
-                Kind::Uint8Array => {
-                    fast_fill(&(int_value as u8).to_le_bytes());
-                    return Ok(Value::from_object(typed_array));
-                }
-                Kind::Uint16Array => {
-                    fast_fill(&(int_value as u16).to_le_bytes());
-                    return Ok(Value::from_object(typed_array));
-                }
-                Kind::Uint32Array => {
-                    fast_fill(&(int_value as u32).to_le_bytes());
-                    return Ok(Value::from_object(typed_array));
-                }
-                Kind::Int8Array => {
-                    fast_fill(&(int_value as i8).to_le_bytes());
-                    return Ok(Value::from_object(typed_array));
-                }
-                Kind::Int16Array => {
-                    fast_fill(&(int_value as i16).to_le_bytes());
-                    return Ok(Value::from_object(typed_array));
-                }
-                Kind::Int32Array => {
-                    fast_fill(&int_value.to_le_bytes());
-                    return Ok(Value::from_object(typed_array));
-                }
-                Kind::Uint8ClampedArray => {
-                    fast_fill(&(int_value.clamp(0, 255) as u8).to_le_bytes());
-                    return Ok(Value::from_object(typed_array));
-                }
-                // FIXME: Support more TypedArray kinds.
-                _ => {}
-            }
-        }
-
-        // 18. Repeat, while k < final,
-        while k < final_ {
-            // a. Let Pk be ! ToString(𝔽(k)).
-            // b. Perform ! Set(O, Pk, value, true).
-            // NB: A CanonicalIndex holds a u32, which indexes every element except those of a view over a wasm
-            //     memory64 buffer larger than 4 GiB.
-            let Ok(index) = u32::try_from(k) else {
-                break;
-            };
-            let canonical_index = CanonicalIndex::new(CanonicalIndexType::Index, index);
-            let _ = typed_array_set_element(vm, &typed_array, canonical_index, value);
-
-            // c. Set k to k + 1.
-            k += 1;
         }
 
         // 19. Return O.
