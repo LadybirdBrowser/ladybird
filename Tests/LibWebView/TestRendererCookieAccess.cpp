@@ -246,7 +246,10 @@ TEST_CASE(cookie_access_ignores_claimed_blob_url_entries)
     auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
 
     auto origin = URL::Parser::basic_parse("https://a.example/"sv)->origin();
-    WebView::CanonicalWorkerEnvironmentSettingsObject settings { origin, origin, false, Web::HTML::EnvironmentId::generate() };
+    WebView::CanonicalWorkerEnvironmentSettingsObject settings {
+        { .origin = origin, .creation_url = URL::Parser::basic_parse("https://a.example/worker.js"sv).release_value(), .top_level_origin = origin, .has_cross_site_ancestor = false, .is_secure_context = true, .is_part_of_the_browser = false, .site_for_cookies = origin },
+        Web::HTML::EnvironmentId::generate(),
+    };
     auto blob_url_claiming_origin = [&](StringView url) {
         auto blob_url = URL::Parser::basic_parse(url).release_value();
         blob_url.set_blob_url_entry(URL::BlobURLEntry { .object = URL::BlobURLEntry::MediaSource {}, .environment = { .origin = origin } });

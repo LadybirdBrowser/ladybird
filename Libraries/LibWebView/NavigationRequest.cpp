@@ -38,12 +38,12 @@ static Web::Fetch::Infrastructure::ClientContext::IsSecureContext is_secure_cont
 }
 
 // https://w3c.github.io/webappsec-mixed-content/#categorize-settings-object
-static Web::MixedContent::ProhibitsMixedSecurityContexts does_settings_prohibit_mixed_security_contexts(CanonicalNavigable const& navigable)
+Web::MixedContent::ProhibitsMixedSecurityContexts does_settings_prohibit_mixed_security_contexts(CanonicalNavigable const& navigable, CanonicalDocument const& document)
 {
     // 1. If settings' origin is a potentially trustworthy origin, then return "Prohibits Mixed Security Contexts".
     // INTEROP: The origin of a WebExtension is potentially trustworthy, but as in other browsers, it does not prohibit
     //          mixed security contexts by itself.
-    auto const& origin = navigable.active_document().origin();
+    auto const& origin = document.origin();
     auto is_origin_of_an_extension = !origin.is_opaque() && URL::is_extension_scheme(origin.scheme().value_or({}));
     if (!is_origin_of_an_extension && is_potentially_trustworthy(origin))
         return Web::MixedContent::ProhibitsMixedSecurityContexts::ProhibitsMixedSecurityContexts;
@@ -91,7 +91,7 @@ NonnullRefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> navigatio
         .has_cross_site_ancestor = source_navigable.active_document_has_cross_site_ancestor() ? Web::Fetch::Infrastructure::HasCrossSiteAncestor::Yes : Web::Fetch::Infrastructure::HasCrossSiteAncestor::No,
         .cross_origin_isolated_capability = fetch_client.cross_origin_isolated_capability,
         .is_secure_context = is_secure_context(*top_level_creation_url, settings_object.top_level_origin()),
-        .prohibits_mixed_security_contexts = does_settings_prohibit_mixed_security_contexts(source_navigable),
+        .prohibits_mixed_security_contexts = does_settings_prohibit_mixed_security_contexts(source_navigable, document),
         .cache_mode_while_loading = HTTP::CacheMode::Default,
         .time_origin = fetch_client.time_origin,
         .navigable_id = source_navigable.id(),

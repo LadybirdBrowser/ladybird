@@ -300,8 +300,14 @@ private:
     Optional<CanonicalNavigable&> population_worker_navigable(Web::HTML::CrossProcessId navigable_id) const;
     bool holds_container_of(CanonicalNavigable const& child_frame, StringView message_name);
     Optional<ViewImplementation&> view_for_network_activity(u64 request_id) const;
-    void for_each_hosted_document(Function<IterationDecision(CanonicalDocument&)> const&) const;
-    Optional<CanonicalDocument&> document_with_hosted_environment(Web::HTML::EnvironmentId const& environment_id) const;
+    // A document the page hosts, and its navigable, whose active document it may not be yet.
+    struct HostedDocument {
+        CanonicalNavigable const& navigable;
+        CanonicalDocument& document;
+    };
+    void for_each_hosted_document(Function<IterationDecision(CanonicalNavigable const&, CanonicalDocument&)> const&) const;
+    Optional<HostedDocument> document_with_hosted_environment(Web::HTML::EnvironmentId const& environment_id) const;
+    static Web::HTML::SerializedEnvironmentSettingsObject serialize_settings_of(CanonicalNavigable const&, CanonicalDocument const&, Web::HTML::SerializedEnvironmentSettingsObject const& snapshot);
     StorageJar* storage_jar(Web::StorageAPI::StorageEndpointType) const;
     Optional<String> canonical_storage_key(Web::HTML::EnvironmentId const&) const;
     struct ViewPosition {

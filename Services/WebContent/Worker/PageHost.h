@@ -87,7 +87,8 @@ public:
     // NB: A worker's event loop schedules its own rendering, and nothing else here asks for a frame.
     virtual void request_frame() override { }
     virtual bool wait_for_display_tick() override;
-    void did_finish_loading_worker_script(bool worker_is_secure_context, Optional<URL::URL> creation_url);
+    void did_set_execution_ready_flag(Optional<URL::URL> creation_url);
+    void did_finish_loading_worker_script();
     void did_fail_loading_worker_script();
     void did_run_service_worker(Web::ServiceWorker::RunServiceWorkerResult, Vector<String> event_types_to_handle);
     void did_finish_service_worker_lifecycle_event(Web::ServiceWorker::ServiceWorkerLifecycleEvent, bool succeeded);

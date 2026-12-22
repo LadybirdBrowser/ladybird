@@ -244,9 +244,14 @@ void PageHost::compositor_process_reconnected()
     page().notify_all_canvas_elements_of_lost_backing_storage();
 }
 
-void PageHost::did_finish_loading_worker_script(bool worker_is_secure_context, Optional<URL::URL> creation_url)
+void PageHost::did_set_execution_ready_flag(Optional<URL::URL> creation_url)
 {
-    m_client.async_did_finish_loading_worker_script(worker_is_secure_context, move(creation_url));
+    m_client.async_did_set_execution_ready_flag(move(creation_url));
+}
+
+void PageHost::did_finish_loading_worker_script()
+{
+    m_client.async_did_finish_loading_worker_script();
 }
 
 void PageHost::did_fail_loading_worker_script()
