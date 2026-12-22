@@ -46,6 +46,8 @@ struct Links {
     dirty: u32,
     // Parts of the hole may be decommitted.
     gone: bool,
+    // The epoch in which the hole last changed.
+    epoch: u8,
 }
 const LENGTH_OFFSET: usize = 1 + size_of::<Links>();
 const _: () = assert!(MIN as usize > LENGTH_OFFSET);
@@ -78,6 +80,10 @@ const MAX_DIRTY: usize = if cfg!(target_os = "macos") {
     32 * 1024 * 1024
 };
 
+// Holes that nothing touches for one to two epochs return their pages. The
+// limit above only has to bound a burst, so it can leave room to reuse memory.
+const EPOCH_MS: usize = 50;
+
 pub(super) struct Runs {
     heads: [u32; BUCKETS],
     available: [u64; BUCKETS.div_ceil(64)],
@@ -91,6 +97,12 @@ pub(super) struct Runs {
     dirty: u32,
     live: usize,
     returned: u64,
+    epoch: u8,
+    epoch_start: usize,
+    // The furthest end in this epoch, up to the last time it moved back.
+    recent_end: u32,
+    // Counts frees to avoid reading the clock for each one.
+    frees: u8,
 }
 
 pub(super) struct Region<'a> {
@@ -340,6 +352,7 @@ impl Runs {
                 next: head,
                 dirty,
                 gone,
+                epoch: self.epoch,
             });
             if head != 0 {
                 (*r.links(head)).prev = start;
@@ -546,6 +559,7 @@ impl Runs {
     fn release(&mut self, r: &Region, start: u32, units: u32, dirty: u32, gone: bool) {
         let next = start + units;
         if next == self.end {
+            self.recent_end = self.recent_end.max(self.end);
             self.end = start;
             if gone {
                 // The bump allocator commits what lies past here again.
@@ -563,6 +577,69 @@ impl Runs {
         }
         if self.cached_units() as usize * UNIT > r.max_dirty {
             self.collect(r);
+        } else if self.cached_units() as usize * UNIT > r.max_dirty / 8 {
+            self.frees = self.frees.wrapping_add(1);
+            if self.frees.is_multiple_of(32) {
+                self.age(r, os::milliseconds());
+            }
+        }
+    }
+
+    // Start a new epoch if the current one is over, and return the pages of
+    // the holes and of the tail that did not change during all of it.
+    fn age(&mut self, r: &Region, now: usize) {
+        if now.saturating_sub(self.epoch_start) < EPOCH_MS {
+            return;
+        }
+        self.epoch_start = now;
+        self.epoch = self.epoch.wrapping_add(1);
+        let recent = self.recent_end.max(self.end);
+        self.recent_end = self.end;
+        // SAFETY: As in collect. Nothing past the end is in use.
+        unsafe {
+            if !os::DECOMMITS && recent < self.high {
+                let end = ((self.high as usize - 1) * UNIT).next_multiple_of(r.page);
+                if let Some(returned) = r.discard(recent, end) {
+                    self.returned += returned;
+                    self.high = recent;
+                }
+            }
+            self.discard_holes(r, 2);
+        }
+    }
+
+    // Return the pages of holes that last changed at least this many epochs
+    // ago. No dirty hole outlives the two epochs that age leaves it, so the
+    // epoch can wrap around.
+    //
+    // SAFETY: The caller holds the region's lock.
+    unsafe fn discard_holes(&mut self, r: &Region, epochs: u8) {
+        let mut active = self.active;
+        while active != 0 {
+            let i = active.trailing_zeros() as usize;
+            let mut buckets = self.available[i];
+            while buckets != 0 {
+                let mut start = self.heads[64 * i + buckets.trailing_zeros() as usize];
+                while start != 0 {
+                    // SAFETY: start is a listed hole, disjoint from all live
+                    // allocations. The lock prevents its reuse during advice.
+                    unsafe {
+                        let links = &mut *r.links(start);
+                        if links.dirty != 0 && self.epoch.wrapping_sub(links.epoch) >= epochs {
+                            let end = (start + r.length(start, false) - 1) as usize * UNIT;
+                            if let Some((returned, gone)) = r.vacate(start, end, links.gone) {
+                                self.returned += returned;
+                                self.dirty -= links.dirty;
+                                links.gone = gone;
+                                links.dirty = 0;
+                            }
+                        }
+                        start = links.next;
+                    }
+                }
+                buckets &= buckets - 1;
+            }
+            active &= active - 1;
         }
     }
 
@@ -601,29 +678,7 @@ impl Runs {
             if self.dirty == 0 {
                 return;
             }
-            let mut active = self.active;
-            while active != 0 {
-                let i = active.trailing_zeros() as usize;
-                let mut buckets = self.available[i];
-                while buckets != 0 {
-                    let mut start = self.heads[64 * i + buckets.trailing_zeros() as usize];
-                    while start != 0 {
-                        let links = &mut *r.links(start);
-                        if links.dirty != 0 {
-                            let end = (start + r.length(start, false) - 1) as usize * UNIT;
-                            if let Some((returned, gone)) = r.vacate(start, end, links.gone) {
-                                self.returned += returned;
-                                self.dirty -= links.dirty;
-                                links.gone = gone;
-                                links.dirty = 0;
-                            }
-                        }
-                        start = links.next;
-                    }
-                    buckets &= buckets - 1;
-                }
-                active &= active - 1;
-            }
+            self.discard_holes(r, 0);
         }
     }
 
@@ -663,6 +718,41 @@ mod tests {
             assert!(!p.is_null());
             // SAFETY: The successful retry returned one live run.
             unsafe { runs.free(r, p) };
+        });
+    }
+
+    #[test]
+    fn only_untouched_free_memory_ages() {
+        let heap = crate::Allocator::new();
+        let state = heap.state().unwrap();
+        state.runs(0, |runs, r| {
+            const SIZE: usize = 128 * 1024;
+            let [hole, _live, reused, _guard, tail] = core::array::from_fn(|_| {
+                let p = runs.allocate(r, SIZE, 8);
+                assert!(!p.is_null());
+                p
+            });
+            // Only a sweep returns the tail where it can be decommitted.
+            let ages_tail = !os::DECOMMITS;
+            // SAFETY: Each run is live and freed once.
+            unsafe {
+                runs.free(r, hole);
+                if ages_tail {
+                    runs.free(r, tail);
+                }
+            }
+            let cached = runs.cached_units();
+            runs.age(r, 1000);
+            runs.age(r, 1000 + EPOCH_MS - 1);
+            assert_eq!(runs.cached_units(), cached);
+
+            // SAFETY: This run is live. Its hole is newer than the other one.
+            unsafe { runs.free(r, reused) };
+            runs.age(r, 1000 + EPOCH_MS);
+            assert_eq!(runs.cached_units() as usize * UNIT, SIZE);
+            assert_eq!(runs.returned, SIZE as u64 * if ages_tail { 2 } else { 1 });
+            runs.age(r, 1000 + 2 * EPOCH_MS);
+            assert_eq!(runs.cached_units(), 0);
         });
     }
 

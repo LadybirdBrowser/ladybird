@@ -244,7 +244,10 @@ most two dirty empty slabs.
 
 Each run shard triggers its own collection when its dirty storage
 exceeds a threshold. The threshold is 4 MiB on macOS and 32 MiB on Linux
-and Windows, where each additional shard uses 8 MiB.
+and Windows, where each additional shard uses 8 MiB. Above an eighth of
+its threshold, frees also return the pages of free runs that did not
+change for one to two epochs of 50 ms, so that memory a burst no longer
+needs does not wait for a sweep.
 
 Linux uses `MADV_DONTNEED`. Windows uses `MEM_RESET` and then unlocks the
 pages, which takes them out of the working set but leaves them committed.
