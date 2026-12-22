@@ -135,6 +135,80 @@ pub(super) fn lay_out_speculatively_in_parallel<J: Send, R: Send>(
     })
 }
 
+/// Estimate a paragraph's work from its leading text, including text
+/// inside an inline wrapper. Don't walk the subtree just to schedule it.
+fn layout_job_weight(pass: &LayoutPass<'_>, mut node: Node) -> usize {
+    for _ in 0..2 {
+        node = pass.first_child(node);
+        if node.is_invalid() {
+            break;
+        }
+        if let Some(content) = pass.arena().text_content(node) {
+            // Give each box a base cost and add roughly one unit per line.
+            return 1 + content.text.len() / 64;
+        }
+    }
+    1
+}
+
+/// Aim for an equal share of the remaining work, leaving at least one
+/// sibling for each remaining worker even if one job dwarfs all others.
+fn layout_batch_sizes(mut weights: &[usize], workers: usize) -> impl Iterator<Item = usize> + '_ {
+    let mut remaining = weights.iter().sum::<usize>();
+    (1..=workers).rev().map(move |workers_left| {
+        let target = remaining.div_ceil(workers_left);
+        let mut weight = 0;
+        let mut size = 0;
+        while weight < target && size + workers_left <= weights.len() {
+            weight += weights[size];
+            size += 1;
+        }
+        remaining -= weight;
+        weights = &weights[size..];
+        size
+    })
+}
+
+/// Give the same ranges of siblings to the same workers across layout passes, so a worker can reuse
+/// the text it shaped on an earlier pass. When most siblings have at least a line of leading text,
+/// keep the whole range on that worker. For other siblings the weights tell us little about the
+/// work involved, so keep letting idle workers steal jobs within a range.
+fn run_layout_jobs<J: Send, R: Send>(
+    pool: &rayon::ThreadPool,
+    jobs: Vec<J>,
+    weight: impl Fn(&J) -> usize,
+    run: impl Fn(J) -> R + Sync,
+) -> Vec<R> {
+    // Only broadcast where there are enough siblings to give each worker a substantial batch.
+    let workers = pool.current_num_threads();
+    let count = jobs.len();
+    if workers == 1 || count < 8 * workers {
+        return pool.install(|| jobs.into_par_iter().map(&run).collect());
+    }
+
+    let weights: Vec<_> = jobs.iter().map(weight).collect();
+    let mostly_paragraphs = weights.iter().filter(|&&weight| weight > 1).count() > count / 2;
+    let mut jobs = jobs.into_iter();
+    let batches: Vec<_> = layout_batch_sizes(&weights, workers)
+        .map(|size| std::sync::Mutex::new(jobs.by_ref().take(size).collect::<Vec<_>>()))
+        .collect();
+    let results = pool.broadcast(|worker| {
+        // Each worker takes its own batch and releases the lock before running any jobs.
+        let batch = std::mem::take(&mut *batches[worker.index()].lock().unwrap());
+        if mostly_paragraphs {
+            batch.into_iter().map(&run).collect::<Vec<_>>()
+        } else {
+            batch.into_par_iter().with_min_len(4).map(&run).collect::<Vec<_>>()
+        }
+    });
+    // The broadcast returns its results in worker order, and each batch preserves sibling order.
+    let mut ordered = Vec::with_capacity(count);
+    for batch in results {
+        ordered.extend(batch);
+    }
+    ordered
+}
+
 /// Run each task on its own thread's pass. The task chooses whether
 /// to keep the findings it collects for its caller.
 pub(super) fn lay_out_in_parallel<J: Send, R: Send>(
@@ -174,7 +248,12 @@ pub(super) fn lay_out_in_parallel<J: Send, R: Send>(
             let Some(pool) = style_layout_pool(&pass) else {
                 return Err(jobs);
             };
-            Ok(pool.install(|| jobs.into_par_iter().map(run_task).collect()))
+            Ok(run_layout_jobs(
+                &pool,
+                jobs,
+                |job| layout_job_weight(&pass, root_of(job)),
+                run_task,
+            ))
         }
         ForkMode::ReversedOnCallingThread => {
             if !stack_has_room_for_forked_jobs(pass.arena()) {
@@ -414,6 +493,45 @@ fn is_inclusive_ancestor(arena: &LayoutNodeArena, ancestor: Node, node: Node) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn layout_batches_balance_work_in_order() {
+        let sizes = |weights: &[usize]| layout_batch_sizes(weights, 3).collect::<Vec<_>>();
+        assert_eq!(sizes(&[1; 26]), [9, 9, 8]);
+        assert_eq!(sizes(&[6, 2, 1, 3, 3, 3]), [1, 3, 2]);
+        assert_eq!(sizes(&[1, 1, 1, 1, 100]), [3, 1, 1]);
+        assert_eq!(sizes(&[100, 1, 1, 1, 1]), [1, 2, 2]);
+    }
+
+    #[test]
+    fn layout_jobs_return_in_sibling_order_across_uneven_batches() {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(3).build().unwrap();
+        for count in [1, 23, 24, 25, 26, 99] {
+            for with_text in [false, true] {
+                let jobs: Vec<_> = (0..count).map(Box::new).collect();
+                let results = run_layout_jobs(
+                    &pool,
+                    jobs,
+                    |index| if with_text { 1 + **index } else { 1 },
+                    |index| *index,
+                );
+                assert!(results.into_iter().eq(0..count));
+            }
+        }
+    }
+
+    #[test]
+    fn workers_keep_their_weighted_paragraphs() {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(3).build().unwrap();
+        let jobs = (0..30).collect();
+        let results = run_layout_jobs(
+            &pool,
+            jobs,
+            |_| 2,
+            |index| (index, rayon::current_thread_index().unwrap()),
+        );
+        assert!(results.into_iter().eq((0..30).map(|index| (index, index / 10))));
+    }
 
     /// A tree of `depth` levels below one root, each node with `fan_out` children, numbered breadth first.
     fn children(fan_out: usize, depth: u32) -> impl FnMut((usize, u32), &mut Vec<(usize, u32)>) {
