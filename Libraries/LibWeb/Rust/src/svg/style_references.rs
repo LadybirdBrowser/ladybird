@@ -349,7 +349,11 @@ pub unsafe extern "C" fn rust_svg_publish_style_references(
         atoms[0] = 0;
     }
     set_svg_style_references(host, style_node, atoms);
-    set_css_box_mask_layer_references(host, style_node, mask_layer_references);
+    // Only an <svg> can have published CSS box mask layers. A nested <svg> still needs to clear the
+    // layers it may have published while it was outermost.
+    if element.class_id() == NodeClassId::SVGSVGElement {
+        set_css_box_mask_layer_references(host, style_node, mask_layer_references);
+    }
     note_referenced_marker_ids(&mut main_thread, host, element, atoms);
     differ
 }
