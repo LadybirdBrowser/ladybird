@@ -16,7 +16,7 @@ use crate::css::css_enums::{
 use crate::css::css_pixels::CssPixels;
 use crate::css::css_string::{CssString, CssStringList};
 use crate::css::css_tokenizer::{
-    CssNumberType, ParserTokenKind, TokenizerInput, filter_code_points, tokenize_for_parser,
+    CssNumberType, ParserTokenKind, TokenizerInput, filter_code_points, tokenize_for_parser, tokens_without_source,
     trim_component_value_boundary_whitespace,
 };
 use crate::css::display::FfiDisplay;
@@ -6904,7 +6904,10 @@ pub(crate) fn component_values_from_source<'a>(
     if let Some(name) = source.short_identifier() {
         return Ok(smallvec::smallvec![ComponentValue::identifier(name)]);
     }
-    consume_a_small_list_of_component_values(filter_code_points(source).tokens_without_source())
+    match filter_code_points(source).as_input() {
+        TokenizerInput::Latin1(units) => consume_a_small_list_of_component_values(tokens_without_source(units)),
+        TokenizerInput::Utf16(units) => consume_a_small_list_of_component_values(tokens_without_source(units)),
+    }
 }
 
 /// The result category returned through the value-parser FFI.

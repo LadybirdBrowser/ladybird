@@ -267,7 +267,6 @@ impl<'a, U: Unit> Lexer<'a, U> {
         (end != start).then_some((Kind::Comment, end))
     }
 
-    #[cfg(test)]
     pub(crate) fn next_with_whitespace(&mut self) -> Token {
         let start = self.position;
         if let Some((kind, end)) = self.gap_at(start) {
