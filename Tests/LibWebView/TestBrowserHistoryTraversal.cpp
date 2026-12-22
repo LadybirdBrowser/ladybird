@@ -637,7 +637,8 @@ static void test_consecutive_back_presses(bool use_mouse, FirstBack first_back =
         else
             press_history_traversal_key(*view, Web::UIEvents::Key_Left);
     }
-    loop.spin_until([&] { return timed_out || (waiting && view->traversable().effective_current_session_history_step_index() == 1); });
+    // The page can cancel the first Back before or after it handles the second press.
+    loop.spin_until([&] { return timed_out || (waiting && (first_back_finished || view->traversable().effective_current_session_history_step_index() == 1)); });
     if (first_back == FirstBack::Cancel && use_mouse)
         loop.spin_until([&] { return timed_out || mouse_downs == 2; });
     server.send_held_responses();
