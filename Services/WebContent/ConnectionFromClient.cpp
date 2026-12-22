@@ -120,6 +120,7 @@
 #include <WebContent/WebContentClientEndpoint.h>
 #include <WebContent/WebContentCompositorHost.h>
 #include <WebContent/WebDriverBiDi.h>
+#include <WebContent/WebDriverConnection.h>
 #include <WebContent/Worker/WorkerThread.h>
 
 namespace WebContent {
@@ -547,30 +548,32 @@ static void take_viewport_sizes_held_for_webdriver_command(PageHost& page_host)
     });
 }
 
-void ConnectionFromClient::run_webdriver_command(Web::PageId page_id, u64 command_id, Optional<Web::HTML::CrossProcessId> navigable_id, String name, JsonValue payload, Vector<String> arguments, Optional<Compositing::ScreenshotRequestId> screenshot_request_id)
+void ConnectionFromClient::run_webdriver_command(Web::PageId page_id, u64 command_id, Optional<Web::HTML::CrossProcessId> navigable_id, String name, JsonValue payload, Vector<String> arguments, Optional<Compositing::ScreenshotRequestId> screenshot_request_id, IPC::Reply<Web::WebDriver::Response> reply)
 {
     auto page = this->page(page_id);
     if (!page.has_value()) {
         // NB: A command the driver is waiting on must be answered even when its page is gone here.
-        async_webdriver_command_complete(page_id, command_id, Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window not found"sv));
+        reply(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window not found"sv));
         return;
     }
 
     take_viewport_sizes_held_for_webdriver_command(*m_page_host);
-    page->run_webdriver_command(command_id, navigable_id, name, move(payload), move(arguments), screenshot_request_id);
+    if (auto on_complete = page->prepare_webdriver_command(name, navigable_id, payload, move(reply)))
+        page->ensure_webdriver_session().run_command(command_id, navigable_id, name, move(payload), move(arguments), screenshot_request_id, *on_complete);
 }
 
-void ConnectionFromClient::run_webdriver_bidi_command(Web::PageId page_id, u64 command_id, Web::HTML::CrossProcessId navigable_id, String method, JsonValue params, Optional<Compositing::ScreenshotRequestId> screenshot_request_id)
+void ConnectionFromClient::run_webdriver_bidi_command(Web::PageId page_id, u64, Web::HTML::CrossProcessId navigable_id, String method, JsonValue params, Optional<Compositing::ScreenshotRequestId> screenshot_request_id, IPC::Reply<Web::WebDriver::Response> reply)
 {
     auto page = this->page(page_id);
     if (!page.has_value()) {
         // NB: A command the driver is waiting on must be answered even when its page is gone here.
-        async_webdriver_command_complete(page_id, command_id, Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchFrame, "Browsing context not found"sv));
+        reply(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchFrame, "Browsing context not found"sv));
         return;
     }
 
     take_viewport_sizes_held_for_webdriver_command(*m_page_host);
-    WebContent::run_webdriver_bidi_command(*page, command_id, navigable_id, method, move(params), screenshot_request_id);
+    if (auto on_complete = page->prepare_webdriver_command(method, navigable_id, params, move(reply)))
+        WebContent::run_webdriver_bidi_command(*page, navigable_id, method, move(params), screenshot_request_id, *on_complete);
 }
 
 void ConnectionFromClient::set_webdriver_bidi_session_state(Web::WebDriver::BiDiSessionState state)
@@ -578,11 +581,9 @@ void ConnectionFromClient::set_webdriver_bidi_session_state(Web::WebDriver::BiDi
     WebContent::set_webdriver_bidi_session_state(*this, move(state));
 }
 
-void ConnectionFromClient::resolve_webdriver_bidi_network_interception(Web::Fetch::Infrastructure::FetchControllerToken controller, Web::Fetch::Engine::ContinuationId continuation, Web::Fetch::Engine::NetworkDecision decision, Optional<u64> answer_id)
+void ConnectionFromClient::resolve_webdriver_bidi_network_interception(Web::Fetch::Infrastructure::FetchControllerToken controller, Web::Fetch::Engine::ContinuationId continuation, Web::Fetch::Engine::NetworkDecision decision, IPC::Reply<bool> reply)
 {
-    auto was_taken = Web::WebDriver::BiDi::resolve_network_interception(controller, continuation, move(decision));
-    if (answer_id.has_value())
-        async_did_answer_webdriver_bidi_network_interception(*answer_id, was_taken);
+    reply(Web::WebDriver::BiDi::resolve_network_interception(controller, continuation, move(decision)));
 }
 
 void ConnectionFromClient::set_webdriver_session_config(Web::PageId page_id, Web::WebDriver::UserPromptHandler user_prompt_handler, Web::WebDriver::PageLoadStrategy page_load_strategy, bool strict_file_interactability, JsonValue timeouts)
@@ -597,10 +598,10 @@ void ConnectionFromClient::did_handle_webdriver_mouse_event(Web::PageId page_id,
         page->did_handle_webdriver_mouse_event(request_id);
 }
 
-void ConnectionFromClient::run_webdriver_user_prompt_handling(Web::PageId page_id, u64 request_id)
+void ConnectionFromClient::run_webdriver_user_prompt_handling(Web::PageId page_id, IPC::Reply<Web::WebDriver::Response> reply)
 {
     if (auto page = this->page(page_id); page.has_value())
-        page->run_webdriver_user_prompt_handling(request_id);
+        page->run_webdriver_user_prompt_handling(move(reply));
 }
 
 void ConnectionFromClient::connect_to_web_ui(Web::PageId page_id, IPC::TransportHandle handle)

@@ -240,14 +240,16 @@ void WebDriverConnection::driver_execution_complete(Web::WebDriver::Response res
 
     m_pending_window_rect_requests.clear();
 
-    auto command_id = m_current_command_id.release_value();
-    m_page_client->webdriver_command_complete(command_id, move(response));
+    m_current_command_id.clear();
+    auto on_complete = exchange(m_on_command_complete, nullptr);
+    on_complete->function()(move(response));
 }
 
-void WebDriverConnection::run_command(u64 command_id, Optional<Web::HTML::CrossProcessId> navigable_id, String const& name, JsonValue payload, Vector<String> arguments, Optional<Compositing::ScreenshotRequestId> screenshot_request_id)
+void WebDriverConnection::run_command(u64 command_id, Optional<Web::HTML::CrossProcessId> navigable_id, String const& name, JsonValue payload, Vector<String> arguments, Optional<Compositing::ScreenshotRequestId> screenshot_request_id, GC::Ref<GC::Function<void(Web::WebDriver::Response)>> on_complete)
 {
     VERIFY(!m_current_command_id.has_value());
     m_current_command_id = command_id;
+    m_on_command_complete = on_complete;
 
     auto& page = m_page_client->page();
     GC::Ptr<Web::HTML::Navigable> navigable = navigable_id.has_value() ? page.navigable_with_id(*navigable_id) : GC::Ptr { page.top_level_traversable() };
@@ -417,6 +419,7 @@ void WebDriverConnection::set_session_config(Web::WebDriver::PageLoadStrategy pa
 void WebDriverConnection::visit_edges(GC::Cell::Visitor& visitor)
 {
     visitor.visit(m_page_client);
+    visitor.visit(m_on_command_complete);
     visitor.visit(m_current_browsing_context);
     visitor.visit(m_element_locator);
     visitor.visit(m_action_executor);

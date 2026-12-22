@@ -15,6 +15,7 @@
 #include <LibFetch/Fetch/Engine/NetworkActivityObservers.h>
 #include <LibGC/Weak.h>
 #include <LibGfx/Rect.h>
+#include <LibIPC/Forward.h>
 #include <LibJS/Forward.h>
 #include <LibWeb/CSS/StyleSheetIdentifier.h>
 #include <LibWeb/DOM/AccessibilityChangeTracker.h>
@@ -63,12 +64,10 @@ public:
     virtual bool has_focus() const override { return m_has_focus; }
 
     WebDriverConnection& ensure_webdriver_session();
-    void run_webdriver_command(u64 command_id, Optional<Web::HTML::CrossProcessId> navigable_id, String const& name, JsonValue payload, Vector<String> arguments, Optional<Compositing::ScreenshotRequestId>);
     void request_file_for_webdriver(u64 command_id, Web::FileRequest);
     void webdriver_did_set_current_browsing_context(u64 command_id, Web::HTML::CrossProcessId navigable_id);
     void did_handle_webdriver_mouse_event(u64 request_id);
-    bool prepare_webdriver_input_command(u64, Optional<Web::HTML::CrossProcessId>, JsonValue&);
-    void webdriver_command_complete(u64 command_id, Web::WebDriver::Response);
+    GC::Ptr<GC::Function<void(Web::WebDriver::Response)>> prepare_webdriver_command(StringView name, Optional<Web::HTML::CrossProcessId>, JsonValue&, IPC::Reply<Web::WebDriver::Response>);
     void webdriver_bidi_event(Web::HTML::CrossProcessId navigable_id, String const& name, JsonValue params);
     void webdriver_bidi_navigation_event(Web::HTML::CrossProcessId navigable_id, StringView name, Optional<Utf16String> const& navigation_id, URL::URL const&);
     void set_webdriver_session_config(Web::WebDriver::UserPromptHandler, Web::WebDriver::PageLoadStrategy, bool strict_file_interactability, JsonValue const& timeouts);
@@ -97,7 +96,7 @@ public:
     void set_preferred_motion(Web::CSS::PreferredMotion);
     virtual void set_has_focus(bool) override;
     void set_window_handle(Utf16String);
-    void run_webdriver_user_prompt_handling(u64 request_id);
+    void run_webdriver_user_prompt_handling(IPC::Reply<Web::WebDriver::Response> reply);
     void set_window_position(Web::DevicePixelPoint);
     void set_window_size(Web::DevicePixelSize);
     void compositor_process_reconnected(bool replaced_another_connection);
@@ -476,7 +475,6 @@ private:
     Core::AnonymousBuffer m_document_cookie_version_buffer;
 
     RefPtr<WebDriverConnection> m_webdriver;
-    HashMap<u64, GC::Ref<Web::HTML::Navigable>> m_webdriver_input_commands;
     HashMap<u64, GC::Ref<GC::Function<void()>>> m_pending_webdriver_mouse_events;
     HashMap<u64, GC::Ref<GC::Function<void(String)>>> m_pending_extension_popup_answers_for_testing;
     u64 m_next_extension_popup_request_id_for_testing { 0 };

@@ -85,6 +85,8 @@
 #include <WebContent/WebUIConnection.h>
 #include <WebContent/Worker/WorkerThread.h>
 
+GC_UNTRACED_CAPTURE(IPC::Reply<Web::WebDriver::Response>);
+
 namespace WebContent {
 
 static bool s_is_headless { false };
@@ -237,8 +239,6 @@ void PageClient::visit_edges(GC::Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     visitor.visit(m_page);
-    for (auto& command : m_webdriver_input_commands)
-        visitor.visit(command.value);
     for (auto& range : m_pending_text_fragment_generation_ranges)
         visitor.visit(range.value);
     for (auto& promise : m_pending_delete_all_cookies_promises)
@@ -2390,14 +2390,14 @@ void PageClient::send_bad_ipc_message_for_testing(StringView kind, URL::URL cons
         (void)client().send_sync_but_allow_failure<Messages::WebContentClient::DidRequestCookie>(0, OptionalNone {}, active_document_url, HTTP::Cookie::Source::NonHttp);
 }
 
-void PageClient::run_webdriver_user_prompt_handling(u64 request_id)
+void PageClient::run_webdriver_user_prompt_handling(IPC::Reply<Web::WebDriver::Response> reply)
 {
     Web::WebDriver::handle_any_user_prompts(page(),
-        GC::create_function(heap(), GC::captures(*this, request_id), [](auto& self, auto& request_id, Optional<Web::WebDriver::Error> error) {
-            auto response = error.has_value()
-                ? Web::WebDriver::Response { error.release_value() }
-                : Web::WebDriver::Response { JsonValue {} };
-            self.client().async_webdriver_user_prompt_handling_complete(self.m_id, request_id, move(response));
+        GC::create_function(heap(), GC::captures(move(reply)), [](auto& reply, Optional<Web::WebDriver::Error> error) {
+            if (error.has_value())
+                reply(error.release_value());
+            else
+                reply(JsonValue {});
         }));
 }
 
@@ -2806,42 +2806,35 @@ WebDriverConnection& PageClient::ensure_webdriver_session()
     return *m_webdriver;
 }
 
-void PageClient::run_webdriver_command(u64 command_id, Optional<Web::HTML::CrossProcessId> navigable_id, String const& name, JsonValue payload, Vector<String> arguments, Optional<Compositing::ScreenshotRequestId> screenshot_request_id)
-{
-    if (Web::WebDriver::is_input_state_command(name) && !prepare_webdriver_input_command(command_id, navigable_id, payload))
-        return;
-    ensure_webdriver_session().run_command(command_id, navigable_id, name, move(payload), move(arguments), screenshot_request_id);
-}
-
 void PageClient::webdriver_did_set_current_browsing_context(u64 command_id, Web::HTML::CrossProcessId navigable_id)
 {
     client().async_webdriver_did_set_current_browsing_context(m_id, command_id, navigable_id);
 }
 
-bool PageClient::prepare_webdriver_input_command(u64 command_id, Optional<Web::HTML::CrossProcessId> navigable_id, JsonValue& payload)
+GC::Ptr<GC::Function<void(Web::WebDriver::Response)>> PageClient::prepare_webdriver_command(StringView name, Optional<Web::HTML::CrossProcessId> navigable_id, JsonValue& payload, IPC::Reply<Web::WebDriver::Response> reply)
 {
+    if (!Web::WebDriver::is_input_state_command(name)) {
+        return GC::create_function(heap(), GC::captures(move(reply)), [](auto& reply, Web::WebDriver::Response response) {
+            reply(response);
+        });
+    }
+
     auto navigable = navigable_id.has_value() ? page().navigable_with_id(*navigable_id) : GC::Ptr { page().top_level_traversable() };
     if (!navigable) {
-        webdriver_command_complete(command_id, Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchFrame, "Browsing context not found"sv));
-        return false;
+        reply(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchFrame, "Browsing context not found"sv));
+        return nullptr;
     }
     auto envelope = move(payload).as_object();
     auto top = navigable->top_level_traversable();
     auto result = Web::WebDriver::restore_input_state(*top, *envelope.get("__webdriver_input_state"sv));
     if (result.is_error()) {
-        webdriver_command_complete(command_id, result.release_error());
-        return false;
+        reply(result.release_error());
+        return nullptr;
     }
-    m_webdriver_input_commands.set(command_id, *top);
     payload = *envelope.get("__webdriver_input_payload"sv);
-    return true;
-}
-
-void PageClient::webdriver_command_complete(u64 command_id, Web::WebDriver::Response response)
-{
-    if (auto top = m_webdriver_input_commands.take(command_id); top.has_value()) {
+    return GC::create_function(heap(), GC::captures(move(reply), top), [](auto& reply, auto& top, Web::WebDriver::Response response) {
         JsonObject envelope;
-        envelope.set("__webdriver_input_state"sv, Web::WebDriver::serialize_input_state(Web::WebDriver::get_input_state(**top)));
+        envelope.set("__webdriver_input_state"sv, Web::WebDriver::serialize_input_state(Web::WebDriver::get_input_state(*top)));
         if (response.is_error()) {
             auto error = response.release_error();
             JsonObject serialized_error;
@@ -2854,9 +2847,8 @@ void PageClient::webdriver_command_complete(u64 command_id, Web::WebDriver::Resp
         } else {
             envelope.set("value"sv, response.release_value());
         }
-        response = JsonValue { move(envelope) };
-    }
-    client().async_webdriver_command_complete(m_id, command_id, move(response));
+        reply(JsonValue { move(envelope) });
+    });
 }
 
 void PageClient::webdriver_bidi_event(Web::HTML::CrossProcessId navigable_id, String const& name, JsonValue params)

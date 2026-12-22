@@ -1599,27 +1599,10 @@ void WebContentClient::did_forget_webdriver_bidi_network_request(u64 request)
 
 void WebContentClient::resolve_webdriver_bidi_network_interception(Web::Fetch::Infrastructure::FetchControllerToken controller, Web::Fetch::Engine::ContinuationId interception, Web::Fetch::Engine::NetworkDecision decision, Function<void(bool was_taken)> on_answered)
 {
-    if (!on_answered) {
-        async_resolve_webdriver_bidi_network_interception(controller, interception, move(decision), {});
-        return;
-    }
-    if (!is_open()) {
-        on_answered(false);
-        return;
-    }
-    auto answer_id = m_next_webdriver_bidi_network_interception_answer_id++;
-    m_unacknowledged_webdriver_bidi_network_interception_answers.set(answer_id, move(on_answered));
-    async_resolve_webdriver_bidi_network_interception(controller, interception, move(decision), answer_id);
-}
-
-void WebContentClient::did_answer_webdriver_bidi_network_interception(u64 answer_id, bool was_taken)
-{
-    auto on_answered = m_unacknowledged_webdriver_bidi_network_interception_answers.take(answer_id);
-    if (!on_answered.has_value()) {
-        did_misbehave("did_answer_webdriver_bidi_network_interception"sv, "unknown answer"sv);
-        return;
-    }
-    (*on_answered)(was_taken);
+    async_resolve_webdriver_bidi_network_interception(controller, interception, move(decision), [on_answered = move(on_answered)](IPC::ReplyOr<bool> reply) {
+        if (on_answered)
+            on_answered(reply.value_or(false));
+    });
 }
 
 void WebContentClient::forget_webdriver_bidi_observed_fetches()
@@ -1630,10 +1613,6 @@ void WebContentClient::forget_webdriver_bidi_observed_fetches()
     }
     m_webdriver_bidi_observed_fetches.clear();
     m_webdriver_bidi_network_requests.clear();
-
-    auto unacknowledged_answers = move(m_unacknowledged_webdriver_bidi_network_interception_answers);
-    for (auto& [answer_id, on_answered] : unacknowledged_answers)
-        on_answered(false);
 }
 
 void WebContentClient::did_update_cookie(HTTP::Cookie::Cookie cookie)

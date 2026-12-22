@@ -40,7 +40,7 @@ public:
 
     void page_did_open_dialog(Badge<PageClient>);
 
-    void run_command(u64 command_id, Optional<Web::HTML::CrossProcessId> navigable_id, String const& name, JsonValue payload, Vector<String> arguments, Optional<Compositing::ScreenshotRequestId>);
+    void run_command(u64 command_id, Optional<Web::HTML::CrossProcessId> navigable_id, String const& name, JsonValue payload, Vector<String> arguments, Optional<Compositing::ScreenshotRequestId>, GC::Ref<GC::Function<void(Web::WebDriver::Response)>> on_complete);
     void set_session_config(Web::WebDriver::PageLoadStrategy, bool strict_file_interactability, JsonValue const& timeouts);
 
 private:
@@ -143,6 +143,7 @@ private:
     GC::Ref<PageClient> m_page_client;
 
     Optional<u64> m_current_command_id;
+    GC::Ptr<GC::Function<void(Web::WebDriver::Response)>> m_on_command_complete;
 
     // https://w3c.github.io/webdriver/#dfn-page-load-strategy
     Web::WebDriver::PageLoadStrategy m_page_load_strategy { Web::WebDriver::PageLoadStrategy::Normal };

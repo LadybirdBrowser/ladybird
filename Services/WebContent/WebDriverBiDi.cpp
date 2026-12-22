@@ -16,7 +16,6 @@
 #include <LibWeb/WebDriver/BiDi/BrowsingContext.h>
 #include <LibWeb/WebDriver/BiDi/Input.h>
 #include <LibWeb/WebDriver/BiDi/Network.h>
-#include <LibWebCommon/WebDriver/Input.h>
 #include <WebContent/ConnectionFromClient.h>
 #include <WebContent/PageClient.h>
 #include <WebContent/WebDriverBiDi.h>
@@ -95,15 +94,8 @@ static Web::WebDriver::Response create_a_new_top_level_traversable(Web::HTML::Na
     return JsonValue { move(result) };
 }
 
-void run_webdriver_bidi_command(PageClient& page_client, u64 command_id, Web::HTML::CrossProcessId navigable_id, String const& method, JsonValue params_value, Optional<Compositing::ScreenshotRequestId> screenshot_request_id)
+void run_webdriver_bidi_command(PageClient& page_client, Web::HTML::CrossProcessId navigable_id, String const& method, JsonValue params_value, Optional<Compositing::ScreenshotRequestId> screenshot_request_id, GC::Ref<GC::Function<void(Web::WebDriver::Response)>> on_complete)
 {
-    if (Web::WebDriver::is_input_state_command(method) && !page_client.prepare_webdriver_input_command(command_id, navigable_id, params_value))
-        return;
-
-    auto on_complete = GC::create_function(GC::Heap::the(), GC::captures(page_client, command_id), [](auto& page_client, auto& command_id, Web::WebDriver::Response response) {
-        page_client.webdriver_command_complete(command_id, move(response));
-    });
-
     if (!params_value.is_object()) {
         on_complete->function()(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::InvalidArgument, "Command parameters must be an object"sv));
         return;
