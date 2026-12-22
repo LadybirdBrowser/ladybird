@@ -17,6 +17,7 @@
 #include <AK/RefPtr.h>
 #include <LibCore/Forward.h>
 #include <LibGfx/Point.h>
+#include <LibIPC/ReplyScope.h>
 #include <LibIPC/ThreadSafeMessagePoster.h>
 #include <LibIPC/TransportHandle.h>
 #include <LibThreading/Forward.h>
@@ -32,7 +33,6 @@ struct ClockTicks;
 
 namespace Web::Compositor::RustFFI {
 
-struct FfiWorkerDisplayTickAnswer;
 struct RenderClockLanes;
 
 }
@@ -118,10 +118,6 @@ private:
     // On the clock thread.
     ErrorOr<void> replace_channel(IPC::TransportHandle);
     void drop_channel();
-    void did_lose_channel();
-    void answer_workers_waiting_for_display_tick(RustFFI::FfiWorkerDisplayTickAnswer const&);
-    void refuse_workers_waiting_for_display_tick(Web::CompositorContextId);
-    void refuse_every_worker_waiting_for_display_tick();
 
     NonnullRefPtr<Threading::Thread> m_thread;
     Atomic<bool> m_manual_for_testing { false };
@@ -135,7 +131,13 @@ private:
     RefPtr<RenderClockChannel> m_channel;
     RefPtr<IPC::ThreadSafeMessagePoster> m_poster_of_channel;
     RustFFI::RenderClockLanes& m_lanes;
-    HashMap<Web::CompositorContextId, Vector<NonnullRefPtr<HTML::DedicatedWorkerThreadLink>>> m_workers_waiting_for_display_tick;
+    struct WaitingWorkers {
+        AK_ALLOC_WITH_KMALLOC;
+
+        Vector<NonnullRefPtr<HTML::DedicatedWorkerThreadLink>> links;
+        IPC::ReplyScope tick;
+    };
+    HashMap<Web::CompositorContextId, NonnullOwnPtr<WaitingWorkers>> m_workers_waiting_for_display_tick;
 };
 
 }

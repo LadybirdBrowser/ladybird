@@ -20,6 +20,7 @@ use crate::window_server::{Frame, FrameSublayer};
 use ak::time::MonotonicTime;
 use libcompositing_rust::display_list::commands::CompositorContextId;
 use libcompositing_rust::display_list::replay::{CompositedContexts, NoCompositedContexts, ResolvedCompositedContext};
+use libcompositing_rust::ipc_types::render_clock_server::messages::RequestWorkerDisplayTickResponse;
 use libcompositing_rust::ipc_types::{
     Compositing_ContextVisibility as ContextVisibility,
     Compositing_RenderingOpportunityFrameTime as RenderingOpportunityFrameTime, compositor_presentation_client,
@@ -1335,22 +1336,26 @@ impl CompositorCore {
         self.raster.request_vsync(display_id, display_refresh_rate);
     }
 
-    // Answers whether the context can have a display tick. A request that comes just after a tick takes that tick.
-    pub fn request_worker_display_tick(&self, context_id: CompositorContextId, now: MonotonicTime) -> bool {
+    // A request that comes just after a tick takes that tick.
+    pub fn request_worker_display_tick(
+        &self,
+        context_id: CompositorContextId,
+        now: MonotonicTime,
+        reply: libipc_rust::Reply<RequestWorkerDisplayTickResponse>,
+    ) {
         let _entered = self.enter();
-
-        let (Some(context), Some(presenting)) = (self.context_if_present(context_id), self.presenting_of(context_id))
-        else {
-            return false;
+        let Some(presenting) = self.presenting_of(context_id) else {
+            return;
         };
         let (display_id, refresh_rate) = self.display_of(context_id);
+        presenting.borrow_mut().worker_display_tick_reply = Some(reply);
         if !presenting
             .borrow_mut()
             .worker_display_tick_request
             .request(refresh_rate)
             || !self.context_is_effectively_visible_inner(context_id)
         {
-            return true;
+            return;
         }
         if let Some(frame_time) = self.raster.most_recent_tick_time(display_id, now, refresh_rate)
             && presenting
@@ -1359,11 +1364,10 @@ impl CompositorCore {
                 .deliver_if_due(frame_time, refresh_rate)
                 .is_some()
         {
-            context.borrow().post_worker_display_tick();
-            return true;
+            presenting.borrow_mut().deliver_worker_display_tick();
+            return;
         }
         self.raster.request_vsync(display_id, refresh_rate);
-        true
     }
 
     // Delivers the rendering opportunity a context requested now rather than at the next display tick: a viewport
@@ -1452,7 +1456,7 @@ impl CompositorCore {
                 );
             }
             if deliver_requested_tick(&mut presenting.borrow_mut().worker_display_tick_request).is_some() {
-                context.borrow().post_worker_display_tick();
+                presenting.borrow_mut().deliver_worker_display_tick();
             }
 
             let present_is_scheduled_on_tick_display = {

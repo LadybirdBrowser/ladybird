@@ -270,15 +270,6 @@ impl CompositorCore {
         let _entered = Entered::new(&self.is_entered);
 
         assert!(self.context_if_present(context_id).is_some());
-        if self
-            .presenting_of(context_id)
-            .is_some_and(|presenting| presenting.borrow().worker_display_tick_request.is_requested())
-        {
-            self.context_if_present(context_id)
-                .expect("context exists")
-                .borrow()
-                .post_worker_display_tick_refused();
-        }
         self.cancel_pending_async_presents_for_context(context_id);
         self.clear_parent_context(context_id, now);
         for (&id, possible_child_context) in &self.contexts {
