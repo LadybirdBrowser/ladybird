@@ -8,6 +8,7 @@
 
 #include <AK/Function.h>
 #include <LibIPC/ConnectionToServer.h>
+#include <LibIPC/ThreadSafeMessagePoster.h>
 #include <WebRTCClient/WebRTCClientClientEndpoint.h>
 #include <WebRTCClient/WebRTCClientServerEndpoint.h>
 
@@ -22,6 +23,10 @@ public:
     using InitTransport = Messages::WebRTCClientServer::InitTransport;
 
     Client(NonnullOwnPtr<IPC::Transport>);
+    virtual ~Client() override;
+
+    // Posts to the helper from any thread, in order with what this thread posts.
+    NonnullRefPtr<IPC::ThreadSafeMessagePoster> message_poster() const { return m_message_poster; }
 
     Function<void()> on_death;
     Function<void(u64, u64, String, String)> on_stats_result;
@@ -93,6 +98,8 @@ private:
     virtual void on_data_channel_error(u64 channel_id, String error) override;
     virtual void on_data_channel_buffered_amount_low(u64 channel_id) override;
     virtual void resolve_host(u64 request_id, String host) override;
+
+    NonnullRefPtr<IPC::ThreadSafeMessagePoster> m_message_poster;
 };
 
 }

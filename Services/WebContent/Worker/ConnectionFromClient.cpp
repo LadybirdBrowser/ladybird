@@ -37,6 +37,7 @@
 #include <LibWeb/ServiceWorker/CacheStorage.h>
 #include <LibWeb/ServiceWorker/HandleFetch.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerContainer.h>
+#include <LibWeb/WebRTC/OutgoingAudioSender.h>
 #include <LibWeb/WebRTC/RTCRtpScriptTransformer.h>
 #include <LibWeb/WebRTC/RTCTransformEvent.h>
 #include <WebContent/Worker/ConnectionFromClient.h>
@@ -585,6 +586,7 @@ void ConnectionFromClient::rtc_transform_init(u64 transform_id, Web::HTML::Seria
 void ConnectionFromClient::rtc_transform_teardown(u64 transform_id)
 {
     m_pending_transform_inits.remove(transform_id);
+    m_audio_senders_of_transforms.remove(transform_id);
 
     // The worker's script may hold on to the transformer, but nothing it writes has anywhere to go anymore.
     if (auto transformer = m_transformers.take(transform_id); transformer.has_value())
@@ -618,9 +620,7 @@ void ConnectionFromClient::run_transform_init(u64 transform_id, Web::HTML::Seria
             return;
         }
         dbgln_if(WEBRTC_DEBUG, "worker: write algorithm received frame id={}", transform_id);
-        link->post_to_owner([owner_token = link->owner_token(), transform_id, frame = written.release_value()]() mutable {
-            Web::HTML::WorkerAgentParent::did_write_rtc_transform_encoded_frame(owner_token, transform_id, move(frame));
-        });
+        link->did_write_rtc_transform_encoded_frame(transform_id, written.release_value());
     });
     transformer->set_write_encoded_data_algorithm(write_encoded_data);
 
@@ -651,6 +651,18 @@ void ConnectionFromClient::rtc_transform_encoded_frame(u64 transform_id, Web::We
 
     if (!transformer->enqueue_encoded_frame(encoded_frame))
         dbgln_if(WEBRTC_DEBUG, "rtc_transform_encoded_frame: enqueue failed for transform_id={}", transform_id);
+}
+
+void ConnectionFromClient::rtc_transform_send_audio_through(u64 transform_id, NonnullRefPtr<Web::WebRTC::OutgoingAudioSender> sender)
+{
+    m_audio_senders_of_transforms.set(transform_id, move(sender));
+}
+
+RefPtr<Web::WebRTC::OutgoingAudioSender> ConnectionFromClient::audio_sender_of_rtc_transform(u64 transform_id)
+{
+    if (auto sender = m_audio_senders_of_transforms.get(transform_id); sender.has_value())
+        return *sender;
+    return {};
 }
 
 Web::HTML::DedicatedWorkerGlobalScope* ConnectionFromClient::dedicated_worker_global_scope()

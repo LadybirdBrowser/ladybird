@@ -473,6 +473,7 @@ set(SOURCES
     WebIDL/CallbackType.cpp
     WebIDL/DOMException.cpp
     WebIDL/Promise.cpp
+    WebRTC/OutgoingAudioSender.cpp
     WebRTC/RTCDataChannel.cpp
     WebRTC/RTCEncodedAudioFrame.cpp
     WebRTC/RTCEncodedVideoFrame.cpp

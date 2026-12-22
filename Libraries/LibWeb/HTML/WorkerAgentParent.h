@@ -46,6 +46,8 @@ public:
 
     void terminate();
 
+    RefPtr<DedicatedWorkerThreadLink> dedicated_worker_thread_link() const { return m_dedicated_worker_thread_link; }
+
 protected:
     virtual void visit_edges(Cell::Visitor&) override;
     virtual void finalize() override;

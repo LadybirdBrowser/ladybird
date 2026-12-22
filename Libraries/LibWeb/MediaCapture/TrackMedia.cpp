@@ -55,7 +55,7 @@ void AudioFrameFanout::deliver(float const* samples, size_t frame_count, u8 chan
         return;
 
     auto sample_count = frame_count * channel_count;
-    if (m_silenced.load(AK::MemoryOrder::memory_order_relaxed)) {
+    if (is_silenced()) {
         // A muted or disabled track delivers silence in the same shape as the live signal,
         // so consumers keep observing the track's timing and format.
         // https://w3c.github.io/mediacapture-main/#dfn-enabled

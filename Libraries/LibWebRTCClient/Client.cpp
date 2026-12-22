@@ -11,7 +11,13 @@ namespace WebRTCClient {
 
 Client::Client(NonnullOwnPtr<IPC::Transport> transport)
     : IPC::ConnectionToServer<WebRTCClientClientEndpoint, WebRTCClientServerEndpoint>(*this, move(transport))
+    , m_message_poster(IPC::ThreadSafeMessagePoster::create(this->transport()))
 {
+}
+
+Client::~Client()
+{
+    m_message_poster->detach_from_transport();
 }
 
 void Client::on_stats(u64 pc_id, u64 request_id, String reports, String error)
@@ -22,6 +28,7 @@ void Client::on_stats(u64 pc_id, u64 request_id, String reports, String error)
 
 void Client::die()
 {
+    m_message_poster->detach_from_transport();
     if (auto callback = move(on_death))
         callback();
 }

@@ -279,19 +279,19 @@ private:
     struct OutgoingAudioPipeline {
         AK_ALLOC_WITH_KMALLOC;
 
-        GC::Ptr<MediaCapture::MediaStreamTrack> track;
+        explicit OutgoingAudioPipeline(NonnullRefPtr<OutgoingAudioSender>);
+        ~OutgoingAudioPipeline();
+
+        NonnullRefPtr<OutgoingAudioSender> sender;
         OwnPtr<MediaCapture::AudioTrackSource::Subscription> subscription;
         OwnPtr<MediaClient::RemoteAudioEncoder> encoder;
-        Optional<u64> timestamp_origin;
-        u16 next_sequence_number { 0 };
-        Optional<u32> last_sent_rtp_timestamp;
     };
     HashMap<u64, NonnullOwnPtr<OutgoingAudioPipeline>> m_outgoing_audio_pipelines;
     HashTable<u64> m_requested_senders;
     HashTable<u64> m_ready_senders;
     void start_outgoing_audio_for_sender(GC::Ref<RTCRtpSender>);
-    void route_outgoing_audio(u64 sender_id, u64 first_sample_index, ByteBuffer);
-    void on_outgoing_encrypted_frame(u64 sender_id, EncodedFrame);
+    void update_route_of_outgoing_audio(RTCRtpSender&);
+    void on_outgoing_encrypted_video_frame(u64 sender_id, EncodedFrame);
 
     // The codec that each video sender was told to send in, and the payload type it goes out under.
     struct SentVideoCodec {

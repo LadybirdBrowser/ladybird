@@ -154,6 +154,7 @@ enum class XMLHttpRequestResponseType : u8;
 
 namespace Web::MediaCapture {
 
+class AudioFrameFanout;
 class CanvasCaptureMediaStreamTrack;
 class CanvasCaptureSource;
 class MediaStream;
@@ -164,6 +165,7 @@ class TrackMedia;
 
 namespace Web::WebRTC {
 
+class OutgoingAudioSender;
 class RTCDataChannel;
 class RTCEncodedAudioFrame;
 class RTCEncodedVideoFrame;
