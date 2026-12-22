@@ -104,10 +104,10 @@ public:
     virtual void did_fetch_imported_service_worker_script_from_network() override;
     virtual void did_post_message_to_service_worker(Web::ServiceWorker::ServiceWorkerClientSnapshot source, u64 service_worker_id, Web::HTML::SerializedTransferRecord message) override;
     virtual void did_post_message_to_service_worker_client(String client_id, Web::HTML::SerializedTransferRecord message) override;
-    virtual void did_request_service_worker_match(u64 request_id, Web::HTML::EnvironmentId reserved_client, URL::URL url) override;
+    virtual void did_request_service_worker_match(Web::HTML::EnvironmentId reserved_client, URL::URL url, IPC::Reply<Optional<Web::ServiceWorker::ServiceWorkerControllerMatch>> reply) override;
     virtual void did_request_service_worker_claim(u64 request_id) override;
     virtual void did_request_service_worker_client_navigation(u64 request_id, String client_id, URL::URL url) override;
-    virtual void did_request_service_worker_fetch_channel(u64 request_id, Web::HTML::EnvironmentId client_id, u64 service_worker_id) override;
+    virtual void did_request_service_worker_fetch_channel(Web::HTML::EnvironmentId client_id, u64 service_worker_id, IPC::Reply<bool, Optional<IPC::TransportHandle>> reply) override;
     virtual void did_fetch_subresource_with_service_worker(Web::HTML::EnvironmentId client_id, u64 service_worker_id) override;
     virtual void did_change_service_worker_pending_events(bool has_pending_events) override;
     virtual void did_request_navigation_preload(Web::HTML::EnvironmentId environment_id, u64 request_id, u64 registration_id, Web::ServiceWorker::ServiceWorkerNavigationPreloadOperation operation, ByteString header_value) override;

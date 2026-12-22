@@ -35,7 +35,6 @@
 #include <LibWeb/Platform/ImageCodecPlugin.h>
 #include <LibWeb/Platform/RemoteImageCodecPlugin.h>
 #include <LibWeb/ServiceWorker/CacheStorage.h>
-#include <LibWeb/ServiceWorker/HandleFetch.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerContainer.h>
 #include <LibWeb/WebRTC/RTCRtpScriptTransformer.h>
 #include <LibWeb/WebRTC/RTCTransformEvent.h>
@@ -509,11 +508,6 @@ void ConnectionFromClient::service_worker_message_to_client(Web::HTML::Environme
     Web::ServiceWorker::service_worker_message_to_client(client_id, move(source), origin, move(message));
 }
 
-void ConnectionFromClient::service_worker_match_finished(u64 request_id, Optional<Web::ServiceWorker::ServiceWorkerControllerMatch> match)
-{
-    Web::ServiceWorker::service_worker_match_finished(request_id, move(match));
-}
-
 void ConnectionFromClient::service_worker_controller_changed(Web::HTML::EnvironmentId client_id, Web::ServiceWorker::ServiceWorkerDescriptor controller)
 {
     Web::ServiceWorker::service_worker_controller_changed(client_id, move(controller));
@@ -527,11 +521,6 @@ void ConnectionFromClient::service_worker_claim_finished(u64 request_id, bool su
 void ConnectionFromClient::service_worker_client_navigated(u64 request_id, Optional<Web::ServiceWorker::ServiceWorkerJobError> error, Optional<Web::ServiceWorker::ServiceWorkerClientSnapshot> client)
 {
     Web::ServiceWorker::service_worker_client_navigated(request_id, error, client);
-}
-
-void ConnectionFromClient::service_worker_fetch_channel_ready(u64 request_id, bool should_skip_fetch_events, Optional<IPC::TransportHandle> handle)
-{
-    Web::ServiceWorker::service_worker_fetch_channel_ready(request_id, should_skip_fetch_events, move(handle));
 }
 
 void ConnectionFromClient::connect_service_worker_fetch_channel(IPC::TransportHandle handle, Optional<Web::HTML::EnvironmentId> client_id, Optional<Web::HTML::EnvironmentId> script_request_client_id)

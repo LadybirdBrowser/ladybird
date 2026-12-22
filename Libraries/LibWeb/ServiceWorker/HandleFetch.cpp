@@ -25,10 +25,6 @@ namespace Web::ServiceWorker {
 
 namespace {
 
-struct PendingMatch {
-    GC::Root<GC::Function<void(Optional<ServiceWorkerControllerMatch>)>> on_match;
-};
-
 struct PendingFetchEvent {
     GC::Root<GC::Function<void(RefPtr<Fetch::Infrastructure::Response>)>> on_complete;
     HTML::EnvironmentId client;
@@ -44,7 +40,6 @@ struct ChannelEntry {
     HTML::EnvironmentId client;
     ServiceWorkerId service_worker { 0 };
     RefPtr<FetchEventChannel> channel;
-    Optional<ServiceWorkerRequestId> channel_request;
 };
 
 struct Cancellation : public RefCounted<Cancellation> {
@@ -55,13 +50,11 @@ struct Cancellation : public RefCounted<Cancellation> {
 };
 
 struct HandleFetchState {
-    HashMap<ServiceWorkerRequestId, PendingMatch> pending_matches;
     HashMap<u64, PendingFetchEvent> pending_fetch_events;
     HashMap<u64, WeakPtr<Fetch::Engine::FetchBodyDeliveryGate::Transport>> response_body_readers;
     Vector<ChannelEntry> channels;
     HashTable<ServiceWorkerId> service_workers_to_skip_fetch_events_of;
     HashMap<ServiceWorkerId, MonotonicTime> last_subresource_fetch_reports;
-    ServiceWorkerRequestId next_request_id { 0 };
     u64 next_fetch_event_id { 0 };
 };
 
@@ -76,7 +69,6 @@ static HandleFetchState& handle_fetch_state()
 void forget_handle_fetch_state_of_this_agent()
 {
     auto& state = handle_fetch_state();
-    state.pending_matches.clear();
     state.pending_fetch_events.clear();
     state.service_workers_to_skip_fetch_events_of.clear();
     state.last_subresource_fetch_reports.clear();
@@ -255,18 +247,19 @@ static void send_fetch_event(FetchEventChannel& channel, u64 fetch_event_id)
         move(on_closed_before_settled));
 }
 
+static void service_worker_fetch_channel_ready(HTML::EnvironmentId, ServiceWorkerId, bool, Optional<IPC::TransportHandle>);
+
 static void request_channel(Page& page, HTML::EnvironmentId const& client, ServiceWorkerId service_worker)
 {
     auto& state = handle_fetch_state();
-    auto channel_request = ++state.next_request_id;
     state.channels.append(ChannelEntry {
         .client = client,
         .service_worker = service_worker,
         .channel = {},
-        .channel_request = channel_request,
     });
-    if (page.client().page_did_request_service_worker_fetch_channel(channel_request, client, service_worker) == HubWillReply::No)
-        service_worker_fetch_channel_ready(channel_request, false, {});
+    page.client().page_did_request_service_worker_fetch_channel(client, service_worker, [client, service_worker](bool should_skip_fetch_events, Optional<IPC::TransportHandle> handle) {
+        service_worker_fetch_channel_ready(client, service_worker, should_skip_fetch_events, move(handle));
+    });
 }
 
 static void close_channels_of_departed_clients()
@@ -464,8 +457,6 @@ HandleFetchCancelSteps handle_fetch(Page& page, NonnullRefPtr<Fetch::Infrastruct
         // NB: The Hub holds the registrations, and obtains the storage key from its own record of the worker
         //     whose environment settings object the reserved client is.
         // AD-HOC: This is the request's current URL, so that a registration can match the URL a redirect leads to.
-        auto& state = handle_fetch_state();
-        auto request_id = ++state.next_request_id;
         auto is_report = request->destination() == Destination::Report;
 
         // NB: Once the registration is known, stopping the fetch cancels its fetch event.
@@ -496,15 +487,12 @@ HandleFetchCancelSteps handle_fetch(Page& page, NonnullRefPtr<Fetch::Infrastruct
             //       service worker registration.
             cancellation->fetch_event_id = handle_fetch_with_registration(*page, *fetch_params, request, reserved_client_id, match->active_worker.id, on_complete);
         });
-        state.pending_matches.set(request_id, PendingMatch { GC::make_root(on_match) });
-        if (page.client().page_did_request_service_worker_match(request_id, reserved_client->id, request->current_url()) == HubWillReply::No) {
-            state.pending_matches.remove(request_id);
+        if (page.client().page_did_request_service_worker_match(reserved_client->id, request->current_url(), on_match) == HubWillReply::No) {
             on_complete->function()(nullptr);
             return {};
         }
-        return GC::create_function(page.heap(), GC::captures(cancellation, request_id), [](auto& cancellation, auto& request_id, Optional<HTML::IPCSerializationRecord> const& serialized_abort_reason) {
+        return GC::create_function(page.heap(), GC::captures(cancellation), [](auto& cancellation, Optional<HTML::IPCSerializationRecord> const& serialized_abort_reason) {
             cancellation->cancelled = true;
-            handle_fetch_state().pending_matches.remove(request_id);
             if (cancellation->fetch_event_id.has_value())
                 cancel_fetch_event(*cancellation->fetch_event_id, serialized_abort_reason);
         });
@@ -527,22 +515,14 @@ HandleFetchCancelSteps handle_fetch(Page& page, NonnullRefPtr<Fetch::Infrastruct
     });
 }
 
-void service_worker_match_finished(ServiceWorkerRequestId request_id, Optional<ServiceWorkerControllerMatch> match)
-{
-    auto pending_match = handle_fetch_state().pending_matches.take(request_id);
-    if (!pending_match.has_value())
-        return;
-    pending_match->on_match->function()(move(match));
-}
-
-void service_worker_fetch_channel_ready(ServiceWorkerRequestId request_id, bool should_skip_fetch_events, Optional<IPC::TransportHandle> handle)
+static void service_worker_fetch_channel_ready(HTML::EnvironmentId client, ServiceWorkerId service_worker, bool should_skip_fetch_events, Optional<IPC::TransportHandle> handle)
 {
     auto& state = handle_fetch_state();
-    auto entry = state.channels.find_if([&](ChannelEntry const& entry) { return entry.channel_request == request_id; });
+    auto entry = state.channels.find_if([&](ChannelEntry const& entry) {
+        return entry.client == client && entry.service_worker == service_worker && !entry.channel;
+    });
     if (entry == state.channels.end())
         return;
-    auto client = entry->client;
-    auto service_worker = entry->service_worker;
 
     // https://w3c.github.io/ServiceWorker/#create-fetch-event-and-dispatch
     // 11. If the result of running the Should Skip Event algorithm with "fetch" and activeWorker is true, then:
@@ -595,7 +575,6 @@ void service_worker_fetch_channel_ready(ServiceWorkerRequestId request_id, bool 
         request_channel(settings->page(), client, service_worker);
     };
     entry->channel = channel;
-    entry->channel_request = {};
 
     Vector<u64> fetch_event_ids;
     for (auto const& [fetch_event_id, pending] : state.pending_fetch_events) {

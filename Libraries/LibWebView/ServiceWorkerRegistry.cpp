@@ -2529,12 +2529,8 @@ void ServiceWorkerRegistry::navigation_preload(ServiceWorkerClientEnvironment co
 }
 
 // https://w3c.github.io/ServiceWorker/#create-fetch-event-and-dispatch
-void ServiceWorkerRegistry::connect_fetch_channel(ServiceWorkerClientConnection const& requester, ServiceWorkerRequestId request_id, Web::HTML::EnvironmentId const& client_id, ServiceWorkerId worker_id)
+void ServiceWorkerRegistry::connect_fetch_channel(ServiceWorkerClientConnection const& requester, Web::HTML::EnvironmentId const& client_id, ServiceWorkerId worker_id, IPC::Reply<bool, Optional<IPC::TransportHandle>> reply)
 {
-    auto reply = [&](bool should_skip_fetch_events, Optional<IPC::TransportHandle> handle) {
-        requester.visit_open_connection([&](auto& client) { client.async_service_worker_fetch_channel_ready(request_id, should_skip_fetch_events, move(handle)); });
-    };
-
     // NB: A client's controller may have changed since its process asked.
     auto worker = m_service_workers.get(worker_id);
     if (!is_active_service_worker_of_hosted_client(requester, client_id, worker_id) || !worker.has_value()) {
