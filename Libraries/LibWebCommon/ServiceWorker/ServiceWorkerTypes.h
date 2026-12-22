@@ -90,7 +90,7 @@ struct ServiceWorkerRegistrationSnapshot {
 struct ServiceWorkerJobRequest {
     ServiceWorkerRequestId request_id { 0 };
     ServiceWorkerJobType job_type { ServiceWorkerJobType::Register };
-    HTML::SerializedEnvironmentSettingsObject client;
+    HTML::HostedEnvironmentSettings client;
     URL::URL scope_url;
     Optional<URL::URL> script_url;
     HTML::WorkerType worker_type { HTML::WorkerType::Classic };

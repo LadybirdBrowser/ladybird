@@ -480,4 +480,27 @@ SerializedEnvironmentSettingsObject EnvironmentSettingsObject::serialize()
     };
 }
 
+HostedEnvironmentSettings EnvironmentSettingsObject::settings_for_the_hub()
+{
+    auto global = [this]() -> Variant<HostedEnvironmentSettings::Window, HostedEnvironmentSettings::Worker> {
+        if (auto const* window = as_if<Window>(global_object_impl()))
+            return HostedEnvironmentSettings::Window { .document_url = window->associated_document().url() };
+        auto const* dedicated_worker_global_scope = as_if<DedicatedWorkerGlobalScope>(global_object_impl());
+        return HostedEnvironmentSettings::Worker {
+            .agent_cluster_cross_origin_isolation_mode = agent_cluster_cross_origin_isolation_mode(),
+            .is_supported_animation_frame_provider = dedicated_worker_global_scope && dedicated_worker_global_scope->is_supported(),
+        };
+    }();
+
+    return HostedEnvironmentSettings {
+        .id = this->id,
+        .api_base_url = api_base_url(),
+        .policy_container = policy_container()->serialize(),
+        .cross_origin_isolated_capability = cross_origin_isolated_capability(),
+        .agent_cluster_id = agent_cluster_id(),
+        .time_origin = this->time_origin(),
+        .global = move(global),
+    };
+}
+
 }

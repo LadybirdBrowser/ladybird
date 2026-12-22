@@ -104,4 +104,63 @@ ErrorOr<Web::HTML::SerializedEnvironmentSettingsObject> decode(Decoder& decoder)
     };
 }
 
+template<>
+ErrorOr<void> encode(Encoder& encoder, Web::HTML::HostedEnvironmentSettings::Window const& window)
+{
+    TRY(encoder.encode(window.document_url));
+    return {};
+}
+
+template<>
+ErrorOr<Web::HTML::HostedEnvironmentSettings::Window> decode(Decoder& decoder)
+{
+    return Web::HTML::HostedEnvironmentSettings::Window {
+        .document_url = TRY(decoder.decode<URL::URL>()),
+    };
+}
+
+template<>
+ErrorOr<void> encode(Encoder& encoder, Web::HTML::HostedEnvironmentSettings::Worker const& worker)
+{
+    TRY(encoder.encode(worker.agent_cluster_cross_origin_isolation_mode));
+    TRY(encoder.encode(worker.is_supported_animation_frame_provider));
+    return {};
+}
+
+template<>
+ErrorOr<Web::HTML::HostedEnvironmentSettings::Worker> decode(Decoder& decoder)
+{
+    return Web::HTML::HostedEnvironmentSettings::Worker {
+        .agent_cluster_cross_origin_isolation_mode = TRY(decoder.decode<Web::HTML::CrossOriginIsolationMode>()),
+        .is_supported_animation_frame_provider = TRY(decoder.decode<bool>()),
+    };
+}
+
+template<>
+ErrorOr<void> encode(Encoder& encoder, Web::HTML::HostedEnvironmentSettings const& settings)
+{
+    TRY(encoder.encode(settings.id));
+    TRY(encoder.encode(settings.api_base_url));
+    TRY(encoder.encode(settings.policy_container));
+    TRY(encoder.encode(settings.cross_origin_isolated_capability));
+    TRY(encoder.encode(settings.agent_cluster_id));
+    TRY(encoder.encode(settings.time_origin));
+    TRY(encoder.encode(settings.global));
+    return {};
+}
+
+template<>
+ErrorOr<Web::HTML::HostedEnvironmentSettings> decode(Decoder& decoder)
+{
+    return Web::HTML::HostedEnvironmentSettings {
+        .id = TRY(decoder.decode<Web::HTML::EnvironmentId>()),
+        .api_base_url = TRY(decoder.decode<URL::URL>()),
+        .policy_container = TRY(decoder.decode<Web::HTML::SerializedPolicyContainer>()),
+        .cross_origin_isolated_capability = TRY(decoder.decode<Web::HTML::CanUseCrossOriginIsolatedAPIs>()),
+        .agent_cluster_id = TRY(decoder.decode<Optional<u64>>()),
+        .time_origin = TRY(decoder.decode<double>()),
+        .global = TRY(decoder.decode<Variant<Web::HTML::HostedEnvironmentSettings::Window, Web::HTML::HostedEnvironmentSettings::Worker>>()),
+    };
+}
+
 }

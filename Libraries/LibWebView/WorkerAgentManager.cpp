@@ -136,7 +136,7 @@ WorkerAgentManager::StartedWorkerAgent WorkerAgentManager::start_worker_agent(We
         //    the ports attribute initialized to a new frozen array containing only insidePort, and the source attribute
         //    initialized to insidePort.
         // NB: The worker's process does this, and appends to its own owner set.
-        worker_global_scope->client->async_connect_shared_worker(move(request.outside_port), request.outside_settings);
+        worker_global_scope->client->async_connect_shared_worker(move(request.outside_port), outside_settings.serialize(request.outside_settings));
 
         // 8. Append the relevant owner to add given outsideSettings to workerGlobalScope's owner set.
         worker_global_scope->owners.append(owner);
@@ -207,8 +207,7 @@ WorkerAgentManager::StartedWorkerAgent WorkerAgentManager::start_worker_agent(We
     return { agent_id, move(thread_transport), !host_has_only_this_worker };
 }
 
-// NB: The owner names outside settings, an environment it hosts, and the request carries the settings that the Hub built
-//     from its records of them.
+// NB: The owner names outside settings, an environment it hosts.
 void WorkerAgentManager::register_dedicated_worker(WebContentClient& owner_client, CanonicalEnvironmentSettingsObject const& outside_settings, Web::HTML::WorkerAgentStartRequest request, IPC::TransportHandle worker_transport)
 {
     DedicatedWorkerOwner owner {
@@ -442,7 +441,7 @@ void WorkerAgentManager::start_worker(WebWorkerClient& client, Web::HTML::Worker
         && (request.url.scheme() != "blob"sv || inside_origin.is_same_origin(outside_settings.origin())))
         active_service_worker = ServiceWorkerRegistry::client_inherits_active_service_worker(environment_id, outside_settings.id());
 
-    client.async_start_worker(request.url, request.type, request.credentials, request.name, move(request.outside_port), request.outside_settings, request.agent_type, move(inside_origin), move(environment_id), has_process_to_itself, move(active_service_worker));
+    client.async_start_worker(request.url, request.type, request.credentials, request.name, move(request.outside_port), outside_settings.serialize(request.outside_settings), request.agent_type, move(inside_origin), move(environment_id), has_process_to_itself, move(active_service_worker));
 }
 
 // Sites decide what runs together in a process, as for the documents of CanonicalNavigable::process_to_host(). The worker's

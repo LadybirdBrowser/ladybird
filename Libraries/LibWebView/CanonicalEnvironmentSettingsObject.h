@@ -52,9 +52,8 @@ public:
     // Whether the environment is one of a page that the browser made itself.
     virtual bool is_part_of_the_browser() const = 0;
 
-    // The settings that a worker or a service worker job takes from this environment. Of the snapshot that the
-    // environment's process sent, they keep only what the Hub keeps no record of.
-    virtual Web::HTML::SerializedEnvironmentSettingsObject serialize(Web::HTML::SerializedEnvironmentSettingsObject const& snapshot) const = 0;
+    // The settings that a worker or a service worker job takes from this environment.
+    virtual Web::HTML::SerializedEnvironmentSettingsObject serialize(Web::HTML::HostedEnvironmentSettings const&) const = 0;
 
     bool may_use_cookies_of(URL::URL const&) const;
 
@@ -81,7 +80,7 @@ public:
     virtual URL::Origin site_for_cookies() const override;
     virtual Web::MixedContent::ProhibitsMixedSecurityContexts prohibits_mixed_security_contexts() const override;
     virtual bool is_part_of_the_browser() const override;
-    virtual Web::HTML::SerializedEnvironmentSettingsObject serialize(Web::HTML::SerializedEnvironmentSettingsObject const& snapshot) const override;
+    virtual Web::HTML::SerializedEnvironmentSettingsObject serialize(Web::HTML::HostedEnvironmentSettings const&) const override;
 
 private:
     CanonicalWindow& m_window;
@@ -114,7 +113,7 @@ public:
     virtual URL::Origin site_for_cookies() const override { return m_site_for_cookies; }
     virtual Web::MixedContent::ProhibitsMixedSecurityContexts prohibits_mixed_security_contexts() const override { return m_prohibits_mixed_security_contexts; }
     virtual bool is_part_of_the_browser() const override { return m_is_part_of_the_browser; }
-    virtual Web::HTML::SerializedEnvironmentSettingsObject serialize(Web::HTML::SerializedEnvironmentSettingsObject const& snapshot) const override;
+    virtual Web::HTML::SerializedEnvironmentSettingsObject serialize(Web::HTML::HostedEnvironmentSettings const&) const override;
 
     // The id of the environment settings object that started the worker, which is the client of the request for the
     // worker's script.

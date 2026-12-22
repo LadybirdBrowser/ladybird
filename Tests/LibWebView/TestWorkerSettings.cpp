@@ -52,35 +52,25 @@ Optional<bool> worker_has_cross_site_ancestor(StringView scheme)
     return has_cross_site_ancestor;
 }
 
-// What a compromised renderer can say of a window it hosts: that it is of another site, part of the browser, and
-// cross-origin isolated, with a cross-site ancestor, and not a secure context.
-Web::HTML::SerializedEnvironmentSettingsObject forged_window_settings(Web::HTML::EnvironmentId id)
+// What a compromised renderer can say of a window it hosts: that its document has the URL of another site, and that it
+// is cross-origin isolated and requires CORP.
+Web::HTML::HostedEnvironmentSettings forged_window_settings(Web::HTML::EnvironmentId id)
 {
     auto victim_url = URL::Parser::basic_parse("https://victim.example/"sv).release_value();
-    auto victim_origin = victim_url.origin();
     Web::HTML::SerializedPolicyContainer policy_container;
     policy_container.embedder_policy.value = Web::HTML::EmbedderPolicyValue::RequireCorp;
     return {
         .id = move(id),
-        .environment = { .creation_url = victim_url, .top_level_creation_url = victim_url, .top_level_origin = victim_origin },
         .api_base_url = victim_url,
-        .origin = victim_origin,
-        .has_cross_site_ancestor = true,
-        .is_part_of_the_browser = true,
-        .policy_container = policy_container,
+        .policy_container = move(policy_container),
         .cross_origin_isolated_capability = Web::HTML::CanUseCrossOriginIsolatedAPIs::Yes,
-        .prohibits_mixed_security_contexts = Web::MixedContent::ProhibitsMixedSecurityContexts::DoesNotRestrictMixedSecurityContexts,
         .agent_cluster_id = {},
-        .agent_cluster_cross_origin_isolation_mode = Web::HTML::CrossOriginIsolationMode::Concrete,
         .time_origin = 0,
-        .global = Web::HTML::SerializedWindow {
-            .associated_document = { .url = victim_url, .site_for_cookies = victim_origin, .relevant_settings_object_is_secure_context = false, .relevant_settings_object_policy_container = policy_container },
-            .navigable_is_top_level = false,
-        },
+        .global = Web::HTML::HostedEnvironmentSettings::Window { .document_url = victim_url },
     };
 }
 
-Web::HTML::WorkerAgentStartRequest worker_start_request(URL::URL url, Web::HTML::AgentType agent_type, Web::HTML::SerializedEnvironmentSettingsObject outside_settings, Web::HTML::WorkerAgentOwnerToken owner_token)
+Web::HTML::WorkerAgentStartRequest worker_start_request(URL::URL url, Web::HTML::AgentType agent_type, Web::HTML::HostedEnvironmentSettings outside_settings, Web::HTML::WorkerAgentOwnerToken owner_token)
 {
     return {
         .url = move(url),

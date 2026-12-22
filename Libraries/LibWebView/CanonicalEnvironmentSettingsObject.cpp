@@ -149,35 +149,32 @@ bool CanonicalWindowEnvironmentSettingsObject::is_part_of_the_browser() const
     return document.is_the_browsers_own() || Web::HTML::is_url_of_an_about_page_of_the_browser(document.creation_url());
 }
 
-Web::HTML::SerializedEnvironmentSettingsObject CanonicalWindowEnvironmentSettingsObject::serialize(Web::HTML::SerializedEnvironmentSettingsObject const& snapshot) const
+Web::HTML::SerializedEnvironmentSettingsObject CanonicalWindowEnvironmentSettingsObject::serialize(Web::HTML::HostedEnvironmentSettings const& hosted_settings) const
 {
     auto const& document = m_window.associated_document();
     auto isolation_mode = m_window.agent().agent_cluster_cross_origin_isolation_mode();
-    auto const* claimed_window = snapshot.global.get_pointer<Web::HTML::SerializedWindow>();
 
     // NB: The history API changes a document's URL before the Hub learns of it, but only to one that is same origin with
     //     the document.
     auto url = document.creation_url();
-    if (claimed_window && claimed_window->associated_document.url.origin().is_same_origin(document.origin()))
-        url = claimed_window->associated_document.url;
+    if (auto const* hosted_window = hosted_settings.global.get_pointer<Web::HTML::HostedEnvironmentSettings::Window>(); hosted_window && hosted_window->document_url.origin().is_same_origin(document.origin()))
+        url = hosted_window->document_url;
 
-    auto policy_container = snapshot.policy_container;
+    auto policy_container = hosted_settings.policy_container;
     policy_container.embedder_policy = document.embedder_policy();
-    auto document_policy_container = claimed_window ? claimed_window->associated_document.relevant_settings_object_policy_container : snapshot.policy_container;
-    document_policy_container.embedder_policy = document.embedder_policy();
 
     Web::HTML::SerializedWindow window {
         .associated_document = {
             .url = move(url),
             .site_for_cookies = site_for_cookies(),
             .relevant_settings_object_is_secure_context = is_secure_context(),
-            .relevant_settings_object_policy_container = move(document_policy_container),
+            .relevant_settings_object_policy_container = policy_container,
         },
         .navigable_is_top_level = document.is_top_level(),
     };
 
     // NB: A window may use the APIs of a cross-origin isolated agent cluster only if it is in one.
-    auto cross_origin_isolated_capability = isolation_mode == Web::HTML::CrossOriginIsolationMode::None ? Web::HTML::CanUseCrossOriginIsolatedAPIs::No : snapshot.cross_origin_isolated_capability;
+    auto cross_origin_isolated_capability = isolation_mode == Web::HTML::CrossOriginIsolationMode::None ? Web::HTML::CanUseCrossOriginIsolatedAPIs::No : hosted_settings.cross_origin_isolated_capability;
 
     return {
         .id = id(),
@@ -186,16 +183,16 @@ Web::HTML::SerializedEnvironmentSettingsObject CanonicalWindowEnvironmentSetting
             .top_level_creation_url = m_top_level_creation_url,
             .top_level_origin = top_level_origin(),
         },
-        .api_base_url = snapshot.api_base_url,
+        .api_base_url = hosted_settings.api_base_url,
         .origin = document.origin(),
         .has_cross_site_ancestor = has_cross_site_ancestor(),
         .is_part_of_the_browser = is_part_of_the_browser(),
         .policy_container = move(policy_container),
         .cross_origin_isolated_capability = cross_origin_isolated_capability,
         .prohibits_mixed_security_contexts = prohibits_mixed_security_contexts(),
-        .agent_cluster_id = snapshot.agent_cluster_id,
+        .agent_cluster_id = hosted_settings.agent_cluster_id,
         .agent_cluster_cross_origin_isolation_mode = isolation_mode,
-        .time_origin = snapshot.time_origin,
+        .time_origin = hosted_settings.time_origin,
         .global = move(window),
     };
 }
@@ -213,18 +210,21 @@ CanonicalWorkerEnvironmentSettingsObject::CanonicalWorkerEnvironmentSettingsObje
 {
 }
 
-Web::HTML::SerializedEnvironmentSettingsObject CanonicalWorkerEnvironmentSettingsObject::serialize(Web::HTML::SerializedEnvironmentSettingsObject const& snapshot) const
+Web::HTML::SerializedEnvironmentSettingsObject CanonicalWorkerEnvironmentSettingsObject::serialize(Web::HTML::HostedEnvironmentSettings const& hosted_settings) const
 {
-    auto const* claimed_worker_global_scope = snapshot.global.get_pointer<Web::HTML::SerializedWorkerGlobalScope>();
+    // NB: A shared or service worker's agent cluster is cross-origin isolated as its response says, which the Hub does
+    //     not see, and a dedicated worker's as its owner's is. The workers a worker starts run in its own process.
+    Web::HTML::HostedEnvironmentSettings::Worker worker;
+    if (auto const* hosted_worker = hosted_settings.global.get_pointer<Web::HTML::HostedEnvironmentSettings::Worker>())
+        worker = *hosted_worker;
+
     Web::HTML::SerializedWorkerGlobalScope worker_global_scope {
         .site_for_cookies = m_site_for_cookies,
         .relevant_settings_object_is_secure_context = m_is_secure_context,
-        .relevant_settings_object_policy_container = claimed_worker_global_scope ? claimed_worker_global_scope->relevant_settings_object_policy_container : snapshot.policy_container,
-        .is_supported_animation_frame_provider = claimed_worker_global_scope && claimed_worker_global_scope->is_supported_animation_frame_provider,
+        .relevant_settings_object_policy_container = hosted_settings.policy_container,
+        .is_supported_animation_frame_provider = worker.is_supported_animation_frame_provider,
     };
 
-    // NB: A shared or service worker's agent cluster is cross-origin isolated as its response says, which the Hub does
-    //     not see, and a dedicated worker's as its owner's is. The workers a worker starts run in its own process.
     return {
         .id = id(),
         .environment = {
@@ -232,16 +232,16 @@ Web::HTML::SerializedEnvironmentSettingsObject CanonicalWorkerEnvironmentSetting
             .top_level_creation_url = {},
             .top_level_origin = m_top_level_origin,
         },
-        .api_base_url = snapshot.api_base_url,
+        .api_base_url = hosted_settings.api_base_url,
         .origin = m_origin,
         .has_cross_site_ancestor = m_has_cross_site_ancestor,
         .is_part_of_the_browser = m_is_part_of_the_browser,
-        .policy_container = snapshot.policy_container,
-        .cross_origin_isolated_capability = snapshot.cross_origin_isolated_capability,
+        .policy_container = hosted_settings.policy_container,
+        .cross_origin_isolated_capability = hosted_settings.cross_origin_isolated_capability,
         .prohibits_mixed_security_contexts = m_prohibits_mixed_security_contexts,
-        .agent_cluster_id = snapshot.agent_cluster_id,
-        .agent_cluster_cross_origin_isolation_mode = snapshot.agent_cluster_cross_origin_isolation_mode,
-        .time_origin = snapshot.time_origin,
+        .agent_cluster_id = hosted_settings.agent_cluster_id,
+        .agent_cluster_cross_origin_isolation_mode = worker.agent_cluster_cross_origin_isolation_mode,
+        .time_origin = hosted_settings.time_origin,
         .global = move(worker_global_scope),
     };
 }

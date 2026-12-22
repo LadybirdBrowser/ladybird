@@ -72,6 +72,25 @@ struct SerializedEnvironmentSettingsObject {
     SerializedGlobal global;
 };
 
+// What the process hosting an environment tells the Hub of it, which is only what the Hub keeps no record of.
+struct HostedEnvironmentSettings {
+    EnvironmentId id;
+    URL::URL api_base_url;
+    SerializedPolicyContainer policy_container;
+    CanUseCrossOriginIsolatedAPIs cross_origin_isolated_capability { CanUseCrossOriginIsolatedAPIs::No };
+    Optional<u64> agent_cluster_id;
+    double time_origin { 0 };
+
+    struct Window {
+        URL::URL document_url;
+    };
+    struct Worker {
+        CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode { CrossOriginIsolationMode::None };
+        bool is_supported_animation_frame_provider { false };
+    };
+    Variant<Window, Worker> global;
+};
+
 }
 
 namespace IPC {
@@ -93,6 +112,24 @@ WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::SerializedEnvironmentSet
 
 template<>
 WEBCOMMON_API ErrorOr<Web::HTML::SerializedEnvironmentSettingsObject> decode(Decoder&);
+
+template<>
+WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::HostedEnvironmentSettings::Window const&);
+
+template<>
+WEBCOMMON_API ErrorOr<Web::HTML::HostedEnvironmentSettings::Window> decode(Decoder&);
+
+template<>
+WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::HostedEnvironmentSettings::Worker const&);
+
+template<>
+WEBCOMMON_API ErrorOr<Web::HTML::HostedEnvironmentSettings::Worker> decode(Decoder&);
+
+template<>
+WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::HostedEnvironmentSettings const&);
+
+template<>
+WEBCOMMON_API ErrorOr<Web::HTML::HostedEnvironmentSettings> decode(Decoder&);
 
 }
 

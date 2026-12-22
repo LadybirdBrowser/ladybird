@@ -99,8 +99,6 @@ void WorkerAgentParent::start()
     //        so let's do it here for now.
     m_outside_port->enable();
 
-    auto serialized_outside_settings = m_outside_settings->serialize();
-
     // NB: The browser process runs steps 8 and 9 on its record of outsideSettings.
     WorkerAgentStartRequest request {
         .url = m_url,
@@ -110,7 +108,7 @@ void WorkerAgentParent::start()
         .name = m_worker_options.name.to_utf8(),
         .extended_lifetime = m_extended_lifetime,
         .outside_port = move(data_holder),
-        .outside_settings = serialized_outside_settings,
+        .outside_settings = m_outside_settings->settings_for_the_hub(),
         .owner_token = m_owner_token,
     };
 

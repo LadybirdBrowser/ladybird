@@ -5639,7 +5639,6 @@ Messages::WebContentClient::StartWorkerAgentResponse WebContentPage::start_worke
     auto outside_settings = hosted_environment(request.outside_settings.id);
     if (!outside_settings.has_value())
         return { 0, {}, false };
-    request.outside_settings = outside_settings->serialize(request.outside_settings);
     auto started_agent = WorkerAgentManager::the().start_worker_agent(client(), m_id, *outside_settings, move(request));
     return { started_agent.agent_id, move(started_agent.thread_transport), started_agent.is_hosted_in_owner_process };
 }
@@ -5649,7 +5648,6 @@ void WebContentPage::register_dedicated_worker(Web::HTML::WorkerAgentStartReques
     auto outside_settings = hosted_environment(request.outside_settings.id);
     if (!outside_settings.has_value())
         return;
-    request.outside_settings = outside_settings->serialize(request.outside_settings);
     WorkerAgentManager::the().register_dedicated_worker(client(), *outside_settings, move(request), move(worker_transport));
 }
 
@@ -5699,7 +5697,6 @@ void WebContentPage::did_schedule_service_worker_job(Web::ServiceWorker::Service
     auto document = document_with_hosted_environment(request.client.id);
     if (!document.has_value())
         return;
-    request.client = document->relevant_global_object().relevant_settings_object().serialize(request.client);
     ServiceWorkerClientEnvironment client_environment {
         .connection = ServiceWorkerClientConnection { client() },
         .settings = document->relevant_global_object().relevant_settings_object(),
