@@ -24,7 +24,7 @@ use crate::animations::animation_timeline::{AnyAnimationTimeline, timeline_objec
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{CppInterface, UsvString, window_proxy_cell, window_proxy_from_object};
 use crate::bindings::cpp_cell::vm_of_cell;
-use crate::bindings::dom_node::{hook_exception, wrap_node_in_realm, wrap_wrappable};
+use crate::bindings::dom_node::{dom_exception, hook_exception, wrap_node_in_realm, wrap_wrappable};
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::global_object::{CppWindow, realm_window_associated_document, window_cell_of_global_object};
 use crate::bindings::interface::Ref;
@@ -42,6 +42,7 @@ use crate::geometry::dom_rect::DOMRect;
 use crate::html::animation_frame_callbacks::web_html_global_scope_has_animation_frame_callbacks;
 use crate::html::devtools_object_table::{DebuggerObjectProperties, LoggedObjects, OwnedObjectTable, PropertiesError};
 use crate::html::environments::realm_execution_context_of_cell;
+use crate::html::message_port::MessagePort;
 use crate::html::scripts::javascript_state_of;
 use crate::html::timers::{GlobalTimersRef, timers_of, timers_of_window_if_any};
 use crate::html::window_proxy::web_html_window_proxy_window;
@@ -58,6 +59,7 @@ use crate::webdriver::json::{
 use libweb_rust::AnimationRecordRef;
 use libweb_rust::dom::collection::has_valid_cache;
 use libweb_rust::dom::node_directory::live_node_from_unique_id;
+use libweb_rust::editing::spelling;
 use libweb_rust::web_animations::{TimelineDescription, TimelineRecordRef, associated_animations};
 
 unsafe extern "C" {
@@ -471,6 +473,20 @@ unsafe extern "C" {
     fn web_internals_task_queue_length(internals: *mut c_void) -> u64;
     fn web_internals_canvas_color_scheme(internals: *mut c_void) -> usize;
     fn web_internals_viewport_overflow_x(internals: *mut c_void) -> usize;
+    fn web_internals_dictionary_lookup_at(internals: *mut c_void, x: f64, y: f64) -> usize;
+    fn web_internals_check_spelling_for_testing(internals: *mut c_void, text: usize) -> *mut c_void;
+    fn web_internals_spell_check_settled(internals: *mut c_void) -> *mut c_void;
+    fn web_internals_translate_page(internals: *mut c_void, target_language: usize);
+    fn web_internals_translation_settled(internals: *mut c_void) -> *mut c_void;
+    fn web_internals_request_writing_suggestion_for_testing(
+        internals: *mut c_void,
+        text: usize,
+        caret_offset: u32,
+    ) -> *mut c_void;
+    fn web_internals_writing_suggestion(internals: *mut c_void) -> usize;
+    fn web_internals_writing_suggestion_settled(internals: *mut c_void) -> *mut c_void;
+    fn web_internals_writing_suggestion_request_sent(internals: *mut c_void) -> *mut c_void;
+    fn web_internals_text_replacement_settled(internals: *mut c_void) -> *mut c_void;
 }
 
 /// The report that the given C++ function lends, as a script reads it, whose objects have the prototype, with the
@@ -3934,4 +3950,160 @@ pub(crate) fn canvas_color_scheme(this: &CppInterface, _: &BrandedCallContext<'_
 pub(crate) fn viewport_overflow_x(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
     // SAFETY: The Internals object is live, and the callee gives up the string.
     Ok(unsafe { Utf16String::from_raw_owned(web_internals_viewport_overflow_x(this.cell().as_ptr())) })
+}
+
+pub(crate) fn message_port_pending_outgoing_message_count(
+    _this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    port: Ref<MessagePort>,
+) -> WebIdlResult<u64> {
+    Ok(port.pending_outgoing_message_count() as u64)
+}
+
+pub(crate) fn fail_next_message_port_transfer(
+    _this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    port: Ref<MessagePort>,
+) -> WebIdlResult<()> {
+    port.fail_next_transfer_for_testing();
+    Ok(())
+}
+
+pub(crate) fn message_ports_are_directly_entangled(
+    _this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    first: Ref<MessagePort>,
+    second: Ref<MessagePort>,
+) -> WebIdlResult<bool> {
+    Ok(first.entangled_port() == Some(second) && second.entangled_port() == Some(first))
+}
+
+pub(crate) fn message_port_entanglement_kind(
+    _this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    port: Ref<MessagePort>,
+) -> WebIdlResult<Utf16String> {
+    Ok(Utf16String::from_ascii(port.entanglement_kind().as_bytes()))
+}
+
+pub(crate) fn message_port_transport_is_closed(
+    _this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    port: Ref<MessagePort>,
+) -> WebIdlResult<bool> {
+    Ok(port.transport_is_closed_for_testing())
+}
+
+pub(crate) fn dictionary_lookup_at(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    x: f64,
+    y: f64,
+) -> WebIdlResult<Option<Utf16String>> {
+    // SAFETY: The Internals object is live, and the callee gives up the string, if any.
+    Ok(unsafe { nullable_string(web_internals_dictionary_lookup_at(this.cell().as_ptr(), x, y)) })
+}
+
+pub(crate) fn add_spelling_error_for_testing(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    node: CppInterface,
+    start: u32,
+    end: u32,
+) -> WebIdlResult<()> {
+    if !spelling::add_marker_for_testing(cx, node_of(&node), start as usize, end as usize) {
+        return Err(dom_exception("IndexSizeError", "No text to flag in that range"));
+    }
+    Ok(())
+}
+
+pub(crate) fn spelling_error_ranges(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    node: CppInterface,
+) -> WebIdlResult<Utf16String> {
+    Ok(spelling::marker_ranges_for_testing(cx, node_of(&node)))
+}
+
+pub(crate) fn check_spelling_for_testing<'w>(
+    this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+    text: Utf16String,
+) -> WebIdlResult<world::Promise<'w>> {
+    // SAFETY: The Internals object is live, and the text is lent for the call.
+    let promise = unsafe { web_internals_check_spelling_for_testing(this.cell().as_ptr(), text.raw_identity()) };
+    Ok(cpp_promise(cx, promise))
+}
+
+pub(crate) fn spell_check_settled<'w>(
+    this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+) -> WebIdlResult<world::Promise<'w>> {
+    // SAFETY: The Internals object is live.
+    let promise = unsafe { web_internals_spell_check_settled(this.cell().as_ptr()) };
+    Ok(cpp_promise(cx, promise))
+}
+
+pub(crate) fn translate_page(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    target_language: Utf16String,
+) -> WebIdlResult<()> {
+    // SAFETY: The Internals object is live, and the target_language is lent for the call.
+    unsafe { web_internals_translate_page(this.cell().as_ptr(), target_language.raw_identity()) };
+    Ok(())
+}
+
+pub(crate) fn translation_settled<'w>(
+    this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+) -> WebIdlResult<world::Promise<'w>> {
+    // SAFETY: The Internals object is live.
+    let promise = unsafe { web_internals_translation_settled(this.cell().as_ptr()) };
+    Ok(cpp_promise(cx, promise))
+}
+
+pub(crate) fn request_writing_suggestion_for_testing<'w>(
+    this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+    text: Utf16String,
+    caret_offset: u32,
+) -> WebIdlResult<world::Promise<'w>> {
+    // SAFETY: The Internals object is live, and the text is lent for the call.
+    let promise = unsafe {
+        web_internals_request_writing_suggestion_for_testing(this.cell().as_ptr(), text.raw_identity(), caret_offset)
+    };
+    Ok(cpp_promise(cx, promise))
+}
+
+pub(crate) fn writing_suggestion(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    // SAFETY: The Internals object is live, and the callee gives up the string.
+    Ok(unsafe { Utf16String::from_raw_owned(web_internals_writing_suggestion(this.cell().as_ptr())) })
+}
+
+pub(crate) fn writing_suggestion_settled<'w>(
+    this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+) -> WebIdlResult<world::Promise<'w>> {
+    // SAFETY: The Internals object is live.
+    let promise = unsafe { web_internals_writing_suggestion_settled(this.cell().as_ptr()) };
+    Ok(cpp_promise(cx, promise))
+}
+
+pub(crate) fn writing_suggestion_request_sent<'w>(
+    this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+) -> WebIdlResult<world::Promise<'w>> {
+    // SAFETY: The Internals object is live.
+    let promise = unsafe { web_internals_writing_suggestion_request_sent(this.cell().as_ptr()) };
+    Ok(cpp_promise(cx, promise))
+}
+
+pub(crate) fn text_replacement_settled<'w>(
+    this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
+) -> WebIdlResult<world::Promise<'w>> {
+    // SAFETY: The Internals object is live.
+    let promise = unsafe { web_internals_text_replacement_settled(this.cell().as_ptr()) };
+    Ok(cpp_promise(cx, promise))
 }

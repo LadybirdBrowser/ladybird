@@ -53,7 +53,7 @@ use crate::html::html_element;
 use crate::html::input_state;
 use crate::html::text_control;
 use crate::selection::caret_navigation::CachedSegmenter;
-use crate::stage::MainThread;
+use crate::stage::{MainThread, OnMainThread};
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -1299,34 +1299,37 @@ pub unsafe extern "C" fn rust_editing_remove_spelling_markers_for_word(document:
     });
 }
 
-/// Flags the code units from `start` to `end` of the data of `text` as misspelled, for tests.
-///
-/// # Safety
-///
-/// The node must be a live Text node, the range must be inside its data and not empty, and the call must be made on
-/// the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_add_spelling_marker_for_testing(text: &NodeCell, start: usize, end: usize) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, text) = unsafe { main_thread_and_node(text) };
-    assert!(start < end && end <= text.read(&main_thread).length());
+fn text_node_for_testing(node: NodeRef) -> Option<NodeRef> {
+    if text_control::is_text_control(&node) {
+        return text_control::text_node(&node);
+    }
+    node.class_id().is_a(NodeClassId::Text).then_some(node)
+}
+
+/// Returns false if `node` has no text from `start` to `end`.
+pub fn add_marker_for_testing(cx: impl OnMainThread, node: &NodeCell, start: usize, end: usize) -> bool {
+    let (mut main_thread, node) = crate::dom::bindings::main_thread_and_node(cx, node);
+    let Some(text) = text_node_for_testing(node) else {
+        return false;
+    };
+    if start >= end || end > text.read(&main_thread).length() {
+        return false;
+    }
     let document = text.document();
     ensure_spelling(&document)
         .markers
         .borrow_mut()
         .add(document, text, start, end);
     hooks::spelling_markers_changed(&mut main_thread, document);
+    true
 }
 
-/// The spelling markers of `text`, as "start-end" pairs separated by spaces, as the raw word of a new string, for tests.
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_spelling_marker_ranges_for_testing(text: &NodeCell) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let (_, text) = unsafe { main_thread_and_node(text) };
+/// Returns "start-end" pairs separated by spaces.
+pub fn marker_ranges_for_testing(cx: impl OnMainThread, node: &NodeCell) -> Utf16String {
+    let (_, node) = crate::dom::bindings::main_thread_and_node(cx, node);
+    let Some(text) = text_node_for_testing(node) else {
+        return Utf16String::default();
+    };
     let document = text.document();
     let ranges = if text.has_spelling_markers()
         && let Some(spelling) = spelling_of(&document)
@@ -1341,5 +1344,5 @@ pub unsafe extern "C" fn rust_editing_spelling_marker_ranges_for_testing(text: &
     } else {
         String::new()
     };
-    Utf16String::from_utf8(&ranges).into_raw()
+    Utf16String::from_utf8(&ranges)
 }
