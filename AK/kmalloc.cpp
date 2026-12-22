@@ -59,8 +59,9 @@ static void* allocate([[maybe_unused]] HeapPartition partition, size_t size, siz
         return ladybird_allocator_alloc(to_underlying(partition), size, alignment);
 #endif
 #if defined(AK_OS_WINDOWS)
-    // All blocks must be compatible with the same free and realloc functions.
-    return _aligned_malloc(size, alignment);
+    // The CRT requires _aligned_realloc to use the original alignment.
+    // Callers resize over-aligned storage by allocating and copying.
+    return _aligned_malloc(max(size, 1uz), max(alignment, default_alignment));
 #else
     if (alignment <= alignof(max_align_t))
         return malloc(max(size, alignment));
