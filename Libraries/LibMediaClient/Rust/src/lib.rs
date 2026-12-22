@@ -12,6 +12,7 @@ mod connection;
 mod event_loop;
 pub mod ffi;
 pub mod ipc_types;
+pub mod live_audio_feed;
 pub mod media_statistics;
 pub mod promise;
 pub mod remote_audio_encoder;

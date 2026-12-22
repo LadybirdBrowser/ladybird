@@ -1,0 +1,8 @@
+#include <AK/ByteBuffer.h>
+#include <AK/Time.h>
+
+endpoint LiveAudioFeedReader
+{
+    // A track supplies interleaved float PCM once, in the producer's format. Its time counts dropped samples too.
+    add_samples(MonotonicTime captured_at, i64 start_time_ns, u32 sample_rate, u8 channel_count, ByteBuffer interleaved_samples) =|
+}

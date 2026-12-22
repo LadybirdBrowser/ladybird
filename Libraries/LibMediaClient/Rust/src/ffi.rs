@@ -740,6 +740,7 @@ pub extern "C" fn media_client_live_source_play_audio_source(
     source.play_audio_source(audio_source, sample_rate, channel_count, utf16_string_from(label));
 }
 
+// Null if there is no channel for the samples of the source.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn media_client_live_audio_source_create(
     client: *const Client,
@@ -750,13 +751,20 @@ pub unsafe extern "C" fn media_client_live_audio_source_create(
     let callback = CppCallbackContext { context, destroy };
     // SAFETY: C++ holds a reference to the client.
     let client = unsafe { borrow_rc(client) };
-    Rc::into_raw(RemoteLiveAudioSource::create(
+    let source = RemoteLiveAudioSource::create(
         client,
         Box::new(move || {
             // SAFETY: The callback owns its context.
             unsafe { on_connection_lost(callback.get()) };
         }),
-    ))
+    );
+    match source {
+        Ok(source) => Rc::into_raw(source),
+        Err(error) => {
+            ak::warnln!("Unable to create the feed of a live audio source: {error}");
+            std::ptr::null()
+        }
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -774,7 +782,7 @@ pub extern "C" fn media_client_live_audio_source_add_samples(
     channel_count: u8,
     interleaved_samples: ak::Span<'_, u8>,
 ) {
-    source.add_samples(
+    source.feed.add_samples(
         MonotonicTime::from_nanoseconds(captured_at_in_nanoseconds),
         start_time_ns,
         sample_rate,

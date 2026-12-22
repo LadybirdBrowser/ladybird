@@ -33,7 +33,6 @@ endpoint MediaClient
     playback_session_live_source_failed(u64 session_id, u64 source_id, Media::DecoderError error) =|
     // The video that the source is given can't be decoded until it includes a keyframe.
     playback_session_live_source_keyframe_needed(u64 session_id, u64 source_id) =|
-    live_audio_samples_taken(u64 audio_source_id) =|
 
     audio_encoder_refused(u64 encoder_id) =|
     // The sample index counts time at the encoder's rate, including any audio it dropped.

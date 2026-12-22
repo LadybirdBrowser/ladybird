@@ -90,7 +90,7 @@ pub struct ConnectionFromClient {
     media_streams: RefCell<HashMap<u64, Arc<IncrementallyPopulatedStream>>>,
     playback_sessions: RefCell<HashMap<u64, Rc<PlaybackSession>>>,
     audio_encoders: RefCell<HashMap<u64, Rc<AudioEncoder>>>,
-    audio_sources: RefCell<HashMap<u64, LiveAudioSource>>,
+    audio_sources: RefCell<HashMap<u64, Rc<LiveAudioSource>>>,
     picture_sources: RefCell<HashMap<u64, Rc<LivePictureSource>>>,
     video_encoders: RefCell<HashMap<u64, Rc<VideoEncoder>>>,
 
@@ -961,7 +961,9 @@ impl media_server::Handler for Rc<ConnectionFromClient> {
             // Each subscription to an unavailable source receives its own refusal.
             return Ok(());
         }
-        sources.insert(message.audio_source_id, LiveAudioSource::default());
+        if let Some(source) = LiveAudioSource::create(self.event_loop.clone(), message.samples) {
+            sources.insert(message.audio_source_id, source);
+        }
         Ok(())
     }
 
@@ -970,43 +972,13 @@ impl media_server::Handler for Rc<ConnectionFromClient> {
         Ok(())
     }
 
-    fn add_samples_to_live_audio_source(
-        &mut self,
-        message: messages::AddSamplesToLiveAudioSource,
-    ) -> Result<(), Misbehavior> {
-        let frame_size = usize::from(message.channel_count).wrapping_mul(size_of::<f32>());
-        let size = message.interleaved_samples.len();
-        if audio_sample_rate_is_outside_limits(u64::from(message.sample_rate))
-            || !(1..=32).contains(&message.channel_count)
-            || size == 0
-            || !size.is_multiple_of(frame_size)
-            || size > frame_size.wrapping_mul(message.sample_rate as usize)
-            || message.start_time_ns < 0
-        {
-            return Err(Misbehavior("Invalid live audio block"));
-        }
-        if let Some(source) = self.audio_sources.borrow_mut().get_mut(&message.audio_source_id) {
-            source.add_samples(
-                message.captured_at,
-                Duration::from_nanoseconds(message.start_time_ns),
-                message.sample_rate,
-                message.channel_count,
-                &message.interleaved_samples,
-            );
-        }
-        let _ = self.connection.post(client_messages::LiveAudioSamplesTaken {
-            audio_source_id: message.audio_source_id,
-        });
-        Ok(())
-    }
-
     fn play_live_audio_source(&mut self, message: messages::PlayLiveAudioSource) -> Result<(), Misbehavior> {
         let format = live_audio_format(message.sample_rate, message.channel_count)?;
         if let Some(session) = self.find_playback_session(message.session_id) {
-            let mut sources = self.audio_sources.borrow_mut();
+            let sources = self.audio_sources.borrow();
             session.play_live_audio_source(
                 message.source_id,
-                sources.get_mut(&message.audio_source_id),
+                sources.get(&message.audio_source_id),
                 format,
                 message.label,
             )?;
@@ -1064,7 +1036,7 @@ impl media_server::Handler for Rc<ConnectionFromClient> {
             return Err(Misbehavior("Unsupported audio encoder codec"));
         }
         if encoders.len() < MAXIMUM_AUDIO_ENCODERS_PER_CLIENT
-            && let Some(source) = self.audio_sources.borrow_mut().get_mut(&message.audio_source_id)
+            && let Some(source) = self.audio_sources.borrow().get(&message.audio_source_id)
             && let Some(encoder) =
                 AudioEncoder::try_create(message.encoder_id, self.connection.clone(), self.weak_self.clone())
         {

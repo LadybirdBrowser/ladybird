@@ -9,12 +9,14 @@
 
 namespace MediaClient {
 
-NonnullOwnPtr<RemoteLiveAudioSource> RemoteLiveAudioSource::create(Client const& client, Function<void()> on_connection_lost)
+OwnPtr<RemoteLiveAudioSource> RemoteLiveAudioSource::create(Client const& client, Function<void()> on_connection_lost)
 {
     auto* source = RustFFI::media_client_live_audio_source_create(
         client.m_client, new Function<void()>(move(on_connection_lost)),
         [](void* context) { (*static_cast<Function<void()>*>(context))(); },
         [](void* context) { delete static_cast<Function<void()>*>(context); });
+    if (!source)
+        return {};
     return adopt_own(*new RemoteLiveAudioSource(source));
 }
 

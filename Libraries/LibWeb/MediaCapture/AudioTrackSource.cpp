@@ -94,6 +94,8 @@ void AudioTrackSource::ensure_remote_source(Subscription* joining)
             self->ensure_remote_source();
         }
     });
+    if (!m_remote_source)
+        return;
     for (auto* subscription : m_subscriptions)
         subscription->m_on_subscribe(*m_remote_source);
 }

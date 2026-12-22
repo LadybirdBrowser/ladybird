@@ -269,14 +269,7 @@ impl Client {
     }
 
     pub(crate) fn post<M: EndpointMessage<Endpoint = media_server::Endpoint>>(&self, message: M) {
-        let _ = self.try_post(message);
-    }
-
-    pub(crate) fn try_post<M: EndpointMessage<Endpoint = media_server::Endpoint>>(
-        &self,
-        message: M,
-    ) -> Result<(), libipc_rust::PostError> {
-        self.connection.post(message)
+        let _ = self.connection.post(message);
     }
 
     // A server found gone during a wait ends the connection before the wait returns. A request that could not be sent
@@ -976,22 +969,6 @@ impl media_client::Handler for MessagesFromServer {
     ) -> Result<(), Misbehavior> {
         if let Some(playback_manager) = self.client.find_playback_manager(message.session_id) {
             playback_manager.live_source_keyframe_needed(message.source_id);
-        }
-        Ok(())
-    }
-
-    fn live_audio_samples_taken(
-        &mut self,
-        message: media_client::messages::LiveAudioSamplesTaken,
-    ) -> Result<(), Misbehavior> {
-        if let Some(source) = self
-            .client
-            .live_audio_sources
-            .borrow()
-            .get(&message.audio_source_id)
-            .and_then(Weak::upgrade)
-        {
-            source.samples_taken();
         }
         Ok(())
     }

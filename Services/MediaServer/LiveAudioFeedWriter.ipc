@@ -1,0 +1,5 @@
+endpoint LiveAudioFeedWriter
+{
+    // Answers each add_samples.
+    samples_taken() =|
+}
