@@ -120,6 +120,10 @@ public:
     bool show_image_over_page(QImage const&, QPoint position);
     void hide_image_over_page();
 
+    // Tells the pages which widget gets a key, from when it is pressed until it is released.
+    static void did_press_key(QKeyEvent const&, QWidget& receiver);
+    static void did_release_key(QKeyEvent const&);
+
     virtual void paintEvent(QPaintEvent*) override;
     virtual void resizeEvent(QResizeEvent*) override;
     virtual void enterEvent(QEnterEvent*) override;
@@ -264,6 +268,7 @@ private:
     void finish_handling_drag_event(Web::DragEvent const&);
 
     void enqueue_native_event(Web::KeyEvent::Type, QKeyEvent const& event);
+    bool is_rest_of_key_press_in_other_widget(QKeyEvent const&) const;
     void finish_handling_key_event(Web::KeyEvent const&);
     FindInPageWidget* visible_find_bar() const;
 
