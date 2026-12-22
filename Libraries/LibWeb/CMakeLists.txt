@@ -471,6 +471,7 @@ set(SOURCES
     WebIDL/DOMException.cpp
     WebIDL/Promise.cpp
     WebRTC/FrameSourceLog.cpp
+    WebRTC/IncomingAudioReceiver.cpp
     WebRTC/OutgoingAudioSender.cpp
     WebRTC/RTCDataChannel.cpp
     WebRTC/RTCEncodedAudioFrame.cpp
@@ -483,6 +484,8 @@ set(SOURCES
     WebRTC/RTCRtpTransceiver.cpp
     WebRTC/RTCSessionDescription.cpp
     WebRTC/RTCTransformEvent.cpp
+    WebRTC/ReceivedMediaTiming.cpp
+    WebRTC/TransformedAudioSink.cpp
     WebRTC/WebRTCAgent.cpp
     WebSockets/WebSocket.cpp
     XHR/FormData.cpp

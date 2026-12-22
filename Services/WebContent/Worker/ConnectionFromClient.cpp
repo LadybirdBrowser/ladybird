@@ -37,9 +37,9 @@
 #include <LibWeb/ServiceWorker/CacheStorage.h>
 #include <LibWeb/ServiceWorker/HandleFetch.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerContainer.h>
-#include <LibWeb/WebRTC/OutgoingAudioSender.h>
 #include <LibWeb/WebRTC/RTCRtpScriptTransformer.h>
 #include <LibWeb/WebRTC/RTCTransformEvent.h>
+#include <LibWeb/WebRTC/TransformedAudioSink.h>
 #include <WebContent/Worker/ConnectionFromClient.h>
 #include <WebContent/Worker/DedicatedWorkerThreadLink.h>
 #include <WebContent/Worker/PageHost.h>
@@ -586,7 +586,7 @@ void ConnectionFromClient::rtc_transform_init(u64 transform_id, Web::HTML::Seria
 void ConnectionFromClient::rtc_transform_teardown(u64 transform_id)
 {
     m_pending_transform_inits.remove(transform_id);
-    m_audio_senders_of_transforms.remove(transform_id);
+    m_audio_sinks_of_transforms.remove(transform_id);
 
     // The worker's script may hold on to the transformer, but nothing it writes has anywhere to go anymore.
     if (auto transformer = m_transformers.take(transform_id); transformer.has_value())
@@ -653,15 +653,15 @@ void ConnectionFromClient::rtc_transform_encoded_frame(u64 transform_id, Web::We
         dbgln_if(WEBRTC_DEBUG, "rtc_transform_encoded_frame: enqueue failed for transform_id={}", transform_id);
 }
 
-void ConnectionFromClient::rtc_transform_send_audio_through(u64 transform_id, NonnullRefPtr<Web::WebRTC::OutgoingAudioSender> sender)
+void ConnectionFromClient::rtc_transform_give_audio_to(u64 transform_id, NonnullRefPtr<Web::WebRTC::TransformedAudioSink> sink)
 {
-    m_audio_senders_of_transforms.set(transform_id, move(sender));
+    m_audio_sinks_of_transforms.set(transform_id, move(sink));
 }
 
-RefPtr<Web::WebRTC::OutgoingAudioSender> ConnectionFromClient::audio_sender_of_rtc_transform(u64 transform_id)
+RefPtr<Web::WebRTC::TransformedAudioSink> ConnectionFromClient::audio_sink_of_rtc_transform(u64 transform_id)
 {
-    if (auto sender = m_audio_senders_of_transforms.get(transform_id); sender.has_value())
-        return *sender;
+    if (auto sink = m_audio_sinks_of_transforms.get(transform_id); sink.has_value())
+        return *sink;
     return {};
 }
 

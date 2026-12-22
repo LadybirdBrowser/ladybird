@@ -66,8 +66,8 @@ public:
     void rtc_transform_init(u64 transform_id, Web::HTML::SerializedTransferRecord options_record);
     void rtc_transform_teardown(u64 transform_id);
     void rtc_transform_encoded_frame(u64 transform_id, Web::WebRTC::EncodedFrame);
-    void rtc_transform_send_audio_through(u64 transform_id, NonnullRefPtr<Web::WebRTC::OutgoingAudioSender>);
-    RefPtr<Web::WebRTC::OutgoingAudioSender> audio_sender_of_rtc_transform(u64 transform_id);
+    void rtc_transform_give_audio_to(u64 transform_id, NonnullRefPtr<Web::WebRTC::TransformedAudioSink>);
+    RefPtr<Web::WebRTC::TransformedAudioSink> audio_sink_of_rtc_transform(u64 transform_id);
 
     void display_ticked();
     void display_tick_was_refused();
@@ -142,7 +142,7 @@ private:
     RefPtr<DedicatedWorkerThreadLink> m_dedicated_worker_thread_link;
     HashMap<u64, GC::Root<Web::WebRTC::RTCRtpScriptTransformer>> m_transformers;
     HashMap<u64, Web::HTML::SerializedTransferRecord> m_pending_transform_inits;
-    HashMap<u64, NonnullRefPtr<Web::WebRTC::OutgoingAudioSender>> m_audio_senders_of_transforms;
+    HashMap<u64, NonnullRefPtr<Web::WebRTC::TransformedAudioSink>> m_audio_sinks_of_transforms;
 
     void run_transform_init(u64 transform_id, Web::HTML::SerializedTransferRecord options_record);
     Web::HTML::DedicatedWorkerGlobalScope* dedicated_worker_global_scope();

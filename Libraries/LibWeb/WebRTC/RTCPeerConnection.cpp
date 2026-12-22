@@ -9,7 +9,6 @@
 #include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
 #include <LibGC/Heap.h>
-#include <LibMediaCodecs/AudioBlock.h>
 #include <LibMediaCodecs/CodecID.h>
 #include <LibWeb/Bindings/RTCIceCandidate.h>
 #include <LibWeb/Bindings/RTCPeerConnection.h>
@@ -29,6 +28,7 @@
 #include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWeb/WebIDL/Promise.h>
 #include <LibWeb/WebRTC/FrameSourceLog.h>
+#include <LibWeb/WebRTC/IncomingAudioReceiver.h>
 #include <LibWeb/WebRTC/OutgoingAudioSender.h>
 #include <LibWeb/WebRTC/RTCDataChannel.h>
 #include <LibWeb/WebRTC/RTCEncodedAudioFrame.h>
@@ -320,10 +320,12 @@ void RTCPeerConnection::close_the_connection_algorithm(bool disappear)
     m_pending_description_payloads.clear();
     m_held_ice_events.clear();
     m_held_signaling_state.clear();
-    m_receiver_audio_decoders.clear();
+    for (auto& [receiver_id, receiver] : m_remote_receivers_by_id) {
+        if (auto incoming_audio = receiver->incoming_audio())
+            incoming_audio->remove_source(receiver_id);
+    }
     m_received_video.clear();
     m_script_transforms_writing_to_receiver.clear();
-    m_receiver_audio_ssrcs.clear();
     m_states_of_unknown_transceivers.clear();
     agent.unregister_peer_connection(m_pc_id);
     // 6. If connection.[[SctpTransport]] is not null...
@@ -1362,6 +1364,8 @@ void RTCPeerConnection::on_remote_track_added(u64 receiver_id, u64 transceiver_i
 
     auto receiver = transceiver->receiver();
     m_remote_receivers_by_id.set(receiver_id, receiver);
+    if (auto incoming_audio = receiver->incoming_audio())
+        incoming_audio->add_source(receiver_id);
 
     if (kind == Bindings::MediaStreamTrackKind::Video) {
         // Whatever starts playing the track, or a clone of it, partway through needs a frame to start decoding from.
@@ -1798,24 +1802,8 @@ void RTCPeerConnection::start_outgoing_audio_for_sender(GC::Ref<RTCRtpSender> se
 
 void RTCPeerConnection::update_route_of_outgoing_audio(RTCRtpSender& sender)
 {
-    auto pipeline = m_outgoing_audio_pipelines.get(sender.sender_id());
-    if (!pipeline.has_value())
-        return;
-    auto& audio_sender = *pipeline.value()->sender;
-    if (!sender.has_transform()) {
-        audio_sender.set_route(OutgoingAudioSender::ToHelper {});
-        return;
-    }
-    auto script_transform = sender.script_transform();
-    auto worker = script_transform ? script_transform->worker_thread_link() : nullptr;
-    if (!worker) {
-        audio_sender.set_route(OutgoingAudioSender::Nowhere {});
-        return;
-    }
-    // NB: The worker has to know the sender before it is given the sender's first packet.
-    auto transform_id = script_transform->transform_id();
-    worker->rtc_transform_send_audio_through(transform_id, audio_sender);
-    audio_sender.set_route(OutgoingAudioSender::ToScriptTransform { .worker = worker.release_nonnull(), .transform_id = transform_id });
+    if (auto pipeline = m_outgoing_audio_pipelines.get(sender.sender_id()); pipeline.has_value())
+        pipeline.value()->sender->set_route_for_transform(sender.has_transform(), sender.script_transform());
 }
 
 // Hands the backend a video frame that is ready for the wire: encoded, and transformed if the sender has a transform.
@@ -1843,15 +1831,15 @@ void RTCPeerConnection::on_remote_track_ended(u64 receiver_id)
     if (m_is_closed)
         return;
     HTML::TemporaryExecutionContext context(relevant_settings_object());
-    m_receiver_audio_decoders.remove(receiver_id);
     m_received_video.remove(receiver_id);
     m_receivers_with_undeliverable_video.remove(receiver_id);
     m_script_transforms_writing_to_receiver.remove(receiver_id);
-    m_receiver_audio_ssrcs.remove(receiver_id);
 
     auto receiver = m_remote_receivers_by_id.take(receiver_id);
     if (!receiver.has_value())
         return;
+    if (auto incoming_audio = (*receiver)->incoming_audio())
+        incoming_audio->remove_source(receiver_id);
     // The receiver may already be receiving the source that took this one's place.
     for (auto const& [_, other_receiver] : m_remote_receivers_by_id) {
         if (other_receiver == *receiver)
@@ -1887,32 +1875,6 @@ static Optional<Media::CodecID> video_codec_from_name(StringView name)
     if (name == "H264"sv)
         return Media::CodecID::H264;
     return {};
-}
-
-MonotonicTime RTCPeerConnection::ReceivedMediaTiming::capture_time_of(u32 rtp_timestamp, u32 clock_rate, MonotonicTime arrived_at)
-{
-    // A frame that arrives this much later than its RTP timestamp puts it is taken to follow a stall or a jump in the
-    // sender's clock, rather than a slow network.
-    static constexpr auto maximum_lateness = AK::Duration::from_milliseconds(500);
-
-    if (!m_last_rtp_timestamp.has_value()) {
-        m_last_rtp_timestamp = rtp_timestamp;
-        m_anchor_time = arrived_at;
-        return arrived_at;
-    }
-    // Frames are close together, so the difference to the last one is small unless the timestamp wrapped around.
-    m_elapsed_rtp_ticks += static_cast<i32>(rtp_timestamp - m_last_rtp_timestamp.value());
-    m_last_rtp_timestamp = rtp_timestamp;
-
-    // A frame can't have been captured after it arrived, so one that arrives sooner than the timing so far allows is
-    // what the frames after it are timed from.
-    auto capture_time = m_anchor_time + AK::Duration::from_time_units(m_elapsed_rtp_ticks - m_anchor_rtp_ticks, 1, clock_rate);
-    if (capture_time > arrived_at || arrived_at - capture_time > maximum_lateness) {
-        m_anchor_rtp_ticks = m_elapsed_rtp_ticks;
-        m_anchor_time = arrived_at;
-        return arrived_at;
-    }
-    return capture_time;
 }
 
 void RTCPeerConnection::on_encoded_video_frame_received(u64 receiver_id, u32 ssrc, Vector<u32> csrcs, u32 rtp_timestamp, u8 payload_type, String codec, bool is_key_frame, ByteBuffer payload)
@@ -1951,21 +1913,18 @@ void RTCPeerConnection::on_encoded_video_frame_received(u64 receiver_id, u32 ssr
         return;
     }
 
-    deliver_frames_written_by(*script_transform, receiver_id, [](RTCPeerConnection& self, u64 receiver_id, EncodedFrame frame) {
-        if (frame.video.has_value() && frame.video->receiver_id == receiver_id)
-            self.deliver_received_video_frame(receiver_id, move(frame));
-    });
+    deliver_received_video_written_by(*script_transform, receiver_id);
     script_transform->enqueue_encoded_frame(move(frame));
 }
 
-void RTCPeerConnection::deliver_frames_written_by(RTCRtpScriptTransform& script_transform, u64 receiver_id, Function<void(RTCPeerConnection&, u64 receiver_id, EncodedFrame)> deliver)
+void RTCPeerConnection::deliver_received_video_written_by(RTCRtpScriptTransform& script_transform, u64 receiver_id)
 {
     if (auto writing = m_script_transforms_writing_to_receiver.get(receiver_id); script_transform.has_frame_written_callback() && writing.has_value() && writing->ptr().ptr() == &script_transform)
         return;
     m_script_transforms_writing_to_receiver.set(receiver_id, script_transform);
-    script_transform.set_on_frame_written([self = GC::Weak { *this }, receiver_id, deliver = move(deliver)](EncodedFrame frame) {
-        if (self)
-            deliver(*self, receiver_id, move(frame));
+    script_transform.set_on_frame_written([self = GC::Weak { *this }, receiver_id](EncodedFrame frame) {
+        if (self && frame.video.has_value() && frame.video->receiver_id == receiver_id)
+            self->deliver_received_video_frame(receiver_id, move(frame));
     });
 }
 
@@ -2016,81 +1975,21 @@ void RTCPeerConnection::deliver_received_video_frame(u64 receiver_id, EncodedFra
 
 void RTCPeerConnection::on_encoded_audio_frame_received(u64 receiver_id, u32 ssrc, Vector<u32> csrcs, Optional<u8> audio_level, Vector<u8> csrc_levels, u32 rtp_timestamp, u16 sequence_number, u8 payload_type, ByteBuffer payload)
 {
-    auto receiver_iter = m_remote_receivers_by_id.get(receiver_id);
-    if (!receiver_iter.has_value())
+    auto receiver = m_remote_receivers_by_id.get(receiver_id);
+    if (!receiver.has_value())
         return;
-    auto receiver = *receiver_iter;
-    FrameSourceLog::of(*receiver).received_frame(ssrc, rtp_timestamp, csrcs, audio_level, csrc_levels);
-
-    auto script_transform = receiver->script_transform();
-    if (!script_transform) {
-        if (!receiver->has_transform())
-            feed_decoded_audio(receiver_id, ssrc, payload_type, move(payload), rtp_timestamp);
+    auto incoming_audio = (*receiver)->incoming_audio();
+    if (!incoming_audio)
         return;
-    }
-    m_receiver_audio_ssrcs.set(receiver_id, ssrc);
-    deliver_frames_written_by(*script_transform, receiver_id, [](RTCPeerConnection& self, u64 receiver_id, EncodedFrame frame) {
-        if (self.m_receiver_audio_ssrcs.get(receiver_id) == frame.ssrc)
-            self.feed_decoded_audio(receiver_id, frame.ssrc, frame.payload_type, move(frame.payload), frame.rtp_timestamp);
-    });
-
-    script_transform->enqueue_encoded_frame({
+    EncodedFrame frame {
         .payload = move(payload),
         .ssrc = ssrc,
         .payload_type = payload_type,
         .rtp_timestamp = rtp_timestamp,
         .sequence_number = sequence_number,
         .video = {},
-    });
-}
-
-// Decode one decrypted audio packet and deliver the PCM through the receiver's track.
-void RTCPeerConnection::feed_decoded_audio(u64 receiver_id, u32 ssrc, u8 payload_type, ByteBuffer payload, u32 rtp_timestamp)
-{
-    if (m_is_closed)
-        return;
-    auto receiver = m_remote_receivers_by_id.get(receiver_id);
-    if (!receiver.has_value())
-        return;
-
-    // RFC 3551, 6: PCMU and PCMA have the static payload types 0 and 8, and are sampled at 8000 Hz in one channel.
-    //     Opus, the only other codec that is negotiated for audio, has a dynamic payload type, and always runs at
-    //     48 kHz; the channel count comes from the stream.
-    static constexpr u8 PCMU_PAYLOAD_TYPE = 0;
-    static constexpr u8 PCMA_PAYLOAD_TYPE = 8;
-    auto codec = payload_type == PCMU_PAYLOAD_TYPE ? Media::CodecID::MuLaw
-        : payload_type == PCMA_PAYLOAD_TYPE        ? Media::CodecID::ALaw
-                                                   : Media::CodecID::Opus;
-    auto is_opus = codec == Media::CodecID::Opus;
-    auto sample_specification = is_opus ? Audio::SampleSpecification(48000, Audio::ChannelMap::stereo()) : Audio::SampleSpecification(8000, Audio::ChannelMap::mono());
-
-    auto existing_decoder = m_receiver_audio_decoders.get(receiver_id);
-    if (!existing_decoder.has_value() || existing_decoder->codec != codec) {
-        auto decoder_or_error = MediaClient::AudioDecoder::try_create(codec, sample_specification, {});
-        if (decoder_or_error.is_error()) {
-            dbgln("RTCPeerConnection: {} decoder init failed for receiver={}: {}", codec, receiver_id, decoder_or_error.error().description());
-            return;
-        }
-        m_receiver_audio_decoders.set(receiver_id, { .codec = codec, .decoder = decoder_or_error.release_value(), .timing = {} });
-    }
-    auto& receiver_decoder = m_receiver_audio_decoders.get(receiver_id).value();
-    auto& decoder = *receiver_decoder.decoder;
-    auto captured_at = receiver_decoder.timing.capture_time_of(rtp_timestamp, sample_specification.sample_rate(), MonotonicTime::now());
-
-    auto timestamp = AK::Duration::from_time_units(rtp_timestamp, 1, sample_specification.sample_rate());
-    if (auto result = decoder.receive_coded_data(timestamp, payload.bytes()); result.is_error()) {
-        dbgln_if(WEBRTC_DEBUG, "RTCPeerConnection: {} receive_coded_data failed: {}", codec, result.error().description());
-        return;
-    }
-    Media::AudioBlock block {};
-    if (auto result = decoder.write_next_block(block); result.is_error() || block.is_empty())
-        return;
-
-    m_decoded_audio_scratch.resize(block.sample_count());
-    block.copy_to_interleaved(m_decoded_audio_scratch.span());
-    dbgln_if(WEBRTC_DEBUG, "RTCPeerConnection: decoded audio receiver={} frames={} spec={}", receiver_id, block.frame_count(), block.sample_specification());
-    FrameSourceLog::of(**receiver).delivered_frame(ssrc, rtp_timestamp);
-    (*receiver)->track()->media().deliver_audio_frames(m_decoded_audio_scratch.data(), block.frame_count(), block.channel_count(), block.sample_specification().sample_rate(), captured_at);
+    };
+    incoming_audio->receive_packet(receiver_id, move(frame), csrcs, audio_level, csrc_levels);
 }
 
 static Bindings::RTCSdpType parse_sdp_type(StringView s)

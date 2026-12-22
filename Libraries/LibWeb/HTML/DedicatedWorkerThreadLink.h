@@ -25,8 +25,8 @@ public:
     virtual void rtc_transform_teardown(u64 transform_id) = 0;
     // Called on any thread.
     virtual void rtc_transform_encoded_frame(u64 transform_id, WebRTC::EncodedFrame) = 0;
-    // What the transform writes from here on goes to the sender on the worker's thread, rather than to the owner.
-    virtual void rtc_transform_send_audio_through(u64 transform_id, NonnullRefPtr<WebRTC::OutgoingAudioSender>) = 0;
+    // What the transform writes from here on goes to the sink on the worker's thread, rather than to the owner.
+    virtual void rtc_transform_give_audio_to(u64 transform_id, NonnullRefPtr<WebRTC::TransformedAudioSink>) = 0;
 
     // Called on the render clock's thread.
     virtual void display_ticked() = 0;
