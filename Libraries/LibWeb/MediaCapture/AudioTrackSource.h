@@ -23,6 +23,7 @@ class RemoteLiveAudioSource;
 
 namespace Web::MediaCapture {
 
+struct AudioDeliveryState;
 class AudioFrameFanout;
 struct AudioFrameSink;
 
@@ -51,10 +52,12 @@ public:
 
 private:
     void ensure_remote_source(Subscription* joining = nullptr);
+    void set_remote_source(OwnPtr<MediaClient::RemoteLiveAudioSource>);
 
     NonnullRefPtr<AudioFrameFanout> m_fanout;
     Vector<Subscription*> m_subscriptions;
     NonnullRefPtr<AudioFrameSink> m_sink;
+    NonnullRefPtr<AudioDeliveryState> m_delivery_state;
     OwnPtr<MediaClient::RemoteLiveAudioSource> m_remote_source;
 };
 

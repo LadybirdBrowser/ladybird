@@ -5,7 +5,8 @@
  */
 
 #include <AK/Atomic.h>
-#include <AK/ByteBuffer.h>
+#include <AK/AtomicRefCounted.h>
+#include <AK/Mutex.h>
 #include <LibCore/EventLoop.h>
 #include <LibMediaCodecs/Limits.h>
 #include <LibWeb/MediaCapture/AudioTrackSource.h>
@@ -15,45 +16,51 @@
 
 namespace Web::MediaCapture {
 
+// What the producing thread needs to give the samples to the MediaServer without waiting for the main thread.
 struct AudioDeliveryState final : public AtomicRefCounted<AudioDeliveryState> {
+    AK_ALLOC_WITH_KMALLOC;
+
     RefPtr<Core::WeakEventLoopReference> main_loop;
-    Atomic<i64> pending_nanoseconds { 0 };
-    // Only the producing thread advances the clock. Only the main thread looks up the source.
-    AK::Duration next_start;
+    // Only the main thread looks up the source.
     WeakPtr<AudioTrackSource> source;
+
+    // Only the producing thread advances the clock.
+    AK::Duration next_start;
+    Atomic<bool> has_asked_for_feed { false };
+
+    Mutex feed_mutex;
+    OwnPtr<MediaClient::LiveAudioFeed> feed;
 };
 
 AudioTrackSource::AudioTrackSource(AudioFrameFanout& fanout)
     : m_fanout(fanout)
     , m_sink(adopt_ref(*new AudioFrameSink))
+    , m_delivery_state(adopt_ref(*new AudioDeliveryState))
 {
-    auto state = adopt_ref(*new AudioDeliveryState);
-    state->main_loop = Core::EventLoop::current_weak();
-    state->source = make_weak_ptr();
-    m_sink->on_frames = [state](float const* samples, size_t frames, u8 channels, u32 rate, MonotonicTime captured_at) {
+    m_delivery_state->main_loop = Core::EventLoop::current_weak();
+    m_delivery_state->source = make_weak_ptr();
+    m_sink->on_frames = [state = m_delivery_state](float const* samples, size_t frames, u8 channels, u32 rate, MonotonicTime captured_at) {
         if (Media::audio_sample_rate_is_outside_limits(rate) || channels == 0 || channels > 32)
             return;
 
-        static constexpr auto maximum_wait = AK::Duration::from_milliseconds(100);
         auto start = state->next_start;
-        auto duration = AK::Duration::from_time_units(static_cast<i64>(frames), 1, rate);
-        state->next_start += duration;
-        auto loop = state->main_loop->take();
-        auto pending = AK::Duration::from_nanoseconds(state->pending_nanoseconds.load());
-        if (!loop || (!pending.is_zero() && pending + duration > maximum_wait))
-            return;
-        auto pcm = ByteBuffer::copy(samples, frames * channels * sizeof(float));
-        if (pcm.is_error())
-            return;
-        state->pending_nanoseconds.fetch_add(duration.to_nanoseconds());
-        loop->deferred_invoke([state, pcm = pcm.release_value(), channels, rate, captured_at, start, duration, queued_at = MonotonicTime::now()] {
-            state->pending_nanoseconds.fetch_sub(duration.to_nanoseconds());
-            auto source = state->source.strong_ref();
-            if (!source || MonotonicTime::now() - queued_at > maximum_wait)
+        state->next_start += AK::Duration::from_time_units(static_cast<i64>(frames), 1, rate);
+
+        {
+            MutexLocker locker(state->feed_mutex);
+            if (state->feed) {
+                state->feed->add_samples(captured_at, start, rate, channels, { samples, frames * channels * sizeof(float) });
                 return;
-            source->ensure_remote_source();
-            if (source->m_remote_source)
-                source->m_remote_source->add_samples(captured_at, start, rate, channels, pcm);
+            }
+        }
+
+        // There was no MediaServer to connect to when the main thread last tried.
+        if (state->has_asked_for_feed.exchange(true))
+            return;
+        state->main_loop->deferred_invoke([state] {
+            state->has_asked_for_feed = false;
+            if (auto source = state->source.strong_ref())
+                source->ensure_remote_source();
         });
     };
     m_fanout->add_sink(m_sink);
@@ -77,6 +84,16 @@ AudioTrackSource::Subscription::~Subscription()
     m_source->m_subscriptions.remove_first_matching([this](auto* subscription) { return subscription == this; });
 }
 
+void AudioTrackSource::set_remote_source(OwnPtr<MediaClient::RemoteLiveAudioSource> remote_source)
+{
+    m_remote_source = move(remote_source);
+    OwnPtr<MediaClient::LiveAudioFeed> feed;
+    if (m_remote_source)
+        feed = m_remote_source->acquire_feed();
+    MutexLocker locker(m_delivery_state->feed_mutex);
+    swap(m_delivery_state->feed, feed);
+}
+
 void AudioTrackSource::ensure_remote_source(Subscription* joining)
 {
     if (m_remote_source) {
@@ -88,12 +105,12 @@ void AudioTrackSource::ensure_remote_source(Subscription* joining)
     if (client.is_error())
         return;
 
-    m_remote_source = MediaClient::RemoteLiveAudioSource::create(*client.value(), [weak_self = make_weak_ptr()] {
+    set_remote_source(MediaClient::RemoteLiveAudioSource::create(*client.value(), [weak_self = make_weak_ptr()] {
         if (auto self = weak_self.strong_ref()) {
-            self->m_remote_source = nullptr;
+            self->set_remote_source(nullptr);
             self->ensure_remote_source();
         }
-    });
+    }));
     if (!m_remote_source)
         return;
     for (auto* subscription : m_subscriptions)
