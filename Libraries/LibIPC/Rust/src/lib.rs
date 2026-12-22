@@ -27,6 +27,7 @@ mod rust_panic;
 
 mod anonymous_buffer;
 pub mod attachment;
+mod channel_end;
 pub mod connection;
 pub mod cpp_connection;
 #[cfg(all(target_os = "macos", feature = "cpp_transport"))]
@@ -82,6 +83,7 @@ pub mod mach;
 pub mod mach_bootstrap;
 
 pub use attachment::Attachment;
+pub use channel_end::ChannelEnd;
 pub use connection::{
     Arrival, CallError, Connection, ConnectionClosed, DispatchStatus, Dispatcher, PostError, RequestCancellation,
     RequestError, UnsentCall,

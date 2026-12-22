@@ -18,6 +18,9 @@ namespace IPC {
 template<typename T>
 class Encoded;
 
+template<typename LocalEndpoint>
+class ChannelEnd;
+
 }
 
 // These concepts are used to help the compiler distinguish between specializations that would be
@@ -77,5 +80,8 @@ concept DistinctNumeric = SpecializationOf<T, AK::DistinctNumeric>;
 
 template<typename T>
 concept Encoded = SpecializationOf<T, IPC::Encoded>;
+
+template<typename T>
+concept ChannelEnd = SpecializationOf<T, IPC::ChannelEnd>;
 
 }

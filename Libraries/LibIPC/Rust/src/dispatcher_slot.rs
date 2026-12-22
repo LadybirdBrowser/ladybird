@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::connection::{Arrival, Connection, DispatchStatus, Dispatcher};
 use crate::transport::{Transport, lock};
+use crate::transport_handle::TransportHandle;
 use crate::wire::Endpoint;
 
 enum SlotState<Local: Endpoint, Peer: Endpoint> {
@@ -45,6 +46,15 @@ impl<Local: Endpoint, Peer: Endpoint> DispatcherSlot<Local, Peer> {
             request_dispatch,
         };
         (connection, slot)
+    }
+
+    /// As `connect()`, for the end of a channel that this process was handed.
+    pub fn take_up(
+        end: Local::End,
+        request_dispatch: impl Fn() + Send + Sync + 'static,
+    ) -> std::io::Result<(Arc<Connection<Local, Peer>>, Self)> {
+        let handle: TransportHandle = end.into();
+        Ok(Self::connect(Transport::from_handle(handle.0)?, request_dispatch))
     }
 
     /// Hands the handler the messages that had arrived when this was called, in order, and tells it that the peer is

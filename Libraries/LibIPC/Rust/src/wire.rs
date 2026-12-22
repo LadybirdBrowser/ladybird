@@ -18,6 +18,7 @@ use std::os::fd::OwnedFd as OwnedDescriptor;
 
 use crate::attachment::Attachment;
 use crate::reply::ReplyTo;
+use crate::transport_handle::TransportHandle;
 
 pub use libipc_rust_macros::{Decode, Encode};
 
@@ -724,6 +725,8 @@ impl<Request: AsyncMessage> SyncMessage for Request {
 /// An endpoint that Rust alone speaks: the messages it receives, and what handles them.
 pub trait Endpoint: 'static {
     const MAGIC: u32;
+    /// `ChannelEnd<MAGIC>`, for a holder that receives the messages of this endpoint.
+    type End: From<TransportHandle> + Into<TransportHandle>;
     type Message;
     type Handler: ?Sized;
 

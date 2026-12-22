@@ -621,6 +621,15 @@ class TestIPCRustGenerator(unittest.TestCase):
         self.assertIn("pub values: ::std::vec::Vec<::std::option::Option<i64>>", generated)
         self.assertIn("pub r#type: u32", generated)
 
+    def test_channel_ends_name_the_endpoint_that_their_holder_receives(self) -> None:
+        contents = "endpoint Test { connect(Optional<IPC::ChannelEnd<AudioServerEndpoint>> end) =| }"
+        header, _ = generate_files(contents)
+        self.assertIn("#include <LibIPC/ChannelEnd.h>\n\nclass AudioServerEndpoint;\n", header)
+        magic = parse("endpoint AudioServer { }").endpoints[0].magic
+        self.assertEqual(rust_type("IPC::ChannelEnd<AudioServerEndpoint>"), f"::libipc_rust::ChannelEnd<{magic}>")
+        with self.assertRaises(RuntimeError):
+            rust_type("IPC::ChannelEnd<AudioServer>")
+
     def test_unmapped_types_are_rejected(self) -> None:
         for cpp_type in [
             "u128",

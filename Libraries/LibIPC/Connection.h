@@ -251,6 +251,9 @@ protected:
 template<typename LocalEndpoint, typename PeerEndpoint>
 class Connection : public ConnectionBase {
 public:
+    using LocalEndpointType = LocalEndpoint;
+    using PeerEndpointType = PeerEndpoint;
+
     Connection(IPC::Stub& local_stub, NonnullOwnPtr<Transport> transport)
         : ConnectionBase(local_stub, move(transport), LocalEndpoint::static_magic())
     {

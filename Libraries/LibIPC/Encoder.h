@@ -212,6 +212,12 @@ ErrorOr<void> encode(Encoder& encoder, T const& optional)
     return {};
 }
 
+template<Concepts::ChannelEnd T>
+ErrorOr<void> encode(Encoder& encoder, T const& end)
+{
+    return encoder.encode(end.handle());
+}
+
 template<Concepts::Variant T>
 ErrorOr<void> encode(Encoder& encoder, T const& variant)
 {

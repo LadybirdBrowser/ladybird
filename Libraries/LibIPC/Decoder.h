@@ -247,6 +247,12 @@ ErrorOr<T> decode(Decoder& decoder)
     return T { TRY(decoder.decode<typename T::ValueType>()) };
 }
 
+template<Concepts::ChannelEnd T>
+ErrorOr<T> decode(Decoder& decoder)
+{
+    return T { TRY(decoder.decode<typename T::Handle>()) };
+}
+
 namespace Detail {
 
 template<Concepts::Variant T, size_t Index = 0>
