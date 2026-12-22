@@ -36,35 +36,6 @@ static Web::Fetch::Infrastructure::ClientContext::IsSecureContext is_secure_cont
     return Web::Fetch::Infrastructure::ClientContext::IsSecureContext::No;
 }
 
-// https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-22#document-requests
-static URL::Origin site_for_cookies(CanonicalNavigable const& navigable)
-{
-    auto origin_for_cookies = [](CanonicalNavigable const& navigable) {
-        auto const& document = navigable.active_document();
-        if (has_flag(document.active_sandboxing_flag_set(), Web::HTML::SandboxingFlagSet::SandboxedOrigin))
-            return navigable.active_document_url().origin();
-        return document.origin();
-    };
-
-    // 1. Let top-document be the active document in document's navigable's top-level traversable.
-    // 2. Let top-origin be the origin of top-document's URI if top-document's sandboxed origin browsing context flag
-    //    is set, and top-document's origin otherwise.
-    auto top_origin = origin_for_cookies(navigable.top_level_traversable());
-
-    // 3. Let documents be a list consisting of the active documents of document's inclusive ancestor navigables.
-    // 4. For each item in documents:
-    for (auto const* item = &navigable; item; item = item->parent()) {
-        // 1. Let origin be the origin of item's URI if item's sandboxed origin browsing context flag is set, and
-        //    item's origin otherwise.
-        // 2. If origin is not same-site with top-origin, return an origin set to an opaque origin.
-        if (!origin_for_cookies(*item).is_same_site(top_origin))
-            return URL::Origin::create_opaque();
-    }
-
-    // 5. Return top-origin.
-    return top_origin;
-}
-
 // https://w3c.github.io/webappsec-mixed-content/#categorize-settings-object
 static Web::MixedContent::ProhibitsMixedSecurityContexts does_settings_prohibit_mixed_security_contexts(CanonicalNavigable const& navigable)
 {
@@ -101,7 +72,7 @@ NonnullRefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> navigatio
 
     return make_ref_counted<Web::Fetch::Infrastructure::ClientContextSnapshot>(Web::Fetch::Infrastructure::ClientContext {
         .origin = document.origin(),
-        .site_for_cookies = site_for_cookies(source_navigable),
+        .site_for_cookies = source_navigable.site_for_cookies(document),
         .environment = {
             .creation_url = document.creation_url(),
             .top_level_creation_url = top_level_creation_url,

@@ -1856,6 +1856,39 @@ bool CanonicalNavigable::active_document_has_cross_site_ancestor() const
     return false;
 }
 
+// https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-22#document-requests
+URL::Origin CanonicalNavigable::site_for_cookies(CanonicalDocument const& document) const
+{
+    // Note: This algorithm only applies when the entire chain of documents from top-document to document are all active.
+    // NB: document may be awaiting activation in this navigable, and stands in for its active document.
+    auto origin_for_cookies = [&](CanonicalNavigable const& navigable) {
+        auto const& item = &navigable == this ? document : navigable.active_document();
+        if (!has_flag(item.active_sandboxing_flag_set(), Web::HTML::SandboxingFlagSet::SandboxedOrigin))
+            return item.origin();
+        if (&item == &navigable.active_document())
+            return navigable.active_document_url().origin();
+        return item.creation_url().origin();
+    };
+
+    // 1. Let top-document be the active document in document's navigable's top-level traversable.
+    // 2. Let top-origin be the origin of top-document's URI if top-document's sandboxed origin browsing context flag
+    //    is set, and top-document's origin otherwise.
+    auto top_origin = origin_for_cookies(top_level_traversable());
+
+    // 3. Let documents be a list consisting of the active documents of document's inclusive ancestor navigables.
+    // 4. For each item in documents:
+    for (auto const* item = this; item; item = item->parent()) {
+        // 1. Let origin be the origin of item's URI if item's sandboxed origin browsing context flag is set, and
+        //    item's origin otherwise.
+        // 2. If origin is not same-site with top-origin, return an origin set to an opaque origin.
+        if (!origin_for_cookies(*item).is_same_site(top_origin))
+            return URL::Origin::create_opaque();
+    }
+
+    // 5. Return top-origin.
+    return top_origin;
+}
+
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#script-closable
 bool CanonicalNavigable::is_script_closable() const
 {
