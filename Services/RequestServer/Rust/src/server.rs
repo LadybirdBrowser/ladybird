@@ -835,65 +835,6 @@ impl request_server_control::Handler for Rc<Server> {
         Ok(())
     }
 
-    fn prompted_for_credentials(&mut self, prompted: control::PromptedForCredentials) -> Result<(), Misbehavior> {
-        let Some(client) = self.clients.borrow().get(&prompted.client_id).cloned() else {
-            return Ok(());
-        };
-        // The client may have closed the prompt before the Hub process heard so.
-        if client
-            .pending_prompts_for_credentials
-            .borrow_mut()
-            .remove(&prompted.prompt_id)
-        {
-            client.post(request_client::messages::PromptedForCredentials {
-                prompt_id: prompted.prompt_id,
-                entry_id: prompted.entry_id,
-            });
-        }
-        Ok(())
-    }
-
-    fn looked_up_authentication_entry(
-        &mut self,
-        looked_up: control::LookedUpAuthenticationEntry,
-    ) -> Result<(), Misbehavior> {
-        let Some(client) = self.clients.borrow().get(&looked_up.client_id).cloned() else {
-            return Ok(());
-        };
-        if !client
-            .pending_authentication_entry_lookups
-            .borrow_mut()
-            .remove(&looked_up.lookup_id)
-        {
-            return Err(Misbehavior(
-                "Duplicate or unexpected authentication entry lookup response",
-            ));
-        }
-        client.post(request_client::messages::LookedUpAuthenticationEntry {
-            lookup_id: looked_up.lookup_id,
-            entry_id: looked_up.entry_id,
-        });
-        Ok(())
-    }
-
-    fn looked_up_known_hsts_host(&mut self, looked_up: control::LookedUpKnownHstsHost) -> Result<(), Misbehavior> {
-        let Some(client) = self.clients.borrow().get(&looked_up.client_id).cloned() else {
-            return Ok(());
-        };
-        if !client
-            .pending_known_hsts_host_lookups
-            .borrow_mut()
-            .remove(&looked_up.lookup_id)
-        {
-            return Err(Misbehavior("Duplicate or unexpected HSTS lookup response"));
-        }
-        client.post(request_client::messages::LookedUpKnownHstsHost {
-            lookup_id: looked_up.lookup_id,
-            is_known: looked_up.is_known,
-        });
-        Ok(())
-    }
-
     fn remove_cache_entries_accessed_since(
         &mut self,
         message: control::RemoveCacheEntriesAccessedSince,
@@ -1477,37 +1418,34 @@ impl request_server::Handler for ClientHandler {
         Ok(())
     }
 
-    fn look_up_known_hsts_host(&mut self, request: messages::LookUpKnownHstsHost) -> Result<(), Misbehavior> {
+    fn look_up_known_hsts_host(
+        &mut self,
+        request: messages::LookUpKnownHstsHost,
+        reply: Reply<messages::LookUpKnownHstsHostResponse>,
+    ) -> Result<(), Misbehavior> {
         let Self { server, client } = self;
-        if client
-            .pending_known_hsts_host_lookups
-            .borrow()
-            .contains(&request.lookup_id)
-        {
-            return Err(Misbehavior("reused live HSTS lookup ID"));
-        }
         if !server.has_control_connection() {
-            client.post(request_client::messages::LookedUpKnownHstsHost {
-                lookup_id: request.lookup_id,
-                is_known: true,
-            });
+            reply.send(messages::LookUpKnownHstsHostResponse { is_known: true });
             return Ok(());
         }
-        client
-            .pending_known_hsts_host_lookups
-            .borrow_mut()
-            .insert(request.lookup_id);
-        server.post_to_control(request_server_control_client::messages::LookUpKnownHstsHost {
-            client_id: client.id,
-            lookup_id: request.lookup_id,
-            host: request.host,
-        });
+        let _ = server.control.call(
+            request_server_control_client::messages::LookUpKnownHstsHost {
+                client_id: client.id,
+                host: request.host,
+            },
+            move |response| {
+                reply.send(messages::LookUpKnownHstsHostResponse {
+                    is_known: response.map_or(true, |answer| answer.is_known),
+                });
+            },
+        );
         Ok(())
     }
 
     fn look_up_authentication_entry(
         &mut self,
         mut request: messages::LookUpAuthenticationEntry,
+        reply: Reply<messages::LookUpAuthenticationEntryResponse>,
     ) -> Result<(), Misbehavior> {
         let Self { server, client } = self;
         if !is_http_url(&request.url) {
@@ -1515,38 +1453,33 @@ impl request_server::Handler for ClientHandler {
                 "looked up an authentication entry for a URL that is not an HTTP(S) URL",
             ));
         }
-        if client
-            .pending_authentication_entry_lookups
-            .borrow()
-            .contains(&request.lookup_id)
-        {
-            return Err(Misbehavior("reused live authentication entry lookup ID"));
-        }
-        let no_entry = request_client::messages::LookedUpAuthenticationEntry {
-            lookup_id: request.lookup_id,
-            entry_id: None,
-        };
         if !server.has_control_connection()
             || !server.may_use_credentials_under(client, request.network_isolation_key.as_mut())
         {
-            client.post(no_entry);
+            reply.send(messages::LookUpAuthenticationEntryResponse { entry_id: None });
             return Ok(());
         }
-        client
-            .pending_authentication_entry_lookups
-            .borrow_mut()
-            .insert(request.lookup_id);
-        server.post_to_control(request_server_control_client::messages::LookUpAuthenticationEntry {
-            client_id: client.id,
-            lookup_id: request.lookup_id,
-            url: request.url,
-            partition_context: cookie_partition_context(request.network_isolation_key.as_ref()),
-            realm: request.realm,
-        });
+        let _ = server.control.call(
+            request_server_control_client::messages::LookUpAuthenticationEntry {
+                client_id: client.id,
+                url: request.url,
+                partition_context: cookie_partition_context(request.network_isolation_key.as_ref()),
+                realm: request.realm,
+            },
+            move |response| {
+                reply.send(messages::LookUpAuthenticationEntryResponse {
+                    entry_id: response.ok().and_then(|answer| answer.entry_id),
+                });
+            },
+        );
         Ok(())
     }
 
-    fn prompt_for_credentials(&mut self, mut request: messages::PromptForCredentials) -> Result<(), Misbehavior> {
+    fn prompt_for_credentials(
+        &mut self,
+        mut request: messages::PromptForCredentials,
+        reply: Reply<messages::PromptForCredentialsResponse>,
+    ) -> Result<(), Misbehavior> {
         let Self { server, client } = self;
         if !is_http_url(&request.url) {
             return Err(Misbehavior(
@@ -1563,24 +1496,40 @@ impl request_server::Handler for ClientHandler {
         if !server.has_control_connection()
             || !server.may_use_credentials_under(client, request.network_isolation_key.as_mut())
         {
-            client.post(request_client::messages::PromptedForCredentials {
-                prompt_id: request.prompt_id,
-                entry_id: None,
-            });
+            reply.send(messages::PromptForCredentialsResponse { entry_id: None });
             return Ok(());
         }
         client
             .pending_prompts_for_credentials
             .borrow_mut()
             .insert(request.prompt_id);
-        server.post_to_control(request_server_control_client::messages::PromptForCredentials {
-            client_id: client.id,
-            prompt_id: request.prompt_id,
-            page_id: request.page_id,
-            url: request.url,
-            partition_context: cookie_partition_context(request.network_isolation_key.as_ref()),
-            realm: request.realm,
-        });
+        let prompt_id = request.prompt_id;
+        let weak_client = Rc::downgrade(client);
+        if server
+            .control
+            .call_local(
+                request_server_control_client::messages::PromptForCredentials {
+                    client_id: client.id,
+                    prompt_id: request.prompt_id,
+                    page_id: request.page_id,
+                    url: request.url,
+                    partition_context: cookie_partition_context(request.network_isolation_key.as_ref()),
+                    realm: request.realm,
+                },
+                move |response| {
+                    if let Some(client) = weak_client.upgrade()
+                        && client.pending_prompts_for_credentials.borrow_mut().remove(&prompt_id)
+                    {
+                        reply.send(messages::PromptForCredentialsResponse {
+                            entry_id: response.ok().and_then(|answer| answer.entry_id),
+                        });
+                    }
+                },
+            )
+            .is_err()
+        {
+            client.pending_prompts_for_credentials.borrow_mut().remove(&prompt_id);
+        }
         Ok(())
     }
 
@@ -2001,8 +1950,6 @@ impl Server {
         }
         drop(websockets);
         client.cancel_aia_fetches(self);
-        client.pending_known_hsts_host_lookups.borrow_mut().clear();
-        client.pending_authentication_entry_lookups.borrow_mut().clear();
         // The Hub process only hears that the client is gone once the requests that other clients adopted are over.
         for prompt_id in client.pending_prompts_for_credentials.borrow_mut().drain() {
             self.post_to_control(request_server_control_client::messages::ClosePromptForCredentials {

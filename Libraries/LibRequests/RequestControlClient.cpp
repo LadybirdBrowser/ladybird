@@ -132,30 +132,25 @@ void RequestControlClient::response_body_filter_failed(u64 filter_id, u8 reason)
         on_response_body_filter_failed(filter_id, reason);
 }
 
-void RequestControlClient::look_up_known_hsts_host(int client_id, u64 lookup_id, String host)
+void RequestControlClient::look_up_known_hsts_host(int client_id, String host, IPC::Reply<bool> reply)
 {
     auto is_known = on_look_up_known_hsts_host ? on_look_up_known_hsts_host(client_id, host) : true;
-    async_looked_up_known_hsts_host(client_id, lookup_id, is_known);
+    reply(is_known);
 }
 
-void RequestControlClient::look_up_authentication_entry(int client_id, u64 lookup_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, ByteString realm)
+void RequestControlClient::look_up_authentication_entry(int client_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, ByteString realm, IPC::Reply<Optional<u64>> reply)
 {
     Optional<u64> entry_id;
     if (on_look_up_authentication_entry)
         entry_id = on_look_up_authentication_entry(client_id, url, partition_context, realm);
-    async_looked_up_authentication_entry(client_id, lookup_id, entry_id);
+    reply(entry_id);
 }
 
-void RequestControlClient::prompt_for_credentials(int client_id, u64 prompt_id, u64 page_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, ByteString realm)
+void RequestControlClient::prompt_for_credentials(int client_id, u64 prompt_id, u64 page_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, ByteString realm, IPC::Reply<Optional<u64>> reply)
 {
-    if (!on_prompt_for_credentials) {
-        async_prompted_for_credentials(client_id, prompt_id, {});
-        return;
-    }
-    on_prompt_for_credentials(client_id, prompt_id, page_id, url, partition_context, realm, [weak_this = make_weak_ptr<RequestControlClient>(), client_id, prompt_id](Optional<u64> entry_id) {
-        if (auto self = weak_this.strong_ref(); self && self->is_open())
-            self->async_prompted_for_credentials(client_id, prompt_id, entry_id);
-    });
+    if (!on_prompt_for_credentials)
+        return reply({});
+    on_prompt_for_credentials(client_id, prompt_id, page_id, url, partition_context, realm, move(reply));
 }
 
 void RequestControlClient::close_prompt_for_credentials(int client_id, u64 prompt_id)

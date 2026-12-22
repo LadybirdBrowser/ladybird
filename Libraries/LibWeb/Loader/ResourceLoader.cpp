@@ -108,6 +108,10 @@ void ResourceLoader::stop_all_requests()
     auto active_requests = m_active_requests;
     for (auto const& request : active_requests)
         request->stop();
+
+    // Releasing a client queues its unanswered lookups. Drain those callbacks while the agent's heap is alive.
+    m_site_request_clients.clear();
+    m_request_client = nullptr;
 }
 
 bool ResourceLoader::is_initialized()

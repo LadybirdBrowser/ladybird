@@ -41,13 +41,13 @@ endpoint RequestServer
     resolve_host(ByteString host, bool cache_only, bool bypass_cache) => async (Vector<ByteString> addresses, ByteString canonical_name)
     probe_host(ByteString host) => async (Vector<ByteString> addresses, ByteString canonical_name)
 
-    look_up_known_hsts_host(u64 lookup_id, String host) =|
+    look_up_known_hsts_host(String host) => async (bool is_known)
 
     // The ID of the stored credentials for the realm that a request to the URL may send, if there are any.
-    look_up_authentication_entry(u64 lookup_id, URL::URL url, Optional<HTTP::NetworkIsolationKey> network_isolation_key, ByteString realm) =|
-    // Prompts the user for the credentials for the realm, in the tab of the page. prompted_for_credentials() names
+    look_up_authentication_entry(URL::URL url, Optional<HTTP::NetworkIsolationKey> network_isolation_key, ByteString realm) => async (Optional<u64> entry_id)
+    // Prompts the user for the credentials for the realm, in the tab of the page. The reply names
     // the stored credentials that the user gave, if any, unless close_prompt_for_credentials() closed the prompt.
-    prompt_for_credentials(u64 prompt_id, u64 page_id, URL::URL url, Optional<HTTP::NetworkIsolationKey> network_isolation_key, ByteString realm) =|
+    prompt_for_credentials(u64 prompt_id, u64 page_id, URL::URL url, Optional<HTTP::NetworkIsolationKey> network_isolation_key, ByteString realm) => async (Optional<u64> entry_id)
     close_prompt_for_credentials(u64 prompt_id) =|
     // Stores the credentials of the URL, which the server accepted, for the realm.
     store_url_credentials(URL::URL url, Optional<HTTP::NetworkIsolationKey> network_isolation_key, ByteString realm) =|

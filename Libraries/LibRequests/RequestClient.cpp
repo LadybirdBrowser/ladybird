@@ -37,13 +37,6 @@ void RequestClient::die()
 
     m_websockets.clear();
 
-    auto authentication_entry_lookups = move(m_authentication_entry_lookups);
-    for (auto& [id, on_answer] : authentication_entry_lookups)
-        on_answer({});
-    auto prompts_for_credentials = move(m_prompts_for_credentials);
-    for (auto& [id, on_complete] : prompts_for_credentials)
-        on_complete({});
-
     for (auto& [id, websocket] : websockets) {
         auto ready_state = websocket->ready_state();
         websocket->detach_from_client({});
@@ -59,20 +52,6 @@ void RequestClient::die()
     if (auto request_server_died_callback = move(on_request_server_died)) {
         Core::deferred_invoke([request_server_died_callback = move(request_server_died_callback)]() mutable {
             request_server_died_callback();
-        });
-    }
-
-    if (!m_known_hsts_host_lookups.is_empty()) {
-        Core::deferred_invoke([known_hsts_host_lookups = move(m_known_hsts_host_lookups)]() mutable {
-            for (auto& [id, on_answer] : known_hsts_host_lookups)
-                on_answer(true);
-        });
-    }
-
-    if (!m_authentication_entry_lookups.is_empty()) {
-        Core::deferred_invoke([authentication_entry_lookups = move(m_authentication_entry_lookups)]() mutable {
-            for (auto& [id, on_answer] : authentication_entry_lookups)
-                on_answer({});
         });
     }
 }
@@ -178,63 +157,41 @@ void RequestClient::probe_host(ByteString const& host, Function<void(Vector<Byte
 
 void RequestClient::look_up_known_hsts_host(String const& host, Function<void(bool is_known)> on_answer)
 {
-    if (!is_open()) {
-        Core::deferred_invoke([on_answer = move(on_answer)] { on_answer(true); });
-        return;
-    }
-
-    auto lookup_id = m_next_known_hsts_host_lookup_id++;
-    m_known_hsts_host_lookups.set(lookup_id, move(on_answer));
-    async_look_up_known_hsts_host(lookup_id, host);
-}
-
-void RequestClient::looked_up_known_hsts_host(u64 lookup_id, bool is_known)
-{
-    if (auto on_answer = m_known_hsts_host_lookups.take(lookup_id); on_answer.has_value())
-        (*on_answer)(is_known);
+    async_look_up_known_hsts_host(host, [on_answer = move(on_answer)](IPC::ReplyOr<bool> reply) mutable {
+        // Report the loss of the server before answering the lookup.
+        if (reply.is_error())
+            Core::deferred_invoke([on_answer = move(on_answer)] { on_answer(true); });
+        else
+            on_answer(reply.value());
+    });
 }
 
 void RequestClient::look_up_authentication_entry(URL::URL const& url, Optional<HTTP::NetworkIsolationKey> const& network_isolation_key, ByteString const& realm, Function<void(Optional<u64> entry_id)> on_answer)
 {
-    if (!is_open()) {
-        Core::deferred_invoke([on_answer = move(on_answer)] { on_answer({}); });
-        return;
-    }
-
-    auto lookup_id = m_next_authentication_entry_lookup_id++;
-    m_authentication_entry_lookups.set(lookup_id, move(on_answer));
-    async_look_up_authentication_entry(lookup_id, url, network_isolation_key, realm);
-}
-
-void RequestClient::looked_up_authentication_entry(u64 lookup_id, Optional<u64> entry_id)
-{
-    if (auto on_answer = m_authentication_entry_lookups.take(lookup_id); on_answer.has_value())
-        (*on_answer)(entry_id);
+    async_look_up_authentication_entry(url, network_isolation_key, realm, [on_answer = move(on_answer)](IPC::ReplyOr<Optional<u64>> reply) {
+        on_answer(reply.is_error() ? Optional<u64> {} : reply.value());
+    });
 }
 
 Function<void()> RequestClient::prompt_for_credentials(URL::URL const& url, Optional<HTTP::NetworkIsolationKey> const& network_isolation_key, ByteString const& realm, u64 page_id, Function<void(Optional<u64> entry_id)> on_complete)
 {
     auto prompt_id = m_next_prompt_for_credentials_id++;
-    m_prompts_for_credentials.set(prompt_id, move(on_complete));
-    if (is_open()) {
-        async_prompt_for_credentials(prompt_id, page_id, url, network_isolation_key, realm);
-    } else {
-        Core::deferred_invoke([self = NonnullRefPtr { *this }, prompt_id] {
-            self->prompted_for_credentials(prompt_id, {});
-        });
-    }
-
-    return [weak_this = make_weak_ptr<RequestClient>(), prompt_id] {
-        auto self = weak_this.strong_ref();
-        if (self && self->m_prompts_for_credentials.remove(prompt_id) && self->is_open())
+    struct Prompt : RefCounted<Prompt> {
+        Function<void(Optional<u64>)> complete;
+    };
+    auto prompt = make_ref_counted<Prompt>();
+    prompt->complete = move(on_complete);
+    async_prompt_for_credentials(prompt_id, page_id, url, network_isolation_key, realm, [prompt](IPC::ReplyOr<Optional<u64>> reply) {
+        if (auto complete = move(prompt->complete))
+            complete(reply.is_error() ? Optional<u64> {} : reply.value());
+    });
+    return [weak_this = make_weak_ptr<RequestClient>(), prompt_id, prompt] {
+        if (!prompt->complete)
+            return;
+        prompt->complete = nullptr;
+        if (auto self = weak_this.strong_ref(); self && self->is_open())
             self->async_close_prompt_for_credentials(prompt_id);
     };
-}
-
-void RequestClient::prompted_for_credentials(u64 prompt_id, Optional<u64> entry_id)
-{
-    if (auto on_complete = m_prompts_for_credentials.take(prompt_id); on_complete.has_value())
-        (*on_complete)(entry_id);
 }
 
 void RequestClient::store_url_credentials(URL::URL const& url, Optional<HTTP::NetworkIsolationKey> const& network_isolation_key, ByteString const& realm)

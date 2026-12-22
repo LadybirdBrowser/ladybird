@@ -6,6 +6,7 @@
 
 use libhttp_rust::cache::{CacheMode, TEST_CACHE_ENABLED_HEADER};
 use libhttp_rust::disk_cache::{DiskCache, Mode};
+use libipc_rust::Reply;
 use libipc_rust::wire::ByteString;
 
 use super::harness::{
@@ -213,39 +214,28 @@ pub(super) async fn disconnect(service: &mut TestService, client: TestClient) {
     wait_until_reported_gone(service, client_id).await;
 }
 
-fn look_up_known_hsts_host(client: &TestClient, lookup_id: u64) {
-    client.post(request_server::messages::LookUpKnownHstsHost {
-        lookup_id,
+fn known_hsts_host_lookup() -> request_server::messages::LookUpKnownHstsHost {
+    request_server::messages::LookUpKnownHstsHost {
         host: "example.com".into(),
-    });
+    }
 }
 
 async fn take_known_hsts_host_lookup(
     service: &mut TestService,
-) -> request_server_control_client::messages::LookUpKnownHstsHost {
+) -> (
+    request_server_control_client::messages::LookUpKnownHstsHost,
+    Reply<request_server_control_client::messages::LookUpKnownHstsHostResponse>,
+) {
     service
-        .wait_for(|message| match message {
-            request_server_control_client::Message::LookUpKnownHstsHost(lookup) => Some(lookup),
+        .wait_for_request(|message, to| match message {
+            request_server_control_client::Message::LookUpKnownHstsHost(lookup) => Some((lookup, Reply::new(to))),
             _ => None,
         })
         .await
 }
 
-fn looked_up_known_hsts_host(service: &TestService, client_id: i32, lookup_id: u64, is_known: bool) {
-    service.post(request_server_control::messages::LookedUpKnownHstsHost {
-        client_id,
-        lookup_id,
-        is_known,
-    });
-}
-
-async fn take_known_hsts_host_answer(client: &mut TestClient) -> request_client::messages::LookedUpKnownHstsHost {
-    client
-        .wait_for(|message| match message {
-            request_client::Message::LookedUpKnownHstsHost(answer) => Some(answer),
-            _ => None,
-        })
-        .await
+fn known_host(is_known: bool) -> request_server_control_client::messages::LookUpKnownHstsHostResponse {
+    request_server_control_client::messages::LookUpKnownHstsHostResponse { is_known }
 }
 
 #[test]
@@ -924,16 +914,13 @@ fn known_hsts_host_lookup_is_answered_by_the_ui_process() {
     run_test(default_options(), async |mut service| {
         let mut client = connect(&mut service).await;
 
-        look_up_known_hsts_host(&client, 7);
-        let lookup = take_known_hsts_host_lookup(&mut service).await;
+        let pending = client.call(known_hsts_host_lookup());
+        let (lookup, reply) = take_known_hsts_host_lookup(&mut service).await;
         assert_eq!(lookup.client_id, client.id);
-        assert_eq!(lookup.lookup_id, 7);
         assert_eq!(lookup.host.as_bytes(), b"example.com");
 
-        looked_up_known_hsts_host(&service, client.id, 7, false);
-        let answer = take_known_hsts_host_answer(&mut client).await;
-        assert_eq!(answer.lookup_id, 7);
-        assert!(!answer.is_known);
+        reply.send(known_host(false));
+        assert!(!client.answer(pending).await.is_known);
         service.wait_until_messages_are_handled().await;
     });
 }
@@ -943,15 +930,10 @@ fn known_hsts_host_lookup_without_a_ui_process_answers_that_the_host_is_known() 
     run_test(default_options(), async |mut service| {
         let mut client = connect(&mut service).await;
 
-        // NB: Nothing tells the test when the service has noticed that the UI process went away. The service hangs up
-        //     on a UI process that answers a cookie lookup for a connection, and that the test can wait for.
-        retrieved_http_cookie(&service, client.id, 0, RequestServer_RequestType::Connect, 0);
+        service.post_unsolicited_reply(known_host(false));
         service.wait_until_closed().await;
-
-        look_up_known_hsts_host(&client, 0);
-        let answer = take_known_hsts_host_answer(&mut client).await;
-        assert_eq!(answer.lookup_id, 0);
-        assert!(answer.is_known);
+        let pending = client.call(known_hsts_host_lookup());
+        assert!(client.answer(pending).await.is_known);
     });
 }
 
@@ -959,46 +941,43 @@ fn known_hsts_host_lookup_without_a_ui_process_answers_that_the_host_is_known() 
 fn an_unexpected_control_reply_discards_later_messages_but_keeps_clients_connected() {
     run_test(default_options(), async |mut service| {
         let mut client = connect(&mut service).await;
-        look_up_known_hsts_host(&client, 1);
-        take_known_hsts_host_lookup(&mut service).await;
+        let pending = client.call(known_hsts_host_lookup());
+        let (_, reply) = take_known_hsts_host_lookup(&mut service).await;
 
-        // Only RequestServer answers BindClientToSite. The lookup answer behind this reply must never reach the client.
-        service.post(request_server_control::messages::BindClientToSiteResponse);
-        looked_up_known_hsts_host(&service, client.id, 1, false);
+        service.post_unsolicited_reply(request_server_control::messages::BindClientToSiteResponse);
+        reply.send(known_host(false));
         service.wait_until_closed().await;
+        assert!(client.answer(pending).await.is_known);
 
-        look_up_known_hsts_host(&client, 2);
-        let answer = take_known_hsts_host_answer(&mut client).await;
-        assert_eq!(answer.lookup_id, 2);
-        assert!(answer.is_known);
+        let next = client.call(known_hsts_host_lookup());
+        assert!(client.answer(next).await.is_known);
     });
 }
 
 #[test]
-fn live_known_hsts_host_lookup_id_cannot_be_reused() {
+fn live_known_hsts_host_lookups_have_distinct_replies() {
     run_test(default_options(), async |mut service| {
         let mut client = connect(&mut service).await;
-
-        look_up_known_hsts_host(&client, 0);
-        take_known_hsts_host_lookup(&mut service).await;
-        client.wait_until_messages_are_handled().await;
-
-        look_up_known_hsts_host(&client, 0);
-        client.wait_until_closed().await;
+        let first = client.call(known_hsts_host_lookup());
+        let (_, first_reply) = take_known_hsts_host_lookup(&mut service).await;
+        let second = client.call(known_hsts_host_lookup());
+        let (_, second_reply) = take_known_hsts_host_lookup(&mut service).await;
+        second_reply.send(known_host(false));
+        first_reply.send(known_host(true));
+        assert!(!client.answer(second).await.is_known);
+        assert!(client.answer(first).await.is_known);
     });
 }
 
 #[test]
 fn duplicate_known_hsts_host_answer_is_rejected() {
     run_test(default_options(), async |mut service| {
-        let client = connect(&mut service).await;
-        look_up_known_hsts_host(&client, 0);
-        take_known_hsts_host_lookup(&mut service).await;
-
-        looked_up_known_hsts_host(&service, client.id, 0, true);
-        service.wait_until_messages_are_handled().await;
-
-        looked_up_known_hsts_host(&service, client.id, 0, true);
+        let mut client = connect(&mut service).await;
+        let pending = client.call(known_hsts_host_lookup());
+        let (_, reply) = take_known_hsts_host_lookup(&mut service).await;
+        reply.send(known_host(true));
+        assert!(client.answer(pending).await.is_known);
+        service.post_unsolicited_reply(known_host(true));
         service.wait_until_closed().await;
     });
 }
@@ -1006,8 +985,11 @@ fn duplicate_known_hsts_host_answer_is_rejected() {
 #[test]
 fn known_hsts_host_answer_for_disconnected_client_is_ignored() {
     run_test(default_options(), async |mut service| {
-        looked_up_known_hsts_host(&service, -1, 0, true);
-
+        let client = connect(&mut service).await;
+        let _pending = client.call(known_hsts_host_lookup());
+        let (_, reply) = take_known_hsts_host_lookup(&mut service).await;
+        disconnect(&mut service, client).await;
+        reply.send(known_host(true));
         service.wait_until_messages_are_handled().await;
     });
 }
@@ -1187,33 +1169,26 @@ fn a_prompt_for_credentials_goes_to_the_ui_process_and_back() {
         };
         let take_prompt = async |service: &mut TestService| {
             service
-                .wait_for(|message| match message {
-                    request_server_control_client::Message::PromptForCredentials(prompt) => Some(prompt),
+                .wait_for_request(|message, to| match message {
+                    request_server_control_client::Message::PromptForCredentials(prompt) => {
+                        Some((prompt, Reply::new(to)))
+                    }
                     _ => None,
                 })
                 .await
         };
-        let prompted = |client_id, prompt_id, entry_id| request_server_control::messages::PromptedForCredentials {
-            client_id,
-            prompt_id,
-            entry_id,
-        };
+        let prompted = |entry_id| request_server_control_client::messages::PromptForCredentialsResponse { entry_id };
 
-        client.post(prompt(0));
-        let forwarded = take_prompt(&mut service).await;
+        let first = client.call(prompt(0));
+        let (forwarded, reply) = take_prompt(&mut service).await;
+        assert_eq!((forwarded.client_id, forwarded.prompt_id), (client.id, 0));
         assert_eq!(forwarded.page_id, 3);
         assert_eq!(forwarded.realm.0, b"the realm");
-        service.post(prompted(forwarded.client_id, forwarded.prompt_id, Some(9)));
-        let outcome = client
-            .wait_for(|message| match message {
-                request_client::Message::PromptedForCredentials(prompted) => Some(prompted),
-                _ => None,
-            })
-            .await;
-        assert_eq!((outcome.prompt_id, outcome.entry_id), (0, Some(9)));
+        reply.send(prompted(Some(9)));
+        assert_eq!(client.answer(first).await.entry_id, Some(9));
 
-        client.post(prompt(1));
-        let forwarded = take_prompt(&mut service).await;
+        let mut cancelled = client.call(prompt(1));
+        let (forwarded, reply) = take_prompt(&mut service).await;
         client.post(request_server::messages::ClosePromptForCredentials { prompt_id: 1 });
         let closed = service
             .wait_for(|message| match message {
@@ -1222,18 +1197,17 @@ fn a_prompt_for_credentials_goes_to_the_ui_process_and_back() {
             })
             .await;
         assert_eq!((closed.client_id, closed.prompt_id), (forwarded.client_id, 1));
-        service.post(prompted(forwarded.client_id, 1, Some(9)));
+        reply.send(prompted(Some(9)));
 
-        client.post(prompt(2));
-        let forwarded = take_prompt(&mut service).await;
-        service.post(prompted(forwarded.client_id, forwarded.prompt_id, None));
-        let outcome = client
-            .wait_for(|message| match message {
-                request_client::Message::PromptedForCredentials(prompted) => Some(prompted),
-                _ => None,
-            })
-            .await;
-        assert_eq!((outcome.prompt_id, outcome.entry_id), (2, None));
+        let last = client.call(prompt(2));
+        let (forwarded, reply) = take_prompt(&mut service).await;
+        assert_eq!(forwarded.prompt_id, 2);
+        reply.send(prompted(None));
+        assert_eq!(client.answer(last).await.entry_id, None);
+        assert!(matches!(
+            cancelled.try_recv(),
+            Ok(Err(libipc_rust::CallError::Abandoned))
+        ));
     });
 }
 
@@ -1517,7 +1491,7 @@ fn a_disconnected_client_closes_its_prompts_while_a_transferred_request_lives_on
         answer_cookie_request(&service, &cookie_request);
         transferred_server.wait_for_requests(1).await;
 
-        source.post(request_server::messages::PromptForCredentials {
+        let _pending = source.call(request_server::messages::PromptForCredentials {
             prompt_id: 4,
             page_id: 3,
             url: wire_url("http://example.com/protected/page"),
