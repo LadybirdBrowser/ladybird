@@ -9,7 +9,7 @@ use crate::ipc_types::hub_client::messages as events;
 use crate::ipc_types::hub_server::{Handler, messages};
 use crate::view::{CppView, View};
 use crate::windows;
-use libipc_rust::Misbehavior;
+use libipc_rust::{Misbehavior, Reply};
 use std::rc::Rc;
 
 unsafe extern "C" {
@@ -185,20 +185,30 @@ impl Handler for Rc<Service> {
         Ok(())
     }
 
-    fn fetch_search_suggestions(&mut self, message: messages::FetchSearchSuggestions) -> Result<(), Misbehavior> {
+    fn fetch_search_suggestions(
+        &mut self,
+        message: messages::FetchSearchSuggestions,
+        reply: Reply<messages::FetchSearchSuggestionsResponse>,
+    ) -> Result<(), Misbehavior> {
         self.start_request(
             message.request_id,
             crate::requests::RequestOptions::suggestions(),
             |options| message.apply(options),
+            move |response| reply.send(messages::FetchSearchSuggestionsResponse { response }),
         );
         Ok(())
     }
 
-    fn post_report(&mut self, message: messages::PostReport) -> Result<(), Misbehavior> {
+    fn post_report(
+        &mut self,
+        message: messages::PostReport,
+        reply: Reply<messages::PostReportResponse>,
+    ) -> Result<(), Misbehavior> {
         self.start_request(
             message.request_id,
             crate::requests::RequestOptions::report(),
             |options| message.apply(options),
+            move |response| reply.send(messages::PostReportResponse { response }),
         );
         Ok(())
     }
@@ -285,28 +295,24 @@ impl Handler for Rc<Service> {
         Ok(())
     }
 
-    fn view_take_frame_snapshot(&mut self, message: messages::ViewTakeFrameSnapshot) -> Result<(), Misbehavior> {
+    fn view_request_selected_text(
+        &mut self,
+        message: messages::ViewRequestSelectedText,
+        reply: Reply<messages::ViewRequestSelectedTextResponse>,
+    ) -> Result<(), Misbehavior> {
         if let Some(view) = self.browser.find(message.view_id) {
-            message.apply(view);
-        } else {
-            self.post(events::ViewDidTakeFrameSnapshot {
-                view_id: message.view_id,
-                request_id: message.request_id,
-                snapshot: None,
-            });
+            message.apply(view, reply);
         }
         Ok(())
     }
 
-    fn view_request_selected_text(&mut self, message: messages::ViewRequestSelectedText) -> Result<(), Misbehavior> {
+    fn view_request_page_dumps(
+        &mut self,
+        message: messages::ViewRequestPageDumps,
+        reply: Reply<messages::ViewRequestPageDumpsResponse>,
+    ) -> Result<(), Misbehavior> {
         if let Some(view) = self.browser.find(message.view_id) {
-            message.apply(view);
-        } else {
-            self.post(events::ViewSelectedText {
-                view_id: message.view_id,
-                request_id: message.request_id,
-                text: None,
-            });
+            message.apply(view, reply);
         }
         Ok(())
     }
@@ -314,29 +320,42 @@ impl Handler for Rc<Service> {
     fn view_request_close_preflight(
         &mut self,
         message: messages::ViewRequestClosePreflight,
+        reply: Reply<messages::ViewRequestClosePreflightResponse>,
     ) -> Result<(), Misbehavior> {
         if let Some(view) = self.browser.find(message.view_id) {
-            message.apply(view);
-        } else {
-            self.post(events::ViewClosePreflightFinished {
-                view_id: message.view_id,
-                request_id: message.request_id,
-                may_close: true,
-            });
+            message.apply(view, reply);
         }
         Ok(())
     }
 
-    fn view_request_page_dumps(&mut self, message: messages::ViewRequestPageDumps) -> Result<(), Misbehavior> {
+    fn view_take_frame_snapshot(
+        &mut self,
+        message: messages::ViewTakeFrameSnapshot,
+        reply: Reply<messages::ViewTakeFrameSnapshotResponse>,
+    ) -> Result<(), Misbehavior> {
         if let Some(view) = self.browser.find(message.view_id) {
-            message.apply(view);
-        } else {
-            self.post(events::ViewPageDumps {
-                view_id: message.view_id,
-                request_id: message.request_id,
-                dumps: None,
-            });
+            message.apply(view, reply);
         }
+        Ok(())
+    }
+
+    fn view_check_single_word_search(
+        &mut self,
+        message: messages::ViewCheckSingleWordSearch,
+        reply: Reply<messages::ViewCheckSingleWordSearchResponse>,
+    ) -> Result<(), Misbehavior> {
+        if let Some(view) = self.browser.find(message.view_id) {
+            message.apply(view, reply);
+        }
+        Ok(())
+    }
+
+    fn request_platform_features_description(
+        &mut self,
+        message: messages::RequestPlatformFeaturesDescription,
+        reply: Reply<messages::RequestPlatformFeaturesDescriptionResponse>,
+    ) -> Result<(), Misbehavior> {
+        message.apply(reply);
         Ok(())
     }
 
@@ -530,7 +549,6 @@ impl Handler for Rc<Service> {
         ui_info_changed => UiInfoChanged,
         forget_state_of_discarded_tab => ForgetStateOfDiscardedTab,
         release_held_navigation => ReleaseHeldNavigation,
-        request_platform_features_description => RequestPlatformFeaturesDescription,
         extension_sidebar_opened => ExtensionSidebarOpened,
         set_extension_pinned => SetExtensionPinned,
         extension_popup_did_show => ExtensionPopupDidShow,
@@ -584,7 +602,6 @@ impl Handler for Rc<Service> {
         view_did_choose_permission_prompt_device => ViewDidChoosePermissionPromptDevice,
         view_traverse_the_history_to_step => ViewTraverseTheHistoryToStep,
         view_traverse_the_history_by_delta => ViewTraverseTheHistoryByDelta,
-        view_check_single_word_search => ViewCheckSingleWordSearch,
         view_inspect_context_menu_element => ViewInspectContextMenuElement,
         view_ignore_misspelling => ViewIgnoreMisspelling,
         view_learn_misspelling => ViewLearnMisspelling,

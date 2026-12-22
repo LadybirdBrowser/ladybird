@@ -159,6 +159,13 @@ struct Hub::NewViewRequest {
     bool is_tab;
 }
 
+struct Hub::RequestResponse {
+    bool had_network_error;
+    Optional<u32> response_code;
+    Vector<HTTP::Header> headers;
+    ByteString body;
+}
+
 // What the UI asks of the Hub.
 endpoint HubServer
 {
@@ -169,8 +176,8 @@ endpoint HubServer
     add_web_ui_page(String host, String title) =|
     send_web_ui_message(u64 web_ui_id, String name, JsonValue data) =|
     web_ui_consume_user_activation(u64 web_ui_id) => (bool consumed)
-    fetch_search_suggestions(u64 request_id, String engine_name, String query, WebView::IsPrivate is_private) =|
-    post_report(u64 request_id, URL::URL url, Vector<HTTP::Header> headers, ByteString body) =|
+    fetch_search_suggestions(u64 request_id, String engine_name, String query, WebView::IsPrivate is_private) => async (Hub::RequestResponse response)
+    post_report(u64 request_id, URL::URL url, Vector<HTTP::Header> headers, ByteString body) => async (Hub::RequestResponse response)
     stop_request(u64 request_id) =|
 
     toggle_devtools_enabled() =|
@@ -237,10 +244,10 @@ endpoint HubServer
     view_reset_compositor_layer_raster_counts(u64 view_id) =|
     view_file_picker_closed(u64 view_id, Vector<Web::HTML::SelectedFile> selected_files) =|
     view_save_screenshot(u64 view_id, Gfx::ShareableBitmap bitmap) =|
-    view_request_selected_text(u64 view_id, u64 request_id) =|
-    view_request_close_preflight(u64 view_id, u64 request_id) =|
-    view_request_page_dumps(u64 view_id, u64 request_id) =|
-    request_platform_features_description(u64 request_id) =|
+    view_request_selected_text(u64 view_id) => async (ByteString text)
+    view_request_close_preflight(u64 view_id) => async (bool may_close)
+    view_request_page_dumps(u64 view_id) => async (String dumps)
+    request_platform_features_description() => async (ByteString description)
     view_prepare_for_immediate_close(u64 view_id) =|
     view_prepare_for_close_without_prompting(u64 view_id, u64 close_id) =|
     finish_prepared_close(u64 close_id) =|
@@ -328,7 +335,7 @@ endpoint HubServer
     view_enqueue_drag_event(u64 view_id, u64 input_id, Web::DragEvent event) =|
     view_enqueue_pinch_event(u64 view_id, Web::PinchEvent event) =|
     view_load(u64 view_id, Optional<URL::URL> url, Web::Bindings::NavigationHistoryBehavior history_behavior) =|
-    view_check_single_word_search(u64 view_id, u64 lookup_id, String input) =|
+    view_check_single_word_search(u64 view_id, String input) => async (URL::URL url)
     view_load_html(u64 view_id, ByteString html) =|
     view_find_in_page(u64 view_id, Utf16String query, AK::CaseSensitivity case_sensitivity) =|
     view_set_window_position(u64 view_id, Gfx::IntPoint position) =|
@@ -350,7 +357,7 @@ endpoint HubServer
     // The UI hears of the first frame of a view that its page host shows in a remote layer, and of every frame while it
     // wants to.
     view_set_wants_frame_notifications(u64 view_id, bool wants_frame_notifications) =|
-    view_take_frame_snapshot(u64 view_id, u64 request_id) =|
+    view_take_frame_snapshot(u64 view_id) => async (Optional<Gfx::ShareableBitmap> snapshot)
     view_set_has_system_focus(u64 view_id, bool has_system_focus) =|
     view_open_url_in_new_tab(u64 view_id, URL::URL url, Web::HTML::ActivateTab activate_tab) =|
     view_open_url_in_new_window(u64 view_id, URL::URL url, WebView::IsPrivate is_private) =|
