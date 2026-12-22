@@ -1,0 +1,58 @@
+Ladybird gives content scripts handles for objects in the page’s
+realm. Only a clone can give the page a callable function. The page
+gets a function of its own realm that clones the arguments together
+and the result separately. Through wrappedJSObject, the page gets
+an opaque object for a raw content-script object.
+
+Firefox 162.0.1 gave the page a mutable clone, kept raw objects
+opaque, and used the page’s Function prototype for a cloned function.
+In js/xpconnect, wrappers/XrayWrapper.cpp’s wrappedJSObject_getter
+waives the wrapper, and src/XPCWrapper.cpp’s XrayWrapperConstructor
+and UnwrapNW change which view the content script gets. In src/,
+Sandbox.cpp’s SandboxCloneInto calls XPCComponents.cpp’s
+xpc::CloneInto, which calls StackScopedClone in ExportHelpers.cpp.
+The probe’s two clone errors and the property-access error keep
+their exact messages because scripts can observe them.
+
+Ladybird’s cloneInto() copies a Blob or File the way any structured
+clone does, with or without wrapReflectors, and only wraps or rejects
+other platform objects. So does Firefox: StackScopedCloneData::
+CustomWriteHandler() copies a Blob’s BlobImpl first, before it checks
+the wrapReflectors option at all.
+
+On a filtered view, Ladybird writes own data properties. Firefox
+162.0.1 updated a writable property, replaced a configurable setter,
+and created a property over an inherited setter or a missing key.
+Neither setter ran. A page function could be stored but stayed hidden.
+A raw content-script function or object threw an Error. Ladybird keeps
+the observable error text from JSXrayTraits::defineProperty().
+
+Ladybird stops calls to a cloned function when its extension unloads
+or reloads. Firefox 162.0.1 threw a TypeError on both paths. In
+ExtensionContent.sys.mjs, ContentScriptContextChild.close() calls
+Cu.nukeSandbox(). Ladybird keeps the error message because the page
+can observe it on every call to the saved function.
+
+In Ladybird, a content script keeps running after its extension unloads
+or reloads, and only its calls of the extension’s API fail. But every
+page handle it kept then throws “can’t access dead object”, and so do
+wrappedJSObject, XPCNativeWrapper(), and cloneInto(). Ladybird also
+drops the extension’s pending scripts by load serial, along with the
+rest of a batch already running. In Firefox 162.0.1, none of the old
+script’s callbacks ran after an uninstall or runtime.reload(): not its
+event listener, MutationObserver, promise reaction, animation frame, or
+timer. Nor did the pending document_idle script. Only the replacement
+script ran after a reload, and its callbacks read and wrote through both
+kinds of page handle, called the page function, and constructed it.
+After its wait, Script.inject() in ExtensionContent.sys.mjs checks for
+the context’s contentWindow.
+
+Chromium removes pending injections in ScriptInjectionManager::
+OnExtensionUnloaded(). WebKit drops registered user scripts from
+the controllers in WebExtensionContext::removeInjectedContent().
+
+Chromium has no such APIs. Its isolated content scripts share the
+DOM with the page. In extensions/renderer/script_injection.cc,
+IsolatedWorldManager::GetOrCreateIsolatedWorldForHost selects the
+world. WebKit’s WebExtensionContextProxy::toDOMWrapperWorld in
+WebExtensionContextProxy.cpp selects a separate world too.
