@@ -574,6 +574,11 @@ impl Assembler<'_> {
     pub fn mfence(&mut self) {
         self.buffer.emit_bytes(&[0x0f, 0xae, 0xf0]);
     }
+
+    /// `pause`: a hint that the code spins in a loop waiting for another thread.
+    pub fn pause(&mut self) {
+        self.buffer.emit_bytes(&[0xf3, 0x90]);
+    }
 }
 
 #[cfg(test)]
@@ -737,6 +742,7 @@ mod tests {
             "xchg dword ptr [rax], ecx" => |a| a.xchg_mr(4, &Address::new(RAX, 0), RCX);
             "xchg qword ptr [rax], r15" => |a| a.xchg_mr(8, &Address::new(RAX, 0), R15);
             "mfence" => |a| a.mfence();
+            "pause" => |a| a.pause();
         });
     }
 }

@@ -288,6 +288,11 @@ impl Assembler<'_> {
         self.emit(0xd503_3bbf);
     }
 
+    /// `isb sy`, which also serves as the hint that the code spins in a loop waiting for another thread.
+    pub fn isb_sy(&mut self) {
+        self.emit(0xd503_3fdf);
+    }
+
     /// Reads the virtual counter, `mrs xt, cntvct_el0`.
     pub fn read_counter(&mut self, rt: Gpr) {
         self.emit(0xd53b_e040 | rd(rt));
@@ -549,6 +554,7 @@ mod tests {
         asm.store_exclusive_release(AtomicSize::Double, X5, X6, X7); // stlxr w5, x6, [x7]
         asm.store_exclusive_release(AtomicSize::Byte, X8, X9, X10); // stlxrb w8, w9, [x10]
         asm.dmb_ish(); // dmb ish
+        asm.isb_sy(); // isb
         asm.read_counter(X1); // mrs x1, cntvct_el0
         asm.mov_vector(v(1), v(2)); // mov v1.16b, v2.16b
         asm.insert_lane_from_gpr(v(3), 3, 1, X4); // mov v3.d[1], x4
@@ -587,16 +593,16 @@ mod tests {
         asm.load_lane(1, 5, v(1), X2); // ld1 {v1.h}[5], [x2]
         asm.store_lane(3, 1, v(1), X2); // st1 {v1.d}[1], [x2]
         asm.vector_modified_immediate(true, true, 0b1110, 0, v(1)); // movi v1.2d, #0
-        let expected: [u32; 73] = [
+        let expected: [u32; 74] = [
             0x5ac01041, 0xdac00083, 0x93c634c5, 0x1e232841, 0x1e631841, 0x1e2648a4, 0x1e695907, 0x1e21c041, 0x1e644083,
             0x1e25c0c5, 0x1e222020, 0x1e631c41, 0x1e22c041, 0x1e624083, 0x1e220041, 0x9e630083, 0x1e7800c5, 0x9e390107,
             0x1e260041, 0x9e670083, 0x88dffc41, 0x08dffc83, 0xc89ffcc5, 0xb8e10062, 0xf8e410c5, 0x78e72128, 0x38ea318b,
-            0xf8ed81ee, 0x88e1fc62, 0x08e4fcc5, 0x885ffc41, 0x485ffc83, 0xc805fce6, 0x0808fd49, 0xd5033bbf, 0xd53be041,
-            0x4ea21c41, 0x4e181c83, 0x0e2058c5, 0x0e31b907, 0x4ea38441, 0x6e233441, 0x6e63b441, 0x6ee3e441, 0x4ea3d441,
-            0x6e631c41, 0x4e631c41, 0x0e63c041, 0x6ea3c041, 0x2ea38041, 0x4ee0b841, 0x0e616841, 0x0e617841, 0x4e214841,
-            0x6ea02841, 0x6f090441, 0x6f641441, 0x4f605441, 0x4f08a441, 0x6eb0a841, 0x4e435841, 0x6e032841, 0x4e0223c1,
-            0x4e040c41, 0x4e080441, 0x0e113c41, 0x0e0e2c41, 0x4e183c41, 0x6e140441, 0x4d40c841, 0x4d404841, 0x4d008441,
-            0x6f00e401,
+            0xf8ed81ee, 0x88e1fc62, 0x08e4fcc5, 0x885ffc41, 0x485ffc83, 0xc805fce6, 0x0808fd49, 0xd5033bbf, 0xd5033fdf,
+            0xd53be041, 0x4ea21c41, 0x4e181c83, 0x0e2058c5, 0x0e31b907, 0x4ea38441, 0x6e233441, 0x6e63b441, 0x6ee3e441,
+            0x4ea3d441, 0x6e631c41, 0x4e631c41, 0x0e63c041, 0x6ea3c041, 0x2ea38041, 0x4ee0b841, 0x0e616841, 0x0e617841,
+            0x4e214841, 0x6ea02841, 0x6f090441, 0x6f641441, 0x4f605441, 0x4f08a441, 0x6eb0a841, 0x4e435841, 0x6e032841,
+            0x4e0223c1, 0x4e040c41, 0x4e080441, 0x0e113c41, 0x0e0e2c41, 0x4e183c41, 0x6e140441, 0x4d40c841, 0x4d404841,
+            0x4d008441, 0x6f00e401,
         ];
         let code = asm.finish().unwrap();
         let words: Vec<u32> = code
