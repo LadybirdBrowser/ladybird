@@ -44,16 +44,16 @@ static FontRasterizer s_font_rasterizer { FontRasterizer::Platform };
 static bool s_use_test_font_rendering { false };
 
 #if defined(USE_FONTCONFIG)
-static SkFontHinting to_skia_hinting(Gfx::FontHintingStyle style)
+static SkFontHinting to_skia_hinting(Gfx::FFI::FontHintingStyle style)
 {
     switch (style) {
-    case Gfx::FontHintingStyle::None:
+    case Gfx::FFI::FontHintingStyle::None:
         return SkFontHinting::kNone;
-    case Gfx::FontHintingStyle::Slight:
+    case Gfx::FFI::FontHintingStyle::Slight:
         return SkFontHinting::kSlight;
-    case Gfx::FontHintingStyle::Normal:
+    case Gfx::FFI::FontHintingStyle::Normal:
         return SkFontHinting::kNormal;
-    case Gfx::FontHintingStyle::Full:
+    case Gfx::FFI::FontHintingStyle::Full:
         return SkFontHinting::kFull;
     }
     VERIFY_NOT_REACHED();
@@ -63,7 +63,7 @@ static SkFontHinting to_skia_hinting(Gfx::FontHintingStyle style)
 // autohinting flag, and bit 4 records whether the font allows LCD text.
 static constexpr u64 rendering_options_memo_holds_answer = 1;
 
-static u64 encode_rendering_options(float scale, Gfx::FontRenderingOptions options)
+static u64 encode_rendering_options(float scale, Gfx::FFI::FontRenderingOptions options)
 {
     return (static_cast<u64>(bit_cast<u32>(scale)) << 32)
         | rendering_options_memo_holds_answer
@@ -238,19 +238,19 @@ Gfx::FontRasterizerData& font_data(Gfx::Font const& font)
 }
 
 #if defined(USE_FONTCONFIG)
-Gfx::FontRenderingOptions rendering_options(Gfx::Font const& font, float scale, Gfx::FontRasterizerData& data)
+Gfx::FFI::FontRenderingOptions rendering_options(Gfx::Font const& font, float scale, Gfx::FontRasterizerData& data)
 {
     auto& memo = data.rendering_options_memo;
     auto value = memo.load(AK::MemoryOrder::memory_order_relaxed);
     if ((value & rendering_options_memo_holds_answer) != 0 && bit_cast<float>(static_cast<u32>(value >> 32)) == scale) {
-        return Gfx::FontRenderingOptions {
-            .hinting_style = static_cast<Gfx::FontHintingStyle>((value >> 1) & 3),
+        return Gfx::FFI::FontRenderingOptions {
+            .hinting_style = static_cast<Gfx::FFI::FontHintingStyle>((value >> 1) & 3),
             .force_autohinting = ((value >> 3) & 1) != 0,
             .allows_lcd_text = ((value >> 4) & 1) != 0,
         };
     }
 
-    auto options = Gfx::GlobalFontConfig::the().rendering_options_for_font(font.family(), font.pixel_size() * scale, font.weight(), font.slope());
+    auto options = Gfx::GlobalFontConfig::rendering_options_for_font(font, scale);
     memo.store(encode_rendering_options(scale, options), AK::MemoryOrder::memory_order_relaxed);
     return options;
 }
@@ -273,16 +273,16 @@ void use_test_font_rendering()
 #if defined(AK_OS_LINUX) && defined(USE_FONTCONFIG)
 static SkPixelGeometry configured_pixel_geometry()
 {
-    switch (Gfx::GlobalFontConfig::the().subpixel_order()) {
-    case Gfx::FontSubpixelOrder::None:
+    switch (Gfx::GlobalFontConfig::subpixel_order()) {
+    case Gfx::FFI::FontSubpixelOrder::None:
         return kUnknown_SkPixelGeometry;
-    case Gfx::FontSubpixelOrder::RGB:
+    case Gfx::FFI::FontSubpixelOrder::Rgb:
         return kRGB_H_SkPixelGeometry;
-    case Gfx::FontSubpixelOrder::BGR:
+    case Gfx::FFI::FontSubpixelOrder::Bgr:
         return kBGR_H_SkPixelGeometry;
-    case Gfx::FontSubpixelOrder::VerticalRGB:
+    case Gfx::FFI::FontSubpixelOrder::VerticalRgb:
         return kRGB_V_SkPixelGeometry;
-    case Gfx::FontSubpixelOrder::VerticalBGR:
+    case Gfx::FFI::FontSubpixelOrder::VerticalBgr:
         return kBGR_V_SkPixelGeometry;
     }
     VERIFY_NOT_REACHED();

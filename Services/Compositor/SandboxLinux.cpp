@@ -24,7 +24,7 @@ ErrorOr<void> restrict_filesystem(StringView resource_root)
 #if defined(USE_FONTCONFIG)
     // We ask fontconfig how to hint each font that we draw. It reads its configuration files when it starts, and they
     // can be anywhere, so it has to start before the sandbox is in place.
-    (void)Gfx::GlobalFontConfig::the();
+    Gfx::GlobalFontConfig::load();
 #endif
 
     Vector<Sandbox::PathRule> paths;

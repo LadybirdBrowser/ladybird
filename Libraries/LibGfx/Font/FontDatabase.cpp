@@ -123,13 +123,7 @@ RefPtr<Typeface> FontDatabase::load_face(SystemFontFace const& face)
 Vector<ByteString> FontDatabase::font_paths()
 {
 #if defined(USE_FONTCONFIG)
-    Vector<ByteString> paths;
-    FcConfig* config = Gfx::GlobalFontConfig::the().get();
-    FcStrList* dirs = FcConfigGetFontDirs(config);
-    while (FcChar8* dir = FcStrListNext(dirs))
-        paths.append(reinterpret_cast<char const*>(dir));
-    FcStrListDone(dirs);
-    return paths;
+    return GlobalFontConfig::font_directories();
 
 #elif defined(AK_OS_HAIKU)
     Vector<ByteString> paths_vector;

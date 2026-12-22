@@ -22,6 +22,8 @@ pub mod font;
 mod font_capitals;
 pub mod font_catalog;
 mod font_metrics;
+#[cfg(feature = "fontconfig")]
+mod fontconfig;
 pub mod geometry;
 mod glyph_ink;
 mod harfbuzz;
@@ -33,6 +35,8 @@ pub mod paint_enums;
 pub mod path;
 pub mod png_encoder;
 pub mod sfnt;
+#[cfg(feature = "fontconfig")]
+mod system_font_matcher;
 pub mod text_layout;
 mod text_shaping;
 pub mod typeface;
