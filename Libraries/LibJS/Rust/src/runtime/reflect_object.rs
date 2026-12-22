@@ -50,6 +50,7 @@ pub(crate) static GET_PROTOTYPE_OF_FUNCTION: RawNativeFunctionPointer = raw_nati
 pub(crate) static HAS_FUNCTION: RawNativeFunctionPointer = raw_native!(ReflectObject::has);
 pub(crate) static GET_FUNCTION: RawNativeFunctionPointer = raw_native!(ReflectObject::get);
 pub(crate) static IS_EXTENSIBLE_FUNCTION: RawNativeFunctionPointer = raw_native!(ReflectObject::is_extensible);
+pub(crate) static DEFINE_PROPERTY_FUNCTION: RawNativeFunctionPointer = raw_native!(ReflectObject::define_property);
 
 impl ReflectObject {
     /// Whether the function is Reflect.apply (of any realm).
@@ -82,7 +83,7 @@ impl ReflectObject {
         };
         define_native_function(&names.apply, APPLY_FUNCTION, 3);
         define_native_function(&names.construct, CONSTRUCT_FUNCTION, 2);
-        define_native_function(&names.defineProperty, raw_native!(ReflectObject::define_property), 3);
+        define_native_function(&names.defineProperty, DEFINE_PROPERTY_FUNCTION, 3);
         define_native_function(&names.deleteProperty, raw_native!(ReflectObject::delete_property), 2);
         define_native_function(&names.get, GET_FUNCTION, 2);
         define_native_function(

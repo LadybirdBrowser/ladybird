@@ -1029,6 +1029,10 @@ pub enum Intrinsic {
     ObjectCreate,
     /// `Object.getOwnPropertyNames`.
     ObjectGetOwnPropertyNames,
+    /// `Object.defineProperty`.
+    ObjectDefineProperty,
+    /// `Reflect.defineProperty`.
+    ReflectDefineProperty,
     /// `Object.prototype.hasOwnProperty`.
     ObjectPrototypeHasOwnProperty,
     /// `Object.prototype.isPrototypeOf`.
@@ -1588,6 +1592,18 @@ impl Intrinsic {
                 result: HelperResult::Value,
                 reads: Locations::SHAPES,
                 writes: Locations::SHAPES,
+            }),
+            // NB: The helpers decline, before they define anything, where the
+            //     fields of the attributes are not data properties of
+            //     objects with the ordinary lookups, or the target lacks the
+            //     ordinary internal methods. Defining changes shapes and
+            //     slots.
+            Intrinsic::ObjectDefineProperty | Intrinsic::ReflectDefineProperty => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[HelperOperand::Value; 3],
+                result: HelperResult::Value,
+                reads: Locations::NAMED,
+                writes: Locations::NAMED,
             }),
             // NB: The helper declines where binding may run other code. The
             //     first bound function of a realm makes the shape of bound

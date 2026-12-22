@@ -176,6 +176,8 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::ObjectKeysLength => jit_function_address!(object_keys_length),
         Intrinsic::ObjectCreate => jit_function_address!(object_create),
         Intrinsic::ArraySpeciesCreate => jit_function_address!(array_species_create),
+        Intrinsic::ObjectDefineProperty => jit_function_address!(object_define_property),
+        Intrinsic::ReflectDefineProperty => jit_function_address!(reflect_define_property),
         Intrinsic::ObjectGetOwnPropertyNames => jit_function_address!(object_get_own_property_names),
         Intrinsic::FunctionPrototypeBind => jit_function_address!(function_bind),
         Intrinsic::MapPrototypeHas => jit_function_address!(map_has),
@@ -360,6 +362,45 @@ extern "C" fn object_create(vm: &Vm, _receiver: u64, prototype: u64, properties:
     let realm = vm.current_realm().expect("JIT code runs in a realm");
     let prototype = prototype.is_object().then(|| prototype.as_object());
     Value::from_object(Object::create(vm, realm, prototype)).0
+}
+
+/// `Object.defineProperty(target, key, attributes)` where it defines the property without running code (see
+/// `try_define_property_without_running_code()`), or the empty value, also where the builtin throws.
+#[jit_abi]
+extern "C" fn object_define_property(vm: &Vm, _receiver: u64, target: u64, key: u64, attributes: u64) -> u64 {
+    let target = Value::from_bits(target);
+    if !target.is_object() {
+        return Value::EMPTY.0;
+    }
+    let (key, attributes) = (Value::from_bits(key), Value::from_bits(attributes));
+    match crate::runtime::object_constructor::try_define_property_without_running_code(
+        vm,
+        target.as_object(),
+        key,
+        attributes,
+    ) {
+        Some(true) => target.0,
+        _ => Value::EMPTY.0,
+    }
+}
+
+/// `Reflect.defineProperty(target, key, attributes)` where it runs no code (see
+/// `try_define_property_without_running_code()`), or the empty value.
+#[jit_abi]
+extern "C" fn reflect_define_property(vm: &Vm, _receiver: u64, target: u64, key: u64, attributes: u64) -> u64 {
+    let target = Value::from_bits(target);
+    if !target.is_object() {
+        return Value::EMPTY.0;
+    }
+    let (key, attributes) = (Value::from_bits(key), Value::from_bits(attributes));
+    crate::runtime::object_constructor::try_define_property_without_running_code(
+        vm,
+        target.as_object(),
+        key,
+        attributes,
+    )
+    .map_or(Value::EMPTY, Value::from_bool)
+    .0
 }
 
 /// `target.bind(thisArgument, ...arguments)`, or the empty value where binding may run other code. The bound function
