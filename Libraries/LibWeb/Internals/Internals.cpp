@@ -45,7 +45,6 @@
 #include <LibWeb/CSS/CSSStyleRule.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/CustomPropertyData.h>
-#include <LibWeb/CSS/FontComputer.h>
 #include <LibWeb/CSS/FontFace.h>
 #include <LibWeb/CSS/InstalledStyle.h>
 #include <LibWeb/CSS/PropertyID.h>
@@ -464,24 +463,6 @@ String Internals::decoded_image_frame_size(DOM::Element& element)
     if (!frame.has_value())
         return {};
     return MUST(String::formatted("{}x{}", frame->width(), frame->height()));
-}
-
-bool Internals::has_completed_initial_paint() const
-{
-    bool had_pending_fonts = false;
-    return CSS::web_css_font_computer_has_completed_initial_paint(window().associated_document().font_computer(), had_pending_fonts);
-}
-
-bool Internals::initial_paint_had_pending_fonts() const
-{
-    bool had_pending_fonts = false;
-    CSS::web_css_font_computer_has_completed_initial_paint(window().associated_document().font_computer(), had_pending_fonts);
-    return had_pending_fonts;
-}
-
-bool Internals::had_user_edits() const
-{
-    return window().associated_document().had_user_edits();
 }
 
 bool Internals::has_pending_image_loads() const
@@ -4176,6 +4157,36 @@ void web_internals_fire_compositor_animation_wakeup_for_testing(Internals&, doub
 void web_internals_force_visual_context_tree_rebuild_on_next_compositor_animation_update_for_testing(Internals&);
 void web_internals_request_reentrant_animation_style_flush_for_testing(Internals&, GC::Cell& node);
 void web_internals_request_full_layout_tree_update(Internals&);
+void web_internals_signal_test_is_done(Internals&, FlatPtr text);
+void web_internals_force_incompatible_visual_context_tree_rebuild(Internals&);
+void web_internals_set_force_dark_enabled(Internals&, bool enabled);
+void web_internals_set_show_line_box_borders(Internals&, bool enabled);
+void web_internals_set_force_dark_thresholds(Internals&, i32 foreground, i32 background);
+FlatPtr web_internals_dump_visual_context_nodes(Internals&, GC::Cell& element);
+FlatPtr web_internals_dump_compositor_animations(Internals&);
+void web_internals_send_mismatched_visual_context_tree_update_to_compositor(Internals&);
+bool web_internals_load_reference_test_metadata(DOM::RustFFI::HookException*, Internals&);
+bool web_internals_has_pending_image_loads(Internals&);
+void web_internals_update_layout_for_testing(Internals&);
+void web_internals_update_visual_contexts_for_testing(Internals&);
+u64 web_internals_describe_owners_of_visual_context_nodes(Internals&);
+void web_internals_begin_input_trace(Internals&);
+bool web_internals_recorded_display_list_blocks_wheel_event_at(Internals&, double x, double y);
+void web_internals_record_display_list_for_testing(Internals&, bool paint_overlay, bool cold, bool finest_runs);
+void web_internals_resize_window(Internals&, i32 width, i32 height);
+bool web_internals_headless(Internals&);
+bool web_internals_screen_wake_lock_active(Internals&);
+bool web_internals_needs_repaint(Internals&);
+bool web_internals_needs_display_list_record(Internals&);
+u64 web_internals_style_memory_of_frames(Internals&);
+FlatPtr web_internals_style_engine_matched_rules(Internals&);
+void web_internals_update_style(Internals&);
+void web_internals_set_user_style(Internals&, FlatPtr source);
+void web_internals_set_preferred_color_scheme(Internals&, FlatPtr color_scheme);
+void web_internals_set_page_focus(Internals&, bool has_focus);
+u64 web_internals_task_queue_length(Internals&);
+FlatPtr web_internals_canvas_color_scheme(Internals&);
+FlatPtr web_internals_viewport_overflow_x(Internals&);
 }
 
 void web_internals_mouse_down(Internals& internals, double x, double y, WebIDL::UnsignedShort click_count, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers, WebIDL::UnsignedShort const* buttons)
@@ -4846,6 +4857,156 @@ void web_internals_request_reentrant_animation_style_flush_for_testing(Internals
 void web_internals_request_full_layout_tree_update(Internals& internals)
 {
     internals.request_full_layout_tree_update();
+}
+
+void web_internals_signal_test_is_done(Internals& internals, FlatPtr text)
+{
+    internals.signal_test_is_done(Utf16String::from_raw(text));
+}
+
+void web_internals_force_incompatible_visual_context_tree_rebuild(Internals& internals)
+{
+    internals.force_incompatible_visual_context_tree_rebuild();
+}
+
+void web_internals_set_force_dark_enabled(Internals& internals, bool enabled)
+{
+    internals.set_force_dark_enabled(enabled);
+}
+
+void web_internals_set_show_line_box_borders(Internals& internals, bool enabled)
+{
+    internals.set_show_line_box_borders(enabled);
+}
+
+void web_internals_set_force_dark_thresholds(Internals& internals, i32 foreground, i32 background)
+{
+    internals.set_force_dark_thresholds(foreground, background);
+}
+
+FlatPtr web_internals_dump_visual_context_nodes(Internals& internals, GC::Cell& element)
+{
+    return internals.dump_visual_context_nodes(as<DOM::Element>(element)).into_raw();
+}
+
+FlatPtr web_internals_dump_compositor_animations(Internals& internals)
+{
+    return internals.dump_compositor_animations().into_raw();
+}
+
+void web_internals_send_mismatched_visual_context_tree_update_to_compositor(Internals& internals)
+{
+    internals.send_mismatched_visual_context_tree_update_to_compositor();
+}
+
+bool web_internals_load_reference_test_metadata(DOM::RustFFI::HookException* exception, Internals& internals)
+{
+    return DOM::completed_normally(*exception, internals.load_reference_test_metadata());
+}
+
+bool web_internals_has_pending_image_loads(Internals& internals)
+{
+    return internals.has_pending_image_loads();
+}
+
+void web_internals_update_layout_for_testing(Internals& internals)
+{
+    internals.update_layout_for_testing();
+}
+
+void web_internals_update_visual_contexts_for_testing(Internals& internals)
+{
+    internals.update_visual_contexts_for_testing();
+}
+
+u64 web_internals_describe_owners_of_visual_context_nodes(Internals& internals)
+{
+    return internals.describe_owners_of_visual_context_nodes();
+}
+
+void web_internals_begin_input_trace(Internals& internals)
+{
+    internals.begin_input_trace();
+}
+
+bool web_internals_recorded_display_list_blocks_wheel_event_at(Internals& internals, double x, double y)
+{
+    return internals.recorded_display_list_blocks_wheel_event_at(x, y);
+}
+
+void web_internals_record_display_list_for_testing(Internals& internals, bool paint_overlay, bool cold, bool finest_runs)
+{
+    internals.record_display_list_for_testing(paint_overlay, cold, finest_runs);
+}
+
+void web_internals_resize_window(Internals& internals, i32 width, i32 height)
+{
+    internals.resize_window(width, height);
+}
+
+bool web_internals_headless(Internals& internals)
+{
+    return internals.headless();
+}
+
+bool web_internals_screen_wake_lock_active(Internals& internals)
+{
+    return internals.screen_wake_lock_active();
+}
+
+bool web_internals_needs_repaint(Internals& internals)
+{
+    return internals.needs_repaint();
+}
+
+bool web_internals_needs_display_list_record(Internals& internals)
+{
+    return internals.needs_display_list_record();
+}
+
+u64 web_internals_style_memory_of_frames(Internals& internals)
+{
+    return internals.style_memory_of_frames();
+}
+
+FlatPtr web_internals_style_engine_matched_rules(Internals& internals)
+{
+    return internals.style_engine_matched_rules().into_raw();
+}
+
+void web_internals_update_style(Internals& internals)
+{
+    internals.update_style();
+}
+
+void web_internals_set_user_style(Internals& internals, FlatPtr source)
+{
+    internals.set_user_style(Utf16String::from_raw(source));
+}
+
+void web_internals_set_preferred_color_scheme(Internals& internals, FlatPtr color_scheme)
+{
+    internals.set_preferred_color_scheme(Utf16String::from_raw(color_scheme));
+}
+
+void web_internals_set_page_focus(Internals& internals, bool has_focus)
+{
+    internals.set_page_focus(has_focus);
+}
+
+u64 web_internals_task_queue_length(Internals& internals)
+{
+    return internals.task_queue_length();
+}
+
+FlatPtr web_internals_canvas_color_scheme(Internals& internals)
+{
+    return internals.canvas_color_scheme().into_raw();
+}
+
+FlatPtr web_internals_viewport_overflow_x(Internals& internals)
+{
+    return Utf16String::from_utf8(internals.viewport_overflow_x()).into_raw();
 }
 
 }

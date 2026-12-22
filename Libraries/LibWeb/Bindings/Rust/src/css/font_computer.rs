@@ -106,6 +106,14 @@ impl EmbedderValue for FontComputer {
 pub(crate) type FontComputerRef = Gc<EmbedderCell<FontComputer>>;
 
 impl FontComputer {
+    pub(crate) fn has_completed_initial_paint(&self) -> bool {
+        self.has_completed_initial_paint.get()
+    }
+
+    pub(crate) fn initial_paint_had_pending_fonts(&self) -> bool {
+        self.initial_paint_had_pending_fonts.get()
+    }
+
     fn create(vm: &Vm, source: FontSource, environment: &CppEnvironmentSettingsObject) -> FontComputerRef {
         // NB: The set is created in the principal realm of the settings object, as script of every world shares it.
         let fonts = FontFaceSet::create(vm, environment.realm(), environment.clone());
@@ -541,16 +549,6 @@ pub extern "C" fn web_css_font_computer_did_end_flown_style_drain(font_computer:
 #[unsafe(no_mangle)]
 pub extern "C" fn web_css_font_computer_should_defer_initial_paint(font_computer: &EmbedderCell<FontComputer>) -> bool {
     font_computer.should_defer_initial_paint()
-}
-
-/// Whether the document has completed its initial paint, and in `had_pending_fonts` whether fonts were pending then.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_css_font_computer_has_completed_initial_paint(
-    font_computer: &EmbedderCell<FontComputer>,
-    had_pending_fonts: &mut bool,
-) -> bool {
-    *had_pending_fonts = font_computer.initial_paint_had_pending_fonts.get();
-    font_computer.has_completed_initial_paint.get()
 }
 
 /// How many font faces the FontFaceSet has.
