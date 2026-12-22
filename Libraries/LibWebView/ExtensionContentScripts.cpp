@@ -183,9 +183,7 @@ namespace {
 struct PendingInjection {
     AK_ALLOC_WITH_KMALLOC;
 
-    RefPtr<WebContentPage> requester_page;
-    Web::HTML::CrossProcessId requester_document_id;
-    u64 request_id { 0 };
+    ExtensionAPIReply reply;
     // The load of the extension that asked.
     u64 extension_load_serial { 0 };
     bool is_script { false };
@@ -219,23 +217,18 @@ static Vector<NonnullOwnPtr<PendingInjection>>& pending_injections()
 
 static void answer(PendingInjection const& injection)
 {
-    if (!injection.requester_page->is_open())
-        return;
-    auto respond = [&](Optional<String> error, Optional<String> result_json) {
-        injection.requester_page->async_deliver_extension_api_response(injection.requester_document_id, {}, injection.request_id, move(error), move(result_json));
-    };
     // NB: A throw rejects a call of the tabs API, and is the result of its frame for the scripting API.
     if (injection.first_error.has_value() && !injection.is_of_scripting_api) {
-        respond(injection.first_error, {});
+        injection.reply(injection.first_error, {});
         return;
     }
     // NB: A style sheet that no document took in is not there to be taken out, so its insertion fails.
     if (injection.is_insertion_of_style_sheet && !injection.was_done && !injection.is_of_scripting_api) {
-        respond("The tab has no document"_string, {});
+        injection.reply("The tab has no document"_string, {});
         return;
     }
     if (!injection.is_script) {
-        respond({}, {});
+        injection.reply({}, {});
         return;
     }
     StringBuilder builder;
@@ -259,7 +252,7 @@ static void answer(PendingInjection const& injection)
             builder.appendff("\"result\":{}}}", *result.json);
     }
     builder.append(']');
-    respond({}, builder.to_string_without_validation());
+    injection.reply({}, builder.to_string_without_validation());
 }
 
 // The longest message of a throw that the Hub takes from a document.
@@ -292,10 +285,10 @@ static void record_result(PendingInjection& injection, size_t index, Web::WebExt
     }
 }
 
-void inject(WebContentPage& requester_page, Extension const& extension, Web::HTML::CrossProcessId requester_document_id, u64 request_id, CanonicalTraversable const& traversable, ExtensionTabsAction const& action)
+void inject(Extension const& extension, ExtensionAPIReply reply, CanonicalTraversable const& traversable, ExtensionTabsAction const& action)
 {
     auto reject = [&](String error) {
-        requester_page.async_deliver_extension_api_response(requester_document_id, {}, request_id, move(error), {});
+        reply(move(error), {});
     };
 
     // NB: The injection goes into the frames that it names, or into every frame, of those that the extension has the
@@ -397,9 +390,7 @@ void inject(WebContentPage& requester_page, Extension const& extension, Web::HTM
     }
 
     auto pending = adopt_own(*new PendingInjection {
-        .requester_page = requester_page,
-        .requester_document_id = requester_document_id,
-        .request_id = request_id,
+        .reply = move(reply),
         .extension_load_serial = extension.load_serial(),
         .is_script = is_script,
         .is_insertion_of_style_sheet = action.kind == ExtensionTabsAction::Kind::InsertCSS,
@@ -450,8 +441,7 @@ static void cancel_injections_of(Extension const& extension)
             if (cancelled_pages.set(page.ptr()) == HashSetResult::InsertedNewEntry && page->is_open())
                 page->async_cancel_extension_content_injections(extension.uuid(), extension.load_serial());
         }
-        if (injection->requester_page->is_open())
-            injection->requester_page->async_deliver_extension_api_response(injection->requester_document_id, {}, injection->request_id, "The extension unloaded"_string, {});
+        injection->reply("The extension unloaded"_string, {});
         return true;
     });
 }

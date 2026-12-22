@@ -14,7 +14,7 @@
 
 namespace WebView::ExtensionIdentity {
 
-void launch(Extension const&, WebContentPage&, Web::HTML::CrossProcessId, u64 request_id, Optional<ViewImplementation&> opener, String const& details);
+void launch(Extension const&, WebContentPage&, Web::HTML::CrossProcessId, ExtensionAPIReply reply, Optional<ViewImplementation&> opener, String const& details);
 bool intercept_navigation(CanonicalNavigable const&, URL::URL const&);
 void view_did_become_visible(ViewImplementation&);
 void view_will_close(ViewImplementation const&);

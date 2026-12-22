@@ -23,6 +23,7 @@
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/ShareableBitmap.h>
 #include <LibHTTP/Cookie/ParsedCookie.h>
+#include <LibIPC/ReplyScope.h>
 #include <LibIPC/TransportHandle.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/CSS/StyleScope.h>
@@ -2437,9 +2438,14 @@ void PageClient::request_extension_resource(URL::URL const& url, StringView meth
     }));
 }
 
-void PageClient::page_did_send_extension_api_request(Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, u64 request_id, String namespace_name, String function_name, String arguments_json)
+void PageClient::page_did_send_extension_api_request(Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, String namespace_name, String function_name, String arguments_json, IPC::ReplyScope& scope, Function<void(Optional<String> error, Optional<String> result_json)> on_reply)
 {
-    client().async_did_send_extension_api_request(m_id, document_id, move(content_script_extension_uuid), request_id, move(namespace_name), move(function_name), move(arguments_json));
+    client().async_did_send_extension_api_request(m_id, document_id, move(content_script_extension_uuid), move(namespace_name), move(function_name), move(arguments_json), scope.track([on_reply = move(on_reply)](IPC::ReplyOr<Messages::WebContentClient::DidSendExtensionApiRequestResponse> response) {
+        if (response.is_error())
+            on_reply("The API of these scripts stopped working"_string, {});
+        else
+            on_reply(response.value().take_error(), response.value().take_result_json());
+    }));
 }
 
 void PageClient::page_did_control_extension_response_filter(Web::HTML::CrossProcessId document_id, u64 filter_id, u8 command, u64 argument, ReadonlyBytes data)

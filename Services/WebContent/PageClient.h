@@ -334,7 +334,7 @@ private:
     virtual Vector<bool> page_did_request_tab_audibility_transitions_for_testing() override;
     virtual void request_file(Web::FileRequest) override;
     virtual void request_extension_resource(URL::URL const&, StringView method, Optional<Web::HTML::CrossProcessId> client_document_id, bool has_origin_of_url_unlike_client, Optional<URL::URL> const& document_url, Optional<URL::URL> const& url_that_redirected, StringView web_request_type, ExtensionResourceCallback) override;
-    virtual void page_did_send_extension_api_request(Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, u64 request_id, String namespace_name, String function_name, String arguments_json) override;
+    virtual void page_did_send_extension_api_request(Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, String namespace_name, String function_name, String arguments_json, IPC::ReplyScope& scope, Function<void(Optional<String> error, Optional<String> result_json)> on_reply) override;
     virtual void page_did_control_extension_response_filter(Web::HTML::CrossProcessId document_id, u64 filter_id, u8 command, u64 argument, ReadonlyBytes data) override;
     virtual void page_did_reply_to_extension_event(Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, u64 token, bool has_listeners, bool has_response, Optional<String> response_json, Optional<String> error) override;
     virtual Web::FileSystem::Response page_did_request_file_system_operation(Web::HTML::EnvironmentSettingsObject const&, Web::FileSystem::Request const&) override;

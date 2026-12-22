@@ -1242,10 +1242,10 @@ void Application::show_extension_permission_prompt(ExtensionPermissionPrompt con
     answer_extension_permission_prompt(prompt.request_id, false);
 }
 
-void Application::request_extension_permissions(Extension& extension, WebContentPage& page, Web::HTML::CrossProcessId document_id, u64 request_id, String const& permissions_json)
+void Application::request_extension_permissions(Extension& extension, WebContentPage& page, ExtensionAPIReply reply, String const& permissions_json)
 {
     auto reject = [&](StringView error) {
-        page.async_deliver_extension_api_response(document_id, {}, request_id, MUST(String::from_utf8(error)), {});
+        reply(MUST(String::from_utf8(error)), {});
     };
     Optional<ExtensionPermissionPrompt> prompt;
     if (!m_extension_registry->permission_prompt(extension, permissions_json, prompt)) {
@@ -1257,7 +1257,7 @@ void Application::request_extension_permissions(Extension& extension, WebContent
             reject("The permissions could not be granted"sv);
             return;
         }
-        page.async_deliver_extension_api_response(document_id, {}, request_id, {}, "true"_string);
+        reply({}, "true"_string);
         return;
     }
     // NB: A prompt whose page closed or whose extension stopped since is answered no first, so that it stops no other.
@@ -1281,8 +1281,7 @@ void Application::request_extension_permissions(Extension& extension, WebContent
         .prompt_id = prompt->request_id,
         .extension = extension,
         .page = page,
-        .document_id = document_id,
-        .request_id = request_id,
+        .reply = move(reply),
         .permissions_json = permissions_json,
         .is_shown = is_shown,
         .is_of_popup = view && extension_popup_with_view(view->view_id()),
@@ -1306,20 +1305,16 @@ void Application::answer_extension_permission_prompt(u64 request_id, bool accept
     //     the user's answer still applies, as in other browsers. There is no page left to tell.
     if (!pending.page->is_open() && !pending.outlives_its_page())
         return;
-    auto respond = [&](Optional<String> error, Optional<String> result) {
-        if (pending.page->is_open())
-            pending.page->async_deliver_extension_api_response(pending.document_id, {}, pending.request_id, move(error), move(result));
-    };
     // NB: An extension that stopped meanwhile gets nothing, as one that loads again is another one.
     if (!accepted || !pending.extension->is_loaded()) {
-        respond({}, "false"_string);
+        pending.reply({}, "false"_string);
         return;
     }
     if (!extension_permissions_did_change(*pending.extension, pending.permissions_json, "permissions.onAdded"sv)) {
-        respond("The permissions could not be granted"_string, {});
+        pending.reply("The permissions could not be granted"_string, {});
         return;
     }
-    respond({}, "true"_string);
+    pending.reply({}, "true"_string);
 }
 
 void Application::deny_extension_permission_prompts_if(Function<bool(PendingExtensionPermissionPrompt const&)> const& condition)
@@ -1335,7 +1330,7 @@ void Application::deny_extension_permission_prompts_if(Function<bool(PendingExte
         if (pending.is_shown)
             close_extension_permission_prompt(pending.prompt_id);
         if (pending.page->is_open())
-            pending.page->async_deliver_extension_api_response(pending.document_id, {}, pending.request_id, {}, "false"_string);
+            pending.reply({}, "false"_string);
     }
 }
 

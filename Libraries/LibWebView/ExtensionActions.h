@@ -27,7 +27,7 @@ ErrorOr<Optional<String>, String> handle_sidebar_request(Extension&, Optional<u6
 
 // Runs the function of the action API that the document of the extension called, with its arguments as a JSON array,
 // and answers the page.
-void handle_request(WebContentPage&, Extension&, Optional<u64> current_window, bool user_activation, Web::HTML::CrossProcessId document_id, u64 request_id, StringView namespace_name, StringView function_name, StringView arguments_json);
+void handle_request(Extension&, Optional<u64> current_window, bool user_activation, ExtensionAPIReply reply, StringView namespace_name, StringView function_name, StringView arguments_json);
 
 WEBVIEW_API String command_shortcut(Web::KeyEvent const&);
 enum class CommandDispatch {

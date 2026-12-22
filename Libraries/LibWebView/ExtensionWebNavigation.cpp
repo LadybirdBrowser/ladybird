@@ -483,7 +483,7 @@ void initial_about_blank_did_complete(CanonicalNavigable const& navigable)
 
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webNavigation/getFrame
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webNavigation/getAllFrames
-void handle_frames_request(WebContentPage& page, Extension const& extension, Web::HTML::CrossProcessId document_id, u64 request_id, StringView function_name, StringView arguments_json)
+void handle_frames_request(Extension const& extension, ExtensionAPIReply reply, StringView function_name, StringView arguments_json)
 {
     // NB: Only the frames of the tab that the details name are collected. The Hub checks the details, and finds no
     //     such tab if they name none.
@@ -505,9 +505,9 @@ void handle_frames_request(WebContentPage& page, Extension const& extension, Web
     }
     auto answer = extension.handle_web_navigation_frames_request(function_name, arguments_json, frames);
     if (answer.kind == ExtensionAPIAnswer::Kind::Result)
-        page.async_deliver_extension_api_response(document_id, {}, request_id, {}, move(answer.value));
+        reply({}, move(answer.value));
     else
-        page.async_deliver_extension_api_response(document_id, {}, request_id, move(answer.value), {});
+        reply(move(answer.value), {});
 }
 
 }

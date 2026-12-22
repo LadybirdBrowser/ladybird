@@ -9,7 +9,6 @@
 #include <AK/JsonObject.h>
 #include <AK/JsonValue.h>
 #include <AK/NeverDestroyed.h>
-#include <AK/NonnullRefPtr.h>
 #include <LibURL/Parser.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/Extension.h>
@@ -33,9 +32,7 @@ void set_ui(UI ui)
 }
 
 struct Request {
-    NonnullRefPtr<WebContentPage> page;
-    Web::HTML::CrossProcessId document_id;
-    u64 request_id;
+    ExtensionAPIReply reply;
     String extension_id;
 
     void did_receive_reply() const
@@ -83,13 +80,6 @@ static Vector<ClosedTabForTesting>& closed_tabs_for_testing(String const& extens
     return closed_tabs->ensure(extension_id);
 }
 
-static void respond(Request const& request, Optional<String> error, Optional<String> json)
-{
-    if (!request.page->is_open())
-        return;
-    request.page->async_deliver_extension_api_response(request.document_id, {}, request.request_id, move(error), move(json));
-}
-
 static JsonObject page_json(ExtensionHistoryPage const& page)
 {
     JsonObject object;
@@ -128,40 +118,40 @@ static String read_closed_tabs_for_testing(String const& extension_id)
     return array.serialized();
 }
 
-static void respond(Request const& request, ExtensionAPIAnswer answer)
+static void respond(Request const& request, ExtensionAPIAnswer const& answer)
 {
     if (answer.kind == ExtensionAPIAnswer::Kind::Result)
-        respond(request, {}, move(answer.value));
+        request.reply({}, answer.value);
     else
-        respond(request, move(answer.value), {});
+        request.reply(answer.value, {});
 }
 
-static void closed_tab_restored(Request const& request, Optional<String> const& error, u64 tab_id)
+static void closed_tab_restored(Request request, Optional<String> const& error, u64 tab_id)
 {
     request.did_receive_reply();
     if (error.has_value()) {
-        respond(request, *error, {});
+        request.reply(*error, {});
         return;
     }
     // NB: The UI tells the Hub where the tab is after it answers, so the Session waits for that, and then shows the tab
     //     as tabs.get() does. As in other browsers, the tab was restored even if it is gone by then.
-    ExtensionTabs::when_tab_placed(tab_id, [request](ViewImplementation const* tab) {
+    ExtensionTabs::when_tab_placed(tab_id, [request = move(request)](ViewImplementation const* tab) {
         auto last_modified = UnixDateTime::now().milliseconds_since_epoch();
         auto extension = Application::extension_registry().find_by_id(request.extension_id);
         Optional<String> tab_json;
         if (extension && tab)
             tab_json = ExtensionTabs::tab_json(*extension, *tab);
         if (tab_json.has_value())
-            respond(request, {}, MUST(String::formatted("{{\"lastModified\":{},\"tab\":{}}}", last_modified, *tab_json)));
+            request.reply({}, MUST(String::formatted("{{\"lastModified\":{},\"tab\":{}}}", last_modified, *tab_json)));
         else
-            respond(request, {}, MUST(String::formatted("{{\"lastModified\":{}}}", last_modified)));
+            request.reply({}, MUST(String::formatted("{{\"lastModified\":{}}}", last_modified)));
     });
 }
 
-void handle_request(WebContentPage& page, Extension const& extension, Web::HTML::CrossProcessId document_id, u64 request_id, StringView namespace_name, StringView function_name, StringView arguments_json)
+void handle_request(Extension const& extension, ExtensionAPIReply reply, StringView namespace_name, StringView function_name, StringView arguments_json)
 {
-    auto reject = [&](String error) {
-        page.async_deliver_extension_api_response(document_id, {}, request_id, move(error), {});
+    auto reject = [&](String const& error) {
+        reply(error, {});
     };
     if (s_pending_counts->get(extension.id()).value_or(0) >= max_pending_requests_per_extension) {
         reject(MUST(String::formatted("Too many calls of the {} API wait for their answer", namespace_name)));
@@ -169,7 +159,7 @@ void handle_request(WebContentPage& page, Extension const& extension, Web::HTML:
     }
     auto begin = [&] {
         ++s_pending_counts->ensure(extension.id());
-        return Request { page, document_id, request_id, extension.id() };
+        return Request { move(reply), extension.id() };
     };
     if (namespace_name == "bookmarks"sv) {
         if (auto error = extension.bookmarks_check(function_name, arguments_json); error.has_value()) {
@@ -179,7 +169,7 @@ void handle_request(WebContentPage& page, Extension const& extension, Web::HTML:
         auto done = [request = begin(), function = MUST(String::from_utf8(function_name)), arguments = MUST(String::from_utf8(arguments_json))](IPC::ReplyOr<String> items) {
             request.did_receive_reply();
             if (items.is_error())
-                return respond(request, "The bookmarks are not available"_string, {});
+                return request.reply("The bookmarks are not available"_string, {});
             respond(request, Extension::bookmarks_result(function, arguments, items.value()));
         };
         if (s_ui->read_bookmarks)
@@ -200,18 +190,18 @@ void handle_request(WebContentPage& page, Extension const& extension, Web::HTML:
         if (value.restore) {
             if (!s_ui->restore_closed_tab)
                 return reject("The closed tabs are not available"_string);
-            s_ui->restore_closed_tab(value.closed_tab_id, [request = begin()](auto error, u64 tab_id) {
-                closed_tab_restored(request, error, tab_id);
+            s_ui->restore_closed_tab(value.closed_tab_id, [request = begin()](auto error, u64 tab_id) mutable {
+                closed_tab_restored(move(request), error, tab_id);
             });
             return;
         }
         auto done = [request = begin(), max_results = value.max_results](IPC::ReplyOr<String> tabs) {
             request.did_receive_reply();
             if (tabs.is_error())
-                return respond(request, "The closed tabs are not available"_string, {});
+                return request.reply("The closed tabs are not available"_string, {});
             auto extension = Application::extension_registry().find_by_id(request.extension_id);
             if (!extension)
-                return respond(request, "The extension is not loaded"_string, {});
+                return request.reply("The extension is not loaded"_string, {});
             respond(request, extension->sessions_recently_closed_result(tabs.value(), max_results));
         };
         if (s_ui->read_closed_tabs)
@@ -234,11 +224,11 @@ void handle_request(WebContentPage& page, Extension const& extension, Web::HTML:
     auto done = [request = begin(), max_results = search.value().max_results](IPC::ReplyOr<Vector<ExtensionHistoryPage>> pages) {
         request.did_receive_reply();
         if (pages.is_error())
-            return respond(request, "The history is not available"_string, {});
+            return request.reply("The history is not available"_string, {});
         JsonArray array;
         for (size_t i = 0; i < pages.value().size() && i < max_results; ++i)
             array.must_append(page_json(pages.value()[i]));
-        respond(request, {}, Extension::history_search_result(array.serialized(), max_results));
+        request.reply({}, Extension::history_search_result(array.serialized(), max_results));
     };
     if (s_ui->search_history)
         s_ui->search_history(search.value(), move(done));

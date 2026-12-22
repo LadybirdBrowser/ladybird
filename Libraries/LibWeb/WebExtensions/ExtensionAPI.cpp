@@ -13,6 +13,7 @@
 #include <LibFetch/Fetch/Fetching/EngineFetching.h>
 #include <LibGC/Heap.h>
 #include <LibGC/Weak.h>
+#include <LibIPC/ReplyScope.h>
 #include <LibURL/ExtensionScheme.h>
 #include <LibURL/Parser.h>
 #include <LibURL/PublicSuffixData.h>
@@ -54,12 +55,8 @@ enum class PendingRequests : u8 {
 
 // An answer to a request, or an event, that a context holds until it may run.
 struct HeldDelivery {
-    enum class Kind : u8 {
-        Response,
-        Event,
-    };
-    Kind kind;
-    u64 id { 0 };
+    GC::Ptr<WebIDL::CallbackType> on_response;
+    u64 token { 0 };
     // The error of a response, or the name of an event.
     Optional<String> error_or_event_name;
     // The result of a response, or the arguments of an event.
@@ -67,8 +64,7 @@ struct HeldDelivery {
 };
 
 // The API of one document, or of the content scripts of one extension in a document: the handler that the surface
-// script gave, the IDs of the requests that wait for their response, and the tokens of the events that it did not
-// answer yet.
+// script gave, its requests and the tokens of events it has yet to answer.
 class ExtensionContext final : public GC::Cell {
     GC_CELL(ExtensionContext, GC::Cell);
     GC_DECLARE_ALLOCATOR(ExtensionContext);
@@ -89,30 +85,21 @@ public:
     GC::Ptr<WebIDL::CallbackType> handler() const { return m_handler; }
     void set_handler(GC::Ref<WebIDL::CallbackType> handler) { m_handler = handler; }
 
-    // Returns the ID of the request, or 0 if the context was torn down, as its scripts keep the API, which sends nothing
-    // any more.
-    u64 send_request(String namespace_name, String function_name, String arguments_json)
+    bool send_request(String namespace_name, String function_name, String arguments_json, WebIDL::CallbackType& callback)
     {
         if (m_is_torn_down)
-            return 0;
-        // NB: The requests of all contexts have distinct IDs, so that the answer to a request of a context that was
-        //     replaced in its document, as by a later load of its extension, never settles a request of the context
-        //     that replaced it.
-        static u64 s_next_request_id = 1;
-        auto request_id = s_next_request_id++;
-        m_pending_requests.set(request_id);
+            return false;
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/permissions/request
         // NB: A request takes the activation of the input that led to it, as the Hub takes its own.
         if (namespace_name == "permissions"sv && function_name == "request"sv && !m_content_script_extension_uuid.has_value()) {
             if (auto window = m_document->window())
                 window->consume_user_activation();
         }
-        m_document->page().client().page_did_send_extension_api_request(m_document->id(), m_content_script_extension_uuid, request_id, move(namespace_name), move(function_name), move(arguments_json));
-        return request_id;
+        m_document->page().client().page_did_send_extension_api_request(m_document->id(), m_content_script_extension_uuid, move(namespace_name), move(function_name), move(arguments_json), m_requests, [this, callback = GC::make_root(callback)](Optional<String> error, Optional<String> json) {
+            deliver({ *callback, 0, move(error), move(json) });
+        });
+        return true;
     }
-
-    // Returns whether the request is one of the context's that waits for its response, which it no longer does.
-    bool did_receive_response(u64 request_id) { return m_pending_requests.remove(request_id); }
 
     void did_receive_event(u64 token) { m_unanswered_events.set(token); }
 
@@ -137,8 +124,10 @@ public:
         if (!m_handler)
             return;
         auto raw = [](Optional<String> const& string) -> FlatPtr { return string.has_value() ? Utf16String::from_utf8(*string).into_raw() : 0; };
-        auto kind = delivery.kind == HeldDelivery::Kind::Response ? "response"_utf16 : "event"_utf16;
-        web_extensions_call_handler(*m_handler, move(kind).into_raw(), static_cast<double>(delivery.id), raw(delivery.error_or_event_name), raw(delivery.json));
+        if (delivery.on_response)
+            web_extensions_call_handler(*delivery.on_response, 0, 0, raw(delivery.error_or_event_name), raw(delivery.json));
+        else
+            web_extensions_call_handler(*m_handler, "event"_utf16.into_raw(), static_cast<double>(delivery.token), raw(delivery.error_or_event_name), raw(delivery.json));
     }
 
     // NB: The deliveries run in a task, as the parser is still at work. The hold stays until the list is empty, so what
@@ -198,21 +187,20 @@ public:
         for (auto token : m_unanswered_events)
             m_document->page().client().page_did_reply_to_extension_event(m_document->id(), m_content_script_extension_uuid, token, false, false, {}, {});
         m_unanswered_events.clear();
-        Vector<u64> request_ids;
-        for (auto request_id : m_pending_requests)
-            request_ids.append(request_id);
-        // NB: A held response answers a request that the scripts still wait for.
-        for (auto const& delivery : exchange(m_held_deliveries, {})) {
-            if (delivery.kind == HeldDelivery::Kind::Response)
-                request_ids.append(delivery.id);
+        // A held response and a request still in flight both leave a promise to reject.
+        m_holds_deliveries = true;
+        m_requests.cancel_all();
+        GC::RootVector<GC::Ref<WebIDL::CallbackType>> callbacks;
+        for (auto const& delivery : m_held_deliveries) {
+            if (delivery.on_response)
+                callbacks.append(*delivery.on_response);
         }
-        m_pending_requests.clear();
-        if (pending_requests == PendingRequests::Reject && handler && !request_ids.is_empty()) {
-            // NB: No response reaches the context any more, so what its scripts wait for would never resume. They learn
-            //     of it in a task, so that none of their code runs while the caller still works with the document.
-            HTML::queue_global_task(HTML::Task::Source::Unspecified, handler->callback_context(), GC::create_function(m_document->heap(), GC::captures(*handler, move(request_ids)), [](auto& handler, auto& request_ids) {
-                for (auto request_id : request_ids)
-                    web_extensions_call_handler(handler, "response"_utf16.into_raw(), static_cast<double>(request_id), "The API of these scripts stopped working"_utf16.into_raw(), 0);
+        m_held_deliveries.clear();
+        if (pending_requests == PendingRequests::Reject && handler && !callbacks.is_empty()) {
+            // Do not run scripts while the caller still works with the document.
+            HTML::queue_global_task(HTML::Task::Source::Unspecified, handler->callback_context(), GC::create_function(m_document->heap(), GC::captures(move(callbacks)), [](auto& callbacks) {
+                for (auto callback : callbacks)
+                    web_extensions_call_handler(*callback, 0, 0, "The API of these scripts stopped working"_utf16.into_raw(), 0);
             }));
         }
     }
@@ -223,6 +211,8 @@ private:
         Base::visit_edges(visitor);
         visitor.visit(m_document);
         visitor.visit(m_handler);
+        for (auto const& delivery : m_held_deliveries)
+            visitor.visit(delivery.on_response);
     }
 
     GC::Ref<DOM::Document> m_document;
@@ -234,7 +224,7 @@ private:
     bool m_holds_deliveries { false };
     bool m_is_releasing { false };
     Vector<HeldDelivery> m_held_deliveries;
-    HashTable<u64> m_pending_requests;
+    IPC::ReplyScope m_requests;
     HashTable<u64> m_unanswered_events;
 };
 
@@ -294,7 +284,7 @@ extern "C" {
 void web_extensions_run_surface_script(HTML::ClassicScript&, ExtensionContext&, FlatPtr bootstrap_json, bool is_content_script);
 
 // Called by Bindings/Rust/src/web_extensions/extension_api.rs.
-double web_extensions_send_request(ExtensionContext&, FlatPtr namespace_name, FlatPtr function_name, FlatPtr arguments_json);
+bool web_extensions_send_request(ExtensionContext&, FlatPtr namespace_name, FlatPtr function_name, FlatPtr arguments_json, WebIDL::CallbackType& callback);
 void web_extensions_reply(ExtensionContext&, double token, bool has_listeners, bool has_response, FlatPtr response_json, FlatPtr error);
 void web_extensions_set_handler(ExtensionContext&, WebIDL::CallbackType&);
 void web_extensions_control_response_filter(ExtensionContext&, u8 command, double filter_id, double argument, ReadonlyBytes data);
@@ -302,10 +292,10 @@ u8 web_extensions_public_suffix(u8 query, FlatPtr hostname, u8 options, FlatPtr*
 void web_extensions_views(ExtensionContext&, u8 type, i64 tab_id, i64 window_id, void* ctx, void (*on_view)(void*, HTML::WindowProxy*, u8 type, i64 tab_id, i64 window_id, u64 document_namespace_id, u64 document_local_id));
 }
 
-double web_extensions_send_request(ExtensionContext& context, FlatPtr namespace_name, FlatPtr function_name, FlatPtr arguments_json)
+bool web_extensions_send_request(ExtensionContext& context, FlatPtr namespace_name, FlatPtr function_name, FlatPtr arguments_json, WebIDL::CallbackType& callback)
 {
     auto string = [](FlatPtr raw) { return Utf16String::adopt_raw(raw).to_utf8(); };
-    return static_cast<double>(context.send_request(string(namespace_name), string(function_name), string(arguments_json)));
+    return context.send_request(string(namespace_name), string(function_name), string(arguments_json), callback);
 }
 
 void web_extensions_reply(ExtensionContext& context, double token, bool has_listeners, bool has_response, FlatPtr response_json, FlatPtr error)
@@ -683,16 +673,6 @@ void fire_before_user_script(DOM::Document& document, String const& extension_uu
     web_extensions_call_handler_before_user_script(*context->handler(), user_script_realm, Utf16String::from_utf8(metadata_json).into_raw());
 }
 
-void deliver_response(HTML::CrossProcessId document_id, Optional<String> const& content_script_extension_uuid, u64 request_id, Optional<String> error, Optional<String> result_json)
-{
-    // NB: The response goes to the context that sent the request, and to no other of the same extension, as that of
-    //     another load.
-    auto context = find_context(document_id, content_script_extension_uuid);
-    if (!context || !context->did_receive_response(request_id))
-        return;
-    context->deliver({ HeldDelivery::Kind::Response, request_id, move(error), move(result_json) });
-}
-
 // Whether the details of the webRequest event, its second argument after the IDs of the listeners, tell of a request that
 // a synchronous send() of this process waits for. The documents of an extension share one event loop, so the pause stops
 // the listeners of each of them.
@@ -729,7 +709,7 @@ bool deliver_event(HTML::CrossProcessId document_id, Optional<String> const& con
         context->reply(token, false, false, {}, {});
         return true;
     }
-    HeldDelivery delivery { HeldDelivery::Kind::Event, token, move(event_name), move(arguments_json) };
+    HeldDelivery delivery { nullptr, token, move(event_name), move(arguments_json) };
     // NB: A blocking webRequest event holds a request until it is answered, and that request may be one that the
     //     background scripts wait for, so it is never held.
     if (token != 0 && delivery.error_or_event_name->starts_with_bytes("webRequest."sv))

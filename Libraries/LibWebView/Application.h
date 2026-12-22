@@ -188,7 +188,7 @@ public:
     // Grants the extension the optional permissions, as JSON that permissions.request() made in the document of the
     // page, once the user accepts the prompt that this has the UI show, and resolves the request with whether they were
     // granted. One prompt shows at a time.
-    void request_extension_permissions(Extension&, WebContentPage&, Web::HTML::CrossProcessId document_id, u64 request_id, String const& permissions_json);
+    void request_extension_permissions(Extension&, WebContentPage&, ExtensionAPIReply reply, String const& permissions_json);
     void answer_extension_permission_prompt(u64 request_id, bool accepted);
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/permissions/remove
     // Returns false if the change could not be kept, which then changes nothing.
@@ -861,8 +861,7 @@ private:
         u64 prompt_id { 0 };
         NonnullRefPtr<Extension> extension;
         NonnullRefPtr<WebContentPage> page;
-        Web::HTML::CrossProcessId document_id;
-        u64 request_id { 0 };
+        ExtensionAPIReply reply;
         String permissions_json;
         // Whether the UI shows it, rather than a test answering it.
         bool is_shown { false };

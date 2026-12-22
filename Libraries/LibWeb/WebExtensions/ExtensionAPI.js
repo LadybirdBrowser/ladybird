@@ -145,9 +145,6 @@
         return encoded === undefined ? undefined : decodeMessage(encoded);
     }
 
-    // Requests that wait for their response, by ID.
-    const pendingRequests = new MapConstructor();
-
     function request(namespaceName, functionName, args) {
         return requestWithJSON(namespaceName, functionName, () => serialize(args));
     }
@@ -157,21 +154,15 @@
     function requestWithJSON(namespaceName, functionName, argumentsJSON) {
         return new PromiseConstructor((resolve, reject) => {
             const json = typeof argumentsJSON === "function" ? argumentsJSON() : argumentsJSON;
-            const requestId = send(namespaceName, functionName, json);
             const site = isContentScript ? new ErrorConstructor() : null;
-            call(MapPrototypeSet, pendingRequests, requestId, { resolve, reject, site });
+            send(namespaceName, functionName, json, (error, resultJSON) => {
+                if (error !== null) {
+                    const reason = new ErrorConstructor(error);
+                    if (site) call(WeakMapPrototypeSet, requestSites, reason, site);
+                    reject(reason);
+                } else resolve(resultJSON === null ? undefined : JSONParse(resultJSON));
+            });
         });
-    }
-
-    function settleRequest(requestId, error, resultJSON) {
-        const pendingRequest = call(MapPrototypeGet, pendingRequests, requestId);
-        if (pendingRequest === undefined) return;
-        call(MapPrototypeDelete, pendingRequests, requestId);
-        if (error !== null) {
-            const reason = new ErrorConstructor(error);
-            if (pendingRequest.site) call(WeakMapPrototypeSet, requestSites, reason, pendingRequest.site);
-            pendingRequest.reject(reason);
-        } else pendingRequest.resolve(resultJSON === null ? undefined : JSONParse(resultJSON));
     }
 
     // An event of the API, whose listeners run in the order they were added.
@@ -1402,10 +1393,6 @@
                     export: exportToUserScript,
                 },
             ]);
-            return;
-        }
-        if (kind === "response") {
-            settleRequest(id, text, json);
             return;
         }
         if (kind === "filterData" || kind === "filterEnd") {

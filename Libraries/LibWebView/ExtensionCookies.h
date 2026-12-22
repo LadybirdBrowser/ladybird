@@ -18,7 +18,7 @@
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/cookies
 namespace WebView::ExtensionCookies {
 
-void handle_request(WebContentPage&, Extension const&, Web::HTML::CrossProcessId document_id, u64 request_id, StringView function_name, StringView arguments_json);
+void handle_request(WebContentPage&, Extension const&, ExtensionAPIReply reply, StringView function_name, StringView arguments_json);
 
 // A cookie of the jar of a session that is as private as given changed, which fires cookies.onChanged in the pages of
 // each extension that sees the cookie.
