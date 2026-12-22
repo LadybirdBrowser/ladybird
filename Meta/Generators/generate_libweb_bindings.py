@@ -82,12 +82,6 @@ def write_common_enumerations_header(out: TextIO, module: Module) -> None:
     out.write("} // namespace Web::Bindings\n")
 
 
-def write_idl_header(out: TextIO, module: Module) -> None:
-    out.write("#pragma once\n")
-    if module.enumerations:
-        out.write(f"\n#include <LibWebCommon/Bindings/{module.path.stem}.h>\n")
-
-
 def write_rust_bindings(out: TextIO, context: GenerationContext, usage: DefinitionUsage, interface_sets) -> None:
     rust_bindings.write_rust_bindings(out, context, usage, interface_sets.intrinsics)
     values = rust_bindings.interface_name_values(interface_sets.intrinsics)
@@ -188,15 +182,9 @@ def main() -> int:
     output_files: List[Path] = []
 
     for module in modules:
-        path = module.path
-        header_path = output_directory / f"{path.stem}.h"
-
-        common_header_path = common_output_directory / f"{path.stem}.h"
-        write_generated_file(header_path, write_idl_header, module)
+        common_header_path = common_output_directory / f"{module.path.stem}.h"
         write_generated_file(common_header_path, write_common_enumerations_header, module)
         output_files.append(common_header_path)
-
-        output_files.append(header_path)
 
     intrinsic_definitions_header_path = output_directory / "IntrinsicDefinitions.h"
 
