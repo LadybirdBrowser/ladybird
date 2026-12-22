@@ -169,6 +169,7 @@ pub struct PreparedFrame {
     pub bitmap_id: i32,
     pub damage_rect: IntRect,
     pub device_pixel_ratio: f64,
+    pub page_generation: u64,
     /// What the window server shows of the frame by itself, bottom to top.
     pub sublayers: Vec<FrameSublayer>,
     /// Whether the sublayers are all of the frame, so that the window server shows no store below them.
@@ -383,6 +384,7 @@ pub struct ContextPresenting {
     pub belongs_to_remote_layer: bool,
     /// The viewport size of the frame that the page presented last, which it laid out at.
     pub size_laid_out_by_page: IntSize,
+    pub latest_page_generation: u64,
     pub rendering_opportunity_request: PacedTickRequest,
     pub clock_tick_request: PacedTickRequest,
     pub worker_display_tick_request: PacedTickRequest,
@@ -452,6 +454,7 @@ impl ContextPresenting {
             scales_frames_to_fit: false,
             belongs_to_remote_layer: false,
             size_laid_out_by_page: IntSize::default(),
+            latest_page_generation: 0,
             rendering_opportunity_request: PacedTickRequest::default(),
             clock_tick_request: PacedTickRequest::default(),
             worker_display_tick_request: PacedTickRequest::default(),
@@ -1402,9 +1405,14 @@ impl ContextPresenting {
             Some((bitmap_id, store, damage_rect))
         };
         let only_media_shown_by_window_server_changed = frame_damage.layers.media_shown_by_window_server_changed;
+        let page_generation = match &self.painted_frame {
+            Some(painted_frame) if draws_live_stack_while_pending => painted_frame.page_generation,
+            _ => self.latest_page_generation,
+        };
         self.remember_painted_frame(
             env,
             pending_frame.viewport_rect,
+            page_generation,
             &display_list,
             frame_inputs,
             frame_damage.layers,
@@ -1458,6 +1466,7 @@ impl ContextPresenting {
             bitmap_id,
             damage_rect,
             device_pixel_ratio: self.device_pixel_ratio,
+            page_generation,
             sublayers: sublayers_for_frame,
             window_server_shows_every_layer,
         })
@@ -1539,6 +1548,7 @@ impl ContextPresenting {
         self.remember_painted_frame(
             env,
             pending_frame.viewport_rect,
+            self.latest_page_generation,
             display_list,
             frame_inputs,
             frame_damage.layers,

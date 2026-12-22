@@ -48,6 +48,7 @@ struct Delivery {
     damage_rect: IntRect,
     bitmap_id: i32,
     device_pixel_ratio: f64,
+    page_generation: u64,
     // A frame that started rendering before its context was bound has no published buffer to present to.
     publish_to_presentation: bool,
     shows_in_remote_layer: bool,
@@ -595,6 +596,7 @@ impl CompositorCore {
                 damage_rect: prepared_frame.damage_rect,
                 bitmap_id: prepared_frame.bitmap_id,
                 device_pixel_ratio: prepared_frame.device_pixel_ratio,
+                page_generation: prepared_frame.page_generation,
                 publish_to_presentation: !shows_in_remote_layer && bound_presentation.is_some(),
                 shows_in_remote_layer,
                 keeps_shown_store: prepared_frame.rendered_surface.is_none(),
@@ -717,6 +719,7 @@ impl CompositorCore {
                     damage_rect: delivery.damage_rect,
                     bitmap_id: delivery.bitmap_id,
                     device_pixel_ratio: delivery.device_pixel_ratio,
+                    generation: delivery.page_generation,
                 },
             );
         }
@@ -807,6 +810,7 @@ impl CompositorCore {
                 content_rect: delivery.viewport_rect,
                 damage_rect: delivery.damage_rect,
                 device_pixel_ratio: delivery.device_pixel_ratio,
+                generation: delivery.page_generation,
             },
         );
     }

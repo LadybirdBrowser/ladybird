@@ -655,6 +655,7 @@ impl CompositorCore {
         &self,
         context_id: CompositorContextId,
         viewport_rect: libgfx_rust::IntRect,
+        generation: u64,
         now: MonotonicTime,
     ) {
         let _entered = self.enter();
@@ -668,6 +669,7 @@ impl CompositorCore {
                 width: viewport_rect.width,
                 height: viewport_rect.height,
             };
+            presenting.latest_page_generation = generation;
             // The frame joins whatever is queued, so a frame queued earlier cannot be presented after it.
             presenting.queue_present_frame(PendingFrame::within(viewport_rect));
         }

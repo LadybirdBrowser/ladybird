@@ -258,7 +258,11 @@ public:
 
     String const& handle() const { return m_window_handle; }
 
-    void server_did_paint(Badge<WebContentPage>, i32 bitmap_id, Gfx::IntSize size, Gfx::IntRect damage_rect, double device_pixel_ratio);
+    enum class DidShowFrame : u8 {
+        No,
+        Yes,
+    };
+    DidShowFrame server_did_paint(Badge<WebContentPage>, i32 bitmap_id, Gfx::IntSize size, Gfx::IntRect damage_rect, double device_pixel_ratio);
     // The Compositor showed the frame itself, in the remote layer of this view.
     void server_did_present_frame_in_remote_layer(Badge<WebContentPage>, Gfx::IntSize size, Gfx::IntRect damage_rect, double device_pixel_ratio);
 
@@ -786,7 +790,8 @@ public:
     // The size in CSS pixels that the content of an extension's popup asks for, which nothing has checked.
     Function<void(Gfx::IntSize, Web::DevicePixelSize viewport_size)> on_preferred_size_change;
     // A document in an extension's popup paints something, or content, for the first time.
-    Function<void(Web::HTML::CrossProcessId document_id, bool is_contentful)> on_first_paint;
+    Function<void(Web::HTML::CrossProcessId document_id, bool is_contentful, u64 frame_generation)> on_first_paint;
+    Function<void()> on_frame_presented;
     Function<void(URL::URL const&)> on_link_hover;
     Function<void()> on_link_unhover;
     Function<void(Utf16String const&)> on_title_change;

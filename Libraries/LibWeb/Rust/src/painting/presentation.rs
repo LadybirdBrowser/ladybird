@@ -182,6 +182,7 @@ struct CompositorFrame {
     scroll_state_update: Option<ScrollStateUpdate>,
     scroll_requests: Vec<Compositing_ScrollRequest>,
     present_viewport_rect: Option<IntRect>,
+    generation: u64,
 }
 
 /// The fonts and the image frames that a display list or a visual context tree draws, which the compositor is told of
@@ -317,6 +318,7 @@ impl PresenterState {
             scroll_state_update: None,
             scroll_requests: Vec::new(),
             present_viewport_rect: seal.present_viewport_rect,
+            generation: seal.generation,
         };
         let display_list_is_unchanged = published.is_some_and(|published| {
             self.compositor_display_list
@@ -675,6 +677,7 @@ fn post_frame_through(
         scroll_state_update,
         scroll_requests,
         present_viewport_rect,
+        generation,
     } = frame;
     let sent = sent_display_list_chunks.entry(context_id).or_default();
     if let Some(update) = display_list_update {
@@ -755,6 +758,7 @@ fn post_frame_through(
         && !poster.post(PresentFrame {
             context_id,
             viewport_rect,
+            generation,
         })
     {
         return false;

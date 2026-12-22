@@ -23,6 +23,7 @@ pub struct PaintedFrame {
     pub layers: PaintedLayers,
     pub viewport_size: IntSize,
     pub raster_size: IntSize,
+    pub page_generation: u64,
     allows_lcd_text: bool,
     pub tiles_were_dropped_while_hidden: bool,
 }
@@ -126,6 +127,7 @@ impl ContextPresenting {
         &mut self,
         env: &PresentingEnvironment<'_>,
         viewport_rect: IntRect,
+        page_generation: u64,
         display_list: &Rc<DisplayList>,
         frame_inputs: FrameInputs,
         layer_update: LayerUpdate,
@@ -138,6 +140,7 @@ impl ContextPresenting {
             layers,
             viewport_size: super::size_of(viewport_rect),
             raster_size: self.raster_size(),
+            page_generation,
             allows_lcd_text,
             tiles_were_dropped_while_hidden: false,
         });

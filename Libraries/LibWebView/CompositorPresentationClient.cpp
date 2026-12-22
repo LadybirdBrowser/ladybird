@@ -45,14 +45,14 @@ void CompositorPresentationClient::did_allocate_backing_stores(Web::CompositorCo
         async_presented_bitmap_ready_to_paint(context_id, bitmap_ids[0]);
 }
 
-void CompositorPresentationClient::did_present_frame(Web::CompositorContextId context_id, Gfx::IntRect content_rect, Gfx::IntRect damage_rect, i32 bitmap_id, double device_pixel_ratio)
+void CompositorPresentationClient::did_present_frame(Web::CompositorContextId context_id, Gfx::IntRect content_rect, Gfx::IntRect damage_rect, i32 bitmap_id, double device_pixel_ratio, u64 generation)
 {
     auto web_content_client = WebContentClient::client_for_compositor_context_id(context_id);
     if (web_content_client.has_value()) {
         auto page_id = web_content_client->page_id_for_compositor_context_id(context_id);
         VERIFY(page_id.has_value());
         if (auto* page = web_content_client->page(*page_id)) {
-            page->did_present_bitmap(content_rect, damage_rect, bitmap_id, device_pixel_ratio);
+            page->did_present_bitmap(content_rect, damage_rect, bitmap_id, device_pixel_ratio, generation);
             return;
         }
     }
@@ -71,10 +71,10 @@ static WebContentPage* page_for_compositor_context_id(Web::CompositorContextId c
     return web_content_client->page(*page_id);
 }
 
-void CompositorPresentationClient::did_present_frame_in_remote_layer(Web::CompositorContextId context_id, Gfx::IntRect content_rect, Gfx::IntRect damage_rect, double device_pixel_ratio)
+void CompositorPresentationClient::did_present_frame_in_remote_layer(Web::CompositorContextId context_id, Gfx::IntRect content_rect, Gfx::IntRect damage_rect, double device_pixel_ratio, u64 generation)
 {
     if (auto* page = page_for_compositor_context_id(context_id))
-        page->did_present_frame_in_remote_layer(content_rect, damage_rect, device_pixel_ratio);
+        page->did_present_frame_in_remote_layer(content_rect, damage_rect, device_pixel_ratio, generation);
 }
 
 void CompositorPresentationClient::did_add_backing_stores(Web::CompositorContextId context_id, Vector<i32> bitmap_ids, Vector<Gfx::SharedImage> backing_stores)

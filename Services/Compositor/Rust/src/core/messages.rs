@@ -1271,7 +1271,7 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
     fn present_frame(&mut self, message: PresentFrame) -> Result<(), Misbehavior> {
         if self.context_is_owned_by_sender(message.context_id)? {
             self.core
-                .present_frame_of_page(message.context_id, message.viewport_rect, self.now);
+                .present_frame_of_page(message.context_id, message.viewport_rect, message.generation, self.now);
         }
         Ok(())
     }
