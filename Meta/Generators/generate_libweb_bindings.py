@@ -23,7 +23,6 @@ from Generators.libweb_bindings.context import GenerationContext
 from Generators.libweb_bindings.includes import GeneratedIncludes
 from Generators.libweb_bindings.intrinsics import collect_interface_sets
 from Generators.libweb_bindings.intrinsics import write_intrinsic_definitions_header
-from Generators.libweb_bindings.intrinsics import write_intrinsic_definitions_implementation
 from Generators.libweb_bindings.json_conversions import check_no_cpp_json_conversions
 from Generators.libweb_bindings.property_keys import names_that_are_no_constants
 from Generators.libweb_bindings.rust_interface_objects import write_rust_interface_objects
@@ -264,13 +263,9 @@ def main() -> int:
         output_files.append(implementation_path)
 
     intrinsic_definitions_header_path = output_directory / "IntrinsicDefinitions.h"
-    intrinsic_definitions_implementation_path = output_directory / "IntrinsicDefinitions.cpp"
 
     write_generated_file(intrinsic_definitions_header_path, write_intrinsic_definitions_header, interface_sets)
-    write_generated_file(
-        intrinsic_definitions_implementation_path, write_intrinsic_definitions_implementation, interface_sets, context
-    )
-    output_files.extend([intrinsic_definitions_header_path, intrinsic_definitions_implementation_path])
+    output_files.append(intrinsic_definitions_header_path)
 
     forward_header_path = output_directory / "Forward.h"
     write_generated_file(forward_header_path, write_forward_header, modules, usage)
