@@ -132,13 +132,13 @@ void PageDialogs::update_page_cover()
     m_javascript_dialog->set_dims_page(!m_page_cover->covers_page());
 }
 
-void PageDialogs::will_open_javascript_dialog()
+void PageDialogs::will_open_javascript_dialog(bool show_page_icon)
 {
     if (on_open)
         on_open();
     // The page of a dialog that is still open is gone. An answer to it must not go to the next one.
     m_javascript_dialog->reset();
-    m_javascript_dialog->set_title_icon(page_icon ? page_icon() : QIcon {});
+    m_javascript_dialog->set_title_icon(show_page_icon && page_icon ? page_icon() : QIcon {});
 }
 
 void PageDialogs::connect_javascript_dialogs()
@@ -151,12 +151,14 @@ void PageDialogs::connect_javascript_dialogs()
         did_commit_navigation();
     };
 
-    // A dialog from a page says which site it comes from.
-    auto javascript_dialog_title = [this] {
-        auto origin = m_view.url().origin();
-        if (!origin.is_opaque())
-            return qformatted("{} says", qstring_from_ak_string(origin.host().serialize()));
-        return qformatted("{}:// says", qstring_from_ak_string(m_view.url().scheme()));
+    auto prepare_dialog = [this](URL::Origin const& origin) {
+        auto same_origin = origin.is_same_origin(m_view.url().origin());
+        will_open_javascript_dialog(same_origin);
+        if (origin.is_opaque())
+            return QStringLiteral("This document says");
+        if (!same_origin)
+            return qformatted("Frame from {} says", qstring_from_ak_string(origin.serialize()));
+        return qformatted("{} says", qstring_from_ak_string(origin.host().serialize()));
     };
 
     // The browser's own about: pages ask with dialogs before what they do, so their dialogs are never blocked. A page
@@ -176,14 +178,14 @@ void PageDialogs::connect_javascript_dialogs()
         return is_asking_to_sign_in() || m_page_cover->covers_page();
     };
 
-    m_view.on_request_alert = [this, javascript_dialog_title, offer_to_block_further_dialogs, cannot_ask](auto const& message, auto reply) {
+    m_view.on_request_alert = [this, prepare_dialog, offer_to_block_further_dialogs, cannot_ask](auto const& origin, auto const& message, auto reply) {
         if (m_suppress_javascript_dialogs_until_navigation || m_javascript_dialogs_blocked_for_document || cannot_ask()) {
             reply();
             return;
         }
-        will_open_javascript_dialog();
+        auto title = prepare_dialog(origin);
         m_dialog_completion = [reply = AK::move(reply)](bool, auto const&) { reply(); };
-        m_javascript_dialog->show_alert(javascript_dialog_title(), qstring_from_utf16_string(message), offer_to_block_further_dialogs());
+        m_javascript_dialog->show_alert(title, qstring_from_utf16_string(message), offer_to_block_further_dialogs());
     };
 
     m_view.on_withdraw_dialog = [this] { withdraw_javascript_dialog(); };
@@ -210,26 +212,26 @@ void PageDialogs::connect_javascript_dialogs()
         m_javascript_dialog->show_before_unload(qstring_from_ak_string(source));
     };
 
-    m_view.on_request_confirm = [this, javascript_dialog_title, offer_to_block_further_dialogs, cannot_ask](auto const& message, auto reply) {
+    m_view.on_request_confirm = [this, prepare_dialog, offer_to_block_further_dialogs, cannot_ask](auto const& origin, auto const& message, auto reply) {
         if (m_suppress_javascript_dialogs_until_navigation || m_javascript_dialogs_blocked_for_document || cannot_ask()) {
             reply(false);
             return;
         }
-        will_open_javascript_dialog();
+        auto title = prepare_dialog(origin);
         m_dialog_completion = [reply = AK::move(reply)](bool accepted, auto const&) { reply(accepted); };
-        m_javascript_dialog->show_confirm(javascript_dialog_title(), qstring_from_utf16_string(message), offer_to_block_further_dialogs());
+        m_javascript_dialog->show_confirm(title, qstring_from_utf16_string(message), offer_to_block_further_dialogs());
     };
 
-    m_view.on_request_prompt = [this, javascript_dialog_title, offer_to_block_further_dialogs, cannot_ask](auto const& message, auto const& default_, auto reply) {
+    m_view.on_request_prompt = [this, prepare_dialog, offer_to_block_further_dialogs, cannot_ask](auto const& origin, auto const& message, auto const& default_, auto reply) {
         if (m_suppress_javascript_dialogs_until_navigation || m_javascript_dialogs_blocked_for_document || cannot_ask()) {
             reply({});
             return;
         }
-        will_open_javascript_dialog();
+        auto title = prepare_dialog(origin);
         m_dialog_completion = [reply = AK::move(reply)](bool accepted, auto const& text) {
             reply(accepted ? Optional<Utf16String> { utf16_string_from_qstring(text) } : Optional<Utf16String> {});
         };
-        m_javascript_dialog->show_prompt(javascript_dialog_title(), qstring_from_utf16_string(message), qstring_from_utf16_string(default_), offer_to_block_further_dialogs());
+        m_javascript_dialog->show_prompt(title, qstring_from_utf16_string(message), qstring_from_utf16_string(default_), offer_to_block_further_dialogs());
     };
 
     m_view.on_request_set_prompt_text = [this](auto const& message) {

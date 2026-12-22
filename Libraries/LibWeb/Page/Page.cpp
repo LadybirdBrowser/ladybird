@@ -1466,12 +1466,12 @@ void Page::own_dialog_closed()
     run_steps_after_dialog_closed();
 }
 
-void Page::did_request_alert(Utf16String const& message)
+void Page::did_request_alert(HTML::CrossProcessId document_id, Utf16String const& message)
 {
     if (has_pending_dialog())
         return;
     m_own_dialog = { PendingDialog::Alert, message };
-    m_client->page_did_request_alert(message, GC::create_function(heap(), GC::captures(*this), [](Page& page) {
+    m_client->page_did_request_alert(document_id, message, GC::create_function(heap(), GC::captures(*this), [](Page& page) {
         page.own_dialog_closed();
     }));
     spin_event_loop_until_own_dialog_closed(Web::HTML::current_settings_object().responsible_event_loop());
@@ -1492,13 +1492,13 @@ bool Page::did_request_before_unload(HTML::CrossProcessId check_id, String const
     return m_dialog_accepted;
 }
 
-bool Page::did_request_confirm(Utf16String const& message)
+bool Page::did_request_confirm(HTML::CrossProcessId document_id, Utf16String const& message)
 {
     if (has_pending_dialog())
         return false;
     m_own_dialog = { PendingDialog::Confirm, message };
     m_dialog_accepted = false;
-    m_client->page_did_request_confirm(message, GC::create_function(heap(), GC::captures(*this), [](Page& page, bool accepted) {
+    m_client->page_did_request_confirm(document_id, message, GC::create_function(heap(), GC::captures(*this), [](Page& page, bool accepted) {
         page.m_dialog_accepted = accepted;
         page.own_dialog_closed();
     }));
@@ -1506,13 +1506,13 @@ bool Page::did_request_confirm(Utf16String const& message)
     return m_dialog_accepted;
 }
 
-Optional<Utf16String> Page::did_request_prompt(Utf16String const& message, Utf16String const& default_)
+Optional<Utf16String> Page::did_request_prompt(HTML::CrossProcessId document_id, Utf16String const& message, Utf16String const& default_)
 {
     if (has_pending_dialog())
         return {};
     m_own_dialog = { PendingDialog::Prompt, message };
     m_prompt_response = {};
-    m_client->page_did_request_prompt(message, default_, GC::create_function(heap(), GC::captures(*this), [](Page& page, Optional<Utf16String> response) {
+    m_client->page_did_request_prompt(document_id, message, default_, GC::create_function(heap(), GC::captures(*this), [](Page& page, Optional<Utf16String> response) {
         page.m_prompt_response = move(response);
         page.own_dialog_closed();
     }));

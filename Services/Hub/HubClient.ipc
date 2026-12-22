@@ -583,9 +583,9 @@ endpoint HubClient
     view_enter_tooltip_area(u64 view_id, ByteString tooltip) =|
     view_leave_tooltip_area(u64 view_id) =|
     view_content_blocking_change(u64 view_id, WebView::ContentBlockingSnapshot snapshot) =|
-    view_request_alert(u64 view_id, Utf16String message) => async ()
-    view_request_confirm(u64 view_id, Utf16String message) => async (bool accepted)
-    view_request_prompt(u64 view_id, Utf16String message, Utf16String default_value) => async (Optional<Utf16String> response)
+    view_request_alert(u64 view_id, URL::Origin origin, Utf16String message) => async ()
+    view_request_confirm(u64 view_id, URL::Origin origin, Utf16String message) => async (bool accepted)
+    view_request_prompt(u64 view_id, URL::Origin origin, Utf16String message, Utf16String default_value) => async (Optional<Utf16String> response)
     view_request_set_prompt_text(u64 view_id, Utf16String message) =|
     // The server at the URL challenges a navigation in the view for a username and a password.
     // navigates_top_level_traversable: whether the navigation replaces the page that the view shows.

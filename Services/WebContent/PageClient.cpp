@@ -1910,9 +1910,9 @@ void PageClient::page_did_stop_geolocation_position_watch(u64 request_id)
     client().async_did_stop_geolocation_position_watch(m_id, request_id);
 }
 
-void PageClient::page_did_request_alert(Utf16String const& message, GC::Ref<GC::Function<void()>> callback)
+void PageClient::page_did_request_alert(Web::HTML::CrossProcessId document_id, Utf16String const& message, GC::Ref<GC::Function<void()>> callback)
 {
-    client().async_did_request_alert(m_id, message, m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<void>) {
+    client().async_did_request_alert(m_id, document_id, message, m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<void>) {
         callback->function()();
     }));
 
@@ -1930,9 +1930,9 @@ void PageClient::page_did_request_before_unload(Web::HTML::CrossProcessId check_
         m_webdriver->page_did_open_dialog({});
 }
 
-void PageClient::page_did_request_confirm(Utf16String const& message, GC::Ref<GC::Function<void(bool)>> callback)
+void PageClient::page_did_request_confirm(Web::HTML::CrossProcessId document_id, Utf16String const& message, GC::Ref<GC::Function<void(bool)>> callback)
 {
-    client().async_did_request_confirm(m_id, message, m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<bool> reply) {
+    client().async_did_request_confirm(m_id, document_id, message, m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<bool> reply) {
         callback->function()(reply.value_or(false));
     }));
 
@@ -1940,9 +1940,9 @@ void PageClient::page_did_request_confirm(Utf16String const& message, GC::Ref<GC
         m_webdriver->page_did_open_dialog({});
 }
 
-void PageClient::page_did_request_prompt(Utf16String const& message, Utf16String const& default_, GC::Ref<GC::Function<void(Optional<Utf16String>)>> callback)
+void PageClient::page_did_request_prompt(Web::HTML::CrossProcessId document_id, Utf16String const& message, Utf16String const& default_, GC::Ref<GC::Function<void(Optional<Utf16String>)>> callback)
 {
-    client().async_did_request_prompt(m_id, message, default_, m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<Optional<Utf16String>> reply) {
+    client().async_did_request_prompt(m_id, document_id, message, default_, m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<Optional<Utf16String>> reply) {
         callback->function()(reply.value_or({}));
     }));
 

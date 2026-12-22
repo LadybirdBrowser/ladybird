@@ -282,10 +282,10 @@ private:
     virtual void page_did_request_hyperlink_download(Web::HTML::SerializedEnvironmentSettingsObject const&, URL::URL const&, Optional<ByteString> const& proposed_filename, Web::ReferrerPolicy::ReferrerPolicy) override;
     virtual void page_did_change_accessibility_focus(Web::UniqueNodeID) override;
 
-    virtual void page_did_request_alert(Utf16String const&, GC::Ref<GC::Function<void()>>) override;
+    virtual void page_did_request_alert(Web::HTML::CrossProcessId, Utf16String const&, GC::Ref<GC::Function<void()>>) override;
     virtual void page_did_request_before_unload(Web::HTML::CrossProcessId check_id, String const&, GC::Ref<GC::Function<void(bool)>>) override;
-    virtual void page_did_request_confirm(Utf16String const&, GC::Ref<GC::Function<void(bool)>>) override;
-    virtual void page_did_request_prompt(Utf16String const&, Utf16String const&, GC::Ref<GC::Function<void(Optional<Utf16String>)>>) override;
+    virtual void page_did_request_confirm(Web::HTML::CrossProcessId, Utf16String const&, GC::Ref<GC::Function<void(bool)>>) override;
+    virtual void page_did_request_prompt(Web::HTML::CrossProcessId, Utf16String const&, Utf16String const&, GC::Ref<GC::Function<void(Optional<Utf16String>)>>) override;
     virtual void page_did_request_set_prompt_text(Utf16String const&) override;
     virtual void page_did_request_accept_dialog() override;
     virtual void page_did_request_dismiss_dialog() override;

@@ -1204,7 +1204,7 @@ static void set_ui_callbacks_for_tests(TestWebView& view, TestRunContext& contex
         view.color_picker_update({}, Web::HTML::ColorPickerUpdateState::Closed);
     };
 
-    view.on_request_alert = [&](auto const&) {
+    view.on_request_alert = [&](auto const&, auto const&) {
         // For tests, just close the alert right away to unblock JS execution.
         view.alert_closed();
     };

@@ -142,7 +142,7 @@ HeadlessWebView::HeadlessWebView(Core::AnonymousBuffer theme, Web::DevicePixelSi
         set_is_fullscreen(Web::ViewportIsFullscreen::No);
     };
 
-    on_request_alert = [this](auto const&) {
+    on_request_alert = [this](auto const&, auto const&) {
         m_pending_dialog = Web::PendingDialog::Alert;
     };
 
@@ -153,11 +153,11 @@ HeadlessWebView::HeadlessWebView(Core::AnonymousBuffer theme, Web::DevicePixelSi
             authentication_closed(request_id, {});
     };
 
-    on_request_confirm = [this](auto const&) {
+    on_request_confirm = [this](auto const&, auto const&) {
         m_pending_dialog = Web::PendingDialog::Confirm;
     };
 
-    on_request_prompt = [this](auto const&, auto const& prompt_text) {
+    on_request_prompt = [this](auto const&, auto const&, auto const& prompt_text) {
         m_pending_dialog = Web::PendingDialog::Prompt;
         m_pending_prompt_text = prompt_text;
     };

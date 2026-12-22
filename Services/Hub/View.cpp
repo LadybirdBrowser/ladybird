@@ -447,31 +447,31 @@ void View::forward_callbacks_to_ui(bool is_tab)
     on_enter_tooltip_area = forward_event<Messages::HubClient::ViewEnterTooltipArea>(*this);
     on_leave_tooltip_area = forward_event<Messages::HubClient::ViewLeaveTooltipArea>(*this);
     on_content_blocking_change = forward_event<Messages::HubClient::ViewContentBlockingChange>(*this);
-    on_request_alert = [this](auto const& message) {
+    on_request_alert = [this](auto const& origin, auto const& message) {
         m_dialog_replies.cancel_all();
         if (auto* ui = ConnectionFromUI::the()) {
             push_state_to_ui();
-            FFI::async_view_request_alert(ui->service(), view_id(), message, m_dialog_replies.track([this](IPC::ReplyOr<void> reply) {
+            FFI::async_view_request_alert(ui->service(), view_id(), origin, message, m_dialog_replies.track([this](IPC::ReplyOr<void> reply) {
                 if (!was_superseded(reply) && has_traversable() && traversable().has_open_dialog())
                     alert_closed();
             }));
         }
     };
-    on_request_confirm = [this](auto const& message) {
+    on_request_confirm = [this](auto const& origin, auto const& message) {
         m_dialog_replies.cancel_all();
         if (auto* ui = ConnectionFromUI::the()) {
             push_state_to_ui();
-            FFI::async_view_request_confirm(ui->service(), view_id(), message, m_dialog_replies.track([this](IPC::ReplyOr<bool> reply) {
+            FFI::async_view_request_confirm(ui->service(), view_id(), origin, message, m_dialog_replies.track([this](IPC::ReplyOr<bool> reply) {
                 if (!was_superseded(reply) && has_traversable() && traversable().has_open_dialog())
                     confirm_closed(reply.value_or(false));
             }));
         }
     };
-    on_request_prompt = [this](auto const& message, auto const& default_value) {
+    on_request_prompt = [this](auto const& origin, auto const& message, auto const& default_value) {
         m_dialog_replies.cancel_all();
         if (auto* ui = ConnectionFromUI::the()) {
             push_state_to_ui();
-            FFI::async_view_request_prompt(ui->service(), view_id(), message, default_value, m_dialog_replies.track([this](IPC::ReplyOr<Optional<Utf16String>> reply) {
+            FFI::async_view_request_prompt(ui->service(), view_id(), origin, message, default_value, m_dialog_replies.track([this](IPC::ReplyOr<Optional<Utf16String>> reply) {
                 if (!was_superseded(reply) && has_traversable() && traversable().has_open_dialog())
                     prompt_closed(reply.value_or({}));
             }));

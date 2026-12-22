@@ -89,9 +89,9 @@ public:
     ErrorOr<void> initialize()
     {
         TRY(initialize_tab(Web::HTML::VisibilityState::Visible));
-        on_request_alert = [this](auto const&) { alert_closed(); };
-        on_request_confirm = [this](auto const&) { confirm_closed(false); };
-        on_request_prompt = [this](auto const&, auto const&) { prompt_closed({}); };
+        on_request_alert = [this](auto const&, auto const&) { alert_closed(); };
+        on_request_confirm = [this](auto const&, auto const&) { confirm_closed(false); };
+        on_request_prompt = [this](auto const&, auto const&, auto const&) { prompt_closed({}); };
         on_request_before_unload = [](auto const&, auto on_complete) { on_complete(true); };
         return {};
     }
