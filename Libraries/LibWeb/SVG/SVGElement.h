@@ -7,7 +7,6 @@
 #pragma once
 
 #include <LibGC/Weak.h>
-#include <LibWeb/CSS/PresentationalHint.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/HTML/GlobalEventHandlers.h>
@@ -36,7 +35,6 @@ public:
     virtual bool is_presentational_hint(Utf16FlyString const&) const final override;
     virtual void apply_presentational_hints(Vector<CSS::StyleProperty>&) const final override;
     virtual bool publishes_presentational_hints_on_arrival() const final override { return true; }
-    virtual Vector<CSS::PresentationalHint>* own_published_presentational_hint_properties() const final override { return &m_published_presentational_hint_properties; }
     Vector<CSS::StyleProperty> const& presentation_attribute_style() const;
     void publish_presentation_attribute_style();
 
@@ -68,7 +66,6 @@ private:
     void update_presentation_attribute_style(Utf16FlyString const& name, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_);
 
     mutable Optional<Vector<CSS::StyleProperty>> m_presentation_attribute_style;
-    mutable Vector<CSS::PresentationalHint> m_published_presentational_hint_properties;
 
     // Elements whose layout subtrees contain a <mask>, <clipPath>, or <pattern> resource box built
     // from this element. Their subtrees must be rebuilt when this element is removed, since resource

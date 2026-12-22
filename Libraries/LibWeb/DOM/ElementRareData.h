@@ -37,10 +37,6 @@ struct Element::RareData
 
         CustomHighlightStyles custom_highlight_styles;
 
-        // The presentational hints the element last published to its style engine, which only elements whose
-        // attributes map to hints have.
-        Vector<CSS::PresentationalHint> published_presentational_hint_properties;
-
         // https://drafts.csswg.org/css-anchor-position-1/#implicit-anchor-element
         GC::Weak<Element> implicit_anchor_element;
         GC::WeakHashSet<Element> implicit_anchor_dependents;

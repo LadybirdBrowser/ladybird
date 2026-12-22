@@ -3,16 +3,13 @@ repeated:
   styleValues: within 4
   records: within 4
   payloads: within 4
-  cppHintProperties: within 16
 repeated two:
   elementDeclarations: within 12
   styleValues: within 4
   records: within 4
   payloads: within 4
-  cppHintProperties: within 32
 unique:
   elementDeclarations: within 40
   styleValues: within 92
   records: within 160
   payloads: within 368
-  cppHintProperties: within 16

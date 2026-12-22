@@ -181,7 +181,8 @@ Vector<CSS::StyleProperty> const& SVGElement::presentation_attribute_style() con
     if (m_presentation_attribute_style.has_value())
         return *m_presentation_attribute_style;
 
-    Vector<CSS::StyleProperty> presentation_attribute_style;
+    // NB: The element keeps a copy with no spare capacity.
+    Vector<CSS::StyleProperty, 8> presentation_attribute_style;
     for_each_attribute([&](DOM::QualifiedName const& name, Utf16View const& value) {
         if (name.namespace_().has_value())
             return;
@@ -190,7 +191,7 @@ Vector<CSS::StyleProperty> const& SVGElement::presentation_attribute_style() con
                 presentation_attribute_style.append({ .property_id = *property_id, .value = style_value.release_nonnull() });
         }
     });
-    m_presentation_attribute_style = move(presentation_attribute_style);
+    m_presentation_attribute_style = Vector<CSS::StyleProperty> { presentation_attribute_style };
     return *m_presentation_attribute_style;
 }
 
