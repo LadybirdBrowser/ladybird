@@ -2052,6 +2052,13 @@ impl<'pass> GridFormattingContext<'pass> {
                 self.layout_input.as_ref().unwrap().containing_block_constraints,
             ))
         };
+        // NB: A maximum size smaller than the minimum size is floored by it.
+        //     https://drafts.csswg.org/css-sizing-3/#max-size-properties
+        let maximum_size = match (maximum_size, available) {
+            (Some(size), AvailableSize::Definite(_)) => Some(size),
+            (Some(size), _) => Some(minimum_size().map_or(size, |minimum| size.max(minimum))),
+            (None, _) => None,
+        };
         let Some((available_size, round_up)) = maximum_size
             .map(|size| (size, false))
             .or_else(|| minimum_size().map(|size| (size, true)))
