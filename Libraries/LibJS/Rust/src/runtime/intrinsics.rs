@@ -1623,6 +1623,14 @@ impl Intrinsics {
         self.property_descriptor_shape(vm, &self.accessor_property_descriptor_shape, &NAMES.get, &NAMES.set)
     }
 
+    pub(super) fn data_property_descriptor_shape_if_made(&self) -> Option<Gc<Shape>> {
+        self.data_property_descriptor_shape.get()
+    }
+
+    pub(super) fn accessor_property_descriptor_shape_if_made(&self) -> Option<Gc<Shape>> {
+        self.accessor_property_descriptor_shape.get()
+    }
+
     /// The shape the four CreateDataProperty calls in FromPropertyDescriptor reach for a complete descriptor.
     fn property_descriptor_shape(
         &self,

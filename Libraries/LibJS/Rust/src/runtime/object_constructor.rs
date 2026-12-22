@@ -66,6 +66,8 @@ pub(crate) static ASSIGN_FUNCTION: RawNativeFunctionPointer = raw_native!(Object
 pub(crate) static DEFINE_PROPERTY_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::define_property);
 pub(crate) static GET_OWN_PROPERTY_NAMES_FUNCTION: RawNativeFunctionPointer =
     raw_native!(ObjectConstructor::get_own_property_names);
+pub(crate) static GET_OWN_PROPERTY_DESCRIPTOR_FUNCTION: RawNativeFunctionPointer =
+    raw_native!(ObjectConstructor::get_own_property_descriptor);
 
 impl ObjectConstructor {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<ObjectConstructor> {
@@ -102,11 +104,7 @@ impl ObjectConstructor {
             2,
         );
         define_native_function(&names.is, IS_FUNCTION, 2);
-        define_native_function(
-            &names.getOwnPropertyDescriptor,
-            raw_native!(ObjectConstructor::get_own_property_descriptor),
-            2,
-        );
+        define_native_function(&names.getOwnPropertyDescriptor, GET_OWN_PROPERTY_DESCRIPTOR_FUNCTION, 2);
         define_native_function(
             &names.getOwnPropertyDescriptors,
             raw_native!(ObjectConstructor::get_own_property_descriptors),
@@ -771,6 +769,31 @@ pub(crate) fn try_define_property_without_running_code(
             .internal_define_own_property(vm, &key, &mut descriptor, Some(&current))
             .must(),
     )
+}
+
+/// Object.getOwnPropertyDescriptor(object, key) for an object, where the steps run no code and make no shape: the key
+/// is no object, the object has the ordinary internal methods for the key (see has_ordinary_own_property_methods_for())
+/// and no intrinsic accessors, the property is no accessor whose functions were not made yet, and the current realm has
+/// made the shape of the descriptor object (see from_property_descriptor_with_premade_shape()). None otherwise, having
+/// done nothing. JIT code calls this without a native frame.
+#[cfg(feature = "jit")]
+pub(crate) fn try_own_property_descriptor_without_running_code(
+    vm: &Vm,
+    object: Gc<Object>,
+    key: Value,
+) -> Option<Value> {
+    if key.is_object() || object.has_intrinsic_accessors() {
+        return None;
+    }
+    // NB: ToPropertyKey of a primitive runs no code.
+    let key = key.to_property_key(vm).ok()?;
+    if !object.has_ordinary_own_property_methods_for(&key) {
+        return None;
+    }
+    // NB: The storage of the object decides what its [[GetOwnProperty]] gives for the key. Making the functions of a
+    //     native accessor is left to the builtin.
+    let descriptor = object.ordinary_get_own_property_making_nothing(vm, &key)?;
+    crate::runtime::property_descriptor::from_property_descriptor_with_premade_shape(vm, &descriptor)
 }
 
 /// Returns a fresh array of enumerable string keys when the shape supplies all own keys.

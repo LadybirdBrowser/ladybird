@@ -181,6 +181,7 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::ObjectDefineProperty => jit_function_address!(object_define_property),
         Intrinsic::ReflectDefineProperty => jit_function_address!(reflect_define_property),
         Intrinsic::ObjectGetOwnPropertyNames => jit_function_address!(object_get_own_property_names),
+        Intrinsic::ObjectGetOwnPropertyDescriptor => jit_function_address!(object_get_own_property_descriptor),
         Intrinsic::FunctionPrototypeBind => jit_function_address!(function_bind),
         Intrinsic::MapPrototypeHas => jit_function_address!(map_has),
         Intrinsic::MapPrototypeSet => jit_function_address!(map_set),
@@ -388,6 +389,24 @@ extern "C" fn object_assign(vm: &Vm, _receiver: u64, target: u64, source: u64) -
         return Value::EMPTY.0;
     }
     target.0
+}
+
+/// `Object.getOwnPropertyDescriptor(object, key)` of an object, where that runs no code and makes no shape (see
+/// `try_own_property_descriptor_without_running_code()`), or the empty value.
+#[jit_abi]
+extern "C" fn object_get_own_property_descriptor(vm: &Vm, _receiver: u64, object: u64, key: u64) -> u64 {
+    let object = Value::from_bits(object);
+    // NB: The builtin converts primitives to objects, and throws for undefined and null.
+    if !object.is_object() {
+        return Value::EMPTY.0;
+    }
+    crate::runtime::object_constructor::try_own_property_descriptor_without_running_code(
+        vm,
+        object.as_object(),
+        Value::from_bits(key),
+    )
+    .unwrap_or(Value::EMPTY)
+    .0
 }
 
 /// `Object.defineProperty(target, key, attributes)` where it defines the property without running code (see
