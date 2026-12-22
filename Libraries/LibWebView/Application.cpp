@@ -2259,11 +2259,8 @@ void Application::complete_webdriver_content_command(u64 command_id, Web::WebDri
         return;
     }
 
-    if (auto* webdriver_bidi = WebDriverBiDi::the(); webdriver_bidi && webdriver_bidi->did_complete_content_command(command_id, response))
-        return;
-
     if (m_webdriver_browser_connection)
-        m_webdriver_browser_connection->async_command_complete(command_id, move(response));
+        m_webdriver_browser_connection->did_complete_content_command(command_id, move(response));
 }
 
 Compositing::ScreenshotRequestId Application::begin_webdriver_screenshot_command(u64 command_id, String name, WebContentPage& page)

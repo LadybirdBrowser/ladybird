@@ -49,10 +49,6 @@ using Web::WebDriver::as_js_uint;
 
 WebDriverBiDi* WebDriverBiDi::s_the { nullptr };
 
-// NB: The ids of the commands this object sends to processes hosting navigables are apart from those of the commands
-//     WebDriver sends.
-static constexpr u64 FIRST_CONTENT_COMMAND_ID = 1ull << 62;
-
 // https://w3c.github.io/webdriver-bidi/#default-user-context
 // FIXME: Support user contexts other than the default user context.
 static constexpr auto DEFAULT_USER_CONTEXT_ID = "default"sv;
@@ -111,7 +107,6 @@ static ErrorOr<Optional<Vector<String>>, Web::WebDriver::Error> get_optional_non
 
 WebDriverBiDi::WebDriverBiDi(WebDriverBrowserConnection& connection)
     : m_connection(connection)
-    , m_next_content_command_id(FIRST_CONTENT_COMMAND_ID)
 {
     VERIFY(!s_the);
     s_the = this;
@@ -137,21 +132,6 @@ WebDriverBiDi::~WebDriverBiDi()
             return IterationDecision::Continue;
         });
     }
-}
-
-void WebDriverBiDi::complete_command(u64 command_id, Web::WebDriver::Response response)
-{
-    m_connection.async_command_complete(command_id, move(response));
-}
-
-bool WebDriverBiDi::did_complete_content_command(u64 command_id, Web::WebDriver::Response& response)
-{
-    auto on_complete = m_pending_content_commands.take(command_id);
-    if (!on_complete.has_value())
-        return false;
-
-    on_complete.value()(move(response));
-    return true;
 }
 
 void WebDriverBiDi::ensure_session_is_active()
@@ -983,7 +963,7 @@ void WebDriverBiDi::did_receive_event(WebContentPage& page, Web::HTML::CrossProc
     emit_event_for_navigable(name, move(params), *navigable);
 }
 
-void WebDriverBiDi::get_top_level_traversables(u64 command_id, Vector<String> const& navigable_ids)
+void WebDriverBiDi::get_top_level_traversables(Vector<String> const& navigable_ids, CommandResult on_complete)
 {
     // https://w3c.github.io/webdriver-bidi/#get-valid-navigables-by-ids
     // https://w3c.github.io/webdriver-bidi/#get-top-level-traversables
@@ -993,7 +973,7 @@ void WebDriverBiDi::get_top_level_traversables(u64 command_id, Vector<String> co
     for (auto const& id : navigable_ids) {
         auto navigable = get_a_navigable(id);
         if (navigable.is_error()) {
-            complete_command(command_id, navigable.release_error());
+            on_complete(navigable.release_error());
             return;
         }
 
@@ -1002,10 +982,10 @@ void WebDriverBiDi::get_top_level_traversables(u64 command_id, Vector<String> co
             result.must_append(move(top_level_traversable_id));
     }
 
-    complete_command(command_id, JsonValue { move(result) });
+    on_complete(JsonValue { move(result) });
 }
 
-void WebDriverBiDi::run_subscribe_steps(u64 command_id, String const& event_name, Vector<String> const& top_level_traversable_ids)
+void WebDriverBiDi::run_subscribe_steps(String const& event_name, Vector<String> const& top_level_traversable_ids, CommandResult on_complete)
 {
     // https://w3c.github.io/webdriver-bidi/#event-browsingContext-contextCreated
     if (event_name == "browsingContext.contextCreated"sv) {
@@ -1037,7 +1017,7 @@ void WebDriverBiDi::run_subscribe_steps(u64 command_id, String const& event_name
                 recursively_emit_context_created_events(traversable);
         }
 
-        complete_command(command_id, JsonValue { move(events) });
+        on_complete(JsonValue { move(events) });
         return;
     }
 
@@ -1059,14 +1039,14 @@ void WebDriverBiDi::run_subscribe_steps(u64 command_id, String const& event_name
         struct State : RefCounted<State> {
             Vector<Optional<JsonArray>> realms;
             size_t remaining { 0 };
-            u64 command_id { 0 };
+            CommandResult on_complete;
         };
         auto state = adopt_ref(*new State);
         state->realms.resize(navigables.size());
         state->remaining = navigables.size();
-        state->command_id = command_id;
+        state->on_complete = move(on_complete);
 
-        auto finish = [this, state] {
+        auto finish = [state] {
             JsonArray events;
             for (auto& realms : state->realms) {
                 if (!realms.has_value())
@@ -1078,7 +1058,7 @@ void WebDriverBiDi::run_subscribe_steps(u64 command_id, String const& event_name
                     events.must_append(move(event));
                 }
             }
-            complete_command(state->command_id, JsonValue { move(events) });
+            state->on_complete(JsonValue { move(events) });
         };
 
         if (navigables.is_empty()) {
@@ -1104,7 +1084,7 @@ void WebDriverBiDi::run_subscribe_steps(u64 command_id, String const& event_name
         return;
     }
 
-    complete_command(command_id, JsonValue { JsonArray {} });
+    on_complete(JsonValue { JsonArray {} });
 }
 
 void WebDriverBiDi::run_content_command(CanonicalNavigable const& navigable, String const& method, JsonValue params, CommandResult on_complete)
@@ -1115,20 +1095,13 @@ void WebDriverBiDi::run_content_command(CanonicalNavigable const& navigable, Str
         return;
     }
 
-    auto command_id = m_next_content_command_id++;
-    m_pending_content_commands.set(command_id, move(on_complete));
+    auto command_id = m_connection.register_content_command(move(on_complete));
     view->run_webdriver_bidi_content_command(command_id, navigable.id(), method, move(params));
 }
 
-void WebDriverBiDi::run_command(u64 command_id, String const& method, JsonValue params_value)
+void WebDriverBiDi::run_command(String const& method, JsonValue params_value, CommandResult on_complete)
 {
     ensure_session_is_active();
-
-    // NB: A command may complete after the connection to WebDriver, and this object with it, went away.
-    auto on_complete = [command_id](Web::WebDriver::Response response) {
-        if (auto* webdriver_bidi = WebDriverBiDi::the())
-            webdriver_bidi->complete_command(command_id, move(response));
-    };
 
     if (!params_value.is_object()) {
         on_complete(invalid_argument("Command parameters must be an object"sv));
@@ -1177,7 +1150,7 @@ void WebDriverBiDi::run_command(u64 command_id, String const& method, JsonValue 
                 return;
             }
             // NB: A fetch may have stopped before the answer reaches it, which its process has yet to report.
-            fetch->owner().resolve_network_interception(interception, decision.release_value(), [on_complete, no_such_request](bool was_taken) {
+            fetch->owner().resolve_network_interception(interception, decision.release_value(), [on_complete = move(on_complete), no_such_request](bool was_taken) {
                 if (was_taken)
                     on_complete(JsonValue {});
                 else
