@@ -11,7 +11,7 @@ use crate::decoders::registry::install_audio_decoders;
 use crate::decoders::registry::tests::lock_installed_decoders_for_test;
 use crate::ipc_types::media_client::Message as ClientMessage;
 use crate::ipc_types::media_server_control::{self, messages as control_messages};
-use crate::ipc_types::media_server_control_client::{self, Message as ControlClientMessage};
+use crate::ipc_types::media_server_control_client::{self, Message as ControlClientMessage, messages as broker};
 use crate::tests::{TimeLimit, read_test_file};
 use ak::time::Duration;
 use libaudio_rust::playback_group_id::PlaybackGroupId;
@@ -45,6 +45,11 @@ impl<Local: Endpoint, Remote: Endpoint> Peer<Local, Remote> {
 
     fn post<Message: EndpointMessage<Endpoint = Remote>>(&self, message: Message) {
         self.connection.post(message).unwrap();
+    }
+
+    fn reply<Response: EndpointMessage<Endpoint = Local>>(&self, request_id: u64, response: Response) {
+        let poster: Arc<dyn libipc_rust::ReplyPoster> = self.connection.clone();
+        libipc_rust::Reply::new(libipc_rust::ReplyTo::new(Arc::downgrade(&poster), request_id)).send(response);
     }
 
     // Blocks another thread on the request while the server's event loop runs here.
@@ -187,10 +192,7 @@ fn a_misbehaving_controller_is_disconnected_and_ends_the_server() {
     let server = Server::create();
     let (_, mut controller_peer) = server.connect_controller();
 
-    controller_peer.post(control_messages::AudioServerConnectionReady {
-        request_id: 1,
-        handle: None,
-    });
+    controller_peer.reply(1, broker::RequestAudioServerConnectionResponse { handle: None });
     controller_peer.wait_until_closed(&server.event_loop);
     assert!(CONTROLLER.with_borrow(Option::is_none));
     assert_eq!(take_termination_status(), Some(0));
@@ -1021,24 +1023,23 @@ fn audio_server_transports_are_answered_by_request_id() {
             answers.lock().unwrap().push((request, handle.is_ok()));
         }));
     }
-    let mut request_ids = Vec::new();
+    let mut requests = 0;
     controller_peer.wait_for(&server.event_loop, |message| {
-        if let ControlClientMessage::RequestAudioServerConnection(request) = message {
-            request_ids.push(request.request_id);
+        if let ControlClientMessage::RequestAudioServerConnection(_) = message {
+            requests += 1;
         }
-        (request_ids.len() == 2).then_some(())
+        (requests == 2).then_some(())
     });
-    assert_eq!(request_ids, [1, 2]);
+    assert_eq!(requests, 2);
 
     let (_audio_server_end, handle) = Transport::create_paired().unwrap();
-    controller_peer.post(control_messages::AudioServerConnectionReady {
-        request_id: 2,
-        handle: Some(TransportHandle(handle)),
-    });
-    controller_peer.post(control_messages::AudioServerConnectionReady {
-        request_id: 1,
-        handle: None,
-    });
+    controller_peer.reply(
+        2,
+        broker::RequestAudioServerConnectionResponse {
+            handle: Some(TransportHandle(handle)),
+        },
+    );
+    controller_peer.reply(1, broker::RequestAudioServerConnectionResponse { handle: None });
     let time_limit = TimeLimit::start();
     while answers.lock().unwrap().len() < 2 {
         assert!(!time_limit.has_passed());
@@ -1047,10 +1048,7 @@ fn audio_server_transports_are_answered_by_request_id() {
     assert_eq!(*answers.lock().unwrap(), [(2, true), (1, false)]);
 
     // Each request is answered once.
-    controller_peer.post(control_messages::AudioServerConnectionReady {
-        request_id: 1,
-        handle: None,
-    });
+    controller_peer.reply(1, broker::RequestAudioServerConnectionResponse { handle: None });
     controller_peer.wait_until_closed(&server.event_loop);
     assert_eq!(take_termination_status(), Some(0));
 }
@@ -1068,26 +1066,25 @@ fn video_decoder_server_transports_are_answered_by_request_id() {
         }));
     }
     controller.report_unresponsive_video_decoder_server();
-    let mut request_ids = Vec::new();
+    let mut requests = 0;
     controller_peer.wait_for(&server.event_loop, |message| {
         match message {
-            ControlClientMessage::RequestVideoDecoderServerConnection(request) => request_ids.push(request.request_id),
+            ControlClientMessage::RequestVideoDecoderServerConnection(_) => requests += 1,
             ControlClientMessage::VideoDecoderServerUnresponsive(_) => return Some(()),
             _ => {}
         }
         None
     });
-    assert_eq!(request_ids, [1, 2]);
+    assert_eq!(requests, 2);
 
-    controller_peer.post(control_messages::VideoDecoderServerConnectionReady {
-        request_id: 1,
-        handle: None,
-    });
+    controller_peer.reply(1, broker::RequestVideoDecoderServerConnectionResponse { handle: None });
     let (_video_decoder_server_end, handle) = Transport::create_paired().unwrap();
-    controller_peer.post(control_messages::VideoDecoderServerConnectionReady {
-        request_id: 2,
-        handle: Some(TransportHandle(handle)),
-    });
+    controller_peer.reply(
+        2,
+        broker::RequestVideoDecoderServerConnectionResponse {
+            handle: Some(TransportHandle(handle)),
+        },
+    );
     let time_limit = TimeLimit::start();
     while answers.lock().unwrap().len() < 2 {
         assert!(!time_limit.has_passed());
@@ -1095,10 +1092,7 @@ fn video_decoder_server_transports_are_answered_by_request_id() {
     }
     assert_eq!(*answers.lock().unwrap(), [(1, false), (2, true)]);
 
-    controller_peer.post(control_messages::VideoDecoderServerConnectionReady {
-        request_id: 3,
-        handle: None,
-    });
+    controller_peer.reply(3, broker::RequestVideoDecoderServerConnectionResponse { handle: None });
     controller_peer.wait_until_closed(&server.event_loop);
 }
 
