@@ -402,7 +402,7 @@ private:
     virtual void did_request_fullscreen_window() override;
     virtual void did_request_exit_fullscreen() override;
     virtual void did_stop_middle_button_scroll(u64 input_event_id) override;
-    virtual void did_request_pointer_lock(Web::HTML::CrossProcessId document_id, bool has_transient_activation) override;
+    virtual void did_request_pointer_lock(Web::HTML::CrossProcessId document_id, bool has_transient_activation, IPC::Reply<Web::PointerLockResponse>) override;
     virtual void did_release_pointer_lock(bool released_by_document) override;
     virtual void did_exit_picture_in_picture() override;
     virtual void did_change_picture_in_picture_video_size(Gfx::IntSize video_size) override;
@@ -418,7 +418,7 @@ private:
     static void fire_storage_changed(Extension const&, String const& changes_json);
     virtual void did_request_file_for_webdriver(u64 command_id, ByteString path, IPC::Reply<i32, Optional<IPC::File>> reply) override;
     virtual void did_request_color_picker(Color current_color) override;
-    virtual void did_request_date_picker(Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum) override;
+    virtual void did_request_date_picker(Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum, IPC::Reply<Optional<Utf16String>>) override;
     virtual void did_request_geolocation_position(u64 request_id, Web::HTML::CrossProcessId document_id, IPC::Reply<WebView::GeolocationPositionData, Optional<u16>>) override;
     virtual void did_cancel_geolocation_position_request(u64 request_id) override;
     virtual void did_start_geolocation_position_watch(u64 request_id, Web::HTML::CrossProcessId document_id) override;
@@ -439,7 +439,7 @@ private:
     virtual void did_request_get_assertion(u64 request_id, Web::HTML::CrossProcessId document_id, Web::WebAuthentication::GetAssertionRequest request, IPC::Reply<Web::WebAuthentication::GetAssertionResult>) override;
     virtual void did_cancel_web_authentication_request(u64 request_id) override;
     virtual void did_focus_web_authentication_field(Web::HTML::CrossProcessId document_id) override;
-    virtual void did_request_file_picker(Web::HTML::FileFilter accepted_file_types, Web::HTML::AllowMultipleFiles allow_multiple_files) override;
+    virtual void did_request_file_picker(Web::HTML::FileFilter accepted_file_types, Web::HTML::AllowMultipleFiles allow_multiple_files, IPC::Reply<Vector<Web::HTML::SelectedFile>>) override;
     virtual void did_finish_handling_input_event(u64 event_id, Web::EventResult event_result, Optional<Web::HTML::CrossProcessId> scrolling_navigable_id) override;
     virtual void did_update_input_method_state(Optional<Web::DevicePixelRect> caret_rect, bool is_enabled, bool is_sensitive, i32 cursor_position, i32 anchor_position, Utf16String text_before_cursor, Utf16String text_after_cursor, Web::HTML::InputMode input_mode) override;
     virtual void did_change_theme_color(Gfx::Color color) override;
@@ -520,7 +520,8 @@ private:
     Messages::WebContentClient::DidRequestNewWebViewResponse did_request_new_web_view(Web::HTML::ActivateTab activate_tab, Web::HTML::WebViewHints hints, Web::HTML::CrossProcessId current_navigable_id, Utf16String name, bool no_opener, Optional<URL::URL> current_document_base_url);
     virtual void did_show_validation_message(Web::HTML::CrossProcessId local_root_id, Gfx::IntPoint position, Utf16String message) override;
     virtual void did_close_select_dropdown() override;
-    virtual void did_request_select_dropdown(u64 request_id, Web::HTML::CrossProcessId local_root_id, Gfx::IntRect select_rect, float item_font_size, Vector<Web::HTML::SelectItem> items) override;
+    virtual void did_request_select_dropdown(Web::HTML::CrossProcessId local_root_id, Gfx::IntRect select_rect, float item_font_size, Vector<Web::HTML::SelectItem> items, IPC::Reply<Optional<u32>>) override;
+    virtual void did_update_select_dropdown(Web::HTML::CrossProcessId local_root_id, Gfx::IntRect select_rect, float item_font_size, Vector<Web::HTML::SelectItem> items) override;
     virtual void did_request_primary_paste() override;
     virtual void did_update_primary_selection(String text) override;
     virtual void did_update_session_history_entry_scroll_restoration_mode(Web::HTML::CrossProcessId navigable_id, Web::HTML::SessionHistoryEntryIdentity entry_identity, Web::HTML::ScrollRestorationMode scroll_restoration_mode) override;

@@ -604,7 +604,7 @@ public:
     void exit_pointer_lock();
     // The UI has the pointer that the view asked it to lock, see on_pointer_lock_change.
     void did_capture_pointer();
-    void request_pointer_lock(Badge<WebContentPage>, WebContentPage&, Web::HTML::CrossProcessId document_id, bool has_transient_activation);
+    void request_pointer_lock(Badge<WebContentPage>, WebContentPage&, Web::HTML::CrossProcessId document_id, bool has_transient_activation, IPC::Reply<Web::PointerLockResponse>);
     void release_pointer_lock(Badge<WebContentPage>, WebContentPage&, bool released_by_document);
 
     void set_is_fullscreen(Web::ViewportIsFullscreen is_fullscreen);
@@ -911,10 +911,10 @@ public:
     void did_request_media_context_menu(Badge<WebContentPage>, WebContentPage& requesting_page, Gfx::IntPoint content_position, Web::MediaContextMenu, Optional<WebContentPage::NavigationFromPage>, Web::HTML::ResourceRequestSettings const&);
 
     void did_request_color_picker(Badge<WebContentPage>, WebContentPage& requesting_page, Color current_color);
-    void did_request_date_picker(Badge<WebContentPage>, WebContentPage& requesting_page, Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum);
-    void did_request_file_picker(Badge<WebContentPage>, WebContentPage& requesting_page, Web::HTML::FileFilter const& accepted_file_types, Web::HTML::AllowMultipleFiles);
+    void did_request_date_picker(Badge<WebContentPage>, WebContentPage& requesting_page, Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum, IPC::Reply<Optional<Utf16String>>);
+    void did_request_file_picker(Badge<WebContentPage>, WebContentPage& requesting_page, Web::HTML::FileFilter const& accepted_file_types, Web::HTML::AllowMultipleFiles, IPC::Reply<Vector<Web::HTML::SelectedFile>>);
     void did_close_select_dropdown(Badge<WebContentPage>, WebContentPage&);
-    void did_request_select_dropdown(Badge<WebContentPage>, WebContentPage& requesting_page, u64 page_request_id, Gfx::IntRect select_rect, float item_font_size, Vector<Web::HTML::SelectItem> items);
+    void did_request_select_dropdown(Badge<WebContentPage>, WebContentPage& requesting_page, Gfx::IntRect select_rect, float item_font_size, Vector<Web::HTML::SelectItem> items, Optional<IPC::Reply<Optional<u32>>>);
 
     // Something the UI shows about this view may have changed, like whether it can undo or show its source.
     virtual void did_change_state() { }
@@ -1473,7 +1473,7 @@ protected:
         // traversable.
         Optional<Web::HTML::CrossProcessId> root_navigable_id;
         // The page has the lock once the UI has the pointer.
-        bool granted { false };
+        Optional<IPC::Reply<Web::PointerLockResponse>> pending_reply;
     };
     enum class PointerLockEnd : u8 {
         ReleasedByDocument,
@@ -1488,10 +1488,11 @@ protected:
 
     RefPtr<WebContentPage> m_color_picker_page;
     RefPtr<WebContentPage> m_date_picker_page;
+    Optional<IPC::Reply<Optional<Utf16String>>> m_date_picker_reply;
     RefPtr<WebContentPage> m_file_picker_page;
+    Optional<IPC::Reply<Vector<Web::HTML::SelectedFile>>> m_file_picker_reply;
     RefPtr<WebContentPage> m_select_dropdown_page;
-    u64 m_select_dropdown_page_request_id { 0 };
-    Optional<Web::PageId> m_closed_select_dropdown_page_id;
+    Optional<IPC::Reply<Optional<u32>>> m_select_dropdown_reply;
     u64 m_select_dropdown_request_id { 0 };
 
     static constexpr size_t MAX_SPELLING_GUESSES = 5;

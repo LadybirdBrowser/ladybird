@@ -53,7 +53,9 @@ void web_pointer_lock_mouse_position(DOM::Document* document, double* visual_vie
 
 void web_pointer_lock_request(DOM::Document* document, bool has_transient_activation)
 {
-    document->page().client().page_did_request_pointer_lock(document->id(), has_transient_activation);
+    document->page().client().page_did_request_pointer_lock(document->id(), has_transient_activation, [page_id = web_pointer_lock_page_id(document)](PointerLockResponse response) {
+        web_rust_pointer_lock_handle_response(page_id, to_underlying(response));
+    });
 }
 
 void web_pointer_lock_release(DOM::Document* document, bool released_by_document)
@@ -86,11 +88,6 @@ GC::Ptr<DOM::Element> pointer_lock_target(Page const& page)
 void release_pointer_lock(Page& page)
 {
     web_rust_pointer_lock_release(page_id_of(page));
-}
-
-void handle_lock_request_response(Page& page, PointerLockResponse response)
-{
-    web_rust_pointer_lock_handle_response(page_id_of(page), to_underlying(response));
 }
 
 // NB: The activation that the user gave before taking the lock away does not lock the pointer again.

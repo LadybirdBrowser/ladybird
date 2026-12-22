@@ -336,12 +336,6 @@ void ConnectionFromClient::deny_fullscreen_window(Web::PageId page_id)
         page->page().did_deny_fullscreen_window();
 }
 
-void ConnectionFromClient::answer_pointer_lock_request(Web::PageId page_id, Web::PointerLockResponse response)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        Web::PointerLock::handle_lock_request_response(page->page(), response);
-}
-
 void ConnectionFromClient::end_middle_button_scroll_for_press(Web::PageId page_id, u64 input_event_id)
 {
     if (auto page = this->page(page_id); page.has_value())
@@ -3994,24 +3988,6 @@ void ConnectionFromClient::color_picker_update(Web::PageId page_id, Optional<Col
 {
     if (auto page = this->page(page_id); page.has_value())
         page->page().color_picker_update(picked_color, state);
-}
-
-void ConnectionFromClient::date_picker_closed(Web::PageId page_id, Optional<Utf16String> picked_value)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().date_picker_closed(move(picked_value));
-}
-
-void ConnectionFromClient::file_picker_closed(Web::PageId page_id, Vector<Web::HTML::SelectedFile> selected_files)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().file_picker_closed(selected_files);
-}
-
-void ConnectionFromClient::select_dropdown_closed(Web::PageId page_id, u64 request_id, Optional<u32> selected_item_id)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().select_dropdown_closed(request_id, selected_item_id);
 }
 
 void ConnectionFromClient::set_spell_checking_available(Web::PageId page_id, bool available)

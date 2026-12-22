@@ -1846,7 +1846,7 @@ void ViewImplementation::send_input_event(size_t index)
             //     The lock is the one held as the event leaves, as an event may wait behind a key event for the
             //     compositor while a lock begins or ends. The event of a lock that ended goes to the page, which drops
             //     it unless it is the release of a button.
-            bool pointer_locked = is_mouse_input(event) && m_pointer_lock_holder.has_value() && m_pointer_lock_holder->granted;
+            bool pointer_locked = is_mouse_input(event) && m_pointer_lock_holder.has_value() && !m_pointer_lock_holder->pending_reply.has_value();
             if (pointer_locked)
                 pending.endpoint = m_pointer_lock_holder->page;
 
@@ -3701,15 +3701,15 @@ void ViewImplementation::exit_fullscreen()
     page().async_exit_fullscreen();
 }
 
-void ViewImplementation::request_pointer_lock(Badge<WebContentPage>, WebContentPage& page, Web::HTML::CrossProcessId document_id, bool has_transient_activation)
+void ViewImplementation::request_pointer_lock(Badge<WebContentPage>, WebContentPage& page, Web::HTML::CrossProcessId document_id, bool has_transient_activation, IPC::Reply<Web::PointerLockResponse> reply)
 {
     // NB: The lock of another document is not taken from it.
     if (m_pointer_lock_holder.has_value()) {
-        page.async_answer_pointer_lock_request(Web::PointerLockResponse::DeniedAsLockedByAnotherDocument);
+        reply(Web::PointerLockResponse::DeniedAsLockedByAnotherDocument);
         return;
     }
     if (!traversable().has_system_focus()) {
-        page.async_answer_pointer_lock_request(Web::PointerLockResponse::Denied);
+        reply(Web::PointerLockResponse::Denied);
         return;
     }
 
@@ -3736,25 +3736,25 @@ void ViewImplementation::request_pointer_lock(Badge<WebContentPage>, WebContentP
     // https://w3c.github.io/pointerlock/#dom-element-requestpointerlock
     // NB: The view decides these steps, as it does not take the page's word for them.
     if (!document) {
-        page.async_answer_pointer_lock_request(Web::PointerLockResponse::Denied);
+        reply(Web::PointerLockResponse::Denied);
         return;
     }
     // 3. If the 'relevant global object does not have transient activation and the Document has not previously
     //    released a successful pointer lock with exitPointerLock():
     if (!document->has_released_pointer_lock() && !(has_transient_activation && page.has_transient_user_activation())) {
-        page.async_answer_pointer_lock_request(Web::PointerLockResponse::DeniedWithoutActivation);
+        reply(Web::PointerLockResponse::DeniedWithoutActivation);
         return;
     }
     // 4. If this's node document's active sandboxing flag set has the sandboxed pointer lock browsing context flag set:
     if (has_flag(document->active_sandboxing_flag_set(), Web::HTML::SandboxingFlagSet::SandboxedPointerLock)) {
-        page.async_answer_pointer_lock_request(Web::PointerLockResponse::DeniedAsSandboxed);
+        reply(Web::PointerLockResponse::DeniedAsSandboxed);
         return;
     }
 
     // NB: The page has the lock only once the UI has the pointer, so that every mouse event the page gets while it has
     //     the lock is one of the locked pointer. A view without a UI has no pointer to capture.
     auto host = document->origin().is_opaque() ? String {} : document->origin().host().serialize();
-    m_pointer_lock_holder = PointerLockHolder { page, document.release_nonnull(), root_navigable_id };
+    m_pointer_lock_holder = PointerLockHolder { page, document.release_nonnull(), root_navigable_id, move(reply) };
     if (on_pointer_lock_change)
         on_pointer_lock_change(true, host);
     else
@@ -3763,11 +3763,10 @@ void ViewImplementation::request_pointer_lock(Badge<WebContentPage>, WebContentP
 
 void ViewImplementation::did_capture_pointer()
 {
-    if (!m_pointer_lock_holder.has_value() || m_pointer_lock_holder->granted)
+    if (!m_pointer_lock_holder.has_value() || !m_pointer_lock_holder->pending_reply.has_value())
         return;
-    m_pointer_lock_holder->granted = true;
     m_pointer_lock_holder->document->set_has_released_pointer_lock(false);
-    m_pointer_lock_holder->page->async_answer_pointer_lock_request(Web::PointerLockResponse::Granted);
+    m_pointer_lock_holder->pending_reply.release_value()(Web::PointerLockResponse::Granted);
 }
 
 // NB: A release from a page that does not hold the lock, as one whose lock the view took already, changes nothing.
@@ -3790,14 +3789,14 @@ void ViewImplementation::end_pointer_lock(PointerLockEnd end)
     auto holder = m_pointer_lock_holder.release_value();
 
     // NB: A lock that ends before the UI had the pointer is one the page never got.
-    if (!holder.granted)
-        holder.page->async_answer_pointer_lock_request(Web::PointerLockResponse::Denied);
+    if (holder.pending_reply.has_value())
+        (*holder.pending_reply)(Web::PointerLockResponse::Denied);
     else if (end == PointerLockEnd::TakenByUser)
         holder.page->async_take_pointer_lock();
     // NB: Only a document that ends its own lock locks the pointer again without the activation of the user's input.
     //     Otherwise a page could lock the pointer again each time the user lets go of it. A request that ends before the
     //     UI had the pointer changes nothing.
-    if (holder.granted)
+    if (!holder.pending_reply.has_value())
         holder.document->set_has_released_pointer_lock(end == PointerLockEnd::ReleasedByDocument);
     if (on_pointer_lock_change)
         on_pointer_lock_change(false, {});
@@ -3969,57 +3968,53 @@ void ViewImplementation::color_picker_update(Optional<Color> picked_color, Web::
     target->async_color_picker_update(picked_color, state);
 }
 
-void ViewImplementation::did_request_date_picker(Badge<WebContentPage>, WebContentPage& requesting_page, Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum)
+void ViewImplementation::did_request_date_picker(Badge<WebContentPage>, WebContentPage& requesting_page, Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum, IPC::Reply<Optional<Utf16String>> reply)
 {
-    if (another_page_awaits(m_date_picker_page, requesting_page) || !on_request_date_picker) {
-        requesting_page.async_date_picker_closed({});
+    if (another_page_awaits(m_date_picker_page, requesting_page) || !on_request_date_picker)
         return;
-    }
     m_date_picker_page = requesting_page;
+    m_date_picker_reply = move(reply);
     on_request_date_picker(input_type, value, minimum, maximum);
 }
 
 void ViewImplementation::date_picker_closed(Optional<Utf16String> picked_value)
 {
-    NonnullRefPtr<WebContentPage> target = m_date_picker_page ? *m_date_picker_page : page();
     m_date_picker_page.clear();
-    target->async_date_picker_closed(move(picked_value));
+    if (m_date_picker_reply.has_value())
+        m_date_picker_reply.release_value()(picked_value);
 }
 
-void ViewImplementation::did_request_file_picker(Badge<WebContentPage>, WebContentPage& requesting_page, Web::HTML::FileFilter const& accepted_file_types, Web::HTML::AllowMultipleFiles allow_multiple_files)
+void ViewImplementation::did_request_file_picker(Badge<WebContentPage>, WebContentPage& requesting_page, Web::HTML::FileFilter const& accepted_file_types, Web::HTML::AllowMultipleFiles allow_multiple_files, IPC::Reply<Vector<Web::HTML::SelectedFile>> reply)
 {
-    if (another_page_awaits(m_file_picker_page, requesting_page)) {
-        requesting_page.async_file_picker_closed({});
+    if (another_page_awaits(m_file_picker_page, requesting_page) || !on_request_file_picker)
         return;
-    }
     m_file_picker_page = requesting_page;
-    if (on_request_file_picker)
-        on_request_file_picker(accepted_file_types, allow_multiple_files);
+    m_file_picker_reply = move(reply);
+    on_request_file_picker(accepted_file_types, allow_multiple_files);
 }
 
 void ViewImplementation::file_picker_closed(Vector<Web::HTML::SelectedFile> selected_files)
 {
-    NonnullRefPtr<WebContentPage> target = m_file_picker_page ? *m_file_picker_page : page();
     m_file_picker_page.clear();
-    target->async_file_picker_closed(move(selected_files));
+    if (m_file_picker_reply.has_value())
+        m_file_picker_reply.release_value()(selected_files);
 }
 
-void ViewImplementation::did_request_select_dropdown(Badge<WebContentPage>, WebContentPage& requesting_page, u64 page_request_id, Gfx::IntRect select_rect, float item_font_size, Vector<Web::HTML::SelectItem> items)
+void ViewImplementation::did_request_select_dropdown(Badge<WebContentPage>, WebContentPage& requesting_page, Gfx::IntRect select_rect, float item_font_size, Vector<Web::HTML::SelectItem> items, Optional<IPC::Reply<Optional<u32>>> reply)
 {
-    if (another_page_awaits(m_select_dropdown_page, requesting_page)) {
-        requesting_page.async_select_dropdown_closed(page_request_id, {});
+    if (reply.has_value()) {
+        // Tests can choose an item in the page without a native menu.
+        if (!on_request_select_dropdown && Application::browser_options().headless_mode != HeadlessMode::Test)
+            return;
+        if (another_page_awaits(m_select_dropdown_page, requesting_page))
+            return;
+        ++m_select_dropdown_request_id;
+        m_select_dropdown_page = requesting_page;
+        m_select_dropdown_reply = move(reply);
+    } else if (m_select_dropdown_page.ptr() != &requesting_page) {
+        // An update sent before the page heard that its picker closed has no menu to update.
         return;
     }
-    // An update of the items that the page sent before it heard that its picker closed has no menu left to update.
-    if (!m_select_dropdown_page && m_closed_select_dropdown_page_id == requesting_page.id() && m_select_dropdown_page_request_id == page_request_id)
-        return;
-    m_closed_select_dropdown_page_id.clear();
-    // The UI reports a choice with the ID of the request whose menu it was made in, and the requests of two pages can
-    // have the same ID of their own.
-    if (m_select_dropdown_page.ptr() != &requesting_page || m_select_dropdown_page_request_id != page_request_id)
-        ++m_select_dropdown_request_id;
-    m_select_dropdown_page = requesting_page;
-    m_select_dropdown_page_request_id = page_request_id;
     if (on_request_select_dropdown)
         on_request_select_dropdown(m_select_dropdown_request_id, { to_widget_position(select_rect.location()), select_rect.size() }, static_cast<float>(item_font_size / device_pixel_ratio()), move(items));
 }
@@ -4028,7 +4023,7 @@ void ViewImplementation::did_close_select_dropdown(Badge<WebContentPage>, WebCon
 {
     if (m_select_dropdown_page.ptr() != &closing_page)
         return;
-    m_closed_select_dropdown_page_id = closing_page.id();
+    m_select_dropdown_reply.clear();
     m_select_dropdown_page.clear();
     if (on_close_select_dropdown)
         on_close_select_dropdown();
@@ -4036,11 +4031,10 @@ void ViewImplementation::did_close_select_dropdown(Badge<WebContentPage>, WebCon
 
 void ViewImplementation::select_dropdown_closed(u64 request_id, Optional<u32> const& selected_item_id)
 {
-    if (!m_select_dropdown_page || request_id != m_select_dropdown_request_id)
+    if (!m_select_dropdown_reply.has_value() || request_id != m_select_dropdown_request_id)
         return;
-    auto target = m_select_dropdown_page.release_nonnull();
-    m_closed_select_dropdown_page_id = target->id();
-    target->async_select_dropdown_closed(m_select_dropdown_page_request_id, selected_item_id);
+    m_select_dropdown_page.clear();
+    m_select_dropdown_reply.release_value()(selected_item_id);
 }
 
 // The page hosting the tab's focused navigable, which the view's own page is when no other process hosts it.
@@ -5074,6 +5068,13 @@ void ViewImplementation::display_page_changed(RefPtr<WebContentPage> previous_pa
 
 void ViewImplementation::did_lose_page(Badge<CanonicalTraversable>, WebContentPage& page, WebContentProcessLost process_lost)
 {
+    if (m_file_picker_page.ptr() == &page)
+        file_picker_closed({});
+    if (m_date_picker_page.ptr() == &page)
+        date_picker_closed({});
+    if (m_select_dropdown_page.ptr() == &page)
+        select_dropdown_closed(m_select_dropdown_request_id, {});
+
     if (process_lost == WebContentProcessLost::Yes && is_running_webdriver_input_command_in(page) && m_webdriver_input_commands.first().command.name != "element_click"sv) {
         m_webdriver_input_state = JsonValue {};
         m_webdriver_input_state_was_lost = true;

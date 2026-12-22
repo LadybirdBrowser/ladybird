@@ -1653,7 +1653,9 @@ void Page::did_request_date_picker(GC::Weak<HTML::HTMLInputElement> target, Utf1
         m_pending_non_blocking_dialog_target = move(target);
         m_pending_date_picker_input_type = input_type;
 
-        m_client->page_did_request_date_picker(move(input_type), move(value), move(minimum), move(maximum));
+        m_client->page_did_request_date_picker(move(input_type), move(value), move(minimum), move(maximum), GC::create_function(heap(), GC::captures(*this), [](Page& page, Optional<Utf16String> value) {
+            page.date_picker_closed(move(value));
+        }));
     } else if (target && target.ptr() != m_pending_non_blocking_dialog_target.ptr()) {
         // NB: Another dialog is showing, so no picker opens for this input.
         target->set_is_open(false);
@@ -1683,7 +1685,9 @@ void Page::did_request_file_picker(GC::Weak<HTML::HTMLInputElement> target, HTML
         m_pending_non_blocking_dialog = PendingNonBlockingDialog::FilePicker;
         m_pending_non_blocking_dialog_target = move(target);
 
-        m_client->page_did_request_file_picker(accepted_file_types, allow_multiple_files);
+        m_client->page_did_request_file_picker(accepted_file_types, allow_multiple_files, GC::create_function(heap(), GC::captures(*this), [](Page& page, Vector<Web::HTML::SelectedFile> value) {
+            page.file_picker_closed(value);
+        }));
     }
 }
 
@@ -1724,10 +1728,13 @@ bool Page::did_request_select_dropdown(HTML::HTMLElement& target, Vector<HTML::S
     bool updates_the_picker = m_pending_non_blocking_dialog == PendingNonBlockingDialog::Select && m_pending_non_blocking_dialog_target.ptr().ptr() == &target;
     if (m_pending_non_blocking_dialog != PendingNonBlockingDialog::None && !updates_the_picker)
         return false;
-    // A choice comes back with the ID of the request that showed its picker, so one made in a picker that has since
-    // closed doesn't reach the select of the next.
-    if (!updates_the_picker)
-        ++m_select_dropdown_request_id;
+    GC::Ptr<GC::Function<void(Optional<u32>)>> on_close;
+    if (!updates_the_picker) {
+        // A choice in a picker that has since closed must not reach the next select.
+        on_close = GC::create_function(heap(), GC::captures(*this, ++m_select_dropdown_request_id), [](Page& page, u64 id, Optional<u32> item) {
+            page.select_dropdown_closed(id, item);
+        });
+    }
     m_pending_non_blocking_dialog = PendingNonBlockingDialog::Select;
     m_pending_non_blocking_dialog_target = GC::Weak<HTML::HTMLElement> { target };
     m_select_dropdown_items = items;
@@ -1740,7 +1747,7 @@ bool Page::did_request_select_dropdown(HTML::HTMLElement& target, Vector<HTML::S
         m_last_select_dropdown_rect = css_to_device_rect(select_rect);
         m_last_select_dropdown_rect.set_bottom(css_to_device_point(select_rect.bottom_left()).y());
     }
-    m_client->page_did_request_select_dropdown(m_select_dropdown_request_id, navigable->local_root()->id(), m_last_select_dropdown_rect, item_font_size, move(items));
+    m_client->page_did_request_select_dropdown(navigable->local_root()->id(), m_last_select_dropdown_rect, item_font_size, move(items), on_close);
     return true;
 }
 
