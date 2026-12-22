@@ -8,9 +8,8 @@ use crate::ipc_types::picture_feed_client::{self, messages};
 use crate::ipc_types::picture_feed_server::{self, messages::ReleaseFrame};
 use crate::live_picture_source::{LivePictureSource, MappedPicture, PicturePacking};
 use libcore_rust::event_loop_handle::{EventLoopHandle, LoopBoundWeak};
-use libipc_rust::transport::Transport;
 use libipc_rust::wire::Misbehavior;
-use libipc_rust::{Connection, DispatcherSlot, TransportHandle};
+use libipc_rust::{ChannelEnd, Connection, DispatcherSlot};
 use libmedia_rust::color::coding_independent_code_points::{
     CodingIndependentCodePoints, ColorPrimaries, MatrixCoefficients, TransferCharacteristics, VideoFullRangeFlag,
 };
@@ -57,10 +56,10 @@ struct FeedHandler {
 impl PictureFeed {
     pub(crate) fn connect(
         event_loop: EventLoopHandle,
-        pictures: TransportHandle,
+        pictures: ChannelEnd<{ picture_feed_client::ENDPOINT_MAGIC }>,
         source: Weak<LivePictureSource>,
     ) -> Option<Rc<Self>> {
-        let transport = match Transport::from_handle(pictures.0) {
+        let transport = match pictures.into_transport() {
             Ok(transport) => transport,
             Err(error) => {
                 ak::dbgln!("MediaServer: Unable to connect to a picture feed: {}", error);

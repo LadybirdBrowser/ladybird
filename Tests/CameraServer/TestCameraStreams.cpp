@@ -269,9 +269,8 @@ struct CameraStreams {
 
     TestReader& attach_reader(u64 stream_id)
     {
-        auto paired = MUST(IPC::Transport::create_paired());
-        client->async_attach_capture_stream_reader(stream_id, move(paired.remote_handle));
-        auto reader = adopt_ref(*new TestReader(move(paired.local)));
+        auto [reader, writer_end] = MUST(IPC::open_channel<TestReader>());
+        client->async_attach_capture_stream_reader(stream_id, writer_end);
         readers.append(reader);
         VERIFY(wait_until([&] { return reader->start_count > 0; }));
         return *reader;
@@ -393,9 +392,8 @@ TEST_CASE(a_reader_attached_before_the_camera_opens_is_ignored)
 {
     CameraStreams streams;
     streams.create_stream(1);
-    auto paired = MUST(IPC::Transport::create_paired());
-    streams.client->async_attach_capture_stream_reader(1, move(paired.remote_handle));
-    auto early_reader = adopt_ref(*new TestReader(move(paired.local)));
+    auto [early_reader, writer_end] = MUST(IPC::open_channel<TestReader>());
+    streams.client->async_attach_capture_stream_reader(1, writer_end);
     streams.settle();
 
     streams.camera().format_decided(WIDTH, HEIGHT, 30);

@@ -5,8 +5,8 @@
  */
 
 use super::{HeldFrame, Service, State};
-use crate::ipc_types::IPC_TransportHandle;
-use libipc_rust::transport::Transport;
+use libipc_rust::ChannelEnd;
+use libmedia_rust::ipc_types::picture_feed_server;
 use libmedia_rust::picture_feed::feed_writer::PictureFeedWriter;
 use std::sync::Arc;
 
@@ -34,8 +34,12 @@ impl StreamReader {
 
 impl Service {
     // The stream's latest frame goes to the reader at once, and the reader it replaces is let go of with its loans.
-    pub(super) fn attach_stream_reader(&self, stream_id: u64, reader: IPC_TransportHandle) {
-        let transport = match Transport::from_handle(reader.0) {
+    pub(super) fn attach_stream_reader(
+        &self,
+        stream_id: u64,
+        reader: ChannelEnd<{ picture_feed_server::ENDPOINT_MAGIC }>,
+    ) {
+        let transport = match reader.into_transport() {
             Ok(transport) => transport,
             Err(error) => {
                 ak::warnln!("ScreenCaptureServer: Could not connect the reader of a stream: {error}");

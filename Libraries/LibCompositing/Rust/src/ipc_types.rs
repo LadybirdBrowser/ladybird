@@ -69,7 +69,6 @@ impl Web_InputRoutingDecision {
 }
 
 pub use libcore_rust::anonymous_buffer::AnonymousBuffer as Core_AnonymousBuffer;
-pub use libipc_rust::TransportHandle as IPC_TransportHandle;
 
 /// `Compositing::DisplayList`: a display list on its way to the compositor. It names its chunks in paint order, and
 /// carries the records and runs of those the compositor does not keep packed in shared memory, which the compositor

@@ -1,4 +1,3 @@
-#include <LibIPC/TransportHandle.h>
 #include <LibScreenCapture/ScreenCaptureTypes.h>
 
 struct ScreenCapture::StreamInfo {
@@ -19,5 +18,5 @@ endpoint ScreenCaptureServer
     // The reader is the end of a picture feed (Libraries/LibMedia/PictureFeedClient.ipc), such as one that the
     // renderer's MediaServer reads, which gets the frames of the stream from its latest one on. It takes the place of
     // the reader attached before, until the stream closes or ends.
-    attach_stream_reader(u64 stream_id, IPC::TransportHandle reader) =|
+    attach_stream_reader(u64 stream_id, IPC::ChannelEnd<PictureFeedServerEndpoint> reader) =|
 }

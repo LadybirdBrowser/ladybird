@@ -14,7 +14,8 @@ use crate::ipc_types::{
     screen_capture_server,
 };
 use libcore_rust::event_loop_handle::ThreadBound;
-use libipc_rust::TransportHandle;
+use libipc_rust::ChannelEnd;
+use libmedia_rust::ipc_types::picture_feed_server;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -168,7 +169,7 @@ impl CaptureStream {
     }
 
     // The reader, the end of a picture feed, replaces the one attached before; a stream that is over drops it.
-    pub fn attach_reader(&self, reader: TransportHandle) {
+    pub fn attach_reader(&self, reader: ChannelEnd<{ picture_feed_server::ENDPOINT_MAGIC }>) {
         if let Some(client) = self.client.borrow().as_ref() {
             client.post(screen_capture_server::messages::AttachStreamReader {
                 stream_id: self.id,

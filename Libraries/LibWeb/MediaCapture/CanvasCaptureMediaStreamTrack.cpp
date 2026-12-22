@@ -6,7 +6,6 @@
 
 #include <AK/Atomic.h>
 #include <LibGC/WeakInlines.h>
-#include <LibIPC/TransportHandle.h>
 #include <LibMediaCodecs/Limits.h>
 #include <LibWeb/Compositor/CompositorConnection.h>
 #include <LibWeb/DOM/Document.h>

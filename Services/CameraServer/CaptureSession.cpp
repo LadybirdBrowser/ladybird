@@ -104,9 +104,9 @@ NonnullRefPtr<CameraStreamListener> CaptureSession::listener() const
     return adopt_ref(*new FrameInputListener(RustFFI::camera_server_capture_session_input(m_session)));
 }
 
-void CaptureSession::attach_reader(IPC::TransportHandle const& reader)
+void CaptureSession::attach_reader(IPC::ChannelEnd<PictureFeedServerEndpoint> reader)
 {
-    auto handed_over = reader.hand_over_to_rust([this](LadybirdIPCTransportHandle handle) {
+    auto handed_over = reader.handle().hand_over_to_rust([this](LadybirdIPCTransportHandle handle) {
         RustFFI::camera_server_capture_session_attach_reader(m_session, handle);
     });
     if (handed_over.is_error()) {

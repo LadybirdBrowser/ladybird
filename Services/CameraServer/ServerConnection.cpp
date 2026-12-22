@@ -170,12 +170,12 @@ void ServerConnection::capture_permission_decided(u64 stream_id, u64 generation,
     stream->camera = camera.release_value();
 }
 
-void ServerConnection::attach_capture_stream_reader(u64 stream_id, IPC::TransportHandle reader)
+void ServerConnection::attach_capture_stream_reader(u64 stream_id, IPC::ChannelEnd<PictureFeedServerEndpoint> reader)
 {
     auto stream = m_streams.get(stream_id);
     if (!stream.has_value() || stream->creation_reply.has_value())
         return;
-    stream->session->attach_reader(reader);
+    stream->session->attach_reader(move(reader));
 }
 
 void ServerConnection::destroy_capture_stream(u64 stream_id)

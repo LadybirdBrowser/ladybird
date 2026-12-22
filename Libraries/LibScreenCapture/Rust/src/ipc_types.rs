@@ -6,8 +6,6 @@
 
 #![allow(non_camel_case_types)]
 
-pub use libipc_rust::TransportHandle as IPC_TransportHandle;
-
 include!(concat!(env!("OUT_DIR"), "/ScreenCaptureTypes.rs"));
 include!(concat!(env!("OUT_DIR"), "/ScreenCaptureClient.rs"));
 include!(concat!(env!("OUT_DIR"), "/ScreenCaptureServer.rs"));

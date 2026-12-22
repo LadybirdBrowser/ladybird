@@ -849,7 +849,7 @@ pub unsafe extern "C" fn media_client_live_picture_source_set_feed(
     pictures: FfiTransportHandle,
 ) {
     // SAFETY: C++ hands over the handle and lends its bytes and attachments for the call.
-    source.set_feed(unsafe { transport_handle_from_ffi(pictures) });
+    source.set_feed(unsafe { transport_handle_from_ffi(pictures) }.into());
 }
 
 #[unsafe(no_mangle)]

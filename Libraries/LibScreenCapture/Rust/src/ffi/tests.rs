@@ -146,7 +146,7 @@ fn the_reader_that_cpp_attaches_reaches_the_server() {
     let received = leak_received();
     let (stream, _) = open_and_wait_until_opened(received);
     let (reader, writer) = reader_and_writer();
-    with_transport_handle_for_cpp(reader, |reader| {
+    with_transport_handle_for_cpp(reader.into(), |reader| {
         // SAFETY: The stream is a live one, and the handle owns what it names.
         unsafe { screen_capture_stream_attach_reader(&*stream, reader) };
     });
