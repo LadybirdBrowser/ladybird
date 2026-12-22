@@ -10,7 +10,6 @@
 #include <AK/JsonObject.h>
 #include <LibGC/Heap.h>
 #include <LibMediaCodecs/CodecID.h>
-#include <LibWeb/Bindings/RTCIceCandidate.h>
 #include <LibWeb/Bindings/RTCPeerConnection.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/DOM/Event.h>
@@ -2373,9 +2372,9 @@ static RTCConfiguration configuration_from_abi(ConfigurationABI const& abi)
         else
             urls = move(entries.first());
         configuration.ice_servers.append({
-            .credential = string_from_abi(server.credential),
             .urls = move(urls),
             .username = string_from_abi(server.username),
+            .credential = string_from_abi(server.credential),
         });
     }
     for (auto certificate : abi.certificates)
@@ -2405,9 +2404,7 @@ Bindings::Wrappable* web_rtc_peer_connection_create(HTML::EnvironmentSettingsObj
 
 WebIDL::Promise* web_rtc_peer_connection_create_offer(RTCPeerConnection& connection, bool ice_restart)
 {
-    RTCOfferOptions options;
-    options.ice_restart = ice_restart;
-    return connection.create_offer(options).ptr();
+    return connection.create_offer({ .ice_restart = ice_restart }).ptr();
 }
 
 WebIDL::Promise* web_rtc_peer_connection_create_answer(RTCPeerConnection& connection)
@@ -2417,20 +2414,20 @@ WebIDL::Promise* web_rtc_peer_connection_create_answer(RTCPeerConnection& connec
 
 WebIDL::Promise* web_rtc_peer_connection_set_local_description(RTCPeerConnection& connection, Bindings::RTCSdpType const* type, FlatPtr sdp)
 {
-    return connection.set_local_description({ .sdp = Utf16String::from_raw(sdp), .type = value_from_abi(type) }).ptr();
+    return connection.set_local_description({ .type = value_from_abi(type), .sdp = Utf16String::from_raw(sdp) }).ptr();
 }
 
 WebIDL::Promise* web_rtc_peer_connection_set_remote_description(RTCPeerConnection& connection, Bindings::RTCSdpType type, FlatPtr sdp)
 {
-    return connection.set_remote_description({ .sdp = Utf16String::from_raw(sdp), .type = type }).ptr();
+    return connection.set_remote_description({ .type = type, .sdp = Utf16String::from_raw(sdp) }).ptr();
 }
 
 WebIDL::Promise* web_rtc_peer_connection_add_ice_candidate(RTCPeerConnection& connection, FlatPtr candidate, FlatPtr const* sdp_mid, u16 const* sdp_m_line_index, FlatPtr const* username_fragment)
 {
     return connection.add_ice_candidate({
                                             .candidate = Utf16String::from_raw(candidate),
-                                            .sdp_m_line_index = value_from_abi(sdp_m_line_index),
                                             .sdp_mid = string_from_abi(sdp_mid),
+                                            .sdp_m_line_index = value_from_abi(sdp_m_line_index),
                                             .username_fragment = string_from_abi(username_fragment),
                                         })
         .ptr();
