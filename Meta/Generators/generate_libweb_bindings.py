@@ -16,11 +16,9 @@ from typing import TextIO
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
-from Generators.libweb_bindings import interfaces
 from Generators.libweb_bindings import rust_bindings
 from Generators.libweb_bindings import rust_types
 from Generators.libweb_bindings.context import GenerationContext
-from Generators.libweb_bindings.includes import GeneratedIncludes
 from Generators.libweb_bindings.intrinsics import collect_interface_sets
 from Generators.libweb_bindings.intrinsics import write_intrinsic_definitions_header
 from Generators.libweb_bindings.property_keys import names_that_are_no_constants
@@ -71,14 +69,6 @@ def cpp_namespace_for_module_path(path: Path) -> str:
     return parts[parts.index("LibWeb") + 1]
 
 
-def local_type_names(module: Module) -> set[str]:
-    local_types = {enumeration.name for enumeration in module.enumerations}
-    local_types.update(dictionary.name for dictionary in module.dictionaries)
-    if module.interface is not None:
-        local_types.add(module.interface.name)
-    return local_types
-
-
 # NB: A module's enumerations are defined in LibWebCommon rather than alongside the rest of its bindings, so that
 #     processes which do not link LibWeb can use them.
 def write_common_enumerations_header(out: TextIO, module: Module) -> None:
@@ -92,36 +82,10 @@ def write_common_enumerations_header(out: TextIO, module: Module) -> None:
     out.write("} // namespace Web::Bindings\n")
 
 
-def write_idl_header(out: TextIO, module: Module, context: GenerationContext, usage: DefinitionUsage) -> None:
-    includes = GeneratedIncludes(local_type_names(module))
-    body = StringIO()
-
+def write_idl_header(out: TextIO, module: Module) -> None:
+    out.write("#pragma once\n")
     if module.enumerations:
-        includes.add(f"LibWebCommon/Bindings/{module.path.stem}.h")
-
-    # NB: The bindings of an interface implemented in Rust are all Rust code.
-    if module.interface is not None and not rust_bindings.is_implemented_in_rust(module.interface):
-        interfaces.write_declaration(body, includes, context, module.interface)
-
-    out.write("#pragma once\n\n")
-    includes.write(out)
-    out.write("namespace Web::Bindings {\n\n")
-    out.write(body.getvalue())
-    out.write("} // namespace Web::Bindings\n")
-
-
-def write_idl_implementation(out: TextIO, module: Module, context: GenerationContext, usage: DefinitionUsage) -> None:
-    includes = GeneratedIncludes(local_type_names(module))
-    includes.add_binding(module.path.stem)
-    body = StringIO()
-
-    if module.interface is not None and not rust_bindings.is_implemented_in_rust(module.interface):
-        interfaces.write_implementation(body, includes, context, module.interface)
-
-    includes.write(out)
-    out.write("namespace Web::Bindings {\n\n")
-    out.write(body.getvalue())
-    out.write("} // namespace Web::Bindings\n")
+        out.write(f"\n#include <LibWebCommon/Bindings/{module.path.stem}.h>\n")
 
 
 def write_rust_bindings(out: TextIO, context: GenerationContext, usage: DefinitionUsage, interface_sets) -> None:
@@ -226,16 +190,13 @@ def main() -> int:
     for module in modules:
         path = module.path
         header_path = output_directory / f"{path.stem}.h"
-        implementation_path = output_directory / f"{path.stem}.cpp"
 
         common_header_path = common_output_directory / f"{path.stem}.h"
-        write_generated_file(header_path, write_idl_header, module, context, usage)
-        write_generated_file(implementation_path, write_idl_implementation, module, context, usage)
+        write_generated_file(header_path, write_idl_header, module)
         write_generated_file(common_header_path, write_common_enumerations_header, module)
         output_files.append(common_header_path)
 
         output_files.append(header_path)
-        output_files.append(implementation_path)
 
     intrinsic_definitions_header_path = output_directory / "IntrinsicDefinitions.h"
 
