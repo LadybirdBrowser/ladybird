@@ -13,6 +13,7 @@
 #include <LibFetch/ServiceWorker/FetchEventTypes.h>
 #include <LibGC/HoldsNoCellEdges.h>
 #include <LibGC/Root.h>
+#include <LibIPC/Reply.h>
 #include <LibIPC/TransportHandle.h>
 #include <LibWeb/Forward.h>
 #include <LibWebCommon/HTML/SerializationRecords.h>
@@ -51,7 +52,8 @@ public:
 
     void connect_fetch_channel(IPC::TransportHandle, Optional<Web::HTML::EnvironmentId> client, Optional<Web::HTML::EnvironmentId> script_request_client);
     void fetch_connection_closed(ServiceWorkerFetchConnection&);
-    void dispatch_fetch_event(ServiceWorkerFetchConnection&, Web::ServiceWorker::FetchEventId, Web::ServiceWorker::FetchEventRequest);
+    using FetchEventReply = IPC::Reply<Web::ServiceWorker::FetchEventOutcome, Optional<Web::ServiceWorker::FetchEventResponse>, Optional<IPC::TransportHandle>>;
+    void dispatch_fetch_event(ServiceWorkerFetchConnection&, Web::ServiceWorker::FetchEventId, Web::ServiceWorker::FetchEventRequest, FetchEventReply reply);
     void cancel_fetch(ServiceWorkerFetchConnection&, Web::ServiceWorker::FetchEventId, Optional<ByteBuffer> serialized_abort_reason);
     void fetch_event_did_settle(u64 dispatch_id, Web::ServiceWorker::FetchEventOutcome, Web::Fetch::Infrastructure::ResponseView*, Web::Streams::ReadableStreamDefaultReader* response_body_reader);
     void fetch_event_did_end(u64 dispatch_id);
@@ -78,12 +80,13 @@ private:
     struct FetchEventInFlight {
         AK_ALLOC_WITH_KMALLOC;
 
+        FetchEventReply reply;
         WeakPtr<ServiceWorkerFetchConnection> connection;
         Web::ServiceWorker::FetchEventId fetch_id { 0 };
         u64 dispatch_id { 0 };
-        Optional<Web::ServiceWorker::FetchEventRequest> request_waiting_for_dispatch;
-        GC::Root<Web::DOM::AbortController> abort_controller;
-        RefPtr<ServiceWorkerResponseBodySource> response_body;
+        Optional<Web::ServiceWorker::FetchEventRequest> request_waiting_for_dispatch {};
+        GC::Root<Web::DOM::AbortController> abort_controller {};
+        RefPtr<ServiceWorkerResponseBodySource> response_body {};
     };
 
     struct NavigationPreloadResult {

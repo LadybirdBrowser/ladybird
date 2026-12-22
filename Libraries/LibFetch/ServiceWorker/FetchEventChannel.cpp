@@ -33,12 +33,6 @@ private:
             channel->connection_closed();
     }
 
-    virtual void fetch_event_settled(u64 fetch_id, FetchEventOutcome outcome, Optional<FetchEventResponse> response, Optional<IPC::TransportHandle> body) override
-    {
-        if (auto channel = m_channel.strong_ref())
-            channel->fetch_event_settled(fetch_id, outcome, move(response), move(body));
-    }
-
     virtual void navigation_preload_is_unused(u64 fetch_id) override
     {
         auto channel = m_channel.strong_ref();
@@ -81,19 +75,24 @@ FetchEventId FetchEventChannel::dispatch_fetch_event(FetchEventRequest request, 
     Optional<FetchEventRequest> request_for_steps;
     if (on_closed_before_settled)
         request_for_steps = request;
-    m_pending_fetch_events.set(fetch_id, PendingFetchEvent {
-                                             .on_settled = move(on_settled),
-                                             .on_closed_before_settled = move(on_closed_before_settled),
-                                             .request = move(request_for_steps),
-                                         });
-    m_connection->async_dispatch_fetch_event(fetch_id, move(request));
+    using Response = Messages::ServiceWorkerFetchServer::DispatchFetchEventResponse;
+    m_connection->async_dispatch_fetch_event(fetch_id, move(request), m_pending_fetch_events.track([this, on_settled = move(on_settled), on_closed = move(on_closed_before_settled), request = move(request_for_steps)](IPC::ReplyOr<Response> result) mutable {
+        NonnullRefPtr protect = *this;
+        if (result.is_error()) {
+            if (on_closed)
+                on_closed(request.release_value());
+            else
+                on_settled(FetchEventNetworkError {});
+            return;
+        }
+        auto& response = result.value();
+        fetch_event_settled(on_settled, response.outcome(), response.take_response(), response.take_body());
+    }));
     return fetch_id;
 }
 
 void FetchEventChannel::cancel_fetch(FetchEventId fetch_id, Optional<ByteBuffer> serialized_abort_reason)
 {
-    if (!m_pending_fetch_events.remove(fetch_id))
-        return;
     if (is_open())
         m_connection->async_cancel_fetch(fetch_id, move(serialized_abort_reason));
 }
@@ -111,25 +110,17 @@ void FetchEventChannel::close()
 }
 
 // https://w3c.github.io/ServiceWorker/#create-fetch-event-and-dispatch
-void FetchEventChannel::fetch_event_settled(FetchEventId fetch_id, FetchEventOutcome outcome, Optional<FetchEventResponse> response, Optional<IPC::TransportHandle> body)
+void FetchEventChannel::fetch_event_settled(Function<void(FetchEventResult)>& on_settled, FetchEventOutcome outcome, Optional<FetchEventResponse> response, Optional<IPC::TransportHandle> body)
 {
-    auto pending = m_pending_fetch_events.take(fetch_id);
-
-    // NB: A fetch event that was cancelled can still settle.
-    if (!pending.has_value())
-        return;
-    auto on_settled = Optional<Function<void(FetchEventResult)>> { move(pending->on_settled) };
-    NonnullRefPtr protect = *this;
-
     switch (outcome) {
     // 21.4. Return null.
     case FetchEventOutcome::Fallback:
-        (*on_settled)(FetchEventFallback {});
+        on_settled(FetchEventFallback {});
         return;
     // 21.1.2. Return networkError.
     // 22.2. Return networkError.
     case FetchEventOutcome::NetworkError:
-        (*on_settled)(FetchEventNetworkError {});
+        on_settled(FetchEventNetworkError {});
         return;
     // 24. Return response.
     case FetchEventOutcome::Response:
@@ -138,11 +129,11 @@ void FetchEventChannel::fetch_event_settled(FetchEventId fetch_id, FetchEventOut
 
     if (!response.has_value()) {
         dbgln("A service worker's process settled a fetch event with a response it did not describe");
-        (*on_settled)(FetchEventNetworkError {});
+        on_settled(FetchEventNetworkError {});
         close();
         return;
     }
-    (*on_settled)(FetchEventResponseWithBody { .response = response.release_value(), .body = move(body) });
+    on_settled(FetchEventResponseWithBody { .response = response.release_value(), .body = move(body) });
 }
 
 // https://w3c.github.io/ServiceWorker/#create-fetch-event-and-dispatch
@@ -150,18 +141,8 @@ void FetchEventChannel::connection_closed()
 {
     NonnullRefPtr protect = *this;
 
-    // 17.4. If task is discarded, set handleFetchFailed to true.
-    // NB: The service worker's process discards the tasks of its fetch events when the worker terminates, which closes
-    //     the channel.
-    // 22.2. Return networkError.
-    // AD-HOC: Unless there are steps for a channel that closes before the event settles, which get the request instead.
-    auto pending_fetch_events = move(m_pending_fetch_events);
-    for (auto& [fetch_id, pending] : pending_fetch_events) {
-        if (pending.on_closed_before_settled && pending.request.has_value())
-            pending.on_closed_before_settled(pending.request.release_value());
-        else
-            pending.on_settled(FetchEventNetworkError {});
-    }
+    // A client can retry unsettled events from its close steps.
+    m_pending_fetch_events.cancel_all();
 
     // NB: The connection is let go once it has closed.
     Core::deferred_invoke([connection = m_connection] { });

@@ -615,16 +615,13 @@ bool ServiceWorkerHost::can_dispatch_fetch_events() const
     return m_is_running && m_request.worker.state == Web::ServiceWorker::ServiceWorkerState::Activated;
 }
 
-void ServiceWorkerHost::dispatch_fetch_event(ServiceWorkerFetchConnection& connection, Web::ServiceWorker::FetchEventId fetch_id, Web::ServiceWorker::FetchEventRequest request)
+void ServiceWorkerHost::dispatch_fetch_event(ServiceWorkerFetchConnection& connection, Web::ServiceWorker::FetchEventId fetch_id, Web::ServiceWorker::FetchEventRequest request, FetchEventReply reply)
 {
     if (fetch_event_in_flight(connection, fetch_id)) {
         connection.did_misbehave("A client sent a fetch event twice");
         return;
     }
-    auto fetch_event = make<FetchEventInFlight>();
-    fetch_event->connection = connection.make_weak_ptr<ServiceWorkerFetchConnection>();
-    fetch_event->fetch_id = fetch_id;
-    fetch_event->dispatch_id = ++m_next_fetch_dispatch_id;
+    auto fetch_event = make<FetchEventInFlight>(move(reply), connection.make_weak_ptr<ServiceWorkerFetchConnection>(), fetch_id, ++m_next_fetch_dispatch_id);
 
     // https://w3c.github.io/ServiceWorker/#on-fetch-request-algorithm
     // 15.1. If registration's navigation preload enabled flag is set then:
@@ -661,8 +658,7 @@ void ServiceWorkerHost::dispatch_waiting_fetch_events()
         m_fetch_events.remove_all_matching([](auto const& fetch_event) {
             if (!fetch_event->request_waiting_for_dispatch.has_value())
                 return false;
-            if (auto connection = fetch_event->connection.strong_ref())
-                connection->async_fetch_event_settled(fetch_event->fetch_id, Web::ServiceWorker::FetchEventOutcome::Fallback, {}, {});
+            fetch_event->reply(Web::ServiceWorker::FetchEventOutcome::Fallback, {}, {});
             return true;
         });
         return;
@@ -923,7 +919,7 @@ void ServiceWorkerHost::fetch_event_did_settle(u64 dispatch_id, Web::ServiceWork
     }
     VERIFY(response || outcome != Web::ServiceWorker::FetchEventOutcome::Response);
     if (outcome != Web::ServiceWorker::FetchEventOutcome::Response) {
-        connection->async_fetch_event_settled(fetch_event->fetch_id, outcome, {}, {});
+        fetch_event->reply(outcome, {}, {});
         forget_fetch_event(*fetch_event);
         return;
     }
@@ -938,7 +934,7 @@ void ServiceWorkerHost::fetch_event_did_settle(u64 dispatch_id, Web::ServiceWork
     //     internal response.
     VERIFY((response->unsafe_response()->body() != nullptr) == (response_body_reader != nullptr));
     if (!response_body_reader) {
-        connection->async_fetch_event_settled(fetch_event->fetch_id, outcome, descriptor, {});
+        fetch_event->reply(outcome, descriptor, {});
         forget_fetch_event(*fetch_event);
         return;
     }
@@ -956,13 +952,13 @@ void ServiceWorkerHost::fetch_event_did_settle(u64 dispatch_id, Web::ServiceWork
     });
     if (started.is_error()) {
         dbgln("Unable to set up the channel of a service worker's response body: {}", started.error());
-        connection->async_fetch_event_settled(fetch_event->fetch_id, Web::ServiceWorker::FetchEventOutcome::NetworkError, {}, {});
+        fetch_event->reply(Web::ServiceWorker::FetchEventOutcome::NetworkError, {}, {});
         forget_fetch_event(*fetch_event);
         return;
     }
     fetch_event->response_body = started.value().source;
     report_pending_events();
-    connection->async_fetch_event_settled(fetch_event->fetch_id, outcome, descriptor, move(started.value().reader_end));
+    fetch_event->reply(outcome, descriptor, move(started.value().reader_end));
 }
 
 void ServiceWorkerHost::cancel_fetch(ServiceWorkerFetchConnection& connection, Web::ServiceWorker::FetchEventId fetch_id, Optional<ByteBuffer> serialized_abort_reason)

@@ -248,6 +248,8 @@ static void send_fetch_event(FetchEventChannel& channel, u64 fetch_event_id)
     pending->fetch_id = channel.dispatch_fetch_event(
         pending->request_waiting_for_channel.release_value(),
         [fetch_event_id, fetch_params = pending->fetch_params](FetchEventResult result) {
+            if (!handle_fetch_state().pending_fetch_events.contains(fetch_event_id))
+                return;
             complete_fetch_event(fetch_event_id, response_from(fetch_event_id, move(result), fetch_params));
         },
         move(on_closed_before_settled));
