@@ -7,16 +7,17 @@
 use std::collections::VecDeque;
 use std::marker::PhantomData;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
 use ak::time::MonotonicTime;
 
 use crate::Attachment;
+use crate::reply::{ReplyPoster, ReplyTo};
 use crate::response_router::{ResponseKey, ResponseRouter, ResponseSlot, WaitError};
 use crate::transport::{OutgoingPayload, ReceivedMessage, Transport, lock};
 use crate::wire::{
-    Decode, DecodeError, Decoder, DispatchError, EncodeError, Endpoint, EndpointMessage, MessageHeader, Misbehavior,
-    SyncMessage, decode_message_header, set_request_id,
+    ABANDONED_REQUEST_MESSAGE_ID, AsyncMessage, Decode, DecodeError, Decoder, DispatchError, EncodeError, Endpoint,
+    EndpointMessage, MessageHeader, Misbehavior, SyncMessage, decode_message_header, set_request_id,
 };
 
 /// Messages that arrived for a `Dispatcher` to take.
@@ -39,11 +40,22 @@ pub enum RequestError {
     Transport(std::io::Error),
     /// The connection was over before the response arrived.
     Disconnected,
+    /// The peer let go of the request without answering it.
+    Abandoned,
     TimedOut,
     /// The wait was cancelled before it took the response.
     Cancelled,
     /// The response did not decode, so the connection was closed.
     Decode(DecodeError),
+}
+
+/// Why an asynchronous request got no response.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CallError {
+    /// The connection was over before the response arrived.
+    Disconnected,
+    /// The peer let go of the request without answering it.
+    Abandoned,
 }
 
 /// Cancels the wait for the response to one request. Any thread may use it.
@@ -133,6 +145,42 @@ impl<Local: Endpoint, Peer: Endpoint> Connection<Local, Peer> {
     ) -> Result<Request::Response, RequestError> {
         let outcome = self.send_request(request)?.wait();
         self.response_of(outcome)
+    }
+
+    /// Sends a request that the peer answers when it can. The dispatcher calls `on_response` once, in order with the
+    /// messages it hands out, or after `peer_disconnected()` if the connection is over first. The callback is dropped
+    /// instead if this fails, or if the dispatcher is dropped before that.
+    pub fn call<Request: AsyncMessage<Endpoint = Peer>>(
+        &self,
+        request: Request,
+        on_response: impl FnOnce(Result<Request::Response, CallError>) + Send + 'static,
+    ) -> Result<(), PostError> {
+        let (mut bytes, attachments) = request.encode_message().map_err(PostError::Encode)?;
+        let on_response = Box::new(move |response: Result<ReceivedMessage, CallError>| {
+            let decoded = response.map(|response| {
+                let (bytes, attachments) = response.into_parts();
+                let mut decoder = Decoder::new(bytes.as_ref(), attachments);
+                decode_message_header(&mut decoder).and_then(|_| decoder.decode())
+            });
+            match decoded {
+                Ok(Ok(response)) => on_response(Ok(response)),
+                Ok(Err(error)) => {
+                    on_response(Err(CallError::Disconnected));
+                    return Err(error);
+                }
+                Err(error) => on_response(Err(error)),
+            }
+            Ok(())
+        });
+        let key = ResponseKey::of::<Request::Response>();
+        let Some(request_id) = self.response_router.expect_call(key, on_response) else {
+            return Err(PostError::Transport(std::io::ErrorKind::NotConnected.into()));
+        };
+        set_request_id(&mut bytes, request_id);
+        self.transport
+            .post_message(bytes, attachments)
+            .inspect_err(|_| self.response_router.forget(request_id))
+            .map_err(PostError::Transport)
     }
 
     /// As `request()`, for a wait that another thread may cancel. `register` gets what cancels the wait once the
@@ -229,7 +277,7 @@ impl<Local: Endpoint, Peer: Endpoint> Connection<Local, Peer> {
             .ok_or(RequestError::Disconnected)?;
         set_request_id(&mut bytes, slot.request_id());
         if let Err(error) = self.transport.post_message(bytes, attachments) {
-            self.response_router.forget(&slot);
+            self.response_router.forget(slot.request_id());
             return Err(RequestError::Transport(error));
         }
         Ok(slot)
@@ -242,6 +290,7 @@ impl<Local: Endpoint, Peer: Endpoint> Connection<Local, Peer> {
         match outcome {
             Ok(response) => self.decode_response(response),
             Err(WaitError::Disconnected) => Err(RequestError::Disconnected),
+            Err(WaitError::Abandoned) => Err(RequestError::Abandoned),
             Err(WaitError::TimedOut) => Err(RequestError::TimedOut),
             Err(WaitError::Cancelled) => Err(RequestError::Cancelled),
         }
@@ -285,12 +334,16 @@ impl<Local: Endpoint, Peer: Endpoint> Dispatcher<Local, Peer> {
                 break;
             };
             let request_id = MessageHeader::read(message.bytes()).map_or(0, |header| header.request_id);
-            let Some(message) = self.decode(message) else {
+            let Some(message) = self.take_response(message) else {
+                if self.connection.was_closed.load(Ordering::Acquire) {
+                    self.finish(handler);
+                }
                 continue;
             };
-            let outcome = message
+            let outcome = self
+                .decode(message)
                 .map_err(DispatchError::from)
-                .and_then(|message| Local::handle(handler, message));
+                .and_then(|message| Local::handle(handler, message, self.reply_to(request_id)));
             match outcome {
                 Ok(None) => {}
                 Ok(Some((mut bytes, attachments))) => {
@@ -336,8 +389,8 @@ impl<Local: Endpoint, Peer: Endpoint> Dispatcher<Local, Peer> {
                 }
                 return Ok(None);
             };
-            if let Some(message) = self.decode_or_close(message) {
-                return message.map(Some);
+            if let Some(message) = self.take_response(message) {
+                return self.decode_or_close(message).map(Some);
             }
         }
     }
@@ -386,24 +439,58 @@ impl<Local: Endpoint, Peer: Endpoint> Dispatcher<Local, Peer> {
         taken_messages.pop_front()
     }
 
-    // None for a message of the peer's endpoint, which is dropped.
-    fn decode(&self, message: ReceivedMessage) -> Option<Result<Local::Message, DecodeError>> {
-        let (bytes, attachments) = message.into_parts();
-        let bytes: &[u8] = bytes.as_ref();
-        if bytes.starts_with(&Peer::MAGIC.to_ne_bytes()) && Peer::MAGIC != Local::MAGIC {
+    // Takes a response to its callback, and gives any other message back. Closes the connection over a response to no
+    // request, or one that does not decode.
+    fn take_response(&self, message: ReceivedMessage) -> Option<ReceivedMessage> {
+        let Some(header) = MessageHeader::read(message.bytes()) else {
+            return Some(message);
+        };
+        if header.endpoint_magic != Peer::MAGIC || Peer::MAGIC == Local::MAGIC {
+            return Some(message);
+        }
+        if header.request_id == 0 {
             return None;
         }
-        Some(Local::decode(bytes, attachments))
+        let Some(call) = self.connection.response_router.take_call(header) else {
+            ak::warnln!("IPC: Closing a connection that sent a response to no request");
+            self.connection
+                .close_over_peer_misbehavior("Response to no request".to_string());
+            return None;
+        };
+        let response = if header.message_id == ABANDONED_REQUEST_MESSAGE_ID {
+            Err(CallError::Abandoned)
+        } else {
+            Ok(message)
+        };
+        if let Err(error) = (call.on_response)(response) {
+            ak::warnln!("IPC: Closing a connection that sent a malformed response: {error:?}");
+            self.connection
+                .close_over_peer_misbehavior(format!("Message does not decode: {error:?}"));
+        }
+        None
     }
 
-    fn decode_or_close(&mut self, message: ReceivedMessage) -> Option<Result<Local::Message, ConnectionClosed>> {
-        Some(self.decode(message)?.map_err(|error| {
+    fn reply_to(&self, request_id: u64) -> ReplyTo {
+        if request_id == 0 {
+            return ReplyTo::nobody();
+        }
+        let poster: Weak<dyn ReplyPoster> = Arc::downgrade(&self.connection) as _;
+        ReplyTo::new(poster, request_id)
+    }
+
+    fn decode(&self, message: ReceivedMessage) -> Result<Local::Message, DecodeError> {
+        let (bytes, attachments) = message.into_parts();
+        Local::decode(bytes.as_ref(), attachments)
+    }
+
+    fn decode_or_close(&mut self, message: ReceivedMessage) -> Result<Local::Message, ConnectionClosed> {
+        self.decode(message).map_err(|error| {
             ak::warnln!("IPC: Closing a connection that sent a malformed message: {error:?}");
             self.connection
                 .close_over_peer_misbehavior(format!("Message does not decode: {error:?}"));
             self.is_closed = true;
             ConnectionClosed
-        }))
+        })
     }
 
     fn finish(&mut self, handler: &mut Local::Handler) {
@@ -413,5 +500,21 @@ impl<Local: Endpoint, Peer: Endpoint> Dispatcher<Local, Peer> {
         self.is_closed = true;
         lock(&self.connection.messages_taken_for_dispatch).clear();
         Local::peer_disconnected(handler);
+        for call in self.connection.response_router.take_all_calls() {
+            let _ = (call.on_response)(Err(CallError::Disconnected));
+        }
+    }
+}
+
+impl<Local: Endpoint, Peer: Endpoint> Drop for Dispatcher<Local, Peer> {
+    fn drop(&mut self) {
+        // A callback can hold what holds the connection, which would keep both.
+        drop(self.connection.response_router.take_all_calls());
+    }
+}
+
+impl<Local: Endpoint, Peer: Endpoint> ReplyPoster for Connection<Local, Peer> {
+    fn post_reply(&self, bytes: Vec<u8>, attachments: Vec<Attachment>) {
+        let _ = self.transport.post_message(bytes, attachments);
     }
 }

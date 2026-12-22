@@ -84,9 +84,18 @@ class Parameter:
 class Message:
     attributes: List[str] = field(default_factory=list)
     name: str = ""
+    # Whether the sender waits for the response, which "=> (...)" and "=> deferred (...)" say.
     is_synchronous: bool = False
+    # Whether the handler may answer after it returned, which "=> async (...)" and "=> deferred (...)" say.
+    is_answered_later: bool = False
     inputs: List[Parameter] = field(default_factory=list)
     outputs: List[Parameter] = field(default_factory=list)
+
+    def has_response(self) -> bool:
+        return self.is_synchronous or self.is_answered_later
+
+    def is_asynchronous_request(self) -> bool:
+        return self.is_answered_later and not self.is_synchronous
 
     def response_name(self) -> str:
         return f"{pascal_case(self.name)}Response"
@@ -139,7 +148,7 @@ class Endpoint:
                 continue
             # A routed message whose object is gone is dropped, and a synchronous sender waits for an answer. An
             # empty one acknowledges; one carrying values would be invented, and the zero of a type is an answer.
-            if message.is_synchronous and message.outputs:
+            if message.is_synchronous and message.outputs and not message.is_answered_later:
                 raise RuntimeError(
                     f"{self.name}::{message.name} is synchronous and returns values, so it cannot be routed: "
                     f"mark it [NotRouted] and answer it on the connection"
@@ -370,6 +379,37 @@ def pascal_case(identifier: str) -> str:
     return "".join(word[0].title() + word[1:] for word in words)
 
 
+def cpp_reply_type(endpoint: Endpoint, message: Message) -> str:
+    """What the sender of a request gets as its answer."""
+    if not message.outputs:
+        return "void"
+    if len(message.outputs) == 1:
+        return message.outputs[0].type
+    return message_name_qualified(endpoint.name, message.name, True)
+
+
+def cpp_reply_callback(endpoint: Endpoint, message: Message) -> str:
+    return f"Function<void(IPC::ReplyOr<{cpp_reply_type(endpoint, message)}>)>"
+
+
+def cpp_reply_argument(message: Message) -> str:
+    """What the handler of a request answers it with."""
+    return f"IPC::Reply<{', '.join(output.type for output in message.outputs)}>"
+
+
+def cpp_stub_parameters(message: Message, inputs: List[Parameter]) -> str:
+    parameters = [f"{p.type} {p.name}" for p in inputs]
+    if message.is_answered_later:
+        parameters.append(f"{cpp_reply_argument(message)} reply")
+    return ", ".join(parameters)
+
+
+def cpp_stub_return_type(endpoint: Endpoint, message: Message) -> str:
+    if message.is_synchronous and message.outputs and not message.is_answered_later:
+        return message_name_qualified(endpoint.name, message.name, True)
+    return "void"
+
+
 def message_name_qualified(endpoint: str, message: str, is_response: bool) -> str:
     message = pascal_case(message)
     response = "Response" if is_response else ""
@@ -505,9 +545,11 @@ def parse(contents: str) -> Document:
 
         assert_specific("=")
         type = lexer.consume()
+        consume_whitespace()
 
         if type == ">":
-            message.is_synchronous = True
+            message.is_synchronous = not lexer.consume_specific("async")
+            message.is_answered_later = not message.is_synchronous or lexer.consume_specific("deferred")
         elif type == "|":
             message.is_synchronous = False
         else:
@@ -515,7 +557,7 @@ def parse(contents: str) -> Document:
 
         consume_whitespace()
 
-        if message.is_synchronous:
+        if message.has_response():
             assert_specific("(")
             parse_parameters(message.outputs, message.name)
             assert_specific(")")
@@ -692,7 +734,7 @@ def write_message_ids_enum(out: TextIO, endpoint: Endpoint) -> None:
         message_id += 1
         out.write(f"    {pascal_case(message.name)} = {message_id},\n")
 
-        if message.is_synchronous:
+        if message.has_response():
             message_id += 1
             out.write(f"    {pascal_case(message.response_name())} = {message_id},\n")
 
@@ -853,6 +895,8 @@ def write_proxy_method(
             type = make_argument_type(parameter.type_for_encoding)
 
         signature_params.append(f"{type} {parameter.name}")
+    if message.is_asynchronous_request():
+        signature_params.append(f"{cpp_reply_callback(endpoint, message)} on_reply")
 
     signature = f"{return_type} {method_name}({', '.join(signature_params)})"
     body = io.StringIO()
@@ -900,6 +944,24 @@ def write_proxy_method(
             return {success_return};
         m_connection.shutdown();
         return IPC::ErrorCode::PeerDisconnected;""")
+    elif message.is_asynchronous_request():
+        response_name = message_name_qualified(endpoint.name, message.name, True)
+        if not message.outputs:
+            reply = "{}"
+        elif len(message.outputs) == 1:
+            output = message.outputs[0]
+            accessor = output.name if is_primitive_or_simple_type(output.type) else f"take_{output.name}"
+            reply = f"static_cast<{response_name}&>(*response.value()).{accessor}()"
+        else:
+            reply = f"move(static_cast<{response_name}&>(*response.value()))"
+        body.write(f"""
+        auto message_buffer = MUST(Messages::{endpoint.name}::{pascal_name}::static_encode({call_args}));
+        m_connection.send_request(message_buffer, {response_name}::static_message_id(), [on_reply = move(on_reply)](IPC::ReplyOr<NonnullOwnPtr<IPC::Message>> response) {{
+            if (response.is_error())
+                on_reply(response.release_error());
+            else
+                on_reply({reply});
+        }});""")
     else:
         # Async messages silently ignore send failures (e.g. peer disconnected).
         body.write(f"""
@@ -968,7 +1030,7 @@ public:
 
     for message in endpoint.messages:
         names = [] if message.is_received_in_rust() else [message.name]
-        if message.is_synchronous and message.has_cpp_class() and not message.is_sent_from_rust():
+        if message.has_response() and message.has_cpp_class() and not message.is_sent_from_rust():
             names.append(message.response_name())
 
         for name in names:
@@ -1017,7 +1079,7 @@ public:
     )
     body = io.StringIO()
     responses_sent_to_rust = [
-        message for message in endpoint.messages if message.is_synchronous and message.is_sent_from_rust()
+        message for message in endpoint.messages if message.has_response() and message.is_sent_from_rust()
     ]
     if responses_sent_to_rust:
         body.write("\n        switch (message_id) {")
@@ -1094,7 +1156,7 @@ public:
 
         if message.is_received_in_rust():
             body.write("            return handle_raw(static_cast<IPC::RawMessage&>(*message));")
-        elif message.inputs:
+        elif message.inputs or message.is_answered_later:
             body.write(f"            return handle_{message.name}(*message);")
         else:
             body.write(f"            return handle_{message.name}();")
@@ -1121,16 +1183,26 @@ public:
         for parameter in message.inputs:
             accessor = parameter.name if is_primitive_or_simple_type(parameter.type) else f"take_{parameter.name}"
             arg_parts.append(f"request.{accessor}()")
+        if message.is_answered_later:
+            arg_parts.append("move(reply)")
         arguments = ", ".join(arg_parts)
 
         body = io.StringIO()
         signature = f"NEVER_INLINE ErrorOr<OwnPtr<IPC::MessageBuffer>> handle_{message.name}("
 
-        if message.inputs:
+        if message.inputs or message.is_answered_later:
             signature += "IPC::Message& message)"
-            body.write(f"        auto& request = static_cast<Messages::{endpoint.name}::{pascal_name}&>(message);\n")
         else:
             signature += ")"
+        if message.inputs:
+            body.write(f"        auto& request = static_cast<Messages::{endpoint.name}::{pascal_name}&>(message);\n")
+        if message.is_answered_later:
+            response_name = message_name_qualified(endpoint.name, message.name, True)
+            encoder_parameters = ", ".join(f"{output.type} const& {output.name}" for output in message.outputs)
+            encoder_arguments = ", ".join(output.name for output in message.outputs)
+            body.write(f"        auto reply = {cpp_reply_argument(message)} {{ message, []({encoder_parameters}) {{\n")
+            body.write(f"            return {response_name}::static_encode({encoder_arguments});\n")
+            body.write("        } };\n")
 
         # An argument whose type is a claim by the sender about itself is verified before the handler
         # runs. Which types make a claim is decided by the types, not here.
@@ -1139,7 +1211,7 @@ public:
             body.write(f"        if (!IPC::verify_message_argument(*this, request.{parameter.name}())) {{\n")
             body.write(f'            did_misbehave("{message.name}"sv, "{reason}"sv);\n')
 
-            if not message.is_synchronous:
+            if not message.is_synchronous or message.is_answered_later:
                 body.write("            return nullptr;\n")
             else:
                 refused_types = [message_name_qualified(endpoint.name, message.name, True)]
@@ -1148,7 +1220,7 @@ public:
 
             body.write("        }\n")
 
-        if not message.is_synchronous:
+        if not message.is_synchronous or message.is_answered_later:
             body.write(f"        {message.name}({arguments});\n")
             body.write("        return nullptr;\n")
         elif not message.outputs:
@@ -1167,12 +1239,8 @@ public:
     for message in endpoint.messages:
         if message.is_received_in_rust():
             continue
-        return_type = "void"
-
-        if message.is_synchronous and message.outputs:
-            return_type = message_name_qualified(endpoint.name, message.name, True)
-
-        params = ", ".join(f"{p.type} {p.name}" for p in message.inputs)
+        return_type = cpp_stub_return_type(endpoint, message)
+        params = cpp_stub_parameters(message, message.inputs)
         out.write(f"    virtual {return_type} {message.name}({params}) = 0;\n")
 
     if endpoint.has_messages_received_in_rust():
@@ -1196,10 +1264,8 @@ public:
     for message in endpoint.messages:
         if not endpoint.routes(message):
             continue
-        return_type = "void"
-        if message.is_synchronous and message.outputs:
-            return_type = message_name_qualified(endpoint.name, message.name, True)
-        params = ", ".join(f"{p.type} {p.name}" for p in message.inputs[1:])
+        return_type = cpp_stub_return_type(endpoint, message)
+        params = cpp_stub_parameters(message, message.inputs[1:])
         out.write(f"    virtual {return_type} {message.name}({params}) = 0;\n")
 
     out.write("};\n")
@@ -1223,10 +1289,11 @@ public:
     for message in endpoint.messages:
         if not endpoint.routes(message):
             continue
-        params = ", ".join(f"{p.type} {p.name}" for p in message.inputs)
-        args = ", ".join(
-            p.name if is_primitive_or_simple_type(p.type) else f"move({p.name})" for p in message.inputs[1:]
-        )
+        params = cpp_stub_parameters(message, message.inputs)
+        arg_parts = [p.name if is_primitive_or_simple_type(p.type) else f"move({p.name})" for p in message.inputs[1:]]
+        if message.is_answered_later:
+            arg_parts.append("move(reply)")
+        args = ", ".join(arg_parts)
         write_method(
             out,
             implementation,
@@ -1281,12 +1348,21 @@ def write_bound_proxy_method(
             parameter.type if (is_synchronous or is_try or is_unicode_string_overload) else parameter.type_for_encoding
         )
         call_args.append(parameter.name if is_primitive_or_simple_type(forwarded_type) else f"move({parameter.name})")
+    if message.is_asynchronous_request():
+        signature_params.append(f"{cpp_reply_callback(endpoint, message)} on_reply")
+        call_args.append("move(on_reply)")
 
     call = f"connection->{method_name}({', '.join(call_args)})"
     signature = f"{return_type} {method_name}({', '.join(signature_params)}) const"
     body = io.StringIO()
     body.write("        if (auto* connection = routed_proxy())\n")
-    if return_type == "void":
+    if message.is_asynchronous_request():
+        body.write(f"            {call};\n")
+        body.write("        else\n")
+        body.write(
+            "            Core::deferred_invoke([on_reply = move(on_reply)] { on_reply(IPC::ReplyError::PeerDisconnected); });\n"
+        )
+    elif return_type == "void":
         body.write(f"            {call};\n")
     else:
         body.write(f"            return {call};\n")
@@ -1314,7 +1390,8 @@ def write_bound_proxy_class(out: TextIO, implementation: TextIO, endpoint: Endpo
     out.write(f"""
 // Sends the messages about one {endpoint.route_scope()} without naming it each time. The class deriving this provides
 // routed_proxy(), the proxy the messages go through, or null once the {endpoint.route_scope()} has none, and
-// routed_{endpoint.route.name}(). A message for a {endpoint.route_scope()} without a connection is dropped.
+// routed_{endpoint.route.name}(). A message for a {endpoint.route_scope()} without a connection is dropped, and a request
+// gets no reply.
 {class_declaration(endpoint, f"{endpoint.name}{scope}Proxy")} {{
 public:
     virtual ~{endpoint.name}{scope}Proxy() = default;
@@ -1343,7 +1420,7 @@ def write_endpoint(out: TextIO, implementation: TextIO, endpoint: Endpoint) -> N
         if not message.has_cpp_class():
             continue
         response_name = ""
-        if message.is_synchronous:
+        if message.has_response():
             response_name = message.response_name()
             write_message_class(out, implementation, endpoint, response_name, message.outputs)
         write_message_class(out, implementation, endpoint, message.name, message.inputs, response_name)
@@ -1650,12 +1727,14 @@ def build(
     if document.endpoints:
         out.write("""\
 #include <AK/Error.h>
+#include <AK/Function.h>
 #include <AK/OwnPtr.h>
 #include <AK/Platform.h>
 #include <AK/Result.h>
 #include <LibIPC/File.h>
 #include <LibIPC/Message.h>
 #include <LibIPC/RawMessage.h>
+#include <LibIPC/Reply.h>
 #include <LibIPC/SenderClaim.h>
 #include <LibIPC/Stub.h>
 
@@ -1675,6 +1754,7 @@ class ConnectionBase;
         implementation.write("""\
 #include <AK/MemoryStream.h>
 #include <AK/Utf8View.h>
+#include <LibCore/EventLoop.h>
 #include <LibIPC/Attachment.h>
 #include <LibIPC/Connection.h>
 #include <LibIPC/Decoder.h>
@@ -1858,16 +1938,21 @@ def write_rust_message_struct(out: TextIO, name: str, message_id: int, parameter
 
 
 def write_rust_receiver_trait(out: TextIO, name: str, received: List[Message], provided_methods: str = "") -> None:
-    # One method for each message, which takes the message and answers with the response of a synchronous one.
+    # One method for each message, which takes the message. It answers with the response of a synchronous one, or takes
+    # what a message that is answered later is answered with.
     result = "::std::result::Result"
     out.write(f"\n    pub trait {name} {{\n")
     for message in received:
         message_type = f"messages::{rust_field_name(pascal_case(message.name))}"
         response_type = "()"
-        if message.is_synchronous:
+        reply = ""
+        if message.has_response():
             response_type = f"messages::{rust_field_name(pascal_case(message.response_name()))}"
+        if message.is_answered_later:
+            reply = f", reply: ::libipc_rust::Reply<{response_type}>"
+            response_type = "()"
         out.write(
-            f"        fn {rust_field_name(message.name)}(&mut self, message: {message_type}) -> "
+            f"        fn {rust_field_name(message.name)}(&mut self, message: {message_type}{reply}) -> "
             f"{result}<{response_type}, ::libipc_rust::wire::Misbehavior>;\n"
         )
     out.write(provided_methods)
@@ -1886,7 +1971,7 @@ def write_rust_stub(out: TextIO, endpoint: Endpoint) -> None:
     out.write(f"""
     /// Decodes a message of this endpoint, allowing unused bytes and attachments as C++ does, hands it to the stub, and
     /// answers with the encoded response of a synchronous message.
-    pub fn dispatch<S: Stub + ?Sized>(stub: &mut S, bytes: &[u8], attachments: ::std::vec::Vec<::libipc_rust::Attachment>) -> {result}<::std::option::Option<::libipc_rust::wire::EncodedMessage>, ::libipc_rust::wire::DispatchError> {{
+    pub fn dispatch<S: Stub + ?Sized>(stub: &mut S, bytes: &[u8], attachments: ::std::vec::Vec<::libipc_rust::Attachment>, _reply_to: ::libipc_rust::ReplyTo) -> {result}<::std::option::Option<::libipc_rust::wire::EncodedMessage>, ::libipc_rust::wire::DispatchError> {{
         let mut decoder = ::libipc_rust::wire::Decoder::new(bytes, attachments);
         let (magic, id) = ::libipc_rust::wire::decode_message_header(&mut decoder)?;
         if magic != ENDPOINT_MAGIC {{
@@ -1898,7 +1983,10 @@ def write_rust_stub(out: TextIO, endpoint: Endpoint) -> None:
         message_type = f"messages::{rust_field_name(pascal_case(message.name))}"
         method = rust_field_name(message.name)
         out.write(f"            <{message_type} as ::libipc_rust::wire::EndpointMessage>::MESSAGE_ID => {{\n")
-        if message.is_synchronous:
+        if message.is_answered_later:
+            out.write(f"                stub.{method}(decoder.decode()?, ::libipc_rust::Reply::new(_reply_to))?;\n")
+            out.write(f"                {result}::Ok(::std::option::Option::None)\n")
+        elif message.is_synchronous:
             out.write(f"                let response = stub.{method}(decoder.decode()?)?;\n")
             out.write(
                 f"                {result}::Ok(::std::option::Option::Some("
@@ -1929,14 +2017,17 @@ def write_rust_handler(out: TextIO, endpoint: Endpoint) -> None:
     handler = "handler" if endpoint.messages else "_handler"
     out.write(f"""
     /// Hands a message to the handler, and answers with the encoded response of a synchronous message.
-    pub fn handle<H: Handler + ?Sized>({handler}: &mut H, message: Message) -> {result}<::std::option::Option<::libipc_rust::wire::EncodedMessage>, ::libipc_rust::wire::DispatchError> {{
+    pub fn handle<H: Handler + ?Sized>({handler}: &mut H, message: Message, _reply_to: ::libipc_rust::ReplyTo) -> {result}<::std::option::Option<::libipc_rust::wire::EncodedMessage>, ::libipc_rust::wire::DispatchError> {{
         match message {{
 """)
     for message in endpoint.messages:
         variant = rust_field_name(pascal_case(message.name))
         method = rust_field_name(message.name)
         out.write(f"            Message::{variant}(message) => {{\n")
-        if message.is_synchronous:
+        if message.is_answered_later:
+            out.write(f"                handler.{method}(message, ::libipc_rust::Reply::new(_reply_to))?;\n")
+            out.write(f"                {result}::Ok(::std::option::Option::None)\n")
+        elif message.is_synchronous:
             out.write(f"                let response = handler.{method}(message)?;\n")
             out.write(
                 f"                {result}::Ok(::std::option::Option::Some("
@@ -1949,7 +2040,7 @@ def write_rust_handler(out: TextIO, endpoint: Endpoint) -> None:
     responses = [
         f"Message::{rust_field_name(pascal_case(message.response_name()))}(_)"
         for message in endpoint.messages
-        if message.is_synchronous
+        if message.has_response()
     ]
     if responses:
         out.write(
@@ -1968,8 +2059,8 @@ def write_rust_handler(out: TextIO, endpoint: Endpoint) -> None:
             Message::decode(bytes, attachments)
         }
 
-        fn handle(handler: &mut Self::Handler, message: Message) -> ::std::result::Result<::std::option::Option<::libipc_rust::wire::EncodedMessage>, ::libipc_rust::wire::DispatchError> {
-            handle(handler, message)
+        fn handle(handler: &mut Self::Handler, message: Message, reply_to: ::libipc_rust::ReplyTo) -> ::std::result::Result<::std::option::Option<::libipc_rust::wire::EncodedMessage>, ::libipc_rust::wire::DispatchError> {
+            handle(handler, message, reply_to)
         }
 
         fn peer_disconnected(handler: &mut Self::Handler) {
@@ -1996,14 +2087,14 @@ pub mod {rust_field_name(snake_case(endpoint.name))} {{
     for message in endpoint.messages:
         message_id += 1
         request_id = message_id
-        if message.is_synchronous:
+        if message.has_response():
             message_id += 1
         if only_messages_naming_rust and not (message.is_received_in_rust() or message.is_sent_from_rust()):
             continue
         write_rust_message_struct(message_output, message.name, request_id, message.inputs)
         if not only_messages_naming_rust:
             variants.append(rust_field_name(pascal_case(message.name)))
-        if message.is_synchronous:
+        if message.has_response():
             write_rust_message_struct(message_output, message.response_name(), message_id, message.outputs)
             if not only_messages_naming_rust:
                 variants.append(rust_field_name(pascal_case(message.response_name())))
@@ -2011,7 +2102,7 @@ pub mod {rust_field_name(snake_case(endpoint.name))} {{
                 request_type = rust_field_name(pascal_case(message.name))
                 response_type = rust_field_name(pascal_case(message.response_name()))
                 message_output.write(f"""
-    impl ::libipc_rust::wire::SyncMessage for {request_type} {{
+    impl ::libipc_rust::wire::{"SyncMessage" if message.is_synchronous else "AsyncMessage"} for {request_type} {{
         type Response = {response_type};
     }}
 """)

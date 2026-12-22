@@ -39,6 +39,7 @@ mod handle_broker;
 #[cfg(all(unix, not(target_vendor = "apple")))]
 mod poller;
 mod receive_queue;
+mod reply;
 mod response_router;
 #[cfg(unix)]
 mod shared_memory;
@@ -82,16 +83,18 @@ pub mod mach_bootstrap;
 
 pub use attachment::Attachment;
 pub use connection::{
-    Arrival, Connection, ConnectionClosed, DispatchStatus, Dispatcher, PostError, RequestCancellation, RequestError,
+    Arrival, CallError, Connection, ConnectionClosed, DispatchStatus, Dispatcher, PostError, RequestCancellation,
+    RequestError,
 };
 pub use dispatcher_slot::{ArrivedMessages, DispatcherSlot};
 #[cfg(unix)]
 pub use libcore_rust::system::create_anonymous_file;
+pub use reply::{Reply, ReplyPoster, ReplyTo};
 pub use transport_handle::TransportHandle;
 #[cfg(windows)]
 pub use windows_section::{copy_payload_from_section, copy_payload_to_section};
 pub use wire::{
-    Decode, DecodeError, Decoder, DispatchError, Encode, EncodeError, EncodedMessage, Encoder, Endpoint,
+    AsyncMessage, Decode, DecodeError, Decoder, DispatchError, Encode, EncodeError, EncodedMessage, Encoder, Endpoint,
     EndpointMessage, MessageHeader, Misbehavior, SyncMessage, set_request_id,
 };
 

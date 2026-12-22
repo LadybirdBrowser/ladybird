@@ -11,6 +11,8 @@
 #include <AK/Atomic.h>
 #include <AK/AtomicRefCounted.h>
 #include <AK/Forward.h>
+#include <AK/Function.h>
+#include <AK/HashMap.h>
 #include <AK/Mutex.h>
 #include <AK/NonnullRefPtr.h>
 #include <AK/Queue.h>
@@ -23,6 +25,8 @@
 #include <LibIPC/Message.h>
 #include <LibIPC/RawMessage.h>
 #include <LibIPC/ReceivedMessageBytes.h>
+#include <LibIPC/Reply.h>
+#include <LibIPC/ThreadSafeMessagePoster.h>
 #include <LibIPC/Transport.h>
 
 namespace IPC {
@@ -77,6 +81,11 @@ public:
     ErrorOr<void> post_message(Message const&);
     ErrorOr<void> post_message(MessageBuffer&);
 
+    using ReplyCallback = Function<void(ReplyOr<NonnullOwnPtr<Message>>)>;
+    // Sends a request that the peer answers when it can. The callback runs once, in order with the messages that arrive,
+    // or from the event loop once it is clear that no reply comes. It never runs before this returns, nor inside die().
+    void send_request(MessageBuffer&, i32 response_message_id, ReplyCallback);
+
     void shutdown();
     virtual void die() { }
 
@@ -115,7 +124,7 @@ public:
         // NB: A peer that dies here ends this process, and nothing can stop this wait. A thread with a canceller has to
         //     fail on its own, so all it asks for goes through send_sync_but_allow_failure().
         VERIFY(!SyncRequestCanceller::is_installed_on_this_thread());
-        auto request_id = MUST(post_sync_request(RequestType(forward<Args>(args)...)));
+        auto request_id = MUST(post_sync_request(RequestType(forward<Args>(args)...), RequestType::ResponseType::static_message_id()));
         auto response = wait_for_response<typename RequestType::ResponseType>(request_id, MayCancel::No);
         VERIFY(response);
         return response.release_nonnull();
@@ -124,7 +133,7 @@ public:
     template<typename RequestType, typename... Args>
     OwnPtr<typename RequestType::ResponseType> send_sync_but_allow_failure(Args&&... args)
     {
-        auto request_id = post_sync_request(RequestType(forward<Args>(args)...));
+        auto request_id = post_sync_request(RequestType(forward<Args>(args)...), RequestType::ResponseType::static_message_id());
         if (request_id.is_error())
             return nullptr;
         return wait_for_response<typename RequestType::ResponseType>(request_id.value(), MayCancel::Yes);
@@ -134,7 +143,7 @@ public:
     template<typename RequestType, typename... Args>
     OwnPtr<typename RequestType::ResponseType> send_sync_until(MonotonicTime deadline, Args&&... args)
     {
-        auto request_id = post_sync_request(RequestType(forward<Args>(args)...));
+        auto request_id = post_sync_request(RequestType(forward<Args>(args)...), RequestType::ResponseType::static_message_id());
         if (request_id.is_error())
             return nullptr;
         return wait_for_response<typename RequestType::ResponseType>(request_id.value(), MayCancel::Yes, deadline);
@@ -167,7 +176,7 @@ protected:
     template<typename ResponseType>
     OwnPtr<ResponseType> wait_for_response(u64 request_id, MayCancel may_cancel, Optional<MonotonicTime> deadline = {})
     {
-        if (auto message = wait_for_specific_endpoint_message_impl(ResponseType::ENDPOINT_MAGIC, ResponseType::static_message_id(), may_cancel, deadline, request_id))
+        if (auto message = wait_for_response_impl(ResponseType::ENDPOINT_MAGIC, request_id, may_cancel, deadline))
             return message.template release_nonnull<ResponseType>();
         return {};
     }
@@ -186,9 +195,12 @@ protected:
     void resume_handling_messages();
 
     // Answers with the request ID that the response will carry.
-    ErrorOr<u64> post_sync_request(Message const&);
-    ErrorOr<u64> post_sync_request(MessageBuffer&);
-    OwnPtr<IPC::Message> wait_for_specific_endpoint_message_impl(u32 endpoint_magic, int message_id, MayCancel = MayCancel::No, Optional<MonotonicTime> deadline = {}, u64 request_id = 0);
+    ErrorOr<u64> post_sync_request(Message const&, i32 response_message_id);
+    ErrorOr<u64> post_sync_request(MessageBuffer&, i32 response_message_id);
+    // None as well if the peer let go of the request without answering it.
+    OwnPtr<IPC::Message> wait_for_response_impl(u32 endpoint_magic, u64 request_id, MayCancel = MayCancel::No, Optional<MonotonicTime> deadline = {});
+    OwnPtr<IPC::Message> wait_for_specific_endpoint_message_impl(u32 endpoint_magic, int message_id, MayCancel = MayCancel::No, Optional<MonotonicTime> deadline = {});
+    OwnPtr<IPC::Message> wait_for_matching_message(Function<bool(Message const&)> const& matches, MayCancel, Optional<MonotonicTime> deadline);
     void wait_for_transport_to_become_readable(Optional<MonotonicTime> deadline = {});
     enum class PeerEOF {
         No,
@@ -214,7 +226,19 @@ protected:
     Vector<Span<OwnPtr<Message>>> m_dispatching_message_batches;
     Function<bool(Message const&)> m_is_message_ready;
 
+    struct UnansweredRequest {
+        i32 response_message_id { 0 };
+        // A synchronous request has none. It stays here after its wait gave up, so that a late response is expected.
+        ReplyCallback on_reply;
+    };
+    void handle_response(NonnullOwnPtr<Message>);
+    void fail_unanswered_requests();
+    ThreadSafeMessagePoster& reply_poster();
+
+    OrderedHashMap<u64, UnansweredRequest> m_unanswered_requests;
     u64 m_last_request_id { 0 };
+    RefPtr<ThreadSafeMessagePoster> m_reply_poster;
+
     u32 m_local_endpoint_magic { 0 };
     bool m_dispatch_paused { false };
     bool m_dispatch_deferred { false };
@@ -241,6 +265,9 @@ protected:
             dbgln("Failed to parse IPC message: It has no header");
             return nullptr;
         }
+
+        if (header->endpoint_magic == PeerEndpoint::static_magic() && header->message_id == ABANDONED_REQUEST_MESSAGE_ID)
+            return make<RawMessage>(*header, "AbandonedRequest"sv, received_bytes, Vector<Attachment> {});
 
         Optional<StringView> message_name;
         if (header->endpoint_magic == LocalEndpoint::static_magic())

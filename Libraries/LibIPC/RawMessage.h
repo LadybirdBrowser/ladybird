@@ -16,6 +16,7 @@
 #include <LibIPC/Message.h>
 #include <LibIPC/RawAttachment.h>
 #include <LibIPC/ReceivedMessageBytes.h>
+#include <LibIPC/ThreadSafeMessagePoster.h>
 
 namespace IPC {
 
@@ -26,8 +27,10 @@ struct FfiRawMessage {
     void* outcome;
     void (*respond)(void* outcome, ReadonlyBytes, ReadonlySpan<RawAttachment>);
     void (*did_misbehave)(void* outcome, ReadonlyBytes what_the_peer_did);
+    // Null unless the message is a request. The caller owns the reference that this returns.
+    FfiThreadSafeMessagePoster (*make_reply_poster)(void* outcome);
 };
-static_assert(sizeof(FfiRawMessage) == 7 * sizeof(void*), "RawMessage of libipc_rust is written to match this by hand");
+static_assert(sizeof(FfiRawMessage) == 8 * sizeof(void*), "RawMessage of libipc_rust is written to match this by hand");
 
 class RawMessage final : public Message {
 public:

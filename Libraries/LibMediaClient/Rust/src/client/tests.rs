@@ -12,6 +12,7 @@ use crate::connection::scripted_peer::{
 use crate::event_loop::testing::{pump, pump_until};
 use libaudio_rust::limits::{MAX_AUDIO_SAMPLE_RATE, MIN_AUDIO_SAMPLE_RATE};
 use libaudio_rust::playback_group_id::PlaybackGroupId;
+use libipc_rust::ReplyTo;
 use libipc_rust::wire::{Encoder, EndpointMessage, MessageHeader};
 use libmedia_rust::media_support::MediaSupport;
 use libmedia_rust::playback_mode::PlaybackMode;
@@ -24,6 +25,7 @@ fn dispatch_from_server<M: EndpointMessage>(client: &Rc<Client>, message: M) {
     media_client::handle(
         &mut handler,
         media_client::Message::decode(&bytes, attachments).unwrap(),
+        ReplyTo::nobody(),
     )
     .unwrap();
 }

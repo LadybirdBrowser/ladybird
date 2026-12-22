@@ -10,9 +10,10 @@ use std::collections::hash_map::Entry;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
+use crate::connection::CallError;
 use crate::receive_queue::ReceivedMessage;
 use crate::transport::{lock, wait};
-use crate::wire::{EndpointMessage, MessageHeader};
+use crate::wire::{ABANDONED_REQUEST_MESSAGE_ID, DecodeError, EndpointMessage, MessageHeader};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct ResponseKey {
@@ -44,6 +45,7 @@ enum SlotState {
     Waiting,
     Filled(ReceivedMessage),
     Failed,
+    Abandoned,
     Cancelled,
     Taken,
 }
@@ -51,6 +53,8 @@ enum SlotState {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum WaitError {
     Disconnected,
+    /// The peer let go of the request without answering it.
+    Abandoned,
     TimedOut,
     Cancelled,
 }
@@ -96,6 +100,7 @@ impl ResponseSlot {
         match std::mem::replace(state, SlotState::Taken) {
             SlotState::Filled(message) => Some(Ok(message)),
             SlotState::Failed | SlotState::Taken => Some(Err(WaitError::Disconnected)),
+            SlotState::Abandoned => Some(Err(WaitError::Abandoned)),
             SlotState::Cancelled => Some(Err(WaitError::Cancelled)),
             SlotState::Waiting => {
                 *state = SlotState::Waiting;
@@ -140,15 +145,41 @@ impl ResponseSlot {
     }
 }
 
+/// Gets the response to an asynchronous request, or why there is none, and answers whether the response decoded.
+type ResponseCallback = Box<dyn FnOnce(Result<ReceivedMessage, CallError>) -> Result<(), DecodeError> + Send>;
+
+/// An asynchronous request whose response has not come.
+pub(crate) struct PendingCall {
+    key: ResponseKey,
+    pub(crate) on_response: ResponseCallback,
+}
+
+enum Waiting {
+    Thread(Arc<ResponseSlot>),
+    Call(PendingCall),
+}
+
+impl Waiting {
+    fn expects(&self, response: MessageHeader) -> bool {
+        let key = match self {
+            Self::Thread(slot) => slot.key,
+            Self::Call(call) => call.key,
+        };
+        key.endpoint_magic == response.endpoint_magic
+            && [key.message_id, ABANDONED_REQUEST_MESSAGE_ID].contains(&response.message_id)
+    }
+}
+
 #[derive(Default)]
 struct Slots {
-    by_request: HashMap<u64, Arc<ResponseSlot>>,
+    by_request: HashMap<u64, Waiting>,
     last_request_id: u64,
     is_over: bool,
 }
 
 /// Takes the responses to synchronous requests out of what arrives on a transport, before the transport's owner sees
-/// it. A response carries the number of its request, which names the slot that waits for it.
+/// it. A response carries the number of its request, which names what waits for it. It also keeps the callbacks of the
+/// asynchronous requests, whose responses it leaves for the dispatcher to take there.
 #[derive(Default)]
 pub(crate) struct ResponseRouter {
     slots: Mutex<Slots>,
@@ -163,26 +194,82 @@ impl ResponseRouter {
         }
         slots.last_request_id += 1;
         let slot = Arc::new(ResponseSlot::new(slots.last_request_id, key));
-        slots.by_request.insert(slot.request_id, Arc::clone(&slot));
+        slots
+            .by_request
+            .insert(slot.request_id, Waiting::Thread(Arc::clone(&slot)));
         Some(slot)
     }
 
-    /// Removes the slot of a request that was never sent.
-    pub(crate) fn forget(&self, slot: &ResponseSlot) {
-        lock(&self.slots).by_request.remove(&slot.request_id);
+    /// As `expect_response()`, for a response that the dispatcher takes to the callback. Answers with the number the
+    /// request has to be sent with.
+    pub(crate) fn expect_call(&self, key: ResponseKey, on_response: ResponseCallback) -> Option<u64> {
+        let mut slots = lock(&self.slots);
+        if slots.is_over {
+            return None;
+        }
+        slots.last_request_id += 1;
+        let request_id = slots.last_request_id;
+        let call = PendingCall { key, on_response };
+        slots.by_request.insert(request_id, Waiting::Call(call));
+        Some(request_id)
     }
 
-    /// Gives the message back if no request waits for it.
+    /// Removes what waits for the response to a request that was never sent.
+    pub(crate) fn forget(&self, request_id: u64) {
+        let forgotten = lock(&self.slots).by_request.remove(&request_id);
+        drop(forgotten);
+    }
+
+    /// The asynchronous request that a response with this header answers, if any.
+    pub(crate) fn take_call(&self, response: MessageHeader) -> Option<PendingCall> {
+        match lock(&self.slots).by_request.entry(response.request_id) {
+            Entry::Occupied(waiting) if waiting.get().expects(response) => match waiting.remove() {
+                Waiting::Call(call) => Some(call),
+                Waiting::Thread(_) => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// The asynchronous requests that get no response as the connection is over, in the order they were made.
+    pub(crate) fn take_all_calls(&self) -> Vec<PendingCall> {
+        let mut slots = lock(&self.slots);
+        slots.is_over = true;
+        let mut calls: Vec<_> = slots
+            .by_request
+            .extract_if(|_, waiting| matches!(waiting, Waiting::Call(_)))
+            .collect();
+        calls.sort_unstable_by_key(|(request_id, _)| *request_id);
+        calls
+            .into_iter()
+            .filter_map(|(_, waiting)| match waiting {
+                Waiting::Call(call) => Some(call),
+                Waiting::Thread(_) => None,
+            })
+            .collect()
+    }
+
+    /// Gives the message back if no thread waits for it.
     pub(crate) fn claim(&self, message: ReceivedMessage) -> Option<ReceivedMessage> {
         let Some(header) = MessageHeader::read(message.bytes()) else {
             return Some(message);
         };
         // NB: The peer numbers its own requests, which can have the number of one of ours.
         let slot = match lock(&self.slots).by_request.entry(header.request_id) {
-            Entry::Occupied(slot) if slot.get().key == ResponseKey::of_header(header) => slot.remove(),
+            Entry::Occupied(waiting)
+                if matches!(waiting.get(), Waiting::Thread(_)) && waiting.get().expects(header) =>
+            {
+                waiting.remove()
+            }
             _ => return Some(message),
         };
-        slot.settle(SlotState::Filled(message));
+        if let Waiting::Thread(slot) = slot {
+            slot.settle(if header.message_id == ABANDONED_REQUEST_MESSAGE_ID {
+                SlotState::Abandoned
+            } else {
+                SlotState::Filled(message)
+            });
+        }
         None
     }
 
@@ -190,10 +277,16 @@ impl ResponseRouter {
         let failed = {
             let mut slots = lock(&self.slots);
             slots.is_over = true;
-            std::mem::take(&mut slots.by_request)
+            // NB: The dispatcher fails the asynchronous ones, on its own thread.
+            slots
+                .by_request
+                .extract_if(|_, waiting| matches!(waiting, Waiting::Thread(_)))
+                .collect::<Vec<_>>()
         };
-        for slot in failed.into_values() {
-            slot.settle(SlotState::Failed);
+        for (_, waiting) in failed {
+            if let Waiting::Thread(slot) = waiting {
+                slot.settle(SlotState::Failed);
+            }
         }
     }
 }
@@ -373,7 +466,7 @@ mod tests {
     fn a_request_that_was_not_sent_leaves_no_slot() {
         let routed = routed();
         let unsent = routed.router.expect_response(RESPONSE).unwrap();
-        routed.router.forget(&unsent);
+        routed.router.forget(unsent.request_id());
         let sent = routed.router.expect_response(RESPONSE).unwrap();
         assert_ne!(sent.request_id(), unsent.request_id());
         routed.peer.post_message(response_to(&sent, 1), vec![]).unwrap();

@@ -15,9 +15,10 @@ use core::ffi::c_void;
 use core::marker::PhantomData;
 
 use crate::attachment::Attachment;
+use crate::reply::ReplyTo;
 use crate::wire::{
-    Decode, DecodeError, Decoder, DispatchError, EncodeError, EncodedMessage, EndpointMessage, Misbehavior,
-    SyncMessage, decode_message_header,
+    Decode, DecodeError, Decoder, DispatchError, EncodeError, EncodedMessage, EndpointMessage, MessageHeader,
+    Misbehavior, SyncMessage, decode_message_header,
 };
 
 /// A Mach port name and its disposition on Apple, a handle or socket and its kind on Windows, and a descriptor elsewhere:
@@ -130,6 +131,7 @@ pub struct RawMessage<'a> {
     outcome: *mut c_void,
     respond: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>, ak::Span<'_, RawAttachment>),
     did_misbehave: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>),
+    make_reply_poster: Option<unsafe extern "C" fn(*mut c_void) -> FfiThreadSafeMessagePoster>,
 }
 
 /// One reference to the immutable storage an `IPC::RawMessage` received.
@@ -166,7 +168,7 @@ impl RawMessage<'_> {
     /// The message must be one `IPC::RawMessage::hand_to_rust()` made, which is handed to a stub once.
     pub unsafe fn hand_to(
         self,
-        dispatch: impl FnOnce(&[u8], Vec<Attachment>) -> Result<Option<EncodedMessage>, DispatchError>,
+        dispatch: impl FnOnce(&[u8], Vec<Attachment>, ReplyTo) -> Result<Option<EncodedMessage>, DispatchError>,
     ) {
         // SAFETY: The C++ message hands over what each of its raw attachments names.
         let attachments = unsafe { RawAttachment::take_all(self.attachments.as_slice()) };
@@ -174,7 +176,16 @@ impl RawMessage<'_> {
             // SAFETY: The C++ message copies the text.
             unsafe { (self.did_misbehave)(self.outcome, ak::Span::new(what_the_peer_did.as_bytes())) };
         };
-        match dispatch(self.bytes_including_header.as_slice(), attachments) {
+        let bytes = self.bytes_including_header.as_slice();
+        let reply_to = match (self.make_reply_poster, MessageHeader::read(bytes)) {
+            (Some(make_reply_poster), Some(header)) => {
+                // SAFETY: The C++ message hands over one reference to a poster of its connection.
+                let poster = unsafe { ThreadSafeMessagePoster::adopt(make_reply_poster(self.outcome)) };
+                ReplyTo::cpp(poster, header.request_id)
+            }
+            _ => ReplyTo::nobody(),
+        };
+        match dispatch(bytes, attachments, reply_to) {
             Ok(None) => {}
             Ok(Some((bytes, attachments))) => {
                 let raw_attachments: Vec<RawAttachment> =
@@ -237,7 +248,7 @@ const _: () = {
     assert!(size_of::<RawAttachment>() == 8);
     #[cfg(windows)]
     assert!(size_of::<RawAttachment>() == 16);
-    assert!(size_of::<RawMessage<'_>>() == 7 * size_of::<usize>());
+    assert!(size_of::<RawMessage<'_>>() == size_of::<[usize; 8]>());
     assert!(size_of::<FfiReceivedMessageBytes>() == 4 * size_of::<usize>());
     assert!(size_of::<FfiThreadSafeMessagePoster>() == 4 * size_of::<usize>());
     assert!(size_of::<FfiConnection>() == 4 * size_of::<usize>());
@@ -271,7 +282,7 @@ impl CppConnection {
             // SAFETY: send_sync() passes its sink of the response type, and C++ hands the response over once.
             unsafe {
                 let response_sink = &mut *response_sink.cast::<Option<R>>();
-                response.hand_to(|bytes, attachments| {
+                response.hand_to(|bytes, attachments, _| {
                     let mut decoder = Decoder::new(bytes, attachments);
                     let (magic, id) = decode_message_header(&mut decoder)?;
                     if magic != R::ENDPOINT_MAGIC || id != R::MESSAGE_ID {
