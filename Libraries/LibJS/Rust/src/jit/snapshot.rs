@@ -271,6 +271,19 @@ fn intrinsic_of(vm: &Vm, cell: Option<Gc<CellHeader>>) -> Option<Intrinsic> {
         .map(|(_, intrinsic)| *intrinsic)
 }
 
+/// The intrinsic the compiler knows an object as in code of `realm`, if it is one. A builtin takes its steps in its own
+/// realm, like the errors it throws, which code compiled for another realm would not: the compiler knows one of another
+/// realm only as a native callee, which it calls in a native frame of that realm.
+fn intrinsic_in_realm(vm: &Vm, cell: Option<Gc<CellHeader>>, realm: Gc<Realm>) -> Option<Intrinsic> {
+    if cell?
+        .downcast::<RawNativeFunction>()
+        .is_some_and(|function| function.realm() != realm)
+    {
+        return None;
+    }
+    intrinsic_of(vm, cell)
+}
+
 /// The intrinsics the compiler knows by their native functions (of any realm).
 static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
     (&crate::runtime::intrinsics::IS_NAN_FUNCTION, Intrinsic::GlobalIsNaN),
@@ -359,6 +372,7 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
         &object_prototype::TO_STRING_FUNCTION,
         Intrinsic::ObjectPrototypeToString,
     ),
+    (&object_prototype::VALUE_OF_FUNCTION, Intrinsic::ObjectPrototypeValueOf),
     (&array_constructor::IS_ARRAY_FUNCTION, Intrinsic::ArrayIsArray),
     (&array_constructor::OF_FUNCTION, Intrinsic::ArrayOf),
     (&big_int_constructor::AS_INT_N_FUNCTION, Intrinsic::BigIntAsIntN),
@@ -902,7 +916,9 @@ impl SnapshotBuilder<'_> {
                     let [string, number, _] = *primitive_prototypes;
                     primitive_method = [(PrimitiveReceiver::String, string), (PrimitiveReceiver::Number, number)]
                         .into_iter()
-                        .find_map(|(receiver, prototype)| self.primitive_method(&entry, receiver, prototype?));
+                        .find_map(|(receiver, prototype)| {
+                            self.primitive_method(&entry, receiver, prototype?, caller.realm)
+                        });
                 }
                 continue;
             }
@@ -965,9 +981,10 @@ impl SnapshotBuilder<'_> {
                 key: (entry.key != 0).then(|| self.cell(Value::from_bits(entry.key).as_cell())),
                 key_value: entry.key,
                 prototype_property: self.optional_cell(prototype_property),
-                prototype_property_intrinsic: intrinsic_of(
+                prototype_property_intrinsic: intrinsic_in_realm(
                     self.vm,
                     prototype_property.map(|object| Value::from_object(object).as_cell()),
+                    caller.realm,
                 ),
                 prototype_property_inline_executable: prototype_property.and_then(|object| {
                     self.inline_executable_index(Some(Value::from_object(object).as_cell()), caller)
@@ -1010,6 +1027,7 @@ impl SnapshotBuilder<'_> {
         entry: &PropertyLookupCacheEntryData,
         receiver: PrimitiveReceiver,
         prototype: Gc<Object>,
+        realm: Gc<Realm>,
     ) -> Option<PrimitiveMethodSnapshot> {
         let shape = prototype.shape();
         if entry.entry_type != PropertyLookupCacheEntryType::GetOwnProperty
@@ -1029,7 +1047,7 @@ impl SnapshotBuilder<'_> {
         Some(PrimitiveMethodSnapshot {
             receiver,
             method: self.cell(value.as_object()),
-            intrinsic: intrinsic_of(self.vm, Some(value.as_cell())),
+            intrinsic: intrinsic_in_realm(self.vm, Some(value.as_cell()), realm),
             watchpoint: self.cell(watchpoint),
         })
     }
@@ -1112,7 +1130,7 @@ impl SnapshotBuilder<'_> {
             bits: value.0,
             inline_executable: caller.and_then(|caller| self.inline_executable_index(cell, caller)),
             cell: cell.map(|cell| self.cell(cell)),
-            intrinsic: intrinsic_of(self.vm, cell),
+            intrinsic: intrinsic_in_realm(self.vm, cell, realm),
             has_instance: self.ordinary_has_instance(value, realm),
             typed_array: value
                 .is_object()
@@ -1636,9 +1654,8 @@ impl SnapshotBuilder<'_> {
         let target = call.target();
         let flags = call.flags.get();
         let monomorphic = flags & call_feedback_flags::POLYMORPHIC == 0;
-        // NB: A builtin takes its steps in its own realm, like the errors it throws, which code compiled for another
-        //     realm would not. The compiler knows one of another realm only as a native callee, which it calls in a
-        //     native frame of that realm: not as an intrinsic, and not as a builtin that forwards the site's calls.
+        // NB: The compiler knows a builtin of another realm only as a native callee (see `intrinsic_in_realm()`): not as
+        //     an intrinsic, and not as a builtin that forwards the site's calls.
         let foreign_builtin = target
             .and_then(|target| target.downcast::<RawNativeFunction>())
             .is_some_and(|function| function.realm() != entry.realm);
@@ -1646,7 +1663,7 @@ impl SnapshotBuilder<'_> {
             target: self.optional_cell(target),
             flags,
             value: call.value.get(),
-            target_intrinsic: intrinsic_of(self.vm, target).filter(|_| !foreign_builtin),
+            target_intrinsic: intrinsic_in_realm(self.vm, target, entry.realm),
             target_builtin: target.and_then(|target| target.downcast::<RawNativeFunction>()?.builtin()),
             ..CallFeedbackSnapshot::default()
         };

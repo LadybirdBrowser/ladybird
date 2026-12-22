@@ -39,7 +39,7 @@ use crate::utf16::{Utf16View, concatenate};
 pub(crate) static TO_STRING_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectPrototype::to_string);
 
 /// %Object.prototype.valueOf%, which is_value_of_function() looks for.
-static VALUE_OF_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectPrototype::value_of);
+pub(crate) static VALUE_OF_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectPrototype::value_of);
 
 /// %Object.prototype%, an immutable prototype exotic object.
 #[repr(C)]

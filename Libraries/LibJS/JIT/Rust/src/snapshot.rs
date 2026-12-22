@@ -1286,6 +1286,9 @@ pub enum Intrinsic {
     ReturnsThisValue,
     /// `console.assert`, which does nothing where its condition is truthy.
     ConsoleAssert,
+    /// `Object.prototype.valueOf`, which returns its `this` value where it is
+    /// an object.
+    ObjectPrototypeValueOf,
     /// `Date.now`.
     DateNow,
     /// `Date.prototype.getTime`, which is `Date.prototype.valueOf` too.
@@ -1436,6 +1439,12 @@ impl Default for Float64FunctionAddresses {
 }
 
 impl Intrinsic {
+    /// Whether the builtin returns its `this` value, for `this` values that
+    /// are objects at least: `ReturnsThisValue` and `ObjectPrototypeValueOf`.
+    pub fn returns_this_value(self) -> bool {
+        matches!(self, Intrinsic::ReturnsThisValue | Intrinsic::ObjectPrototypeValueOf)
+    }
+
     /// How JIT code calls the builtin through its runtime helper, if it
     /// does.
     pub fn helper_call(self) -> Option<HelperCall> {
