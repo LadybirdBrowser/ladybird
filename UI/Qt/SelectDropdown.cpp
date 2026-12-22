@@ -5,6 +5,7 @@
  */
 
 #include <AK/StdLibExtras.h>
+#include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/SelectDropdown.h>
 #include <UI/Qt/StringUtils.h>
 
@@ -18,19 +19,72 @@
 #include <QPointer>
 #include <QScreen>
 #include <QScrollBar>
+#include <QStyleOptionMenuItem>
+#include <QStyledItemDelegate>
 #include <QVariant>
 #include <QWidgetAction>
 
 namespace Ladybird {
+
+static constexpr int OPTION_IS_CHECKED_ROLE = Qt::UserRole + 1;
+static constexpr int OPTION_IS_SEPARATOR_ROLE = Qt::UserRole + 2;
+
+// Paints the options of the scrollable list as the items of the menu that it is in, so that a long menu looks the same as
+// one that is short enough not to need the list.
+class SelectOptionDelegate final : public QStyledItemDelegate {
+public:
+    AK_ALLOC_WITH_KMALLOC;
+
+    SelectOptionDelegate(QMenu const& menu, QObject* parent)
+        : QStyledItemDelegate(parent)
+        , m_menu(menu)
+    {
+    }
+
+    virtual void paint(QPainter* painter, QStyleOptionViewItem const& option, QModelIndex const& index) const override
+    {
+        QStyleOptionMenuItem item;
+        item.initFrom(&m_menu);
+        item.rect = option.rect;
+        item.font = option.font;
+        item.fontMetrics = option.fontMetrics;
+        item.state.setFlag(QStyle::State_Enabled, index.flags().testFlag(Qt::ItemIsEnabled));
+        item.state.setFlag(QStyle::State_Selected, option.state.testFlag(QStyle::State_Selected));
+        item.menuHasCheckableItems = true;
+        item.menuRect = m_menu.rect();
+        if (index.data(OPTION_IS_SEPARATOR_ROLE).toBool()) {
+            item.menuItemType = QStyleOptionMenuItem::Separator;
+        } else {
+            item.menuItemType = QStyleOptionMenuItem::Normal;
+            item.checkType = index.data(Qt::UserRole).isValid() ? QStyleOptionMenuItem::NonExclusive : QStyleOptionMenuItem::NotCheckable;
+            item.checked = index.data(OPTION_IS_CHECKED_ROLE).toBool();
+            auto label = index.data(Qt::DisplayRole).toString();
+            item.text = escape_ampersands(option.fontMetrics.elidedText(label, Qt::ElideRight, ChromeStyle::menu_item_text_rect(item).width()));
+        }
+        m_menu.style()->drawControl(QStyle::CE_MenuItem, &item, painter, &m_menu);
+    }
+
+private:
+    QMenu const& m_menu;
+};
 
 class SelectOptionList final : public QListWidget {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
     // The search goes on across a refresh, which replaces the list.
-    explicit SelectOptionList(Web::HTML::SelectTypeAhead& type_ahead)
+    SelectOptionList(QMenu const& menu, Web::HTML::SelectTypeAhead& type_ahead)
         : m_type_ahead(type_ahead)
     {
+        setItemDelegate(new SelectOptionDelegate(menu, this));
+        setStyleSheet(ChromeStyle::menu_list_style_sheet());
+
+        // As in a menu, the highlight follows the pointer.
+        setMouseTracking(true);
+        connect(this, &QListWidget::itemEntered, this, [this](QListWidgetItem* item) {
+            if (item->flags().testFlag(Qt::ItemIsEnabled))
+                setCurrentItem(item);
+        });
     }
 
 protected:
@@ -247,9 +301,8 @@ void SelectDropdown::populate(int minimum_width, QSize maximum_size, float item_
         }
     }
     if (scrollable) {
-        auto* list = new SelectOptionList(m_type_ahead);
+        auto* list = new SelectOptionList(*this, m_type_ahead);
         list->setFont(font());
-        list->setFrameShape(QFrame::NoFrame);
         list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         list->setSelectionMode(QAbstractItemView::SingleSelection);
         int row_height = 1;
@@ -262,17 +315,14 @@ void SelectDropdown::populate(int minimum_width, QSize maximum_size, float item_
             item->setSizeHint(size);
             row_height = qMax(row_height, size.height());
             if (action->isChecked()) {
-                item->setIcon(style()->standardIcon(QStyle::SP_DialogApplyButton, nullptr, list));
+                item->setData(OPTION_IS_CHECKED_ROLE, true);
                 if (!highlighted_item_id.has_value())
                     list->setCurrentItem(item);
             }
             if (highlighted_item_id.has_value() && action->data().isValid() && action->data().toUInt() == *highlighted_item_id)
                 list->setCurrentItem(item);
-            if (action->isSeparator()) {
-                auto* line = new QFrame;
-                line->setFrameShape(QFrame::HLine);
-                list->setItemWidget(item, line);
-            }
+            if (action->isSeparator())
+                item->setData(OPTION_IS_SEPARATOR_ROLE, true);
             if (!action->isEnabled() || action->isSeparator())
                 item->setFlags(Qt::NoItemFlags);
         }

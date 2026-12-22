@@ -5,11 +5,14 @@
  */
 
 #include <LibTest/TestCase.h>
+#include <LibWebView/Settings.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/SelectDropdown.h>
+#include <UI/Qt/Theme.h>
 
 #include <QApplication>
 #include <QFontMetrics>
+#include <QImage>
 #include <QKeyEvent>
 #include <QListWidget>
 #include <QMouseEvent>
@@ -776,6 +779,85 @@ TEST_CASE(option_rows_fit_a_large_font_in_the_application_style)
     EXPECT(row_height >= text_height);
     EXPECT(text_height > 22);
 
+    QApplication::setStyle(previous_style);
+}
+
+TEST_CASE(long_dropdown_looks_like_a_menu_in_the_application_style)
+{
+    auto const previous_style = QApplication::style()->name();
+    Ladybird::ChromeStyle::install_application_style();
+    // The palette of the tests is light, so a dark theme shows what does not take its colors from the theme.
+    Ladybird::Theme::set_interface_theme(WebView::ThemePreference::Dark);
+
+    QWidget web_view;
+    web_view.resize(800, 600);
+    web_view.show();
+    Ladybird::SelectDropdown dropdown(&web_view);
+
+    // A separator and a disabled option follow the options, so that the long menu shows rows of every kind.
+    auto options = [](u32 count) {
+        Vector<Web::HTML::SelectItem> items;
+        items.append(Web::HTML::SelectItemOption { .id = 1, .selected = true, .label = "One & two"_utf16 });
+        items.append(Web::HTML::SelectItemSeparator {});
+        items.append(Web::HTML::SelectItemOption { .id = 2, .disabled = true, .label = "Disabled"_utf16 });
+        for (u32 id = 3; id <= count; ++id)
+            items.append(Web::HTML::SelectItemOption { .id = id, .label = "Option"_utf16 });
+        return items;
+    };
+    // The rows of the long menu are narrower, as its scroll bar is next to them. The labels are in this part of both.
+    static constexpr int compared_width = 200;
+    QRect const anchor { 10, 10, 300, 20 };
+
+    // The positions of the rows are also positions in the image, whatever the pixel density of the screen.
+    auto image_of_dropdown = [&] {
+        QImage image(dropdown.size(), QImage::Format_RGB32);
+        dropdown.render(&image);
+        return image;
+    };
+
+    Vector<QImage> menu_rows;
+    open_and_interact(dropdown, options(6), anchor, [&] {
+        dropdown.setActiveAction(dropdown.actions().last());
+        auto image = image_of_dropdown();
+        for (auto* action : dropdown.actions()) {
+            auto rect = dropdown.actionGeometry(action);
+            menu_rows.append(image.copy(rect.left(), rect.top(), compared_width, rect.height()));
+        }
+        dropdown.close();
+    });
+
+    open_and_interact(dropdown, options(40), anchor, [&] {
+        auto* list = dropdown.findChild<QListWidget*>();
+        if (!list) {
+            FAIL("Expected a scrollable option list");
+            dropdown.close();
+            return;
+        }
+        // The pointer moves the highlight, but not to an option that cannot be chosen.
+        int const last_row = menu_rows.size() - 1;
+        for (auto row : { last_row, 2 }) {
+            auto position = list->visualItemRect(list->item(row)).center();
+            QMouseEvent move(QEvent::MouseMove, position, list->viewport()->mapToGlobal(position), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+            QApplication::sendEvent(list->viewport(), &move);
+            EXPECT_EQ(list->currentRow(), last_row);
+        }
+
+        auto image = image_of_dropdown();
+        for (int row = 0; row <= last_row; ++row) {
+            auto rect = list->visualItemRect(list->item(row));
+            auto top_left = list->viewport()->mapTo(&dropdown, rect.topLeft());
+            EXPECT(image.copy(top_left.x(), top_left.y(), compared_width, rect.height()) == menu_rows[row]);
+        }
+
+        // The list is not scrolled, so the handle of the scroll bar is not at its bottom.
+        auto* scroll_bar = list->verticalScrollBar();
+        EXPECT(scroll_bar->isVisible());
+        auto below_handle = scroll_bar->mapTo(&dropdown, QPoint { scroll_bar->width() / 2, scroll_bar->height() - 2 });
+        EXPECT(image.pixelColor(below_handle) == Ladybird::Theme::panel().surface);
+        dropdown.close();
+    });
+
+    Ladybird::Theme::set_interface_theme(WebView::ThemePreference::System);
     QApplication::setStyle(previous_style);
 }
 
