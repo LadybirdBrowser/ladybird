@@ -41,7 +41,7 @@ use crate::bindings::conversions::BufferSource;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{
-    InterfaceCell, Ref, Wrappable, Wrapped, allocate, with_temporary_execution_context_and_callbacks, wrap,
+    Ref, Wrappable, Wrapped, allocate, with_temporary_execution_context_and_callbacks, wrap,
 };
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, on_main_thread};
@@ -587,7 +587,8 @@ impl FontFace {
             })
     }
 
-    fn set_font_display_time_for_testing(&self, vm: &Vm, milliseconds: u32) {
+    /// Sets the time that the font-display timeline of the face reads in place of the time since it started.
+    pub(crate) fn set_font_display_time_for_testing(&self, vm: &Vm, milliseconds: u32) {
         self.font_display_time_for_testing.set(Some(milliseconds));
         // NB: Before its timer starts, the period the face's snapshot records is the one this time puts it in.
         if self.font_download_timer_start.get().is_none() {
@@ -1144,13 +1145,4 @@ fn font_display_deadlines(font_display: FontDisplay) -> (i64, Option<i64>) {
         FontDisplay::Fallback => (100, Some(3100)),
         FontDisplay::Optional => (100, Some(100)),
     }
-}
-
-/// Sets the time that the font-display timeline of the face reads in place of the time since it started.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_css_font_face_set_font_display_time_for_testing(font_face: &InterfaceCell, milliseconds: u32) {
-    let vm = font_face.vm();
-    font_face
-        .object::<FontFace>()
-        .set_font_display_time_for_testing(vm, milliseconds);
 }
