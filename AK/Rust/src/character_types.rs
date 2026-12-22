@@ -11,7 +11,7 @@ pub const fn is_unicode_surrogate(code_point: u32) -> bool {
 }
 
 pub const fn is_ascii_digit(code_point: u32) -> bool {
-    matches!(char::from_u32(code_point), Some('0'..='9'))
+    code_point >= b'0' as u32 && code_point <= b'9' as u32
 }
 
 pub fn is_ascii_space(code_point: impl Into<u32>) -> bool {
