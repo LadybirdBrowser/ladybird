@@ -21,6 +21,7 @@ use crate::ir::ElementsKind;
 use crate::ir::NodeId;
 use crate::ir::Op;
 use crate::ir::TypedArrayElement;
+use crate::snapshot::TypedArraySnapshot;
 use crate::snapshot::keyed_feedback_bits::DIRECT_INDEXED_GETTER;
 use crate::snapshot::keyed_feedback_bits::HOLEY;
 use crate::snapshot::keyed_feedback_bits::INT32_INDEX;
@@ -109,16 +110,9 @@ impl GraphBuilder<'_, '_> {
                 (address, bound)
             }
             ElementsKind::TypedArray(_) => {
-                let fixed_length = self.graph.constant_value(address).and_then(|address| {
-                    self.graph
-                        .typed_array_constants
-                        .iter()
-                        .find(|(bits, _)| {
-                            self.runtime.heap_region_base + (bits & self.runtime.heap_region_offset_mask) == address
-                        })?
-                        .1
-                        .fixed_length
-                });
+                let fixed_length = self
+                    .typed_array_constant_at(address)
+                    .and_then(|array| array.fixed_length);
                 let offset =
                     |builder: &mut Self| builder.emit(Op::LoadTypedArrayDataOffset, &[address], Some(Repr::Pointer));
                 let data = |builder: &mut Self, offset| {
@@ -138,6 +132,21 @@ impl GraphBuilder<'_, '_> {
                 }
             }
         }
+    }
+
+    /// The typed array at `address`, if the address is that of a typed array constant, refined or not.
+    fn typed_array_constant_at(&self, address: NodeId) -> Option<TypedArraySnapshot> {
+        let node = self.graph.node(address);
+        let address = match node.op {
+            Op::CellAddress => self.graph.cell_address_of(self.graph.constant_value(node.inputs[0])?),
+            Op::Constant(address) => address,
+            _ => return None,
+        };
+        self.graph
+            .typed_array_constants
+            .iter()
+            .find(|(bits, _)| self.graph.cell_address_of(*bits) == address)
+            .map(|(_, array)| *array)
     }
 
     /// The inputs of an access of the elements of `kind` with the `storage`

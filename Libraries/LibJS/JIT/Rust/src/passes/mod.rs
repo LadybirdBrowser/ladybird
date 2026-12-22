@@ -277,6 +277,7 @@ fn run_passes(
     // NB: Nodes that took different refinements of one value compute the
     //     same once the refinements are gone, and nothing moves anymore.
     work.scope(|work| edit::remove_refinements(graph, work));
+    work.scope(|work| edit::fold_constant_addresses(graph, work));
     run_pass(Run::Once(gvn::run), graph, work, steps, &mut needs_dce)?;
     // NB: Checks that merged took their frame states along, which may have been the last uses of what those refer to.
     // Frame initialization only moves and inserts nodes without frame states.

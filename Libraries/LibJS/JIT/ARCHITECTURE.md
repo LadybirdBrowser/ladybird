@@ -117,13 +117,17 @@ head of the block that only that edge reaches. So every check is a data dependen
 on it: passes move or share a load exactly when they can move or share its check, without control
 dependencies and without pinning loads by making them read everything.
 
+The address of a refined value is refined with it: `CellAddress` takes the refinement as its input,
+also of a constant, whose address is known.
+
 Passes see through refinements where that is sound: check elimination keeps its facts about the
 unrefined value, and leaves the uses of a check it removes on the value the check refined.
 Global value numbering does not look through them, since a node shared with another of a weaker
 refinement would lose its dependency. After the last optimization pass, every use of a refined
 value becomes a use of the value itself (`edit::remove_refinements()`): `Refine` nodes go away,
-checks lose their values, and a final round of value numbering merges the nodes that differed only
-in their refinements. Register allocation and code generation never see a refinement.
+checks lose their values, addresses of constants become constants
+(`edit::fold_constant_addresses()`), and a final round of value numbering merges the nodes that
+differed only in their refinements. Register allocation and code generation never see a refinement.
 
 ### 3.3 Op reference
 

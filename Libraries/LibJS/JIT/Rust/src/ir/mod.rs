@@ -1906,6 +1906,9 @@ pub struct Graph<'z> {
     /// The shapes from the snapshot that were stable, which check
     /// elimination may make the code depend on.
     pub stable_shapes: ZoneVec<'z, CellId>,
+    /// The bits of a value that say where its cell is, and what they are relative to (see `cell_address_of()`).
+    pub heap_region_offset_mask: u64,
+    pub heap_region_base: u64,
     /// Immutable properties of embedded typed arrays. Their fixed lengths
     /// require a valid cached storage offset before each access.
     pub typed_array_constants: ZoneVec<'z, (u64, crate::snapshot::TypedArraySnapshot)>,
@@ -1970,6 +1973,8 @@ impl<'z> Graph<'z> {
             embedded_cells: ZoneVec::new_in(zone),
             dependencies: ZoneVec::new_in(zone),
             stable_shapes: ZoneVec::new_in(zone),
+            heap_region_offset_mask: 0,
+            heap_region_base: 0,
             typed_array_constants: ZoneVec::new_in(zone),
             direct_call_targets: ZoneVec::new_in(zone),
             materialized_frame_bytes: 0,
@@ -2002,6 +2007,8 @@ impl<'z> Graph<'z> {
             embedded_cells,
             dependencies,
             stable_shapes,
+            heap_region_offset_mask,
+            heap_region_base,
             typed_array_constants,
             direct_call_targets,
             materialized_frame_bytes,
@@ -2062,6 +2069,8 @@ impl<'z> Graph<'z> {
             embedded_cells: ZoneVec::from_slice_in(embedded_cells, zone),
             dependencies: ZoneVec::from_slice_in(dependencies, zone),
             stable_shapes: ZoneVec::from_slice_in(stable_shapes, zone),
+            heap_region_offset_mask: *heap_region_offset_mask,
+            heap_region_base: *heap_region_base,
             typed_array_constants: ZoneVec::from_slice_in(typed_array_constants, zone),
             direct_call_targets: ZoneVec::from_slice_in(direct_call_targets, zone),
             materialized_frame_bytes: *materialized_frame_bytes,
@@ -2110,6 +2119,11 @@ impl<'z> Graph<'z> {
             return node;
         }
         self.add(Op::Constant(bits), &[], Some(repr))
+    }
+
+    /// The address of the cell that the value with `bits` holds.
+    pub fn cell_address_of(&self, bits: u64) -> u64 {
+        self.heap_region_base + (bits & self.heap_region_offset_mask)
     }
 
     /// Records that the code relies on `dependency`, which makes the
