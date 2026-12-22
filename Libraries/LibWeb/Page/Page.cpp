@@ -1360,7 +1360,10 @@ void Page::discard()
     m_has_been_discarded = true;
 
     // Nothing answers a dialog of a closed tab anymore, and the process's event loop stays paused while it is open.
-    close_pending_dialog_of_discarded_page();
+    if (has_pending_dialog()) {
+        m_dialog_of_another_process = {};
+        own_dialog_closed();
+    }
 
     // A tab closed while this page still displayed a document of it: the document goes without the unload the UI
     // process runs otherwise, as the documents of a top-level traversable being destroyed do.
@@ -1389,26 +1392,6 @@ void Page::discard()
         if (document && !document->has_been_destroyed())
             document->destroy();
         detach_navigable->function()();
-    }
-}
-
-void Page::close_pending_dialog_of_discarded_page()
-{
-    switch (m_pending_dialog) {
-    case PendingDialog::None:
-        break;
-    case PendingDialog::Alert:
-        alert_closed();
-        break;
-    case PendingDialog::BeforeUnload:
-        before_unload_closed(true);
-        break;
-    case PendingDialog::Confirm:
-        confirm_closed(false);
-        break;
-    case PendingDialog::Prompt:
-        prompt_closed({});
-        break;
     }
 }
 
@@ -1462,118 +1445,87 @@ void Page::did_receive_network_activity(Fetch::Engine::Event::TransportActivity 
         });
 }
 
-// NB: The response is named as a member of the page, so that the function waiting for it captures only the page.
-template<auto response>
-static auto spin_event_loop_until_dialog_closed(Page& page, HTML::EventLoop* event_loop = nullptr, SourceLocation location = SourceLocation::current())
+void Page::spin_event_loop_until_own_dialog_closed(HTML::EventLoop& event_loop)
 {
-    auto& client = page.client();
-    auto& responsible_event_loop = event_loop ? *event_loop : Web::HTML::current_settings_object().responsible_event_loop();
-    auto pause_handle = responsible_event_loop.pause();
-
-    Web::Platform::EventLoopPlugin::the().spin_until(GC::create_function(GC::Heap::the(), GC::captures(page), [](Page& page) {
-        return (page.*response).has_value() || !page.client().is_connection_open();
+    auto pause_handle = event_loop.pause();
+    Web::Platform::EventLoopPlugin::the().spin_until(GC::create_function(heap(), GC::captures(*this), [](Page& page) {
+        return page.m_own_dialog.kind == PendingDialog::None || page.has_been_discarded() || !page.client().is_connection_open();
     }));
+}
 
-    if (!client.is_connection_open()) {
-        dbgln("WebContent client disconnected during {}. Exiting peacefully.", location.function_name());
-        exit(0);
-    }
-
-    return (page.*response).release_value();
+void Page::own_dialog_closed()
+{
+    m_own_dialog = {};
+    run_steps_after_dialog_closed();
 }
 
 void Page::did_request_alert(Utf16String const& message)
 {
-    m_pending_dialog = PendingDialog::Alert;
-    m_client->page_did_request_alert(message);
-
-    if (!message.is_empty())
-        m_pending_dialog_text = message;
-
-    spin_event_loop_until_dialog_closed<&Page::m_pending_alert_response>(*this);
-}
-
-void Page::alert_closed()
-{
-    if (m_pending_dialog == PendingDialog::Alert) {
-        m_pending_alert_response = Empty {};
-        on_pending_dialog_closed();
-    }
+    if (has_pending_dialog())
+        return;
+    m_own_dialog = { PendingDialog::Alert, message };
+    m_client->page_did_request_alert(message, GC::create_function(heap(), GC::captures(*this), [](Page& page) {
+        page.own_dialog_closed();
+    }));
+    spin_event_loop_until_own_dialog_closed(Web::HTML::current_settings_object().responsible_event_loop());
 }
 
 bool Page::did_request_before_unload(HTML::CrossProcessId check_id, String const& source, HTML::EventLoop& event_loop)
 {
-    m_pending_dialog = PendingDialog::BeforeUnload;
-    m_client->page_did_request_before_unload(check_id, source);
-
-    return spin_event_loop_until_dialog_closed<&Page::m_pending_before_unload_response>(*this, &event_loop);
-}
-
-void Page::before_unload_closed(bool accepted)
-{
-    if (m_pending_dialog == PendingDialog::BeforeUnload) {
-        m_pending_before_unload_response = accepted;
-        on_pending_dialog_closed();
-    }
+    // NB: The prompt takes the place of a dialog that another process of the tab shows, as the user is leaving.
+    if (m_own_dialog.kind != PendingDialog::None)
+        return true;
+    m_own_dialog = { PendingDialog::BeforeUnload, {} };
+    m_dialog_accepted = true;
+    m_client->page_did_request_before_unload(check_id, source, GC::create_function(heap(), GC::captures(*this), [](Page& page, bool accepted) {
+        page.m_dialog_accepted = accepted;
+        page.own_dialog_closed();
+    }));
+    spin_event_loop_until_own_dialog_closed(event_loop);
+    return m_dialog_accepted;
 }
 
 bool Page::did_request_confirm(Utf16String const& message)
 {
-    m_pending_dialog = PendingDialog::Confirm;
-    m_client->page_did_request_confirm(message);
-
-    if (!message.is_empty())
-        m_pending_dialog_text = message;
-
-    return spin_event_loop_until_dialog_closed<&Page::m_pending_confirm_response>(*this);
-}
-
-void Page::confirm_closed(bool accepted)
-{
-    if (m_pending_dialog == PendingDialog::Confirm) {
-        m_pending_confirm_response = accepted;
-        on_pending_dialog_closed();
-    }
+    if (has_pending_dialog())
+        return false;
+    m_own_dialog = { PendingDialog::Confirm, message };
+    m_dialog_accepted = false;
+    m_client->page_did_request_confirm(message, GC::create_function(heap(), GC::captures(*this), [](Page& page, bool accepted) {
+        page.m_dialog_accepted = accepted;
+        page.own_dialog_closed();
+    }));
+    spin_event_loop_until_own_dialog_closed(Web::HTML::current_settings_object().responsible_event_loop());
+    return m_dialog_accepted;
 }
 
 Optional<Utf16String> Page::did_request_prompt(Utf16String const& message, Utf16String const& default_)
 {
-    m_pending_dialog = PendingDialog::Prompt;
-    m_client->page_did_request_prompt(message, default_);
-
-    if (!message.is_empty())
-        m_pending_dialog_text = message;
-
-    return spin_event_loop_until_dialog_closed<&Page::m_pending_prompt_response>(*this);
-}
-
-void Page::prompt_closed(Optional<Utf16String> response)
-{
-    if (m_pending_dialog == PendingDialog::Prompt) {
-        m_pending_prompt_response = move(response);
-        on_pending_dialog_closed();
-    }
+    if (has_pending_dialog())
+        return {};
+    m_own_dialog = { PendingDialog::Prompt, message };
+    m_prompt_response = {};
+    m_client->page_did_request_prompt(message, default_, GC::create_function(heap(), GC::captures(*this), [](Page& page, Optional<Utf16String> response) {
+        page.m_prompt_response = move(response);
+        page.own_dialog_closed();
+    }));
+    spin_event_loop_until_own_dialog_closed(Web::HTML::current_settings_object().responsible_event_loop());
+    return move(m_prompt_response);
 }
 
 // NB: A dialog blocks the whole tab, so every page of the tab holds the one a document of any of them opened.
 void Page::did_open_dialog_in_another_process(PendingDialog dialog, Utf16String const& message)
 {
-    if (dialog == PendingDialog::None) {
-        on_pending_dialog_closed();
-        return;
-    }
-
-    m_pending_dialog = dialog;
-    m_pending_dialog_text.clear();
-    if (!message.is_empty())
-        m_pending_dialog_text = message;
+    m_dialog_of_another_process = { dialog, message };
+    if (!has_pending_dialog())
+        run_steps_after_dialog_closed();
 }
 
 void Page::dismiss_dialog(GC::Ref<GC::Function<void()>> on_dialog_closed)
 {
     m_on_pending_dialog_closed = on_dialog_closed;
 
-    switch (m_pending_dialog) {
+    switch (pending_dialog()) {
     case PendingDialog::None:
         break;
     case PendingDialog::Alert:
@@ -1591,7 +1543,7 @@ void Page::accept_dialog(GC::Ref<GC::Function<void()>> on_dialog_closed)
 {
     m_on_pending_dialog_closed = on_dialog_closed;
 
-    switch (m_pending_dialog) {
+    switch (pending_dialog()) {
     case PendingDialog::None:
         break;
     case PendingDialog::Alert:
@@ -1603,15 +1555,10 @@ void Page::accept_dialog(GC::Ref<GC::Function<void()>> on_dialog_closed)
     }
 }
 
-void Page::on_pending_dialog_closed()
+void Page::run_steps_after_dialog_closed()
 {
-    m_pending_dialog = PendingDialog::None;
-    m_pending_dialog_text.clear();
-
-    if (m_on_pending_dialog_closed) {
-        m_on_pending_dialog_closed->function()();
-        m_on_pending_dialog_closed = nullptr;
-    }
+    if (auto on_closed = exchange(m_on_pending_dialog_closed, nullptr))
+        on_closed->function()();
 }
 
 void Page::did_request_color_picker(GC::Weak<HTML::HTMLInputElement> target, Color current_color)

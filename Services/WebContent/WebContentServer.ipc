@@ -336,10 +336,6 @@ endpoint WebContentServer routed by Web::PageId page_id
     update_visibility_state(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::VisibilityState visibility_state) =|
 
     did_open_dialog_in_another_process(Web::PageId page_id, Web::PendingDialog dialog, Utf16String message) =|
-    alert_closed(Web::PageId page_id) =|
-    before_unload_closed(Web::PageId page_id, bool accepted) =|
-    confirm_closed(Web::PageId page_id, bool accepted) =|
-    prompt_closed(Web::PageId page_id, Optional<Utf16String> response) =|
     color_picker_update(Web::PageId page_id, Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state) =|
 
     request_translation_language_sample(Web::PageId page_id) => async (Web::TranslationLanguageSample sample)

@@ -3975,30 +3975,6 @@ void ConnectionFromClient::did_open_dialog_in_another_process(Web::PageId page_i
         page->page().did_open_dialog_in_another_process(dialog, message);
 }
 
-void ConnectionFromClient::alert_closed(Web::PageId page_id)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().alert_closed();
-}
-
-void ConnectionFromClient::before_unload_closed(Web::PageId page_id, bool accepted)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().before_unload_closed(accepted);
-}
-
-void ConnectionFromClient::confirm_closed(Web::PageId page_id, bool accepted)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().confirm_closed(accepted);
-}
-
-void ConnectionFromClient::prompt_closed(Web::PageId page_id, Optional<Utf16String> response)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().prompt_closed(move(response));
-}
-
 void ConnectionFromClient::color_picker_update(Web::PageId page_id, Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state)
 {
     if (auto page = this->page(page_id); page.has_value())

@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script>
+    // The Reload button of the browser works while a frame of another process shows a dialog. The top-level document
+    // still asks whether to leave it, and its prompt takes the place of the dialog.
+    promiseTest(async () => {
+        const waiters = new Map();
+        addEventListener("message", event => {
+            waiters.get(event.data)?.();
+        });
+        const message = data => new Promise(resolve => waiters.set(data, resolve));
+
+        const server = httpTestServer();
+        const pageURL = async (name, body) => {
+            const url = new URL(
+                await server.createEcho("GET", `/beforeunload-prompt-over-alert-${name}`, {
+                    status: 200,
+                    headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+                    body: `<!DOCTYPE html>${body}`,
+                })
+            );
+            url.hostname = uniqueLocalhostHostname(`beforeunload-prompt-over-alert-${name}`);
+            return url;
+        };
+
+        const frameURL = await pageURL(
+            "frame",
+            `<script>
+                addEventListener("message", () => {
+                    parent.postMessage("alerting", "*");
+                    alert("open");
+                    parent.postMessage("alert returned", "*");
+                });
+                parent.postMessage("ready", "*");
+            <\/script>`
+        );
+        const tabURL = await pageURL(
+            "tab",
+            `<iframe src="${frameURL}"></iframe>
+            <script>
+                // NB: Only a visible page that the user used asks.
+                internals.setSystemVisibilityState("visible");
+                internals.grantTransientActivation();
+                addEventListener("beforeunload", event => event.preventDefault());
+                addEventListener("message", event => {
+                    if (event.data === "alert") frames[0].postMessage("alert", "*");
+                    else if (event.data === "reload") internals.reloadThroughUIProcess();
+                    else opener.postMessage(event.data, "*");
+                });
+            <\/script>`
+        );
+
+        const ready = message("ready");
+        const tab = window.open(tabURL.href);
+        await ready;
+        await internals.holdBeforeUnloadPrompts(tabURL.origin);
+
+        const alerting = message("alerting");
+        const alertReturned = message("alert returned");
+        tab.postMessage("alert", "*");
+        await alerting;
+
+        let reloaded = false;
+        message("ready").then(() => {
+            reloaded = true;
+        });
+        tab.postMessage("reload", "*");
+        const prompts = await Promise.race([
+            internals.waitForBeforeUnloadPrompt(tabURL.origin),
+            new Promise(resolve => setTimeout(() => resolve("none"), 5000)),
+        ]);
+        println(`prompts: ${prompts}`);
+        if (prompts === "none") return;
+
+        // NB: The tab passes messages on once its prompt closes.
+        const stillThere = message("still there");
+        await internals.answerBeforeUnloadPrompt(tabURL.origin, false);
+        await alertReturned;
+        println("the alert of the frame returned");
+        tab.postMessage("still there", "*");
+        await stillThere;
+        println(`reloaded after the user chose to stay: ${reloaded}`);
+    });
+</script>

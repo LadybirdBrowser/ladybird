@@ -1908,43 +1908,41 @@ void PageClient::page_did_stop_geolocation_position_watch(u64 request_id)
     client().async_did_stop_geolocation_position_watch(m_id, request_id);
 }
 
-void PageClient::page_did_request_alert(Utf16String const& message)
+void PageClient::page_did_request_alert(Utf16String const& message, GC::Ref<GC::Function<void()>> callback)
 {
-    client().async_did_request_alert(m_id, message);
+    client().async_did_request_alert(m_id, message, m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<void>) {
+        callback->function()();
+    }));
 
     if (m_webdriver)
         m_webdriver->page_did_open_dialog({});
 }
 
-void PageClient::alert_closed()
+void PageClient::page_did_request_before_unload(Web::HTML::CrossProcessId check_id, String const& source, GC::Ref<GC::Function<void(bool)>> callback)
 {
-    page().alert_closed();
-}
-
-void PageClient::page_did_request_before_unload(Web::HTML::CrossProcessId check_id, String const& source)
-{
-    client().async_did_request_before_unload(m_id, check_id, source);
+    client().async_did_request_before_unload(m_id, check_id, source, m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<bool> reply) {
+        callback->function()(reply.value_or(true));
+    }));
 
     if (m_webdriver)
         m_webdriver->page_did_open_dialog({});
 }
 
-void PageClient::page_did_request_confirm(Utf16String const& message)
+void PageClient::page_did_request_confirm(Utf16String const& message, GC::Ref<GC::Function<void(bool)>> callback)
 {
-    client().async_did_request_confirm(m_id, message);
+    client().async_did_request_confirm(m_id, message, m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<bool> reply) {
+        callback->function()(reply.value_or(false));
+    }));
 
     if (m_webdriver)
         m_webdriver->page_did_open_dialog({});
 }
 
-void PageClient::confirm_closed(bool accepted)
+void PageClient::page_did_request_prompt(Utf16String const& message, Utf16String const& default_, GC::Ref<GC::Function<void(Optional<Utf16String>)>> callback)
 {
-    page().confirm_closed(accepted);
-}
-
-void PageClient::page_did_request_prompt(Utf16String const& message, Utf16String const& default_)
-{
-    client().async_did_request_prompt(m_id, message, default_);
+    client().async_did_request_prompt(m_id, message, default_, m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<Optional<Utf16String>> reply) {
+        callback->function()(reply.value_or({}));
+    }));
 
     if (m_webdriver)
         m_webdriver->page_did_open_dialog({});
@@ -1953,11 +1951,6 @@ void PageClient::page_did_request_prompt(Utf16String const& message, Utf16String
 void PageClient::page_did_request_set_prompt_text(Utf16String const& text)
 {
     client().async_did_request_set_prompt_text(m_id, text);
-}
-
-void PageClient::prompt_closed(Optional<Utf16String> response)
-{
-    page().prompt_closed(move(response));
 }
 
 void PageClient::color_picker_update(Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state)

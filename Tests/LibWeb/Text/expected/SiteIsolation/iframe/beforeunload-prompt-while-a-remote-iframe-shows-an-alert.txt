@@ -1,0 +1,3 @@
+prompts: 1
+the alert of the frame returned
+reloaded after the user chose to stay: false

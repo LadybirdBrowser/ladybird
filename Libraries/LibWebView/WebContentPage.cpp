@@ -502,16 +502,6 @@ Optional<WebContentPage::ViewPosition> WebContentPage::view_position(Web::HTML::
     return ViewPosition { view(), position };
 }
 
-// A dialog blocks the whole tab, so every other page of the tab is told of the one a document of this page opened.
-void WebContentPage::did_open_dialog(Web::PendingDialog dialog, Utf16String const& message, Optional<Web::HTML::CrossProcessId> check_id)
-{
-    traversable().set_dialog_page(this, check_id);
-    traversable().for_each_hosting_page([&](WebContentPage& page) {
-        if (&page != this)
-            page.async_did_open_dialog_in_another_process(dialog, message);
-    });
-}
-
 void WebContentPage::maybe_record_history_visit_for_current_load(URL::URL const& url, Optional<String> title, StringView reason)
 {
     auto normalized_url = normalize_url_for_history(url);
@@ -4922,12 +4912,13 @@ void WebContentPage::did_get_highlighted_source(String html)
     }
 }
 
-void WebContentPage::did_request_alert(Utf16String message)
+void WebContentPage::did_request_alert(Utf16String message, IPC::Reply<> reply)
 {
-    did_open_dialog(Web::PendingDialog::Alert, message);
+    if (!view().on_request_alert || traversable().has_open_dialog())
+        return;
+    traversable().open_dialog(*this, Web::PendingDialog::Alert, message, move(reply));
     view().did_open_user_prompt({});
-    if (view().on_request_alert)
-        view().on_request_alert(message);
+    view().on_request_alert(message);
 }
 
 static HashTable<String>& origins_with_before_unload_prompts_for_testing()
@@ -4984,30 +4975,35 @@ void WebContentPage::answer_before_unload_prompt_for_testing(String const& origi
     answer(String::number(held->value.count));
 }
 
-void WebContentPage::did_request_before_unload(Web::HTML::CrossProcessId check_id, String source)
+void WebContentPage::did_request_before_unload(Web::HTML::CrossProcessId check_id, String source, IPC::Reply<bool> reply)
 {
     // A close may already have moved on while this process was unresponsive.
     if (!m_owed_replies.contains({ OwedReply::Kind::BeforeunloadCheck, check_id, {} })) {
-        routed_proxy()->async_before_unload_closed(id(), false);
+        reply(false);
         return;
     }
     if (Application::web_content_options().is_test_mode == IsTestMode::Yes)
         origins_with_before_unload_prompts_for_testing().set(source);
-    did_open_dialog(Web::PendingDialog::BeforeUnload, {}, check_id);
-    auto weak_traversable = m_traversable;
-    auto origin_page_id = id();
-    auto close_prompt = [weak_traversable, origin_page_id, check_id](bool accepted) {
-        if (!weak_traversable)
-            return;
-        accepted = weak_traversable->answer_beforeunload_prompt(check_id, accepted);
+    traversable().open_dialog(*this, Web::PendingDialog::BeforeUnload, {}, move(reply), check_id);
 
-        weak_traversable->for_each_hosting_page([&](WebContentPage& page) {
-            if (page.id() != origin_page_id)
-                page.async_did_open_dialog_in_another_process(Web::PendingDialog::None, Utf16View {});
-            else
-                page.routed_proxy()->async_before_unload_closed(origin_page_id, accepted);
-        });
+    // The UI can let go of a prompt without an answer. Let the page continue in that case.
+    struct BeforeUnloadPrompt {
+        AK_ALLOC_WITH_KMALLOC;
+        WeakPtr<CanonicalTraversable> traversable;
+        Web::HTML::CrossProcessId check_id;
+
+        ~BeforeUnloadPrompt() { close(true); }
+
+        void close(bool accepted)
+        {
+            if (auto tab = exchange(traversable, {}))
+                tab->close_dialog(Web::PendingDialog::BeforeUnload, accepted, {}, check_id);
+        }
     };
+    auto prompt = make<BeforeUnloadPrompt>();
+    prompt->traversable = m_traversable;
+    prompt->check_id = check_id;
+    auto close_prompt = [prompt = move(prompt)](bool accepted) { prompt->close(accepted); };
 
     if (view().on_request_before_unload) {
         view().on_request_before_unload(source, move(close_prompt));
@@ -5025,20 +5021,22 @@ void WebContentPage::did_request_before_unload(Web::HTML::CrossProcessId check_i
     close_prompt(true);
 }
 
-void WebContentPage::did_request_confirm(Utf16String message)
+void WebContentPage::did_request_confirm(Utf16String message, IPC::Reply<bool> reply)
 {
-    did_open_dialog(Web::PendingDialog::Confirm, message);
+    if (!view().on_request_confirm || traversable().has_open_dialog())
+        return;
+    traversable().open_dialog(*this, Web::PendingDialog::Confirm, message, move(reply));
     view().did_open_user_prompt({});
-    if (view().on_request_confirm)
-        view().on_request_confirm(message);
+    view().on_request_confirm(message);
 }
 
-void WebContentPage::did_request_prompt(Utf16String message, Utf16String default_)
+void WebContentPage::did_request_prompt(Utf16String message, Utf16String default_, IPC::Reply<Optional<Utf16String>> reply)
 {
-    did_open_dialog(Web::PendingDialog::Prompt, message);
+    if (!view().on_request_prompt || traversable().has_open_dialog())
+        return;
+    traversable().open_dialog(*this, Web::PendingDialog::Prompt, message, move(reply));
     view().did_open_user_prompt({});
-    if (view().on_request_prompt)
-        view().on_request_prompt(message, default_);
+    view().on_request_prompt(message, default_);
 }
 
 void WebContentPage::did_change_favicon(Web::HTML::CrossProcessId document_id, Optional<URL::URL> icon_url, Optional<Gfx::ShareableBitmap> favicon, Web::HTML::FaviconChangeCause cause)

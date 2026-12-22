@@ -1326,8 +1326,10 @@ RefPtr<WebContentPage> CanonicalTraversable::page_hosting(CanonicalNavigable con
 void CanonicalTraversable::did_lose_page(WebContentPage& page, WebContentProcessLost process_lost)
 {
     // NB: A dialog goes away with the page that opened it.
-    if (m_dialog_page == &page)
-        set_dialog_page(nullptr);
+    if (m_dialog.has_value() && m_dialog->origin == &page) {
+        m_dialog->check_id.clear();
+        close_dialog(m_dialog->kind, m_dialog->kind == Web::PendingDialog::BeforeUnload);
+    }
     m_paused_traversals.remove_all_matching([&](auto const&, auto const& paused_traversal) { return paused_traversal.page == &page; });
     if (auto view = this->view(); view.has_value())
         view->did_lose_page({}, page, process_lost);
@@ -3220,8 +3222,8 @@ void CanonicalTraversable::request_close_preflight(Function<void(bool)> on_compl
     }
 
     // A window close can take over a beforeunload prompt already open in any page of this tab.
-    if (m_beforeunload_prompt_check_id.has_value()) {
-        auto check = m_pending_beforeunload_checks.find(*m_beforeunload_prompt_check_id);
+    if (m_dialog->check_id.has_value()) {
+        auto check = m_pending_beforeunload_checks.find(*m_dialog->check_id);
         if (check != m_pending_beforeunload_checks.end() && !check->value.close_preflight) {
             // A later Back or Forward can supersede the traversal while the close still needs the page's reply.
             if (auto* traversal = ongoing_browser_history_traversal(); traversal && traversal->beforeunload_check_id == check->key)
@@ -3233,21 +3235,43 @@ void CanonicalTraversable::request_close_preflight(Function<void(bool)> on_compl
     on_complete(false);
 }
 
-void CanonicalTraversable::set_dialog_page(WebContentPage const* page, Optional<Web::HTML::CrossProcessId> check_id)
+void CanonicalTraversable::open_dialog(WebContentPage& origin, Web::PendingDialog kind, Utf16String const& message, DialogReply reply, Optional<Web::HTML::CrossProcessId> check_id)
 {
-    m_dialog_page = page;
-    m_beforeunload_prompt_check_id = check_id;
-    if (!check_id.has_value())
-        return;
+    // Only a beforeunload prompt takes the place of an open dialog, whose page then goes on without an answer.
+    if (m_dialog.has_value() && m_dialog->origin != &origin)
+        origin.async_did_open_dialog_in_another_process(Web::PendingDialog::None, Utf16View {});
+    m_dialog = Dialog { &origin, kind, move(reply), check_id };
+    // A dialog blocks the whole tab, so the other pages must know about it too.
+    for_each_hosting_page([&](WebContentPage& page) {
+        if (&page != &origin)
+            page.async_did_open_dialog_in_another_process(kind, message);
+    });
+    if (check_id.has_value()) {
+        // While the prompt is open we are waiting for the user.
+        if (auto check = m_pending_beforeunload_checks.find(*check_id); check != m_pending_beforeunload_checks.end())
+            check->value.responsiveness_watch = nullptr;
+    }
+}
 
-    // While the prompt is open we are waiting for the user.
-    if (auto check = m_pending_beforeunload_checks.find(*check_id); check != m_pending_beforeunload_checks.end())
-        check->value.responsiveness_watch = nullptr;
+void CanonicalTraversable::close_dialog(Web::PendingDialog kind, bool accepted, Optional<Utf16String> const& response, Optional<Web::HTML::CrossProcessId> check_id)
+{
+    if (!m_dialog.has_value() || m_dialog->kind != kind || (check_id.has_value() && m_dialog->check_id != check_id))
+        return;
+    auto dialog = m_dialog.release_value();
+    if (dialog.check_id.has_value())
+        accepted = answer_beforeunload_prompt(*dialog.check_id, accepted);
+    for_each_hosting_page([&](WebContentPage& page) {
+        if (&page != dialog.origin)
+            page.async_did_open_dialog_in_another_process(Web::PendingDialog::None, Utf16View {});
+    });
+    dialog.reply.visit(
+        [](IPC::Reply<>& reply) { reply(); },
+        [&](IPC::Reply<bool>& reply) { reply(accepted); },
+        [&](IPC::Reply<Optional<Utf16String>>& reply) { reply(response); });
 }
 
 bool CanonicalTraversable::answer_beforeunload_prompt(Web::HTML::CrossProcessId check_id, bool accepted)
 {
-    set_dialog_page(nullptr);
     auto check = m_pending_beforeunload_checks.find(check_id);
     if (check == m_pending_beforeunload_checks.end() || !check->value.is_for_close())
         return accepted;
