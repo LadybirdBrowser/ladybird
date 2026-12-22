@@ -19,9 +19,11 @@
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
 #include <LibFetch/ServiceWorker/FetchEventTypes.h>
-#include <LibIPC/TransportHandle.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
+
+class ServiceWorkerResponseBodySinkEndpoint;
 
 namespace WebView {
 
@@ -34,7 +36,7 @@ class WEBVIEW_API ServiceWorkerNavigationPreload final
     , public Weakable<ServiceWorkerNavigationPreload> {
 public:
     // The response is none for a network error, and the body is none for a null body.
-    using OnResponse = Function<void(Optional<Web::ServiceWorker::FetchEventResponse>, Optional<IPC::TransportHandle> body)>;
+    using OnResponse = Function<void(Optional<Web::ServiceWorker::FetchEventResponse>, Optional<IPC::ChannelEnd<ServiceWorkerResponseBodySinkEndpoint>> body)>;
 
     // The steps for the response run at most once, and the steps for the end of the preload once, unless the preload is
     // cancelled first.

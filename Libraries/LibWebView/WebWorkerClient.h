@@ -27,6 +27,8 @@
 #include <WebContent/WebWorkerClientEndpoint.h>
 #include <WebContent/WebWorkerServerEndpoint.h>
 
+class ServiceWorkerFetchClientEndpoint;
+
 namespace WebView {
 
 class WEBVIEW_API WebWorkerClient final
@@ -107,7 +109,7 @@ public:
     virtual void did_request_service_worker_match(Web::HTML::EnvironmentId reserved_client, URL::URL url, IPC::Reply<Optional<Web::ServiceWorker::ServiceWorkerControllerMatch>> reply) override;
     virtual void did_request_service_worker_claim(IPC::Reply<bool> reply) override;
     virtual void did_request_service_worker_client_navigation(String client_id, URL::URL url, IPC::Reply<Optional<Web::ServiceWorker::ServiceWorkerJobError>, Optional<Web::ServiceWorker::ServiceWorkerClientSnapshot>> reply) override;
-    virtual void did_request_service_worker_fetch_channel(Web::HTML::EnvironmentId client_id, u64 service_worker_id, IPC::Reply<bool, Optional<IPC::TransportHandle>> reply) override;
+    virtual void did_request_service_worker_fetch_channel(Web::HTML::EnvironmentId client_id, u64 service_worker_id, IPC::Reply<bool, Optional<IPC::ChannelEnd<ServiceWorkerFetchClientEndpoint>>> reply) override;
     virtual void did_fetch_subresource_with_service_worker(Web::HTML::EnvironmentId client_id, u64 service_worker_id) override;
     virtual void did_change_service_worker_pending_events(bool has_pending_events) override;
     virtual void did_request_navigation_preload(Web::HTML::EnvironmentId environment_id, u64 registration_id, Web::ServiceWorker::ServiceWorkerNavigationPreloadOperation operation, ByteString header_value, IPC::Reply<Optional<Web::ServiceWorker::ServiceWorkerNavigationPreloadState>> reply) override;

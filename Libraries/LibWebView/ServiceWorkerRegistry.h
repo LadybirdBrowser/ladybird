@@ -20,6 +20,7 @@
 #include <LibFetch/Fetch/Infrastructure/ClientContextSnapshot.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibFetch/ServiceWorker/FetchEventChannel.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibIPC/ReplyScope.h>
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
@@ -36,6 +37,8 @@
 #include <LibWebView/ServiceWorkerCacheStorage.h>
 #include <LibWebView/ServiceWorkerNavigationPreload.h>
 #include <LibWebView/ServiceWorkerScriptFetch.h>
+
+class ServiceWorkerFetchClientEndpoint;
 
 namespace WebView {
 
@@ -111,7 +114,7 @@ public:
     void navigation_preload(ServiceWorkerClientEnvironment const&, Web::ServiceWorker::ServiceWorkerRegistrationId, Web::ServiceWorker::ServiceWorkerNavigationPreloadOperation, ByteString header_value, IPC::Reply<Optional<Web::ServiceWorker::ServiceWorkerNavigationPreloadState>> reply);
     void service_worker_did_request_claim(Web::HTML::WorkerAgentId, IPC::Reply<bool> reply);
     void service_worker_did_request_client_navigation(Web::HTML::WorkerAgentId, String const& client_id, URL::URL const&, IPC::Reply<Optional<Web::ServiceWorker::ServiceWorkerJobError>, Optional<Web::ServiceWorker::ServiceWorkerClientSnapshot>> reply);
-    void connect_fetch_channel(ServiceWorkerClientConnection const& requester, Web::HTML::EnvironmentId const& client_id, Web::ServiceWorker::ServiceWorkerId, IPC::Reply<bool, Optional<IPC::TransportHandle>> reply);
+    void connect_fetch_channel(ServiceWorkerClientConnection const& requester, Web::HTML::EnvironmentId const& client_id, Web::ServiceWorker::ServiceWorkerId, IPC::Reply<bool, Optional<IPC::ChannelEnd<ServiceWorkerFetchClientEndpoint>>> reply);
     void cache_storage_operation(ServiceWorkerClientEnvironment const&, Web::ServiceWorker::CacheStorageRequest const&, IPC::Reply<Web::ServiceWorker::CacheStorageResult> reply);
     void cache_objects_were_released(Web::HTML::EnvironmentId const& client, ReadonlySpan<Web::ServiceWorker::CacheId>);
     u64 storage_usage(ServiceWorkerClientEnvironment const&);

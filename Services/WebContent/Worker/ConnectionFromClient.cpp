@@ -480,7 +480,7 @@ void ConnectionFromClient::service_worker_controller_changed(Web::HTML::Environm
     Web::ServiceWorker::service_worker_controller_changed(client_id, move(controller));
 }
 
-void ConnectionFromClient::connect_service_worker_fetch_channel(IPC::TransportHandle handle, Optional<Web::HTML::EnvironmentId> client_id, Optional<Web::HTML::EnvironmentId> script_request_client_id)
+void ConnectionFromClient::connect_service_worker_fetch_channel(IPC::ChannelEnd<ServiceWorkerFetchServerEndpoint> handle, Optional<Web::HTML::EnvironmentId> client_id, Optional<Web::HTML::EnvironmentId> script_request_client_id)
 {
     if (m_service_worker_host)
         m_service_worker_host->connect_fetch_channel(move(handle), move(client_id), move(script_request_client_id));

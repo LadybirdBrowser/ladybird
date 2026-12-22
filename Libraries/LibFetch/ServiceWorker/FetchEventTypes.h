@@ -17,7 +17,6 @@
 #include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
 #include <LibHTTP/Cache/CacheMode.h>
 #include <LibHTTP/Header.h>
-#include <LibIPC/TransportHandle.h>
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/RequestReferrer.h>

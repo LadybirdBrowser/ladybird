@@ -2173,7 +2173,7 @@ void PageClient::page_did_request_navigation_preload(Web::HTML::EnvironmentId co
     client().async_did_request_navigation_preload(m_id, environment_id, registration_id, operation, header_value, move(on_reply));
 }
 
-void PageClient::page_did_request_service_worker_fetch_channel(Web::HTML::EnvironmentId const& client_id, Web::ServiceWorker::ServiceWorkerId service_worker_id, Function<void(bool, Optional<IPC::TransportHandle>)> on_channel)
+void PageClient::page_did_request_service_worker_fetch_channel(Web::HTML::EnvironmentId const& client_id, Web::ServiceWorker::ServiceWorkerId service_worker_id, Function<void(bool, Optional<IPC::ChannelEnd<ServiceWorkerFetchClientEndpoint>>)> on_channel)
 {
     client().async_did_request_service_worker_fetch_channel(m_id, client_id, service_worker_id, [on_channel = move(on_channel)](auto reply) {
         if (reply.is_error())

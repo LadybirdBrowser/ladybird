@@ -13,9 +13,11 @@
 #include <AK/RefCounted.h>
 #include <AK/RefPtr.h>
 #include <AK/Weakable.h>
-#include <LibIPC/TransportHandle.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibWebCommon/HTML/NavigationParamsDescriptor.h>
 #include <LibWebView/Export.h>
+
+class ServiceWorkerResponseBodySinkEndpoint;
 
 namespace WebView {
 
@@ -25,7 +27,7 @@ class WEBVIEW_API ServiceWorkerNavigationBody final
     : public RefCounted<ServiceWorkerNavigationBody>
     , public Weakable<ServiceWorkerNavigationBody> {
 public:
-    static ErrorOr<NonnullRefPtr<ServiceWorkerNavigationBody>> create(IPC::TransportHandle const&);
+    static ErrorOr<NonnullRefPtr<ServiceWorkerNavigationBody>> create(IPC::ChannelEnd<ServiceWorkerResponseBodySinkEndpoint> const&);
     ~ServiceWorkerNavigationBody();
 
     // Runs the steps once byte_count bytes are here or the body has ended, with nothing for a body that failed.

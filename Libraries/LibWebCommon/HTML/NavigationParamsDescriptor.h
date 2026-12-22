@@ -17,8 +17,8 @@
 #include <AK/Vector.h>
 #include <LibHTTP/Cache/CacheMode.h>
 #include <LibHTTP/Header.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibIPC/Forward.h>
-#include <LibIPC/TransportHandle.h>
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/Bindings/PerformanceNavigationTiming.h>
@@ -39,6 +39,8 @@
 #include <LibWebCommon/ReferrerPolicy/ReferrerPolicy.h>
 #include <LibWebCommon/ServiceWorker/ServiceWorkerDescriptor.h>
 #include <LibWebCommon/WebExtensions/ContentScripts.h>
+
+class ServiceWorkerResponseBodySinkEndpoint;
 
 namespace Web::HTML {
 
@@ -64,7 +66,7 @@ struct NavigationResponseBodyStream {
     // The bytes of the body that the Hub read from the channel.
     ByteBuffer bytes_read;
     // The channel the rest of the body arrives through.
-    IPC::TransportHandle channel;
+    IPC::ChannelEnd<ServiceWorkerResponseBodySinkEndpoint> channel;
 };
 
 // The body of the response that the process creating a navigation's document gets, which can be a stream.

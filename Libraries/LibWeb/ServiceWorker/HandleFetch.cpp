@@ -247,7 +247,7 @@ static void send_fetch_event(FetchEventChannel& channel, u64 fetch_event_id)
         move(on_closed_before_settled));
 }
 
-static void service_worker_fetch_channel_ready(HTML::EnvironmentId, ServiceWorkerId, bool, Optional<IPC::TransportHandle>);
+static void service_worker_fetch_channel_ready(HTML::EnvironmentId, ServiceWorkerId, bool, Optional<IPC::ChannelEnd<ServiceWorkerFetchClientEndpoint>>);
 
 static void request_channel(Page& page, HTML::EnvironmentId const& client, ServiceWorkerId service_worker)
 {
@@ -257,7 +257,7 @@ static void request_channel(Page& page, HTML::EnvironmentId const& client, Servi
         .service_worker = service_worker,
         .channel = {},
     });
-    page.client().page_did_request_service_worker_fetch_channel(client, service_worker, [client, service_worker](bool should_skip_fetch_events, Optional<IPC::TransportHandle> handle) {
+    page.client().page_did_request_service_worker_fetch_channel(client, service_worker, [client, service_worker](bool should_skip_fetch_events, Optional<IPC::ChannelEnd<ServiceWorkerFetchClientEndpoint>> handle) {
         service_worker_fetch_channel_ready(client, service_worker, should_skip_fetch_events, move(handle));
     });
 }
@@ -515,7 +515,7 @@ HandleFetchCancelSteps handle_fetch(Page& page, NonnullRefPtr<Fetch::Infrastruct
     });
 }
 
-static void service_worker_fetch_channel_ready(HTML::EnvironmentId client, ServiceWorkerId service_worker, bool should_skip_fetch_events, Optional<IPC::TransportHandle> handle)
+static void service_worker_fetch_channel_ready(HTML::EnvironmentId client, ServiceWorkerId service_worker, bool should_skip_fetch_events, Optional<IPC::ChannelEnd<ServiceWorkerFetchClientEndpoint>> handle)
 {
     auto& state = handle_fetch_state();
     auto entry = state.channels.find_if([&](ChannelEntry const& entry) {

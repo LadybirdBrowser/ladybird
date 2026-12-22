@@ -15,8 +15,11 @@
 #include <AK/Weakable.h>
 #include <LibFetch/Export.h>
 #include <LibFetch/ServiceWorker/FetchEventTypes.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibIPC/ReplyScope.h>
-#include <LibIPC/TransportHandle.h>
+
+class ServiceWorkerFetchClientEndpoint;
+class ServiceWorkerResponseBodySinkEndpoint;
 
 namespace Web::ServiceWorker {
 
@@ -24,7 +27,7 @@ struct FetchEventFallback { };
 struct FetchEventNetworkError { };
 struct FetchEventResponseWithBody {
     FetchEventResponse response;
-    Optional<IPC::TransportHandle> body;
+    Optional<IPC::ChannelEnd<ServiceWorkerResponseBodySinkEndpoint>> body;
 };
 using FetchEventResult = Variant<FetchEventFallback, FetchEventNetworkError, FetchEventResponseWithBody>;
 
@@ -34,7 +37,7 @@ class FETCH_API FetchEventChannel final
     : public RefCounted<FetchEventChannel>
     , public Weakable<FetchEventChannel> {
 public:
-    static ErrorOr<NonnullRefPtr<FetchEventChannel>> create(IPC::TransportHandle const&);
+    static ErrorOr<NonnullRefPtr<FetchEventChannel>> create(IPC::ChannelEnd<ServiceWorkerFetchClientEndpoint> const&);
     ~FetchEventChannel();
 
     [[nodiscard]] bool is_open() const;
@@ -48,7 +51,7 @@ public:
 
     // Settles the fetch event's preloadResponse, with no response for a network error. The event can have settled
     // already.
-    void settle_navigation_preload(FetchEventId, Optional<FetchEventResponse>, Optional<IPC::TransportHandle> body);
+    void settle_navigation_preload(FetchEventId, Optional<FetchEventResponse>, Optional<IPC::ChannelEnd<ServiceWorkerResponseBodySinkEndpoint>> body);
 
     [[nodiscard]] bool has_pending_fetch_events() const { return !m_pending_fetch_events.is_empty(); }
 
@@ -64,7 +67,7 @@ private:
 
     FetchEventChannel() = default;
 
-    void fetch_event_settled(Function<void(FetchEventResult)>&, FetchEventOutcome, Optional<FetchEventResponse>, Optional<IPC::TransportHandle> body);
+    void fetch_event_settled(Function<void(FetchEventResult)>&, FetchEventOutcome, Optional<FetchEventResponse>, Optional<IPC::ChannelEnd<ServiceWorkerResponseBodySinkEndpoint>> body);
     void connection_closed();
 
     RefPtr<Connection> m_connection;

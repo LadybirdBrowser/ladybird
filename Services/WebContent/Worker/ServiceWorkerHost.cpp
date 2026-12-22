@@ -512,14 +512,14 @@ void ServiceWorkerHost::lifecycle_event_finished(bool failed)
     m_lifecycle_reply.release_value()(!failed);
 }
 
-void ServiceWorkerHost::connect_fetch_channel(IPC::TransportHandle handle, Optional<Web::HTML::EnvironmentId> client, Optional<Web::HTML::EnvironmentId> script_request_client)
+void ServiceWorkerHost::connect_fetch_channel(IPC::ChannelEnd<ServiceWorkerFetchServerEndpoint> end, Optional<Web::HTML::EnvironmentId> client, Optional<Web::HTML::EnvironmentId> script_request_client)
 {
-    auto transport = handle.create_transport();
-    if (transport.is_error()) {
-        dbgln("Unable to take up a service worker fetch channel: {}", transport.error());
+    auto connection = end.connect<ServiceWorkerFetchConnection>(*this, move(client), move(script_request_client));
+    if (connection.is_error()) {
+        dbgln("Unable to take up a service worker fetch channel: {}", connection.error());
         return;
     }
-    m_fetch_connections.append(ServiceWorkerFetchConnection::construct(transport.release_value(), *this, move(client), move(script_request_client)));
+    m_fetch_connections.append(connection.release_value());
 }
 
 void ServiceWorkerHost::fetch_connection_closed(ServiceWorkerFetchConnection& connection)
@@ -808,7 +808,7 @@ ServiceWorkerHost::NavigationPreload* ServiceWorkerHost::navigation_preload_with
     return nullptr;
 }
 
-void ServiceWorkerHost::navigation_preload_settled(ServiceWorkerFetchConnection& connection, Web::ServiceWorker::FetchEventId fetch_id, Optional<Web::ServiceWorker::FetchEventResponse> response, Optional<IPC::TransportHandle> body)
+void ServiceWorkerHost::navigation_preload_settled(ServiceWorkerFetchConnection& connection, Web::ServiceWorker::FetchEventId fetch_id, Optional<Web::ServiceWorker::FetchEventResponse> response, Optional<IPC::ChannelEnd<ServiceWorkerResponseBodySinkEndpoint>> body)
 {
     if (connection.client().has_value()) {
         connection.did_misbehave("A client sent the response of a navigation preload");
