@@ -619,14 +619,13 @@ impl TestClient {
             .await
     }
 
-    pub async fn stop_request(&mut self, request_id: u64) -> bool {
-        self.connection
-            .request(request_server::messages::StopRequest {
-                request_id,
-                follows_redirect: false,
-            })
-            .await
-            .success
+    /// Returns once the service has stopped the request.
+    pub async fn stop_request(&mut self, request_id: u64) {
+        self.connection.post(request_server::messages::StopRequest {
+            request_id,
+            follows_redirect: false,
+        });
+        self.connection.request(request_server::messages::GetClientId).await;
     }
 
     pub async fn export_request(&mut self, request_id: u64) -> Option<Requests_ExportedRequest> {

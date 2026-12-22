@@ -939,9 +939,6 @@ public:
     for message in messages:
         write_proxy_method(out, implementation, endpoint, message, message.inputs, message.is_synchronous, is_try=False)
         if message.is_synchronous:
-            write_proxy_method(
-                out, implementation, endpoint, message, message.inputs, is_synchronous=False, is_try=False
-            )
             write_proxy_method(out, implementation, endpoint, message, message.inputs, is_synchronous=True, is_try=True)
     if messages:
         out.write("\nprivate:\n    IPC::ConnectionBase& m_connection;\n")
@@ -1328,7 +1325,6 @@ public:
             continue
         write_bound_proxy_method(out, implementation, endpoint, message, message.is_synchronous, is_try=False)
         if message.is_synchronous:
-            write_bound_proxy_method(out, implementation, endpoint, message, is_synchronous=False, is_try=False)
             write_bound_proxy_method(out, implementation, endpoint, message, is_synchronous=True, is_try=True)
 
     out.write(f"""

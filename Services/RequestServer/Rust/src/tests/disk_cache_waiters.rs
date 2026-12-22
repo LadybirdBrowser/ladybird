@@ -579,7 +579,7 @@ fn stopped_revalidation_releases_its_cache_entry() {
         assert!(finished.is_err(), "the revalidation is never answered");
         assert_eq!(http_server.connection_count(), 2);
 
-        assert!(client.stop_request(2).await);
+        client.stop_request(2).await;
 
         start(&client, 3, &url);
         expect_finished_without_error(&mut client, 3, "written-to-cache").await;

@@ -27,7 +27,7 @@ endpoint RequestServer
     adopt_request(int source_client_id, u64 source_request_id, u64 target_request_id, bool preserve_transfer_lease, Optional<int> owner_client_id) =|
     release_request_transfer_lease(int source_client_id, u64 source_request_id) =|
     // follows_redirect: whether the client stops the request as it follows the redirect that is its response.
-    stop_request(u64 request_id, bool follows_redirect) => (bool success)
+    stop_request(u64 request_id, bool follows_redirect) =|
 
     // Only the UI process's own clients move responses between RequestServers: a response fetched by one site's
     // RequestServer is exported from it and imported into the RequestServer of the site that navigates to it.

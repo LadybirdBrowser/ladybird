@@ -194,7 +194,7 @@ ErrorOr<void> RequestServerManager::launch_process(RequestServerInstance& instan
     Application::the().configure_request_server_control_client(*control_client);
 
     for (auto const& exception : instance.session()->trusted_certificates)
-        control_client->async_trust_certificate(exception.host, exception.port, exception.fingerprint, exception.errors, exception.error_details);
+        (void)send_sync_to_helper<Messages::RequestServerControl::TrustCertificate>(*control_client, exception.host, exception.port, exception.fingerprint, exception.errors, exception.error_details);
 
     instance.m_control_client = move(control_client);
     // NB: The client that is replaced may not have heard yet that its process went away.

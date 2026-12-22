@@ -134,8 +134,6 @@ bool RequestClient::stop_request(Badge<Request>, Request& request, StopReason re
     if (!stopped_request.has_value())
         return false;
 
-    // This is sent asynchronously so that stopping a request whose RequestServer connection has been lost does not
-    // crash on a synchronous send to a dead connection.
     async_stop_request(request.id(), reason == StopReason::RedirectIsFollowed);
     return true;
 }
