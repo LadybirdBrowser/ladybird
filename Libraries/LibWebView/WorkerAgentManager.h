@@ -60,10 +60,10 @@ public:
         Optional<IPC::TransportHandle> thread_transport;
         bool is_hosted_in_owner_process { false };
     };
-    StartedWorkerAgent start_worker_agent(WebContentClient&, Web::PageId page_id, Optional<CanonicalEnvironmentSettingsObject const&> outside_settings, Web::HTML::WorkerAgentStartRequest);
+    StartedWorkerAgent start_worker_agent(WebContentClient&, Web::PageId page_id, CanonicalEnvironmentSettingsObject const& outside_settings, Web::HTML::WorkerAgentStartRequest);
 
-    void register_dedicated_worker(WebContentClient&, Web::PageId page_id, Optional<CanonicalEnvironmentSettingsObject const&> outside_settings, Web::HTML::WorkerAgentStartRequest, IPC::TransportHandle worker_transport);
-    void register_dedicated_worker(WebWorkerClient&, Optional<CanonicalEnvironmentSettingsObject const&> outside_settings, Web::HTML::WorkerAgentStartRequest, IPC::TransportHandle worker_transport);
+    void register_dedicated_worker(WebContentClient&, CanonicalEnvironmentSettingsObject const& outside_settings, Web::HTML::WorkerAgentStartRequest, IPC::TransportHandle worker_transport);
+    void register_dedicated_worker(WebWorkerClient&, CanonicalWorkerEnvironmentSettingsObject const& outside_settings, Web::HTML::WorkerAgentStartRequest, IPC::TransportHandle worker_transport);
 
     // A service worker runs on a thread of a WebContent process of its own, which has no pages.
     struct ServiceWorkerAgent {
@@ -71,7 +71,7 @@ public:
         NonnullRefPtr<WebWorkerClient> client;
         Web::HTML::EnvironmentId environment_id;
     };
-    ErrorOr<ServiceWorkerAgent> start_service_worker_agent(BrowsingSession&, URL::Origin, Optional<URL::Origin> top_level_origin, bool has_cross_site_ancestor);
+    ErrorOr<ServiceWorkerAgent> start_service_worker_agent(BrowsingSession&, URL::Origin, URL::URL script_url, Optional<URL::Origin> top_level_origin, bool has_cross_site_ancestor);
     void close_service_worker_agent(Web::HTML::WorkerAgentId);
     void update_site_compatibility_data(JsonValue const&);
     // A worker's navigator reports what its owner's page reports, so a changed spoofing choice or language list
@@ -127,23 +127,22 @@ private:
         WebContentClient& process;
         RequestServerSiteBindings const& request_server_site_bindings;
         bool may_read_local_files { false };
-        bool has_cross_site_ancestor { false };
     };
     void register_dedicated_worker(DedicatedWorkerOwner const&, CanonicalEnvironmentSettingsObject const& outside_settings, Web::HTML::WorkerAgentStartRequest, IPC::TransportHandle worker_transport);
 
     static bool owner_process_may_host_shared_worker(Owner const&, CanonicalEnvironmentSettingsObject const& outside_settings);
-    static bool page_environment_has_cross_site_ancestor(WebContentClient&, Web::PageId, CanonicalEnvironmentSettingsObject const&);
+    static URL::Origin site_for_cookies_of(Web::HTML::SerializedEnvironmentSettingsObject const&);
     bool has_reached_worker_limit(IsPrivate, CanonicalEnvironmentSettingsObject const& outside_settings) const;
     bool has_reached_worker_limit(IsPrivate, Optional<URL::Origin> const& top_level_origin) const;
     ErrorOr<NonnullRefPtr<WebWorkerClient>> create_worker_client(NonnullOwnPtr<IPC::Transport>, Web::HTML::WorkerAgentId, Web::HTML::AgentType, WebContentClient& host, Function<void(RequestServerSiteBindings&)> const& bind_sites);
-    static void start_worker(WebWorkerClient&, Web::HTML::WorkerAgentStartRequest, CanonicalEnvironmentSettingsObject const& outside_settings, bool has_cross_site_ancestor, bool owner_may_read_local_files, bool has_process_to_itself);
+    static void start_worker(WebWorkerClient&, Web::HTML::WorkerAgentStartRequest, CanonicalEnvironmentSettingsObject const& outside_settings, bool owner_may_read_local_files, bool has_process_to_itself);
 
     void notify_worker_script_load_failure(Owner const&);
     void notify_worker_content_security_policy_violation(Owner const&, u64 policy_index, String const& effective_directive, URL::URL const& resource);
     void notify_worker_close(Owner const&);
     void notify_worker_death(Owner const&);
 
-    void worker_did_finish_loading_script(Web::HTML::WorkerAgentId, bool worker_is_secure_context);
+    void worker_did_finish_loading_script(Web::HTML::WorkerAgentId);
     void worker_did_fail_loading_script(Web::HTML::WorkerAgentId);
     void worker_did_report_outside_settings_content_security_policy_violation(Web::HTML::WorkerAgentId, u64 policy_index, String effective_directive, URL::URL resource);
     void worker_did_close(Web::HTML::WorkerAgentId);
@@ -166,7 +165,6 @@ private:
         Web::HTML::RequestCredentials credentials { Web::HTML::RequestCredentials::SameOrigin };
         bool extended_lifetime { false };
         RefPtr<Core::Timer> extended_lifetime_timer;
-        Optional<bool> worker_is_secure_context;
         bool closing { false };
         SharedWorkerKey shared_worker_key;
         Vector<Owner> owners;

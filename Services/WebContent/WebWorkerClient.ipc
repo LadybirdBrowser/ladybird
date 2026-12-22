@@ -23,7 +23,8 @@ endpoint WebWorkerClient {
 
     did_close_worker() =|
     did_close_shared_worker() => ()
-    did_finish_loading_worker_script(bool worker_is_secure_context, Optional<URL::URL> creation_url) =|
+    did_set_execution_ready_flag(Optional<URL::URL> creation_url) =|
+    did_finish_loading_worker_script() =|
     did_fail_loading_worker_script() =|
     did_report_outside_settings_content_security_policy_violation(u64 policy_index, String effective_directive, URL::URL resource) =|
     did_request_cookie(URL::URL url, HTTP::Cookie::Source source) => (HTTP::Cookie::VersionedCookie cookie)

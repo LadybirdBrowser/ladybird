@@ -21,7 +21,6 @@ ErrorOr<void> encode(Encoder& encoder, Web::HTML::WorkerAgentStartRequest const&
     TRY(encoder.encode(request.extended_lifetime));
     TRY(encoder.encode(request.outside_port));
     TRY(encoder.encode(request.outside_settings));
-    TRY(encoder.encode(request.caller_is_secure_context));
     TRY(encoder.encode(request.owner_token));
     return {};
 }
@@ -38,7 +37,6 @@ ErrorOr<Web::HTML::WorkerAgentStartRequest> decode(Decoder& decoder)
         .extended_lifetime = TRY(decoder.decode<bool>()),
         .outside_port = TRY(decoder.decode<Web::HTML::TransferDataEncoder>()),
         .outside_settings = TRY(decoder.decode<Web::HTML::SerializedEnvironmentSettingsObject>()),
-        .caller_is_secure_context = TRY(decoder.decode<bool>()),
         .owner_token = TRY(decoder.decode<Web::HTML::WorkerAgentOwnerToken>()),
     };
 }

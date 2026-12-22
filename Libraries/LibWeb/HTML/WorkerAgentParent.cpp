@@ -101,10 +101,7 @@ void WorkerAgentParent::start()
 
     auto serialized_outside_settings = m_outside_settings->serialize();
 
-    // 8. Let callerIsSecureContext be true if outside settings is a secure context; otherwise, false.
-    // 9. Let outsideStorageKey be the result of running obtain a storage key for non-storage purposes
-    //    given outsideSettings.
-    // NB: The browser process obtains outsideStorageKey from outsideSettings, as it holds that environment too.
+    // NB: The browser process runs steps 8 and 9 on its record of outsideSettings.
     WorkerAgentStartRequest request {
         .url = m_url,
         .agent_type = m_agent_type,
@@ -114,7 +111,6 @@ void WorkerAgentParent::start()
         .extended_lifetime = m_extended_lifetime,
         .outside_port = move(data_holder),
         .outside_settings = serialized_outside_settings,
-        .caller_is_secure_context = is_secure_context(*m_outside_settings),
         .owner_token = m_owner_token,
     };
 

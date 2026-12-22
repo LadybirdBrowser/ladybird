@@ -6,10 +6,21 @@
 
 #include "HeadlessTest.h"
 #include "PageServer.h"
+#include <LibIPC/Transport.h>
 #include <LibTest/TestCase.h>
+#include <LibURL/Parser.h>
+#include <LibWebView/BrowsingSession.h>
+#include <LibWebView/CanonicalDocument.h>
 #include <LibWebView/CanonicalEnvironmentSettingsObject.h>
+#include <LibWebView/CanonicalTraversable.h>
+#include <LibWebView/CanonicalWindow.h>
 #include <LibWebView/HeadlessWebView.h>
+#include <LibWebView/ServiceWorkerRegistry.h>
+#include <LibWebView/WebContentClient.h>
+#include <LibWebView/WebContentPage.h>
+#include <LibWebView/WebWorkerClient.h>
 #include <LibWebView/WorkerAgentManager.h>
+#include <WebContent/WebWorkerServerEndpoint.h>
 
 namespace {
 
@@ -17,6 +28,17 @@ Test::PageResponse respond_with_page(StringView path)
 {
     if (path == "/worker.js"sv)
         return { .content_type = "text/javascript"sv, .body = "postMessage('running');"sv };
+    if (path == "/service-worker.js"sv) {
+        return {
+            .content_type = "text/javascript"sv,
+            .body = R"js(
+                onmessage = async event => {
+                    const workers = await clients.matchAll({ includeUncontrolled: true, type: "worker" });
+                    event.source.postMessage(workers.map(worker => worker.url).join());
+                };
+            )js"sv,
+        };
+    }
     return { .body = "<!DOCTYPE html><title>loaded</title>"sv };
 }
 
@@ -28,6 +50,91 @@ Optional<bool> worker_has_cross_site_ancestor(StringView scheme)
             has_cross_site_ancestor = settings.has_cross_site_ancestor();
     });
     return has_cross_site_ancestor;
+}
+
+// What a compromised renderer can say of a window it hosts: that it is of another site, part of the browser, and
+// cross-origin isolated, with a cross-site ancestor, and not a secure context.
+Web::HTML::SerializedEnvironmentSettingsObject forged_window_settings(Web::HTML::EnvironmentId id)
+{
+    auto victim_url = URL::Parser::basic_parse("https://victim.example/"sv).release_value();
+    auto victim_origin = victim_url.origin();
+    Web::HTML::SerializedPolicyContainer policy_container;
+    policy_container.embedder_policy.value = Web::HTML::EmbedderPolicyValue::RequireCorp;
+    return {
+        .id = move(id),
+        .environment = { .creation_url = victim_url, .top_level_creation_url = victim_url, .top_level_origin = victim_origin },
+        .api_base_url = victim_url,
+        .origin = victim_origin,
+        .has_cross_site_ancestor = true,
+        .is_part_of_the_browser = true,
+        .policy_container = policy_container,
+        .cross_origin_isolated_capability = Web::HTML::CanUseCrossOriginIsolatedAPIs::Yes,
+        .prohibits_mixed_security_contexts = Web::MixedContent::ProhibitsMixedSecurityContexts::DoesNotRestrictMixedSecurityContexts,
+        .agent_cluster_id = {},
+        .agent_cluster_cross_origin_isolation_mode = Web::HTML::CrossOriginIsolationMode::Concrete,
+        .time_origin = 0,
+        .global = Web::HTML::SerializedWindow {
+            .associated_document = { .url = victim_url, .site_for_cookies = victim_origin, .relevant_settings_object_is_secure_context = false, .relevant_settings_object_policy_container = policy_container },
+            .navigable_is_top_level = false,
+        },
+    };
+}
+
+Web::HTML::WorkerAgentStartRequest worker_start_request(URL::URL url, Web::HTML::AgentType agent_type, Web::HTML::SerializedEnvironmentSettingsObject outside_settings, Web::HTML::WorkerAgentOwnerToken owner_token)
+{
+    return {
+        .url = move(url),
+        .agent_type = agent_type,
+        .type = Web::HTML::WorkerType::Classic,
+        .credentials = Web::HTML::RequestCredentials::SameOrigin,
+        .name = {},
+        .extended_lifetime = false,
+        .outside_port = Web::HTML::TransferDataEncoder {},
+        .outside_settings = move(outside_settings),
+        .owner_token = owner_token,
+    };
+}
+
+// The first message of the type that the Hub sends a worker over its transport.
+template<typename MessageType>
+NonnullOwnPtr<MessageType> receive_from_hub(IPC::Transport& transport)
+{
+    OwnPtr<MessageType> received;
+    VERIFY(Test::spin_until([&] {
+        (void)transport.read_as_many_messages_as_possible_without_blocking([&](IPC::Transport::Message&& message) {
+            if (received)
+                return;
+            auto decoded = WebWorkerServerEndpoint::decode_message(message.bytes.bytes(), message.attachments);
+            if (decoded.is_error() || decoded.value()->message_id() != MessageType::static_message_id())
+                return;
+            received = adopt_own(static_cast<MessageType&>(*decoded.release_value().leak_ptr()));
+        });
+        return received != nullptr;
+    }));
+    return received.release_nonnull();
+}
+
+void expect_hub_records(Web::HTML::SerializedEnvironmentSettingsObject const& settings, WebView::CanonicalDocument const& document)
+{
+    auto const& environment = document.relevant_global_object().relevant_settings_object();
+    EXPECT(settings.id == environment.id());
+    EXPECT(settings.origin == document.origin());
+    EXPECT(settings.environment.creation_url == document.creation_url());
+    EXPECT(settings.environment.top_level_creation_url == environment.top_level_creation_url());
+    EXPECT(settings.environment.top_level_origin == environment.top_level_origin());
+    EXPECT(!settings.has_cross_site_ancestor);
+    EXPECT(!settings.is_part_of_the_browser);
+    EXPECT_EQ(settings.cross_origin_isolated_capability, Web::HTML::CanUseCrossOriginIsolatedAPIs::No);
+    EXPECT_EQ(settings.agent_cluster_cross_origin_isolation_mode, Web::HTML::CrossOriginIsolationMode::None);
+    EXPECT(settings.prohibits_mixed_security_contexts == Web::MixedContent::ProhibitsMixedSecurityContexts::ProhibitsMixedSecurityContexts);
+    EXPECT(settings.policy_container.embedder_policy.value == document.embedder_policy().value);
+    auto const* window = settings.global.get_pointer<Web::HTML::SerializedWindow>();
+    VERIFY(window);
+    EXPECT(window->associated_document.relevant_settings_object_policy_container.embedder_policy.value == document.embedder_policy().value);
+    EXPECT(window->associated_document.url == document.creation_url());
+    EXPECT(window->associated_document.site_for_cookies == document.origin());
+    EXPECT(window->associated_document.relevant_settings_object_is_secure_context);
+    EXPECT(window->navigable_is_top_level);
 }
 
 }
@@ -58,4 +165,162 @@ TEST_CASE(data_url_worker_has_a_cross_site_ancestor)
 
     EXPECT_EQ(worker_has_cross_site_ancestor("http"sv), false);
     EXPECT_EQ(worker_has_cross_site_ancestor("data"sv), true);
+}
+
+// A worker, and a service worker job, takes the Hub's records of the environment that starts it, which its process
+// names by ID, whatever that process says of it.
+TEST_CASE(worker_settings_are_the_hubs)
+{
+    Test::HeadlessTestEnvironment environment { "TestWorkerSettings"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    Test::PageServer server { respond_with_page };
+
+    auto view = Test::create_view();
+    Utf16String title;
+    view->on_title_change = [&](Utf16String const& new_title) { title = new_title; };
+    view->load_from_browser_ui(server.url("localhost"sv, "/"sv));
+    VERIFY(Test::spin_until([&] { return title == "loaded"sv; }));
+    view->on_title_change = nullptr;
+
+    auto& page = view->page();
+    auto& stub = static_cast<WebContentClientStub&>(page.client());
+    auto const& document = view->traversable().active_document();
+    auto environment_id = document.relevant_global_object().relevant_settings_object().id();
+    VERIFY(document.relevant_global_object().relevant_settings_object().is_secure_context());
+    auto worker_url = server.url("localhost"sv, "/worker.js"sv);
+
+    auto dedicated_transport = MUST(IPC::Transport::create_paired());
+    stub.register_dedicated_worker(page.id(), worker_start_request(worker_url, Web::HTML::AgentType::DedicatedWorker, forged_window_settings(environment_id), 1), move(dedicated_transport.remote_handle));
+    auto dedicated_start = receive_from_hub<Messages::WebWorkerServer::StartWorker>(*dedicated_transport.local);
+    expect_hub_records(dedicated_start->outside_settings(), document);
+
+    // A shared worker, and an owner that connects to it later.
+    auto shared_start = stub.start_worker_agent(page.id(), worker_start_request(worker_url, Web::HTML::AgentType::SharedWorker, forged_window_settings(environment_id), 2));
+    VERIFY(shared_start.agent_id() != 0);
+    VERIFY(shared_start.thread_transport().has_value());
+    auto shared_transport = MUST(shared_start.take_thread_transport().release_value().create_transport());
+    auto shared_worker_start = receive_from_hub<Messages::WebWorkerServer::StartWorker>(*shared_transport);
+    expect_hub_records(shared_worker_start->outside_settings(), document);
+
+    auto shared_connect = stub.start_worker_agent(page.id(), worker_start_request(worker_url, Web::HTML::AgentType::SharedWorker, forged_window_settings(environment_id), 3));
+    VERIFY(shared_connect.agent_id() == shared_start.agent_id());
+    auto shared_worker_connect = receive_from_hub<Messages::WebWorkerServer::ConnectSharedWorker>(*shared_transport);
+    expect_hub_records(shared_worker_connect->outside_settings(), document);
+
+    // A service worker registration, whose job waits for the client's DOMContentLoaded.
+    stub.did_schedule_service_worker_job(page.id(),
+        Web::ServiceWorker::ServiceWorkerJobRequest {
+            .request_id = 1,
+            .job_type = Web::ServiceWorker::ServiceWorkerJobType::Register,
+            .client = forged_window_settings(environment_id),
+            .scope_url = server.url("localhost"sv, "/"sv),
+            .script_url = server.url("localhost"sv, "/service-worker.js"sv),
+            .worker_type = Web::HTML::WorkerType::Classic,
+            .update_via_cache = Web::ServiceWorker::ServiceWorkerUpdateViaCache::Imports,
+            .client_has_dispatched_dom_content_loaded = false,
+            .registration_id = {},
+        });
+    auto job_clients = page.client().session().service_worker_registry->settings_of_job_clients_for_testing();
+    VERIFY(job_clients.size() == 1);
+    expect_hub_records(job_clients.first(), document);
+}
+
+// A worker that becomes ready while a service worker looks for its clients has the URL its script was redirected to.
+TEST_CASE(service_worker_client_has_the_url_of_the_redirected_worker)
+{
+    Test::HeadlessTestEnvironment environment { "TestWorkerSettings"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    Test::PageServer server { respond_with_page };
+
+    auto view = Test::create_view();
+    Utf16String title;
+    view->on_title_change = [&](Utf16String const& new_title) { title = new_title; };
+    view->load_from_browser_ui(server.url("localhost"sv, "/"sv));
+    VERIFY(Test::spin_until([&] { return title == "loaded"sv; }));
+    view->run_javascript(R"js(
+        navigator.serviceWorker.onmessage = event => (document.title = event.data);
+        navigator.serviceWorker.register("/service-worker.js");
+        navigator.serviceWorker.ready.then(() => (document.title = "ready"));
+        navigator.serviceWorker.startMessages();
+    )js"_string);
+    VERIFY(Test::spin_until([&] { return title == "ready"sv; }));
+
+    auto& page = view->page();
+    auto& stub = static_cast<WebContentClientStub&>(page.client());
+    auto environment_id = view->traversable().active_document().relevant_global_object().relevant_settings_object().id();
+    auto transport = MUST(IPC::Transport::create_paired());
+    stub.register_dedicated_worker(page.id(), worker_start_request(server.url("localhost"sv, "/worker.js"sv), Web::HTML::AgentType::DedicatedWorker, forged_window_settings(environment_id), 1), move(transport.remote_handle));
+
+    view->run_javascript("navigator.serviceWorker.ready.then(registration => registration.active.postMessage(null));"_string);
+    auto query = receive_from_hub<Messages::WebWorkerServer::RequestServiceWorkerClientSnapshots>(*transport.local);
+    VERIFY(query->client_ids().size() == 1);
+
+    WebView::WebWorkerClient* worker = nullptr;
+    WebView::WorkerAgentManager::the().for_each_agent_environment([&](WebView::WebWorkerClient& client, auto const& settings, auto const*, auto) {
+        if (settings.id() == query->client_ids().first())
+            worker = &client;
+    });
+    VERIFY(worker);
+
+    auto redirected_url = server.url("localhost"sv, "/redirected-worker.js"sv);
+    worker->did_set_execution_ready_flag(redirected_url);
+    Web::ServiceWorker::ServiceWorkerClientSnapshot snapshot;
+    snapshot.id = query->client_ids().first();
+    snapshot.url = URL::Parser::basic_parse("https://victim.example/"sv).release_value();
+    snapshot.type = Web::Bindings::ClientType::Worker;
+    worker->did_provide_service_worker_client_snapshots(query->gather_id(), { move(snapshot) });
+
+    VERIFY(Test::spin_until([&] { return title != "ready"sv; }));
+    EXPECT_EQ(title, Utf16String::from_utf8(redirected_url.serialize()));
+    view->on_title_change = nullptr;
+}
+
+// A shared worker with an extended lifetime outlives its owners, and stays third-party if they were.
+TEST_CASE(shared_worker_keeps_its_site_for_cookies_without_owners)
+{
+    Test::HeadlessTestEnvironment environment { "TestWorkerSettings"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    Test::PageServer server { respond_with_page };
+
+    auto view = Test::create_view();
+    Utf16String title;
+    view->on_title_change = [&](Utf16String const& new_title) { title = new_title; };
+    view->load_from_browser_ui(server.url("localhost"sv, "/"sv));
+    VERIFY(Test::spin_until([&] { return title == "loaded"sv; }));
+    view->run_javascript(MUST(String::formatted(R"js(
+        const frame = document.createElement("iframe");
+        frame.onload = () => (document.title = "framed");
+        frame.src = "{}";
+        document.body.append(frame);
+    )js",
+        server.url("127.0.0.1"sv, "/"sv))));
+    VERIFY(Test::spin_until([&] { return title == "framed"sv; }));
+    view->on_title_change = nullptr;
+
+    auto& traversable = view->traversable();
+    VERIFY(traversable.children().size() == 1);
+    auto& frame = *traversable.children().first();
+    auto frame_page = traversable.page_hosting(frame);
+    VERIFY(frame_page);
+    auto& stub = static_cast<WebContentClientStub&>(frame_page->client());
+    auto environment_id = frame.active_document().relevant_global_object().relevant_settings_object().id();
+
+    auto request = worker_start_request(server.url("127.0.0.1"sv, "/worker.js"sv), Web::HTML::AgentType::SharedWorker, forged_window_settings(environment_id), 1);
+    request.extended_lifetime = true;
+    auto started = stub.start_worker_agent(frame_page->id(), move(request));
+    VERIFY(started.agent_id() != 0);
+
+    auto site_for_cookies = [] {
+        Optional<URL::Origin> site_for_cookies;
+        WebView::WorkerAgentManager::the().for_each_agent_environment([&](auto&, WebView::CanonicalWorkerEnvironmentSettingsObject const& settings, auto const*, auto) {
+            site_for_cookies = settings.site_for_cookies();
+        });
+        return site_for_cookies;
+    };
+    VERIFY(site_for_cookies().has_value());
+    EXPECT(site_for_cookies()->is_opaque());
+
+    stub.close_worker_agent(frame_page->id(), started.agent_id(), 1);
+    VERIFY(site_for_cookies().has_value());
+    EXPECT(site_for_cookies()->is_opaque());
 }

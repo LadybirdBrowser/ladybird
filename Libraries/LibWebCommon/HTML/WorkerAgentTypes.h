@@ -32,7 +32,6 @@ struct WEBCOMMON_API WorkerAgentStartRequest {
     bool extended_lifetime { false };
     TransferDataEncoder outside_port;
     SerializedEnvironmentSettingsObject outside_settings;
-    bool caller_is_secure_context { false };
     WorkerAgentOwnerToken owner_token { 0 };
 };
 

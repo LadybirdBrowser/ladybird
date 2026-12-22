@@ -137,6 +137,7 @@ public:
     void clear_site_data_since(UnixDateTime);
     void clear_site_data_of(Web::StorageAPI::StorageKey const&);
 
+    Vector<Web::HTML::SerializedEnvironmentSettingsObject> settings_of_job_clients_for_testing() const;
     void clear_registrations_for_testing(URL::Origin const& top_level_origin);
     void reload_stored_registrations_for_testing(URL::Origin const& top_level_origin);
 
