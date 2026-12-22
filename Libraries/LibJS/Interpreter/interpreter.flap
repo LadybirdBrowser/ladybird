@@ -1235,29 +1235,24 @@ inline fn record_call_value_feedback(slot: CallFeedbackIndex, value: Value) @pro
 
 # Record the target if it differs from the first one seen at this site.
 inline fn record_call_target(slot: CallFeedbackIndex, function: Object) @profiling {
-    let call_feedback = call_feedback_for(slot);
+    let call_cache = call_cache_of_site(slot);
     let function_pointer: u64 = alias(function);
-    if call_feedback.target != function_pointer {
+    let first_callee = call_cache.first_callee;
+    if first_callee != function_pointer {
+        let call_feedback = call_feedback_for(slot);
         let mut flags: i32 = alias(call_feedback.flags);
-        if call_feedback.target == 0 {
-            call_feedback.target = function_pointer;
+        if first_callee == 0 {
+            call_cache.first_callee = function_pointer;
         } else {
             flags = flags | CALL_FEEDBACK_POLYMORPHIC;
             # A closure of the first callee's function has its shared data.
-            # Without native callees, the first callee is an ECMAScript
-            # function too.
+            let first: Object = alias(first_callee);
             if function.flags lacks OBJECT_FLAG_IS_ECMASCRIPT_FUNCTION_OBJECT {
                 flags = flags | CALL_FEEDBACK_OTHER_FUNCTIONS;
-            } else if flags lacks CALL_FEEDBACK_SAW_NATIVE {
-                # The first callee is a weak reference in the feedback, which is
-                # decoded into the heap region like a cell value.
-                let first_bits = call_feedback.target;
-                let mut first_value: Value;
-                mov(first_value, first_bits);
-                let first_object: Object = unbox_object(first_value);
-                let first: ECMAScriptFunctionObject = alias(first_object);
+            } else if first.flags has OBJECT_FLAG_IS_ECMASCRIPT_FUNCTION_OBJECT {
+                let first_function: ECMAScriptFunctionObject = alias(first);
                 let closure: ECMAScriptFunctionObject = alias(function);
-                if first.shared_data != closure.shared_data {
+                if first_function.shared_data != closure.shared_data {
                     flags = flags | CALL_FEEDBACK_OTHER_FUNCTIONS;
                 }
             }

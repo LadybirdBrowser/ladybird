@@ -33,7 +33,7 @@ use super::allocation::{
 use super::code::{ImportLoads, InlinedFunction, SnapshotExecutable, speculated_cache_size};
 use super::tier_up::CompileTarget;
 use crate::bytecode::executable::{Executable, PropertyLookupCacheEntryData, PropertyLookupCacheTier};
-use crate::bytecode::feedback::{CallFeedback, CallFeedbackForwarding, call_feedback_flags, keyed_feedback_bits};
+use crate::bytecode::feedback::{CallFeedbackForwarding, CallSite, call_feedback_flags, keyed_feedback_bits};
 use crate::bytecode::instruction::instruction_length_from_bytes;
 use crate::bytecode::{instruction_at, op};
 use crate::gc::class::Extends;
@@ -712,7 +712,7 @@ fn entry_holds_accessor(entry: &PropertyLookupCacheEntryData) -> bool {
 /// The target of a call site if JIT code can call it directly, building its frame the way the interpreter's call
 /// fast path does, and the function environment as libjs_jit_prepare_call_environment() does if it needs one, with
 /// whether the site also called other closures of it.
-fn direct_call_target(feedback: &CallFeedback) -> Option<(Gc<EcmascriptFunctionObject>, bool)> {
+fn direct_call_target(feedback: CallSite<'_>) -> Option<(Gc<EcmascriptFunctionObject>, bool)> {
     let flags = feedback.flags.get();
     let closures = flags & call_feedback_flags::POLYMORPHIC != 0;
     if closures && flags & (call_feedback_flags::OTHER_FUNCTIONS | call_feedback_flags::SAW_NATIVE) != 0 {
@@ -728,7 +728,7 @@ fn direct_call_target(feedback: &CallFeedback) -> Option<(Gc<EcmascriptFunctionO
 /// does for JIT code, and so do Reflect.apply and Reflect.construct of `realm` where they forwarded calls before.
 fn native_call_target(
     vm: &Vm,
-    feedback: &CallFeedback,
+    feedback: CallSite<'_>,
     realm: Gc<Realm>,
 ) -> Option<(Gc<NativeFunction>, Option<NonZeroU64>)> {
     if feedback.flags.get() & call_feedback_flags::POLYMORPHIC != 0 {
@@ -1287,7 +1287,7 @@ impl SnapshotBuilder<'_> {
     }
 
     /// Describes how the single callee of a call site forwarded its calls, if the snapshot can describe it.
-    fn forwarded_call(&mut self, call: &CallFeedback, caller: &Entry) -> Option<ForwardedCallSnapshot> {
+    fn forwarded_call(&mut self, call: CallSite<'_>, caller: &Entry) -> Option<ForwardedCallSnapshot> {
         let target = call.forwarded_target()?;
         let forwarding = match call.forwarding.get() {
             forwarding if forwarding == CallFeedbackForwarding::Apply as u8 => Forwarding::Apply,
@@ -1617,7 +1617,7 @@ impl SnapshotBuilder<'_> {
         Some(self.direct_call_target_snapshot(function, None, false))
     }
 
-    fn call_feedback(&mut self, call: &CallFeedback, entry: &Entry) -> CallFeedbackSnapshot {
+    fn call_feedback(&mut self, call: CallSite<'_>, entry: &Entry) -> CallFeedbackSnapshot {
         let target = call.target();
         let flags = call.flags.get();
         let monomorphic = flags & call_feedback_flags::POLYMORPHIC == 0;
@@ -1732,13 +1732,13 @@ impl SnapshotBuilder<'_> {
         let feedback = executable.ensure_feedback();
         feedback.update_value_feedback();
         let call = self.snapshot.begin();
-        for call in feedback.call() {
+        for call in feedback.call_sites() {
             let row = self.call_feedback(call, entry);
             self.snapshot.push(row);
         }
         let call = self.snapshot.end(call);
         let mut keyed_bits = 0;
-        let keyed = self.list(feedback.keyed().iter().map(|keyed| {
+        let keyed = self.list(feedback.keyed_sites().map(|keyed| {
             let bits = keyed.bits.get();
             keyed_bits |= bits;
             KeyedFeedbackSnapshot { bits }
