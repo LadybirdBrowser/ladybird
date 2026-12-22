@@ -278,6 +278,10 @@ impl Font {
         &self.facts
     }
 
+    pub fn typeface(&self) -> &Typeface {
+        &self.typeface
+    }
+
     fn is_emoji_font(&self) -> bool {
         self.is_emoji_font
             .get(|| self.typeface.is_emoji_font(&self.harfbuzz_font))

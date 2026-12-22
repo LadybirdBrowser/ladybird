@@ -6,60 +6,20 @@
 
 #pragma once
 
-#include <AK/Utf16FlyString.h>
-#include <fontconfig/fontconfig.h>
+#include <AK/ByteString.h>
+#include <AK/Vector.h>
+#include <LibGfx/Font/Font.h>
+#include <LibGfx/RustFFI.h>
 
-namespace AK {
+// The configuration of Fontconfig, which libgfx_rust reads for the whole process.
+namespace Gfx::GlobalFontConfig {
 
-template<typename T>
-class NeverDestroyed;
+// Reads the configuration, unless something has asked for it already.
+void load();
 
-}
+Vector<ByteString> font_directories();
 
-namespace Gfx {
-
-enum class FontHintingStyle {
-    None,
-    Slight,
-    Normal,
-    Full,
-};
-
-enum class FontSubpixelOrder {
-    None,
-    RGB,
-    BGR,
-    VerticalRGB,
-    VerticalBGR,
-};
-
-struct FontRenderingOptions {
-    FontHintingStyle hinting_style { FontHintingStyle::Normal };
-    bool force_autohinting { false };
-    bool allows_lcd_text { false };
-};
-
-// The FC_SLANT value for a slope of 0 for upright, 1 for italic or 2 for oblique.
-int fontconfig_slant(u8 slope);
-
-class GlobalFontConfig {
-public:
-    static GlobalFontConfig& the();
-    FcConfig* get();
-
-    FontRenderingOptions rendering_options_for_font(Utf16FlyString const& family, float pixel_size, u16 weight, u8 slope);
-    FontSubpixelOrder subpixel_order() const;
-
-private:
-    friend class AK::NeverDestroyed<GlobalFontConfig>;
-
-    GlobalFontConfig();
-    ~GlobalFontConfig();
-
-    GlobalFontConfig(GlobalFontConfig const&) = delete;
-    GlobalFontConfig& operator=(GlobalFontConfig const&) = delete;
-
-    FcConfig* m_config;
-};
+FFI::FontRenderingOptions rendering_options_for_font(Font const&, float scale);
+FFI::FontSubpixelOrder subpixel_order();
 
 }

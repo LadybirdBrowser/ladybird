@@ -72,10 +72,14 @@ target_link_libraries(LibGfx PRIVATE LibCore LibCrypto LibFileSystem LibTextCode
 
 target_link_libraries(LibGfx PRIVATE JPEG::JPEG harfbuzz)
 
+set(LIBGFX_RUST_FEATURES allocator)
+if (HAS_FONTCONFIG)
+    list(APPEND LIBGFX_RUST_FEATURES fontconfig)
+endif()
 import_rust_crate(
     MANIFEST_PATH Rust/Cargo.toml
     CRATE_NAME libgfx_rust
-    FEATURES allocator
+    FEATURES ${LIBGFX_RUST_FEATURES}
     FFI_HEADER RustFFI.h
     KEEP_SYMBOLS ladybird_gfx_register_rust_crate_copy
 )
