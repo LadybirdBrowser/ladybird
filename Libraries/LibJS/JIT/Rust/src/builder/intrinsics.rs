@@ -1626,6 +1626,50 @@ impl<'a> GraphBuilder<'a, '_> {
         Ok(Some(Flow::Continue))
     }
 
+    /// Builds a `Call` of `console.assert` with a condition, if the site saw
+    /// only it: undefined where the condition is truthy, after the check of
+    /// the callee, as the builtin does nothing else then. Where it is falsy,
+    /// the instruction's slow path calls the builtin, which reports the
+    /// assertion. Returns `None`, having built nothing, if the `Call` is no
+    /// such call.
+    pub(super) fn try_build_console_assert(
+        &mut self,
+        instruction: &Instruction,
+    ) -> Result<Option<Flow>, CompileFailure> {
+        let Instruction::Call {
+            call_feedback,
+            dst,
+            callee,
+            this_value,
+            arguments,
+            ..
+        } = instruction
+        else {
+            return Ok(None);
+        };
+        // NB: Without a condition, the condition is undefined, and the call always reports the assertion.
+        let Some(&condition) = arguments.first() else {
+            return Ok(None);
+        };
+        if self.peek_intrinsic_callee(*call_feedback) != Some(Intrinsic::ConsoleAssert)
+            || core::iter::once(this_value)
+                .chain(arguments.iter())
+                .any(|operand| self.holds_virtual_arguments(*operand))
+            || self.checked_intrinsic_callee(*call_feedback, *callee)?.is_none()
+        {
+            return Ok(None);
+        }
+        let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
+        let condition = self.read(condition)?;
+        self.branch_to_slow_path_unless_truthy(&mut slow_paths, condition);
+        let undefined = self.constant(value::UNDEFINED);
+        let result = self
+            .join_slow_paths(slow_paths, Some(undefined))
+            .expect("calls have a value");
+        self.write(*dst, result)?;
+        Ok(Some(Flow::Continue))
+    }
+
     /// The intrinsic a call site's feedback saw as its single callee, with
     /// the code checking that `callee` is still that function. Returns `None`,
     /// having built nothing, if the site saw another callee.

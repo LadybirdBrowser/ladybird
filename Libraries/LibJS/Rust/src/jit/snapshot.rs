@@ -333,6 +333,10 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
         &crate::runtime::abstract_operations::SYMBOL_SPECIES_GETTER,
         Intrinsic::ReturnsThisValue,
     ),
+    (
+        &crate::runtime::console_object::ASSERT_FUNCTION,
+        Intrinsic::ConsoleAssert,
+    ),
     (&object_constructor::HAS_OWN_FUNCTION, Intrinsic::ObjectHasOwn),
     (&crate::runtime::reflect_object::HAS_FUNCTION, Intrinsic::ReflectHas),
     (&crate::runtime::reflect_object::GET_FUNCTION, Intrinsic::ReflectGet),
