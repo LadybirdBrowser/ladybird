@@ -15,6 +15,7 @@ allocator = ["dep:ladybird_allocator"]
 #   python3 Meta/CMake/flatpak/generate-cargo-sources.py
 [dependencies]
 ak = { path = "../../../AK/Rust" }
+getrandom = "0.4"
 ladybird_allocator = { path = "../../../Libraries/RustAllocator", optional = true }
 libcompositing_rust = { path = "../../../Libraries/LibCompositing/Rust" }
 libcore_rust = { path = "../../../Libraries/LibCore/Rust" }
