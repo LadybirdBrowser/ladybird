@@ -56,7 +56,6 @@ enum MediaProviderKind {
 }
 
 unsafe extern "C" {
-    fn web_html_media_element_current_time(element: *mut c_void) -> f64;
     fn web_html_media_element_can_play_type(element: *mut c_void, r#type: usize) -> u8;
     fn web_html_media_element_timeline_offset(element: *mut c_void) -> f64;
     fn web_html_media_element_play(element: *mut c_void, promise: *mut c_void);
@@ -198,8 +197,7 @@ pub(crate) fn seeking(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResul
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-currenttime
 pub(crate) fn current_time(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
-    // SAFETY: The node is a live media element.
-    Ok(unsafe { web_html_media_element_current_time(this.as_ptr()) })
+    Ok(number(this, MediaNumber::CurrentTime))
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-currenttime

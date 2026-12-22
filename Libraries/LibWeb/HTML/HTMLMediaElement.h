@@ -53,6 +53,8 @@ class HTMLMediaElement : public HTMLElement {
         .current_src = {},
         .official_playback_position = 0,
         .official_playback_position_task_generation = 0,
+        .last_known_current_playback_position = NAN,
+        .last_time_update_event_time_ns = -1,
         .default_playback_start_position = 0,
         .duration = NAN,
         .default_playback_rate = 1.0,
@@ -136,7 +138,6 @@ public:
     void seek_from_media_controls(double);
 
     double current_playback_position() const;
-    void set_official_playback_position(double);
 
     // FIXME: Handle unbounded media resources.
     double duration() const { return m_media_core.duration; }
@@ -182,7 +183,6 @@ public:
         Other,
     };
     void time_marches_on(TimeMarchesOnReason = TimeMarchesOnReason::NormalPlayback);
-    void queue_time_update_event_if_due();
 
     void set_audio_track_enabled(AudioTrack&, bool);
 
@@ -346,8 +346,6 @@ private:
     void on_media_stream_active_change(bool active);
     void update_media_stream_ready_state();
     void on_metadata_parsed(SourceType);
-    void upon_current_playback_position_possibly_changed();
-    void start_or_stop_playback_position_update_timer();
     void play_element();
     void pause_element();
     void seek_element(double playback_position);
@@ -380,8 +378,6 @@ private:
 
     void upon_has_ended_playback_possibly_changed();
     void reached_end_of_media_playback();
-
-    void dispatch_time_update_event();
 
     GC::RootVector<GC::Ref<WebIDL::Promise>> take_pending_play_promises();
     u64 hold_pending_play_promises_for_kept_task();
@@ -417,10 +413,6 @@ private:
     //     URL — so that the media element load algorithm can detach it.
     GC::Ptr<MediaSourceExtensions::MediaSource> m_attached_media_source;
 
-    // The current playback position as of the last possible-change check; empty until the first check
-    // for each media resource.
-    Optional<double> m_last_known_current_playback_position;
-
     // https://html.spec.whatwg.org/multipage/media.html#list-of-pending-play-promises
     Vector<GC::Ref<WebIDL::Promise>> m_pending_play_promises;
 
@@ -440,8 +432,6 @@ private:
 
     // https://html.spec.whatwg.org/multipage/media.html#delaying-the-load-event-flag
     Optional<DOM::DocumentLoadEventDelayer> m_delaying_the_load_event;
-
-    Optional<MonotonicTime> m_last_time_update_event_time;
 
     Optional<MonotonicTime> m_last_progress_event_time;
 

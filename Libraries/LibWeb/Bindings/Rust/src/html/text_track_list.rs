@@ -8,8 +8,7 @@
 //! TextTrackList, https://html.spec.whatwg.org/multipage/media.html#texttracklist, and the steps of a media element
 //! that walk the cues of its list of text tracks, https://html.spec.whatwg.org/multipage/media.html#time-marches-on
 //!
-//! The TextTrackList of a media element keeps the state of the time marches on steps of the element. C++ keeps the
-//! playback of the element, which the steps here reach through the web_html_media_element_* hooks.
+//! The TextTrackList of a media element keeps the state of its time marches on steps.
 
 use core::cell::Cell;
 use core::ffi::c_void;
@@ -17,7 +16,9 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, MarkedVec, Trace, Vm};
-use libweb_rust::dom::bindings::compare_document_position;
+use libweb_rust::dom::bindings::{
+    MediaNumber, compare_document_position, media_number, queue_media_time_update_event_if_due,
+};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::queries::DOCUMENT_POSITION_FOLLOWING;
 
@@ -31,10 +32,8 @@ use crate::html::text_track::{ReadinessState, TextTrack, TextTrackKind, TextTrac
 use crate::html::text_track_cue::AnyTextTrackCue;
 
 unsafe extern "C" {
-    fn web_html_media_element_current_playback_position(element: *mut c_void) -> f64;
     fn web_html_media_element_show_poster(element: *mut c_void) -> bool;
     fn web_html_media_element_pause_element(element: *mut c_void);
-    fn web_html_media_element_queue_time_update_event_if_due(element: *mut c_void);
     fn web_html_media_element_text_track_mode_changed(element: *mut c_void);
     fn web_html_media_element_queue_text_track_event_task(
         element: *mut c_void,
@@ -368,7 +367,8 @@ impl TextTrackList {
     pub(crate) fn time_marches_on(&self, vm: &Vm, reason: TimeMarchesOnReason) {
         let media_element = self.media_element_ptr();
         // SAFETY: The media element is live.
-        let current_position = unsafe { web_html_media_element_current_playback_position(media_element) };
+        let element = unsafe { &*media_element.cast::<NodeCell>() };
+        let current_position = media_number(on_main_thread(vm), element, MediaNumber::CurrentPlaybackPosition);
 
         // 1. Let current cues be a list of cues, initialized to contain all the cues of all the hidden or showing text
         //    tracks of the media element (not the disabled ones) whose start times are less than or equal to the
@@ -426,8 +426,7 @@ impl TextTrackList {
         //    cases, such as explicit seeks, relevant events get fired as part of the overall process of changing the
         //    current playback position.)
         if reason == TimeMarchesOnReason::NormalPlayback {
-            // SAFETY: The media element is live.
-            unsafe { web_html_media_element_queue_time_update_event_if_due(media_element) };
+            queue_media_time_update_event_if_due(on_main_thread(vm), element);
         }
 
         let is_missed = |cue: &AnyTextTrackCue| missed_cues.iter().any(|entry| entry.ptr_eq(cue));
