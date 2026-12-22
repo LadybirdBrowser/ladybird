@@ -12,7 +12,6 @@ import unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 from AppKit import NSApplicationActivateIgnoringOtherApps  # noqa: E402
-from AppKit import NSRunningApplication  # noqa: E402
 from AppKit import NSWorkspace  # noqa: E402
 from ApplicationServices import AXUIElementPerformAction  # noqa: E402
 from ApplicationServices import AXUIElementSetAttributeValue  # noqa: E402
@@ -23,8 +22,6 @@ from ApplicationServices import kAXRoleAttribute  # noqa: E402
 from ApplicationServices import kAXSelectedTextAttribute  # noqa: E402
 from ApplicationServices import kAXTitleAttribute  # noqa: E402
 from ApplicationServices import kAXValueAttribute  # noqa: E402
-from Foundation import NSDate  # noqa: E402
-from Foundation import NSRunLoop  # noqa: E402
 from harness import find_all_by_role  # noqa: E402
 from harness import wait_for  # noqa: E402
 from harness.ladybird import FIXTURE_DIR  # noqa: E402
@@ -39,39 +36,21 @@ from Quartz import kCGEventFlagMaskControl  # noqa: E402
 from Quartz import kCGEventFlagMaskShift  # noqa: E402
 
 
-def activate_fixture(pid: int) -> None:
-    def running_application():
-        NSRunLoop.currentRunLoop().runUntilDate_(NSDate.dateWithTimeIntervalSinceNow_(0.01))
-        return NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
-
-    application = wait_for(running_application)
-    if application is None or application is False:
-        raise AssertionError("The native-event fixture is not registered with LaunchServices")
-    application.activateWithOptions_(NSApplicationActivateIgnoringOtherApps)
-
-    def is_active():
-        NSRunLoop.currentRunLoop().runUntilDate_(NSDate.dateWithTimeIntervalSinceNow_(0.01))
-        return NSWorkspace.sharedWorkspace().frontmostApplication().processIdentifier() == pid
-
-    if not wait_for(is_active):
-        raise AssertionError("The native-event fixture couldn't become the active application")
-
-
-def send_native_key(pid: int, key_code: int, flags: int = 0) -> None:
-    activate_fixture(pid)
+def send_native_key(ctx: LadybirdContext, key_code: int, flags: int = 0) -> None:
+    ctx.activate()
     for down in (True, False):
         event = CGEventCreateKeyboardEvent(None, key_code, down)
         CGEventSetFlags(event, flags)
-        CGEventPostToPid(pid, event)
+        CGEventPostToPid(ctx.pid, event)
 
 
-def send_native_control_key(pid: int, key_code: int, *, shift: bool = False, option: bool = False) -> None:
+def send_native_control_key(ctx: LadybirdContext, key_code: int, *, shift: bool = False, option: bool = False) -> None:
     flags = kCGEventFlagMaskControl
     if shift:
         flags |= kCGEventFlagMaskShift
     if option:
         flags |= kCGEventFlagMaskAlternate
-    send_native_key(pid, key_code, flags)
+    send_native_key(ctx, key_code, flags)
 
 
 class NativeControlKeyEditingTests(unittest.TestCase):
@@ -116,7 +95,7 @@ class NativeControlKeyEditingTests(unittest.TestCase):
             ),
             "fixture did not finish loading",
         )
-        activate_fixture(self.ctx.pid)
+        self.ctx.activate()
 
     def _cleanup_fixture(self):
         self.ctx.stop()
@@ -154,7 +133,7 @@ class NativeControlKeyEditingTests(unittest.TestCase):
 
     def _control(self, key_code, *, shift=False):
         before = self._result()
-        send_native_control_key(self.ctx.pid, key_code, shift=shift)
+        send_native_control_key(self.ctx, key_code, shift=shift)
         self.assertTrue(
             wait_for(lambda: self._result() is not None and self._result()["serial"] > before["serial"]),
             f"fixture did not receive keyup: {self._result()!r}",
@@ -227,22 +206,22 @@ class NativeControlKeyEditingTests(unittest.TestCase):
 
     def _check_ui_commands(self, field):
         self.assertEqual(AXUIElementSetAttributeValue(field, kAXValueAttribute, "hello world"), 0)
-        send_native_control_key(self.ctx.pid, 14)  # E
-        send_native_control_key(self.ctx.pid, 13)  # W
+        send_native_control_key(self.ctx, 14)  # E
+        send_native_control_key(self.ctx, 13)  # W
         expected = "hello " if self.MODE == "custom" else "hello world"
         self.assertTrue(wait_for(lambda: _ax_attr(field, kAXValueAttribute) == expected))
-        send_native_control_key(self.ctx.pid, 0)  # A
-        send_native_control_key(self.ctx.pid, 40)  # K
+        send_native_control_key(self.ctx, 0)  # A
+        send_native_control_key(self.ctx, 40)  # K
         self.assertTrue(wait_for(lambda: _ax_attr(field, kAXValueAttribute) == ""))
-        send_native_key(self.ctx.pid, 6, kCGEventFlagMaskCommand)  # Command-Z
+        send_native_key(self.ctx, 6, kCGEventFlagMaskCommand)  # Command-Z
         self.assertTrue(wait_for(lambda: _ax_attr(field, kAXValueAttribute) == expected))
-        send_native_key(self.ctx.pid, 0, kCGEventFlagMaskCommand)  # Command-A
-        send_native_key(self.ctx.pid, 7)  # Ordinary X typing replaces the selection.
+        send_native_key(self.ctx, 0, kCGEventFlagMaskCommand)  # Command-A
+        send_native_key(self.ctx, 7)  # Ordinary X typing replaces the selection.
         self.assertTrue(wait_for(lambda: _ax_attr(field, kAXValueAttribute) == "x"))
 
     def test_search_field_native_commands(self):
-        send_native_key(self.ctx.pid, 3, kCGEventFlagMaskCommand)  # Command-F
-        self.addCleanup(send_native_key, self.ctx.pid, 53)
+        send_native_key(self.ctx, 3, kCGEventFlagMaskCommand)  # Command-F
+        self.addCleanup(send_native_key, self.ctx, 53)
         field = wait_for(self._focused_ui_field)
         self.assertTrue(field, "search field did not take focus")
         self._check_ui_commands(field)
@@ -251,18 +230,18 @@ class NativeControlKeyEditingTests(unittest.TestCase):
         button = self._button("Prompt")
         self.assertIsNotNone(button)
         self.assertEqual(AXUIElementPerformAction(button, kAXPressAction), 0)
-        self.addCleanup(send_native_key, self.ctx.pid, 53)
+        self.addCleanup(send_native_key, self.ctx, 53)
         field = wait_for(self._focused_ui_field)
         self.assertTrue(field, "prompt field did not take focus")
         self._check_ui_commands(field)
 
     def _leave_address_field(self, address):
-        send_native_key(self.ctx.pid, 53)  # Escape closes completion.
-        send_native_key(self.ctx.pid, 53)  # Escape returns focus to the page.
+        send_native_key(self.ctx, 53)  # Escape closes completion.
+        send_native_key(self.ctx, 53)  # Escape returns focus to the page.
         self.assertTrue(wait_for(lambda: not _ax_attr(address, kAXFocusedAttribute)))
 
     def test_address_completion_native_commands(self):
-        send_native_key(self.ctx.pid, 37, kCGEventFlagMaskCommand)  # Command-L
+        send_native_key(self.ctx, 37, kCGEventFlagMaskCommand)  # Command-L
         address = wait_for(self._focused_ui_field)
         self.assertTrue(address, "address field did not take focus")
         self.addCleanup(self._leave_address_field, address)
@@ -271,7 +250,7 @@ class NativeControlKeyEditingTests(unittest.TestCase):
             prefix = ""
             for character, code in zip("about:", (0, 11, 31, 32, 17, 41)):
                 prefix += character
-                send_native_key(self.ctx.pid, code, kCGEventFlagMaskShift if character == ":" else 0)
+                send_native_key(self.ctx, code, kCGEventFlagMaskShift if character == ":" else 0)
 
                 def typed_prefix(prefix=prefix):
                     value = _ax_attr(address, kAXValueAttribute)
@@ -298,20 +277,20 @@ class NativeControlKeyEditingTests(unittest.TestCase):
             return completed
 
         completed = type_internal_page_prefix()
-        send_native_control_key(self.ctx.pid, 3, shift=True)  # F advances focus, preserving the suffix anchor.
+        send_native_control_key(self.ctx, 3, shift=True)  # F advances focus, preserving the suffix anchor.
         self.assertTrue(
             wait_for(lambda: _ax_attr(address, kAXSelectedTextAttribute) == completed[7:]),
             f"selection after Control-Shift-F: {_ax_attr(address, kAXSelectedTextAttribute)!r}",
         )
         self.assertEqual(_ax_attr(address, kAXValueAttribute), completed)
-        send_native_control_key(self.ctx.pid, 0)
-        send_native_control_key(self.ctx.pid, 40)
+        send_native_control_key(self.ctx, 0)
+        send_native_control_key(self.ctx, 40)
         self.assertTrue(wait_for(lambda: _ax_attr(address, kAXValueAttribute) == ""))
         previous = type_internal_page_prefix()
-        send_native_key(self.ctx.pid, 125)  # Down explicitly chooses a suggestion.
+        send_native_key(self.ctx, 125)  # Down explicitly chooses a suggestion.
         self.assertTrue(wait_for(lambda: _ax_attr(address, kAXValueAttribute) != previous))
-        send_native_control_key(self.ctx.pid, 0)
-        send_native_control_key(self.ctx.pid, 40)
+        send_native_control_key(self.ctx, 0)
+        send_native_control_key(self.ctx, 40)
         self.assertTrue(wait_for(lambda: _ax_attr(address, kAXValueAttribute) == ""))
 
     def test_address_field_custom_deletion(self):
@@ -321,26 +300,26 @@ class NativeControlKeyEditingTests(unittest.TestCase):
         )
         self.assertIsNotNone(address, "address field missing")
         self.addCleanup(self._leave_address_field, address)
-        send_native_key(self.ctx.pid, 37, kCGEventFlagMaskCommand)  # Command-L
+        send_native_key(self.ctx, 37, kCGEventFlagMaskCommand)  # Command-L
         self.assertTrue(
             wait_for(lambda: bool(_ax_attr(address, kAXFocusedAttribute))),
             f"Command-L address focus: {_ax_attr(address, kAXFocusedAttribute)!r}",
         )
         self.assertEqual(AXUIElementSetAttributeValue(address, kAXValueAttribute, "hello world"), 0)
-        send_native_control_key(self.ctx.pid, 14)
-        send_native_control_key(self.ctx.pid, 13)
+        send_native_control_key(self.ctx, 14)
+        send_native_control_key(self.ctx, 13)
         expected = "hello " if self.MODE == "custom" else "hello world"
         self.assertTrue(
             wait_for(lambda: _ax_attr(address, kAXValueAttribute) == expected),
             f"address value: {_ax_attr(address, kAXValueAttribute)!r}",
         )
-        send_native_control_key(self.ctx.pid, 0)
-        send_native_control_key(self.ctx.pid, 40)
+        send_native_control_key(self.ctx, 0)
+        send_native_control_key(self.ctx, 40)
         self.assertTrue(
             wait_for(lambda: _ax_attr(address, kAXValueAttribute) == ""),
             f"address after Control-K: {_ax_attr(address, kAXValueAttribute)!r}",
         )
-        send_native_key(self.ctx.pid, 6, kCGEventFlagMaskCommand)  # Command-Z
+        send_native_key(self.ctx, 6, kCGEventFlagMaskCommand)  # Command-Z
         self.assertTrue(
             wait_for(lambda: _ax_attr(address, kAXValueAttribute) == expected),
             f"address after undo: {_ax_attr(address, kAXValueAttribute)!r}",

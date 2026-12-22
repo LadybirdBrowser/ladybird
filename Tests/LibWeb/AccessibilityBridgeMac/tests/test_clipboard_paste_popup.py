@@ -40,8 +40,6 @@ from Quartz import kCGEventLeftMouseUp  # noqa: E402
 from Quartz import kCGHIDEventTap  # noqa: E402
 from Quartz import kCGMouseButtonLeft  # noqa: E402
 
-from tests.test_native_control_key_editing import activate_fixture  # noqa: E402
-
 ESCAPE_KEY_CODE = 53
 
 
@@ -70,7 +68,7 @@ class ClipboardPastePopupTests(unittest.TestCase):
         self.addCleanup(self._cleanup_fixture)
         self.ctx.start()
         self.assertTrue(wait_for(lambda: self._result() == "ready"), "fixture did not finish loading")
-        activate_fixture(self.ctx.pid)
+        self.ctx.activate()
 
     def _cleanup_fixture(self):
         self.ctx.stop()
@@ -96,7 +94,7 @@ class ClipboardPastePopupTests(unittest.TestCase):
         _, position = AXValueGetValue(_ax_attr(button, kAXPositionAttribute), kAXValueCGPointType, None)
         _, size = AXValueGetValue(_ax_attr(button, kAXSizeAttribute), kAXValueCGSizeType, None)
         point = (position.x + size.width / 2, position.y + size.height / 2)
-        activate_fixture(self.ctx.pid)
+        self.ctx.activate()
         for event_type in (kCGEventLeftMouseDown, kCGEventLeftMouseUp):
             CGEventPost(kCGHIDEventTap, CGEventCreateMouseEvent(None, event_type, point, kCGMouseButtonLeft))
 
