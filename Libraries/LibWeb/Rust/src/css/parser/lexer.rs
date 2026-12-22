@@ -8,7 +8,8 @@
 //! where it is in the source and what kind it is, with no value: a name, a string or a number is validated and left in
 //! the source, and read from there by whoever needs it.
 //!
-//! Whitespace and comments are not tokens. A token says whether either came before it.
+//! By default a token says whether whitespace or comments came before it. Consumers that need the
+//! original text can read the intervening runs as tokens too.
 //!
 //! The source is preprocessed text: it holds no U+000D, U+000C, U+0000 or lone surrogate. Then every code unit from
 //! 0x80 up is an ident code point, and the lexer never decodes a surrogate pair.
@@ -17,7 +18,10 @@
 
 use super::block::{BLOCK, Unit, eq_mask, ident_mask};
 use crate::css::css_tokenizer::TokenizerInput;
+use ak::character_types::is_ascii_digit;
 use std::ops::Range;
+
+const MAX_ESCAPE_DIGITS: usize = 6;
 
 /// The code of the units past the end of the source.
 const END: u32 = u32::MAX;
@@ -26,6 +30,8 @@ const END: u32 = u32::MAX;
 #[repr(u8)]
 pub(crate) enum Kind {
     EndOfFile,
+    Whitespace,
+    Comment,
     Ident,
     Function,
     AtKeyword,
@@ -115,29 +121,28 @@ impl Token {
 // https://drafts.csswg.org/css-syntax-3/#whitespace
 #[inline(always)]
 fn is_whitespace(code: u32) -> bool {
-    matches!(code, 0x20 | 0x09 | 0x0A)
+    code == u32::from(b' ') || code == u32::from(b'\t') || code == u32::from(b'\n')
 }
 
 #[inline(always)]
-fn is_digit(code: u32) -> bool {
-    code.wrapping_sub(0x30) < 10
-}
-
-#[inline(always)]
-fn is_hex_digit(code: u32) -> bool {
-    is_digit(code) || (code | 0x20).wrapping_sub(0x61) < 6
+fn hex_digit(code: u32) -> Option<u32> {
+    let byte = u8::try_from(code).ok()?;
+    char::from(byte).to_digit(16)
 }
 
 // https://drafts.csswg.org/css-syntax-3/#ident-start-code-point
 #[inline(always)]
 fn is_ident_start(code: u32) -> bool {
-    (code | 0x20).wrapping_sub(0x61) < 26 || code == 0x5F || (code >= 0x80 && code != END)
+    if code >= 0x80 {
+        return code != END;
+    }
+    matches!(code as u8, b'a'..=b'z' | b'A'..=b'Z' | b'_')
 }
 
 // https://drafts.csswg.org/css-syntax-3/#ident-code-point
 #[inline(always)]
 fn is_ident(code: u32) -> bool {
-    is_ident_start(code) || is_digit(code) || code == 0x2D
+    is_ident_start(code) || is_ascii_digit(code) || code == u32::from(b'-')
 }
 
 // https://drafts.csswg.org/css-syntax-3/#non-printable-code-point
@@ -149,28 +154,38 @@ fn is_non_printable(code: u32) -> bool {
 // https://drafts.csswg.org/css-syntax-3/#starts-with-a-valid-escape
 #[inline(always)]
 fn is_valid_escape(first: u32, second: u32) -> bool {
-    first == 0x5C && second != 0x0A
+    first == u32::from(b'\\') && second != u32::from(b'\n')
 }
 
 // https://drafts.csswg.org/css-syntax-3/#would-start-an-identifier
 #[inline(always)]
 fn would_start_an_ident_sequence(first: u32, second: u32, third: u32) -> bool {
-    if first == 0x2D {
-        return is_ident_start(second) || second == 0x2D || is_valid_escape(second, third);
+    if first == u32::from(b'-') {
+        return is_ident_start(second) || second == u32::from(b'-') || is_valid_escape(second, third);
     }
     is_ident_start(first) || is_valid_escape(first, second)
+}
+
+#[inline]
+fn is_quote(code: u32) -> bool {
+    code == u32::from(b'"') || code == u32::from(b'\'')
+}
+
+#[inline]
+fn is_sign(code: u32) -> bool {
+    code == u32::from(b'+') || code == u32::from(b'-')
 }
 
 // https://drafts.csswg.org/css-syntax-3/#starts-with-a-number
 #[inline(always)]
 fn would_start_a_number(first: u32, second: u32, third: u32) -> bool {
-    if first == 0x2B || first == 0x2D {
-        return is_digit(second) || (second == 0x2E && is_digit(third));
+    if is_sign(first) {
+        return is_ascii_digit(second) || (second == u32::from(b'.') && is_ascii_digit(third));
     }
-    if first == 0x2E {
-        return is_digit(second);
+    if first == u32::from(b'.') {
+        return is_ascii_digit(second);
     }
-    is_digit(first)
+    is_ascii_digit(first)
 }
 
 pub(crate) struct Lexer<'a, U: Unit> {
@@ -203,6 +218,16 @@ impl<'a, U: Unit> Lexer<'a, U> {
         }
     }
 
+    #[inline]
+    fn position_after<const N: usize>(&self, position: usize, pattern: &[u8; N]) -> Option<usize> {
+        let units = self.units.get(position..)?.first_chunk::<N>()?;
+        units
+            .iter()
+            .zip(pattern)
+            .all(|(unit, &byte)| unit.code() == u32::from(byte))
+            .then_some(position + N)
+    }
+
     #[inline(always)]
     fn block(&self, index: usize) -> Option<super::block::Block> {
         Some(U::load(self.units.get(index..)?.first_chunk::<BLOCK>()?))
@@ -225,72 +250,106 @@ impl<'a, U: Unit> Lexer<'a, U> {
         }
     }
 
-    // https://drafts.csswg.org/css-syntax-3/#consume-token
+    #[inline(always)]
+    pub(crate) fn gap_at(&self, start: usize) -> Option<(Kind, usize)> {
+        let code = self.at(start);
+        if is_whitespace(code) {
+            let mut end = start + 1;
+            while is_whitespace(self.at(end)) {
+                end += 1;
+            }
+            return Some((Kind::Whitespace, end));
+        }
+        if code != u32::from(b'/') {
+            return None;
+        }
+        let end = self.consume_comments(start);
+        (end != start).then_some((Kind::Comment, end))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn next_with_whitespace(&mut self) -> Token {
+        let start = self.position;
+        if let Some((kind, end)) = self.gap_at(start) {
+            return self.token(kind, 0, start, end);
+        }
+        self.consume_token(start, 0)
+    }
+
     pub(crate) fn next(&mut self) -> Token {
         let mut flags = 0;
         let mut start = self.position;
-        let code = loop {
-            let code = self.at(start);
-            if is_whitespace(code) {
-                flags |= flag::SPACE_BEFORE;
-                start += 1;
-            } else if code == 0x2F && self.at(start + 1) == 0x2A {
-                flags |= flag::COMMENT_BEFORE;
-                start = self.skip_comment(start + 2);
+        while let Some((kind, end)) = self.gap_at(start) {
+            flags |= if kind == Kind::Whitespace {
+                flag::SPACE_BEFORE
             } else {
-                break code;
-            }
-        };
+                flag::COMMENT_BEFORE
+            };
+            start = end;
+        }
+        self.consume_token(start, flags)
+    }
 
+    // https://drafts.csswg.org/css-syntax-3/#consume-token
+    fn consume_token(&mut self, start: usize, mut flags: u8) -> Token {
+        let code = self.at(start);
         let simple = |kind| (kind, start + 1);
-        let (kind, end) = match code {
-            END => (Kind::EndOfFile, start),
-            0x22 | 0x27 => return self.string(flags, start, code),
-            0x23 => {
+        let (kind, end) = match u8::try_from(code) {
+            Err(_) if code == END => (Kind::EndOfFile, start),
+            Ok(b'"' | b'\'') => return self.string(flags, start, code),
+            Ok(b'#') => {
                 let (first, second, third) = (self.at(start + 1), self.at(start + 2), self.at(start + 3));
-                if !is_ident(first) && !is_valid_escape(first, second) {
-                    simple(Kind::Delim)
-                } else {
+                // If the next input code point is an ident code point or the next two input code points are a valid
+                // escape, then:
+                if is_ident(first) || is_valid_escape(first, second) {
+                    // 1. Create a <hash-token>.
+                    // 2. If the next 3 input code points would start an ident sequence, set the <hash-token>’s type
+                    // flag to "id".
                     if would_start_an_ident_sequence(first, second, third) {
                         flags |= flag::ID;
                     }
+                    // 3. Consume an ident sequence, and set the <hash-token>’s value to the returned string.
                     let end = self.ident_sequence(start + 1, &mut flags);
+                    // 4. Return the <hash-token>.
                     (Kind::Hash, end)
+                } else {
+                    // Otherwise, return a <delim-token> with its value set to the current input code point.
+                    simple(Kind::Delim)
                 }
             }
-            0x28 => simple(Kind::OpenParen),
-            0x29 => simple(Kind::CloseParen),
-            0x2B | 0x2E => {
+            Ok(b'(') => simple(Kind::OpenParen),
+            Ok(b')') => simple(Kind::CloseParen),
+            Ok(b'+' | b'.') => {
                 if would_start_a_number(code, self.at(start + 1), self.at(start + 2)) {
                     return self.numeric(flags, start);
                 }
                 simple(Kind::Delim)
             }
-            0x2C => simple(Kind::Comma),
-            0x2D => {
+            Ok(b',') => simple(Kind::Comma),
+            Ok(b'-') => {
                 let (second, third) = (self.at(start + 1), self.at(start + 2));
                 if would_start_a_number(code, second, third) {
                     return self.numeric(flags, start);
                 }
-                if second == 0x2D && third == 0x3E {
-                    (Kind::Cdc, start + 3)
+                if let Some(end) = self.position_after(start, b"-->") {
+                    (Kind::Cdc, end)
                 } else if would_start_an_ident_sequence(code, second, third) {
                     return self.ident_like(flags, start);
                 } else {
                     simple(Kind::Delim)
                 }
             }
-            0x30..=0x39 => return self.numeric(flags, start),
-            0x3A => simple(Kind::Colon),
-            0x3B => simple(Kind::Semicolon),
-            0x3C => {
-                if self.at(start + 1) == 0x21 && self.at(start + 2) == 0x2D && self.at(start + 3) == 0x2D {
-                    (Kind::Cdo, start + 4)
+            Ok(b'0'..=b'9') => return self.numeric(flags, start),
+            Ok(b':') => simple(Kind::Colon),
+            Ok(b';') => simple(Kind::Semicolon),
+            Ok(b'<') => {
+                if let Some(end) = self.position_after(start, b"<!--") {
+                    (Kind::Cdo, end)
                 } else {
                     simple(Kind::Delim)
                 }
             }
-            0x40 => {
+            Ok(b'@') => {
                 if would_start_an_ident_sequence(self.at(start + 1), self.at(start + 2), self.at(start + 3)) {
                     let end = self.ident_sequence(start + 1, &mut flags);
                     (Kind::AtKeyword, end)
@@ -298,43 +357,53 @@ impl<'a, U: Unit> Lexer<'a, U> {
                     simple(Kind::Delim)
                 }
             }
-            0x5B => simple(Kind::OpenSquare),
-            0x5C => {
+            Ok(b'[') => simple(Kind::OpenSquare),
+            Ok(b'\\') => {
                 if is_valid_escape(code, self.at(start + 1)) {
                     return self.ident_like(flags, start);
                 }
                 simple(Kind::Delim)
             }
-            0x5D => simple(Kind::CloseSquare),
-            0x7B => simple(Kind::OpenCurly),
-            0x7D => simple(Kind::CloseCurly),
-            code if is_ident_start(code) => return self.ident_like(flags, start),
+            Ok(b']') => simple(Kind::CloseSquare),
+            Ok(b'{') => simple(Kind::OpenCurly),
+            Ok(b'}') => simple(Kind::CloseCurly),
+            _ if is_ident_start(code) => return self.ident_like(flags, start),
             _ => simple(Kind::Delim),
         };
         self.token(kind, flags, start, end)
     }
 
-    /// Where the comment whose contents start at `position` ends.
     // https://drafts.csswg.org/css-syntax-3/#consume-comment
-    fn skip_comment(&self, mut position: usize) -> usize {
-        loop {
-            while let Some(block) = self.block(position) {
-                let asterisks = eq_mask(block, b'*');
-                if asterisks != 0 {
-                    position += asterisks.trailing_zeros() as usize;
+    fn consume_comments(&self, mut position: usize) -> usize {
+        // If the next two input code point are U+002F SOLIDUS (/) followed by a U+002A ASTERISK (*), consume them
+        // and all following code points up to and including the first U+002A ASTERISK (*) followed by a U+002F
+        // SOLIDUS (/), or up to an EOF code point. Return to the start of this step.
+        while let Some(contents) = self.position_after(position, b"/*") {
+            position = contents;
+            loop {
+                while let Some(block) = self.block(position) {
+                    let asterisks = eq_mask(block, b'*');
+                    if asterisks != 0 {
+                        position += asterisks.trailing_zeros() as usize;
+                        break;
+                    }
+                    position += BLOCK;
+                }
+                if position == self.units.len() {
+                    // If the preceding paragraph ended by consuming an EOF code point, this is a parse error.
+                    return position;
+                }
+                if let Some(end) = self.position_after(position, b"*/") {
+                    position = end;
                     break;
                 }
-                position += BLOCK;
-            }
-            match self.at(position) {
-                END => return position,
-                0x2A if self.at(position + 1) == 0x2F => return position + 2,
-                _ => position += 1,
+                position += 1;
             }
         }
+        // Return nothing.
+        position
     }
 
-    /// Where the escape whose U+005C REVERSE SOLIDUS (\) is before `position` ends.
     // https://drafts.csswg.org/css-syntax-3/#consume-escaped-code-point
     fn skip_escape(&self, mut position: usize) -> usize {
         let code = self.at(position);
@@ -342,18 +411,17 @@ impl<'a, U: Unit> Lexer<'a, U> {
             return position;
         }
         position += 1;
-        if !is_hex_digit(code) {
+        if hex_digit(code).is_none() {
             return position;
         }
         let mut digits = 1;
-        while digits < 6 && is_hex_digit(self.at(position)) {
+        while digits < MAX_ESCAPE_DIGITS && hex_digit(self.at(position)).is_some() {
             digits += 1;
             position += 1;
         }
         position + usize::from(is_whitespace(self.at(position)))
     }
 
-    /// Where the ident sequence at `position` ends.
     // https://drafts.csswg.org/css-syntax-3/#consume-name
     #[inline(always)]
     fn ident_sequence(&self, mut position: usize, flags: &mut u8) -> usize {
@@ -381,7 +449,7 @@ impl<'a, U: Unit> Lexer<'a, U> {
     // https://drafts.csswg.org/css-syntax-3/#consume-ident-like-token
     fn ident_like(&mut self, mut flags: u8, start: usize) -> Token {
         let end = self.ident_sequence(start, &mut flags);
-        if self.at(end) != 0x28 {
+        if self.at(end) != u32::from(b'(') {
             return self.token(Kind::Ident, flags, start, end);
         }
         if !self.is_url(start, end, flags) {
@@ -392,64 +460,81 @@ impl<'a, U: Unit> Lexer<'a, U> {
             position += 1;
         }
         let (first, second) = (self.at(position), self.at(position + 1));
-        let is_quote = |code| code == 0x22 || code == 0x27;
         if is_quote(first) || (is_whitespace(first) && is_quote(second)) {
             return self.token(Kind::Function, flags, start, end + 1);
         }
         self.url(flags, start, end + 1)
     }
 
-    /// Whether the name from `start` to `end` is "url".
     fn is_url(&self, start: usize, end: usize, flags: u8) -> bool {
-        if flags & flag::ESCAPED == 0 {
-            return end - start == 3
-                && self.at(start) | 0x20 == 0x75
-                && self.at(start + 1) | 0x20 == 0x72
-                && self.at(start + 2) | 0x20 == 0x6C;
-        }
-        let mut name = Vec::new();
-        unescape(&self.units[start..end], Escapes::Name, &mut name);
-        name.len() == 3 && name[0] | 0x20 == 0x75 && name[1] | 0x20 == 0x72 && name[2] | 0x20 == 0x6C
+        let mut name = smallvec::SmallVec::<[u16; 3]>::new();
+        let units = &self.units[start..end];
+        let view = if flags & flag::ESCAPED != 0 {
+            unescape(units, Escapes::Name, &mut name);
+            ak::Utf16View::Utf16(&name)
+        } else {
+            match U::input(units) {
+                TokenizerInput::Latin1(units) => ak::Utf16View::Latin1(units),
+                TokenizerInput::Utf16(units) => ak::Utf16View::Utf16(units),
+            }
+        };
+        view.eq_ignore_ascii_case("url")
     }
 
     // https://drafts.csswg.org/css-syntax-3/#consume-url-token
     fn url(&mut self, mut flags: u8, start: usize, mut position: usize) -> Token {
+        // 1. Initially create a <url-token> with its value set to the empty string.
+        // 2. Consume as much whitespace as possible.
         while is_whitespace(self.at(position)) {
             position += 1;
         }
         let contents = position;
+        // 3. Repeatedly consume the next input code point from the stream:
         loop {
             let code = self.at(position);
-            match code {
-                END => break,
-                0x29 => {
-                    position += 1;
-                    break;
-                }
-                0x22 | 0x27 | 0x28 => return self.bad_url(flags, start, position + 1),
-                0x5C => {
-                    if !is_valid_escape(code, self.at(position + 1)) {
-                        return self.bad_url(flags, start, position + 1);
-                    }
-                    flags |= flag::ESCAPED;
-                    position = self.skip_escape(position + 1);
-                }
-                code if is_whitespace(code) => {
-                    while is_whitespace(self.at(position)) {
-                        position += 1;
-                    }
-                    match self.at(position) {
-                        END => break,
-                        0x29 => {
-                            position += 1;
-                            break;
-                        }
-                        _ => return self.bad_url(flags, start, position),
-                    }
-                }
-                code if is_non_printable(code) => return self.bad_url(flags, start, position + 1),
-                _ => position += 1,
+            if code == u32::from(b')') {
+                // Return the <url-token>.
+                position += 1;
+                break;
             }
+            if code == END {
+                // This is a parse error. Return the <url-token>.
+                break;
+            }
+            if is_whitespace(code) {
+                // Consume as much whitespace as possible. If the next input code point is U+0029 RIGHT PARENTHESIS ())
+                // or EOF, consume it and return the <url-token> (if EOF was encountered, this is a parse error);
+                // otherwise, consume the remnants of a bad url, create a <bad-url-token>, and return it.
+                while is_whitespace(self.at(position)) {
+                    position += 1;
+                }
+                let next = self.at(position);
+                if next == u32::from(b')') {
+                    position += 1;
+                } else if next != END {
+                    return self.bad_url(flags, start, position);
+                }
+                break;
+            }
+            if is_quote(code) || code == u32::from(b'(') || is_non_printable(code) {
+                // This is a parse error. Consume the remnants of a bad url, create a <bad-url-token>, and return it.
+                return self.bad_url(flags, start, position + 1);
+            }
+            if code == u32::from(b'\\') {
+                position += 1;
+                // If the stream starts with a valid escape, consume an escaped code point and append the returned code
+                // point to the <url-token>’s value.
+                if is_valid_escape(code, self.at(position)) {
+                    flags |= flag::ESCAPED;
+                    position = self.skip_escape(position);
+                    continue;
+                }
+                // Otherwise, this is a parse error. Consume the remnants of a bad url, create a <bad-url-token>, and
+                // return it.
+                return self.bad_url(flags, start, position);
+            }
+            // Append the current input code point to the <url-token>’s value.
+            position += 1;
         }
         self.token_with_part(Kind::Url, flags, start, position, contents)
     }
@@ -462,7 +547,7 @@ impl<'a, U: Unit> Lexer<'a, U> {
                 break;
             }
             position += 1;
-            if code == 0x29 {
+            if code == u32::from(b')') {
                 break;
             }
             if is_valid_escape(code, self.at(position)) {
@@ -474,55 +559,87 @@ impl<'a, U: Unit> Lexer<'a, U> {
 
     // https://drafts.csswg.org/css-syntax-3/#consume-numeric-token
     fn numeric(&mut self, mut flags: u8, start: usize) -> Token {
-        // https://drafts.csswg.org/css-syntax-3/#consume-number
-        let mut position = start;
-        flags |= flag::INTEGER;
-        if matches!(self.at(position), 0x2B | 0x2D) {
-            flags |= flag::SIGNED;
-            position += 1;
-        }
-        while is_digit(self.at(position)) {
-            position += 1;
-        }
-        if self.at(position) == 0x2E && is_digit(self.at(position + 1)) {
-            flags &= !flag::INTEGER;
-            position += 2;
-            while is_digit(self.at(position)) {
-                position += 1;
-            }
-        }
-        if self.at(position) | 0x20 == 0x65 {
-            let second = self.at(position + 1);
-            let digits = if is_digit(second) {
-                position + 1
-            } else if matches!(second, 0x2B | 0x2D) && is_digit(self.at(position + 2)) {
-                position + 2
-            } else {
-                0
-            };
-            if digits != 0 {
-                flags &= !flag::INTEGER;
-                position = digits;
-                while is_digit(self.at(position)) {
-                    position += 1;
-                }
-            }
-        }
+        // Consume a number and let number be the result.
+        let position = self.consume_number(start, &mut flags);
 
+        // If the next 3 input code points would start an ident sequence, then:
         let (first, second, third) = (self.at(position), self.at(position + 1), self.at(position + 2));
         if would_start_an_ident_sequence(first, second, third) {
+            // 1. Create a <dimension-token> with the same value, type flag, and sign character as number, and a unit
+            // set initially to the empty string.
+            // 2. Consume an ident sequence. Set the <dimension-token>’s unit to the returned value.
             let end = self.ident_sequence(position, &mut flags);
+            // 3. Return the <dimension-token>.
             return self.token_with_part(Kind::Dimension, flags, start, end, position);
         }
-        if first == 0x25 {
+        // Otherwise, if the next input code point is U+0025 PERCENTAGE SIGN (%), consume it. Create a
+        // <percentage-token> with the same value and sign character as number, and return it.
+        if first == u32::from(b'%') {
             return self.token(Kind::Percentage, flags, start, position + 1);
         }
+        // Otherwise, create a <number-token> with the same value, type flag, and sign character as number, and return
+        // it.
         self.token(Kind::Number, flags, start, position)
+    }
+
+    // https://drafts.csswg.org/css-syntax-3/#consume-number
+    fn consume_number(&self, mut position: usize, flags: &mut u8) -> usize {
+        // 1. Let type be the string "integer". Let number part and exponent part be the empty string.
+        *flags |= flag::INTEGER;
+        // 2. If the next input code point is U+002B PLUS SIGN (+) or U+002D HYPHEN-MINUS (-), consume it. Append it to
+        // number part and set sign character to it.
+        if is_sign(self.at(position)) {
+            *flags |= flag::SIGNED;
+            position += 1;
+        }
+        // 3. While the next input code point is a digit, consume it and append it to number part.
+        while is_ascii_digit(self.at(position)) {
+            position += 1;
+        }
+        // 4. If the next 2 input code points are U+002E FULL STOP (.) followed by a digit, then:
+        if self.at(position) == u32::from(b'.') && is_ascii_digit(self.at(position + 1)) {
+            // 1. Consume the next input code point and append it to number part.
+            position += 1;
+            // 2. While the next input code point is a digit, consume it and append it to number part.
+            while is_ascii_digit(self.at(position)) {
+                position += 1;
+            }
+            // 3. Set type to "number".
+            *flags &= !flag::INTEGER;
+        }
+        // 5. If the next 2 or 3 input code points are U+0045 LATIN CAPITAL LETTER E (E) or U+0065 LATIN SMALL LETTER E
+        // (e), optionally followed by U+002D HYPHEN-MINUS (-) or U+002B PLUS SIGN (+), followed by a digit, then:
+        let code = self.at(position);
+        if code == u32::from(b'E') || code == u32::from(b'e') {
+            let has_sign = is_sign(self.at(position + 1));
+            if is_ascii_digit(self.at(position + 1 + usize::from(has_sign))) {
+                // 1. Consume the next input code point.
+                position += 1;
+                // 2. If the next input code point is "+" or "-", consume it and append it to exponent part.
+                if has_sign {
+                    position += 1;
+                }
+                // 3. While the next input code point is a digit, consume it and append it to exponent part.
+                while is_ascii_digit(self.at(position)) {
+                    position += 1;
+                }
+                // 4. Set type to "number".
+                *flags &= !flag::INTEGER;
+            }
+        }
+        // 6. Let value be the result of interpreting number part as a base-10 number.
+        // If exponent part is non-empty, interpret it as a base-10 integer, then raise 10 to the power of the result,
+        // multiply it by value, and set value to that result.
+        // NB: number_of() reads the value from this range on demand.
+        // 7. Return value, type, and sign character.
+        position
     }
 
     // https://drafts.csswg.org/css-syntax-3/#consume-string-token
     fn string(&mut self, mut flags: u8, start: usize, quote: u32) -> Token {
+        // Initially create a <string-token> with its value set to the empty string.
         let mut position = start + 1;
+        // Repeatedly consume the next input code point from the stream:
         loop {
             while let Some(block) = self.block(position) {
                 let stops = eq_mask(block, quote as u8) | eq_mask(block, b'\\') | eq_mask(block, b'\n');
@@ -533,20 +650,39 @@ impl<'a, U: Unit> Lexer<'a, U> {
                 position += BLOCK;
             }
             let code = self.at(position);
-            match code {
-                END => return self.token(Kind::String, flags, start, position),
-                0x0A => return self.token(Kind::BadString, flags, start, position),
-                0x5C => {
-                    flags |= flag::ESCAPED;
-                    position = match self.at(position + 1) {
-                        END => position + 1,
-                        0x0A => position + 2,
-                        _ => self.skip_escape(position + 1),
-                    };
-                }
-                code if code == quote => return self.token(Kind::String, flags, start, position + 1),
-                _ => position += 1,
+            if code == quote {
+                // Return the <string-token>.
+                return self.token(Kind::String, flags, start, position + 1);
             }
+            if code == END {
+                // This is a parse error. Return the <string-token>.
+                return self.token(Kind::String, flags, start, position);
+            }
+            if code == u32::from(b'\n') {
+                // This is a parse error. Reconsume the current input code point, create a <bad-string-token>, and
+                // return it.
+                return self.token(Kind::BadString, flags, start, position);
+            }
+            if code == u32::from(b'\\') {
+                flags |= flag::ESCAPED;
+                position += 1;
+                let next = self.at(position);
+                // If the next input code point is EOF, do nothing.
+                if next == END {
+                    continue;
+                }
+                // Otherwise, if the next input code point is a newline, consume it.
+                if next == u32::from(b'\n') {
+                    position += 1;
+                    continue;
+                }
+                // Otherwise, (the stream starts with a valid escape) consume an escaped code point and append the
+                // returned code point to the <string-token>’s value.
+                position = self.skip_escape(position);
+                continue;
+            }
+            // Append the current input code point to the <string-token>’s value.
+            position += 1;
         }
     }
 }
@@ -595,11 +731,11 @@ pub(crate) fn unescape<U: Unit>(units: &[U], escapes: Escapes, output: &mut impl
         }
         match escapes {
             Escapes::String(quote) if code == quote => return,
-            Escapes::Url if is_whitespace(code) || code == 0x29 => return,
+            Escapes::Url if is_whitespace(code) || code == u32::from(b')') => return,
             _ => {}
         }
         position += 1;
-        if code != 0x5C {
+        if code != u32::from(b'\\') {
             output.push(code as u16);
             continue;
         }
@@ -608,41 +744,29 @@ pub(crate) fn unescape<U: Unit>(units: &[U], escapes: Escapes, output: &mut impl
         let is_string = matches!(escapes, Escapes::String(_));
         if escaped == END {
             if !is_string {
-                output.push(0xFFFD);
+                output.push(char::REPLACEMENT_CHARACTER as u16);
             }
             return;
         }
         position += 1;
-        if is_string && escaped == 0x0A {
+        if is_string && escaped == u32::from(b'\n') {
             continue;
         }
-        if !is_hex_digit(escaped) {
+        let Some(mut value) = hex_digit(escaped) else {
             output.push(escaped as u16);
             continue;
-        }
-        let hex_value = |code: u32| {
-            if is_digit(code) {
-                code - 0x30
-            } else {
-                (code | 0x20) - 0x61 + 10
-            }
         };
-        let mut value = hex_value(escaped);
-        let mut digits = 1;
-        while digits < 6 && is_hex_digit(at(position)) {
-            value = value << 4 | hex_value(at(position));
-            digits += 1;
+        for _ in 1..MAX_ESCAPE_DIGITS {
+            let Some(digit) = hex_digit(at(position)) else { break };
+            value = value * 16 + digit;
             position += 1;
         }
         position += usize::from(is_whitespace(at(position)));
-        match value {
-            0 | 0xD800..=0xDFFF | 0x11_0000.. => output.push(0xFFFD),
-            0..0x1_0000 => output.push(value as u16),
-            _ => {
-                let value = value - 0x1_0000;
-                output.push(0xD800 | (value >> 10) as u16);
-                output.push(0xDC00 | (value & 0x3FF) as u16);
-            }
+        let character = char::from_u32(value)
+            .filter(|&c| c != '\0')
+            .unwrap_or(char::REPLACEMENT_CHARACTER);
+        for &unit in character.encode_utf16(&mut [0; 2]).iter() {
+            output.push(unit);
         }
     }
 }
@@ -704,7 +828,7 @@ pub(crate) fn url_of<U: Unit>(units: &[U], token: Token) -> Text<'_> {
     debug_assert_eq!(token.kind, Kind::Url);
     let (start, mut end) = (token.part as usize, token.end as usize);
     if !token.has(flag::ESCAPED) {
-        end -= usize::from(end > start && units[end - 1].code() == 0x29);
+        end -= usize::from(end > start && units[end - 1].code() == u32::from(b')'));
         while end > start && is_whitespace(units[end - 1].code()) {
             end -= 1;
         }
@@ -715,7 +839,6 @@ pub(crate) fn url_of<U: Unit>(units: &[U], token: Token) -> Text<'_> {
     Text::Unescaped(output)
 }
 
-/// The value of the number written as `units`, which a numeric token is or starts with.
 // https://drafts.csswg.org/css-syntax-3/#convert-string-to-number
 pub(crate) fn number_of<U: Unit>(units: &[U]) -> f64 {
     // OPTIMIZATION: A number of at most 15 digits and no exponent is the quotient of two integers that a double holds
@@ -723,39 +846,31 @@ pub(crate) fn number_of<U: Unit>(units: &[U]) -> f64 {
     const POWERS_OF_TEN: [f64; 16] = [
         1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15,
     ];
-    let mut digits = units;
-    let negative = match digits.first().map(|unit| unit.code()) {
-        Some(0x2D) => {
-            digits = &digits[1..];
-            true
-        }
-        Some(0x2B) => {
-            digits = &digits[1..];
-            false
-        }
-        _ => false,
+    let (negative, digits) = match units {
+        [first, rest @ ..] if is_sign(first.code()) => (first.code() == u32::from(b'-'), rest),
+        _ => (false, units),
     };
-    if digits.len() <= 16 {
+    if digits.len() <= POWERS_OF_TEN.len() {
         let mut mantissa = 0u64;
         let mut digit_count = 0;
         let mut fraction_digits = None;
         let mut is_simple = true;
         for unit in digits {
             let code = unit.code();
-            if is_digit(code) {
-                mantissa = mantissa * 10 + u64::from(code - 0x30);
+            if is_ascii_digit(code) {
+                mantissa = mantissa * 10 + u64::from(code - u32::from(b'0'));
                 digit_count += 1;
                 if let Some(fraction_digits) = &mut fraction_digits {
                     *fraction_digits += 1;
                 }
-            } else if code == 0x2E && fraction_digits.is_none() {
+            } else if code == u32::from(b'.') && fraction_digits.is_none() {
                 fraction_digits = Some(0);
             } else {
                 is_simple = false;
                 break;
             }
         }
-        if is_simple && digit_count <= 15 {
+        if is_simple && digit_count < POWERS_OF_TEN.len() {
             let value = mantissa as f64 / POWERS_OF_TEN[fraction_digits.unwrap_or(0)];
             return if negative { -value } else { value };
         }
@@ -781,6 +896,44 @@ mod tests {
 
     /// Checks that the lexer finds the tokens in `units` that the tokenizer it replaces finds: the same kinds and
     /// values, the same source for each, and whitespace or a comment in the same places.
+    #[test]
+    fn ascii_punctuation_only_matches_whole_code_units() {
+        // NB: The low bytes of these code units are a semicolon, a double quote and a closing parenthesis.
+        let units: Vec<u16> = "\u{13b} \"\u{122}\" url(\u{129})".encode_utf16().collect();
+        let mut lexer = Lexer::new(&units);
+        for (kind, end) in [
+            (Kind::Ident, 1),
+            (Kind::String, 5),
+            (Kind::Url, 12),
+            (Kind::EndOfFile, 12),
+        ] {
+            let token = lexer.next();
+            assert_eq!((token.kind, token.end), (kind, end));
+        }
+    }
+
+    #[test]
+    fn token_ranges_and_flags() {
+        fn check_tokens<U: Unit>(units: &[U]) {
+            let mut lexer = Lexer::new(units);
+            for (kind, range, flags) in [
+                (Kind::Ident, 0..6, flag::ESCAPED),
+                (Kind::Comment, 6..14, 0),
+                (Kind::Whitespace, 14..16, 0),
+                (Kind::Url, 16..22, 0),
+                (Kind::Dimension, 22..26, flag::INTEGER | flag::SIGNED),
+                (Kind::Comment, 26..30, 0),
+                (Kind::EndOfFile, 30..30, 0),
+            ] {
+                let token = lexer.next_with_whitespace();
+                assert_eq!((token.kind, token.start..token.end, token.flags), (kind, range, flags));
+            }
+        }
+        let source = r"\66 oo/**//**/  URL(x)-2px/*ab";
+        check_tokens(source.as_bytes());
+        check_tokens(&source.encode_utf16().collect::<Vec<_>>());
+    }
+
     fn check_against_the_tokenizer<U: Unit>(units: &[U]) -> Result<usize, String> {
         let expected = tokenize_for_parser(U::input(units));
         let mut expected = expected.iter().peekable();
@@ -890,6 +1043,26 @@ mod tests {
             "/* a comment that is longer than one block of code units */a/* and * one ** with * asterisks ***/b",
         ] {
             check(source);
+        }
+    }
+
+    #[test]
+    fn keeps_runs_of_comments_and_whitespace_separate() {
+        let input = b"a /**/ /**//**/b/* unfinished";
+        let mut lexer = Lexer::new(input);
+        for (kind, source) in [
+            (Kind::Ident, "a"),
+            (Kind::Whitespace, " "),
+            (Kind::Comment, "/**/"),
+            (Kind::Whitespace, " "),
+            (Kind::Comment, "/**//**/"),
+            (Kind::Ident, "b"),
+            (Kind::Comment, "/* unfinished"),
+            (Kind::EndOfFile, ""),
+        ] {
+            let token = lexer.next_with_whitespace();
+            assert_eq!(token.kind, kind);
+            assert_eq!(&input[token.start as usize..token.end as usize], source.as_bytes());
         }
     }
 
