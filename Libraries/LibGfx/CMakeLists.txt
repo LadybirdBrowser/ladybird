@@ -33,7 +33,6 @@ set(SOURCES
     SharedImage.cpp
     SharedImageBuffer.cpp
     ShareableBitmap.cpp
-    ShapeFeature.cpp
     Size.cpp
     SystemTheme.cpp
     TextLayout.cpp
