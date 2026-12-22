@@ -52,12 +52,11 @@ private:
     WeakPtr<ResponseBodyReader> m_reader;
 };
 
-ErrorOr<NonnullRefPtr<ResponseBodyReader>> ResponseBodyReader::create(IPC::TransportHandle const& handle, RefPtr<Fetch::Infrastructure::FetchParams const> fetch_params, ByteBuffer bytes_read_before)
+ErrorOr<NonnullRefPtr<ResponseBodyReader>> ResponseBodyReader::create(IPC::ChannelEnd<ServiceWorkerResponseBodySinkEndpoint> const& end, RefPtr<Fetch::Infrastructure::FetchParams const> fetch_params, ByteBuffer bytes_read_before)
 {
-    auto transport = TRY(handle.create_transport());
     auto pump = Fetch::Fetching::NetworkBodyPump::create(move(fetch_params), Fetch::Engine::FetchBodyDeliveryGate::NavigationHold::None);
     auto reader = adopt_ref(*new ResponseBodyReader(pump, move(bytes_read_before)));
-    reader->m_connection = adopt_ref(*new Connection(move(transport), reader));
+    reader->m_connection = TRY(end.connect<Connection>(*reader));
     pump->delivery_gate()->attach_transport(reader);
     return reader;
 }

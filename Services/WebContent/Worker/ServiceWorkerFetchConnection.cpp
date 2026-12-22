@@ -25,7 +25,7 @@ void ServiceWorkerFetchConnection::die()
         host->fetch_connection_closed(*this);
 }
 
-void ServiceWorkerFetchConnection::dispatch_fetch_event(u64 fetch_id, Web::ServiceWorker::FetchEventRequest request, IPC::Reply<Web::ServiceWorker::FetchEventOutcome, Optional<Web::ServiceWorker::FetchEventResponse>, Optional<IPC::TransportHandle>> reply)
+void ServiceWorkerFetchConnection::dispatch_fetch_event(u64 fetch_id, Web::ServiceWorker::FetchEventRequest request, IPC::Reply<Web::ServiceWorker::FetchEventOutcome, Optional<Web::ServiceWorker::FetchEventResponse>, Optional<IPC::ChannelEnd<ServiceWorkerResponseBodySinkEndpoint>>> reply)
 {
     if (auto host = m_host.strong_ref())
         host->dispatch_fetch_event(*this, fetch_id, move(request), move(reply));
@@ -37,7 +37,7 @@ void ServiceWorkerFetchConnection::cancel_fetch(u64 fetch_id, Optional<ByteBuffe
         host->cancel_fetch(*this, fetch_id, move(serialized_abort_reason));
 }
 
-void ServiceWorkerFetchConnection::navigation_preload_settled(u64 fetch_id, Optional<Web::ServiceWorker::FetchEventResponse> response, Optional<IPC::TransportHandle> body)
+void ServiceWorkerFetchConnection::navigation_preload_settled(u64 fetch_id, Optional<Web::ServiceWorker::FetchEventResponse> response, Optional<IPC::ChannelEnd<ServiceWorkerResponseBodySinkEndpoint>> body)
 {
     if (auto host = m_host.strong_ref())
         host->navigation_preload_settled(*this, fetch_id, move(response), move(body));

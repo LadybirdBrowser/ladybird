@@ -37,9 +37,9 @@
 #include <LibHTTP/Forward.h>
 #include <LibHTTP/HSTS/ParsedHSTSPolicy.h>
 #include <LibHTTP/Header.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibIPC/Forward.h>
 #include <LibIPC/Reply.h>
-#include <LibIPC/TransportHandle.h>
 #include <LibRequests/CacheState.h>
 #include <LibRequests/NetworkError.h>
 #include <LibRequests/RequestTimingInfo.h>
@@ -124,6 +124,8 @@
 #include <LibWebCommon/WebExtensions/ExtensionViewType.h>
 #include <LibWebCommon/WebView/DictionaryLookup.h>
 #include <LibWebCommon/WebView/StorageSetResult.h>
+
+class ServiceWorkerFetchClientEndpoint;
 
 namespace Web {
 
@@ -1248,7 +1250,7 @@ public:
     virtual void page_did_request_service_worker_claim(Function<void(IPC::ReplyOr<bool>)>) { }
     virtual void page_did_fetch_subresource_with_service_worker([[maybe_unused]] HTML::EnvironmentId const& client, [[maybe_unused]] ServiceWorker::ServiceWorkerId service_worker_id) { }
     virtual void page_did_request_service_worker_client_navigation([[maybe_unused]] String client_id, [[maybe_unused]] URL::URL url, Function<void(Optional<ServiceWorker::ServiceWorkerJobError>, Optional<ServiceWorker::ServiceWorkerClientSnapshot>)>) { }
-    virtual void page_did_request_service_worker_fetch_channel([[maybe_unused]] HTML::EnvironmentId const& client, [[maybe_unused]] ServiceWorker::ServiceWorkerId service_worker_id, Function<void(bool, Optional<IPC::TransportHandle>)> on_channel) { on_channel(false, {}); }
+    virtual void page_did_request_service_worker_fetch_channel([[maybe_unused]] HTML::EnvironmentId const& client, [[maybe_unused]] ServiceWorker::ServiceWorkerId service_worker_id, Function<void(bool, Optional<IPC::ChannelEnd<ServiceWorkerFetchClientEndpoint>>)> on_channel) { on_channel(false, {}); }
 
     struct StartedWorkerAgent {
         HTML::WorkerAgentId agent_id { 0 };

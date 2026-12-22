@@ -12,9 +12,11 @@
 #include <AK/Weakable.h>
 #include <LibFetch/ServiceWorker/UndeliveredBytes.h>
 #include <LibGC/Root.h>
-#include <LibIPC/TransportHandle.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibJS/Forward.h>
 #include <LibWeb/Forward.h>
+
+class ServiceWorkerResponseBodySinkEndpoint;
 
 namespace WebWorker {
 
@@ -26,7 +28,7 @@ class ServiceWorkerResponseBodySource final
 public:
     struct Started {
         NonnullRefPtr<ServiceWorkerResponseBodySource> source;
-        IPC::TransportHandle reader_end;
+        IPC::ChannelEnd<ServiceWorkerResponseBodySinkEndpoint> reader_end;
     };
 
     // The steps run once the reader of the channel has closed it.

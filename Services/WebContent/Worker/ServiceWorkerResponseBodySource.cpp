@@ -106,15 +106,14 @@ GC_DEFINE_ALLOCATOR(ServiceWorkerResponseBodySource::ChunkReadRequest);
 
 ErrorOr<ServiceWorkerResponseBodySource::Started> ServiceWorkerResponseBodySource::start(Web::Streams::ReadableStreamDefaultReader& reader, Function<void()> on_finished)
 {
-    auto channel = TRY(IPC::TransportHandle::create_pair());
-    auto transport = TRY(channel.first.create_transport());
     auto source = adopt_ref(*new ServiceWorkerResponseBodySource(move(on_finished)));
-    source->m_connection = adopt_ref(*new Connection(move(transport), source));
+    auto channel = TRY(IPC::open_channel<Connection>(*source));
+    source->m_connection = channel.connection;
 
     // 10.2.5.1. Let reader be the result of getting a reader from response's body's stream.
     // NB: The steps that respondWith() was fulfilled with got the reader.
     source->m_stream_reader = GC::make_root(reader);
-    return Started { .source = move(source), .reader_end = move(channel.second) };
+    return Started { .source = move(source), .reader_end = move(channel.peer_end) };
 }
 
 ServiceWorkerResponseBodySource::ServiceWorkerResponseBodySource(Function<void()> on_finished)

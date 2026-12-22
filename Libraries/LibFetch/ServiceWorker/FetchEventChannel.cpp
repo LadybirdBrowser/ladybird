@@ -43,11 +43,10 @@ private:
     WeakPtr<FetchEventChannel> m_channel;
 };
 
-ErrorOr<NonnullRefPtr<FetchEventChannel>> FetchEventChannel::create(IPC::TransportHandle const& handle)
+ErrorOr<NonnullRefPtr<FetchEventChannel>> FetchEventChannel::create(IPC::ChannelEnd<ServiceWorkerFetchClientEndpoint> const& end)
 {
-    auto transport = TRY(handle.create_transport());
     auto channel = adopt_ref(*new FetchEventChannel);
-    channel->m_connection = adopt_ref(*new Connection(move(transport), channel));
+    channel->m_connection = TRY(end.connect<Connection>(*channel));
     return channel;
 }
 
@@ -97,7 +96,7 @@ void FetchEventChannel::cancel_fetch(FetchEventId fetch_id, Optional<ByteBuffer>
         m_connection->async_cancel_fetch(fetch_id, move(serialized_abort_reason));
 }
 
-void FetchEventChannel::settle_navigation_preload(FetchEventId fetch_id, Optional<FetchEventResponse> response, Optional<IPC::TransportHandle> body)
+void FetchEventChannel::settle_navigation_preload(FetchEventId fetch_id, Optional<FetchEventResponse> response, Optional<IPC::ChannelEnd<ServiceWorkerResponseBodySinkEndpoint>> body)
 {
     if (is_open())
         m_connection->async_navigation_preload_settled(fetch_id, move(response), move(body));
@@ -110,7 +109,7 @@ void FetchEventChannel::close()
 }
 
 // https://w3c.github.io/ServiceWorker/#create-fetch-event-and-dispatch
-void FetchEventChannel::fetch_event_settled(Function<void(FetchEventResult)>& on_settled, FetchEventOutcome outcome, Optional<FetchEventResponse> response, Optional<IPC::TransportHandle> body)
+void FetchEventChannel::fetch_event_settled(Function<void(FetchEventResult)>& on_settled, FetchEventOutcome outcome, Optional<FetchEventResponse> response, Optional<IPC::ChannelEnd<ServiceWorkerResponseBodySinkEndpoint>> body)
 {
     switch (outcome) {
     // 21.4. Return null.

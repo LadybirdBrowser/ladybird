@@ -522,7 +522,7 @@ void WebWorkerClient::did_request_service_worker_match(Web::HTML::EnvironmentId 
     reply(session->service_worker_registry->match_reserved_client_of_worker(client_environment, url));
 }
 
-void WebWorkerClient::did_request_service_worker_fetch_channel(Web::HTML::EnvironmentId client_id, u64 service_worker_id, IPC::Reply<bool, Optional<IPC::TransportHandle>> reply)
+void WebWorkerClient::did_request_service_worker_fetch_channel(Web::HTML::EnvironmentId client_id, u64 service_worker_id, IPC::Reply<bool, Optional<IPC::ChannelEnd<ServiceWorkerFetchClientEndpoint>>> reply)
 {
     auto session = m_session.strong_ref();
     if (!session)

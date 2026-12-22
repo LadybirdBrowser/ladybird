@@ -15,7 +15,9 @@
 #include <LibFetch/Fetch/Fetching/NetworkBodyPump.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
 #include <LibFetch/ServiceWorker/UndeliveredBytes.h>
-#include <LibIPC/TransportHandle.h>
+#include <LibIPC/ChannelEnd.h>
+
+class ServiceWorkerResponseBodySinkEndpoint;
 
 namespace Web::ServiceWorker {
 
@@ -25,7 +27,7 @@ class FETCH_API ResponseBodyReader final : public Fetch::Engine::FetchBodyDelive
 public:
     // The reader keeps itself alive until the body ends, fails or is cancelled. The fetch params are those of the fetch
     // that the response is for, if a fetch engine of this process runs it.
-    static ErrorOr<NonnullRefPtr<ResponseBodyReader>> create(IPC::TransportHandle const&, RefPtr<Fetch::Infrastructure::FetchParams const>, ByteBuffer bytes_read_before = {});
+    static ErrorOr<NonnullRefPtr<ResponseBodyReader>> create(IPC::ChannelEnd<ServiceWorkerResponseBodySinkEndpoint> const&, RefPtr<Fetch::Infrastructure::FetchParams const>, ByteBuffer bytes_read_before = {});
 
     virtual ~ResponseBodyReader() override;
 

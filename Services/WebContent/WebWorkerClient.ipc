@@ -61,6 +61,6 @@ endpoint WebWorkerClient {
     did_request_service_worker_match(Web::HTML::EnvironmentId reserved_client, URL::URL url) => async (Optional<Web::ServiceWorker::ServiceWorkerControllerMatch> match)
     did_request_service_worker_claim() => async (bool succeeded)
     did_request_service_worker_client_navigation(String client_id, URL::URL url) => async (Optional<Web::ServiceWorker::ServiceWorkerJobError> error, Optional<Web::ServiceWorker::ServiceWorkerClientSnapshot> client)
-    did_request_service_worker_fetch_channel(Web::HTML::EnvironmentId client_id, u64 service_worker_id) => async (bool should_skip_fetch_events, Optional<IPC::TransportHandle> handle)
+    did_request_service_worker_fetch_channel(Web::HTML::EnvironmentId client_id, u64 service_worker_id) => async (bool should_skip_fetch_events, Optional<IPC::ChannelEnd<ServiceWorkerFetchClientEndpoint>> handle)
     did_fetch_subresource_with_service_worker(Web::HTML::EnvironmentId client_id, u64 service_worker_id) =|
 }

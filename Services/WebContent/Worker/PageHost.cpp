@@ -329,7 +329,7 @@ void PageHost::page_did_request_service_worker_client_navigation(String client_i
     }));
 }
 
-void PageHost::page_did_request_service_worker_fetch_channel(Web::HTML::EnvironmentId const& client, Web::ServiceWorker::ServiceWorkerId service_worker_id, Function<void(bool, Optional<IPC::TransportHandle>)> on_channel)
+void PageHost::page_did_request_service_worker_fetch_channel(Web::HTML::EnvironmentId const& client, Web::ServiceWorker::ServiceWorkerId service_worker_id, Function<void(bool, Optional<IPC::ChannelEnd<ServiceWorkerFetchClientEndpoint>>)> on_channel)
 {
     m_client.async_did_request_service_worker_fetch_channel(client, service_worker_id, m_client.agent_requests().track([on_channel = move(on_channel)](IPC::ReplyOr<Messages::WebWorkerClient::DidRequestServiceWorkerFetchChannelResponse> reply) {
         if (reply.is_error())

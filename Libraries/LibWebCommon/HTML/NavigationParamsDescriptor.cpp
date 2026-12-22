@@ -68,7 +68,7 @@ ErrorOr<Web::HTML::NavigationResponseBodyStream> decode(Decoder& decoder)
 {
     return Web::HTML::NavigationResponseBodyStream {
         .bytes_read = TRY(decoder.decode<ByteBuffer>()),
-        .channel = TRY(decoder.decode<IPC::TransportHandle>()),
+        .channel = TRY(decoder.decode<IPC::ChannelEnd<ServiceWorkerResponseBodySinkEndpoint>>()),
     };
 }
 

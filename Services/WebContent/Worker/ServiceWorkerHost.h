@@ -13,12 +13,15 @@
 #include <LibFetch/ServiceWorker/FetchEventTypes.h>
 #include <LibGC/HoldsNoCellEdges.h>
 #include <LibGC/Root.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibIPC/Reply.h>
-#include <LibIPC/TransportHandle.h>
 #include <LibWeb/Forward.h>
 #include <LibWebCommon/HTML/SerializationRecords.h>
 #include <LibWebCommon/ServiceWorker/ServiceWorkerTypes.h>
 #include <WebContent/Worker/Forward.h>
+
+class ServiceWorkerFetchServerEndpoint;
+class ServiceWorkerResponseBodySinkEndpoint;
 
 namespace Web::HTML {
 
@@ -49,14 +52,14 @@ public:
     void dispatch_lifecycle_event(Web::ServiceWorker::ServiceWorkerLifecycleEvent, AK::Duration timeout, IPC::Reply<bool>);
     void dispatch_message_event(Web::ServiceWorker::ServiceWorkerMessageSource, URL::Origin const&, Web::HTML::SerializedTransferRecord, AK::Duration timeout);
 
-    void connect_fetch_channel(IPC::TransportHandle, Optional<Web::HTML::EnvironmentId> client, Optional<Web::HTML::EnvironmentId> script_request_client);
+    void connect_fetch_channel(IPC::ChannelEnd<ServiceWorkerFetchServerEndpoint>, Optional<Web::HTML::EnvironmentId> client, Optional<Web::HTML::EnvironmentId> script_request_client);
     void fetch_connection_closed(ServiceWorkerFetchConnection&);
-    using FetchEventReply = IPC::Reply<Web::ServiceWorker::FetchEventOutcome, Optional<Web::ServiceWorker::FetchEventResponse>, Optional<IPC::TransportHandle>>;
+    using FetchEventReply = IPC::Reply<Web::ServiceWorker::FetchEventOutcome, Optional<Web::ServiceWorker::FetchEventResponse>, Optional<IPC::ChannelEnd<ServiceWorkerResponseBodySinkEndpoint>>>;
     void dispatch_fetch_event(ServiceWorkerFetchConnection&, Web::ServiceWorker::FetchEventId, Web::ServiceWorker::FetchEventRequest, FetchEventReply reply);
     void cancel_fetch(ServiceWorkerFetchConnection&, Web::ServiceWorker::FetchEventId, Optional<ByteBuffer> serialized_abort_reason);
     void fetch_event_did_settle(u64 dispatch_id, Web::ServiceWorker::FetchEventOutcome, Web::Fetch::Infrastructure::ResponseView*, Web::Streams::ReadableStreamDefaultReader* response_body_reader);
     void fetch_event_did_end(u64 dispatch_id);
-    void navigation_preload_settled(ServiceWorkerFetchConnection&, Web::ServiceWorker::FetchEventId, Optional<Web::ServiceWorker::FetchEventResponse>, Optional<IPC::TransportHandle> body);
+    void navigation_preload_settled(ServiceWorkerFetchConnection&, Web::ServiceWorker::FetchEventId, Optional<Web::ServiceWorker::FetchEventResponse>, Optional<IPC::ChannelEnd<ServiceWorkerResponseBodySinkEndpoint>> body);
 
 private:
     void set_up_service_worker_global_scope(GC::Ref<Web::Page>);
@@ -91,7 +94,7 @@ private:
 
     struct NavigationPreloadResult {
         Optional<Web::ServiceWorker::FetchEventResponse> response;
-        Optional<IPC::TransportHandle> body;
+        Optional<IPC::ChannelEnd<ServiceWorkerResponseBodySinkEndpoint>> body;
     };
 
     // The preload of the navigation of a fetch event, from when the Hub sends the event until the event is no

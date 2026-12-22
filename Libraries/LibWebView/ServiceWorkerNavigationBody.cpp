@@ -49,11 +49,10 @@ private:
     WeakPtr<ServiceWorkerNavigationBody> m_body;
 };
 
-ErrorOr<NonnullRefPtr<ServiceWorkerNavigationBody>> ServiceWorkerNavigationBody::create(IPC::TransportHandle const& handle)
+ErrorOr<NonnullRefPtr<ServiceWorkerNavigationBody>> ServiceWorkerNavigationBody::create(IPC::ChannelEnd<ServiceWorkerResponseBodySinkEndpoint> const& end)
 {
-    auto transport = TRY(handle.create_transport());
     auto body = adopt_ref(*new ServiceWorkerNavigationBody);
-    body->m_connection = adopt_ref(*new Connection(move(transport), body));
+    body->m_connection = TRY(end.connect<Connection>(*body));
     return body;
 }
 
@@ -119,10 +118,10 @@ Optional<Web::HTML::NavigationDocumentResponseBody> ServiceWorkerNavigationBody:
         return {};
 
     // The messages that had arrived whole stay with this end of the channel, so they are read here first.
-    Optional<IPC::TransportHandle> channel;
+    Optional<IPC::ChannelEnd<ServiceWorkerResponseBodySinkEndpoint>> channel;
     if (connection->is_open()) {
         if (auto released = connection->transport().release_for_transfer(); !released.is_error())
-            channel = released.release_value();
+            channel = IPC::ChannelEnd<ServiceWorkerResponseBodySinkEndpoint> { released.release_value() };
         connection->dispatch_pending_messages();
     }
     connection->forget_body();

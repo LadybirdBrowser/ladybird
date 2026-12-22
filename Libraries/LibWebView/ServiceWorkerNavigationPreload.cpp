@@ -152,15 +152,14 @@ void ServiceWorkerNavigationPreload::process_response(NonnullRefPtr<Web::Fetch::
         return;
     }
 
-    auto channel = IPC::TransportHandle::create_pair();
-    auto transport = channel.is_error() ? ErrorOr<NonnullOwnPtr<IPC::Transport>> { channel.release_error() } : channel.value().first.create_transport();
-    if (transport.is_error()) {
-        dbgln("Unable to create the channel of a navigation preload response's body: {}", transport.error());
+    auto channel = IPC::open_channel<Connection>(*this);
+    if (channel.is_error()) {
+        dbgln("Unable to create the channel of a navigation preload response's body: {}", channel.error());
         on_response({}, {});
         finish();
         return;
     }
-    m_connection = adopt_ref(*new Connection(transport.release_value(), *this));
+    m_connection = channel.value().connection;
     delivered_body->handle().visit(
         [&](Core::ImmutableBytes const& bytes) { m_whole_body = bytes; },
         [&](NonnullRefPtr<Web::Fetch::Engine::FetchByteChannel> const& body_channel) {
@@ -168,7 +167,7 @@ void ServiceWorkerNavigationPreload::process_response(NonnullRefPtr<Web::Fetch::
             m_channel_waiter = adopt_ref(*new ChannelWaiter(*this));
             body_channel->attach_consumer(*m_channel_waiter);
         });
-    on_response(move(descriptor), move(channel.value().second));
+    on_response(move(descriptor), move(channel.value().peer_end));
     deliver();
 }
 

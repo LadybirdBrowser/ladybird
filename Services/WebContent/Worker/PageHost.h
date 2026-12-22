@@ -8,12 +8,15 @@
 
 #include <LibGfx/Rect.h>
 #include <LibHTTP/Forward.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWebCommon/Page/PageId.h>
 #include <LibWebCommon/Page/QueuedInputEvent.h>
 #include <LibWebCommon/PixelUnits.h>
 #include <LibWebCommon/ServiceWorker/ServiceWorkerTypes.h>
 #include <WebContent/Worker/Forward.h>
+
+class ServiceWorkerFetchClientEndpoint;
 
 namespace WebWorker {
 
@@ -66,7 +69,7 @@ public:
     virtual Web::HubWillReply page_did_request_service_worker_match(Web::HTML::EnvironmentId const& reserved_client, URL::URL const&, GC::Ref<GC::Function<void(Optional<Web::ServiceWorker::ServiceWorkerControllerMatch>)>> on_match) override;
     virtual void page_did_request_service_worker_claim(Function<void(IPC::ReplyOr<bool>)> on_reply) override;
     virtual void page_did_request_service_worker_client_navigation(String client_id, URL::URL url, Function<void(Optional<Web::ServiceWorker::ServiceWorkerJobError>, Optional<Web::ServiceWorker::ServiceWorkerClientSnapshot>)> on_reply) override;
-    virtual void page_did_request_service_worker_fetch_channel(Web::HTML::EnvironmentId const& client, Web::ServiceWorker::ServiceWorkerId, Function<void(bool, Optional<IPC::TransportHandle>)> on_channel) override;
+    virtual void page_did_request_service_worker_fetch_channel(Web::HTML::EnvironmentId const& client, Web::ServiceWorker::ServiceWorkerId, Function<void(bool, Optional<IPC::ChannelEnd<ServiceWorkerFetchClientEndpoint>>)> on_channel) override;
     virtual void request_file(Web::FileRequest) override;
     virtual void request_extension_resource(URL::URL const&, StringView method, Optional<Web::HTML::CrossProcessId>, bool, Optional<URL::URL> const&, Optional<URL::URL> const&, StringView web_request_type, ExtensionResourceCallback) override;
     virtual Web::FileSystem::Response page_did_request_file_system_operation(Web::HTML::EnvironmentSettingsObject const&, Web::FileSystem::Request const&) override;

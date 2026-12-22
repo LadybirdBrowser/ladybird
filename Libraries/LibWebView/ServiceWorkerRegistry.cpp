@@ -9,7 +9,7 @@
 #include <LibCore/Process.h>
 #include <LibCore/Timer.h>
 #include <LibHTTP/Header.h>
-#include <LibIPC/TransportHandle.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibURL/Site.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/MIME.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/Statuses.h>
@@ -431,7 +431,7 @@ Optional<ServiceWorkerRegistry::NavigationFetchEventId> ServiceWorkerRegistry::h
     if (navigation_is_preloaded) {
         auto preload = ServiceWorkerNavigationPreload::start(
             m_session, request, frame, registration->navigation_preload_header_value,
-            [weak_channel = channel->make_weak_ptr(), fetch_id](Optional<Web::ServiceWorker::FetchEventResponse> response, Optional<IPC::TransportHandle> body) {
+            [weak_channel = channel->make_weak_ptr(), fetch_id](Optional<Web::ServiceWorker::FetchEventResponse> response, Optional<IPC::ChannelEnd<ServiceWorkerResponseBodySinkEndpoint>> body) {
                 if (auto channel = weak_channel.strong_ref())
                     channel->settle_navigation_preload(fetch_id, move(response), move(body));
             },
@@ -489,7 +489,7 @@ RefPtr<Web::ServiceWorker::FetchEventChannel> ServiceWorkerRegistry::fetch_chann
     if (!worker.process || !worker.process->is_open())
         return nullptr;
 
-    auto pair = IPC::TransportHandle::create_pair();
+    auto pair = IPC::create_channel<ServiceWorkerFetchServerEndpoint, ServiceWorkerFetchClientEndpoint>();
     if (pair.is_error()) {
         dbgln("Unable to create a service worker fetch channel: {}", pair.error());
         return nullptr;
@@ -2494,7 +2494,7 @@ void ServiceWorkerRegistry::navigation_preload(ServiceWorkerClientEnvironment co
 }
 
 // https://w3c.github.io/ServiceWorker/#create-fetch-event-and-dispatch
-void ServiceWorkerRegistry::connect_fetch_channel(ServiceWorkerClientConnection const& requester, Web::HTML::EnvironmentId const& client_id, ServiceWorkerId worker_id, IPC::Reply<bool, Optional<IPC::TransportHandle>> reply)
+void ServiceWorkerRegistry::connect_fetch_channel(ServiceWorkerClientConnection const& requester, Web::HTML::EnvironmentId const& client_id, ServiceWorkerId worker_id, IPC::Reply<bool, Optional<IPC::ChannelEnd<ServiceWorkerFetchClientEndpoint>>> reply)
 {
     // NB: A client's controller may have changed since its process asked.
     auto worker = m_service_workers.get(worker_id);
@@ -2518,7 +2518,7 @@ void ServiceWorkerRegistry::connect_fetch_channel(ServiceWorkerClientConnection 
         return;
     }
 
-    auto channel = IPC::TransportHandle::create_pair();
+    auto channel = IPC::create_channel<ServiceWorkerFetchServerEndpoint, ServiceWorkerFetchClientEndpoint>();
     if (channel.is_error()) {
         dbgln("Unable to create a service worker fetch channel: {}", channel.error());
         reply(false, {});

@@ -5377,7 +5377,7 @@ void WebContentPage::did_request_navigation_preload(Web::HTML::EnvironmentId env
     client().session().service_worker_registry->navigation_preload(client_environment, registration_id, operation, move(header_value), move(reply));
 }
 
-void WebContentPage::did_request_service_worker_fetch_channel(Web::HTML::EnvironmentId client_id, u64 service_worker_id, IPC::Reply<bool, Optional<IPC::TransportHandle>> reply)
+void WebContentPage::did_request_service_worker_fetch_channel(Web::HTML::EnvironmentId client_id, u64 service_worker_id, IPC::Reply<bool, Optional<IPC::ChannelEnd<ServiceWorkerFetchClientEndpoint>>> reply)
 {
     client().session().service_worker_registry->connect_fetch_channel(ServiceWorkerClientConnection { client() }, client_id, service_worker_id, move(reply));
 }

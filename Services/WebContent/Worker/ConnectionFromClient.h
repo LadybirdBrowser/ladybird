@@ -10,6 +10,7 @@
 #include <AK/HashMap.h>
 #include <AK/Utf16String.h>
 #include <LibGC/Root.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibIPC/ConnectionFromClient.h>
 #include <LibIPC/ReplyScope.h>
 #include <LibJS/Forward.h>
@@ -25,6 +26,8 @@
 #include <WebContent/WebWorkerServerEndpoint.h>
 #include <WebContent/Worker/Forward.h>
 #include <WebContent/Worker/PageHost.h>
+
+class ServiceWorkerFetchServerEndpoint;
 
 namespace WebWorker {
 
@@ -110,7 +113,7 @@ private:
     virtual void dispatch_service_worker_message_event(Web::ServiceWorker::ServiceWorkerMessageSource source, URL::Origin origin, Web::HTML::SerializedTransferRecord message, u64 timeout_ms) override;
     virtual void service_worker_message_to_client(Web::HTML::EnvironmentId client_id, Web::ServiceWorker::ServiceWorkerDescriptor source, URL::Origin origin, Web::HTML::SerializedTransferRecord message) override;
     virtual void service_worker_controller_changed(Web::HTML::EnvironmentId client_id, Web::ServiceWorker::ServiceWorkerDescriptor controller) override;
-    virtual void connect_service_worker_fetch_channel(IPC::TransportHandle handle, Optional<Web::HTML::EnvironmentId> client_id, Optional<Web::HTML::EnvironmentId> script_request_client_id) override;
+    virtual void connect_service_worker_fetch_channel(IPC::ChannelEnd<ServiceWorkerFetchServerEndpoint> handle, Optional<Web::HTML::EnvironmentId> client_id, Optional<Web::HTML::EnvironmentId> script_request_client_id) override;
 
     GC::Root<PageHost> m_page_host;
     IPC::ReplyScope m_agent_requests;
