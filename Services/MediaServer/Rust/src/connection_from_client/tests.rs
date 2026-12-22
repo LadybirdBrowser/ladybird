@@ -22,7 +22,7 @@ use libmedia_rust::media_source_extensions::MAXIMUM_SOURCE_BUFFERS_PER_PLAYBACK_
 use libmedia_rust::media_support::MediaSupport;
 use libmedia_rust::playback_mode::PlaybackMode;
 use libmedia_rust::playback_states::playback_state::PlaybackState;
-use libmedia_rust::seek_mode::SeekMode;
+use libmedia_rust::seek_mode::{SeekDecision, SeekMode};
 use libmedia_rust::video_sink_handle::VideoSinkHandle;
 use libmediadecoders_rust::ffi::load_bundled_ffmpeg;
 use std::sync::MutexGuard;
@@ -368,23 +368,22 @@ fn a_media_stream_plays_to_its_end_with_reports_carrying_seek_request_ids() {
         _ => None,
     });
 
-    renderer.post(messages::Seek {
+    let decision = renderer.call(messages::Seek {
         session_id: 1,
         seek_request_id: 3,
         timestamp: Duration::from_milliseconds(900),
         mode: SeekMode::Accurate,
     });
-    // Every report sent once the seek is applied carries its ID, the first of them being the decision.
+    // The decision precedes every state report that carries the new seek ID.
     let mut seek_was_decided = false;
     let mut reports_after_the_seek = Vec::new();
     renderer.wait_for(&server.event_loop, |message| match message {
-        ClientMessage::PlaybackSessionSeekDecided(decided) => {
-            assert_eq!(decided.seek_request_id, 3);
-            assert!(reports_after_the_seek.is_empty());
-            seek_was_decided = true;
-            None
-        }
         ClientMessage::PlaybackSessionStateChanged(changed) => {
+            if let Ok(response) = decision.try_recv() {
+                assert!(reports_after_the_seek.is_empty());
+                assert_eq!(response.decision, SeekDecision::Seek);
+                seek_was_decided = true;
+            }
             if !seek_was_decided {
                 assert_eq!(changed.applied_seek_request_id, 2);
                 return None;

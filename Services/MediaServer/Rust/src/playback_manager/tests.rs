@@ -211,6 +211,7 @@ fn play_to_end(event_loop: &Arc<ManuallyPumpedEventLoop>) -> Option<PlaybackMana
     manager.seek(
         manager.duration() - Duration::from_milliseconds(100),
         SeekMode::Accurate,
+        |_| {},
     );
     if !event_loop.pump_until(|| manager.state() == PlaybackState::Ended, Duration::from_seconds(2)) {
         return None;
@@ -225,7 +226,7 @@ fn seek_after_playing_to_the_end_continues_playing() {
     let event_loop = ManuallyPumpedEventLoop::create();
     let manager = play_to_end(&event_loop).expect("Expected playback to end");
 
-    manager.seek(Duration::zero(), SeekMode::Accurate);
+    manager.seek(Duration::zero(), SeekMode::Accurate, |_| {});
     assert!(event_loop.pump_until(|| manager.state() != PlaybackState::Seeking, Duration::from_seconds(2)));
     assert_eq!(manager.state(), PlaybackState::Playing);
 }
@@ -237,7 +238,7 @@ fn seek_after_pausing_at_the_end_stays_paused() {
     let manager = play_to_end(&event_loop).expect("Expected playback to end");
 
     manager.pause();
-    manager.seek(Duration::zero(), SeekMode::Accurate);
+    manager.seek(Duration::zero(), SeekMode::Accurate, |_| {});
     assert!(event_loop.pump_until(|| manager.state() != PlaybackState::Seeking, Duration::from_seconds(2)));
     assert_eq!(manager.state(), PlaybackState::Paused);
 }
@@ -881,12 +882,6 @@ fn record_host_events(manager: &PlaybackManager) -> Rc<RefCell<Vec<HostEvent>>> 
             events.borrow_mut().push(HostEvent::SettledChange(snapshot));
         })));
     }
-    {
-        let events = events.clone();
-        manager.set_on_seek_decided(Some(Box::new(move |decision| {
-            events.borrow_mut().push(HostEvent::SeekDecided(decision));
-        })));
-    }
     events
 }
 
@@ -1028,7 +1023,7 @@ impl VideoPlayback {
     // A seek with no track enabled ends playback once its deferred update runs.
     fn end_with_nothing_enabled(&self) {
         self.manager.start();
-        self.manager.seek(Duration::zero(), SeekMode::Accurate);
+        self.manager.seek(Duration::zero(), SeekMode::Accurate, |_| {});
         assert_eq!(self.manager.state(), PlaybackState::Seeking);
         assert!(self.event_loop.pump_until(
             || self.manager.state() == PlaybackState::Ended,
@@ -1041,7 +1036,6 @@ impl Drop for VideoPlayback {
     fn drop(&mut self) {
         self.manager.set_on_playback_state_change(None);
         self.manager.set_on_playback_state_settled_change(None);
-        self.manager.set_on_seek_decided(None);
     }
 }
 
@@ -1074,7 +1068,8 @@ fn a_seek_out_of_starting_does_not_wait_for_playback_to_start() {
     let (playback, _, edge) = VideoPlayback::create_with_edge(true);
     let manager = &playback.manager;
     let events = record_host_events(manager);
-    manager.seek(Duration::zero(), SeekMode::Accurate);
+    let record_decision = |decision| events.borrow_mut().push(HostEvent::SeekDecided(decision));
+    manager.seek(Duration::zero(), SeekMode::Accurate, record_decision);
     let recorded = events.borrow().clone();
     assert_eq!(recorded.len(), 2);
     assert_eq!(recorded[0], HostEvent::SeekDecided(SeekDecision::Seek));
@@ -1088,7 +1083,7 @@ fn a_seek_out_of_starting_does_not_wait_for_playback_to_start() {
 #[test]
 fn a_seek_never_resolves_before_seek_returns() {
     let playback = VideoPlayback::create();
-    playback.manager.seek(Duration::zero(), SeekMode::Accurate);
+    playback.manager.seek(Duration::zero(), SeekMode::Accurate, |_| {});
     assert_eq!(playback.manager.state(), PlaybackState::Seeking);
     playback.pump();
     assert_eq!(playback.manager.state(), PlaybackState::Ended);
@@ -1101,13 +1096,13 @@ fn seek_targets_are_clamped_and_fast_seeks_land_on_the_attached_sinks_targets() 
     let duration = manager.duration();
     assert!(duration > Duration::zero());
 
-    manager.seek(duration + Duration::from_seconds(10), SeekMode::Accurate);
+    manager.seek(duration + Duration::from_seconds(10), SeekMode::Accurate, |_| {});
     assert_eq!(manager.current_time(), duration);
-    manager.seek(Duration::from_seconds(-10), SeekMode::Accurate);
+    manager.seek(Duration::from_seconds(-10), SeekMode::Accurate, |_| {});
     assert_eq!(manager.current_time(), manager.earliest_possible_position());
 
     let current_time = manager.current_time();
-    manager.seek(current_time, SeekMode::ApproximateForSpeed);
+    manager.seek(current_time, SeekMode::ApproximateForSpeed, |_| {});
     assert_eq!(manager.current_time(), current_time);
 
     let target = duration.scaled_by(1, 2);
@@ -1116,14 +1111,14 @@ fn seek_targets_are_clamped_and_fast_seeks_land_on_the_attached_sinks_targets() 
             .added_tracks
             .demuxer
             .select_fast_seek_target_for_track(&playback.track, target, SeekMode::FastAfter);
-    manager.seek(target, SeekMode::ApproximateForSpeed);
+    manager.seek(target, SeekMode::ApproximateForSpeed, |_| {});
     assert_eq!(manager.current_time(), expected);
     let expected = playback.added_tracks.demuxer.select_fast_seek_target_for_track(
         &playback.track,
         Duration::zero(),
         SeekMode::FastBefore,
     );
-    manager.seek(Duration::zero(), SeekMode::ApproximateForSpeed);
+    manager.seek(Duration::zero(), SeekMode::ApproximateForSpeed, |_| {});
     assert_eq!(manager.current_time(), expected);
 }
 
@@ -1134,7 +1129,8 @@ fn a_seek_with_nothing_seekable_is_skipped() {
     let manager = &playback.manager;
     manager.set_duration(Duration::max());
     let events = record_host_events(manager);
-    manager.seek(Duration::zero(), SeekMode::Accurate);
+    let record_decision = |decision| events.borrow_mut().push(HostEvent::SeekDecided(decision));
+    manager.seek(Duration::zero(), SeekMode::Accurate, record_decision);
     assert_eq!(*events.borrow(), [HostEvent::SeekDecided(SeekDecision::Skip)]);
     assert_eq!(manager.state(), PlaybackState::Starting);
     playback.pump();
@@ -1151,16 +1147,17 @@ fn seeks_while_seeking_begin_again_without_a_state_change() {
     edge.report(PipelineStatus::HaveData);
     assert_eq!(manager.state(), PlaybackState::Paused);
     let events = record_host_events(manager);
+    let record_decision = |decision| events.borrow_mut().push(HostEvent::SeekDecided(decision));
     let seeks_before = edge.seek_count();
 
-    manager.seek(Duration::from_milliseconds(100), SeekMode::Accurate);
+    manager.seek(Duration::from_milliseconds(100), SeekMode::Accurate, record_decision);
     assert_eq!(states_of(&events.borrow()), [PlaybackState::Seeking]);
     assert_eq!(edge.seek_count(), seeks_before + 1);
-    manager.seek(Duration::from_milliseconds(200), SeekMode::Accurate);
+    manager.seek(Duration::from_milliseconds(200), SeekMode::Accurate, record_decision);
     assert_eq!(states_of(&events.borrow()), [PlaybackState::Seeking]);
     assert_eq!(edge.seek_count(), seeks_before + 2);
     assert_eq!(manager.current_time(), Duration::from_milliseconds(200));
-    manager.seek(Duration::from_milliseconds(200), SeekMode::Accurate);
+    manager.seek(Duration::from_milliseconds(200), SeekMode::Accurate, record_decision);
     assert_eq!(edge.seek_count(), seeks_before + 3);
     let decisions = events
         .borrow()
@@ -1215,6 +1212,7 @@ fn suspended_playback_plays_again_through_a_seek_to_its_position() {
     assert_eq!(manager.state(), PlaybackState::Suspended);
 
     let events = record_host_events(manager);
+    let record_decision = |decision| events.borrow_mut().push(HostEvent::SeekDecided(decision));
     let seeks_before = edge.seek_count();
     manager.play();
     let recorded = events.borrow().clone();
@@ -1230,7 +1228,7 @@ fn suspended_playback_plays_again_through_a_seek_to_its_position() {
 
     // A paused seek that the suspended pipeline resolves leaves playback suspended rather than paused.
     manager.pause();
-    manager.seek(Duration::zero(), SeekMode::Accurate);
+    manager.seek(Duration::zero(), SeekMode::Accurate, record_decision);
     edge.report(PipelineStatus::Suspended);
     assert_eq!(manager.state(), PlaybackState::Suspended);
 }
@@ -1252,7 +1250,7 @@ fn an_unticked_track_ends_at_its_verified_end_time() {
     let manager = &playback.manager;
     let end_time = verified_end_time(&playback);
     manager.start();
-    manager.seek(end_time - Duration::from_milliseconds(150), SeekMode::Accurate);
+    manager.seek(end_time - Duration::from_milliseconds(150), SeekMode::Accurate, |_| {});
     edge.report(PipelineStatus::HaveData);
     assert_eq!(manager.state(), PlaybackState::Paused);
 
@@ -1282,7 +1280,7 @@ fn an_unticked_track_ends_at_a_duration_before_its_verified_end_time() {
     let duration = end_time - Duration::from_milliseconds(20);
     manager.set_duration(duration);
     manager.start();
-    manager.seek(duration - Duration::from_milliseconds(100), SeekMode::Accurate);
+    manager.seek(duration - Duration::from_milliseconds(100), SeekMode::Accurate, |_| {});
     edge.report(PipelineStatus::HaveData);
     assert_eq!(manager.state(), PlaybackState::Paused);
 
@@ -1303,7 +1301,7 @@ fn an_unticked_track_whose_sink_reports_an_error_does_not_end() {
     let manager = &playback.manager;
     let end_time = verified_end_time(&playback);
     manager.start();
-    manager.seek(end_time - Duration::from_milliseconds(50), SeekMode::Accurate);
+    manager.seek(end_time - Duration::from_milliseconds(50), SeekMode::Accurate, |_| {});
     edge.report(PipelineStatus::HaveData);
     manager.play();
     assert_eq!(manager.state(), PlaybackState::Playing);
@@ -1410,7 +1408,7 @@ fn a_reserved_handle_enables_a_track_before_its_sink_is_attached() {
     assert_eq!(replacement.take_events(), [EdgeEvent::Ticking(true)]);
     PlaybackManagerVideoEdgeRegistry.release_video_edge(handle, &edge.pump);
     assert!(manager.track_is_enabled(&playback.track));
-    manager.seek(Duration::zero(), SeekMode::Accurate);
+    manager.seek(Duration::zero(), SeekMode::Accurate, |_| {});
     assert_eq!(edge.seek_count(), 0);
     assert_eq!(replacement.seek_count(), 1);
 
@@ -1440,7 +1438,7 @@ fn a_track_enabled_again_waits_for_its_new_sink_to_have_data() {
 
     manager.disable_video_sink_by_handle(handle);
     let handle = manager.reserve_video_sink_handle(&playback.track);
-    manager.seek(Duration::zero(), SeekMode::Accurate);
+    manager.seek(Duration::zero(), SeekMode::Accurate, |_| {});
     playback.pump();
     assert_eq!(manager.state(), PlaybackState::Seeking);
 
@@ -1492,7 +1490,7 @@ fn ended_playback_remembers_whether_to_play_for_its_next_seek() {
     manager.play();
     playback.end_with_nothing_enabled();
     manager.pause();
-    manager.seek(Duration::zero(), SeekMode::Accurate);
+    manager.seek(Duration::zero(), SeekMode::Accurate, |_| {});
     assert_eq!(manager.state(), PlaybackState::Seeking);
     assert!(!manager.is_playing());
 
@@ -1501,7 +1499,7 @@ fn ended_playback_remembers_whether_to_play_for_its_next_seek() {
     playback.end_with_nothing_enabled();
     manager.play();
     assert_eq!(manager.state(), PlaybackState::Ended);
-    manager.seek(Duration::zero(), SeekMode::Accurate);
+    manager.seek(Duration::zero(), SeekMode::Accurate, |_| {});
     assert_eq!(manager.state(), PlaybackState::Seeking);
     assert!(manager.is_playing());
 }

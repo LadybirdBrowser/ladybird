@@ -258,7 +258,6 @@ pub(crate) struct PlaybackManagerCore {
     on_playback_state_settled_change: Option<PlaybackStateChangeHandler>,
     on_duration_change: Option<Box<dyn FnMut(Duration)>>,
     on_buffered_ranges_change: Option<Box<dyn FnMut()>>,
-    on_seek_decided: Option<Box<dyn FnMut(SeekDecision)>>,
     on_error: Option<Box<dyn FnMut(DecoderError)>>,
 }
 
@@ -315,7 +314,6 @@ impl PlaybackManager {
                     on_playback_state_settled_change: None,
                     on_duration_change: None,
                     on_buffered_ranges_change: None,
-                    on_seek_decided: None,
                     on_error: None,
                 },
                 handler: Box::new(StartingStateHandler::new()),
@@ -416,8 +414,9 @@ impl PlaybackManager {
         self.inner().pause();
     }
 
-    pub fn seek(&self, timestamp: Duration, mode: SeekMode) {
-        self.inner().seek(timestamp, mode);
+    // Give the decision before any state change the seek causes.
+    pub fn seek(&self, timestamp: Duration, mode: SeekMode, on_decision: impl FnOnce(SeekDecision)) {
+        self.inner().seek(timestamp, mode, on_decision);
     }
 
     pub fn is_playing(&self) -> bool {
@@ -483,11 +482,6 @@ impl PlaybackManager {
 
     pub fn set_on_buffered_ranges_change(&self, handler: Option<Box<dyn FnMut()>>) {
         self.inner().core.on_buffered_ranges_change = handler;
-    }
-
-    // Called for each seek, before any state change the seek causes.
-    pub fn set_on_seek_decided(&self, handler: Option<Box<dyn FnMut(SeekDecision)>>) {
-        self.inner().core.on_seek_decided = handler;
     }
 
     pub fn set_on_error(&self, handler: Option<Box<dyn FnMut(DecoderError)>>) {
@@ -1053,7 +1047,7 @@ impl PlaybackManagerInner {
         self.apply_transition(transition);
     }
 
-    fn seek(&mut self, timestamp: Duration, mode: SeekMode) {
+    fn seek(&mut self, timestamp: Duration, mode: SeekMode, on_decision: impl FnOnce(SeekDecision)) {
         let target = self
             .core
             .decide_seek_target(timestamp, mode, &current_time_of_handler(&*self.handler));
@@ -1061,14 +1055,9 @@ impl PlaybackManagerInner {
             if PLAYBACK_MANAGER_DEBUG {
                 ak::dbgln!("PlaybackManager({:p}): Seek was skipped", std::ptr::from_ref(self));
             }
-            if let Some(on_seek_decided) = &mut self.core.on_seek_decided {
-                on_seek_decided(SeekDecision::Skip);
-            }
-            return;
+            return on_decision(SeekDecision::Skip);
         };
-        if let Some(on_seek_decided) = &mut self.core.on_seek_decided {
-            on_seek_decided(SeekDecision::Seek);
-        }
+        on_decision(SeekDecision::Seek);
         let timestamp = target.timestamp;
         let mode = target.mode;
 

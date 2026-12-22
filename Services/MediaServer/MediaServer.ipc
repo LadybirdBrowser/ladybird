@@ -29,7 +29,7 @@ endpoint MediaServer
     start_playback(u64 session_id, u64 seek_request_id) =|
     play(u64 session_id) =|
     pause(u64 session_id) =|
-    seek(u64 session_id, u64 seek_request_id, AK::Duration timestamp, Media::SeekMode mode) =|
+    seek(u64 session_id, u64 seek_request_id, AK::Duration timestamp, Media::SeekMode mode) => async (Media::SeekDecision decision)
     set_volume(u64 session_id, double volume) =|
     set_playback_rate(u64 session_id, float rate) =|
     // While reporting, the session sends playback_session_debug_info_reported at an interval.

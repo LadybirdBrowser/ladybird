@@ -6,7 +6,9 @@
 
 use crate::connection_from_client::ClientConnection;
 use crate::ipc_types::media_client::messages;
-use crate::ipc_types::media_server::messages::{RemoveSourceBufferCodedFramesResponse, RunSourceBufferAppendResponse};
+use crate::ipc_types::media_server::messages::{
+    RemoveSourceBufferCodedFramesResponse, RunSourceBufferAppendResponse, SeekResponse,
+};
 use crate::live_audio_source::{AudioPlayback, LiveAudioSource};
 use crate::live_demuxer::LiveDemuxer;
 use crate::media_source_extensions::byte_stream_parser::ByteStreamParser;
@@ -198,18 +200,6 @@ impl PlaybackSession {
             move || {
                 if let Some(session) = session.upgrade() {
                     session.report_media_stream_scan_states();
-                }
-            }
-        })));
-        session.manager.set_on_seek_decided(Some(Box::new({
-            let session = session.weak_self.clone();
-            move |decision| {
-                if let Some(session) = session.upgrade() {
-                    session.post(messages::PlaybackSessionSeekDecided {
-                        session_id: session.id,
-                        seek_request_id: session.applied_seek_request_id.get(),
-                        decision,
-                    });
                 }
             }
         })));
@@ -513,7 +503,7 @@ impl PlaybackSession {
         self.report_playback_state(self.current_playback_state());
     }
 
-    pub fn seek(&self, seek_request_id: u64, timestamp: Duration, mode: SeekMode) {
+    pub fn seek(&self, seek_request_id: u64, timestamp: Duration, mode: SeekMode, reply: Reply<SeekResponse>) {
         if PLAYBACK_MANAGER_DEBUG {
             ak::dbgln!(
                 "PlaybackSession({}): Applying seek {} to {} ({})",
@@ -524,7 +514,8 @@ impl PlaybackSession {
             );
         }
         self.applied_seek_request_id.set(seek_request_id);
-        self.manager.seek(timestamp, mode);
+        self.manager
+            .seek(timestamp, mode, |decision| reply.send(SeekResponse { decision }));
         // Seeking again while seeking changes no state, so the renderer learns the chosen timestamp from here.
         self.report_playback_state(self.current_playback_state());
     }

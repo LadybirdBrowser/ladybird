@@ -552,27 +552,41 @@ impl RemotePlaybackManager {
         }
     }
 
-    pub fn seek(&self, timestamp: Duration, mode: SeekMode) {
+    pub fn seek(self: &Rc<Self>, timestamp: Duration, mode: SeekMode) {
         self.seek_timestamp.set(timestamp);
         self.advance_seek_request_id();
-        self.request_id_of_latest_seek.set(self.latest_seek_request_id.get());
+        let seek_request_id = self.latest_seek_request_id.get();
+        self.request_id_of_latest_seek.set(seek_request_id);
         if PLAYBACK_MANAGER_DEBUG {
             ak::dbgln!(
                 "RemotePlaybackManager({}): Requesting seek {} to {:?} ({}) in {}",
                 self.session_id,
-                self.latest_seek_request_id.get(),
+                seek_request_id,
                 timestamp,
                 mode,
                 self.state()
             );
         }
-        if self.can_send() {
-            self.send(media_server::messages::Seek {
+        let manager = Rc::downgrade(self);
+        let decide = move |decision| {
+            if let Some(manager) = manager.upgrade() {
+                manager.seek_decided(seek_request_id, decision);
+            }
+        };
+        if let Some(client) = self.client() {
+            let request = media_server::messages::Seek {
                 session_id: self.session_id,
-                seek_request_id: self.latest_seek_request_id.get(),
+                seek_request_id,
                 timestamp,
                 mode,
-            });
+            };
+            if let Err(unsent) = client.connection.call_local(request, move |result| {
+                decide(result.map_or(SeekDecision::Skip, |response| response.decision));
+            }) {
+                current_event_loop().deferred_invoke_local(move || unsent.fail());
+            }
+        } else {
+            current_event_loop().deferred_invoke_local(move || decide(SeekDecision::Skip));
         }
         let previous_state = self.state();
         self.seek_is_beginning.set(true);
@@ -1062,7 +1076,7 @@ impl RemotePlaybackManager {
         self.dispatch_seekable_ranges_change();
     }
 
-    pub(crate) fn seek_decided(&self, seek_request_id: u64, decision: SeekDecision) {
+    fn seek_decided(&self, seek_request_id: u64, decision: SeekDecision) {
         if seek_request_id != self.request_id_of_latest_seek.get() {
             return;
         }
