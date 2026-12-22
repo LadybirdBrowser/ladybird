@@ -12,10 +12,8 @@ import math
 import os
 import pathlib
 import re
-import shlex
 import shutil
 import signal
-import stat
 import subprocess
 import sys
 import tempfile
@@ -47,12 +45,6 @@ def fail(message: str) -> NoReturn:
 
 def exit_for_signal(signal_number: int, frame: object) -> NoReturn:
     sys.exit(128 + signal_number)
-
-
-def write_wrapper(path: pathlib.Path, executable: pathlib.Path) -> None:
-    # Sandboxed processes cannot write their counters.
-    path.write_text(f'#!/bin/sh\nexec {shlex.quote(str(executable))} --disable-sandbox "$@"\n')
-    path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
 
 def run_processes(build_root: pathlib.Path, session: int) -> list[int]:
@@ -140,7 +132,7 @@ def default_llvm_profdata() -> str:
 
 def run_workload(
     workload: str,
-    wrapper: pathlib.Path,
+    executable: pathlib.Path,
     build_root: pathlib.Path,
     web_benchmarks: pathlib.Path,
     work_dir: pathlib.Path,
@@ -159,7 +151,9 @@ def run_workload(
         sys.executable,
         str(web_benchmarks / "run.py"),
         "--executable",
-        str(wrapper),
+        str(executable),
+        # Sandboxed processes cannot write their counters.
+        "--browser-argument=--disable-sandbox",
         "--benchmarks",
         workload,
         "--iterations",
@@ -312,16 +306,13 @@ def main() -> None:
 
     work_dir = (args.work_dir or pathlib.Path(tempfile.mkdtemp(prefix="pgo-training-"))).resolve()
     work_dir.mkdir(parents=True, exist_ok=True)
-    # A directory of its own keeps the wrapper from replacing the executable.
-    wrapper = pathlib.Path(tempfile.mkdtemp(prefix="wrapper-", dir=work_dir)) / "ladybird"
-    write_wrapper(wrapper, executable)
     log(f"keeping raw profiles and results in {work_dir}")
 
     profiles = []
     totals = []
     for workload in workloads:
         for attempt in range(1, args.attempts + 1):
-            if result := run_workload(workload, wrapper, build_root, web_benchmarks, work_dir, llvm_profdata):
+            if result := run_workload(workload, executable, build_root, web_benchmarks, work_dir, llvm_profdata):
                 profiles.append(result[0])
                 totals.append(result[1]["total_count"])
                 break
