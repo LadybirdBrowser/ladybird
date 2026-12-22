@@ -73,12 +73,11 @@ impl CompositorCore {
                 return;
             }
         };
-        let canvas_2d_size = self.canvas_2d_contexts().size(client, canvas_id);
-        if let Some(size) = canvas_2d_size {
+        if let Some(surface) = raster.canvas_surfaces().drawn_into(client, canvas_id) {
+            let size = surface.size();
             capture(size, &|pixels| {
-                raster.read_back_canvas_2d_pixels(
-                    client.0,
-                    canvas_id,
+                raster.read_back_surface(
+                    &surface,
                     IntRect::new(0, 0, size.width, size.height),
                     Gfx_AlphaType::Premultiplied,
                     Web_Bindings_PredefinedColorSpace::Srgb,

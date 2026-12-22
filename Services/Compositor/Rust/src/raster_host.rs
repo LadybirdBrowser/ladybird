@@ -9,6 +9,7 @@
 //! submission, and the display ticks. None of these calls comes back into the core before it returns.
 
 use crate::backing_stores::{FfiNewStore, NewStore, Publication, SharedImageToPublish, StoreKind};
+use crate::canvas_surfaces::CanvasSurfaces;
 use crate::core::video_sinks::VideoSinks;
 use crate::cpp_object::{CppObject, FfiCppObject};
 use crate::host::WebContentClientId;
@@ -19,12 +20,9 @@ use crate::webgl::host::{
 };
 use crate::window_server::{VideoFrameForWindowServer, frame_has_surface};
 use ak::time::MonotonicTime;
-use libcompositing_rust::display_list::canvas_2d_replay::{Canvas2DPixelWrite, Canvas2DState};
-use libcompositing_rust::display_list::commands::VideoSinkHandle;
 use libcompositing_rust::display_list::commands::{
-    Canvas2DColorSpace, CanvasId, CompositorContextId, ImageFrameResourceId,
+    CanvasId, CompositorContextId, ImageFrameResourceId, VideoSinkHandle,
 };
-use libcompositing_rust::display_list::replay::{OpaqueSurface, OpaqueVideoFrame};
 use libcompositing_rust::display_list::storage::{
     ListChunk, PackedChunkSize, receive_packed_chunks_from_shared_memory,
 };
@@ -74,14 +72,6 @@ pub enum FrameHandOff {
     OnceGpuWorkIsFinished,
 }
 
-#[repr(C)]
-pub struct FfiCanvasContent {
-    pub id: u64,
-    pub content_generation: u64,
-    /// The surface the canvas presents from, lent for the call, or null where the window server cannot show it.
-    pub presentable_surface: *const PresentableSurface,
-}
-
 /// SMPTE ST 2086 mastering display color volume, with chromaticities as x and y, and luminances in cd/m².
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[repr(C)]
@@ -110,14 +100,6 @@ pub struct FfiImageFrameContent {
     /// How many times brighter than SDR white the image gets with its gain map on a display with room for it. At most
     /// 1 for an image without a gain map.
     pub gain_map_headroom: f32,
-}
-
-/// The live content of a context that the host keeps, as it is now: the canvases asked about that have a surface, and
-/// every image frame the resources of the context hold.
-#[repr(C)]
-pub struct FfiLiveContent<'a> {
-    pub canvases: ak::Span<'a, FfiCanvasContent>,
-    pub image_frames: ak::Span<'a, FfiImageFrameContent>,
 }
 
 #[derive(Clone, Debug)]
@@ -170,17 +152,24 @@ pub struct FfiWindowServerGpuDevice {
     pub backend_context: *const c_void,
 }
 
+/// The surface that a canvas shows, lent for the call. The presentable surface is null where the window server cannot
+/// show the canvas from it as it is.
 #[repr(C)]
-#[derive(Clone, Copy)]
-pub struct FfiCanvas2DPainter {
-    pub painter: FfiRasterPainter,
-    pub canvas_host: *mut c_void,
-    /// Answers the surface that holds the content of a canvas of the client as of what was painted so far, lent for as
-    /// long as nothing is painted or presented, or null.
-    pub canvas_surface: unsafe extern "C" fn(*mut c_void, CanvasId) -> *const PaintingSurface,
-    pub clear: unsafe extern "C" fn(*mut c_void, Color),
-    pub put_image_frame: unsafe extern "C" fn(*mut c_void, ImageFrameResourceId, IntPoint),
-    pub put_pixels: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u32>, IntPoint, IntSize, Canvas2DColorSpace),
+pub struct FfiCanvasSurface {
+    pub painting_surface: *const PaintingSurface,
+    pub presentable_surface: *const PresentableSurface,
+}
+
+/// Paints into the surface of a 2D canvas for as long as it lives.
+pub struct Canvas2DPainter {
+    painter: FfiRasterPainter,
+    _owner: CppObject,
+}
+
+impl Canvas2DPainter {
+    pub fn raster_painter(&mut self) -> &mut FfiRasterPainter {
+        &mut self.painter
+    }
 }
 
 #[cfg(unix)]
@@ -265,12 +254,12 @@ pub struct FfiRasterHost {
 
     pub set_iosurface_content_headroom: unsafe extern "C" fn(*mut c_void, f32),
 
-    pub live_content: unsafe extern "C" fn(
+    /// Arguments: the context, and what receives every image frame the resources of the context hold.
+    pub image_frame_contents: unsafe extern "C" fn(
         *mut c_void,
         u64,
-        ak::Span<'_, u64>,
         *mut c_void,
-        unsafe extern "C" fn(*mut c_void, *const FfiLiveContent<'_>),
+        unsafe extern "C" fn(*mut c_void, ak::Span<'_, FfiImageFrameContent>),
     ),
 
     /// Submits the GPU work drawn into the surface, or into the surfaces the window server shows where it is null,
@@ -326,54 +315,37 @@ pub struct FfiRasterHost {
     /// Ends the painting that began, flushes it into the target, and drops what was staged.
     pub finish_staged_rasterization: unsafe extern "C" fn(*mut c_void, u64, u64),
 
-    /// Arguments: the client, and a canvas. Answers the surface that the canvas shows, lent for the call, or null where
-    /// the client has no canvas under the ID that shows anything.
-    pub canvas_surface: unsafe extern "C" fn(*mut c_void, u64, CanvasId) -> *const PaintingSurface,
-    /// Arguments: the client, a canvas, and the surface with the new content that the canvas shows, or null for a canvas
-    /// that shows nothing.
-    pub set_canvas_surface: unsafe extern "C" fn(*mut c_void, u64, CanvasId, *const PresentableSurface),
-    /// Reserves canvas IDs that name nothing else, as many as asked for, and answers the first of them.
-    pub reserve_canvas_ids: unsafe extern "C" fn(*mut c_void, u64) -> u64,
-    /// Arguments: the client, the canvas, the size of the context, whether it has alpha, whether it will be read
-    /// frequently, and the color space of its pixels. Answers whether the context could be made.
-    pub create_canvas_2d_context: unsafe extern "C" fn(
+    /// Arguments: the size of the surface, whether it has alpha, whether it is in memory rather than on the GPU, and
+    /// the color space of its pixels. Answers a new surface with one reference that the caller takes over, or null
+    /// where none could be made.
+    pub create_canvas_2d_surface: unsafe extern "C" fn(
         *mut c_void,
-        u64,
-        CanvasId,
         IntSize,
         bool,
         bool,
         Web_Bindings_PredefinedColorSpace,
-    ) -> bool,
-    pub destroy_canvas_2d_context: unsafe extern "C" fn(*mut c_void, u64, CanvasId),
-    /// Arguments: the client, the canvas, the rect, the alpha type and the color space of the pixels, where they go,
-    /// how many bytes fit there, and where the size of what was read is written.
-    pub read_back_canvas_2d_pixels: unsafe extern "C" fn(
-        *mut c_void,
-        u64,
-        CanvasId,
-        IntRect,
+    ) -> *const PaintingSurface,
+    /// Arguments: the client, the surface of one of its 2D canvases, and where the painter is written. The painting
+    /// draws with what the client registered, and lasts until `end_painting` is handed the `context` of the painter.
+    pub begin_canvas_2d_painting: unsafe extern "C" fn(*mut c_void, u64, *const PaintingSurface, *mut FfiRasterPainter),
+    /// Answers whether the 2D canvases of the client drew video frames on the GPU since this was asked last that they
+    /// had not drawn before.
+    pub canvas_2d_took_up_video_frame_on_gpu: unsafe extern "C" fn(*mut c_void, u64) -> bool,
+    /// Arguments: the surface, the pixels, where they go, and their size, alpha type and color space. Unpremultiplied
+    /// pixels are RGBA8888 and premultiplied ones BGRA8888. They replace those of the surface, without the
+    /// transformation matrix, the clipping region or compositing of a painting.
+    pub write_pixels: unsafe extern "C" fn(
+        *const PaintingSurface,
+        ak::Span<'_, u32>,
+        IntPoint,
+        IntSize,
         u8,
         Web_Bindings_PredefinedColorSpace,
-        *mut u8,
-        usize,
-        *mut IntSize,
-    ) -> bool,
-    /// Arguments: the client, the canvas of a context it made, and where the painter is written. The painting lasts
-    /// until `end_canvas_2d_painting`.
-    pub begin_canvas_2d_painting: unsafe extern "C" fn(*mut c_void, u64, CanvasId, *mut FfiCanvas2DPainter),
-    /// Answers whether the painting read pixels on the GPU that change outside Skia: a video frame or a WebGL canvas.
-    pub end_canvas_2d_painting: unsafe extern "C" fn(*mut c_void) -> bool,
-    /// Arguments: the client and the canvas. Makes what the context drew the content the canvas shows, and answers
-    /// whether it could.
-    pub present_canvas_2d_context: unsafe extern "C" fn(*mut c_void, u64, CanvasId) -> bool,
-    /// Arguments: the client and the canvas. Answers whether the canvas now shows the surface its context draws into
-    /// and holds no other.
-    pub stop_double_buffering_canvas_2d_context: unsafe extern "C" fn(*mut c_void, u64, CanvasId) -> bool,
-    /// Arguments: the client and the canvas. Answers whether the canvas presents from surfaces of its own again.
-    pub resume_double_buffering_canvas_2d_context: unsafe extern "C" fn(*mut c_void, u64, CanvasId) -> bool,
-    /// Arguments: the client and canvases of its contexts. Submits the GPU work drawn into their surfaces.
-    pub flush_canvas_2d_contexts: unsafe extern "C" fn(*mut c_void, u64, ak::Span<'_, CanvasId>),
+    ),
+    /// Arguments: the client, the surface, an image frame the client registered, whose pixels are written as
+    /// `write_pixels` writes them, and where they go.
+    pub write_image_frame:
+        unsafe extern "C" fn(*mut c_void, u64, *const PaintingSurface, ImageFrameResourceId, IntPoint),
 
     /// Answers the address of the GL function of the name, or null.
     pub gl_proc_address: unsafe extern "C" fn(*mut c_void, *const c_char) -> *const c_void,
@@ -387,8 +359,10 @@ pub struct FfiRasterHost {
     pub set_webgl_drawing_buffer_size: unsafe extern "C" fn(*mut c_void, u64, CanvasId, IntSize),
     pub webgl_drawing_buffer_size: unsafe extern "C" fn(*mut c_void, u64, CanvasId, *mut IntSize) -> bool,
     /// Arguments: the client, the canvas, whether the drawing buffer is preserved, and whether the frame presented last
-    /// goes on being shown where there is one.
-    pub present_webgl_context: unsafe extern "C" fn(*mut c_void, u64, CanvasId, bool, bool) -> PresentOutcome,
+    /// goes on being shown where there is one. Writes the surface that the canvas then shows, unless there is no
+    /// drawing buffer.
+    pub present_webgl_context:
+        unsafe extern "C" fn(*mut c_void, u64, CanvasId, bool, bool, *mut FfiCanvasSurface) -> PresentOutcome,
     /// Arguments: the client, the canvas, whether the frame presented last is read rather than the drawing buffer, the
     /// rect, where the pixels go, how many bytes fit there, and where the size of what was read is written.
     pub read_back_webgl_drawing_buffer:
@@ -404,9 +378,9 @@ pub struct FfiRasterHost {
         unsafe extern "C" fn(*mut c_void, u64, ImageFrameResourceId, *mut u8, usize, *mut IntSize) -> bool,
     /// Drops the image that the 2D canvases of the client made from a frame of the video sink, which is gone.
     pub forget_canvas_2d_image_of_video_sink: unsafe extern "C" fn(*mut c_void, u64, u64),
+    /// Writes an image of what the surface holds now, which is null where there cannot be one.
+    pub surface_image: unsafe extern "C" fn(*const PaintingSurface, *mut FfiCppObject),
     /// Writes an image of the frame on the GPU, which is null where there cannot be one.
-    /// Arguments: the client, and the canvas of a 2D context. Writes its content as an image, and its size.
-    pub canvas_2d_image: unsafe extern "C" fn(*mut c_void, u64, CanvasId, *mut FfiCppObject, *mut IntSize) -> bool,
     pub video_frame_image: unsafe extern "C" fn(*mut c_void, *const VideoFrame, *mut FfiCppObject),
     pub copy_image_into_bound_texture: unsafe extern "C" fn(*mut c_void, u64, CanvasId, *mut c_void, ImageCopy) -> bool,
     pub convert_image_source_for_webgl: unsafe extern "C" fn(
@@ -422,8 +396,9 @@ pub struct FfiRasterHost {
 #[derive(Clone, Copy)]
 pub struct FfiImageSource {
     pub is_held_video_frame: bool,
-    pub is_canvas_2d: bool,
-    pub id: u64,
+    pub image_frame_id: ImageFrameResourceId,
+    /// The surface that a 2D canvas draws into, lent for the call, or null where the source is not a 2D canvas.
+    pub canvas_2d_surface: *const PaintingSurface,
     /// The held video frame, lent for the call, which is null where the client holds none.
     pub video_frame: *const VideoFrame,
 }
@@ -556,18 +531,27 @@ impl Drop for SharedMemory {
 }
 
 #[derive(Clone)]
-pub struct RasterHost(FfiRasterHost, Rc<VideoSinks>);
+pub struct RasterHost(FfiRasterHost, Rc<VideoSinks>, Rc<CanvasSurfaces>);
 
 impl RasterHost {
     /// # Safety
     ///
     /// `ffi.host` must outlive the `RasterHost`, and none of its entry points may call back into the core.
     pub unsafe fn new(ffi: FfiRasterHost, video_sinks: Rc<VideoSinks>) -> Self {
-        Self(ffi, video_sinks)
+        Self(ffi, video_sinks, Rc::default())
     }
 
     fn host(&self) -> *mut c_void {
         self.0.host
+    }
+
+    /// The GPU that the compositor renders with, or null without one.
+    pub fn gpu_backend_context(&self) -> *const c_void {
+        self.0.gpu_backend_context
+    }
+
+    pub fn canvas_surfaces(&self) -> &CanvasSurfaces {
+        &self.2
     }
 
     pub fn create_surface(
@@ -746,7 +730,7 @@ impl RasterHost {
         content: &Rc<PaintingSurface>,
     ) -> Option<Rc<PresentableSurface>> {
         let size = content.size();
-        let surface = pool.surface_for_next_content(size, self.0.gpu_backend_context, || {
+        let surface = pool.surface_for_next_content(size, self.gpu_backend_context(), || {
             self.create_presentable_surface(size, None, PixelRange::Standard)
         });
         let Some(surface) = surface else {
@@ -779,42 +763,30 @@ impl RasterHost {
         canvas_ids: &[u64],
         video_sink_handles: &[u64],
     ) -> LiveContent {
-        unsafe extern "C" fn receive(receiver: *mut c_void, content: *const FfiLiveContent<'_>) {
-            // SAFETY: The receiver is the content below, and the host lends what it found for the call.
-            let (receiver, content) = unsafe { (&mut *receiver.cast::<LiveContent>(), &*content) };
-            receiver.canvases = content
-                .canvases
-                .as_slice()
-                .iter()
-                .map(|canvas| {
-                    let content = CanvasContent {
-                        content_generation: canvas.content_generation,
-                        // SAFETY: The host lends a live surface, of which this takes a reference of its own.
-                        presentable_surface: unsafe {
-                            PresentableSurface::retained_from_ffi(canvas.presentable_surface)
-                        },
-                    };
-                    (canvas.id, content)
-                })
-                .collect();
-            receiver.image_frames = content
-                .image_frames
-                .as_slice()
-                .iter()
-                .map(|image| (image.id, *image))
-                .collect();
+        unsafe extern "C" fn receive(receiver: *mut c_void, image_frames: ak::Span<'_, FfiImageFrameContent>) {
+            // SAFETY: The receiver is the map below, and the host lends what it found for the call.
+            let (receiver, image_frames) = unsafe {
+                (
+                    &mut *receiver.cast::<HashMap<u64, FfiImageFrameContent>>(),
+                    image_frames.as_slice(),
+                )
+            };
+            receiver.extend(image_frames.iter().map(|image| (image.id, *image)));
         }
         let mut content = LiveContent::default();
         // SAFETY: The host outlives this, and answers synchronously.
         unsafe {
-            (self.0.live_content)(
+            (self.0.image_frame_contents)(
                 self.host(),
                 context_id.0,
-                ak::Span::new(canvas_ids),
-                (&raw mut content).cast(),
+                (&raw mut content.image_frames).cast(),
                 receive,
             );
         }
+        content.canvases = canvas_ids
+            .iter()
+            .filter_map(|&id| Some((id, self.2.content(client, CanvasId(id))?)))
+            .collect();
         content.video_sinks = video_sink_handles
             .iter()
             .map(|&handle| {
@@ -838,27 +810,6 @@ impl RasterHost {
         sink_handle: VideoSinkHandle,
     ) -> Option<Arc<VideoFrame>> {
         self.1.current_frame(client, sink_handle)
-    }
-
-    /// The surface that the canvas of the client shows now, if it shows one.
-    pub fn canvas_surface(&self, client: WebContentClientId, canvas_id: CanvasId) -> Option<Rc<PaintingSurface>> {
-        // SAFETY: The host outlives this, and lends a live surface or null.
-        unsafe {
-            let surface = (self.0.canvas_surface)(self.host(), client.0, canvas_id);
-            (!surface.is_null()).then(|| PaintingSurface::retained_from_ffi(surface))
-        }
-    }
-
-    /// Has the canvas of the client show the new content of the surface, or nothing.
-    pub fn set_canvas_surface(
-        &self,
-        client: WebContentClientId,
-        canvas_id: CanvasId,
-        surface: Option<&Rc<PresentableSurface>>,
-    ) {
-        let surface = surface.map_or(std::ptr::null(), Rc::as_ptr);
-        // SAFETY: The host outlives this, and the surface is live.
-        unsafe { (self.0.set_canvas_surface)(self.host(), client.0, canvas_id, surface) };
     }
 
     pub fn forget_canvas_2d_image_of_video_sink(&self, client: WebContentClientId, sink_handle: VideoSinkHandle) {
@@ -1024,37 +975,86 @@ impl RasterHost {
         began
     }
 
-    pub fn reserve_canvas_ids(&self, count: u64) -> u64 {
-        // SAFETY: The host outlives this.
-        unsafe { (self.0.reserve_canvas_ids)(self.host(), count) }
-    }
-
-    pub fn create_canvas_2d_context(
+    pub fn create_canvas_2d_surface(
         &self,
-        client: u64,
-        canvas_id: CanvasId,
         size: IntSize,
         alpha: bool,
-        will_read_frequently: bool,
+        in_memory: bool,
         color_space: Web_Bindings_PredefinedColorSpace,
-    ) -> bool {
-        // SAFETY: The host outlives this.
+    ) -> Option<Rc<PaintingSurface>> {
+        // SAFETY: The host outlives this, and hands over a new surface or null.
         unsafe {
-            (self.0.create_canvas_2d_context)(
+            PaintingSurface::adopted_from_ffi((self.0.create_canvas_2d_surface)(
                 self.host(),
-                client,
-                canvas_id,
                 size,
                 alpha,
-                will_read_frequently,
+                in_memory,
                 color_space,
-            )
+            ))
         }
     }
 
-    pub fn destroy_canvas_2d_context(&self, client: u64, canvas_id: CanvasId) {
+    pub fn begin_canvas_2d_painting(
+        &self,
+        client: WebContentClientId,
+        surface: &Rc<PaintingSurface>,
+    ) -> Canvas2DPainter {
+        let mut painter = std::mem::MaybeUninit::<FfiRasterPainter>::uninit();
+        // SAFETY: The host outlives this, the surface is live, and the host writes the painter, whose painting it ends
+        // when handed its context.
+        unsafe {
+            (self.0.begin_canvas_2d_painting)(self.host(), client.0, Rc::as_ptr(surface), painter.as_mut_ptr());
+            let painter = painter.assume_init();
+            let owner = CppObject::adopt(FfiCppObject {
+                object: painter.context,
+                destroy: Some(self.0.end_painting),
+            });
+            Canvas2DPainter {
+                painter,
+                _owner: owner.expect("the host made a painter"),
+            }
+        }
+    }
+
+    pub fn canvas_2d_took_up_video_frame_on_gpu(&self, client: WebContentClientId) -> bool {
         // SAFETY: The host outlives this.
-        unsafe { (self.0.destroy_canvas_2d_context)(self.host(), client, canvas_id) };
+        unsafe { (self.0.canvas_2d_took_up_video_frame_on_gpu)(self.host(), client.0) }
+    }
+
+    pub fn write_pixels(
+        &self,
+        surface: &Rc<PaintingSurface>,
+        pixels: &[u32],
+        position: IntPoint,
+        size: IntSize,
+        alpha_type: Gfx_AlphaType,
+        color_space: Web_Bindings_PredefinedColorSpace,
+    ) {
+        assert_eq!(pixels.len(), size.width as usize * size.height as usize);
+        // SAFETY: The surface is live, and the host reads the pixels during the call.
+        unsafe {
+            (self.0.write_pixels)(
+                Rc::as_ptr(surface),
+                ak::Span::new(pixels),
+                position,
+                size,
+                alpha_type as u8,
+                color_space,
+            );
+        }
+    }
+
+    pub fn write_image_frame(
+        &self,
+        client: WebContentClientId,
+        surface: &Rc<PaintingSurface>,
+        image_frame_id: ImageFrameResourceId,
+        position: IntPoint,
+    ) {
+        // SAFETY: The host outlives this, and the surface is live.
+        unsafe {
+            (self.0.write_image_frame)(self.host(), client.0, Rc::as_ptr(surface), image_frame_id, position);
+        }
     }
 
     pub(crate) fn webgl_drawing_buffer_size(&self, client: WebContentClientId, canvas_id: CanvasId) -> Option<IntSize> {
@@ -1094,65 +1094,6 @@ impl RasterHost {
         }
         .then_some(size)
     }
-
-    pub fn read_back_canvas_2d_pixels(
-        &self,
-        client: u64,
-        canvas_id: CanvasId,
-        rect: IntRect,
-        alpha_type: Gfx_AlphaType,
-        color_space: Web_Bindings_PredefinedColorSpace,
-        pixels: &SharedMemory,
-    ) -> Option<IntSize> {
-        let mut size = IntSize::default();
-        // SAFETY: The host outlives this, the mapping holds as many writable bytes, and the host writes the size.
-        unsafe {
-            (self.0.read_back_canvas_2d_pixels)(
-                self.host(),
-                client,
-                canvas_id,
-                rect,
-                alpha_type as u8,
-                color_space,
-                pixels.as_ptr(),
-                pixels.len(),
-                &raw mut size,
-            )
-        }
-        .then_some(size)
-    }
-
-    pub fn begin_canvas_2d_painting(&self, client: WebContentClientId, canvas_id: CanvasId) -> Canvas2DPainting<'_> {
-        let mut painter = std::mem::MaybeUninit::<FfiCanvas2DPainter>::uninit();
-        // SAFETY: The host outlives this, and writes the painter.
-        unsafe { (self.0.begin_canvas_2d_painting)(self.host(), client.0, canvas_id, painter.as_mut_ptr()) };
-        Canvas2DPainting {
-            raster: self,
-            client,
-            // SAFETY: The host wrote the painter.
-            painter: unsafe { painter.assume_init() },
-        }
-    }
-
-    pub fn try_present_canvas_2d_context(&self, client: u64, canvas_id: CanvasId) -> bool {
-        // SAFETY: The host outlives this.
-        unsafe { (self.0.present_canvas_2d_context)(self.host(), client, canvas_id) }
-    }
-
-    pub fn try_stop_double_buffering_canvas_2d_context(&self, client: u64, canvas_id: CanvasId) -> bool {
-        // SAFETY: The host outlives this.
-        unsafe { (self.0.stop_double_buffering_canvas_2d_context)(self.host(), client, canvas_id) }
-    }
-
-    pub fn try_resume_double_buffering_canvas_2d_context(&self, client: u64, canvas_id: CanvasId) -> bool {
-        // SAFETY: The host outlives this.
-        unsafe { (self.0.resume_double_buffering_canvas_2d_context)(self.host(), client, canvas_id) }
-    }
-
-    pub fn flush_canvas_2d_contexts(&self, client: u64, canvas_ids: &[CanvasId]) {
-        // SAFETY: The host outlives this, and reads the IDs during the call.
-        unsafe { (self.0.flush_canvas_2d_contexts)(self.host(), client, ak::Span::new(canvas_ids)) };
-    }
 }
 
 impl WebGLHost for RasterHost {
@@ -1166,7 +1107,7 @@ impl WebGLHost for RasterHost {
     }
 
     fn allocate_canvas_id(&self) -> CanvasId {
-        CanvasId(self.reserve_canvas_ids(1))
+        CanvasId(self.2.reserve_ids(1))
     }
 
     fn create_webgl_context(&self, client: WebContentClientId, canvas_id: CanvasId, options: ContextOptions) -> bool {
@@ -1177,6 +1118,7 @@ impl WebGLHost for RasterHost {
     fn destroy_webgl_context(&self, client: WebContentClientId, canvas_id: CanvasId) {
         // SAFETY: The host outlives this.
         unsafe { (self.0.destroy_webgl_context)(self.host(), client.0, canvas_id) };
+        self.2.remove(client, canvas_id);
     }
 
     fn make_webgl_context_current(&self, client: WebContentClientId, canvas_id: CanvasId) -> DefaultBuffers {
@@ -1203,15 +1145,30 @@ impl WebGLHost for RasterHost {
         preserve_drawing_buffer: bool,
         show_presented_frame: bool,
     ) -> PresentOutcome {
-        // SAFETY: The host outlives this.
+        let mut shown = FfiCanvasSurface {
+            painting_surface: std::ptr::null(),
+            presentable_surface: std::ptr::null(),
+        };
+        // SAFETY: The host outlives this, and lends the live surface it writes unless there is no drawing buffer.
         unsafe {
-            (self.0.present_webgl_context)(
+            let outcome = (self.0.present_webgl_context)(
                 self.host(),
                 client.0,
                 canvas_id,
                 preserve_drawing_buffer,
                 show_presented_frame,
-            )
+                &raw mut shown,
+            );
+            if outcome == PresentOutcome::NoDrawingBuffer {
+                return outcome;
+            }
+            if let Some(surface) = PresentableSurface::retained_from_ffi(shown.presentable_surface) {
+                self.2.show(client, canvas_id, &surface);
+            } else {
+                let surface = PaintingSurface::retained_from_ffi(shown.painting_surface);
+                self.2.show(client, canvas_id, &surface);
+            }
+            outcome
         }
     }
 
@@ -1261,16 +1218,12 @@ impl WebGLHost for RasterHost {
     }
 
     fn canvas_2d_image(&self, client: WebContentClientId, canvas_id: CanvasId) -> Option<(CppObject, IntSize)> {
+        let surface = self.2.drawn_into(client, canvas_id)?;
         let mut image = FfiCppObject::default();
-        let mut size = IntSize::default();
-        // SAFETY: The host outlives this, and writes the image and its size where it answers true.
-        let has_image =
-            unsafe { (self.0.canvas_2d_image)(self.host(), client.0, canvas_id, &raw mut image, &raw mut size) };
-        if !has_image {
-            return None;
-        }
-        // SAFETY: The host handed the image over.
-        unsafe { CppObject::adopt(image) }.map(|image| (image, size))
+        // SAFETY: The surface is live, and the host writes an image or null.
+        unsafe { (self.0.surface_image)(Rc::as_ptr(&surface), &raw mut image) };
+        // SAFETY: The host handed the image over, if there is one.
+        unsafe { CppObject::adopt(image) }.map(|image| (image, surface.size()))
     }
 
     fn video_frame_image(&self, frame: &Arc<VideoFrame>) -> Option<CppObject> {
@@ -1299,19 +1252,28 @@ impl WebGLHost for RasterHost {
         conversion: ImageConversion,
     ) -> ImageConversionOutcome<ConvertedPixels> {
         let held_video_frame;
+        let canvas_2d_surface;
+        let no_source = FfiImageSource {
+            is_held_video_frame: false,
+            image_frame_id: ImageFrameResourceId::default(),
+            canvas_2d_surface: std::ptr::null(),
+            video_frame: std::ptr::null(),
+        };
         let source = match source {
             ImageSource::RegisteredImageFrame(id) => FfiImageSource {
-                is_held_video_frame: false,
-                is_canvas_2d: false,
-                id: id.0,
-                video_frame: std::ptr::null(),
+                image_frame_id: id,
+                ..no_source
             },
-            ImageSource::Canvas2D(canvas_id) => FfiImageSource {
-                is_held_video_frame: false,
-                is_canvas_2d: true,
-                id: canvas_id.0,
-                video_frame: std::ptr::null(),
-            },
+            ImageSource::Canvas2D(canvas_id) => {
+                canvas_2d_surface = self.2.drawn_into(client, canvas_id);
+                let Some(surface) = &canvas_2d_surface else {
+                    return ImageConversionOutcome::Failed;
+                };
+                FfiImageSource {
+                    canvas_2d_surface: Rc::as_ptr(surface),
+                    ..no_source
+                }
+            }
             ImageSource::HeldVideoFrame {
                 sink_handle,
                 generation,
@@ -1319,11 +1281,10 @@ impl WebGLHost for RasterHost {
                 held_video_frame = self.held_video_frame(client, sink_handle, generation);
                 FfiImageSource {
                     is_held_video_frame: true,
-                    is_canvas_2d: false,
-                    id: sink_handle.0,
                     video_frame: held_video_frame
                         .as_ref()
                         .map_or(std::ptr::null(), |(frame, _)| Arc::as_ptr(frame)),
+                    ..no_source
                 }
             }
         };
@@ -1360,56 +1321,6 @@ impl WebGLHost for RasterHost {
             FfiImageConversionOutcome::UnknownImageFrame => ImageConversionOutcome::UnknownImageFrame,
             FfiImageConversionOutcome::Failed => ImageConversionOutcome::Failed,
         }
-    }
-}
-
-pub struct Canvas2DPainting<'a> {
-    raster: &'a RasterHost,
-    client: WebContentClientId,
-    painter: FfiCanvas2DPainter,
-}
-
-impl Canvas2DPainting<'_> {
-    /// Answers whether the tape drew.
-    pub fn play_tape(&mut self, tape: &[u8], state: &mut Canvas2DState) -> bool {
-        let FfiCanvas2DPainter {
-            painter,
-            canvas_host,
-            canvas_surface,
-            clear,
-            put_image_frame,
-            put_pixels,
-        } = &mut self.painter;
-        let held_video_frame = |sink_handle, generation| -> Option<OpaqueVideoFrame> {
-            let (frame, _) = self.raster.held_video_frame(self.client, sink_handle, generation)?;
-            Some(frame)
-        };
-        let canvas_surface = |canvas_id| -> Option<OpaqueSurface> {
-            // SAFETY: The painting has not ended, and the host lends a live surface or null.
-            let surface = unsafe {
-                let surface = canvas_surface(*canvas_host, canvas_id);
-                (!surface.is_null()).then(|| PaintingSurface::retained_from_ffi(surface))
-            }?;
-            Some(surface)
-        };
-        // SAFETY: The painting has not ended, and the host reads the pixels during the call.
-        state.play_tape(tape, painter, held_video_frame, canvas_surface, |write| unsafe {
-            match write {
-                Canvas2DPixelWrite::Clear(color) => clear(*canvas_host, color),
-                Canvas2DPixelWrite::PutImageFrame(id, position) => put_image_frame(*canvas_host, id, position),
-                Canvas2DPixelWrite::PutPixels {
-                    pixels,
-                    position,
-                    size,
-                    color_space,
-                } => put_pixels(*canvas_host, ak::Span::new(pixels), position, size, color_space),
-            }
-        })
-    }
-
-    pub fn end_reporting_whether_it_read_gpu_pixels_that_change_outside_skia(self) -> bool {
-        // SAFETY: The host outlives this.
-        unsafe { (self.raster.0.end_canvas_2d_painting)(self.raster.host()) }
     }
 }
 

@@ -42,7 +42,7 @@ impl PlaceholderCanvases {
 impl CompositorCore {
     /// Answers the placeholder and its secret.
     pub fn allocate_placeholder_canvas(&self, owner: WebContentClientId, size: IntSize) -> (CanvasId, u64) {
-        let canvas_id = CanvasId(self.raster.reserve_canvas_ids(1));
+        let canvas_id = CanvasId(self.raster.canvas_surfaces().reserve_ids(1));
         let mut secret = [0; size_of::<u64>()];
         getrandom::fill(&mut secret).expect("the platform CSPRNG fills buffers");
         let secret = u64::from_ne_bytes(secret);
@@ -63,7 +63,7 @@ impl CompositorCore {
             return;
         }
         placeholders.0.remove(&canvas_id);
-        self.raster.set_canvas_surface(client, canvas_id, None);
+        self.raster.canvas_surfaces().remove(client, canvas_id);
         self.canvas_was_destroyed(client, canvas_id);
     }
 
@@ -71,13 +71,7 @@ impl CompositorCore {
         self.placeholder_canvases
             .borrow_mut()
             .0
-            .retain(|&canvas_id, placeholder| {
-                let is_kept = placeholder.owner != client;
-                if !is_kept {
-                    self.raster.set_canvas_surface(client, canvas_id, None);
-                }
-                is_kept
-            });
+            .retain(|_, placeholder| placeholder.owner != client);
     }
 
     /// Has the placeholder show a copy of the frame, or nothing where the OffscreenCanvas has no pixels.
@@ -101,18 +95,16 @@ impl CompositorCore {
             else {
                 return;
             };
-            let surface = match frame {
-                Some(frame) => {
-                    let pool = &mut placeholder.presented_surfaces;
-                    let Some(surface) = self.raster.copy_into_surface_of_pool(pool, frame) else {
-                        return;
-                    };
-                    Some(surface)
-                }
-                None => None,
-            };
-            self.raster
-                .set_canvas_surface(placeholder.owner, canvas_id, surface.as_ref());
+            let surfaces = self.raster.canvas_surfaces();
+            if let Some(frame) = frame {
+                let pool = &mut placeholder.presented_surfaces;
+                let Some(surface) = self.raster.copy_into_surface_of_pool(pool, frame) else {
+                    return;
+                };
+                surfaces.show(placeholder.owner, canvas_id, &surface);
+            } else {
+                surfaces.remove(placeholder.owner, canvas_id);
+            }
             let owner_knows_of_it = placeholder.size == size && placeholder.is_origin_clean == is_origin_clean;
             placeholder.size = size;
             placeholder.is_origin_clean = is_origin_clean;
@@ -172,7 +164,7 @@ impl CompositorCore {
         pixels: &SharedMemory,
     ) -> Option<IntSize> {
         self.raster.read_back_surface(
-            &self.raster.canvas_surface(client, canvas_id)?,
+            &self.raster.canvas_surfaces().shown(client, canvas_id)?,
             rect,
             Gfx_AlphaType::Premultiplied,
             Web_Bindings_PredefinedColorSpace::Srgb,
@@ -192,7 +184,7 @@ impl CompositorCore {
         if !placeholder.is_origin_clean {
             return None;
         }
-        let surface = self.raster.canvas_surface(client, canvas_id);
+        let surface = self.raster.canvas_surfaces().shown(client, canvas_id);
         Some(surface.map_or(placeholder.size, |surface| surface.size()))
     }
 
@@ -203,7 +195,7 @@ impl CompositorCore {
         size: IntSize,
         pixels: &SharedMemory,
     ) -> Option<IntSize> {
-        if self.raster.canvas_surface(client, canvas_id).is_some() {
+        if self.raster.canvas_surfaces().shown(client, canvas_id).is_some() {
             let rect = IntRect::new(0, 0, size.width, size.height);
             return self.read_back_placeholder_canvas(client, canvas_id, rect, pixels);
         }
