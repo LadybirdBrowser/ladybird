@@ -873,6 +873,16 @@ impl Heap {
         unsafe { capi::gc_heap_register_sweep_callback(self.raw.as_ptr(), callback, context) };
     }
 
+    /// Calls `callback` with `context` before every collection that a timer starts, when it is still safe to allocate.
+    ///
+    /// # Safety
+    ///
+    /// `context` must stay valid for as long as the heap exists.
+    pub unsafe fn register_before_timer_collection_callback(&self, callback: capi::GCCallback, context: *mut c_void) {
+        // SAFETY: The heap is live, and the caller keeps the context alive for its lifetime.
+        unsafe { capi::gc_heap_register_before_timer_collection_callback(self.raw.as_ptr(), callback, context) };
+    }
+
     /// Calls `callback` with `context` once the collection in progress is over, when it is safe to allocate again.
     ///
     /// # Safety

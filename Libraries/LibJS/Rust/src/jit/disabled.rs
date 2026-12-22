@@ -145,6 +145,8 @@ pub mod tier_up {
 
     pub fn finish_top_level_code(_vm: &Vm, _executable: &crate::bytecode::executable::Executable) {}
 
+    pub fn install_finished_compiles(_vm: &Vm) {}
+
     pub fn wait_for_compile_jobs(_vm: &Vm) {}
 }
 

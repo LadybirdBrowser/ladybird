@@ -2051,6 +2051,11 @@ void Heap::register_sweep_callback(AK::Function<void()> callback)
     m_sweep_callbacks.append(move(callback));
 }
 
+void Heap::register_before_timer_collection_callback(AK::Function<void()> callback)
+{
+    m_before_timer_collection_callbacks.append(move(callback));
+}
+
 void Heap::gather_roots(ConservativeScanOrigin const& origin, HashMap<Cell*, HeapRoot>& roots, Vector<StackFrameInfo>* out_stack_frames, IncludeIncomingCrossHeapMembers include_incoming_cross_heap_members)
 {
     VERIFY(has_given_back_local_free_lists());
@@ -2968,6 +2973,9 @@ void Heap::on_abandoned_object_graph_timer()
 
 void Heap::collect_garbage_from_timer(CollectionTrigger trigger, CollectionType collection_type)
 {
+    for (auto& callback : m_before_timer_collection_callbacks)
+        callback();
+
     TemporaryChange trigger_change { g_collection_trigger, trigger };
     // A timer fires from the event loop. In its outermost turn the only frames on the stack are the event loop's and the
     // embedder's, so if the embedder vouches for its own, there is no root to find there. Words that only look like a

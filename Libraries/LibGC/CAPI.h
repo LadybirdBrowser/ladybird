@@ -155,6 +155,8 @@ GC_API void gc_heap_enqueue_post_move_task(GCHeap*, GCCallback, void* context);
 // drop the cells that did not survive. There is no way to unregister a sweep callback, and it also runs when the heap
 // is destroyed.
 GC_API void gc_heap_register_sweep_callback(GCHeap*, GCCallback, void* context);
+// Runs before every collection that a timer starts, when it is still safe to allocate. There is no way to unregister it.
+GC_API void gc_heap_register_before_timer_collection_callback(GCHeap*, GCCallback, void* context);
 GC_API void gc_heap_did_allocate_external_memory(GCHeap*, size_t);
 GC_API void gc_heap_did_free_external_memory(GCHeap*, size_t);
 

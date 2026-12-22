@@ -358,6 +358,11 @@ void gc_heap_register_sweep_callback(GCHeap* heap, GCCallback callback, void* co
     as_heap(heap).register_sweep_callback([callback, context] { callback(context); });
 }
 
+void gc_heap_register_before_timer_collection_callback(GCHeap* heap, GCCallback callback, void* context)
+{
+    as_heap(heap).register_before_timer_collection_callback([callback, context] { callback(context); });
+}
+
 void gc_heap_did_allocate_external_memory(GCHeap* heap, size_t size)
 {
     as_heap(heap).did_allocate_external_memory(size);
