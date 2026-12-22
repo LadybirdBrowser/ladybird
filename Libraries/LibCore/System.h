@@ -143,7 +143,8 @@ enum class MemoryTag {
     GarbageCollector,
 };
 
-CORE_API ErrorOr<void*> reserve_address_space(size_t size, MemoryTag = MemoryTag::None);
+// The system may pick another address than the preferred one, or ignore it.
+CORE_API ErrorOr<void*> reserve_address_space(size_t size, MemoryTag = MemoryTag::None, FlatPtr preferred_address = 0);
 CORE_API ErrorOr<void*> allocate_anonymous_memory(size_t size, MemoryTag = MemoryTag::None);
 CORE_API ErrorOr<void> commit_memory(void* address, size_t size, MemoryTag = MemoryTag::None);
 CORE_API ErrorOr<void> decommit_memory(void* address, size_t size, MemoryTag = MemoryTag::None);
