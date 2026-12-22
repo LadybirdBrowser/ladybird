@@ -22,8 +22,7 @@ const MASK_BYTES: usize = MAX_SLOTS / 8 + MAX_SLOTS;
 const _: () = assert!(MASK_BYTES.is_multiple_of(64));
 
 pub(super) const fn metadata_size(layout: Layout) -> usize {
-    let count = metadata_count(layout);
-    count * (size_of::<Slab>() + MASK_BYTES + size_of::<AtomicU64>()) + SLAB_SIZE
+    metadata_count(layout) * (size_of::<Slab>() + MASK_BYTES) + tag_count(layout) * size_of::<AtomicU64>() + SLAB_SIZE
 }
 
 // Side metadata packs the first slabs of every partition together, so a
@@ -38,7 +37,14 @@ const fn metadata_count(layout: Layout) -> usize {
     PARTITIONS * HEAD + layout.slab_bytes() / SLAB_SIZE
 }
 
-#[inline(always)]
+// Tags interleave the partitions slab by slab. Every allocation and free looks
+// one up, and this index takes no branch or multiplication to compute.
+const PARTITION_BITS: u32 = PARTITIONS.next_power_of_two().ilog2();
+
+const fn tag_count(layout: Layout) -> usize {
+    (layout.slab_stride / SLAB_SIZE) << PARTITION_BITS
+}
+
 fn metadata_index(layout: Layout, n: usize) -> usize {
     let per_partition = layout.slab_stride / SLAB_SIZE;
     debug_assert!(per_partition.is_power_of_two());
@@ -54,7 +60,8 @@ fn metadata_index(layout: Layout, n: usize) -> usize {
 // the lookup independent of the number of slabs in the reservation.
 #[inline(always)]
 fn tag_address(state: &Shared, n: usize) -> *mut AtomicU64 {
-    let i = metadata_index(state.layout, n);
+    let slabs_log2 = state.partition_slabs_log2;
+    let i = (n & ((1 << slabs_log2) - 1)) << PARTITION_BITS | n >> slabs_log2;
     state
         .data
         .wrapping_sub(SLAB_SIZE)
@@ -148,7 +155,7 @@ pub(super) unsafe fn activate(state: &Shared, p: *mut u8) {
 pub(super) unsafe fn lookup(state: &Shared, p: *mut u8) -> Tag {
     let data = state.data;
     let n = p.addr().wrapping_sub(data.addr()) / SLAB_SIZE;
-    if n >= state.layout.slab_bytes() / SLAB_SIZE {
+    if n >= state.slab_count {
         return Tag::RUN;
     }
     // SAFETY: n is inside the slab portion of the reservation.
@@ -350,8 +357,9 @@ impl Pool {
                 // Tags grow backwards.
                 let tag = |id: u32| tag_address(r.state, r.first + id as usize - 1);
                 let first_tag = tag(dumped).cast::<u8>();
+                let tag_bytes = tag(self.dumped + 1).addr() + size_of::<AtomicU64>() - first_tag.addr();
                 if !r.state.commit(first, end.addr() - first.addr())
-                    || !r.state.commit(first_tag, slabs * size_of::<AtomicU64>())
+                    || !r.state.commit(first_tag, tag_bytes)
                     || !r.state.commit(r.base(self.dumped + 1), slabs * SLAB_SIZE)
                 {
                     return 0;
@@ -609,12 +617,16 @@ impl Bin {
 
     pub fn put(&mut self, r: &Region, slots: &[*mut u8]) {
         let stride = size(r.index);
+        // Divide by multiplying. This is exact for every offset in a slab.
+        const _: () = assert!(SLAB_SIZE * super::classes::LIMIT < 1 << 32);
+        let reciprocal = (1_u64 << 32).div_ceil(stride as u64);
+        let capacity = r.capacity();
         for &p in slots {
             let offset = p.addr() - r.data.addr();
             let id = (offset / SLAB_SIZE + 1) as u32;
             let within = offset % SLAB_SIZE;
-            let slot = within / stride;
-            assert!(offset < r.state.layout.slab_stride && slot < r.capacity() && slot * stride == within);
+            let slot = ((within as u64 * reciprocal) >> 32) as usize;
+            assert!(offset < r.state.layout.slab_stride && slot < capacity && slot * stride == within);
             // SAFETY: Each slot came from this bin. Its free bit stays
             // clear while assigned to a client, cache or delay queue.
             let slab = unsafe { &mut *r.slab(id) };

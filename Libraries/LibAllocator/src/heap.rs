@@ -23,7 +23,7 @@ use core::sync::atomic::AtomicU64;
 use core::sync::atomic::{AtomicPtr, AtomicU32, AtomicUsize, Ordering};
 
 use crate::{Domain, PARTITIONS};
-use cache::Cache;
+pub(crate) use cache::Cache;
 
 // All regions in a heap shrink together. Once published, this layout is
 // immutable, including when a region is exhausted or its pages discarded.
@@ -209,6 +209,9 @@ impl<T> Lock<T> {
 #[repr(C)]
 struct Shared {
     data: *mut u8,
+    // Derived from the layout, for the lookup of slab tags.
+    slab_count: usize,
+    partition_slabs_log2: u32,
     layout: Layout,
     page: usize,
     last_collection: AtomicUsize,
@@ -639,6 +642,8 @@ impl Allocator {
                     os::set_dumpable(base, layout.length(), false);
                     os::set_dumpable(base, size_of::<Shared>().next_multiple_of(page), true);
                     (*state).data = data;
+                    (*state).slab_count = layout.slab_bytes() / bins::SLAB_SIZE;
+                    (*state).partition_slabs_log2 = (layout.slab_stride / bins::SLAB_SIZE).ilog2();
                     (*state).layout = layout;
                     (*state).page = page;
                     self.state.store(state, Ordering::Release);
@@ -662,6 +667,16 @@ impl Allocator {
             let n = state.counters.caches.fetch_add(1, Ordering::Relaxed);
             cache.set_shard(state.open_shard(Cache::nth_shard(n)));
         }
+        Local { owner: self, cache }
+    }
+
+    /// Borrow the cache of another handle to this heap.
+    ///
+    /// # Safety
+    /// cache must be null or come from a live handle to this heap on this
+    /// thread. The result must not be dropped, as that destroys the cache.
+    #[inline(always)]
+    pub(crate) const unsafe fn local_with(&self, cache: *mut Cache) -> Local<'_> {
         Local { owner: self, cache }
     }
 
@@ -755,6 +770,10 @@ pub struct Local<'a> {
 }
 
 impl Local<'_> {
+    pub(crate) const fn cache(&self) -> *mut Cache {
+        self.cache
+    }
+
     #[inline]
     fn run_shard(&self) -> usize {
         // SAFETY: Only this thread can access the cache.
@@ -778,20 +797,31 @@ impl Local<'_> {
         };
         // SAFETY: Only this thread can access the cache, and no client
         // code runs while a mutable reference is held.
-        let p = if let Some(cache) = unsafe { self.cache.as_mut() } {
-            cache.take(state, i)
-        } else {
-            state.take_one(i)
+        let Some(p) = (unsafe { self.cache.as_mut() }).and_then(|cache| cache.take(i)) else {
+            return self.refill_and_allocate(state, i, size, alignment);
+        };
+        // SAFETY: p was assigned from a slab in this heap.
+        unsafe { bins::activate(state, p) };
+        p
+    }
+
+    // The stack for this class is empty, or there is no cache.
+    #[cold]
+    #[inline(never)]
+    fn refill_and_allocate(&self, state: &Shared, i: usize, size: usize, alignment: usize) -> *mut u8 {
+        // SAFETY: As above.
+        let p = match unsafe { self.cache.as_mut() } {
+            Some(cache) => cache.refill(state, i),
+            None => state.take_one(i),
         };
         if p.is_null() {
             // Exhausting the slab pool must not lose the alignment that
             // would have been provided by the slab base and stride.
-            state.large(partition, size, alignment)
-        } else {
-            // SAFETY: p was assigned from a slab in this heap.
-            unsafe { bins::activate(state, p) };
-            p
+            return state.large(i / classes::CLASSES, size, alignment);
         }
+        // SAFETY: p was assigned from a slab in this heap.
+        unsafe { bins::activate(state, p) };
+        p
     }
 
     /// Untyped requests have natural alignment up to 16 bytes.

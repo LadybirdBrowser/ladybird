@@ -24,7 +24,7 @@ struct Delayed {
 }
 
 #[repr(C)]
-pub(super) struct Cache {
+pub(crate) struct Cache {
     // The first bin of this thread's shard.
     shard: usize,
     run_shard: usize,
@@ -43,7 +43,7 @@ const LENGTH: usize = size_of::<Cache>() + SLOTS * size_of::<*mut u8>();
 
 impl Cache {
     // Returns null if the system is out of memory. A new cache is empty.
-    pub fn create() -> *mut Self {
+    pub(super) fn create() -> *mut Self {
         let base = os::reserve(LENGTH);
         if base.is_null() {
             return null_mut();
@@ -62,7 +62,7 @@ impl Cache {
     }
 
     // SAFETY: cache came from create(), and its owner is done with it.
-    pub unsafe fn destroy(cache: *mut Self) {
+    pub(super) unsafe fn destroy(cache: *mut Self) {
         // SAFETY: The caller keeps the contract.
         unsafe { os::unmap(cache.cast(), LENGTH) };
     }
@@ -93,7 +93,7 @@ impl Cache {
     }
 
     // The first cache, normally the main thread's, has a shard to itself.
-    pub const fn nth_shard(n: usize) -> usize {
+    pub(super) const fn nth_shard(n: usize) -> usize {
         match SHARDS - 1 {
             0 => 0,
             _ if n == 0 => 0,
@@ -101,28 +101,25 @@ impl Cache {
         }
     }
 
-    pub fn set_shard(&mut self, shard: usize) {
+    pub(super) fn set_shard(&mut self, shard: usize) {
         self.shard = shard % BIN_SHARDS * COUNT;
         self.run_shard = shard % RUN_SHARDS;
     }
 
     #[inline]
-    pub fn run_shard(&self) -> usize {
+    pub(super) fn run_shard(&self) -> usize {
         self.run_shard
     }
 
-    #[inline]
-    pub fn take(&mut self, state: &Shared, i: usize) -> *mut u8 {
-        if self.lengths[i] == 0 {
-            return self.refill(state, i);
-        }
-        self.lengths[i] -= 1;
+    #[inline(always)]
+    pub(super) fn take(&mut self, i: usize) -> Option<*mut u8> {
+        let length = self.lengths[i].checked_sub(1)?;
+        self.lengths[i] = length;
         // SAFETY: The stack is in use, and this is its last entry.
-        unsafe { *self.slots.add(OFFSETS[i] as usize + self.lengths[i] as usize) }
+        Some(unsafe { *self.slots.add(OFFSETS[i] as usize + length as usize) })
     }
 
-    #[inline(never)]
-    fn refill(&mut self, state: &Shared, i: usize) -> *mut u8 {
+    pub(super) fn refill(&mut self, state: &Shared, i: usize) -> *mut u8 {
         if !self.open(i) {
             return state.take_one(self.shard + i);
         }
@@ -143,7 +140,7 @@ impl Cache {
 
     // The stacks hold slots by class. A slot can belong to any shard's bin.
     #[inline]
-    pub fn put(&mut self, state: &Shared, p: *mut u8, bin: usize) {
+    pub(super) fn put(&mut self, state: &Shared, p: *mut u8, bin: usize) {
         // A queued slot stays assigned in the central bitmap but has no live mark.
         let domain = bin % COUNT / classes::CLASSES;
         debug_assert_eq!(domain, (p.addr() - state.data.addr()) / state.layout.slab_stride);
@@ -195,6 +192,10 @@ impl Cache {
         let own_bin = self.shard + i;
         // SAFETY: As above. Nothing below accesses the stack another way.
         let items = &mut unsafe { &mut *self.stack(i) }[..count];
+        if BIN_SHARDS == 1 {
+            state.bin(own_bin, |bin, r| bin.put(r, items));
+            return;
+        }
         let mut own = 0;
         for k in 0..count {
             if state.tag(items[k]).index == own_bin {
@@ -220,7 +221,7 @@ impl Cache {
         }
     }
 
-    pub fn flush(&mut self, state: &Shared) {
+    pub(super) fn flush(&mut self, state: &Shared) {
         for saved in self.delayed.as_flattened_mut() {
             if !saved.p.is_null() {
                 state.put_one(saved.bin, saved.p);
@@ -234,7 +235,7 @@ impl Cache {
         }
     }
 
-    pub fn did_fork(&mut self, state: &Shared) {
+    pub(super) fn did_fork(&mut self, state: &Shared) {
         self.flush(state);
         self.shuffle.clear();
     }
@@ -281,26 +282,29 @@ impl Shuffle {
         let mask = !(page - 1);
         let mut previous = 0;
         let mut first = 0;
+        // Keep the position out of memory while the loop writes to the batch.
+        let mut left = self.left;
         for i in 0..batch.len() {
             let current = batch[i].addr() & mask;
             first = select_unpredictable(current == previous, first, i);
             previous = current;
-            let j = first + self.pick(i - first + 1);
+            let j = first + self.pick(&mut left, i - first + 1);
             batch.swap(i, j);
         }
+        self.left = left;
     }
 
     // Lemire's method: the high byte of byte * n is uniform once products
     // whose low byte falls in the incomplete group are rejected.
     #[inline(always)]
-    fn pick(&mut self, n: usize) -> usize {
+    fn pick(&mut self, left: &mut usize, n: usize) -> usize {
         loop {
-            if self.left == 0 {
+            if *left == 0 {
                 os::random(&mut self.bytes);
-                self.left = self.bytes.len();
+                *left = self.bytes.len();
             }
-            self.left -= 1;
-            let product = self.bytes[self.left % 256] as usize * n;
+            *left -= 1;
+            let product = self.bytes[*left % 256] as usize * n;
             let low = product & 0xff;
             if low >= n || low >= 256 % n {
                 return product >> 8;

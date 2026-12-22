@@ -71,7 +71,8 @@ static BY_SIZE: [u8; LIMIT / 8 + 1] = {
 #[inline]
 pub(super) fn index(partition: usize, bytes: usize, alignment: usize) -> Option<usize> {
     debug_assert!(alignment.is_power_of_two());
-    if bytes > LIMIT || alignment > LIMIT {
+    const _: () = assert!(LIMIT.is_power_of_two());
+    if bytes | alignment > LIMIT && (bytes > LIMIT || alignment > LIMIT) {
         return None;
     }
     // Both the alignment and the step between size classes are powers
