@@ -6,7 +6,7 @@
 
 #include <Hub/Application.h>
 #include <Hub/ConnectionFromUI.h>
-#include <Hub/HubReplies.h>
+#include <Hub/HubCalls.h>
 #include <Hub/Proxies.h>
 #include <LibWebView/Application.h>
 
@@ -161,7 +161,7 @@ GeolocationProviderInUI* GeolocationProviderInUI::the()
 static ErrorOr<u64, Core::GeolocationError> start_position_request(FFI::PositionRequest kind, GeolocationProviderInUI::Callbacks callbacks)
 {
     if (auto* ui = ConnectionFromUI::the())
-        return FFI::hub_start_position_request(&ui->service(), kind, Replies::take(move(callbacks)));
+        return FFI::hub_start_position_request(&ui->service(), kind, FFI::take(move(callbacks)));
     return Core::GeolocationError { Core::GeolocationError::Type::PositionUnavailable, "The location provider is not available"_string };
 }
 
@@ -213,7 +213,7 @@ using CaptureCompletion = Function<void(WebView::CaptureAuthorization)>;
 void CaptureAuthorizerInUI::request_authorization(WebView::CaptureDevice device, CaptureCompletion on_complete)
 {
     if (auto* ui = ConnectionFromUI::the())
-        FFI::hub_request_capture_authorization(&ui->service(), device, Replies::take(move(on_complete)));
+        FFI::hub_request_capture_authorization(&ui->service(), device, FFI::take(move(on_complete)));
     else
         on_complete(authorization(device));
 }
@@ -228,7 +228,7 @@ using DefaultBrowserCompletion = Function<void(WebView::MakeDefaultBrowserResult
 void DefaultBrowserInUI::make_default(DefaultBrowserCompletion on_complete)
 {
     if (auto* ui = ConnectionFromUI::the())
-        FFI::hub_make_default_browser(&ui->service(), Replies::take(move(on_complete)));
+        FFI::hub_make_default_browser(&ui->service(), FFI::take(move(on_complete)));
     else
         on_complete({ .failed = true, .system_message = {} });
 }
@@ -305,8 +305,9 @@ void TranslatorInUI::detect_language(Web::TranslationLanguageSample const& sampl
     auto* ui = ConnectionFromUI::the();
     if (!ui)
         return;
-    auto request_id = Replies::expect_translator_language_detected(ui->service(), move(on_complete));
-    ui->send<Messages::HubClient::TranslatorDetectLanguage>(request_id, sample);
+    FFI::async_translator_detect_language(ui->service(), sample, [on_complete = move(on_complete)](IPC::ReplyOr<Optional<String>> reply) {
+        on_complete(reply.is_error() ? Optional<String> {} : reply.release_value());
+    });
 }
 
 void TranslatorInUI::target_languages(String const& source_language, Vector<String> const& candidates, Function<void(Vector<TargetLanguage>)> on_complete)
@@ -314,13 +315,15 @@ void TranslatorInUI::target_languages(String const& source_language, Vector<Stri
     auto* ui = ConnectionFromUI::the();
     if (!ui)
         return;
-    auto request_id = Replies::expect_translator_target_languages_ready(ui->service(), move(on_complete));
-    ui->send<Messages::HubClient::TranslatorTargetLanguages>(request_id, source_language, candidates);
+    FFI::async_translator_target_languages(ui->service(), source_language, candidates, [on_complete = move(on_complete)](IPC::ReplyOr<Vector<WebView::Translator::TargetLanguage>> reply) {
+        on_complete(reply.is_error() ? Vector<WebView::Translator::TargetLanguage> {} : reply.release_value());
+    });
 }
 
 WebView::Translator::SessionId TranslatorInUI::create_session(String const& source_language, String const& target_language, bool prefer_higher_quality)
 {
     auto session_id = FFI::hub_create_translation_session_id(&Application::the().browser());
+    m_sessions.set(session_id, make<IPC::ReplyScope>());
     if (auto* ui = ConnectionFromUI::the())
         ui->send<Messages::HubClient::TranslatorCreateSession>(session_id, source_language, target_language, prefer_higher_quality);
     return session_id;
@@ -334,8 +337,9 @@ void TranslatorInUI::choose_session_model_again(SessionId session_id, bool prefe
 
 void TranslatorInUI::close_session(SessionId session_id)
 {
+    m_sessions.remove(session_id);
     if (auto* ui = ConnectionFromUI::the())
-        FFI::hub_close_translation_session(&ui->service(), session_id);
+        ui->send<Messages::HubClient::TranslatorCloseSession>(session_id);
 }
 
 void TranslatorInUI::translate(SessionId session_id, Web::TranslationUnit unit, Function<void(Optional<Vector<Web::TranslationRun>>)> on_complete)
@@ -343,8 +347,12 @@ void TranslatorInUI::translate(SessionId session_id, Web::TranslationUnit unit, 
     auto* ui = ConnectionFromUI::the();
     if (!ui)
         return;
-    auto request_id = Replies::expect_translator_translation_finished(ui->service(), session_id, move(on_complete));
-    ui->send<Messages::HubClient::TranslatorTranslate>(request_id, session_id, unit);
+    auto session = m_sessions.get(session_id);
+    if (!session.has_value())
+        return;
+    FFI::async_translator_translate(ui->service(), session_id, unit, (*session)->track([on_complete = move(on_complete)](IPC::ReplyOr<Optional<Vector<Web::TranslationRun>>> reply) {
+        on_complete(reply.is_error() ? Optional<Vector<Web::TranslationRun>> {} : reply.release_value());
+    }));
 }
 
 void TranslatorInUI::open_language_download_settings()
@@ -375,8 +383,9 @@ void SpellCheckerInUI::check(DocumentTag tag, Utf16String const& text, Function<
     auto* ui = ConnectionFromUI::the();
     if (!ui)
         return;
-    auto request_id = Replies::expect_spell_checker_checked(ui->service(), move(on_complete));
-    ui->send<Messages::HubClient::SpellCheckerCheck>(request_id, tag, text);
+    FFI::async_spell_checker_check(ui->service(), tag, text, [on_complete = move(on_complete)](IPC::ReplyOr<Vector<Web::SpellingError>> reply) {
+        on_complete(reply.is_error() ? Vector<Web::SpellingError> {} : reply.release_value());
+    });
 }
 
 void SpellCheckerInUI::guesses(DocumentTag tag, Utf16String const& word, Function<void(Vector<Utf16String>)> on_complete)
@@ -384,8 +393,9 @@ void SpellCheckerInUI::guesses(DocumentTag tag, Utf16String const& word, Functio
     auto* ui = ConnectionFromUI::the();
     if (!ui)
         return;
-    auto request_id = Replies::expect_spell_checker_guessed(ui->service(), move(on_complete));
-    ui->send<Messages::HubClient::SpellCheckerGuesses>(request_id, tag, word);
+    FFI::async_spell_checker_guesses(ui->service(), tag, word, [on_complete = move(on_complete)](IPC::ReplyOr<Vector<Utf16String>> reply) {
+        on_complete(reply.is_error() ? Vector<Utf16String> {} : reply.release_value());
+    });
 }
 
 void SpellCheckerInUI::ignore(DocumentTag tag, Utf16String const& word)
@@ -405,8 +415,9 @@ void SpellCheckerInUI::suggest(DocumentTag tag, Utf16String const& text, u32 car
     auto* ui = ConnectionFromUI::the();
     if (!ui)
         return;
-    auto request_id = Replies::expect_spell_checker_suggested(ui->service(), move(on_complete));
-    ui->send<Messages::HubClient::SpellCheckerSuggest>(request_id, tag, text, caret_offset);
+    FFI::async_spell_checker_suggest(ui->service(), tag, text, caret_offset, [on_complete = move(on_complete)](IPC::ReplyOr<Optional<Web::WritingSuggestion>> reply) {
+        on_complete(reply.is_error() ? Optional<Web::WritingSuggestion> {} : reply.release_value());
+    });
 }
 
 void SpellCheckerInUI::find_text_replacement(DocumentTag tag, Utf16String const& text, Function<void(Optional<Web::TextReplacement>)> on_complete)
@@ -414,8 +425,9 @@ void SpellCheckerInUI::find_text_replacement(DocumentTag tag, Utf16String const&
     auto* ui = ConnectionFromUI::the();
     if (!ui)
         return;
-    auto request_id = Replies::expect_spell_checker_found_text_replacement(ui->service(), move(on_complete));
-    ui->send<Messages::HubClient::SpellCheckerFindTextReplacement>(request_id, tag, text);
+    FFI::async_spell_checker_find_text_replacement(ui->service(), tag, text, [on_complete = move(on_complete)](IPC::ReplyOr<Optional<Web::TextReplacement>> reply) {
+        on_complete(reply.is_error() ? Optional<Web::TextReplacement> {} : reply.release_value());
+    });
 }
 
 ExternalURLHandlerInUI::ExternalURLHandlerInUI(u64 handler_id, String application_name, bool is_ladybird)

@@ -370,6 +370,36 @@ mod tests {
     }
 
     #[test]
+    fn replies_must_match_the_connection_and_the_question_and_can_only_be_taken_once() {
+        let first = ResponseRouter::default();
+        let second = ResponseRouter::default();
+        let (sender, receiver) = mpsc::channel::<()>();
+        let callback = Box::new(move |_| {
+            drop(sender);
+            Ok(())
+        });
+        let response = MessageHeader {
+            request_id: first.expect_call(RESPONSE, callback).ok().unwrap(),
+            endpoint_magic: RESPONSE.endpoint_magic,
+            message_id: RESPONSE.message_id,
+        };
+        assert!(second.take_call(response).is_none());
+        assert!(
+            first
+                .take_call(MessageHeader {
+                    message_id: 3,
+                    ..response
+                })
+                .is_none()
+        );
+        let reply = first.take_call(response).unwrap();
+        assert!(first.take_call(response).is_none());
+        assert_eq!(receiver.try_recv(), Err(mpsc::TryRecvError::Empty));
+        drop(reply);
+        assert_eq!(receiver.try_recv(), Err(mpsc::TryRecvError::Disconnected));
+    }
+
+    #[test]
     fn a_response_goes_to_its_slot_and_is_not_told_of() {
         let routed = routed();
         let slot = routed.router.expect_response(RESPONSE).unwrap();

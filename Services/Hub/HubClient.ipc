@@ -40,7 +40,26 @@
 #include <LibWebCommon/Clipboard/SystemClipboard.h>
 #include <LibWebCommon/HTML/PreparedNavigationDescriptor.h>
 #include <LibWebView/Application.h>
+#include <LibWebView/Translator.h>
+#include <LibWebView/DisplayCaptureManager.h>
 #include <LibWebView/ViewImplementation.h>
+
+[ExistingCpp]
+struct WebView::DisplayCaptureChoice {
+    ScreenCapture::SurfaceKind kind;
+    u64 native_handle;
+    String label;
+}
+
+[ExistingCpp]
+struct WebView::Translator::TargetLanguage {
+    String language;
+    bool needs_download;
+    bool faster_after_download;
+    bool higher_quality_available;
+    bool downloading;
+    Vector<String> languages_to_download;
+}
 
 [ExistingCpp]
 struct WebView::TabMove {
@@ -419,12 +438,12 @@ endpoint HubClient
     geolocation_cancel_position_request(u64 id) =|
     geolocation_start_watching(u64 id) =|
     geolocation_stop_watching(u64 id) =|
-    translator_detect_language(u64 request_id, Web::TranslationLanguageSample sample) =|
-    translator_target_languages(u64 request_id, String source_language, Vector<String> candidates) =|
+    translator_detect_language(Web::TranslationLanguageSample sample) => async (Optional<String> language)
+    translator_target_languages(String source_language, Vector<String> candidates) => async (Vector<WebView::Translator::TargetLanguage> target_languages)
     translator_create_session(u64 session_id, String source_language, String target_language, bool prefer_higher_quality) =|
     translator_choose_session_model_again(u64 session_id, bool prefer_higher_quality) =|
     translator_close_session(u64 session_id) =|
-    translator_translate(u64 request_id, u64 session_id, Web::TranslationUnit unit) =|
+    translator_translate(u64 session_id, Web::TranslationUnit unit) => async (Optional<Vector<Web::TranslationRun>> runs)
     translator_open_language_download_settings() =|
     capture_request_authorization(WebView::CaptureDevice device) =|
     default_browser_make_default() =|
@@ -433,16 +452,16 @@ endpoint HubClient
     gamepad_rumble(u32 handle, u16 low_frequency_magnitude, u16 high_frequency_magnitude, u32 duration_ms) =|
     gamepad_rumble_triggers(u32 handle, u16 left_magnitude, u16 right_magnitude, u32 duration_ms) =|
     spell_checker_close_document(i64 document_tag) =|
-    spell_checker_check(u64 request_id, i64 document_tag, Utf16String text) =|
-    spell_checker_guesses(u64 request_id, i64 document_tag, Utf16String word) =|
+    spell_checker_check(i64 document_tag, Utf16String text) => async (Vector<Web::SpellingError> errors)
+    spell_checker_guesses(i64 document_tag, Utf16String word) => async (Vector<Utf16String> guesses)
     spell_checker_ignore(i64 document_tag, Utf16String word) =|
     spell_checker_learn(i64 document_tag, Utf16String word) =|
-    spell_checker_suggest(u64 request_id, i64 document_tag, Utf16String text, u32 caret_offset) =|
-    spell_checker_find_text_replacement(u64 request_id, i64 document_tag, Utf16String text) =|
+    spell_checker_suggest(i64 document_tag, Utf16String text, u32 caret_offset) => async (Optional<Web::WritingSuggestion> suggestion)
+    spell_checker_find_text_replacement(i64 document_tag, Utf16String text) => async (Optional<Web::TextReplacement> replacement)
     app_focus_view_from_notification(u64 view_id) =|
     app_open_url_in_new_tab_from_notification(URL::URL url, Optional<u64> view_id, WebView::IsPrivate is_private) =|
-    external_url_resolve_handler(u64 request_id, URL::URL url) =|
-    external_url_launch(u64 handler_id, u64 request_id, URL::URL url) =|
+    external_url_resolve_handler(URL::URL url) => async (Optional<u64> handler_id, String application_name, bool is_ladybird)
+    external_url_launch(u64 handler_id, URL::URL url) => async (bool launched)
     external_url_release_handler(u64 handler_id) =|
     detached_downloads_changed(bool active) =|
     download_added(Hub::DownloadState download) =|
@@ -476,9 +495,9 @@ endpoint HubClient
     app_display_openssl_mismatch(String curl_openssl_version, String linked_openssl_version) =|
     app_display_update_check_result(WebView::UpdateCheckResult::Kind kind, Optional<String> version, Optional<URL::URL> release_notes, WebView::InstallMethod install_method, WebView::UpdateCheckTrigger trigger) =|
     app_display_download_confirmation_dialog(String download_name, ByteString path) =|
-    app_read_clipboard_text(u64 request_id, WebView::Application::ClipboardType type) =|
-    app_read_clipboard_item(u64 request_id) =|
-    app_ask_user_for_download_path(u64 request_id, ByteString file) =|
+    app_read_clipboard_text(WebView::Application::ClipboardType type) => async (Utf16String text)
+    app_read_clipboard_item() => async (Web::Clipboard::SystemClipboardItem item)
+    app_ask_user_for_download_path(ByteString file) => async (Optional<ByteString> path)
     app_did_handle_download_path() =|
     settings_changed(ByteString settings_json, u64 last_applied_change_id) =|
     private_host_settings_forgotten() =|
@@ -491,14 +510,14 @@ endpoint HubClient
     view_visited_page_title_change(u64 view_id, URL::URL url, String title) =|
     view_did_make_link_to_highlight(u64 view_id, Optional<URL::URL> url) =|
     view_favicon_change(u64 view_id, Optional<Gfx::ShareableBitmap> favicon, Optional<URL::URL> icon_url, Vector<URL::URL> redirect_sources) =|
-    view_request_before_unload(u64 view_id, u64 answer_id, String source) =|
-    view_request_external_url_confirmation(u64 view_id, u64 answer_id, URL::URL url, URL::Origin initiator_origin, String application_name) =|
-    view_request_permission(u64 view_id, u64 answer_id, WebView::PermissionPromptRequest request) =|
-    view_request_passkey_choice(u64 view_id, u64 answer_id, WebView::PasskeyChoiceKind kind, String rp_id, Vector<Utf16String> options) =|
-    view_request_security_key_prompt(u64 view_id, u64 answer_id, WebView::SecurityKeyPromptKind kind, String rp_id, ByteBuffer qr_code) =|
+    view_request_before_unload(u64 view_id, String source) => async (bool answer)
+    view_request_external_url_confirmation(u64 view_id, URL::URL url, URL::Origin initiator_origin, String application_name) => async (bool answer)
+    view_request_permission(u64 view_id, WebView::PermissionPromptRequest request) => async (Web::Permissions::PromptOutcome outcome)
+    view_request_passkey_choice(u64 view_id, WebView::PasskeyChoiceKind kind, String rp_id, Vector<Utf16String> options) => async (Optional<u32> index)
+    view_request_security_key_prompt(u64 view_id, WebView::SecurityKeyPromptKind kind, String rp_id, ByteBuffer qr_code) => async ()
     view_update_phone_prompt(u64 view_id, WebView::PhonePromptState state) =|
     view_dismiss_passkey_prompt(u64 view_id) =|
-    view_request_pin(u64 view_id, u64 answer_id, WebView::PinPromptReason reason, String rp_id) =|
+    view_request_pin(u64 view_id, WebView::PinPromptReason reason, String rp_id) => async (Optional<String> pin)
     view_show_passkey_message(u64 view_id, WebView::PasskeyMessage message, String rp_id) =|
     view_request_date_picker(u64 view_id, Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum) =|
     view_request_dictionary_lookup(u64 view_id, WebView::DictionaryLookup lookup, Gfx::IntPoint position) =|
@@ -572,11 +591,10 @@ endpoint HubClient
     view_request_color_picker(u64 view_id, Color current_color) =|
     view_cancel_permission_prompt(u64 view_id, WebView::PermissionPromptRequest request) =|
     // Asks the user of the tab to choose a monitor or a window of a kind that the options offer, in the browser's own
-    // picker, which the UI answers with view_answer_display_capture_choice() unless Hub withdraws the choice first. The
-    // origin is that of the document that asks, as Hub knows it, which the tab's own document may embed.
-    view_request_display_capture_choice(u64 view_id, u64 choice_id, ScreenCapture::SelectionOptions options, URL::Origin origin_of_asking_document) =|
+    // picker. The tab may embed the document whose origin the Hub supplies.
+    view_request_display_capture_choice(u64 view_id, u64 choice_id, ScreenCapture::SelectionOptions options, URL::Origin origin_of_asking_document) => async (Optional<WebView::DisplayCaptureChoice> choice)
     view_withdraw_display_capture_choice(u64 view_id, u64 choice_id) =|
-    view_request_paste_confirmation(u64 view_id, u64 answer_id) =|
+    view_request_paste_confirmation(u64 view_id) => async (bool answer)
     view_cancel_paste_confirmation(u64 view_id) =|
     view_tab_indicator_change(u64 view_id, WebView::TabIndicator indicator, bool visible) =|
     view_request_file_picker(u64 view_id, Web::HTML::FileFilter accepted_file_types, Web::HTML::AllowMultipleFiles allow_multiple_files) =|

@@ -9,7 +9,7 @@
 #include <AK/Queue.h>
 #include <Hub/Application.h>
 #include <Hub/ConnectionFromUI.h>
-#include <Hub/HubReplies.h>
+#include <Hub/HubCalls.h>
 #include <Hub/HubRustFFI.h>
 #include <Hub/Proxies.h>
 #include <LibCore/EventLoop.h>
@@ -453,9 +453,9 @@ NonnullRefPtr<Core::Promise<ByteString>> Application::ask_user_for_download_path
         return WebView::Application::ask_user_for_download_path(file);
 
     auto promise = Core::Promise<ByteString>::construct();
-    auto request_id = Replies::expect_answer_download_path(ui->service(), [promise](Optional<ByteString> path) {
-        if (path.has_value())
-            promise->resolve(path.release_value());
+    FFI::async_app_ask_user_for_download_path(ui->service(), file, [promise](auto reply) {
+        if (!reply.is_error() && reply.value().has_value())
+            promise->resolve(reply.value().release_value());
         else
             promise->reject(Error::from_errno(ECANCELED));
 
@@ -463,7 +463,6 @@ NonnullRefPtr<Core::Promise<ByteString>> Application::ask_user_for_download_path
         if (auto* ui = ConnectionFromUI::the())
             ui->send<Messages::HubClient::AppDidHandleDownloadPath>();
     });
-    ui->send<Messages::HubClient::AppAskUserForDownloadPath>(request_id, file);
     return promise;
 }
 
@@ -531,8 +530,9 @@ void Application::read_clipboard_text(ClipboardType type, Function<void(Utf16Str
         WebView::Application::read_clipboard_text(type, move(on_read));
         return;
     }
-    auto request_id = Replies::expect_answer_clipboard_text(ui->service(), move(on_read));
-    ui->send<Messages::HubClient::AppReadClipboardText>(request_id, type);
+    FFI::async_app_read_clipboard_text(ui->service(), type, [on_read = move(on_read)](auto reply) {
+        on_read(reply.is_error() ? Utf16String {} : reply.release_value());
+    });
 }
 
 void Application::read_clipboard_item(Function<void(Web::Clipboard::SystemClipboardItem)> on_read) const
@@ -542,8 +542,9 @@ void Application::read_clipboard_item(Function<void(Web::Clipboard::SystemClipbo
         WebView::Application::read_clipboard_item(move(on_read));
         return;
     }
-    auto request_id = Replies::expect_answer_clipboard_item(ui->service(), move(on_read));
-    ui->send<Messages::HubClient::AppReadClipboardItem>(request_id);
+    FFI::async_app_read_clipboard_item(ui->service(), [on_read = move(on_read)](auto reply) {
+        on_read(reply.is_error() ? Web::Clipboard::SystemClipboardItem {} : reply.release_value());
+    });
 }
 
 void Application::update_tabs_display() const
@@ -771,13 +772,12 @@ void Application::resolve_external_url_handler(URL::URL const& url, WebView::Ext
         WebView::Application::resolve_external_url_handler(url, move(callback));
         return;
     }
-    auto request_id = Replies::expect_external_url_handler_resolved(ui->service(), [callback = move(callback)](Optional<u64> handler_id, String application_name, bool is_ladybird) {
-        if (handler_id.has_value())
-            callback(adopt_ref(*new ExternalURLHandlerInUI(*handler_id, move(application_name), is_ladybird)));
-        else
-            callback(nullptr);
+    FFI::async_external_url_resolve_handler(ui->service(), url, [callback = move(callback)](auto reply) {
+        if (reply.is_error() || !reply.value().handler_id().has_value())
+            return callback(nullptr);
+        auto& handler = reply.value();
+        callback(adopt_ref(*new ExternalURLHandlerInUI(*handler.handler_id(), handler.take_application_name(), handler.is_ladybird())));
     });
-    ui->send<Messages::HubClient::ExternalUrlResolveHandler>(request_id, url);
 }
 
 void Application::launch_external_url(u64 handler_id, URL::URL const& url, Function<void(bool)> callback) const
@@ -787,8 +787,9 @@ void Application::launch_external_url(u64 handler_id, URL::URL const& url, Funct
         callback(false);
         return;
     }
-    auto request_id = Replies::expect_external_url_launched(ui->service(), move(callback));
-    ui->send<Messages::HubClient::ExternalUrlLaunch>(handler_id, request_id, url);
+    FFI::async_external_url_launch(ui->service(), handler_id, url, [callback = move(callback)](auto reply) {
+        callback(reply.value_or(false));
+    });
 }
 
 bool Application::supports_clipboard_type(WebView::Application::ClipboardType type) const

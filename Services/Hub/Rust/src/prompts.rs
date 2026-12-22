@@ -8,10 +8,10 @@
 //! the whole group, including when a callback immediately starts another request.
 
 use crate::browser::Browser;
+use crate::connection::Callback;
 use crate::connection::Service;
 use crate::ipc_types::hub_client::messages as events;
 use crate::ipc_types::hub_server::messages::DefaultBrowserMakeDefaultFinished;
-use crate::replies::Callback;
 use crate::rust_panic::abort_on_panic;
 use ak::Span;
 use libipc_rust::{Decode, Encode};
@@ -191,7 +191,7 @@ impl Service {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::replies::counting_callback;
+    use crate::connection::counting_callback;
     use std::rc::Rc;
 
     #[test]

@@ -5,9 +5,9 @@
  */
 
 use crate::browser::IdAllocator;
+use crate::connection::Callback;
 use crate::connection::Service;
 use crate::ipc_types::hub_client::messages as events;
-use crate::replies::Callback;
 use crate::rust_panic::abort_on_panic;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -94,7 +94,7 @@ pub extern "C" fn hub_clear_position_requests(service: &Service) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::replies::counting_callback;
+    use crate::connection::counting_callback;
     use std::cell::Cell;
 
     #[test]

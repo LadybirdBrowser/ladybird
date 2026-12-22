@@ -6,7 +6,7 @@
 
 #include <Hub/Application.h>
 #include <Hub/ConnectionFromUI.h>
-#include <Hub/HubReplies.h>
+#include <Hub/HubCalls.h>
 #include <Hub/HubRustFFI.h>
 #include <Hub/View.h>
 #include <LibWebView/DisplayCaptureManager.h>
@@ -247,9 +247,10 @@ void View::forward_callbacks_to_ui(bool is_tab)
                 on_complete(true);
                 return;
             }
-            auto answer_id = Replies::expect_view_answer(ui->service(), view_id(), move(on_complete));
             push_state_to_ui();
-            ui->send<Messages::HubClient::ViewRequestBeforeUnload>(view_id(), answer_id, source);
+            FFI::async_view_request_before_unload(ui->service(), view_id(), source, m_replies.track([on_complete = move(on_complete)](IPC::ReplyOr<bool> reply) {
+                on_complete(reply.value_or(true));
+            }));
         };
 
         on_request_external_url_confirmation = [this](URL::URL const& url, URL::Origin const& initiator_origin, WebView::ExternalURLHandler const& handler, Function<void(bool)> on_complete) {
@@ -258,9 +259,10 @@ void View::forward_callbacks_to_ui(bool is_tab)
                 on_complete(false);
                 return;
             }
-            auto answer_id = Replies::expect_view_answer(ui->service(), view_id(), move(on_complete));
             push_state_to_ui();
-            ui->send<Messages::HubClient::ViewRequestExternalUrlConfirmation>(view_id(), answer_id, url, initiator_origin, handler.application_name());
+            FFI::async_view_request_external_url_confirmation(ui->service(), view_id(), url, initiator_origin, handler.application_name(), m_replies.track([on_complete = move(on_complete)](IPC::ReplyOr<bool> reply) {
+                on_complete(reply.value_or(false));
+            }));
         };
 
         on_request_permission = [this](WebView::PermissionPromptRequest const& request, WebView::PermissionPromptCallback on_outcome) {
@@ -269,16 +271,18 @@ void View::forward_callbacks_to_ui(bool is_tab)
                 on_outcome(Web::Permissions::PromptOutcome::Dismissed);
                 return;
             }
-            auto answer_id = Replies::expect_view_answer_permission_request(ui->service(), view_id(), move(on_outcome));
             push_state_to_ui();
-            ui->send<Messages::HubClient::ViewRequestPermission>(view_id(), answer_id, request);
+            FFI::async_view_request_permission(ui->service(), view_id(), request, m_permission_replies.track([on_outcome = move(on_outcome)](IPC::ReplyOr<Web::Permissions::PromptOutcome> reply) {
+                if (!reply.is_error() || reply.error() != IPC::ReplyError::Cancelled)
+                    on_outcome(reply.value_or(Web::Permissions::PromptOutcome::Dismissed));
+            }));
         };
 
         on_cancel_permission_prompts = [this](ReadonlySpan<WebView::PermissionPromptRequest> requests) {
             auto* ui = ConnectionFromUI::the();
             if (!ui)
                 return;
-            FFI::hub_discard_permission_answers(&ui->service(), view_id());
+            m_permission_replies.cancel_all();
             push_state_to_ui();
             for (auto const& request : requests)
                 ui->send<Messages::HubClient::ViewCancelPermissionPrompt>(view_id(), request);
@@ -291,7 +295,9 @@ void View::forward_callbacks_to_ui(bool is_tab)
                 return;
             }
             push_state_to_ui();
-            ui->send<Messages::HubClient::ViewRequestDisplayCaptureChoice>(view_id(), choice_id, options, origin_of_asking_document);
+            FFI::async_view_request_display_capture_choice(ui->service(), view_id(), choice_id, options, origin_of_asking_document, m_replies.track([this, choice_id](IPC::ReplyOr<Optional<WebView::DisplayCaptureChoice>> reply) {
+                answer_display_capture_choice(choice_id, reply.value_or({}));
+            }));
         };
 
         on_withdraw_display_capture_choice = [this](u64 choice_id) {
@@ -305,10 +311,12 @@ void View::forward_callbacks_to_ui(bool is_tab)
                 on_cancel();
                 return;
             }
-            auto answer_id = Replies::expect_view_answer(ui->service(), view_id(), [on_cancel = move(on_cancel)](bool) { on_cancel(); });
-            FFI::hub_set_security_key_prompt(&ui->service(), view_id(), answer_id);
+            m_security_key_prompt.cancel_all();
             push_state_to_ui();
-            ui->send<Messages::HubClient::ViewRequestSecurityKeyPrompt>(view_id(), answer_id, kind, rp_id, qr_code);
+            FFI::async_view_request_security_key_prompt(ui->service(), view_id(), kind, rp_id, qr_code, m_security_key_prompt.track([on_cancel = move(on_cancel)](IPC::ReplyOr<void> reply) {
+                if (!reply.is_error())
+                    on_cancel();
+            }));
         };
 
         on_update_phone_prompt = [this](WebView::PhonePromptState state) {
@@ -317,8 +325,9 @@ void View::forward_callbacks_to_ui(bool is_tab)
         };
 
         on_dismiss_passkey_prompt = [this] {
+            m_security_key_prompt.cancel_all();
             if (auto* ui = ConnectionFromUI::the())
-                FFI::hub_dismiss_passkey_prompt(&ui->service(), view_id());
+                ui->send<Messages::HubClient::ViewDismissPasskeyPrompt>(view_id());
         };
 
         on_request_pin = [this](WebView::PinPromptReason reason, String const& rp_id, Function<void(Optional<String>)> on_pin) {
@@ -327,9 +336,10 @@ void View::forward_callbacks_to_ui(bool is_tab)
                 on_pin({});
                 return;
             }
-            auto answer_id = Replies::expect_view_answer_pin(ui->service(), view_id(), move(on_pin));
             push_state_to_ui();
-            ui->send<Messages::HubClient::ViewRequestPin>(view_id(), answer_id, reason, rp_id);
+            FFI::async_view_request_pin(ui->service(), view_id(), reason, rp_id, m_replies.track([on_pin = move(on_pin)](IPC::ReplyOr<Optional<String>> reply) {
+                on_pin(reply.value_or({}));
+            }));
         };
 
         on_show_passkey_message = [this](WebView::PasskeyMessage message, String const& rp_id) {
@@ -343,9 +353,10 @@ void View::forward_callbacks_to_ui(bool is_tab)
                 on_choice({});
                 return;
             }
-            auto answer_id = Replies::expect_view_answer_passkey_choice(ui->service(), view_id(), move(on_choice));
             push_state_to_ui();
-            ui->send<Messages::HubClient::ViewRequestPasskeyChoice>(view_id(), answer_id, kind, rp_id, options);
+            FFI::async_view_request_passkey_choice(ui->service(), view_id(), kind, rp_id, options, m_replies.track([on_choice = move(on_choice)](IPC::ReplyOr<Optional<u32>> reply) {
+                on_choice(reply.value_or({}));
+            }));
         };
 
         on_request_date_picker = forward_event<Messages::HubClient::ViewRequestDatePicker>(*this);
@@ -481,9 +492,10 @@ void View::forward_callbacks_to_ui(bool is_tab)
             on_answer(false);
             return;
         }
-        auto answer_id = Replies::expect_view_answer(ui->service(), view_id(), move(on_answer));
         push_state_to_ui();
-        ui->send<Messages::HubClient::ViewRequestPasteConfirmation>(view_id(), answer_id);
+        FFI::async_view_request_paste_confirmation(ui->service(), view_id(), m_replies.track([on_answer = move(on_answer)](IPC::ReplyOr<bool> reply) {
+            on_answer(reply.value_or(false));
+        }));
     };
 
     on_cancel_paste_confirmation = [this] {
