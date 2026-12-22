@@ -49,7 +49,7 @@ public:
     virtual sk_sp<SkImage> image_of_canvas(Compositing::CanvasId) const = 0;
     // The image of the frame that the video sink shows now, which can be larger than the frame, whose size it gives.
     virtual sk_sp<SkImage> image_of_current_video_frame(Media::VideoSinkHandle, Gfx::IntSize& visible_size) const;
-    virtual sk_sp<SkImage> image_of_held_video_frame(Media::VideoSinkHandle, u64 generation, Gfx::IntSize& visible_size) const;
+    virtual sk_sp<SkImage> image_of_held_video_frame(Media::VideoSinkHandle, LadybirdMediaRustVideoFrame const*, Gfx::IntSize& visible_size) const;
     virtual DisplayListRasterCache* raster_cache() const { return nullptr; }
 
 protected:

@@ -1922,7 +1922,9 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
             *size = *read_size;
             return true; },
         .held_video_frame = [](void* host, u64 client, u64 sink_handle, u64 generation, LadybirdMediaRustVideoFrame const** frame, Gfx::IntSize* size) {
-            auto held_frame = state_of(host).canvas_host_of(WebContentClientId { client }).held_video_frame(Media::VideoSinkHandle { sink_handle }, generation);
+            auto const* web_content_client = state_of(host).web_content_client_if_present(WebContentClientId { client });
+            VERIFY(web_content_client);
+            auto held_frame = web_content_client->video_frame_holds().held_frame(Media::VideoSinkHandle { sink_handle }, generation);
             if (!held_frame.has_value())
                 return false;
             *size = size_of(held_frame.value().view());
