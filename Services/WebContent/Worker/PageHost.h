@@ -63,10 +63,10 @@ public:
     virtual void page_did_release_cache_objects(Web::HTML::EnvironmentId const&, Vector<u64> const&) override;
     virtual Web::HubWillReply page_did_request_cache_storage_operation(Web::HTML::EnvironmentId const&, u64 request_id, Web::ServiceWorker::CacheStorageRequest const&) override;
     virtual void page_did_request_service_worker_clients(Web::ServiceWorker::ServiceWorkerRequestId, String client_id, bool is_get, bool include_uncontrolled, Web::Bindings::ClientType) override;
-    virtual Web::HubWillReply page_did_request_service_worker_match(Web::ServiceWorker::ServiceWorkerRequestId, Web::HTML::EnvironmentId const& reserved_client, URL::URL const&) override;
+    virtual Web::HubWillReply page_did_request_service_worker_match(Web::HTML::EnvironmentId const& reserved_client, URL::URL const&, GC::Ref<GC::Function<void(Optional<Web::ServiceWorker::ServiceWorkerControllerMatch>)>> on_match) override;
     virtual void page_did_request_service_worker_claim(Web::ServiceWorker::ServiceWorkerRequestId) override;
     virtual void page_did_request_service_worker_client_navigation(Web::ServiceWorker::ServiceWorkerRequestId, String client_id, URL::URL url) override;
-    virtual Web::HubWillReply page_did_request_service_worker_fetch_channel(Web::ServiceWorker::ServiceWorkerRequestId, Web::HTML::EnvironmentId const& client, Web::ServiceWorker::ServiceWorkerId) override;
+    virtual void page_did_request_service_worker_fetch_channel(Web::HTML::EnvironmentId const& client, Web::ServiceWorker::ServiceWorkerId, Function<void(bool, Optional<IPC::TransportHandle>)> on_channel) override;
     virtual void request_file(Web::FileRequest) override;
     virtual void request_extension_resource(URL::URL const&, StringView method, Optional<Web::HTML::CrossProcessId>, bool, Optional<URL::URL> const&, Optional<URL::URL> const&, StringView web_request_type, ExtensionResourceCallback) override;
     virtual Web::FileSystem::Response page_did_request_file_system_operation(Web::HTML::EnvironmentSettingsObject const&, Web::FileSystem::Request const&) override;

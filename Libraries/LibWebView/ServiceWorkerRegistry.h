@@ -114,7 +114,7 @@ public:
     void service_worker_did_request_claim(Web::HTML::WorkerAgentId, Web::ServiceWorker::ServiceWorkerRequestId);
     void service_worker_did_request_client_navigation(Web::HTML::WorkerAgentId, Web::ServiceWorker::ServiceWorkerRequestId, String const& client_id, URL::URL const&);
     void client_did_navigate_service_worker_client(u64 navigation_id, ServiceWorkerClientConnection const& provider, Optional<Web::ServiceWorker::ServiceWorkerJobError>, Optional<Web::ServiceWorker::ServiceWorkerClientSnapshot>, Optional<Utf16String> started_navigation_id);
-    void connect_fetch_channel(ServiceWorkerClientConnection const& requester, Web::ServiceWorker::ServiceWorkerRequestId, Web::HTML::EnvironmentId const& client_id, Web::ServiceWorker::ServiceWorkerId);
+    void connect_fetch_channel(ServiceWorkerClientConnection const& requester, Web::HTML::EnvironmentId const& client_id, Web::ServiceWorker::ServiceWorkerId, IPC::Reply<bool, Optional<IPC::TransportHandle>> reply);
     void cache_storage_operation(ServiceWorkerClientEnvironment const&, u64 request_id, Web::ServiceWorker::CacheStorageRequest const&);
     void cache_objects_were_released(Web::HTML::EnvironmentId const& client, ReadonlySpan<Web::ServiceWorker::CacheId>);
     u64 storage_usage(ServiceWorkerClientEnvironment const&);

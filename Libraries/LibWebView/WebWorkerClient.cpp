@@ -508,7 +508,7 @@ void WebWorkerClient::did_provide_service_worker_client_snapshots(u64 gather_id,
     session->service_worker_registry->client_did_provide_service_worker_client_snapshots(gather_id, ServiceWorkerClientConnection { *this }, move(snapshots));
 }
 
-void WebWorkerClient::did_request_service_worker_match(u64 request_id, Web::HTML::EnvironmentId reserved_client, URL::URL url)
+void WebWorkerClient::did_request_service_worker_match(Web::HTML::EnvironmentId reserved_client, URL::URL url, IPC::Reply<Optional<Web::ServiceWorker::ServiceWorkerControllerMatch>> reply)
 {
     auto session = m_session.strong_ref();
     if (!session)
@@ -529,15 +529,15 @@ void WebWorkerClient::did_request_service_worker_match(u64 request_id, Web::HTML
         .connection = ServiceWorkerClientConnection { *this },
         .settings = *settings,
     };
-    async_service_worker_match_finished(request_id, session->service_worker_registry->match_reserved_client_of_worker(client_environment, url));
+    reply(session->service_worker_registry->match_reserved_client_of_worker(client_environment, url));
 }
 
-void WebWorkerClient::did_request_service_worker_fetch_channel(u64 request_id, Web::HTML::EnvironmentId client_id, u64 service_worker_id)
+void WebWorkerClient::did_request_service_worker_fetch_channel(Web::HTML::EnvironmentId client_id, u64 service_worker_id, IPC::Reply<bool, Optional<IPC::TransportHandle>> reply)
 {
     auto session = m_session.strong_ref();
     if (!session)
         return;
-    session->service_worker_registry->connect_fetch_channel(ServiceWorkerClientConnection { *this }, request_id, client_id, service_worker_id);
+    session->service_worker_registry->connect_fetch_channel(ServiceWorkerClientConnection { *this }, client_id, service_worker_id, move(reply));
 }
 
 void WebWorkerClient::did_fetch_subresource_with_service_worker(Web::HTML::EnvironmentId client_id, u64 service_worker_id)

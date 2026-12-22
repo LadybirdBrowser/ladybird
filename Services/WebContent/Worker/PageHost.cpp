@@ -307,9 +307,11 @@ void PageHost::page_did_request_service_worker_clients(Web::ServiceWorker::Servi
     m_client.async_did_request_service_worker_clients(request_id, client_id, is_get, include_uncontrolled, type);
 }
 
-Web::HubWillReply PageHost::page_did_request_service_worker_match(Web::ServiceWorker::ServiceWorkerRequestId request_id, Web::HTML::EnvironmentId const& reserved_client, URL::URL const& url)
+Web::HubWillReply PageHost::page_did_request_service_worker_match(Web::HTML::EnvironmentId const& reserved_client, URL::URL const& url, GC::Ref<GC::Function<void(Optional<Web::ServiceWorker::ServiceWorkerControllerMatch>)>> on_match)
 {
-    m_client.async_did_request_service_worker_match(request_id, reserved_client, url);
+    m_client.async_did_request_service_worker_match(reserved_client, url, m_client.agent_requests().track([on_match = GC::make_root(on_match)](IPC::ReplyOr<Optional<Web::ServiceWorker::ServiceWorkerControllerMatch>> reply) {
+        on_match->function()(reply.is_error() ? Optional<Web::ServiceWorker::ServiceWorkerControllerMatch> {} : reply.release_value());
+    }));
     return Web::HubWillReply::Yes;
 }
 
@@ -323,10 +325,13 @@ void PageHost::page_did_request_service_worker_client_navigation(Web::ServiceWor
     m_client.async_did_request_service_worker_client_navigation(request_id, move(client_id), move(url));
 }
 
-Web::HubWillReply PageHost::page_did_request_service_worker_fetch_channel(Web::ServiceWorker::ServiceWorkerRequestId request_id, Web::HTML::EnvironmentId const& client, Web::ServiceWorker::ServiceWorkerId service_worker_id)
+void PageHost::page_did_request_service_worker_fetch_channel(Web::HTML::EnvironmentId const& client, Web::ServiceWorker::ServiceWorkerId service_worker_id, Function<void(bool, Optional<IPC::TransportHandle>)> on_channel)
 {
-    m_client.async_did_request_service_worker_fetch_channel(request_id, client, service_worker_id);
-    return Web::HubWillReply::Yes;
+    m_client.async_did_request_service_worker_fetch_channel(client, service_worker_id, [on_channel = move(on_channel)](auto reply) {
+        if (reply.is_error())
+            return on_channel(false, {});
+        on_channel(reply.value().should_skip_fetch_events(), reply.value().take_handle());
+    });
 }
 
 void PageHost::did_change_service_worker_pending_events(bool has_pending_events)

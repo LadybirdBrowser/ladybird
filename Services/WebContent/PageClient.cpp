@@ -2177,10 +2177,13 @@ void PageClient::page_did_request_navigation_preload(Web::HTML::EnvironmentId co
     client().async_did_request_navigation_preload(m_id, environment_id, request_id, registration_id, operation, header_value);
 }
 
-Web::HubWillReply PageClient::page_did_request_service_worker_fetch_channel(Web::ServiceWorker::ServiceWorkerRequestId request_id, Web::HTML::EnvironmentId const& client_id, Web::ServiceWorker::ServiceWorkerId service_worker_id)
+void PageClient::page_did_request_service_worker_fetch_channel(Web::HTML::EnvironmentId const& client_id, Web::ServiceWorker::ServiceWorkerId service_worker_id, Function<void(bool, Optional<IPC::TransportHandle>)> on_channel)
 {
-    client().async_did_request_service_worker_fetch_channel(m_id, request_id, client_id, service_worker_id);
-    return Web::HubWillReply::Yes;
+    client().async_did_request_service_worker_fetch_channel(m_id, client_id, service_worker_id, [on_channel = move(on_channel)](auto reply) {
+        if (reply.is_error())
+            return on_channel(false, {});
+        on_channel(reply.value().should_skip_fetch_events(), reply.value().take_handle());
+    });
 }
 
 void PageClient::page_did_fetch_subresource_with_service_worker(Web::HTML::EnvironmentId const& client_id, Web::ServiceWorker::ServiceWorkerId service_worker_id)
