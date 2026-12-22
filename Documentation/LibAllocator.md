@@ -208,11 +208,13 @@ fits. Classes are 8 bytes apart through 128 bytes, then there are eight
 classes per doubling up to 1 KiB. For example, a 257-byte request with
 8-byte alignment takes a 288-byte slot.
 
-A bin groups slabs by occupancy and refills from the fullest group
-with space left. Each refill draws from a single bitmap word in one
-slab, even if the cache has room for more. Packing allocations together
-gives less crowded slabs a chance to empty. A live slot can still keep
-a page resident, and a free slot in one class cannot serve another.
+A bin refills from the slab with the lowest address that has space
+left, and a full thread cache returns the slots with the higher
+addresses. The remaining slabs then get a chance to empty, and what
+lives long gathers in few slabs, even if far more was live when it was
+allocated. Each refill draws from a single bitmap word in one slab,
+even if the cache has room for more. A live slot can still keep a page
+resident, and a free slot in one class cannot serve another.
 
 For runs, the allocator searches for a hole before extending the
 region. It starts with the smallest size bucket that could fit the
