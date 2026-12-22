@@ -760,16 +760,6 @@ impl media_client::Handler for MessagesFromServer {
         Ok(())
     }
 
-    fn playback_session_seek_decided(
-        &mut self,
-        message: media_client::messages::PlaybackSessionSeekDecided,
-    ) -> Result<(), Misbehavior> {
-        if let Some(playback_manager) = self.client.find_playback_manager(message.session_id) {
-            playback_manager.seek_decided(message.seek_request_id, message.decision);
-        }
-        Ok(())
-    }
-
     fn playback_session_state_changed(
         &mut self,
         message: media_client::messages::PlaybackSessionStateChanged,

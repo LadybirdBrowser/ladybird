@@ -14,7 +14,6 @@ endpoint MediaClient
     playback_session_media_stream_source_failed(u64 session_id, u64 stream_id, Media::DecoderError error) =|
     playback_session_duration_changed(u64 session_id, AK::Duration duration) =|
     playback_session_debug_info_reported(u64 session_id, Media::PlaybackDebugInfo info) =|
-    playback_session_seek_decided(u64 session_id, u64 seek_request_id, Media::SeekDecision decision) =|
     playback_session_state_changed(u64 session_id, u64 applied_seek_request_id, Media::PlaybackState state, bool is_playing, Media::AvailableData available_data, bool playback_state_is_settled, AK::Duration current_time) =|
     playback_session_media_stream_scan_state_changed(u64 session_id, u64 stream_id, Media::DemuxerScanState scan_state) =|
     playback_session_error(u64 session_id, Media::DecoderError error) =|

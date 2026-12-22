@@ -6,7 +6,8 @@
 
 use super::*;
 use crate::connection::scripted_peer::{
-    close_connection_unnoticed, send_from_server, take_posted, take_posted_message_ids,
+    close_connection_unnoticed, send_from_server, send_response_from_server, take_posted, take_posted_message_ids,
+    take_request_ids,
 };
 use crate::event_loop::testing::{pump, pump_until};
 use libipc_rust::wire::Utf16String;
@@ -158,16 +159,26 @@ fn a_skipped_seek_leaves_the_state_the_server_was_in() {
     })));
 
     playback_manager.seek(seconds(4), SeekMode::FastBefore);
-    let first_seek = take_posted::<media_server::messages::Seek>()[0].seek_request_id;
+    let first_seek = take_request_ids::<media_server::messages::Seek>()[0];
     playback_manager.seek(seconds(5), SeekMode::Accurate);
-    let second_seek = take_posted::<media_server::messages::Seek>()[0].seek_request_id;
+    let second_seek = take_request_ids::<media_server::messages::Seek>()[0];
 
     // Only the decision for the latest seek counts.
-    playback_manager.seek_decided(first_seek, SeekDecision::Skip);
+    let skipped = || media_server::messages::SeekResponse {
+        decision: SeekDecision::Skip,
+    };
+    send_response_from_server(first_seek, skipped());
+    // The duration change tells us that the client has handled the first reply.
+    send_from_server(media_client::messages::PlaybackSessionDurationChanged {
+        session_id: playback_manager.session_id(),
+        duration: seconds(60),
+    });
+    assert!(pump_until(|| playback_manager.duration() == seconds(60)));
     assert!(decisions.borrow().is_empty());
     assert_eq!(playback_manager.state(), PlaybackState::BeginningSeek);
 
-    playback_manager.seek_decided(second_seek, SeekDecision::Skip);
+    send_response_from_server(second_seek, skipped());
+    assert!(pump_until(|| !decisions.borrow().is_empty()));
     assert_eq!(*decisions.borrow(), [SeekDecision::Skip]);
     assert_eq!(playback_manager.state(), PlaybackState::Starting);
 }

@@ -743,9 +743,9 @@ impl media_server::Handler for Rc<ConnectionFromClient> {
         Ok(())
     }
 
-    fn seek(&mut self, message: messages::Seek) -> Result<(), Misbehavior> {
+    fn seek(&mut self, message: messages::Seek, reply: Reply<messages::SeekResponse>) -> Result<(), Misbehavior> {
         if let Some(session) = self.find_playback_session(message.session_id) {
-            session.seek(message.seek_request_id, message.timestamp, message.mode);
+            session.seek(message.seek_request_id, message.timestamp, message.mode, reply);
         }
         Ok(())
     }
