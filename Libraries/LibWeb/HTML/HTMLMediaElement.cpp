@@ -89,6 +89,10 @@ enum class TextTrackEventTask : u8 {
 };
 
 extern "C" {
+// Defined in Bindings/Rust/src/html/html_media_element.rs.
+void* web_rust_html_media_element_buffered(DOM::Node const*);
+void* web_rust_html_media_element_seekable(DOM::Node const*);
+
 // Defined in Bindings/Rust/src/html/text_track_list.rs.
 void web_rust_text_track_list_time_marches_on(void* list, HTMLMediaElement::TimeMarchesOnReason);
 void web_rust_text_track_list_unset_active_flag_of_cues(void* list);
@@ -937,40 +941,14 @@ void HTMLMediaElement::set_decoder_error(Utf16String error_message)
     DOM::RustFFI::rust_html_media_set_decoder_error(this, error_message.raw_identity());
 }
 
-// https://html.spec.whatwg.org/multipage/media.html#dom-media-buffered
 GC::Ref<TimeRanges> HTMLMediaElement::buffered() const
 {
-    // https://html.spec.whatwg.org/multipage/media.html#dom-media-buffered
-    // The buffered attribute must return a new static normalized TimeRanges object that represents the ranges of the
-    // media resource, if any, that the user agent has buffered, at the time the attribute is evaluated.
-    // https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
-    // buffered.length MUST return 0.
-    if (!has_playback_manager() || m_media_stream_playback)
-        return TimeRanges::create();
-    auto const& ranges = playback_manager().buffered_time_ranges().time_ranges;
-    Vector<TimeRanges::Range> time_ranges;
-    time_ranges.ensure_capacity(ranges.size());
-    for (auto const& range : ranges)
-        time_ranges.unchecked_append({ range.start.to_seconds_f64(), range.end.to_seconds_f64() });
-    return TimeRanges::create(time_ranges);
+    return GC::Ref { *static_cast<TimeRanges*>(web_rust_html_media_element_buffered(this)) };
 }
 
-// https://html.spec.whatwg.org/multipage/media.html#dom-media-played
-GC::Ref<TimeRanges> HTMLMediaElement::played() const
-{
-    // The played attribute must return a new static normalized TimeRanges object that represents the ranges of points on the media timeline of the media resource reached through the
-    // usual monotonic increase of the current playback position during normal playback, if any, at the time the attribute is evaluated.
-    // FIXME: Actually add the correct ranges
-    return TimeRanges::create();
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#dom-media-seekable
 GC::Ref<TimeRanges> HTMLMediaElement::seekable() const
 {
-    TimeRanges::Range range;
-    if (!DOM::RustFFI::rust_html_media_seekable_range(this, &range.start, &range.end))
-        return TimeRanges::create();
-    return TimeRanges::create({ &range, 1 });
+    return GC::Ref { *static_cast<TimeRanges*>(web_rust_html_media_element_seekable(this)) };
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#dom-navigator-canplaytype
@@ -3140,7 +3118,7 @@ double web_html_media_element_timeline_offset(HTMLMediaElement*);
 void web_html_media_element_play(HTMLMediaElement*, WebIDL::Promise*);
 MediaProviderKind web_html_media_element_src_object(HTMLMediaElement*, void** provider);
 bool web_html_media_element_set_src_object(DOM::RustFFI::HookException*, HTMLMediaElement*, MediaProviderKind, void* provider);
-void* web_html_media_element_text_tracks(HTMLMediaElement*);
+void* web_html_media_element_error(HTMLMediaElement*);
 }
 
 double web_html_media_element_current_time(HTMLMediaElement* element)
@@ -3212,9 +3190,9 @@ bool web_html_media_element_set_src_object(DOM::RustFFI::HookException* exceptio
     return DOM::completed_normally(*exception, result);
 }
 
-void* web_html_media_element_text_tracks(HTMLMediaElement* element)
+void* web_html_media_element_error(HTMLMediaElement* element)
 {
-    return static_cast<Bindings::RustInterfaceCell*>(element->text_tracks().ptr());
+    return static_cast<Bindings::RustInterfaceCell*>(element->error().ptr());
 }
 
 }

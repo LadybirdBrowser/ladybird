@@ -118,7 +118,6 @@ public:
     NetworkState network_state() const { return static_cast<NetworkState>(m_media_core.network_state); }
 
     [[nodiscard]] GC::Ref<TimeRanges> buffered() const;
-    [[nodiscard]] GC::Ref<TimeRanges> played() const;
     [[nodiscard]] GC::Ref<TimeRanges> seekable() const;
 
     Bindings::CanPlayTypeResult can_play_type(Utf16View type) const;

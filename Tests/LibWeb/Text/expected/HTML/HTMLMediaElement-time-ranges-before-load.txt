@@ -1,0 +1,9 @@
+buffered is a TimeRanges: true
+buffered.length: 0
+buffered returns a new object: true
+played is a TimeRanges: true
+played.length: 0
+played returns a new object: true
+seekable is a TimeRanges: true
+seekable.length: 0
+seekable returns a new object: true

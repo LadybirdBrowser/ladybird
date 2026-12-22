@@ -5713,6 +5713,28 @@ pub enum MediaNumber {
     Volume,
 }
 
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-buffered
+///
+/// # Safety
+///
+/// The node must be a live media element, and the call must be made on the main thread.
+pub unsafe fn media_buffered_ranges(this: &NodeCell) -> Vec<(f64, f64)> {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { crate::html::media::media_element(this) };
+    crate::html::media::buffered_ranges(&mut main_thread, element)
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-seekable
+///
+/// # Safety
+///
+/// The node must be a live media element, and the call must be made on the main thread.
+pub unsafe fn media_seekable_range(this: &NodeCell) -> Option<(f64, f64)> {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { crate::html::media::media_element(this) };
+    crate::html::media::seekable_range(&mut main_thread, element)
+}
+
 /// The number `number` of `this`, a media element.
 ///
 /// # Safety

@@ -434,8 +434,28 @@ pub(crate) fn current_playback_position(main_thread: &mut MainThread<'_>, elemen
     playback_manager.current_time().to_seconds_f64()
 }
 
+// https://html.spec.whatwg.org/multipage/media.html#dom-media-buffered
+pub(crate) fn buffered_ranges(main_thread: &mut MainThread<'_>, element: NodeRef) -> Vec<(f64, f64)> {
+    // The buffered attribute must return a new static normalized TimeRanges object that represents the ranges of the
+    // media resource, if any, that the user agent has buffered, at the time the attribute is evaluated.
+    // https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
+    // buffered.length MUST return 0.
+    if media_core(&element).has(MEDIA_PLAYS_MEDIA_STREAM) {
+        return Vec::new();
+    }
+    let Some(playback_manager) = playback_manager(main_thread, element) else {
+        return Vec::new();
+    };
+    playback_manager
+        .buffered_time_ranges()
+        .time_ranges
+        .iter()
+        .map(|range| (range.start.to_seconds_f64(), range.end.to_seconds_f64()))
+        .collect()
+}
+
 // https://html.spec.whatwg.org/multipage/media.html#dom-media-seekable
-fn seekable_range(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<(f64, f64)> {
+pub(crate) fn seekable_range(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<(f64, f64)> {
     // The seekable attribute must return a new static normalized TimeRanges object that represents the ranges of the
     // media resource, if any, that the user agent is able to seek to, at the time the attribute is evaluated.
     // NB: A MediaStream only has the present to play.
@@ -2148,20 +2168,6 @@ pub extern "C" fn rust_html_media_stop_listening_to_playback_manager(core: &Medi
         playback_manager.set_on_buffered_ranges_change(None);
         playback_manager.set_on_seekable_ranges_change(None);
     }
-}
-
-// Writes the range that the seekable attribute of `element` represents, and answers whether there is one. The element
-// must be live, and the call made on the main thread.
-#[allow(clippy::missing_safety_doc)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_seekable_range(element: &NodeCell, start: &mut f64, end: &mut f64) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
-    let Some(range) = seekable_range(&mut main_thread, element) else {
-        return false;
-    };
-    (*start, *end) = range;
-    true
 }
 
 /// # Safety
