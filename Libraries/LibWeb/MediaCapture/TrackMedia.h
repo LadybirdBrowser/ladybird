@@ -64,6 +64,7 @@ public:
     // consumers keep observing the track's timing and format.
     // https://w3c.github.io/mediacapture-main/#dfn-enabled
     void set_silenced(bool silenced) { m_silenced.store(silenced, AK::MemoryOrder::memory_order_relaxed); }
+    bool is_silenced() const { return m_silenced.load(AK::MemoryOrder::memory_order_relaxed); }
 
     void deliver(float const* samples, size_t frame_count, u8 channel_count, u32 sample_rate, MonotonicTime captured_at);
 
@@ -141,6 +142,7 @@ public:
     Optional<Gfx::IntSize> video_picture_size() const;
 
     void set_silenced(bool silenced) { m_audio_fanout->set_silenced(silenced); }
+    NonnullRefPtr<AudioFrameFanout> audio_fanout() const { return m_audio_fanout; }
     NonnullRefPtr<AudioTrackSource> audio_source();
     void add_audio_sink(NonnullRefPtr<AudioFrameSink>);
     void remove_audio_sink(AudioFrameSink const&);

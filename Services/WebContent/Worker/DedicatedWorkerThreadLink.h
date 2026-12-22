@@ -29,15 +29,12 @@ public:
     static NonnullRefPtr<DedicatedWorkerThreadLink> create(Web::HTML::WorkerAgentOwnerToken, Optional<Web::CompositorContextId> display_tick_context_id);
     virtual ~DedicatedWorkerThreadLink() override;
 
-    Web::HTML::WorkerAgentOwnerToken owner_token() const { return m_owner_token; }
     Optional<Web::CompositorContextId> display_tick_context_id() const { return m_display_tick_context_id; }
 
     bool wait_for_display_tick();
 
     void attach_worker_connection(ConnectionFromClient&);
     void detach_worker_connection();
-
-    void post_to_owner(Function<void()>);
 
     void report_script_load_failure_to_owner();
     void report_exception_to_owner(Utf16String message, Utf16String filename, u32 lineno, u32 colno);
@@ -50,12 +47,18 @@ public:
     virtual void rtc_transform_init(u64 transform_id, Web::HTML::SerializedTransferRecord options_record) override;
     virtual void rtc_transform_teardown(u64 transform_id) override;
     virtual void rtc_transform_encoded_frame(u64 transform_id, Web::WebRTC::EncodedFrame) override;
+    virtual void rtc_transform_send_audio_through(u64 transform_id, NonnullRefPtr<Web::WebRTC::OutgoingAudioSender>) override;
+
+    // Called on the worker's thread.
+    void did_write_rtc_transform_encoded_frame(u64 transform_id, Web::WebRTC::EncodedFrame);
 
     virtual void display_ticked() override;
     virtual void display_tick_was_refused() override;
 
 private:
     DedicatedWorkerThreadLink(Web::HTML::WorkerAgentOwnerToken, Optional<Web::CompositorContextId> display_tick_context_id);
+
+    void post_to_owner(Function<void()>);
 
     using WorkerConnectionTask = Function<void(ConnectionFromClient&)>;
     void post_to_worker(WorkerConnectionTask);
