@@ -110,9 +110,6 @@ public:
     void geolocation_position_response(u64 request_id, WebView::GeolocationPositionData const&, Optional<u16> error_code);
     Optional<URL::URL> generate_text_fragment_url(u64 generation_id);
 
-    void alert_closed();
-    void confirm_closed(bool accepted);
-    void prompt_closed(Optional<Utf16String> response);
     void color_picker_update(Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state);
 
     void set_has_devtools_client(bool);
@@ -283,10 +280,10 @@ private:
     virtual void page_did_request_hyperlink_download(Web::HTML::SerializedEnvironmentSettingsObject const&, URL::URL const&, Optional<ByteString> const& proposed_filename, Web::ReferrerPolicy::ReferrerPolicy) override;
     virtual void page_did_change_accessibility_focus(Web::UniqueNodeID) override;
 
-    virtual void page_did_request_alert(Utf16String const&) override;
-    virtual void page_did_request_before_unload(Web::HTML::CrossProcessId check_id, String const&) override;
-    virtual void page_did_request_confirm(Utf16String const&) override;
-    virtual void page_did_request_prompt(Utf16String const&, Utf16String const&) override;
+    virtual void page_did_request_alert(Utf16String const&, GC::Ref<GC::Function<void()>>) override;
+    virtual void page_did_request_before_unload(Web::HTML::CrossProcessId check_id, String const&, GC::Ref<GC::Function<void(bool)>>) override;
+    virtual void page_did_request_confirm(Utf16String const&, GC::Ref<GC::Function<void(bool)>>) override;
+    virtual void page_did_request_prompt(Utf16String const&, Utf16String const&, GC::Ref<GC::Function<void(Optional<Utf16String>)>>) override;
     virtual void page_did_request_set_prompt_text(Utf16String const&) override;
     virtual void page_did_request_accept_dialog() override;
     virtual void page_did_request_dismiss_dialog() override;

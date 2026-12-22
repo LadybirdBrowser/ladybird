@@ -382,22 +382,18 @@ public:
     void did_receive_network_activity(Fetch::Engine::Event::TransportActivity const&);
 
     void did_request_alert(Utf16String const& message);
-    void alert_closed();
 
     bool did_request_before_unload(HTML::CrossProcessId check_id, String const& source, HTML::EventLoop&);
-    void before_unload_closed(bool accepted);
 
     bool did_request_confirm(Utf16String const& message);
-    void confirm_closed(bool accepted);
 
     Optional<Utf16String> did_request_prompt(Utf16String const& message, Utf16String const& default_);
-    void prompt_closed(Optional<Utf16String> response);
 
     using PendingDialog = Web::PendingDialog;
     void did_open_dialog_in_another_process(PendingDialog, Utf16String const& message);
-    bool has_pending_dialog() const { return m_pending_dialog != PendingDialog::None; }
-    PendingDialog pending_dialog() const { return m_pending_dialog; }
-    Optional<Utf16String> const& pending_dialog_text() const { return m_pending_dialog_text; }
+    bool has_pending_dialog() const { return pending_dialog() != PendingDialog::None; }
+    PendingDialog pending_dialog() const { return shown_dialog().kind; }
+    Optional<Utf16String> pending_dialog_text() const { return shown_dialog().message.is_empty() ? Optional<Utf16String> {} : shown_dialog().message; }
     void dismiss_dialog(GC::Ref<GC::Function<void()>> on_dialog_closed);
     void accept_dialog(GC::Ref<GC::Function<void()>> on_dialog_closed);
 
@@ -696,8 +692,9 @@ private:
     GC::Ptr<DOM::Range> find_in_page_active_match();
     void set_find_in_page_active_match(GC::Ptr<DOM::Range>);
 
-    void on_pending_dialog_closed();
-    void close_pending_dialog_of_discarded_page();
+    void spin_event_loop_until_own_dialog_closed(HTML::EventLoop&);
+    void own_dialog_closed();
+    void run_steps_after_dialog_closed();
     void finish_discarding();
 
     GC::Ref<PageClient> m_client;
@@ -779,12 +776,16 @@ private:
     DevicePixelPoint m_window_position {};
     DevicePixelSize m_window_size {};
 
-    PendingDialog m_pending_dialog { PendingDialog::None };
-    Optional<Utf16String> m_pending_dialog_text;
-    Optional<Empty> m_pending_alert_response;
-    Optional<bool> m_pending_before_unload_response;
-    Optional<bool> m_pending_confirm_response;
-    Optional<Optional<Utf16String>> m_pending_prompt_response;
+    struct ShownDialog {
+        PendingDialog kind { PendingDialog::None };
+        Utf16String message {};
+    };
+    ShownDialog const& shown_dialog() const { return m_own_dialog.kind != PendingDialog::None ? m_own_dialog : m_dialog_of_another_process; }
+    // The page waits for the reply to its own dialog.
+    ShownDialog m_own_dialog;
+    ShownDialog m_dialog_of_another_process;
+    bool m_dialog_accepted { false };
+    Optional<Utf16String> m_prompt_response;
     GC::Ptr<GC::Function<void()>> m_on_pending_dialog_closed;
 
     // The checks if unloading is canceled that are still running. They wait on tasks and dialogs that may never come
@@ -1049,10 +1050,10 @@ public:
     virtual void page_did_leave_tooltip_area() { }
     virtual void page_did_change_favicon(HTML::CrossProcessId, Optional<URL::URL> const&, Optional<Gfx::Bitmap const&>, HTML::FaviconChangeCause) { }
     virtual void page_did_change_media_session_state(Optional<MediaSession::MediaSessionState> const&) { }
-    virtual void page_did_request_alert(Utf16String const&) { }
-    virtual void page_did_request_before_unload(HTML::CrossProcessId, String const&) { }
-    virtual void page_did_request_confirm(Utf16String const&) { }
-    virtual void page_did_request_prompt(Utf16String const&, Utf16String const&) { }
+    virtual void page_did_request_alert(Utf16String const&, GC::Ref<GC::Function<void()>> callback) { callback->function()(); }
+    virtual void page_did_request_before_unload(HTML::CrossProcessId, String const&, GC::Ref<GC::Function<void(bool)>> callback) { callback->function()(true); }
+    virtual void page_did_request_confirm(Utf16String const&, GC::Ref<GC::Function<void(bool)>> callback) { callback->function()(false); }
+    virtual void page_did_request_prompt(Utf16String const&, Utf16String const&, GC::Ref<GC::Function<void(Optional<Utf16String>)>> callback) { callback->function()({}); }
     virtual void page_did_request_set_prompt_text(Utf16String const&) { }
     virtual void page_did_request_accept_dialog() { }
     virtual void page_did_request_dismiss_dialog() { }
