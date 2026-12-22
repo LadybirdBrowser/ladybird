@@ -110,6 +110,7 @@ QString find_in_page_style_sheet(QPalette const&);
 QColor find_in_page_unavailable_control_color();
 QString javascript_dialog_style_sheet(QPalette const&);
 QString bookmark_dialog_style_sheet(QPalette const&);
+QString card_dialog_style_sheet(QPalette const&);
 QString extension_dialog_style_sheet(QPalette const&);
 QString report_review_style_sheet(QPalette const&);
 QColor report_review_placeholder_text(QPalette const&);

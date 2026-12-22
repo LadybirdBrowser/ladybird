@@ -637,10 +637,10 @@ TEST_CASE(unsigned_extension_install_requires_opt_in_and_confirmation)
 
     auto notice = ask_to_install();
     VERIFY(notice);
-    auto* message = notice->findChild<QLabel*>("LadybirdExtensionDialogText");
+    auto* message = notice->findChild<QLabel*>("LadybirdCardDialogText");
     VERIFY(message);
     EXPECT(message->text().contains("Allow unsigned extensions"));
-    auto* dismiss_notice = notice->findChild<QPushButton*>("LadybirdExtensionDialogDismissButton");
+    auto* dismiss_notice = notice->findChild<QPushButton*>("LadybirdCardDialogDismissButton");
     VERIFY(dismiss_notice);
     dismiss_notice->click();
     VERIFY(QTest::qWaitFor([&] { return !notice; }));
@@ -649,8 +649,8 @@ TEST_CASE(unsigned_extension_install_requires_opt_in_and_confirmation)
     auto prompt = ask_to_install();
     VERIFY(prompt);
     auto* confirmation = prompt->findChild<QCheckBox*>();
-    auto* cancel = prompt->findChild<QPushButton*>("LadybirdExtensionDialogDismissButton");
-    auto* accept = prompt->findChild<QPushButton*>("LadybirdExtensionDialogAcceptButton");
+    auto* cancel = prompt->findChild<QPushButton*>("LadybirdCardDialogDismissButton");
+    auto* accept = prompt->findChild<QPushButton*>("LadybirdCardDialogAcceptButton");
     VERIFY(confirmation && cancel && accept);
     EXPECT(cancel->isDefault());
     EXPECT(!confirmation->isChecked());
@@ -689,7 +689,7 @@ TEST_CASE(extension_install_prompt_fits_on_a_screen_that_is_too_short_for_all_pe
     VERIFY(QTest::qWaitFor([] { return QApplication::activeModalWidget(); }));
     QPointer<QWidget> dialog = QApplication::activeModalWidget();
     auto* list = dialog->findChild<QScrollArea*>("LadybirdExtensionDialogList");
-    auto* accept = dialog->findChild<QPushButton*>("LadybirdExtensionDialogAcceptButton");
+    auto* accept = dialog->findChild<QPushButton*>("LadybirdCardDialogAcceptButton");
     VERIFY(list && accept);
     EXPECT(dialog->height() <= window.screen()->availableGeometry().height());
     EXPECT(dialog->rect().contains(QRect(accept->mapTo(dialog, QPoint {}), accept->size())));
