@@ -26,8 +26,6 @@ DEFAULT_WORKLOADS = ["Speedometer3", "JetStream3"]
 MINIMUM_RAW_PROFILES = 3
 MINIMUM_TOTAL_COUNT = 1_000_000_000
 
-HELPER_EXIT_TIMEOUT_SECONDS = 30
-
 # The instrumented browser is too slow for the time limit that web-benchmarks sets for each test.
 TEST_TIMEOUT_SECONDS = 1200
 
@@ -47,48 +45,12 @@ def exit_for_signal(signal_number: int, frame: object) -> NoReturn:
     sys.exit(128 + signal_number)
 
 
-def run_processes(build_root: pathlib.Path, session: int) -> list[int]:
-    output = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True, check=True).stdout
-    prefix = str(build_root) + os.sep
-    pids = []
-    for line in output.splitlines():
-        pid, _, command = line.strip().partition(" ")
-        if not command.strip().startswith(prefix):
-            continue
-        # Orphaned helpers keep the session of the runner, which sets them apart from other runs of the same build.
-        try:
-            if os.getsid(int(pid)) == session:
-                pids.append(int(pid))
-        except OSError:
-            pass
-    return pids
-
-
-def kill_processes(pids: list[int]) -> None:
-    for pid in pids:
-        try:
-            os.kill(pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-
-
-def wait_for_run_processes(build_root: pathlib.Path, session: int) -> None:
-    deadline = time.monotonic() + HELPER_EXIT_TIMEOUT_SECONDS
-    while (pids := run_processes(build_root, session)) and time.monotonic() < deadline:
-        time.sleep(1)
-    if not pids:
-        return
-    log(f"killing {len(pids)} processes that outlived the run: {pids}")
-    kill_processes(pids)
-
-
-def stop_run(build_root: pathlib.Path, runner: subprocess.Popen[bytes]) -> None:
+def stop_run(runner: subprocess.Popen[bytes]) -> None:
     try:
         os.killpg(runner.pid, signal.SIGKILL)
     except ProcessLookupError:
         pass
     runner.wait()
-    kill_processes(run_processes(build_root, runner.pid))
 
 
 def profile_summary(llvm_profdata: str, profile: pathlib.Path) -> dict[str, int]:
@@ -133,7 +95,6 @@ def default_llvm_profdata() -> str:
 def run_workload(
     workload: str,
     executable: pathlib.Path,
-    build_root: pathlib.Path,
     web_benchmarks: pathlib.Path,
     work_dir: pathlib.Path,
     llvm_profdata: str,
@@ -167,15 +128,13 @@ def run_workload(
     start = time.monotonic()
     runner = subprocess.Popen(command, cwd=web_benchmarks, env=environment, start_new_session=True)
     try:
-        try:
-            returncode = runner.wait(timeout=RUN_TIMEOUT_SECONDS)
-        except subprocess.TimeoutExpired:
-            os.killpg(runner.pid, signal.SIGKILL)
-            returncode = runner.wait()
-            log(f"{workload} did not finish within {RUN_TIMEOUT_SECONDS} s")
-        wait_for_run_processes(build_root, runner.pid)
+        returncode = runner.wait(timeout=RUN_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired:
+        stop_run(runner)
+        returncode = runner.returncode
+        log(f"{workload} did not finish within {RUN_TIMEOUT_SECONDS} s")
     except BaseException:
-        stop_run(build_root, runner)
+        stop_run(runner)
         raise
     log(f"{workload} ran for {time.monotonic() - start:.0f} s and exited with {returncode}")
 
@@ -289,13 +248,6 @@ def main() -> None:
     if not shutil.which(llvm_profdata):
         fail(f"{llvm_profdata} was not found")
 
-    # Every process of the build lives in the directory above bin/ or libexec/, or inside the app bundle on macOS.
-    build_root = executable.parent.parent
-    for parent in executable.parents:
-        if parent.suffix == ".app":
-            build_root = parent
-            break
-
     # Workload names become paths in the work directory.
     workloads = args.workloads.split(",")
     for workload in workloads:
@@ -312,7 +264,7 @@ def main() -> None:
     totals = []
     for workload in workloads:
         for attempt in range(1, args.attempts + 1):
-            if result := run_workload(workload, executable, build_root, web_benchmarks, work_dir, llvm_profdata):
+            if result := run_workload(workload, executable, web_benchmarks, work_dir, llvm_profdata):
                 profiles.append(result[0])
                 totals.append(result[1]["total_count"])
                 break
