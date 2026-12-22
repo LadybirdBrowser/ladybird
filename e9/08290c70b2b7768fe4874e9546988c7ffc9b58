@@ -1,0 +1,69 @@
+Ladybird gives the surviving view the keys a closed page can no
+longer answer. That lets the browser run a shortcut without sending
+the key to a different document. The engine comparisons here are
+based on source inspection alone.
+
+In Chromium, InputRouterImpl::SendKeyboardEvent() binds the key to a
+weak callback. If the widget goes away while Blink can still reply,
+QueuedWebInputEvent::Dispatch() reports kNotConsumed when the main
+thread has no client. WidgetInputHandlerManager::DispatchEvent() does
+the same without an input handler proxy. KeyboardEventHandled() calls
+RenderWidgetHostImpl::OnKeyboardEventAck(), which offers an unconsumed
+key to the delegate if the widget is visible and the key allows it.
+
+Ladybird checks that the input endpoint and display page are open
+and the same document is active when a Back or Forward reply comes
+in. While a traversal is pending, the next press counts from its
+target. Once it finishes, the view uses the actual index. So, if
+the user cancels Back, a queued Back goes back one step from the
+entry the user stayed on. An explicit browser traversal rules out
+every earlier input ID, even if it takes the view to the same index.
+
+In Chrome, Alt+Left and Alt+Right map to IDC_BACK and IDC_FORWARD.
+Neither is reserved, so BrowserView::PreHandleKeyboardEvent() lets
+the page handle the key first. BrowserView::HandleKeyboardEvent()
+can pass an unhandled key to the accelerator. The actions set up in
+BrowserActions::InitializeNavigationActions() call chrome::GoBack()
+or chrome::GoForward(). NavigationControllerImpl::GetCurrentEntryIndex()
+uses the pending index if present. So, both browsers count the
+second Back from the pending destination.
+
+A renderer exit is different. RendererExited() hides the widget and
+makes no such reply. ResetStateForCreatedRenderWidget() calls through
+to RenderInputRouter::SetupInputRouter(), which replaces the router
+and invalidates the outstanding callbacks. A crash also removes the
+child frames in RenderFrameHostImpl::RenderProcessGone() through
+ResetChildren(). Each child frame host that owns a widget calls
+ShutdownAndDestroyWidget() on destruction. No shortcut runs for a
+missing reply from a child in a process that survived the crash.
+
+In Gecko, BrowserParent::SendRealKeyEvent() records keys that need a
+reply in mWaitingReplyKeyboardEvents. RecvReplyKeyEvent() removes a
+matching entry and can dispatch the key to the browser element.
+ActorDestroy() synthesizes no replies.
+
+In WebKit, WebPageProxy::sendKeyEvent() defers a canceled reply and
+calls keyEventHandlingCompleted(false) if the key is still first in
+the queue. That notifies the UI client via didNotHandleKeyEvent().
+But resetStateAfterProcessExited() clears the queue on a main-process
+exit or swap. Ladybird discards pending input for the entire tab
+before closing the display page can close a child page in another
+process. It also saves the navigation to retry before teardown can
+cancel it. A page swap still completes keys the view can be waiting
+for, including the release of a shortcut key.
+
+Ladybird declines a drop whose target page closed. And it skips an
+extension command if the active tab no longer shows the document it
+showed at keydown. Even then, a command claims the key only if the
+extension can act in the tab. Otherwise the browser gets the key.
+
+In Chromium, ExtensionKeybindingRegistryViews::AcceleratorPressed()
+leads to ExtensionKeybindingRegistry::CommandExecuted(), which asks
+the active tab for a grant before dispatch. ActiveTabPermissionGranter
+uses GetLastCommittedURL() in GrantIfRequested().
+
+Gecko uses the active tab for addActiveTabPermission() in the listener
+for onCommand in ext-commands.js. WebKit calls userGesturePerformed()
+for the active tab in WebExtensionContext::performCommand(). Ladybird
+waits for the page to answer the key before running the command,
+so it checks the document again before granting access.
