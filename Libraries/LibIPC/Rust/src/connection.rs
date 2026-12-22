@@ -170,7 +170,17 @@ impl<Local: Endpoint, Peer: Endpoint> Connection<Local, Peer> {
         request: Request,
         on_response: impl FnOnce(Result<Request::Response, CallError>) + Send + 'static,
     ) -> Result<(), PostError> {
-        let (mut bytes, attachments) = request.encode_message().map_err(PostError::Encode)?;
+        let (bytes, attachments) = request.encode_message().map_err(PostError::Encode)?;
+        self.call_encoded::<Request>(bytes, attachments, on_response)
+    }
+
+    /// As `call()`, for a request already encoded by a C++ proxy.
+    pub fn call_encoded<Request: AsyncMessage<Endpoint = Peer>>(
+        &self,
+        mut bytes: Vec<u8>,
+        attachments: Vec<Attachment>,
+        on_response: impl FnOnce(Result<Request::Response, CallError>) + Send + 'static,
+    ) -> Result<(), PostError> {
         let on_response = Box::new(move |response: Result<ReceivedMessage, CallError>| {
             let decoded = response.map(|response| {
                 let (bytes, attachments) = response.into_parts();
