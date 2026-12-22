@@ -50,6 +50,23 @@ impl ReplyTo {
         }
     }
 
+    /// Declines a request before handing it to a typed handler.
+    pub fn abandon(self, endpoint_magic: u32) {
+        if self.poster.is_none() {
+            return;
+        }
+        let mut encoder = Encoder::new();
+        let header = MessageHeader {
+            message_id: ABANDONED_REQUEST_MESSAGE_ID,
+            endpoint_magic,
+            request_id: self.request_id,
+        };
+        if encoder.encode(&header).is_ok() {
+            let (bytes, attachments) = encoder.finish();
+            self.post(bytes, attachments);
+        }
+    }
+
     fn post(self, mut bytes: Vec<u8>, attachments: Vec<Attachment>) {
         set_request_id(&mut bytes, self.request_id);
         match self.poster {
@@ -98,14 +115,6 @@ impl<Response: EndpointMessage> Drop for Reply<Response> {
         let Some(to) = self.to.take() else {
             return;
         };
-        let mut encoder = Encoder::new();
-        let header = MessageHeader {
-            message_id: ABANDONED_REQUEST_MESSAGE_ID,
-            ..MessageHeader::of::<Response>()
-        };
-        if encoder.encode(&header).is_ok() {
-            let (bytes, attachments) = encoder.finish();
-            to.post(bytes, attachments);
-        }
+        to.abandon(Response::ENDPOINT_MAGIC);
     }
 }

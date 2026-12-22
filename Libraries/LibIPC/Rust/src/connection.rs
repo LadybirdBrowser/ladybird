@@ -127,6 +127,11 @@ impl<Local: Endpoint, Peer: Endpoint> Connection<Local, Peer> {
         (connection, dispatcher)
     }
 
+    /// How many messages are waiting to be sent, so a producer can slow down.
+    pub fn pending_message_count(&self) -> usize {
+        self.transport.pending_message_count()
+    }
+
     pub fn post<Message: EndpointMessage<Endpoint = Peer>>(&self, message: Message) -> Result<(), PostError> {
         let (bytes, attachments) = message.encode_message().map_err(PostError::Encode)?;
         self.post_encoded(OutgoingPayload::Owned(bytes), attachments)
