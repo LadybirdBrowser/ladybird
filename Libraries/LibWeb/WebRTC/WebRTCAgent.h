@@ -12,9 +12,12 @@
 #include <LibGC/Heap.h>
 #include <LibGC/Ptr.h>
 #include <LibGC/Root.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibIPC/Forward.h>
 #include <LibWeb/Export.h>
 #include <LibWebRTCClient/Client.h>
+
+class WebRTCClientServerEndpoint;
 
 namespace Web::WebRTC {
 
@@ -29,9 +32,11 @@ class WebRTCAgent {
 public:
     static WebRTCAgent& the();
 
-    using TransportFactory = Function<ErrorOr<NonnullOwnPtr<IPC::Transport>>()>;
+    // Has the Browser launch a helper that serves the client. If it does not, the client is dropped, and the agent hears of
+    // it as of a helper that died.
+    using HelperLauncher = Function<void(IPC::ChannelEnd<WebRTCClientServerEndpoint>)>;
     // The factory reaches the Browser, which launches a helper for this process.
-    WEB_API static void set_transport_factory(TransportFactory);
+    WEB_API static void set_helper_launcher(HelperLauncher);
 
     bool is_ready();
     WebRTCClient::Client* client();
