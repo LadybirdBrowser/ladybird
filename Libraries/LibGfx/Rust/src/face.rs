@@ -7,7 +7,7 @@
 //! The face of a typeface: its HarfBuzz face, and what its tables say about it.
 
 use crate::font::{BoundingBoxInFontUnits, FfiVariationAxis};
-use crate::harfbuzz::{self, HbBlob, HbFace, HbFont, HbOtNameEntry, HbOtVarAxisInfo, tag};
+use crate::harfbuzz::{self, HarfBuzzFont, HbBlob, HbFace, HbOtNameEntry, HbOtVarAxisInfo, tag};
 use crate::sfnt;
 use ak::{Utf16FlyString, Utf16String};
 use std::ffi::{CStr, c_uint, c_void};
@@ -377,35 +377,21 @@ pub struct FfiFaceVerticalMetrics {
 /// The ascender, the descender, the line gap and the x-height at the default coordinates. A font adds the deltas of its
 /// variations.
 fn read_vertical_metrics(face: &HarfBuzzFace, os2: TableReader) -> FfiFaceVerticalMetrics {
-    let mut metrics = FfiFaceVerticalMetrics::default();
-    // SAFETY: The face is live. The font is this function's own, and HarfBuzz writes only to the locals.
-    unsafe {
-        // A new font has the scale of the face, so positions are in font units.
-        let font = harfbuzz::hb_font_create(face.0.as_ptr());
-        harfbuzz::hb_font_set_var_coords_normalized(font, ptr::null(), 0);
-
-        harfbuzz::hb_ot_metrics_get_position_with_fallback(
-            font,
-            harfbuzz::OT_METRICS_TAG_HORIZONTAL_ASCENDER,
-            &raw mut metrics.ascender,
-        );
-        harfbuzz::hb_ot_metrics_get_position_with_fallback(
-            font,
-            harfbuzz::OT_METRICS_TAG_HORIZONTAL_DESCENDER,
-            &raw mut metrics.descender,
-        );
-        let mut position = 0;
-        if harfbuzz::hb_ot_metrics_get_position(font, harfbuzz::OT_METRICS_TAG_HORIZONTAL_LINE_GAP, &raw mut position)
-            != 0
-        {
-            metrics.line_gap = position;
-        }
-        if harfbuzz::hb_ot_metrics_get_position(font, harfbuzz::OT_METRICS_TAG_X_HEIGHT, &raw mut position) != 0 {
-            metrics.x_height = position;
-        }
-
-        harfbuzz::hb_font_destroy(font);
-    }
+    // A new font has the scale of the face, so positions are in font units.
+    // SAFETY: The face is live, and the font is this function's own.
+    let font = unsafe {
+        let font = HarfBuzzFont::adopt(harfbuzz::hb_font_create(face.0.as_ptr()));
+        harfbuzz::hb_font_set_var_coords_normalized(font.as_ptr(), ptr::null(), 0);
+        font
+    };
+    let mut metrics = FfiFaceVerticalMetrics {
+        ascender: font.metric_with_fallback(harfbuzz::OT_METRICS_TAG_HORIZONTAL_ASCENDER),
+        descender: font.metric_with_fallback(harfbuzz::OT_METRICS_TAG_HORIZONTAL_DESCENDER),
+        line_gap: font
+            .metric(harfbuzz::OT_METRICS_TAG_HORIZONTAL_LINE_GAP)
+            .unwrap_or_default(),
+        x_height: font.metric(harfbuzz::OT_METRICS_TAG_X_HEIGHT).unwrap_or_default(),
+    };
 
     // https://learn.microsoft.com/en-us/typography/opentype/spec/os2
     // NB: Some fonts leave the ascender and descender of their hhea table at 0, and give them only in their OS/2 table.
@@ -643,19 +629,11 @@ impl Face {
 
     /// NOTE: This is a heuristic approach to determine if a font is an emoji font.
     ///       AFAIK there is no definitive way to know this from the font data itself.
-    ///
-    /// # Safety
-    ///
-    /// `font` must be a live HarfBuzz font of the face.
-    pub(crate) unsafe fn is_emoji_font(&self, font: *mut HbFont) -> bool {
+    pub(crate) fn is_emoji_font(&self, font: &HarfBuzzFont) -> bool {
         // 1. If the family name contains "emoji", it's probably an emoji font.
 
         // 2. Check for color font tables and absence of regular text glyphs.
-        let has_glyph = |character: char| {
-            let mut glyph_id = 0;
-            // SAFETY: The caller guarantees that the font is live.
-            unsafe { harfbuzz::hb_font_get_nominal_glyph(font, character.into(), &raw mut glyph_id) != 0 }
-        };
+        let has_glyph = |character: char| font.nominal_glyph(character.into()).is_some();
         let looks_like_text = has_glyph('A') && has_glyph('a');
 
         // NB: HarfBuzz validates the entire COLR table when asked about layers or paints.
@@ -765,8 +743,9 @@ pub unsafe extern "C" fn face_rust_style_for_variations(
 /// `harfbuzz_font` must be a live `hb_font_t` of the face.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn face_rust_is_emoji_font(face: &Face, harfbuzz_font: *mut c_void) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { face.is_emoji_font(harfbuzz_font.cast()) }
+    // SAFETY: Guaranteed by the caller, whose reference this does not release.
+    let font = ManuallyDrop::new(unsafe { HarfBuzzFont::adopt(harfbuzz_font.cast()) });
+    face.is_emoji_font(&font)
 }
 
 /// A name of an `hb_face_t` from its name table, in US English, or else in the first language that the face has it in.
