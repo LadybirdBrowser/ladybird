@@ -673,3 +673,229 @@ describe("copies without the internal methods", () => {
         expect(() => Object.assign(withoutPrototype, { name: "name" })).toThrow(TypeError);
     });
 });
+
+describe("repeated copies between objects of the same shapes", () => {
+    const repeat = (count, callback) => {
+        for (let i = 0; i < count; ++i) callback(i);
+    };
+
+    test("onto targets that have some or all of the properties", () => {
+        repeat(5, i => {
+            const target = { a: 0, b: 0 };
+            expect(Object.assign(target, { b: i, a: i + 1 })).toBe(target);
+            expect(Object.entries(target)).toEqual([
+                ["a", i + 1],
+                ["b", i],
+            ]);
+            const partial = { b: 0, z: 0 };
+            Object.assign(partial, { a: i, b: i, c: i });
+            expect(Object.keys(partial)).toEqual(["b", "z", "a", "c"]);
+            expect(partial.c).toBe(i);
+        });
+    });
+
+    test("keeps the attributes of the properties the target has", () => {
+        repeat(5, i => {
+            const target = Object.defineProperty({}, "a", { value: 0, writable: true, enumerable: false });
+            Object.assign(target, { a: i });
+            expect(Object.getOwnPropertyDescriptor(target, "a")).toEqual({
+                value: i,
+                writable: true,
+                enumerable: false,
+                configurable: false,
+            });
+        });
+    });
+
+    test("strings before symbols, and no non-enumerable properties", () => {
+        const symbol = Symbol("s");
+        repeat(5, i => {
+            const source = { [symbol]: i, x: i };
+            Object.defineProperty(source, "hidden", { value: i, enumerable: false });
+            const target = Object.assign({ y: 0 }, source);
+            expect(Reflect.ownKeys(target)).toEqual(["y", "x", symbol]);
+        });
+    });
+
+    test("targets with prototypes that take some of the properties", () => {
+        const log = [];
+        const parent = {
+            set a(value) {
+                log.push(value);
+            },
+        };
+        const frozenParent = Object.freeze({ a: 1 });
+        repeat(5, i => {
+            const plain = Object.assign(Object.create({ p: 1 }), { a: i, b: i });
+            expect(Object.keys(plain)).toEqual(["a", "b"]);
+            const target = Object.assign(Object.create(parent), { a: i, b: i });
+            expect(Object.keys(target)).toEqual(["b"]);
+            expect(() => Object.assign(Object.create(frozenParent), { b: i, a: i })).toThrow(TypeError);
+        });
+        expect(log).toEqual([0, 1, 2, 3, 4]);
+    });
+
+    test("targets whose properties are accessors or read-only", () => {
+        const log = [];
+        repeat(5, i => {
+            const target = {
+                get a() {
+                    return 0;
+                },
+                set a(value) {
+                    log.push(value);
+                },
+            };
+            Object.assign(target, { a: i });
+            const readOnly = Object.defineProperty({ b: 0 }, "a", { value: 0, enumerable: true });
+            expect(() => Object.assign(readOnly, { b: i, a: i })).toThrow(TypeError);
+            expect(readOnly.b).toBe(i);
+        });
+        expect(log).toEqual([0, 1, 2, 3, 4]);
+    });
+
+    test("targets that are not extensible", () => {
+        repeat(5, i => {
+            const target = Object.preventExtensions({ a: 0 });
+            expect(Object.assign(target, { a: i }).a).toBe(i);
+            expect(() => Object.assign(target, { b: i })).toThrow(TypeError);
+            expect(Object.isFrozen(Object.assign(Object.freeze({}), {}))).toBeTrue();
+        });
+    });
+
+    test("the same source onto targets of many shapes", () => {
+        const source = { a: 1, b: 2 };
+        repeat(5, () => {
+            for (const target of [{}, { a: 0 }, { c: 0 }, { b: 0, a: 0 }, Object.create(null)]) {
+                const result = Object.assign(target, source);
+                expect(result.a).toBe(1);
+                expect(result.b).toBe(2);
+            }
+        });
+        expect(Object.keys(Object.assign({ c: 0 }, source))).toEqual(["c", "a", "b"]);
+    });
+
+    test("a source onto itself", () => {
+        const object = { a: 1, b: 2 };
+        repeat(3, () => expect(Object.assign(object, object)).toEqual({ a: 1, b: 2 }));
+    });
+
+    test("object spreads onto objects with properties", () => {
+        repeat(5, i => {
+            const source = { a: i, b: i };
+            const spread = { a: 0, z: 0, ...source };
+            expect(Object.entries(spread)).toEqual([
+                ["a", i],
+                ["z", 0],
+                ["b", i],
+            ]);
+            expect({ ...source, ...{ b: -1, c: i } }).toEqual({ a: i, b: -1, c: i });
+        });
+    });
+
+    test("copies onto new objects after copies onto targets of other shapes", () => {
+        const a = { sceneX: 1, sceneY: 2 };
+        const b = { sceneX: 3, sceneY: 4 };
+        expect(Object.assign(a, b)).toEqual({ sceneX: 3, sceneY: 4 });
+        const c = Object.assign({ z: 0 }, b);
+        const d = Object.assign(Object.create(null), b);
+        repeat(5, i => {
+            b.sceneX = i;
+            expect(Object.entries({ ...b })).toEqual([
+                ["sceneX", i],
+                ["sceneY", 4],
+            ]);
+            expect(Object.assign({}, b)).toEqual({ sceneX: i, sceneY: 4 });
+        });
+        expect(Object.keys(c)).toEqual(["z", "sceneX", "sceneY"]);
+        expect(Object.keys(d)).toEqual(["sceneX", "sceneY"]);
+    });
+
+    test("copies between objects of one shape and of an object onto itself", () => {
+        const symbol = Symbol("s");
+        const log = [];
+        const make = i => {
+            const object = {
+                0: i,
+                data: i,
+                get accessor() {
+                    log.push("get " + i);
+                    return i;
+                },
+                set accessor(value) {
+                    log.push("set " + i + " " + value);
+                },
+                [symbol]: i,
+            };
+            return object;
+        };
+        const first = make(1);
+        const second = make(2);
+        expect(Object.assign(first, second)).toBe(first);
+        expect(log).toEqual(["get 2", "set 1 2"]);
+        expect(first[0]).toBe(2);
+        expect(first.data).toBe(2);
+        expect(first[symbol]).toBe(2);
+        expect(Reflect.ownKeys(first)).toEqual(["0", "data", "accessor", symbol]);
+
+        log.length = 0;
+        expect(Object.assign(second, second)).toBe(second);
+        expect(log).toEqual(["get 2", "set 2 2"]);
+        expect(second.data).toBe(2);
+
+        repeat(3, i => {
+            const plain = { p: i, q: i };
+            const same = { p: 0, q: 0 };
+            expect(Object.assign(same, plain)).toEqual({ p: i, q: i });
+            expect(Object.assign(plain, plain)).toEqual({ p: i, q: i });
+        });
+        const frozen = Object.freeze({ p: 0, q: 0 });
+        expect(() => Object.assign(frozen, { p: 1, q: 1 })).toThrow(TypeError);
+        expect(Object.assign(frozen, {})).toBe(frozen);
+    });
+
+    test("a source copied onto more target shapes than it keeps plans for", () => {
+        const source = i => ({ roundA: i, roundB: 2 });
+        const parents = [{}, {}, {}, {}, null];
+        // A target shape that lives on but takes no more copies, then targets of other shapes in turn.
+        const deadEnd = Object.assign({ only: 0 }, source(0));
+        repeat(100, i => {
+            const target = Object.create(parents[i % parents.length]);
+            expect(Object.assign(target, source(i))).toBe(target);
+            expect(Object.entries(target)).toEqual([
+                ["roundA", i],
+                ["roundB", 2],
+            ]);
+        });
+        expect(Object.keys(deadEnd)).toEqual(["only", "roundA", "roundB"]);
+    });
+
+    test("targets whose shapes died or moved, and new shapes in their place", () => {
+        const source = i => ({ movedA: i, movedB: 2 });
+        const expectCopied = (target, i, keys) => {
+            expect(Object.assign(target, source(i))).toBe(target);
+            expect(Object.keys(target)).toEqual([...keys, "movedA", "movedB"]);
+            expect(target.movedA).toBe(i);
+            expect(target.movedB).toBe(2);
+        };
+        const targetWithPrototype = (i, keys) => {
+            const target = Object.create({ i });
+            for (const key of keys) target[key] = 0;
+            return target;
+        };
+
+        // Shapes of targets that die. The source takes plans for other shapes after they are collected.
+        repeat(2, i => expectCopied(targetWithPrototype(i, ["x", "y", "z"]), i, ["x", "y", "z"]));
+        gc();
+        repeat(300, i => expectCopied(targetWithPrototype(i, i & 1 ? ["q"] : []), i, i & 1 ? ["q"] : []));
+
+        // A target that lives on while its shape moves, and new shapes that may take the old place.
+        const kept = targetWithPrototype(-1, ["x", "y", "z"]);
+        expectCopied(kept, 1, ["x", "y", "z"]);
+        runAfterMovingCollection(() => {
+            repeat(300, i => expectCopied(targetWithPrototype(i, []), i, []));
+            expectCopied(kept, 3, ["x", "y", "z"]);
+            expectCopied(targetWithPrototype(0, ["x", "y", "z"]), 4, ["x", "y", "z"]);
+        });
+    });
+});
