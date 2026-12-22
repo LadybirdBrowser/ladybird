@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use ak::time::MonotonicTime;
+use libcore_rust::event_loop_handle::ThreadBound;
 
 use crate::Attachment;
 use crate::reply::{ReplyPoster, ReplyTo};
@@ -190,6 +191,16 @@ impl<Local: Endpoint, Peer: Endpoint> Connection<Local, Peer> {
             .post_message(bytes, attachments)
             .inspect_err(|_| self.response_router.forget(request_id))
             .map_err(PostError::Transport)
+    }
+
+    /// As `call()`, when the dispatcher runs on the calling thread.
+    pub fn call_local<Request: AsyncMessage<Endpoint = Peer>>(
+        &self,
+        request: Request,
+        on_response: impl FnOnce(Result<Request::Response, CallError>) + 'static,
+    ) -> Result<(), PostError> {
+        let callback = ThreadBound::new(on_response);
+        self.call(request, move |response| callback.into_inner()(response))
     }
 
     /// As `request()`, for a wait that another thread may cancel. `register` gets what cancels the wait once the
@@ -391,6 +402,12 @@ impl<Local: Endpoint, Peer: Endpoint> Dispatcher<Local, Peer> {
 
     /// The next message that has arrived, if any. Closes the connection over a message that does not decode.
     pub fn next_message(&mut self) -> Result<Option<Local::Message>, ConnectionClosed> {
+        self.next_message_with_reply()
+            .map(|message| message.map(|(message, _)| message))
+    }
+
+    /// As `next_message()`, with the return address for a handler that answers the message.
+    pub fn next_message_with_reply(&mut self) -> Result<Option<(Local::Message, ReplyTo)>, ConnectionClosed> {
         loop {
             if self.is_closed {
                 return Err(ConnectionClosed);
@@ -405,7 +422,8 @@ impl<Local: Endpoint, Peer: Endpoint> Dispatcher<Local, Peer> {
                 return Ok(None);
             };
             if let Some(message) = self.take_response(message) {
-                return self.decode_or_close(message).map(Some);
+                let request_id = MessageHeader::read(message.bytes()).map_or(0, |header| header.request_id);
+                return Ok(Some((self.decode_or_close(message)?, self.reply_to(request_id))));
             }
         }
     }
