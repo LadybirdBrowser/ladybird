@@ -8,7 +8,6 @@
 #include <AK/Vector.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/Timer.h>
-#include <LibWebView/Extension.h>
 #include <LibWebView/ProcessResponsiveness.h>
 #include <LibWebView/WebContentClient.h>
 #include <LibWebView/WebContentPage.h>
@@ -21,31 +20,12 @@ static Vector<ResponsivenessWatch*>& watches()
     return *watches;
 }
 
-struct UnansweredCheck {
-    RefPtr<WebContentPage> page;
-    u64 token { 0 };
-    bool missed { false };
-};
-
-static Vector<UnansweredCheck>& unanswered_checks()
-{
-    static NeverDestroyed<Vector<UnansweredCheck>> checks;
-    return *checks;
-}
-
-static UnansweredCheck const* unanswered_check_for(WebContentClient const& process)
-{
-    for (auto const& check : unanswered_checks()) {
-        if (check.page->is_open() && &check.page->client() == &process)
-            return &check;
-    }
-    return nullptr;
-}
+static u64 s_check_interval;
 
 bool ResponsivenessWatch::is_unresponsive(WebContentClient const& process)
 {
-    auto* check = unanswered_check_for(process);
-    return check && check->missed;
+    auto const& check = process.m_responsiveness_check;
+    return check.has_value() && check->interval < s_check_interval && process.page(check->page_id);
 }
 
 static RefPtr<Core::Timer>& timer()
@@ -85,16 +65,16 @@ ResponsivenessWatch::~ResponsivenessWatch()
 void ResponsivenessWatch::check()
 {
     if (watches().is_empty()) {
-        unanswered_checks().clear();
+        WebContentClient::for_each_client([](WebContentClient& client) {
+            client.m_responsiveness_check.clear();
+            return IterationDecision::Continue;
+        });
         if (timer())
             timer()->stop();
         return;
     }
 
-    unanswered_checks().remove_all_matching([](auto const& check) { return !check.page->is_open(); });
-    for (auto& check : unanswered_checks())
-        check.missed = true;
-
+    ++s_check_interval;
     for (auto* watch : watches()) {
         if (watch->m_pages_to_watch)
             watch->m_pages = watch->m_pages_to_watch();
@@ -107,13 +87,20 @@ void ResponsivenessWatch::check()
                 continue;
 
             // NB: One check for each process tells for all its pages.
-            if (auto* check = unanswered_check_for(page->client())) {
-                missed |= check->missed;
+            auto& process = page->client();
+            auto& check = process.m_responsiveness_check;
+            if (check.has_value() && process.page(check->page_id)) {
+                missed |= is_unresponsive(process);
                 continue;
             }
-            auto token = Extension::allocate_event_token();
-            unanswered_checks().append({ page, token });
-            page->async_check_responsiveness(token);
+            check = WebContentClient::ResponsivenessCheck { page->id(), s_check_interval };
+            page->async_check_responsiveness([weak_process = process.make_weak_ptr<WebContentClient>(), interval = s_check_interval](IPC::ReplyOr<void>) {
+                if (!weak_process)
+                    return;
+                auto& check = weak_process->m_responsiveness_check;
+                if (check.has_value() && check->interval == interval)
+                    check.clear();
+            });
         }
         if (!missed)
             continue;
@@ -124,11 +111,6 @@ void ResponsivenessWatch::check()
             on_unresponsive();
         });
     }
-}
-
-void ResponsivenessWatch::page_did_answer_check(WebContentPage& page, u64 token)
-{
-    unanswered_checks().remove_first_matching([&](auto const& check) { return check.token == token && check.page.ptr() == &page; });
 }
 
 }

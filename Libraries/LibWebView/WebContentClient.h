@@ -90,6 +90,7 @@ class WEBVIEW_API WebContentClient final
     C_OBJECT_ABSTRACT(WebContentClient);
 
     friend class WebContentTestClient;
+    friend class ResponsivenessWatch;
 
 public:
     template<CallableAs<IterationDecision, WebContentClient&> Callback>
@@ -391,6 +392,11 @@ private:
     // Every page ID the UI process has handed to this connection. A page stays in the map once it closes,
     // because messages the connection sent while it had the page can arrive after the page is gone.
     HashMap<Web::PageId, NonnullRefPtr<WebContentPage>> m_pages;
+    struct ResponsivenessCheck {
+        Web::PageId page_id;
+        u64 interval;
+    };
+    Optional<ResponsivenessCheck> m_responsiveness_check;
     HashMap<Web::CompositorContextId, Optional<Web::PageId>> m_compositor_contexts;
 
     // The fetches of this process whose network activity WebDriver BiDi observes, by their controller's serial.

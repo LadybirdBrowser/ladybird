@@ -404,11 +404,10 @@ void PageClient::report_violation_of_environment(Web::HTML::EnvironmentId const&
     Web::ContentSecurityPolicy::report_a_violation_found_in_another_process(*settings, policy_index, directive, move(resource));
 }
 
-void PageClient::take_text_directive_user_activation(Web::HTML::CrossProcessId navigable_id, u64 request_id)
+bool PageClient::take_text_directive_user_activation(Web::HTML::CrossProcessId navigable_id)
 {
     auto* navigable = as_if<Web::HTML::LocalNavigable>(page().navigable_with_id(navigable_id).ptr());
-    auto text_directive_user_activation = navigable && navigable->take_text_directive_user_activation();
-    client().async_did_take_text_directive_user_activation(m_id, request_id, text_directive_user_activation);
+    return navigable && navigable->take_text_directive_user_activation();
 }
 
 // AD-HOC: A navigation response's violation has no global, and the realm of navigable's active window reports it.

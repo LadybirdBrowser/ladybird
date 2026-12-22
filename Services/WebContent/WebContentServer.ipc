@@ -4,6 +4,7 @@
 #include <LibGfx/Rect.h>
 #include <LibHTTP/Cookie/Cookie.h>
 #include <LibHTTP/Header.h>
+#include <LibIPC/BufferCopiedOnReceipt.h>
 #include <LibIPC/File.h>
 #include <LibIPC/TransportHandle.h>
 #include <LibScreenCapture/DisplayCaptureRequest.h>
@@ -136,7 +137,7 @@ endpoint WebContentServer routed by Web::PageId page_id
     deliver_posted_message(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::MessageDescriptor message) =|
     report_violation_of_environment(Web::PageId page_id, Web::HTML::EnvironmentId environment_id, u64 policy_index, Web::ContentSecurityPolicy::RemoteViolationDirective directive, URL::URL resource) =|
     report_navigation_response_violation(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::ContentSecurityPolicy::SerializedPolicy policy, Utf16String directive, URL::URL resource) =|
-    take_text_directive_user_activation(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, u64 request_id) =|
+    take_text_directive_user_activation(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id) => async (bool text_directive_user_activation)
     close_traversable_from_script(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id) =|
     run_focusing_steps_for_navigable(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::FocusTrigger focus_trigger) =|
     navigate_focus_sequentially_into_navigable(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, bool forward) =|
@@ -245,7 +246,7 @@ endpoint WebContentServer routed by Web::PageId page_id
 
     set_listen_for_dom_mutations(Web::PageId page_id, bool listen_for_dom_mutations) =|
     set_has_devtools_client(Web::PageId page_id, bool has_devtools_client) =|
-    save_session_history_entry_states(Web::PageId page_id) =|
+    save_session_history_entry_states(Web::PageId page_id) => async ()
     start_sending_console_output(Web::PageId page_id, bool messages, bool errors) =|
     log_console_warning(Web::PageId page_id, Web::HTML::CrossProcessId document_id, String message) =|
     get_dom_node_inner_html(Web::PageId page_id, Web::UniqueNodeID node_id) => async (String html)
@@ -266,12 +267,12 @@ endpoint WebContentServer routed by Web::PageId page_id
     // The Browser has the screenshot, or no longer wants it, so a compositor that replaces a lost one isn't told of it.
     screenshot_finished(Web::PageId page_id, Compositing::ScreenshotRequestId request_id) =|
 
-    request_internal_page_info(Web::PageId page_id, WebView::PageInfoType type) =|
-    describe_owners_of_visual_context_nodes(Web::PageId page_id, Vector<u32> spatial_node_indices, Vector<u32> effect_node_indices) =|
+    request_internal_page_info(Web::PageId page_id, WebView::PageInfoType type) => async (Optional<IPC::BufferCopiedOnReceipt> info)
+    describe_owners_of_visual_context_nodes(Web::PageId page_id, Vector<u32> spatial_node_indices, Vector<u32> effect_node_indices) => async (u64 structural_epoch, Vector<String> owners)
 
-    get_selected_text(Web::PageId page_id, u64 request_id) =|
-    generate_text_fragment_url(Web::PageId page_id, u64 request_id, u64 generation_id) =|
-    get_dictionary_lookup(Web::PageId page_id, u64 request_id, Optional<Web::DevicePixelPoint> position) =|
+    get_selected_text(Web::PageId page_id) => async (ByteString selection)
+    generate_text_fragment_url(Web::PageId page_id, u64 generation_id) => async (Optional<URL::URL> url)
+    get_dictionary_lookup(Web::PageId page_id, Optional<Web::DevicePixelPoint> position) => async (Optional<WebView::DictionaryLookup> lookup)
     copy_selection(Web::PageId page_id) =|
     cut_selection(Web::PageId page_id) =|
     select_all(Web::PageId page_id) =|
@@ -342,7 +343,7 @@ endpoint WebContentServer routed by Web::PageId page_id
     deliver_extension_web_request_event(Web::PageId page_id, Web::HTML::CrossProcessId document_id, u64 token, String event_name, String arguments_json, bool is_request_of_this_process) =|
     deliver_extension_response_filter_data(Web::PageId page_id, Web::HTML::CrossProcessId document_id, u64 filter_id, ByteBuffer data) =|
     end_extension_response_filter(Web::PageId page_id, Web::HTML::CrossProcessId document_id, u64 filter_id, Optional<String> error) =|
-    check_responsiveness(Web::PageId page_id, u64 token) =|
+    check_responsiveness(Web::PageId page_id) => async ()
     retire_extension_event(Web::PageId page_id, Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, u64 token) =|
     inject_extension_content(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::CrossProcessId document_id, u64 token, Web::WebExtensions::ContentInjection injection) =|
     cancel_extension_content_injections(Web::PageId page_id, String extension_uuid, u64 extension_load_serial) =|
@@ -366,7 +367,7 @@ endpoint WebContentServer routed by Web::PageId page_id
     did_check_spelling(Web::PageId page_id, u64 request_id, Vector<Web::SpellingError> errors) =|
     did_get_writing_suggestion(Web::PageId page_id, u64 request_id, Optional<Web::WritingSuggestion> suggestion) =|
     did_find_text_replacement(Web::PageId page_id, u64 request_id, Optional<Web::TextReplacement> replacement) =|
-    request_translation_language_sample(Web::PageId page_id, u64 request_id) =|
+    request_translation_language_sample(Web::PageId page_id) => async (Web::TranslationLanguageSample sample)
     start_translation(Web::PageId page_id, String source_language, String target_language) =|
     stop_translation(Web::PageId page_id) =|
     did_translate(Web::PageId page_id, Web::TranslatedUnit unit) =|

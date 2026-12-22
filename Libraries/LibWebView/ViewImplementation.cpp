@@ -24,6 +24,7 @@
 #include <LibGfx/ImageFormats/PNGWriter.h>
 #include <LibGfx/SharedImageBuffer.h>
 #include <LibHTTP/HeaderList.h>
+#include <LibIPC/BufferCopiedOnReceipt.h>
 #include <LibIPC/ReplyPromise.h>
 #include <LibURL/InternalURLs.h>
 #include <LibWebCommon/CSS/SystemColor.h>
@@ -982,15 +983,16 @@ void ViewImplementation::request_discard(DiscardReason reason)
     m_discard_requested = true;
     m_discard_reason = reason;
 
-    m_pages_saving_session_history_entry_states.clear();
+    ++m_discard_generation;
+    m_pending_history_saves = 0;
     traversable().for_each_hosting_page([&](WebContentPage& page) {
-        auto is_saving = any_of(m_pages_saving_session_history_entry_states, [&](auto const& saving_page) { return saving_page.ptr() == &page; });
-        if (!page.is_open() || is_saving)
-            return;
-        m_pages_saving_session_history_entry_states.append(page);
-        page.async_save_session_history_entry_states();
+        ++m_pending_history_saves;
+        page.async_save_session_history_entry_states([weak_this = make_weak_ptr(), generation = m_discard_generation](IPC::ReplyOr<void>) {
+            if (weak_this && generation == weak_this->m_discard_generation && !--weak_this->m_pending_history_saves)
+                weak_this->finish_discard_request();
+        });
     });
-    if (m_pages_saving_session_history_entry_states.is_empty()) {
+    if (!m_pending_history_saves) {
         finish_discard_request();
         return;
     }
@@ -1001,14 +1003,6 @@ void ViewImplementation::request_discard(DiscardReason reason)
         });
     }
     m_save_session_history_entry_states_timer->restart();
-}
-
-void ViewImplementation::did_save_session_history_entry_states(Badge<WebContentPage>, WebContentPage& page)
-{
-    if (!m_pages_saving_session_history_entry_states.remove_first_matching([&](auto const& saving_page) { return saving_page.ptr() == &page; }))
-        return;
-    if (m_pages_saving_session_history_entry_states.is_empty())
-        finish_discard_request();
 }
 
 // NB: The UI keeps the tab for something that only it knows of, which may take a while to end. The tab is asked about
@@ -1029,7 +1023,7 @@ void ViewImplementation::finish_discard_request()
 {
     if (m_save_session_history_entry_states_timer)
         m_save_session_history_entry_states_timer->stop();
-    m_pages_saving_session_history_entry_states.clear();
+    ++m_discard_generation;
 
     // NB: The user may have come back to the tab in the meantime.
     if (m_discard_requested && traversable().system_visibility_state() == Web::HTML::VisibilityState::Hidden)
@@ -2597,23 +2591,8 @@ Optional<Core::SharedVersion> ViewImplementation::document_cookie_version(URL::U
 NonnullRefPtr<Core::Promise<ByteString>> ViewImplementation::selected_text()
 {
     auto promise = Core::Promise<ByteString>::construct();
-    auto request_id = m_next_selection_request_id++;
-    m_pending_selected_text_requests.set(request_id, promise);
-    auto& host = focused_navigable_host();
-    m_selection_request_pages.set(request_id, host.id());
-    host.async_get_selected_text(request_id);
+    focused_navigable_host().async_get_selected_text(m_page_requests.track(IPC::settling(promise)));
     return promise;
-}
-
-void ViewImplementation::did_receive_selected_text(Badge<WebContentPage>, WebContentPage const& answering_page, u64 request_id, ByteString selection)
-{
-    if (m_selection_request_pages.get(request_id) != answering_page.id())
-        return;
-    m_selection_request_pages.remove(request_id);
-    auto promise = m_pending_selected_text_requests.take(request_id);
-    if (!promise.has_value())
-        return;
-    promise.value()->resolve(move(selection));
 }
 
 NonnullRefPtr<Core::Promise<Optional<String>>> ViewImplementation::selected_text_with_whitespace_collapsed()
@@ -2629,13 +2608,9 @@ NonnullRefPtr<Core::Promise<Optional<String>>> ViewImplementation::selected_text
 NonnullRefPtr<Core::Promise<Optional<DictionaryLookup>>> ViewImplementation::request_dictionary_lookup(Optional<Web::DevicePixelPoint> position)
 {
     auto promise = Core::Promise<Optional<DictionaryLookup>>::construct();
-    auto request_id = m_next_selection_request_id++;
-    m_pending_dictionary_lookup_requests.set(request_id, promise);
-    auto& host = focused_navigable_host();
-    m_selection_request_pages.set(request_id, host.id());
-    host.async_get_dictionary_lookup(request_id, position);
+    focused_navigable_host().async_get_dictionary_lookup(position, m_page_requests.track(IPC::settling(promise)));
 
-    return promise->map<Optional<DictionaryLookup>>([](auto& lookup) -> Optional<DictionaryLookup> {
+    return promise->map<Optional<DictionaryLookup>>([this](auto& lookup) -> Optional<DictionaryLookup> {
         if (!lookup.has_value())
             return {};
 
@@ -2644,20 +2619,12 @@ NonnullRefPtr<Core::Promise<Optional<DictionaryLookup>>> ViewImplementation::req
             return {};
 
         auto result = lookup;
+        // The baseline origin is in the viewport of the local root of the focused navigable.
+        if (result->baseline_origin.has_value())
+            result->baseline_origin->translate_by(traversable().focused_navigable_host_offset().to_type<int>());
         result->text = move(collapsed_selection);
         return result;
     });
-}
-
-void ViewImplementation::did_receive_dictionary_lookup(Badge<WebContentPage>, WebContentPage const& answering_page, u64 request_id, Optional<DictionaryLookup> lookup)
-{
-    if (m_selection_request_pages.get(request_id) != answering_page.id())
-        return;
-    m_selection_request_pages.remove(request_id);
-    auto promise = m_pending_dictionary_lookup_requests.take(request_id);
-    if (!promise.has_value())
-        return;
-    promise.value()->resolve(move(lookup));
 }
 
 bool ViewImplementation::look_up_selected_text_at(Gfx::IntPoint widget_position)
@@ -3037,6 +3004,7 @@ void ViewImplementation::resume_debugger(DebuggerResumeMode mode)
 
 void ViewImplementation::cancel_page_requests()
 {
+    ++m_context_menu_request_id;
     m_page_requests.cancel_all();
     m_debugger_requests.cancel_all();
 }
@@ -3375,35 +3343,35 @@ void ViewImplementation::did_update_compositor_layers(Badge<WebContentPage>, Com
             (node.kind == Compositing::VisualContextNodeKind::Spatial ? spatial_node_indices : effect_node_indices).append(node.index);
         }
     }
-    if (!spatial_node_indices.is_empty() || !effect_node_indices.is_empty())
-        page().async_describe_owners_of_visual_context_nodes(move(spatial_node_indices), move(effect_node_indices));
+    if (!spatial_node_indices.is_empty() || !effect_node_indices.is_empty()) {
+        page().async_describe_owners_of_visual_context_nodes(spatial_node_indices, effect_node_indices, m_page_requests.track([this, epoch = owners.structural_epoch, spatial_node_indices, effect_node_indices](IPC::ReplyOr<Messages::WebContentServer::DescribeOwnersOfVisualContextNodesResponse> reply) {
+            auto& owners = m_owners_of_visual_context_nodes;
+            if (owners.structural_epoch != epoch)
+                return;
+            if (!reply.is_error() && reply.value().owners().size() != spatial_node_indices.size() + effect_node_indices.size()) {
+                page().client().did_misbehave("describe_owners_of_visual_context_nodes"sv, "an owner for each node asked of"sv);
+                return;
+            }
+
+            // Ask again with the next layers if the page described a different tree.
+            auto describes_tree_of_layers = !reply.is_error() && reply.value().structural_epoch() == epoch;
+            size_t owner_index = 0;
+            auto take_owners_of = [&](Compositing::VisualContextNodeKind kind, Vector<u32> const& indices) {
+                for (auto index : indices) {
+                    auto key = key_of_visual_context_node(kind, index);
+                    owners.nodes_asked.remove(key);
+                    if (describes_tree_of_layers)
+                        owners.owner_by_node.set(key, reply.value().owners()[owner_index++]);
+                }
+            };
+            take_owners_of(Compositing::VisualContextNodeKind::Spatial, spatial_node_indices);
+            take_owners_of(Compositing::VisualContextNodeKind::Effect, effect_node_indices);
+            if (describes_tree_of_layers)
+                tell_of_compositor_layers_with_owners_of_nodes();
+        }));
+    }
 
     tell_of_compositor_layers_with_owners_of_nodes();
-}
-
-void ViewImplementation::did_describe_owners_of_visual_context_nodes(Badge<WebContentPage>, u64 structural_epoch, Vector<u32> const& spatial_node_indices, Vector<u32> const& effect_node_indices, Vector<String> const& owners_of_nodes)
-{
-    if (owners_of_nodes.size() != spatial_node_indices.size() + effect_node_indices.size()) {
-        page().client().did_misbehave("did_describe_owners_of_visual_context_nodes"sv, "an owner for each node asked of"sv);
-        return;
-    }
-    auto& owners = m_owners_of_visual_context_nodes;
-    // Nodes the page described for another tree are asked of it again with the next layers the compositor tells of.
-    auto describes_tree_of_layers = structural_epoch == owners.structural_epoch;
-    size_t owner_index = 0;
-    auto take_owners_of = [&](Compositing::VisualContextNodeKind kind, Vector<u32> const& indices) {
-        for (auto index : indices) {
-            auto key = key_of_visual_context_node(kind, index);
-            owners.nodes_asked.remove(key);
-            if (describes_tree_of_layers)
-                owners.owner_by_node.set(key, owners_of_nodes[owner_index]);
-            ++owner_index;
-        }
-    };
-    take_owners_of(Compositing::VisualContextNodeKind::Spatial, spatial_node_indices);
-    take_owners_of(Compositing::VisualContextNodeKind::Effect, effect_node_indices);
-    if (describes_tree_of_layers)
-        tell_of_compositor_layers_with_owners_of_nodes();
 }
 
 void ViewImplementation::tell_of_compositor_layers_with_owners_of_nodes()
@@ -5023,13 +4991,11 @@ void ViewImplementation::display_page_changed(RefPtr<WebContentPage> previous_pa
             request->on_complete(false);
     }
 
-    // Screenshot and page info requests went to the outgoing page, so only it could answer them.
+    // Only the outgoing page can take its screenshot.
     if (auto request_id = exchange(m_pending_screenshot_request_id, {}); request_id.has_value())
         Application::the().cancel_screenshot(*request_id);
     if (auto pending_screenshot = move(m_pending_screenshot))
         pending_screenshot->reject(Error::from_string_literal("The displayed page changed before taking the screenshot"));
-    if (auto pending_info_request = move(m_pending_info_request))
-        pending_info_request->reject(Error::from_string_literal("The displayed page changed before sending its info"));
 
     cancel_page_requests();
 
@@ -5044,7 +5010,6 @@ void ViewImplementation::display_page_changed(RefPtr<WebContentPage> previous_pa
                 on_debugger_resumed();
         }
         m_debugger_overlay_pointer_state.reset();
-        reject_pending_selection_requests();
         reset_page_media_state();
 
         // Keep showing the outgoing page until the page paints its first frame.
@@ -5294,7 +5259,7 @@ void ViewImplementation::finish_closing_browsing_context()
 {
     ExtensionIdentity::view_will_close(*this);
     discard_webdriver_input_commands();
-    reject_pending_selection_requests();
+    cancel_page_requests();
 
     // https://html.spec.whatwg.org/multipage/document-sequences.html#destroy-a-top-level-traversable
     // 6. Invoke WebDriver BiDi navigable destroyed with traversable.
@@ -5782,8 +5747,6 @@ ViewImplementation::CrashState ViewImplementation::crash_state_for_web_content_p
 
 void ViewImplementation::handle_web_content_process_crash(WebContentCrashReason crash_reason, CrashState crash_state)
 {
-    reject_pending_selection_requests();
-
     set_loading_state(false);
     traversable().clear_ongoing_navigation();
     traversable().clear_active_document_load();
@@ -5850,8 +5813,6 @@ void ViewImplementation::handle_web_content_process_crash(WebContentCrashReason 
             Application::the().cancel_screenshot(*request_id);
         if (auto pending_screenshot = move(m_pending_screenshot))
             pending_screenshot->reject(Error::from_string_literal("The tab closed before taking the screenshot"));
-        if (auto pending_info_request = move(m_pending_info_request))
-            pending_info_request->reject(Error::from_string_literal("The tab closed before sending its page info"));
         m_pending_webdriver_crash_commands = move(pending_crash_commands);
         finish_closing_browsing_context();
         Core::deferred_invoke([weak_view = make_weak_ptr()] {
@@ -5881,8 +5842,6 @@ void ViewImplementation::handle_web_content_process_crash(WebContentCrashReason 
 
 bool ViewImplementation::respawn_web_content_process_after_crash()
 {
-    // Nothing answers the crashed page's requests.
-    reject_pending_selection_requests();
     // A queued test-state reset awaiting the crashed process's reply can never complete.
     if (auto queue_promise = move(m_pending_test_state_reset_queue_promise))
         queue_promise->resolve({});
@@ -6497,42 +6456,20 @@ void ViewImplementation::did_receive_screenshot(Badge<ViewImplementation>, Gfx::
 NonnullRefPtr<Core::Promise<String>> ViewImplementation::request_internal_page_info(PageInfoType type)
 {
     auto promise = Core::Promise<String>::construct();
-
-    if (m_pending_info_request) {
-        // For simplicity, only allow one info request at a time for now.
-        promise->reject(Error::from_string_literal("A page info request is already in progress"));
-        return promise;
-    }
-
-    m_pending_info_request = promise;
-    page().async_request_internal_page_info(type);
-
+    page().async_request_internal_page_info(type, m_page_requests.track([promise](IPC::ReplyOr<Optional<IPC::BufferCopiedOnReceipt>> reply) {
+        if (reply.is_error()) {
+            promise->reject(IPC::error_from_reply_error(reply.error()));
+            return;
+        }
+        auto const& info = reply.value();
+        if (!info.has_value())
+            promise->resolve("(no page)"_string);
+        else if (!info->is_valid())
+            promise->reject(Error::from_string_literal("Unable to copy the page info"));
+        else
+            promise->resolve(String::from_utf8_with_replacement_character(StringView { info->bytes() }));
+    }));
     return promise;
-}
-
-void ViewImplementation::did_receive_internal_page_info(Badge<WebContentPage>, PageInfoType, Optional<IPC::BufferCopiedOnReceipt> const& info)
-{
-    // A renderer answers a page info request; any other page info it sends is misbehavior.
-    if (!m_pending_info_request) {
-        page().client().did_misbehave("did_get_internal_page_info"sv, "no page info was requested"sv);
-        return;
-    }
-
-    if (info.has_value() && !info->is_valid()) {
-        // The renderer sent no buffer, or one that this process could not copy.
-        m_pending_info_request->reject(Error::from_string_literal("Unable to copy the page info"));
-        m_pending_info_request = nullptr;
-        return;
-    }
-
-    String info_string;
-    if (!info.has_value()) {
-        info_string = "(no page)"_string;
-    } else {
-        info_string = String::from_utf8_with_replacement_character(StringView { info->bytes() });
-    }
-    m_pending_info_request->resolve(move(info_string));
-    m_pending_info_request = nullptr;
 }
 
 ErrorOr<LexicalPath> ViewImplementation::dump_gc_graph()
@@ -6679,21 +6616,6 @@ void ViewImplementation::request_context_menu_dictionary_lookup(Function<void(Op
     request_dictionary_lookup({})->when_resolved([on_complete = move(on_complete)](auto& lookup) mutable {
         on_complete(lookup);
     });
-}
-
-void ViewImplementation::reject_pending_selection_requests()
-{
-    ++m_context_menu_request_id;
-
-    auto reject_requests = [](auto& requests) {
-        auto pending_requests = move(requests);
-        for (auto& request : pending_requests)
-            request.value->reject(Error::from_string_literal("WebContent was replaced before completing a selection request"));
-    };
-
-    reject_requests(m_pending_selected_text_requests);
-    reject_requests(m_pending_dictionary_lookup_requests);
-    m_selection_request_pages.clear();
 }
 
 SpellChecker::DocumentTag ViewImplementation::spell_document_tag()
@@ -6863,23 +6785,15 @@ void ViewImplementation::activate_spelling_menu_action_for_testing(Badge<WebCont
 
 void ViewImplementation::request_text_fragment_url(Optional<u64> generation_id)
 {
-    m_pending_text_fragment_url_request_id.clear();
-    // NB: The link of an earlier context menu goes before the new menu is asked for, as the link can come first.
+    // The link can arrive before the menu, so clear the link of the previous menu first.
     did_make_link_to_highlight({});
     if (!generation_id.has_value())
         return;
 
-    auto request_id = m_next_text_fragment_url_request_id++;
-    m_pending_text_fragment_url_request_id = request_id;
-    page().client().async_generate_text_fragment_url(page().id(), request_id, *generation_id);
-}
-
-void ViewImplementation::did_generate_text_fragment_url(u64 request_id, Optional<URL::URL> url)
-{
-    if (!m_pending_text_fragment_url_request_id.has_value() || *m_pending_text_fragment_url_request_id != request_id)
-        return;
-    m_pending_text_fragment_url_request_id.clear();
-    did_make_link_to_highlight(move(url));
+    page().async_generate_text_fragment_url(*generation_id, m_page_requests.track([this, menu = m_context_menu_request_id](IPC::ReplyOr<Optional<URL::URL>> reply) {
+        if (menu == m_context_menu_request_id && !reply.is_error())
+            did_make_link_to_highlight(reply.release_value());
+    }));
 }
 
 void ViewImplementation::prepare_inspect_element(Gfx::IntPoint content_position)
@@ -6906,11 +6820,11 @@ void ViewImplementation::prepare_inspect_element(Gfx::IntPoint content_position)
 
 void ViewImplementation::did_request_page_context_menu(Badge<WebContentPage>, WebContentPage& requesting_page, Gfx::IntPoint content_position, Web::ContextMenuForInputEventsTarget for_input_events_target, Optional<Utf16String> misspelled_word, Optional<u64> text_fragment_generation_id)
 {
+    auto request_id = ++m_context_menu_request_id;
     request_text_fragment_url(text_fragment_generation_id);
     prepare_inspect_element(content_position);
     m_spelling_context_menu_page = requesting_page;
 
-    auto request_id = ++m_context_menu_request_id;
     m_pending_context_menu = nullptr;
     auto weak_this = make_weak_ptr();
     auto makes_link_to_highlight = text_fragment_generation_id.has_value();
@@ -6959,10 +6873,10 @@ void ViewImplementation::did_request_page_context_menu(Badge<WebContentPage>, We
 
 void ViewImplementation::did_request_link_context_menu(Badge<WebContentPage>, WebContentPage& requesting_page, Gfx::IntPoint content_position, WebContentPage::NavigationFromPage navigation, Optional<ByteString> download_filename, Optional<u64> text_fragment_generation_id)
 {
+    auto request_id = ++m_context_menu_request_id;
     request_text_fragment_url(text_fragment_generation_id);
     prepare_inspect_element(content_position);
 
-    auto request_id = ++m_context_menu_request_id;
     m_pending_context_menu = make<PendingContextMenu>();
     m_pending_context_menu->id = request_id;
     m_pending_context_menu->link = PendingContextMenu::Link { move(navigation), move(download_filename) };
