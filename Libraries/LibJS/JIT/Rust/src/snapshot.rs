@@ -1740,8 +1740,8 @@ impl Intrinsic {
                 reads: Locations::NAMED.union(Locations::ELEMENTS_AND_COUNTS),
                 writes: Locations::SHAPES,
             }),
-            // NB: The helpers decline for receivers that are no simple packed arrays, whose elements a search may
-            //     read through getters and proxies.
+            // NB: The helpers decline for receivers that are neither empty arrays nor simple packed arrays, whose
+            //     elements a search may read through getters and proxies.
             Intrinsic::ArrayPrototypeIncludes | Intrinsic::ArrayPrototypeIndexOf => Some(HelperCall {
                 receiver: HelperOperand::Value,
                 arguments: &[HelperOperand::Value, HelperOperand::Int32 { absent: Some(0) }],
@@ -1749,9 +1749,9 @@ impl Intrinsic {
                 reads: Locations::ELEMENTS_AND_COUNTS,
                 writes: Locations::NONE,
             }),
-            // NB: The helper declines for receivers that are no simple packed arrays, for elements whose ToString
-            //     may run code or throw, for separators that are neither undefined nor strings, and for results
-            //     longer than a string can be.
+            // NB: The helper declines for receivers that are neither empty nor simple packed arrays, for elements
+            //     whose ToString may run code or throw, for separators that are neither undefined nor strings, and
+            //     for results longer than a string can be.
             Intrinsic::ArrayPrototypeJoin => Some(HelperCall {
                 receiver: HelperOperand::Value,
                 arguments: &[HelperOperand::OptionalValue],

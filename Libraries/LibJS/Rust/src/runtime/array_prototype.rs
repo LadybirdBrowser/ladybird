@@ -2046,8 +2046,8 @@ fn packed_array_includes(object: Gc<Object>, length: u64, search_element: Value,
     ))
 }
 
-/// `array.indexOf(search_element, from_index)` (with `includes` set, `array.includes(...)`) of a simple packed
-/// array, which runs no code, or `None` for other objects.
+/// `array.indexOf(search_element, from_index)` (with `includes` set, `array.includes(...)`) of an empty array or of a
+/// simple packed array, which runs no code, or `None` for other objects.
 #[cfg(feature = "jit")]
 pub(crate) fn try_search_array(
     object: Gc<Object>,
@@ -2056,6 +2056,11 @@ pub(crate) fn try_search_array(
     includes: bool,
 ) -> Option<Value> {
     let length = u64::from(object.downcast::<Array>()?.indexed_array_like_size());
+    // NB: The steps get no element of an array of length 0, whatever storage it has, like an empty array that never
+    //     had elements.
+    if length == 0 {
+        return Some(if includes { Value::FALSE } else { Value::from_i32(-1) });
+    }
     simple_packed_array(object, length)?;
     let Some(k) = search_start(length, f64::from(from_index)) else {
         return Some(if includes { Value::FALSE } else { Value::from_i32(-1) });
@@ -2075,11 +2080,17 @@ fn join_builder(length: u64, separator: Utf16View) -> Utf16StringBuilder {
     Utf16StringBuilder::with_capacity(element_capacity + separator_capacity)
 }
 
-/// Array.prototype.join of a simple packed array of `length` elements with `separator`, where every element is a
-/// string, a number, a boolean, undefined or null, whose ToString runs no code, or `None` for other objects and
-/// elements, and for results longer than a string can be, for which the builtin throws.
+/// Array.prototype.join of `length` elements of an object with `separator`: the empty string if there are none, and
+/// for a simple packed array whose elements are all strings, numbers, booleans, undefined or null, whose ToString runs
+/// no code, the string of its elements, or `None` for other objects and elements, and for results longer than a
+/// string can be, for which the builtin throws.
 // OPTIMIZATION: The result is the same string the steps of the builtin make, without a Get of each element.
 fn join_primitive_elements(object: Gc<Object>, length: u64, separator: Utf16View) -> Option<Utf16String> {
+    // NB: The steps get no element of an object of length 0, whatever storage it has, like an empty array that never
+    //     had elements.
+    if length == 0 {
+        return Some(Utf16String::default());
+    }
     let array = simple_packed_array(object, length)?;
     // SAFETY: Nothing below runs code or collects garbage (resolving a rope does not), so nothing writes the elements.
     unsafe {
@@ -2125,8 +2136,8 @@ fn join_primitive_elements(object: Gc<Object>, length: u64, separator: Utf16View
     }
 }
 
-/// `array.join(separator)` of a simple packed array whose elements are strings, numbers, booleans, undefined or
-/// null, for an undefined or string separator, which runs no code, or `None` for other calls.
+/// `array.join(separator)` of an empty array, or of a simple packed array whose elements are strings, numbers,
+/// booleans, undefined or null, for an undefined or string separator, which runs no code, or `None` for other calls.
 #[cfg(feature = "jit")]
 pub(crate) fn try_join_array(vm: &Vm, object: Gc<Object>, separator: Value) -> Option<Value> {
     let length = u64::from(object.downcast::<Array>()?.indexed_array_like_size());
