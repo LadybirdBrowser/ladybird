@@ -25,36 +25,6 @@ namespace Web::Bindings {
 
 class RustInterfaceCell;
 
-template<typename Implementation, typename Call>
-decltype(auto) invoke_first_available(Implementation& implementation, Call&& call)
-{
-    return call(implementation);
-}
-
-template<typename Implementation, typename FirstCall, typename SecondCall, typename... RemainingCalls>
-decltype(auto) invoke_first_available(Implementation& implementation, FirstCall&& first_call, SecondCall&& second_call, RemainingCalls&&... remaining_calls)
-{
-    if constexpr (requires { first_call(implementation); })
-        return first_call(implementation);
-    else
-        return invoke_first_available(implementation, second_call, remaining_calls...);
-}
-
-template<typename Implementation, typename Call>
-decltype(auto) invoke_first_available_static(Call&& call)
-{
-    return call.template operator()<Implementation>();
-}
-
-template<typename Implementation, typename FirstCall, typename SecondCall, typename... RemainingCalls>
-decltype(auto) invoke_first_available_static(FirstCall&& first_call, SecondCall&& second_call, RemainingCalls&&... remaining_calls)
-{
-    if constexpr (requires { first_call.template operator()<Implementation>(); })
-        return first_call.template operator()<Implementation>();
-    else
-        return invoke_first_available_static<Implementation>(second_call, remaining_calls...);
-}
-
 // What C++ asks of the wrapper of a wrappable in the main world, which the Rust bindings own, see
 // Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs.
 extern "C" {
