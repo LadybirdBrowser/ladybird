@@ -330,6 +330,7 @@ fn megamorphic_secondary_index(shape: Gc<Shape>, key: u64) -> usize {
 }
 
 /// The slot of a megamorphic cache's hash tables that holds the entry for `shape` and `key`, if one does.
+#[inline]
 fn megamorphic_slot_for_shape(data: &MegamorphicData, shape: Gc<Shape>, key: u64) -> Option<&PropertyLookupCacheEntry> {
     let is_for_shape = |slot: &&PropertyLookupCacheEntry| {
         let entry = slot.get();
@@ -464,6 +465,7 @@ impl PropertyLookupCache {
 
     /// The entries the interpreter looks through: every entry of a polymorphic cache, and the most recently used one
     /// of the others.
+    #[inline]
     pub fn entries(&self) -> &[PropertyLookupCacheEntry] {
         if let Some(data) = self.monomorphic_data() {
             return core::slice::from_ref(&data.entry);
