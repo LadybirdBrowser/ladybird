@@ -65,5 +65,16 @@
         await extensionFetch("insecure URL of a granted host", granted, { inWorker: true });
         await extensionFetch("insecure URL of a granted host", granted, { framed: true });
         await extensionFetch("insecure URL of a granted host", granted, { framed: true, inWorker: true });
+
+        const insecureFrameUrl = new URL(
+            await server.createEcho("GET", `/mixed-content-insecure-frame-${id}`, {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: `<!doctype html><script>top.postMessage({ answer: "loaded" }, "*");<\/script>`,
+            })
+        );
+        insecureFrameUrl.hostname = "a.mixed-content-other.test";
+        frames[0].postMessage({ url: insecureFrameUrl.href, inFrame: true }, "*");
+        println(`extension page, frame of an insecure URL: ${await nextAnswer()}`);
     });
 </script>

@@ -7,6 +7,7 @@
 #include <AK/NeverDestroyed.h>
 #include <LibFetch/HTML/Scripting/RemoteEnvironmentSettings.h>
 #include <LibHTTP/Header.h>
+#include <LibURL/ExtensionScheme.h>
 #include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
 #include <LibWebCommon/HTML/BrowsingContext.h>
 #include <LibWebCommon/HTML/POSTResource.h>
@@ -40,7 +41,11 @@ static Web::Fetch::Infrastructure::ClientContext::IsSecureContext is_secure_cont
 static Web::MixedContent::ProhibitsMixedSecurityContexts does_settings_prohibit_mixed_security_contexts(CanonicalNavigable const& navigable)
 {
     // 1. If settings' origin is a potentially trustworthy origin, then return "Prohibits Mixed Security Contexts".
-    if (is_potentially_trustworthy(navigable.active_document().origin()))
+    // INTEROP: The origin of a WebExtension is potentially trustworthy, but as in other browsers, it does not prohibit
+    //          mixed security contexts by itself.
+    auto const& origin = navigable.active_document().origin();
+    auto is_origin_of_an_extension = !origin.is_opaque() && URL::is_extension_scheme(origin.scheme().value_or({}));
+    if (!is_origin_of_an_extension && is_potentially_trustworthy(origin))
         return Web::MixedContent::ProhibitsMixedSecurityContexts::ProhibitsMixedSecurityContexts;
 
     // 2. If settings' global object is a window, then:
