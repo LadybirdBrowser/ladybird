@@ -153,6 +153,7 @@ impl<'a> Utf16View<'a> {
         }
     }
 
+    #[inline]
     pub fn of_string(string: &'a Utf16String) -> Self {
         Self::from_units(string.as_units())
     }
