@@ -11,7 +11,6 @@
 #include <Compositor/PaintingSurface.h>
 #include <Compositor/SkiaBackendContext.h>
 #include <Compositor/SkiaUtils.h>
-#include <Compositor/VideoFrameHolds.h>
 #include <Compositor/VideoFrameSkia.h>
 #include <LibCompositing/CanvasColorSpace.h>
 #include <LibCompositing/CanvasSize.h>
@@ -82,15 +81,14 @@ sk_sp<SkImage> CanvasHost::Canvas2DPainterResources::image_of_canvas(Compositing
     return surface->sk_image_snapshot<sk_sp<SkImage>>();
 }
 
-sk_sp<SkImage> CanvasHost::Canvas2DPainterResources::image_of_held_video_frame(Media::VideoSinkHandle handle, u64 generation, Gfx::IntSize& picture_size) const
+sk_sp<SkImage> CanvasHost::Canvas2DPainterResources::image_of_held_video_frame(Media::VideoSinkHandle handle, LadybirdMediaRustVideoFrame const* frame, Gfx::IntSize& picture_size) const
 {
-    return m_host.held_video_frame_image(handle, generation, m_skia_backend_context, picture_size);
+    return m_host.held_video_frame_image(handle, frame, m_skia_backend_context, picture_size);
 }
 
 struct CanvasHost::VideoFrameImage {
     AK_ALLOC_WITH_KMALLOC;
 
-    u64 generation { 0 };
     // Kept until replaced, since the GPU samples the image after the commands are played.
     RetainedVideoFrame frame;
     sk_sp<SkImage> image_on_gpu;
@@ -99,11 +97,10 @@ struct CanvasHost::VideoFrameImage {
     sk_sp<SkImage> image_in_memory;
 };
 
-CanvasHost::CanvasHost(RefPtr<Gfx::SkiaBackendContext> skia_backend_context, CanvasSurfaceRegistry& canvas_surface_registry, VideoFrameHolds const& video_frame_holds)
+CanvasHost::CanvasHost(RefPtr<Gfx::SkiaBackendContext> skia_backend_context, CanvasSurfaceRegistry& canvas_surface_registry)
     : m_skia_backend_context(move(skia_backend_context))
     , m_canvas_surface_registry(canvas_surface_registry)
     , m_canvas_surface_owner_id(canvas_surface_registry.allocate_owner_id())
-    , m_video_frame_holds(video_frame_holds)
 {
 }
 
@@ -343,14 +340,11 @@ void CanvasHost::flush_2d_contexts(ReadonlySpan<Compositing::CanvasId> canvas_id
         m_skia_backend_context->flush_and_submit(canvas_2d_context(canvas_id).draw_surface);
 }
 
-sk_sp<SkImage> CanvasHost::held_video_frame_image(Media::VideoSinkHandle handle, u64 generation, RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context_of_canvas, Gfx::IntSize& picture_size)
+sk_sp<SkImage> CanvasHost::held_video_frame_image(Media::VideoSinkHandle handle, LadybirdMediaRustVideoFrame const* held_frame, RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context_of_canvas, Gfx::IntSize& picture_size)
 {
     auto* video_frame_image = m_video_frame_images.get(handle).value_or(nullptr);
-    if (!video_frame_image || video_frame_image->generation != generation) {
-        auto frame = m_video_frame_holds.held_frame(handle, generation);
-        if (!frame.has_value())
-            return nullptr;
-        auto new_video_frame_image = make<VideoFrameImage>(generation, frame.release_value(), sk_sp<SkImage> {}, sk_sp<SkImage> {});
+    if (!video_frame_image || video_frame_image->frame.borrowed_for_rust() != held_frame) {
+        auto new_video_frame_image = make<VideoFrameImage>(RetainedVideoFrame::retain(held_frame), sk_sp<SkImage> {}, sk_sp<SkImage> {});
         video_frame_image = new_video_frame_image.ptr();
         m_video_frame_images.set(handle, move(new_video_frame_image));
     }
@@ -421,11 +415,6 @@ Optional<Gfx::IntSize> CanvasHost::read_back_webgl_drawing_buffer(Compositing::C
     return read_back_surface_into(*surface, rect, Gfx::AlphaType::Premultiplied, {}, pixels);
 }
 
-Optional<RetainedVideoFrame> CanvasHost::held_video_frame(Media::VideoSinkHandle handle, u64 generation) const
-{
-    return m_video_frame_holds.held_frame(handle, generation);
-}
-
 RustFFI::FfiImageConversionOutcome CanvasHost::convert_image_for_webgl_upload(RustFFI::FfiImageSource source, Compositing::RegisteredImageFrames const& registered_image_frames, Gfx::ExportFormat format, int export_flags, Gfx::BitmapExportResult& out_pixels) const
 {
     Optional<BitmapInColorSpace> bitmap;
@@ -443,8 +432,10 @@ RustFFI::FfiImageConversionOutcome CanvasHost::convert_image_for_webgl_upload(Ru
         if (!image_frame)
             return RustFFI::FfiImageConversionOutcome::UnknownImageFrame;
         bitmap = BitmapInColorSpace { image_frame->frame().bitmap_sharing_pixels(), image_frame->frame().color_space() };
-    } else if (auto video_frame = held_video_frame(Media::VideoSinkHandle { source.id }, source.generation); video_frame.has_value()) {
-        auto video_bitmap = bitmap_from_video_frame(video_frame.value().view(), m_skia_backend_context);
+    } else if (source.video_frame) {
+        VideoFrameView video_frame;
+        ladybird_media_rust_video_frame_view(source.video_frame, &video_frame);
+        auto video_bitmap = bitmap_from_video_frame(video_frame, m_skia_backend_context);
         if (video_bitmap.is_error())
             return RustFFI::FfiImageConversionOutcome::Failed;
         bitmap = video_bitmap.release_value();

@@ -54,10 +54,12 @@ use libgfx_rust::{
     IntRect, IntSize, InterpolationColorSpace, LineStyle, MaskKind, ScalingMode, ShouldAntiAlias, WindingRule,
     affine_to_matrix, enclosed_int_rect, enclosing_int_rect, translated_then_multiplied,
 };
+use std::any::Any;
 use std::cell::{OnceCell, RefCell};
 use std::ffi::c_void;
 use std::hash::Hasher;
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// Paints what a raster holds through the painter of the raster, from the canvas that the raster starts with.
 pub type PaintRaster<'a, Painter> = &'a mut dyn FnMut(&mut Painter, CanvasAtStart);
@@ -97,13 +99,16 @@ pub enum PaintSource<'a, Raster> {
     RasterPattern(&'a Raster, ImagePattern),
 }
 
+/// A frame of a video, which only the painter looks into, and which lives for as long as a source shares it.
+pub type OpaqueVideoFrame = Arc<dyn Any + Send + Sync>;
+
 pub enum ImageSource {
     ImageFrame(ImageFrameSource),
     Canvas(CanvasId),
     VideoSink(VideoSinkHandle),
     HeldVideoFrame {
         sink_handle: VideoSinkHandle,
-        generation: u64,
+        frame: OpaqueVideoFrame,
     },
     /// A surface that holds the frame of another context.
     Surface(*mut c_void),
