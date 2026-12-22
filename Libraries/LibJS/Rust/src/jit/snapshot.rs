@@ -307,10 +307,15 @@ fn entry_accessor_function(entry: &PropertyLookupCacheEntryData) -> Option<Gc<Fu
         }
     };
     if setter {
-        accessor.setter_if_made()
-    } else {
-        accessor.getter_if_made()
+        return accessor.setter_if_made();
     }
+    // NB: No cache entry leads to the getter of an accessor with a cached value (see ordinary_get()), since a call
+    //     of it would make a new value where the runtime gives the cached one. JIT code calls the getters this
+    //     returns, so it does not rely on that rule alone.
+    if accessor.cached_value_key().is_some() {
+        return None;
+    }
+    accessor.getter_if_made()
 }
 
 /// Whether the property of an entry held an accessor: the accessor the interpreter last called the getter of for a

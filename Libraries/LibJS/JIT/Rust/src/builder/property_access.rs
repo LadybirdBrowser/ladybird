@@ -511,7 +511,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
     /// `inlined_frames_run_in_compiled_function_script()`). The legacy
     /// `arguments` of those that have them come from their frame states, so
     /// the operands must all be values.
-    fn native_accessor_inlined_frame_bytes(&self, operands: &[Operand]) -> Option<u32> {
+    pub(super) fn native_accessor_inlined_frame_bytes(&self, operands: &[Operand]) -> Option<u32> {
         let Some(call) = self.function.inline.as_ref() else {
             return Some(0);
         };
@@ -533,7 +533,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
     /// raw native function `target`, with `inputs`, whose frame state resumes
     /// after the instruction with its result in `dst`, without the frames of
     /// `inlined_frame_bytes` of the inlined calls it is in.
-    fn emit_native_accessor_call(
+    pub(super) fn emit_native_accessor_call(
         &mut self,
         part: AccessorPart,
         target: NativeCallTarget,

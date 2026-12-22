@@ -147,6 +147,8 @@ impl fmt::Display for ConditionText {
             BranchCondition::IdentityComparable => "IdentityComparable",
             BranchCondition::ResolvedString => "ResolvedString",
             BranchCondition::Builtin(builtin) => return write!(f, "Builtin {builtin:?}"),
+            BranchCondition::Accessor { getter: None } => "Accessor",
+            BranchCondition::Accessor { getter: Some(getter) } => return write!(f, "Accessor {getter:?}"),
             BranchCondition::PropertyIteratorCacheValid => "PropertyIteratorCacheValid",
         };
         f.write_str(name)
@@ -436,13 +438,13 @@ fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &
         Op::ProbePropertyCache {
             executable,
             cache,
-            direct_getters,
+            native_getters,
             ..
-        } if !direct_getters.is_empty() => inputs.after(
+        } if !native_getters.is_empty() => inputs.after(
             f,
             format_args!(
-                "{name} cache e{executable}:{cache} direct getters {}",
-                direct_getters.len()
+                "{name} cache e{executable}:{cache} native getters {}",
+                native_getters.len()
             ),
         ),
         Op::ProbePropertyCache { executable, cache, .. }
