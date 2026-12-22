@@ -37,6 +37,18 @@ use crate::snapshot::value_feedback;
 use ak::ZoneVec;
 use libjs_abi::number::MAX_SAFE_INTEGER;
 
+/// How the code knows that a call it builds through a runtime helper calls the builtin (see `build_helper_call()`).
+#[derive(Debug, Clone, Copy)]
+pub(super) enum HelperCallee {
+    /// The site saw only the builtin, which the code checks the callee is.
+    Feedback,
+    /// The site called the builtin through `call_function`, the realm's `Function.prototype.call`, which the code
+    /// checks the callee is, and `target`, the builtin, which it checks the `this` value is.
+    ThroughCall { call_function: CellId, target: CellId },
+    /// The code knows the callee is the builtin, a function of the realm of the code.
+    Known,
+}
+
 /// What a call of a string builtin that reads a character returns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StringCharacter {
@@ -1598,16 +1610,15 @@ impl<'a> GraphBuilder<'a, '_> {
 
     /// Builds a `Call` of a builtin that returns its `this` value
     /// (`Intrinsic::ReturnsThisValue`), like `%IteratorPrototype%[@@iterator]`,
-    /// if the site saw only it: the `this` value, whatever it is, after the
-    /// check of the callee. Returns `None`, having built nothing, if the
-    /// `Call` is no such call.
+    /// or of `Object.prototype.valueOf`, if the site saw only it (see
+    /// `build_this_value_call()`). Returns `None`, having built nothing, if
+    /// the `Call` is no such call.
     pub(super) fn try_build_this_value_call(
         &mut self,
         instruction: &Instruction,
     ) -> Result<Option<Flow>, CompileFailure> {
         let Instruction::Call {
             call_feedback,
-            dst,
             callee,
             this_value,
             ..
@@ -1615,14 +1626,47 @@ impl<'a> GraphBuilder<'a, '_> {
         else {
             return Ok(None);
         };
-        if self.peek_intrinsic_callee(call_feedback) != Some(Intrinsic::ReturnsThisValue)
-            || self.holds_virtual_arguments(this_value)
-            || self.checked_intrinsic_callee(call_feedback, callee)?.is_none()
-        {
+        let Some(intrinsic) = self
+            .peek_intrinsic_callee(call_feedback)
+            .filter(|intrinsic| intrinsic.returns_this_value())
+        else {
+            return Ok(None);
+        };
+        if self.holds_virtual_arguments(this_value) || self.checked_intrinsic_callee(call_feedback, callee)?.is_none() {
             return Ok(None);
         }
-        let value = self.read(this_value)?;
-        self.write(dst, value)?;
+        self.build_this_value_call(instruction, intrinsic)
+    }
+
+    /// Builds a `Call` of `intrinsic`, a builtin that returns its `this` value
+    /// (see `Intrinsic::returns_this_value()`), which the code knows the
+    /// callee is: the `this` value, whatever it is, for
+    /// `Intrinsic::ReturnsThisValue`, and where it is an object for
+    /// `Object.prototype.valueOf`, which converts other values in the call's
+    /// slow path. Returns `None`, having built nothing, for virtual
+    /// arguments objects.
+    pub(super) fn build_this_value_call(
+        &mut self,
+        instruction: &Instruction,
+        intrinsic: Intrinsic,
+    ) -> Result<Option<Flow>, CompileFailure> {
+        let Instruction::Call { dst, this_value, .. } = *instruction else {
+            return Ok(None);
+        };
+        if self.holds_virtual_arguments(this_value) {
+            return Ok(None);
+        }
+        let result = if intrinsic == Intrinsic::ObjectPrototypeValueOf {
+            // NB: Object.prototype.valueOf returns ToObject(this value), which is an object itself.
+            let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
+            let value = self.read(this_value)?;
+            let object = self.branch_to_slow_path(&mut slow_paths, BranchCondition::Object, &[value], true);
+            self.join_slow_paths(slow_paths, Some(object))
+                .expect("calls have a value")
+        } else {
+            self.read(this_value)?
+        };
+        self.write(dst, result)?;
         Ok(Some(Flow::Continue))
     }
 
@@ -1734,6 +1778,21 @@ impl<'a> GraphBuilder<'a, '_> {
             .expect("calls have a value");
         self.write(*dst, result)?;
         Ok(Some(Flow::Continue))
+    }
+
+    /// Builds a `Call` of `intrinsic`, which the code knows the callee is, a
+    /// builtin of the realm of the code that returns its `this` value or has
+    /// a runtime helper. Returns `None`, having built nothing, if it builds
+    /// no such call.
+    pub(super) fn build_known_builtin_call(
+        &mut self,
+        instruction: &Instruction,
+        intrinsic: Intrinsic,
+    ) -> Result<Option<Flow>, CompileFailure> {
+        if intrinsic.returns_this_value() {
+            return self.build_this_value_call(instruction, intrinsic);
+        }
+        self.build_helper_call(instruction, intrinsic, HelperCallee::Known)
     }
 
     /// The intrinsic a call site's feedback saw as its single callee, with
@@ -2325,15 +2384,7 @@ impl<'a> GraphBuilder<'a, '_> {
     /// otherwise, or exits there for lookups (see `HelperResult::Lookup`).
     /// Returns `None`, having built nothing, if the `Call` is no such call.
     pub(super) fn try_build_helper_call(&mut self, instruction: &Instruction) -> Result<Option<Flow>, CompileFailure> {
-        let Instruction::Call {
-            call_feedback,
-            dst,
-            callee,
-            this_value,
-            arguments,
-            ..
-        } = instruction
-        else {
+        let Instruction::Call { call_feedback, .. } = instruction else {
             return Ok(None);
         };
         let Some(feedback) = self.call_feedback(*call_feedback) else {
@@ -2359,18 +2410,9 @@ impl<'a> GraphBuilder<'a, '_> {
                 None => return Ok(None),
             },
         };
-        let Some(call) = intrinsic.helper_call() else {
+        if intrinsic.helper_call().is_none() {
             return Ok(None);
-        };
-        let (receiver, arguments) = match through_call {
-            Some(_) => (arguments.first().copied(), arguments.get(1..).unwrap_or(&[])),
-            None => (Some(*this_value), &arguments[..]),
-        };
-        assert_ne!(
-            (self.runtime.helper_calls.0)(intrinsic),
-            0,
-            "{intrinsic:?} has a HelperCall but no runtime helper"
-        );
+        }
         // NB: Helpers run in the realm of the calling code.
         let realm = self
             .function
@@ -2386,6 +2428,48 @@ impl<'a> GraphBuilder<'a, '_> {
         {
             return Ok(Some(flow));
         }
+        let callee_check = match through_call {
+            Some((call_function, target, _, _)) => HelperCallee::ThroughCall { call_function, target },
+            None => HelperCallee::Feedback,
+        };
+        self.build_helper_call(instruction, intrinsic, callee_check)
+    }
+
+    /// Builds a `Call` of the builtin `intrinsic`, which has a runtime helper,
+    /// as a `CallIntrinsic` node (see `try_build_helper_call()`), with the
+    /// callee checks of `callee_check`. Returns `None`, having built nothing,
+    /// if the call passes operands the helper does not take.
+    pub(super) fn build_helper_call(
+        &mut self,
+        instruction: &Instruction,
+        intrinsic: Intrinsic,
+        callee_check: HelperCallee,
+    ) -> Result<Option<Flow>, CompileFailure> {
+        let Instruction::Call {
+            call_feedback,
+            dst,
+            callee,
+            this_value,
+            arguments,
+            ..
+        } = instruction
+        else {
+            return Ok(None);
+        };
+        let Some(call) = intrinsic.helper_call() else {
+            return Ok(None);
+        };
+        let through_call = matches!(callee_check, HelperCallee::ThroughCall { .. });
+        let (receiver, arguments) = if through_call {
+            (arguments.first().copied(), arguments.get(1..).unwrap_or(&[]))
+        } else {
+            (Some(*this_value), &arguments[..])
+        };
+        assert_ne!(
+            (self.runtime.helper_calls.0)(intrinsic),
+            0,
+            "{intrinsic:?} has a HelperCall but no runtime helper"
+        );
         // The helpers concatenate two arrays, create objects without
         // defining properties, bind at most three arguments, unshift one
         // item, and compare strings and map their case without locales and
@@ -2419,19 +2503,20 @@ impl<'a> GraphBuilder<'a, '_> {
         {
             return Ok(None);
         }
-        match through_call {
-            Some((call_function, target, _, _)) => {
+        match callee_check {
+            HelperCallee::ThroughCall { call_function, target } => {
                 if !self.may_speculate(ExitKind::BadCallTarget) {
                     return Ok(None);
                 }
                 self.check_callee(*callee, call_function)?;
                 self.check_callee(*this_value, target)?;
             }
-            None => {
+            HelperCallee::Feedback => {
                 if self.checked_intrinsic_callee(*call_feedback, *callee)?.is_none() {
                     return Ok(None);
                 }
             }
+            HelperCallee::Known => {}
         }
         let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
         let mut inputs = self.node_list();
@@ -2440,7 +2525,7 @@ impl<'a> GraphBuilder<'a, '_> {
         for (operand, kind) in operands.zip(core::iter::once(call.receiver).chain(call.arguments.iter().copied())) {
             let input = match (operand, kind) {
                 // NB: `builtin.call()` calls the builtin with an undefined `this` value.
-                (None, HelperOperand::Value) if through_call.is_some() => self.constant(value::UNDEFINED),
+                (None, HelperOperand::Value) if through_call => self.constant(value::UNDEFINED),
                 (Some(operand), HelperOperand::Value | HelperOperand::OptionalValue) => self.read(operand)?,
                 (Some(operand), HelperOperand::String) => {
                     let value = self.read(operand)?;
