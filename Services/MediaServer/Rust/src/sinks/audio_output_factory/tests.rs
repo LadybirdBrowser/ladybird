@@ -9,7 +9,6 @@
 use super::*;
 use crate::sinks::audio_playback_sink::AudioPlaybackSink;
 use crate::tests::{SetsFlagWhenDropped, TimeLimit};
-use ak::error::Error;
 use ak::time::Duration;
 use ak::time::MonotonicTime;
 use libaudio_rust::channel_map::ChannelMap;
@@ -277,7 +276,7 @@ fn exercise_null_stream(event_loop: &OwnedCoreEventLoop, output: &OpenedOutput) 
     });
 }
 
-// The process has one connection to the AudioServer and one transport factory, so the test holds them.
+// The process has one connection to the AudioServer and one server connector, so the test holds them.
 #[test]
 fn an_output_is_a_null_stream_when_the_audio_server_cannot_be_reached() {
     let _process_connection = use_the_process_connection();
@@ -286,37 +285,31 @@ fn an_output_is_a_null_stream_when_the_audio_server_cannot_be_reached() {
     session.set_group(PlaybackGroupId::new(2));
     let factory = AudioOutputFactory::create_for_session(session.clone());
 
-    // Without a transport factory, the output is opened before open_output() returns.
+    // Without a server connector, the output is opened before open_output() returns.
     let output = open_output(&factory);
     assert!(output.stream.lock().unwrap().is_some());
     exercise_null_stream(&event_loop, &output);
 
-    // With one, the output is opened once the request for a transport is answered, here by a refusal from another
-    // thread.
-    let transport_request_count = Arc::new(AtomicUsize::new(0));
+    // With one, the output is opened once the server answers, or once the loss of a dropped client is noticed, as here.
+    let client_count = Arc::new(AtomicUsize::new(0));
     let control_thread = std::thread::current().id();
-    ClientConnection::set_transport_factory(
+    ClientConnection::set_server_connector(
         &event_loop.handle(),
         Some(Box::new({
-            let transport_request_count = transport_request_count.clone();
-            move |callback| {
+            let client_count = client_count.clone();
+            move |client| {
                 assert_eq!(std::thread::current().id(), control_thread);
-                transport_request_count.fetch_add(1, Ordering::SeqCst);
-                std::thread::spawn(move || {
-                    callback(Err(Error::from_string_literal(
-                        "The Browser did not connect an audio server",
-                    )));
-                });
+                client_count.fetch_add(1, Ordering::SeqCst);
+                drop(client);
             }
         })),
     );
     let output = open_output(&factory);
-    assert_eq!(transport_request_count.load(Ordering::SeqCst), 1);
-    assert!(output.stream.lock().unwrap().is_none());
+    assert_eq!(client_count.load(Ordering::SeqCst), 1);
     pump_until(&event_loop, || output.stream.lock().unwrap().is_some());
     exercise_null_stream(&event_loop, &output);
 
-    ClientConnection::set_transport_factory(&event_loop.handle(), None);
+    ClientConnection::set_server_connector(&event_loop.handle(), None);
     drop(factory);
     drop(session);
     event_loop.pump();

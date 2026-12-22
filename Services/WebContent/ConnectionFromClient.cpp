@@ -667,19 +667,6 @@ ErrorOr<IPC::TransportHandle> ConnectionFromClient::request_media_server_transpo
     return answer->take_handle().release_value();
 }
 
-ErrorOr<NonnullOwnPtr<IPC::Transport>> ConnectionFromClient::request_audio_server_transport()
-{
-    return TRY(request_audio_server_transport_handle()).create_transport();
-}
-
-ErrorOr<IPC::TransportHandle> ConnectionFromClient::request_audio_server_transport_handle()
-{
-    auto response = send_sync_but_allow_failure<Messages::WebContentClient::RequestAudioServerConnection>();
-    if (!response || !response->handle().has_value())
-        return Error::from_string_literal("The Browser did not connect an audio server");
-    return response->take_handle().release_value();
-}
-
 ErrorOr<NonnullOwnPtr<IPC::Transport>> ConnectionFromClient::request_camera_server_transport()
 {
     auto response = send_sync_but_allow_failure<Messages::WebContentClient::RequestCameraServerConnection>();

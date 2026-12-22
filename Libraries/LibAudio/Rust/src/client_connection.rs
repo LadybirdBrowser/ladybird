@@ -15,9 +15,9 @@ use crate::remote_playback_stream::RemotePlaybackStream;
 use ak::error::{Error, ErrorOr};
 use ak::time::Duration;
 use libcore_rust::event_loop_handle::EventLoopHandle;
-use libipc_rust::transport::{Transport, TransportCallback};
+use libipc_rust::transport::Transport;
 use libipc_rust::wire::{EndpointMessage, Misbehavior};
-use libipc_rust::{Connection, DispatcherSlot};
+use libipc_rust::{ChannelEnd, Connection, DispatcherSlot};
 use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::thread::JoinHandle;
 
@@ -27,34 +27,29 @@ const MINIMUM_RING_LATENCY_MS: u32 = 30;
 type ServerConnection = Connection<audio_client::Endpoint, audio_server::Endpoint>;
 type ServerDispatcherSlot = DispatcherSlot<audio_client::Endpoint, audio_server::Endpoint>;
 
-// The factory reaches the Browser, which brokers the connection. It calls the callback once with the transport of a
-// new connection, or the reason there is none. The factory is called on the thread of the event loop that it was
-// installed with, and the connection is made there. Any thread may call the callback.
-pub type TransportFactory = Box<dyn Fn(TransportCallback) + Send + Sync>;
-pub type AcquisitionCallback = Box<dyn FnOnce(ErrorOr<Arc<ClientConnection>>) + Send>;
+// Gets the server's end of a new channel to the AudioServer, through the Browser. If there is no server to be had, the
+// end is dropped, and the connection dies. It is called on the thread of the event loop that it was installed with.
+pub type ServerConnector = Box<dyn Fn(AudioServerEnd) + Send + Sync>;
+pub type AudioServerEnd = ChannelEnd<{ audio_server::ENDPOINT_MAGIC }>;
 // Resolves once the server reports the device format; rejects if it cannot open a device or dies first.
 pub type StreamCreationCompletion = Box<dyn FnOnce(ErrorOr<Arc<RemotePlaybackStream>>) + Send>;
 // Control thread. on_complete runs here when the server reports the request done or the connection dies, with the
 // stream if it is still alive; it holds no reference to the stream.
 pub(crate) type RequestCompletion = Box<dyn FnOnce(Option<Arc<RemotePlaybackStream>>) + Send>;
 
-struct InstalledTransportFactory {
-    factory: Arc<TransportFactory>,
+struct InstalledServerConnector {
+    connector: Arc<ServerConnector>,
     control_loop: EventLoopHandle,
 }
 
 struct ProcessState {
-    transport_factory: Option<InstalledTransportFactory>,
+    server_connector: Option<InstalledServerConnector>,
     connection: Option<Arc<ClientConnection>>,
-    acquisitions_awaiting_transport: Vec<AcquisitionCallback>,
-    transport_is_requested: bool,
 }
 
 static PROCESS_STATE: Mutex<ProcessState> = Mutex::new(ProcessState {
-    transport_factory: None,
+    server_connector: None,
     connection: None,
-    acquisitions_awaiting_transport: Vec::new(),
-    transport_is_requested: false,
 });
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,73 +97,38 @@ pub struct ClientConnection {
 }
 
 impl ClientConnection {
-    // The connections that the factory makes belong to the event loop, which must be that of the calling thread.
-    pub fn set_transport_factory(event_loop: &EventLoopHandle, factory: Option<TransportFactory>) {
-        let factory = factory.map(|factory| InstalledTransportFactory {
-            factory: Arc::new(factory),
+    // Connections are dispatched on the event loop, whichever thread acquires them.
+    pub fn set_server_connector(event_loop: &EventLoopHandle, connector: Option<ServerConnector>) {
+        let connector = connector.map(|connector| InstalledServerConnector {
+            connector: Arc::new(connector),
             control_loop: event_loop.clone(),
         });
-        let replaced_factory = std::mem::replace(&mut PROCESS_STATE.lock().unwrap().transport_factory, factory);
-        drop(replaced_factory);
+        let replaced_connector = std::mem::replace(&mut PROCESS_STATE.lock().unwrap().server_connector, connector);
+        drop(replaced_connector);
     }
 
-    pub fn has_transport_factory() -> bool {
-        PROCESS_STATE.lock().unwrap().transport_factory.is_some()
+    pub fn has_server_connector() -> bool {
+        PROCESS_STATE.lock().unwrap().server_connector.is_some()
     }
 
-    // The process's connection, established on first use and replaced after it dies. Every request made while it is
-    // being established is answered by that one attempt, in the order the requests were made.
-    pub fn acquire_asynchronously(callback: AcquisitionCallback) {
+    // The process's connection, established on first use and replaced after it dies.
+    pub fn acquire() -> ErrorOr<Arc<ClientConnection>> {
         let mut process_state = PROCESS_STATE.lock().unwrap();
-        if let Some(connection) = process_state.connection.clone() {
-            drop(process_state);
-            callback(Ok(connection));
-            return;
+        if let Some(connection) = &process_state.connection {
+            return Ok(connection.clone());
         }
-        let Some(transport_factory) = &process_state.transport_factory else {
-            drop(process_state);
-            callback(Err(Error::from_string_literal(
-                "No audio server transport factory is installed",
-            )));
-            return;
+        let Some(server_connector) = &process_state.server_connector else {
+            return Err(Error::from_string_literal("No audio server connector is installed"));
         };
-        let factory = transport_factory.factory.clone();
-        let control_loop = transport_factory.control_loop.clone();
+        let connector = server_connector.connector.clone();
+        let control_loop = server_connector.control_loop.clone();
 
-        process_state.acquisitions_awaiting_transport.push(callback);
-        if process_state.transport_is_requested {
-            return;
-        }
-        process_state.transport_is_requested = true;
+        let (transport, client) = AudioServerEnd::with_transport_of_peer().map_err(Error::from)?;
+        let connection = ClientConnection::construct_on(transport, control_loop.clone());
+        process_state.connection = Some(connection.clone());
         drop(process_state);
-        let factory_loop = control_loop.clone();
-        let on_transport: TransportCallback = Box::new(move |transport| {
-            let connection_loop = control_loop.clone();
-            run_on_control_loop(&control_loop, move || {
-                let mut process_state = PROCESS_STATE.lock().unwrap();
-                assert!(process_state.transport_is_requested);
-                process_state.transport_is_requested = false;
-                let acquisitions = std::mem::take(&mut process_state.acquisitions_awaiting_transport);
-                let transport = match transport {
-                    Ok(transport) => transport,
-                    Err(error) => {
-                        drop(process_state);
-                        for acquisition in acquisitions {
-                            acquisition(Err(error));
-                        }
-                        return;
-                    }
-                };
-
-                let connection = ClientConnection::construct_on(transport, connection_loop);
-                process_state.connection = Some(connection.clone());
-                drop(process_state);
-                for acquisition in acquisitions {
-                    acquisition(Ok(connection.clone()));
-                }
-            });
-        });
-        run_on_control_loop(&factory_loop, move || factory(on_transport));
+        run_on_control_loop(&control_loop, move || connector(client));
+        Ok(connection)
     }
 
     // The process's connection, if it has one now.
@@ -176,20 +136,7 @@ impl ClientConnection {
         PROCESS_STATE.lock().unwrap().connection.clone()
     }
 
-    // Fails unless the connection exists or the factory answers before it returns.
-    pub fn acquire() -> ErrorOr<Arc<ClientConnection>> {
-        let result = Arc::new(Mutex::new(None));
-        ClientConnection::acquire_asynchronously(Box::new({
-            let result = result.clone();
-            move |connection| *result.lock().unwrap() = Some(connection)
-        }));
-        let result = result.lock().unwrap().take();
-        result.unwrap_or(Err(Error::from_string_literal(
-            "The audio server connection is still being established",
-        )))
-    }
-
-    // The connection belongs to the event loop, which must be that of the calling thread.
+    // The connection is dispatched on the event loop.
     pub(crate) fn construct_on(transport: Transport, control_loop: EventLoopHandle) -> Arc<ClientConnection> {
         Arc::new_cyclic(|weak_self: &Weak<ClientConnection>| {
             let (connection, dispatcher) = ServerDispatcherSlot::connect(transport, {

@@ -41,14 +41,12 @@ fn initialize(mach_server_name: &str) -> Result<(), String> {
     );
 
     // Every playback stream opens through the AudioServer; this process never reaches a device itself.
-    ClientConnection::set_transport_factory(
+    ClientConnection::set_server_connector(
         &event_loop,
-        Some(Box::new(|callback: TransportCallback| {
-            let Some(controller) = find_controller() else {
-                callback(Err(Error::from_string_literal("The Browser's connection is gone")));
-                return;
-            };
-            controller.request_audio_server_transport(callback);
+        Some(Box::new(|client| {
+            if let Some(controller) = find_controller() {
+                controller.connect_to_audio_server(client);
+            }
         })),
     );
     RemoteVideoDecoder::set_server_broker(

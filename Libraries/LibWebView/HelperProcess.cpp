@@ -792,6 +792,20 @@ void end_unresponsive_helper(IPC::ConnectionBase& connection)
     connection.shutdown();
 }
 
+Function<void(IPC::ReplyOr<void>)> expect_helper_to_reply(IPC::ConnectionBase& connection)
+{
+    // NB: A helper that waits for a debugger does not reply until the user lets it go on.
+    if (!Application::browser_options().debug_helper_processes.is_empty())
+        return [](auto) { };
+
+    auto timer = Core::Timer::create_single_shot(helper_response_timeout, [connection = connection.make_weak_ptr<IPC::ConnectionBase>()] {
+        if (auto strong_connection = connection.strong_ref())
+            end_unresponsive_helper(*strong_connection);
+    });
+    timer->start();
+    return [timer = move(timer)](auto) { timer->stop(); };
+}
+
 u64 allocate_audio_tab_id()
 {
     static u64 s_next_audio_tab_id { 1 };
@@ -800,20 +814,17 @@ u64 allocate_audio_tab_id()
 
 ErrorOr<void> ensure_audio_server_is_running(RefPtr<AudioServerControlClient>& controller, u64 owner_child_id, IsPrivate is_private)
 {
-    if (!controller || !controller->is_open())
+    if (!is_helper_running(controller))
         controller = TRY(launch_audio_server_process(owner_child_id, is_private));
     return {};
 }
 
-ErrorOr<IPC::TransportHandle> connect_new_audio_server_client(AudioServerControlClient& controller, u64 audio_tab_id)
+ErrorOr<void> connect_new_audio_server_client(AudioServerControlClient& controller, u64 audio_tab_id, IPC::ChannelEnd<AudioServerEndpoint> client)
 {
     if (!controller.is_open())
         return Error::from_string_literal("The AudioServer is gone");
-
-    auto response = send_sync_to_helper<Messages::AudioServerControl::ConnectNewClient>(controller, audio_tab_id);
-    if (!response || !response->handle().has_value())
-        return Error::from_string_literal("Failed to connect to AudioServer");
-    return response->take_handle().release_value();
+    controller.async_connect_new_client(audio_tab_id, client, expect_helper_to_reply(controller));
+    return {};
 }
 
 ErrorOr<void> ensure_camera_server_is_running(RefPtr<CameraServerControlClient>& controller, u64 owner_child_id, IsPrivate is_private)
@@ -873,22 +884,22 @@ static ErrorOr<IPC::TransportHandle> connect_new_video_decoder_server_client(Ref
 namespace {
 
 struct AudioServerConnectorHolder : public RefCounted<AudioServerConnectorHolder> {
-    explicit AudioServerConnectorHolder(Function<ErrorOr<IPC::TransportHandle>()> connect)
+    explicit AudioServerConnectorHolder(AudioServerConnector connect)
         : connect(move(connect))
     {
     }
 
-    Function<ErrorOr<IPC::TransportHandle>()> connect;
+    AudioServerConnector connect;
 };
 
 }
 
-ErrorOr<MediaServerClientConnection> connect_new_media_server_client(RefPtr<MediaClient::MediaServerControllerClient>& controller, u64 owner_child_id, IsPrivate is_private, Function<ErrorOr<IPC::TransportHandle>()> connect_audio_server)
+ErrorOr<MediaServerClientConnection> connect_new_media_server_client(RefPtr<MediaClient::MediaServerControllerClient>& controller, u64 owner_child_id, IsPrivate is_private, AudioServerConnector connect_audio_server)
 {
     auto audio_server_connector = make_ref_counted<AudioServerConnectorHolder>(move(connect_audio_server));
     auto launch = [&]() -> ErrorOr<void> {
         controller = TRY(launch_media_server_process(owner_child_id, is_private));
-        controller->on_request_audio_server_connection = [audio_server_connector] { return audio_server_connector->connect(); };
+        controller->on_request_audio_server_connection = [audio_server_connector](auto client) { return audio_server_connector->connect(move(client)); };
         // Each MediaServer has a VideoDecoderServer of its own, which lives as long as the controller holding it. The
         // server is launched once the Compositor has named the GPU that hardware decoders must output to, and once this
         // launch's probe has decided what the server may use there.

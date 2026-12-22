@@ -23,6 +23,7 @@
 #include <LibAudio/SharedAudioFrameRing.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/Promise.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibIPC/ConnectionToServer.h>
 #include <LibThreading/Thread.h>
 
@@ -37,17 +38,12 @@ class AUDIO_API ClientConnection final
     C_OBJECT_ABSTRACT(ClientConnection);
 
 public:
-    using TransportCallback = Function<void(ErrorOr<NonnullOwnPtr<IPC::Transport>>)>;
-    // The factory reaches the Browser, which brokers the connection. It may answer before it returns, or later on this
-    // thread.
-    using TransportFactory = Function<void(TransportCallback)>;
-    static void set_transport_factory(TransportFactory);
-    static bool has_transport_factory();
-    // The process's connection, established on first use and replaced after it dies. Every request made while it is
-    // being established is answered by that one attempt, in the order the requests were made.
-    using AcquisitionCallback = Function<void(ErrorOr<NonnullRefPtr<ClientConnection>>)>;
-    static void acquire_asynchronously(AcquisitionCallback);
-    // Fails unless the connection exists or the factory answers before it returns.
+    // Gets the server's end of a new channel to the AudioServer, through the Browser. If there is no server to be had, the
+    // end is dropped, and the connection dies.
+    using ServerConnector = Function<void(IPC::ChannelEnd<AudioServerEndpoint>)>;
+    static void set_server_connector(ServerConnector);
+    static bool has_server_connector();
+    // The process's connection, established on first use and replaced after it dies.
     static ErrorOr<NonnullRefPtr<ClientConnection>> acquire();
     // Whether a capture waits on the server for its device, which another capture of the same device would join.
     static bool capture_is_pending_for_testing();

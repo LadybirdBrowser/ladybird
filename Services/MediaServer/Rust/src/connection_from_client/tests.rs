@@ -14,6 +14,7 @@ use crate::ipc_types::media_server_control::{self, messages as control_messages}
 use crate::ipc_types::media_server_control_client::{self, Message as ControlClientMessage, messages as broker};
 use crate::tests::{TimeLimit, read_test_file};
 use ak::time::Duration;
+use libaudio_rust::client_connection::AudioServerEnd;
 use libaudio_rust::playback_group_id::PlaybackGroupId;
 use libcore_rust::core_event_loop::OwnedCoreEventLoop;
 use libipc_rust::wire::{Endpoint, EndpointMessage, SyncMessage, Utf8String};
@@ -217,7 +218,7 @@ fn a_misbehaving_controller_is_disconnected_and_ends_the_server() {
     let server = Server::create();
     let (_, mut controller_peer) = server.connect_controller();
 
-    controller_peer.reply(1, broker::RequestAudioServerConnectionResponse { handle: None });
+    controller_peer.reply(1, broker::RequestVideoDecoderServerConnectionResponse { handle: None });
     controller_peer.wait_until_closed(&server.event_loop);
     assert!(CONTROLLER.with_borrow(Option::is_none));
     assert_eq!(take_termination_status(), Some(0));
@@ -977,45 +978,23 @@ fn capabilities_and_media_support_are_reported_by_request_id() {
 }
 
 #[test]
-fn audio_server_transports_are_answered_by_request_id() {
+fn a_client_for_the_audio_server_goes_to_the_browser() {
     let server = Server::create();
     let (controller, mut controller_peer) = server.connect_controller();
 
-    let answers: Arc<std::sync::Mutex<Vec<(u64, bool)>>> = Arc::default();
-    for request in [1, 2] {
-        let answers = answers.clone();
-        controller.request_audio_server_transport(Box::new(move |handle| {
-            answers.lock().unwrap().push((request, handle.is_ok()));
-        }));
-    }
-    let mut requests = 0;
-    controller_peer.wait_for(&server.event_loop, |message| {
-        if let ControlClientMessage::RequestAudioServerConnection(_) = message {
-            requests += 1;
-        }
-        (requests == 2).then_some(())
+    let (transport, client) = AudioServerEnd::with_transport_of_peer().unwrap();
+    controller.connect_to_audio_server(client);
+    let client = controller_peer.wait_for(&server.event_loop, |message| match message {
+        ControlClientMessage::RequestAudioServerConnection(request) => Some(request.client),
+        _ => None,
     });
-    assert_eq!(requests, 2);
-
-    let (_audio_server_end, handle) = Transport::create_paired().unwrap();
-    controller_peer.reply(
-        2,
-        broker::RequestAudioServerConnectionResponse {
-            handle: Some(TransportHandle(handle)),
-        },
-    );
-    controller_peer.reply(1, broker::RequestAudioServerConnectionResponse { handle: None });
+    assert!(transport.is_open());
+    drop(client);
     let time_limit = TimeLimit::start();
-    while answers.lock().unwrap().len() < 2 {
-        assert!(!time_limit.has_passed());
-        server.pump();
+    while transport.is_open() {
+        assert!(!time_limit.has_passed(), "The client did not notice the loss");
+        std::thread::yield_now();
     }
-    assert_eq!(*answers.lock().unwrap(), [(2, true), (1, false)]);
-
-    // Each request is answered once.
-    controller_peer.reply(1, broker::RequestAudioServerConnectionResponse { handle: None });
-    controller_peer.wait_until_closed(&server.event_loop);
-    assert_eq!(take_termination_status(), Some(0));
 }
 
 #[test]

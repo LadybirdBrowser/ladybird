@@ -8,6 +8,7 @@ use crate::connection_from_client::{ConnectionFromClient, ProcessHooks, find_con
 use crate::ipc_types::media_server_control::{self, messages};
 use crate::ipc_types::media_server_control_client::{self, messages as client_messages};
 use ak::error::Error;
+use libaudio_rust::client_connection::AudioServerEnd;
 use libcore_rust::event_loop_handle::{EventLoopHandle, LoopBoundWeak};
 use libipc_rust::transport::{Transport, TransportCallback};
 use libipc_rust::wire::{EndpointMessage, Misbehavior};
@@ -79,18 +80,9 @@ impl ConnectionFromController {
         (self.process_hooks.terminate_immediately)(0);
     }
 
-    // Asks the Browser for this server's connection to the AudioServer. The callback runs on this thread when the
-    // answer arrives.
-    pub fn request_audio_server_transport(&self, callback: TransportCallback) {
-        let result = self
-            .connection
-            .call(client_messages::RequestAudioServerConnection, move |response| {
-                let handle = response.ok().and_then(|response| response.handle);
-                callback(transport_from(handle, "The Browser did not connect an audio server"));
-            });
-        if let Err(unsent) = result {
-            unsent.fail();
-        }
+    // Has the Browser hand the client to the AudioServer, or drop it.
+    pub fn connect_to_audio_server(&self, client: AudioServerEnd) {
+        self.post(client_messages::RequestAudioServerConnection { client });
     }
 
     // Asks the Browser for this server's connection to its VideoDecoderServer. The Browser answers once it has one,

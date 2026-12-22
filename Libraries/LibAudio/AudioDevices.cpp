@@ -21,7 +21,7 @@ AudioDevices& AudioDevices::the()
 void AudioDevices::ensure_watching()
 {
     // The AudioServer reports its own devices; a process with no server to reach has none.
-    if (m_watching || !Audio::ClientConnection::has_transport_factory())
+    if (m_watching || !Audio::ClientConnection::has_server_connector())
         return;
     m_watching = true;
 
@@ -34,6 +34,9 @@ void AudioDevices::ensure_watching()
     }
     connection.value()->watch_devices([this](ErrorOr<AudioDeviceEnumeration> enumeration) {
         if (enumeration.is_error()) {
+            // NB: Whoever waits for a list has to hear that none will come.
+            if (!m_has_device_list || m_awaits_fresh_device_list)
+                report_device_list(enumeration.release_error());
             m_watching = false;
             return;
         }
@@ -49,6 +52,7 @@ bool AudioDevices::request_fresh_device_list()
     if (connection.is_error())
         return false;
     connection.value()->request_device_list();
+    m_awaits_fresh_device_list = true;
     return true;
 }
 
@@ -62,6 +66,7 @@ void AudioDevices::report_device_list(ErrorOr<AudioDeviceEnumeration> enumeratio
         m_cached_output_devices = move(enumeration.value().outputs);
     }
     m_has_device_list = true;
+    m_awaits_fresh_device_list = false;
     notify_listeners();
 }
 

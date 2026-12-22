@@ -15,19 +15,12 @@ MediaServerControllerClient::MediaServerControllerClient(NonnullOwnPtr<IPC::Tran
 
 MediaServerControllerClient::~MediaServerControllerClient() = default;
 
-void MediaServerControllerClient::request_audio_server_connection(IPC::Reply<Optional<IPC::TransportHandle>> reply)
+void MediaServerControllerClient::request_audio_server_connection(IPC::ChannelEnd<AudioServerEndpoint> client)
 {
-    if (!on_request_audio_server_connection) {
-        reply(OptionalNone {});
+    if (!on_request_audio_server_connection)
         return;
-    }
-    auto handle = on_request_audio_server_connection();
-    if (handle.is_error()) {
-        warnln("Unable to connect a MediaServer to the AudioServer: {}", handle.error());
-        reply(OptionalNone {});
-        return;
-    }
-    reply(handle.release_value());
+    if (auto result = on_request_audio_server_connection(move(client)); result.is_error())
+        warnln("Unable to connect a MediaServer to the AudioServer: {}", result.error());
 }
 
 void MediaServerControllerClient::request_video_decoder_server_connection(IPC::Reply<Optional<IPC::TransportHandle>> reply)

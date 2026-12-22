@@ -4,16 +4,14 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::client_connection::ClientConnection;
+use crate::client_connection::{AudioServerEnd, ClientConnection};
 use crate::playback_group_id::PlaybackGroupId;
 use crate::playback_stream::AudioDataRequestCallback;
-use ak::error::{Error, ErrorOr};
 use ak::time::{Duration, MonotonicTime};
 use libcore_rust::anonymous_buffer::AnonymousBuffer;
 use libcore_rust::core_event_loop::OwnedCoreEventLoop;
 use libcore_rust::event_loop_handle::ThreadBound;
 use libipc_rust::TransportHandle;
-use libipc_rust::transport::{Transport, TransportCallback};
 use std::cell::RefCell;
 use std::ptr::NonNull;
 use std::rc::Rc;
@@ -22,7 +20,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use libipc_rust::transport_handle_ffi::{FfiTransportHandle, with_transport_handle_for_cpp};
 
-// The process has one transport factory and one connection to the AudioServer, so the tests that use them run one at a
+// The process has one server connector and one connection to the AudioServer, so the tests that use them run one at a
 // time.
 static PROCESS_CONNECTION_USERS: Mutex<()> = Mutex::new(());
 
@@ -121,26 +119,22 @@ struct SinkFixtureState {
     connections_requested: usize,
     accepting_connections: bool,
     holds_connection_requests: bool,
-    held_connection_requests: Vec<TransportCallback>,
+    held_connection_requests: Vec<AudioServerEnd>,
 }
 
 impl SinkFixtureState {
-    fn connect(&mut self) -> ErrorOr<Transport> {
+    fn connect(&mut self, client: AudioServerEnd) {
         if !self.accepting_connections {
-            return Err(Error::from_string_literal(
-                "The fixture is no longer accepting connections",
-            ));
+            return;
         }
-        let (client_transport, server_handle) = Transport::create_paired()?;
         let server = self
             .server_fixture
-            .connect(TransportHandle(server_handle), self.connections_requested as i32);
+            .connect(client.into(), self.connections_requested as i32);
         self.servers.push(server);
-        Ok(client_transport)
     }
 }
 
-// A mixer on a fake device whose server connections are handed out through the process-wide transport factory, the
+// A mixer on a fake device whose server connections are handed out through the process-wide server connector, the
 // way a sink in MediaServer reaches the AudioServer. Each request gets a fresh server end on the same mixer. Its event
 // loop is that of the calling thread, which the test pumps.
 pub struct RemoteSinkFixture {
@@ -163,23 +157,17 @@ impl RemoteSinkFixture {
             holds_connection_requests: false,
             held_connection_requests: Vec::new(),
         })));
-        ClientConnection::set_transport_factory(
+        ClientConnection::set_server_connector(
             &event_loop.handle(),
             Some(Box::new({
                 let state = state.clone();
-                move |callback: TransportCallback| {
-                    let transport = {
-                        let mut state = state.get().borrow_mut();
-                        state.connections_requested += 1;
-                        if state.holds_connection_requests {
-                            state.held_connection_requests.push(callback);
-                            None
-                        } else {
-                            Some((state.connect(), callback))
-                        }
-                    };
-                    if let Some((transport, callback)) = transport {
-                        callback(transport);
+                move |client| {
+                    let mut state = state.get().borrow_mut();
+                    state.connections_requested += 1;
+                    if state.holds_connection_requests {
+                        state.held_connection_requests.push(client);
+                    } else {
+                        state.connect(client);
                     }
                 }
             })),
@@ -215,7 +203,7 @@ impl RemoteSinkFixture {
         self.with_state(|state| state.holds_connection_requests = holds_connection_requests);
     }
 
-    // Serves a client that reaches the fixture without its transport factory.
+    // Serves a client that reaches the fixture without its server connector.
     pub fn connect_server(&self, handle: TransportHandle, client_id: i32) {
         self.with_state(|state| {
             let server = state.server_fixture.connect(handle, client_id);
@@ -224,16 +212,11 @@ impl RemoteSinkFixture {
     }
 
     pub fn answer_held_connection_requests(&self) {
-        let answers = self.with_state(|state| {
-            let requests = std::mem::take(&mut state.held_connection_requests);
-            requests
-                .into_iter()
-                .map(|request| (state.connect(), request))
-                .collect::<Vec<_>>()
+        self.with_state(|state| {
+            for client in std::mem::take(&mut state.held_connection_requests) {
+                state.connect(client);
+            }
         });
-        for (transport, request) in answers {
-            request(transport);
-        }
     }
 
     // Lets go of every server end, each of which closes once nothing else holds it.
@@ -524,13 +507,13 @@ impl Drop for RemoteSinkFixture {
     fn drop(&mut self) {
         self.set_accepting_connections(false);
         self.answer_held_connection_requests();
-        ClientConnection::set_transport_factory(&self.event_loop.handle(), None);
+        ClientConnection::set_server_connector(&self.event_loop.handle(), None);
         // The servers and the client go before the loop does.
         self.clear_servers();
         let every_server_is_gone = self.pump_until(|| {
             self.with_state(|state| state.closed_servers.iter().all(AudioServerConnection::is_destroyed))
         });
-        let the_client_is_gone = self.pump_until(|| ClientConnection::acquire().is_err());
+        let the_client_is_gone = self.pump_until(|| ClientConnection::established().is_none());
         self.with_state(|state| state.closed_servers.clear());
         if !std::thread::panicking() {
             assert!(every_server_is_gone);
