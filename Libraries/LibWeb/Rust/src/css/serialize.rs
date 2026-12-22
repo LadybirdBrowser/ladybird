@@ -433,8 +433,7 @@ fn source_texts_equal(
     first: &[crate::css::parser::component_value::ComponentValue],
     second: &[crate::css::parser::component_value::ComponentValue],
 ) -> bool {
-    use crate::css::css_tokenizer::ParserTokenKind;
-    use crate::css::parser::component_value::{ComponentKind, ComponentValue, source_is_whitespace};
+    use crate::css::parser::component_value::{ComponentKind, ComponentValue};
     fn opening(value: &ComponentValue) -> impl Iterator<Item = u16> + '_ {
         value.original_source_text.iter().take(value.opening_source_length)
     }
@@ -450,16 +449,6 @@ fn source_texts_equal(
             .iter()
             .zip(second)
             .all(|(first, second)| match (&first.kind, &second.kind) {
-                // NB: A whitespace token that stands for a comment is not spelled the same wherever the engine rewrote
-                //     it, so it matches any whitespace token.
-                (
-                    ComponentKind::Token(ParserTokenKind::Whitespace),
-                    ComponentKind::Token(ParserTokenKind::Whitespace),
-                ) if !source_is_whitespace(&first.original_source_text)
-                    || !source_is_whitespace(&second.original_source_text) =>
-                {
-                    true
-                }
                 (ComponentKind::Token(_), ComponentKind::Token(_)) => {
                     first.original_source_text.iter().eq(second.original_source_text.iter())
                 }
@@ -485,19 +474,6 @@ fn source_texts_equal(
                 }
                 _ => false,
             })
-}
-
-pub(crate) fn original_component_values_source(
-    values: &[crate::css::parser::component_value::ComponentValue],
-) -> Option<Vec<u16>> {
-    let mut source = Vec::new();
-    for value in values {
-        if value.original_source_text.len() == 0 {
-            return None;
-        }
-        value.original_source_text.append_to(&mut source);
-    }
-    Some(source)
 }
 
 pub(crate) fn trim_ascii_whitespace_start(value: &[u16]) -> &[u16] {

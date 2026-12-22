@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    .a/**/.b { color: green; }
+    .a/**/ .b { color: blue; }
+    #both { --value: red/* keep */blue; }
+</style>
+<div id="both" class="a b"><span id="child" class="b"></span></div>
+<script>
+    test(() => {
+        for (const element of [both, child]) {
+            println(element.id + " matches .a/**/.b: " + element.matches(".a/**/.b"));
+            println(element.id + " matches .a /**/.b: " + element.matches(".a /**/.b"));
+            println(element.id + " color: " + getComputedStyle(element).color);
+        }
+        println(getComputedStyle(both).getPropertyValue("--value"));
+        both.style.setProperty("--value", "a/**/b");
+        println(both.style.getPropertyValue("--value"));
+        println(getComputedStyle(both).getPropertyValue("--value"));
+    });
+</script>

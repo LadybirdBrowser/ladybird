@@ -102,11 +102,6 @@ impl Token {
         self.flags & flag != 0
     }
 
-    /// Whether whitespace or a comment came before the token.
-    pub(crate) fn follows_a_gap(self) -> bool {
-        self.has(flag::SPACE_BEFORE | flag::COMMENT_BEFORE)
-    }
-
     /// Where the name of the token is in the source: an ident as a whole, a function without its parenthesis, an
     /// at-keyword or a hash without its first character, and the unit of a dimension.
     pub(crate) fn name_range(self) -> (usize, usize) {
@@ -949,7 +944,7 @@ mod tests {
             {
                 expected_gap = true;
             }
-            assert_eq!(token.follows_a_gap(), expected_gap);
+            assert_eq!(token.has(flag::SPACE_BEFORE), expected_gap);
             let Some(expected) = expected.next() else {
                 assert_eq!(token.kind, Kind::EndOfFile);
                 break;

@@ -114,7 +114,7 @@ impl Rows {
         }
     }
 
-    /// The component values of the rows, which are tokens of `source`. With `skip_gap`, whitespace and comments before
+    /// The component values of the rows, which are tokens of `source`. With `skip_gap`, whitespace before
     /// the first token are not part of them.
     pub(crate) fn values<'a>(&'a self, source: TokenizerInput<'a>, skip_gap: bool) -> Values<'a> {
         Values {
@@ -129,8 +129,7 @@ impl Rows {
 
 /// A list of component values, and a position in it.
 ///
-/// Whitespace and comments are not rows. The list has one whitespace value wherever a row follows either, which is
-/// what a grammar can tell about them.
+/// A row preceded by whitespace contributes one whitespace value, even across comments.
 #[derive(Clone, Copy)]
 pub(crate) struct Values<'a> {
     tokens: &'a [Token],
@@ -151,7 +150,7 @@ impl<'a> Values<'a> {
     #[inline]
     pub(crate) fn peek(&self) -> Option<Cv<'a>> {
         let token = self.tokens[self.row as usize];
-        let is_whitespace = !self.gap_taken && token.follows_a_gap();
+        let is_whitespace = !self.gap_taken && token.has(flag::SPACE_BEFORE);
         if self.row == self.end && !is_whitespace {
             return None;
         }
@@ -422,7 +421,7 @@ mod tests {
     fn old_shape(values: &[ComponentValue], output: &mut String) {
         let mut was_whitespace = false;
         for value in values {
-            // NB: A run of whitespace and comments is one whitespace value in the rows.
+            // NB: Consecutive whitespace tokens occupy one position in the rows.
             if value.is_whitespace() {
                 if !was_whitespace {
                     output.push('_');

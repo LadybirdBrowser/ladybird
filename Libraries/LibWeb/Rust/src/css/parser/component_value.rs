@@ -404,14 +404,6 @@ fn url_source_is_closed(source: &ParserSource) -> bool {
     escapes % 2 == 0
 }
 
-/// Whether source text is a run of whitespace, and nothing else.
-pub(crate) fn source_is_whitespace(source: &ParserSource) -> bool {
-    source.len() != 0
-        && source
-            .iter()
-            .all(|unit| matches!(unit, 0x09 | 0x0a | 0x0c | 0x0d | 0x20))
-}
-
 fn serialize_component(sink: &mut TextSink, value: &ComponentValue, mode: ComponentSerializationMode) -> bool {
     if matches!(mode, ComponentSerializationMode::PreserveNumericSource) && is_numeric(value) {
         return append_original_source(sink, &value.original_source_text);
@@ -425,15 +417,10 @@ fn serialize_component(sink: &mut TextSink, value: &ComponentValue, mode: Compon
     {
         return append_original_source(sink, &value.original_source_text);
     }
-    // NB: Whitespace, strings, urls and names keep their text as written, which tokenizes back to the same token, so a
-    //     substituted value keeps the spelling it substituted, as its computed value does. A whitespace token that
-    //     stands for a comment is written as a space instead, as a comment the engine wrote only separates tokens when
-    //     reread. Text that only ended its token at the end of its input could take in what follows it, a string
-    //     without its closing quote, a url without its closing parenthesis or a name ending in a backslash, so those
-    //     are written as serialized.
+    // NB: An unterminated token could consume part of the text that follows it after substitution.
     if matches!(mode, ComponentSerializationMode::Retokenize)
         && match &value.kind {
-            ComponentKind::Token(ParserTokenKind::Whitespace) => source_is_whitespace(&value.original_source_text),
+            ComponentKind::Token(ParserTokenKind::Whitespace) => value.original_source_text.len() != 0,
             ComponentKind::Token(ParserTokenKind::String(_)) => string_source_is_closed(&value.original_source_text),
             ComponentKind::Token(ParserTokenKind::Url(_)) => url_source_is_closed(&value.original_source_text),
             ComponentKind::Token(
