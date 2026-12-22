@@ -133,6 +133,7 @@ unsafe extern "C" {
     pub fn IOSurfaceGetWidth(surface: IOSurfaceRef) -> usize;
     pub fn IOSurfaceGetHeight(surface: IOSurfaceRef) -> usize;
     pub fn IOSurfaceIsInUse(surface: IOSurfaceRef) -> u8;
+    pub fn IOSurfaceSetPurgeable(surface: IOSurfaceRef, new_state: u32, old_state: *mut u32) -> i32;
     pub fn IOSurfaceSetValue(surface: IOSurfaceRef, key: CFStringRef, value: CFTypeRef);
 }
 

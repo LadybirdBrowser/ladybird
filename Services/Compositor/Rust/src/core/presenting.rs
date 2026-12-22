@@ -1024,9 +1024,13 @@ impl CompositorCore {
         }
     }
 
-    /// Drops the tiles of a hidden context and of the contexts nested in it, and the textures of the images they draw.
-    /// Their frames make both again once the context is shown.
-    pub(super) fn drop_tiles_and_images_of_hidden_context(&self, context_id: CompositorContextId) {
+    /// Lets go of the tiles of a hidden context and of the contexts nested in it, and drops the textures of the images
+    /// they draw. Their frames make what is gone again once the context is shown.
+    pub(super) fn let_go_of_tiles_and_images_of_hidden_context(
+        &self,
+        context_id: CompositorContextId,
+        let_go_of_tiles: impl Fn(&mut ContextPresenting),
+    ) {
         let (Some(context), Some(presenting)) = (self.context_if_present(context_id), self.presenting_of(context_id))
         else {
             return;
@@ -1046,7 +1050,7 @@ impl CompositorCore {
             }
             self.raster.forget_images_of_image_frames(*id);
             if !window_server_shows_tiles && let Some(presenting) = self.presenting_of(*id) {
-                presenting.borrow_mut().drop_tiles_while_hidden();
+                let_go_of_tiles(&mut presenting.borrow_mut());
             }
         }
         // Skia keeps the surfaces of the tiles for the surfaces made next, and only lets go of them after a flush.

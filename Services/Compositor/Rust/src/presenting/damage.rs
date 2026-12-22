@@ -171,6 +171,7 @@ impl ContextPresenting {
         live_content: &LiveContent,
         tile_keying_attempt: &mut TileKeyingAttempt<'_>,
     ) -> Option<FrameDamage> {
+        self.keep_system_from_purging_tiles();
         let viewport_size = IntSize {
             width: pending_frame.viewport_rect.width,
             height: pending_frame.viewport_rect.height,

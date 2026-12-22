@@ -103,6 +103,7 @@ pub struct PresentableSurface {
     window_server_surface: Option<WindowServerSurface>,
     was_handed_to_window_server: Cell<bool>,
     lease_count: Cell<usize>,
+    system_may_purge: Cell<bool>,
 }
 
 impl PresentableSurface {
@@ -130,6 +131,7 @@ impl PresentableSurface {
             window_server_surface: None,
             was_handed_to_window_server: Cell::new(false),
             lease_count: Cell::new(0),
+            system_may_purge: Cell::new(false),
         })
     }
 
@@ -195,6 +197,32 @@ impl PresentableSurface {
                 .window_server_surface
                 .as_ref()
                 .is_some_and(WindowServerSurface::may_be_read_by_window_server)
+    }
+
+    /// Lets the system take the memory of the surface when it runs short, and answers whether it may. It may not while
+    /// the window server or the GPU may still use the surface, nor take that of a surface it cannot purge.
+    pub fn let_system_purge_unless_in_use(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        if let Some(WindowServerSurface::IOSurface { surface, .. }) = &self.window_server_surface
+            && !self.system_may_purge.get()
+            && self.lease_count.get() == 0
+            && !surface.is_in_use()
+        {
+            self.system_may_purge.set(surface.let_system_purge());
+        }
+        self.system_may_purge.get()
+    }
+
+    /// Keeps the system from purging the surface from now on, and answers whether it still holds what it held.
+    pub fn keep_system_from_purging(&self) -> bool {
+        if !self.system_may_purge.replace(false) {
+            return true;
+        }
+        match &self.window_server_surface {
+            #[cfg(target_os = "macos")]
+            Some(WindowServerSurface::IOSurface { surface, .. }) => surface.keep_system_from_purging(),
+            _ => true,
+        }
     }
 
     pub fn is_busy(&self) -> bool {
@@ -330,6 +358,7 @@ pub unsafe extern "C" fn compositor_presentable_surface_create(
         window_server_surface,
         was_handed_to_window_server: Cell::new(false),
         lease_count: Cell::new(0),
+        system_may_purge: Cell::new(false),
     }))
 }
 

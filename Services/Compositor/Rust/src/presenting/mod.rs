@@ -65,9 +65,12 @@ const HIDDEN_STORE_RETIREMENT_RETRY_DELAY: Duration = Duration::from_millisecond
 // context presents once it is shown again after that, whoever shows the tab shows the background color of its page. A
 // remote layer goes on showing the frame of the tab it showed before instead, so the store goes with the others there.
 const TIME_HIDDEN_BEFORE_RETIRING_LAST_STORE: Duration = Duration::from_milliseconds(10_000);
-// The tiles go when the stores do. While the tab that is shown again rasters its tiles anew, the store that is kept
-// shows its latest frame, or the remote layer that shows it goes on showing the frame of the tab it showed before.
-const TIME_HIDDEN_BEFORE_DROPPING_TILES: Duration = TIME_HIDDEN_BEFORE_RETIRING_STORES;
+// The system may purge the tiles once the spare stores go. Tiles it cannot purge are dropped then.
+const TIME_HIDDEN_BEFORE_TILES_MAY_BE_PURGED: Duration = TIME_HIDDEN_BEFORE_RETIRING_STORES;
+// The system purges tiles only when it runs short of memory, so those it left alone are dropped after a while. While the
+// tab that is shown again rasters its tiles anew, the store that is kept shows its latest frame, or the remote layer that
+// shows it goes on showing the frame of the tab it showed before.
+const TIME_HIDDEN_BEFORE_DROPPING_TILES: Duration = Duration::from_milliseconds(10_000);
 
 pub trait NestedContexts: CompositedContexts {
     fn frame_generation_of(&self, child_context_id: CompositorContextId) -> Option<u64>;
@@ -778,6 +781,11 @@ impl ContextPresenting {
     pub fn schedule_hidden_tile_drop(&self, context_id: CompositorContextId, host: &Host) {
         host.set_timer(
             context_id,
+            ContextTimer::HiddenTilePurge,
+            TIME_HIDDEN_BEFORE_TILES_MAY_BE_PURGED,
+        );
+        host.set_timer(
+            context_id,
             ContextTimer::HiddenTileDrop,
             TIME_HIDDEN_BEFORE_DROPPING_TILES,
         );
@@ -791,6 +799,22 @@ impl ContextPresenting {
                 .painted_frame
                 .as_ref()
                 .is_some_and(|painted_frame| painted_frame.layers.shown_by_window_server())
+    }
+
+    /// Lets the system take the memory of the tiles when it runs short, until a frame or a snapshot uses them. Drops them
+    /// where it cannot.
+    pub fn let_system_purge_tiles_or_drop_them(&mut self) {
+        if !self.layers.tiles.let_system_purge_surfaces() {
+            self.drop_tiles_while_hidden();
+        }
+    }
+
+    pub(super) fn keep_system_from_purging_tiles(&mut self) {
+        if !self.layers.tiles.keep_system_from_purging_surfaces()
+            && let Some(painted_frame) = &mut self.painted_frame
+        {
+            painted_frame.tiles_were_dropped_while_hidden = true;
+        }
     }
 
     /// Drops the surfaces the context holds besides its stores: the tiles, those it precomposited effects and painted
@@ -1594,9 +1618,10 @@ impl ContextPresenting {
     /// The surface that holds the frame on screen as a whole, with what the window server shows above the store
     /// composited into it, and the size of the frame in it.
     pub fn presented_frame_for_snapshot(
-        &self,
+        &mut self,
         env: &PresentingEnvironment<'_>,
     ) -> Option<(Rc<PaintingSurface>, IntSize)> {
+        self.keep_system_from_purging_tiles();
         let source = self.surface_of_presented_frame_with_window_server_layers_composited_in(env)?;
         let source_size = source.size();
         let frame_size = IntSize {
