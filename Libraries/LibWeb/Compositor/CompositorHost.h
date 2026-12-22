@@ -60,11 +60,6 @@ struct PlaceholderCanvasLink {
     u64 secret { 0 };
 };
 
-struct PlaceholderCanvasPixels {
-    RefPtr<Gfx::Bitmap> bitmap;
-    bool origin_clean { true };
-};
-
 // What the compositor needs to animate an image: it asks the decoder's session for the frames.
 struct AnimatedImageRegistration {
     i64 session_id { 0 };
@@ -149,7 +144,6 @@ public:
     void discard_canvas_2d_stream();
 
     void commit_placeholder_canvas(PlaceholderCanvasLink, Optional<Compositing::CanvasId> source_canvas_id, Gfx::IntSize, bool origin_clean);
-    PlaceholderCanvasPixels read_placeholder_canvas_pixels(Compositing::CanvasId, Gfx::IntRect);
 
     // Has the compositor draw an image into the target, which must be a shareable BGRA8888 bitmap with premultiplied
     // alpha. Returns false if nothing was drawn.

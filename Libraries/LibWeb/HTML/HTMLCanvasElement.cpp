@@ -242,26 +242,10 @@ Optional<Gfx::DecodedImageFrame> HTMLCanvasElement::get_frame_from_surface()
 // What the members of HTMLCanvasElement that the Rust bindings implement ask of it, in
 // Libraries/LibWeb/Bindings/Rust/src/html/html_canvas_element.rs.
 extern "C" {
-Gfx::DecodedImageFrame* web_html_canvas_element_placeholder_frame(Web::DOM::Node*, u64 canvas_id, i32 width, i32 height, bool* is_tainted);
 Web::Compositor::CompositorConnection* web_html_canvas_element_compositor_connection(Web::DOM::Node*);
 void web_html_canvas_element_queue_blob_serialization_task(Web::DOM::Node*, GC::Cell*, void (*steps)(void*));
 void web_html_canvas_element_push_paint_facts(Web::DOM::Node*);
 Web::Bindings::RustInterfaceCell* web_html_canvas_element_capture_stream(Web::DOM::Node*, bool has_frame_request_rate, double frame_request_rate);
-}
-
-Gfx::DecodedImageFrame* web_html_canvas_element_placeholder_frame(Web::DOM::Node* node, u64 canvas_id, i32 width, i32 height, bool* is_tainted)
-{
-    auto& page = node->document().page();
-    if (!page.has_compositor_host())
-        return nullptr;
-    auto pixels = page.compositor_host().read_placeholder_canvas_pixels(Compositing::CanvasId { canvas_id }, { 0, 0, width, height });
-    *is_tainted = !pixels.origin_clean;
-    if (!pixels.bitmap || pixels.bitmap->size() != Gfx::IntSize { width, height })
-        return nullptr;
-    auto frame = Gfx::DecodedImageFrame::create(*pixels.bitmap);
-    if (frame.is_error())
-        return nullptr;
-    return new Gfx::DecodedImageFrame { frame.release_value() };
 }
 
 Web::Compositor::CompositorConnection* web_html_canvas_element_compositor_connection(Web::DOM::Node* node)

@@ -22,5 +22,5 @@ endpoint CompositorWebContentClient
     paint_contexts_for_screenshot(u64 preparation_id, Vector<Web::CompositorContextId> context_ids) =|
     remote_descendants_prepared_for_screenshot(Compositing::ScreenshotRequestId request_id) =|
     did_lose_compositor() =|
-    placeholder_canvas_committed(Compositing::CanvasId canvas_id, Gfx::IntSize size, bool origin_clean) =|
+    [RustSender] placeholder_canvas_committed(Compositing::CanvasId canvas_id, Gfx::IntSize size, bool origin_clean) =|
 }

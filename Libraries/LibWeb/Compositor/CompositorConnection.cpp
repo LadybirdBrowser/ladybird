@@ -397,20 +397,6 @@ void CompositorConnection::commit_placeholder_canvas(Web::Compositor::Placeholde
     async_commit_placeholder_canvas(link.canvas_id, link.secret, source_canvas_id, size, origin_clean);
 }
 
-Web::Compositor::PlaceholderCanvasPixels CompositorConnection::get_placeholder_canvas_pixels(Compositing::CanvasId canvas_id, Gfx::IntRect rect)
-{
-    if (!can_send_message_to_compositor())
-        return {};
-
-    auto response = send_sync_but_allow_failure<Messages::CompositorWebContentServer::GetPlaceholderCanvasPixels>(canvas_id, rect);
-    if (!response) {
-        did_lose_compositor();
-        return {};
-    }
-    auto pixels = response->take_pixels();
-    return { pixels.is_valid() ? pixels.bitmap() : nullptr, response->origin_clean() };
-}
-
 bool CompositorConnection::rasterize_image(Layout::RustFFI::FfiImageRasterization const& image, NonnullRefPtr<Gfx::Bitmap> target)
 {
     if (!can_send_message_to_compositor())

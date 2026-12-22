@@ -185,13 +185,6 @@ void CompositorHost::commit_placeholder_canvas(Web::Compositor::PlaceholderCanva
         connection->commit_placeholder_canvas(link, source_canvas_id, size, origin_clean);
 }
 
-Web::Compositor::PlaceholderCanvasPixels CompositorHost::read_placeholder_canvas_pixels(Compositing::CanvasId canvas_id, Gfx::IntRect rect)
-{
-    if (auto* connection = compositor_connection())
-        return connection->get_placeholder_canvas_pixels(canvas_id, rect);
-    return {};
-}
-
 bool CompositorHost::rasterize_image(Layout::RustFFI::FfiImageRasterization const& image, NonnullRefPtr<Gfx::Bitmap> target) const
 {
     auto* connection = compositor_connection();

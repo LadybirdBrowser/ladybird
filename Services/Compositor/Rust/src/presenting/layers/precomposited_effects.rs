@@ -230,7 +230,8 @@ impl ContextPresenting {
             let surface = surfaces_of_effect
                 .pool
                 .surface_for_next_content(size, like.gpu_backend_context(), || {
-                    env.raster.create_presentable_surface(size, like, PixelRange::Standard)
+                    env.raster
+                        .create_presentable_surface(size, Some(like), PixelRange::Standard)
                 })
                 .filter(can_be_shown_and_drawn);
             let Some(surface) = surface else {
