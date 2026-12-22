@@ -33,13 +33,13 @@
         println(`set new: ${options(select)}`);
         select[0] = null;
         println(`set null: ${options(select)}`);
-        select[0] = document.createElement("div");
-        println(`set div: ${options(select)} ${select.children.length} ${select.firstElementChild.localName}`);
-        try {
-            select[0] = "text";
-            println("set string: no exception");
-        } catch (e) {
-            println(`set string: ${e.name}`);
+        for (const value of [document.createElement("div"), "text"]) {
+            try {
+                select[0] = value;
+                println("set other value: no exception");
+            } catch (e) {
+                println(`set other value: ${e.name}`);
+            }
         }
 
         const frameWindow = document.querySelector("iframe").contentWindow;
