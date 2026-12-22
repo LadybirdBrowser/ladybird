@@ -85,30 +85,22 @@ fn filtered_request(request_id: u64, url: &str) -> request_server::messages::Sta
 fn act_as_filter(
     service: &TestService,
     message: request_server_control_client::Message,
+    to: libipc_rust::ReplyTo,
     action: FilterAction,
     log: &RefCell<FilterLog>,
 ) {
     use request_server_control_client::Message;
     match message {
-        Message::WebRequestHeadersReceived(received) => {
-            if !std::mem::replace(&mut log.borrow_mut().requested, true) {
-                service.post(request_server_control::messages::FilterResponseBody {
-                    web_request_id: received.web_request_id,
-                    filter_id: FILTER_ID,
-                });
-            }
-            service.post(request_server_control::messages::DecidedWebRequest {
-                web_request_id: received.web_request_id,
-                cancel: false,
-                redirect_url: None,
-                response_body: None,
-                response_content_type: Default::default(),
-                replaces_headers: false,
-                headers: Vec::new(),
-                extension_request_id: 0,
-                supplied_username: None,
-                supplied_password: Default::default(),
-            });
+        Message::WebRequestHeadersReceived(_) => {
+            let first = !std::mem::replace(&mut log.borrow_mut().requested, true);
+            libipc_rust::Reply::new(to).send(
+                request_server_control_client::messages::WebRequestHeadersReceivedResponse {
+                    decision: crate::ipc_types::Requests_WebRequestDecision {
+                        response_body_filter_id: first.then_some(FILTER_ID),
+                        ..Default::default()
+                    },
+                },
+            );
         }
         Message::ResponseBodyFilterData(data) => {
             assert_eq!(data.filter_id, FILTER_ID);
@@ -177,13 +169,13 @@ async fn fetch_filtered(
     let mut client = service.connect_client(RequestServer_SiteBinding::Unrestricted).await;
     client.post(filtered_request(1, url));
     let headers = service
-        .handle_messages_until(client.wait_for_headers(1), |service, message, _| {
-            act_as_filter(service, message, action, log);
+        .handle_messages_until(client.wait_for_headers(1), |service, message, to| {
+            act_as_filter(service, message, to, action, log);
         })
         .await;
     let body = service
-        .handle_messages_until(client.read_whole_body(1), |service, message, _| {
-            act_as_filter(service, message, action, log);
+        .handle_messages_until(client.read_whole_body(1), |service, message, to| {
+            act_as_filter(service, message, to, action, log);
         })
         .await;
     let header_names = headers
@@ -302,8 +294,8 @@ fn adopt_after_filter_close(from_cache: bool) {
         });
         let log = RefCell::new(FilterLog::default());
         while !log.borrow().finished {
-            let message = service.wait_for(Some).await;
-            act_as_filter(&service, message, FilterAction::TakeOnly, &log);
+            let (message, to) = service.wait_for_request(|message, to| Some((message, to))).await;
+            act_as_filter(&service, message, to, FilterAction::TakeOnly, &log);
         }
         assert_eq!(log.borrow().received, BODY.as_bytes());
         let padding = large_body(2 * 1024 * 1024);
@@ -406,8 +398,8 @@ fn a_filter_is_fed_no_faster_than_the_client_reads_what_it_writes() {
         client.post(filtered_request(2, &url));
         let log = Rc::new(RefCell::new(FilterLog::default()));
         service
-            .handle_messages_until(client.wait_for_headers(2), |service, message, _| {
-                act_as_filter(service, message, FilterAction::PassThrough, &log);
+            .handle_messages_until(client.wait_for_headers(2), |service, message, to| {
+                act_as_filter(service, message, to, FilterAction::PassThrough, &log);
             })
             .await;
         // NB: Each round lets the service handle what the filter posted, and all that it sends for it comes before the
@@ -418,8 +410,8 @@ fn a_filter_is_fed_no_faster_than_the_client_reads_what_it_writes() {
             service
                 .observe_until_messages_are_handled(|message| messages.push(message))
                 .await;
-            for message in messages {
-                act_as_filter(&service, message, FilterAction::PassThrough, &log);
+            for (message, to) in messages {
+                act_as_filter(&service, message, to, FilterAction::PassThrough, &log);
             }
             if log.borrow().received.len() == received_before {
                 break;
@@ -429,14 +421,14 @@ fn a_filter_is_fed_no_faster_than_the_client_reads_what_it_writes() {
         assert_eq!(log.borrow().failed, None);
 
         service
-            .handle_messages_until(client.wait_until_messages_are_handled(), |service, message, _| {
-                act_as_filter(service, message, FilterAction::PassThrough, &log);
+            .handle_messages_until(client.wait_until_messages_are_handled(), |service, message, to| {
+                act_as_filter(service, message, to, FilterAction::PassThrough, &log);
             })
             .await;
         client.start_reading_response_of(2);
         let received = service
-            .handle_messages_until(client.read_whole_body(2), |service, message, _| {
-                act_as_filter(service, message, FilterAction::PassThrough, &log);
+            .handle_messages_until(client.read_whole_body(2), |service, message, to| {
+                act_as_filter(service, message, to, FilterAction::PassThrough, &log);
             })
             .await;
         assert_eq!(received.len(), body.len());
@@ -468,8 +460,8 @@ fn the_filter_of_a_response_that_fails_ends_while_a_transfer_lease_keeps_the_req
         });
         let log = Rc::new(RefCell::new(FilterLog::default()));
         let finished = service
-            .handle_messages_until(client.wait_for_request_finished(1), |service, message, _| {
-                act_as_filter(service, message, FilterAction::TakeOnly, &log);
+            .handle_messages_until(client.wait_for_request_finished(1), |service, message, to| {
+                act_as_filter(service, message, to, FilterAction::TakeOnly, &log);
             })
             .await;
         assert!(finished.network_error.is_some());
@@ -514,7 +506,7 @@ fn a_filter_that_writes_far_more_than_the_client_reads_fails_with_the_request() 
         });
         let log = Rc::new(RefCell::new(FilterLog::default()));
         let finished = service
-            .handle_messages_until(client.wait_for_request_finished(1), |service, message, _| {
+            .handle_messages_until(client.wait_for_request_finished(1), |service, message, to| {
                 if let request_server_control_client::Message::ResponseBodyFilterData(_) = &message {
                     // NB: The client reads nothing, so the output passes its cap.
                     for _ in 0..=MAXIMUM_BUFFERED_OUTPUT_SIZE / (4 * 1024 * 1024) {
@@ -524,7 +516,7 @@ fn a_filter_that_writes_far_more_than_the_client_reads_fails_with_the_request() 
                         });
                     }
                 }
-                act_as_filter(service, message, FilterAction::TakeOnly, &log);
+                act_as_filter(service, message, to, FilterAction::TakeOnly, &log);
             })
             .await;
         assert!(finished.network_error.is_some());

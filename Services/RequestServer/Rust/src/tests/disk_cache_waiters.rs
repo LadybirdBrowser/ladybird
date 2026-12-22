@@ -660,26 +660,20 @@ fn response_from_the_cache_that_a_listener_cancels_releases_its_entry() {
             web_request_type: ByteString(b"xmlhttprequest".to_vec()),
             ..start_request(2, &url)
         });
-        let web_request_id = service
-            .wait_for(|message| match message {
-                request_server_control_client::Message::WebRequestHeadersReceived(received) => {
-                    Some(received.web_request_id)
-                }
+        let to = service
+            .wait_for_request(|message, to| match message {
+                request_server_control_client::Message::WebRequestHeadersReceived(_) => Some(to),
                 _ => None,
             })
             .await;
-        service.post(request_server_control::messages::DecidedWebRequest {
-            web_request_id,
-            cancel: true,
-            redirect_url: None,
-            response_body: None,
-            response_content_type: Default::default(),
-            replaces_headers: false,
-            headers: Vec::new(),
-            extension_request_id: 0,
-            supplied_username: None,
-            supplied_password: Default::default(),
-        });
+        libipc_rust::Reply::new(to).send(
+            request_server_control_client::messages::WebRequestHeadersReceivedResponse {
+                decision: crate::ipc_types::Requests_WebRequestDecision {
+                    cancel: true,
+                    ..Default::default()
+                },
+            },
+        );
         assert!(client.wait_for_request_to_finish(2).await.network_error.is_some());
 
         // A request that writes the entry again does not wait for the failed request to let go of it.
@@ -731,11 +725,9 @@ fn response_from_the_cache_that_an_unsafe_request_invalidates_while_a_listener_d
             web_request_type: ByteString(b"xmlhttprequest".to_vec()),
             ..start_request(2, &url)
         });
-        let stored_response_id = service
-            .wait_for(|message| match message {
-                request_server_control_client::Message::WebRequestHeadersReceived(received) => {
-                    Some(received.web_request_id)
-                }
+        let to = service
+            .wait_for_request(|message, to| match message {
+                request_server_control_client::Message::WebRequestHeadersReceived(_) => Some(to),
                 _ => None,
             })
             .await;
@@ -744,39 +736,23 @@ fn response_from_the_cache_that_an_unsafe_request_invalidates_while_a_listener_d
         start_request_with_method(&client, 3, &url, "PUT");
         assert_eq!(client.wait_for_request_to_finish(3).await.network_error, None);
 
-        service.post(request_server_control::messages::DecidedWebRequest {
-            web_request_id: stored_response_id,
-            cancel: false,
-            redirect_url: None,
-            response_body: None,
-            response_content_type: Default::default(),
-            replaces_headers: false,
-            headers: Vec::new(),
-            extension_request_id: 0,
-            supplied_username: None,
-            supplied_password: Default::default(),
-        });
+        libipc_rust::Reply::new(to).send(
+            request_server_control_client::messages::WebRequestHeadersReceivedResponse {
+                decision: Default::default(),
+            },
+        );
         // NB: The listener sees the response from the network too.
-        let fresh_response_id = service
-            .wait_for(|message| match message {
-                request_server_control_client::Message::WebRequestHeadersReceived(received) => {
-                    Some(received.web_request_id)
-                }
+        let to = service
+            .wait_for_request(|message, to| match message {
+                request_server_control_client::Message::WebRequestHeadersReceived(_) => Some(to),
                 _ => None,
             })
             .await;
-        service.post(request_server_control::messages::DecidedWebRequest {
-            web_request_id: fresh_response_id,
-            cancel: false,
-            redirect_url: None,
-            response_body: None,
-            response_content_type: Default::default(),
-            replaces_headers: false,
-            headers: Vec::new(),
-            extension_request_id: 0,
-            supplied_username: None,
-            supplied_password: Default::default(),
-        });
+        libipc_rust::Reply::new(to).send(
+            request_server_control_client::messages::WebRequestHeadersReceivedResponse {
+                decision: Default::default(),
+            },
+        );
         assert_eq!(client.read_whole_body(2).await, b"fresh");
         expect_finished_without_error(&mut client, 2, "written-to-cache").await;
     });

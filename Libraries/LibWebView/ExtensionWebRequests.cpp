@@ -32,7 +32,7 @@
 
 namespace WebView::ExtensionWebRequests {
 
-using Decision = Requests::RequestControlClient::WebRequestDecision;
+using Decision = Requests::WebRequestDecision;
 
 // A document whose blocking listeners got an event, with its page and its extension.
 struct AwaitedDocument {
@@ -838,7 +838,7 @@ static void dispatch_for_request_server(StringView event_name, DecisionID web_re
                 return;
             }
         }
-        decide_request(move(decision));
+        decide_request(decision);
     });
 }
 
@@ -971,7 +971,7 @@ void will_send_headers(RefPtr<BrowsingSession> const& session, DecisionID web_re
         if (decision.headers.has_value())
             request.request_headers = *decision.headers;
         notify("onSendHeaders"sv, request);
-        decide_request(move(decision));
+        decide_request(decision);
     });
 }
 
@@ -987,7 +987,7 @@ void headers_received(RefPtr<BrowsingSession> const& session, DecisionID web_req
     request.is_private = session->is_private() == IsPrivate::Yes;
     dispatch_for_request_server("onHeadersReceived"sv, web_request_id, move(request), move(decide_request), [web_request_id, takes_supplied_credentials](ExtensionWebRequest request, Decision decision, auto decide_request) {
         if (decision.redirect_url.has_value())
-            return decide_request(move(decision));
+            return decide_request(decision);
         // onAuthRequired names the challenge of the server, which RequestServer answers, whatever headers the listeners
         // of onHeadersReceived gave the response.
         if (decision.headers.has_value()) {
@@ -1007,7 +1007,7 @@ void headers_received(RefPtr<BrowsingSession> const& session, DecisionID web_req
             notify("onAuthRequired"sv, request);
         if (request.status_code != 401u || !takes_supplied_credentials) {
             response_started(request);
-            return decide_request(move(decision));
+            return decide_request(decision);
         }
         // NB: The blocking listeners of onAuthRequired answer while the response waits. RequestServer sends the request
         //     once more with the credentials that they supply, as other browsers do, and the process of the page never
@@ -1018,11 +1018,11 @@ void headers_received(RefPtr<BrowsingSession> const& session, DecisionID web_req
                 decision.response_body_filter_id = auth_decision.response_body_filter_id;
             auto awaiting = requests_awaiting_decision().take(web_request_id);
             if (awaiting.has_value() && awaiting->has_finished)
-                return decide_request(move(decision));
+                return decide_request(decision);
             if (auth_decision.cancel) {
                 did_cancel(request);
                 decision.cancel = true;
-                return decide_request(move(decision));
+                return decide_request(decision);
             }
             if (auth_decision.supplied_username.has_value()) {
                 decision.supplied_username = move(auth_decision.supplied_username);
@@ -1030,7 +1030,7 @@ void headers_received(RefPtr<BrowsingSession> const& session, DecisionID web_req
             } else {
                 response_started(request);
             }
-            decide_request(move(decision));
+            decide_request(decision);
         });
     });
 }

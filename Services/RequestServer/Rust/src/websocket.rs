@@ -415,12 +415,8 @@ impl WebSocket {
     }
 
     /// Goes on with what the webRequest listeners of extensions decided about the server's response.
-    pub fn notify_web_request_decided(&self, decision: WebRequestDecision) {
-        let response = self
-            .web_request_response
-            .borrow_mut()
-            .take_if(|(web_request_id, _, _)| *web_request_id == decision.web_request_id);
-        let Some((_, socket, handshake_response)) = response else {
+    fn notify_web_request_decided(&self, decision: WebRequestDecision) {
+        let Some((_, socket, handshake_response)) = self.web_request_response.take() else {
             return;
         };
         if let Some(web_request) = self.web_request.borrow_mut().as_mut() {
@@ -479,14 +475,18 @@ impl WebSocket {
             let response_headers = response_headers_of(&handshake_response);
             *self.web_request_response_headers.borrow_mut() = to_wire_headers(&response_headers);
             let client_id = self.performance_origin.0;
+            let this = self.this.clone();
             if let Some(web_request_id) = web_request.ask(
                 &self.server,
                 client_id,
                 WebSocketWebRequestStep::HeadersReceived,
                 &response_headers,
+                move |decision| {
+                    if let Some(websocket) = this.upgrade() {
+                        websocket.notify_web_request_decided(decision);
+                    }
+                },
             ) {
-                self.server
-                    .wait_for_websocket_web_request_decision(web_request_id, client_id, self.id);
                 *self.web_request_response.borrow_mut() = Some((web_request_id, socket, handshake_response));
                 return;
             }
