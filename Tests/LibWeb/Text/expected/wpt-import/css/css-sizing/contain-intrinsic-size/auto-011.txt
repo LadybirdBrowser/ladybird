@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	contain:size does not prevent recording last remembered size
+Pass	contain:inline-size does not prevent recording last remembered inline size

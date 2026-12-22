@@ -7378,7 +7378,7 @@ impl<'pass> GridFormattingContext<'pass> {
     // https://drafts.csswg.org/css-contain-2/#containment-size
     fn size_contained_content_block_size(&mut self, input: &LayoutInput) -> Option<CssPixels> {
         let facts = self.facts(self.run.box_);
-        if !facts.node_has_size_containment() || facts.style().contain_intrinsic_height_has_length() {
+        if !facts.node_has_size_containment() || facts.explicit_intrinsic_inner_height().is_some() {
             return None;
         }
         self.ignores_items = true;

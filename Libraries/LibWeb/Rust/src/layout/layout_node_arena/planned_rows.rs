@@ -24,6 +24,8 @@ mod planned_style_fact {
     /// The box has size containment or is a size container, which a box's replaced content facts follow.
     pub(crate) const HAS_SIZE_CONTAINMENT_OR_IS_SIZE_CONTAINER: u32 = 1 << 9;
     pub(crate) const POSITION_ALONE_ESTABLISHES_CONTAINING_BLOCK: u32 = 1 << 10;
+    /// The style has `auto` in contain-intrinsic-size, so the box is to remember its size.
+    pub(crate) const HAS_AUTO_CONTAIN_INTRINSIC_SIZE: u32 = 1 << 11;
     /// Where the SVG paint resource kinds the row enrolls start, in the bits above the others.
     pub(crate) const SVG_PAINT_RESOURCE_KINDS_SHIFT: u32 = 16;
 }
@@ -46,6 +48,9 @@ pub(crate) fn planned_record_style_facts(style: ComputedValuesView<'_>) -> u32 {
     }
     if style.content_visibility() == crate::css::css_enums::content_visibility::AUTO {
         facts |= HAS_AUTO_CONTENT_VISIBILITY;
+    }
+    if style.contain_intrinsic_width_has_auto() || style.contain_intrinsic_height_has_auto() {
+        facts |= HAS_AUTO_CONTAIN_INTRINSIC_SIZE;
     }
     if style.misc_interaction().scroll_snap_strictness != crate::css::css_enums::scroll_snap_strictness::NONE {
         facts |= HAS_SCROLL_SNAP_AREA;
@@ -187,14 +192,16 @@ fn planned_row_needs_containing_block_flags(row: &NodeData, style_facts: u32) ->
 /// whose facts are `style_facts` (see [`planned_style_facts_for_kind`]), tells the rest of the document with
 /// [`LayoutNodeArena::note_planned_element_row_style`], or derive what attaching it derives with
 /// [`LayoutNodeArena::note_planned_child_attached_with_derived_facts`]: a row whose containing block flags depend
-/// on the attached box, is absolutely positioned, enrolls for a sync, holds SVG paint resources, trims lines, is a
-/// scroll container or is the document element's. Any other row of a planned parent takes nothing from either.
+/// on the attached box, is absolutely positioned, enrolls for a sync, holds SVG paint resources, trims lines,
+/// remembers its size, is a scroll container or is the document element's. Any other row of a planned parent takes
+/// nothing from either.
 pub(crate) fn planned_element_row_notes_its_style(row: &NodeData, style_facts: u32) -> bool {
     use planned_style_fact::*;
     style_facts
         & (IS_ABSOLUTELY_POSITIONED
             | HAS_TEXT_BOX_TRIM
             | MAKES_SCROLL_CONTAINER
+            | HAS_AUTO_CONTAIN_INTRINSIC_SIZE
             | (u32::from(u8::MAX) << SVG_PAINT_RESOURCE_KINDS_SHIFT))
         != 0
         || row.flags.get() & NodeFlag::IsDocumentElement as u32 != 0
@@ -236,6 +243,10 @@ impl LayoutNodeArena {
         if style_facts & HAS_TEXT_BOX_TRIM != 0 {
             self.pending_text_box_trim.insert(slot);
         }
+        if style_facts & HAS_AUTO_CONTAIN_INTRINSIC_SIZE != 0 {
+            self.rows_remembering_their_size.insert(slot);
+            self.rows_enrolled_since_sizes_were_recorded.insert(slot);
+        }
         if self.data(slot).flags.get() & NodeFlag::IsDocumentElement as u32 != 0 {
             let viewport = self.bound_viewport_row();
             if !viewport.is_invalid() {
@@ -266,6 +277,7 @@ impl LayoutNodeArena {
                 position += 1;
             }
         }
+        self.forget_last_remembered_size_axes_of_planned_rows(rows);
     }
 
     /// Binds the rows of `rows` as [`Self::bind_planned_rows`] does, as long as no row carries their nodes and they

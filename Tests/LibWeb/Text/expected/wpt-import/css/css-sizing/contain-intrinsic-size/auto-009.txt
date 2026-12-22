@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	Only recording last remembered inline size
+Pass	Only recording last remembered block size

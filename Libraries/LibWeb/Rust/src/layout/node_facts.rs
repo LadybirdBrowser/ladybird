@@ -1200,6 +1200,17 @@ impl<'pass> NodeFacts<'pass> {
         {
             apply_inline_size_containment(&mut facts, style);
         }
+        // NB: A last remembered size the box is sized by replaces its natural size the way an explicit intrinsic inner
+        //     size does, but it lives with the element instead of its style.
+        if self.data().kind.get() != NodeKind::SVGImageBox {
+            let (width, height) = self.physical_last_remembered_size_in_use();
+            if width.is_some() || height.is_some() {
+                let size = &mut facts.auto_content_size;
+                size.width = width.or(size.width);
+                size.height = height.or(size.height);
+                size.aspect_ratio = None;
+            }
+        }
         facts
     }
 
@@ -1759,17 +1770,85 @@ impl<'pass> NodeFacts<'pass> {
             && !(self.data().kind.get() == NodeKind::TextInputBox && self.replaced_content().is_sized_by_its_fields)
     }
 
+    /// https://drafts.csswg.org/css-sizing-4/#explicit-intrinsic-inner-size
+    /// The explicit intrinsic inner width of the box in the frame, if it has one.
+    pub(crate) fn explicit_intrinsic_inner_width(&self) -> Option<CssPixels> {
+        let (width, height) = self.physical_explicit_intrinsic_inner_size();
+        if self.pass.frame.is_transposed() { height } else { width }
+    }
+
+    /// https://drafts.csswg.org/css-sizing-4/#explicit-intrinsic-inner-size
+    /// The explicit intrinsic inner height of the box in the frame, if it has one.
+    pub(crate) fn explicit_intrinsic_inner_height(&self) -> Option<CssPixels> {
+        let (width, height) = self.physical_explicit_intrinsic_inner_size();
+        if self.pass.frame.is_transposed() { width } else { height }
+    }
+
+    /// The explicit intrinsic inner width and height of the box, if it has them.
+    fn physical_explicit_intrinsic_inner_size(&self) -> (Option<CssPixels>, Option<CssPixels>) {
+        let Some(style) = node_style_view(self.data()) else {
+            return (None, None);
+        };
+        let width = style
+            .contain_intrinsic_width_has_length()
+            .then(|| CssPixels::nearest_value_for(style.contain_intrinsic_width_px()));
+        let height = style
+            .contain_intrinsic_height_has_length()
+            .then(|| CssPixels::nearest_value_for(style.contain_intrinsic_height_px()));
+        let (remembered_width, remembered_height) = self.physical_last_remembered_size_in_use();
+        (remembered_width.or(width), remembered_height.or(height))
+    }
+
+    /// The width and height of the last remembered size of the box's element that stand for its explicit intrinsic
+    /// inner size.
+    fn physical_last_remembered_size_in_use(&self) -> (Option<CssPixels>, Option<CssPixels>) {
+        let Some(style) = node_style_view(self.data()) else {
+            return (None, None);
+        };
+        let (width_has_auto, height_has_auto) = (
+            style.contain_intrinsic_width_has_auto(),
+            style.contain_intrinsic_height_has_auto(),
+        );
+        // https://drafts.csswg.org/css-sizing-4/#valdef-contain-intrinsic-width-auto-none
+        // "If the element has a last remembered size and is currently skipping its contents, its explicit intrinsic
+        //  inner size in the corresponding axis is the last remembered size in that axis."
+        if !(width_has_auto || height_has_auto)
+            || self.data().generated_for.get() != 0
+            || style.content_visibility() != crate::css::css_enums::content_visibility::HIDDEN
+            || !style_has_size_containment(style)
+        {
+            return (None, None);
+        }
+        let arena = self.pass.arena();
+        let Some(remembered) = arena
+            .dom_node_style_node(self.node)
+            .and_then(|element| arena.last_remembered_size(element))
+        else {
+            return (None, None);
+        };
+        // NB: The last remembered size is logical, in the element's own writing mode.
+        let (width, height) = if style.writing_mode() == crate::css::css_enums::writing_mode::HORIZONTAL_TB {
+            (remembered.inline_size, remembered.block_size)
+        } else {
+            (remembered.block_size, remembered.inline_size)
+        };
+        (width.filter(|_| width_has_auto), height.filter(|_| height_has_auto))
+    }
+
     /// Whether containment sizes the box's inline axis from an explicit intrinsic inner size.
     fn has_explicit_contained_inline_size(&self) -> bool {
-        node_style_view(self.data()).is_some_and(|style| {
-            let is_horizontal = style.writing_mode() == crate::css::css_enums::writing_mode::HORIZONTAL_TB;
-            (style_has_size_containment(style) || style_has_inline_size_containment(style))
-                && if is_horizontal {
-                    style.contain_intrinsic_width_has_length()
-                } else {
-                    style.contain_intrinsic_height_has_length()
-                }
-        })
+        let Some(style) = node_style_view(self.data()) else {
+            return false;
+        };
+        if !style_has_size_containment(style) && !style_has_inline_size_containment(style) {
+            return false;
+        }
+        let (width, height) = self.physical_explicit_intrinsic_inner_size();
+        if style.writing_mode() == crate::css::css_enums::writing_mode::HORIZONTAL_TB {
+            width.is_some()
+        } else {
+            height.is_some()
+        }
     }
 
     pub(crate) fn node_has_size_containment(&self) -> bool {

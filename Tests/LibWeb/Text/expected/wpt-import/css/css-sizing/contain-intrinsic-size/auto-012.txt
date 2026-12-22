@@ -1,0 +1,13 @@
+Harness status: OK
+
+Found 7 tests
+
+5 Pass
+2 Fail
+Pass	Sizing normally
+Pass	Sizing with c-i-s fallback
+Pass	Still sizing with c-i-s fallback
+Pass	Sizing with last remembered size
+Fail	Still sizing with last remembered size
+Pass	Sizing with new c-i-s fallback
+Fail	Sizing with new last remembered size

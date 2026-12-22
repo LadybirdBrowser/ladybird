@@ -57,6 +57,13 @@ pub(crate) enum LayoutChange {
     RecordPartialRelayoutEscape,
     /// https://drafts.csswg.org/css-anchor-position-1/#record-the-last-successful-position-option
     RecordLastSuccessfulPositionOptions,
+    /// https://drafts.csswg.org/css-sizing-4/#last-remembered
+    RecordLastRememberedSizes {
+        skips_rows_enrolled_since_last_time: bool,
+    },
+    /// A rendering update whose style update flies began, so the rows that enroll to remember their size from now on
+    /// enroll beside it.
+    ForgetRowsEnrolledToRememberTheirSize,
     /// The DOM node identified by `old` took `new`. Its rows, and those of the pseudo-elements `generated_for` lists,
     /// take the new identity along with their bindings, and the old one leaves every row carrying it. The host clears the
     /// layout tree update marks the new one's previous holder left as it queues the change.
@@ -202,6 +209,8 @@ impl LayoutChange {
         match self {
             Self::InvalidateSearchableText
             | Self::RecordLastSuccessfulPositionOptions
+            | Self::RecordLastRememberedSizes { .. }
+            | Self::ForgetRowsEnrolledToRememberTheirSize
             | Self::ForceParallelLayout
             | Self::VerifyReusedLayouts => RowWrite::None,
             Self::StyleNodeChanged { .. } => RowWrite::Identities,
@@ -252,6 +261,8 @@ impl LayoutChange {
             Self::SetIdentityInFocusedTextControl { .. }
             | Self::InvalidateSearchableText
             | Self::RecordLastSuccessfulPositionOptions
+            | Self::RecordLastRememberedSizes { .. }
+            | Self::ForgetRowsEnrolledToRememberTheirSize
             | Self::PinBoundBoxStyleRecordForDetachment { .. }
             | Self::PinNodeStyleRecordForHost { .. }
             | Self::ReleaseNodeStyleRecordPinForHost { .. }
@@ -293,6 +304,10 @@ impl LayoutChange {
             Self::ApplyLayoutTreeUpdateMark { node, mark } => arena.apply_layout_tree_update_mark(node, mark),
             Self::RecordPartialRelayoutEscape => arena.record_partial_relayout_escape(),
             Self::RecordLastSuccessfulPositionOptions => arena.record_last_successful_position_options(),
+            Self::RecordLastRememberedSizes {
+                skips_rows_enrolled_since_last_time,
+            } => arena.record_last_remembered_sizes(skips_rows_enrolled_since_last_time),
+            Self::ForgetRowsEnrolledToRememberTheirSize => arena.forget_rows_enrolled_to_remember_their_size(),
             Self::StyleNodeChanged {
                 old,
                 new,
@@ -613,6 +628,26 @@ pub extern "C" fn render_state_record_last_successful_position_options(host: &Do
         return;
     }
     queue(host, LayoutChange::RecordLastSuccessfulPositionOptions);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn render_state_note_rendering_update_flies(host: &DocumentHost) {
+    queue(host, LayoutChange::ForgetRowsEnrolledToRememberTheirSize);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn render_state_record_last_remembered_sizes(
+    host: &DocumentHost,
+    skips_rows_enrolled_since_last_time: bool,
+) {
+    // NB: The arena's known facts can predate the build of this rendering update, which may have enrolled the first
+    //     element with auto in contain-intrinsic-size, so the arena tells whether there is anything to record.
+    queue(
+        host,
+        LayoutChange::RecordLastRememberedSizes {
+            skips_rows_enrolled_since_last_time,
+        },
+    );
 }
 
 #[unsafe(no_mangle)]

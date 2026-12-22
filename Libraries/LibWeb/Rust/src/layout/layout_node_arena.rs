@@ -1157,6 +1157,42 @@ pub(crate) struct CounterTables {
     pub(crate) generated_content: super::generated_content::GeneratedContent,
 }
 
+/// https://drafts.csswg.org/css-sizing-4/#last-remembered
+/// The last remembered size of an element in each logical axis of its own writing mode, of its principal box's
+/// content box.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct LastRememberedSize {
+    pub(crate) inline_size: Option<CssPixels>,
+    pub(crate) block_size: Option<CssPixels>,
+}
+
+impl LastRememberedSize {
+    /// The size in the inline and block axes for which `keeps` says yes.
+    fn keeping_axes(self, (keeps_inline, keeps_block): (bool, bool)) -> Self {
+        Self {
+            inline_size: self.inline_size.filter(|_| keeps_inline),
+            block_size: self.block_size.filter(|_| keeps_block),
+        }
+    }
+
+    fn is_empty(self) -> bool {
+        self.inline_size.is_none() && self.block_size.is_none()
+    }
+}
+
+/// The logical axes, inline and block, in which `style` has auto in contain-intrinsic-size.
+fn contain_intrinsic_size_auto_axes(style: crate::css::computed_value_views::ComputedValuesView<'_>) -> (bool, bool) {
+    let (width, height) = (
+        style.contain_intrinsic_width_has_auto(),
+        style.contain_intrinsic_height_has_auto(),
+    );
+    if style.writing_mode() == crate::css::css_enums::writing_mode::HORIZONTAL_TB {
+        (width, height)
+    } else {
+        (height, width)
+    }
+}
+
 /// What the arena keeps under a style node identity, besides the rows carrying it. Identities are
 /// reissued, so every table here must let go of a retired one: `LayoutNodeArena::forget_style_node`
 /// names each field, and a table added here does not compile until it says how it forgets.
@@ -1201,6 +1237,10 @@ struct StyleNodeTables {
     /// What each element's pseudo-elements have scrolled to, held against the element's identity,
     /// since a pseudo-element has none of its own, and published the way the element's offset is.
     pseudo_element_scroll_offsets: CowMap<StyleNodeID, PseudoElementScrollOffsets>,
+    /// https://drafts.csswg.org/css-sizing-4/#last-remembered
+    /// The last remembered size of each element that has one. It is state of the element, not of its box, so it
+    /// outlives the element's rows, as across display: none.
+    last_remembered_sizes: CowMap<StyleNodeID, LastRememberedSize>,
     /// The writing suggestion showing after the caret, if any: at most one per document, held
     /// against the identity of the text node the caret is in.
     writing_suggestion: Option<PublishedWritingSuggestion>,
@@ -1336,6 +1376,13 @@ pub(crate) struct LayoutNodeArena {
     /// `rows_positioned_against_implicit_anchor`. The anchor name registry holds elements alone, so anchor lookups
     /// find pseudo-elements here.
     pseudo_element_rows_with_anchor_names: CowSet<NodeSlotId>,
+    /// The rows whose style has `auto` in contain-intrinsic-size, whose elements record their last remembered size.
+    /// The rows a planned build stamps whole enroll as it notes their style, and every other row as its style is
+    /// installed.
+    rows_remembering_their_size: CowSet<NodeSlotId>,
+    /// The rows of `rows_remembering_their_size` that enrolled since sizes were last recorded, or since a rendering
+    /// update whose style update flew began.
+    rows_enrolled_since_sizes_were_recorded: CowSet<NodeSlotId>,
     /// Whether the host was owed the image resources of each row's current style record. A row whose record has not
     /// changed since holds those resources still, so a build that visits it again owes it nothing. Every change of a
     /// row's record clears it, so it needs no copy of the record it was owed for.
@@ -1611,6 +1658,8 @@ impl LayoutNodeArena {
             rows_naming_uninstalled_records: 0,
             rows_positioned_against_implicit_anchor: Default::default(),
             pseudo_element_rows_with_anchor_names: Default::default(),
+            rows_remembering_their_size: Default::default(),
+            rows_enrolled_since_sizes_were_recorded: Default::default(),
             image_resources_owed: ForkVec::default(),
             style_record_pins: ForkVec::default(),
             style_records_pinned_by_host: ForkVec::default(),
@@ -2155,6 +2204,10 @@ impl LayoutNodeArena {
         }
         if !self.pseudo_element_rows_with_anchor_names.is_empty() {
             self.pseudo_element_rows_with_anchor_names.remove(&id);
+        }
+        if !self.rows_remembering_their_size.is_empty() {
+            self.rows_remembering_their_size.remove(&id);
+            self.rows_enrolled_since_sizes_were_recorded.remove(&id);
         }
         self.pre_order_labels[index as usize] = 0;
         if !self.text_box_trim.is_empty() {
@@ -2931,6 +2984,7 @@ impl LayoutNodeArena {
             identities_in_focused_text_control,
             element_scroll_offsets,
             pseudo_element_scroll_offsets,
+            last_remembered_sizes,
             writing_suggestion,
         } = &mut self.style_node_tables;
         // A text node can belong to the focused control and carry a writing suggestion,
@@ -2948,6 +3002,7 @@ impl LayoutNodeArena {
             let removed_implicit_anchor = implicit_anchor_candidates.remove(&style_node);
             element_scroll_offsets.remove(&style_node);
             pseudo_element_scroll_offsets.remove(&style_node);
+            last_remembered_sizes.remove(&style_node);
             // A retired shadow host takes its tree scope with it. The registry withdraws no names from a
             // scope it can no longer name.
             anchor_name_elements.retain(|name, _| name.scope_host != Some(style_node));
@@ -6775,6 +6830,8 @@ impl LayoutNodeArena {
         let has_scroll_snap_area = style.is_some_and(|style| {
             style.misc_interaction().scroll_snap_strictness != crate::css::css_enums::scroll_snap_strictness::NONE
         });
+        let auto_axes = style.map(contain_intrinsic_size_auto_axes);
+        let remembers_its_size = auto_axes.is_some_and(|(inline, block)| inline || block);
         if style.is_some_and(|style| style.text_box_trim() != crate::css::css_enums::text_box_trim::NONE)
             || self.text_box_trim.contains_key(&slot)
         {
@@ -6782,6 +6839,165 @@ impl LayoutNodeArena {
         }
         self.may_have_auto_content_visibility |= has_auto_content_visibility;
         self.may_have_scroll_snap_areas |= has_scroll_snap_area;
+        if remembers_its_size != self.rows_remembering_their_size.contains(&slot) {
+            if remembers_its_size {
+                self.rows_remembering_their_size.insert(slot);
+                self.rows_enrolled_since_sizes_were_recorded.insert(slot);
+            } else {
+                self.rows_remembering_their_size.remove(&slot);
+                self.rows_enrolled_since_sizes_were_recorded.remove(&slot);
+            }
+        }
+        if let Some(auto_axes) = auto_axes {
+            self.forget_last_remembered_size_axes_without_auto(slot, auto_axes);
+        }
+    }
+
+    /// https://drafts.csswg.org/css-sizing-4/#last-remembered
+    /// Has the element of `slot`, a row that has just taken a style with auto in the logical axes `auto_axes`, lose
+    /// its last remembered size in the other axes.
+    /// NB: An element whose box loses auto in an axis loses its last remembered size in that axis right away, not only
+    ///     when the next rendering records sizes. A non-atomic inline box is no box that records or loses one.
+    fn forget_last_remembered_size_axes_without_auto(&mut self, slot: NodeSlotId, auto_axes: (bool, bool)) {
+        if self.style_node_tables.last_remembered_sizes.is_empty()
+            || self.data(slot).generated_for.get() != 0
+            || super::node_facts::node_is_fragmented_inline(self.data(slot), self.style_view(slot))
+        {
+            return;
+        }
+        let Some(element) = self.dom_node_style_node(slot) else {
+            return;
+        };
+        let Some(size) = self.style_node_tables.last_remembered_sizes.get(&element).copied() else {
+            return;
+        };
+        let kept = size.keeping_axes(auto_axes);
+        if kept.is_empty() {
+            self.style_node_tables.last_remembered_sizes.remove(&element);
+        } else if kept != size {
+            self.style_node_tables.last_remembered_sizes.insert(element, kept);
+        }
+    }
+
+    /// Has the elements of the rows a planned build stamped lose the axes of their last remembered sizes their styles
+    /// have no auto in, as installing their styles one by one does.
+    pub(crate) fn forget_last_remembered_size_axes_of_planned_rows(&mut self, rows: &[(StyleNodeID, NodeSlotId)]) {
+        if self.style_node_tables.last_remembered_sizes.is_empty() {
+            return;
+        }
+        for &(_, slot) in rows {
+            if let Some(auto_axes) = self.style_view(slot).map(contain_intrinsic_size_auto_axes) {
+                self.forget_last_remembered_size_axes_without_auto(slot, auto_axes);
+            }
+        }
+    }
+
+    /// Whether an element may record or hold a last remembered size.
+    pub(crate) fn may_have_last_remembered_sizes(&self) -> bool {
+        !self.rows_remembering_their_size.is_empty() || !self.style_node_tables.last_remembered_sizes.is_empty()
+    }
+
+    /// https://drafts.csswg.org/css-sizing-4/#last-remembered
+    pub(crate) fn last_remembered_size(&self, element: StyleNodeID) -> Option<LastRememberedSize> {
+        let sizes = &self.style_node_tables.last_remembered_sizes;
+        if sizes.is_empty() {
+            return None;
+        }
+        sizes.get(&element).copied()
+    }
+
+    /// https://drafts.csswg.org/css-sizing-4/#last-remembered
+    /// "At the time that ResizeObserver events are determined and delivered, if an element has a auto keyword in
+    ///  contain-intrinsic-size property, is capable of being a ResizeObserver target, but does not have size
+    ///  containment, record the current inner dimensions of its principal box as its last remembered size.
+    ///  At the time that ResizeObserver events are determined and delivered, if an element has a last remembered size
+    ///  but does not have auto keyword in contain-intrinsic-size property, remove its last remembered size."
+    /// INTEROP: Other engines record the size of a box with size containment too, as long as it does not skip its
+    ///          contents, and keep only the axes that have auto.
+    /// Forgets which rows enrolled to remember their size until now, as a rendering update whose style update flies
+    /// begins: what enrolls rows from then on is what script beside the update did.
+    pub(crate) fn forget_rows_enrolled_to_remember_their_size(&mut self) {
+        self.rows_enrolled_since_sizes_were_recorded = Default::default();
+    }
+
+    /// Records the last remembered sizes, but for the rows that enrolled since the last time, or since a rendering
+    /// update whose style update flew began, where `skips_rows_enrolled_since_last_time` is set. Those record their
+    /// sizes in the next update.
+    pub(crate) fn record_last_remembered_sizes(&mut self, skips_rows_enrolled_since_last_time: bool) {
+        use crate::css::css_enums::{content_visibility, writing_mode};
+        if !self.may_have_last_remembered_sizes() {
+            return;
+        }
+        // NB: Rows a record skips stay enrolled since the last time, which a rendering update may record more than
+        //     once, until a later update records them, or begins to fly.
+        let rows_enrolled_since_last_time = if skips_rows_enrolled_since_last_time {
+            self.rows_enrolled_since_sizes_were_recorded.clone()
+        } else {
+            std::mem::take(&mut self.rows_enrolled_since_sizes_were_recorded)
+        };
+        let auto_axes = contain_intrinsic_size_auto_axes;
+        let mut sizes = std::mem::take(&mut self.style_node_tables.last_remembered_sizes);
+        // NB: An element without a box keeps its last remembered size whatever its style says, as across display: none.
+        let changed: Vec<(StyleNodeID, LastRememberedSize)> = sizes
+            .iter()
+            .filter_map(|(&element, &size)| {
+                let row = self.bound_row(element);
+                if row.is_invalid()
+                    || super::node_facts::node_is_fragmented_inline(self.data(row), self.style_view(row))
+                {
+                    return None;
+                }
+                let style = self.node_style_if_live(row)?;
+                let kept = size.keeping_axes(auto_axes(style));
+                (kept != size).then_some((element, kept))
+            })
+            .collect();
+        for (element, size) in changed {
+            if size.is_empty() {
+                sizes.remove(&element);
+            } else {
+                sizes.insert(element, size);
+            }
+        }
+        for row in self.rows_remembering_their_size.iter().copied() {
+            if !self.slot_is_live(row) || self.data(row).generated_for.get() != 0 {
+                continue;
+            }
+            if skips_rows_enrolled_since_last_time && rows_enrolled_since_last_time.contains(&row) {
+                continue;
+            }
+            let (Some(element), Some(style)) = (self.dom_node_style_node(row), self.node_style_if_live(row)) else {
+                continue;
+            };
+            let (inline, block) = auto_axes(style);
+            // NB: A non-atomic inline box is no box whose size an element remembers.
+            if (!inline && !block) || super::node_facts::node_is_fragmented_inline(self.data(row), Some(style)) {
+                continue;
+            }
+            // NB: A box that skips its contents keeps the size it remembered, which is what it is sized by.
+            if style.content_visibility() == content_visibility::HIDDEN
+                && !(style.display().is_internal_table() && !style.display().is_table_cell())
+            {
+                continue;
+            }
+            if !self.paintable_row_is_populated(row) {
+                continue;
+            }
+            let content_size = crate::painting::paintable_geometry::unbroken_content_size(self, row);
+            let (inline_size, block_size) = if style.writing_mode() == writing_mode::HORIZONTAL_TB {
+                (content_size.width, content_size.height)
+            } else {
+                (content_size.height, content_size.width)
+            };
+            sizes.insert(
+                element,
+                LastRememberedSize {
+                    inline_size: inline.then_some(inline_size),
+                    block_size: block.then_some(block_size),
+                },
+            );
+        }
+        self.style_node_tables.last_remembered_sizes = sizes;
     }
 
     /// Whether a row has ever been given a style with `content-visibility: auto`.
