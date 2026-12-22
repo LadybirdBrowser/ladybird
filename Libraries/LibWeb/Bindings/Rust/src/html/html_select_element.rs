@@ -26,6 +26,7 @@ use crate::html::html_options_collection::HTMLOptionsCollection;
 pub(crate) use super::form_associated_element::{
     check_validity, form, report_validity, set_custom_validity, validation_message, validity, will_validate,
 };
+pub(crate) use super::html_label_element::labels;
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-size
 pub(crate) fn size(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<u32> {

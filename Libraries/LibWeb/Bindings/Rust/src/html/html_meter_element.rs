@@ -15,6 +15,8 @@ use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::world::BrandedCallContext;
 
+pub(crate) use super::html_label_element::labels;
+
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-meter-value
 pub(crate) fn value(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
     Ok(dom_bindings::meter_member(cx, this.cell(), MeterMember::Value))

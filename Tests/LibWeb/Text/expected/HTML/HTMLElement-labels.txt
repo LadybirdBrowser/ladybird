@@ -1,3 +1,6 @@
+button.labels.length: 1
+button.labels[0] === label: true
+button.labels always returns the same object: true
 input.labels.length: 1
 input.labels[0] === label: true
 input.labels always returns the same object: true

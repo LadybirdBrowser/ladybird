@@ -10,6 +10,8 @@ pub(crate) use super::form_associated_element::{
     check_validity, form, report_validity, set_custom_validity, validation_message, validity, will_validate,
 };
 
+pub(crate) use super::html_label_element::labels;
+
 pub(crate) use super::text_control::{select, set_range_text, set_range_text_in_range, set_selection_range};
 
 pub(crate) use super::autocomplete_element::{autocomplete, set_autocomplete};

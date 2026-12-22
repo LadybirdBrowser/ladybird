@@ -20,6 +20,7 @@ use crate::dom::dom_token_list::DOMTokenList;
 pub(crate) use super::form_associated_element::{
     check_validity, form, report_validity, set_custom_validity, validation_message, validity, will_validate,
 };
+pub(crate) use super::html_label_element::labels;
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-output-htmlfor
 pub(crate) fn html_for(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<DOMTokenList>> {

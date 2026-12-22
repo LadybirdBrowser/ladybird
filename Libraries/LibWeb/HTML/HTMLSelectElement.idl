@@ -35,5 +35,5 @@ interface HTMLSelectElement : HTMLElement {
 
     [ImplementedIn=Rust] undefined showPicker();
 
-    [ImplementedIn=Rust, CppGetter] readonly attribute NodeList labels;
+    [ImplementedIn=Rust] readonly attribute NodeList labels;
 };

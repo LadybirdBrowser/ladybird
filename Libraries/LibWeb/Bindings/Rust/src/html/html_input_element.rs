@@ -27,7 +27,9 @@ use crate::bindings::dom_node::{DomNode, dom_exception};
 use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
 use crate::bindings::world::{self, BrandedCallContext, ToWorldValue};
 use crate::bindings::{Exception, WebIdlResult};
+use crate::dom::document_or_shadow_root::{NodeObject, node_object};
 use crate::dom::node::node_of;
+use crate::dom::node_list::NodeList;
 use crate::file_api::file_list::FileList;
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-selectionstart
@@ -222,4 +224,9 @@ pub(crate) fn set_width(this: &DomNode, cx: &BrandedCallContext<'_>, value: u32)
 pub(crate) fn show_picker(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
     dom_bindings::input_show_picker(cx, this.cell())
         .map_err(|exception| dom_exception(exception.name, exception.message))
+}
+
+/// https://html.spec.whatwg.org/multipage/forms.html#dom-lfe-labels
+pub(crate) fn labels(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<NodeList>>> {
+    Ok(node_object(this, NodeObject::Labels))
 }
