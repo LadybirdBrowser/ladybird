@@ -1161,7 +1161,7 @@ pub enum Intrinsic {
     /// `String.prototype.trimEnd`.
     StringPrototypeTrimEnd,
     /// `String.prototype.valueOf`, and `String.prototype.toString`, which
-    /// takes the same steps.
+    /// takes the same steps: returns its `this` value where it is a string.
     StringPrototypeValueOf,
     /// `String.prototype.concat`.
     StringPrototypeConcat,
@@ -1334,6 +1334,12 @@ pub enum Intrinsic {
     /// `Object.prototype.valueOf`, which returns its `this` value where it is
     /// an object.
     ObjectPrototypeValueOf,
+    /// `Number.prototype.valueOf`, which returns its `this` value where it is
+    /// a number.
+    NumberPrototypeValueOf,
+    /// `Boolean.prototype.valueOf`, which returns its `this` value where it
+    /// is a boolean.
+    BooleanPrototypeValueOf,
     /// `Date.now`.
     DateNow,
     /// `Date.prototype.getTime`, which is `Date.prototype.valueOf` too.
@@ -1505,10 +1511,21 @@ impl Default for Float64FunctionAddresses {
 }
 
 impl Intrinsic {
-    /// Whether the builtin returns its `this` value, for `this` values that
-    /// are objects at least: `ReturnsThisValue` and `ObjectPrototypeValueOf`.
+    /// Whether the builtin returns its `this` value, for `this` values of a
+    /// kind at least: any value for `ReturnsThisValue`, objects for
+    /// `Object.prototype.valueOf`, and the primitives of their kind for the
+    /// `valueOf` of `Number.prototype`, `Boolean.prototype` and
+    /// `String.prototype`, which take other steps for wrapper objects and
+    /// throw for other values.
     pub fn returns_this_value(self) -> bool {
-        matches!(self, Intrinsic::ReturnsThisValue | Intrinsic::ObjectPrototypeValueOf)
+        matches!(
+            self,
+            Intrinsic::ReturnsThisValue
+                | Intrinsic::ObjectPrototypeValueOf
+                | Intrinsic::NumberPrototypeValueOf
+                | Intrinsic::BooleanPrototypeValueOf
+                | Intrinsic::StringPrototypeValueOf
+        )
     }
 
     /// How JIT code calls the builtin through its runtime helper, if it

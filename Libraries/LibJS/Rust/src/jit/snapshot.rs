@@ -381,6 +381,14 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
         Intrinsic::ObjectPrototypeToString,
     ),
     (&object_prototype::VALUE_OF_FUNCTION, Intrinsic::ObjectPrototypeValueOf),
+    (
+        &crate::runtime::number_prototype::VALUE_OF_FUNCTION,
+        Intrinsic::NumberPrototypeValueOf,
+    ),
+    (
+        &crate::runtime::boolean_prototype::VALUE_OF_FUNCTION,
+        Intrinsic::BooleanPrototypeValueOf,
+    ),
     (&array_constructor::IS_ARRAY_FUNCTION, Intrinsic::ArrayIsArray),
     (&array_constructor::OF_FUNCTION, Intrinsic::ArrayOf),
     (&big_int_constructor::AS_INT_N_FUNCTION, Intrinsic::BigIntAsIntN),

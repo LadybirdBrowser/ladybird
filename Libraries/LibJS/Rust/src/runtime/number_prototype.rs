@@ -80,6 +80,9 @@ fn number_to_string_value(vm: &Vm, number_value: Value) -> Value {
     Value::from_string(PrimitiveString::create(vm, number_value.to_utf16_string(vm).must()))
 }
 
+/// %Number.prototype.valueOf%, which the JIT knows.
+pub(crate) static VALUE_OF_FUNCTION: RawNativeFunctionPointer = raw_native!(NumberPrototype::value_of);
+
 impl NumberPrototype {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<NumberPrototype> {
         realm.create_prototype_object(vm, |_| NumberPrototype {
@@ -111,15 +114,7 @@ impl NumberPrototype {
             attr,
             Some(Builtin::NumberPrototypeToString),
         );
-        object.define_native_function(
-            vm,
-            realm,
-            &names.valueOf,
-            raw_native!(NumberPrototype::value_of),
-            0,
-            attr,
-            None,
-        );
+        object.define_native_function(vm, realm, &names.valueOf, VALUE_OF_FUNCTION, 0, attr, None);
     }
 
     // 21.1.3.2 Number.prototype.toExponential ( fractionDigits ), https://tc39.es/ecma262/#sec-number.prototype.toexponential

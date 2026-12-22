@@ -199,8 +199,8 @@ impl<'a> GraphBuilder<'a, '_> {
 
     /// Builds a `Call` whose feedback saw a builtin that compiled code runs
     /// inline: a function of `Math` that computes with numbers,
-    /// `String.prototype.charAt`, `charCodeAt`, `codePointAt`, `at`, `valueOf`,
-    /// `toString` and `concat`, `String.fromCharCode`, `Array.prototype.at`, or
+    /// `String.prototype.charAt`, `charCodeAt`, `codePointAt`, `at` and
+    /// `concat`, `String.fromCharCode`, `Array.prototype.at`, or
     /// an accessor of
     /// `DataView.prototype`.
     /// Returns `None`, having built nothing, if it is no such call.
@@ -232,9 +232,6 @@ impl<'a> GraphBuilder<'a, '_> {
             && arguments.len() == 1
         {
             return self.try_build_string_from_char_code(intrinsic, call_feedback, dst, callee, arguments[0]);
-        }
-        if feedback.target_intrinsic == Some(Intrinsic::StringPrototypeValueOf) {
-            return self.try_build_string_value_of(call_feedback, dst, callee, this_value);
         }
         if feedback.target_intrinsic == Some(Intrinsic::StringPrototypeConcat)
             && arguments.len() <= MAX_INLINE_CONCATENATED_STRINGS
@@ -1609,9 +1606,9 @@ impl<'a> GraphBuilder<'a, '_> {
         Ok(Some(Flow::Continue))
     }
 
-    /// Builds a `Call` of a builtin that returns its `this` value
-    /// (`Intrinsic::ReturnsThisValue`), like `%IteratorPrototype%[@@iterator]`,
-    /// or of `Object.prototype.valueOf`, if the site saw only it (see
+    /// Builds a `Call` of a builtin that returns its `this` value (see
+    /// `Intrinsic::returns_this_value()`), like `%IteratorPrototype%[@@iterator]`
+    /// or `Number.prototype.valueOf`, if the site saw only it (see
     /// `build_this_value_call()`). Returns `None`, having built nothing, if
     /// the `Call` is no such call.
     pub(super) fn try_build_this_value_call(
@@ -1642,10 +1639,10 @@ impl<'a> GraphBuilder<'a, '_> {
     /// Builds a `Call` of `intrinsic`, a builtin that returns its `this` value
     /// (see `Intrinsic::returns_this_value()`), which the code knows the
     /// callee is: the `this` value, whatever it is, for
-    /// `Intrinsic::ReturnsThisValue`, and where it is an object for
-    /// `Object.prototype.valueOf`, which converts other values in the call's
-    /// slow path. Returns `None`, having built nothing, for virtual
-    /// arguments objects.
+    /// `Intrinsic::ReturnsThisValue`, and where it is of the kind the builtin
+    /// returns otherwise. The call's slow path calls the builtin for other
+    /// values, which it converts, unwraps or throws for. Returns `None`,
+    /// having built nothing, for virtual arguments objects.
     pub(super) fn build_this_value_call(
         &mut self,
         instruction: &Instruction,
@@ -1657,16 +1654,36 @@ impl<'a> GraphBuilder<'a, '_> {
         if self.holds_virtual_arguments(this_value) {
             return Ok(None);
         }
-        let result = if intrinsic == Intrinsic::ObjectPrototypeValueOf {
+        let value = self.read(this_value)?;
+        if intrinsic == Intrinsic::ReturnsThisValue {
+            self.write(dst, value)?;
+            return Ok(Some(Flow::Continue));
+        }
+        let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
+        let value = match intrinsic {
             // NB: Object.prototype.valueOf returns ToObject(this value), which is an object itself.
-            let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
-            let value = self.read(this_value)?;
-            let object = self.branch_to_slow_path(&mut slow_paths, BranchCondition::Object, &[value], true);
-            self.join_slow_paths(slow_paths, Some(object))
-                .expect("calls have a value")
-        } else {
-            self.read(this_value)?
+            Intrinsic::ObjectPrototypeValueOf => {
+                self.branch_to_slow_path(&mut slow_paths, BranchCondition::Object, &[value], true)
+            }
+            Intrinsic::StringPrototypeValueOf => {
+                self.branch_to_slow_path(&mut slow_paths, BranchCondition::String, &[value], true)
+            }
+            Intrinsic::NumberPrototypeValueOf => {
+                let (int32, other) = self.branch_both_ways(BranchCondition::Int32Value, &[value]);
+                self.block = int32;
+                self.end_hot_path(&mut slow_paths, &[value]);
+                self.block = other;
+                self.branch_to_slow_path(&mut slow_paths, BranchCondition::Double, &[value], true)
+            }
+            Intrinsic::BooleanPrototypeValueOf => {
+                let value = self.branch_to_slow_path(&mut slow_paths, BranchCondition::Int32OrBoolean, &[value], true);
+                self.branch_to_slow_path(&mut slow_paths, BranchCondition::Int32Value, &[value], false)
+            }
+            _ => unreachable!("{intrinsic:?} returns no this value"),
         };
+        let result = self
+            .join_slow_paths(slow_paths, Some(value))
+            .expect("calls have a value");
         self.write(dst, result)?;
         Ok(Some(Flow::Continue))
     }
@@ -2792,34 +2809,6 @@ impl<'a> GraphBuilder<'a, '_> {
             true,
         );
         let string = self.emit(Op::SingleCharacterString, &[code_unit], Some(Repr::Tagged));
-        let result = self
-            .join_slow_paths(slow_paths, Some(string))
-            .expect("calls have a value");
-        self.write(dst, result)?;
-        Ok(Some(Flow::Continue))
-    }
-
-    /// Builds `String.prototype.valueOf` and `toString` of a string, which
-    /// is their result, if the site saw only the builtin, and in a cold slow
-    /// path otherwise, which unwraps String objects and throws for other
-    /// values. Returns `None`, having built nothing, if the site saw
-    /// something else.
-    fn try_build_string_value_of(
-        &mut self,
-        call_feedback: u16,
-        dst: Operand,
-        callee: Operand,
-        this_value: Operand,
-    ) -> Result<Option<Flow>, CompileFailure> {
-        // NB: Checks nothing yet, so building nothing is fine.
-        if self.peek_intrinsic_callee(call_feedback) != Some(Intrinsic::StringPrototypeValueOf)
-            || self.checked_intrinsic_callee(call_feedback, callee)?.is_none()
-        {
-            return Ok(None);
-        }
-        let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
-        let value = self.read(this_value)?;
-        let string = self.branch_to_slow_path(&mut slow_paths, BranchCondition::String, &[value], true);
         let result = self
             .join_slow_paths(slow_paths, Some(string))
             .expect("calls have a value");
