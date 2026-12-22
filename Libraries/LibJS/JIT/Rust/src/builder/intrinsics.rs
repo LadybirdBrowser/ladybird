@@ -2584,6 +2584,19 @@ impl<'a> GraphBuilder<'a, '_> {
         {
             return Ok(None);
         }
+        // NB: These helpers decline for whole kinds of arguments, a proxy, a
+        //     source with an accessor, a target with a setter or an array of a
+        //     subclass, for which their slow path costs more than a native
+        //     call. Their declines exit, and the call stays native once one
+        //     did. The exit of a site in an inlined builtin is kept for the
+        //     function it was inlined into.
+        let exits_where_declined = matches!(
+            intrinsic,
+            Intrinsic::ObjectAssign | Intrinsic::ObjectGetOwnPropertyDescriptor | Intrinsic::ArraySpeciesCreate
+        );
+        if exits_where_declined && !self.may_speculate(ExitKind::SlowPath) {
+            return Ok(None);
+        }
         match callee_check {
             HelperCallee::ThroughCall { call_function, target } => {
                 if !self.may_speculate(ExitKind::BadCallTarget) {
@@ -2660,7 +2673,12 @@ impl<'a> GraphBuilder<'a, '_> {
             HelperResult::Int32 => self.emit(Op::BoxInt32, &[result], Some(Repr::Tagged)),
             HelperResult::Bool => self.emit(Op::BoxBool, &[result], Some(Repr::Tagged)),
             HelperResult::String => result,
-            HelperResult::Value => self.branch_if_empty(&mut slow_paths, result),
+            HelperResult::Value => {
+                if exits_where_declined {
+                    self.exit_instead_of_slow_path(&mut slow_paths);
+                }
+                self.branch_if_empty(&mut slow_paths, result)
+            }
             HelperResult::Lookup => {
                 self.exit_instead_of_slow_path(&mut slow_paths);
                 self.branch_if_empty(&mut slow_paths, result)
