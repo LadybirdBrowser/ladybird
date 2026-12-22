@@ -1,6 +1,6 @@
 // %TypedArray%.prototype.set, fill and subarray, ArrayBuffer.isView, the buffer and @@toStringTag getters of typed
-// arrays and the byteLength getter of SharedArrayBuffers call their runtime helpers, without a native frame. Where a
-// helper declines, the call takes its slow path.
+// arrays, the byteLength getter of SharedArrayBuffers and `new ArrayBuffer(length)` and `new SharedArrayBuffer(length)`
+// call their runtime helpers, without a native frame. Where a helper declines, the call takes its slow path.
 
 const target = new Uint8Array(16);
 const source = new Uint8Array(4);
@@ -77,3 +77,18 @@ if (gotBuffer !== target.buffer || gotTag !== "Uint8Array" || gotLength !== 8) t
 // CHECK: CallIntrinsic SharedArrayBufferPrototypeByteLength
 // CHECK-COUNT-0: CallNative
 // CHECK-COUNT-0: CallNativeAccessor
+
+function makeBuffers(length) {
+    return [new ArrayBuffer(length), new SharedArrayBuffer(length)];
+}
+jit.prepare(makeBuffers);
+for (let i = 0; i < 10; ++i) makeBuffers(i);
+jit.compile(makeBuffers);
+const [plain, sharedBuffer] = makeBuffers(3);
+if (plain.byteLength !== 3 || sharedBuffer.byteLength !== 3) throw new Error("wrong buffers");
+
+// CHECK-FUNCTION: makeBuffers
+// CHECK-PASS: graph building
+// CHECK: CallIntrinsic NewArrayBuffer ({{#[0-9a-fx]+}}, {{v[0-9]+}})
+// CHECK: CallIntrinsic NewSharedArrayBuffer ({{#[0-9a-fx]+}}, {{v[0-9]+}})
+// CHECK-COUNT-0: CallNative

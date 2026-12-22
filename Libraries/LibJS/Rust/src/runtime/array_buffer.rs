@@ -1285,7 +1285,16 @@ impl ArrayBuffer {
         cached_views.push(view);
     }
 
+    #[inline]
     fn invalidate_cached_typed_array_view_offsets(&self) {
+        // NB: A new buffer has no views yet.
+        if !self.cached_views.borrow().is_empty() {
+            self.invalidate_cached_typed_array_view_offsets_of_views();
+        }
+    }
+
+    #[inline(never)]
+    fn invalidate_cached_typed_array_view_offsets_of_views(&self) {
         let cached_views = self.cached_views.replace(Vec::new());
         for view in cached_views.iter().filter_map(GcWeak::get) {
             // NB: A typed array may view another buffer by now, with which it registered then.
@@ -1588,21 +1597,49 @@ fn exceeds_max_array_buffer_byte_length(size: usize, capacity: Option<usize>) ->
     capacity.unwrap_or(size).max(size) > MAX_ARRAY_BUFFER_BYTE_LENGTH
 }
 
+/// Why CreateByteDataBlock or CreateSharedByteDataBlock throws a RangeError.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DataBlockError {
+    /// The length is too large for a Data Block.
+    InvalidLength,
+    /// A Data Block of the length, or of its capacity, cannot be allocated.
+    NotEnoughMemory(usize),
+}
+
+impl DataBlockError {
+    /// Throws the RangeError of a Data Block of a buffer of `kind` ("array buffer" or "shared array buffer").
+    fn throw<T>(self, vm: &Vm, kind: &str) -> ThrowCompletionOr<T> {
+        match self {
+            DataBlockError::InvalidLength => {
+                vm.throw_completion(ErrorKind::RangeError, ErrorType::InvalidLength, &[&kind])
+            }
+            DataBlockError::NotEnoughMemory(size) => {
+                vm.throw_completion(ErrorKind::RangeError, ErrorType::NotEnoughMemoryToAllocate, &[&size])
+            }
+        }
+    }
+}
+
 // 6.2.9.1 CreateByteDataBlock ( size ), https://tc39.es/ecma262/#sec-createbytedatablock
 pub fn create_byte_data_block(vm: &Vm, size: usize, capacity: Option<usize>) -> ThrowCompletionOr<DataBlock> {
+    try_create_byte_data_block(vm, size, capacity).or_else(|error| error.throw(vm, "array buffer"))
+}
+
+/// CreateByteDataBlock, with the RangeError it throws as an error value.
+fn try_create_byte_data_block(vm: &Vm, size: usize, capacity: Option<usize>) -> Result<DataBlock, DataBlockError> {
     // 1. If size > 2^53 - 1, throw a RangeError exception.
     if size as f64 > MAX_ARRAY_LIKE_INDEX {
-        return vm.throw_completion(ErrorKind::RangeError, ErrorType::InvalidLength, &[&"array buffer"]);
+        return Err(DataBlockError::InvalidLength);
     }
     if let Some(capacity) = capacity
         && capacity as f64 > MAX_ARRAY_LIKE_INDEX
     {
-        return vm.throw_completion(ErrorKind::RangeError, ErrorType::InvalidLength, &[&"array buffer"]);
+        return Err(DataBlockError::InvalidLength);
     }
 
     // AD-HOC: See MAX_ARRAY_BUFFER_BYTE_LENGTH.
     if exceeds_max_array_buffer_byte_length(size, capacity) {
-        return vm.throw_completion(ErrorKind::RangeError, ErrorType::InvalidLength, &[&"array buffer"]);
+        return Err(DataBlockError::InvalidLength);
     }
 
     // 2. Let db be a new Data Block value consisting of size bytes. If it is impossible to create such a Data Block, throw a RangeError exception.
@@ -1612,11 +1649,7 @@ pub fn create_byte_data_block(vm: &Vm, size: usize, capacity: Option<usize>) -> 
         None => OwnedBackingStore::create_zeroed(size),
     });
     let Ok(data_block) = data_block else {
-        return vm.throw_completion(
-            ErrorKind::RangeError,
-            ErrorType::NotEnoughMemoryToAllocate,
-            &[&capacity.unwrap_or(size)],
-        );
+        return Err(DataBlockError::NotEnoughMemory(capacity.unwrap_or(size)));
     };
 
     // 4. Return db.
@@ -1626,13 +1659,18 @@ pub fn create_byte_data_block(vm: &Vm, size: usize, capacity: Option<usize>) -> 
 // FIXME: The returned DataBlock is not shared in the sense that the standard specifies it.
 // 6.2.9.2 CreateSharedByteDataBlock ( size ), https://tc39.es/ecma262/#sec-createsharedbytedatablock
 fn create_shared_byte_data_block(vm: &Vm, size: usize, capacity: Option<usize>) -> ThrowCompletionOr<DataBlock> {
+    try_create_shared_byte_data_block(vm, size, capacity).or_else(|error| error.throw(vm, "shared array buffer"))
+}
+
+/// CreateSharedByteDataBlock, with the RangeError it throws as an error value.
+fn try_create_shared_byte_data_block(
+    vm: &Vm,
+    size: usize,
+    capacity: Option<usize>,
+) -> Result<DataBlock, DataBlockError> {
     // AD-HOC: See MAX_ARRAY_BUFFER_BYTE_LENGTH.
     if exceeds_max_array_buffer_byte_length(size, capacity) {
-        return vm.throw_completion(
-            ErrorKind::RangeError,
-            ErrorType::InvalidLength,
-            &[&"shared array buffer"],
-        );
+        return Err(DataBlockError::InvalidLength);
     }
 
     let capacity = capacity.unwrap_or(size);
@@ -1644,18 +1682,11 @@ fn create_shared_byte_data_block(vm: &Vm, size: usize, capacity: Option<usize>) 
     if capacity == size && size > 0 {
         // AD-HOC: Cap the shared allocation, as Chromium caps its shared regions at INT_MAX.
         if size > i32::MAX as usize {
-            return vm.throw_completion(
-                ErrorKind::RangeError,
-                ErrorType::InvalidLength,
-                &[&"shared array buffer"],
-            );
+            return Err(DataBlockError::InvalidLength);
         }
 
         let block = allocate_or_retry_after_gc(vm.heap(), || Ok(DataBlock::shared(SharedBackingStore::create(size)?)));
-        let Ok(block) = block else {
-            return vm.throw_completion(ErrorKind::RangeError, ErrorType::NotEnoughMemoryToAllocate, &[&size]);
-        };
-        return Ok(block);
+        return block.map_err(|_| DataBlockError::NotEnoughMemory(size));
     }
 
     // 1. Let db be a new Shared Data Block value consisting of size bytes. If it is impossible to create such a Shared Data Block, throw a RangeError exception.
@@ -1663,11 +1694,7 @@ fn create_shared_byte_data_block(vm: &Vm, size: usize, capacity: Option<usize>) 
         OwnedBackingStore::create_zeroed_with_capacity(size, capacity)
     });
     let Ok(data_block) = data_block else {
-        return vm.throw_completion(
-            ErrorKind::RangeError,
-            ErrorType::NotEnoughMemoryToAllocate,
-            &[&capacity],
-        );
+        return Err(DataBlockError::NotEnoughMemory(capacity));
     };
 
     // 2. Let execution be the [[CandidateExecution]] field of the surrounding agent's Agent Record.
@@ -1736,6 +1763,35 @@ pub fn allocate_array_buffer(
 
     // 9. Return obj.
     Ok(object)
+}
+
+/// `new ArrayBuffer(byteLength)`, or `new SharedArrayBuffer(byteLength)` for `Shared::Yes`, of `constructor`, that
+/// constructor of `realm`, being its own NewTarget, for a byteLength whose ToIndex runs no code, as JIT code takes it:
+/// the buffer that AllocateArrayBuffer or AllocateSharedArrayBuffer makes, zeroed, or None, having made nothing
+/// observable, where they throw.
+#[cfg(feature = "jit")]
+pub(crate) fn construct_array_buffer_of_length(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    constructor: Gc<Object>,
+    is_shared: Shared,
+    byte_length: usize,
+) -> Option<Gc<ArrayBuffer>> {
+    let block = match is_shared {
+        Shared::No => try_create_byte_data_block(vm, byte_length, None),
+        Shared::Yes => try_create_shared_byte_data_block(vm, byte_length, Some(byte_length)),
+    }
+    .ok()?;
+    // NB: The Get of "prototype" in OrdinaryCreateFromConstructor runs no code: the constructors have it as an own
+    //     data property, which is neither writable nor configurable.
+    let metadata = constructor.shape().lookup(&NAMES.prototype)?;
+    let prototype = constructor.get_direct(metadata.offset);
+    if !prototype.is_object() {
+        return None;
+    }
+    let object = realm.create_object(vm, |_| ArrayBuffer::new(vm, realm, is_shared, prototype.as_object()));
+    object.set_data_block(vm, block);
+    Some(object)
 }
 
 // 25.1.3.3 ArrayBufferCopyAndDetach ( arrayBuffer, newLength, preserveResizability ), https://tc39.es/ecma262/#sec-arraybuffercopyanddetach

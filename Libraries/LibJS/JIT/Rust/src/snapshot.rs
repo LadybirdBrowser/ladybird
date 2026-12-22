@@ -1270,6 +1270,16 @@ pub enum Intrinsic {
     TypedArrayPrototypeSubarray,
     /// `ArrayBuffer.isView`.
     ArrayBufferIsView,
+    /// `ArrayBuffer`, the constructor, which JIT code only constructs.
+    ArrayBufferConstructor,
+    /// `SharedArrayBuffer`, the constructor, which JIT code only constructs.
+    SharedArrayBufferConstructor,
+    /// `new ArrayBuffer(length)` of the ArrayBuffer constructor (the `this`
+    /// value) and an int32 length: the buffer that it constructs in its
+    /// realm, being its own NewTarget. No call site names it.
+    NewArrayBuffer,
+    /// `new SharedArrayBuffer(length)`, like `NewArrayBuffer`.
+    NewSharedArrayBuffer,
     /// The constructor of a typed array class, like `Uint8Array`.
     TypedArrayConstructor,
     /// `new T(length)` of a typed array constructor `T` (the `this` value)
@@ -2226,6 +2236,192 @@ impl Intrinsic {
                 result: HelperResult::Value,
                 reads: Locations::NAMED.union(Locations::TYPED_ARRAY_STORAGE),
                 writes: Locations::SHAPES,
+            }),
+            // NB: The constructor is the receiver. Its helper constructs in
+            //     the constructor's realm, and declines for negative lengths,
+            //     lengths too long for a buffer and buffers it cannot
+            //     allocate, which the construct throws for. Creating the
+            //     buffer may create a shape.
+            Intrinsic::NewArrayBuffer | Intrinsic::NewSharedArrayBuffer => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[Int32 { absent: Some(0) }],
+                result: HelperResult::Value,
+                reads: Locations::NONE,
+                writes: Locations::SHAPES,
+            }),
+            // NB: Like the lookups, these decline for receivers of other
+            //     kinds, and the setters of weak collections also for keys
+            //     that cannot be held weakly, which the builtins throw for.
+            Intrinsic::MapPrototypeDelete
+            | Intrinsic::SetPrototypeAdd
+            | Intrinsic::SetPrototypeDelete
+            | Intrinsic::WeakSetPrototypeAdd => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[HelperOperand::Value],
+                result: HelperResult::Value,
+                reads: Locations::COLLECTIONS,
+                writes: Locations::COLLECTIONS,
+            }),
+            // NB: The helpers decline for receivers that are no iterator of
+            //     their kind. Map and Set iterators read the entries of
+            //     their collection.
+            Intrinsic::MapIteratorPrototypeNext
+            | Intrinsic::SetIteratorPrototypeNext
+            | Intrinsic::StringIteratorPrototypeNext => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[],
+                result: HelperResult::Value,
+                reads: Locations::ITERATORS.union(Locations::COLLECTIONS),
+                writes: Locations::ITERATORS,
+            }),
+            // NB: The helper declines for receivers that are no RegExp String
+            //     iterator, and where RegExpExec would run code (see
+            //     `RegExpStringIteratorPrototype::step()`). It reads and
+            //     writes the lastIndex of the RegExp object of the iterator.
+            Intrinsic::RegExpStringIteratorPrototypeNext => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[],
+                result: HelperResult::Value,
+                reads: Locations::ITERATORS.union(Locations::NAMED),
+                writes: Locations::ITERATORS.union(Locations::NAMED_SLOTS),
+            }),
+            // NB: The helpers decline for receivers that are no iterator of
+            //     their kind, and at the end of the iteration, which the
+            //     step makes done, for the slow path to finish it.
+            Intrinsic::MapIteratorStep | Intrinsic::SetIteratorStep | Intrinsic::StringIteratorStep => {
+                Some(HelperCall {
+                    receiver: HelperOperand::Value,
+                    arguments: &[],
+                    result: HelperResult::Value,
+                    reads: Locations::ITERATORS.union(Locations::COLLECTIONS),
+                    writes: Locations::ITERATORS,
+                })
+            }
+            // NB: The helper declines where %String.prototype%[@@iterator]
+            //     or the next method of String iterators is another
+            //     function, which the runtime watches.
+            Intrinsic::GetStringIterator => Some(HelperCall {
+                receiver: String,
+                arguments: &[],
+                result: HelperResult::Value,
+                reads: Locations::NAMED,
+                writes: Locations::NONE,
+            }),
+            // NB: The helpers decline for receivers the builtins throw for,
+            //     and the array iterators also for primitives, which they
+            //     convert to objects. The first iterator of a kind makes the
+            //     shape of such iterators (see `ObjectCreate`).
+            Intrinsic::MapPrototypeEntries
+            | Intrinsic::MapPrototypeKeys
+            | Intrinsic::MapPrototypeValues
+            | Intrinsic::SetPrototypeValues
+            | Intrinsic::SetPrototypeEntries
+            | Intrinsic::ArrayPrototypeEntries
+            | Intrinsic::ArrayPrototypeKeys
+            | Intrinsic::ArrayPrototypeValues => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[],
+                result: HelperResult::Value,
+                reads: Locations::SHAPES,
+                writes: Locations::SHAPES,
+            }),
+            // NB: Typed arrays that are out of bounds, like those of detached
+            //     buffers, are left to the builtins, which throw for them.
+            Intrinsic::TypedArrayPrototypeEntries
+            | Intrinsic::TypedArrayPrototypeKeys
+            | Intrinsic::TypedArrayPrototypeValues => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[],
+                result: HelperResult::Value,
+                reads: Locations::SHAPES.union(Locations::TYPED_ARRAY_STORAGE),
+                writes: Locations::SHAPES,
+            }),
+            // NB: The helpers decline for other values, and where the
+            //     iteration methods of their kind are other functions, which
+            //     the runtime watches. Iterating a Map or Set makes a new
+            //     iterator (see `MapPrototypeEntries`).
+            Intrinsic::GetMapIterator | Intrinsic::GetSetIterator => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[],
+                result: HelperResult::Value,
+                reads: Locations::NAMED,
+                writes: Locations::SHAPES,
+            }),
+            Intrinsic::GetArrayIterator => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[],
+                result: HelperResult::Value,
+                reads: Locations::NAMED,
+                writes: Locations::NONE,
+            }),
+            // NB: The helpers take the steps of the builtins where they run
+            //     no code, on RegExp objects that have the shape they were
+            //     made with and lastIndex values that are numbers, while the
+            //     properties of RegExp.prototype the steps read are the
+            //     builtins of the realm, and decline otherwise, also for
+            //     replacements with substitutions, limits that are no number
+            //     or undefined, and where the builtins throw. They read and
+            //     write lastIndex.
+            Intrinsic::RegExpPrototypeSymbolMatch | Intrinsic::RegExpPrototypeSymbolSearch => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[String],
+                result: HelperResult::Value,
+                reads: Locations::NAMED,
+                writes: Locations::NAMED_SLOTS,
+            }),
+            Intrinsic::RegExpPrototypeSymbolReplace => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[String, String],
+                result: HelperResult::Value,
+                reads: Locations::NAMED,
+                writes: Locations::NAMED_SLOTS,
+            }),
+            Intrinsic::RegExpPrototypeSymbolSplit => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[String, HelperOperand::OptionalValue],
+                result: HelperResult::Value,
+                reads: Locations::NAMED,
+                writes: Locations::NAMED_SLOTS,
+            }),
+            // NB: The helpers take the steps of the builtins where they run
+            //     no code (see `symbol_match_all_running_no_code()` and
+            //     `match_all_running_no_code()` of the runtime), and decline
+            //     otherwise, and where the builtins throw. They make a RegExp
+            //     object and a RegExp String iterator, and the first of
+            //     either in a realm makes the shape of objects with its
+            //     prototype (see `ObjectCreate`).
+            Intrinsic::RegExpPrototypeSymbolMatchAll => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[String],
+                result: HelperResult::Value,
+                reads: Locations::NAMED,
+                writes: Locations::NAMED_SLOTS.union(Locations::SHAPES),
+            }),
+            Intrinsic::StringPrototypeMatchAll => Some(HelperCall {
+                receiver: String,
+                arguments: &[HelperOperand::Value],
+                result: HelperResult::Value,
+                reads: Locations::NAMED,
+                writes: Locations::NAMED_SLOTS.union(Locations::SHAPES),
+            }),
+            // NB: The helper declines for receivers that are no RegExp object,
+            //     which the getter throws for, or returns undefined for if
+            //     they are %RegExp.prototype%. Only RegExp.prototype.compile,
+            //     a native function, changes the flags of a RegExp object,
+            //     and the lastIndex property, a named slot, with them.
+            Intrinsic::RegExpPrototypeFlag(_) => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[],
+                result: HelperResult::Lookup,
+                reads: Locations::NAMED_SLOTS,
+                writes: Locations::NONE,
+            }),
+            Intrinsic::MapPrototypeSet | Intrinsic::WeakMapPrototypeSet => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[HelperOperand::Value, HelperOperand::Value],
+                result: HelperResult::Value,
+                reads: Locations::COLLECTIONS,
+                writes: Locations::COLLECTIONS,
             }),
             _ => None,
         }

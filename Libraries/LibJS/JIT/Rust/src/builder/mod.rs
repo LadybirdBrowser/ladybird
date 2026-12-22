@@ -1833,7 +1833,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 if let Some(flow) = self.try_build_collection_construct(instruction)? {
                     return Ok(Some(flow));
                 }
-                if let Some(flow) = self.try_build_typed_array_construct(instruction)? {
+                if let Some(flow) = self.try_build_length_construct(instruction)? {
                     return Ok(Some(flow));
                 }
                 if let Some(flow) = self.try_build_proxy_construct(instruction)? {

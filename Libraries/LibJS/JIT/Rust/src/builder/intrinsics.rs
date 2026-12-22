@@ -2127,13 +2127,16 @@ impl<'a> GraphBuilder<'a, '_> {
     }
 
     /// Builds `new T(length)` and `new T()` of a typed array constructor
-    /// `T`, if the site saw only it, through the runtime helper that
-    /// constructs (`Intrinsic::NewTypedArray`). The constructor is its own
-    /// NewTarget, so the helper makes what its construct makes, for an int32
-    /// length, without a native frame. Other arguments, and lengths the
-    /// helper declines, take the cold slow path of the construct. Returns
-    /// `None`, having built nothing, if the construct is no such construct.
-    pub(super) fn try_build_typed_array_construct(
+    /// `T`, or of `ArrayBuffer` or `SharedArrayBuffer`, if the site saw only
+    /// it, through the runtime helper that constructs (like
+    /// `Intrinsic::NewTypedArray`). The constructor is its own NewTarget, so
+    /// the helper makes what its construct makes, for an int32 length,
+    /// without a native frame. Other arguments, and lengths the helper
+    /// declines, take the cold slow path of the construct. Constructs with
+    /// more arguments, like the options of buffers, are no such constructs.
+    /// Returns `None`, having built nothing, if the construct is no such
+    /// construct.
+    pub(super) fn try_build_length_construct(
         &mut self,
         instruction: &Instruction,
     ) -> Result<Option<Flow>, CompileFailure> {
@@ -2147,8 +2150,13 @@ impl<'a> GraphBuilder<'a, '_> {
         else {
             return Ok(None);
         };
-        if self.peek_intrinsic_callee(call_feedback) != Some(Intrinsic::TypedArrayConstructor)
-            || arguments.len() > 1
+        let intrinsic = match self.peek_intrinsic_callee(call_feedback) {
+            Some(Intrinsic::TypedArrayConstructor) => Intrinsic::NewTypedArray,
+            Some(Intrinsic::ArrayBufferConstructor) => Intrinsic::NewArrayBuffer,
+            Some(Intrinsic::SharedArrayBufferConstructor) => Intrinsic::NewSharedArrayBuffer,
+            _ => return Ok(None),
+        };
+        if arguments.len() > 1
             || arguments.iter().any(|operand| self.holds_virtual_arguments(*operand))
             || self.checked_intrinsic_callee(call_feedback, callee)?.is_none()
         {
@@ -2163,18 +2171,16 @@ impl<'a> GraphBuilder<'a, '_> {
             }
             None => self.int32_constant(0),
         };
-        let array = self.emit(
-            Op::CallIntrinsic {
-                intrinsic: Intrinsic::NewTypedArray,
-            },
+        let object = self.emit(
+            Op::CallIntrinsic { intrinsic },
             &[constructor, length],
             Some(Repr::Tagged),
         );
-        let array = self.branch_if_empty(&mut slow_paths, array);
-        let array = self
-            .join_slow_paths(slow_paths, Some(array))
+        let object = self.branch_if_empty(&mut slow_paths, object);
+        let object = self
+            .join_slow_paths(slow_paths, Some(object))
             .expect("constructs have a value");
-        self.write(dst, array)?;
+        self.write(dst, object)?;
         Ok(Some(Flow::Continue))
     }
 
