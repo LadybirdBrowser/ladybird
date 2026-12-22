@@ -1,0 +1,32 @@
+Ladybird shows a horizontal I-beam over selectable or editable text
+in both vertical and both sideways writing modes. The inline axis
+decides, even for upright glyphs. An explicit vertical-text always
+requests the horizontal beam.
+
+From source, Blink’s EventHandler::SelectCursor() uses the writing
+mode for both auto and text. WebKit’s EventHandler::selectCursor()
+does so for auto, but keeps the upright I-beam for explicit text.
+Gecko’s nsTextFrame::GetCursor() orients auto on selectable text
+and leaves explicit text alone. Its nsIFrame::GetCursor() orients
+both auto on editable elements and text on boxes. Ladybird follows
+Blink for text, including on inputs and textareas whose default
+style specifies that cursor.
+
+On macOS, Ladybird takes the image and hotspot from the same system
+cursor as all three engines, NSCursor.IBeamCursorForVerticalLayout.
+On Linux, Ladybird asks libXcursor for the theme’s vertical-text
+cursor. Chromium’s CursorNamesFromType(), WebKitGTK and Gecko’s GTK
+widget request vertical-text too. Chromium can also ask Wayland for
+the vertical-text shape. On Windows, all three load a resource.
+Ladybird draws the beam on Windows and when the Linux cursor theme
+has no cursor for vertical text.
+
+On X11, Ladybird uses the configured cursor size in native pixels,
+or gets the display’s default size from XcursorGetDefaultSize().
+Qt’s xcb backend takes the hotspot in native pixels too. On
+Wayland, Ladybird scales the theme size by the device pixel ratio
+and gives Qt the hotspot in logical pixels.
+
+On X11, Ladybird gets the cursor theme from XcursorGetTheme(), which
+checks XCURSOR_THEME and then the Xcursor.theme resource. On Wayland,
+where there’s no resource database, it reads just XCURSOR_THEME.
