@@ -62,6 +62,7 @@ use crate::layout::realm::Realm;
 use crate::layout::shape::{Shape, WatchpointSet};
 use crate::layout::value::Value;
 use crate::layout::vm::VmHead;
+use crate::runtime::array_buffer::ArrayBuffer;
 use crate::runtime::array_iterator::ArrayIterator;
 use crate::runtime::bound_function::BoundFunction;
 use crate::runtime::data_view::DataView;
@@ -227,6 +228,9 @@ fn runtime_layout() -> RuntimeLayout {
         typed_array_cached_data_offset: offset(offset_of!(TypedArrayBase, window.cached_data_offset)),
         typed_array_cached_data_offset_invalid: TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID as u64,
         typed_array_array_length: offset(offset_of!(TypedArrayBase, window.length.length)),
+        typed_array_byte_offset: offset(offset_of!(TypedArrayBase, window.byte_offset)),
+        typed_array_viewed_array_buffer: offset(offset_of!(TypedArrayBase, storage.viewed_array_buffer)),
+        array_buffer_shared_store_data_offset: offset(offset_of!(ArrayBuffer, shared_store_data_offset)),
         typed_array_kind: offset(offset_of!(TypedArrayBase, kind)),
         typed_array_kind_uint8: typed_array_kind::UINT8,
         typed_array_kind_uint8_clamped: typed_array_kind::UINT8_CLAMPED,

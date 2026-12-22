@@ -126,7 +126,7 @@ impl Kind {
 /// The parts of a TypedArrayBase the interpreter does not read.
 #[derive(Trace)]
 pub struct TypedArrayBaseStorage {
-    viewed_array_buffer: Cell<Option<Gc<ArrayBuffer>>>,
+    pub(crate) viewed_array_buffer: Cell<Option<Gc<ArrayBuffer>>>,
     #[gc(untraced)]
     byte_length: Cell<ByteLength>,
     #[gc(untraced)]
