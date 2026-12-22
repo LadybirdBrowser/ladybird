@@ -6,10 +6,11 @@
 
 use crate::face::Face;
 use crate::font_capitals::{self, SmallCapsSynthesis, SmallCapsVariant};
-use crate::harfbuzz::{self, HbFont};
+use crate::harfbuzz::{self, HarfBuzzFont, HbFont};
 use crate::math_table::MathData;
 use std::borrow::Cow;
 use std::ffi::c_void;
+use std::mem::ManuallyDrop;
 use std::ptr::NonNull;
 use std::sync::Arc;
 
@@ -391,8 +392,10 @@ impl FontHandle {
 
     pub fn is_emoji_font(&self) -> bool {
         self.0.is_emoji_font.get(|| {
-            // SAFETY: The entry's retained reference keeps the font live, and with it its HarfBuzz font.
-            unsafe { self.face().is_emoji_font(self.harfbuzz_font()) }
+            // SAFETY: The entry's retained reference keeps the font live, and with it its HarfBuzz font, whose
+            //         reference this does not release.
+            let harfbuzz_font = ManuallyDrop::new(unsafe { HarfBuzzFont::adopt(self.harfbuzz_font()) });
+            self.face().is_emoji_font(&harfbuzz_font)
         })
     }
 

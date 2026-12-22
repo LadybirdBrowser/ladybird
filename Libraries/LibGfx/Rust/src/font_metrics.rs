@@ -7,9 +7,10 @@
 //! The metrics of a face at the size and the variations of a font.
 
 use crate::face::Face;
-use crate::harfbuzz::{self, HbFont, HbGlyphExtents, tag};
+use crate::harfbuzz::{self, HarfBuzzFont, tag};
 use crate::text_shaping::TEXT_SHAPING_RESOLUTION;
-use std::ffi::{c_int, c_void};
+use std::ffi::c_void;
+use std::mem::ManuallyDrop;
 
 /// The metrics of a font in pixels, as a `Gfx::FontPixelMetrics`.
 #[repr(C)]
@@ -26,34 +27,20 @@ pub struct FfiFontPixelMetrics {
     pub maximum_character_advance: f32,
 }
 
-/// # Safety
-///
-/// `font` must be a live HarfBuzz font of the face.
-unsafe fn pixel_metrics(face: &Face, font: *mut HbFont, pixel_size: f32, is_system_font: bool) -> FfiFontPixelMetrics {
+fn pixel_metrics(face: &Face, font: &HarfBuzzFont, pixel_size: f32, is_system_font: bool) -> FfiFontPixelMetrics {
     let vertical_metrics = &face.facts().vertical_metrics;
     let units_per_em = f32::from(face.facts().units_per_em);
     let font_units_to_pixels = |units: f32| units / units_per_em * pixel_size;
-    // SAFETY, for these and for the rest of the function: the caller guarantees that the font is live, and HarfBuzz
-    // writes only to locals.
-    let variation = |metrics_tag| unsafe { harfbuzz::hb_ot_metrics_get_variation(font, metrics_tag) };
-    let nominal_glyph = |character: char| {
-        let mut glyph_id = 0;
-        // SAFETY: See above.
-        (unsafe { harfbuzz::hb_font_get_nominal_glyph(font, character.into(), &raw mut glyph_id) } != 0)
-            .then_some(glyph_id)
-    };
+    // A metric in font units at the default coordinates, moved by the variations of the font.
+    let metric = |value: i32, metrics_tag| font_units_to_pixels(value as f32 + font.metric_variation(metrics_tag));
 
     let mut metrics = FfiFontPixelMetrics {
-        ascent: font_units_to_pixels(
-            vertical_metrics.ascender as f32 + variation(harfbuzz::OT_METRICS_TAG_HORIZONTAL_ASCENDER),
+        ascent: metric(vertical_metrics.ascender, harfbuzz::OT_METRICS_TAG_HORIZONTAL_ASCENDER),
+        descent: -metric(
+            vertical_metrics.descender,
+            harfbuzz::OT_METRICS_TAG_HORIZONTAL_DESCENDER,
         ),
-        descent: -font_units_to_pixels(
-            vertical_metrics.descender as f32 + variation(harfbuzz::OT_METRICS_TAG_HORIZONTAL_DESCENDER),
-        ),
-        line_gap: font_units_to_pixels(
-            vertical_metrics.line_gap as f32 + variation(harfbuzz::OT_METRICS_TAG_HORIZONTAL_LINE_GAP),
-        )
-        .max(0.0),
+        line_gap: metric(vertical_metrics.line_gap, harfbuzz::OT_METRICS_TAG_HORIZONTAL_LINE_GAP).max(0.0),
         ..Default::default()
     };
 
@@ -79,25 +66,19 @@ unsafe fn pixel_metrics(face: &Face, font: *mut HbFont, pixel_size: f32, is_syst
         }
     }
 
-    let mut x_scale: c_int = 0;
-    let mut y_scale: c_int = 0;
-    // SAFETY: See above.
-    unsafe { harfbuzz::hb_font_get_scale(font, &raw mut x_scale, &raw mut y_scale) };
-    let height_of_glyph = |character| {
+    let (_, y_scale) = font.scale();
+    let height_of_glyph = |character: char| {
         if y_scale <= 0 {
             return None;
         }
-        let glyph_id = nominal_glyph(character)?;
-        let mut extents = HbGlyphExtents::default();
-        // SAFETY: See above.
-        let found = unsafe { harfbuzz::hb_font_get_glyph_extents(font, glyph_id, &raw mut extents) } != 0;
-        (found && extents.y_bearing > 0).then(|| extents.y_bearing as f32 * pixel_size / y_scale as f32)
+        let extents = font.glyph_extents(font.nominal_glyph(character.into())?)?;
+        (extents.y_bearing > 0).then(|| extents.y_bearing as f32 * pixel_size / y_scale as f32)
     };
 
     // https://drafts.csswg.org/css-values-4/#ex
     // In the cases where it is impossible or impractical to determine the x-height, a value of 0.5em must be assumed.
     metrics.x_height = if vertical_metrics.x_height != 0 {
-        font_units_to_pixels(vertical_metrics.x_height as f32 + variation(harfbuzz::OT_METRICS_TAG_X_HEIGHT))
+        metric(vertical_metrics.x_height, harfbuzz::OT_METRICS_TAG_X_HEIGHT)
     } else {
         height_of_glyph('x').unwrap_or(pixel_size / 2.0)
     };
@@ -105,40 +86,21 @@ unsafe fn pixel_metrics(face: &Face, font: *mut HbFont, pixel_size: f32, is_syst
     // https://drafts.csswg.org/css-values-4/#cap
     // In the cases where it is impossible or impractical to determine the cap-height, the font's ascent must be used.
     // NB: A font whose OS/2 table doesn't give its cap height has it measured from the top of its "H" glyph instead.
-    let mut cap_height = 0;
-    // SAFETY: See above.
-    let has_cap_height = unsafe {
-        harfbuzz::hb_ot_metrics_get_position(font, harfbuzz::OT_METRICS_TAG_CAP_HEIGHT, &raw mut cap_height) != 0
-    };
-    metrics.cap_height = if has_cap_height && cap_height > 0 {
-        cap_height as f32 / TEXT_SHAPING_RESOLUTION
-    } else {
-        height_of_glyph('H').unwrap_or(metrics.ascent)
+    metrics.cap_height = match font.metric(harfbuzz::OT_METRICS_TAG_CAP_HEIGHT) {
+        Some(cap_height) if cap_height > 0 => cap_height as f32 / TEXT_SHAPING_RESOLUTION,
+        _ => height_of_glyph('H').unwrap_or(metrics.ascent),
     };
 
     // https://learn.microsoft.com/en-us/typography/opentype/spec/base
-    let mut alphabetic_baseline = 0;
-    // SAFETY: See above.
-    let has_alphabetic_baseline = unsafe {
-        harfbuzz::hb_ot_layout_get_baseline(
-            font,
-            harfbuzz::OT_LAYOUT_BASELINE_TAG_ROMAN,
-            harfbuzz::DIRECTION_LTR,
-            tag(*b"DFLT"),
-            tag(*b"dflt"),
-            &raw mut alphabetic_baseline,
-        ) != 0
-    };
-    if has_alphabetic_baseline {
+    if let Some(alphabetic_baseline) = font.horizontal_baseline(harfbuzz::OT_LAYOUT_BASELINE_TAG_ROMAN) {
         metrics.alphabetic_baseline = alphabetic_baseline as f32 / TEXT_SHAPING_RESOLUTION;
     }
 
     // https://drafts.csswg.org/css-values-4/#ch
     // The advance of the glyph that shaping uses for "0". In the cases where it is impossible or impractical to
     // determine the measure of the "0" glyph, it must be assumed to be 0.5em wide.
-    metrics.advance_of_ascii_zero = nominal_glyph('0').map_or(pixel_size / 2.0, |glyph_id| {
-        // SAFETY: See above.
-        unsafe { harfbuzz::hb_font_get_glyph_h_advance(font, glyph_id) as f32 / TEXT_SHAPING_RESOLUTION }
+    metrics.advance_of_ascii_zero = font.nominal_glyph('0'.into()).map_or(pixel_size / 2.0, |glyph| {
+        font.horizontal_advance(glyph) as f32 / TEXT_SHAPING_RESOLUTION
     });
 
     let design_units_to_pixels = pixel_size / units_per_em;
@@ -165,6 +127,7 @@ pub unsafe extern "C" fn font_rust_pixel_metrics(
     is_system_font: bool,
     metrics: &mut FfiFontPixelMetrics,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    *metrics = unsafe { pixel_metrics(face, harfbuzz_font.cast(), pixel_size, is_system_font) };
+    // SAFETY: Guaranteed by the caller, whose reference this does not release.
+    let font = ManuallyDrop::new(unsafe { HarfBuzzFont::adopt(harfbuzz_font.cast()) });
+    *metrics = pixel_metrics(face, &font, pixel_size, is_system_font);
 }

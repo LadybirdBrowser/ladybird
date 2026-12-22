@@ -11,6 +11,7 @@
 //! values here against the HarfBuzz headers.
 
 use std::ffi::{c_char, c_int, c_uint, c_void};
+use std::ptr::NonNull;
 
 /// `hb_buffer_t`
 #[repr(C)]
@@ -344,6 +345,91 @@ impl ImmutableDrawFuncs {
 
     pub fn as_ptr(&self) -> *mut HbDrawFuncs {
         self.0
+    }
+}
+
+/// A reference to a HarfBuzz font.
+pub struct HarfBuzzFont(NonNull<HbFont>);
+
+impl Drop for HarfBuzzFont {
+    fn drop(&mut self) {
+        // SAFETY: This owns the reference that it releases.
+        unsafe { hb_font_destroy(self.0.as_ptr()) };
+    }
+}
+
+// SAFETY, for the methods: this owns a reference to the font, so the font is live. HarfBuzz writes only to locals.
+impl HarfBuzzFont {
+    /// Takes over the reference that the caller has to the font.
+    ///
+    /// # Safety
+    ///
+    /// `font` must be a live font with a reference that the caller gives up.
+    pub unsafe fn adopt(font: *mut HbFont) -> Self {
+        Self(NonNull::new(font).expect("HarfBuzz gives an empty font rather than null"))
+    }
+
+    pub fn as_ptr(&self) -> *mut HbFont {
+        self.0.as_ptr()
+    }
+
+    pub fn nominal_glyph(&self, code_point: u32) -> Option<u32> {
+        let mut glyph = 0;
+        // SAFETY: See above.
+        (unsafe { hb_font_get_nominal_glyph(self.as_ptr(), code_point, &raw mut glyph) } != 0).then_some(glyph)
+    }
+
+    pub fn horizontal_advance(&self, glyph: u32) -> i32 {
+        // SAFETY: See above.
+        unsafe { hb_font_get_glyph_h_advance(self.as_ptr(), glyph) }
+    }
+
+    pub fn glyph_extents(&self, glyph: u32) -> Option<HbGlyphExtents> {
+        let mut extents = HbGlyphExtents::default();
+        // SAFETY: See above.
+        (unsafe { hb_font_get_glyph_extents(self.as_ptr(), glyph, &raw mut extents) } != 0).then_some(extents)
+    }
+
+    pub fn scale(&self) -> (i32, i32) {
+        let (mut x_scale, mut y_scale) = (0, 0);
+        // SAFETY: See above.
+        unsafe { hb_font_get_scale(self.as_ptr(), &raw mut x_scale, &raw mut y_scale) };
+        (x_scale, y_scale)
+    }
+
+    pub fn metric(&self, metrics_tag: u32) -> Option<i32> {
+        let mut position = 0;
+        // SAFETY: See above.
+        (unsafe { hb_ot_metrics_get_position(self.as_ptr(), metrics_tag, &raw mut position) } != 0).then_some(position)
+    }
+
+    pub fn metric_with_fallback(&self, metrics_tag: u32) -> i32 {
+        let mut position = 0;
+        // SAFETY: See above.
+        unsafe { hb_ot_metrics_get_position_with_fallback(self.as_ptr(), metrics_tag, &raw mut position) };
+        position
+    }
+
+    /// How far the variations of the font move a metric, in font units.
+    pub fn metric_variation(&self, metrics_tag: u32) -> f32 {
+        // SAFETY: See above.
+        unsafe { hb_ot_metrics_get_variation(self.as_ptr(), metrics_tag) }
+    }
+
+    pub fn horizontal_baseline(&self, baseline_tag: u32) -> Option<i32> {
+        let mut position = 0;
+        // SAFETY: See above.
+        let found = unsafe {
+            hb_ot_layout_get_baseline(
+                self.as_ptr(),
+                baseline_tag,
+                DIRECTION_LTR,
+                tag(*b"DFLT"),
+                tag(*b"dflt"),
+                &raw mut position,
+            )
+        };
+        (found != 0).then_some(position)
     }
 }
 
