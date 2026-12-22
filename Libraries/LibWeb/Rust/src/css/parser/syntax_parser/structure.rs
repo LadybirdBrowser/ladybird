@@ -28,7 +28,7 @@ use crate::css::parser::component_value::{
     ComponentKind, ComponentValue, ComponentValueList, MAXIMUM_COMPONENT_VALUE_NESTING_DEPTH,
 };
 use crate::css::parser::lexer::{Escapes, Kind, Lexer, Token, flag, name_of, unescape};
-use crate::css::parser::rows::{Name, Rows, closer_of};
+use crate::css::parser::rows::{Name, Rows};
 use crate::css::property_metadata::property_id_from_name;
 use crate::css::selector_parser::StyleNestingParent;
 use std::borrow::Cow;
@@ -192,7 +192,7 @@ impl<'a, U: Unit> Stream<'a, U> {
         let token = self.token;
         self.advance();
         let (start, end) = (token.start as usize, token.end as usize);
-        let Some(closer) = closer_of(token.kind) else {
+        let Some(closer) = token.kind.closer() else {
             return Ok(self.token_value(ParserTokenKind::from_lexer(self.units, token), start, end));
         };
         if depth + 1 > MAXIMUM_COMPONENT_VALUE_NESTING_DEPTH {
@@ -560,7 +560,7 @@ impl<'a, U: Unit> Core<'a, U> {
             self.prelude_rows.push(token);
         }
         self.stream.advance();
-        let Some(closer) = closer_of(token.kind) else {
+        let Some(closer) = token.kind.closer() else {
             return Ok(token.end as usize);
         };
         let mut note_function = |stream: &Stream<'a, U>, token: Token| {
@@ -588,7 +588,7 @@ impl<'a, U: Unit> Core<'a, U> {
                 if self.closers.is_empty() {
                     return Ok(token.end as usize);
                 }
-            } else if let Some(closer) = closer_of(token.kind) {
+            } else if let Some(closer) = token.kind.closer() {
                 note_function(&self.stream, token);
                 self.closers.push(closer);
             } else if matches!(token.kind, Kind::CloseParen | Kind::CloseSquare | Kind::CloseCurly) {
@@ -792,7 +792,7 @@ impl<'a, U: Unit> Core<'a, U> {
             self.stream.advance();
             if self.closers.last() == Some(&token.kind) {
                 self.closers.pop();
-            } else if let Some(closer) = closer_of(token.kind) {
+            } else if let Some(closer) = token.kind.closer() {
                 self.closers.push(closer);
             }
         }

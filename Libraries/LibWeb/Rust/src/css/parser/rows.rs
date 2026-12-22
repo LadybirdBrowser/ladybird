@@ -20,17 +20,6 @@ use std::ops::Range;
 /// The text of a name or a string, as UTF-16.
 pub(crate) type Name = SmallVec<[u16; 124]>;
 
-/// The token that ends the block or function that a token of `kind` starts.
-#[inline]
-pub(crate) fn closer_of(kind: Kind) -> Option<Kind> {
-    match kind {
-        Kind::Function | Kind::OpenParen => Some(Kind::CloseParen),
-        Kind::OpenSquare => Some(Kind::CloseSquare),
-        Kind::OpenCurly => Some(Kind::CloseCurly),
-        _ => None,
-    }
-}
-
 #[derive(Default)]
 pub(crate) struct Rows {
     /// The tokens, and after them one end-of-file token, which says whether whitespace or a comment ends the source.
@@ -55,11 +44,11 @@ impl Rows {
     pub(crate) fn push(&mut self, token: Token) {
         let row = self.tokens.len() as u32;
         if let Some(&open) = self.open.last()
-            && closer_of(self.tokens[open as usize].kind) == Some(token.kind)
+            && self.tokens[open as usize].kind.closer() == Some(token.kind)
         {
             self.open.pop();
             self.tokens[open as usize].part = row;
-        } else if closer_of(token.kind).is_some() {
+        } else if token.kind.closer().is_some() {
             // NB: This is the depth at which a list of component values fails to parse.
             if self.open.len() >= MAXIMUM_COMPONENT_VALUE_NESTING_DEPTH {
                 self.is_too_deep = true;
@@ -192,7 +181,7 @@ impl<'a> Values<'a> {
             return Some(value);
         }
         let token = self.tokens[self.row as usize];
-        if closer_of(token.kind).is_none() {
+        if token.kind.closer().is_none() {
             self.row += 1;
             self.gap_taken = false;
         } else if token.part == self.last_row() {
@@ -325,7 +314,7 @@ impl<'a> Cv<'a> {
     /// Where the value ends in the source.
     fn source_end(&self) -> usize {
         let token = self.token();
-        if closer_of(token.kind).is_none() {
+        if token.kind.closer().is_none() {
             return token.end as usize;
         }
         let closing = self.tokens[token.part as usize];

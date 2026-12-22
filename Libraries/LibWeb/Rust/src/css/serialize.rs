@@ -20,6 +20,7 @@ use crate::css::style_value::{
     RandomValueSharingPayload, RatioPayload, RayPayload, RectPayload, ScrollbarColorPayload, ShadowPayload,
     ShorthandPayload, TransformationPayload, UnresolvedPayload, UrlPayload,
 };
+use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 use std::fmt::Write;
 
 mod declarations;
@@ -502,7 +503,7 @@ pub(crate) fn original_component_values_source(
 pub(crate) fn trim_ascii_whitespace_start(value: &[u16]) -> &[u16] {
     let start = value
         .iter()
-        .position(|unit| !matches!(*unit, 0x09 | 0x0a | 0x0c | 0x0d | 0x20))
+        .position(|unit| !is_ascii_whitespace(*unit))
         .unwrap_or(value.len());
     &value[start..]
 }
