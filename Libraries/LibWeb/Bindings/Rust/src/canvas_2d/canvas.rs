@@ -72,13 +72,7 @@ unsafe extern "C" {
         out_color_style: *mut FfiColorResolutionStyle,
     );
     fn web_canvas_2d_default_font_metrics(out_metrics: *mut [f32; 3]);
-    fn web_canvas_2d_canvas_resolve_filter_reference(
-        canvas: *mut c_void,
-        url: usize,
-        sink: *mut c_void,
-        origin_clean: *mut bool,
-        primitives_used: *mut usize,
-    ) -> bool;
+    fn web_canvas_2d_canvas_update_style_for_filter(canvas: *mut c_void);
     fn web_canvas_2d_image_frame_from_pixels(
         first_row: *const u8,
         pitch: usize,
@@ -606,19 +600,17 @@ impl Canvas {
                     let Self::Element(cell) = self else {
                         return None;
                     };
-                    let (filter, frames) = libweb_rust::build_canvas_filter(size, |sink| {
-                        // SAFETY: The canvas is live, the URL is lent for the call, and the publisher lends its
-                        //         sink for this call.
-                        unsafe {
-                            web_canvas_2d_canvas_resolve_filter_reference(
-                                cell.as_ptr(),
-                                url.raw_identity(),
-                                sink,
-                                &raw mut origin_clean,
-                                &raw mut primitives_used,
-                            )
-                        }
-                    })?;
+                    // SAFETY: See above.
+                    unsafe { web_canvas_2d_canvas_update_style_for_filter(cell.as_ptr()) };
+                    let (filter, frames) = libweb_rust::build_canvas_filter(
+                        on_main_thread(Vm::of_this_thread()),
+                        // SAFETY: The cell is that of a live node.
+                        unsafe { cell.cast::<NodeCell>().as_ref() },
+                        url,
+                        size,
+                        &mut primitives_used,
+                        &mut origin_clean,
+                    )?;
                     filters.extend(filter);
                     image_frames.extend(frames);
                 }
