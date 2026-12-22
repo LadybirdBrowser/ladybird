@@ -84,7 +84,7 @@ pub mod mach_bootstrap;
 pub use attachment::Attachment;
 pub use connection::{
     Arrival, CallError, Connection, ConnectionClosed, DispatchStatus, Dispatcher, PostError, RequestCancellation,
-    RequestError,
+    RequestError, UnsentCall,
 };
 pub use dispatcher_slot::{ArrivedMessages, DispatcherSlot};
 #[cfg(unix)]
