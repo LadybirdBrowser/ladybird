@@ -163,10 +163,11 @@ impl Inputs {
                 let Some(call) = intrinsic.helper_call() else {
                     return Ok(None);
                 };
-                if call.arguments.len() + 1 != count {
-                    return Err(call.arguments.len() + 1);
+                match call.values_input() {
+                    Some(first) if count < first => return Err(first),
+                    None if call.arguments.len() + 1 != count => return Err(call.arguments.len() + 1),
+                    _ => true,
                 }
-                true
             }
             Inputs::Unchecked => false,
         };
@@ -186,7 +187,11 @@ impl Inputs {
                 let call = intrinsic.helper_call().expect("the intrinsic has a helper call");
                 match index {
                     0 => call.receiver.repr(),
-                    _ => call.arguments[index - 1].repr(),
+                    // NB: Inputs past the operands are those of a last `HelperOperand::Values`.
+                    _ => call
+                        .arguments
+                        .get(index - 1)
+                        .map_or(Repr::Tagged, |operand| operand.repr()),
                 }
             }
             Inputs::Unchecked => unreachable!("unchecked inputs have no representations"),

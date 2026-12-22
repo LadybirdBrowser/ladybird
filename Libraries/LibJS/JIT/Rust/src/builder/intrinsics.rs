@@ -77,9 +77,9 @@ impl StringCharacter {
 /// How many values `try_build_array_push()` appends inline at most.
 const MAX_INLINE_PUSHED_VALUES: usize = 8;
 
-/// Keep the receiver, start, delete count and inserted values within the
-/// input limit of direct calls on every target.
-const MAX_INLINE_SPLICED_VALUES: usize = crate::codegen::DIRECT_CALL_MAX_INPUTS - 3;
+/// How many values `try_build_array_splice()` inserts through the helper at most, which takes them on the native
+/// stack (see `MAX_INPUT_VALUES`).
+const MAX_INLINE_SPLICED_VALUES: usize = crate::codegen::MAX_INPUT_VALUES;
 
 /// How many arguments `try_build_string_concat()` concatenates inline at most.
 const MAX_INLINE_CONCATENATED_STRINGS: usize = 4;
@@ -2529,14 +2529,13 @@ impl<'a> GraphBuilder<'a, '_> {
             "{intrinsic:?} has a HelperCall but no runtime helper"
         );
         // The helpers concatenate two arrays, create objects without
-        // defining properties, bind at most three arguments, unshift one
-        // item, and compare strings and map their case without locales and
-        // options. Extra arguments are observable.
+        // defining properties, unshift one item, and compare strings and map
+        // their case without locales and options. Extra arguments are
+        // observable.
         if matches!(
             intrinsic,
             Intrinsic::ArrayPrototypeConcat
                 | Intrinsic::ObjectCreate
-                | Intrinsic::FunctionPrototypeBind
                 | Intrinsic::ArrayPrototypeUnshift
                 | Intrinsic::StringPrototypeLocaleCompare
                 | Intrinsic::StringPrototypeToLocaleLowerCase
@@ -2550,10 +2549,16 @@ impl<'a> GraphBuilder<'a, '_> {
         let passes_required_arguments = call.arguments.iter().skip(arguments.len()).all(|operand| {
             matches!(
                 operand,
-                HelperOperand::Int32 { absent: Some(_) } | HelperOperand::OptionalValue
+                HelperOperand::Int32 { absent: Some(_) } | HelperOperand::OptionalValue | HelperOperand::Values
             )
         });
+        // NB: The values of a last `HelperOperand::Values` go on the native stack, at most `MAX_INPUT_VALUES` of
+        //     them; calls with more stay native calls.
+        let passes_few_values = call
+            .values_input()
+            .is_none_or(|first| (1 + arguments.len()).saturating_sub(first) <= crate::codegen::MAX_INPUT_VALUES);
         if !passes_required_arguments
+            || !passes_few_values
             || (receiver.is_none() && call.receiver != HelperOperand::Value)
             || self.holds_virtual_arguments(*this_value)
             || receiver.is_some_and(|operand| self.holds_virtual_arguments(operand))
@@ -2580,7 +2585,15 @@ impl<'a> GraphBuilder<'a, '_> {
         let mut inputs = self.node_list();
         let operands =
             core::iter::once(receiver).chain((0..call.arguments.len()).map(|index| arguments.get(index).copied()));
-        for (operand, kind) in operands.zip(core::iter::once(call.receiver).chain(call.arguments.iter().copied())) {
+        let kinds = core::iter::once(call.receiver).chain(call.arguments.iter().copied());
+        for (index, (operand, kind)) in operands.zip(kinds).enumerate() {
+            if kind == HelperOperand::Values {
+                for &operand in arguments.get(index - 1..).unwrap_or_default() {
+                    let value = self.read(operand)?;
+                    inputs.push(value);
+                }
+                continue;
+            }
             let input = match (operand, kind) {
                 // NB: `builtin.call()` calls the builtin with an undefined `this` value.
                 (None, HelperOperand::Value) if through_call => self.constant(value::UNDEFINED),
@@ -2614,6 +2627,7 @@ impl<'a> GraphBuilder<'a, '_> {
                 }
                 (None, HelperOperand::Int32 { absent: Some(absent) }) => self.int32_constant(absent),
                 (None, HelperOperand::OptionalValue) => self.constant(value::EMPTY),
+                (_, HelperOperand::Values) => unreachable!("the values are the inputs from here on"),
                 (None, _) => unreachable!("calls pass the required arguments"),
             };
             inputs.push(input);

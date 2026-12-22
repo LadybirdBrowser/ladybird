@@ -1386,6 +1386,12 @@ pub enum HelperOperand {
     /// `absent` instead, which the builtin treats the same, or else go to
     /// the slow path if there is none.
     Int32 { absent: Option<i32> },
+    /// The arguments from this one on, as many as the call passes (maybe
+    /// none), as tagged values. JIT code puts them on the native stack,
+    /// where the garbage collector sees them, and passes their address and
+    /// their count (a u32) in place of this operand. Only the last operand
+    /// may be one.
+    Values,
 }
 
 /// What the runtime helper of a builtin returns.
@@ -1429,6 +1435,14 @@ pub struct HelperCall {
     pub writes: Locations,
 }
 
+impl HelperCall {
+    /// The first input that a last operand of `HelperOperand::Values` takes,
+    /// if there is one. The inputs are the receiver, then the arguments.
+    pub fn values_input(&self) -> Option<usize> {
+        (self.arguments.last() == Some(&HelperOperand::Values)).then_some(self.arguments.len())
+    }
+}
+
 impl HelperOperand {
     pub fn repr(self) -> crate::code::Repr {
         match self {
@@ -1436,7 +1450,8 @@ impl HelperOperand {
             | HelperOperand::OptionalValue
             | HelperOperand::String
             | HelperOperand::PackedElements
-            | HelperOperand::PackedArrayWithoutNamedProperties => crate::code::Repr::Tagged,
+            | HelperOperand::PackedArrayWithoutNamedProperties
+            | HelperOperand::Values => crate::code::Repr::Tagged,
             HelperOperand::Int32 { .. } => crate::code::Repr::Int32,
         }
     }
@@ -1563,7 +1578,7 @@ impl Intrinsic {
             //     `ObjectCreate`).
             Intrinsic::FunctionPrototypeBind => Some(HelperCall {
                 receiver: HelperOperand::Value,
-                arguments: &[HelperOperand::OptionalValue; 4],
+                arguments: &[HelperOperand::OptionalValue, HelperOperand::Values],
                 result: HelperResult::Value,
                 reads: Locations::NAMED,
                 writes: Locations::SHAPES,

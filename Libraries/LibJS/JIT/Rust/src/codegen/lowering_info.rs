@@ -126,7 +126,9 @@ impl InputConstraints {
 
     /// Makes the node find each input from `index` on as `constraint` says.
     fn set_from(&mut self, index: usize, constraint: InputConstraint) {
-        self.first[index..].fill(constraint);
+        if let Some(first) = self.first.get_mut(index..) {
+            first.fill(constraint);
+        }
         self.rest = RestConstraint::Each(constraint);
     }
 }
@@ -312,14 +314,22 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
             output: OutputConstraint::Return,
             ..plain
         },
-        // NB: The VM is the first argument.
-        Op::PrimitiveToString | Op::CallIntrinsic { .. } | Op::ToObject | Op::ArrayCreate => {
-            LoweringInfo::runtime_call(node)
+        // NB: The VM is the first argument. The values of a last
+        //     `HelperOperand::Values` go on the native stack from wherever
+        //     they are, so their count needs no registers.
+        Op::CallIntrinsic { intrinsic } => {
+            let mut info = LoweringInfo::runtime_call(node);
+            if let Some(first) = intrinsic.helper_call().and_then(|call| call.values_input()) {
+                info.inputs.set_from(first, InputConstraint::Anywhere);
+            }
+            info
         }
-        // NB: The inserted values go on the native stack.
+        Op::PrimitiveToString | Op::ToObject | Op::ArrayCreate => LoweringInfo::runtime_call(node),
+        // NB: The inserted values go on the native stack from wherever they
+        //     are.
         Op::CallArraySplice => {
             let mut info = LoweringInfo::runtime_call(node);
-            info.inputs.set_from(3, InputConstraint::RegisterOrConstant);
+            info.inputs.set_from(3, InputConstraint::Anywhere);
             info
         }
         Op::Generic { opcode, .. } => LoweringInfo {

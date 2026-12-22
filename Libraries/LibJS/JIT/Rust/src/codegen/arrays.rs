@@ -9,41 +9,90 @@
 
 use super::RegisterList;
 use super::slow_path_calls::slow_path_saved_registers;
-use super::{Codegen, InputValue};
+use super::{Codegen, Register, register_of};
 use crate::asm::Address;
 use crate::asm::Condition;
 use crate::asm::Gpr;
 use crate::asm::Label;
 use crate::asm::PortableMacroAssembler;
 use crate::asm::Scale;
+use crate::code::Repr;
 use crate::ir::NodeId;
 use crate::ir::value;
+use crate::regalloc::Location;
 use crate::snapshot::CellId;
+
+/// The most values a call takes on the native stack (see `push_input_values()`): bound arguments of
+/// `Function.prototype.bind` and items of `Array.prototype.splice`. Each is a store in the code and a word of native
+/// stack at the call; calls with more are rare and stay ordinary native calls.
+pub const MAX_INPUT_VALUES: usize = 32;
 
 impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// Calls the splice helper with the inserted values on the native
-    /// stack. The receiver, start and delete count are in argument registers;
-    /// store the other inputs before setting up the remaining arguments.
+    /// stack. The receiver, start and delete count are in argument registers.
     pub(in crate::codegen) fn emit_call_array_splice(&mut self, node: NodeId) {
-        let count = self.graph.node(node).inputs.len() - 3;
-        let bytes = ((count * 8 + 15) & !15) as i64;
-        if bytes != 0 {
-            self.masm.allocate_stack(bytes);
-        }
-        for index in 0..count {
-            let address = Address::new(M::STACK_POINTER, (index * 8) as i32);
-            match self.input_value(node, index + 3) {
-                InputValue::Register(value) => self.masm.store64(&address, value),
-                InputValue::Constant(value) => self.store_value(&address, value),
-            }
-        }
+        let bytes = self.push_input_values(node, 3, 4);
         self.masm.move64(M::ARGUMENT_GPRS[0], self.pinned.vm);
-        self.masm.move64(M::ARGUMENT_GPRS[4], M::STACK_POINTER);
-        self.masm.move_imm32(M::ARGUMENT_GPRS[5], count as u32);
         self.masm.call_absolute(self.runtime.array_splice);
         if bytes != 0 {
             self.masm.add64_imm(M::STACK_POINTER, M::STACK_POINTER, bytes);
         }
+    }
+
+    /// Stores the inputs of a call from `first` on to the native stack, from
+    /// wherever they are (see `InputConstraint::Anywhere`), and puts their
+    /// address and count in argument registers `argument` and
+    /// `argument + 1`, after storing the inputs that may be in them. Returns
+    /// how many bytes the caller gives back to the stack after the call.
+    pub(in crate::codegen) fn push_input_values(&mut self, node: NodeId, first: usize, argument: usize) -> i64 {
+        let count = self.graph.node(node).inputs.len() - first;
+        debug_assert!(count <= MAX_INPUT_VALUES, "builders cap the values of a call");
+        let bytes = ((count * 8 + 15) & !15) as i64;
+        if bytes != 0 {
+            self.masm.allocate_stack(bytes);
+        }
+        let scratch = self.pinned.scratch;
+        // NB: Spill slots and locals are addressed from the stack pointer, which is `bytes` lower now.
+        let below = bytes as i32;
+        for index in 0..count {
+            let address = Address::new(M::STACK_POINTER, (index * 8) as i32);
+            let input = self.graph.node(node).inputs[index + first];
+            debug_assert_eq!(
+                self.graph.node(input).repr.unwrap_or(Repr::Tagged),
+                Repr::Tagged,
+                "the values are tagged"
+            );
+            match self.allocation.inputs(node)[index + first] {
+                Location::Register(register) => match register_of(register) {
+                    Register::General(value) => self.masm.store64(&address, value),
+                    Register::Float(_) => unreachable!("the values are tagged"),
+                },
+                Location::Constant(bits, repr) => self.store_constant(&address, bits, repr),
+                Location::Stack(slot) => {
+                    let from = self.spill_address(slot);
+                    self.masm
+                        .load64(scratch, &Address::new(from.base, from.displacement + below));
+                    self.masm.store64(&address, scratch);
+                }
+                // NB: Nodes that publish no frames run in the compiled function's frame.
+                Location::Frame(slot) if !self.publishes_frames(node) => {
+                    let from = self.frame_home_address(self.pinned.frame, slot);
+                    self.masm.load64(scratch, &from);
+                    self.masm.store64(&address, scratch);
+                }
+                Location::Frame(slot) => {
+                    let root_frame = self.local_address(self.locals.root_frame);
+                    self.masm
+                        .load64(scratch, &Address::new(root_frame.base, root_frame.displacement + below));
+                    let from = self.frame_home_address(scratch, slot);
+                    self.masm.load64(scratch, &from);
+                    self.masm.store64(&address, scratch);
+                }
+            }
+        }
+        self.masm.move64(M::ARGUMENT_GPRS[argument], M::STACK_POINTER);
+        self.masm.move_imm32(M::ARGUMENT_GPRS[argument + 1], count as u32);
+        bytes
     }
 
     /// `CheckAppendableArray`: exits unless the input is an array that

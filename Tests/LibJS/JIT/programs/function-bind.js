@@ -1,4 +1,4 @@
-// Compiled code makes the bound functions of Function.prototype.bind with up to three arguments to bind through a
+// Compiled code makes the bound functions of Function.prototype.bind with any number of arguments to bind through a
 // runtime helper, which binds like the builtin does where that runs no other code, and leaves the rest to it. The
 // bound functions must be the interpreter's, with the same length, name, prototype and behavior, for targets of every
 // kind, before and after their "length" and "name" are read or changed, and getters must run when binding.
@@ -36,6 +36,7 @@ const bindOne = (f, value, a) => f.bind(value, a);
 const bindTwo = (f, value, a, b) => f.bind(value, a, b);
 const bindThree = (f, value, a, b, c) => f.bind(value, a, b, c);
 const bindFour = (f, value, a, b, c, d) => f.bind(value, a, b, c, d);
+const bindSeven = (f, value, a) => f.bind(value, a, 2, 3, 4, 5, 6, 7);
 const binders = [
     ["none", f => bindNone(f)],
     ["this", f => bindThis(f, self)],
@@ -43,6 +44,7 @@ const binders = [
     ["two", f => bindTwo(f, self, 1, 2)],
     ["three", f => bindThree(f, self, 1, 2, 3)],
     ["four", f => bindFour(f, self, 1, 2, 3, 4)],
+    ["seven", f => bindSeven(f, self, 1)],
 ];
 
 let warm = 0;
@@ -53,6 +55,7 @@ for (let i = 0; i < 1000; ++i) {
     warm += bindTwo(target, self, i, 1)(2).length;
     warm += bindThree(target, self, i, 1, 2)().length;
     warm += bindFour(target, self, i, 1, 2, 3)().length;
+    warm += bindSeven(target, self, i)().length;
     // Fresh closures, whose length and name nothing read before.
     warm += bindOne(function (a, b) {}, null, i).length;
     warm += bindThis((a, b, c) => a, null).name.length;
@@ -219,6 +222,19 @@ console.log(
         .join(","),
     kept.length
 );
+
+// Many bound arguments, which compiled code passes on the stack, survive collections of garbage too.
+function sum(...values) {
+    return values.map(String).join("+");
+}
+const bindMany = (f, a, b) => f.bind(null, a, { toString: () => "o" + a }, b, [a, b], "s" + b, a * 0.5, b, a);
+const keptMany = [];
+for (let i = 0; i < 1000; ++i) {
+    keptMany.push(bindMany(sum, i, "b" + i));
+    if (i % 250 === 0) gc();
+}
+gc();
+console.log("kept many", keptMany[0](), keptMany[999](9), keptMany[999].length, keptMany[999].name);
 
 // Explicit undefined values are bound like any other value, and count as bound arguments.
 function args(...values) {
