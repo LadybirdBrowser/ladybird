@@ -23,6 +23,12 @@
 //! - `array_species`: %Array.prototype%.constructor is %Array%, whose @@species is the intrinsic getter, so that
 //!   ArraySpeciesCreate makes a plain array for an array of the realm that has no own constructor. It depends on the
 //!   sets that fire when either object changes, and when the values of those properties change.
+//! - `promise_species`: %Promise.prototype%.constructor is %Promise%, whose @@species is the intrinsic getter, so that
+//!   SpeciesConstructor(promise, %Promise%) gives %Promise% for a promise of the realm that has no own constructor. It
+//!   depends on the sets that fire when either object changes, and when the values of those properties change.
+//! - `promise_then`: %Promise.prototype%.then is the builtin then of the realm, so that Invoke(promise, "then") calls it
+//!   for a promise of the realm that has no own then. It depends on the sets that fire when %Promise.prototype%
+//!   changes, and when the value of that property changes.
 //! - `array_prototypes_without_is_concat_spreadable`: %Array.prototype% and %Object.prototype% have no
 //!   @@isConcatSpreadable, and %Array.prototype% inherits from %Object.prototype%, so that IsConcatSpreadable of an
 //!   array of the realm without an own one is true. It depends on the sets that fire when either object changes.
@@ -64,10 +70,12 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
+use crate::runtime::abstract_operations::SYMBOL_SPECIES_GETTER;
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::iterator_prototype::IteratorPrototype;
 use crate::runtime::map_prototype::MapPrototype;
+use crate::runtime::promise_prototype::PromisePrototype;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::regexp_prototype::RegExpPrototype;
@@ -338,6 +346,66 @@ fn watch_array_species(vm: &Vm, realm: Gc<Realm>) -> Option<Gc<WatchpointSet>> {
             (array_constructor, PropertyKey::from(vm.well_known_symbols().species)),
         ],
     )
+}
+
+/// Whether SpeciesConstructor(promise, %Promise%) gives %Promise% for a promise of the realm that has no own
+/// constructor: %Promise.prototype%.constructor is %Promise%, whose @@species is the intrinsic getter.
+pub fn promise_species_is_unchanged(vm: &Vm, realm: Gc<Realm>) -> bool {
+    realm.storage.promise_species.holds(vm, realm, watch_promise_species)
+}
+
+/// promise_species_is_unchanged() without watching anew, which may change the shapes of %Promise.prototype% and
+/// %Promise%, so JIT helpers ask this.
+pub fn promise_species_is_known_unchanged(realm: Gc<Realm>) -> bool {
+    realm.storage.promise_species.is_known_to_hold()
+}
+
+/// The set that stays valid while SpeciesConstructor(promise, %Promise%) gives %Promise% for a promise of the realm that
+/// has no own constructor, if it does.
+fn watch_promise_species(vm: &Vm, realm: Gc<Realm>) -> Option<Gc<WatchpointSet>> {
+    let promise_prototype = realm.intrinsics().promise_prototype(vm);
+    let promise_constructor: Gc<Object> = realm.intrinsics().promise_constructor(vm).upcast();
+    let species_key = PropertyKey::from(vm.well_known_symbols().species);
+    let constructor = promise_prototype.storage_get(vm, &NAMES.constructor)?.value;
+    let species = promise_constructor.storage_get(vm, &species_key)?.value;
+    if constructor != Value::from_object(promise_constructor)
+        || !species.is_accessor()
+        || !species
+            .as_accessor()
+            .getter_is_raw_native_function(vm, SYMBOL_SPECIES_GETTER)
+    {
+        return None;
+    }
+    watch_intrinsics(
+        vm,
+        &[promise_prototype, promise_constructor],
+        &[
+            (promise_prototype, NAMES.constructor.clone()),
+            (promise_constructor, species_key),
+        ],
+    )
+}
+
+/// Whether %Promise.prototype%.then is the builtin then of the realm, which Invoke(promise, "then") calls for a promise
+/// of the realm that has no own then.
+pub fn promise_then_is_unchanged(vm: &Vm, realm: Gc<Realm>) -> bool {
+    realm.storage.promise_then.holds(vm, realm, watch_promise_then)
+}
+
+/// promise_then_is_unchanged() without watching anew, which may change the shape of %Promise.prototype%, so JIT helpers
+/// ask this.
+pub fn promise_then_is_known_unchanged(realm: Gc<Realm>) -> bool {
+    realm.storage.promise_then.is_known_to_hold()
+}
+
+/// The set that stays valid while %Promise.prototype%.then is the builtin then of the realm, if it is.
+fn watch_promise_then(vm: &Vm, realm: Gc<Realm>) -> Option<Gc<WatchpointSet>> {
+    let promise_prototype = realm.intrinsics().promise_prototype(vm);
+    let then = promise_prototype.storage_get(vm, &NAMES.then)?.value;
+    if !PromisePrototype::is_original_then_function(vm, then) || then.as_function().realm() != Some(realm) {
+        return None;
+    }
+    watch_intrinsics(vm, &[promise_prototype], &[(promise_prototype, NAMES.then.clone())])
 }
 
 /// Whether %Array.prototype%[@@iterator] of the realm is its %Array.prototype.values%.
