@@ -38,6 +38,11 @@ static bool may_be_same_site(CanonicalDocument const& document)
     return document.is_top_level() || !document.site_for_cookies().is_opaque();
 }
 
+RequestServer::SiteGrant RequestServerSiteBindings::Site::grant() const
+{
+    return { .top_level_site = top_level_site, .frame_site = frame_site, .may_be_without_cross_site_ancestor = may_be_without_cross_site_ancestor, .may_be_same_site = may_be_same_site };
+}
+
 RequestServerSiteBindings::RequestServerSiteBindings(ConnectionHandler connection_handler)
     : m_connection_handler(move(connection_handler))
 {
@@ -179,13 +184,14 @@ ErrorOr<RequestServerClientConnection> RequestServerSiteBindings::connect_client
     auto session = m_session.strong_ref();
     VERIFY(session);
 
-    auto connection = TRY(RequestServerManager::the().connect_new_client(instance, *session, RequestServer::SiteBinding::Bound, top_level_site));
+    Vector<RequestServer::SiteGrant> grants;
+    for (auto const& site : m_sites) {
+        if (site.top_level_site == top_level_site)
+            grants.append(site.grant());
+    }
+    auto connection = TRY(RequestServerManager::the().connect_new_client(instance, *session, RequestServer::SiteBinding::Bound, top_level_site, grants));
     if (top_level_site.has_value()) {
         m_site_client_ids.set(*top_level_site, connection.client_id);
-        for (auto const& site : m_sites) {
-            if (site.top_level_site == *top_level_site)
-                send(site);
-        }
     } else {
         m_client_id = connection.client_id;
     }
@@ -231,7 +237,7 @@ void RequestServerSiteBindings::send(Site const& site) const
     if (!instance)
         return;
 
-    (void)send_sync_to_helper<Messages::RequestServerControl::BindClientToSite>(instance->control_client(), *client_id, site.top_level_site, site.frame_site, site.may_be_without_cross_site_ancestor, site.may_be_same_site);
+    (void)send_sync_to_helper<Messages::RequestServerControl::BindClientToSite>(instance->control_client(), *client_id, site.grant());
 }
 
 }

@@ -74,16 +74,14 @@ Vector<NonnullRefPtr<Requests::RequestClient>> s_clients;
 
 int client_id_of(Requests::RequestClient& client)
 {
-    return client.send_sync<Messages::RequestServer::GetClientId>()->client_id();
+    return client.request_server_client_id();
 }
 
 int connect_request_server_client(WebView::BrowsingSession& session)
 {
     auto connection = MUST(WebView::connect_new_request_server_client(session, RequestServer::SiteBinding::Bound));
-    auto client = make_ref_counted<Requests::RequestClient>(MUST(connection.handle.create_transport()));
-    auto client_id = client->send_sync<Messages::RequestServer::GetClientId>()->client_id();
-    s_clients.append(move(client));
-    return client_id;
+    s_clients.append(MUST(connection.end.connect<Requests::RequestClient>(connection.client_id)));
+    return connection.client_id;
 }
 
 // Loads a page that a link covers, and chooses to save the link from its context menu.
@@ -383,7 +381,7 @@ TEST_CASE(request_server_clients_look_up_known_hsts_hosts_of_their_session)
 
     auto connect_client = [](WebView::BrowsingSession& session) {
         auto connection = MUST(WebView::connect_new_request_server_client(session, RequestServer::SiteBinding::Bound));
-        return make_ref_counted<Requests::RequestClient>(MUST(connection.handle.create_transport()));
+        return MUST(connection.end.connect<Requests::RequestClient>(connection.client_id));
     };
     auto look_up = [](Requests::RequestClient& client, String const& host) {
         Optional<bool> answer;

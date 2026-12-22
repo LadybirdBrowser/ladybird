@@ -2072,12 +2072,9 @@ void PageClient::page_did_lose_request_server_connection(Optional<Utf16String> c
     if (!response)
         return;
 
-    auto handle = response->take_handle();
-    if (!handle.has_value())
-        return;
-
-    if (client().on_request_server_connection)
-        client().on_request_server_connection(*handle, {}, top_level_site);
+    auto end = response->take_end();
+    if (end.has_value() && client().on_request_server_connection)
+        client().on_request_server_connection(*end, response->client_id(), top_level_site);
 }
 
 void PageClient::page_did_store_hsts_policy_for_testing(String const& domain, HTTP::HSTS::ParsedHSTSPolicy const& policy)

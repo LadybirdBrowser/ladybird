@@ -779,7 +779,7 @@ ErrorOr<void> WorkerAgentManager::simulate_request_server_connection_loss_for_te
 
         for (auto const& top_level_site : top_level_sites) {
             auto request_server_connection = TRY(bindings.replace_client(top_level_site));
-            auto response = client->send_sync_but_allow_failure<Messages::WebWorkerServer::SimulateRequestServerConnectionLossAndReconnectForTesting>(move(request_server_connection.handle), request_server_connection.client_id, top_level_site);
+            auto response = client->send_sync_but_allow_failure<Messages::WebWorkerServer::SimulateRequestServerConnectionLossAndReconnectForTesting>(move(request_server_connection.end), request_server_connection.client_id, top_level_site);
             if (!response)
                 return Error::from_string_literal("WebWorker disconnected while reconnecting to RequestServer");
         }

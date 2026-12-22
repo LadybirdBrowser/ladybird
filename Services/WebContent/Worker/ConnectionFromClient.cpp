@@ -47,21 +47,16 @@
 
 namespace WebWorker {
 
-void ConnectionFromClient::connect_to_request_server(IPC::TransportHandle handle, int client_id, Optional<Utf16String> top_level_site)
+void ConnectionFromClient::connect_to_request_server(IPC::ChannelEnd<RequestClientEndpoint> end, int client_id, Optional<Utf16String> top_level_site)
 {
     // NB: Without a client a fetch fails as a network error, and without a loader it would take the whole process down.
     if (!Web::ResourceLoader::is_initialized())
         Web::ResourceLoader::initialize(GC::Heap::the());
 
-    auto connect = [&] -> ErrorOr<void> {
-        auto transport = TRY(handle.create_transport());
-        // Querying the client ID runs the event loop and could dispatch a request before the client is ready.
-        auto request_client = TRY(try_make_ref_counted<Requests::RequestClient>(move(transport), client_id));
-        Web::ResourceLoader::the().set_client(top_level_site, move(request_client));
-        return {};
-    };
-    if (auto result = connect(); result.is_error())
-        dbgln("Failed to connect to resource loader: {}", result.error());
+    if (auto request_client = end.connect<Requests::RequestClient>(client_id); request_client.is_error())
+        dbgln("Failed to connect to resource loader: {}", request_client.error());
+    else
+        Web::ResourceLoader::the().set_client(top_level_site, request_client.release_value());
 
     // A real connection loss defers this callback. Exercise the case where the replacement connection arrives before
     // that deferred callback runs.
@@ -69,12 +64,12 @@ void ConnectionFromClient::connect_to_request_server(IPC::TransportHandle handle
         request_server_died_callback();
 }
 
-void ConnectionFromClient::simulate_request_server_connection_loss_and_reconnect_for_testing(IPC::TransportHandle replacement_handle, int client_id, Optional<Utf16String> top_level_site)
+void ConnectionFromClient::simulate_request_server_connection_loss_and_reconnect_for_testing(IPC::ChannelEnd<RequestClientEndpoint> replacement_end, int client_id, Optional<Utf16String> top_level_site)
 {
     if (auto disconnected_client = Web::ResourceLoader::the().take_client_for_testing(top_level_site))
         m_request_server_died_callback_for_testing = move(disconnected_client->on_request_server_died);
 
-    connect_to_request_server(move(replacement_handle), client_id, move(top_level_site));
+    connect_to_request_server(move(replacement_end), client_id, move(top_level_site));
 }
 
 ErrorOr<NonnullRefPtr<ImageDecoderClient::Client>> ConnectionFromClient::connect_to_image_decoder()

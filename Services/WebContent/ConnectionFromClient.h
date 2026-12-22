@@ -52,6 +52,7 @@
 #include <WebContent/WebContentServerEndpoint.h>
 
 class FontClientEndpoint;
+class RequestClientEndpoint;
 class WebContentTestServerEndpoint;
 class WebUIServerEndpoint;
 class WebWorkerServerEndpoint;
@@ -83,7 +84,7 @@ public:
     Web::Compositor::CompositorConnection* wait_for_first_compositor_process_connection();
     void did_destroy_compositor_context(Web::CompositorContextId);
 
-    Function<void(IPC::TransportHandle const&, Optional<int> client_id, Optional<Utf16String> const& top_level_site)> on_request_server_connection;
+    Function<void(IPC::ChannelEnd<RequestClientEndpoint> const&, int client_id, Optional<Utf16String> const& top_level_site)> on_request_server_connection;
 
     // Asks the Browser to spawn this process's MediaServer if it has none, and to connect a client to it.
     // The transport to this process's ScreenCaptureServer, which the client of display capture sessions talks to it over.
@@ -130,7 +131,7 @@ private:
     virtual void set_webdriver_session_config(Web::PageId page_id, Web::WebDriver::UserPromptHandler user_prompt_handler, Web::WebDriver::PageLoadStrategy page_load_strategy, bool strict_file_interactability, JsonValue timeouts) override;
     virtual void run_webdriver_user_prompt_handling(Web::PageId page_id, IPC::Reply<Web::WebDriver::Response> reply) override;
     virtual void connect_to_web_ui(Web::PageId page_id, IPC::ChannelEnd<WebUIServerEndpoint> end) override;
-    virtual void connect_to_request_server(IPC::TransportHandle handle, int client_id, Optional<Utf16String> top_level_site) override;
+    virtual void connect_to_request_server(IPC::ChannelEnd<RequestClientEndpoint> end, int client_id, Optional<Utf16String> top_level_site) override;
     virtual void connect_to_test_endpoint(IPC::ChannelEnd<WebContentTestServerEndpoint> end) override;
     virtual void disconnect_from_image_decoder() override;
     virtual void connect_to_compositor_process(IPC::TransportHandle handle, IPC::TransportHandle render_clock_handle, u64 last_keyboard_dispatch_id) override;

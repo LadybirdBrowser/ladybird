@@ -8,7 +8,6 @@
 #include <LibHTTP/HSTS/ParsedHSTSPolicy.h>
 #include <LibHTTP/Header.h>
 #include <LibIPC/File.h>
-#include <LibIPC/TransportHandle.h>
 #include <LibRequests/CacheState.h>
 #include <LibRequests/NetworkError.h>
 #include <LibRequests/RequestTimingInfo.h>
@@ -173,7 +172,7 @@ endpoint WebContentClient routed by Web::PageId page_id
     did_update_cookie(HTTP::Cookie::Cookie cookie) =|
     did_request_delete_all_cookies(Web::PageId page_id, URL::URL url) => async ()
 
-    did_lose_request_server_connection(Optional<Utf16String> top_level_site) => (Optional<IPC::TransportHandle> handle)
+    did_lose_request_server_connection(Optional<Utf16String> top_level_site) => (Optional<IPC::ChannelEnd<RequestClientEndpoint>> end, int client_id)
     request_media_server_connection(IPC::ChannelEnd<MediaServerEndpoint> client) =|
     request_audio_server_connection(IPC::ChannelEnd<AudioServerEndpoint> client) =|
     request_camera_server_connection(IPC::ChannelEnd<CameraServerEndpoint> client) =|
