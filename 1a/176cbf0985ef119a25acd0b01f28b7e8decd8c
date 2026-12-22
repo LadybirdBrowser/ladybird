@@ -1,0 +1,14 @@
+In HTML documents, Ladybird hides forms directly inside a table,
+row group, or row, even when an author sets display with !important.
+Forms inside cells and forms in XHTML keep their block display.
+
+Blink, WebKit, and Gecko apply the same rule in their user-agent
+stylesheets. Blink’s core/html/resources/html.css checks for HTML
+documents with :-internal-is-html, WebKit’s WebCore/css/html.css
+with :-internal-html-document, and Gecko’s layout/style/res/html.css
+checks with :-moz-is-html.
+
+In Chrome 159.0.8154.108, Firefox 151.0, and WebKit 26.5, every row
+had cell offsets of 0px and 50px, including the rows with an empty
+form, a form containing an input, and an author override. All five
+direct-child cases computed to “none” in HTML and “block” in XHTML.
