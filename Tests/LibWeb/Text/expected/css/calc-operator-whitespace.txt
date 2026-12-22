@@ -1,0 +1,6 @@
+calc(1px/**/+/**/2px): false
+calc(1px+ 2px): false
+calc(3px -/**/1px): false
+calc(3px /**/-/**/ 1px): true
+calc(2*3px/2): true
+min(2px, (3px)/**/- 1px): false
