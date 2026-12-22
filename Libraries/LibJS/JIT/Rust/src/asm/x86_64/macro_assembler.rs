@@ -27,6 +27,7 @@ use super::super::relocation::CellEncoding;
 use super::super::relocation::CompressedCell;
 use super::super::relocation::EmbeddedCells;
 use super::super::relocation::RelocationKind;
+use super::super::stack_probes::needs_stack_probes;
 use super::*;
 use ak::ZoneMap;
 use ak::ZoneVec;
@@ -1328,17 +1329,15 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
     }
 
     fn allocate_stack(&mut self, bytes: i64) {
-        if PROBES_STACK {
-            // NB: The prologue may have moved the stack pointer without touching where it ended up.
-            self.assembler.mov_rm(W32, SCRATCH, &Address::new(RSP, 0));
-            let bytes = i32::try_from(bytes).expect("stack allocations are smaller than 2 GiB");
-            if needs_stack_probes(bytes) {
-                self.assembler.mov_rr(W64, SCRATCH2, RSP);
-                self.assembler.lea(W64, SCRATCH, &Address::new(RSP, -bytes));
-                self.assembler.probe_stack(SCRATCH2, SCRATCH, Some(bytes));
-                self.assembler.mov_rr(W64, RSP, SCRATCH);
-                return;
-            }
+        // NB: The prologue may have moved the stack pointer without touching where it ended up.
+        self.assembler.mov_rm(W32, SCRATCH, &Address::new(RSP, 0));
+        let size = i32::try_from(bytes).expect("stack allocations are smaller than 2 GiB");
+        if needs_stack_probes(size) {
+            self.assembler.mov_rr(W64, SCRATCH2, RSP);
+            self.assembler.lea(W64, SCRATCH, &Address::new(RSP, -size));
+            self.assembler.probe_stack(SCRATCH2, SCRATCH, Some(size));
+            self.assembler.mov_rr(W64, RSP, SCRATCH);
+            return;
         }
         self.sub64_imm(RSP, RSP, bytes);
     }

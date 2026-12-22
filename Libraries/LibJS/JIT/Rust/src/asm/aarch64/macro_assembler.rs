@@ -27,6 +27,7 @@ use super::super::relocation::CellEncoding;
 use super::super::relocation::CompressedCell;
 use super::super::relocation::EmbeddedCells;
 use super::super::relocation::RelocationKind;
+use super::super::stack_probes::needs_stack_probes;
 use super::*;
 use ak::ZoneMap;
 use ak::ZoneVec;
@@ -222,6 +223,17 @@ impl MacroAssembler<'_> {
             VALUE_SCRATCH
         };
         self.load_store(op, source.0, address);
+    }
+
+    /// Moves the stack pointer, which is at an address that was touched, down by `size`, touching the pages on the way
+    /// (see `crate::asm::stack_probes`).
+    fn take_stack(&mut self, size: i32) {
+        if needs_stack_probes(size) {
+            self.arithmetic_imm(ArithmeticOp::Sub, W64, VALUE_SCRATCH, SP, i64::from(size));
+            self.assembler.move_stack_pointer_down_to(VALUE_SCRATCH, Some(size));
+        } else if size != 0 {
+            self.arithmetic_imm(ArithmeticOp::Sub, W64, SP, SP, i64::from(size));
+        }
     }
 
     /// `dst = lhs +/- imm`. Either register may be SP.
@@ -1248,9 +1260,8 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         let (fprs, fpr_count) = encodings(frame.saved_fprs.iter().map(|register| register.0));
         self.push_registers(&gprs[..gpr_count], false);
         self.push_registers(&fprs[..fpr_count], true);
-        if frame.locals_size != 0 {
-            self.arithmetic_imm(ArithmeticOp::Sub, W64, SP, SP, i64::from(frame.locals_size));
-        }
+        // NB: The pushes touched the stack down to where the locals start.
+        self.take_stack(frame.locals_size as i32);
     }
 
     fn emit_epilogue(&mut self, frame: &MachineFrame) {
@@ -1262,5 +1273,11 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.pop_registers(&fprs[..fpr_count], true);
         self.pop_registers(&gprs[..gpr_count], false);
         self.assembler.ldp(FP, LR, PairOperand::PostIndex(SP, 16));
+    }
+
+    fn allocate_stack(&mut self, bytes: i64) {
+        // NB: The prologue may have moved the stack pointer without touching where it ended up.
+        self.assembler.touch_stack_pointer();
+        self.take_stack(i32::try_from(bytes).expect("stack allocations are smaller than 2 GiB"));
     }
 }

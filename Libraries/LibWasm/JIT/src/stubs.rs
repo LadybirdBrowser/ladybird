@@ -103,6 +103,16 @@ pub fn host_stub(params: &[Type], results: &[Type], runtime: &RuntimeInfo) -> Ve
     );
     let exhausted = asm.new_label();
     asm.jcc(Cond::Below, exhausted);
+    if crate::asm::stack_probes::needs_stack_probes(frame_size - 16) {
+        // NB: The frame's pages are touched before anything goes in them (see `Assembler::probe_stack()`).
+        asm.mov_rr(Width::W64, context, SP);
+        asm.probe_stack(context, SCRATCH, Some(frame_size - 16));
+        asm.mov_rm(
+            Width::W64,
+            context,
+            &Address::new(instance, offset_of!(InstanceData, context) as i32),
+        );
+    }
     asm.mov_rr(Width::W64, SP, SCRATCH);
 
     // The operand stack grows down, so the first argument is in the highest slots.
@@ -314,17 +324,13 @@ pub fn entry_trampoline() -> (Vec<u8>, usize) {
     asm.shl_ri(Width::W64, rax, 3);
     asm.add_ri(Width::W64, rax, 15);
     asm.and_ri(Width::W64, rax, -16);
-    if crate::asm::x86_64::PROBES_STACK {
-        // NB: The image's pages are touched before anything goes in them (see `Assembler::probe_stack()`).
-        let (top, bottom) = (rdx, rsi);
-        asm.mov_rr(Width::W64, top, SP);
-        asm.mov_rr(Width::W64, bottom, SP);
-        asm.sub_rr(Width::W64, bottom, rax);
-        asm.probe_stack(top, bottom, None);
-        asm.mov_rr(Width::W64, SP, bottom);
-    } else {
-        asm.sub_rr(Width::W64, SP, rax);
-    }
+    // NB: The image's pages are touched before anything goes in them (see `Assembler::probe_stack()`).
+    let (top, bottom) = (rdx, rsi);
+    asm.mov_rr(Width::W64, top, SP);
+    asm.mov_rr(Width::W64, bottom, SP);
+    asm.sub_rr(Width::W64, bottom, rax);
+    asm.probe_stack(top, bottom, None);
+    asm.mov_rr(Width::W64, SP, bottom);
     asm.mov_mr(Width::W64, &call_field(offset_of!(NativeCall, saved_sp)), SP);
     asm.mov_rm(Width::W64, rsi, &call_field(offset_of!(NativeCall, image)));
     asm.mov_rr(Width::W64, rdi, SP);
