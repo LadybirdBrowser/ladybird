@@ -173,28 +173,14 @@ impl<'a, U: Unit> Stream<'a, U> {
             values.push(self.token_value(ParserTokenKind::Whitespace, start, end));
             return;
         }
-        let at = |index: usize| self.units[index].code();
         let mut position = start;
         while position < end {
-            let run_start = position;
-            if at(position) == 0x2F {
-                // NB: Whitespace and comments are all that is here, so a solidus starts a comment.
-                loop {
-                    let mut close = position + 2;
-                    while close + 1 < end && !(at(close) == 0x2A && at(close + 1) == 0x2F) {
-                        close += 1;
-                    }
-                    position = if close + 1 < end { close + 2 } else { end };
-                    if !(position + 1 < end && at(position) == 0x2F && at(position + 1) == 0x2A) {
-                        break;
-                    }
-                }
-            } else {
-                while position < end && at(position) != 0x2F {
-                    position += 1;
-                }
-            }
-            values.push(self.token_value(ParserTokenKind::Whitespace, run_start, position));
+            let (_, next) = self
+                .lexer
+                .gap_at(position)
+                .expect("only comments and whitespace precede the token");
+            values.push(self.token_value(ParserTokenKind::Whitespace, position, next));
+            position = next;
         }
     }
 

@@ -578,6 +578,7 @@ impl ParserTokenKind {
         };
         match token.kind {
             Kind::EndOfFile => ParserTokenKind::EndOfFile,
+            Kind::Whitespace | Kind::Comment => ParserTokenKind::Whitespace,
             Kind::Ident => ParserTokenKind::Ident(ParserString::from(name_of(units, token))),
             Kind::Function => ParserTokenKind::Function(ParserString::from(name_of(units, token))),
             Kind::AtKeyword => ParserTokenKind::AtKeyword(ParserString::from(name_of(units, token))),
