@@ -2040,8 +2040,7 @@ impl RegExpPrototype {
 
         let string_view = string.utf16_string_view();
         let length = string_view.length_in_code_units();
-        // NB: Room for a few matches, since a global search usually finds more than one.
-        let mut slots = Vec::with_capacity(slots_per_match * if global { 8 } else { 1 });
+        let mut slots = Vec::new();
         let mut last_index = 0;
         while last_index <= length {
             let exec_result = exec_with_unicode_last_index(&compiled_regex, string_view, last_index, full_unicode);
@@ -2056,6 +2055,10 @@ impl RegExpPrototype {
             }
             if exec_result.result != MatchResult::Match {
                 break;
+            }
+            // NB: Most searches find nothing, and so need no room. One that is global usually finds more than one match.
+            if slots.is_empty() {
+                slots = Vec::with_capacity(slots_per_match * if global { 8 } else { 1 });
             }
             for slot in 0..slots_per_match {
                 slots.push(capture_slot(&compiled_regex, slot));
