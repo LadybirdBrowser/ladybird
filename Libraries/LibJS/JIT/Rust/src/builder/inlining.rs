@@ -63,6 +63,7 @@ use crate::snapshot::CellId;
 use crate::snapshot::ConstructTarget;
 use crate::snapshot::Forwarding;
 use crate::snapshot::Intrinsic;
+use crate::snapshot::NativeCallTarget;
 use crate::snapshot::SuperConstructTarget;
 use crate::snapshot::call_feedback_flags;
 use ak::Zone;
@@ -641,25 +642,36 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         self.graph.materialized_frame_bytes = self.graph.materialized_frame_bytes.max(frame_bytes);
     }
 
-    /// Decides what a generic call of the `Call` instruction may assume of
-    /// its callee (see `GenericCall`), which its `Generic` and `CallSlowPath`
-    /// nodes carry: embeds the native function it calls directly and
-    /// reserves the frame it calls it in (see
-    /// `CallFeedbackSnapshot::native_call_of_generic_call()`), and embeds the
-    /// builtin it makes the call of itself.
+    /// Decides what a generic call of the `Call` or `CallConstruct`
+    /// instruction may assume of its callee (see `GenericCall`), which its
+    /// `Generic` and `CallSlowPath` nodes carry: embeds the native function it
+    /// calls (or constructs) directly and reserves the frame it calls it in
+    /// (see `CallFeedbackSnapshot::native_call_of_generic_call()`), and embeds
+    /// the builtin a call makes the call of itself.
     pub(super) fn prepare_generic_call(&mut self, instruction: &Instruction) {
-        let Instruction::Call {
+        let (Instruction::Call {
             call_feedback,
             argument_count,
             ..
-        } = instruction
+        }
+        | Instruction::CallConstruct {
+            call_feedback,
+            argument_count,
+            ..
+        }) = instruction
         else {
             return;
         };
         let feedback = self.call_feedback(*call_feedback);
+        // NB: A construct constructs nothing through `call`, and makes no call
+        //     of the builtins that forward calls.
+        let is_construct = matches!(instruction, Instruction::CallConstruct { .. });
         let call = GenericCall {
-            native: feedback.and_then(|feedback| feedback.native_call_of_generic_call()),
+            native: feedback
+                .and_then(|feedback| feedback.native_call_of_generic_call())
+                .filter(|(_, call_function)| !is_construct || call_function.is_none()),
             intrinsic: feedback
+                .filter(|_| !is_construct)
                 .and_then(|feedback| feedback.monomorphic_intrinsic())
                 .filter(|(_, intrinsic)| {
                     matches!(
@@ -698,10 +710,12 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
     }
 
     /// For a generic node of an instruction with `opcode`: what it may
-    /// assume of its callee, if it is the `Call` being built (see
-    /// `prepare_generic_call()`).
+    /// assume of its callee, if it is the `Call` or `CallConstruct` being
+    /// built (see `prepare_generic_call()`).
     pub(super) fn generic_call_of(&self, opcode: OpCode) -> Option<u32> {
-        (opcode == OpCode::Call).then_some(self.function.generic_call).flatten()
+        matches!(opcode, OpCode::Call | OpCode::CallConstruct)
+            .then_some(self.function.generic_call)
+            .flatten()
     }
 
     /// Whether a call can take the values of its operands `inputs` as inputs
@@ -738,10 +752,6 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let Some(feedback) = self.call_feedback(*call_feedback) else {
             return Ok(None);
         };
-        let Handling::Generic(info) = handling(OpCode::Call) else {
-            unreachable!("calls are generic instructions");
-        };
-        let slots_offset = u64::from(self.runtime.offsets.execution_context_slots);
         if let Some(native) = feedback.native_call.filter(|native| native.entry.is_some()) {
             if let Some(descriptor) = native.direct_getter
                 && arguments.is_empty()
@@ -762,47 +772,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             let mut inputs = ZoneVec::with_capacity_in(arguments.len() + 2, self.work);
             inputs.extend([*callee, *this_value]);
             inputs.extend(arguments.iter().copied());
-            // NB: Calls without the frames of the inlined calls they are in check their callee (see
-            //     `check_call_without_frames_target()`), and are generic where those checks exited before.
-            let without_frames = self.inlined_frame_bytes_of_call(&inputs);
-            if without_frames.is_some() && !self.may_speculate(ExitKind::BadCallTarget) {
-                return Ok(None);
-            }
-            self.reserve_call_frame(slots_offset + 8 * u64::from(*argument_count));
-            self.embed(native.function);
-            self.embed(native.realm);
-            // NB: A call of a function of another realm makes this code's realm current again when it returns.
-            self.embed(self.runtime.realm);
-            let target = self.native_call_target(native);
-            if let Some(inlined_frame_bytes) = without_frames {
-                self.check_callee(*callee, native.function)?;
-                let op = Op::CallNative {
-                    executable: self.function.index,
-                    pc: self.function.pc,
-                    inlined_frame_bytes,
-                    stores_operands: false,
-                    through_call: false,
-                    target,
-                };
-                return self
-                    .build_call_without_inlined_frames(instruction, op, &inputs)
-                    .map(Some);
-            }
-            let stores_operands = !self.call_takes_inputs(&inputs);
-            if stores_operands && !self.call_operands_are_values(&inputs) {
-                inputs.clear();
-            }
-            let op = Op::CallNative {
-                executable: self.function.index,
-                pc: self.function.pc,
-                inlined_frame_bytes: 0,
-                stores_operands: stores_operands && !inputs.is_empty(),
-                through_call: false,
-                target,
-            };
-            return self
-                .build_generic_node_with_inputs(instruction, info, op, &inputs, None)
-                .map(Some);
+            return self.build_native_call(instruction, native, inputs, *argument_count);
         }
         if let Some((function, Intrinsic::FunctionPrototypeApply | Intrinsic::ReflectApply)) =
             feedback.monomorphic_intrinsic()
@@ -829,6 +799,91 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             return Ok(None);
         }
         self.build_direct_call(instruction, target)
+    }
+
+    /// Builds a `CallConstruct` whose feedback saw a single native
+    /// constructor that JIT code can construct directly as a `CallNative`
+    /// node, which calls the construct entry of the site's native callee
+    /// (see `NativeCallTarget`), or returns `None` if it did not.
+    pub(super) fn try_native_construct(&mut self, instruction: &Instruction) -> Result<Option<Flow>, CompileFailure> {
+        let Instruction::CallConstruct {
+            call_feedback,
+            argument_count,
+            callee,
+            arguments,
+            ..
+        } = instruction
+        else {
+            return Ok(None);
+        };
+        let Some(native) = self
+            .call_feedback(*call_feedback)
+            .and_then(|feedback| feedback.native_call)
+            .filter(|native| native.entry.is_some())
+        else {
+            return Ok(None);
+        };
+        // NB: A native construct takes the callee and the arguments as
+        //     inputs, without a `this` value.
+        let mut inputs = ZoneVec::with_capacity_in(arguments.len() + 1, self.work);
+        inputs.push(*callee);
+        inputs.extend(arguments.iter().copied());
+        self.build_native_call(instruction, native, inputs, *argument_count)
+    }
+
+    /// Builds the `Call` or `CallConstruct` instruction as a `CallNative`
+    /// node that calls `native` at its entry, with the operands `inputs`.
+    fn build_native_call(
+        &mut self,
+        instruction: &Instruction,
+        native: NativeCallTarget,
+        mut inputs: ZoneVec<'_, Operand>,
+        argument_count: u32,
+    ) -> Result<Option<Flow>, CompileFailure> {
+        let Handling::Generic(info) = handling(instruction.opcode()) else {
+            unreachable!("calls are generic instructions");
+        };
+        // NB: Calls without the frames of the inlined calls they are in check their callee (see
+        //     `check_call_without_frames_target()`), and are generic where those checks exited before.
+        let without_frames = self.inlined_frame_bytes_of_call(&inputs);
+        if without_frames.is_some() && !self.may_speculate(ExitKind::BadCallTarget) {
+            return Ok(None);
+        }
+        let slots_offset = u64::from(self.runtime.offsets.execution_context_slots);
+        self.reserve_call_frame(slots_offset + 8 * u64::from(argument_count));
+        self.embed(native.function);
+        self.embed(native.realm);
+        // NB: A call of a function of another realm makes this code's realm current again when it returns.
+        self.embed(self.runtime.realm);
+        let target = self.native_call_target(native);
+        if let Some(inlined_frame_bytes) = without_frames {
+            self.check_callee(inputs[0], native.function)?;
+            let op = Op::CallNative {
+                executable: self.function.index,
+                pc: self.function.pc,
+                inlined_frame_bytes,
+                stores_operands: false,
+                through_call: false,
+                target,
+            };
+            return self
+                .build_call_without_inlined_frames(instruction, op, &inputs)
+                .map(Some);
+        }
+        let stores_operands = !self.call_takes_inputs(&inputs);
+        if stores_operands && !self.call_operands_are_values(&inputs) {
+            inputs.clear();
+        }
+        let op = Op::CallNative {
+            executable: self.function.index,
+            pc: self.function.pc,
+            inlined_frame_bytes: 0,
+            stores_operands: stores_operands && !inputs.is_empty(),
+            through_call: false,
+            target,
+        };
+        self.build_generic_node_with_inputs(instruction, info, op, &inputs, None)
+            .map(Some)
     }
 
     /// Builds a `Call` of `Function.prototype.call`, the function
@@ -1153,34 +1208,40 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         Ok(Flow::Continue)
     }
 
-    /// The slow path of a `Call` in an inlined callee, built in the current
-    /// block as a `CallNative` node that runs without the frames of the
-    /// inlined calls it is in, like `try_direct_call()` builds the call:
-    /// where the site saw a single native callee that a generic call calls
-    /// directly (see `prepare_native_call_of_generic_call()`), checked like
-    /// it checks it, and the call can run without those frames (see
+    /// The slow path of a `Call` or `CallConstruct` in an inlined callee,
+    /// built in the current block as a `CallNative` node that runs without
+    /// the frames of the inlined calls it is in, like `try_direct_call()`
+    /// builds the call: where the site saw a single native callee that a
+    /// generic call calls directly (see `prepare_generic_call()`), checked
+    /// like it checks it, and the call can run without those frames (see
     /// `inlined_frame_bytes_of_call()`). Returns `None`, having built
     /// nothing, otherwise. A `CallSlowPath` node would publish the frames.
     pub(super) fn try_native_call_in_slow_path(&mut self) -> Result<Option<NodeId>, CompileFailure> {
-        let Instruction::Call {
-            call_feedback,
-            dst,
-            callee,
-            this_value,
-            arguments,
-            ..
-        } = self.function.instructions[self.function.instruction_index].instruction
+        // NB: A construct has no `this` value.
+        let (dst, callee, this_value, arguments) =
+            match self.function.instructions[self.function.instruction_index].instruction {
+                Instruction::Call {
+                    dst,
+                    callee,
+                    this_value,
+                    arguments,
+                    ..
+                } => (dst, callee, Some(this_value), arguments),
+                Instruction::CallConstruct {
+                    dst, callee, arguments, ..
+                } => (dst, callee, None, arguments),
+                _ => return Ok(None),
+            };
+        let Some((native, call_function)) = self
+            .function
+            .generic_call
+            .and_then(|call| self.graph.generic_calls[call as usize].native)
         else {
             return Ok(None);
         };
-        let Some(feedback) = self.call_feedback(call_feedback) else {
-            return Ok(None);
-        };
-        let Some((native, call_function)) = feedback.native_call_of_generic_call() else {
-            return Ok(None);
-        };
         let mut inputs = ZoneVec::with_capacity_in(arguments.len() + 2, self.work);
-        inputs.extend([callee, this_value]);
+        inputs.push(callee);
+        inputs.extend(this_value);
         inputs.extend(arguments.iter().copied());
         let Some(inlined_frame_bytes) = self.inlined_frame_bytes_of_call(&inputs) else {
             return Ok(None);
@@ -1188,12 +1249,12 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         if !self.may_speculate(ExitKind::BadCallTarget) {
             return Ok(None);
         }
-        match call_function {
-            Some(call_function) => {
+        match (call_function, this_value) {
+            (Some(call_function), Some(this_value)) => {
                 self.check_callee(callee, call_function)?;
                 self.check_callee(this_value, native.function)?;
             }
-            None => self.check_callee(callee, native.function)?,
+            _ => self.check_callee(callee, native.function)?,
         }
         let mut input_nodes = ZoneVec::with_capacity_in(inputs.len(), self.work);
         for operand in &inputs {

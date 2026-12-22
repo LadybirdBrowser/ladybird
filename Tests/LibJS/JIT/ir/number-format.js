@@ -40,6 +40,7 @@ jit.compile(boxed);
 // CHECK-PASS: frame initialization
 // CHECK: CallIntrinsic NumberPrototypeToFixed
 // CHECK: CallIntrinsic NumberPrototypeToPrecision ({{v[0-9]+}}, #empty)
-// CHECK-COUNT-0: CallNative
+// NB: The one native call is the construct of the Number object.
+// CHECK-COUNT-1: CallNative
 
 if (boxed(1.25) !== "1.31.25") throw new Error("wrong boxed format: " + boxed(1.25));

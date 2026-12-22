@@ -484,7 +484,8 @@ impl CallFeedbackSnapshot {
     /// site's single native callee, or `Function.prototype.call` (the second
     /// cell) that forwarded every call to that native function, before it
     /// makes the dynamic call. The builder embeds the cells and reserves
-    /// the frame for every `Call` instruction this gives one for.
+    /// the frame for every `Call` and `CallConstruct` instruction this gives
+    /// one for. A `CallConstruct` constructs it (see `NativeCallTarget`).
     pub fn native_call_of_generic_call(&self) -> Option<(NativeCallTarget, Option<CellId>)> {
         if let Some(native) = self.native_call.filter(|native| native.entry.is_some()) {
             return Some((native, None));
@@ -777,6 +778,8 @@ impl FunctionFrameFields {
 /// A native function that JIT code calls directly, in the lightweight
 /// frame the interpreter's call fast path builds for raw native functions.
 /// Capturing native functions use an entry that reads the function from that frame.
+/// At a construct site, the entry is one that reads the function from that
+/// frame and constructs it with itself as the new target.
 /// The compiled code must list `function` and `realm` in
 /// `CompiledCode::embedded_cells`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

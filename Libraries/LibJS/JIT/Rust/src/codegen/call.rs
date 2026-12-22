@@ -328,24 +328,49 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                 CallOperand::Slot(this_value)
             }
         };
-        self.emit_native_frame_call(
+        self.emit_native_call_of_generic_call(
             target,
             this_operand,
             &argument_operands,
             next_pc,
+            dst,
+            [dynamic, check, done],
+        )?;
+        self.spare_call_operands = argument_operands;
+        self.emit_dynamic_js_call(executable, pc, call)?;
+        self.masm.bind(done);
+        Ok(())
+    }
+
+    /// The native frame call of a generic call or construct whose callee the
+    /// code compared with `target`, after which the code at `dynamic`, which
+    /// the caller emits next and binds `done` after, makes the call if the
+    /// callee is another function.
+    fn emit_native_call_of_generic_call(
+        &mut self,
+        target: NativeCallTarget,
+        this_operand: CallOperand,
+        argument_operands: &[CallOperand],
+        next_pc: u32,
+        dst: crate::bytecode::Operand,
+        [dynamic, check, done]: [Label; 3],
+    ) -> Result<(), CompileFailure> {
+        let registers = M::ARGUMENT_GPRS;
+        self.emit_native_frame_call(
+            target,
+            this_operand,
+            argument_operands,
+            next_pc,
             Some(dst),
             None,
-            temps,
+            [registers[1], registers[2], registers[3]],
             Some(dynamic),
             [check, done],
         )?;
-        self.spare_call_operands = argument_operands;
         self.masm.bind(check);
         self.emit_continuation_check(next_pc, &[]);
         self.masm.jump(done);
         self.masm.bind(dynamic);
-        self.emit_dynamic_js_call(executable, pc, call)?;
-        self.masm.bind(done);
         Ok(())
     }
 
@@ -561,9 +586,50 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// the constructor as its own new target for `CallConstruct` and the
     /// running frame's for super calls. `SuperCallWithForwardedArguments`
     /// passes no callee, which has the runtime prepare the construct.
-    pub(super) fn emit_generic_construct(&mut self, executable: u32, pc: u32) -> Result<(), CompileFailure> {
+    ///
+    /// A `CallConstruct` whose `call` has a native constructor constructs it
+    /// in a native frame like `CallNative` does, where the callee is that
+    /// function (see `GenericCall`).
+    pub(super) fn emit_generic_construct(
+        &mut self,
+        executable: u32,
+        pc: u32,
+        call: Option<GenericCall>,
+    ) -> Result<(), CompileFailure> {
         let decoded = self.decoded(executable, pc)?;
         let next_pc = decoded.next_pc();
+        let mut done = None;
+        if let Instruction::CallConstruct {
+            dst, callee, arguments, ..
+        } = decoded.instruction
+            && let Some((target, None)) = call.and_then(|call| call.native)
+        {
+            let (dynamic, check) = (self.masm.new_label(), self.masm.new_label());
+            let program_counter = self.frame_field(self.runtime.offsets.execution_context_program_counter);
+            self.masm.store_imm32(&program_counter, pc);
+            let callee_register = M::ARGUMENT_GPRS[2];
+            self.load_call_operand(callee_register, CallOperand::Slot(callee))?;
+            self.branch64_value(
+                Condition::NotEqual,
+                callee_register,
+                self.boxed_object(target.function),
+                dynamic,
+            );
+            let mut argument_operands = self.spare_call_operands.take();
+            argument_operands.clear();
+            argument_operands.extend(arguments.iter().map(|operand| CallOperand::Slot(*operand)));
+            let label = self.masm.new_label();
+            self.emit_native_call_of_generic_call(
+                target,
+                CallOperand::Empty,
+                &argument_operands,
+                next_pc,
+                dst,
+                [dynamic, check, label],
+            )?;
+            self.spare_call_operands = argument_operands;
+            done = Some(label);
+        }
         let (dst, callee, new_target, arguments) = match decoded.instruction {
             Instruction::CallConstruct {
                 dst, callee, arguments, ..
@@ -598,6 +664,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         )?;
         self.spare_call_operands = operands;
         self.emit_continuation_check(next_pc, &[]);
+        if let Some(done) = done {
+            self.masm.bind(done);
+        }
         Ok(())
     }
 
@@ -1443,12 +1512,14 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// `CallNative`: calls the native function a `Call` instruction saw
     /// the way the interpreter's `Call` fast path does: in a lightweight frame
     /// without an executable, linked to the calling frame, whose slots are
-    /// the arguments. Other callees take the generic path.
+    /// the arguments. Other callees take the generic path. For a
+    /// `CallConstruct` instruction, the frame has no `this` value and the
+    /// entry constructs the function (see `NativeCallTarget`).
     ///
-    /// A node with inputs has the callee, the `this` value and the arguments
-    /// in them (see `DIRECT_CALL_MAX_INPUTS`) and builds the frame in its
-    /// temps; other nodes read their operands from the frame.
-    /// Its inputs in registers are where `input_registers` says.
+    /// A node with inputs has the callee, the `this` value (for a `Call`)
+    /// and the arguments in them (see `DIRECT_CALL_MAX_INPUTS`) and builds
+    /// the frame in its temps; other nodes read their operands from the
+    /// frame. Its inputs in registers are where `input_registers` says.
     pub(super) fn emit_call_native(
         &mut self,
         node: NodeId,
@@ -1459,16 +1530,21 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let invalid = |reason| CompileFailure::InvalidBytecode { pc, reason };
         let decoded = self.decoded(executable, pc)?;
         let next_pc = decoded.next_pc();
-        let Instruction::Call {
-            dst,
-            callee,
-            this_value,
-            arguments,
-            ..
-        } = decoded.instruction
-        else {
-            return Err(invalid("native call of a non-Call instruction"));
+        let (dst, callee, this_value, arguments) = match decoded.instruction {
+            Instruction::Call {
+                dst,
+                callee,
+                this_value,
+                arguments,
+                ..
+            } => (dst, callee, Some(this_value), arguments),
+            Instruction::CallConstruct {
+                dst, callee, arguments, ..
+            } => (dst, callee, None, arguments),
+            _ => return Err(invalid("native call of a non-call instruction")),
         };
+        // NB: The inputs of a construct have no `this` value.
+        let first_argument_input = if this_value.is_some() { 2 } else { 1 };
         let Op::CallNative {
             through_call, target, ..
         } = self.graph.node(node).op
@@ -1519,17 +1595,21 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             argument_operands.extend(arguments.iter().map(|operand| CallOperand::Slot(*operand)));
             (
                 CallOperand::Slot(callee),
-                CallOperand::Slot(this_value),
+                this_value.map_or(CallOperand::Empty, CallOperand::Slot),
                 [registers[1], registers[2], registers[3]],
             )
         } else {
-            if inputs.len() != 2 + arguments.len() {
+            if inputs.len() != first_argument_input + arguments.len() {
                 return Err(invalid("native call with the wrong number of inputs"));
             }
-            argument_operands.extend(inputs[2..].iter().map(|register| CallOperand::Register(*register)));
+            argument_operands.extend(
+                inputs[first_argument_input..]
+                    .iter()
+                    .map(|register| CallOperand::Register(*register)),
+            );
             (
                 CallOperand::Register(inputs[0]),
-                CallOperand::Register(inputs[1]),
+                this_value.map_or(CallOperand::Empty, |_| CallOperand::Register(inputs[1])),
                 [self.temp(node, 0), self.temp(node, 1), self.temp(node, 2)],
             )
         };
@@ -1583,7 +1663,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         if let Some(site) = &site {
             self.emit_push_inlined_call_frames(site, &inputs);
         }
-        let operands = [callee, this_value].into_iter().chain(arguments.iter().copied());
+        let operands = core::iter::once(callee)
+            .chain(this_value)
+            .chain(arguments.iter().copied());
         for (operand, source) in operands.zip(inputs.iter().copied()) {
             let address = self.slot_address(operand.raw())?;
             self.masm.store64(&address, source);
