@@ -6,7 +6,7 @@
 
 use super::*;
 use libcore_rust::test_support::{ManuallyPumpedEventLoop, TEST_TIME_LIMIT};
-use libipc_rust::{DispatchStatus, RequestError};
+use libipc_rust::{DispatchStatus, Encoder, MessageHeader, RequestError};
 
 const CREATION_FAILED: &str = "Audio server could not open an output device";
 const CONNECTION_DIED: &str = "Audio server connection died before the stream was created";
@@ -125,10 +125,21 @@ fn what_arrives_while_a_handler_reenters_the_control_loop_is_handled_afterwards_
 
 #[test]
 fn a_message_that_the_client_cannot_take_ends_the_connection() {
-    let magic = audio_client::ENDPOINT_MAGIC.to_ne_bytes();
-    let unknown_message = [magic, 100_000i32.to_ne_bytes()].concat();
-    let truncated_message = [magic, client_messages::StreamCreationFailed::MESSAGE_ID.to_ne_bytes()].concat();
-    let unknown_endpoint = [[0xff; 4], [0; 4]].concat();
+    let header = MessageHeader::of::<client_messages::StreamCreationFailed>();
+    let encoded_header = |header: MessageHeader| {
+        let mut encoder = Encoder::new();
+        encoder.encode(&header).unwrap();
+        encoder.finish().0
+    };
+    let unknown_message = encoded_header(MessageHeader {
+        message_id: 100_000,
+        ..header
+    });
+    let truncated_message = encoded_header(header);
+    let unknown_endpoint = encoded_header(MessageHeader {
+        endpoint_magic: u32::MAX,
+        ..header
+    });
     for bytes in [vec![0], unknown_message, truncated_message, unknown_endpoint] {
         let scripted = ScriptedServer::create();
         let first_stream = scripted.create_stream(|| {});

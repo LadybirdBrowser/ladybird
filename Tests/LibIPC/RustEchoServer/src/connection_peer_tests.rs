@@ -15,8 +15,8 @@ use std::time::Duration;
 use ak::time::MonotonicTime;
 use libipc_rust::transport::{OutgoingPayload, Transport};
 use libipc_rust::{
-    Arrival, Connection, ConnectionClosed, DispatchStatus, Dispatcher, Endpoint, EndpointMessage, Misbehavior,
-    RequestError,
+    Arrival, Connection, ConnectionClosed, DispatchStatus, Dispatcher, Encoder, Endpoint, EndpointMessage,
+    MessageHeader, Misbehavior, RequestError,
 };
 
 use crate::connection_peer::{Event, Server};
@@ -301,12 +301,23 @@ fn a_response_that_the_peer_sends_as_it_leaves_is_received() {
     assert_eq!(requester.join().unwrap(), 3);
 }
 
+fn encoded_header(header: MessageHeader) -> Vec<u8> {
+    let mut encoder = Encoder::new();
+    encoder.encode(&header).unwrap();
+    encoder.finish().0
+}
+
 #[test]
 fn a_message_the_server_cannot_take_closes_the_connection() {
-    let magic = rust_connection_server::ENDPOINT_MAGIC.to_ne_bytes();
-    let truncated_add = [magic, Add::MESSAGE_ID.to_ne_bytes()].concat();
-    let unknown_message = [magic, 1000i32.to_ne_bytes()].concat();
-    let unknown_endpoint = [[0xff; 4], Note::MESSAGE_ID.to_ne_bytes(), [0; 4]].concat();
+    let truncated_add = encoded_header(MessageHeader::of::<Add>());
+    let unknown_message = encoded_header(MessageHeader {
+        message_id: 1000,
+        ..MessageHeader::of::<Add>()
+    });
+    let unknown_endpoint = encoded_header(MessageHeader {
+        endpoint_magic: u32::MAX,
+        ..MessageHeader::of::<Note>()
+    });
     let response = AddResponse { sum: 1 }.encode_message().unwrap().0;
     let refused_note = Note {
         number: Server::REFUSED_NOTE,
@@ -503,12 +514,9 @@ fn closing_the_connection_ends_a_wait_for_a_message() {
 fn a_message_waited_for_that_does_not_decode_closes_the_connection() {
     let (server, client) = transports();
     let server = ServerEnd::new(server);
-    let truncated_note = [
-        rust_connection_server::ENDPOINT_MAGIC.to_ne_bytes(),
-        Note::MESSAGE_ID.to_ne_bytes(),
-    ]
-    .concat();
-    client.post_message(truncated_note, vec![]).unwrap();
+    client
+        .post_message(encoded_header(MessageHeader::of::<Note>()), vec![])
+        .unwrap();
     assert!(matches!(
         server.connection.wait_for_message::<Note>(None),
         Err(RequestError::Decode(_))

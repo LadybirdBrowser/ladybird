@@ -92,7 +92,7 @@ pub use transport_handle::TransportHandle;
 pub use windows_section::{copy_payload_from_section, copy_payload_to_section};
 pub use wire::{
     Decode, DecodeError, Decoder, DispatchError, Encode, EncodeError, EncodedMessage, Encoder, Endpoint,
-    EndpointMessage, Misbehavior, SyncMessage,
+    EndpointMessage, MessageHeader, Misbehavior, SyncMessage, set_request_id,
 };
 
 #[cfg(all(test, unix))]

@@ -12,7 +12,7 @@ use crate::connection::scripted_peer::{
 use crate::event_loop::testing::{pump, pump_until};
 use libaudio_rust::limits::{MAX_AUDIO_SAMPLE_RATE, MIN_AUDIO_SAMPLE_RATE};
 use libaudio_rust::playback_group_id::PlaybackGroupId;
-use libipc_rust::wire::EndpointMessage;
+use libipc_rust::wire::{Encoder, EndpointMessage, MessageHeader};
 use libmedia_rust::media_support::MediaSupport;
 use libmedia_rust::playback_mode::PlaybackMode;
 
@@ -463,14 +463,21 @@ fn what_arrives_while_a_handler_reenters_the_event_loop_is_handled_afterwards_in
 
 #[test]
 fn a_message_that_the_client_cannot_take_ends_the_connection() {
-    let magic = media_client::ENDPOINT_MAGIC.to_ne_bytes();
-    let unknown_message = [magic, 100_000i32.to_ne_bytes()].concat();
-    let truncated_message = [
-        magic,
-        media_client::messages::PlaybackSessionDurationChanged::MESSAGE_ID.to_ne_bytes(),
-    ]
-    .concat();
-    let unknown_endpoint = [[0xff; 4], [0; 4]].concat();
+    let header = MessageHeader::of::<media_client::messages::PlaybackSessionDurationChanged>();
+    let encoded_header = |header: MessageHeader| {
+        let mut encoder = Encoder::new();
+        encoder.encode(&header).unwrap();
+        encoder.finish().0
+    };
+    let unknown_message = encoded_header(MessageHeader {
+        message_id: 100_000,
+        ..header
+    });
+    let truncated_message = encoded_header(header);
+    let unknown_endpoint = encoded_header(MessageHeader {
+        endpoint_magic: u32::MAX,
+        ..header
+    });
     for bytes in [vec![0], unknown_message, truncated_message, unknown_endpoint] {
         let client = Client::acquire().unwrap();
         let playback_manager = RemotePlaybackManager::create(PlaybackGroupId::new(1), PlaybackMode::Default);

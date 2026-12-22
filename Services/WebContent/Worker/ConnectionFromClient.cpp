@@ -336,15 +336,9 @@ ConnectionFromClient::ConnectionFromClient(NonnullOwnPtr<IPC::Transport> transpo
     // NB: The thread that handles close_worker() may be stuck in script, so that message and the loss of the client have
     //     to abort the script from the IO thread, for this thread to get to them at all.
     this->transport().set_incoming_message_observer([script_abort_handle = m_script_abort_handle](ReadonlyBytes message) {
-        struct [[gnu::packed]] Header {
-            u32 endpoint_magic;
-            i32 message_id;
-        };
         if (!message.is_empty()) {
-            if (message.size() < sizeof(Header))
-                return;
-            auto const& header = *reinterpret_cast<Header const*>(message.data());
-            if (header.endpoint_magic != WebWorkerServerEndpoint::static_magic() || header.message_id != Messages::WebWorkerServer::CloseWorker::static_message_id())
+            auto header = IPC::MessageHeader::read(message);
+            if (!header.has_value() || header->endpoint_magic != WebWorkerServerEndpoint::static_magic() || header->message_id != Messages::WebWorkerServer::CloseWorker::static_message_id())
                 return;
         }
         script_abort_handle->abort_script();

@@ -21,7 +21,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use anyhow::{Result, anyhow};
-use libipc_rust::EndpointMessage;
+use libipc_rust::{EndpointMessage, MessageHeader};
 use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot, watch};
 use webrtc::data_channel::RTCDataChannel;
 use webrtc::data_channel::data_channel_init::RTCDataChannelInit;
@@ -182,9 +182,15 @@ impl State {
     }
 }
 
+/// A message of the renderer, with the ID that its response carries back if it gets one.
+struct Incoming {
+    message: Message,
+    request_id: u64,
+}
+
 /// A request in the dispatch loop, or the creation of a connection whose request was already answered.
 enum Deferred {
-    Message(Message),
+    Message(Incoming),
     Create(u64, PeerConfiguration),
 }
 
@@ -200,12 +206,13 @@ pub async fn run(transport: Transport, network_access: NetworkAccess) -> Result<
     let reader = transport.clone();
     let state = Arc::new(State::new(transport, network_access));
 
-    let (message_sender, mut messages) = mpsc::channel::<Message>(INCOMING_QUEUE_CAPACITY);
+    let (message_sender, mut messages) = mpsc::channel::<Incoming>(INCOMING_QUEUE_CAPACITY);
     let (disconnect_sender, disconnected) = watch::channel(false);
     let weak_state = Arc::downgrade(&state);
     std::thread::spawn(move || {
         while let Some(message) = reader.receive() {
             let (bytes, attachments) = message.into_parts();
+            let request_id = MessageHeader::read(bytes.as_ref()).map_or(0, |header| header.request_id);
             let message = match Message::decode(bytes.as_ref(), attachments) {
                 Ok(message) => message,
                 Err(error) => {
@@ -221,7 +228,7 @@ pub async fn run(transport: Transport, network_access: NetworkAccess) -> Result<
                 }
                 continue;
             }
-            if message_sender.blocking_send(message).is_err() {
+            if message_sender.blocking_send(Incoming { message, request_id }).is_err() {
                 break;
             }
         }
@@ -259,19 +266,23 @@ pub async fn run(transport: Transport, network_access: NetworkAccess) -> Result<
 
         let next = match next {
             // The renderer waits for the answer, so only the creation itself can wait in line.
-            Deferred::Message(Message::CreatePeerConnection(req)) => {
-                match begin_peer_connection(&state, req.pc_id, req.configuration).await {
-                    Ok(Some(configuration)) => Deferred::Create(req.pc_id, configuration),
-                    Ok(None) => continue,
-                    Err(error) => {
-                        log::warn!("handler error: {error:?}");
-                        continue;
-                    }
+            Deferred::Message(Incoming {
+                message: Message::CreatePeerConnection(req),
+                request_id,
+            }) => match begin_peer_connection(&state, request_id, req.pc_id, req.configuration).await {
+                Ok(Some(configuration)) => Deferred::Create(req.pc_id, configuration),
+                Ok(None) => continue,
+                Err(error) => {
+                    log::warn!("handler error: {error:?}");
+                    continue;
                 }
-            }
+            },
             // Answer the synchronous request without waiting for pending connection creation.
-            Deferred::Message(Message::SetConfiguration(req)) => {
-                if let Err(error) = check_new_configuration(&state, req.configuration) {
+            Deferred::Message(Incoming {
+                message: Message::SetConfiguration(req),
+                request_id,
+            }) => {
+                if let Err(error) = check_new_configuration(&state, request_id, req.configuration) {
                     log::warn!("handler error: {error:?}");
                 }
                 continue;
@@ -281,7 +292,10 @@ pub async fn run(transport: Transport, network_access: NetworkAccess) -> Result<
 
         let renderer_waits = matches!(
             next,
-            Deferred::Message(Message::InitTransport(_) | Message::GetSenderSsrc(_))
+            Deferred::Message(Incoming {
+                message: Message::InitTransport(_) | Message::GetSenderSsrc(_),
+                ..
+            })
         );
         if pending_creation.is_some() && !renderer_waits {
             if deferred.len() >= MAX_DEFERRED_REQUESTS {
@@ -298,7 +312,7 @@ pub async fn run(transport: Transport, network_access: NetworkAccess) -> Result<
                 continue;
             }
             Deferred::Create(pc_id, configuration) => Box::pin(create_peer_connection(&state, pc_id, configuration)),
-            Deferred::Message(message) => Box::pin(dispatch(&state, message)),
+            Deferred::Message(incoming) => Box::pin(dispatch(&state, incoming)),
         };
         tokio::select! {
             biased;
@@ -625,6 +639,7 @@ fn add_rtpmap_lines_for_static_payload_types(sdp: &str) -> String {
 /// Answers a request to create a peer connection, and returns what to create it with if it may be.
 async fn begin_peer_connection(
     state: &State,
+    request_id: u64,
     pc_id: u64,
     configuration: libipc_rust::wire::Utf8String,
 ) -> Result<Option<PeerConfiguration>> {
@@ -648,20 +663,25 @@ async fn begin_peer_connection(
         Err(error) => error.to_string(),
     };
     // The renderer waits for this answer, so it has to come before the host lookups the renderer serves.
-    send(
+    respond(
         &state.writer,
+        request_id,
         &Server::CreatePeerConnectionResponse { error: error.into() },
     )?;
     Ok(parsed.ok())
 }
 
 /// Validate without applying: webrtc-rs cannot change an existing gatherer's ICE servers or transport policy.
-fn check_new_configuration(state: &State, configuration: libipc_rust::wire::Utf8String) -> Result<()> {
+fn check_new_configuration(state: &State, request_id: u64, configuration: libipc_rust::wire::Utf8String) -> Result<()> {
     let error = match parse_configuration(&to_string(configuration), state.network_access) {
         Ok(_) => String::new(),
         Err(error) => error.to_string(),
     };
-    send(&state.writer, &Server::SetConfigurationResponse { error: error.into() })
+    respond(
+        &state.writer,
+        request_id,
+        &Server::SetConfigurationResponse { error: error.into() },
+    )
 }
 
 fn needs_host_lookups(configuration: &PeerConfiguration) -> bool {
@@ -715,14 +735,14 @@ async fn create_peer_connection(state: &Arc<State>, pc_id: u64, configuration: P
     Ok(())
 }
 
-async fn dispatch(state: &Arc<State>, message: Message) -> Result<()> {
+async fn dispatch(state: &Arc<State>, Incoming { message, request_id }: Incoming) -> Result<()> {
     match message {
         Message::InitTransport(req) => {
             log::info!("InitTransport: peer_pid={}", req.peer_pid);
             let response = Server::InitTransportResponse {
                 peer_pid: std::process::id() as i32,
             };
-            send(&state.writer, &response)?;
+            respond(&state.writer, request_id, &response)?;
         }
         Message::SetReceivedAudioWriter(req) => {
             let writer = Arc::new(Transport::from_handle(req.writer.0)?);
@@ -731,11 +751,11 @@ async fn dispatch(state: &Arc<State>, message: Message) -> Result<()> {
             }
         }
         Message::CreatePeerConnection(req) => {
-            if let Some(configuration) = begin_peer_connection(state, req.pc_id, req.configuration).await? {
+            if let Some(configuration) = begin_peer_connection(state, request_id, req.pc_id, req.configuration).await? {
                 create_peer_connection(state, req.pc_id, configuration).await?;
             }
         }
-        Message::SetConfiguration(req) => check_new_configuration(state, req.configuration)?,
+        Message::SetConfiguration(req) => check_new_configuration(state, request_id, req.configuration)?,
         Message::ClosePeerConnection(req) => {
             let pc = {
                 let mut registry = state.registry.lock().await;
@@ -772,7 +792,7 @@ async fn dispatch(state: &Arc<State>, message: Message) -> Result<()> {
             } else {
                 0
             };
-            send(&state.writer, &Server::GetSenderSsrcResponse { ssrc })?;
+            respond(&state.writer, request_id, &Server::GetSenderSsrcResponse { ssrc })?;
         }
         Message::GetStats(req) => {
             let reports = async {
@@ -2292,6 +2312,10 @@ fn send<M: EndpointMessage>(writer: &SharedWriter, msg: &M) -> Result<()> {
     crate::ipc::send(writer, msg)
 }
 
+fn respond<M: EndpointMessage>(writer: &SharedWriter, request_id: u64, msg: &M) -> Result<()> {
+    crate::ipc::respond(writer, request_id, msg)
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -2627,10 +2651,13 @@ mod tests {
     async fn command<M: EndpointMessage>(state: &Arc<State>, message: M) {
         let (bytes, attachments) = crate::ipc::encode(&message).unwrap();
         let message = Message::decode(&bytes, attachments).unwrap();
-        tokio::time::timeout(std::time::Duration::from_secs(5), dispatch(state, message))
-            .await
-            .expect("IPC command deadlocked")
-            .unwrap();
+        tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            dispatch(state, Incoming { message, request_id: 0 }),
+        )
+        .await
+        .expect("IPC command deadlocked")
+        .unwrap();
     }
 
     #[tokio::test]

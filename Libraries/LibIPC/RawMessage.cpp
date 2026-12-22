@@ -4,27 +4,17 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/ByteReader.h>
 #include <LibIPC/RawMessage.h>
 
 namespace IPC {
 
-Optional<RawMessage::Header> RawMessage::read_header(ReadonlyBytes bytes)
-{
-    if (bytes.size() < sizeof(u32) + sizeof(i32))
-        return {};
-    Header header;
-    AK::ByteReader::load(bytes.data(), header.endpoint_magic);
-    AK::ByteReader::load(bytes.data() + sizeof(u32), header.message_id);
-    return header;
-}
-
-RawMessage::RawMessage(Header header, StringView message_name, ReceivedMessageBytes bytes, Vector<Attachment> attachments)
+RawMessage::RawMessage(MessageHeader header, StringView message_name, ReceivedMessageBytes bytes, Vector<Attachment> attachments)
     : m_header(header)
     , m_message_name(message_name)
     , m_bytes(move(bytes))
     , m_attachments(move(attachments))
 {
+    set_request_id(header.request_id);
 }
 
 RawMessage::~RawMessage() = default;
