@@ -9,7 +9,7 @@
 
 use super::font_face_descriptors::{FONT_FACE_AT_RULE, FontFaceDescriptor, FontFaceValues};
 use super::font_face_sources::{LoadableFontSource, loadable_font_sources};
-use super::scope_sheets::{FfiScopeSheets, for_each_sheet, with_document_length_resolution_context};
+use super::scope_sheets::{FfiScopeSheets, for_each_sheet};
 use crate::css::descriptor_block::DescriptorBlockData;
 use crate::css::descriptor_metadata::descriptor_metadata;
 use crate::css::font_palette_values::font_palette_values_families;
@@ -172,15 +172,10 @@ pub fn font_face_rules_of_document(cx: impl OnMainThread, document: &NodeCell) -
     crate::css::style_sheet::font_face_rules_with_layer_ranks(&sheets)
 }
 
-/// Lends the context that the lengths of a font face of `document` resolve against.
+/// The context that the lengths of a font face of `document` resolve against.
 pub fn length_resolution_context_of_document(cx: impl OnMainThread, document: &NodeCell) -> FfiLengthResolutionContext {
-    let mut context = FfiLengthResolutionContext::default();
-    with_document_length_resolution_context(crate::dom::bindings::node(cx, document), &mut |length| {
-        context = *length.expect("the document lends a length resolution context");
-    });
-    // NB: The flag is the lender's, which does not outlive the call.
-    context.resolved_viewport_relative_length = std::ptr::null_mut();
-    context.with_viewport_as_container()
+    let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    FfiLengthResolutionContext::of_document(&mut main_thread, document)
 }
 
 impl NativeStyleSheet {

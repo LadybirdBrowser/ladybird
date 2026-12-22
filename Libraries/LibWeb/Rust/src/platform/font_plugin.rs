@@ -7,6 +7,7 @@
 //! The fonts that the platform draws text in where a page names none of its own.
 
 use crate::css::css_enums::generic_font_family;
+use crate::css::style_compute::FfiFontMetrics;
 use ak::Utf16FlyString;
 use libgfx_rust::face::FfiFaceStyle;
 use libgfx_rust::font::FontHandle;
@@ -38,6 +39,10 @@ pub(crate) struct FontPlugin {
     /// Filled from wherever a font cascade is resolved, which need not be the document thread.
     generic_fonts: Mutex<GenericFonts>,
     initial_font: OnceLock<FontHandle>,
+    /// Measures the initial font. The CSS parser resolves lengths against it, and is also part of the compiler of the
+    /// user agent style sheets, which links no fonts and installs no plugin, so the parser reaches it only through
+    /// the plugin.
+    measure_initial_font: fn(&Self) -> FfiFontMetrics,
 }
 
 static PLUGIN: OnceLock<FontPlugin> = OnceLock::new();
@@ -158,6 +163,22 @@ impl FontPlugin {
         })
     }
 
+    /// The metrics corresponding to the initial values of the font and line-height properties.
+    pub(crate) fn initial_font_metrics(&self) -> FfiFontMetrics {
+        (self.measure_initial_font)(self)
+    }
+
+    fn measure_initial_font(&self) -> FfiFontMetrics {
+        let facts = self.initial_font().facts();
+        let metrics = &facts.metrics;
+        let whole = |metric: f32| f64::from(metric.round_ties_even() as i32);
+        FfiFontMetrics::new(
+            f64::from(facts.pixel_size),
+            [metrics.x_height, metrics.cap_height, metrics.advance_of_ascii_zero],
+            whole(metrics.ascent) + whole(metrics.descent) + whole(metrics.line_gap),
+        )
+    }
+
     /// The family that a generic font family, by its `generic_font_family` value, names.
     pub(crate) fn generic_font_name(&self, generic_font: u8) -> Utf16FlyString {
         if self.is_layout_test_mode {
@@ -234,6 +255,7 @@ pub extern "C" fn font_plugin_install(is_layout_test_mode: bool) {
         is_layout_test_mode,
         generic_fonts: Mutex::default(),
         initial_font: OnceLock::new(),
+        measure_initial_font: FontPlugin::measure_initial_font,
     };
     assert!(PLUGIN.set(plugin).is_ok(), "a process installs one font plugin");
 }

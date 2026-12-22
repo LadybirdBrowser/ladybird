@@ -118,8 +118,10 @@ fn parse_integer_component(
     if matches!(parsed, StyleValueData::Calculated { .. }) {
         super::stylesheet_cache::record_length_resolution_dependency();
     }
-    let length_context = context.length_resolution_context;
-    Some((resolve_descriptor_integer(&parsed, length_context)?, parsed))
+    let length_context = context
+        .viewport_size
+        .map(|viewport| FfiLengthResolutionContext::outside_an_element(*viewport));
+    Some((resolve_descriptor_integer(&parsed, length_context.as_ref())?, parsed))
 }
 
 /// A descriptor's `<integer>`, with a calculation resolved against the document's lengths when

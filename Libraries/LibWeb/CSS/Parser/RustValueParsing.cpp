@@ -10,7 +10,6 @@
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/Parser/RustSyntaxHandle.h>
 #include <LibWeb/CSS/Parser/SyntaxParsing.h>
-#include <LibWeb/CSS/StyleComputeFFI.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/StyleValueRustFFI.h>
 #include <LibWeb/ValueParserRustFFI.h>
@@ -42,9 +41,8 @@ Parser::ParseContextStorage::ParseContextStorage(Parser& parser, ParseContextMod
         document_url = parser.m_document->serialized_url();
         document_base_url = parser.m_document->serialized_base_url();
         if (mode == ParseContextMode::Syntax) {
-            length_resolution_context = to_ffi_length_resolution_context_with_container_bases(
-                Length::ResolutionContext::for_document(*parser.m_document), all_container_relative_length_units_mask);
-            length_resolution_context->resolved_viewport_relative_length = nullptr;
+            auto viewport_rect = parser.m_document->viewport_rect();
+            viewport_size = { .width = viewport_rect.width().to_double(), .height = viewport_rect.height().to_double() };
         }
     }
 
@@ -59,7 +57,7 @@ Parser::ParseContextStorage::ParseContextStorage(Parser& parser, ParseContextMod
         .declared_namespaces = mode == ParseContextMode::Syntax ? parser.m_declared_namespaces.handle() : nullptr,
         .document_url = document_url.bytes(),
         .document_base_url = document_base_url.bytes(),
-        .length_resolution_context = length_resolution_context.has_value() ? &*length_resolution_context : nullptr,
+        .viewport_size = viewport_size.has_value() ? &*viewport_size : nullptr,
         .random_function_index = &parser.m_random_function_index,
     };
 }

@@ -37,7 +37,6 @@ struct CustomPropertyRegistration {
     bool computed_initial_value_depends_on_viewport_metrics { false };
 };
 
-NonnullRefPtr<StyleValue const> compute_registered_custom_property_value(CustomPropertyRegistration const&, NonnullRefPtr<StyleValue const>, ComputationContext const&);
 NonnullRefPtr<StyleValue const> compute_registered_custom_property_initial_value(DOM::Document const&, CustomPropertyRegistration const&);
 
 inline bool operator==(CustomPropertyRegistration const& a, CustomPropertyRegistration const& b)

@@ -1518,13 +1518,6 @@ mod ffi_test_stubs {
     #[unsafe(no_mangle)]
     extern "C" fn web_css_note_counter_style_scope_to_settle(_: &NodeCell) {}
     #[unsafe(no_mangle)]
-    extern "C" fn web_css_lend_document_length_resolution_context(
-        _: &NodeCell,
-        _: *mut c_void,
-        _: unsafe extern "C" fn(*mut c_void, *const c_void),
-    ) {
-    }
-    #[unsafe(no_mangle)]
     extern "C" fn web_css_for_each_shadow_root(
         _: &NodeCell,
         _: *mut c_void,

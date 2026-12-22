@@ -1,0 +1,27 @@
+400px
+  sibling 0: 4 digits
+  sibling 1: 5 digits
+  sibling 2: 6 digits
+  sibling 3: 7 digits
+  nested, uses the outer style: 5 digits
+  nested, extends the outer style: 5 digits
+  nested twice, uses the extending style: 5 digits
+  fixed: 3 digits
+800px
+  sibling 0: 8 digits
+  sibling 1: 9 digits
+  sibling 2: 10 digits
+  sibling 3: 11 digits
+  nested, uses the outer style: 9 digits
+  nested, extends the outer style: 9 digits
+  nested twice, uses the extending style: 9 digits
+  fixed: 3 digits
+600px
+  sibling 0: 6 digits
+  sibling 1: 7 digits
+  sibling 2: 8 digits
+  sibling 3: 9 digits
+  nested, uses the outer style: 7 digits
+  nested, extends the outer style: 7 digits
+  nested twice, uses the extending style: 7 digits
+  fixed: 3 digits

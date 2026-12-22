@@ -8,7 +8,6 @@
 
 #include <AK/Optional.h>
 #include <AK/Utf16String.h>
-#include <LibWeb/ComputedValuesRustFFI.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/ValueParserRustFFI.h>
@@ -26,7 +25,6 @@ public:
     {
         return {
             .features = m_features.has_value() ? &*m_features : nullptr,
-            .length_resolution_context = m_length_resolution_context.has_value() ? &*m_length_resolution_context : nullptr,
             .steady_viewport = steady_viewport,
         };
     }
@@ -35,7 +33,6 @@ private:
     MediaEnvironmentSnapshot() = default;
 
     Optional<Parser::ValueParserFFI::MediaFeatureEnvironment> m_features;
-    Optional<ComputedValuesFFI::FfiLengthResolutionContext> m_length_resolution_context;
 };
 
 class RustMediaList {

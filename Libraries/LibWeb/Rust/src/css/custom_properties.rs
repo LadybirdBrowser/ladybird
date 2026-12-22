@@ -604,7 +604,7 @@ impl CustomPropertyRegistry {
             declared_namespaces: None,
             document_url: ak::Span::new(&self.document_url),
             document_base_url: ak::Span::new(&self.document_base_url),
-            length_resolution_context: None,
+            viewport_size: None,
             random_function_index: Some(random_function_index),
         }
     }

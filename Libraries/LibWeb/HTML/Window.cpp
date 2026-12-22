@@ -436,6 +436,7 @@ CSS::Parser::ValueParserFFI::MediaFeatureEnvironment Window::media_feature_envir
 {
     auto screen_area = page().client().screen_rect();
     auto web_exposed_screen_area = page().web_exposed_screen_area();
+    auto viewport_rect = associated_document().viewport_rect();
 
     // https://github.com/w3c/csswg-drafts/issues/7213
     // An SVG used as an image answers with the used `color-scheme` of the element referencing
@@ -455,6 +456,7 @@ CSS::Parser::ValueParserFFI::MediaFeatureEnvironment Window::media_feature_envir
     return {
         .inner_width = inner_width(),
         .inner_height = inner_height(),
+        .viewport = { .width = viewport_rect.width().to_double(), .height = viewport_rect.height().to_double() },
         .screen_width = screen_area.width().value(),
         .screen_height = screen_area.height().value(),
         .web_exposed_screen_width = web_exposed_screen_area.width().to_double(),

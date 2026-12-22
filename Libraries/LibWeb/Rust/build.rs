@@ -3583,6 +3583,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "FfiQueryHandle".to_string(),
         "FfiMediaEnvironment".to_string(),
         "MediaFeatureEnvironment".to_string(),
+        "FfiViewportSize".to_string(),
         "FfiSteadyViewport".to_string(),
         "ParseContext".to_string(),
     ];
@@ -3597,15 +3598,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         .export
         .exclude
         .push("RandomFunctionIndex".to_string());
-    // A parse context names the lengths it resolves against as the computed values header declares them.
-    value_parser_config.export.rename.insert(
-        "FfiLengthResolutionContext".to_string(),
-        "Web::CSS::ComputedValuesFFI::FfiLengthResolutionContext".to_string(),
-    );
-    value_parser_config
-        .after_includes
-        .get_or_insert_with(String::new)
-        .push_str("\nnamespace Web::CSS::ComputedValuesFFI { struct FfiLengthResolutionContext; }");
     // A counter style's system is read as the style value header declares it.
     value_parser_config.export.rename.insert(
         "StyleValueData".to_string(),

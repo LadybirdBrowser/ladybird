@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<iframe id="frame" style="width: 400px; height: 200px; border: none"></iframe>
+<script>
+    test(() => {
+        const frameWindow = frame.contentWindow;
+        const matching = () => {
+            const queries = ["(width: 100vw)", "(height: 100vh)", "(width: 100cqw)", "(min-width: 30em)", "(width: calc(50vw + 200px))"];
+            return queries.filter(query => frameWindow.matchMedia(query).matches).join(", ");
+        };
+        // The queries below are evaluated without a style update of the frame's document after its viewport changed.
+        frameWindow.document.body.innerHTML = "<p>content</p>";
+        frameWindow.document.body.offsetWidth;
+        println(`${frameWindow.innerWidth}x${frameWindow.innerHeight}: ${matching()}`);
+        frame.style.width = "600px";
+        println(`${frameWindow.innerWidth}x${frameWindow.innerHeight}: ${matching()}`);
+        frame.style.height = "300px";
+        println(`${frameWindow.innerWidth}x${frameWindow.innerHeight}: ${matching()}`);
+    });
+</script>

@@ -828,11 +828,15 @@ pub fn bounding_client_rect_and_content_box(cx: impl OnMainThread, element: &Nod
 /// The size of the viewport of the navigable of `document`, or none where it has no navigable.
 pub fn viewport_size(cx: impl OnMainThread, document: &NodeCell) -> Option<(CssPixels, CssPixels)> {
     let (mut main_thread, document) = main_thread_and_node(cx, document);
-    let facts = crate::dom::hooks::prepare_geometry_read(
-        &mut main_thread,
-        document,
-        crate::dom::hooks::GeometryRead::DocumentState,
-    );
+    viewport_size_of_document(&mut main_thread, document)
+}
+
+pub(crate) fn viewport_size_of_document(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+) -> Option<(CssPixels, CssPixels)> {
+    let facts =
+        crate::dom::hooks::prepare_geometry_read(main_thread, document, crate::dom::hooks::GeometryRead::DocumentState);
     facts.has_navigable.then(|| {
         (
             CssPixels::from_raw(facts.viewport_width),

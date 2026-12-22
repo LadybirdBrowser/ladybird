@@ -111,21 +111,13 @@ static Optional<double> sizes_attribute_auto_width(HTML::HTMLImageElement const*
     return {};
 }
 
-// AD-HOC: If the sizes are empty, this algorithm always logs a parse error and then returns 100vw.
-//         The attribute is optional, so avoid spamming the debug log with false positives by just returning early.
-NonnullRefPtr<StyleValue const> Parser::parse_as_sizes_attribute(Utf16View source, HTML::HTMLImageElement const* img)
+double Parser::source_size_in_pixels(Utf16View source, HTML::HTMLImageElement const* img)
 {
-    if (source.is_empty())
-        return LengthStyleValue::create(Length(100, LengthUnit::Vw));
     auto auto_width = sizes_attribute_auto_width(img);
     auto context = make_parse_context(ParseContextMode::Value);
-    Optional<MediaEnvironmentSnapshot> media_environment;
-    if (m_document)
-        media_environment.emplace(*m_document);
-    auto ffi_environment = media_environment.map([](auto const& environment) { return environment.ffi_environment(nullptr); });
-    auto const* parsed = ValueParserFFI::rust_parse_sizes_attribute(ffi_utf16_view(source), &context.context, ffi_environment.has_value() ? &*ffi_environment : nullptr, auto_width.has_value() ? &*auto_width : nullptr);
-    VERIFY(parsed);
-    return StyleValue::adopt_rust_style_value_data(static_cast<StyleValueFFI::StyleValueData const*>(parsed));
+    MediaEnvironmentSnapshot media_environment { *m_document };
+    auto ffi_environment = media_environment.ffi_environment(nullptr);
+    return ValueParserFFI::rust_source_size_in_pixels(ffi_utf16_view(source), &context.context, &ffi_environment, auto_width.has_value() ? &*auto_width : nullptr);
 }
 
 bool Parser::in_quirks_mode() const

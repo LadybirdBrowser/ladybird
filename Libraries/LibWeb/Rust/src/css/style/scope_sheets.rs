@@ -12,6 +12,7 @@ use super::rule_cache::{PublishedPositionTryRules, StyleRuleCache};
 use super::sheet_input::{self, FfiSheetFontsChange, RecordInEngine, node};
 use crate::css::counter_representation::RegisteredCounterStyles;
 use crate::css::counter_style::CounterStyleRules;
+use crate::css::style_compute::FfiLengthResolutionContext;
 use crate::css::style_sheet::{NativeStyleSheet, NativeStyleSheetFlag};
 use crate::dom::bindings::OnMainThread;
 use crate::dom::element::as_element;
@@ -48,12 +49,6 @@ unsafe extern "C" {
     fn web_css_layout_node_arena_host(document: &NodeCell, create: bool) -> *const c_void;
     /// Has `shadow_root` settle its counter style registry in the next style update of its document.
     fn web_css_note_counter_style_scope_to_settle(shadow_root: &NodeCell);
-    /// Lends the FfiLengthResolutionContext of `document` to `call`, which it makes with `context`.
-    fn web_css_lend_document_length_resolution_context(
-        document: &NodeCell,
-        context: *mut c_void,
-        call: unsafe extern "C" fn(*mut c_void, *const c_void),
-    );
     /// Calls `callback` with `context` and each shadow root of `document`.
     fn web_css_for_each_shadow_root(
         document: &NodeCell,
@@ -187,6 +182,8 @@ pub const STYLE_SCOPE_HAS_BUILT_COUNTER_STYLE_CACHE: u16 = 1 << 7;
 /// parent scope, see PublishedCounterStyles.
 pub const STYLE_SCOPE_HAS_PUBLISHED_COUNTER_STYLE_ENVIRONMENT: u16 = 1 << 8;
 pub const STYLE_SCOPE_HAS_PUBLISHED_PARENT_COUNTER_STYLE_SCOPE: u16 = 1 << 9;
+/// StyleScopeFlags: whether a length in a counter style that the scope registers resolved against the viewport.
+pub const STYLE_SCOPE_COUNTER_STYLES_READ_THE_VIEWPORT: u16 = 1 << 10;
 
 /// The STYLE_SCOPE_* flags a document or shadow root starts with, which it keeps beside its StyleScopeField.
 pub(crate) const STYLE_SCOPE_INITIAL_FLAGS: u16 =
@@ -1288,30 +1285,31 @@ fn parent_style_scope(scope: NodeRef) -> Option<NodeRef> {
     root.is_document().then_some(root)
 }
 
-pub(super) fn invalidate_counter_style_cache(scope: NodeRef) {
+fn mark_counter_style_cache_for_update(scope: NodeRef) {
     set_flag(scope, STYLE_SCOPE_NEEDS_COUNTER_STYLE_CACHE_UPDATE, true);
-    let document = scope.document();
     if scope.is_shadow_root() {
         // SAFETY: The shadow root is live.
         unsafe { web_css_note_counter_style_scope_to_settle(scope.cell()) };
     } else {
-        document.document_core().set_counter_style_scopes_need_update();
+        scope.document().document_core().set_counter_style_scopes_need_update();
     }
+}
 
-    // Only this style scope and those whose counter style names pass on to it, which may include counter styles that
-    // extend the ones defined in this scope, can resolve differently.
+/// Marks the shadow roots of `document` whose counter style names pass on to a changed scope. They may have counter
+/// styles that extend the ones defined there.
+fn mark_scopes_that_inherit_counter_styles(document: NodeRef, is_changed: impl Fn(NodeRef) -> bool) {
     for_each_shadow_root(document, &mut |shadow_root| {
-        let mut ancestor = parent_style_scope(shadow_root);
-        while let Some(scope_ancestor) = ancestor {
-            if scope_ancestor == scope {
-                set_flag(shadow_root, STYLE_SCOPE_NEEDS_COUNTER_STYLE_CACHE_UPDATE, true);
-                // SAFETY: The shadow root is live.
-                unsafe { web_css_note_counter_style_scope_to_settle(shadow_root.cell()) };
-                break;
-            }
-            ancestor = parent_style_scope(scope_ancestor);
+        if core::iter::successors(parent_style_scope(shadow_root), |scope| parent_style_scope(*scope)).any(&is_changed)
+        {
+            mark_counter_style_cache_for_update(shadow_root);
         }
     });
+}
+
+pub(super) fn invalidate_counter_style_cache(scope: NodeRef) {
+    mark_counter_style_cache_for_update(scope);
+    // Only this style scope and those whose counter style names pass on to it can resolve differently.
+    mark_scopes_that_inherit_counter_styles(scope.document(), |ancestor| ancestor == scope);
 }
 
 fn counter_styles_of(scope: NodeRef) -> Option<Arc<RegisteredCounterStyles>> {
@@ -1379,6 +1377,7 @@ fn build_counter_style_cache(scope: NodeRef, read: &BegunRead) {
         None
     };
     let mut counter_styles = None;
+    let mut reads_the_viewport = false;
     if cached_user_agent_counter_styles.is_some() {
         counter_styles = cached_user_agent_counter_styles;
     } else if !registers_no_counter_styles {
@@ -1397,24 +1396,30 @@ fn build_counter_style_cache(scope: NodeRef, read: &BegunRead) {
         let rules = rules
             .as_ref()
             .expect("a scope that registers counter styles collects rules");
-        with_document_length_resolution_context(document, &mut |length_resolution_context| {
-            counter_styles = crate::css::counter_style::resolve_counter_styles(
-                rules,
-                host,
-                read,
-                tree_scope,
-                is_document,
-                &outer_scopes,
-                previous_counter_styles.as_ref(),
-                length_resolution_context,
-            );
-        });
+        // SAFETY: The style scopes of a document are only read on the main thread.
+        let mut main_thread = MainThread::of(unsafe { crate::dom::bindings::OnMainThreadByContract::new() });
+        let length_context = FfiLengthResolutionContext {
+            resolved_viewport_relative_length: &raw mut reads_the_viewport,
+            ..FfiLengthResolutionContext::of_document(&mut main_thread, document)
+        };
+        counter_styles = crate::css::counter_style::resolve_counter_styles(
+            rules,
+            host,
+            read,
+            tree_scope,
+            is_document,
+            &outer_scopes,
+            previous_counter_styles.as_ref(),
+            &length_context,
+        );
         if registers_only_user_agent_counter_styles {
             *user_agent_counter_styles
                 .lock()
                 .expect("the user agent counter styles lock is not poisoned") = counter_styles.clone();
         }
     }
+
+    set_flag(scope, STYLE_SCOPE_COUNTER_STYLES_READ_THE_VIEWPORT, reads_the_viewport);
 
     // NB: A scope that registers nothing resolves every name in the outer scopes, which may have changed, as they are what
     //     rebuilds it then, so it takes a new identity every time but the first, before which no style can have read
@@ -1444,28 +1449,6 @@ fn build_counter_style_cache(scope: NodeRef, read: &BegunRead) {
 
     set_flag(scope, STYLE_SCOPE_IS_DOING_COUNTER_STYLE_CACHE_UPDATE, false);
     set_flag(scope, STYLE_SCOPE_NEEDS_COUNTER_STYLE_CACHE_UPDATE, false);
-}
-
-pub(crate) fn with_document_length_resolution_context(
-    document: NodeRef,
-    visit: &mut dyn FnMut(Option<&crate::css::style_compute::FfiLengthResolutionContext>),
-) {
-    unsafe extern "C" fn call(visit: *mut c_void, context: *const c_void) {
-        // SAFETY: The context is the visit below, and the document lends a live length resolution context, for the
-        //         duration of the call.
-        let (visit, context) = unsafe {
-            (
-                &mut *visit.cast::<&mut dyn FnMut(Option<&crate::css::style_compute::FfiLengthResolutionContext>)>(),
-                context
-                    .cast::<crate::css::style_compute::FfiLengthResolutionContext>()
-                    .as_ref(),
-            )
-        };
-        visit(context);
-    }
-    let mut visit = visit;
-    // SAFETY: The document is live, and the visit outlives the call.
-    unsafe { web_css_lend_document_length_resolution_context(document.cell(), (&raw mut visit).cast(), call) };
 }
 
 fn build_counter_style_cache_if_needed(scope: NodeRef, read: &BegunRead) {
@@ -1630,6 +1613,30 @@ pub unsafe extern "C" fn rust_style_scope_invalidate_style_cache(scope: &NodeCel
 pub unsafe extern "C" fn rust_style_scope_invalidate_counter_style_cache(scope: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
     invalidate_counter_style_cache(unsafe { node(scope) });
+}
+
+/// Has the scopes of `document` whose counter styles read the viewport, which moved, resolve them again.
+///
+/// # Safety
+///
+/// `document` must be a live document, on its thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_invalidate_counter_styles_that_read_the_viewport(document: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let document = unsafe { node(document) };
+    let reads_the_viewport = |scope| has_flag(scope, STYLE_SCOPE_COUNTER_STYLES_READ_THE_VIEWPORT);
+    let mut any_scope_reads_the_viewport = false;
+    let mut mark_reader = |scope| {
+        if reads_the_viewport(scope) {
+            mark_counter_style_cache_for_update(scope);
+            any_scope_reads_the_viewport = true;
+        }
+    };
+    mark_reader(document);
+    for_each_shadow_root(document, &mut mark_reader);
+    if any_scope_reads_the_viewport {
+        mark_scopes_that_inherit_counter_styles(document, reads_the_viewport);
+    }
 }
 
 /// What a shadow root's scope published to the style engine, which it gives up as the root leaves its document.

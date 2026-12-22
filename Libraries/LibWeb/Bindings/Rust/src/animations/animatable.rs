@@ -82,8 +82,8 @@ pub(crate) fn animate(
     let mut range = None;
     if let Some((options_id, options_timeline, range_start, range_end)) = animation_options {
         range = Some((
-            parse_timeline_range_edge(document, range_start, false)?,
-            parse_timeline_range_edge(document, range_end, true)?,
+            parse_timeline_range_edge(cx, document, range_start, false)?,
+            parse_timeline_range_edge(cx, document, range_end, true)?,
         ));
         timeline_option = options_timeline;
         id = Some(options_id);

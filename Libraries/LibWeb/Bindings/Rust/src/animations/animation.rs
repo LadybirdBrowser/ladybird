@@ -21,8 +21,8 @@ use libweb_rust::AnimationRecordRef;
 use libweb_rust::web_animations::{
     AnimationException, AnimationInterfaceKind, AnimationProcedure, AttachmentRangeEdgeValue, CssAnimationFlag,
     EffectRecordRef, HostEffect, HostEffectKind, PROPERTY_ID_ANIMATION_RANGE_END, PROPERTY_ID_ANIMATION_RANGE_START,
-    PendingAnimationEvent, PlaybackEventType, StyleValue, attachment_range_edge_from_computed_value,
-    numeric_type_matches_time, parse_property_value, style_value_as_host_ptr, style_value_from_host,
+    PendingAnimationEvent, PlaybackEventType, absolutize_style_value, attachment_range_edge_from_computed_value,
+    numeric_type_matches_time, parse_property_value,
 };
 
 use super::animation_effect::{AnyAnimationEffect, effect_object};
@@ -58,7 +58,6 @@ unsafe extern "C" {
         pseudo_element: u8,
         scope: StyleUpdateScope,
     );
-    fn web_animation_absolutize_style_value(document: *mut c_void, value: *const c_void) -> *const c_void;
     fn web_animation_append_pending_playback_event(
         document: *mut c_void,
         animation: *const c_void,
@@ -692,8 +691,8 @@ impl Animation {
         self.set_range_edge(cx, value, true)
     }
 
-    fn set_range_edge(&self, _: &BrandedCallContext<'_>, value: TimelineRangeValue, is_end: bool) -> WebIdlResult<()> {
-        let edge = parse_timeline_range_edge(document_of_realm(self.realm), value, is_end)?;
+    fn set_range_edge(&self, cx: &BrandedCallContext<'_>, value: TimelineRangeValue, is_end: bool) -> WebIdlResult<()> {
+        let edge = parse_timeline_range_edge(cx, document_of_realm(self.realm), value, is_end)?;
         self.record.set_range_edge(is_end, edge, perform_host_effect);
         // AD-HOC: Like the timeline, a range edge script sets takes precedence over the animation-range-start or
         //         animation-range-end property from then on, as WPT expects
@@ -1004,6 +1003,7 @@ fn invalid_timeline_range() -> Exception {
 /// The edge `value` gives as the start of an attachment range, or as its end where `is_end`, for the host's
 /// `DOM::Document` `document`.
 pub(crate) fn parse_timeline_range_edge(
+    cx: &BrandedCallContext<'_>,
     document: NonNull<c_void>,
     value: TimelineRangeValue,
     is_end: bool,
@@ -1024,13 +1024,12 @@ pub(crate) fn parse_timeline_range_edge(
         if parsed.is_css_wide_keyword() || parsed.is_unresolved() || parsed.is_pending_substitution() {
             return Err(invalid_timeline_range());
         }
-        // SAFETY: The document and the value are live, and the host hands over a reference to the absolutized value.
-        let computed: StyleValue = unsafe {
-            style_value_from_host(web_animation_absolutize_style_value(
-                document.as_ptr(),
-                style_value_as_host_ptr(&parsed),
-            ))
-        };
+        // SAFETY: The document is live, and a node.
+        let computed = absolutize_style_value(
+            cx,
+            unsafe { document.cast::<libweb_rust::dom::node::NodeCell>().as_ref() },
+            &parsed,
+        );
         attachment_range_edge_from_computed_value(&computed, is_end).ok_or_else(invalid_timeline_range)
     };
     let normal = || Utf16String::from_ascii(b"normal");

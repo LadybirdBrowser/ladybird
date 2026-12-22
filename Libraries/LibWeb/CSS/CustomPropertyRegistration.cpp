@@ -4,51 +4,34 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibWeb/CSS/CalculationResolutionContext.h>
-#include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/CustomPropertyRegistration.h>
-#include <LibWeb/CSS/Length.h>
-#include <LibWeb/CSS/Parser/Parser.h>
-#include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/DOM/Document.h>
 
 namespace Web::CSS {
 
 // https://drafts.css-houdini.org/css-properties-values-api/#calculation-of-computed-values
-NonnullRefPtr<StyleValue const> compute_registered_custom_property_value(CustomPropertyRegistration const& registration, NonnullRefPtr<StyleValue const> value, ComputationContext const& computation_context)
-{
-    // If the registration’s syntax is the universal syntax definition, the computed value is the same as for
-    // unregistered custom properties (either the specified value with variables substituted, or the guaranteed-invalid
-    // value).
-    if (registration.syntax.is_universal())
-        return value;
-
-    // Otherwise...
-    // NB: Our regular computed-value computation already behaves how this wants.
-    return value->absolutized(computation_context);
-}
-
 NonnullRefPtr<StyleValue const> compute_registered_custom_property_initial_value(DOM::Document const& document, CustomPropertyRegistration const& registration)
 {
     if (registration.computed_initial_value)
         return *registration.computed_initial_value;
 
-    NonnullRefPtr<StyleValue const> computed_initial_value = StyleValue::create_guaranteed_invalid();
-    if (registration.initial_value) {
-        ComputationContext computation_context {
-            .length_resolution_context = Length::ResolutionContext::for_document(document),
-        };
-        // NB: An initial value is computationally independent, so the element only provides the document, whose base
-        //     URL a <url> is resolved against.
-        if (auto* document_element = document.document_element())
-            computation_context.abstract_element = DOM::AbstractElement { *document_element };
-        computation_context.reset_viewport_metric_dependency_tracking();
-        computed_initial_value = compute_registered_custom_property_value(registration, *registration.initial_value, computation_context);
-        const_cast<CustomPropertyRegistration&>(registration).computed_initial_value_depends_on_viewport_metrics = computation_context.depends_on_viewport_metrics();
+    RefPtr<StyleValue const> computed_initial_value = registration.initial_value;
+    if (!computed_initial_value)
+        computed_initial_value = StyleValue::create_guaranteed_invalid();
+
+    // If the registration’s syntax is the universal syntax definition, the computed value is the same as for
+    // unregistered custom properties (either the specified value with variables substituted, or the guaranteed-invalid
+    // value).
+    // Otherwise...
+    else if (!registration.syntax.is_universal()) {
+        auto viewport_rect = document.viewport_rect();
+        computed_initial_value = StyleValue::adopt_rust_style_value_data(StyleValueFFI::rust_compute_registered_custom_property_initial_value(
+            registration.initial_value->rust_style_value_data(), viewport_rect.width().to_double(), viewport_rect.height().to_double(), document.serialized_base_url().bytes(),
+            &const_cast<CustomPropertyRegistration&>(registration).computed_initial_value_depends_on_viewport_metrics));
     }
 
     const_cast<CustomPropertyRegistration&>(registration).computed_initial_value = computed_initial_value;
-    return computed_initial_value;
+    return computed_initial_value.release_nonnull();
 }
 
 }

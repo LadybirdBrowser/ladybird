@@ -37,21 +37,14 @@ static EMPTY_CUSTOM_FUNCTIONS: CustomFunctionRegistry<'static> = CustomFunctionR
 #[derive(Clone, Default)]
 pub(super) struct DocumentMediaSnapshot {
     features: Option<crate::css::media_features::MediaFeatureEnvironment>,
-    /// Lent no output flag: `take_in` clears the one the host's context points to.
-    length: Option<crate::css::style_compute::FfiLengthResolutionContext>,
 }
-
-// SAFETY: The only pointer the snapshot holds is the length context's output flag, which `take_in`
-// clears before keeping the context.
-unsafe impl Send for DocumentMediaSnapshot {}
-unsafe impl Sync for DocumentMediaSnapshot {}
 
 impl DocumentMediaSnapshot {
     /// Take in what the host lent with the inputs, and clear the borrowed fields so the inputs
     /// compare by value from here on.
     ///
     /// # Safety
-    /// The borrowed fields must name live media features and a live length context, or nothing, for this call.
+    /// The borrowed fields must name live media features, or nothing, for this call.
     pub(super) unsafe fn take_in(&mut self, inputs: &mut bridge::FfiDocumentStyleComputationInputs) {
         // SAFETY: The caller lends the features for this call.
         self.features = unsafe {
@@ -62,29 +55,19 @@ impl DocumentMediaSnapshot {
                 .as_ref()
         }
         .copied();
-        self.length = unsafe {
-            inputs
-                .media_length_resolution_context
-                .as_pointer()
-                .cast::<crate::css::style_compute::FfiLengthResolutionContext>()
-                .as_ref()
-        }
-        .map(|&context| crate::css::style_compute::FfiLengthResolutionContext {
-            resolved_viewport_relative_length: std::ptr::null_mut(),
-            ..context
-        });
         inputs.media_features = bridge::FfiHostHandle::default();
-        inputs.media_length_resolution_context = bridge::FfiHostHandle::default();
     }
 
     /// The snapshot as the resolver reads a media environment, borrowing from it.
     pub(super) fn environment(&self) -> crate::css::parser::query_parser::FfiMediaEnvironment<'_> {
-        crate::css::parser::query_parser::FfiMediaEnvironment::new(self.features.as_ref(), self.length.as_ref())
+        crate::css::parser::query_parser::FfiMediaEnvironment::new(self.features.as_ref())
     }
 
     /// What lengths resolve against for a document without styled elements.
-    pub(super) fn length(&self) -> Option<&crate::css::style_compute::FfiLengthResolutionContext> {
-        self.length.as_ref()
+    pub(super) fn length(&self) -> Option<crate::css::style_compute::FfiLengthResolutionContext> {
+        self.features.map(|features| {
+            crate::css::style_compute::FfiLengthResolutionContext::outside_an_element(features.viewport)
+        })
     }
 }
 
@@ -727,7 +710,7 @@ impl RetainedState {
             });
         }
         Some(crate::css::cascaded_properties::StyleQueryInputs {
-            length: *self.document_media.length()?,
+            length: self.document_media.length()?,
             tree_counting,
             color_scheme: self.document_style_computation_inputs.preferred_color_scheme,
             // Opaque black, the initial color.

@@ -8,7 +8,6 @@
 #include <LibWeb/CSS/CSSRule.h>
 #include <LibWeb/CSS/CSSStyleSheet.h>
 #include <LibWeb/CSS/MediaList.h>
-#include <LibWeb/CSS/StyleComputeFFI.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/DOM/Document.h>
@@ -52,9 +51,6 @@ MediaEnvironmentSnapshot::MediaEnvironmentSnapshot(DOM::Document const& document
     if (!window)
         return;
 
-    m_length_resolution_context = to_ffi_length_resolution_context_with_container_bases(
-        Length::ResolutionContext::for_document(document), all_container_relative_length_units_mask);
-
     m_features = window->media_feature_environment();
 }
 
@@ -64,6 +60,7 @@ MediaEnvironmentSnapshot MediaEnvironmentSnapshot::of_a_page_with_scripting()
     snapshot.m_features = Parser::ValueParserFFI::MediaFeatureEnvironment {
         .inner_width = 800,
         .inner_height = 600,
+        .viewport = { .width = 800, .height = 600 },
         .screen_width = 800,
         .screen_height = 600,
         .web_exposed_screen_width = 800,

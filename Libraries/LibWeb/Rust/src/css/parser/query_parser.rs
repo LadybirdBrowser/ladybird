@@ -26,7 +26,7 @@ use crate::css::property_metadata::property_id_from_name;
 use crate::css::selector_operations::contains_unsupported_selector;
 use crate::css::selector_parser::{SelectorParsingMode, SelectorType, parse_selector_list};
 use crate::css::serialize::{StringUnits, TextSink, serialize_an_identifier, serialize_component_values_to_utf16};
-use crate::css::style_compute::{FfiLengthResolutionContext, LENGTH_UNIT_NAMES, px_length_unit};
+use crate::css::style_compute::{FfiLengthResolutionContext, LENGTH_UNIT_NAMES, absolutize_length, px_length_unit};
 use crate::css::style_value::RatioPayload;
 use crate::css::style_value::StyleValueData;
 use std::cell::Cell;
@@ -166,13 +166,12 @@ pub(crate) enum SupportsFeatureKind {
     Env,
 }
 
-/// The window and page inputs for media features and the context for resolving lengths.
+/// The window and page inputs for media features.
 /// Each pointer is null or names a value that stays readable for `'a`.
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct FfiMediaEnvironment<'a> {
     features: *const MediaFeatureEnvironment,
-    length_resolution_context: *const c_void,
     /// Where the evaluations note how far the viewport may move before one of them answers otherwise, or null.
     steady_viewport: *mut FfiSteadyViewport,
     lent: PhantomData<MediaEnvironment<'a>>,
@@ -235,18 +234,13 @@ impl FfiSteadyViewport {
 #[derive(Clone, Copy)]
 pub(crate) struct MediaEnvironment<'a> {
     features: Option<&'a MediaFeatureEnvironment>,
-    length_context: Option<&'a FfiLengthResolutionContext>,
     steady_viewport: Option<&'a Cell<FfiSteadyViewport>>,
 }
 
 impl<'a> FfiMediaEnvironment<'a> {
-    pub(crate) fn new(
-        features: Option<&'a MediaFeatureEnvironment>,
-        length: Option<&'a FfiLengthResolutionContext>,
-    ) -> Self {
+    pub(crate) fn new(features: Option<&'a MediaFeatureEnvironment>) -> Self {
         Self {
             features: features.map_or(std::ptr::null(), std::ptr::from_ref),
-            length_resolution_context: length.map_or(std::ptr::null(), |length| std::ptr::from_ref(length).cast()),
             steady_viewport: std::ptr::null_mut(),
             lent: PhantomData,
         }
@@ -254,13 +248,8 @@ impl<'a> FfiMediaEnvironment<'a> {
 
     pub(crate) fn borrow(&self) -> MediaEnvironment<'a> {
         MediaEnvironment {
-            // SAFETY: Both pointers are null or refer to the inputs lent for the lifetime of this environment.
+            // SAFETY: The features are null or lent for the lifetime of this environment.
             features: unsafe { self.features.as_ref() },
-            length_context: unsafe {
-                self.length_resolution_context
-                    .cast::<FfiLengthResolutionContext>()
-                    .as_ref()
-            },
             // SAFETY: The steady viewport is null or valid for 'a, as the type says, and only the thread the
             //         environment is lent on reads and writes it.
             steady_viewport: unsafe { self.steady_viewport.cast::<Cell<FfiSteadyViewport>>().as_ref() },
@@ -2220,7 +2209,7 @@ fn media_value_parse_context<'a>(value_context: &'a FfiValueParsingContext<'a>) 
         declared_namespaces: None,
         document_url: ak::Span::default(),
         document_base_url: ak::Span::default(),
-        length_resolution_context: None,
+        viewport_size: None,
         random_function_index: None,
     }
 }
@@ -2573,9 +2562,9 @@ fn evaluate_query_feature(feature: &QueryFeature, environment: MediaEnvironment<
     let id = match feature {
         QueryFeature::Boolean { id } | QueryFeature::Plain { id, .. } | QueryFeature::Range { id, .. } => *id,
     };
-    let Some(queried_value) = environment
+    let Some((features, queried_value)) = environment
         .features
-        .and_then(|features| query_media_feature(features, usize::from(id)))
+        .and_then(|features| Some((features, query_media_feature(features, usize::from(id))?)))
     else {
         return MatchResult::False;
     };
@@ -2589,11 +2578,11 @@ fn evaluate_query_feature(feature: &QueryFeature, environment: MediaEnvironment<
     };
     let resolve = |value: &QueryFeatureValue| {
         let mut reads_viewport = false;
-        let length_context = environment.length_context.map(|context| FfiLengthResolutionContext {
+        let length_context = FfiLengthResolutionContext {
             resolved_viewport_relative_length: &raw mut reads_viewport,
-            ..*context
-        });
-        let value = parse_media_feature_value(id, value, length_context.as_ref());
+            ..FfiLengthResolutionContext::outside_an_element(features.viewport)
+        };
+        let value = parse_media_feature_value(id, value, Some(&length_context));
         note_compared(&value, reads_viewport);
         value
     };
@@ -3118,6 +3107,12 @@ fn parse_sizes_attribute_source_size_value(context: &ParseContext, value: &Compo
     {
         return None;
     }
+    // NB: The property above lets a calculation hold anchor-size(), sibling-index() and random(). Without an element
+    //     they have no value, whatever the lengths resolve against.
+    if matches!(&value, StyleValueData::Calculated { .. }) {
+        let length = FfiLengthResolutionContext::default().with_viewport_as_container();
+        crate::css::calc::resolve_calculated_length_with_context(&value, &length)?;
+    }
     Some(SourceSizeValue::Length(value))
 }
 
@@ -3207,30 +3202,40 @@ fn parse_sizes_attribute(
     default_source_size()
 }
 
-/// Parses a sizes attribute and returns its selected source-size value.
+/// The source size that parsing a sizes attribute selects, in CSS pixels.
+/// https://html.spec.whatwg.org/multipage/images.html#parse-a-sizes-attribute
 ///
 /// # Safety
 /// The source, context, media environment, and optional auto width must remain readable for the
 /// duration of the call. The media environment's nested pointers must be valid for their lengths.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_parse_sizes_attribute(
+pub unsafe extern "C" fn rust_source_size_in_pixels(
     source: FfiUtf16View,
-    context: Option<&ParseContext>,
-    media_environment: Option<&FfiMediaEnvironment<'_>>,
+    context: &ParseContext,
+    media_environment: &FfiMediaEnvironment<'_>,
     img_auto_width: Option<&f64>,
-) -> *const c_void {
-    let Some(source) = source.units() else {
-        return std::ptr::null();
+) -> f64 {
+    let source = source.units().expect("the sizes attribute has a text");
+    let media_environment = media_environment.borrow();
+    let source_size = parse_sizes_attribute(context, source, Some(media_environment), img_auto_width.copied());
+
+    // https://html.spec.whatwg.org/multipage/images.html#source-size-2
+    // When a source size has a unit relative to the viewport, it must be interpreted relative to the img element's
+    // node document's viewport. Other units must be interpreted the same as in Media Queries.
+
+    // https://drafts.csswg.org/mediaqueries/#units
+    // Relative length units in media queries are based on the initial value, which means that units are never
+    // based on results of declarations.
+    let viewport = media_environment
+        .features
+        .map_or_else(Default::default, |features| features.viewport);
+    let length = FfiLengthResolutionContext::outside_an_element(viewport);
+    let pixels = match &source_size {
+        StyleValueData::Length { value, unit } => absolutize_length(*value, usize::from(*unit), &length).px,
+        calculated => crate::css::calc::resolve_calculated_length_with_context(calculated, &length)
+            .expect("a source size resolves without an element"),
     };
-    let Some(context) = context else {
-        return std::ptr::null();
-    };
-    let media_environment = media_environment.map(FfiMediaEnvironment::borrow);
-    let img_auto_width = img_auto_width.copied();
-    crate::css::style_value_arc::StyleValueArc::into_raw(crate::css::style_value_arc::StyleValueArc::new(
-        parse_sizes_attribute(context, source, media_environment, img_auto_width),
-    ))
-    .cast()
+    CssPixels::nearest_value_for(pixels).to_double()
 }
 
 pub(crate) fn declared_namespaces_from_context<'a>(context: &ParseContext<'a>) -> Vec<TokenizerInput<'a>> {
@@ -3430,8 +3435,7 @@ mod tests {
                 ..Default::default()
             };
             let queries = parse_media_query_list(source.as_bytes(), &resolve_query_feature).unwrap();
-            evaluate_media_query(&queries[0], FfiMediaEnvironment::new(Some(&features), None).borrow())
-                == MatchResult::True
+            evaluate_media_query(&queries[0], FfiMediaEnvironment::new(Some(&features)).borrow()) == MatchResult::True
         };
         for query in [
             "(dynamic-range: high)",
@@ -3463,7 +3467,7 @@ mod tests {
             parse_sizes_attribute(
                 &context,
                 source.as_bytes().into(),
-                Some(FfiMediaEnvironment::new(Some(&features), None).borrow()),
+                Some(FfiMediaEnvironment::new(Some(&features)).borrow()),
                 auto_width,
             )
         };

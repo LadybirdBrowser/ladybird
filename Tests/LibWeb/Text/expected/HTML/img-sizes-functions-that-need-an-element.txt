@@ -1,0 +1,18 @@
+calc(5px + 5px): 10
+calc(5px + 5px), 50px: 10
+calc(1cqw * 0 + 10px): 10
+calc(1cqw * 0 + 10px), 50px: 10
+anchor-size(width, 10px): 5000
+anchor-size(width, 10px), 50px: 50
+calc(anchor-size(width, 10px)): 5000
+calc(anchor-size(width, 10px)), 50px: 50
+calc(anchor-size(width, 10px) + 5px): 5000
+calc(anchor-size(width, 10px) + 5px), 50px: 50
+calc(anchor-size(width)): 5000
+calc(anchor-size(width)), 50px: 50
+max(anchor-size(width, 10px), 1px): 5000
+max(anchor-size(width, 10px), 1px), 50px: 50
+calc(sibling-index() * 10px): 5000
+calc(sibling-index() * 10px), 50px: 50
+random(9px, 10px): 5000
+random(9px, 10px), 50px: 50

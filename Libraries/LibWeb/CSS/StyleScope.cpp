@@ -17,7 +17,6 @@
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/RustMediaList.h>
-#include <LibWeb/CSS/StyleComputeFFI.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/CSS/StyleScope.h>
@@ -387,12 +386,6 @@ void StyleEngineFFI::web_css_note_counter_style_scope_to_settle(DOM::Node const*
 {
     auto& shadow_root = const_cast<DOM::ShadowRoot&>(as<DOM::ShadowRoot>(*shadow_root_node));
     shadow_root.document().note_counter_style_scope_to_settle(shadow_root);
-}
-
-void StyleEngineFFI::web_css_lend_document_length_resolution_context(DOM::Node const* document, void* context, void (*call)(void*, void const*))
-{
-    auto length_resolution_context = to_ffi_length_resolution_context(Length::ResolutionContext::for_document(as<DOM::Document>(*document)));
-    call(context, &length_resolution_context);
 }
 
 void StyleEngineFFI::web_css_for_each_shadow_root(DOM::Node const* document, void* context, void (*callback)(void*, DOM::Node const*))

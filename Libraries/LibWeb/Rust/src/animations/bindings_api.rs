@@ -25,9 +25,11 @@ use super::keyframes::{KeyframeProperty, KeyframeSet, ProcessedKeyframe, key_of_
 use super::procedures::{self, AnimationError};
 use super::timeline::{TimelineHandle, TimelineKind, ViewTimelineInset, ViewTimelineInsetEdge};
 use super::timing::{AnimationEffectTiming, FillMode, SpecifiedEffectTiming, TimeValue};
+use crate::css::absolutize::{Absolutized, absolutize_with_element_facts};
 use crate::css::animation::FfiCompositeOperation;
 use crate::css::retained_fly_string::RetainedUtf16FlyString;
 use crate::css::style::effect_descriptions::easing_from_computed_timing_function;
+use crate::css::style_compute::FfiLengthResolutionContext;
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData, retain_style_value};
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
@@ -815,20 +817,14 @@ pub fn view_timeline_inset_has_relative_length(value: &StyleValue) -> bool {
     crate::css::style_compute::view_timeline_inset_has_relative_length(value.data())
 }
 
-/// Takes over one reference to a style value the host hands over.
-///
-/// # Safety
-/// `value` must be a live style value whose reference the caller hands over.
-#[must_use]
-pub unsafe fn style_value_from_host(value: *const c_void) -> StyleValue {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { RetainedStyleValueData::from_retained_pointer(value.cast()) }
-}
-
-/// The style value, as the host names it, which keeps its own reference.
-#[must_use]
-pub fn style_value_as_host_ptr(value: &StyleValue) -> *const c_void {
-    value.pointer().cast()
+/// A style value that script gave, computed as the values of `document` that are not of an element are.
+pub fn absolutize_style_value(cx: impl OnMainThread, document: &NodeCell, value: &StyleValue) -> StyleValue {
+    let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    let length = FfiLengthResolutionContext::of_document(&mut main_thread, document);
+    match absolutize_with_element_facts(value.data(), &length, None, &[], None) {
+        Some(Absolutized::Changed(computed)) => computed,
+        Some(Absolutized::Unchanged) | None => value.clone_retained(),
+    }
 }
 
 /// An exception a procedure of an animation throws.
