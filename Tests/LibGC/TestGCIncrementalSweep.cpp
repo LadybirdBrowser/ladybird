@@ -225,6 +225,29 @@ TEST_CASE(allocations_under_a_deferral_advance_the_sweep_when_the_deferral_ends)
     heap.did_free_external_memory(8 * MiB);
 }
 
+TEST_CASE(deferred_memory_release_finishes_the_sweep_at_the_outermost_deferral)
+{
+    GC::Heap heap([](auto&) { }, GC::Heap::BecomeThreadDefault::No);
+    heap.enable_stats();
+    auto reachable_cell = GC::make_root(heap.allocate<CellOfAnotherType>());
+    {
+        GC::DeferGC outer { heap };
+        {
+            GC::DeferGC inner { heap };
+            heap.collect_garbage_and_return_memory_to_system();
+            heap.collect_garbage();
+        }
+        AK::JsonObject stats;
+        heap.add_stats(stats);
+        EXPECT_EQ(stats.get_u64("gc.collections"sv), 0u);
+    }
+    EXPECT(!heap.is_incremental_sweep_active());
+    AK::JsonObject stats;
+    heap.add_stats(stats);
+    EXPECT_EQ(stats.get_u64("gc.collections"sv), 1u);
+    EXPECT_EQ(stats.get_u64("gc.live_cell_bytes"sv), GC::HeapBlock::from_cell(reachable_cell.ptr())->cell_size());
+}
+
 TEST_CASE(collect_everything_leaves_no_live_cell_bytes)
 {
     GC::Heap heap([](auto&) { }, GC::Heap::BecomeThreadDefault::No);
