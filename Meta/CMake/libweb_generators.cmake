@@ -191,34 +191,11 @@ function (generate_js_bindings target)
     set(LIBWEB_INPUT_FOLDER "${CMAKE_CURRENT_SOURCE_DIR}")
     set(generated_idl_targets ${LIBWEB_ALL_GENERATED_IDL})
     list(TRANSFORM generated_idl_targets PREPEND "generate_")
-    set(LIBWEB_ALL_BINDINGS_HEADERS)
     set(LIBWEB_ALL_COMMON_BINDINGS_HEADERS)
     get_target_property(libwebcommon_binary_dir LibWebCommon BINARY_DIR)
     set(LIBWEB_COMMON_BINDINGS_DIRECTORY "${libwebcommon_binary_dir}/Bindings")
     set(LIBWEB_ALL_IDL_FILES)
     set(LIBWEB_ALL_PARSED_IDL_FILES)
-    macro(libweb_add_bindings_source class)
-        get_filename_component(basename "${class}" NAME)
-
-        set(BINDINGS_HEADER "${CMAKE_CURRENT_BINARY_DIR}/Bindings/${basename}.h")
-        target_sources(${target} PRIVATE ${BINDINGS_HEADER})
-
-        if (ENABLE_INSTALL_HEADERS)
-            install(FILES ${BINDINGS_HEADER} DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/LibWeb/Bindings")
-        endif()
-
-        list(APPEND LIBWEB_ALL_GENERATED_HEADERS ${BINDINGS_HEADER})
-
-        list(APPEND LIBWEB_ALL_BINDINGS_HEADERS ${BINDINGS_HEADER})
-
-        # The module's enumerations, which LibWebCommon provides so that processes without LibWeb can use them.
-        set(COMMON_BINDINGS_HEADER "${LIBWEB_COMMON_BINDINGS_DIRECTORY}/${basename}.h")
-        if (ENABLE_INSTALL_HEADERS)
-            install(FILES ${COMMON_BINDINGS_HEADER} DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/LibWebCommon/Bindings")
-        endif()
-        list(APPEND LIBWEB_ALL_COMMON_BINDINGS_HEADERS ${COMMON_BINDINGS_HEADER})
-    endmacro()
-
     macro(libweb_js_bindings class)
         get_filename_component(basename "${class}" NAME)
         set(idl_path "${LIBWEB_INPUT_FOLDER}/${class}.idl")
@@ -226,7 +203,12 @@ function (generate_js_bindings target)
             set(idl_path "${CMAKE_CURRENT_BINARY_DIR}/${class}.idl")
         endif()
 
-        libweb_add_bindings_source(${class})
+        # The module's enumerations, which LibWebCommon provides so that processes without LibWeb can use them.
+        set(COMMON_BINDINGS_HEADER "${LIBWEB_COMMON_BINDINGS_DIRECTORY}/${basename}.h")
+        if (ENABLE_INSTALL_HEADERS)
+            install(FILES ${COMMON_BINDINGS_HEADER} DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/LibWebCommon/Bindings")
+        endif()
+        list(APPEND LIBWEB_ALL_COMMON_BINDINGS_HEADERS ${COMMON_BINDINGS_HEADER})
 
         list(APPEND LIBWEB_ALL_IDL_FILES "${idl_path}")
 
@@ -302,7 +284,7 @@ function (generate_js_bindings target)
     set(rust_bindings_source "${CMAKE_CURRENT_BINARY_DIR}/Bindings/RustBindings.rs")
 
     add_custom_command(
-        OUTPUT ${LIBWEB_ALL_BINDINGS_HEADERS} ${LIBWEB_ALL_COMMON_BINDINGS_HEADERS} ${exposed_interface_sources} ${rust_bindings_source}
+        OUTPUT ${LIBWEB_ALL_COMMON_BINDINGS_HEADERS} ${exposed_interface_sources} ${rust_bindings_source}
         COMMAND "${CMAKE_COMMAND}" -E make_directory "Bindings"
         COMMAND "${Python3_EXECUTABLE}" "${bindings_generator}" -o "Bindings"
                 --common-output-path "${LIBWEB_COMMON_BINDINGS_DIRECTORY}"
@@ -314,7 +296,7 @@ function (generate_js_bindings target)
         DEPENDS ${bindings_generator_dependencies} ${LIBWEB_ALL_IDL_FILES} ${LIBWEB_ALL_PARSED_IDL_FILES}
     )
 
-    add_custom_target(generate_bindings DEPENDS ${LIBWEB_ALL_BINDINGS_HEADERS} ${LIBWEB_ALL_COMMON_BINDINGS_HEADERS} ${rust_bindings_source})
+    add_custom_target(generate_bindings DEPENDS ${LIBWEB_ALL_COMMON_BINDINGS_HEADERS} ${rust_bindings_source})
     add_dependencies(ladybird_codegen_accumulator generate_bindings)
     add_dependencies(${target} generate_bindings)
     add_dependencies(generate_bindings ${generated_idl_targets})
