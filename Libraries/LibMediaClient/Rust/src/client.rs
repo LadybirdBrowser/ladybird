@@ -276,7 +276,7 @@ impl Client {
     // to it, as it was gone already, ends the connection from the event loop.
     fn did_fail_to_hear_from_server(self: &Rc<Self>, error: &RequestError, was_open: bool) {
         match error {
-            RequestError::Encode(_) | RequestError::TimedOut | RequestError::Cancelled => {}
+            RequestError::Encode(_) | RequestError::Abandoned | RequestError::TimedOut | RequestError::Cancelled => {}
             RequestError::Transport(_) if self.is_open() => {}
             RequestError::Disconnected | RequestError::Decode(_) if was_open => self.shutdown(),
             RequestError::Transport(_) | RequestError::Disconnected | RequestError::Decode(_) => {

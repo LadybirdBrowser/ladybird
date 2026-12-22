@@ -311,7 +311,7 @@ pub unsafe extern "C" fn compositor_core_commit_web_content_message(
     let now = time(now_nanoseconds);
     let mut stub = MessagesFromWebContent { core, client_id, now };
     // SAFETY: The caller provides the callbacks for the original message's outcome.
-    unsafe { outcome.hand_to(|_, _| stub.commit_prepared_message(prepared)) };
+    unsafe { outcome.hand_to(|_, _, _| stub.commit_prepared_message(prepared)) };
     core.finish_message(now);
 }
 
@@ -334,7 +334,9 @@ pub unsafe extern "C" fn compositor_core_handle_web_content_message(
     };
     // SAFETY: The caller hands over a message of that endpoint.
     unsafe {
-        message.hand_to(|bytes, attachments| compositor_web_content_server::dispatch(&mut stub, bytes, attachments));
+        message.hand_to(|bytes, attachments, reply_to| {
+            compositor_web_content_server::dispatch(&mut stub, bytes, attachments, reply_to)
+        });
     };
     core.finish_message(time(now_nanoseconds));
 }
@@ -359,7 +361,9 @@ pub unsafe extern "C" fn compositor_core_handle_render_clock_message(
     };
     // SAFETY: The caller hands over a message of that endpoint.
     unsafe {
-        message.hand_to(|bytes, attachments| render_clock_server::dispatch(&mut stub, bytes, attachments));
+        message.hand_to(|bytes, attachments, reply_to| {
+            render_clock_server::dispatch(&mut stub, bytes, attachments, reply_to)
+        });
     };
     core.finish_message(time(now_nanoseconds));
 }
@@ -383,7 +387,9 @@ pub unsafe extern "C" fn compositor_core_handle_presentation_message(
     };
     // SAFETY: The caller hands over a message of that endpoint.
     unsafe {
-        message.hand_to(|bytes, attachments| compositor_presentation_server::dispatch(&mut stub, bytes, attachments));
+        message.hand_to(|bytes, attachments, reply_to| {
+            compositor_presentation_server::dispatch(&mut stub, bytes, attachments, reply_to)
+        });
     };
     core.finish_message(time(now_nanoseconds));
 }
@@ -405,7 +411,9 @@ pub unsafe extern "C" fn compositor_core_handle_control_message(
     };
     // SAFETY: The caller hands over a message of that endpoint.
     unsafe {
-        message.hand_to(|bytes, attachments| compositor_control_server::dispatch(&mut stub, bytes, attachments));
+        message.hand_to(|bytes, attachments, reply_to| {
+            compositor_control_server::dispatch(&mut stub, bytes, attachments, reply_to)
+        });
     };
     core.finish_message(time(now_nanoseconds));
 }

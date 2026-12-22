@@ -17,6 +17,7 @@ use std::collections::VecDeque;
 use std::os::fd::OwnedFd as OwnedDescriptor;
 
 use crate::attachment::Attachment;
+use crate::reply::ReplyTo;
 
 pub use libipc_rust_macros::{Decode, Encode};
 
@@ -710,6 +711,11 @@ pub trait SyncMessage: EndpointMessage {
     type Response: EndpointMessage + Decode;
 }
 
+/// A request whose response comes when the peer has it, and goes to a callback.
+pub trait AsyncMessage: EndpointMessage {
+    type Response: EndpointMessage + Decode;
+}
+
 /// An endpoint that Rust alone speaks: the messages it receives, and what handles them.
 pub trait Endpoint: 'static {
     const MAGIC: u32;
@@ -719,8 +725,13 @@ pub trait Endpoint: 'static {
     /// Decodes a message of this endpoint, allowing unused bytes and attachments as C++ does.
     fn decode(bytes: &[u8], attachments: Vec<Attachment>) -> Result<Self::Message, DecodeError>;
 
-    /// Answers with the encoded response of a synchronous message.
-    fn handle(handler: &mut Self::Handler, message: Self::Message) -> Result<Option<EncodedMessage>, DispatchError>;
+    /// Answers with the encoded response of a synchronous message, unless its handler answers `reply_to` later, as that
+    /// of an asynchronous request does.
+    fn handle(
+        handler: &mut Self::Handler,
+        message: Self::Message,
+        reply_to: ReplyTo,
+    ) -> Result<Option<EncodedMessage>, DispatchError>;
 
     fn peer_disconnected(handler: &mut Self::Handler);
 }
@@ -733,6 +744,9 @@ pub struct MessageHeader {
     /// The number that the sender of a request gave it, which the response carries back. 0 in any other message.
     pub request_id: u64,
 }
+
+/// The message ID of a response, on any endpoint, that says that the peer let go of the request without answering it.
+pub const ABANDONED_REQUEST_MESSAGE_ID: i32 = 0;
 
 impl MessageHeader {
     pub const SIZE: usize = 16;

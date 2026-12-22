@@ -1,0 +1,111 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+use std::marker::PhantomData;
+use std::sync::Weak;
+
+use crate::Attachment;
+use crate::cpp_connection::ThreadSafeMessagePoster;
+use crate::wire::{ABANDONED_REQUEST_MESSAGE_ID, Encoder, EndpointMessage, MessageHeader, set_request_id};
+
+/// What the reply to a request goes through.
+pub trait ReplyPoster: Send + Sync {
+    fn post_reply(&self, bytes: Vec<u8>, attachments: Vec<Attachment>);
+}
+
+enum Poster {
+    Rust(Weak<dyn ReplyPoster>),
+    Cpp(ThreadSafeMessagePoster),
+}
+
+/// Where the reply to a request goes: the connection it came from and the ID it came with.
+pub struct ReplyTo {
+    poster: Option<Poster>,
+    request_id: u64,
+}
+
+impl ReplyTo {
+    pub fn new(poster: Weak<dyn ReplyPoster>, request_id: u64) -> Self {
+        Self {
+            poster: Some(Poster::Rust(poster)),
+            request_id,
+        }
+    }
+
+    pub(crate) fn cpp(poster: ThreadSafeMessagePoster, request_id: u64) -> Self {
+        Self {
+            poster: Some(Poster::Cpp(poster)),
+            request_id,
+        }
+    }
+
+    /// For a message that gets no reply, or whose sender is not told of it.
+    pub fn nobody() -> Self {
+        Self {
+            poster: None,
+            request_id: 0,
+        }
+    }
+
+    fn post(self, mut bytes: Vec<u8>, attachments: Vec<Attachment>) {
+        set_request_id(&mut bytes, self.request_id);
+        match self.poster {
+            Some(Poster::Rust(poster)) => {
+                if let Some(poster) = poster.upgrade() {
+                    poster.post_reply(bytes, attachments);
+                }
+            }
+            Some(Poster::Cpp(poster)) => {
+                poster.try_post_encoded(&bytes, attachments);
+            }
+            None => {}
+        }
+    }
+}
+
+/// The answer that a handler owes the sender of a request. A handler may keep it and answer later, from any thread. If
+/// it is dropped, the sender learns that no answer comes. It does not keep the connection open.
+pub struct Reply<Response: EndpointMessage> {
+    to: Option<ReplyTo>,
+    response: PhantomData<fn(Response)>,
+}
+
+impl<Response: EndpointMessage> Reply<Response> {
+    pub fn new(to: ReplyTo) -> Self {
+        Self {
+            to: Some(to),
+            response: PhantomData,
+        }
+    }
+
+    pub fn send(mut self, response: Response) {
+        match response.encode_message() {
+            Ok((bytes, attachments)) => {
+                if let Some(to) = self.to.take() {
+                    to.post(bytes, attachments);
+                }
+            }
+            Err(error) => ak::warnln!("IPC: A response does not encode: {error:?}"),
+        }
+    }
+}
+
+impl<Response: EndpointMessage> Drop for Reply<Response> {
+    fn drop(&mut self) {
+        let Some(to) = self.to.take() else {
+            return;
+        };
+        let mut encoder = Encoder::new();
+        let header = MessageHeader {
+            message_id: ABANDONED_REQUEST_MESSAGE_ID,
+            ..MessageHeader::of::<Response>()
+        };
+        if encoder.encode(&header).is_ok() {
+            let (bytes, attachments) = encoder.finish();
+            to.post(bytes, attachments);
+        }
+    }
+}

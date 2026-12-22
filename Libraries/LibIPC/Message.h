@@ -8,7 +8,9 @@
 #pragma once
 
 #include <AK/Error.h>
+#include <AK/NonnullRefPtr.h>
 #include <AK/Optional.h>
+#include <AK/RefPtr.h>
 #include <AK/Span.h>
 #include <AK/StringView.h>
 #include <AK/Vector.h>
@@ -30,6 +32,9 @@ struct MessageHeader {
     static Optional<MessageHeader> read(ReadonlyBytes);
 };
 static_assert(sizeof(MessageHeader) == MessageHeader::SIZE);
+
+// The message ID of a response, on any endpoint, that says that the peer let go of the request without answering it.
+constexpr inline i32 ABANDONED_REQUEST_MESSAGE_ID = 0;
 
 template<>
 ErrorOr<void> encode(Encoder&, MessageHeader const&);
@@ -77,7 +82,7 @@ class Message {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    virtual ~Message() = default;
+    virtual ~Message();
 
     virtual u32 endpoint_magic() const = 0;
     virtual int message_id() const = 0;
@@ -88,11 +93,17 @@ public:
     u64 request_id() const { return m_request_id; }
     void set_request_id(u64 request_id) { m_request_id = request_id; }
 
+    // Posts the response to this request from any thread. The connection sets it before the handler gets the request.
+    // Null if the peer waits for no reply.
+    RefPtr<ThreadSafeMessagePoster> reply_poster() const;
+    void set_reply_poster(NonnullRefPtr<ThreadSafeMessagePoster>);
+
 protected:
-    Message() = default;
+    Message();
 
 private:
     u64 m_request_id { 0 };
+    RefPtr<ThreadSafeMessagePoster> m_reply_poster;
 };
 
 }

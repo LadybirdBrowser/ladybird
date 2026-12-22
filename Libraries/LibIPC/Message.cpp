@@ -7,6 +7,7 @@
 #include <LibIPC/Encoder.h>
 #include <LibIPC/Limits.h>
 #include <LibIPC/Message.h>
+#include <LibIPC/ThreadSafeMessagePoster.h>
 
 namespace IPC {
 
@@ -56,6 +57,19 @@ ErrorOr<void> MessageBuffer::transfer_message(Transport& transport)
 
     TRY(transport.post_message(take_data(), m_attachments));
     return {};
+}
+
+Message::Message() = default;
+Message::~Message() = default;
+
+RefPtr<ThreadSafeMessagePoster> Message::reply_poster() const
+{
+    return m_reply_poster;
+}
+
+void Message::set_reply_poster(NonnullRefPtr<ThreadSafeMessagePoster> reply_poster)
+{
+    m_reply_poster = move(reply_poster);
 }
 
 }

@@ -7,6 +7,7 @@ set(SOURCES
     RawAttachment.cpp
     RawMessage.cpp
     ReceivedMessageBytes.cpp
+    Reply.cpp
     StartupTransport.cpp
     ThreadSafeMessagePoster.cpp
     TransportHandle.cpp

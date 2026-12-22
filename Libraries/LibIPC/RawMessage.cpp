@@ -27,15 +27,18 @@ ErrorOr<MessageBuffer> RawMessage::encode() const
 RawMessage::OutcomeInRust RawMessage::hand_to_rust(Function<void(FfiRawMessage)> const& hand_over)
 {
     auto attachments = release_raw_attachments(move(m_attachments));
-    OutcomeInRust outcome;
+    struct Outcome : public OutcomeInRust {
+        RawMessage& message;
+    } outcome { {}, *this };
     hand_over({
         .bytes_including_header = m_bytes.bytes(),
         .attachments = attachments,
         .outcome = &outcome,
-        .respond = [](void* outcome, ReadonlyBytes bytes, ReadonlySpan<RawAttachment> attachments) { static_cast<OutcomeInRust*>(outcome)->response = make<MessageBuffer>(adopt_encoded_message(bytes, attachments)); },
-        .did_misbehave = [](void* outcome, ReadonlyBytes what_the_peer_did) { static_cast<OutcomeInRust*>(outcome)->misbehavior = ByteString { what_the_peer_did }; },
+        .respond = [](void* outcome, ReadonlyBytes bytes, ReadonlySpan<RawAttachment> attachments) { static_cast<Outcome*>(outcome)->response = make<MessageBuffer>(adopt_encoded_message(bytes, attachments)); },
+        .did_misbehave = [](void* outcome, ReadonlyBytes what_the_peer_did) { static_cast<Outcome*>(outcome)->misbehavior = ByteString { what_the_peer_did }; },
+        .make_reply_poster = !reply_poster() ? nullptr : [](void* outcome) { return static_cast<Outcome*>(outcome)->message.reply_poster()->to_ffi_with_one_reference(); },
     });
-    return outcome;
+    return { move(outcome.misbehavior), move(outcome.response) };
 }
 
 void RawMessage::release_payload(Function<void(FfiReceivedMessageBytes, ReadonlySpan<RawAttachment>)> const& hand_over)
