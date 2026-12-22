@@ -41,6 +41,16 @@ pub(crate) struct ItemAlignment {
     pub(crate) margin_start: CssPixels,
     pub(crate) margin_end: CssPixels,
     pub(crate) size: CssPixels,
+    /// The parts of `margin_start` and `margin_end` that align the item rather than being its used margins.
+    pub(crate) alignment: AlignmentSpace,
+}
+
+/// The space that aligning a grid item in its area puts before and after its margin box, which the grid keeps in the
+/// margins it lays the item out with.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub(crate) struct AlignmentSpace {
+    pub(crate) start: CssPixels,
+    pub(crate) end: CssPixels,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -61,6 +71,7 @@ pub(crate) fn align_item(
         margin_start: used_margin_start,
         margin_end: used_margin_end,
         size: original_size,
+        alignment: AlignmentSpace::default(),
     };
     // https://drafts.csswg.org/css-grid/#auto-margins
     // Auto margins in either axis absorb positive free space prior to alignment via the box alignment
@@ -91,20 +102,22 @@ pub(crate) fn align_item(
     let alignment_space = containing_block_size - original_size - margin_box_start - margin_box_end;
     match position {
         SelfPosition::Edge(AxisEdge::Center) => {
-            result.margin_start += alignment_space / 2;
-            result.margin_end += alignment_space / 2;
+            result.alignment.start = alignment_space / 2;
+            result.alignment.end = alignment_space / 2;
             result.size = original_size;
         }
         SelfPosition::Baseline | SelfPosition::Edge(AxisEdge::Start) => {
-            result.margin_end += alignment_space;
+            result.alignment.end = alignment_space;
             result.size = original_size;
         }
         SelfPosition::Edge(AxisEdge::End) => {
-            result.margin_start += alignment_space;
+            result.alignment.start = alignment_space;
             result.size = original_size;
         }
         _ => {}
     }
+    result.margin_start += result.alignment.start;
+    result.margin_end += result.alignment.end;
     result
 }
 
@@ -1102,6 +1115,8 @@ struct CollectedGridItem<'pass> {
     cells: Cell<used_values::RootInputCells>,
     /// What this grid keeps of the item once it laid the item out.
     laid_out: Cell<Option<LaidOutGridItem>>,
+    /// The space aligning the item in its columns and in its rows puts in the margins of `cells`.
+    alignment: Cell<[AlignmentSpace; 2]>,
 }
 
 #[derive(Clone, Copy)]
@@ -1679,6 +1694,30 @@ impl<'pass> GridFormattingContext<'pass> {
             auto_content_size: facts.auto_content_size(),
             establishes_orthogonal_flow: self.sizing().establishes_orthogonal_flow(node),
         }
+    }
+
+    fn forget_alignment_space_of(&self, item: GridItem, axis: Axis) {
+        let space = self.collected_item(item).alignment.get()[usize::from(!axis.is_column())];
+        if space == AlignmentSpace::default() {
+            return;
+        }
+        self.update_cells_of(item, |cells| {
+            if axis.is_column() {
+                cells.margin_left -= space.start;
+                cells.margin_right -= space.end;
+            } else {
+                cells.margin_top -= space.start;
+                cells.margin_bottom -= space.end;
+            }
+        });
+        self.set_alignment_space_of(item, axis, AlignmentSpace::default());
+    }
+
+    fn set_alignment_space_of(&self, item: GridItem, axis: Axis, space: AlignmentSpace) {
+        let alignment = &self.collected_item(item).alignment;
+        let mut updated = alignment.get();
+        updated[usize::from(!axis.is_column())] = space;
+        alignment.set(updated);
     }
 
     fn update_cells_of(&self, item: GridItem, update: impl FnOnce(&mut used_values::RootInputCells)) {
@@ -2397,6 +2436,7 @@ impl<'pass> GridFormattingContext<'pass> {
                     inputs: item_inputs,
                     cells: Cell::new(cells),
                     laid_out: Cell::new(None),
+                    alignment: Cell::default(),
                 });
             }
         }
@@ -4904,6 +4944,8 @@ impl<'pass> GridFormattingContext<'pass> {
         let item_end = item_start + item.span(axis) as i32;
         let track_count = self.axis_tracks(axis).len() as i32;
         let tracks_are_reversed = self.tracks_are_reversed(axis);
+        // NB: The margins resolve afresh, without any space aligning the item.
+        self.set_alignment_space_of(item, axis, AlignmentSpace::default());
         self.update_cells_of(item, |cells| {
             let (left_or_top, right_or_bottom) = if axis.is_column() {
                 cells.resolve_horizontal_box_model(&style, inline_basis);
@@ -5423,6 +5465,8 @@ impl<'pass> GridFormattingContext<'pass> {
 
     fn resolve_size_of_item(&mut self, item_index: usize, axis: Axis) {
         let item = self.items[item_index];
+        // NB: An item sized again in an axis starts from its used margins, without the space aligning it last time.
+        self.forget_alignment_space_of(item, axis);
         // https://drafts.csswg.org/css-grid-1/#grid-item-sizing
         // A grid item is sized within the containing block defined by its grid area.
         let containing = self.containing_block_size(item, axis);
@@ -5512,6 +5556,7 @@ impl<'pass> GridFormattingContext<'pass> {
                 cells.margin_right = resolved.margin_end;
                 cells.set_content_inline_size(resolved.size);
             });
+            self.set_alignment_space_of(item, axis, resolved.alignment);
             return;
         }
 
@@ -5772,6 +5817,7 @@ impl<'pass> GridFormattingContext<'pass> {
                 cells.set_content_block_size(resolved.size);
             }
         });
+        self.set_alignment_space_of(item, axis, resolved.alignment);
         if !axis.is_column() {
             // NB: A maximum block size clamps the grown size, and can leave nothing to grow.
             self.items[item_index].block_size_transferred_through_aspect_ratio =
@@ -6301,6 +6347,7 @@ impl<'pass> GridFormattingContext<'pass> {
                 cells.margin_right = resolved.margin_end;
                 cells.set_content_inline_size(resolved.size);
             });
+            self.set_alignment_space_of(item, Axis::Column, resolved.alignment);
         }
         let row_area = ItemRowArea::SizedAt(area.size.block_size);
         let mut cells = self.cells_of(item);
@@ -6913,10 +6960,18 @@ impl<'pass> GridFormattingContext<'pass> {
     fn place_item(
         &self,
         item: GridItem,
-        placed_item: formatting_context::PlacedChild,
+        mut placed_item: formatting_context::PlacedChild,
         offset: FfiCssPixelPoint,
         fragment_arrival: Option<fragment_tree::RunRootFragment>,
     ) {
+        // NB: The item is laid out with the space that aligns it in its margins, but its fragment shows its used
+        //     margins, as the offset places its content box.
+        let [column, row] = self.collected_item(item).alignment.get();
+        let cells = &mut placed_item.geometry.cells;
+        cells.margin_left -= column.start;
+        cells.margin_right -= column.end;
+        cells.margin_top -= row.start;
+        cells.margin_bottom -= row.end;
         formatting_context::place_child(&self.run, item.box_, placed_item, offset, None, fragment_arrival);
         let laid_out = &self.collected_item(item).laid_out;
         let mut laid_out_item = laid_out.get().expect("a grid item is laid out before it is placed");

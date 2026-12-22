@@ -42,12 +42,12 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
           Viewport <#document> at [0,0] [0+0+0 100 0+0+0] [0+0+0 100 0+0+0] [BFC] children: not-inline
             SVGSVGBox <svg> at [0,0] [0+0+0 100 0+0+0] [0+0+0 100 0+0+0] viewport-transform=[1 0 0 1 0 0] [SVG] children: not-inline
       Box <div.definite-height> at [8,348] [0+0+0 200 0+0+584] [0+0+0 200 0+0+0] [GFC] children: not-inline
-        ImageBox <img.percentage-minimum-only> at [8,348] [0+0+0 200 0+0+0] [0+0+0 100 0+0+100] children: not-inline
+        ImageBox <img.percentage-minimum-only> at [8,348] [0+0+0 200 0+0+0] [0+0+0 100 0+0+0] children: not-inline
           (SVG-as-image isolated context)
           Viewport <#document> at [0,0] [0+0+0 200 0+0+0] [0+0+0 100 0+0+0] [BFC] children: not-inline
             SVGSVGBox <svg> at [0,0] [0+0+0 200 0+0+0] [0+0+0 100 0+0+0] viewport-transform=[100 0 0 100 0 0] [SVG] children: not-inline
       Box <div.definite-height> at [8,548] [0+0+0 200 0+0+584] [0+0+0 200 0+0+0] [GFC] children: not-inline
-        ImageBox <img.css-ratio.percentage-minimum-only> at [8,548] [0+0+0 200 0+0+0] [0+0+0 100 0+0+100] children: not-inline
+        ImageBox <img.css-ratio.percentage-minimum-only> at [8,548] [0+0+0 200 0+0+0] [0+0+0 100 0+0+0] children: not-inline
           (SVG-as-image isolated context)
           Viewport <#document> at [0,0] [0+0+0 100 0+0+0] [0+0+0 100 0+0+0] [BFC] children: not-inline
             SVGSVGBox <svg> at [0,0] [0+0+0 100 0+0+0] [0+0+0 100 0+0+0] viewport-transform=[1 0 0 1 0 0] [SVG] children: not-inline

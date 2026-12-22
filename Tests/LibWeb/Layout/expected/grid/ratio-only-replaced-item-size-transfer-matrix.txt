@@ -98,7 +98,7 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
             SVGSVGBox <svg> at [0,0] [0+0+0 0 0+0+0] [0+0+0 0 0+0+0] viewport-transform=[0 0 0 0 0 0] [SVG] children: not-inline
               SVGGeometryBox <rect> at [0,0] [0+0+0 2 0+0+0] [0+0+0 1 0+0+0] children: not-inline
       Box <div.definite-height> at [8,773] [0+0+0 0 0+0+784] [0+0+0 100 0+0+0] [GFC] children: not-inline
-        ImageBox <img.percentage-maximum> at [8,773] [0+0+0 0 0+0+0] [0+0+0 0 0+0+100] children: not-inline
+        ImageBox <img.percentage-maximum> at [8,773] [0+0+0 0 0+0+0] [0+0+0 0 0+0+0] children: not-inline
           (SVG-as-image isolated context)
           Viewport <#document> at [0,0] [0+0+0 0 0+0+0] [0+0+0 0 0+0+0] [BFC] children: not-inline
             SVGSVGBox <svg> at [0,0] [0+0+0 0 0+0+0] [0+0+0 0 0+0+0] viewport-transform=[0 0 0 0 0 0] [SVG] children: not-inline
