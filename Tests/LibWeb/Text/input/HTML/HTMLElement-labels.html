@@ -2,7 +2,7 @@
 <script src="../include.js"></script>
 <script>
     test(() => {
-        const labelableElements = ["input", "meter", "output", "progress", "select", "textarea"];
+        const labelableElements = ["button", "input", "meter", "output", "progress", "select", "textarea"];
         for (const tagName of labelableElements) {
             const element = document.createElement(tagName);
             element.id = `${tagName}Id`;

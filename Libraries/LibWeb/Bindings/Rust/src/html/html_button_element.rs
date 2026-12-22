@@ -19,6 +19,7 @@ pub(crate) use super::form_associated_element::{
     check_validity, form, form_action, report_validity, set_custom_validity, set_form_action, validation_message,
     validity, will_validate,
 };
+pub(crate) use super::html_label_element::labels;
 pub(crate) use super::popover_target_attributes::{popover_target_element, set_popover_target_element};
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-button-commandforelement

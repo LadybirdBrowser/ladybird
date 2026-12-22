@@ -18,5 +18,5 @@ interface HTMLOutputElement : HTMLElement {
     [ImplementedIn=Rust] boolean reportValidity();
     [ImplementedIn=Rust] undefined setCustomValidity(DOMString error);
 
-    [ImplementedIn=Rust, CppGetter] readonly attribute NodeList labels;
+    [ImplementedIn=Rust] readonly attribute NodeList labels;
 };
