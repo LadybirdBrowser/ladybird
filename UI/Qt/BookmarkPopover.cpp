@@ -133,11 +133,6 @@ void BookmarkPopover::set_bookmark(String id, JustAdded just_added)
     if (m_folder_picker)
         m_folder_picker->deleteLater();
     m_folder_picker = create_bookmark_folder_picker(m_folder_row, store.root_items(), folder_id);
-    // NB: Long folder paths are cut short rather than widening the popover.
-    m_folder_picker->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    m_folder_picker->setMinimumContentsLength(1);
-    // NB: The platform style pads drop-downs for its own frame, which would shift the label above.
-    m_folder_picker->setAttribute(Qt::WA_LayoutUsesWidgetRect);
     m_folder_picker->setAccessibleName("Folder");
     if (auto* row_layout = m_folder_row->layout(); row_layout->count() > 1) {
         auto* item = row_layout->takeAt(1);
