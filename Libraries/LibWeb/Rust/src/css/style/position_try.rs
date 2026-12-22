@@ -991,38 +991,16 @@ impl RetainedState {
         // SAFETY: A live record's payloads are live payloads of their groups.
         let font = unsafe { view.payloads[group_index::FONT].cast::<FontValues>().deref() };
         let inputs = &self.document_style_computation_inputs;
-        let first_available = font.first_available_font_metrics();
-        let font_metric = |value: f32| crate::css::css_pixels::CssPixels::nearest_value_for_f32(value).to_double();
         let mut resolved_viewport_relative_length = false;
+        // NB: The drive zooms the lengths by the effective zoom of the element itself.
         let mut length = FfiLengthResolutionContext {
-            viewport_width: inputs.viewport_width,
-            viewport_height: inputs.viewport_height,
-            font_metrics: FfiFontMetrics {
-                font_size: font.font_size_for_lengths(),
-                x_height: font_metric(first_available.x_height),
-                cap_height: font_metric(first_available.cap_height),
-                zero_advance: font_metric(first_available.zero_advance),
-                line_height: font.line_height_used().to_double(),
-            },
-            root_font_metrics: FfiFontMetrics {
-                font_size: inputs.root_font_size,
-                x_height: inputs.root_font_x_height,
-                cap_height: inputs.root_font_cap_height,
-                zero_advance: inputs.root_font_zero_advance,
-                line_height: inputs.root_line_height,
-            },
-            font_metrics_depend_on_viewport_metrics: false,
-            root_font_metrics_depend_on_viewport_metrics: inputs.root_font_metrics_depend_on_viewport_metrics,
-            has_container_width_basis: false,
-            has_container_height_basis: false,
-            container_width_basis: 0.0,
-            container_height_basis: 0.0,
-            container_width_basis_depends_on_viewport_metrics: false,
-            container_height_basis_depends_on_viewport_metrics: false,
-            subject_inline_axis_is_horizontal: own.inline_axis_is_horizontal(),
             resolved_viewport_relative_length: &raw mut resolved_viewport_relative_length,
-            // NB: The drive zooms the lengths by the effective zoom of the element itself.
-            zoom: 1.0,
+            ..FfiLengthResolutionContext::new(
+                inputs.viewport_size(),
+                (FfiFontMetrics::of(font), false),
+                inputs.root_font_metrics(),
+                own.inline_axis_is_horizontal(),
+            )
         };
         self.container_unit_bases(node, false).apply_to(&mut length);
         let environment = FfiStyleComputationEnvironment {

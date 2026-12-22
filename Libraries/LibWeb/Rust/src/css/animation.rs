@@ -236,27 +236,6 @@ pub unsafe extern "C" fn rust_easing_from_style_value(
     true
 }
 
-#[derive(Clone, Copy, Default)]
-#[repr(C)]
-pub struct FfiAnimationFontMetrics {
-    pub font_size: f64,
-    pub x_height: f64,
-    pub cap_height: f64,
-    pub zero_advance: f64,
-    pub line_height: f64,
-}
-
-#[derive(Clone, Copy, Default)]
-#[repr(C)]
-pub struct FfiAnimationLengthResolutionContext {
-    pub viewport_width: f64,
-    pub viewport_height: f64,
-    pub font_metrics: FfiAnimationFontMetrics,
-    pub root_font_metrics: FfiAnimationFontMetrics,
-    pub font_metrics_depend_on_viewport_metrics: bool,
-    pub root_font_metrics_depend_on_viewport_metrics: bool,
-}
-
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct FfiAnimationContext<'a> {
@@ -265,8 +244,7 @@ pub struct FfiAnimationContext<'a> {
     /// https://drafts.csswg.org/css-values-5/#interpolate-size
     pub allow_keyword_size_interpolation: bool,
     pub current_color: Option<&'a RetainedStyleValueData>,
-    pub has_length_resolution_context: bool,
-    pub length_resolution_context: FfiAnimationLengthResolutionContext,
+    pub length_resolution_context: Option<crate::css::style_compute::FfiLengthResolutionContext>,
     pub has_transform_reference_box: bool,
     pub transform_reference_box_width: f64,
     pub transform_reference_box_height: f64,
@@ -6912,44 +6890,12 @@ fn retained_transparent_legacy_color() -> RetainedStyleValueData {
     retained_legacy_color(0, 0, 0, 0)
 }
 
-fn animation_length_resolution_context(
-    context: Option<&FfiAnimationContext>,
-) -> Option<crate::css::style_compute::FfiLengthResolutionContext> {
-    let animation_context = &context
-        .filter(|context| context.has_length_resolution_context)?
-        .length_resolution_context;
-    let font_metrics = |metrics: &FfiAnimationFontMetrics| crate::css::style_compute::FfiFontMetrics {
-        font_size: metrics.font_size,
-        x_height: metrics.x_height,
-        cap_height: metrics.cap_height,
-        zero_advance: metrics.zero_advance,
-        line_height: metrics.line_height,
-    };
-    Some(crate::css::style_compute::FfiLengthResolutionContext {
-        viewport_width: animation_context.viewport_width,
-        viewport_height: animation_context.viewport_height,
-        font_metrics: font_metrics(&animation_context.font_metrics),
-        root_font_metrics: font_metrics(&animation_context.root_font_metrics),
-        font_metrics_depend_on_viewport_metrics: animation_context.font_metrics_depend_on_viewport_metrics,
-        root_font_metrics_depend_on_viewport_metrics: animation_context.root_font_metrics_depend_on_viewport_metrics,
-        has_container_width_basis: false,
-        has_container_height_basis: false,
-        container_width_basis: 0.0,
-        container_height_basis: 0.0,
-        container_width_basis_depends_on_viewport_metrics: false,
-        container_height_basis_depends_on_viewport_metrics: false,
-        subject_inline_axis_is_horizontal: true,
-        resolved_viewport_relative_length: std::ptr::null_mut(),
-        zoom: 1.0,
-    })
-}
-
 fn resolve_animation_length(context: Option<&FfiAnimationContext>, value: &StyleValueData) -> Option<f64> {
     match value {
         StyleValueData::Length { value, unit } => crate::css::style_compute::absolute_length_to_px(*value, *unit),
         StyleValueData::Calculated { .. } => crate::css::calc::resolve_calculated_length_with_context(
             value,
-            &animation_length_resolution_context(context)?,
+            context?.length_resolution_context.as_ref()?,
         ),
         _ => None,
     }
@@ -6976,7 +6922,8 @@ fn interpolate_animation_length(
 fn resolve_animation_angle(context: Option<&FfiAnimationContext>, value: &StyleValueData) -> Option<f64> {
     match value {
         StyleValueData::Angle { value, unit } => angle_to_degrees(*value, *unit),
-        StyleValueData::Calculated { .. } => animation_length_resolution_context(context)
+        StyleValueData::Calculated { .. } => context
+            .and_then(|context| context.length_resolution_context)
             .and_then(|context| crate::css::calc::resolve_calculated_angle_with_context(value, &context))
             .or_else(|| crate::css::calc::resolve_calculated_angle_without_context(value)),
         _ => None,
@@ -6986,7 +6933,8 @@ fn resolve_animation_angle(context: Option<&FfiAnimationContext>, value: &StyleV
 fn resolve_animation_number(context: Option<&FfiAnimationContext>, value: &StyleValueData) -> Option<f64> {
     match value {
         StyleValueData::Number { value } => Some(*value),
-        StyleValueData::Calculated { .. } => animation_length_resolution_context(context)
+        StyleValueData::Calculated { .. } => context
+            .and_then(|context| context.length_resolution_context)
             .and_then(|context| crate::css::calc::resolve_calculated_number_with_context(value, &context))
             .or_else(|| crate::css::calc::resolve_calculated_number_without_context(value)),
         _ => None,
@@ -9896,7 +9844,6 @@ pub(crate) fn prepare_animations(batch: &mut ComputedAnimationBatch<'_>) -> Arc<
                     allow_discrete: sample_context.allow_discrete,
                     allow_keyword_size_interpolation: sample_context.allow_keyword_size_interpolation,
                     current_color: None,
-                    has_length_resolution_context: sample_context.has_length_resolution_context,
                     length_resolution_context: sample_context.length_resolution_context,
                     has_transform_reference_box: sample_context.has_transform_reference_box,
                     transform_reference_box_width: sample_context.transform_reference_box_width,
@@ -10357,26 +10304,11 @@ mod tests {
     }
 
     fn animation_context(allow_discrete: bool) -> FfiAnimationContext<'static> {
-        let font_metrics = || FfiAnimationFontMetrics {
-            font_size: 0.0,
-            x_height: 0.0,
-            cap_height: 0.0,
-            zero_advance: 0.0,
-            line_height: 0.0,
-        };
         FfiAnimationContext {
             allow_discrete,
             allow_keyword_size_interpolation: false,
             current_color: None,
-            has_length_resolution_context: false,
-            length_resolution_context: FfiAnimationLengthResolutionContext {
-                viewport_width: 0.0,
-                viewport_height: 0.0,
-                font_metrics: font_metrics(),
-                root_font_metrics: font_metrics(),
-                font_metrics_depend_on_viewport_metrics: false,
-                root_font_metrics_depend_on_viewport_metrics: false,
-            },
+            length_resolution_context: None,
             has_transform_reference_box: false,
             transform_reference_box_width: 0.0,
             transform_reference_box_height: 0.0,

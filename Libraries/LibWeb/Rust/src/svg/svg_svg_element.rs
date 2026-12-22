@@ -11,7 +11,7 @@ use crate::css::css_pixels::CssPixels;
 use crate::css::parser::value_parser::parse_attribute_as_css_value;
 use crate::css::property_metadata::property_id;
 use crate::css::style::scope_sheets::with_document_length_resolution_context;
-use crate::css::style_compute::{FfiLengthResolutionContext, absolutize_length};
+use crate::css::style_compute::absolutize_length;
 use crate::css::style_value::StyleValueData;
 use crate::dom::bindings::main_thread_and_node as bindings_main_thread_and_node;
 use crate::dom::element::{Element, as_element};
@@ -93,19 +93,8 @@ fn document_length_to_px(document: NodeRef, (value, unit): (f64, u8)) -> Option<
     with_document_length_resolution_context(document, &mut |context| {
         px = context
             .map(|context| {
-                // https://drafts.csswg.org/css-conditional-5/#container-lengths
-                // If no eligible query container is available, then use the small viewport size for that axis.
                 // NB: Nothing in the document is a query container for the svg element, whose parent is the document.
-                let context = FfiLengthResolutionContext {
-                    has_container_width_basis: true,
-                    container_width_basis: context.viewport_width,
-                    container_width_basis_depends_on_viewport_metrics: true,
-                    has_container_height_basis: true,
-                    container_height_basis: context.viewport_height,
-                    container_height_basis_depends_on_viewport_metrics: true,
-                    ..*context
-                };
-                absolutize_length(value, usize::from(unit), &context)
+                absolutize_length(value, usize::from(unit), &context.with_viewport_as_container())
             })
             .filter(|length| length.handled)
             .map(|length| CssPixels::nearest_value_for(length.px).to_double());

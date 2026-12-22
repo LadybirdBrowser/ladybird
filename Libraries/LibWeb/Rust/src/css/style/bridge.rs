@@ -34,6 +34,7 @@ use crate::css::animated_overlay::AnimatedOverlay;
 use crate::css::custom_properties::CustomPropertyRegistry;
 use crate::css::host_shared::HostShared;
 use crate::css::selector::SelectorListRef;
+use crate::css::style_compute::FfiFontMetrics;
 use crate::css::style_value::RetainedStyleValueData;
 
 use super::compiler::ImplicitScopeRoot;
@@ -308,6 +309,34 @@ pub struct FfiStyleSheetResourceContextEntry {
 }
 
 impl FfiDocumentStyleComputationInputs {
+    pub(super) fn viewport_size(&self) -> (f64, f64) {
+        (self.viewport_width, self.viewport_height)
+    }
+
+    pub(super) fn initial_font_metrics(&self) -> FfiFontMetrics {
+        FfiFontMetrics {
+            font_size: self.initial_font_size,
+            x_height: self.initial_font_x_height,
+            cap_height: self.initial_font_cap_height,
+            zero_advance: self.initial_font_zero_advance,
+            line_height: self.initial_line_height,
+        }
+    }
+
+    /// The metrics of the document element's font, and whether they depend on the viewport.
+    pub(super) fn root_font_metrics(&self) -> (FfiFontMetrics, bool) {
+        (
+            FfiFontMetrics {
+                font_size: self.root_font_size,
+                x_height: self.root_font_x_height,
+                cap_height: self.root_font_cap_height,
+                zero_advance: self.root_font_zero_advance,
+                line_height: self.root_line_height,
+            },
+            self.root_font_metrics_depend_on_viewport_metrics,
+        )
+    }
+
     /// The document's custom-property registry. Every document publishes the one it creates with
     /// itself, so inputs naming none are a test's, for a document that registers nothing.
     pub(crate) fn custom_property_registry(&self) -> &CustomPropertyRegistry {
@@ -493,6 +522,17 @@ pub struct ResolvedFont {
     /// first available font, divided by that font's size. Zero for other requests, and where the
     /// font has no size to divide by.
     pub font_size_adjust_from_font: f64,
+}
+
+impl ResolvedFont {
+    /// The metrics that lengths relative to the font resolve against, beside a font size and a line height.
+    pub(super) fn metrics_for_lengths(&self, font_size: f64, line_height: f64) -> FfiFontMetrics {
+        FfiFontMetrics::new(
+            font_size,
+            [self.x_height, self.cap_height, self.zero_advance],
+            line_height,
+        )
+    }
 }
 
 /// One final base-style assignment. Zero names the absent side of an insertion or removal.

@@ -588,8 +588,7 @@ impl TransitionDecision {
             current_color: Some(
                 after_longhands.effective_value(after_overlay, crate::css::property_metadata::property_id::COLOR),
             ),
-            has_length_resolution_context: true,
-            length_resolution_context: engine.transition_length_resolution_context(&self.after),
+            length_resolution_context: Some(engine.transition_length_resolution_context(&self.after)),
             has_transform_reference_box: false,
             transform_reference_box_width: 0.0,
             transform_reference_box_height: 0.0,
@@ -1818,26 +1817,11 @@ mod tests {
     use super::*;
 
     fn animation_context() -> crate::css::animation::FfiAnimationContext<'static> {
-        let font_metrics = || crate::css::animation::FfiAnimationFontMetrics {
-            font_size: 0.0,
-            x_height: 0.0,
-            cap_height: 0.0,
-            zero_advance: 0.0,
-            line_height: 0.0,
-        };
         crate::css::animation::FfiAnimationContext {
             allow_discrete: false,
             allow_keyword_size_interpolation: false,
             current_color: None,
-            has_length_resolution_context: false,
-            length_resolution_context: crate::css::animation::FfiAnimationLengthResolutionContext {
-                viewport_width: 0.0,
-                viewport_height: 0.0,
-                font_metrics: font_metrics(),
-                root_font_metrics: font_metrics(),
-                font_metrics_depend_on_viewport_metrics: false,
-                root_font_metrics_depend_on_viewport_metrics: false,
-            },
+            length_resolution_context: None,
             has_transform_reference_box: false,
             transform_reference_box_width: 0.0,
             transform_reference_box_height: 0.0,

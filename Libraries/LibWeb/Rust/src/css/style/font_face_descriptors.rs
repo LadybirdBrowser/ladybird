@@ -9,7 +9,6 @@
 use crate::css::absolutize::{Absolutized, absolutize_with_element_facts};
 use crate::css::calc::resolve_calculated_percentage_without_context;
 use crate::css::css_enums::{font_style_keyword, keyword};
-use crate::css::css_pixels::CssPixels;
 use crate::css::descriptor_block::DescriptorBlockData;
 use crate::css::parser::descriptor_parser::parse_descriptor_text;
 use crate::css::serialize::{SerializationMode, TextSink, serialize_style_value};
@@ -302,40 +301,18 @@ impl FontFaceValues {
     }
 }
 
-/// `context` for a value of no element, which has no query container.
-/// https://drafts.csswg.org/css-conditional-5/#container-lengths
-pub(super) fn with_viewport_as_container(context: FfiLengthResolutionContext) -> FfiLengthResolutionContext {
-    // If no eligible query container is available, then use the small viewport size for that axis.
-    FfiLengthResolutionContext {
-        has_container_width_basis: true,
-        has_container_height_basis: true,
-        container_width_basis: context.viewport_width,
-        container_height_basis: context.viewport_height,
-        container_width_basis_depends_on_viewport_metrics: true,
-        container_height_basis_depends_on_viewport_metrics: true,
-        ..context
-    }
-}
-
 /// The font metrics that the lengths of a font face resolve against outside any document.
 pub fn initial_length_resolution_context() -> FfiLengthResolutionContext {
     let font = FontPlugin::the().initial_font();
     let metrics = &font.facts().metrics;
-    // NB: The metrics are CSSPixels in C++, so they are quantized as CSSPixels are.
-    let quantized = |metric| CssPixels::nearest_value_for_f32(metric).to_double();
     let whole = |metric: f32| f64::from(metric.round_ties_even() as i32);
-    let font_metrics = FfiFontMetrics {
-        font_size: f64::from(font.facts().pixel_size),
-        x_height: quantized(metrics.x_height),
-        cap_height: quantized(metrics.cap_height),
-        zero_advance: quantized(metrics.advance_of_ascii_zero),
-        line_height: whole(metrics.ascent) + whole(metrics.descent) + whole(metrics.line_gap),
-    };
-    with_viewport_as_container(FfiLengthResolutionContext {
-        font_metrics,
-        root_font_metrics: font_metrics,
-        ..Default::default()
-    })
+    let font_metrics = FfiFontMetrics::new(
+        f64::from(font.facts().pixel_size),
+        [metrics.x_height, metrics.cap_height, metrics.advance_of_ascii_zero],
+        whole(metrics.ascent) + whole(metrics.descent) + whole(metrics.line_gap),
+    );
+    FfiLengthResolutionContext::new((0.0, 0.0), (font_metrics, false), (font_metrics, false), true)
+        .with_viewport_as_container()
 }
 
 pub(super) fn string_from_style_value(value: &StyleValueData) -> Utf16FlyString {

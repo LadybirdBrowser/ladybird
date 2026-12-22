@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::css::computed_value_types::text_decoration_thickness_kind;
+use crate::css::style_compute::{FfiFontMetrics, FfiLengthResolutionContext};
 use crate::dom::node_ref::NodeRef;
 use crate::layout::used_transform;
 use crate::svg::marker::{MarkerVertex, SegmentDirection, line_direction, orient_subpath};
@@ -4477,28 +4478,11 @@ impl<'pass> SvgFormattingContext<'pass> {
     }
 }
 
-fn font_metrics_for_length_resolution(style: StyleValues<'_>) -> crate::css::style_compute::FfiFontMetrics {
-    let font = style.font().first_available_font_metrics();
-    crate::css::style_compute::FfiFontMetrics {
-        font_size: style.font().font_size_for_lengths(),
-        x_height: CssPixels::nearest_value_for_f32(font.x_height).to_double(),
-        cap_height: CssPixels::nearest_value_for_f32(font.cap_height).to_double(),
-        zero_advance: CssPixels::nearest_value_for_f32(font.zero_advance).to_double(),
-        line_height: style.line_height().to_double(),
-    }
-}
-
 /// What a length one of an SVG element's attributes gives resolves against: the element's own style,
 /// the document element's, and the viewport.
-fn length_resolution_context(
-    pass: &LayoutPass<'_>,
-    node: Node,
-    unit: u8,
-) -> crate::css::style_compute::FfiLengthResolutionContext {
+fn length_resolution_context(pass: &LayoutPass<'_>, node: Node, unit: u8) -> FfiLengthResolutionContext {
     let style = StyleValues::for_node(pass, node);
     let root_style = document_element_style(pass, node).unwrap_or(style);
-    let viewport_width = pass.initial_containing_block_inline_size.to_double();
-    let viewport_height = pass.initial_containing_block_block_size.to_double();
     // A container unit resolves against the committed content box of the nearest size query container on its axis, or
     // the viewport without one. Finding that container is style's business, so it is asked only for a length that
     // needs it, and the host hears which containers the lengths depend on once the layout is committed.
@@ -4513,24 +4497,16 @@ fn length_resolution_context(
         pass.note_host_findings(|findings| findings.note_container_length_dependencies(node, element, &bases));
         bases
     });
-    let mut context = crate::css::style_compute::FfiLengthResolutionContext {
-        viewport_width,
-        viewport_height,
-        font_metrics: font_metrics_for_length_resolution(style),
-        root_font_metrics: font_metrics_for_length_resolution(root_style),
-        // Only the out-flag below consumes these, and this resolution reports no dependency.
-        font_metrics_depend_on_viewport_metrics: false,
-        root_font_metrics_depend_on_viewport_metrics: false,
-        has_container_width_basis: false,
-        has_container_height_basis: false,
-        container_width_basis: 0.0,
-        container_height_basis: 0.0,
-        container_width_basis_depends_on_viewport_metrics: false,
-        container_height_basis_depends_on_viewport_metrics: false,
-        subject_inline_axis_is_horizontal: style.writing_mode() == writing_mode::HORIZONTAL_TB,
-        resolved_viewport_relative_length: std::ptr::null_mut(),
-        zoom: 1.0,
-    };
+    // Only the out-flag that contexts may have consumes whether the metrics depend on the viewport, and this one has none.
+    let mut context = FfiLengthResolutionContext::new(
+        (
+            pass.initial_containing_block_inline_size.to_double(),
+            pass.initial_containing_block_block_size.to_double(),
+        ),
+        (FfiFontMetrics::of(style.font()), false),
+        (FfiFontMetrics::of(root_style.font()), false),
+        style.writing_mode() == writing_mode::HORIZONTAL_TB,
+    );
     if let Some(bases) = container_bases {
         bases.apply_to(&mut context);
     }
