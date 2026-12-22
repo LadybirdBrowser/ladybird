@@ -10,6 +10,7 @@
 #![allow(clippy::missing_safety_doc)]
 
 use crate::client::Client;
+use crate::live_audio_feed::LiveAudioFeed;
 use crate::remote_audio_encoder::RemoteAudioEncoder;
 use crate::remote_live_audio_source::RemoteLiveAudioSource;
 use crate::remote_live_picture_source::RemoteLivePictureSource;
@@ -45,6 +46,7 @@ use libmedia_rust::video_sink_handle::VideoSinkHandle;
 use libmediadecoders_rust::ffmpeg::ffmpeg_audio_decoder::FFmpegAudioDecoder;
 use libmediadecoders_rust::ffmpeg::ffmpeg_decoder_shim::FFmpegLibrary;
 use std::rc::Rc;
+use std::sync::Arc;
 
 // A Media::DecoderError, lent for a call.
 #[repr(C)]
@@ -773,16 +775,28 @@ pub unsafe extern "C" fn media_client_live_audio_source_destroy(source: *const R
     drop(unsafe { adopt_rc(source) });
 }
 
+// One reference to the feed, which any thread may use and let go of.
 #[unsafe(no_mangle)]
-pub extern "C" fn media_client_live_audio_source_add_samples(
-    source: &RemoteLiveAudioSource,
+pub extern "C" fn media_client_live_audio_source_acquire_feed(source: &RemoteLiveAudioSource) -> *const LiveAudioFeed {
+    Arc::into_raw(source.feed.clone())
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn media_client_live_audio_feed_release(feed: *const LiveAudioFeed) {
+    // SAFETY: The caller gives up its reference.
+    drop(unsafe { Arc::from_raw(feed) });
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn media_client_live_audio_feed_add_samples(
+    feed: &LiveAudioFeed,
     captured_at_in_nanoseconds: i64,
     start_time_ns: i64,
     sample_rate: u32,
     channel_count: u8,
     interleaved_samples: ak::Span<'_, u8>,
 ) {
-    source.feed.add_samples(
+    feed.add_samples(
         MonotonicTime::from_nanoseconds(captured_at_in_nanoseconds),
         start_time_ns,
         sample_rate,
