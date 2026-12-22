@@ -62,10 +62,13 @@ fn svg_paint_facts<O: Observer>(
 
     facts.contributes_to_clip_path =
         style.visibility() == crate::css::css_enums::visibility::VISIBLE && !style.display().is_none();
+
+    // https://svgwg.org/svg2-draft/painting.html#ShapeRenderingProperty
+    // NB: 'shape-rendering' applies only to shapes, even though we also paint text as paths.
     facts.should_anti_alias = !matches!(
         svg.shape_rendering,
         crate::css::css_enums::shape_rendering::OPTIMIZESPEED | crate::css::css_enums::shape_rendering::CRISPEDGES
-    );
+    ) || layout_arena.node_kind_if_live(paintable) != Some(NodeKind::SVGGeometryBox);
 
     let to_winding = |rule: u8| {
         if rule == fill_rule::EVENODD {
