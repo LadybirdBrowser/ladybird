@@ -372,12 +372,12 @@ NEVER_INLINE NO_STACK_PROTECTOR static ErrorOr<ProcessState> initialize_process(
         return webcontent_client->request_media_server_transport_handle();
     });
     // Microphones and the list of devices are reached through the AudioServer; this process never opens a device.
-    Audio::ClientConnection::set_transport_factory([webcontent_client](auto callback) {
-        callback(webcontent_client->request_audio_server_transport());
+    Audio::ClientConnection::set_server_connector([webcontent_client](auto client) {
+        webcontent_client->async_request_audio_server_connection(client);
     });
     // Likewise for WebAudio's output, which plays through a connection of its own.
-    Web::WebAudio::set_audio_server_transport_factory([webcontent_client] {
-        return webcontent_client->request_audio_server_transport_handle();
+    Web::WebAudio::set_audio_server_connector([webcontent_client](auto client) {
+        webcontent_client->async_request_audio_server_connection(client);
     });
     // Likewise for cameras, which the CameraServer opens.
     Camera::ClientConnection::set_transport_factory([webcontent_client] {

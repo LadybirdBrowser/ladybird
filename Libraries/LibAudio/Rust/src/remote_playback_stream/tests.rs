@@ -10,7 +10,6 @@ use crate::ipc_types::audio_server::messages as server_messages;
 use crate::playback_group_id::PlaybackGroupId;
 use crate::playback_stream;
 use crate::test_support::*;
-use ak::error::Error;
 use ak::time::{Duration, MonotonicTime};
 use libcore_rust::core_event_loop::OwnedCoreEventLoop;
 use libipc_rust::TransportHandle;
@@ -1011,7 +1010,7 @@ fn streams_created_while_the_connection_is_requested_open_on_the_one_connection_
     streams.lock().unwrap().clear();
     fixture.set_accepting_connections(false);
     fixture.clear_servers();
-    assert!(fixture.pump_until(|| ClientConnection::acquire().is_err()));
+    assert!(fixture.pump_until(|| ClientConnection::established().is_none()));
 }
 
 #[test]
@@ -1038,7 +1037,7 @@ fn streams_waiting_on_a_refused_connection_request_play_into_null_outputs() {
 
     fixture.set_accepting_connections(false);
     fixture.answer_held_connection_requests();
-    assert_eq!(streams.lock().unwrap().len(), 2);
+    assert!(fixture.pump_until(|| streams.lock().unwrap().len() == 2));
     for stream in streams.lock().unwrap().iter() {
         assert_eq!(stream.name(), "Null");
     }
@@ -1048,18 +1047,11 @@ fn streams_waiting_on_a_refused_connection_request_play_into_null_outputs() {
 #[test]
 fn a_connection_acquired_from_another_thread_is_requested_on_the_control_thread() {
     let fixture = RemoteSinkFixture::create();
-    let acquisition_succeeded = Arc::new(Mutex::new(None));
     std::thread::scope(|scope| {
-        scope.spawn(|| {
-            let acquisition_succeeded = acquisition_succeeded.clone();
-            ClientConnection::acquire_asynchronously(Box::new(move |connection| {
-                *acquisition_succeeded.lock().unwrap() = Some(connection.is_ok());
-            }));
-        });
+        scope.spawn(|| assert!(ClientConnection::acquire().is_ok()));
     });
-    assert!(fixture.pump_until(|| acquisition_succeeded.lock().unwrap().is_some()));
-    assert_eq!(*acquisition_succeeded.lock().unwrap(), Some(true));
-    assert_eq!(fixture.connections_requested(), 1);
+    assert_eq!(fixture.connections_requested(), 0);
+    assert!(fixture.pump_until(|| fixture.connections_requested() == 1));
 }
 
 // Counts the callbacks that have been destroyed.
@@ -1074,8 +1066,8 @@ impl Drop for CountsWhenDropped {
 // What a caller of the client keeps, as MediaServer does behind its own types.
 struct ForeignCaller {
     control_thread: std::thread::ThreadId,
-    refuses_transport_requests: AtomicBool,
-    transport_requests: AtomicUsize,
+    refuses_clients: AtomicBool,
+    connected_clients: AtomicUsize,
     stream: Mutex<Option<Arc<dyn PlaybackStream>>>,
     completed_requests: AtomicUsize,
     every_callback_but_data_requests_ran_on_the_control_thread: AtomicBool,
@@ -1116,11 +1108,11 @@ impl ForeignCaller {
 }
 
 #[test]
-fn a_stream_opened_through_the_transport_factory_plays_through_the_audio_server() {
+fn a_stream_opened_through_the_server_connector_plays_through_the_audio_server() {
     let caller = Arc::new(ForeignCaller {
         control_thread: std::thread::current().id(),
-        refuses_transport_requests: AtomicBool::new(false),
-        transport_requests: AtomicUsize::new(0),
+        refuses_clients: AtomicBool::new(false),
+        connected_clients: AtomicUsize::new(0),
         stream: Mutex::new(None),
         completed_requests: AtomicUsize::new(0),
         every_callback_but_data_requests_ran_on_the_control_thread: AtomicBool::new(true),
@@ -1131,27 +1123,18 @@ fn a_stream_opened_through_the_transport_factory_plays_through_the_audio_server(
     });
     let fixture = RemoteSinkFixture::create();
 
-    let (client_end, server_end) = Transport::create_paired().unwrap();
-    fixture.connect_server(TransportHandle(server_end), 1);
-    let client_end = Arc::new(Mutex::new(Some(client_end)));
-
-    // The request is answered from another thread, as the service may answer it from wherever it hears back from its
-    // controller.
-    ClientConnection::set_transport_factory(
+    let waiting_client = Arc::new(Mutex::new(None));
+    ClientConnection::set_server_connector(
         &fixture.event_loop.handle(),
         Some(Box::new({
             let caller = caller.clone();
-            move |callback| {
+            let waiting_client = waiting_client.clone();
+            move |client| {
                 caller.note_control_thread_callback();
-                caller.transport_requests.fetch_add(1, Ordering::SeqCst);
-                if caller.refuses_transport_requests.load(Ordering::SeqCst) {
-                    callback(Err(Error::from_string_literal(
-                        "The Browser did not connect an audio server",
-                    )));
-                    return;
+                caller.connected_clients.fetch_add(1, Ordering::SeqCst);
+                if !caller.refuses_clients.load(Ordering::SeqCst) {
+                    *waiting_client.lock().unwrap() = Some(client);
                 }
-                let client_end = client_end.lock().unwrap().take().unwrap();
-                std::thread::spawn(move || callback(Ok(client_end)));
             }
         })),
     );
@@ -1192,8 +1175,10 @@ fn a_stream_opened_through_the_transport_factory_plays_through_the_audio_server(
         data_request_callback,
         created_callback,
     );
-    assert_eq!(caller.transport_requests.load(Ordering::SeqCst), 1);
+    assert_eq!(caller.connected_clients.load(Ordering::SeqCst), 1);
     assert!(caller.stream.lock().unwrap().is_none());
+    // The server finds what the client sent before the server had its end.
+    fixture.connect_server(waiting_client.lock().unwrap().take().unwrap().into(), 1);
     assert!(fixture.pump_until(|| caller.stream.lock().unwrap().is_some()));
     // The created callback goes once it has been called.
     assert!(fixture.pump_until(|| caller.destroyed_callbacks.load(Ordering::SeqCst) == 1));
@@ -1242,7 +1227,7 @@ fn a_stream_opened_through_the_transport_factory_plays_through_the_audio_server(
     assert!(fixture.pump_until(|| caller.completed_requests() == 5));
     assert!(!caller.output_was_lost.load(Ordering::SeqCst));
 
-    caller.refuses_transport_requests.store(true, Ordering::SeqCst);
+    caller.refuses_clients.store(true, Ordering::SeqCst);
     fixture.clear_servers();
     assert!(fixture.pump_until(|| caller.output_was_lost.load(Ordering::SeqCst)));
     assert!(
@@ -1261,8 +1246,8 @@ fn a_stream_opened_through_the_transport_factory_plays_through_the_audio_server(
     .join()
     .unwrap();
 
-    // Every callback but the transport factory is destroyed: the created callback, five completions, the output lost
+    // Every callback but the server connector is destroyed: the created callback, five completions, the output lost
     // callback, and the data request callback once the pump lets go of the stream.
     assert!(fixture.pump_until(|| caller.destroyed_callbacks.load(Ordering::SeqCst) == 8));
-    assert!(fixture.pump_until(|| ClientConnection::acquire().is_err()));
+    assert!(fixture.pump_until(|| ClientConnection::established().is_none()));
 }

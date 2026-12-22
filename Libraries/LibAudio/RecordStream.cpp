@@ -12,7 +12,7 @@ namespace Audio {
 NonnullRefPtr<RecordStream::CreatePromise> RecordStream::create(StringView device_id, PlaybackGroupId group, RecordCallback callback)
 {
     // Only the AudioServer opens devices.
-    if (!ClientConnection::has_transport_factory())
+    if (!ClientConnection::has_server_connector())
         return CreatePromise::rejected(Error::from_string_literal("No AudioServer to reach"));
 
     auto connection = ClientConnection::acquire();

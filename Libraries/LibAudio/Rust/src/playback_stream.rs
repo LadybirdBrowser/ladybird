@@ -103,7 +103,7 @@ pub fn create(
     let shared_callback = Arc::new(Mutex::new(data_request_callback));
 
     // Only the AudioServer opens devices. A process with no server to reach plays into nothing.
-    if !ClientConnection::has_transport_factory() {
+    if !ClientConnection::has_server_connector() {
         let no_server = Error::from_string_literal("No AudioServer to reach");
         fall_back_to_null(
             no_server,
@@ -115,35 +115,33 @@ pub fn create(
         return;
     }
 
-    ClientConnection::acquire_asynchronously(Box::new(move |connection| {
-        let connection = match connection {
-            Ok(connection) => connection,
-            Err(error) => {
-                fall_back_to_null(
-                    error,
-                    initial_output_state,
-                    target_latency_ms,
-                    &shared_callback,
-                    completion,
-                );
-                return;
-            }
-        };
-        connection.create_stream(
-            initial_output_state,
-            target_latency_ms,
-            session,
-            make_data_request_callback(&shared_callback),
-            Box::new(move |stream| match stream {
-                Ok(stream) => completion(Ok(stream)),
-                Err(error) => fall_back_to_null(
-                    error,
-                    initial_output_state,
-                    target_latency_ms,
-                    &shared_callback,
-                    completion,
-                ),
-            }),
-        );
-    }));
+    let connection = match ClientConnection::acquire() {
+        Ok(connection) => connection,
+        Err(error) => {
+            fall_back_to_null(
+                error,
+                initial_output_state,
+                target_latency_ms,
+                &shared_callback,
+                completion,
+            );
+            return;
+        }
+    };
+    connection.create_stream(
+        initial_output_state,
+        target_latency_ms,
+        session,
+        make_data_request_callback(&shared_callback),
+        Box::new(move |stream| match stream {
+            Ok(stream) => completion(Ok(stream)),
+            Err(error) => fall_back_to_null(
+                error,
+                initial_output_state,
+                target_latency_ms,
+                &shared_callback,
+                completion,
+            ),
+        }),
+    );
 }

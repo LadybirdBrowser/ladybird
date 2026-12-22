@@ -63,6 +63,7 @@ private:
     Vector<AudioDeviceInfo> m_cached_output_devices;
     bool m_watching { false };
     bool m_has_device_list { false };
+    bool m_awaits_fresh_device_list { false };
 
     ListenerId m_next_listener_id { 1 };
     HashMap<ListenerId, Function<void()>> m_listeners;

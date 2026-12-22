@@ -79,6 +79,7 @@
 #include <WebContent/WebContentClientEndpoint.h>
 #include <WebContent/WebContentServerEndpoint.h>
 
+class AudioServerEndpoint;
 class ImageDecoderServerEndpoint;
 class WebWorkerClientEndpoint;
 
@@ -337,7 +338,7 @@ private:
     virtual void did_update_cookie(HTTP::Cookie::Cookie) override;
     virtual Messages::WebContentClient::DidLoseRequestServerConnectionResponse did_lose_request_server_connection(Optional<Utf16String> top_level_site) override;
     virtual void request_media_server_connection(IPC::Reply<Optional<IPC::TransportHandle>> reply) override;
-    virtual Messages::WebContentClient::RequestAudioServerConnectionResponse request_audio_server_connection() override;
+    virtual void request_audio_server_connection(IPC::ChannelEnd<AudioServerEndpoint> client) override;
     virtual Messages::WebContentClient::RequestCameraServerConnectionResponse request_camera_server_connection() override;
     virtual Messages::WebContentClient::RequestScreenCaptureServerConnectionResponse request_screen_capture_server_connection() override;
     virtual Messages::WebContentClient::RequestWebrtcClientConnectionResponse request_webrtc_client_connection() override;
@@ -420,7 +421,7 @@ private:
 
     ChildIdentity m_child_identity;
 
-    ErrorOr<IPC::TransportHandle> connect_audio_server_client();
+    ErrorOr<void> connect_audio_server_client(IPC::ChannelEnd<AudioServerEndpoint> client);
     ErrorOr<void> ensure_audio_server_controller();
     ErrorOr<void> initialize_audio_server_controller();
     ErrorOr<void> tell_audio_server_of_capture_permission();

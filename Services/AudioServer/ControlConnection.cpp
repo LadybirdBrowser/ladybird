@@ -22,14 +22,11 @@ void ControlConnection::die()
     Core::Process::terminate_immediately(0);
 }
 
-Messages::AudioServerControl::ConnectNewClientResponse ControlConnection::connect_new_client(u64 tab_id)
+void ControlConnection::connect_new_client(u64 tab_id, IPC::ChannelEnd<AudioServerEndpoint> client, IPC::Reply<> reply)
 {
-    auto handle = Tabs::the().connect_client(tab_id);
-    if (handle.is_error()) {
-        dbgln("Failed to connect an audio client: {}", handle.error());
-        return OptionalNone {};
-    }
-    return handle.release_value();
+    if (auto result = Tabs::the().connect_client(tab_id, client); result.is_error())
+        dbgln("Failed to connect an audio client: {}", result.error());
+    reply();
 }
 
 void ControlConnection::set_capture_permission(u64 tab_id, bool granted)

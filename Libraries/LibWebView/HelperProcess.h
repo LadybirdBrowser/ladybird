@@ -11,6 +11,7 @@
 #include <AK/Time.h>
 #include <LibGfx/DrmRenderNode.h>
 #include <LibGfx/GpuDeviceIdentity.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibIPC/TransportHandle.h>
 #include <LibMediaClient/MediaServerControllerClient.h>
 #include <LibRequests/RequestClient.h>
@@ -23,6 +24,8 @@
 #include <LibWebView/WebContentClient.h>
 #include <RequestServer/SiteBinding.h>
 
+class AudioServerEndpoint;
+
 namespace WebView {
 
 // How long a helper gets to answer a request that the browser waits for.
@@ -33,6 +36,21 @@ WEBVIEW_API MonotonicTime deadline_for_helper_response();
 
 // Ends the helper at the other end of the connection, and closes the connection.
 WEBVIEW_API void end_unresponsive_helper(IPC::ConnectionBase&);
+
+// Whether the helper is there to be handed the end of a channel. A helper that has ended is noticed at once, even if the
+// event loop has yet to hear of it.
+template<typename ClientType>
+bool is_helper_running(RefPtr<ClientType> const& client)
+{
+    if (!client || !client->is_open())
+        return false;
+    client->transport().wait_until_incoming_is_current();
+    return client->is_open();
+}
+
+// The callback of a request that a helper that works replies to right away. A helper that does not reply in time is
+// ended, which is handled like a helper that crashed.
+WEBVIEW_API Function<void(IPC::ReplyOr<void>)> expect_helper_to_reply(IPC::ConnectionBase&);
 
 // Asks a helper for something that the browser cannot go on without, such as a connection for another process. The
 // browser's main thread waits for the response, so a helper that is running but never responds would stop the whole
@@ -79,6 +97,8 @@ struct RequestServerClientConnection {
 // A new client of the session's RequestServer with no site. The client uses the cookies of the given session, which
 // must be the session of the process the client is for.
 WEBVIEW_API ErrorOr<RequestServerClientConnection> connect_new_request_server_client(BrowsingSession&, RequestServer::SiteBinding);
+// Hands a client to an AudioServer, for a process that has no way to reach one.
+using AudioServerConnector = Function<ErrorOr<void>(IPC::ChannelEnd<AudioServerEndpoint> client)>;
 // Names a tab's mix in the AudioServer. Every renderer and worker gets one of its own, and every process
 // that plays on its behalf plays into the same mix.
 WEBVIEW_API u64 allocate_audio_tab_id();
@@ -87,7 +107,7 @@ WEBVIEW_API u64 allocate_audio_tab_id();
 WEBVIEW_API ErrorOr<void> ensure_audio_server_is_running(RefPtr<AudioServerControlClient>& controller, u64 owner_child_id, IsPrivate);
 // Connects a new client to a running AudioServer as a member of the given tab's mix, or fails without launching
 // another, so that whoever launched the server can tell its replacement what it needs to know first.
-WEBVIEW_API ErrorOr<IPC::TransportHandle> connect_new_audio_server_client(AudioServerControlClient& controller, u64 audio_tab_id);
+WEBVIEW_API ErrorOr<void> connect_new_audio_server_client(AudioServerControlClient& controller, u64 audio_tab_id, IPC::ChannelEnd<AudioServerEndpoint> client);
 // Launches the CameraServer for a renderer if it has none, keeping its controller connection in the given slot. The
 // server is listed with the renderer's process, which the owner child ID names.
 WEBVIEW_API ErrorOr<void> ensure_camera_server_is_running(RefPtr<CameraServerControlClient>& controller, u64 owner_child_id, IsPrivate);
@@ -107,6 +127,6 @@ struct MediaServerClientConnection {
     IPC::TransportHandle handle;
     int client_id { -1 };
 };
-WEBVIEW_API ErrorOr<MediaServerClientConnection> connect_new_media_server_client(RefPtr<MediaClient::MediaServerControllerClient>& controller, u64 owner_child_id, IsPrivate, Function<ErrorOr<IPC::TransportHandle>()> connect_audio_server);
+WEBVIEW_API ErrorOr<MediaServerClientConnection> connect_new_media_server_client(RefPtr<MediaClient::MediaServerControllerClient>& controller, u64 owner_child_id, IsPrivate, AudioServerConnector connect_audio_server);
 
 }

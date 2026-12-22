@@ -11,12 +11,12 @@
 
 namespace Web::WebAudio {
 
-static NeverDestroyed<AudioServerTransportFactory> s_transport_factory;
+static NeverDestroyed<AudioServerConnector> s_audio_server_connector;
 
-void set_audio_server_transport_factory(AudioServerTransportFactory factory)
+void set_audio_server_connector(AudioServerConnector connector)
 {
-    *s_transport_factory = move(factory);
-    RustFFI::web_audio_install_audio_server_transport_factory();
+    *s_audio_server_connector = move(connector);
+    RustFFI::web_audio_install_audio_server_connector();
 }
 
 void disconnect_audio_server()
@@ -24,16 +24,9 @@ void disconnect_audio_server()
     RustFFI::web_audio_disconnect_audio_server();
 }
 
-void RustFFI::web_audio_request_audio_server_transport(void* receiver, void (*receive)(void* receiver, LadybirdIPCTransportHandle handle))
+void RustFFI::web_audio_connect_to_audio_server(LadybirdIPCTransportHandle client)
 {
-    auto handle = (*s_transport_factory)();
-    if (handle.is_error())
-        return;
-    auto result = handle.value().hand_over_to_rust([&](LadybirdIPCTransportHandle ffi_handle) {
-        receive(receiver, ffi_handle);
-    });
-    if (result.is_error())
-        dbgln("WebAudio: Unable to hand the AudioServer's transport over: {}", result.error());
+    (*s_audio_server_connector)(IPC::ChannelEnd<AudioServerEndpoint> { IPC::transport_handle_from_ffi(client) });
 }
 
 }

@@ -19,7 +19,9 @@
 #include <AudioServer/ServerConnection.h>
 #include <LibAudio/AudioOutput.h>
 #include <LibAudio/PlaybackGroupId.h>
-#include <LibIPC/TransportHandle.h>
+#include <LibIPC/ChannelEnd.h>
+
+class AudioServerEndpoint;
 
 namespace AudioServer {
 
@@ -39,7 +41,7 @@ public:
     // The Browser rules on every capture request, and is asked over this connection.
     void set_control_connection(ControlConnection&);
 
-    ErrorOr<IPC::TransportHandle> connect_client(u64 tab_id);
+    ErrorOr<void> connect_client(u64 tab_id, IPC::ChannelEnd<AudioServerEndpoint> const&);
     // Whether the tab's pages hold the permission: its clients, present and future, learn the devices' names only with
     // it, and the capture streams they have are closed without it.
     void set_capture_permission(u64 tab_id, bool granted);

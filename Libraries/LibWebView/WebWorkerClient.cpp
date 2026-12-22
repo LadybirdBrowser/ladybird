@@ -331,12 +331,12 @@ void WebWorkerClient::request_media_server_connection(IPC::Reply<Optional<IPC::T
         auto self = weak_self.strong_ref();
         if (!self || !self->is_open())
             return;
-        auto connection = connect_new_media_server_client(self->m_media_server_client, self->child_id(), self->is_private(), [weak_self]() -> ErrorOr<IPC::TransportHandle> {
+        auto connection = connect_new_media_server_client(self->m_media_server_client, self->child_id(), self->is_private(), [weak_self](IPC::ChannelEnd<AudioServerEndpoint> client) -> ErrorOr<void> {
             auto self = weak_self.strong_ref();
             if (!self)
                 return Error::from_string_literal("The worker is gone");
             TRY(ensure_audio_server_is_running(self->m_audio_server_client, self->child_id(), self->is_private()));
-            return connect_new_audio_server_client(*self->m_audio_server_client, self->m_audio_tab_id);
+            return connect_new_audio_server_client(*self->m_audio_server_client, self->m_audio_tab_id, move(client));
         });
         if (connection.is_error()) {
             warnln("Unable to connect a MediaServer client: {}", connection.error());

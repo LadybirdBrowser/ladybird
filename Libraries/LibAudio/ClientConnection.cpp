@@ -14,65 +14,30 @@ namespace Audio {
 // The server captures in fragments of this length, so the pump need not look more often.
 static constexpr AK::Duration CAPTURE_PUMP_PERIOD = AK::Duration::from_milliseconds(20);
 
-static NeverDestroyed<ClientConnection::TransportFactory> s_transport_factory;
+static NeverDestroyed<ClientConnection::ServerConnector> s_server_connector;
 static NeverDestroyed<RefPtr<ClientConnection>> s_connection;
-static NeverDestroyed<Vector<ClientConnection::AcquisitionCallback>> s_acquisitions_awaiting_transport;
-static bool s_transport_is_requested { false };
 
-void ClientConnection::set_transport_factory(TransportFactory factory)
+void ClientConnection::set_server_connector(ServerConnector connector)
 {
-    *s_transport_factory = move(factory);
+    *s_server_connector = move(connector);
 }
 
-bool ClientConnection::has_transport_factory()
+bool ClientConnection::has_server_connector()
 {
-    return !!*s_transport_factory;
-}
-
-void ClientConnection::acquire_asynchronously(AcquisitionCallback callback)
-{
-    if (*s_connection) {
-        callback(NonnullRefPtr(**s_connection));
-        return;
-    }
-    if (!*s_transport_factory) {
-        callback(Error::from_string_literal("No audio server transport factory is installed"));
-        return;
-    }
-
-    s_acquisitions_awaiting_transport->append(move(callback));
-    if (s_transport_is_requested)
-        return;
-    s_transport_is_requested = true;
-    (*s_transport_factory)([](ErrorOr<NonnullOwnPtr<IPC::Transport>> transport) {
-        VERIFY(s_transport_is_requested);
-        s_transport_is_requested = false;
-        auto acquisitions = move(*s_acquisitions_awaiting_transport);
-        if (transport.is_error()) {
-            for (auto& acquisition : acquisitions)
-                acquisition(Error::copy(transport.error()));
-            return;
-        }
-
-        auto connection = adopt_ref(*new ClientConnection(transport.release_value()));
-        *s_connection = connection;
-        for (auto& acquisition : acquisitions)
-            acquisition(connection);
-    });
+    return !!*s_server_connector;
 }
 
 ErrorOr<NonnullRefPtr<ClientConnection>> ClientConnection::acquire()
 {
-    struct SynchronousAcquisition : public RefCounted<SynchronousAcquisition> {
-        Optional<ErrorOr<NonnullRefPtr<ClientConnection>>> result;
-    };
-    auto acquisition = make_ref_counted<SynchronousAcquisition>();
-    acquire_asynchronously([acquisition](ErrorOr<NonnullRefPtr<ClientConnection>> result) {
-        acquisition->result = move(result);
-    });
-    if (!acquisition->result.has_value())
-        return Error::from_string_literal("The audio server connection is still being established");
-    return acquisition->result.release_value();
+    if (*s_connection)
+        return NonnullRefPtr(**s_connection);
+    if (!*s_server_connector)
+        return Error::from_string_literal("No audio server connector is installed");
+
+    auto channel = TRY(IPC::open_channel<ClientConnection>());
+    *s_connection = channel.connection;
+    (*s_server_connector)(move(channel.peer_end));
+    return channel.connection;
 }
 
 bool ClientConnection::capture_is_pending_for_testing()

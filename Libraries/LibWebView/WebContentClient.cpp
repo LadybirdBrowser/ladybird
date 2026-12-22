@@ -1601,11 +1601,11 @@ void WebContentClient::request_media_server_connection(IPC::Reply<Optional<IPC::
         auto self = weak_self.strong_ref();
         if (!self || !self->is_open())
             return;
-        auto connection = connect_new_media_server_client(self->m_media_server_client, self->child_id(), self->is_private(), [weak_self]() -> ErrorOr<IPC::TransportHandle> {
+        auto connection = connect_new_media_server_client(self->m_media_server_client, self->child_id(), self->is_private(), [weak_self](IPC::ChannelEnd<AudioServerEndpoint> client) -> ErrorOr<void> {
             auto self = weak_self.strong_ref();
             if (!self)
                 return Error::from_string_literal("The WebContent process is gone");
-            return self->connect_audio_server_client();
+            return self->connect_audio_server_client(move(client));
         });
         if (connection.is_error()) {
             warnln("Unable to connect a MediaServer client: {}", connection.error());
@@ -1634,19 +1634,13 @@ void WebContentClient::request_video_presentation_channel()
     m_media_server_client->async_connect_video_presentation_channel(*m_media_server_client_id, move(channel.value().second));
 }
 
-ErrorOr<IPC::TransportHandle> WebContentClient::connect_audio_server_client()
+ErrorOr<void> WebContentClient::connect_audio_server_client(IPC::ChannelEnd<AudioServerEndpoint> client)
 {
-    // The server must know of the permission and the authorizations before any client gets its connection. A failed
-    // request can reveal that the existing server has died, so the connection is tried once more, letting a closed
-    // controller be replaced and initialized first.
-    auto connect = [this]() -> ErrorOr<IPC::TransportHandle> {
+    // The server knows of the permission and the authorizations before any client gets its connection. One that dies as
+    // it is told of them is replaced once.
+    if (ensure_audio_server_controller().is_error())
         TRY(ensure_audio_server_controller());
-        return connect_new_audio_server_client(*m_audio_server_client, m_audio_tab_id);
-    };
-    auto handle = connect();
-    if (handle.is_error())
-        handle = connect();
-    return handle;
+    return connect_new_audio_server_client(*m_audio_server_client, m_audio_tab_id, move(client));
 }
 
 ErrorOr<void> WebContentClient::ensure_audio_server_controller()
@@ -1963,14 +1957,10 @@ ErrorOr<void> WebContentClient::tell_audio_server_of_playback_authorization(Audi
     return {};
 }
 
-Messages::WebContentClient::RequestAudioServerConnectionResponse WebContentClient::request_audio_server_connection()
+void WebContentClient::request_audio_server_connection(IPC::ChannelEnd<AudioServerEndpoint> client)
 {
-    auto handle = connect_audio_server_client();
-    if (handle.is_error()) {
-        warnln("Unable to connect an AudioServer client: {}", handle.error());
-        return OptionalNone {};
-    }
-    return handle.release_value();
+    if (auto result = connect_audio_server_client(move(client)); result.is_error())
+        warnln("Unable to connect an AudioServer client: {}", result.error());
 }
 
 // The camera goes the way of the microphone: the process's CameraServer opens it, is told whether an open page of the

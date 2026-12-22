@@ -7,10 +7,13 @@
 #pragma once
 
 #include <AK/Function.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibIPC/ConnectionToServer.h>
 #include <LibIPC/TransportHandle.h>
 #include <MediaServer/MediaServerControlClientEndpoint.h>
 #include <MediaServer/MediaServerControlEndpoint.h>
+
+class AudioServerEndpoint;
 
 namespace MediaClient {
 
@@ -26,7 +29,7 @@ public:
     virtual ~MediaServerControllerClient() override;
 
     // A server's request for an AudioServer connection goes here.
-    Function<ErrorOr<IPC::TransportHandle>()> on_request_audio_server_connection;
+    Function<ErrorOr<void>(IPC::ChannelEnd<AudioServerEndpoint> client)> on_request_audio_server_connection;
     // The answer may be given later, once the Browser can launch a server.
     using VideoDecoderServerConnectionAnswer = Function<void(ErrorOr<IPC::TransportHandle>)>;
     Function<void(VideoDecoderServerConnectionAnswer)> on_request_video_decoder_server_connection;
@@ -36,7 +39,7 @@ private:
     // The holder launches a new MediaServer when it next connects a client.
     virtual void die() override { }
 
-    virtual void request_audio_server_connection(IPC::Reply<Optional<IPC::TransportHandle>> reply) override;
+    virtual void request_audio_server_connection(IPC::ChannelEnd<AudioServerEndpoint> client) override;
     virtual void request_video_decoder_server_connection(IPC::Reply<Optional<IPC::TransportHandle>> reply) override;
     virtual void video_decoder_server_unresponsive() override;
 };

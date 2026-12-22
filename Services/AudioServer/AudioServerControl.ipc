@@ -1,11 +1,10 @@
 #include <LibAudio/PlaybackGroupId.h>
-#include <LibIPC/TransportHandle.h>
 
 endpoint AudioServerControl
 {
 
     // Every client of one tab plays into that tab's mix, so the Browser names the tab a client belongs to.
-    connect_new_client(u64 tab_id) => (Optional<IPC::TransportHandle> handle)
+    connect_new_client(u64 tab_id, IPC::ChannelEnd<AudioServerEndpoint> client) => async ()
 
     // Whether the tab's pages hold the microphone permission: without it the tab's clients learn of the devices by their
     // existence alone, and the capture streams they have are closed. Synchronous, so it is in place before the page
