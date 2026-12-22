@@ -134,6 +134,7 @@
 #include <QFileDialog>
 #include <QFileOpenEvent>
 #include <QFont>
+#include <QKeyEvent>
 #include <QKeySequence>
 #include <QLocale>
 #include <QLoggingCategory>
@@ -377,6 +378,24 @@ public:
         // we can't fix from here. So, this silences all those warnings. But if/when you *do* actually want to see the
         // messages — to debug Qt's bridge behavior, or whatever — you can override this with QT_LOGGING_RULES.
         QLoggingCategory::setFilterRules(QStringLiteral("qt.accessibility.atspi=false"));
+    }
+
+    virtual bool notify(QObject* receiver, QEvent* event) override
+    {
+        // The browser passes some keys on again later, such as one that the page did not handle. Only those from the
+        // system are new.
+        if (!event->spontaneous() || !receiver->isWidgetType() || !first_is_one_of(event->type(), QEvent::KeyPress, QEvent::KeyRelease))
+            return QApplication::notify(receiver, event);
+
+        auto const& key_event = static_cast<QKeyEvent const&>(*event);
+        if (event->type() == QEvent::KeyPress && !key_event.isAutoRepeat())
+            WebContentView::did_press_key(key_event, static_cast<QWidget&>(*receiver));
+
+        // The receiver can be gone after this, as a dialog is that a key closed.
+        auto handled = QApplication::notify(receiver, event);
+        if (event->type() == QEvent::KeyRelease && !key_event.isAutoRepeat())
+            WebContentView::did_release_key(key_event);
+        return handled;
     }
 
     virtual bool event(QEvent* event) override

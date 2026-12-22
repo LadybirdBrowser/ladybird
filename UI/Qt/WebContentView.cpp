@@ -12,7 +12,9 @@
 #include <AK/ByteBuffer.h>
 #include <AK/Format.h>
 #include <AK/GenericShorthands.h>
+#include <AK/HashMap.h>
 #include <AK/LexicalPath.h>
+#include <AK/NeverDestroyed.h>
 #include <AK/NonnullOwnPtr.h>
 #include <AK/QuickSort.h>
 #include <AK/ScopeGuard.h>
@@ -914,8 +916,59 @@ FindInPageWidget* WebContentView::visible_find_bar() const
     return nullptr;
 }
 
+// What a key types can change while it is held, such as when Shift is released before it, but its native code does not.
+static i64 held_key_id(QKeyEvent const& event)
+{
+    // An event that did not come from a keyboard has no native code. The ID is negative, to be unlike any native code.
+    if (event.nativeScanCode() == 0)
+        return -static_cast<i64>(event.key());
+#if defined(AK_OS_MACOS)
+    // Qt gives every key the same scan code on macOS, where the virtual key stands for the key itself.
+    return event.nativeVirtualKey();
+#else
+    return event.nativeScanCode();
+#endif
+}
+
+static HashMap<i64, QPointer<QWidget>>& widgets_that_got_held_keys()
+{
+    static NeverDestroyed<HashMap<i64, QPointer<QWidget>>> widgets;
+    return *widgets;
+}
+
+void WebContentView::did_press_key(QKeyEvent const& event, QWidget& receiver)
+{
+    widgets_that_got_held_keys().set(held_key_id(event), &receiver);
+}
+
+void WebContentView::did_release_key(QKeyEvent const& event)
+{
+    widgets_that_got_held_keys().remove(held_key_id(event));
+}
+
+// A key can close a dialog or a popup as it is pressed, which gives the focus back to the page while the key is still
+// held. The page then ignores the rest of that key press, as it would act on a key that was meant for the dialog.
+// A release without any known press still counts, since an input method can take just the press for itself. So does Tab,
+// which moves the focus into the page and goes on through it while it is held.
+bool WebContentView::is_rest_of_key_press_in_other_widget(QKeyEvent const& event) const
+{
+    if (event.type() == QEvent::KeyPress && !event.isAutoRepeat())
+        return false;
+    if (first_is_one_of(event.key(), Qt::Key_Tab, Qt::Key_Backtab))
+        return false;
+    auto widget = widgets_that_got_held_keys().get(held_key_id(event));
+    return widget.has_value() && *widget != this;
+}
+
 void WebContentView::keyPressEvent(QKeyEvent* event)
 {
+    if (is_rest_of_key_press_in_other_widget(*event)) {
+        event->accept();
+        return;
+    }
+    if (!event->isAutoRepeat())
+        did_press_key(*event, *this);
+
     // NB: Escape is the default unlock gesture of a locked pointer, which the view takes ahead of the shortcuts below.
     if (pointer_is_locked() && event->key() == Qt::Key_Escape) {
         enqueue_native_event(Web::KeyEvent::Type::KeyDown, *event);
@@ -953,6 +1006,11 @@ void WebContentView::keyPressEvent(QKeyEvent* event)
 
 void WebContentView::keyReleaseEvent(QKeyEvent* event)
 {
+    if (is_rest_of_key_press_in_other_widget(*event)) {
+        event->accept();
+        return;
+    }
+
     if (m_compositor_layer_picker.has_value() || is_node_picker_active()) {
         event->accept();
         return;

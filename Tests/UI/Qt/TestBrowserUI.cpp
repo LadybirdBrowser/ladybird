@@ -1064,6 +1064,101 @@ TEST_CASE(escape_does_not_close_a_find_bar_opened_after_keydown)
     EXPECT(bar->isVisible());
 }
 
+TEST_CASE(page_does_not_get_the_rest_of_a_key_press_that_closed_a_dialog)
+{
+    auto& store = Application::bookmark_store();
+    auto folder = store.add_folder("Folder"_string);
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    auto& view = window.view();
+    view.load_html(R"~~~(
+        <title>Ready</title>
+        <script>
+            let events = [];
+            for (const type of ["keydown", "keyup"]) {
+                addEventListener(type, event => {
+                    event.preventDefault();
+                    events.push(`${type} ${event.key}`);
+                    if (type === "keyup" && event.key === "a")
+                        document.title = events.splice(0).join(", ");
+                });
+            }
+        </script>
+    )~~~"sv);
+    VERIFY(QTest::qWaitFor([&] { return view.title() == "Ready"_utf16 && !view.is_loading(); }));
+    window.activateWindow();
+    view.setFocus();
+    VERIFY(QTest::qWaitFor([&] { return view.hasFocus(); }));
+
+    auto press_and_release_a_in_page = [&] {
+        send_key_event(view, QEvent::KeyPress, Qt::Key_A, Qt::NoModifier, "a");
+        send_key_event(view, QEvent::KeyRelease, Qt::Key_A, Qt::NoModifier, "a");
+    };
+
+    QWidget menu_parent;
+    auto& menu = Application::bookmarks().create_context_menu(menu_parent, Bookmarks::ContextMenuType::Folder, folder, folder);
+    for (auto* action : menu.actions()) {
+        if (action->text().startsWith("Edit Folder"))
+            action->trigger();
+    }
+    VERIFY(QTest::qWaitFor([] { return QApplication::activeModalWidget(); }));
+    QPointer<QWidget> dialog = QApplication::activeModalWidget();
+    auto* title = dialog->findChild<QLineEdit*>("LadybirdBookmarkDialogTitle");
+    VERIFY(QTest::qWaitFor([&] { return QApplication::focusWidget() == title; }));
+
+    // Return closes the dialog as it is pressed, so the page has the focus as it repeats and once it is released.
+    send_key_event(*title, QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier, "\r");
+    VERIFY(QTest::qWaitFor([&] { return !dialog; }));
+    window.activateWindow();
+    view.setFocus();
+    VERIFY(QTest::qWaitFor([&] { return view.hasFocus(); }));
+    QKeyEvent repeated_press(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier, "\r", true);
+    send_input_from_user(view, repeated_press);
+    send_key_event(view, QEvent::KeyRelease, Qt::Key_Return, Qt::NoModifier, "\r");
+    press_and_release_a_in_page();
+    EXPECT(QTest::qWaitFor([&] { return view.title() == "keydown a, keyup a"_utf16; }));
+
+    // The next press is the page's own.
+    send_key_event(view, QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier, "\r");
+    send_key_event(view, QEvent::KeyRelease, Qt::Key_Return, Qt::NoModifier, "\r");
+    press_and_release_a_in_page();
+    EXPECT(QTest::qWaitFor([&] { return view.title() == "keydown Enter, keyup Enter, keydown a, keyup a"_utf16; }));
+
+    // An input method can take a press for itself and leave the release to the page.
+    send_key_event(view, QEvent::KeyRelease, Qt::Key_B, Qt::NoModifier, "b");
+    press_and_release_a_in_page();
+    EXPECT(QTest::qWaitFor([&] { return view.title() == "keyup b, keydown a, keyup a"_utf16; }));
+
+    // Tab moves the focus into the page, and goes on through it while it is held.
+    send_key_event(window, QEvent::KeyPress, Qt::Key_Tab, Qt::NoModifier, "\t");
+    view.setFocus();
+    QKeyEvent repeated_tab(QEvent::KeyPress, Qt::Key_Tab, Qt::NoModifier, "\t", true);
+    send_input_from_user(view, repeated_tab);
+    send_key_event(view, QEvent::KeyRelease, Qt::Key_Tab, Qt::NoModifier, "\t");
+    press_and_release_a_in_page();
+    EXPECT(QTest::qWaitFor([&] { return view.title() == "keydown Tab, keyup Tab, keydown a, keyup a"_utf16; }));
+
+    // A key can type something else once it is released than when it was pressed, if Shift changed in between.
+    auto send_digit_key = [](QWidget& widget, QEvent::Type type, bool with_shift) {
+        static constexpr u32 scan_code = 10;
+        static constexpr u32 virtual_key = 18;
+        QKeyEvent event(type, with_shift ? Qt::Key_Exclam : Qt::Key_1, with_shift ? Qt::ShiftModifier : Qt::NoModifier, scan_code, virtual_key, 0, with_shift ? "!" : "1");
+        send_input_from_user(widget, event);
+    };
+    send_digit_key(window, QEvent::KeyPress, true);
+    send_digit_key(view, QEvent::KeyRelease, false);
+    press_and_release_a_in_page();
+    EXPECT(QTest::qWaitFor([&] { return view.title() == "keydown a, keyup a"_utf16; }));
+
+    send_digit_key(window, QEvent::KeyPress, true);
+    send_digit_key(window, QEvent::KeyRelease, false);
+    send_digit_key(view, QEvent::KeyPress, false);
+    send_digit_key(view, QEvent::KeyRelease, true);
+    press_and_release_a_in_page();
+    EXPECT(QTest::qWaitFor([&] { return view.title() == "keydown 1, keyup !, keydown a, keyup a"_utf16; }));
+
+    store.remove_item(folder);
+}
+
 TEST_CASE(alt_mnemonics_in_open_menus)
 {
 #if defined(AK_OS_MACOS)
