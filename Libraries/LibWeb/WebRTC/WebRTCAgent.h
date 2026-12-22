@@ -51,7 +51,6 @@ public:
 
     void register_peer_connection(u64 pc_id, GC::Ref<RTCPeerConnection>);
     void unregister_peer_connection(u64 pc_id);
-    GC::Ptr<RTCPeerConnection> find_peer_connection(u64 pc_id);
 
     void register_data_channel(u64 channel_id, GC::Ref<RTCDataChannel>);
     void unregister_data_channel(u64 channel_id);

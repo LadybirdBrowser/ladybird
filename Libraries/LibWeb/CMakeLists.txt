@@ -436,6 +436,7 @@ set(SOURCES
     WebRTC/IncomingAudioReceiver.cpp
     WebRTC/IncomingAudioThread.cpp
     WebRTC/OutgoingAudioSender.cpp
+    WebRTC/PeerConnectionMedia.cpp
     WebRTC/RTCDataChannel.cpp
     WebRTC/RTCEncodedAudioFrame.cpp
     WebRTC/RTCEncodedVideoFrame.cpp
