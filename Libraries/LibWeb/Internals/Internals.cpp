@@ -398,6 +398,11 @@ void Internals::gc()
     heap().collect_garbage();
 }
 
+void Internals::release_memory()
+{
+    heap().collect_garbage_and_return_memory_to_system();
+}
+
 u32 Internals::worker_agent_count() const
 {
     return Bindings::worker_agent_count();

@@ -71,6 +71,7 @@ public:
     WebIDL::ExceptionOr<Utf16String> set_time_zone(Utf16String const& time_zone);
 
     void gc();
+    void release_memory();
     u32 worker_agent_count() const;
     u32 network_body_pump_count() const;
     void gc_async(bool move_cells, GC::Ref<WebIDL::Promise>);

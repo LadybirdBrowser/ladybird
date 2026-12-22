@@ -32,6 +32,7 @@ interface Internals {
     DOMString setTimeZone(DOMString timeZone);
 
     undefined gc();
+    undefined releaseMemory();
 
     // How many worker agents are alive in this process. One that a worker's owner let go of still counts until its
     // thread has shut it down.
