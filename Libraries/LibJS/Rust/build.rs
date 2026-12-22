@@ -254,6 +254,7 @@ fn main() {
 const JIT_ONLY_SLOW_PATHS: &[(&str, &str)] = &[
     ("asm_slow_path_get_by_id_from_jit", "GetById"),
     ("asm_slow_path_get_by_value_from_jit", "GetByValue"),
+    ("asm_slow_path_put_by_id_from_jit", "PutById"),
     ("asm_slow_path_put_by_value_from_jit", "PutByValue"),
 ];
 
