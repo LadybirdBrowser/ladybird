@@ -70,11 +70,9 @@
 #include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventLoop/TaskQueue.h>
-#include <LibWeb/HTML/FormAssociatedElement.h>
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/HTML/HTMLIFrameElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
-#include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/HTMLMediaElement.h>
 #include <LibWeb/HTML/HistoryExecutor.h>
 #include <LibWeb/HTML/LocalNavigable.h>
@@ -493,31 +491,6 @@ WebIDL::ExceptionOr<Utf16String> Internals::set_time_zone(Utf16String const& tim
 
     Bindings::clear_javascript_system_time_zone_cache();
     return current_time_zone;
-}
-
-WebIDL::UnsignedLongLong Internals::message_port_pending_outgoing_message_count(HTML::MessagePort& port)
-{
-    return port.pending_outgoing_message_count();
-}
-
-void Internals::fail_next_message_port_transfer(HTML::MessagePort& port)
-{
-    port.fail_next_transfer_for_testing();
-}
-
-String Internals::message_port_entanglement_kind(HTML::MessagePort& port)
-{
-    return MUST(String::from_utf8(port.entanglement_kind_for_testing()));
-}
-
-bool Internals::message_port_transport_is_closed(HTML::MessagePort& port)
-{
-    return port.transport_is_closed_for_testing();
-}
-
-bool Internals::message_ports_are_directly_entangled(HTML::MessagePort& first, HTML::MessagePort& second)
-{
-    return first.entangled_port().ptr() == &second && second.entangled_port().ptr() == &first;
 }
 
 GC::Ref<XHR::XMLHttpRequest> Internals::create_xml_http_request_for_document(DOM::Document& document)
@@ -3615,32 +3588,6 @@ void Internals::take_context_menu_request(void* context, WebDriver::JSONNodeStep
 }
 
 // The text node a spellchecking test names: the node itself, or the inner text node of a text control.
-static GC::Ptr<DOM::Text> spelling_test_text_node(DOM::Node& node)
-{
-    if (auto* text = as_if<DOM::Text>(node))
-        return text;
-    if (auto* text_control = as_if<HTML::FormAssociatedTextControlElement>(node))
-        return text_control->form_associated_element_to_text_node();
-    return nullptr;
-}
-
-WebIDL::ExceptionOr<void> Internals::add_spelling_error_for_testing(GC::Ref<DOM::Node> node, WebIDL::UnsignedLong start, WebIDL::UnsignedLong end)
-{
-    auto text = spelling_test_text_node(node);
-    if (!text || start >= end || end > text->length_in_utf16_code_units())
-        return WebIDL::IndexSizeError::create("No text to flag in that range"_utf16);
-    DOM::RustFFI::rust_editing_add_spelling_marker_for_testing(text.ptr(), start, end);
-    return {};
-}
-
-Utf16String Internals::spelling_error_ranges(GC::Ref<DOM::Node> node)
-{
-    auto text = spelling_test_text_node(node);
-    if (!text)
-        return {};
-    return Utf16String::adopt_raw(DOM::RustFFI::rust_editing_spelling_marker_ranges_for_testing(text.ptr()));
-}
-
 GC::Ref<WebIDL::Promise> Internals::check_spelling_for_testing(Utf16String const& text)
 {
     auto& settings_object = window().relevant_settings_object();
@@ -4187,6 +4134,16 @@ void web_internals_set_page_focus(Internals&, bool has_focus);
 u64 web_internals_task_queue_length(Internals&);
 FlatPtr web_internals_canvas_color_scheme(Internals&);
 FlatPtr web_internals_viewport_overflow_x(Internals&);
+FlatPtr web_internals_dictionary_lookup_at(Internals&, double x, double y);
+WebIDL::Promise* web_internals_check_spelling_for_testing(Internals&, FlatPtr text);
+WebIDL::Promise* web_internals_spell_check_settled(Internals&);
+void web_internals_translate_page(Internals&, FlatPtr target_language);
+WebIDL::Promise* web_internals_translation_settled(Internals&);
+WebIDL::Promise* web_internals_request_writing_suggestion_for_testing(Internals&, FlatPtr text, u32 caret_offset);
+FlatPtr web_internals_writing_suggestion(Internals&);
+WebIDL::Promise* web_internals_writing_suggestion_settled(Internals&);
+WebIDL::Promise* web_internals_writing_suggestion_request_sent(Internals&);
+WebIDL::Promise* web_internals_text_replacement_settled(Internals&);
 }
 
 void web_internals_mouse_down(Internals& internals, double x, double y, WebIDL::UnsignedShort click_count, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers, WebIDL::UnsignedShort const* buttons)
@@ -5007,6 +4964,56 @@ FlatPtr web_internals_canvas_color_scheme(Internals& internals)
 FlatPtr web_internals_viewport_overflow_x(Internals& internals)
 {
     return Utf16String::from_utf8(internals.viewport_overflow_x()).into_raw();
+}
+
+FlatPtr web_internals_dictionary_lookup_at(Internals& internals, double x, double y)
+{
+    return raw_nullable_string(internals.dictionary_lookup_at(x, y));
+}
+
+WebIDL::Promise* web_internals_check_spelling_for_testing(Internals& internals, FlatPtr text)
+{
+    return internals.check_spelling_for_testing(Utf16String::from_raw(text)).ptr();
+}
+
+WebIDL::Promise* web_internals_spell_check_settled(Internals& internals)
+{
+    return internals.spell_check_settled().ptr();
+}
+
+void web_internals_translate_page(Internals& internals, FlatPtr target_language)
+{
+    internals.translate_page(Utf16String::from_raw(target_language));
+}
+
+WebIDL::Promise* web_internals_translation_settled(Internals& internals)
+{
+    return internals.translation_settled().ptr();
+}
+
+WebIDL::Promise* web_internals_request_writing_suggestion_for_testing(Internals& internals, FlatPtr text, u32 caret_offset)
+{
+    return internals.request_writing_suggestion_for_testing(Utf16String::from_raw(text), caret_offset).ptr();
+}
+
+FlatPtr web_internals_writing_suggestion(Internals& internals)
+{
+    return internals.writing_suggestion().into_raw();
+}
+
+WebIDL::Promise* web_internals_writing_suggestion_settled(Internals& internals)
+{
+    return internals.writing_suggestion_settled().ptr();
+}
+
+WebIDL::Promise* web_internals_writing_suggestion_request_sent(Internals& internals)
+{
+    return internals.writing_suggestion_request_sent().ptr();
+}
+
+WebIDL::Promise* web_internals_text_replacement_settled(Internals& internals)
+{
+    return internals.text_replacement_settled().ptr();
 }
 
 }

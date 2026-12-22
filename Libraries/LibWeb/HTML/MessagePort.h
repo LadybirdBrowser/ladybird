@@ -33,8 +33,6 @@ public:
     // https://html.spec.whatwg.org/multipage/web-messaging.html#entangle
     void entangle_with(MessagePort&);
 
-    GC::Ptr<MessagePort> entangled_port();
-
     // https://html.spec.whatwg.org/multipage/web-messaging.html#message-event-target
     void set_message_event_target(DOM::EventTarget&);
 
@@ -57,10 +55,7 @@ public:
     // socket that the data holder carries, if it may leave the process, and otherwise its peer is gone.
     static void give_up_on_parked_end(u64 parked_end_token);
 
-    StringView entanglement_kind_for_testing() const;
-    bool transport_is_closed_for_testing() const;
     size_t pending_outgoing_message_count() const;
-    void fail_next_transfer_for_testing();
 };
 
 }

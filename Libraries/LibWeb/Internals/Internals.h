@@ -75,11 +75,6 @@ public:
     void gc_async(bool move_cells, GC::Ref<WebIDL::Promise>);
     String decoded_image_frame_size(DOM::Element&);
     void set_delay_before_decoding_images_smaller(WebIDL::UnsignedLong milliseconds);
-    WebIDL::UnsignedLongLong message_port_pending_outgoing_message_count(HTML::MessagePort&);
-    void fail_next_message_port_transfer(HTML::MessagePort&);
-    bool message_ports_are_directly_entangled(HTML::MessagePort&, HTML::MessagePort&);
-    String message_port_entanglement_kind(HTML::MessagePort&);
-    bool message_port_transport_is_closed(HTML::MessagePort&);
     GC::Ref<XHR::XMLHttpRequest> create_xml_http_request_for_document(DOM::Document&);
     Optional<Painting::HitTestResult> hit_test(double x, double y);
     void hit_test(double x, double y, void* context, WebDriver::JSONNodeSteps);
@@ -89,8 +84,6 @@ public:
     void toggle_media_context_menu_picture_in_picture();
     void set_media_context_menu_playback_rate(double);
 
-    WebIDL::ExceptionOr<void> add_spelling_error_for_testing(GC::Ref<DOM::Node>, WebIDL::UnsignedLong start, WebIDL::UnsignedLong end);
-    Utf16String spelling_error_ranges(GC::Ref<DOM::Node>);
     GC::Ref<WebIDL::Promise> check_spelling_for_testing(Utf16String const& text);
     GC::Ref<WebIDL::Promise> spell_check_settled();
 

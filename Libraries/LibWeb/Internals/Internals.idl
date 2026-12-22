@@ -63,18 +63,18 @@ interface Internals {
     [ImplementedIn=Rust, ReturnsValuesOfOtherWorlds] any evaluateInWorld(DOMString worldName, DOMString source);
     // Asks the global of the given document, or else the global of the object's realm.
     [ImplementedIn=Rust] boolean hasPendingActivity(object object, optional Document document);
-    unsigned long long messagePortPendingOutgoingMessageCount(MessagePort port);
+    [ImplementedIn=Rust] unsigned long long messagePortPendingOutgoingMessageCount(MessagePort port);
     // Whether the collection holds the elements it collected, which a mutation that may change them discards.
     [ImplementedIn=Rust] boolean htmlCollectionHasValidCache(HTMLCollection collection);
-    undefined failNextMessagePortTransfer(MessagePort port);
-    boolean messagePortsAreDirectlyEntangled(MessagePort first, MessagePort second);
-    DOMString messagePortEntanglementKind(MessagePort port);
+    [ImplementedIn=Rust] undefined failNextMessagePortTransfer(MessagePort port);
+    [ImplementedIn=Rust] boolean messagePortsAreDirectlyEntangled(MessagePort first, MessagePort second);
+    [ImplementedIn=Rust] DOMString messagePortEntanglementKind(MessagePort port);
     // True once the transport of the port closed, as it does when the port sees that its peer went.
-    boolean messagePortTransportIsClosed(MessagePort port);
+    [ImplementedIn=Rust] boolean messagePortTransportIsClosed(MessagePort port);
     XMLHttpRequest createXMLHttpRequestForDocument(Document document);
     [ImplementedIn=Rust] object? hitTest(double x, double y);
     [ImplementedIn=Rust] object? takeContextMenuRequest();
-    DOMString? dictionaryLookupAt(double x, double y);
+    [ImplementedIn=Rust] DOMString? dictionaryLookupAt(double x, double y);
     // Copies the image of the image context menu, as the menu's Copy Image item does.
     [ImplementedIn=Rust] undefined copyContextMenuImage();
     // Enters or exits Picture-in-Picture for the media context menu's video, as the menu's item does.
@@ -83,23 +83,23 @@ interface Internals {
     [ImplementedIn=Rust] undefined setMediaContextMenuPlaybackRate(double playbackRate);
 
     // Spellchecking
-    undefined addSpellingErrorForTesting(Node node, unsigned long start, unsigned long end);
-    DOMString spellingErrorRanges(Node node);
-    Promise<DOMString> checkSpellingForTesting(DOMString text);
-    Promise<undefined> spellCheckSettled();
+    [ImplementedIn=Rust] undefined addSpellingErrorForTesting(Node node, unsigned long start, unsigned long end);
+    [ImplementedIn=Rust] DOMString spellingErrorRanges(Node node);
+    [ImplementedIn=Rust] Promise<DOMString> checkSpellingForTesting(DOMString text);
+    [ImplementedIn=Rust] Promise<undefined> spellCheckSettled();
 
     // Translation
-    undefined translatePage(DOMString targetLanguage);
-    Promise<undefined> translationSettled();
+    [ImplementedIn=Rust] undefined translatePage(DOMString targetLanguage);
+    [ImplementedIn=Rust] Promise<undefined> translationSettled();
 
     // Writing suggestions
-    Promise<DOMString> requestWritingSuggestionForTesting(DOMString text, unsigned long caretOffset);
-    DOMString writingSuggestion();
-    Promise<undefined> writingSuggestionSettled();
-    Promise<undefined> writingSuggestionRequestSent();
+    [ImplementedIn=Rust] Promise<DOMString> requestWritingSuggestionForTesting(DOMString text, unsigned long caretOffset);
+    [ImplementedIn=Rust] DOMString writingSuggestion();
+    [ImplementedIn=Rust] Promise<undefined> writingSuggestionSettled();
+    [ImplementedIn=Rust] Promise<undefined> writingSuggestionRequestSent();
 
     // Text replacements
-    Promise<undefined> textReplacementSettled();
+    [ImplementedIn=Rust] Promise<undefined> textReplacementSettled();
     Promise<DOMString> activateSpellingMenuItem(SpellingMenuItem item, optional unsigned long guessIndex = 0);
 
     const unsigned short MOD_NONE = 0;

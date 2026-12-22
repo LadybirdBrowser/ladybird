@@ -22,16 +22,12 @@ extern "C" {
 // Defined in Bindings/Rust/src/html/exports.rs.
 void* web_rust_message_port_create(EnvironmentSettingsObject&);
 void web_rust_message_port_entangle(void* port, void* remote_port);
-void* web_rust_message_port_entangled_port(void* port);
 void web_rust_message_port_set_message_event_target(void* port, DOM::EventTarget*);
 void web_rust_message_port_enable(void* port);
 size_t web_rust_message_port_pending_outgoing_message_count(void* port);
-void web_rust_message_port_fail_next_transfer_for_testing(void* port);
 void web_rust_message_port_disentangle_ports_of_environment(EnvironmentSettingsObject&);
 bool web_rust_message_port_transfer_steps(EnvironmentSettingsObject&, void* port, bool may_leave_process, TransferDataEncoder** out_data_holder, u64* out_parked_end_token);
 void web_rust_message_port_give_up_on_parked_end(u64 token);
-void web_rust_message_port_entanglement_kind(void* port, ReadonlyBytes* out_kind);
-bool web_rust_message_port_transport_is_closed_for_testing(void* port);
 void* web_rust_message_port_transfer_receiving_steps(EnvironmentSettingsObject&, TransferDataEncoder*);
 
 // Declared in Bindings/Rust/src/html/message_port.rs.
@@ -71,11 +67,6 @@ void MessagePort::entangle_with(MessagePort& remote_port)
     web_rust_message_port_entangle(this, &remote_port);
 }
 
-GC::Ptr<MessagePort> MessagePort::entangled_port()
-{
-    return static_cast<MessagePort*>(web_rust_message_port_entangled_port(this));
-}
-
 void MessagePort::set_message_event_target(DOM::EventTarget& target)
 {
     web_rust_message_port_set_message_event_target(this, &target);
@@ -102,26 +93,9 @@ void MessagePort::give_up_on_parked_end(u64 parked_end_token)
     web_rust_message_port_give_up_on_parked_end(parked_end_token);
 }
 
-StringView MessagePort::entanglement_kind_for_testing() const
-{
-    ReadonlyBytes kind;
-    web_rust_message_port_entanglement_kind(const_cast<MessagePort*>(this), &kind);
-    return StringView { kind };
-}
-
-bool MessagePort::transport_is_closed_for_testing() const
-{
-    return web_rust_message_port_transport_is_closed_for_testing(const_cast<MessagePort*>(this));
-}
-
 size_t MessagePort::pending_outgoing_message_count() const
 {
     return web_rust_message_port_pending_outgoing_message_count(const_cast<MessagePort*>(this));
-}
-
-void MessagePort::fail_next_transfer_for_testing()
-{
-    web_rust_message_port_fail_next_transfer_for_testing(this);
 }
 
 IPC::Transport* web_bindings_message_port_transport_create_paired(IPC::TransportHandle** out_remote_handle)
