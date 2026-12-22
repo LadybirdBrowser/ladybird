@@ -2214,17 +2214,13 @@ ScreenCaptureServerControlClient* WebContentClient::ensure_screen_capture_server
 // A server connects its renderer once, so the renderer gets its connection from the server that holds its sessions, and
 // none while it has no server. A renderer asks again once that server is gone and another one holds its sessions; one
 // that asks the same server again gets none.
-Messages::WebContentClient::RequestScreenCaptureServerConnectionResponse WebContentClient::request_screen_capture_server_connection()
+void WebContentClient::request_screen_capture_server_connection(IPC::ChannelEnd<ScreenCaptureServerEndpoint> client)
 {
     forget_screen_capture_server_if_it_is_gone();
     if (!m_screen_capture_server_client)
-        return OptionalNone {};
-    auto handle = m_screen_capture_server_client->connect_renderer();
-    if (handle.is_error()) {
-        dbgln("Not connecting WebContent {} to its ScreenCaptureServer: {}", child_id(), handle.error());
-        return OptionalNone {};
-    }
-    return handle.release_value();
+        return;
+    if (auto result = m_screen_capture_server_client->connect_renderer(move(client)); result.is_error())
+        dbgln("Not connecting WebContent {} to its ScreenCaptureServer: {}", child_id(), result.error());
 }
 
 Messages::WebContentClient::RequestWebrtcClientConnectionResponse WebContentClient::request_webrtc_client_connection()

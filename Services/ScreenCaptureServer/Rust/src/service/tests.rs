@@ -18,8 +18,8 @@ use crate::synthetic_backend::{
 };
 use libcore_rust::anonymous_buffer::SharedMemoryMapping;
 use libcore_rust::test_support::{ManuallyPumpedEventLoop, TimeLimit};
-use libipc_rust::TransportHandle;
 use libipc_rust::wire::Endpoint;
+use libipc_rust::{ChannelEnd, TransportHandle};
 use libmedia_rust::picture_feed::i420_planes::tight_i420_layout;
 use libmedia_rust::picture_feed::picture_format::{PictureColor, PictureLayout};
 use libmedia_rust::test_support::picture_feed::PictureFeedReader;
@@ -419,17 +419,12 @@ impl Harness {
     }
 
     fn connect_renderer(&mut self) {
-        self.hub.post(hub_messages::ConnectNewClient);
-        let mut response = None;
-        self.pump_until("the server answers connect_new_client", |harness| {
-            response = harness.hub.take_incoming().pop();
-            response.is_some()
+        let (renderer, client) = ChannelEnd::with_transport_of_peer().unwrap();
+        self.hub.post(hub_messages::ConnectNewClient { client });
+        self.renderer = Some(Peer::new(renderer));
+        self.pump_until("the server takes up the renderer", |harness| {
+            harness.service.renderer.get().is_some()
         });
-        let Some(screen_capture_server_control::Message::ConnectNewClientResponse(response)) = response else {
-            panic!("Hub was answered with something other than a connection");
-        };
-        let handle = response.handle.expect("The server connected the renderer");
-        self.renderer = Some(Peer::new(Transport::from_handle(handle.0).unwrap()));
     }
 
     fn next_hub_message(&mut self) -> HubMessage {
@@ -931,7 +926,7 @@ fn the_server_ends_once_hub_is_gone() {
 fn the_server_connects_one_renderer() {
     let mut harness = Harness::new();
     harness.connect_renderer();
-    harness.hub.post(hub_messages::ConnectNewClient);
+    harness.connect_renderer();
     harness.wait_until_server_ends();
 }
 

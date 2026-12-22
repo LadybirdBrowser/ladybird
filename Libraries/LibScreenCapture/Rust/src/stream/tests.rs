@@ -6,10 +6,10 @@
 
 use super::*;
 use crate::connection::scripted_peer::{
-    connect_again, connections_made, disconnect_server, fail_to_connect_with, send_from_server, take_posted,
+    connect_again, connections_made, disconnect_server, drop_clients, send_from_server, take_posted,
     take_posted_message_ids,
 };
-use crate::event_loop::testing::{pump, pump_until};
+use crate::event_loop::testing::pump_until;
 use crate::ipc_types::{screen_capture_client, screen_capture_server::messages};
 use crate::test_support::{
     Event, FRAME_RATE, Recorder, configuration, open_stream, reader_and_writer, reader_hears_writer, stream_opened,
@@ -116,11 +116,11 @@ fn a_configuration_that_the_server_would_refuse_is_never_sent() {
 
 #[test]
 fn without_a_server_a_stream_fails_to_open_from_the_event_loop() {
-    fail_to_connect_with("The Browser did not connect a screen capture server");
+    drop_clients();
     let (stream, recorder) = open_stream(1);
-    assert_eq!(stream.state(), StreamState::OpenFailed(OpenFailure::ServerGone));
     assert_eq!(recorder.event_count(), 0);
-    pump();
+    assert!(pump_until(|| recorder.event_count() == 1));
+    assert_eq!(stream.state(), StreamState::OpenFailed(OpenFailure::ServerGone));
     assert_eq!(recorder.take_events(), [Event::OpenFailed(OpenFailure::ServerGone)]);
 
     // Hub hands out a connection once a server is there.
@@ -168,9 +168,9 @@ fn a_reader_is_attached_while_the_stream_is_opening_or_open() {
 
 #[test]
 fn no_reader_is_attached_to_a_stream_that_is_over() {
-    fail_to_connect_with("The Browser did not connect a screen capture server");
+    drop_clients();
     let (without_server, without_server_recorder) = open_stream(1);
-    pump();
+    assert!(pump_until(|| without_server_recorder.event_count() == 1));
     assert_eq!(
         without_server_recorder.take_events(),
         [Event::OpenFailed(OpenFailure::ServerGone)]

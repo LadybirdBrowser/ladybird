@@ -1,5 +1,4 @@
 #include <LibIPC/File.h>
-#include <LibIPC/TransportHandle.h>
 #include <LibScreenCapture/ScreenCaptureTypes.h>
 
 variant ScreenCapture::SelectionResult { Source ScreenCapture::SourceDescription, Failure ScreenCapture::SelectionFailure }
@@ -7,7 +6,7 @@ variant ScreenCapture::SelectionResult { Source ScreenCapture::SourceDescription
 endpoint ScreenCaptureServerControl
 {
     // The server serves one renderer, which this connects.
-    connect_new_client() => (Optional<IPC::TransportHandle> handle)
+    connect_new_client(IPC::ChannelEnd<ScreenCaptureServerEndpoint> client) => async ()
 
     // Hub chooses each session id, which it never uses again.
     start_selection(u64 session_id, ScreenCapture::SelectionOptions options) => async (ScreenCapture::SelectionResult result)

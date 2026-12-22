@@ -89,7 +89,6 @@ public:
     ErrorOr<IPC::TransportHandle> request_media_server_transport_handle();
     // The transport to this process's ScreenCaptureServer, which the client of display capture sessions talks to it over.
     // A server hands it out once, so the client keeps it for as long as the server lives.
-    ErrorOr<IPC::TransportHandle> request_screen_capture_server_transport_handle();
     ErrorOr<NonnullOwnPtr<IPC::Transport>> request_webrtc_client_transport();
     ErrorOr<NonnullRefPtr<ImageDecoderClient::Client>> connect_to_image_decoder();
 

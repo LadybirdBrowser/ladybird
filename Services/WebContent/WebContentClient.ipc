@@ -177,8 +177,9 @@ endpoint WebContentClient routed by Web::PageId page_id
     request_media_server_connection() => deferred (Optional<IPC::TransportHandle> handle)
     request_audio_server_connection(IPC::ChannelEnd<AudioServerEndpoint> client) =|
     request_camera_server_connection(IPC::ChannelEnd<CameraServerEndpoint> client) =|
-    // The renderer's connection to its ScreenCaptureServer, which a server hands out once. None without a server.
-    request_screen_capture_server_connection() => (Optional<IPC::TransportHandle> handle)
+    // Connects the renderer to its ScreenCaptureServer, which takes up one client in its life. The client is dropped
+    // without a server.
+    request_screen_capture_server_connection(IPC::ChannelEnd<ScreenCaptureServerEndpoint> client) =|
     request_webrtc_client_connection() => (Optional<IPC::TransportHandle> handle)
     request_image_decoder_connection(IPC::ChannelEnd<ImageDecoderServerEndpoint> client) =|
     did_release_image_decoder() =|

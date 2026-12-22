@@ -27,10 +27,6 @@ pub(crate) mod testing {
         pub(super) static TEST_EVENT_LOOP: Arc<ManuallyPumpedEventLoop> = ManuallyPumpedEventLoop::create();
     }
 
-    pub(crate) fn pump() -> usize {
-        TEST_EVENT_LOOP.with(|event_loop| event_loop.pump())
-    }
-
     pub(crate) fn pump_until(condition: impl FnMut() -> bool) -> bool {
         TEST_EVENT_LOOP.with(|event_loop| event_loop.pump_until(condition, TEST_TIME_LIMIT))
     }

@@ -13,12 +13,12 @@
 #include <AK/Weakable.h>
 #include <LibGfx/Size.h>
 #include <LibIPC/ChannelEnd.h>
-#include <LibIPC/TransportHandle.h>
 #include <LibScreenCapture/ScreenCaptureTypes.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/MediaCapture/ScreenCaptureRustFFI.h>
 
 class PictureFeedServerEndpoint;
+class ScreenCaptureServerEndpoint;
 
 namespace Web::MediaCapture {
 
@@ -29,13 +29,13 @@ class WEB_API ScreenCaptureStream final
     : public RefCounted<ScreenCaptureStream>
     , public Weakable<ScreenCaptureStream> {
 public:
-    using TransportFactory = Function<ErrorOr<IPC::TransportHandle>()>;
+    using ServerConnector = Function<void(IPC::ChannelEnd<ScreenCaptureServerEndpoint>)>;
 
-    // Installed by the process that reaches Hub, which hands out the connection to its ScreenCaptureServer once for
-    // each server, and has none before the server is there.
-    static void set_transport_factory(TransportFactory);
-    // Has the transport factory of this thread hand Rust a transport, for the client to request one.
-    static ErrorOr<void> hand_transport_to_rust(Function<void(LadybirdIPCTransportHandle)> const&);
+    // Installed by the process that reaches Hub, which passes one client on to each ScreenCaptureServer of the process, and
+    // drops the client if there is no server.
+    static void set_server_connector(ServerConnector);
+    // For the client in Rust. False if this thread has no connector.
+    static bool connect_to_server(IPC::ChannelEnd<ScreenCaptureServerEndpoint> client);
 
     enum class OpenFailure : u8 {
         // The session ended before the stream could open, such as when Hub ended it or its source went away.

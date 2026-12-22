@@ -7,11 +7,13 @@
 #pragma once
 
 #include <AK/Function.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibIPC/ConnectionToServer.h>
-#include <LibIPC/TransportHandle.h>
 #include <LibWebView/Export.h>
 #include <ScreenCaptureServer/ScreenCaptureServerControlClientEndpoint.h>
 #include <ScreenCaptureServer/ScreenCaptureServerControlEndpoint.h>
+
+class ScreenCaptureServerEndpoint;
 
 namespace WebView {
 
@@ -25,9 +27,9 @@ public:
     explicit ScreenCaptureServerControlClient(NonnullOwnPtr<IPC::Transport>);
     virtual ~ScreenCaptureServerControlClient() override;
 
-    // The server connects the one renderer it serves once in its life, and ends itself if asked again. So this asks it
-    // the first time only, and fails every time after without asking.
-    ErrorOr<IPC::TransportHandle> connect_renderer();
+    // The server takes up the one renderer it serves once in its life, and ends itself if it is handed another. So this
+    // hands it the first client only, and drops every one after.
+    ErrorOr<void> connect_renderer(IPC::ChannelEnd<ScreenCaptureServerEndpoint> client);
 
     Function<void(u64 session_id, ScreenCapture::SessionEndReason)> on_session_ended;
     // Every selection and session of the server is gone with it.
