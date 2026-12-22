@@ -854,6 +854,7 @@ impl CompositorCore {
             self.host.cancel_timer(context_id, ContextTimer::HiddenStoreRetirement);
             self.host
                 .cancel_timer(context_id, ContextTimer::HiddenLastStoreRetirement);
+            self.host.cancel_timer(context_id, ContextTimer::HiddenTilePurge);
             self.host.cancel_timer(context_id, ContextTimer::HiddenTileDrop);
             self.restore_backing_stores_retired_while_hidden(context_id, now);
             self.resume_presentation_after_becoming_visible(context_id, now);
@@ -894,7 +895,12 @@ impl CompositorCore {
             ContextTimer::SurplusStoreRetirement => self.retire_idle_surplus_backing_stores(context_id),
             ContextTimer::HiddenStoreRetirement => self.retire_backing_stores_of_hidden_context(context_id),
             ContextTimer::HiddenLastStoreRetirement => self.retire_every_backing_store_of_hidden_context(context_id),
-            ContextTimer::HiddenTileDrop => self.drop_tiles_and_images_of_hidden_context(context_id),
+            ContextTimer::HiddenTilePurge => self.let_go_of_tiles_and_images_of_hidden_context(
+                context_id,
+                ContextPresenting::let_system_purge_tiles_or_drop_them,
+            ),
+            ContextTimer::HiddenTileDrop => self
+                .let_go_of_tiles_and_images_of_hidden_context(context_id, ContextPresenting::drop_tiles_while_hidden),
             ContextTimer::SpareTileEviction => {
                 if let Some(presenting) = self.presenting_of(context_id) {
                     let environment = self.environment(
