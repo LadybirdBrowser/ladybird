@@ -57,7 +57,37 @@ pub struct FfiFontMetrics {
     pub line_height: f64,
 }
 
-/// Mirror of the length resolution parts of Length::ResolutionContext.
+impl FfiFontMetrics {
+    /// The metrics of a font whose x-height, cap height and advance of zero these are, beside the size and the line
+    /// height that a style gives it.
+    /// NB: Lengths resolve against fixed-point metrics, so an `ex` is not the font's floating-point x-height.
+    pub(crate) fn new(font_size: f64, [x_height, cap_height, zero_advance]: [f32; 3], line_height: f64) -> Self {
+        let fixed_point = |metric| CssPixels::nearest_value_for_f32(metric).to_double();
+        Self {
+            font_size,
+            x_height: fixed_point(x_height),
+            cap_height: fixed_point(cap_height),
+            zero_advance: fixed_point(zero_advance),
+            line_height,
+        }
+    }
+
+    /// The metrics that the lengths relative to the font of a style with `font` resolve against.
+    pub(crate) fn of(font: &crate::css::computed_value_types::FontValues) -> Self {
+        let first_available = font.first_available_font_metrics();
+        Self::new(
+            font.font_size_for_lengths(),
+            [
+                first_available.x_height,
+                first_available.cap_height,
+                first_available.zero_advance,
+            ],
+            font.line_height_used().to_double(),
+        )
+    }
+}
+
+/// What the lengths of a value resolve against.
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq)]
 pub struct FfiLengthResolutionContext {
@@ -74,8 +104,7 @@ pub struct FfiLengthResolutionContext {
     pub container_width_basis_depends_on_viewport_metrics: bool,
     pub container_height_basis_depends_on_viewport_metrics: bool,
     pub subject_inline_axis_is_horizontal: bool,
-    /// Optional flag owned by Length::ResolutionContext, set to true whenever a
-    /// resolution here consumed viewport metrics. Callers that report the
+    /// Optional flag set to true whenever a resolution here consumed viewport metrics. Callers that report the
     /// dependency through their return value may leave this null.
     pub resolved_viewport_relative_length: *mut bool,
     /// https://drafts.csswg.org/css-viewport/#effective-zoom
@@ -107,12 +136,49 @@ impl Default for FfiLengthResolutionContext {
     }
 }
 
+impl FfiLengthResolutionContext {
+    /// The context of a viewport size, and of the metrics of a font and of the root element's font, each with whether
+    /// they depend on the viewport. No container resolves container-relative lengths in it.
+    pub(crate) fn new(
+        (viewport_width, viewport_height): (f64, f64),
+        (font_metrics, font_metrics_depend_on_viewport_metrics): (FfiFontMetrics, bool),
+        (root_font_metrics, root_font_metrics_depend_on_viewport_metrics): (FfiFontMetrics, bool),
+        subject_inline_axis_is_horizontal: bool,
+    ) -> Self {
+        Self {
+            viewport_width,
+            viewport_height,
+            font_metrics,
+            root_font_metrics,
+            font_metrics_depend_on_viewport_metrics,
+            root_font_metrics_depend_on_viewport_metrics,
+            subject_inline_axis_is_horizontal,
+            ..Default::default()
+        }
+    }
+
+    /// The context for a value of no element, which has no query container.
+    /// https://drafts.csswg.org/css-conditional-5/#container-lengths
+    pub(crate) fn with_viewport_as_container(self) -> Self {
+        // If no eligible query container is available, then use the small viewport size for that axis.
+        Self {
+            has_container_width_basis: true,
+            has_container_height_basis: true,
+            container_width_basis: self.viewport_width,
+            container_height_basis: self.viewport_height,
+            container_width_basis_depends_on_viewport_metrics: true,
+            container_height_basis_depends_on_viewport_metrics: true,
+            ..self
+        }
+    }
+}
+
 /// Records a viewport metric dependency on the context's tracking flag, if one is set.
 fn record_viewport_relative_length_resolution(context: &FfiLengthResolutionContext) {
     if context.resolved_viewport_relative_length.is_null() {
         return;
     }
-    // SAFETY: The flag belongs to a Length::ResolutionContext that outlives this call.
+    // SAFETY: Whoever gives a context a flag keeps the flag alive for as long as the context is used.
     unsafe { *context.resolved_viewport_relative_length = true };
 }
 
@@ -6725,26 +6791,6 @@ impl FfiHostAnimationSampleResult {
     }
 }
 
-pub(crate) fn animation_length_resolution_context(
-    context: &FfiLengthResolutionContext,
-) -> crate::css::animation::FfiAnimationLengthResolutionContext {
-    let font_metrics = |metrics: &FfiFontMetrics| crate::css::animation::FfiAnimationFontMetrics {
-        font_size: metrics.font_size,
-        x_height: metrics.x_height,
-        cap_height: metrics.cap_height,
-        zero_advance: metrics.zero_advance,
-        line_height: metrics.line_height,
-    };
-    crate::css::animation::FfiAnimationLengthResolutionContext {
-        viewport_width: context.viewport_width,
-        viewport_height: context.viewport_height,
-        font_metrics: font_metrics(&context.font_metrics),
-        root_font_metrics: font_metrics(&context.root_font_metrics),
-        font_metrics_depend_on_viewport_metrics: context.font_metrics_depend_on_viewport_metrics,
-        root_font_metrics_depend_on_viewport_metrics: context.root_font_metrics_depend_on_viewport_metrics,
-    }
-}
-
 /// One effect the host samples: its description, and the timing the host samples it with, from which the engine
 /// computes how far along it is on the scale the host keys keyframes by.
 pub(crate) struct HostSampledEffect {
@@ -6809,10 +6855,7 @@ impl AnimationSampleInput<'_> {
                 None,
             ),
             current_color: Some(&self.current_color),
-            has_length_resolution_context: length_resolution_context.is_some(),
-            length_resolution_context: length_resolution_context
-                .map(animation_length_resolution_context)
-                .unwrap_or_default(),
+            length_resolution_context: length_resolution_context.copied(),
             has_transform_reference_box: false,
             transform_reference_box_width: 0.0,
             transform_reference_box_height: 0.0,

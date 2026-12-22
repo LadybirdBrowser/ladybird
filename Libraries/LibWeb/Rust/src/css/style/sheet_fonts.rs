@@ -7,7 +7,7 @@
 //! What the fonts of a document take from the rules of a style sheet, and how its font faces reach the document. The
 //! font faces themselves are objects of the bindings crate.
 
-use super::font_face_descriptors::{FONT_FACE_AT_RULE, FontFaceDescriptor, FontFaceValues, with_viewport_as_container};
+use super::font_face_descriptors::{FONT_FACE_AT_RULE, FontFaceDescriptor, FontFaceValues};
 use super::font_face_sources::{LoadableFontSource, loadable_font_sources};
 use super::scope_sheets::{FfiScopeSheets, for_each_sheet, with_document_length_resolution_context};
 use crate::css::descriptor_block::DescriptorBlockData;
@@ -180,7 +180,7 @@ pub fn length_resolution_context_of_document(cx: impl OnMainThread, document: &N
     });
     // NB: The flag is the lender's, which does not outlive the call.
     context.resolved_viewport_relative_length = std::ptr::null_mut();
-    with_viewport_as_container(context)
+    context.with_viewport_as_container()
 }
 
 impl NativeStyleSheet {

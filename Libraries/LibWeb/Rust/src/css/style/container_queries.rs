@@ -19,6 +19,7 @@ use crate::css::parser::query_parser::{
     CONTAINER_QUERY_REQUIRES_WIDTH, ContainerFacts, FfiQueryHandle, MatchResult, SCROLL_STATE_SIDE_BOTTOM,
     SCROLL_STATE_SIDE_LEFT, SCROLL_STATE_SIDE_RIGHT, SCROLL_STATE_SIDE_TOP,
 };
+use crate::css::style_compute::{FfiFontMetrics, FfiLengthResolutionContext};
 
 /// What a rule's container conditions say for one subject: whether they hold, whether they ask
 /// about a container's size, scroll state or style, and what the evaluation read of the
@@ -236,7 +237,7 @@ impl RetainedState {
         &self,
         payloads: &crate::css::computed_values::StyleGroups,
         dependency_flags: u8,
-    ) -> Option<crate::css::style_compute::FfiLengthResolutionContext> {
+    ) -> Option<FfiLengthResolutionContext> {
         let document = &self.document_style_computation_inputs;
         let font = unsafe {
             payloads[crate::css::table_group_builder::group_index::FONT]
@@ -244,37 +245,15 @@ impl RetainedState {
                 .as_ref()
         }?;
         let values = crate::css::computed_value_views::ComputedValuesView::of(payloads);
-        let first_available = font.first_available_font_metrics();
-        Some(crate::css::style_compute::FfiLengthResolutionContext {
-            viewport_width: document.viewport_width,
-            viewport_height: document.viewport_height,
-            font_metrics: crate::css::style_compute::FfiFontMetrics {
-                font_size: font.font_size_for_lengths(),
-                x_height: super::pipeline::drive::drive_font_metric(first_available.x_height),
-                cap_height: super::pipeline::drive::drive_font_metric(first_available.cap_height),
-                zero_advance: super::pipeline::drive::drive_font_metric(first_available.zero_advance),
-                line_height: font.line_height_used().to_double(),
-            },
-            root_font_metrics: crate::css::style_compute::FfiFontMetrics {
-                font_size: document.root_font_size,
-                x_height: document.root_font_x_height,
-                cap_height: document.root_font_cap_height,
-                zero_advance: document.root_font_zero_advance,
-                line_height: document.root_line_height,
-            },
-            font_metrics_depend_on_viewport_metrics: dependency_flags & FONT_METRICS_DEPEND_ON_VIEWPORT_METRICS != 0,
-            root_font_metrics_depend_on_viewport_metrics: document.root_font_metrics_depend_on_viewport_metrics,
-            has_container_width_basis: false,
-            has_container_height_basis: false,
-            container_width_basis: 0.0,
-            container_height_basis: 0.0,
-            container_width_basis_depends_on_viewport_metrics: false,
-            container_height_basis_depends_on_viewport_metrics: false,
-            subject_inline_axis_is_horizontal: values.writing_mode()
-                == crate::css::css_enums::writing_mode::HORIZONTAL_TB,
-            resolved_viewport_relative_length: std::ptr::null_mut(),
-            zoom: 1.0,
-        })
+        Some(FfiLengthResolutionContext::new(
+            document.viewport_size(),
+            (
+                FfiFontMetrics::of(font),
+                dependency_flags & FONT_METRICS_DEPEND_ON_VIEWPORT_METRICS != 0,
+            ),
+            document.root_font_metrics(),
+            values.writing_mode() == crate::css::css_enums::writing_mode::HORIZONTAL_TB,
+        ))
     }
 
     /// The color a parsed `<color>` names against a style record: the record's used color-scheme and `color`, with

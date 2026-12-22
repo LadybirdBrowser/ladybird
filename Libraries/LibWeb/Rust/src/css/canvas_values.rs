@@ -196,25 +196,16 @@ impl<'a> CanvasColorStyle<'a> {
 
 impl CanvasEnvironment<'_> {
     fn length_resolution_context(&self) -> FfiLengthResolutionContext {
-        // NB: The metrics are CSSPixels in C++, so they are quantized as CSSPixels are.
-        let metrics = FfiFontMetrics {
-            font_size: self.font.font_size,
-            x_height: CssPixels::nearest_value_for_f32(self.font.x_height).to_double(),
-            cap_height: CssPixels::nearest_value_for_f32(self.font.cap_height).to_double(),
-            zero_advance: CssPixels::nearest_value_for_f32(self.font.zero_advance).to_double(),
-            // NB: This is CSS::InitialValues::line_height().
-            line_height: 0.0,
-        };
-        FfiLengthResolutionContext {
-            viewport_width: self.viewport_width,
-            viewport_height: self.viewport_height,
-            font_metrics: metrics,
-            root_font_metrics: metrics,
-            zoom: 1.0,
-            // NB: A canvas context has no writing mode, so its inline axis is the horizontal one.
-            subject_inline_axis_is_horizontal: true,
-            ..Default::default()
-        }
+        let font = self.font;
+        // NB: The initial value of line-height is `normal`, which counts as 0 here.
+        let metrics = FfiFontMetrics::new(font.font_size, [font.x_height, font.cap_height, font.zero_advance], 0.0);
+        // NB: A canvas context has no writing mode, so its inline axis is the horizontal one.
+        FfiLengthResolutionContext::new(
+            (self.viewport_width, self.viewport_height),
+            (metrics, false),
+            (metrics, false),
+            true,
+        )
     }
 
     /// The value with the lengths in it absolutized against the canvas and the font.

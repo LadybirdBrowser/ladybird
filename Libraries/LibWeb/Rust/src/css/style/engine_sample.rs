@@ -9,7 +9,6 @@
 
 use super::bridge::element_adjustment_fact;
 use super::computed::{StyleRecordView, ViewLonghands};
-use super::pipeline::drive::drive_font_metric;
 use super::tree::{StyleNodeID, TreeScopeID};
 use super::{RetainedState, bridge};
 use crate::css::animated_overlay::AnimatedOverlay;
@@ -37,15 +36,8 @@ pub(crate) struct RecordFont {
 impl RecordFont {
     fn of(view: &super::StyleRecordView<'_>) -> Self {
         let font = unsafe { view.payloads[group_index::FONT].cast::<FontValues>().deref() };
-        let first_available = font.first_available_font_metrics();
         Self {
-            metrics: FfiFontMetrics {
-                font_size: font.font_size_for_lengths(),
-                x_height: drive_font_metric(first_available.x_height),
-                cap_height: drive_font_metric(first_available.cap_height),
-                zero_advance: drive_font_metric(first_available.zero_advance),
-                line_height: font.line_height_used().to_double(),
-            },
+            metrics: FfiFontMetrics::of(font),
             depends_on_viewport_metrics: view.dependency_flags & FONT_METRICS_DEPEND_ON_VIEWPORT_METRICS != 0,
             inline_axis_is_horizontal: view.payloads.inherited_bits().writing_mode()
                 == crate::css::css_enums::writing_mode::HORIZONTAL_TB,
@@ -109,17 +101,16 @@ impl RetainedState {
             self.projection.adjustment_facts(node) & element_adjustment_fact::IS_DOCUMENT_ELEMENT != 0;
         let document_root = self.root_font_metrics();
         let own_font = (own.metrics, own.depends_on_viewport_metrics);
-        let length_context = |font, root| length_resolution_context(inputs, font, root, own.inline_axis_is_horizontal);
+        let length_context = |font, root| {
+            FfiLengthResolutionContext::new(inputs.viewport_size(), font, root, own.inline_axis_is_horizontal)
+        };
 
         // The font context is the parent's own, or the document's initial font's where there is no
         // parent to read.
         let initial = (
             FfiFontMetrics {
-                font_size: inputs.initial_font_size,
-                x_height: inputs.initial_font_x_height,
-                cap_height: inputs.initial_font_cap_height,
-                zero_advance: inputs.initial_font_zero_advance,
                 line_height: initial_line_height,
+                ..inputs.initial_font_metrics()
             },
             false,
         );
@@ -195,14 +186,14 @@ impl RetainedState {
     pub(crate) fn transition_length_resolution_context(
         &self,
         record: &std::sync::Arc<super::pipeline::Record>,
-    ) -> crate::css::animation::FfiAnimationLengthResolutionContext {
+    ) -> FfiLengthResolutionContext {
         let record = RecordFont::of(&super::StyleRecordView::of_host_record(record));
-        crate::css::style_compute::animation_length_resolution_context(&length_resolution_context(
-            &self.document_style_computation_inputs,
+        FfiLengthResolutionContext::new(
+            self.document_style_computation_inputs.viewport_size(),
             (record.metrics, record.depends_on_viewport_metrics),
             self.root_font_metrics(),
             record.inline_axis_is_horizontal,
-        ))
+        )
     }
 
     /// Compose an element's sampled animation overlay into the payloads of its overlay record,
@@ -276,17 +267,11 @@ impl RetainedState {
         }
         let font_inputs = font.filter(|_| rebuilds_font);
         let own_font = match font_inputs {
-            Some(font) => FfiFontMetrics {
-                font_size: font.font_size,
-                x_height: drive_font_metric(font.font_x_height),
-                cap_height: drive_font_metric(font.font_cap_height),
-                zero_advance: drive_font_metric(font.font_zero_advance),
-                line_height: CssPixels::from_raw(font.line_height_used_raw).to_double(),
-            },
+            Some(font) => built_font_metrics(font),
             None => record.metrics,
         };
-        let length = length_resolution_context(
-            &self.document_style_computation_inputs,
+        let length = FfiLengthResolutionContext::new(
+            self.document_style_computation_inputs.viewport_size(),
             (own_font, record.depends_on_viewport_metrics),
             self.root_font_metrics(),
             record.inline_axis_is_horizontal,
@@ -1082,13 +1067,7 @@ impl super::StyleEngine {
             self.animated_font_group_inputs(node, ViewLonghands::of_record(working_set_record), overlay)
         });
         RecordFont {
-            metrics: inputs.map_or(base.metrics, |inputs| FfiFontMetrics {
-                font_size: inputs.font_size,
-                x_height: drive_font_metric(inputs.font_x_height),
-                cap_height: drive_font_metric(inputs.font_cap_height),
-                zero_advance: drive_font_metric(inputs.font_zero_advance),
-                line_height: CssPixels::from_raw(inputs.line_height_used_raw).to_double(),
-            }),
+            metrics: inputs.map_or(base.metrics, |inputs| built_font_metrics(&inputs)),
             depends_on_viewport_metrics: base.depends_on_viewport_metrics,
             inline_axis_is_horizontal: RecordFont::of(&super::StyleRecordView::of_host_record(record))
                 .inline_axis_is_horizontal,
@@ -1342,31 +1321,13 @@ pub(crate) fn release_rebuilt_overlay_payloads(payloads: &[*const std::ffi::c_vo
     }
 }
 
-/// A length-resolution context over the document's viewport and the given fonts, without
-/// container bases.
-fn length_resolution_context(
-    inputs: &bridge::FfiDocumentStyleComputationInputs,
-    (font_metrics, font_metrics_depend_on_viewport_metrics): (FfiFontMetrics, bool),
-    (root_font_metrics, root_font_metrics_depend_on_viewport_metrics): (FfiFontMetrics, bool),
-    subject_inline_axis_is_horizontal: bool,
-) -> FfiLengthResolutionContext {
-    FfiLengthResolutionContext {
-        viewport_width: inputs.viewport_width,
-        viewport_height: inputs.viewport_height,
-        font_metrics,
-        root_font_metrics,
-        font_metrics_depend_on_viewport_metrics,
-        root_font_metrics_depend_on_viewport_metrics,
-        has_container_width_basis: false,
-        has_container_height_basis: false,
-        container_width_basis: 0.0,
-        container_height_basis: 0.0,
-        container_width_basis_depends_on_viewport_metrics: false,
-        container_height_basis_depends_on_viewport_metrics: false,
-        subject_inline_axis_is_horizontal,
-        resolved_viewport_relative_length: std::ptr::null_mut(),
-        zoom: 1.0,
-    }
+/// The metrics of the font that a font group is built from.
+fn built_font_metrics(font: &crate::css::table_group_builder::FfiFontGroupBuildInputs) -> FfiFontMetrics {
+    FfiFontMetrics::new(
+        font.font_size,
+        [font.font_x_height, font.font_cap_height, font.font_zero_advance],
+        CssPixels::from_raw(font.line_height_used_raw).to_double(),
+    )
 }
 
 /// What resolving an element's font asks the document's resolver, as the C++ font computer would
