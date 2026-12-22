@@ -24,8 +24,8 @@ use crate::debug::REQUESTSERVER_DEBUG;
 use crate::dns::Resolver;
 use crate::ipc_types::{
     HTTP_Cookie_IncludeCredentials, HTTP_Cookie_SameSiteContext, HTTP_Cookie_SameSiteStatus, HTTP_Header,
-    HTTP_NetworkIsolationKey, RequestServer_RequestType, RequestServer_SiteBinding, Requests_NetworkError,
-    request_client, request_server, request_server_control_client,
+    HTTP_NetworkIsolationKey, RequestServer_SiteBinding, Requests_NetworkError, request_client, request_server,
+    request_server_control_client,
 };
 use crate::request::{
     FetchParameters, Request, RequestRef, RequestType, WebRequestDecision, addresses_to_connect_to,
@@ -189,9 +189,7 @@ pub struct Client {
 
     pub websockets: RefCell<HashMap<u64, Rc<WebSocket>>>,
     /// The WebSockets that are not open yet: they wait for their cookies, or for a host to be looked up.
-    pub pending_websockets: RefCell<HashSet<u64>>,
-    /// For each WebSocket that is waiting for its cookies, the ID of the cookie request and what to open it with.
-    pub websocket_cookie_requests: RefCell<HashMap<u64, (u64, PendingWebSocket)>>,
+    pub pending_websockets: RefCell<HashMap<u64, Rc<Cell<Option<PendingWebSocket>>>>>,
     /// The WebSockets that wait for what the webRequest listeners of extensions decide before they connect.
     pub websocket_web_requests: RefCell<HashMap<u64, WebSocketAwaitingWebRequest>>,
     /// What the webRequest listeners of extensions saw of each WebSocket whose hosts are being looked up. The client
@@ -268,7 +266,6 @@ impl Client {
             request_bursts: BurstCounter::default(),
             websockets: RefCell::default(),
             pending_websockets: RefCell::default(),
-            websocket_cookie_requests: RefCell::default(),
             websocket_web_requests: RefCell::default(),
             websocket_lookup_web_requests: RefCell::default(),
             aia_fetches: RefCell::default(),
@@ -388,7 +385,7 @@ impl Client {
 
     /// Takes a WebSocket out of those that are not open yet. Returns false if the client has closed it meanwhile.
     fn take_pending_websocket(&self, websocket_id: u64) -> bool {
-        self.pending_websockets.borrow_mut().remove(&websocket_id)
+        self.pending_websockets.borrow_mut().remove(&websocket_id).is_some()
     }
 
     /// Fails a WebSocket that is not open yet, and tells the UI process why, if the webRequest listeners of extensions
@@ -510,19 +507,41 @@ impl Client {
         let Some(cookie_context) = &pending.cookie_context else {
             return self.connect_websocket(server, websocket_id, pending);
         };
-        let cookie_request_id = server.allocate_cookie_request_id();
         let message = request_server_control_client::messages::RetrieveHttpCookie {
             client_id: self.id,
-            request_id: websocket_id,
-            request_type: RequestServer_RequestType::WebSocket,
-            cookie_request_id,
             url: cookie_context.url.clone(),
             partition_context: cookie_context.partition_context.clone(),
             same_site_context: cookie_context.same_site_context,
             wants_authorization: false,
             authentication_entry_id: None,
         };
-        if !server.post_to_control(message) {
+        let socket = self.pending_websockets.borrow()[&websocket_id].clone();
+        let weak_socket = Rc::downgrade(&socket);
+        let this = self.this.clone();
+        if server
+            .control
+            .call_local(message, move |response| {
+                let Some(client) = this.upgrade() else { return };
+                let Some(server) = client.server.upgrade() else { return };
+                let Some(mut pending) = weak_socket.upgrade().and_then(|socket| socket.take()) else {
+                    return;
+                };
+                let Ok(response) = response else {
+                    return client.fail_pending_websocket(
+                        &server,
+                        websocket_id,
+                        pending.web_request.as_mut(),
+                        Requests_NetworkError::Unknown,
+                    );
+                };
+                let cookie = response.cookie.as_bytes();
+                if !cookie.is_empty() {
+                    pending.headers.push(Header::new(b"Cookie", cookie));
+                }
+                client.connect_websocket(&server, websocket_id, pending);
+            })
+            .is_err()
+        {
             return self.fail_pending_websocket(
                 server,
                 websocket_id,
@@ -530,18 +549,20 @@ impl Client {
                 Requests_NetworkError::Unknown,
             );
         }
-        self.websocket_cookie_requests
-            .borrow_mut()
-            .insert(websocket_id, (cookie_request_id, pending));
+        socket.set(Some(pending));
     }
 
     /// Forgets a WebSocket that the client closed before it connected, and tells the UI process that the client stopped
     /// it, if the webRequest listeners of extensions saw it.
     pub fn forget_websocket_before_connecting(&self, server: &Server, websocket_id: u64) {
-        let cookie_request = self.websocket_cookie_requests.borrow_mut().remove(&websocket_id);
+        let cookie_request = self
+            .pending_websockets
+            .borrow()
+            .get(&websocket_id)
+            .and_then(|socket| socket.take());
         let awaiting = self.websocket_web_requests.borrow_mut().remove(&websocket_id);
         let (mut pending, awaited_web_request_id) = match (cookie_request, awaiting) {
-            (Some((_, pending)), _) => (pending, 0),
+            (Some(pending), _) => (pending, 0),
             (None, Some(awaiting)) => (awaiting.pending, awaiting.web_request_id),
             (None, None) => return,
         };
@@ -660,34 +681,6 @@ impl Client {
             );
             client.websockets.borrow_mut().insert(websocket_id, websocket);
         });
-    }
-
-    /// Continues to open a WebSocket with the cookies that the UI process has for it. Returns false if the UI process
-    /// answered something that it was not asked.
-    pub fn websocket_retrieved_http_cookie(
-        &self,
-        server: &Rc<Server>,
-        websocket_id: u64,
-        cookie_request_id: u64,
-        cookie: &[u8],
-    ) -> bool {
-        // The client may have closed the WebSocket while its cookies were being retrieved.
-        let mut cookie_requests = self.websocket_cookie_requests.borrow_mut();
-        let Entry::Occupied(cookie_request) = cookie_requests.entry(websocket_id) else {
-            return true;
-        };
-        if cookie_request.get().0 != cookie_request_id {
-            return false;
-        }
-        let (_, mut pending) = cookie_request.remove();
-        drop(cookie_requests);
-
-        // Sent as UTF-8, like the Cookie header of a fetch.
-        if !cookie.is_empty() {
-            pending.headers.push(Header::new(b"Cookie", cookie));
-        }
-        self.connect_websocket(server, websocket_id, pending);
-        true
     }
 
     // NB: The caller is in the middle of using the WebSocket, so it is removed from a deferred task.

@@ -236,7 +236,7 @@ fn credentials_select_separate_connections_even_for_one_client() {
         credentialed.include_credentials = Credentials::Yes;
         client.post(credentialed);
         let lookup = take_cookie_request(&mut service).await;
-        answer_cookie_request(&service, &lookup);
+        answer_cookie_request(lookup.1);
         finish(&mut client, 2).await;
         assert_eq!(server.accepted.get(), 2);
     });
@@ -302,7 +302,7 @@ fn preconnect_waits_for_a_credentialed_connection_and_disconnect_frees_it() {
                 ..request(id, &server.url(&format!("/{id}")), Some(SITE))
             });
             let lookup = take_cookie_request(&mut service).await;
-            answer_cookie_request(&service, &lookup);
+            answer_cookie_request(lookup.1);
         }
         server.wait_for_requests(6).await;
         let mut next = bind(&mut service, SITE, Private::No).await;

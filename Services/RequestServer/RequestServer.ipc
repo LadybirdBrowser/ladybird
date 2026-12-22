@@ -8,7 +8,6 @@
 #include <LibURL/URL.h>
 #include <RequestServer/CacheLevel.h>
 #include <RequestServer/IsPrivate.h>
-#include <RequestServer/RequestType.h>
 
 endpoint RequestServer
 {

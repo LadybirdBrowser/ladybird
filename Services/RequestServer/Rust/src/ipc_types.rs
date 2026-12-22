@@ -324,17 +324,6 @@ pub struct HTTP_ProxyConfiguration {
     pub no_proxy: Vec<ByteString>,
 }
 
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
-pub enum RequestServer_RequestType {
-    Fetch,
-    Connect,
-    BackgroundRevalidation,
-    WebSocket,
-    /// A response another RequestServer is streaming to this one.
-    Imported,
-}
-
 /// Whether a client may make requests with any network isolation key, or only with the keys of the sites that the UI
 /// process binds it to. Only the UI process's own clients are unrestricted.
 #[repr(u8)]

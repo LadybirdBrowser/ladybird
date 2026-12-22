@@ -40,17 +40,16 @@ use crate::dns::{self, DnsSettings, Resolver};
 use crate::ipc_types::{
     HTTP_Cookie_IncludeCredentials, HTTP_Cookie_PartitionContext, HTTP_Cookie_SameSiteContext,
     HTTP_Cookie_SameSiteStatus, HTTP_Header, HTTP_NetworkIsolationKey, HTTP_Proxy, HTTP_ProxyType, IPC_TransportHandle,
-    RequestServer_IsPrivate, RequestServer_RequestType, RequestServer_SiteBinding, Requests_CacheAccessBucket,
-    Requests_CacheSizes, Requests_ExportedRequest, Requests_NetworkError, Requests_RequestTimingInfo, URL_URL,
-    request_client,
+    RequestServer_IsPrivate, RequestServer_SiteBinding, Requests_CacheAccessBucket, Requests_CacheSizes,
+    Requests_ExportedRequest, Requests_NetworkError, Requests_RequestTimingInfo, URL_URL, request_client,
     request_server::{self, messages},
     request_server_control::{self, messages as control},
     request_server_control_client,
 };
 use crate::network_usage::NetworkUsageMonitor;
 use crate::request::{
-    FetchParameters, Request, RequestRef, SuppliedCredentials, TransferLeaseKey, WebRequestDecision, WebRequestHints,
-    WebRequestInterception, build_curl_resolve_list,
+    FetchParameters, Request, RequestRef, RequestType, SuppliedCredentials, TransferLeaseKey, WebRequestDecision,
+    WebRequestHints, WebRequestInterception, build_curl_resolve_list,
 };
 use crate::resource_substitution::ResourceSubstitutionMap;
 use crate::response_body_filter::{FilterFailure, OriginalBodyCopyBudget};
@@ -139,7 +138,7 @@ pub struct HttpConnections {
 }
 
 pub struct Server {
-    control: Arc<Connection<request_server_control::Endpoint, request_server_control_client::Endpoint>>,
+    pub control: Arc<Connection<request_server_control::Endpoint, request_server_control_client::Endpoint>>,
     // The control connection stays live until its disconnect reaches the front of the arrival queue.
     is_control_open: Cell<bool>,
     arrivals: UnboundedSender<Incoming>,
@@ -162,7 +161,6 @@ pub struct Server {
     /// Logs stalls between the events that the service handles.
     pub event_loop_watch: Rc<EventLoopWatch>,
 
-    next_cookie_request_id: Cell<u64>,
     web_request_interception: Cell<WebRequestInterception>,
     observed_urls: RefCell<Option<MatchPatternSet>>,
     /// The URLs of the requests whose body goes along with the start of the request, if any.
@@ -175,7 +173,6 @@ pub struct Server {
     pending_response_body_filters: RefCell<HashMap<u64, u64>>,
     /// The requests whose response bodies the UI process filters, by filter ID.
     response_body_filters: RefCell<HashMap<u64, Weak<RefCell<Request>>>>,
-    next_response_storage_request_id: Cell<u64>,
 
     pub proxy_configuration: RefCell<ProxyConfiguration>,
     /// The CURLOPT_RESOLVE entry of each proxy that is given by name, keyed by host and port.
@@ -413,16 +410,6 @@ impl Server {
                 websocket_id,
             },
         );
-    }
-
-    pub fn allocate_cookie_request_id(&self) -> u64 {
-        self.next_cookie_request_id
-            .replace(self.next_cookie_request_id.get() + 1)
-    }
-
-    pub fn allocate_response_storage_request_id(&self) -> u64 {
-        self.next_response_storage_request_id
-            .replace(self.next_response_storage_request_id.get() + 1)
     }
 
     pub fn register_transfer(&self, easy: *mut CURL, transfer: Transfer) {
@@ -664,74 +651,6 @@ impl request_server_control::Handler for Rc<Server> {
                 prefix: None,
                 timing_info: None,
             }),
-        }
-        Ok(())
-    }
-
-    fn retrieved_http_cookie(&mut self, retrieved: control::RetrievedHttpCookie) -> Result<(), Misbehavior> {
-        self.event_loop_watch.note_event_tick("ipc-retrieved-cookie");
-        let Some(client) = self.clients.borrow().get(&retrieved.client_id).cloned() else {
-            return Ok(());
-        };
-        let requests = match retrieved.request_type {
-            RequestServer_RequestType::Fetch | RequestServer_RequestType::Imported => &client.requests,
-            RequestServer_RequestType::BackgroundRevalidation => &client.revalidation_requests,
-            RequestServer_RequestType::WebSocket => {
-                if !client.websocket_retrieved_http_cookie(
-                    self,
-                    retrieved.request_id,
-                    retrieved.cookie_request_id,
-                    retrieved.cookie.as_bytes(),
-                ) {
-                    return Err(Misbehavior("Duplicate or unexpected HTTP cookie response"));
-                }
-                return Ok(());
-            }
-            RequestServer_RequestType::Connect => {
-                return Err(Misbehavior("HTTP cookie response has an invalid request type"));
-            }
-        };
-        let request = requests.borrow().get(&retrieved.request_id).cloned();
-        if let Some(request) = request
-            && !request.borrow_mut().notify_retrieved_http_cookie(
-                retrieved.cookie_request_id,
-                retrieved.cookie.as_bytes(),
-                retrieved
-                    .authorization
-                    .as_ref()
-                    .map(|authorization| authorization.0.as_slice())
-                    .zip(retrieved.authentication_entry_id),
-            )
-        {
-            return Err(Misbehavior("Duplicate or unexpected HTTP cookie response"));
-        }
-        Ok(())
-    }
-
-    fn stored_response_cookies_and_hsts_policy(
-        &mut self,
-        stored: control::StoredResponseCookiesAndHstsPolicy,
-    ) -> Result<(), Misbehavior> {
-        let Some(client) = self.clients.borrow().get(&stored.client_id).cloned() else {
-            return Ok(());
-        };
-        // Request IDs can collide with background revalidations; the storage request ID disambiguates
-        // acknowledgements.
-        for requests in [&client.requests, &client.revalidation_requests] {
-            let request = requests.borrow().get(&stored.request_id).cloned();
-            if let Some(request) = request
-                && !request
-                    .borrow_mut()
-                    .notify_stored_response_cookies_and_hsts_policy(stored.store_request_id)
-            {
-                return Err(Misbehavior(
-                    "Duplicate or unexpected response cookie storage acknowledgement",
-                ));
-            }
-        }
-        let websocket = client.websockets.borrow().get(&stored.request_id).cloned();
-        if let Some(websocket) = websocket {
-            websocket.notify_stored_cookies(stored.store_request_id);
         }
         Ok(())
     }
@@ -1257,7 +1176,7 @@ impl request_server::Handler for ClientHandler {
             }
 
             if is_complete && !request.preserve_transfer_lease {
-                client.remove_completed_request_later(target_request_id, RequestServer_RequestType::Fetch);
+                client.remove_completed_request_later(target_request_id, RequestType::Fetch);
             }
             Some(())
         };
@@ -1285,7 +1204,7 @@ impl request_server::Handler for ClientHandler {
             let mut request = request.borrow_mut();
             request.release_transfer_lease();
             if request.is_complete() {
-                client.remove_completed_request_later(request_id, RequestServer_RequestType::Fetch);
+                client.remove_completed_request_later(request_id, RequestType::Fetch);
             }
         }
         Ok(())
@@ -1575,7 +1494,7 @@ impl request_server::Handler for ClientHandler {
         let websocket_id = connect.websocket_id;
 
         // NB: A WebSocket that was closed while its hosts were looked up keeps its ID until the lookup ends.
-        if client.pending_websockets.borrow().contains(&websocket_id)
+        if client.pending_websockets.borrow().contains_key(&websocket_id)
             || client.websockets.borrow().contains_key(&websocket_id)
             || client
                 .websocket_lookup_web_requests
@@ -1694,7 +1613,10 @@ impl request_server::Handler for ClientHandler {
             web_request,
         };
 
-        client.pending_websockets.borrow_mut().insert(websocket_id);
+        client
+            .pending_websockets
+            .borrow_mut()
+            .insert(websocket_id, Rc::default());
         client.open_pending_websocket(server, websocket_id, pending, WebSocketWebRequestStep::BeforeRequest);
         Ok(())
     }
@@ -1742,7 +1664,12 @@ impl request_server::Handler for ClientHandler {
     fn websocket_close(&mut self, close: messages::WebsocketClose) -> Result<(), Misbehavior> {
         let Self { server, client } = self;
         client.forget_websocket_before_connecting(server, close.websocket_id);
-        if client.pending_websockets.borrow_mut().remove(&close.websocket_id) {
+        if client
+            .pending_websockets
+            .borrow_mut()
+            .remove(&close.websocket_id)
+            .is_some()
+        {
             client.fail_websocket(close.websocket_id, WebSocketError::CouldNotEstablishConnection);
             return Ok(());
         }
@@ -1932,18 +1859,12 @@ impl Server {
         let revalidation_requests = std::mem::take(&mut *client.revalidation_requests.borrow_mut());
         drop(revalidation_requests);
         // NB: The extensions that saw the request of a WebSocket that did not connect yet learn that it stopped.
-        client.pending_websockets.borrow_mut().clear();
         client.stop_lookup_web_requests(self);
-        let waiting_websockets: Vec<u64> = client
-            .websocket_cookie_requests
-            .borrow()
-            .keys()
-            .chain(client.websocket_web_requests.borrow().keys())
-            .copied()
-            .collect();
+        let waiting_websockets: Vec<_> = client.pending_websockets.borrow().keys().copied().collect();
         for websocket_id in waiting_websockets {
             client.forget_websocket_before_connecting(self, websocket_id);
         }
+        client.pending_websockets.borrow_mut().clear();
         let websockets = std::mem::take(&mut *client.websockets.borrow_mut());
         for websocket in websockets.values() {
             websocket.stop_web_request();
@@ -2140,7 +2061,6 @@ pub async fn run(control: Transport, options: Options) {
         transfer_leases: RefCell::default(),
         transfers: RefCell::default(),
         event_loop_watch: Rc::default(),
-        next_cookie_request_id: Cell::new(0),
         web_request_interception: Cell::new(WebRequestInterception::default()),
         observed_urls: RefCell::new(None),
         request_body_urls: RefCell::new(None),
@@ -2148,7 +2068,6 @@ pub async fn run(control: Transport, options: Options) {
         web_requests_awaiting_decision: RefCell::new(HashMap::new()),
         pending_response_body_filters: RefCell::default(),
         response_body_filters: RefCell::default(),
-        next_response_storage_request_id: Cell::new(0),
         proxy_configuration: RefCell::default(),
         proxy_resolve_entries: RefCell::default(),
         system_resolver: RefCell::default(),

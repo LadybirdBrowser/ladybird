@@ -100,9 +100,7 @@ pub struct WebSocket {
     /// The server's response to the opening handshake, up to the end of its headers.
     handshake_response: RefCell<Vec<u8>>,
     cookie_context: Option<CookieContext>,
-    /// The request to store the cookies that the server's answer set, and the socket that the connection goes on with
-    /// once they are stored.
-    cookie_storage: RefCell<Option<(u64, Socket)>>,
+    cookie_storage: RefCell<Option<Socket>>,
     io_task: RefCell<Option<JoinHandle<()>>>,
     closing_handshake_timer: RefCell<Option<JoinHandle<()>>>,
     web_request: RefCell<Option<WebSocketWebRequest>>,
@@ -507,10 +505,8 @@ impl WebSocket {
         // 17. If includeCredentials is true, then the user agent should parse and store response `Set-Cookie` headers
         //     given request and response.
         // NB: The client learns that the connection is open only once they are stored, so that it finds them there.
-        if self.ready_state() == ReadyState::Open
-            && let Some(store_request_id) = self.store_cookies_from(set_cookies)
-        {
-            *self.cookie_storage.borrow_mut() = Some((store_request_id, socket));
+        if self.ready_state() == ReadyState::Open && self.store_cookies_from(set_cookies).is_some() {
+            *self.cookie_storage.borrow_mut() = Some(socket);
             return;
         }
         self.start_io(socket);
@@ -528,9 +524,7 @@ impl WebSocket {
         *self.io_task.borrow_mut() = Some(io_task);
     }
 
-    /// Asks the UI process to store the cookies that the values of the Set-Cookie headers set. Returns the ID of the
-    /// storage request, unless there is nothing to store.
-    fn store_cookies_from(&self, set_cookies: &[Vec<u8>]) -> Option<u64> {
+    fn store_cookies_from(&self, set_cookies: &[Vec<u8>]) -> Option<()> {
         let context = self.cookie_context.as_ref()?;
         let client = self.client.upgrade()?;
         let cookies: Vec<_> = set_cookies
@@ -545,32 +539,29 @@ impl WebSocket {
             return None;
         }
 
-        let store_request_id = self.server.allocate_response_storage_request_id();
-        let is_sent = self.server.post_to_control(
-            request_server_control_client::messages::StoreResponseCookiesAndHstsPolicy {
-                client_id: client.id,
-                request_id: self.id,
-                store_request_id,
-                url: context.url.clone(),
-                partition_context: context.partition_context.clone(),
-                same_site_context: context.same_site_context,
-                cookies,
-                hsts_policy: None,
-                rejected_authentication_entry_id: None,
-                rejected_authentication_realm: None,
-            },
-        );
-        is_sent.then_some(store_request_id)
-    }
-
-    pub fn notify_stored_cookies(&self, store_request_id: u64) {
-        let storage = self
-            .cookie_storage
-            .borrow_mut()
-            .take_if(|(id, _)| *id == store_request_id);
-        if let Some((_, socket)) = storage {
-            self.start_io(socket);
-        }
+        let this = self.this.clone();
+        self.server
+            .control
+            .call_local(
+                request_server_control_client::messages::StoreResponseCookiesAndHstsPolicy {
+                    client_id: client.id,
+                    url: context.url.clone(),
+                    partition_context: context.partition_context.clone(),
+                    same_site_context: context.same_site_context,
+                    cookies,
+                    hsts_policy: None,
+                    rejected_authentication_entry_id: None,
+                    rejected_authentication_realm: None,
+                },
+                move |_| {
+                    if let Some(websocket) = this.upgrade()
+                        && let Some(socket) = websocket.cookie_storage.take()
+                    {
+                        websocket.start_io(socket);
+                    }
+                },
+            )
+            .ok()
     }
 
     /// Returns a socket for the connection, if the server accepted the opening handshake.

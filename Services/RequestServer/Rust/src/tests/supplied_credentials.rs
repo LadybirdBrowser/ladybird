@@ -64,7 +64,7 @@ async fn fetch_with_credentials(service: &mut TestService, url: &str, fetch: Fet
         ..start_request(1, url)
     });
     let log = RefCell::new(Vec::new());
-    let answer = |service: &TestService, message: request_server_control_client::Message, _| {
+    let answer = |service: &TestService, message: request_server_control_client::Message, to| {
         use request_server_control_client::Message;
         match message {
             Message::WebRequestHeadersReceived(received) => {
@@ -83,13 +83,9 @@ async fn fetch_with_credentials(service: &mut TestService, url: &str, fetch: Fet
                     supplied_password: ByteString(b"secret".to_vec()),
                 });
             }
-            Message::RetrieveHttpCookie(request) => {
+            Message::RetrieveHttpCookie(_) => {
                 log.borrow_mut().push("cookie".to_owned());
-                service.post(request_server_control::messages::RetrievedHttpCookie {
-                    client_id: request.client_id,
-                    request_id: request.request_id,
-                    request_type: request.request_type,
-                    cookie_request_id: request.cookie_request_id,
+                libipc_rust::Reply::new(to).send(request_server_control_client::messages::RetrieveHttpCookieResponse {
                     cookie: "".into(),
                     authorization: None,
                     authentication_entry_id: None,
@@ -97,11 +93,8 @@ async fn fetch_with_credentials(service: &mut TestService, url: &str, fetch: Fet
             }
             Message::StoreResponseCookiesAndHstsPolicy(request) => {
                 log.borrow_mut().push(format!("store {}", request.cookies.len()));
-                service.post(request_server_control::messages::StoredResponseCookiesAndHstsPolicy {
-                    client_id: request.client_id,
-                    request_id: request.request_id,
-                    store_request_id: request.store_request_id,
-                });
+                libipc_rust::Reply::new(to)
+                    .send(request_server_control_client::messages::StoreResponseCookiesAndHstsPolicyResponse);
             }
             _ => {}
         }
@@ -251,7 +244,7 @@ async fn fetch_with_stored_and_supplied_credentials(
         (FIRST_STORED_AUTHORIZATION, 41),
     ]);
     let log = RefCell::new(Vec::new());
-    let answer = |service: &TestService, message: request_server_control_client::Message, _| {
+    let answer = |service: &TestService, message: request_server_control_client::Message, to| {
         use request_server_control_client::Message;
         match message {
             Message::WebRequestHeadersReceived(received) => {
@@ -275,11 +268,7 @@ async fn fetch_with_stored_and_supplied_credentials(
             Message::RetrieveHttpCookie(request) => {
                 log.borrow_mut().push(format!("cookie {}", request.wants_authorization));
                 let (authorization, entry_id) = stored_credentials.borrow_mut().pop().expect("a stored credential");
-                service.post(request_server_control::messages::RetrievedHttpCookie {
-                    client_id: request.client_id,
-                    request_id: request.request_id,
-                    request_type: request.request_type,
-                    cookie_request_id: request.cookie_request_id,
+                libipc_rust::Reply::new(to).send(request_server_control_client::messages::RetrieveHttpCookieResponse {
                     cookie: "".into(),
                     authorization: Some(ByteString(authorization.as_bytes().to_vec())),
                     authentication_entry_id: Some(entry_id),
@@ -296,11 +285,8 @@ async fn fetch_with_stored_and_supplied_credentials(
                         format!("{entry_id} {}", String::from_utf8_lossy(realm))
                     });
                 log.borrow_mut().push(format!("store {rejected}"));
-                service.post(request_server_control::messages::StoredResponseCookiesAndHstsPolicy {
-                    client_id: request.client_id,
-                    request_id: request.request_id,
-                    store_request_id: request.store_request_id,
-                });
+                libipc_rust::Reply::new(to)
+                    .send(request_server_control_client::messages::StoreResponseCookiesAndHstsPolicyResponse);
             }
             _ => {}
         }
@@ -418,7 +404,7 @@ fn rejected_stored_credentials_are_reported_when_a_listener_drops_the_response()
                 ..start_request(1, &server.url("/dropped"))
             });
             let log = RefCell::new(Vec::new());
-            let answer = |service: &TestService, message: request_server_control_client::Message, _| {
+            let answer = |service: &TestService, message: request_server_control_client::Message, to| {
                 use request_server_control_client::Message;
                 match message {
                     Message::WebRequestHeadersReceived(received) => {
@@ -437,27 +423,22 @@ fn rejected_stored_credentials_are_reported_when_a_listener_drops_the_response()
                             supplied_password: Default::default(),
                         });
                     }
-                    Message::RetrieveHttpCookie(request) => {
-                        service.post(request_server_control::messages::RetrievedHttpCookie {
-                            client_id: request.client_id,
-                            request_id: request.request_id,
-                            request_type: request.request_type,
-                            cookie_request_id: request.cookie_request_id,
-                            cookie: "".into(),
-                            authorization: Some(ByteString(FIRST_STORED_AUTHORIZATION.as_bytes().to_vec())),
-                            authentication_entry_id: Some(41),
-                        });
+                    Message::RetrieveHttpCookie(_) => {
+                        libipc_rust::Reply::new(to).send(
+                            request_server_control_client::messages::RetrieveHttpCookieResponse {
+                                cookie: "".into(),
+                                authorization: Some(ByteString(FIRST_STORED_AUTHORIZATION.as_bytes().to_vec())),
+                                authentication_entry_id: Some(41),
+                            },
+                        );
                     }
                     Message::RejectAuthenticationEntry(rejected) => {
                         log.borrow_mut().push(describe_rejection(&rejected))
                     }
-                    Message::StoreResponseCookiesAndHstsPolicy(request) => {
+                    Message::StoreResponseCookiesAndHstsPolicy(_) => {
                         log.borrow_mut().push("store".to_owned());
-                        service.post(request_server_control::messages::StoredResponseCookiesAndHstsPolicy {
-                            client_id: request.client_id,
-                            request_id: request.request_id,
-                            store_request_id: request.store_request_id,
-                        });
+                        libipc_rust::Reply::new(to)
+                            .send(request_server_control_client::messages::StoreResponseCookiesAndHstsPolicyResponse);
                     }
                     _ => {}
                 }

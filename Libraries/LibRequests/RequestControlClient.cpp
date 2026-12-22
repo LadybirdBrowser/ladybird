@@ -46,7 +46,7 @@ void RequestControlClient::client_disconnected(int client_id)
         on_client_disconnected(client_id);
 }
 
-void RequestControlClient::retrieve_http_cookie(int client_id, u64 request_id, RequestServer::RequestType request_type, u64 cookie_request_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, HTTP::Cookie::SameSiteContext same_site_context, bool wants_authorization, Optional<u64> authentication_entry_id)
+void RequestControlClient::retrieve_http_cookie(int client_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, HTTP::Cookie::SameSiteContext same_site_context, bool wants_authorization, Optional<u64> authentication_entry_id, IPC::Reply<String, Optional<ByteString>, Optional<u64>> reply)
 {
     String cookie;
 
@@ -58,9 +58,9 @@ void RequestControlClient::retrieve_http_cookie(int client_id, u64 request_id, R
         authorization = on_retrieve_authorization(client_id, url, partition_context, authentication_entry_id);
 
     if (authorization.has_value())
-        async_retrieved_http_cookie(client_id, request_id, request_type, cookie_request_id, cookie, move(authorization->value), authorization->entry_id);
+        reply(cookie, authorization->value, authorization->entry_id);
     else
-        async_retrieved_http_cookie(client_id, request_id, request_type, cookie_request_id, cookie, {}, {});
+        reply(cookie, {}, {});
 }
 
 RequestControlClient::DecideWebRequest RequestControlClient::decide_web_request(u64 web_request_id)
@@ -191,14 +191,14 @@ void RequestControlClient::resolve_host_with_system_resolver(ByteString host, bo
     });
 }
 
-void RequestControlClient::store_response_cookies_and_hsts_policy(int client_id, u64 request_id, u64 store_request_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, HTTP::Cookie::SameSiteContext same_site_context, Vector<HTTP::Cookie::ParsedCookie> cookies, Optional<HTTP::HSTS::ParsedHSTSPolicy> hsts_policy, Optional<u64> rejected_authentication_entry_id, Optional<ByteString> rejected_authentication_realm)
+void RequestControlClient::store_response_cookies_and_hsts_policy(int client_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, HTTP::Cookie::SameSiteContext same_site_context, Vector<HTTP::Cookie::ParsedCookie> cookies, Optional<HTTP::HSTS::ParsedHSTSPolicy> hsts_policy, Optional<u64> rejected_authentication_entry_id, Optional<ByteString> rejected_authentication_realm, IPC::Reply<> reply)
 {
     if (on_store_response_cookies_and_hsts_policy)
         on_store_response_cookies_and_hsts_policy(client_id, url, partition_context, same_site_context, cookies, hsts_policy);
     if (rejected_authentication_entry_id.has_value() && rejected_authentication_realm.has_value() && on_reject_authentication_entry)
         on_reject_authentication_entry(client_id, url, partition_context, *rejected_authentication_realm, *rejected_authentication_entry_id);
 
-    async_stored_response_cookies_and_hsts_policy(client_id, request_id, store_request_id);
+    reply();
 }
 
 void RequestControlClient::reject_authentication_entry(int client_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, ByteString realm, u64 entry_id)
