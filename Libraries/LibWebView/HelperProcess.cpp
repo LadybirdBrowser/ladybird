@@ -465,7 +465,7 @@ ErrorOr<NonnullRefPtr<ImageDecoderControlClient>> launch_image_decoder_process(u
     return launch_server_process_for<ImageDecoderControlClient>(owner_child_id, is_private, "ladybird-image"sv, {}, ImageDecoder::sandbox_policy(), site);
 }
 
-ErrorOr<IPC::TransportHandle> launch_webrtc_client_process(WebContentClient& client)
+ErrorOr<void> launch_webrtc_client_process(WebContentClient& client, IPC::ChannelEnd<WebRTCClientServerEndpoint> const& helper_end)
 {
     // A renderer only asks again once it has lost its helper, so one that is still around is on its way out. Never let
     // a renderer hold more than one.
@@ -486,17 +486,13 @@ ErrorOr<IPC::TransportHandle> launch_webrtc_client_process(WebContentClient& cli
         network_access = WebRTCClient::NetworkAccess::Denied;
     }
 
-    // NB: The renderer's sandbox does not let it spawn processes, so the Browser launches the helper and hands its end
-    //     of the transport over.
-    OwnPtr<IPC::Transport> transport;
+    // NB: The renderer's sandbox does not let it spawn processes, so the Browser launches the helper.
     TRY(launch_helper_process("ladybird-webrtc"sv, move(arguments), WebRTCClient::sandbox_policy(network_access), client.is_private(), [&](Core::ProcessSpawnOptions const& options, bool capture_output) -> ErrorOr<WebView::Process> {
-        auto [process, new_transport] = TRY(WebView::Process::spawn_with_transport(ProcessType::WebRTCClient, options, capture_output));
+        auto process = TRY(WebView::Process::spawn_with_startup_channel(ProcessType::WebRTCClient, options, capture_output, helper_end.handle()));
         process.set_owner_child_id(client.child_id());
-        transport = move(new_transport);
-        return move(process);
+        return process;
     }));
-
-    return transport->release_for_transfer();
+    return {};
 }
 
 ErrorOr<NonnullRefPtr<AudioServerControlClient>> launch_audio_server_process(u64 owner_child_id, IsPrivate is_private)

@@ -180,7 +180,7 @@ endpoint WebContentClient routed by Web::PageId page_id
     // Connects the renderer to its ScreenCaptureServer, which takes up one client in its life. The client is dropped
     // without a server.
     request_screen_capture_server_connection(IPC::ChannelEnd<ScreenCaptureServerEndpoint> client) =|
-    request_webrtc_client_connection() => (Optional<IPC::TransportHandle> handle)
+    request_webrtc_client_connection(IPC::ChannelEnd<WebRTCClientServerEndpoint> client) =|
     request_image_decoder_connection(IPC::ChannelEnd<ImageDecoderServerEndpoint> client) =|
     did_release_image_decoder() =|
     request_video_presentation_channel() =|

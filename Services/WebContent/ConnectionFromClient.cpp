@@ -659,14 +659,6 @@ void ConnectionFromClient::connect_to_request_server(IPC::TransportHandle handle
         on_request_server_connection(handle, client_id, top_level_site);
 }
 
-ErrorOr<NonnullOwnPtr<IPC::Transport>> ConnectionFromClient::request_webrtc_client_transport()
-{
-    auto response = send_sync_but_allow_failure<Messages::WebContentClient::RequestWebrtcClientConnection>();
-    if (!response || !response->handle().has_value())
-        return Error::from_string_literal("The Browser did not launch a WebRTCClient");
-    return response->take_handle()->create_transport();
-}
-
 ErrorOr<NonnullRefPtr<ImageDecoderClient::Client>> ConnectionFromClient::connect_to_image_decoder()
 {
     auto channel = TRY(IPC::open_channel<ImageDecoderClient::Client>());

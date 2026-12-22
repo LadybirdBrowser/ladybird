@@ -88,7 +88,6 @@ public:
     // Asks the Browser to spawn this process's MediaServer if it has none, and to connect a client to it.
     // The transport to this process's ScreenCaptureServer, which the client of display capture sessions talks to it over.
     // A server hands it out once, so the client keeps it for as long as the server lives.
-    ErrorOr<NonnullOwnPtr<IPC::Transport>> request_webrtc_client_transport();
     ErrorOr<NonnullRefPtr<ImageDecoderClient::Client>> connect_to_image_decoder();
 
     // Null outside test mode: the UI process connects the test endpoint only when it runs tests.

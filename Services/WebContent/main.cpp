@@ -388,8 +388,8 @@ NEVER_INLINE NO_STACK_PROTECTOR static ErrorOr<ProcessState> initialize_process(
         webcontent_client->async_request_screen_capture_server_connection(client);
     });
     // The sandbox keeps this process from spawning the WebRTC helper, so the Browser launches one for it.
-    Web::WebRTC::WebRTCAgent::set_transport_factory([webcontent_client] {
-        return webcontent_client->request_webrtc_client_transport();
+    Web::WebRTC::WebRTCAgent::set_helper_launcher([webcontent_client](auto client) {
+        webcontent_client->async_request_webrtc_client_connection(client);
     });
 
     if (stats_log) {

@@ -7,8 +7,8 @@
 #include <AK/Format.h>
 #include <AK/NeverDestroyed.h>
 #include <AK/ScopeGuard.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibIPC/Transport.h>
-#include <LibIPC/TransportHandle.h>
 #include <LibWeb/FileAPI/Blob.h>
 #include <LibWeb/Loader/ResourceLoader.h>
 #include <LibWeb/WebRTC/IncomingAudioThread.h>
@@ -18,11 +18,11 @@
 
 namespace Web::WebRTC {
 
-static NeverDestroyed<WebRTCAgent::TransportFactory> s_transport_factory;
+static NeverDestroyed<WebRTCAgent::HelperLauncher> s_helper_launcher;
 
-void WebRTCAgent::set_transport_factory(TransportFactory factory)
+void WebRTCAgent::set_helper_launcher(HelperLauncher launcher)
 {
-    *s_transport_factory = move(factory);
+    *s_helper_launcher = move(launcher);
 }
 
 WebRTCAgent& WebRTCAgent::the()
@@ -86,13 +86,8 @@ void WebRTCAgent::ensure_client()
     m_attempted_to_launch = true;
     ScopeGuard reset_attempt = [&] { m_attempted_to_launch = false; };
 
-    if (!*s_transport_factory) {
+    if (!*s_helper_launcher) {
         dbgln("WebRTCAgent: No way to reach a WebRTCClient in this process");
-        return;
-    }
-    auto transport = (*s_transport_factory)();
-    if (transport.is_error()) {
-        dbgln("WebRTCAgent: Unable to connect to a WebRTCClient: {}", transport.error());
         return;
     }
 
@@ -102,7 +97,13 @@ void WebRTCAgent::ensure_client()
         return;
     }
 
-    m_client = adopt_ref(*new WebRTCClient::Client(transport.release_value()));
+    auto channel = IPC::open_channel<WebRTCClient::Client>();
+    if (channel.is_error()) {
+        dbgln("WebRTCAgent: Unable to connect to a WebRTCClient: {}", channel.error());
+        return;
+    }
+    m_client = channel.value().connection;
+    (*s_helper_launcher)(move(channel.value().peer_end));
     wire_event_handlers();
     m_client->async_set_received_audio_writer(received_audio_writer.release_value());
     // The helper has no resolver of its own, so that its lookups follow the browser's DNS settings like any other.
