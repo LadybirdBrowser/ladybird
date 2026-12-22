@@ -1296,14 +1296,23 @@ impl PatternHints {
     }
 }
 
-/// The ASCII characters that a match can start with, other than at the start of the input, as a bitmap. A match can
-/// start with any other character too.
+/// How many characters from a start position `StartCharacters` looks at.
+const START_WINDOW: usize = 2;
+
+/// The ASCII characters that a match can have at each of its first `START_WINDOW` offsets, other than at the start of
+/// the input, as bitmaps. A match can have any other character at an offset too.
 struct StartCharacters {
-    ascii: u128,
+    /// The characters at each offset, of which find() looks at the first `width`.
+    ascii: [u128; START_WINDOW],
+    /// How many offsets, from the first, find() looks at.
+    width: usize,
+    /// The offsets, as bits, at which a match can reach the end of the input.
+    ends: u8,
 }
 
 impl StartCharacters {
-    /// Returns None if a match might not start with a character, like an empty match or a lookaround.
+    /// Returns None if a match might not start with a character, like an empty match or a lookaround, or if a match
+    /// can start with any characters.
     fn of(program: &Program) -> Option<Self> {
         let modifiers = ActiveModifiers::of_flags(program);
         let ascii_characters_where =
@@ -1312,31 +1321,61 @@ impl StartCharacters {
             ascii_characters_where(&|cp| match_simple_in_program(program, &modifiers, cp, matcher))
         };
 
-        let mut ascii = 0;
-        let mut pending = vec![0];
-        let mut is_visited = vec![false; program.instructions.len()];
-        while let Some(pc) = pending.pop() {
-            if core::mem::replace(is_visited.get_mut(pc)?, true) {
+        let mut ascii = [0; START_WINDOW];
+        // NB: From the first offset at which a match can end, or which the walk cannot tell the characters at, a match
+        //     can have any characters and reach the end of the input. In Unicode mode, a character after the first can
+        //     start at the second code unit of a surrogate pair.
+        let mut known = if program.unicode { 1 } else { START_WINDOW };
+        let mut ends = 0u8;
+        let mut pending = vec![(0, 0)];
+        let mut is_visited = vec![false; program.instructions.len() * START_WINDOW];
+        while let Some((pc, offset)) = pending.pop() {
+            if offset >= known {
                 continue;
             }
-            ascii |= match &program.instructions[pc] {
+            let Some(instruction) = program.instructions.get(pc) else {
+                if offset == 0 {
+                    return None;
+                }
+                known = known.min(offset);
+                continue;
+            };
+            if core::mem::replace(&mut is_visited[pc * START_WINDOW + offset], true) {
+                continue;
+            }
+            ascii[offset] |= match instruction {
                 Instruction::Save(_) | Instruction::ClearRegister(_) | Instruction::Nop => {
-                    pending.push(pc + 1);
-                    0
+                    pending.push((pc + 1, offset));
+                    continue;
                 }
                 Instruction::Jump(target) => {
-                    pending.push(*target as usize);
-                    0
+                    pending.push((*target as usize, offset));
+                    continue;
                 }
                 Instruction::Split { prefer, other } => {
-                    pending.extend([*prefer as usize, *other as usize]);
-                    0
+                    pending.extend([(*prefer as usize, offset), (*other as usize, offset)]);
+                    continue;
                 }
-                Instruction::AssertStart { multiline: false } if !modifiers.multiline => 0,
-                Instruction::Char(_) | Instruction::CharNoCase(..) | Instruction::Literal { .. } => {
+                Instruction::AssertStart { multiline: false } if !modifiers.multiline => continue,
+                Instruction::AssertEnd { multiline: false } if offset > 0 && !modifiers.multiline => {
+                    ends |= 1 << offset;
+                    continue;
+                }
+                Instruction::Match if offset > 0 => {
+                    known = offset;
+                    continue;
+                }
+                Instruction::Char(_) | Instruction::CharNoCase(..) => {
                     let (character, ignore_case) = first_char_at(program, pc)?;
                     ascii_characters_equal_to(character, ignore_case)
                 }
+                Instruction::Literal { .. } => {
+                    // NB: The characters after the first one of a literal are left unknown.
+                    let (character, ignore_case) = first_char_at(program, pc)?;
+                    known = known.min(offset + 1);
+                    ascii_characters_equal_to(character, ignore_case)
+                }
+                Instruction::AnyChar { dot_all } => ascii_characters_where(&|cp| *dot_all || !is_line_terminator(cp)),
                 Instruction::CharClass { class, negated } => {
                     let Program {
                         unicode, unicode_sets, ..
@@ -1355,14 +1394,34 @@ impl StartCharacters {
                 Instruction::GreedyLoop { index, .. } | Instruction::LazyLoop(index) => {
                     let simple_loop = program.simple_loop(*index);
                     if simple_loop.min == 0 {
-                        pending.push(pc + 1);
+                        pending.push((pc + 1, offset));
+                    }
+                    // NB: After a character, the loop may match more, or go on with what follows it. That it may have
+                    //     to match more first only rules out fewer start positions.
+                    if simple_loop.max != Some(1) {
+                        pending.push((pc, offset + 1));
                     }
                     ascii_characters_of(&simple_loop.matcher)
                 }
-                _ => return None,
+                _ if offset == 0 => return None,
+                _ => {
+                    known = known.min(offset);
+                    continue;
+                }
             };
+            pending.push((pc + 1, offset + 1));
         }
-        (ascii != u128::MAX).then_some(Self { ascii })
+        for characters in &mut ascii[known..] {
+            *characters = u128::MAX;
+        }
+        let ends = ends | u8::MAX.checked_shl(known as u32).unwrap_or(0);
+        // NB: Characters at an offset that include all of those at the offset before it tend to come in runs, so that
+        //     they rarely rule out a start position the offsets before allow. The offsets looked at end before them.
+        let width = 1 + ascii.windows(2).take_while(|pair| pair[1] & pair[0] != pair[0]).count();
+        if width == 1 && ascii[0] == u128::MAX {
+            return None;
+        }
+        Some(Self { ascii, width, ends })
     }
 
     #[inline(always)]
@@ -1370,10 +1429,33 @@ impl StartCharacters {
         if start == 0 {
             return Some(0);
         }
-        (start..input.len()).find(|&pos| {
-            let code_unit = input.code_unit(pos);
-            code_unit >= 0x80 || self.ascii & (1 << code_unit) != 0
-        })
+        if self.width > 1 {
+            return self.find_with_later_offsets(input, start);
+        }
+        (start..input.len()).find(|&pos| self.allows(0, input.code_unit(pos)))
+    }
+
+    #[inline(always)]
+    fn allows(&self, offset: usize, code_unit: u16) -> bool {
+        code_unit >= 0x80 || self.ascii[offset] & (1 << code_unit) != 0
+    }
+
+    /// Like find(), for a pattern with characters at more offsets than the first. The later offsets are only looked at
+    /// where the first allows a start, which is as rare as for a pattern without them.
+    #[cold]
+    #[inline(never)]
+    fn find_with_later_offsets<I: Input>(&self, input: I, mut start: usize) -> Option<usize> {
+        loop {
+            let pos = (start..input.len()).find(|&pos| self.allows(0, input.code_unit(pos)))?;
+            let allows_later_offsets = (1..self.width).all(|offset| match input.len() > pos + offset {
+                true => self.allows(offset, input.code_unit(pos + offset)),
+                false => self.ends & 1 << offset != 0,
+            });
+            if allows_later_offsets {
+                return Some(pos);
+            }
+            start = pos + 1;
+        }
     }
 }
 
