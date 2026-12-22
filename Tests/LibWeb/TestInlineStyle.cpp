@@ -119,8 +119,7 @@ TEST_CASE(generic_font_families_follow_the_content_language)
     auto check = [&](Utf16View language, Utf16FlyString const& expected) {
         child->set_attribute_value(Web::HTML::AttributeNames::lang, language);
         document->update_style();
-        bool installed = false;
-        Gfx::FontDatabase::the().for_each_typeface_with_family_name(expected, [&](auto const&) { installed = true; });
+        bool installed = Gfx::FontDatabase::has_typeface_with_family_name(expected);
         auto const& actual = grandchild->computed_style()->font_list().first_available_font().family();
         EXPECT_EQ(actual, installed ? expected : parent->computed_style()->font_list().first_available_font().family());
     };
@@ -150,8 +149,7 @@ TEST_CASE(generic_fonts_follow_font_feature_values_changes)
         return font.features().contains_slow(Gfx::ShapeFeature { { 's', 's', '0', '1' }, 1 });
     };
     auto check = [&](Utf16View language, Utf16View generic, Utf16FlyString const& family) {
-        bool installed = false;
-        Gfx::FontDatabase::the().for_each_typeface_with_family_name(family, [&](auto const&) { installed = true; });
+        bool installed = Gfx::FontDatabase::has_typeface_with_family_name(family);
         if (!installed)
             return;
         target->set_attribute_value(Web::HTML::AttributeNames::lang, language);

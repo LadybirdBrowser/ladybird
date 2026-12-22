@@ -227,7 +227,6 @@ public:
     // the request asks for.
     FontSynthesis synthesis_for(FontSynthesisRequest const&, FontVariationSettings const&) const;
 
-    ErrorOr<Vector<String>> local_font_names() const;
     Optional<String> postscript_name() const;
 
     // What a rasterizer keeps with this typeface. The first call makes it.

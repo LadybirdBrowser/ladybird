@@ -5,7 +5,6 @@ set(SOURCES
     DisplayList/RegisteredImageFrames.cpp
     DisplayList/RegisteredTypefaces.cpp
     DisplayList/RustFFIAssertions.cpp
-    FontServiceClient.cpp
     Scrolling/SmoothScrollAnimation.cpp
     UIOverlays.cpp
     Video/VideoFrameHold.cpp
@@ -23,8 +22,6 @@ compile_ipc(${LADYBIRD_SOURCE_DIR}/Services/Compositor/RenderClockClient.ipc ${C
 compile_ipc(${LADYBIRD_SOURCE_DIR}/Services/Compositor/RenderClockServer.ipc ${CMAKE_BINARY_DIR}/Services/Compositor/RenderClockServerEndpoint.h)
 compile_ipc(Types.ipc TypesCodecs.h)
 compile_ipc(UIOverlays.ipc UIOverlaysCodecs.h)
-compile_ipc(FontClient.ipc FontClientEndpoint.h)
-compile_ipc(FontServer.ipc FontServerEndpoint.h)
 
 set(GENERATED_SOURCES
     ../../Services/Compositor/CompositorControlClientEndpoint.h
@@ -35,8 +32,6 @@ set(GENERATED_SOURCES
     ../../Services/Compositor/CompositorWebContentServerEndpoint.h
     ../../Services/Compositor/RenderClockClientEndpoint.h
     ../../Services/Compositor/RenderClockServerEndpoint.h
-    FontClientEndpoint.h
-    FontServerEndpoint.h
 )
 
 import_rust_crate(
@@ -57,7 +52,7 @@ ladybird_lib(LibCompositing compositing EXPLICIT_SYMBOL_EXPORT)
 # The video presentation reads the limits of video frames from LibMediaCodecs/VocabularyRustFFI.h.
 add_dependencies(LibCompositing libmedia_vocabulary_headers-ffi-headers)
 target_link_libraries(LibCompositing PUBLIC LibWebCommon)
-target_link_libraries(LibCompositing PRIVATE LibCore LibGfx LibIPC LibThreading libcompositing_rust)
+target_link_libraries(LibCompositing PRIVATE LibCore LibGfx LibIPC libcompositing_rust)
 
 get_target_property(_libcompositing_rust_lib libcompositing_rust IMPORTED_LOCATION)
 if ((LINUX OR BSD) AND BUILD_SHARED_LIBS)

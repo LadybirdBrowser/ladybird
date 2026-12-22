@@ -27,7 +27,7 @@
 #include <LibCrypto/OpenSSLForward.h>
 #include <LibFetch/Loader/GeneratedPagesLoader.h>
 #include <LibGC/Heap.h>
-#include <LibGfx/Font/SystemFallbackFonts.h>
+#include <LibGfx/Font/FontDatabase.h>
 #include <LibIPC/ConnectionFromClient.h>
 #include <LibIPC/TransportHandle.h>
 #include <LibMain/Main.h>
@@ -399,7 +399,7 @@ NEVER_INLINE NO_STACK_PROTECTOR static ErrorOr<ProcessState> initialize_process(
             heap.add_stats(values);
             Web::HTML::main_thread_event_loop().add_stats(values);
             values.set("workers.agents"sv, Web::Bindings::worker_agent_count());
-            values.set("fonts.system_fallback_cache_entries"sv, Gfx::system_fallback_font_cache_size());
+            values.set("fonts.system_fallback_cache_entries"sv, Gfx::FontDatabase::fallback_typeface_count());
         });
     }
 

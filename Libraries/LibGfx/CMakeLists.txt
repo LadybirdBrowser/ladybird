@@ -6,14 +6,10 @@ set(SOURCES
     ColorSpace.cpp
     Cursor.cpp
     Font/Font.cpp
-    Font/FontCatalog.cpp
     Font/FontDatabase.cpp
+    Font/FontService.cpp
     Font/FontSupport.cpp
     Font/FontVariationSettings.cpp
-    Font/PathFontProvider.cpp
-    Font/SharedFontProvider.cpp
-    Font/SystemFallbackFonts.cpp
-    Font/SystemFontMatcher.cpp
     Font/Typeface.cpp
     FontCascadeList.cpp
     GainMap.cpp
@@ -53,13 +49,11 @@ if (HAS_VULKAN)
 endif()
 
 if (HAS_FONTCONFIG)
-    list(APPEND SOURCES Font/GlobalFontConfig.cpp Font/SystemFontMatcherFontconfig.cpp)
+    list(APPEND SOURCES Font/GlobalFontConfig.cpp)
 elseif (APPLE)
     list(APPEND SOURCES Font/SystemFontMatcherCoreText.cpp)
 elseif (WIN32)
     list(APPEND SOURCES Font/SystemFontMatcherDirectWrite.cpp)
-else()
-    list(APPEND SOURCES Font/SystemFontMatcherNone.cpp)
 endif()
 
 compile_ipc(Point.ipc PointCodecs.h)

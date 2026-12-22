@@ -59,6 +59,13 @@ impl AnonymousBuffer {
         })
     }
 
+    // Memory with these bytes that no process with a handle to it can change, except on Windows.
+    pub fn create_immutable(bytes: &[u8]) -> io::Result<Self> {
+        Ok(Self {
+            shared_memory: Some((bytes.len() as u64, platform::create_immutable_shared_memory(bytes)?)),
+        })
+    }
+
     pub fn size(&self) -> u64 {
         self.shared_memory.as_ref().map_or(0, |(size, _)| *size)
     }
@@ -208,6 +215,53 @@ mod platform {
         Ok(file.into())
     }
 
+    // Written through the descriptor: the write seal fails with EBUSY while any process maps the memory writable, which
+    // a helper forked by the main thread would do until it execs.
+    #[cfg(target_os = "linux")]
+    pub fn create_immutable_shared_memory(bytes: &[u8]) -> io::Result<OwnedFd> {
+        use std::io::Write;
+
+        let mut file = std::fs::File::from(crate::system::create_anonymous_file()?);
+        file.write_all(bytes)?;
+        let seals = libc::F_SEAL_GROW | libc::F_SEAL_SHRINK | libc::F_SEAL_WRITE | libc::F_SEAL_SEAL;
+        // SAFETY: F_ADD_SEALS only changes the seals of the open file.
+        if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_ADD_SEALS, seals) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(file.into())
+    }
+
+    // Without file seals, hand out a descriptor that was opened read-only, so that a helper cannot map the data writable
+    // and change it for every other process that uses it. Fill the object through a descriptor that nobody else sees.
+    #[cfg(not(target_os = "linux"))]
+    pub fn create_immutable_shared_memory(bytes: &[u8]) -> io::Result<OwnedFd> {
+        use std::os::fd::FromRawFd;
+
+        crate::system::with_new_shared_memory_object(|name, file| {
+            let file = std::fs::File::from(file);
+            file.set_len(bytes.len().max(1) as u64)?;
+            let buffer = super::AnonymousBuffer {
+                shared_memory: Some((bytes.len() as u64, file.into())),
+            };
+            buffer
+                .map_read_write()?
+                .copy_from(0, bytes)
+                .expect("the mapping has room for the bytes");
+            // SAFETY: shm_open() reads a NUL-terminated name and returns a new descriptor.
+            let read_only_fd = unsafe { libc::shm_open(name.as_ptr(), libc::O_RDONLY, 0) };
+            if read_only_fd < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            // SAFETY: The descriptor is new, and nothing else owns it.
+            let read_only_fd = unsafe { OwnedFd::from_raw_fd(read_only_fd) };
+            // SAFETY: fcntl() only changes the descriptor's flags.
+            if unsafe { libc::fcntl(read_only_fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(read_only_fd)
+        })
+    }
+
     pub fn map(file: &OwnedFd, size: usize, access: Access) -> io::Result<NonNull<u8>> {
         // Sealed first, or the holder could shrink it after the check.
         #[cfg(target_os = "linux")]
@@ -323,6 +377,16 @@ mod platform {
         Ok(unsafe { OwnedHandle::from_raw_handle(section) })
     }
 
+    pub fn create_immutable_shared_memory(bytes: &[u8]) -> io::Result<OwnedHandle> {
+        let buffer = super::AnonymousBuffer::create(bytes.len())?;
+        buffer
+            .map_read_write()?
+            .copy_from(0, bytes)
+            .expect("the mapping has room for the bytes");
+        let (_, section) = buffer.shared_memory.expect("a created buffer has memory");
+        Ok(section)
+    }
+
     pub fn map(section: &OwnedHandle, size: usize, access: Access) -> io::Result<NonNull<u8>> {
         let desired_access = match access {
             Access::ReadOnly => FILE_MAP_READ,
@@ -378,6 +442,17 @@ mod tests {
         writable.copy_from(0, b"!").unwrap();
         // SAFETY: The mapping has a first byte, which nothing writes during the read.
         assert_eq!(unsafe { readable.as_ptr().read() }, b'!');
+    }
+
+    #[test]
+    fn an_immutable_buffer_is_not_mapped_for_writing() {
+        // Every helper gets a descriptor of the font catalog. None of them may change the catalog that the others read.
+        // On Linux the descriptor stays read-write and seals refuse writable mappings, elsewhere it is opened read-only.
+        let buffer = AnonymousBuffer::create_immutable(b"hello").unwrap();
+        let duplicate = duplicate_anonymous_buffer(&buffer).unwrap();
+        assert_eq!(duplicate.map_read_only().unwrap().to_vec(), b"hello");
+        #[cfg(unix)]
+        assert!(duplicate.map_read_write().is_err());
     }
 
     #[test]

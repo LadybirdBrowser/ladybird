@@ -6,7 +6,7 @@
 
 #include <AK/ScopeGuard.h>
 #include <LibFileSystem/FileSystem.h>
-#include <LibGfx/Font/SystemFontMatcher.h>
+#include <LibGfx/Font/FontDatabase.h>
 #include <LibTest/TestCase.h>
 
 #include <fontconfig/fontconfig.h>
@@ -26,17 +26,18 @@ TEST_SETUP
     FcPatternDel(fonts->fonts[0], FC_SPACING);
     VERIFY(FcPatternAddInteger(fonts->fonts[0], FC_SPACING, FC_MONO));
     VERIFY(FcConfigSetCurrent(config));
+    Gfx::FontDatabase::install_fonts_of_this_process();
 }
 
 TEST_CASE(serif_and_sans_serif_skip_a_monospaced_default_without_an_alias)
 {
-    EXPECT(!Gfx::SystemFontMatcher::resolve_family("sans-serif"sv, 400, 0).has_value());
-    EXPECT(!Gfx::SystemFontMatcher::resolve_family("serif"sv, 400, 0).has_value());
+    EXPECT(!Gfx::FontDatabase::resolve_family("sans-serif"_utf16_fly_string, 400, 0).has_value());
+    EXPECT(!Gfx::FontDatabase::resolve_family("serif"_utf16_fly_string, 400, 0).has_value());
 }
 
 TEST_CASE(monospace_resolves_to_the_configured_default)
 {
-    auto family = Gfx::SystemFontMatcher::resolve_family("monospace"sv, 400, 0);
+    auto family = Gfx::FontDatabase::resolve_family("monospace"_utf16_fly_string, 400, 0);
     EXPECT(family.has_value());
     if (family.has_value())
         EXPECT_EQ(*family, "Lato"_utf16_fly_string);

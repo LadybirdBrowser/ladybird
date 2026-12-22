@@ -16,6 +16,7 @@ class Color;
 
 class Emoji;
 class Font;
+class FontService;
 class ImageDecoder;
 
 class Palette;

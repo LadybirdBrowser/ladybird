@@ -143,8 +143,8 @@ void FontLoader::start_loading_next_source()
         // https://drafts.csswg.org/css-fonts-4/#src-desc
         // NB: Try local names and URLs in source order, continuing after an unavailable face.
         while (!m_sources.is_empty() && m_sources.first().has<Utf16FlyString>()) {
-            auto name = MUST(m_sources.take_first().get<Utf16FlyString>().view().to_utf8());
-            if (auto typeface = Gfx::FontDatabase::the().get_typeface_by_local_name(name)) {
+            auto name = m_sources.take_first().get<Utf16FlyString>();
+            if (auto typeface = Gfx::FontDatabase::get_typeface_by_local_name(name)) {
                 font_did_load_or_fail(move(typeface));
                 return;
             }
@@ -450,7 +450,7 @@ Gfx::Font const& FontComputer::initial_font()
 {
     static auto const& font = [] -> Gfx::Font const& {
         auto& plugin = Platform::FontPlugin::the();
-        if (auto font = Gfx::FontDatabase::the().get(plugin.generic_font_name(Platform::GenericFont::Serif), 12, 400, Gfx::FontWidth::Normal, 0))
+        if (auto font = Gfx::FontDatabase::get(plugin.generic_font_name(Platform::GenericFont::Serif), 12, 400, Gfx::FontWidth::Normal, 0))
             return font.release_nonnull().leak_ref();
         return plugin.default_font(12).release_nonnull().leak_ref();
     }();

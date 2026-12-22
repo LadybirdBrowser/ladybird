@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include "FallbackFont.h"
 #include <AK/ConditionVariable.h>
 #include <AK/MemoryStream.h>
 #include <AK/Queue.h>
@@ -16,9 +17,6 @@
 #include <LibCore/System.h>
 #include <LibGfx/Font/Font.h>
 #include <LibGfx/Font/FontDatabase.h>
-#include <LibGfx/Font/PathFontProvider.h>
-#include <LibGfx/Font/SystemFallbackFonts.h>
-#include <LibGfx/Font/SystemFontMatcher.h>
 #include <LibGfx/Font/Typeface.h>
 #ifdef AK_OS_MACOS
 #    include <LibGfx/Font/TypefaceCoreText.h>
@@ -36,11 +34,39 @@
 
 namespace {
 
+// The process has one installed font, whose file has a name that is not UTF-8 and was found through a symlink.
 struct Global {
     Global()
     {
-        Gfx::FontDatabase::the().install_system_font_provider(make<Gfx::PathFontProvider>());
+#ifndef AK_OS_WINDOWS
+        auto target = directory.path().append("caf\xe9.ttf"sv);
+        // NB: Some file systems have no such names, and then no font is installed.
+        if (auto file = Core::File::open(target.string(), Core::File::OpenMode::Write); !file.is_error()) {
+            MUST(file.value()->write_until_depleted(MUST(Core::MappedFile::map(installed_font_path))->bytes()));
+        } else {
+            VERIFY(file.error().code() == EILSEQ);
+            file_system_has_the_name = false;
+        }
+
+        auto link = directory.path().append("link.ttf"sv);
+        MUST(Core::System::symlink(target.string(), link.string()));
+        auto uri = ByteString::formatted("file://{}", link.string());
+        Gfx::FontDatabase::install_fonts_of_this_process(uri);
+        MUST(Core::System::unlink(link.string()));
+#else
+        auto uri = ByteString::formatted("file://{}", installed_font_path);
+        Gfx::FontDatabase::install_fonts_of_this_process(uri);
+#endif
     }
+
+    static constexpr auto installed_font_path = "../../Base/res/fonts/SerenitySans-Regular.ttf"sv;
+
+#ifndef AK_OS_WINDOWS
+    static inline bool file_system_has_the_name { true };
+
+    // NB: Encoding the typeface opens its file again.
+    Test::TemporaryDirectory directory { "TestFont"sv };
+#endif
 };
 
 TEST_SETUP
@@ -311,25 +337,12 @@ TEST_CASE(decoded_typeface_keeps_its_font_data_when_the_sender_overwrites_the_sh
 #ifndef AK_OS_WINDOWS
 TEST_CASE(mapped_typeface_keeps_a_non_utf8_symlink_target_through_ipc)
 {
-    Test::TemporaryDirectory directory { "TestFont"sv };
-    auto target = directory.path().append("caf\xe9.ttf"sv);
-    auto result = Core::File::open(target.string(), Core::File::OpenMode::Write);
-    if (result.is_error() && result.error().code() == EILSEQ)
+    if (!Global::file_system_has_the_name)
         return;
-    auto file = TRY_OR_FAIL(move(result));
-    auto original = TRY_OR_FAIL(Core::MappedFile::map("../../Base/res/fonts/SerenitySans-Regular.ttf"sv));
-    TRY_OR_FAIL(file->write_until_depleted(original->bytes()));
-    file->close();
-
-    auto link = directory.path().append("link.ttf"sv);
-    TRY_OR_FAIL(Core::System::symlink(target.string(), link.string()));
-    Gfx::PathFontProvider provider;
-    provider.load_all_fonts_from_uri(ByteString::formatted("file://{}", link.string()));
-    TRY_OR_FAIL(Core::System::unlink(link.string()));
-    auto font = provider.get_font("SerenitySans"_utf16_fly_string, 12, 400, Gfx::FontWidth::Normal, 0);
-    EXPECT(font);
-    if (font)
-        EXPECT_EQ(round_trip_typeface_through_ipc(font->typeface())->font_data(), original->bytes());
+    auto font = Gfx::FontDatabase::get("SerenitySans"_utf16_fly_string, 12, 400, Gfx::FontWidth::Normal, 0);
+    VERIFY(font);
+    auto original = TRY_OR_FAIL(Core::MappedFile::map(Global::installed_font_path));
+    EXPECT_EQ(round_trip_typeface_through_ipc(font->typeface())->font_data(), original->bytes());
 }
 
 TEST_CASE(decoded_typeface_keeps_its_font_data_when_the_sender_overwrites_the_named_file)
@@ -349,45 +362,6 @@ TEST_CASE(decoded_typeface_keeps_its_font_data_when_the_sender_overwrites_the_na
 #endif
 
 #ifdef AK_OS_MACOS
-TEST_CASE(code_point_fallback_searches_the_fallback_fonts_of_the_base_family)
-{
-    // Menlo has no U+2024 ONE DOT LEADER, and its fallback fonts give one as wide as its own glyphs.
-    auto base = Gfx::SystemFontMatcher::match_family_style("Menlo"sv, 400, Gfx::FontWidth::Normal, 0);
-    EXPECT(base.has_value());
-    auto fallback = Gfx::SystemFontMatcher::match_code_point(0x2024, "Menlo"sv, 400, Gfx::FontWidth::Normal, 0, false);
-    EXPECT(fallback.has_value());
-    if (!base.has_value() || !fallback.has_value())
-        return;
-    auto base_font = MUST(Gfx::SystemFontMatcher::load(*base))->font(10.5f);
-    auto fallback_font = MUST(Gfx::SystemFontMatcher::load(*fallback))->font(10.5f);
-    EXPECT_APPROXIMATE_WITH_ERROR(fallback_font->horizontal_advance_of_code_point(0x2024).value_or(0), base_font->horizontal_advance_of_code_point('A').value_or(0), 0.1f);
-}
-
-TEST_CASE(code_point_fallback_finds_a_glyph_for_historic_site)
-{
-    auto match = Gfx::SystemFontMatcher::match_code_point(0x26ec, "Arial"sv, 400, Gfx::FontWidth::Normal, 0, false);
-    EXPECT(match.has_value());
-    if (match.has_value())
-        EXPECT(has_glyph_for(*MUST(Gfx::SystemFontMatcher::load(*match))->font(24), 0x26ec));
-}
-
-TEST_CASE(code_point_fallback_in_text_presentation_avoids_the_color_emoji_font)
-{
-    // U+267F WHEELCHAIR SYMBOL defaults to emoji presentation, and a monochrome font has it too.
-    auto family_of = [](u32 code_point, bool prefer_color_emoji) -> Optional<Utf16FlyString> {
-        auto match = Gfx::SystemFontMatcher::match_code_point(code_point, {}, 400, Gfx::FontWidth::Normal, 0, prefer_color_emoji);
-        if (!match.has_value())
-            return {};
-        return MUST(Gfx::SystemFontMatcher::load(*match))->family();
-    };
-    auto color_family = family_of(0x267F, true);
-    auto text_family = family_of(0x267F, false);
-    EXPECT(color_family.has_value());
-    EXPECT(text_family.has_value());
-    EXPECT_EQ(color_family.value_or({}), "Apple Color Emoji"sv);
-    EXPECT_NE(text_family.value_or({}), "Apple Color Emoji"sv);
-}
-
 TEST_CASE(system_ui_italic_keeps_its_slope_with_variations)
 {
     // A system UI font is one variable face for every style, so its typeface and its fonts answer with the style
@@ -561,22 +535,16 @@ TEST_CASE(face_with_a_symbol_cmap_subtable_is_a_symbol_font)
 // the memo must match a code point once however many threads ask at the same moment.
 TEST_CASE(system_fallback_fonts_can_be_matched_on_several_threads)
 {
-    Gfx::clear_system_fallback_font_cache();
-    IGNORE_USE_IN_ESCAPING_LAMBDA Gfx::SystemFallbackFontKey key {
-        .code_point = 0x4e2d,
-        .base_family = {},
-        .weight = 400,
-        .width = Gfx::FontWidth::Normal,
-        .slope = 0,
-        .prefer_color_emoji = false,
-    };
+    constexpr u32 code_point = 0x4e2d;
+    auto base_font = load_text_font(12);
+    auto count_before = Gfx::FontDatabase::fallback_typeface_count();
     // NB: A machine without a font covering this code point answers null, and null is an answer the
     //     memo keeps like any other, so this test does not depend on what is installed.
     IGNORE_USE_IN_ESCAPING_LAMBDA Array<RefPtr<Gfx::Font const>, 8> matched {};
     Vector<NonnullRefPtr<Threading::Thread>> threads;
     for (size_t thread_index = 0; thread_index < matched.size(); ++thread_index) {
-        auto thread = Threading::Thread::construct("SystemFallbackFont"sv, [&key, &matched, thread_index]() {
-            matched[thread_index] = Gfx::system_fallback_font(key, 12);
+        auto thread = Threading::Thread::construct("SystemFallbackFont"sv, [cascade = make_fallback_cascade(base_font, 400), &matched, thread_index]() {
+            matched[thread_index] = fallback_font(cascade, code_point);
             return 0;
         });
         thread->start();
@@ -585,51 +553,41 @@ TEST_CASE(system_fallback_fonts_can_be_matched_on_several_threads)
     for (auto& thread : threads)
         (void)thread->join();
 
-    // One key is matched once, so every thread names the same font object, not eight equivalent ones.
+    // One query is matched once, so every thread names the same typeface, not eight equivalent ones.
+    auto typeface_of = [](RefPtr<Gfx::Font const> const& font) { return font ? &font->typeface() : nullptr; };
     for (auto const& font : matched)
-        EXPECT_EQ(font.ptr(), matched[0].ptr());
-    EXPECT_EQ(Gfx::system_fallback_font_cache_size(), 1u);
-    EXPECT_EQ(Gfx::system_fallback_font(key, 12).ptr(), matched[0].ptr());
+        EXPECT_EQ(typeface_of(font), typeface_of(matched[0]));
+    EXPECT_EQ(Gfx::FontDatabase::fallback_typeface_count(), count_before + 1);
+    EXPECT_EQ(typeface_of(fallback_font(make_fallback_cascade(base_font, 400), code_point)), typeface_of(matched[0]));
 
     // Another size picks another font from the same typeface, so it does not grow the memo.
-    (void)Gfx::system_fallback_font(key, 13);
-    EXPECT_EQ(Gfx::system_fallback_font_cache_size(), 1u);
+    (void)fallback_font(make_fallback_cascade(base_font, 400, 0, 13), code_point);
+    EXPECT_EQ(Gfx::FontDatabase::fallback_typeface_count(), count_before + 1);
 
     // A different style is a different question, not another answer to the same one.
-    auto bold_key = key;
-    bold_key.weight = 700;
-    (void)Gfx::system_fallback_font(bold_key, 12);
-    EXPECT_EQ(Gfx::system_fallback_font_cache_size(), 2u);
+    (void)fallback_font(make_fallback_cascade(base_font, 700), code_point);
+    EXPECT_EQ(Gfx::FontDatabase::fallback_typeface_count(), count_before + 2);
 }
 
 // A system fallback font applies the features its request asks for, as the cascade's own fonts do, whether the memo
 // already knew its typeface or not.
 TEST_CASE(system_fallback_fonts_apply_the_requested_features)
 {
-    Gfx::clear_system_fallback_font_cache();
-    Gfx::SystemFallbackFontKey key {
-        .code_point = 'A',
-        .base_family = {},
-        .weight = 400,
-        .width = Gfx::FontWidth::Normal,
-        .slope = 0,
-        .prefer_color_emoji = false,
-    };
+    auto base_font = load_text_font(12);
     Gfx::ShapeFeatures features { { { 'l', 'i', 'g', 'a' }, 0 }, { { 's', 'm', 'c', 'p' }, 1 } };
 
     // NB: A machine without a font covering the code point answers null, which applies nothing.
-    auto first = Gfx::system_fallback_font(key, 12, features);
+    auto first = fallback_font(make_fallback_cascade(base_font, 400, 0, 12, features), 'A');
     if (!first)
         return;
     EXPECT_EQ(first->features(), features);
-    EXPECT_EQ(Gfx::system_fallback_font(key, 12, features)->features(), features);
-    EXPECT(Gfx::system_fallback_font(key, 12)->features().is_empty());
+    EXPECT_EQ(fallback_font(make_fallback_cascade(base_font, 400, 0, 12, features), 'A')->features(), features);
+    EXPECT(fallback_font(make_fallback_cascade(base_font, 400), 'A')->features().is_empty());
 }
 
 // A frozen cascade asks the system fallback for its request's features too.
 TEST_CASE(frozen_cascade_asks_the_system_fallback_for_the_requested_features)
 {
-    Gfx::clear_system_fallback_font_cache();
     auto last_resort_font = load_text_font(16);
     Gfx::ShapeFeatures features { { { 'l', 'i', 'g', 'a' }, 0 } };
     auto builder = Gfx::FontCascadeListBuilder::create();
@@ -796,7 +754,6 @@ TEST_CASE(frozen_cascade_comparison_includes_fallback_fonts)
 
 TEST_CASE(system_fallback_applies_variations_and_synthesis_on_each_lookup)
 {
-    Gfx::clear_system_fallback_font_cache();
     auto last_resort = load_text_font(16);
     auto make_cascade = [&](bool allow_style, float angle, float weight) {
         auto builder = Gfx::FontCascadeListBuilder::create();

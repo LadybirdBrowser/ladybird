@@ -29,6 +29,7 @@
 #include <LibDevTools/DevToolsDelegate.h>
 #include <LibDevTools/Forward.h>
 #include <LibGfx/DrmRenderNode.h>
+#include <LibGfx/Forward.h>
 #include <LibGfx/GpuDeviceIdentity.h>
 #include <LibGfx/Point.h>
 #include <LibGfx/ShareableBitmap.h>
@@ -132,8 +133,7 @@ public:
     void set_translator(OwnPtr<Translator>);
     CaptureAuthorizer& capture_authorizer();
     DefaultBrowser& default_browser();
-    static FontService& font_service() { return *the().m_font_service; }
-    static FontServiceHost& font_service_host() { return *the().m_font_service_host; }
+    static Gfx::FontService& font_service() { return *the().m_font_service; }
     static ExtensionRegistry& extension_registry() { return *the().m_extension_registry; }
     // NB: The registry is gone while the browser exits.
     static bool has_extension_registry() { return the().m_extension_registry; }
@@ -822,8 +822,7 @@ private:
     bool m_persists_sessions { false };
     RequestServerOptions m_request_server_options;
     WebContentOptions m_web_content_options;
-    RefPtr<FontService> m_font_service;
-    OwnPtr<FontServiceHost> m_font_service_host;
+    OwnPtr<Gfx::FontService> m_font_service;
     JsonValue m_site_compatibility_data;
     Optional<Core::AnonymousBuffer> m_content_blocker_list_buffer;
     RefPtr<Core::Timer> m_content_blocker_list_update_timer;

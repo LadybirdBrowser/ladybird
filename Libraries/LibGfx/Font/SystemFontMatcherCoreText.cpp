@@ -14,16 +14,33 @@
 #include <AK/StdLibExtras.h>
 #include <AK/StringBuilder.h>
 #include <LibCore/MappedFile.h>
+#include <LibCore/StandardPaths.h>
 #include <LibGfx/Font/Font.h>
-#include <LibGfx/Font/SystemFontMatcher.h>
 #include <LibGfx/Font/TypefaceCoreText.h>
+#include <LibGfx/RustFFI.h>
 
 #include <CoreText/CoreText.h>
 #include <harfbuzz/hb-ot.h>
 #include <harfbuzz/hb.h>
 #include <sys/param.h>
 
-namespace Gfx::SystemFontMatcher {
+namespace Gfx {
+
+// The functions through which Rust matches installed fonts with CoreText; see Rust/src/system_fonts/matcher_platform.rs. A
+// match goes to one of the two receivers, with the result that they write to.
+
+// Returns false if no typeface loads from the face of the file.
+using ReceiveFontFile = bool (*)(void* result, ReadonlyBytes path, u32 ttc_index);
+using ReceivePlatformFont = void (*)(void* result, ReadonlyBytes postscript_name);
+
+extern "C" {
+void ladybird_gfx_match_family_style(ReadonlyBytes family, FFI::FfiFaceStyle const*, void* result, ReceiveFontFile, ReceivePlatformFont);
+void ladybird_gfx_match_code_point(u32 code_point, ReadonlyBytes base_family, FFI::FfiFaceStyle const*, bool prefer_color_emoji, void* result, ReceiveFontFile, ReceivePlatformFont);
+size_t ladybird_gfx_resolve_family(ReadonlyBytes family, u16 weight, u8 slope);
+void ladybird_gfx_visit_installed_font_paths(void* context, void (*visit)(void*, ReadonlyBytes path));
+void const* ladybird_gfx_open_platform_font(ReadonlyBytes postscript_name, FFI::FfiSystemFontIdentifier const*);
+void ladybird_gfx_core_text_accepts_faces(void const* source, ReadonlySpan<u32> ttc_indices, bool* accepted);
+}
 
 namespace {
 
@@ -123,25 +140,25 @@ static void set_number(CFMutableDictionaryRef dictionary, CFStringRef key, CGFlo
         CFDictionarySetValue(dictionary, key, number.get());
 }
 
-static CFOwned<CTFontDescriptorRef> create_descriptor(CFStringRef family, u16 weight, u16 width, u8 slope)
+static CFOwned<CTFontDescriptorRef> create_descriptor(CFStringRef family, FFI::FfiFaceStyle style)
 {
     CFOwned<CFMutableDictionaryRef> traits { CFDictionaryCreateMutable(kCFAllocatorDefault, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks) };
     CFOwned<CFMutableDictionaryRef> attributes { CFDictionaryCreateMutable(kCFAllocatorDefault, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks) };
     if (!traits.get() || !attributes.get())
         return {};
 
-    set_number(traits.get(), kCTFontWeightTrait, core_text_weight(weight));
-    set_number(traits.get(), kCTFontWidthTrait, core_text_width(width));
-    set_number(traits.get(), kCTFontSlantTrait, slope == 0 ? 0 : core_text_slant_of_slanted_styles);
+    set_number(traits.get(), kCTFontWeightTrait, core_text_weight(style.weight));
+    set_number(traits.get(), kCTFontWidthTrait, core_text_width(style.width));
+    set_number(traits.get(), kCTFontSlantTrait, style.slope == 0 ? 0 : core_text_slant_of_slanted_styles);
     CFDictionarySetValue(attributes.get(), kCTFontTraitsAttribute, traits.get());
     CFDictionarySetValue(attributes.get(), kCTFontFamilyNameAttribute, family);
     return CFOwned<CTFontDescriptorRef> { CTFontDescriptorCreateWithAttributes(attributes.get()) };
 }
 
 // The face of a family that has the style closest to the requested one, if the family is installed.
-static CFOwned<CTFontRef> match_font_for_family(CFStringRef family, u16 weight, u16 width, u8 slope)
+static CFOwned<CTFontRef> match_font_for_family(CFStringRef family, FFI::FfiFaceStyle style)
 {
-    auto descriptor = create_descriptor(family, weight, width, slope);
+    auto descriptor = create_descriptor(family, style);
     if (!descriptor.get())
         return {};
     CFTypeRef required_attribute_values[] = { kCTFontFamilyNameAttribute };
@@ -238,71 +255,65 @@ static ByteString file_face_key(StringView path, String const& postscript_name, 
     return builder.to_byte_string();
 }
 
-// The face of a font file that a CoreText font has, if Typeface loads it. A fallback font covers many code points, and
-// each code point that a page asks for gives the same font again, so the answer is kept.
-static Optional<SystemFontFile> file_face_of(CTFontRef font, StringView path, String const& postscript_name)
+// The face index in a font file that a CoreText font has. A fallback font covers many code points, and each code point that
+// a page asks for gives the same font again, so the answer is kept.
+static Optional<u32> file_face_index_of(CTFontRef font, StringView path, String const& postscript_name)
 {
     static NeverDestroyed<Mutex> mutex;
-    static NeverDestroyed<HashMap<ByteString, Optional<SystemFontFile>>> file_faces;
+    static NeverDestroyed<HashMap<ByteString, Optional<u32>>> face_indices;
 
     CFOwned<CFDictionaryRef> variation { CTFontCopyVariation(font) };
     auto key = file_face_key(path, postscript_name, variation.get());
     {
         MutexLocker locker { *mutex };
-        if (auto it = file_faces->find(key); it != file_faces->end())
+        if (auto it = face_indices->find(key); it != face_indices->end())
             return it->value;
     }
 
-    Optional<SystemFontFile> file;
-    if (auto mapped_file = Core::MappedFile::map(path); !mapped_file.is_error()) {
-        if (auto ttc_index = face_index_of(mapped_file.value()->bytes(), font, postscript_name, variation.get()); ttc_index.has_value())
-            file = loadable_file(path, *ttc_index);
-    }
+    Optional<u32> ttc_index;
+    if (auto mapped_file = Core::MappedFile::map(path); !mapped_file.is_error())
+        ttc_index = face_index_of(mapped_file.value()->bytes(), font, postscript_name, variation.get());
     MutexLocker locker { *mutex };
-    file_faces->set(move(key), file);
-    return file;
+    face_indices->set(move(key), ttc_index);
+    return ttc_index;
 }
 
-// The file of a font that CoreText gives, if Typeface loads its face, or else the PostScript name to open it by.
-static Optional<SystemFontMatch> match_of(CTFontRef font)
+// Gives the file of a font that CoreText gives, if a typeface loads its face, or else the PostScript name to open it by.
+static void receive_match(CTFontRef font, void* result, ReceiveFontFile receive_file, ReceivePlatformFont receive_platform_font)
 {
     CFOwned<CFStringRef> core_text_postscript_name { CTFontCopyPostScriptName(font) };
     auto postscript_name = string_from(core_text_postscript_name.get());
     if (!postscript_name.has_value())
-        return {};
+        return;
 
     CFOwned<CFURLRef> url { static_cast<CFURLRef>(CTFontCopyAttribute(font, kCTFontURLAttribute)) };
-    char path[MAXPATHLEN];
-    if (url.get() && CFURLGetFileSystemRepresentation(url.get(), true, reinterpret_cast<UInt8*>(path), sizeof(path))) {
-        if (auto file = file_face_of(font, { path, strlen(path) }, *postscript_name); file.has_value())
-            return SystemFontMatch { file.release_value() };
+    char path_characters[MAXPATHLEN];
+    if (url.get() && CFURLGetFileSystemRepresentation(url.get(), true, reinterpret_cast<UInt8*>(path_characters), sizeof(path_characters))) {
+        StringView path { path_characters, strlen(path_characters) };
+        if (auto ttc_index = file_face_index_of(font, path, *postscript_name); ttc_index.has_value() && receive_file(result, path.bytes(), *ttc_index))
+            return;
     }
 
-    return SystemFontMatch { PlatformFontName { postscript_name.release_value() } };
+    receive_platform_font(result, postscript_name->bytes());
 }
 
-Optional<SystemFontMatch> match_family_style(StringView family, u16 weight, u16 width, u8 slope)
+extern "C" void ladybird_gfx_match_family_style(ReadonlyBytes family, FFI::FfiFaceStyle const* style, void* result, ReceiveFontFile receive_file, ReceivePlatformFont receive_platform_font)
 {
-    auto family_name = make_string(family);
+    auto family_name = make_string(StringView { family });
     if (!family_name.get())
-        return {};
-    auto font = match_font_for_family(family_name.get(), weight, width, slope);
+        return;
+    auto font = match_font_for_family(family_name.get(), *style);
     if (!font.get())
-        return {};
-    return match_of(font.get());
+        return;
+    receive_match(font.get(), result, receive_file, receive_platform_font);
 }
 
-bool code_point_match_depends_on_base_family()
-{
-    return true;
-}
-
-Optional<SystemFontMatch> match_code_point(u32 code_point, StringView base_family, u16 weight, u16 width, u8 slope, bool prefer_color_emoji)
+extern "C" void ladybird_gfx_match_code_point(u32 code_point, ReadonlyBytes base_family, FFI::FfiFaceStyle const* style, bool prefer_color_emoji, void* result, ReceiveFontFile receive_file, ReceivePlatformFont receive_platform_font)
 {
     // A code point that is a surrogate or that is past the last code point gives no string, and no font has it.
     CFOwned<CFStringRef> string { CFStringCreateWithBytes(kCFAllocatorDefault, reinterpret_cast<UInt8 const*>(&code_point), sizeof(code_point), kCFStringEncodingUTF32LE, false) };
     if (!string.get())
-        return {};
+        return;
 
     // The cascade list of the base family gives the font for the code point, so that a monospace family falls back to
     // monospace glyphs, e.g. Without an installed base family, the font that the user reads documents in gives it. A
@@ -310,14 +321,14 @@ Optional<SystemFontMatch> match_code_point(u32 code_point, StringView base_famil
     // goes without one.
     CFOwned<CTFontRef> base_font;
     if (!base_family.is_empty() && !prefer_color_emoji) {
-        auto base_family_name = make_string(base_family);
+        auto base_family_name = make_string(StringView { base_family });
         if (base_family_name.get())
-            base_font = match_font_for_family(base_family_name.get(), 400, FontWidth::Normal, 0);
+            base_font = match_font_for_family(base_family_name.get(), { .weight = 400, .width = FontWidth::Normal, .slope = 0 });
     }
     if (!base_font.get())
         base_font = CFOwned<CTFontRef> { CTFontCreateUIFontForLanguage(kCTFontUIFontUser, 0, nullptr) };
     if (!base_font.get())
-        return {};
+        return;
 
     // https://www.unicode.org/reports/tr51/#Emoji_Script
     // The script subtag Zsye asks for emoji presentation, which CoreText gives with a color emoji font.
@@ -326,7 +337,7 @@ Optional<SystemFontMatch> match_code_point(u32 code_point, StringView base_famil
         language = make_string("und-Zsye"sv);
     CFOwned<CTFontRef> fallback_font { CTFontCreateForStringWithLanguage(base_font.get(), string.get(), CFRangeMake(0, CFStringGetLength(string.get())), language.get()) };
     if (!fallback_font.get() || !has_code_point(fallback_font.get(), code_point))
-        return {};
+        return;
 
     // https://www.unicode.org/reports/tr51/#Presentation_Style
     // Where CoreText answers with a color font for a code point asked for in text presentation, the text presentation
@@ -344,26 +355,68 @@ Optional<SystemFontMatch> match_code_point(u32 code_point, StringView base_famil
     // that also has the code point. A family whose name starts with '.' is hidden, and no name matches it.
     CFOwned<CFStringRef> fallback_family { CTFontCopyFamilyName(fallback_font.get()) };
     if (fallback_family.get() && CFStringGetLength(fallback_family.get()) > 0 && CFStringGetCharacterAtIndex(fallback_family.get(), 0) != '.') {
-        if (auto styled_font = match_font_for_family(fallback_family.get(), weight, width, slope); styled_font.get() && has_code_point(styled_font.get(), code_point))
+        if (auto styled_font = match_font_for_family(fallback_family.get(), *style); styled_font.get() && has_code_point(styled_font.get(), code_point))
             fallback_font = move(styled_font);
     }
 
-    return match_of(fallback_font.get());
+    receive_match(fallback_font.get(), result, receive_file, receive_platform_font);
 }
 
-Optional<Utf16FlyString> resolve_family(StringView family, u16 weight, u8 slope)
+extern "C" size_t ladybird_gfx_resolve_family(ReadonlyBytes family, u16 weight, u8 slope)
 {
-    auto family_name = make_string(family);
+    auto family_name = make_string(StringView { family });
     if (!family_name.get())
-        return {};
-    auto font = match_font_for_family(family_name.get(), weight, FontWidth::Normal, slope);
+        return 0;
+    auto font = match_font_for_family(family_name.get(), { .weight = weight, .width = FontWidth::Normal, .slope = slope });
     if (!font.get())
-        return {};
+        return 0;
     CFOwned<CFStringRef> resolved_family { CTFontCopyFamilyName(font.get()) };
     auto name = string_from(resolved_family.get());
     if (!name.has_value())
-        return {};
-    return Utf16FlyString::from_utf8(name.release_value());
+        return 0;
+    return Utf16FlyString::from_utf8(name.release_value()).into_raw();
+}
+
+extern "C" void ladybird_gfx_visit_installed_font_paths(void* context, void (*visit)(void*, ReadonlyBytes path))
+{
+    visit(context, "/System/Library/Fonts"sv.bytes());
+    visit(context, "/Library/Fonts"sv.bytes());
+    auto fonts_of_the_user = ByteString::formatted("{}/Library/Fonts", Core::StandardPaths::home_directory());
+    visit(context, fonts_of_the_user.bytes());
+    CFOwned<CFArrayRef> urls { CTFontManagerCopyAvailableFontURLs() };
+    if (!urls.get())
+        return;
+    for (CFIndex i = 0; i < CFArrayGetCount(urls.get()); ++i) {
+        auto url = static_cast<CFURLRef>(CFArrayGetValueAtIndex(urls.get(), i));
+        char path[MAXPATHLEN];
+        if (!CFURLGetFileSystemRepresentation(url, true, reinterpret_cast<UInt8*>(path), sizeof(path)))
+            continue;
+        auto file = StringView { path, strlen(path) };
+        if (file.starts_with("/System/Library/AssetsV2/"sv))
+            visit(context, file.bytes());
+    }
+}
+
+extern "C" void const* ladybird_gfx_open_platform_font(ReadonlyBytes postscript_name, FFI::FfiSystemFontIdentifier const* system_font_identifier)
+{
+    auto name = String::from_utf8(StringView { postscript_name });
+    if (name.is_error())
+        return nullptr;
+    Optional<SystemFontIdentifier> identifier;
+    if (system_font_identifier)
+        identifier = bit_cast<SystemFontIdentifier>(*system_font_identifier);
+    auto typeface = try_load_core_text_typeface(name.value(), identifier);
+    if (typeface.is_error())
+        return nullptr;
+    return &typeface.release_value().leak_ref();
+}
+
+extern "C" void ladybird_gfx_core_text_accepts_faces(void const* source, ReadonlySpan<u32> ttc_indices, bool* accepted)
+{
+    NonnullRefPtr<Typeface::FontDataBacking> backing { *static_cast<Typeface::FontDataBacking*>(const_cast<Typeface::Source*>(static_cast<Typeface::Source const*>(source))) };
+    CoreTextFaceChecker checker;
+    for (size_t i = 0; i < ttc_indices.size(); ++i)
+        accepted[i] = checker.accepts(backing, ttc_indices[i]);
 }
 
 }

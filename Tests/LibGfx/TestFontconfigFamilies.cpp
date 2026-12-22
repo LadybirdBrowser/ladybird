@@ -6,7 +6,7 @@
 
 #include <AK/ScopeGuard.h>
 #include <LibFileSystem/FileSystem.h>
-#include <LibGfx/Font/SystemFontMatcher.h>
+#include <LibGfx/Font/FontDatabase.h>
 #include <LibTest/TestCase.h>
 
 #include <fontconfig/fontconfig.h>
@@ -22,11 +22,12 @@ TEST_SETUP
     };
     VERIFY(FcConfigAppFontAddFile(config, reinterpret_cast<FcChar8 const*>(path.characters())));
     VERIFY(FcConfigSetCurrent(config));
+    Gfx::FontDatabase::install_fonts_of_this_process();
 }
 
 TEST_CASE(generic_family_resolves_to_the_configured_default)
 {
-    auto family = Gfx::SystemFontMatcher::resolve_family("sans-serif"sv, 400, 0);
+    auto family = Gfx::FontDatabase::resolve_family("sans-serif"_utf16_fly_string, 400, 0);
     EXPECT(family.has_value());
     if (family.has_value())
         EXPECT_EQ(*family, "Lato"_utf16_fly_string);
@@ -34,5 +35,5 @@ TEST_CASE(generic_family_resolves_to_the_configured_default)
 
 TEST_CASE(family_name_without_an_alias_resolves_to_nothing)
 {
-    EXPECT(!Gfx::SystemFontMatcher::resolve_family("Arial"sv, 400, 0).has_value());
+    EXPECT(!Gfx::FontDatabase::resolve_family("Arial"_utf16_fly_string, 400, 0).has_value());
 }

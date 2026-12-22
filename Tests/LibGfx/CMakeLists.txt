@@ -3,11 +3,9 @@ ladybird_test_suite(LibGfx)
 set(TEST_SOURCES
     TestColor.cpp
     TestFont.cpp
-    TestFontCatalog.cpp
     TestImageDecoder.cpp
     TestImageWriter.cpp
     TestRect.cpp
-    TestSharedFontProvider.cpp
     TestWOFF.cpp
     TestWOFF2.cpp
     TestYUVData.cpp
@@ -43,11 +41,15 @@ endif()
 
 target_sources(TestLibGfx PRIVATE ${TEST_SOURCES})
 target_link_libraries(TestLibGfx PRIVATE LibGfx LibImageDecoders LibIPC LibThreading harfbuzz)
-set_property(SOURCE TestSharedFontProvider.cpp APPEND PROPERTY COMPILE_DEFINITIONS LADYBIRD_SOURCE_DIR="${LADYBIRD_SOURCE_DIR}")
+
+# This test takes the installed fonts of its process from a font service.
+if (APPLE OR LINUX)
+    ladybird_test(TestFontService.cpp LibGfx LIBS LibGfx LibIPC LibThreading)
+endif()
 
 # These tests install their own process-wide Fontconfig configuration.
 if (HAS_FONTCONFIG)
-    ladybird_test(TestFontconfigFallback.cpp LibGfx LIBS LibGfx Fontconfig::Fontconfig)
+    ladybird_test(TestFontconfigFallback.cpp LibGfx LIBS LibGfx LibIPC Fontconfig::Fontconfig)
     if (LINUX AND BUILD_SHARED_LIBS)
         ladybird_test(TestFontconfigFallbackCache.cpp LibGfx LIBS LibGfx Fontconfig::Fontconfig ${CMAKE_DL_LIBS})
         target_link_options(TestFontconfigFallbackCache PRIVATE LINKER:--export-dynamic-symbol=FcFontSort)

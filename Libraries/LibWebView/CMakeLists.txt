@@ -59,8 +59,6 @@ set(SOURCES
     FetchController.cpp
     FileDownloader.cpp
     FileSystemStore.cpp
-    FontService.cpp
-    FontServiceHost.cpp
     GamepadManager.cpp
     HeadlessWebView.cpp
     HelperProcess.cpp

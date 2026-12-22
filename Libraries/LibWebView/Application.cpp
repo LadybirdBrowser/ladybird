@@ -32,6 +32,7 @@
 #include <LibFetch/Loader/ContentBlocker.h>
 #include <LibFetch/Loader/LoaderConfig.h>
 #include <LibFileSystem/FileSystem.h>
+#include <LibGfx/Font/FontService.h>
 #include <LibGfx/SystemTheme.h>
 #include <LibHTTP/Cache/CacheMode.h>
 #include <LibHTTP/Cookie/IncludeCredentials.h>
@@ -77,8 +78,6 @@
 #include <LibWebView/ExtensionWebNavigation.h>
 #include <LibWebView/ExtensionWebRequests.h>
 #include <LibWebView/FileSystemStore.h>
-#include <LibWebView/FontService.h>
-#include <LibWebView/FontServiceHost.h>
 #include <LibWebView/HSTSStore.h>
 #include <LibWebView/HeadlessWebView.h>
 #include <LibWebView/HelperProcess.h>
@@ -834,7 +833,7 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
         m_browser_options.urls = { URL::about_welcome() };
     }
 
-    m_font_service = FontService::create(m_browser_options.additional_font_directories);
+    m_font_service = Gfx::FontService::create(m_browser_options.additional_font_directories);
 
     // Test mode implies experimental interfaces and internals object are exposed and the Skia CPU backend is used.
     if (m_web_content_options.is_test_mode == IsTestMode::Yes) {
@@ -864,9 +863,6 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
     if (captures_browser_crashes())
         CrashReportOutbox::the().start_removing_expired_reports();
 
-    // NB: The host's thread makes an event loop, which would install the default event loop manager if the platform
-    //     one were not installed yet.
-    m_font_service_host = FontServiceHost::create(*m_font_service);
     if (m_stats_log)
         m_stats_log->start_sampling();
     TRY(launch_services());

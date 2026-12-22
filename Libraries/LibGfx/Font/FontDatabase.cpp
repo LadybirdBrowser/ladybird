@@ -5,192 +5,194 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/Utf16FlyString.h>
-#include <LibCore/StandardPaths.h>
+#include <AK/Utf16String.h>
+#include <LibCore/MappedFile.h>
+#include <LibCore/Resource.h>
 #include <LibGfx/Font/Font.h>
 #include <LibGfx/Font/FontDatabase.h>
-#include <LibGfx/Font/SystemFallbackFonts.h>
-#include <LibGfx/Font/SystemFontMatcher.h>
-
-#ifdef AK_OS_MACOS
-#    include <AK/ScopeGuard.h>
-#    include <CoreText/CoreText.h>
-#    include <sys/param.h>
-#endif
-
-#if defined(AK_OS_HAIKU)
-#    include <FindDirectory.h>
-#endif
-
-#ifdef USE_FONTCONFIG
-#    include <LibGfx/Font/GlobalFontConfig.h>
-#endif
+#include <LibIPC/TransportHandleFFI.h>
 
 namespace Gfx {
 
-RefPtr<Typeface> SystemFontProvider::get_typeface_by_local_name(String const&)
-{
-    return {};
+extern "C" void const* ladybird_gfx_process_font_database();
+
 }
 
-RefPtr<Typeface> FontDatabase::get_typeface_by_local_name(String const& name)
+namespace Gfx::FontDatabase {
+
+static intptr_t release_handle(Core::Handle handle)
 {
-    return m_system_font_provider->get_typeface_by_local_name(name);
-}
-
-// Key function for SystemFontProvider to emit the vtable here
-SystemFontProvider::~SystemFontProvider() = default;
-
-RefPtr<Typeface> SystemFontProvider::get_typeface_by_id(u64, u64)
-{
-    return nullptr;
-}
-
-RefPtr<Gfx::Font> SystemFontProvider::get_font_for_code_point(u32 code_point, StringView base_family, float point_size, u16 weight, u16 width, u8 slope, bool prefer_color_emoji)
-{
-    auto match = SystemFontMatcher::match_code_point(code_point, base_family, weight, width, slope, prefer_color_emoji);
-    if (!match.has_value())
-        return nullptr;
-    auto typeface = SystemFontMatcher::load(*match);
-    if (typeface.is_error())
-        return nullptr;
-    return typeface.value()->font(point_size, {});
-}
-
-Optional<Utf16FlyString> SystemFontProvider::resolve_family(StringView family_name, u16 weight, u8 slope)
-{
-    return SystemFontMatcher::resolve_family(family_name, weight, slope);
-}
-
-FontDatabase& FontDatabase::the()
-{
-    static FontDatabase& database = *new FontDatabase;
-    return database;
-}
-
-SystemFontProvider& FontDatabase::install_system_font_provider(NonnullOwnPtr<SystemFontProvider> provider)
-{
-    VERIFY(!m_system_font_provider);
-    clear_system_fallback_font_cache();
-    m_system_font_provider = move(provider);
-    return *m_system_font_provider;
-}
-
-FontDatabase::FontDatabase() = default;
-
-RefPtr<Gfx::Font> FontDatabase::get(Utf16FlyString const& family, float point_size, unsigned weight, unsigned width, unsigned slope, Optional<FontVariationSettings> const& font_variation_settings, Optional<Gfx::ShapeFeatures> const& shape_features)
-{
-    return m_system_font_provider->get_font(family, point_size, weight, width, slope, font_variation_settings, shape_features);
-}
-
-RefPtr<Gfx::Font> FontDatabase::get_font_for_code_point(u32 code_point, StringView base_family, float point_size, u16 weight, u16 width, u8 slope, bool prefer_color_emoji)
-{
-    return m_system_font_provider->get_font_for_code_point(code_point, base_family, point_size, weight, width, slope, prefer_color_emoji);
-}
-
-RefPtr<Typeface> FontDatabase::get_typeface_by_id(u64 generation, u64 face_id)
-{
-    return m_system_font_provider->get_typeface_by_id(generation, face_id);
-}
-
-Optional<Utf16FlyString> FontDatabase::resolve_family(StringView family_name, u16 weight, u8 slope)
-{
-    return m_system_font_provider->resolve_family(family_name, weight, slope);
-}
-
-void FontDatabase::for_each_typeface_with_family_name(Utf16FlyString const& family_name, Function<void(Typeface const&)> callback)
-{
-    m_system_font_provider->for_each_typeface_with_family_name(family_name, move(callback));
-}
-
-void FontDatabase::for_each_face_with_family_name(Utf16FlyString const& family_name, Function<void(SystemFontFace const&)> callback)
-{
-    m_system_font_provider->for_each_face_with_family_name(family_name, move(callback));
-}
-
-bool FontDatabase::has_typeface_with_family_name(Utf16FlyString const& family_name)
-{
-    return m_system_font_provider->has_typeface_with_family_name(family_name);
-}
-
-RefPtr<Typeface> FontDatabase::load_face(SystemFontFace const& face)
-{
-    return face.typeface.visit(
-        [](NonnullRefPtr<Typeface> const& typeface) -> RefPtr<Typeface> { return typeface; },
-        [&](SystemFontIdentifier const& identifier) { return get_typeface_by_id(identifier.generation, identifier.face_id); });
-}
-
-Vector<ByteString> FontDatabase::font_paths()
-{
-#if defined(USE_FONTCONFIG)
-    return GlobalFontConfig::font_directories();
-
-#elif defined(AK_OS_HAIKU)
-    Vector<ByteString> paths_vector;
-    char** paths;
-    size_t paths_count;
-    if (find_paths(B_FIND_PATH_FONTS_DIRECTORY, NULL, &paths, &paths_count) == B_OK) {
-        for (size_t i = 0; i < paths_count; ++i)
-            paths_vector.append(paths[i]);
-    }
-    return paths_vector;
-
+#if defined(AK_OS_WINDOWS)
+    return reinterpret_cast<intptr_t>(handle.release());
 #else
-#    if defined(AK_OS_SERENITY)
-    return Vector<ByteString> { {
-        "/res/fonts"sv,
-    } };
-
-#    elif defined(AK_OS_MACOS)
-    Vector<ByteString> paths {
-        "/System/Library/Fonts"sv,
-        "/Library/Fonts"sv,
-        ByteString::formatted("{}/Library/Fonts", Core::StandardPaths::home_directory()),
-    };
-    auto urls = CTFontManagerCopyAvailableFontURLs();
-    if (!urls)
-        return paths;
-    ScopeGuard release_urls = [&] { CFRelease(urls); };
-    for (CFIndex i = 0; i < CFArrayGetCount(urls); ++i) {
-        auto url = static_cast<CFURLRef>(CFArrayGetValueAtIndex(urls, i));
-        char path[MAXPATHLEN];
-        if (!CFURLGetFileSystemRepresentation(url, true, reinterpret_cast<UInt8*>(path), sizeof(path)))
-            continue;
-        auto file = StringView { path, strlen(path) };
-        if (file.starts_with("/System/Library/AssetsV2/"sv))
-            paths.append(file);
-    }
-    return paths;
-
-#    elif defined(AK_OS_ANDROID)
-    return Vector<ByteString> { {
-        // FIXME: We should be using the ASystemFontIterator NDK API here.
-        // There is no guarantee that this will continue to exist on future versions of Android.
-        "/system/fonts"sv,
-    } };
-
-#    elif defined(AK_OS_WINDOWS)
-    return Vector<ByteString> { {
-        ByteString::formatted(R"({}\Fonts)", getenv("WINDIR")),
-        ByteString::formatted(R"({}\Microsoft\Windows\Fonts)", getenv("LOCALAPPDATA")),
-    } };
-
-#    else
-    Vector<ByteString> paths;
-
-    auto user_data_directory = Core::StandardPaths::user_data_directory();
-    paths.append(ByteString::formatted("{}/fonts", user_data_directory));
-    paths.append(ByteString::formatted("{}/X11/fonts", user_data_directory));
-
-    auto data_directories = Core::StandardPaths::system_data_directories();
-    for (auto& data_directory : data_directories) {
-        paths.append(ByteString::formatted("{}/fonts", data_directory));
-        paths.append(ByteString::formatted("{}/X11/fonts", data_directory));
-    }
-
-    return paths;
-#    endif
+    return handle.release();
 #endif
 }
 
+static RefPtr<Typeface> adopt_typeface_or_null(Typeface const* typeface)
+{
+    if (!typeface)
+        return nullptr;
+    return adopt_ref(*const_cast<Typeface*>(typeface));
+}
+
+ErrorOr<void> install_font_service(IPC::TransportHandle handle, IPC::File catalog, u64 catalog_size, u64 generation)
+{
+    bool connected = false;
+    TRY(handle.hand_over_to_rust([&](LadybirdIPCTransportHandle transport) {
+        connected = FFI::font_database_rust_install_font_service(transport, release_handle(catalog.take_handle()), catalog_size, generation);
+    }));
+    if (!connected)
+        return Error::from_string_literal("Unable to connect to the font service");
+    return {};
+}
+
+void install_fonts_of_this_process(Optional<StringView> uri)
+{
+    auto uri_bytes = uri.value_or({}).bytes();
+    FFI::font_database_rust_install_fonts_of_this_process(uri.has_value() ? &uri_bytes : nullptr);
+}
+
+bool is_installed()
+{
+    return ladybird_gfx_process_font_database() != nullptr;
+}
+
+RefPtr<Font> get(Utf16FlyString const& family, float point_size, u16 weight, u16 width, u8 slope, Optional<FontVariationSettings> const& font_variation_settings, Optional<ShapeFeatures> const& shape_features)
+{
+    FFI::FfiFaceStyle style { .weight = weight, .width = width, .slope = slope };
+    ReadonlySpan<FFI::FfiVariationAxis> variations;
+    if (font_variation_settings.has_value())
+        variations = { reinterpret_cast<FFI::FfiVariationAxis const*>(font_variation_settings->axes.data()), font_variation_settings->axes.size() };
+    ReadonlySpan<FFI::FfiShapeFeature> features;
+    if (shape_features.has_value())
+        features = { reinterpret_cast<FFI::FfiShapeFeature const*>(shape_features->data()), shape_features->size() };
+    auto const* font = FFI::font_database_rust_font(&family, &style, point_size, font_variation_settings.has_value() ? &variations : nullptr, shape_features.has_value() ? &features : nullptr);
+    if (!font)
+        return nullptr;
+    return adopt_ref(*const_cast<Font*>(font));
+}
+
+RefPtr<Typeface> get_typeface_by_id(SystemFontIdentifier identifier)
+{
+    auto ffi_identifier = bit_cast<FFI::FfiSystemFontIdentifier>(identifier);
+    return adopt_typeface_or_null(FFI::font_database_rust_typeface_by_id(&ffi_identifier));
+}
+
+RefPtr<Typeface> get_typeface_by_local_name(Utf16FlyString const& name)
+{
+    return adopt_typeface_or_null(FFI::font_database_rust_typeface_by_local_name(&name));
+}
+
+Optional<Utf16FlyString> resolve_family(Utf16FlyString const& family_name, u16 weight, u8 slope)
+{
+    auto resolved_family = FFI::font_database_rust_resolve_family(&family_name, weight, slope);
+    if (resolved_family == 0)
+        return {};
+    return Utf16FlyString::adopt_raw(resolved_family);
+}
+
+void for_each_face_with_family_name(Utf16FlyString const& family_name, Function<void(SystemFontFace const&)> callback)
+{
+    FFI::font_database_rust_for_each_face(&family_name, &callback, [](void* callback, FFI::FfiFaceStyle const* style, Typeface const* typeface, FFI::FfiSystemFontIdentifier const* identifier) {
+        using Face = decltype(SystemFontFace::typeface);
+        (*static_cast<Function<void(SystemFontFace const&)>*>(callback))({
+            .weight = style->weight,
+            .width = style->width,
+            .slope = style->slope,
+            .typeface = typeface ? Face { NonnullRefPtr { *const_cast<Typeface*>(typeface) } } : Face { bit_cast<SystemFontIdentifier>(*identifier) },
+        });
+    });
+}
+
+bool has_typeface_with_family_name(Utf16FlyString const& family_name)
+{
+    return FFI::font_database_rust_has_family(&family_name);
+}
+
+RefPtr<Typeface> load_face(SystemFontFace const& face)
+{
+    return face.typeface.visit(
+        [](NonnullRefPtr<Typeface> const& typeface) -> RefPtr<Typeface> { return typeface; },
+        [&](SystemFontIdentifier const& identifier) { return get_typeface_by_id(identifier); });
+}
+
+size_t fallback_typeface_count()
+{
+    return FFI::font_database_rust_fallback_count();
+}
+
+}
+
+// The functions through which Rust finds and reads font files; see Rust/src/system_fonts/font_data.rs. The font data that
+// they give comes with a reference to its backing.
+
+extern "C" {
+void ladybird_gfx_visit_font_files(ReadonlyBytes uri, void* context, void (*visit)(void*, ReadonlyBytes path, void* resource));
+void const* ladybird_gfx_font_data_of_resource(void* resource, ReadonlyBytes path, ReadonlyBytes* bytes);
+void const* ladybird_gfx_font_data_of_file(intptr_t file, ReadonlyBytes* bytes);
+void const* ladybird_gfx_allocate_font_data(size_t size, u8** data);
+size_t ladybird_gfx_casefold(ReadonlySpan<char16_t>);
+}
+
+static Gfx::Typeface::Source const* leak_font_data(NonnullRefPtr<Gfx::Typeface::FontDataBacking> backing, ReadonlyBytes& bytes)
+{
+    bytes = backing->bytes();
+    return &backing.leak_ref();
+}
+
+extern "C" void ladybird_gfx_visit_font_files(ReadonlyBytes uri, void* context, void (*visit)(void*, ReadonlyBytes, void*))
+{
+    auto root_or_error = Core::Resource::load_from_uri(StringView { uri });
+    if (root_or_error.is_error()) {
+        if (root_or_error.error().is_errno() && root_or_error.error().code() == ENOENT)
+            return;
+        dbgln("Unable to read the font files at '{}': {}", StringView { uri }, root_or_error.error());
+        return;
+    }
+    auto root = root_or_error.release_value();
+
+    auto visit_file = [&](Core::Resource& resource) {
+        auto path = resource.filesystem_path();
+        visit(context, path.bytes(), &resource);
+        return IterationDecision::Continue;
+    };
+    if (root->is_directory())
+        root->for_each_descendant_file(visit_file);
+    else
+        visit_file(*root);
+}
+
+extern "C" void const* ladybird_gfx_font_data_of_resource(void* resource, ReadonlyBytes path, ReadonlyBytes* bytes)
+{
+    auto mapped_file = static_cast<Core::Resource*>(resource)->release_mapped_file();
+    return leak_font_data(make_ref_counted<Gfx::Typeface::FontDataBacking>(move(mapped_file), ByteString { path }), *bytes);
+}
+
+extern "C" void const* ladybird_gfx_font_data_of_file(intptr_t file, ReadonlyBytes* bytes)
+{
+#if defined(AK_OS_WINDOWS)
+    auto handle = Core::Handle::adopt(reinterpret_cast<void*>(file));
+#else
+    auto handle = Core::Handle::adopt(static_cast<int>(file));
+#endif
+    auto mapped_file = Core::MappedFile::map_from_handle(move(handle), "brokered font"sv);
+    if (mapped_file.is_error())
+        return nullptr;
+    return leak_font_data(make_ref_counted<Gfx::Typeface::FontDataBacking>(mapped_file.release_value()), *bytes);
+}
+
+extern "C" void const* ladybird_gfx_allocate_font_data(size_t size, u8** data)
+{
+    auto buffer = Core::AnonymousBuffer::create_with_size(size);
+    if (buffer.is_error())
+        return nullptr;
+    *data = buffer.value().data<u8>();
+    ReadonlyBytes bytes;
+    return leak_font_data(make_ref_counted<Gfx::Typeface::FontDataBacking>(buffer.release_value()), bytes);
+}
+
+extern "C" size_t ladybird_gfx_casefold(ReadonlySpan<char16_t> text)
+{
+    return Utf16String::from_utf16({ text.data(), text.size() }).to_casefold().into_raw();
 }

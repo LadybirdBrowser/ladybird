@@ -20,6 +20,7 @@
 #include <LibCore/File.h>
 #include <LibCore/Process.h>
 #include <LibCore/System.h>
+#include <LibGfx/Font/FontService.h>
 #include <LibSandbox/ConnectBroker.h>
 #include <LibSandbox/Sandbox.h>
 #include <LibURL/Parser.h>
@@ -29,8 +30,6 @@
 #include <LibWebView/CameraServerControlClient.h>
 #include <LibWebView/CompositorClient.h>
 #include <LibWebView/ExtensionWebRequests.h>
-#include <LibWebView/FontService.h>
-#include <LibWebView/FontServiceHost.h>
 #include <LibWebView/HelperProcess.h>
 #include <LibWebView/ImageDecoderControlClient.h>
 #include <LibWebView/RecentLossCounter.h>
@@ -400,7 +399,7 @@ template<typename ClientType>
 static ErrorOr<void> connect_to_font_service(ClientType& client)
 {
     auto font_catalog = TRY(Application::font_service().clone_catalog());
-    client.async_set_font_service(TRY(Application::font_service_host().connect()), move(font_catalog.file), font_catalog.size, font_catalog.generation);
+    client.async_set_font_service(TRY(Application::font_service().connect()), move(font_catalog.file), font_catalog.size, font_catalog.generation);
     return {};
 }
 

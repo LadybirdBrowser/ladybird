@@ -2113,6 +2113,7 @@ dependencies = [
  "ladybird_build_support",
  "liballocator",
  "libcompress_rust",
+ "libcore_rust",
  "libipc_rust",
  "png",
  "rustc-demangle",

@@ -37,7 +37,8 @@ class WEB_API FontPlugin {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    FontPlugin(bool is_layout_test_mode, Gfx::SystemFontProvider* = nullptr);
+    // Without installed fonts, this process loads the fonts of the platform by itself.
+    explicit FontPlugin(bool is_layout_test_mode);
     ~FontPlugin();
 
     static FontPlugin& the();

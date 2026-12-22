@@ -14,15 +14,6 @@ void load()
     FFI::fontconfig_rust_load();
 }
 
-Vector<ByteString> font_directories()
-{
-    Vector<ByteString> directories;
-    FFI::fontconfig_rust_for_each_font_directory(&directories, [](void* directories, ReadonlyBytes path) {
-        static_cast<Vector<ByteString>*>(directories)->append(ByteString { path });
-    });
-    return directories;
-}
-
 FFI::FontRenderingOptions rendering_options_for_font(Font const& font, float scale)
 {
     FFI::FontRenderingOptions options;

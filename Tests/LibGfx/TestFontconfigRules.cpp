@@ -6,7 +6,9 @@
 
 #include <AK/ScopeGuard.h>
 #include <LibCore/File.h>
+#include <LibFileSystem/FileSystem.h>
 #include <LibGfx/Font/Font.h>
+#include <LibGfx/Font/FontDatabase.h>
 #include <LibGfx/Font/GlobalFontConfig.h>
 #include <LibTest/TestCase.h>
 
@@ -14,8 +16,9 @@
 
 TEST_SETUP
 {
+    auto directory = MUST(FileSystem::real_path("test-inputs/fonts"sv));
+    auto directory_rule = ByteString::formatted("<fontconfig><dir>{}</dir></fontconfig>", directory);
     constexpr auto rules = R"(<fontconfig>
-        <dir>/ladybird-test-fonts</dir>
         <match target="pattern">
             <edit name="rgba" mode="assign"><const>bgr</const></edit>
         </match>
@@ -33,6 +36,7 @@ TEST_SETUP
     </fontconfig>)";
     auto* config = FcConfigCreate();
     static ScopeGuard cleanup = [config] { FcConfigDestroy(config); };
+    VERIFY(FcConfigParseAndLoadFromMemory(config, reinterpret_cast<FcChar8 const*>(directory_rule.characters()), FcTrue));
     VERIFY(FcConfigParseAndLoadFromMemory(config, reinterpret_cast<FcChar8 const*>(rules), FcTrue));
     VERIFY(FcConfigSetCurrent(config));
 }
@@ -73,5 +77,6 @@ TEST_CASE(display_has_the_configured_subpixel_order)
 
 TEST_CASE(font_directories_come_from_the_configuration)
 {
-    EXPECT_EQ(Gfx::GlobalFontConfig::font_directories(), (Vector<ByteString> { "/ladybird-test-fonts"sv }));
+    Gfx::FontDatabase::install_fonts_of_this_process();
+    EXPECT(Gfx::FontDatabase::has_typeface_with_family_name("Collection Test"_utf16_fly_string));
 }

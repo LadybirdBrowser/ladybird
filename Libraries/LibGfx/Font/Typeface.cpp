@@ -29,18 +29,6 @@ Optional<String> face_name(hb_face_t* face, u16 name_id)
     return Utf16String::adopt_raw(name).to_utf8();
 }
 
-ErrorOr<Vector<String>> Typeface::local_font_names() const
-{
-    // https://drafts.csswg.org/css-fonts-4/#local-font-fallback
-    // NB: local() identifies a face by its full name or PostScript name, never by its family.
-    Vector<String> names;
-    for (auto name_id : { HB_OT_NAME_ID_FULL_NAME, HB_OT_NAME_ID_POSTSCRIPT_NAME }) {
-        if (auto name = face_name(harfbuzz_typeface(), name_id); name.has_value())
-            TRY(names.try_append(name.release_value()));
-    }
-    return names;
-}
-
 Optional<String> Typeface::postscript_name() const
 {
     return face_name(harfbuzz_typeface(), HB_OT_NAME_ID_POSTSCRIPT_NAME);
@@ -180,11 +168,17 @@ void Typeface::FontDataBacking::encode_for_ipc(IPC::Encoder& encoder, u32 ttc_in
 
 }
 
-// The functions through which Rust releases what C++ made for a font or a typeface.
+// The functions through which Rust keeps and releases what C++ made for a font or a typeface.
 
 extern "C" {
+void ladybird_gfx_typeface_source_reference(void const*);
 void ladybird_gfx_typeface_source_release(void const*);
 void ladybird_gfx_rasterizer_data_destroy(void*);
+}
+
+extern "C" void ladybird_gfx_typeface_source_reference(void const* source)
+{
+    static_cast<Gfx::Typeface::Source const*>(source)->ref();
 }
 
 extern "C" void ladybird_gfx_typeface_source_release(void const* source)
@@ -264,7 +258,7 @@ ErrorOr<NonnullRefPtr<Gfx::Typeface const>> decode(Decoder& decoder)
     case Gfx::Typeface::FontDataFormat::SystemFontId: {
         auto generation = TRY(decoder.decode<u64>());
         auto face_id = TRY(decoder.decode<u64>());
-        auto matched_typeface = Gfx::FontDatabase::the().get_typeface_by_id(generation, face_id);
+        auto matched_typeface = Gfx::FontDatabase::get_typeface_by_id({ generation, face_id });
         if (!matched_typeface)
             return Error::from_string_literal("Typeface IPC data referred to an unavailable system font");
         return matched_typeface.release_nonnull();

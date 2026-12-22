@@ -19,6 +19,7 @@ use std::ptr::{self, NonNull};
 use std::sync::{Arc, Mutex, Weak};
 
 unsafe extern "C" {
+    fn ladybird_gfx_typeface_source_reference(source: *const c_void);
     fn ladybird_gfx_typeface_source_release(source: *const c_void);
     fn ladybird_gfx_rasterizer_data_destroy(data: *mut c_void);
 
@@ -89,8 +90,21 @@ impl Drop for RasterizerData {
     }
 }
 
-/// The reference that a typeface has to its `Gfx::Typeface::Source`.
-struct Source(NonNull<c_void>);
+/// A reference to a `Gfx::Typeface::Source`.
+pub(crate) struct Source(pub(crate) NonNull<c_void>);
+
+// SAFETY: References to a source are counted atomically, and nothing changes what it keeps alive.
+unsafe impl Send for Source {}
+// SAFETY: See the Send implementation above.
+unsafe impl Sync for Source {}
+
+impl Clone for Source {
+    fn clone(&self) -> Self {
+        // SAFETY: This has a reference to the source.
+        unsafe { ladybird_gfx_typeface_source_reference(self.0.as_ptr()) };
+        Self(self.0)
+    }
+}
 
 impl Drop for Source {
     fn drop(&mut self) {
@@ -165,7 +179,7 @@ impl Typeface {
     /// # Safety
     /// The pointers of the request must be what their fields say, and the source must keep the font data, or what the
     /// HarfBuzz face reads, alive and unchanged.
-    unsafe fn load(request: &FfiTypefaceRequest) -> Result<Arc<Self>, &'static str> {
+    pub(crate) unsafe fn load(request: &FfiTypefaceRequest) -> Result<Arc<Self>, &'static str> {
         let source = Source(NonNull::new(request.source.cast_mut()).expect("a typeface has a source"));
         let face = if request.harfbuzz_face.is_null() {
             face::load(request.font_data.as_slice(), request.ttc_index)?
@@ -265,7 +279,11 @@ impl Typeface {
         !looks_like_text && (self.family_contains_emoji || has_color_tables())
     }
 
-    fn synthesis_for(&self, request: &FfiFontSynthesisRequest, variations: &[FfiVariationAxis]) -> FfiFontSynthesis {
+    pub(crate) fn synthesis_for(
+        &self,
+        request: &FfiFontSynthesisRequest,
+        variations: &[FfiVariationAxis],
+    ) -> FfiFontSynthesis {
         // NB: A slant of 90 degrees has an infinite skew, so a synthetic oblique stops just short of it.
         const MAX_SYNTHETIC_OBLIQUE_ANGLE: f32 = 89.0;
 

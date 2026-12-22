@@ -6,8 +6,6 @@
 
 #pragma once
 
-#include <AK/ByteString.h>
-#include <AK/Vector.h>
 #include <LibGfx/Font/Font.h>
 #include <LibGfx/RustFFI.h>
 
@@ -16,8 +14,6 @@ namespace Gfx::GlobalFontConfig {
 
 // Reads the configuration, unless something has asked for it already.
 void load();
-
-Vector<ByteString> font_directories();
 
 FFI::FontRenderingOptions rendering_options_for_font(Font const&, float scale);
 FFI::FontSubpixelOrder subpixel_order();

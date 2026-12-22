@@ -5,7 +5,6 @@
  */
 
 #include <AK/Debug.h>
-#include <LibCompositing/FontServiceClient.h>
 #include <LibCore/EventLoop.h>
 #include <LibFetch/Loader/LoaderConfig.h>
 #include <LibGC/Function.h>

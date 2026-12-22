@@ -46,18 +46,7 @@ extern "C" fn ladybird_gfx_rasterizer_data_destroy(_data: *mut c_void) {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn ladybird_gfx_system_fallback_font(
-    _code_point: u32,
-    _base_font: *const c_void,
-    _weight: u16,
-    _width: u16,
-    _slope: u8,
-    _prefer_color_emoji: bool,
-    _point_size: f32,
-    _features: *const c_void,
-    _feature_count: usize,
-    _allows_small_caps_synthesis: bool,
-) -> *const c_void {
+extern "C" fn ladybird_gfx_process_font_database() -> *const c_void {
     unreachable!("no unit test reads a font");
 }
 

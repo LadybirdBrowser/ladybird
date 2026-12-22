@@ -43,6 +43,8 @@ size_t ladybird_gfx_process_crate_copies_seen();
 void ladybird_gfx_process_note_wanted_pending_face(u64 face_id);
 void ladybird_gfx_process_requeue_wanted_pending_face(u64 face_id);
 void ladybird_gfx_process_take_wanted_pending_faces(void* context, void (*visit)(void*, u64, bool));
+void ladybird_gfx_process_install_font_database(void const*);
+void const* ladybird_gfx_process_font_database();
 }
 
 namespace {
@@ -89,6 +91,9 @@ struct WantedPendingFaces {
 };
 
 Singleton<WantedPendingFaces> s_wanted_pending_faces;
+
+// The installed fonts of the process, which LibGfx's copy of the crate makes and every copy uses.
+Atomic<void const*> s_font_database { nullptr };
 
 }
 
@@ -178,6 +183,17 @@ extern "C" void ladybird_gfx_process_take_wanted_pending_faces(void* context, vo
     }
     for (auto const& face : faces)
         visit(context, face.id, face.has_been_retried);
+}
+
+extern "C" void ladybird_gfx_process_install_font_database(void const* database)
+{
+    auto const* previous_database = s_font_database.exchange(database, AK::memory_order_acq_rel);
+    VERIFY(!previous_database);
+}
+
+extern "C" void const* ladybird_gfx_process_font_database()
+{
+    return s_font_database.load(AK::memory_order_acquire);
 }
 
 }
