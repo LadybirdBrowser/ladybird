@@ -23,8 +23,8 @@
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/ShareableBitmap.h>
 #include <LibHTTP/Cookie/ParsedCookie.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibIPC/ReplyScope.h>
-#include <LibIPC/TransportHandle.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/CSS/StyleSheetIdentifier.h>
@@ -2933,14 +2933,14 @@ void PageClient::set_webdriver_session_config(Web::WebDriver::UserPromptHandler 
     ensure_webdriver_session().set_session_config(page_load_strategy, strict_file_interactability, timeouts);
 }
 
-ErrorOr<void> PageClient::connect_to_web_ui(IPC::TransportHandle handle)
+ErrorOr<void> PageClient::connect_to_web_ui(IPC::ChannelEnd<WebUIServerEndpoint> const& end)
 {
     auto active_document = page().local_traversable()->active_document();
     if (!active_document || !active_document->window())
         return {};
 
     VERIFY(!m_web_ui);
-    m_web_ui = TRY(WebUIConnection::connect(move(handle), *active_document));
+    m_web_ui = TRY(end.connect<WebUIConnection>(*active_document));
 
     return {};
 }

@@ -52,6 +52,8 @@
 #include <WebContent/WebContentServerEndpoint.h>
 
 class FontClientEndpoint;
+class WebContentTestServerEndpoint;
+class WebUIServerEndpoint;
 
 namespace WebContent {
 
@@ -126,9 +128,9 @@ private:
     virtual void resolve_webdriver_bidi_network_interception(Web::Fetch::Infrastructure::FetchControllerToken controller, Web::Fetch::Engine::ContinuationId continuation, Web::Fetch::Engine::NetworkDecision decision, IPC::Reply<bool> reply) override;
     virtual void set_webdriver_session_config(Web::PageId page_id, Web::WebDriver::UserPromptHandler user_prompt_handler, Web::WebDriver::PageLoadStrategy page_load_strategy, bool strict_file_interactability, JsonValue timeouts) override;
     virtual void run_webdriver_user_prompt_handling(Web::PageId page_id, IPC::Reply<Web::WebDriver::Response> reply) override;
-    virtual void connect_to_web_ui(Web::PageId page_id, IPC::TransportHandle handle) override;
+    virtual void connect_to_web_ui(Web::PageId page_id, IPC::ChannelEnd<WebUIServerEndpoint> end) override;
     virtual void connect_to_request_server(IPC::TransportHandle handle, int client_id, Optional<Utf16String> top_level_site) override;
-    virtual void connect_to_test_endpoint(IPC::TransportHandle handle) override;
+    virtual void connect_to_test_endpoint(IPC::ChannelEnd<WebContentTestServerEndpoint> end) override;
     virtual void disconnect_from_image_decoder() override;
     virtual void connect_to_compositor_process(IPC::TransportHandle handle, IPC::TransportHandle render_clock_handle, u64 last_keyboard_dispatch_id) override;
     virtual void set_site_compatibility_data(JsonValue data) override;

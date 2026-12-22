@@ -116,7 +116,7 @@ public:
     RequestServerSiteBindings const& request_server_site_bindings() const { return m_request_server_site_bindings; }
     void remove_blob_url_entries();
 
-    void connect_test_endpoint(NonnullOwnPtr<IPC::Transport>);
+    ErrorOr<void> connect_test_endpoint();
     // Null outside test mode: the test endpoint is only connected when the UI process runs tests.
     WebContentTestClient* test_connection() { return m_test_connection; }
 

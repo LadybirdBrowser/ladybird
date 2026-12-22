@@ -593,11 +593,11 @@ void ConnectionFromClient::run_webdriver_user_prompt_handling(Web::PageId page_i
         page->run_webdriver_user_prompt_handling(move(reply));
 }
 
-void ConnectionFromClient::connect_to_web_ui(Web::PageId page_id, IPC::TransportHandle handle)
+void ConnectionFromClient::connect_to_web_ui(Web::PageId page_id, IPC::ChannelEnd<WebUIServerEndpoint> end)
 {
     if (auto page = this->page(page_id); page.has_value()) {
         // FIXME: Propagate this error back to the browser.
-        if (auto result = page->connect_to_web_ui(move(handle)); result.is_error())
+        if (auto result = page->connect_to_web_ui(end); result.is_error())
             dbgln("Unable to connect to the WebUI host: {}", result.error());
     }
 }
@@ -719,10 +719,9 @@ TestConnection* ConnectionFromClient::test_connection()
     return m_test_connection;
 }
 
-void ConnectionFromClient::connect_to_test_endpoint(IPC::TransportHandle handle)
+void ConnectionFromClient::connect_to_test_endpoint(IPC::ChannelEnd<WebContentTestServerEndpoint> end)
 {
-    auto transport = MUST(handle.create_transport());
-    m_test_connection = TestConnection::construct(move(transport), *this);
+    m_test_connection = MUST(end.connect<TestConnection>(*this));
 }
 
 void ConnectionFromClient::update_system_theme(Web::PageId page_id, Core::AnonymousBuffer theme_buffer)

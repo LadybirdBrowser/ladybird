@@ -5,8 +5,8 @@
  */
 
 #include <AK/NeverDestroyed.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibIPC/Transport.h>
-#include <LibIPC/TransportHandle.h>
 #include <LibWebView/WebContentClient.h>
 #include <LibWebView/WebContentPage.h>
 #include <LibWebView/WebUI.h>
@@ -78,11 +78,9 @@ static ErrorOr<NonnullRefPtr<WebUIType>> create_web_ui(WebContentClient& client,
 {
     VERIFY(page_id > 0);
 
-    auto paired = TRY(IPC::Transport::create_paired());
-    auto handle = move(paired.remote_handle);
-
-    auto web_ui = WebUIType::create(client, page_id, move(paired.local), move(host));
-    client.async_connect_to_web_ui(page_id, move(handle));
+    auto channel = TRY((IPC::create_channel<WebUIClientEndpoint, WebUIServerEndpoint>()));
+    auto web_ui = WebUIType::create(client, page_id, TRY(channel.first.handle().create_transport()), move(host));
+    client.async_connect_to_web_ui(page_id, channel.second);
 
     return web_ui;
 }

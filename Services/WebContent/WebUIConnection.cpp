@@ -31,12 +31,6 @@ static Utf16FlyString const& web_ui_message_event()
     return *event;
 }
 
-ErrorOr<NonnullRefPtr<WebUIConnection>> WebUIConnection::connect(IPC::TransportHandle handle, Web::DOM::Document& document)
-{
-    auto transport = TRY(handle.create_transport());
-    return adopt_ref(*new WebUIConnection(move(transport), document));
-}
-
 WebUIConnection::WebUIConnection(NonnullOwnPtr<IPC::Transport> transport, Web::DOM::Document& document)
     : IPC::ConnectionFromClient<WebUIClientEndpoint, WebUIServerEndpoint>(*this, move(transport), 1)
     , m_document(document)
