@@ -6,6 +6,8 @@
 
 use libgc_api::Trace;
 
+use core::ops::ControlFlow;
+
 use crate::gc::class::{GcCell, define_cell};
 use crate::gc::root::MarkedVec;
 use crate::interpreter::vm::Vm;
@@ -19,6 +21,7 @@ use crate::runtime::abstract_operations::{
 use crate::runtime::array::Array;
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Completion, Must, ThrowCompletionOr};
+use crate::runtime::descriptor_array::PropertyMetadata;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
@@ -50,6 +53,8 @@ define_native_function_class!(
 
 pub(crate) static IS_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::is);
 pub(crate) static KEYS_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::keys);
+pub(crate) static VALUES_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::values);
+pub(crate) static ENTRIES_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::entries);
 pub(crate) static HAS_OWN_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::has_own);
 pub(crate) static GET_PROTOTYPE_OF_FUNCTION: RawNativeFunctionPointer =
     raw_native!(ObjectConstructor::get_prototype_of);
@@ -136,8 +141,8 @@ impl ObjectConstructor {
         define_native_function(&names.fromEntries, raw_native!(ObjectConstructor::from_entries), 1);
         define_native_function(&names.seal, raw_native!(ObjectConstructor::seal), 1);
         define_native_function(&names.keys, KEYS_FUNCTION, 1);
-        define_native_function(&names.values, raw_native!(ObjectConstructor::values), 1);
-        define_native_function(&names.entries, raw_native!(ObjectConstructor::entries), 1);
+        define_native_function(&names.values, VALUES_FUNCTION, 1);
+        define_native_function(&names.entries, ENTRIES_FUNCTION, 1);
         define_native_function(&names.create, CREATE_FUNCTION, 2);
         define_native_function(&names.hasOwn, HAS_OWN_FUNCTION, 2);
         define_native_function(&names.assign, raw_native!(ObjectConstructor::assign), 2);
@@ -316,6 +321,9 @@ impl ObjectConstructor {
         let object = vm.argument(0).to_object(vm)?;
 
         // 2. Let entryList be ? EnumerableOwnProperties(obj, key+value).
+        if let Some(entries) = try_values_from_shape(vm, object, PropertyKind::KeyAndValue) {
+            return Ok(entries);
+        }
         let name_list = object.enumerable_own_property_names(vm, PropertyKind::KeyAndValue)?;
 
         // 3. Return CreateArrayFromList(entryList).
@@ -671,6 +679,9 @@ impl ObjectConstructor {
         let object = vm.argument(0).to_object(vm)?;
 
         // 2. Let valueList be ? EnumerableOwnProperties(obj, value).
+        if let Some(values) = try_values_from_shape(vm, object, PropertyKind::Value) {
+            return Ok(values);
+        }
         let name_list = object.enumerable_own_property_names(vm, PropertyKind::Value)?;
 
         // 3. Return CreateArrayFromList(valueList).
@@ -727,4 +738,58 @@ pub(crate) fn try_keys_from_shape(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>)
         array.set_packed_indexed_property_elements(enumerable_keys);
     });
     Some(Value::from_object(array))
+}
+
+/// Returns a fresh array of the enumerable string-keyed values (for `PropertyKind::Value`) or of [key, value] entries
+/// (for `PropertyKind::KeyAndValue`) when the shape supplies all own keys and the storage their values, none of which is
+/// an accessor, so that Get of each of them reads its slot. Returns None, having done nothing, otherwise. This path can
+/// also run without a native frame in JIT code since it never calls user code.
+// NB: Inlined, so that the builtins that try it first decline at the cheapest tests without a call.
+#[inline]
+pub(crate) fn try_values_from_shape(vm: &Vm, object: Gc<Object>, kind: PropertyKind) -> Option<Value> {
+    // NB: Only data properties are read without running code. Cheapest tests first: arrays and other objects with
+    //     indexed properties fail the first, and objects with an accessor in a slot or a dictionary shape the second,
+    //     as for the bulk copy of Object.assign.
+    if object.indexed_storage_kind() != IndexedStorageKind::None || object.named_properties_may_have_accessor() {
+        return None;
+    }
+    values_from_shape(vm, object, kind)
+}
+
+#[inline(never)]
+fn values_from_shape(vm: &Vm, object: Gc<Object>, kind: PropertyKind) -> Option<Value> {
+    debug_assert!(kind != PropertyKind::Key);
+    if !object.own_property_values_are_in_storage() {
+        return None;
+    }
+    let shape = object.shape();
+    let realm = vm.current_realm().expect("a native function runs in a realm");
+    let is_enumerable_string_key = |property_key: &PropertyKey, metadata: PropertyMetadata| {
+        property_key.is_string() && metadata.attributes.is_enumerable()
+    };
+
+    // NB: Room for the values, and for Object.entries also for the keys after them.
+    let capacity = shape.property_count() as usize * if kind == PropertyKind::KeyAndValue { 2 } else { 1 };
+    let values = MarkedVec::with_capacity(vm, capacity);
+    shape.for_each_property_in_insertion_order(|property_key, metadata| {
+        if is_enumerable_string_key(property_key, metadata) {
+            values.push(object.get_direct(metadata.offset));
+        }
+        ControlFlow::Continue(())
+    });
+    if kind == PropertyKind::KeyAndValue {
+        // NB: The shape keeps its enumerable string keys in the same order. Its callback must not allocate cells, so
+        //     copy the keys out first, after the values in the same list, which the collector visits and which has
+        //     room for them, and make the entries after it returns.
+        let count = values.len();
+        shape.with_own_string_keys(vm, |_, enumerable_keys| values.extend_from_slice(enumerable_keys));
+        assert_eq!(values.len(), 2 * count, "there is a value for every enumerable key");
+        for index in 0..count {
+            let key = values.get(count + index).expect("the keys follow the values");
+            let value = values.get(index).expect("the index is within the values");
+            values.set(index, Value::from_object(Array::create_from(vm, realm, &[key, value])));
+        }
+        values.resize(count, Value::UNDEFINED);
+    }
+    Some(Value::from_object(Array::create_from_list(vm, realm, &values)))
 }

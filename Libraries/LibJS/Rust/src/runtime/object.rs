@@ -1248,6 +1248,15 @@ impl Object {
             && methods.internal_get_own_property.is_none()
     }
 
+    /// Whether the own property keys of this object are those of its shape, and its storage holds the values that reading
+    /// them gives, or the accessors whose getters reading them calls: no property waits for its value.
+    pub fn own_property_values_are_in_storage(&self) -> bool {
+        self.own_property_keys_are_those_of_its_shape()
+            // NB: With an ordinary [[Get]] as well, the storage holds the values that reading them gives.
+            && self.methods().internal_get.is_none()
+            && !self.has_intrinsic_accessors()
+    }
+
     /// Whether [[IsExtensible]] of this object is the ordinary one and the object is currently extensible.
     #[inline]
     pub fn is_ordinary_extensible(&self) -> bool {
@@ -1732,10 +1741,7 @@ impl Object {
             && !self.has_intrinsic_accessors()
             && !self.may_interfere_with_indexed_property_access()
             && !self.requires_slow_add_own_property()
-            && from.own_property_keys_are_those_of_its_shape()
-            // NB: With an ordinary [[Get]] as well, the storage of `from` holds the values that reading them gives.
-            && from.methods().internal_get.is_none()
-            && !from.has_intrinsic_accessors()
+            && from.own_property_values_are_in_storage()
             && !from_shape.is_dictionary()
             && from_shape.realm() == current_realm)
         {
@@ -4270,6 +4276,18 @@ impl Object {
     pub fn get_direct(&self, index: u32) -> Value {
         // SAFETY: The index is within the named storage.
         unsafe { self.named_property_slot(index).read() }
+    }
+
+    /// Whether a named property of this object may be an accessor: whether the slot of one of them holds one, and for
+    /// dictionary shapes, which may have slots of deleted properties, always.
+    #[inline]
+    pub(crate) fn named_properties_may_have_accessor(&self) -> bool {
+        let shape = self.shape();
+        if shape.is_dictionary() {
+            return true;
+        }
+        let count = shape.property_count();
+        count != 0 && self.has_accessor_in_named_properties(count)
     }
 
     /// Whether one of the first `count` named properties has an accessor in its slot.
