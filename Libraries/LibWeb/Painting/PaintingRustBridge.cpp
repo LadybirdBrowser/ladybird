@@ -45,7 +45,6 @@
 #include <LibWeb/Painting/PaintingRustBridge.h>
 #include <LibWeb/Painting/ScrollSnap.h>
 #include <LibWeb/Painting/Scrolling.h>
-#include <LibWeb/Platform/FontPlugin.h>
 #include <LibWeb/SVG/SVGClipPathElement.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
 #include <LibWeb/SVG/SVGFilterElement.h>
@@ -208,10 +207,6 @@ Utf16String serialize_painting_dump(Layout::BegunRead const& read, DOM::Document
     Layout::RustFFI::FfiPaintingDumpCallbacks callbacks {
         .context = &context,
         .append_text = [](void* context_pointer, u8 const* bytes, size_t byte_count) { static_cast<DumpContext*>(context_pointer)->dump = Utf16String::from_utf8_without_validation(StringView { bytes, byte_count }); },
-        .describe_font = [](void*, void const* font_pointer, void* description_sink) {
-            auto const& font = *static_cast<Gfx::Font const*>(font_pointer);
-            auto description = ByteString::formatted("{} {}px {}", font.family(), font.pixel_size(), font.weight());
-            Layout::RustFFI::layout_arena_paint_push_bytes(description_sink, reinterpret_cast<u8 const*>(description.characters()), description.length()); },
         .gain_map_size = [](void*, void const* image_frame, Gfx::IntSize* size) {
             auto const* gain_map = static_cast<Gfx::DecodedImageFrame const*>(image_frame)->gain_map();
             if (gain_map && gain_map->metadata.base_hdr_headroom < gain_map->metadata.alternate_hdr_headroom)
@@ -375,23 +370,6 @@ static Layout::RustFFI::FfiRecordingPublishCallbacks recording_publish_callbacks
     };
 }
 
-// The platform default font at an overlay label's CSS size and at that size in device pixels, kept alive for the
-// recording call.
-struct OverlayLabelFonts {
-    RefPtr<Gfx::Font const> css_font;
-    RefPtr<Gfx::Font const> device_font;
-
-    Layout::RustFFI::FfiOverlayLabelFonts ffi() const { return { .css_font = css_font.ptr(), .device_font = device_font.ptr() }; }
-};
-
-static OverlayLabelFonts overlay_label_fonts(float css_size, double device_pixels_per_css_pixel)
-{
-    return {
-        .css_font = Platform::FontPlugin::default_font(css_size),
-        .device_font = Platform::FontPlugin::default_font(css_size * static_cast<float>(device_pixels_per_css_pixel)),
-    };
-}
-
 }
 
 // The time of the document's timeline its rendering update sampled the animations at: the frames sampled after the
@@ -414,10 +392,8 @@ void commit_unrecorded_frame(Layout::BegunRead const& read, DOM::Document& docum
 struct RecordingInputsStorage {
     Layout::RustFFI::FfiRecordingInputs inputs {};
     Vector<Layout::RustFFI::FfiGridOverlayInput> grid_overlays;
-    OverlayLabelFonts grid_label_fonts;
     Vector<Layout::RustFFI::FfiFlexOverlayInput> flex_overlays;
     ByteString inspector_highlight_label_text;
-    OverlayLabelFonts inspector_label_fonts;
 };
 
 static void fill_recording_inputs(RecordingInputsStorage& storage, Layout::BegunRead const& read, DOM::Document& document, Optional<Gfx::Color> surface_clear_color, PaintCommandCacheMode cache_mode, HTML::PaintConfig const& config, InspectorOverlayInputs const& overlay_inputs)
@@ -443,17 +419,11 @@ static void fill_recording_inputs(RecordingInputsStorage& storage, Layout::Begun
     inputs.tooltip_text_color = overlay_inputs.tooltip_text_color;
     inputs.tooltip_border_color = overlay_inputs.tooltip_border_color;
     auto& ffi_grid_overlays = storage.grid_overlays;
-    auto& grid_label_fonts = storage.grid_label_fonts;
-    if (!overlay_inputs.grid_highlights.is_empty()) {
-        grid_label_fonts = overlay_label_fonts(10.0f, device_pixels_per_css_pixel);
-        inputs.grid_label_fonts = grid_label_fonts.ffi();
-    }
     for (auto const& highlight : overlay_inputs.grid_highlights) {
         ffi_grid_overlays.append({
             .paintable = committed_row_slot(*highlight.layout_node),
             .color = highlight.options.color,
             .label_foreground_color = highlight.options.color.with_alpha(235).suggested_foreground_color(),
-            .label_css_pixel_size = grid_label_fonts.css_font->pixel_size(),
             .show_area_names = highlight.options.show_area_names,
             .show_line_numbers = highlight.options.show_line_numbers,
             .show_track_sizes = highlight.options.show_track_sizes,
@@ -473,7 +443,6 @@ static void fill_recording_inputs(RecordingInputsStorage& storage, Layout::Begun
     inputs.flex_overlay_count = ffi_flex_overlays.size();
     inputs.caret_debug_rect = overlay_inputs.caret_debug_rect;
     auto& inspector_highlight_label_text = storage.inspector_highlight_label_text;
-    auto& inspector_label_fonts = storage.inspector_label_fonts;
     if (overlay_inputs.highlighted_layout_node) {
         auto const& layout_node = *overlay_inputs.highlighted_layout_node;
         auto border_rect = absolute_border_box_rect(layout_node);
@@ -482,9 +451,7 @@ static void fill_recording_inputs(RecordingInputsStorage& storage, Layout::Begun
             static_cast<StringBuilder*>(sink)->append(StringView { bytes, length });
         });
         inspector_highlight_label_text = ByteString::formatted("{} {}x{} @ {},{}", description.string_view(), border_rect.width(), border_rect.height(), border_rect.x(), border_rect.y());
-        inspector_label_fonts = overlay_label_fonts(12.0f, device_pixels_per_css_pixel);
         inputs.inspector_highlight_label = {
-            .fonts = inspector_label_fonts.ffi(),
             .text = inspector_highlight_label_text.bytes().data(),
             .text_byte_count = inspector_highlight_label_text.length(),
         };

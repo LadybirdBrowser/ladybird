@@ -352,7 +352,7 @@ impl Typeface {
     }
 
     /// The facts, whose font data is lent no longer than the typeface is.
-    pub(crate) fn facts(&self) -> &TypefaceFacts<'_> {
+    pub fn facts(&self) -> &TypefaceFacts<'_> {
         &self.facts
     }
 

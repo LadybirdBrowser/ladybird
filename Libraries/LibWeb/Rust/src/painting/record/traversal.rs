@@ -145,7 +145,7 @@ fn record_display_list_impl<O: Observer>(
     let prologue = recorder.take_run_chunk();
     let prologue_id = prologue.as_ref().map(|chunk| chunk.recorded().id);
     let has_inspector_overlays = inputs.inspector_highlight.is_some()
-        || inputs.grid_overlays.is_some()
+        || !inputs.grid_overlays.is_empty()
         || !inputs.flex_overlays.is_empty()
         || inputs.caret_debug_rect.is_some();
     let find_in_page_current_match_bounces =

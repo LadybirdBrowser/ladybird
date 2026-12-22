@@ -63,7 +63,6 @@ pub struct FfiRecordingInputs {
     // Per-document facts the host resolves once per recording.
     pub caret: FfiCaretPaint,
     pub inspector_highlight_label: FfiInspectorHighlightLabel,
-    pub grid_label_fonts: FfiOverlayLabelFonts,
     pub dims_page_for_find_in_page: bool,
     pub find_in_page_dim_opacity: f32,
     pub find_in_page_current_match_scale: f32,
@@ -118,15 +117,14 @@ impl FfiRecordingInputs {
     ///
     /// # Safety
     ///
-    /// Nonempty arrays and byte buffers must be aligned, valid and immutable for this call. Fonts
-    /// for enabled overlays must point to live `Gfx::Font`s.
+    /// Nonempty arrays and byte buffers must be aligned, valid and immutable for this call.
     pub(crate) unsafe fn recording_inputs(
         &self,
         document_facts: crate::dom::highlight_states::DocumentRecordingFacts,
     ) -> crate::painting::record::inputs::UnframedRecordingInputs {
         use crate::painting::force_dark::ForceDarkSettings;
         use crate::painting::record::inputs::{
-            CaretPaint, CaretTarget, GridOverlays, InspectorHighlight, RecordingInputs, UnframedRecordingInputs,
+            CaretPaint, CaretTarget, InspectorHighlight, RecordingInputs, UnframedRecordingInputs,
         };
 
         // SAFETY: The caller lends these arrays and buffers for this call.
@@ -200,30 +198,22 @@ impl FfiRecordingInputs {
             accessibility_focus_target: (!self.accessibility_focus_target.is_invalid())
                 .then_some(self.accessibility_focus_target),
             inspector_highlight: self.has_inspector_highlight.then(|| {
-                // SAFETY: The caller lends the label bytes and supplies live fonts for this overlay.
-                let (text, fonts) = unsafe {
-                    (
-                        ak::slice_from_raw_parts(
-                            self.inspector_highlight_label.text,
-                            self.inspector_highlight_label.text_byte_count,
-                        ),
-                        self.inspector_highlight_label.fonts.retain(),
+                // SAFETY: The caller lends the label bytes for this overlay.
+                let text = unsafe {
+                    ak::slice_from_raw_parts(
+                        self.inspector_highlight_label.text,
+                        self.inspector_highlight_label.text_byte_count,
                     )
                 };
                 InspectorHighlight {
                     paintable: self.inspector_highlight_paintable,
                     label: String::from_utf8_lossy(text).into_owned(),
-                    fonts,
                 }
             }),
             tooltip_color: self.tooltip_color,
             tooltip_text_color: self.tooltip_text_color,
             tooltip_border_color: self.tooltip_border_color,
-            grid_overlays: (!grid_overlays.is_empty()).then(|| GridOverlays {
-                inputs: grid_overlays.into(),
-                // SAFETY: The caller supplies live label fonts when grid overlays are enabled.
-                fonts: unsafe { self.grid_label_fonts.retain() },
-            }),
+            grid_overlays: grid_overlays.into(),
             flex_overlays: flex_overlays.into(),
             caret_debug_rect: self
                 .caret_debug_rect
@@ -272,35 +262,10 @@ pub struct FfiCaretPaint {
     pub should_blink: bool,
 }
 
-/// The platform default font at an overlay label's CSS size and at that size in device pixels.
-/// Both are null unless the recording paints the overlay they belong to.
-#[derive(Clone, Copy, Debug)]
-#[repr(C)]
-pub struct FfiOverlayLabelFonts {
-    pub css_font: *const c_void,
-    pub device_font: *const c_void,
-}
-
-impl FfiOverlayLabelFonts {
-    /// # Safety
-    ///
-    /// Both pointers must refer to live `Gfx::Font`s.
-    unsafe fn retain(self) -> crate::painting::record::inputs::OverlayLabelFonts {
-        // SAFETY: The caller supplies live fonts; the handles retain them for recording.
-        unsafe {
-            crate::painting::record::inputs::OverlayLabelFonts {
-                css_font: libgfx_rust::font::FontHandle::retain(self.css_font),
-                device_font: libgfx_rust::font::FontHandle::retain(self.device_font),
-            }
-        }
-    }
-}
-
 /// The inspector's box-model label for the highlighted node: UTF-8 text live for the recording call.
 #[derive(Clone, Copy, Debug)]
 #[repr(C)]
 pub struct FfiInspectorHighlightLabel {
-    pub fonts: FfiOverlayLabelFonts,
     pub text: *const u8,
     pub text_byte_count: usize,
 }
@@ -311,7 +276,6 @@ pub struct FfiGridOverlayInput {
     pub paintable: crate::layout::node_data::NodeSlotId,
     pub color: Color,
     pub label_foreground_color: Color,
-    pub label_css_pixel_size: f32,
     pub show_area_names: bool,
     pub show_line_numbers: bool,
     pub show_track_sizes: bool,
