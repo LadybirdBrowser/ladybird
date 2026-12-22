@@ -91,8 +91,7 @@ extern "C" void const* ladybird_gfx_system_fallback_font(u32 code_point, void co
     Gfx::ShapeFeatures shape_features;
     shape_features.append(reinterpret_cast<Gfx::ShapeFeature const*>(features), feature_count);
     Gfx::FontVariationSettings variations;
-    for (size_t i = 0; i < axis_count; ++i)
-        variations.axes.set(Gfx::FourCC::from_u32(axes[i].tag), axes[i].value);
+    variations.axes.append(reinterpret_cast<Gfx::FontVariationAxis const*>(axes), axis_count);
     String base_family;
     if (base_font && Gfx::SystemFontMatcher::code_point_match_depends_on_base_family())
         base_family = MUST(static_cast<Gfx::Font const*>(base_font)->typeface().family().view().to_utf8());

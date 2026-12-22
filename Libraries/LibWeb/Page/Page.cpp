@@ -694,7 +694,7 @@ static WebView::DictionaryLookupTextStyle dictionary_lookup_text_style_from_layo
     return {
         .font_family = MUST(font.family().view().to_utf8()),
         .ui_point_size = font.pixel_size() * static_cast<float>(scale),
-        .optical_size = font.variation_settings().axes.get(Gfx::FourCC("opsz")),
+        .optical_size = font.variation_settings().get(Gfx::FourCC("opsz")),
         .weight = font.weight(),
         .slope = font.slope(),
     };

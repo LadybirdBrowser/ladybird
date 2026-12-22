@@ -488,7 +488,7 @@ fn style_for_variations(
         // The last variation of an axis applies.
         let value = variations
             .iter()
-            .rfind(|variation| variation.tag == axis.tag)
+            .rfind(|variation| tag(variation.tag) == axis.tag)
             .map_or(axis.face_value, |variation| {
                 variation.value.clamp(axis.minimum, axis.maximum)
             });
@@ -824,7 +824,7 @@ mod tests {
             axis(harfbuzz::OT_TAG_VAR_AXIS_ITALIC, 0.0, 0.0, 1.0),
             axis(harfbuzz::OT_TAG_VAR_AXIS_SLANT, -10.0, 0.0, 0.0),
         ];
-        let variation = |tag, value| FfiVariationAxis { tag, value };
+        let variation = |tag: &[u8; 4], value| FfiVariationAxis { tag: *tag, value };
         assert_eq!(
             style_for_variations(declared_style, &axes, &[]),
             FfiFaceStyle {
@@ -838,10 +838,10 @@ mod tests {
                 declared_style,
                 &axes,
                 &[
-                    variation(harfbuzz::OT_TAG_VAR_AXIS_WEIGHT, 200.0),
-                    variation(harfbuzz::OT_TAG_VAR_AXIS_WEIGHT, 1000.0),
-                    variation(harfbuzz::OT_TAG_VAR_AXIS_WIDTH, 80.0),
-                    variation(harfbuzz::OT_TAG_VAR_AXIS_SLANT, -5.0),
+                    variation(b"wght", 200.0),
+                    variation(b"wght", 1000.0),
+                    variation(b"wdth", 80.0),
+                    variation(b"slnt", -5.0),
                 ]
             ),
             FfiFaceStyle {

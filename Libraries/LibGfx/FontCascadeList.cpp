@@ -135,9 +135,6 @@ NonnullRefPtr<FontCascadeList const> FontCascadeListBuilder::build()
     auto fallback_entries = flatten(m_fallback_fonts, no_pending_faces, fallback_ranges);
     // The system fallback matches against the request of the cascade.
     auto request = m_system_fallback_request.value_or(SystemFallbackRequest {});
-    Vector<FFI::FfiVariationAxis, 3> variations;
-    for (auto const& axis : request.variations.to_sorted_list())
-        variations.append({ axis.tag.to_u32(), axis.value });
     FFI::FfiCascadeSnapshot snapshot {
         .entries = entries.data(),
         .entry_count = entries.size(),
@@ -154,8 +151,8 @@ NonnullRefPtr<FontCascadeList const> FontCascadeListBuilder::build()
         .system_fallback_weight = request.weight,
         .system_fallback_width = request.width,
         .system_fallback_slope = request.slope,
-        .system_fallback_variations = variations.data(),
-        .system_fallback_variation_count = variations.size(),
+        .system_fallback_variations = reinterpret_cast<FFI::FfiVariationAxis const*>(request.variations.axes.data()),
+        .system_fallback_variation_count = request.variations.axes.size(),
         .system_fallback_synthesis = {
             .oblique_angle = request.oblique_angle,
             .allows_weight = request.allows_weight_synthesis,

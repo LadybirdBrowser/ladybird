@@ -273,7 +273,7 @@ TEST_CASE(unknown_width_uses_normal_variation_width)
     auto font = provider->get_font("Platform Alias"_utf16_fly_string, 12, 400, 99, 0);
     EXPECT(font);
 
-    auto variation_width = font->variation_settings().axes.get(Gfx::FourCC("wdth"));
+    auto variation_width = font->variation_settings().get(Gfx::FourCC("wdth"));
     EXPECT(variation_width.has_value());
     EXPECT_EQ(variation_width.value(), 100.0f);
 }

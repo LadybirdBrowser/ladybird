@@ -496,7 +496,7 @@ extern "C" bool ladybird_gfx_font_core_text_glyph_paths(void const* raw_font, CG
     auto const* typeface = as_if<Gfx::TypefaceCoreText>(font.typeface());
     if (!typeface || !typeface->has_outlines_that_only_core_text_draws())
         return false;
-    auto core_text_font = Gfx::create_core_text_font_with_variations(typeface->core_text_font(), font.pixel_size(), font.variation_settings().to_sorted_list());
+    auto core_text_font = Gfx::create_core_text_font_with_variations(typeface->core_text_font(), font.pixel_size(), font.variation_settings().axes);
     if (!core_text_font)
         return false;
     ScopeGuard release_core_text_font = [&] { CFRelease(core_text_font); };
