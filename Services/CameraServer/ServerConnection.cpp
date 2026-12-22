@@ -49,8 +49,12 @@ void ServerConnection::set_capture_permitted(bool permitted)
         return;
     m_capture_permitted = permitted;
     if (!permitted) {
-        for (auto& [stream_id, stream] : m_streams)
-            async_capture_stream_closed(stream_id);
+        for (auto& [stream_id, stream] : m_streams) {
+            if (stream.creation_reply.has_value())
+                stream.creation_reply.release_value()(Camera::CaptureFailure::Refused, 0, 0, 0);
+            else
+                async_capture_stream_closed(stream_id);
+        }
         close_streams();
     }
     if (m_client_watches_devices)
@@ -87,19 +91,20 @@ void ServerConnection::send_device_list()
     async_devices_changed(*m_devices);
 }
 
-void ServerConnection::create_capture_stream(u64 stream_id, ByteString device_id, u64 page_label, Camera::StreamRequest request)
+void ServerConnection::create_capture_stream(u64 stream_id, ByteString device_id, u64 page_label, Camera::StreamRequest request, CreationReply reply)
 {
     if (m_streams.contains(stream_id)) {
         did_misbehave("create_capture_stream: stream ID already exists");
         return;
     }
     if (m_streams.size() >= MAXIMUM_STREAMS) {
-        async_capture_stream_creation_failed(stream_id, Camera::CaptureFailure::DeviceUnavailable);
+        reply(Camera::CaptureFailure::DeviceUnavailable, 0, 0, 0);
         return;
     }
 
     // The Browser rules on every request, so a client once allowed cannot simply start another.
     Stream stream;
+    stream.creation_reply = move(reply);
     stream.generation = m_next_stream_generation++;
     stream.page_label = page_label;
     auto generation = stream.generation;
@@ -118,8 +123,8 @@ void ServerConnection::capture_permission_decided(u64 stream_id, u64 generation,
     if (!stream.has_value() || stream->generation != generation)
         return;
     if (!allowed) {
+        stream->creation_reply.release_value()(Camera::CaptureFailure::Refused, 0, 0, 0);
         m_streams.remove(stream_id);
-        async_capture_stream_creation_failed(stream_id, Camera::CaptureFailure::Refused);
         return;
     }
 
@@ -137,10 +142,10 @@ void ServerConnection::capture_permission_decided(u64 stream_id, u64 generation,
         if (!stream.has_value())
             return;
         self->stream_gone(*stream);
-        if (stream->is_open)
-            self->async_capture_stream_ended(stream_id);
+        if (stream->creation_reply.has_value())
+            stream->creation_reply.release_value()(reason, 0, 0, 0);
         else
-            self->async_capture_stream_creation_failed(stream_id, reason);
+            self->async_capture_stream_ended(stream_id);
     };
 
     // The client hears of the stream once the camera says what it gives, and of a camera that fails before that as one
@@ -152,8 +157,7 @@ void ServerConnection::capture_permission_decided(u64 stream_id, u64 generation,
         auto stream = self->m_streams.get(stream_id);
         if (!stream.has_value())
             return;
-        stream->is_open = true;
-        self->async_capture_stream_created(stream_id, width, height, frame_rate);
+        stream->creation_reply.release_value()({}, width, height, frame_rate);
     };
     stream->session = CaptureSession::create({ .on_ready = move(on_ready), .on_ended = [fail](auto reason) { fail(reason); } }, request);
 
@@ -169,7 +173,7 @@ void ServerConnection::capture_permission_decided(u64 stream_id, u64 generation,
 void ServerConnection::attach_capture_stream_reader(u64 stream_id, IPC::TransportHandle reader)
 {
     auto stream = m_streams.get(stream_id);
-    if (!stream.has_value() || !stream->is_open)
+    if (!stream.has_value() || stream->creation_reply.has_value())
         return;
     stream->session->attach_reader(reader);
 }
