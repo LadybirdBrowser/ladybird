@@ -452,6 +452,7 @@ struct RequestServerMessages : RefCounted<RequestServerMessages> {
     void read()
     {
         (void)transport->read_as_many_messages_as_possible_without_blocking([this](auto&& raw_message) {
+            auto header = IPC::MessageHeader::read(raw_message.bytes.bytes()).value();
             auto message = MUST(RequestServerEndpoint::decode_message(raw_message.bytes.bytes(), raw_message.attachments));
             auto message_id = message->message_id();
             if (message_id == Messages::RequestServer::StartRequest::static_message_id()) {
@@ -465,19 +466,19 @@ struct RequestServerMessages : RefCounted<RequestServerMessages> {
                 auto const& stop = static_cast<Messages::RequestServer::StopRequest&>(*message);
                 messages.append(ByteString::formatted("stop {}", stop.request_id()));
             } else if (message_id == Messages::RequestServer::LookUpKnownHstsHost::static_message_id()) {
-                auto const& look_up = static_cast<Messages::RequestServer::LookUpKnownHstsHost&>(*message);
                 if (holds_known_hsts_host_lookups) {
-                    held_known_hsts_host_lookup_ids.append(look_up.lookup_id());
+                    held_known_hsts_host_lookup_ids.append(header.request_id);
                 } else {
-                    auto answer = MUST(Messages::RequestClient::LookedUpKnownHstsHost::static_encode(look_up.lookup_id(), false));
+                    auto answer = MUST(Messages::RequestServer::LookUpKnownHstsHostResponse::static_encode(false));
+                    answer.set_request_id(header.request_id);
                     MUST(answer.transfer_message(*transport));
                 }
             } else if (message_id == Messages::RequestServer::LookUpAuthenticationEntry::static_message_id()) {
-                auto const& look_up = static_cast<Messages::RequestServer::LookUpAuthenticationEntry&>(*message);
                 if (holds_authentication_entry_lookups) {
-                    held_authentication_entry_lookup_ids.append(look_up.lookup_id());
+                    held_authentication_entry_lookup_ids.append(header.request_id);
                 } else {
-                    auto answer = MUST(Messages::RequestClient::LookedUpAuthenticationEntry::static_encode(look_up.lookup_id(), {}));
+                    auto answer = MUST(Messages::RequestServer::LookUpAuthenticationEntryResponse::static_encode({}));
+                    answer.set_request_id(header.request_id);
                     MUST(answer.transfer_message(*transport));
                 }
                 ++authentication_entry_lookup_count;
@@ -591,16 +592,22 @@ public:
     void answer_authentication_entry_lookups()
     {
         m_received->read();
-        for (auto lookup_id : m_received->held_authentication_entry_lookup_ids)
-            send(MUST(Messages::RequestClient::LookedUpAuthenticationEntry::static_encode(lookup_id, {})));
+        for (auto lookup_id : m_received->held_authentication_entry_lookup_ids) {
+            auto answer = MUST(Messages::RequestServer::LookUpAuthenticationEntryResponse::static_encode({}));
+            answer.set_request_id(lookup_id);
+            send(move(answer));
+        }
         m_received->held_authentication_entry_lookup_ids.clear();
     }
 
     void answer_known_hsts_host_lookups(bool is_known)
     {
         m_received->read();
-        for (auto lookup_id : m_received->held_known_hsts_host_lookup_ids)
-            send(MUST(Messages::RequestClient::LookedUpKnownHstsHost::static_encode(lookup_id, is_known)));
+        for (auto lookup_id : m_received->held_known_hsts_host_lookup_ids) {
+            auto answer = MUST(Messages::RequestServer::LookUpKnownHstsHostResponse::static_encode(is_known));
+            answer.set_request_id(lookup_id);
+            send(move(answer));
+        }
         m_received->held_known_hsts_host_lookup_ids.clear();
     }
 

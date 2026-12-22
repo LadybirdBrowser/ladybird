@@ -310,6 +310,23 @@ impl TestService {
         self.connection.post(message);
     }
 
+    pub fn post_unsolicited_reply(&self, message: impl EndpointMessage) {
+        let (mut bytes, attachments) = message.encode_message().unwrap();
+        libipc_rust::wire::set_request_id(&mut bytes, 1);
+        self.connection
+            .dispatcher
+            .connection()
+            .post_encoded(libipc_rust::transport::OutgoingPayload::Owned(bytes), attachments)
+            .unwrap();
+    }
+
+    pub async fn wait_for_request<Selected>(
+        &mut self,
+        select: impl FnMut(request_server_control_client::Message, ReplyTo) -> Option<Selected>,
+    ) -> Selected {
+        self.connection.wait_for_within(TIMEOUT, select).await
+    }
+
     /// Waits for a message that `select` picks, and drops whatever the service sends before it.
     pub async fn wait_for<Selected>(
         &mut self,
@@ -339,7 +356,7 @@ impl TestService {
         loop {
             tokio::select! {
                 output = &mut done => return output,
-                (message, reply) = self.connection.wait_for_within(TIMEOUT, |message, reply| Some((message, reply))) => handle(self, message, reply),
+                (message, reply) = self.wait_for_request(|message, reply| Some((message, reply))) => handle(self, message, reply),
             }
         }
     }

@@ -103,9 +103,6 @@ private:
     virtual void request_finished(u64 request_id, u64, RequestTimingInfo, Optional<NetworkError>) override;
     virtual void headers_became_available(u64 request_id, URL::URL, Vector<HTTP::Header>, Optional<u32>, Optional<String>, CacheState, ByteString http_version, bool redirected_by_extension) override;
     virtual void request_transferred(u64 request_id) override;
-    virtual void looked_up_known_hsts_host(u64 lookup_id, bool is_known) override;
-    virtual void looked_up_authentication_entry(u64 lookup_id, Optional<u64> entry_id) override;
-    virtual void prompted_for_credentials(u64 prompt_id, Optional<u64> entry_id) override;
 
     virtual void websocket_connected(u64 websocket_id) override;
     virtual void websocket_received(u64 websocket_id, bool, ByteBuffer) override;
@@ -123,11 +120,6 @@ private:
     HashMap<u64, NonnullRefPtr<WebSocket>> m_websockets;
     u64 m_next_websocket_id { 0 };
 
-    HashMap<u64, Function<void(bool)>> m_known_hsts_host_lookups;
-    u64 m_next_known_hsts_host_lookup_id { 0 };
-    HashMap<u64, Function<void(Optional<u64>)>> m_authentication_entry_lookups;
-    u64 m_next_authentication_entry_lookup_id { 0 };
-    HashMap<u64, Function<void(Optional<u64>)>> m_prompts_for_credentials;
     u64 m_next_prompt_for_credentials_id { 0 };
 };
 
