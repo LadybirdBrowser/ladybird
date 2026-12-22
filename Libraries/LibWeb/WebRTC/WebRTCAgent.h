@@ -15,6 +15,7 @@
 #include <LibIPC/ChannelEnd.h>
 #include <LibIPC/Forward.h>
 #include <LibWeb/Export.h>
+#include <LibWeb/Forward.h>
 #include <LibWebRTCClient/Client.h>
 
 class WebRTCClientServerEndpoint;
