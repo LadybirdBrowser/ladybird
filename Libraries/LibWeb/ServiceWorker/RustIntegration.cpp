@@ -144,7 +144,7 @@ void web_service_worker_schedule_job(HTML::EnvironmentSettingsObject* settings_o
     ServiceWorkerJobRequest request {
         .request_id = request_id,
         .job_type = static_cast<ServiceWorkerJobType>(job_type),
-        .client = settings.serialize(),
+        .client = settings.settings_for_the_hub(),
         .scope_url = URL::Parser::basic_parse(StringView { scope_url }).release_value(),
         .script_url = script_url.is_empty() ? Optional<URL::URL> {} : URL::Parser::basic_parse(StringView { script_url }),
         .worker_type = static_cast<HTML::WorkerType>(worker_type),

@@ -36,7 +36,7 @@ ErrorOr<Web::HTML::WorkerAgentStartRequest> decode(Decoder& decoder)
         .name = TRY(decoder.decode<String>()),
         .extended_lifetime = TRY(decoder.decode<bool>()),
         .outside_port = TRY(decoder.decode<Web::HTML::TransferDataEncoder>()),
-        .outside_settings = TRY(decoder.decode<Web::HTML::SerializedEnvironmentSettingsObject>()),
+        .outside_settings = TRY(decoder.decode<Web::HTML::HostedEnvironmentSettings>()),
         .owner_token = TRY(decoder.decode<Web::HTML::WorkerAgentOwnerToken>()),
     };
 }

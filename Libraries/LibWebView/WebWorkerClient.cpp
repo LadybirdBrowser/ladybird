@@ -392,7 +392,6 @@ void WebWorkerClient::did_schedule_service_worker_job(Web::ServiceWorker::Servic
     auto settings = hosted_environment(request.client.id);
     if (!session || !settings.has_value())
         return;
-    request.client = settings->serialize(request.client);
     ServiceWorkerClientEnvironment client_environment {
         .connection = ServiceWorkerClientConnection { *this },
         .settings = *settings,
@@ -640,7 +639,6 @@ void WebWorkerClient::register_dedicated_worker(Web::HTML::WorkerAgentStartReque
     auto outside_settings = hosted_environment(request.outside_settings.id);
     if (!outside_settings.has_value())
         return;
-    request.outside_settings = outside_settings->serialize(request.outside_settings);
     WorkerAgentManager::the().register_dedicated_worker(*this, *outside_settings, move(request), move(worker_transport));
 }
 

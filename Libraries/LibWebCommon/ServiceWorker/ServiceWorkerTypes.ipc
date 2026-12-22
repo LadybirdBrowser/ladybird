@@ -120,7 +120,7 @@ struct Web::ServiceWorker::ServiceWorkerRegistrationSnapshot {
 struct Web::ServiceWorker::ServiceWorkerJobRequest {
     u64 request_id;
     Web::ServiceWorker::ServiceWorkerJobType job_type;
-    Web::HTML::SerializedEnvironmentSettingsObject client;
+    Web::HTML::HostedEnvironmentSettings client;
     URL::URL scope_url;
     Optional<URL::URL> script_url;
     Web::HTML::WorkerType worker_type;

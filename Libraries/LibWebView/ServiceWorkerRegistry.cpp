@@ -778,9 +778,6 @@ void ServiceWorkerRegistry::schedule_job(ServiceWorkerClientEnvironment const& c
         return;
     }
 
-    // NB: The client's settings are those the Hub built from its records of the client.
-    VERIFY(request.client.id == client.settings.id());
-
     // https://w3c.github.io/ServiceWorker/#create-job-algorithm
     // 1. Let job be a new job.
     // 2. Set job's job type to jobType.
@@ -806,7 +803,7 @@ void ServiceWorkerRegistry::schedule_job(ServiceWorkerClientEnvironment const& c
             .connection = client.connection,
             .environment_id = client.settings.id(),
             .request_id = request.request_id,
-            .settings = move(request.client),
+            .settings = client.settings.serialize(request.client),
             .navigable_id = client.navigable_id,
             .top_level_traversable_id = client.top_level_traversable_id,
             .has_dispatched_dom_content_loaded = request.client_has_dispatched_dom_content_loaded,
