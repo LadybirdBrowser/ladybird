@@ -32,8 +32,6 @@ from Generators.libweb_bindings.rust_usage import DefinitionUsage
 from Generators.libweb_bindings.to_idl_value import dictionaries_in_dependency_order
 from Generators.libweb_bindings.to_idl_value import write_dictionary_declaration
 from Generators.libweb_bindings.to_idl_value import write_enumeration_definition
-from Generators.libweb_bindings.to_js_value import write_enumeration_to_javascript_value_conversion
-from Generators.libweb_bindings.to_js_value import write_enumeration_to_javascript_value_declaration
 from Utils.webidl_parser import Module
 from Utils.webidl_parser import parse_module
 
@@ -109,9 +107,6 @@ def write_idl_header(out: TextIO, module: Module, context: GenerationContext, us
     if module.interface is not None and not rust_bindings.is_implemented_in_rust(module.interface):
         interfaces.write_declaration(body, includes, context, module.interface)
 
-    for enumeration in module.enumerations:
-        write_enumeration_to_javascript_value_declaration(body, enumeration, includes)
-
     # NB: A dictionary that only the bindings of the interfaces implemented in Rust convert has no C++ representation.
     for dictionary in dictionaries_in_dependency_order(usage.cpp_dictionaries(module), context):
         write_dictionary_declaration(body, dictionary, includes, context)
@@ -131,9 +126,6 @@ def write_idl_implementation(out: TextIO, module: Module, context: GenerationCon
 
     if module.interface is not None and not rust_bindings.is_implemented_in_rust(module.interface):
         interfaces.write_implementation(body, includes, context, module.interface)
-
-    for enumeration in module.enumerations:
-        write_enumeration_to_javascript_value_conversion(body, enumeration)
 
     includes.write(out)
     out.write("namespace Web::Bindings {\n\n")
