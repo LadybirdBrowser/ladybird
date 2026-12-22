@@ -44,16 +44,17 @@ use libcompositing_rust::ipc_types::compositor_presentation_server::messages::{
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
     AddVideoSink, AllocatePlaceholderCanvas, AllocatePlaceholderCanvasResponse, ApplyScrollRequests,
     AttachCanvasCaptureReader, BeginInputTraceForTesting, BeginInputTraceForTestingResponse, BringVideoSinkUpToDate,
-    CaptureCanvas, CaptureImageFrame, ClearPerTestInputStateForTesting, ClearPerTestInputStateForTestingResponse,
-    CommitPlaceholderCanvas, CreateCanvas2dContext, CreateSnapshot, CreateWebglContext, CreateWebglContextResponse,
-    DestroyCanvas2dContext, DestroyWebglContext, GetPlaceholderCanvasPixels, GetPlaceholderCanvasPixelsResponse,
-    HurryRenderingOpportunity, InvalidateKeyboardScrollState, InvalidateKeyboardScrollStateResponse,
-    InvalidateWheelEventListenerState, PresentFrame, RasterizeDisplayList, RasterizeDisplayListResponse,
-    RasterizeDisplayListWithoutReply, ReadBackCanvas2dPixels, ReadBackCanvas2dPixelsResponse, ReleasePlaceholderCanvas,
-    ReleaseSnapshot, ReleaseVideoFrameHold, RemoveVideoSink, RequestRenderingOpportunity, ReserveCanvasIds,
-    ReserveCanvasIdsResponse, RouteFirstWheelStepForTesting, RouteFirstWheelStepForTestingResponse,
-    ScrollStateForTesting, ScrollStateForTestingResponse, SetParentContext, ShowDragImage, StopCanvasCapture,
-    StopPresentingToClient, TakeInputTraceForTesting, TakeInputTraceForTestingResponse, TakePendingAsyncScrollUpdates,
+    BringVideoSinkUpToDateResponse, CaptureCanvas, CaptureImageFrame, ClearPerTestInputStateForTesting,
+    ClearPerTestInputStateForTestingResponse, CommitPlaceholderCanvas, CreateCanvas2dContext, CreateSnapshot,
+    CreateWebglContext, CreateWebglContextResponse, DestroyCanvas2dContext, DestroyWebglContext,
+    GetPlaceholderCanvasPixels, GetPlaceholderCanvasPixelsResponse, HurryRenderingOpportunity,
+    InvalidateKeyboardScrollState, InvalidateKeyboardScrollStateResponse, InvalidateWheelEventListenerState,
+    PresentFrame, RasterizeDisplayList, RasterizeDisplayListResponse, RasterizeDisplayListWithoutReply,
+    ReadBackCanvas2dPixels, ReadBackCanvas2dPixelsResponse, ReleasePlaceholderCanvas, ReleaseSnapshot,
+    ReleaseVideoFrameHold, RemoveVideoSink, RequestRenderingOpportunity, ReserveCanvasIds, ReserveCanvasIdsResponse,
+    RouteFirstWheelStepForTesting, RouteFirstWheelStepForTestingResponse, ScrollStateForTesting,
+    ScrollStateForTestingResponse, SetParentContext, ShowDragImage, StopCanvasCapture, StopPresentingToClient,
+    TakeInputTraceForTesting, TakeInputTraceForTestingResponse, TakePendingAsyncScrollUpdates,
     TakePendingAsyncScrollUpdatesResponse, TakeWheelEventFromMainThread, TakeWheelEventFromMainThreadResponse,
     UpdateCanvas2dStream, UpdateDisplayList, UpdateScrollState, UpdateVisualContextTree, WebglClearDrawingBuffer,
     WebglCommands, WebglCommandsFromSharedBuffer, WebglDrainCommandBuffer, WebglDrainCommandBufferResponse,
@@ -588,9 +589,13 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
         Ok(())
     }
 
-    fn bring_video_sink_up_to_date(&mut self, message: BringVideoSinkUpToDate) -> Result<(), Misbehavior> {
+    fn bring_video_sink_up_to_date(
+        &mut self,
+        message: BringVideoSinkUpToDate,
+        reply: libipc_rust::Reply<BringVideoSinkUpToDateResponse>,
+    ) -> Result<(), Misbehavior> {
         self.core
-            .bring_video_sink_up_to_date(self.client_id, message.video_sink_handle, message.token);
+            .bring_video_sink_up_to_date(self.client_id, message.video_sink_handle, reply);
         Ok(())
     }
 

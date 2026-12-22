@@ -140,7 +140,6 @@ private:
     virtual void animated_content_moved_under_pointer(Web::CompositorContextId, i64 frame_time_nanoseconds) override;
     virtual void raster_scale_of_embedding_changed(Web::CompositorContextId, double raster_scale) override;
     bool did_rasterize(Layout::RustFFI::RasterizationOutcome);
-    virtual void video_sink_is_up_to_date(u64 token) override;
     virtual void paint_contexts_for_screenshot(u64 preparation_id, Vector<Web::CompositorContextId>) override;
     virtual void remote_descendants_prepared_for_screenshot(Compositing::ScreenshotRequestId) override;
     virtual void did_lose_compositor() override;
@@ -157,7 +156,6 @@ private:
     HashMap<Web::CompositorContextId, Compositing::PendingAsyncScrollUpdates> m_pending_async_scroll_updates;
     Atomic<u64> m_next_rasterization_token { 1 };
     u64 m_serial { 0 };
-    u64 m_next_video_sink_up_to_date_token { 1 };
     bool m_has_lost_compositor { false };
     // The media server whose presentation channel the Compositor holds; a replacement server needs a new channel.
     Optional<u64> m_video_presentation_channel_media_client_generation;
