@@ -8,18 +8,18 @@ interface SVGFEConvolveMatrixElement : SVGElement {
     const unsigned short SVG_EDGEMODE_WRAP = 2;
     const unsigned short SVG_EDGEMODE_NONE = 3;
 
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedString in1;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedInteger orderX;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedInteger orderY;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedNumberList kernelMatrix;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedNumber divisor;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedNumber bias;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedInteger targetX;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedInteger targetY;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedEnumeration edgeMode;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedNumber kernelUnitLengthX;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedNumber kernelUnitLengthY;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedBoolean preserveAlpha;
+    readonly attribute SVGAnimatedString in1;
+    readonly attribute SVGAnimatedInteger orderX;
+    readonly attribute SVGAnimatedInteger orderY;
+    readonly attribute SVGAnimatedNumberList kernelMatrix;
+    readonly attribute SVGAnimatedNumber divisor;
+    readonly attribute SVGAnimatedNumber bias;
+    readonly attribute SVGAnimatedInteger targetX;
+    readonly attribute SVGAnimatedInteger targetY;
+    readonly attribute SVGAnimatedEnumeration edgeMode;
+    readonly attribute SVGAnimatedNumber kernelUnitLengthX;
+    readonly attribute SVGAnimatedNumber kernelUnitLengthY;
+    readonly attribute SVGAnimatedBoolean preserveAlpha;
 };
 
 SVGFEConvolveMatrixElement includes SVGFilterPrimitiveStandardAttributes;

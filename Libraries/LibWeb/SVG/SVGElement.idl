@@ -2,10 +2,10 @@
 [Exposed=Window]
 interface SVGElement : Element {
 
-    [ImplementedIn=Rust, SameObject] readonly attribute SVGAnimatedString className;
+    [SameObject] readonly attribute SVGAnimatedString className;
 
-    [ImplementedIn=Rust] readonly attribute SVGSVGElement? ownerSVGElement;
-    [ImplementedIn=Rust] readonly attribute SVGElement? viewportElement;
+    readonly attribute SVGSVGElement? ownerSVGElement;
+    readonly attribute SVGElement? viewportElement;
 };
 
 SVGElement includes GlobalEventHandlers;

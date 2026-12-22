@@ -2,20 +2,20 @@
 [Exposed=Window]
 interface SVGAnimationElement : SVGElement {
 
-    [ImplementedIn=Rust] readonly attribute SVGElement? targetElement;
+    readonly attribute SVGElement? targetElement;
 
     attribute EventHandler onbegin;
     attribute EventHandler onend;
     attribute EventHandler onrepeat;
 
-    [ImplementedIn=Rust] float getStartTime();
-    [ImplementedIn=Rust] float getCurrentTime();
-    [ImplementedIn=Rust] float getSimpleDuration();
+    float getStartTime();
+    float getCurrentTime();
+    float getSimpleDuration();
 
-    [ImplementedIn=Rust] undefined beginElement();
-    [ImplementedIn=Rust] undefined beginElementAt(float offset);
-    [ImplementedIn=Rust] undefined endElement();
-    [ImplementedIn=Rust] undefined endElementAt(float offset);
+    undefined beginElement();
+    undefined beginElementAt(float offset);
+    undefined endElement();
+    undefined endElementAt(float offset);
 };
 
 // FIXME: SVGAnimationElement includes SVGTests;

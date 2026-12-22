@@ -11,9 +11,9 @@ interface SVGTextPathElement : SVGTextContentElement {
     const unsigned short TEXTPATH_SPACINGTYPE_AUTO = 1;
     const unsigned short TEXTPATH_SPACINGTYPE_EXACT = 2;
 
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedLength startOffset;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedEnumeration method;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedEnumeration spacing;
+    readonly attribute SVGAnimatedLength startOffset;
+    readonly attribute SVGAnimatedEnumeration method;
+    readonly attribute SVGAnimatedEnumeration spacing;
 };
 
 SVGTextPathElement includes SVGURIReference;

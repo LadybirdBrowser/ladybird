@@ -1,5 +1,5 @@
 // https://svgwg.org/svg2-draft/types.html#InterfaceSVGFitToViewBox
 interface mixin SVGFitToViewBox {
-    [SameObject, ImplementedIn=Rust] readonly attribute SVGAnimatedRect viewBox;
-    [SameObject, ImplementedIn=Rust] readonly attribute SVGAnimatedPreserveAspectRatio preserveAspectRatio;
+    [SameObject] readonly attribute SVGAnimatedRect viewBox;
+    [SameObject] readonly attribute SVGAnimatedPreserveAspectRatio preserveAspectRatio;
 };

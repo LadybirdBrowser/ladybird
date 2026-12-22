@@ -8,9 +8,9 @@ interface SVGGradientElement : SVGElement {
     const unsigned short SVG_SPREADMETHOD_REFLECT = 2;
     const unsigned short SVG_SPREADMETHOD_REPEAT = 3;
 
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedEnumeration gradientUnits;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedTransformList gradientTransform;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedEnumeration spreadMethod;
+    readonly attribute SVGAnimatedEnumeration gradientUnits;
+    readonly attribute SVGAnimatedTransformList gradientTransform;
+    readonly attribute SVGAnimatedEnumeration spreadMethod;
 
 };
 

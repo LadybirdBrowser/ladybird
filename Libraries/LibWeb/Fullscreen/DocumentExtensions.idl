@@ -1,21 +1,21 @@
 // https://fullscreen.spec.whatwg.org/#ref-for-document
 partial interface Document {
-    [LegacyLenientSetter, ImplementedIn=Rust] readonly attribute boolean fullscreenEnabled;
-    [LegacyLenientSetter, Unscopable, ImplementedIn=Rust] readonly attribute boolean fullscreen; // historical
+    [LegacyLenientSetter] readonly attribute boolean fullscreenEnabled;
+    [LegacyLenientSetter, Unscopable] readonly attribute boolean fullscreen; // historical
 
-    [CreatesPromise, ImplementedIn=Rust] Promise<undefined> exitFullscreen();
+    [CreatesPromise] Promise<undefined> exitFullscreen();
 
     attribute EventHandler onfullscreenchange;
     attribute EventHandler onfullscreenerror;
 
     // Legacy WebKit Fullscreen API aliases.
-    [ImplementedIn=Rust, ImplementedAs=fullscreen] readonly attribute boolean webkitIsFullScreen;
-    [ImplementedIn=Rust, ImplementedAs=fullscreen_element] readonly attribute Element? webkitCurrentFullScreenElement;
-    [ImplementedIn=Rust, ImplementedAs=webkit_exit_fullscreen] undefined webkitCancelFullScreen();
+    [ImplementedAs=fullscreen] readonly attribute boolean webkitIsFullScreen;
+    [ImplementedAs=fullscreen_element] readonly attribute Element? webkitCurrentFullScreenElement;
+    [ImplementedAs=webkit_exit_fullscreen] undefined webkitCancelFullScreen();
 
-    [ImplementedIn=Rust, ImplementedAs=fullscreen_enabled] readonly attribute boolean webkitFullscreenEnabled;
-    [ImplementedIn=Rust, ImplementedAs=fullscreen_element] readonly attribute Element? webkitFullscreenElement;
-    [ImplementedIn=Rust, ImplementedAs=webkit_exit_fullscreen] undefined webkitExitFullscreen();
+    [ImplementedAs=fullscreen_enabled] readonly attribute boolean webkitFullscreenEnabled;
+    [ImplementedAs=fullscreen_element] readonly attribute Element? webkitFullscreenElement;
+    [ImplementedAs=webkit_exit_fullscreen] undefined webkitExitFullscreen();
 
     attribute EventHandler onwebkitfullscreenchange;
     attribute EventHandler onwebkitfullscreenerror;

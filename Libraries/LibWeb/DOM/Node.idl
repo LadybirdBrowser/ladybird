@@ -13,30 +13,30 @@ interface Node : EventTarget {
     const unsigned short DOCUMENT_TYPE_NODE = 10;
     const unsigned short DOCUMENT_FRAGMENT_NODE = 11;
     const unsigned short NOTATION_NODE = 12; // legacy
-    [ImplementedIn=Rust, DirectGetter=node_type] readonly attribute unsigned short nodeType;
-    [ImplementedIn=Rust] readonly attribute DOMString nodeName;
+    [DirectGetter=node_type] readonly attribute unsigned short nodeType;
+    readonly attribute DOMString nodeName;
 
-    [ImplementedIn=Rust] readonly attribute USVString baseURI;
+    readonly attribute USVString baseURI;
 
-    [ImplementedIn=Rust, DirectGetter] readonly attribute boolean isConnected;
-    [ImplementedIn=Rust, DirectGetter] readonly attribute Document? ownerDocument;
-    [ImplementedIn=Rust] Node getRootNode(optional GetRootNodeOptions options = {});
-    [ImplementedIn=Rust, DirectGetter] readonly attribute Node? parentNode;
-    [ImplementedIn=Rust, DirectGetter] readonly attribute Element? parentElement;
-    [ImplementedIn=Rust, DirectGetter] boolean hasChildNodes();
-    [SameObject, ImplementedIn=Rust, DirectGetter] readonly attribute NodeList childNodes;
-    [ImplementedIn=Rust, DirectGetter] readonly attribute Node? firstChild;
-    [ImplementedIn=Rust, DirectGetter] readonly attribute Node? lastChild;
-    [ImplementedIn=Rust, DirectGetter] readonly attribute Node? previousSibling;
-    [ImplementedIn=Rust, DirectGetter] readonly attribute Node? nextSibling;
+    [DirectGetter] readonly attribute boolean isConnected;
+    [DirectGetter] readonly attribute Document? ownerDocument;
+    Node getRootNode(optional GetRootNodeOptions options = {});
+    [DirectGetter] readonly attribute Node? parentNode;
+    [DirectGetter] readonly attribute Element? parentElement;
+    [DirectGetter] boolean hasChildNodes();
+    [SameObject, DirectGetter] readonly attribute NodeList childNodes;
+    [DirectGetter] readonly attribute Node? firstChild;
+    [DirectGetter] readonly attribute Node? lastChild;
+    [DirectGetter] readonly attribute Node? previousSibling;
+    [DirectGetter] readonly attribute Node? nextSibling;
 
-    [CEReactions, ImplementedIn=Rust] attribute DOMString? nodeValue;
-    [CEReactions, ImplementedIn=Rust] attribute DOMString? textContent;
-    [CEReactions, ImplementedIn=Rust] undefined normalize();
+    [CEReactions] attribute DOMString? nodeValue;
+    [CEReactions] attribute DOMString? textContent;
+    [CEReactions] undefined normalize();
 
-    [CEReactions, ImplementedIn=Rust] Node cloneNode(optional boolean subtree = false);
-    [ImplementedIn=Rust] boolean isEqualNode(Node? otherNode);
-    [ImplementedIn=Rust] boolean isSameNode(Node? otherNode); // legacy alias of ===
+    [CEReactions] Node cloneNode(optional boolean subtree = false);
+    boolean isEqualNode(Node? otherNode);
+    boolean isSameNode(Node? otherNode); // legacy alias of ===
 
     const unsigned short DOCUMENT_POSITION_DISCONNECTED = 0x01;
     const unsigned short DOCUMENT_POSITION_PRECEDING = 0x02;
@@ -44,17 +44,17 @@ interface Node : EventTarget {
     const unsigned short DOCUMENT_POSITION_CONTAINS = 0x08;
     const unsigned short DOCUMENT_POSITION_CONTAINED_BY = 0x10;
     const unsigned short DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC = 0x20;
-    [ImplementedIn=Rust] unsigned short compareDocumentPosition(Node other);
-    [ImplementedIn=Rust] boolean contains(Node? other);
+    unsigned short compareDocumentPosition(Node other);
+    boolean contains(Node? other);
 
-    [ImplementedIn=Rust] DOMString? lookupPrefix(DOMString? namespace);
-    [ImplementedIn=Rust] DOMString? lookupNamespaceURI(DOMString? prefix);
-    [ImplementedIn=Rust] boolean isDefaultNamespace(DOMString? namespace);
+    DOMString? lookupPrefix(DOMString? namespace);
+    DOMString? lookupNamespaceURI(DOMString? prefix);
+    boolean isDefaultNamespace(DOMString? namespace);
 
-    [CEReactions, ImplementedIn=Rust] Node insertBefore(Node node, Node? child);
-    [CEReactions, ImplementedIn=Rust] Node appendChild(Node node);
-    [CEReactions, ImplementedIn=Rust] Node replaceChild(Node node, Node child);
-    [CEReactions, ImplementedIn=Rust] Node removeChild(Node child);
+    [CEReactions] Node insertBefore(Node node, Node? child);
+    [CEReactions] Node appendChild(Node node);
+    [CEReactions] Node replaceChild(Node node, Node child);
+    [CEReactions] Node removeChild(Node child);
 };
 
 dictionary GetRootNodeOptions {

@@ -8,11 +8,11 @@ dictionary SVGBoundingBoxOptions {
 // https://svgwg.org/svg2-draft/types.html#InterfaceSVGGraphicsElement
 [Exposed=Window]
 interface SVGGraphicsElement : SVGElement {
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedTransformList transform;
+    readonly attribute SVGAnimatedTransformList transform;
 
-    [ImplementedIn=Rust] DOMRect getBBox(optional SVGBoundingBoxOptions options = {});
-    [ImplementedIn=Rust] DOMMatrix? getCTM();
-    [ImplementedIn=Rust] DOMMatrix? getScreenCTM();
+    DOMRect getBBox(optional SVGBoundingBoxOptions options = {});
+    DOMMatrix? getCTM();
+    DOMMatrix? getScreenCTM();
 };
 
 SVGGraphicsElement includes SVGTests;

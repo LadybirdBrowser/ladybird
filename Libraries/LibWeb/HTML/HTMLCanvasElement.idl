@@ -6,17 +6,17 @@ typedef (CanvasRenderingContext2D or ImageBitmapRenderingContext or WebGLRenderi
 interface HTMLCanvasElement : HTMLElement {
     [HTMLConstructor] constructor();
 
-    [CEReactions, ImplementedIn=Rust] attribute unsigned long width;
-    [CEReactions, ImplementedIn=Rust] attribute unsigned long height;
+    [CEReactions] attribute unsigned long width;
+    [CEReactions] attribute unsigned long height;
 
-    [ImplementedIn=Rust] RenderingContext? getContext(DOMString contextId, optional any options = null);
+    RenderingContext? getContext(DOMString contextId, optional any options = null);
 
-    [ImplementedIn=Rust] USVString toDataURL(optional DOMString type = "image/png", optional any quality);
-    [ImplementedIn=Rust] undefined toBlob(BlobCallback _callback, optional DOMString type = "image/png", optional any quality);
-    [ImplementedIn=Rust] OffscreenCanvas transferControlToOffscreen();
+    USVString toDataURL(optional DOMString type = "image/png", optional any quality);
+    undefined toBlob(BlobCallback _callback, optional DOMString type = "image/png", optional any quality);
+    OffscreenCanvas transferControlToOffscreen();
 
     // https://w3c.github.io/mediacapture-fromelement/#html-canvas-element-media-capture-extensions
-    [ImplementedIn=Rust] MediaStream captureStream(optional double frameRequestRate);
+    MediaStream captureStream(optional double frameRequestRate);
 };
 
 callback BlobCallback = undefined (Blob? blob);

@@ -1,47 +1,47 @@
 // https://dom.spec.whatwg.org/#document
 [Exposed=Window]
 interface Document : Node {
-    [ImplementedIn=Rust] constructor();
+    constructor();
 
-    [SameObject, ImplementedIn=Rust] readonly attribute DOMImplementation implementation;
-    [ImplementedIn=Rust, ImplementedAs=url] readonly attribute USVString URL;
-    [ImplementedIn=Rust, ImplementedAs=url] readonly attribute USVString documentURI;
-    [ImplementedIn=Rust] readonly attribute [FlyString] DOMString compatMode;
-    [ImplementedIn=Rust] readonly attribute DOMString characterSet;
-    [ImplementedIn=Rust, ImplementedAs=character_set] readonly attribute DOMString charset; // legacy alias of .characterSet
-    [ImplementedIn=Rust, ImplementedAs=character_set] readonly attribute DOMString inputEncoding; // legacy alias of .characterSet
-    [ImplementedIn=Rust] readonly attribute DOMString contentType;
+    [SameObject] readonly attribute DOMImplementation implementation;
+    [ImplementedAs=url] readonly attribute USVString URL;
+    [ImplementedAs=url] readonly attribute USVString documentURI;
+    readonly attribute [FlyString] DOMString compatMode;
+    readonly attribute DOMString characterSet;
+    [ImplementedAs=character_set] readonly attribute DOMString charset; // legacy alias of .characterSet
+    [ImplementedAs=character_set] readonly attribute DOMString inputEncoding; // legacy alias of .characterSet
+    readonly attribute DOMString contentType;
 
-    [ImplementedIn=Rust] readonly attribute DocumentType? doctype;
-    [ImplementedIn=Rust, DirectGetter=first_element_child] readonly attribute Element? documentElement;
-    [ImplementedIn=Rust] HTMLCollection getElementsByTagName(DOMString tagName);
-    [ImplementedIn=Rust] HTMLCollection getElementsByTagNameNS(DOMString? namespace, DOMString localName);
-    [ImplementedIn=Rust] HTMLCollection getElementsByClassName(DOMString classNames);
+    readonly attribute DocumentType? doctype;
+    [DirectGetter=first_element_child] readonly attribute Element? documentElement;
+    HTMLCollection getElementsByTagName(DOMString tagName);
+    HTMLCollection getElementsByTagNameNS(DOMString? namespace, DOMString localName);
+    HTMLCollection getElementsByClassName(DOMString classNames);
 
-    [CEReactions, ImplementedIn=Rust, NewObject] Element createElement(DOMString localName, optional (DOMString or ElementCreationOptions) options = {});
-    [CEReactions, ImplementedIn=Rust, NewObject] Element createElementNS(DOMString? namespace, DOMString qualifiedName, optional (DOMString or ElementCreationOptions) options = {});
-    [ImplementedIn=Rust, NewObject] DocumentFragment createDocumentFragment();
-    [ImplementedIn=Rust, NewObject] Text createTextNode(DOMString data);
-    [ImplementedIn=Rust, NewObject] CDATASection createCDATASection(DOMString data);
-    [ImplementedIn=Rust, NewObject] Comment createComment(DOMString data);
-    [ImplementedIn=Rust, NewObject] ProcessingInstruction createProcessingInstruction(DOMString target, DOMString data);
+    [CEReactions, NewObject] Element createElement(DOMString localName, optional (DOMString or ElementCreationOptions) options = {});
+    [CEReactions, NewObject] Element createElementNS(DOMString? namespace, DOMString qualifiedName, optional (DOMString or ElementCreationOptions) options = {});
+    [NewObject] DocumentFragment createDocumentFragment();
+    [NewObject] Text createTextNode(DOMString data);
+    [NewObject] CDATASection createCDATASection(DOMString data);
+    [NewObject] Comment createComment(DOMString data);
+    [NewObject] ProcessingInstruction createProcessingInstruction(DOMString target, DOMString data);
 
-    [CEReactions, ImplementedIn=Rust, NewObject] Node importNode(Node node, optional (boolean or ImportNodeOptions) options = false);
-    [CEReactions, ImplementedIn=Rust] Node adoptNode(Node node);
+    [CEReactions, NewObject] Node importNode(Node node, optional (boolean or ImportNodeOptions) options = false);
+    [CEReactions] Node adoptNode(Node node);
 
-    [ImplementedIn=Rust, NewObject] Attr createAttribute(DOMString localName);
-    [ImplementedIn=Rust, NewObject] Attr createAttributeNS(DOMString? namespace, DOMString qualifiedName);
+    [NewObject] Attr createAttribute(DOMString localName);
+    [NewObject] Attr createAttributeNS(DOMString? namespace, DOMString qualifiedName);
 
-    [ImplementedIn=Rust, NewObject] Event createEvent(DOMString interface); // legacy
+    [NewObject] Event createEvent(DOMString interface); // legacy
 
-    [ImplementedIn=Rust, NewObject] Range createRange();
+    [NewObject] Range createRange();
 
     // NodeFilter.SHOW_ALL = 0xFFFFFFFF
-    [ImplementedIn=Rust, NewObject] NodeIterator createNodeIterator(Node root, optional unsigned long whatToShow = 0xFFFFFFFF, optional NodeFilter? filter = null);
-    [ImplementedIn=Rust, NewObject] TreeWalker createTreeWalker(Node root, optional unsigned long whatToShow = 0xFFFFFFFF, optional NodeFilter? filter = null);
+    [NewObject] NodeIterator createNodeIterator(Node root, optional unsigned long whatToShow = 0xFFFFFFFF, optional NodeFilter? filter = null);
+    [NewObject] TreeWalker createTreeWalker(Node root, optional unsigned long whatToShow = 0xFFFFFFFF, optional NodeFilter? filter = null);
 
     // https://wicg.github.io/scroll-to-text-fragment/#feature-detectability
-    [SameObject, ImplementedIn=Rust] readonly attribute FragmentDirective fragmentDirective;
+    [SameObject] readonly attribute FragmentDirective fragmentDirective;
 };
 
 // https://dom.spec.whatwg.org/#dictdef-elementcreationoptions
@@ -59,51 +59,51 @@ dictionary ImportNodeOptions {
 // https://html.spec.whatwg.org/multipage/dom.html#document
 [LegacyOverrideBuiltIns]
 partial interface Document {
-    [ImplementedIn=Rust] static Document parseHTMLUnsafe((TrustedHTML or DOMString) html, optional (ParseHTMLUnsafeOptions or TrustedHTMLParserOptions) options = {});
-    [ImplementedIn=Rust] static Document parseHTML(DOMString html, optional SetHTMLOptions options = {});
+    static Document parseHTMLUnsafe((TrustedHTML or DOMString) html, optional (ParseHTMLUnsafeOptions or TrustedHTMLParserOptions) options = {});
+    static Document parseHTML(DOMString html, optional SetHTMLOptions options = {});
 
     // resource metadata management
-    [PutForwards=href, LegacyUnforgeable, ImplementedIn=Rust] readonly attribute Location? location;
-    [ImplementedIn=Rust] attribute USVString domain;
-    [ImplementedIn=Rust] readonly attribute USVString referrer;
-    [ImplementedIn=Rust] attribute USVString cookie;
-    [ImplementedIn=Rust] readonly attribute DOMString lastModified;
-    [ImplementedIn=Rust] readonly attribute DocumentReadyState readyState;
+    [PutForwards=href, LegacyUnforgeable] readonly attribute Location? location;
+    attribute USVString domain;
+    readonly attribute USVString referrer;
+    attribute USVString cookie;
+    readonly attribute DOMString lastModified;
+    readonly attribute DocumentReadyState readyState;
 
     // DOM tree accessors
     getter object (DOMString name);
-    [CEReactions, ImplementedIn=Rust] attribute DOMString title;
-    [CEReactions, ImplementedIn=Rust] attribute DOMString dir;
-    [CEReactions, ImplementedIn=Rust] attribute HTMLElement? body;
-    [ImplementedIn=Rust] readonly attribute HTMLHeadElement? head;
-    [SameObject, ImplementedIn=Rust] readonly attribute HTMLCollection images;
-    [SameObject, ImplementedIn=Rust] readonly attribute HTMLCollection embeds;
-    [SameObject, ImplementedIn=Rust] readonly attribute HTMLCollection plugins;
-    [SameObject, ImplementedIn=Rust] readonly attribute HTMLCollection links;
-    [SameObject, ImplementedIn=Rust] readonly attribute HTMLCollection forms;
-    [SameObject, ImplementedIn=Rust] readonly attribute HTMLCollection scripts;
-    [ImplementedIn=Rust] NodeList getElementsByName(DOMString elementName);
-    [DirectGetter, ImplementedIn=Rust] readonly attribute HTMLOrSVGScriptElement? currentScript; // classic scripts in a document tree only
+    [CEReactions] attribute DOMString title;
+    [CEReactions] attribute DOMString dir;
+    [CEReactions] attribute HTMLElement? body;
+    readonly attribute HTMLHeadElement? head;
+    [SameObject] readonly attribute HTMLCollection images;
+    [SameObject] readonly attribute HTMLCollection embeds;
+    [SameObject] readonly attribute HTMLCollection plugins;
+    [SameObject] readonly attribute HTMLCollection links;
+    [SameObject] readonly attribute HTMLCollection forms;
+    [SameObject] readonly attribute HTMLCollection scripts;
+    NodeList getElementsByName(DOMString elementName);
+    [DirectGetter] readonly attribute HTMLOrSVGScriptElement? currentScript; // classic scripts in a document tree only
 
     // dynamic markup insertion
-    [CEReactions, ImplementedIn=Rust, ImplementedAs=open] Document open(optional DOMString unused1, optional DOMString unused2); // both arguments are ignored
-    [ImplementedIn=Rust, ImplementedAs=open_window] WindowProxy? open(USVString url, DOMString name, DOMString features);
-    [CEReactions, ImplementedIn=Rust] undefined close();
-    [CEReactions, ImplementedIn=Rust] undefined write((TrustedHTML or DOMString)... text);
-    [CEReactions, ImplementedIn=Rust] undefined writeln((TrustedHTML or DOMString)... text);
+    [CEReactions, ImplementedAs=open] Document open(optional DOMString unused1, optional DOMString unused2); // both arguments are ignored
+    [ImplementedAs=open_window] WindowProxy? open(USVString url, DOMString name, DOMString features);
+    [CEReactions] undefined close();
+    [CEReactions] undefined write((TrustedHTML or DOMString)... text);
+    [CEReactions] undefined writeln((TrustedHTML or DOMString)... text);
 
     // user interaction
-    [ImplementedIn=Rust] readonly attribute WindowProxy? defaultView;
-    [ImplementedIn=Rust] boolean hasFocus();
-    [CEReactions, ImplementedIn=Rust] attribute DOMString designMode;
-    [CEReactions, ImplementedIn=Rust] boolean execCommand(DOMString commandId, optional boolean showUI = false, optional (TrustedHTML or DOMString) value = "");
-    [ImplementedIn=Rust] boolean queryCommandEnabled(DOMString commandId);
-    [ImplementedIn=Rust] boolean queryCommandIndeterm(DOMString commandId);
-    [ImplementedIn=Rust] boolean queryCommandState(DOMString commandId);
-    [ImplementedIn=Rust] boolean queryCommandSupported(DOMString commandId);
-    [ImplementedIn=Rust] DOMString queryCommandValue(DOMString commandId);
-    [ImplementedIn=Rust] readonly attribute boolean hidden;
-    [ImplementedIn=Rust] readonly attribute DocumentVisibilityState visibilityState;
+    readonly attribute WindowProxy? defaultView;
+    boolean hasFocus();
+    [CEReactions] attribute DOMString designMode;
+    [CEReactions] boolean execCommand(DOMString commandId, optional boolean showUI = false, optional (TrustedHTML or DOMString) value = "");
+    boolean queryCommandEnabled(DOMString commandId);
+    boolean queryCommandIndeterm(DOMString commandId);
+    boolean queryCommandState(DOMString commandId);
+    boolean queryCommandSupported(DOMString commandId);
+    DOMString queryCommandValue(DOMString commandId);
+    readonly attribute boolean hidden;
+    readonly attribute DocumentVisibilityState visibilityState;
 
     // special event handler IDL attributes that only apply to Document objects
     [LegacyLenientThis] attribute EventHandler onreadystatechange;
@@ -119,20 +119,20 @@ typedef (HTMLScriptElement or SVGScriptElement) HTMLOrSVGScriptElement;
 // https://html.spec.whatwg.org/multipage/obsolete.html#Document-partial
 partial interface Document {
     // FIXME: The LegacyNullToEmptyString attribute belongs on the DOMString type.
-    [CEReactions, LegacyNullToEmptyString, ImplementedIn=Rust] attribute DOMString fgColor;
-    [CEReactions, LegacyNullToEmptyString, ImplementedIn=Rust] attribute DOMString linkColor;
-    [CEReactions, LegacyNullToEmptyString, ImplementedIn=Rust] attribute DOMString vlinkColor;
-    [CEReactions, LegacyNullToEmptyString, ImplementedIn=Rust] attribute DOMString alinkColor;
-    [CEReactions, LegacyNullToEmptyString, ImplementedIn=Rust] attribute DOMString bgColor;
+    [CEReactions, LegacyNullToEmptyString] attribute DOMString fgColor;
+    [CEReactions, LegacyNullToEmptyString] attribute DOMString linkColor;
+    [CEReactions, LegacyNullToEmptyString] attribute DOMString vlinkColor;
+    [CEReactions, LegacyNullToEmptyString] attribute DOMString alinkColor;
+    [CEReactions, LegacyNullToEmptyString] attribute DOMString bgColor;
 
-    [SameObject, ImplementedIn=Rust] readonly attribute HTMLCollection anchors;
-    [SameObject, ImplementedIn=Rust] readonly attribute HTMLCollection applets;
+    [SameObject] readonly attribute HTMLCollection anchors;
+    [SameObject] readonly attribute HTMLCollection applets;
 
-    [ImplementedIn=Rust] undefined clear();
-    [ImplementedIn=Rust] undefined captureEvents();
-    [ImplementedIn=Rust] undefined releaseEvents();
+    undefined clear();
+    undefined captureEvents();
+    undefined releaseEvents();
 
-    [SameObject, ImplementedIn=Rust] readonly attribute HTMLAllCollection all;
+    [SameObject] readonly attribute HTMLAllCollection all;
 };
 
 Document includes DocumentOrShadowRoot;

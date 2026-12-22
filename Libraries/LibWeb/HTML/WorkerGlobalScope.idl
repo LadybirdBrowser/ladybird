@@ -1,11 +1,11 @@
 // https://html.spec.whatwg.org/multipage/workers.html#workerglobalscope
 [Exposed=Worker]
 interface WorkerGlobalScope : EventTarget {
-    [ImplementedIn=Rust, ReturnsJSValue] readonly attribute WorkerGlobalScope self;
-    [ImplementedIn=Rust, ReturnsJSValue] readonly attribute WorkerLocation location;
-    [ImplementedIn=Rust, ReturnsJSValue] readonly attribute WorkerNavigator navigator;
+    [ReturnsJSValue] readonly attribute WorkerGlobalScope self;
+    [ReturnsJSValue] readonly attribute WorkerLocation location;
+    [ReturnsJSValue] readonly attribute WorkerNavigator navigator;
     // FIXME: urls should be (TrustedScriptURL or USVString).
-    [ImplementedIn=Rust] undefined importScripts(USVString... urls);
+    undefined importScripts(USVString... urls);
 
     attribute OnErrorEventHandler onerror;
     attribute EventHandler onlanguagechange;

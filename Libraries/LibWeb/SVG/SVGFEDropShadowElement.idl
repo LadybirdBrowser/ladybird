@@ -1,13 +1,13 @@
 // https://drafts.csswg.org/filter-effects-1/#svgfedropshadowelement
 [Exposed=Window]
 interface SVGFEDropShadowElement : SVGElement {
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedString in1;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedNumber dx;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedNumber dy;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedNumber stdDeviationX;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedNumber stdDeviationY;
+    readonly attribute SVGAnimatedString in1;
+    readonly attribute SVGAnimatedNumber dx;
+    readonly attribute SVGAnimatedNumber dy;
+    readonly attribute SVGAnimatedNumber stdDeviationX;
+    readonly attribute SVGAnimatedNumber stdDeviationY;
 
-    [ImplementedIn=Rust] undefined setStdDeviation(float stdDeviationX, float stdDeviationY);
+    undefined setStdDeviation(float stdDeviationX, float stdDeviationY);
 };
 
 SVGFEDropShadowElement includes SVGFilterPrimitiveStandardAttributes;

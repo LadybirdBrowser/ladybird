@@ -1,15 +1,15 @@
 // https://dom.spec.whatwg.org/#nondocumenttypechildnode
 interface mixin NonDocumentTypeChildNode {
-    [ImplementedIn=Rust, DirectGetter=previous_element_sibling] readonly attribute Element? previousElementSibling;
-    [ImplementedIn=Rust, DirectGetter=next_element_sibling] readonly attribute Element? nextElementSibling;
+    [DirectGetter=previous_element_sibling] readonly attribute Element? previousElementSibling;
+    [DirectGetter=next_element_sibling] readonly attribute Element? nextElementSibling;
 };
 
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-parsing-and-serialization
 partial interface mixin NonDocumentTypeChildNode {
-    [CEReactions, ImplementedIn=Rust] undefined beforeHTML(DOMString html, optional SetHTMLOptions options = {});
-    [CEReactions, ImplementedIn=Rust] undefined afterHTML(DOMString html, optional SetHTMLOptions options = {});
-    [CEReactions, ImplementedIn=Rust] undefined replaceWithHTML(DOMString html, optional SetHTMLOptions options = {});
-    [CEReactions, ImplementedIn=Rust] undefined beforeHTMLUnsafe((TrustedHTML or DOMString) html, optional (SetHTMLUnsafeOptions or TrustedHTMLParserOptions) options = {});
-    [CEReactions, ImplementedIn=Rust] undefined afterHTMLUnsafe((TrustedHTML or DOMString) html, optional (SetHTMLUnsafeOptions or TrustedHTMLParserOptions) options = {});
-    [CEReactions, ImplementedIn=Rust] undefined replaceWithHTMLUnsafe((TrustedHTML or DOMString) html, optional (SetHTMLUnsafeOptions or TrustedHTMLParserOptions) options = {});
+    [CEReactions] undefined beforeHTML(DOMString html, optional SetHTMLOptions options = {});
+    [CEReactions] undefined afterHTML(DOMString html, optional SetHTMLOptions options = {});
+    [CEReactions] undefined replaceWithHTML(DOMString html, optional SetHTMLOptions options = {});
+    [CEReactions] undefined beforeHTMLUnsafe((TrustedHTML or DOMString) html, optional (SetHTMLUnsafeOptions or TrustedHTMLParserOptions) options = {});
+    [CEReactions] undefined afterHTMLUnsafe((TrustedHTML or DOMString) html, optional (SetHTMLUnsafeOptions or TrustedHTMLParserOptions) options = {});
+    [CEReactions] undefined replaceWithHTMLUnsafe((TrustedHTML or DOMString) html, optional (SetHTMLUnsafeOptions or TrustedHTMLParserOptions) options = {});
 };

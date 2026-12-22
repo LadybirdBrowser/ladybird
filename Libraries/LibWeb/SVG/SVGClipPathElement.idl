@@ -2,7 +2,7 @@
 [Exposed=Window]
 interface SVGClipPathElement : SVGElement {
 
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedEnumeration clipPathUnits;
+    readonly attribute SVGAnimatedEnumeration clipPathUnits;
     [FIXME] readonly attribute SVGAnimatedTransformList transform;
 
 };

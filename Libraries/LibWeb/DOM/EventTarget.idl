@@ -1,11 +1,11 @@
 // https://dom.spec.whatwg.org/#eventtarget
 [Exposed=*]
 interface EventTarget {
-    [ImplementedIn=Rust] constructor();
+    constructor();
 
-    [ImplementedIn=Rust] undefined addEventListener(DOMString type, EventListener? callback, optional (AddEventListenerOptions or boolean) options = {});
-    [ImplementedIn=Rust] undefined removeEventListener(DOMString type, EventListener? callback, optional (EventListenerOptions or boolean) options = {});
-    [ImplementedIn=Rust] boolean dispatchEvent(Event event);
+    undefined addEventListener(DOMString type, EventListener? callback, optional (AddEventListenerOptions or boolean) options = {});
+    undefined removeEventListener(DOMString type, EventListener? callback, optional (EventListenerOptions or boolean) options = {});
+    boolean dispatchEvent(Event event);
 };
 
 dictionary EventListenerOptions {

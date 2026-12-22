@@ -1,47 +1,47 @@
 // https://svgwg.org/svg2-draft/struct.html#InterfaceSVGSVGElement
 [Exposed=Window]
 interface SVGSVGElement : SVGGraphicsElement {
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedLength x;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedLength y;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedLength width;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedLength height;
+    readonly attribute SVGAnimatedLength x;
+    readonly attribute SVGAnimatedLength y;
+    readonly attribute SVGAnimatedLength width;
+    readonly attribute SVGAnimatedLength height;
 
-    [ImplementedIn=Rust] attribute float currentScale;
-    [SameObject, ImplementedIn=Rust] readonly attribute DOMPointReadOnly currentTranslate;
+    attribute float currentScale;
+    [SameObject] readonly attribute DOMPointReadOnly currentTranslate;
 
-    [ImplementedIn=Rust] NodeList getIntersectionList(DOMRectReadOnly rect, SVGElement? referenceElement);
-    [ImplementedIn=Rust] NodeList getEnclosureList(DOMRectReadOnly rect, SVGElement? referenceElement);
-    [ImplementedIn=Rust] boolean checkIntersection(SVGElement element, DOMRectReadOnly rect);
-    [ImplementedIn=Rust] boolean checkEnclosure(SVGElement element, DOMRectReadOnly rect);
+    NodeList getIntersectionList(DOMRectReadOnly rect, SVGElement? referenceElement);
+    NodeList getEnclosureList(DOMRectReadOnly rect, SVGElement? referenceElement);
+    boolean checkIntersection(SVGElement element, DOMRectReadOnly rect);
+    boolean checkEnclosure(SVGElement element, DOMRectReadOnly rect);
 
-    [ImplementedIn=Rust] undefined deselectAll();
+    undefined deselectAll();
 
-    [NewObject, ImplementedIn=Rust] SVGNumber createSVGNumber();
-    [NewObject, ImplementedIn=Rust] SVGLength createSVGLength();
-    [NewObject, ImplementedIn=Rust] SVGAngle createSVGAngle();
-    [NewObject, ImplementedIn=Rust] DOMPoint createSVGPoint();
-    [NewObject, ImplementedIn=Rust] DOMMatrix createSVGMatrix();
-    [NewObject, ImplementedIn=Rust] DOMRect createSVGRect();
-    [NewObject, ImplementedIn=Rust] SVGTransform createSVGTransform();
-    [NewObject, ImplementedIn=Rust] SVGTransform createSVGTransformFromMatrix(optional DOMMatrix2DInit matrix = {});
+    [NewObject] SVGNumber createSVGNumber();
+    [NewObject] SVGLength createSVGLength();
+    [NewObject] SVGAngle createSVGAngle();
+    [NewObject] DOMPoint createSVGPoint();
+    [NewObject] DOMMatrix createSVGMatrix();
+    [NewObject] DOMRect createSVGRect();
+    [NewObject] SVGTransform createSVGTransform();
+    [NewObject] SVGTransform createSVGTransformFromMatrix(optional DOMMatrix2DInit matrix = {});
 
-    [ImplementedIn=Rust] Element? getElementById(DOMString elementId);
+    Element? getElementById(DOMString elementId);
 
     // Deprecated methods that have no effect when called,
     // but which are kept for compatibility reasons.
-    [ImplementedIn=Rust] unsigned long suspendRedraw(unsigned long maxWaitMilliseconds);
-    [ImplementedIn=Rust] undefined unsuspendRedraw(unsigned long suspendHandleID);
-    [ImplementedIn=Rust] undefined unsuspendRedrawAll();
-    [ImplementedIn=Rust] undefined forceRedraw();
+    unsigned long suspendRedraw(unsigned long maxWaitMilliseconds);
+    undefined unsuspendRedraw(unsigned long suspendHandleID);
+    undefined unsuspendRedrawAll();
+    undefined forceRedraw();
 };
 
 SVGSVGElement includes SVGFitToViewBox;
 
 // https://svgwg.org/specs/animations/#InterfaceSVGSVGElement
 partial interface SVGSVGElement {
-    [ImplementedIn=Rust] undefined pauseAnimations();
-    [ImplementedIn=Rust] undefined unpauseAnimations();
-    [ImplementedIn=Rust] boolean animationsPaused();
-    [ImplementedIn=Rust] float getCurrentTime();
-    [ImplementedIn=Rust] undefined setCurrentTime(float seconds);
+    undefined pauseAnimations();
+    undefined unpauseAnimations();
+    boolean animationsPaused();
+    float getCurrentTime();
+    undefined setCurrentTime(float seconds);
 };

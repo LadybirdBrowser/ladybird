@@ -3,9 +3,9 @@
 interface HTMLStyleElement : HTMLElement {
     [HTMLConstructor] constructor();
 
-    [ImplementedIn=Rust] attribute boolean disabled;
+    attribute boolean disabled;
     [CEReactions, Reflect] attribute DOMString media;
-    [SameObject, PutForwards=value, ImplementedIn=Rust] readonly attribute DOMTokenList blocking;
+    [SameObject, PutForwards=value] readonly attribute DOMTokenList blocking;
 
     // Obsolete
     [Reflect] attribute DOMString type;

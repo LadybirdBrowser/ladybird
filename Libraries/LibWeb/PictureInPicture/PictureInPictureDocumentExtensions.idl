@@ -1,6 +1,6 @@
 // https://w3c.github.io/picture-in-picture/#document-extensions
 partial interface Document {
-    [ImplementedIn=Rust] readonly attribute boolean pictureInPictureEnabled;
+    readonly attribute boolean pictureInPictureEnabled;
 
-    [CreatesPromise, ImplementedIn=Rust, NewObject] Promise<undefined> exitPictureInPicture();
+    [CreatesPromise, NewObject] Promise<undefined> exitPictureInPicture();
 };

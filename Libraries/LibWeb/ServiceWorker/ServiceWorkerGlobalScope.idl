@@ -1,11 +1,11 @@
 // https://w3c.github.io/ServiceWorker/#serviceworkerglobalscope
 [Global=(Worker,ServiceWorker), Exposed=ServiceWorker, SecureContext]
 interface ServiceWorkerGlobalScope : WorkerGlobalScope {
-    [SameObject, ImplementedIn=Rust, ReturnsJSValue] readonly attribute Clients clients;
-    [SameObject, ImplementedIn=Rust, ReturnsJSValue] readonly attribute ServiceWorkerRegistration registration;
-    [SameObject, ImplementedIn=Rust, ReturnsJSValue] readonly attribute ServiceWorker serviceWorker;
+    [SameObject, ReturnsJSValue] readonly attribute Clients clients;
+    [SameObject, ReturnsJSValue] readonly attribute ServiceWorkerRegistration registration;
+    [SameObject, ReturnsJSValue] readonly attribute ServiceWorker serviceWorker;
 
-    [NewObject, ImplementedIn=Rust, ReturnsJSValue] Promise<undefined> skipWaiting();
+    [NewObject, ReturnsJSValue] Promise<undefined> skipWaiting();
 
     attribute EventHandler oninstall;
     attribute EventHandler onactivate;

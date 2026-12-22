@@ -2,5 +2,5 @@
 partial interface Document {
     attribute EventHandler onpointerlockchange;
     attribute EventHandler onpointerlockerror;
-    [ImplementedIn=Rust] undefined exitPointerLock();
+    undefined exitPointerLock();
 };

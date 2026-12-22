@@ -5,18 +5,18 @@ interface HTMLIFrameElement : HTMLElement {
     [HTMLConstructor] constructor();
 
     [CEReactions, Reflect, URL] attribute USVString src;
-    [CEReactions, ImplementedIn=Rust] attribute (TrustedHTML or DOMString) srcdoc;
+    [CEReactions] attribute (TrustedHTML or DOMString) srcdoc;
     [CEReactions, Reflect] attribute DOMString name;
-    [SameObject, PutForwards=value, ImplementedIn=Rust] readonly attribute DOMTokenList sandbox;
+    [SameObject, PutForwards=value] readonly attribute DOMTokenList sandbox;
     [CEReactions, Reflect] attribute DOMString allow;
     [CEReactions, Reflect=allowfullscreen] attribute boolean allowFullscreen;
     [CEReactions, Reflect] attribute DOMString width;
     [CEReactions, Reflect] attribute DOMString height;
     [CEReactions, Reflect=referrerpolicy, Enumerated=ReferrerPolicy] attribute DOMString referrerPolicy;
     [CEReactions, Enumerated=LazyLoadingAttribute, Reflect] attribute DOMString loading;
-    [ImplementedIn=Rust] readonly attribute Document? contentDocument;
-    [ImplementedIn=Rust] readonly attribute WindowProxy? contentWindow;
-    [ImplementedIn=Rust] Document? getSVGDocument();
+    readonly attribute Document? contentDocument;
+    readonly attribute WindowProxy? contentWindow;
+    Document? getSVGDocument();
 
     // Obsolete
     [CEReactions, Reflect] attribute DOMString align;

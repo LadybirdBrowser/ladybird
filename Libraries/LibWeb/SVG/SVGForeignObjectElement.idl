@@ -2,9 +2,9 @@
 [Exposed=Window]
 interface SVGForeignObjectElement : SVGGraphicsElement {
 
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedLength x;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedLength y;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedLength width;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedLength height;
+    readonly attribute SVGAnimatedLength x;
+    readonly attribute SVGAnimatedLength y;
+    readonly attribute SVGAnimatedLength width;
+    readonly attribute SVGAnimatedLength height;
 
 };

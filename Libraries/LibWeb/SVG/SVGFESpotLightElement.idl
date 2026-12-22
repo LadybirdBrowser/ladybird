@@ -1,12 +1,12 @@
 // https://drafts.fxtf.org/filter-effects/#InterfaceSVGFESpotLightElement
 [Exposed=Window]
 interface SVGFESpotLightElement : SVGElement {
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedNumber x;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedNumber y;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedNumber z;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedNumber pointsAtX;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedNumber pointsAtY;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedNumber pointsAtZ;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedNumber specularExponent;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedNumber limitingConeAngle;
+    readonly attribute SVGAnimatedNumber x;
+    readonly attribute SVGAnimatedNumber y;
+    readonly attribute SVGAnimatedNumber z;
+    readonly attribute SVGAnimatedNumber pointsAtX;
+    readonly attribute SVGAnimatedNumber pointsAtY;
+    readonly attribute SVGAnimatedNumber pointsAtZ;
+    readonly attribute SVGAnimatedNumber specularExponent;
+    readonly attribute SVGAnimatedNumber limitingConeAngle;
 };

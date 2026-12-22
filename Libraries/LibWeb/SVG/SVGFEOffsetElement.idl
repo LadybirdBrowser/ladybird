@@ -1,9 +1,9 @@
 // https://drafts.csswg.org/filter-effects-1/#InterfaceSVGFEOffsetElement
 [Exposed=Window]
 interface SVGFEOffsetElement : SVGElement {
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedString in1;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedNumber dx;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedNumber dy;
+    readonly attribute SVGAnimatedString in1;
+    readonly attribute SVGAnimatedNumber dx;
+    readonly attribute SVGAnimatedNumber dy;
 };
 
 SVGFEOffsetElement includes SVGFilterPrimitiveStandardAttributes;

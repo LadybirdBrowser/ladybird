@@ -1,7 +1,7 @@
 // https://drafts.csswg.org/filter-effects-1/#feImageElement
 [Exposed=Window]
 interface SVGFEImageElement : SVGElement {
-    [SameObject, ImplementedIn=Rust] readonly attribute SVGAnimatedPreserveAspectRatio preserveAspectRatio;
+    [SameObject] readonly attribute SVGAnimatedPreserveAspectRatio preserveAspectRatio;
     [FIXME] readonly attribute SVGAnimatedString crossOrigin;
 };
 

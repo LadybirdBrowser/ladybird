@@ -6,8 +6,8 @@ interface HTMLVideoElement : HTMLMediaElement {
 
     [CEReactions, Reflect] attribute unsigned long width;
     [CEReactions, Reflect] attribute unsigned long height;
-    [ImplementedIn=Rust] readonly attribute unsigned long videoWidth;
-    [ImplementedIn=Rust] readonly attribute unsigned long videoHeight;
+    readonly attribute unsigned long videoWidth;
+    readonly attribute unsigned long videoHeight;
     [CEReactions, Reflect, URL] attribute USVString poster;
     [CEReactions, Reflect=playsinline] attribute boolean playsInline;
 

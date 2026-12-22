@@ -2,36 +2,36 @@
 [Global=Window, Exposed=Window, LegacyUnenumerableNamedProperties]
 interface Window : EventTarget {
     // the current browsing context
-    [LegacyUnforgeable, CachedAttribute, ImplementedIn=Rust, ReturnsJSValue] readonly attribute WindowProxy window;
-    [Replaceable, ImplementedIn=Rust, ReturnsJSValue] readonly attribute WindowProxy self;
-    [LegacyUnforgeable, CachedAttribute, ImplementedIn=Rust, ReturnsJSValue] readonly attribute Document document;
-    [ImplementedIn=Rust] attribute DOMString name;
-    [PutForwards=href, LegacyUnforgeable, ImplementedIn=Rust] readonly attribute Location location;
-    [ImplementedIn=Rust, ReturnsJSValue] readonly attribute History history;
-    [Replaceable, ImplementedIn=Rust, ReturnsJSValue] readonly attribute Navigation navigation;
+    [LegacyUnforgeable, CachedAttribute, ReturnsJSValue] readonly attribute WindowProxy window;
+    [Replaceable, ReturnsJSValue] readonly attribute WindowProxy self;
+    [LegacyUnforgeable, CachedAttribute, ReturnsJSValue] readonly attribute Document document;
+    attribute DOMString name;
+    [PutForwards=href, LegacyUnforgeable] readonly attribute Location location;
+    [ReturnsJSValue] readonly attribute History history;
+    [Replaceable, ReturnsJSValue] readonly attribute Navigation navigation;
     // AD-HOC: Nullable, as script of a wrapper world other than the main one gets null, see custom_elements().
-    [ImplementedIn=Rust] readonly attribute CustomElementRegistry? customElements;
-    [Replaceable, ImplementedIn=Rust, ReturnsJSValue] readonly attribute BarProp locationbar;
-    [Replaceable, ImplementedIn=Rust, ReturnsJSValue] readonly attribute BarProp menubar;
-    [Replaceable, ImplementedIn=Rust, ReturnsJSValue] readonly attribute BarProp personalbar;
-    [Replaceable, ImplementedIn=Rust, ReturnsJSValue] readonly attribute BarProp scrollbars;
-    [Replaceable, ImplementedIn=Rust, ReturnsJSValue] readonly attribute BarProp statusbar;
-    [Replaceable, ImplementedIn=Rust, ReturnsJSValue] readonly attribute BarProp toolbar;
-    [ImplementedIn=Rust] attribute DOMString status;
-    [ImplementedIn=Rust] undefined close();
-    [ImplementedIn=Rust, ReturnsJSValue] readonly attribute boolean closed;
-    [ImplementedIn=Rust] undefined stop();
-    [ImplementedIn=Rust] undefined focus();
-    [ImplementedIn=Rust] undefined blur();
+    readonly attribute CustomElementRegistry? customElements;
+    [Replaceable, ReturnsJSValue] readonly attribute BarProp locationbar;
+    [Replaceable, ReturnsJSValue] readonly attribute BarProp menubar;
+    [Replaceable, ReturnsJSValue] readonly attribute BarProp personalbar;
+    [Replaceable, ReturnsJSValue] readonly attribute BarProp scrollbars;
+    [Replaceable, ReturnsJSValue] readonly attribute BarProp statusbar;
+    [Replaceable, ReturnsJSValue] readonly attribute BarProp toolbar;
+    attribute DOMString status;
+    undefined close();
+    [ReturnsJSValue] readonly attribute boolean closed;
+    undefined stop();
+    undefined focus();
+    undefined blur();
 
     // other browsing contexts
-    [Replaceable, ImplementedIn=Rust, ReturnsJSValue] readonly attribute WindowProxy frames;
-    [Replaceable, ImplementedIn=Rust, ReturnsJSValue] readonly attribute unsigned long length;
-    [LegacyUnforgeable, ImplementedIn=Rust, ReturnsJSValue] readonly attribute WindowProxy? top;
-    [ImplementedIn=Rust, ReturnsJSValue] attribute any opener;
-    [Replaceable, ImplementedIn=Rust, ReturnsJSValue] readonly attribute WindowProxy? parent;
-    [ImplementedIn=Rust, ReturnsJSValue] readonly attribute Element? frameElement;
-    [ImplementedIn=Rust] WindowProxy? open(optional USVString url = "", optional DOMString target = "_blank", optional [LegacyNullToEmptyString] DOMString features = "");
+    [Replaceable, ReturnsJSValue] readonly attribute WindowProxy frames;
+    [Replaceable, ReturnsJSValue] readonly attribute unsigned long length;
+    [LegacyUnforgeable, ReturnsJSValue] readonly attribute WindowProxy? top;
+    [ReturnsJSValue] attribute any opener;
+    [Replaceable, ReturnsJSValue] readonly attribute WindowProxy? parent;
+    [ReturnsJSValue] readonly attribute Element? frameElement;
+    WindowProxy? open(optional USVString url = "", optional DOMString target = "_blank", optional [LegacyNullToEmptyString] DOMString features = "");
 
     // Since this is the global object, the IDL named getter adds a NamedPropertiesObject exotic
     // object on the prototype chain. Indeed, this does not make the global object an exotic object.
@@ -39,19 +39,19 @@ interface Window : EventTarget {
     getter object (DOMString name);
 
     // the user agent
-    [ImplementedIn=Rust] readonly attribute Navigator navigator;
-    [Replaceable, ImplementedIn=Rust, ImplementedAs=navigator] readonly attribute Navigator clientInformation; // legacy alias of .navigator
-    [ImplementedIn=Rust] readonly attribute boolean originAgentCluster;
+    readonly attribute Navigator navigator;
+    [Replaceable, ImplementedAs=navigator] readonly attribute Navigator clientInformation; // legacy alias of .navigator
+    readonly attribute boolean originAgentCluster;
 
     // user prompts
-    [ImplementedIn=Rust, ImplementedAs=alert] undefined alert();
-    [ImplementedIn=Rust, ImplementedAs=alert_with_message] undefined alert(DOMString message);
-    [ImplementedIn=Rust] boolean confirm(optional DOMString message = "");
-    [ImplementedIn=Rust] DOMString? prompt(optional DOMString message = "", optional DOMString default = "");
-    [ImplementedIn=Rust] undefined print();
+    [ImplementedAs=alert] undefined alert();
+    [ImplementedAs=alert_with_message] undefined alert(DOMString message);
+    boolean confirm(optional DOMString message = "");
+    DOMString? prompt(optional DOMString message = "", optional DOMString default = "");
+    undefined print();
 
-    [NeedsCallerRealm, ImplementedIn=Rust, ImplementedAs=post_message] undefined postMessage(any message, USVString targetOrigin, optional sequence<object> transfer = []);
-    [NeedsCallerRealm, ImplementedIn=Rust, ImplementedAs=post_message_with_options] undefined postMessage(any message, optional WindowPostMessageOptions options = {});
+    [NeedsCallerRealm, ImplementedAs=post_message] undefined postMessage(any message, USVString targetOrigin, optional sequence<object> transfer = []);
+    [NeedsCallerRealm, ImplementedAs=post_message_with_options] undefined postMessage(any message, optional WindowPostMessageOptions options = {});
 
     // also has obsolete members
 };
@@ -62,18 +62,18 @@ dictionary WindowPostMessageOptions : StructuredSerializeOptions {
 
 // https://dom.spec.whatwg.org/#interface-window-extensions
 partial interface Window {
-    [Replaceable, ImplementedIn=Rust, ReturnsJSValue] readonly attribute (Event or undefined) event; // legacy
+    [Replaceable, ReturnsJSValue] readonly attribute (Event or undefined) event; // legacy
 };
 
 // https://w3c.github.io/requestidlecallback/#window_extensions
 partial interface Window {
-    [ImplementedIn=Rust] unsigned long requestIdleCallback(IdleRequestCallback callback, optional IdleRequestOptions options = {});
-    [ImplementedIn=Rust] undefined cancelIdleCallback(unsigned long handle);
+    unsigned long requestIdleCallback(IdleRequestCallback callback, optional IdleRequestOptions options = {});
+    undefined cancelIdleCallback(unsigned long handle);
 };
 
 // AD-HOC: Non-standard extensions that other browsers implement.
 partial interface Window {
-    [ImplementedIn=Rust] boolean find(optional DOMString string = "");
+    boolean find(optional DOMString string = "");
 };
 
 Window includes AnimationFrameProvider;

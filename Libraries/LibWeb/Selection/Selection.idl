@@ -29,10 +29,10 @@ interface Selection {
 
 // https://w3c.github.io/selection-api/#extensions-to-window-interface
 partial interface Window {
-    [ImplementedIn=Rust] Selection? getSelection();
+    Selection? getSelection();
 };
 
 // https://w3c.github.io/selection-api/#dom-document-getselection
 partial interface Document {
-    [ImplementedIn=Rust] Selection? getSelection();
+    Selection? getSelection();
 };
