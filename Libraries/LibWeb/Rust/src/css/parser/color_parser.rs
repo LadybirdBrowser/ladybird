@@ -841,15 +841,24 @@ fn parse_alpha_function(context: &ParseContext, property: u16, values: &[Compone
     ))
 }
 
+/// Parses a <color-interpolation-method>, and leaves the stream where it was if there is none, including where an `in`
+/// is not followed by a valid color space and hue interpolation method.
 pub(crate) fn parse_color_interpolation_method(stream: &mut TokenStream<'_>) -> Option<StyleValueData> {
     let start = stream.current_index();
+    let method = parse_color_interpolation_method_after_whitespace(stream);
+    if method.is_none() {
+        stream.position = start;
+    }
+    method
+}
+
+fn parse_color_interpolation_method_after_whitespace(stream: &mut TokenStream<'_>) -> Option<StyleValueData> {
     stream.discard_whitespace();
     if !stream
         .next_token()
         .ident()
         .is_some_and(|identifier| equals_ascii_case_insensitive(identifier, b"in"))
     {
-        stream.position = start;
         return None;
     }
     stream.discard_a_token();
@@ -870,10 +879,12 @@ pub(crate) fn parse_color_interpolation_method(stream: &mut TokenStream<'_>) -> 
     let color_space = keyword_to_polar_color_space(keyword)?;
     stream.discard_whitespace();
     let mut method = hue_interpolation_method::SHORTER;
+    // NB: Anything other than a hue interpolation method is left for what follows, as a gradient's shape or size.
     if let Some(identifier) = stream.next_token().ident()
-        && let Some(keyword) = keyword_from_ascii_case_insensitive(identifier)
+        && let Some(hue_method) =
+            keyword_from_ascii_case_insensitive(identifier).and_then(keyword_to_hue_interpolation_method)
     {
-        method = keyword_to_hue_interpolation_method(keyword)?;
+        method = hue_method;
         stream.discard_a_token();
         stream.discard_whitespace();
         if !stream
@@ -931,7 +942,6 @@ fn parse_mix_component(context: &ParseContext, property: u16, stream: &mut Token
 fn parse_color_mix(context: &ParseContext, property: u16, values: &[ComponentValue]) -> Option<StyleValueData> {
     // color-mix() = color-mix( <color-interpolation-method>? , [ <color> && <percentage [0,100]>? ]#)
     let mut stream = TokenStream::new(values);
-    let method_start = stream.current_index();
     let method = parse_color_interpolation_method(&mut stream);
     if method.is_some() {
         stream.discard_whitespace();
@@ -939,8 +949,6 @@ fn parse_color_mix(context: &ParseContext, property: u16, values: &[ComponentVal
             return None;
         }
         stream.discard_a_token();
-    } else {
-        stream.position = method_start;
     }
     let mut colors = Vec::new();
     let mut percentages = Vec::new();
