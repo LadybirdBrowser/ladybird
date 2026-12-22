@@ -72,6 +72,7 @@ use crate::runtime::module_environment::ExportTarget;
 use crate::runtime::module_namespace_object::ModuleNamespaceObject;
 use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFunction;
 use crate::runtime::number_constructor::NumberConstructor;
+use crate::runtime::number_prototype;
 use crate::runtime::object::attributes_for;
 use crate::runtime::object_constructor::{self, ObjectConstructor};
 use crate::runtime::object_prototype;
@@ -466,6 +467,15 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
     (&string_prototype::VALUE_OF_FUNCTION, Intrinsic::StringPrototypeValueOf),
     (&string_prototype::TO_STRING_FUNCTION, Intrinsic::StringPrototypeValueOf),
     (&string_prototype::CONCAT_FUNCTION, Intrinsic::StringPrototypeConcat),
+    (&number_prototype::TO_FIXED_FUNCTION, Intrinsic::NumberPrototypeToFixed),
+    (
+        &number_prototype::TO_PRECISION_FUNCTION,
+        Intrinsic::NumberPrototypeToPrecision,
+    ),
+    (
+        &number_prototype::TO_EXPONENTIAL_FUNCTION,
+        Intrinsic::NumberPrototypeToExponential,
+    ),
     (
         &symbol_prototype::TO_STRING_FUNCTION,
         Intrinsic::SymbolPrototypeToString,

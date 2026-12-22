@@ -1081,6 +1081,12 @@ pub enum Intrinsic {
     NumberConstructor,
     /// `Number.prototype.toString`.
     NumberPrototypeToString,
+    /// `Number.prototype.toFixed`.
+    NumberPrototypeToFixed,
+    /// `Number.prototype.toPrecision`.
+    NumberPrototypeToPrecision,
+    /// `Number.prototype.toExponential`.
+    NumberPrototypeToExponential,
     /// `isNaN`.
     GlobalIsNaN,
     /// `Number.isNaN`.
@@ -1615,6 +1621,19 @@ impl Intrinsic {
             Intrinsic::NumberPrototypeToString => Some(HelperCall {
                 receiver: HelperOperand::Value,
                 arguments: &[Int32 { absent: Some(10) }],
+                result: HelperResult::Value,
+                reads: Locations::NONE,
+                writes: Locations::NONE,
+            }),
+            // NB: The helpers decline for `this` values that are neither
+            //     numbers nor Number objects, for digit counts that are
+            //     neither numbers nor undefined, whose conversion may run
+            //     code, and where the builtins throw.
+            Intrinsic::NumberPrototypeToFixed
+            | Intrinsic::NumberPrototypeToPrecision
+            | Intrinsic::NumberPrototypeToExponential => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[HelperOperand::OptionalValue],
                 result: HelperResult::Value,
                 reads: Locations::NONE,
                 writes: Locations::NONE,

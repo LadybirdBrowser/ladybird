@@ -48,7 +48,7 @@ use crate::runtime::keyed_collections::canonicalize_keyed_collection_key;
 use crate::runtime::map::Map;
 use crate::runtime::map_constructor::MapConstructor;
 use crate::runtime::map_iterator::MapIterator;
-use crate::runtime::number_prototype::NumberPrototype;
+use crate::runtime::number_prototype::{self, NumberPrototype};
 use crate::runtime::object::IntegrityLevel;
 use crate::runtime::object::PropertyKind;
 use crate::runtime::object_prototype::ObjectPrototype;
@@ -74,7 +74,7 @@ use crate::runtime::typed_array::{
     construct_typed_array_of_length, typed_array_constructor_kind, typed_array_length_fits,
 };
 use crate::runtime::typed_array_prototype::{typed_array_byte_length_value, typed_array_byte_offset_value};
-use crate::runtime::value_conversions::NumericOperationError;
+use crate::runtime::value_conversions::{NumericOperationError, to_integer_or_infinity};
 use crate::runtime::weak_map::WeakMap;
 use crate::runtime::weak_map_constructor::WeakMapConstructor;
 use crate::runtime::weak_set::WeakSet;
@@ -141,6 +141,9 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::MapPrototypeGet => jit_function_address!(map_get),
         Intrinsic::NumberConstructor => jit_function_address!(number_constructor),
         Intrinsic::NumberPrototypeToString => jit_function_address!(number_to_string),
+        Intrinsic::NumberPrototypeToFixed => jit_function_address!(number_to_fixed),
+        Intrinsic::NumberPrototypeToPrecision => jit_function_address!(number_to_precision),
+        Intrinsic::NumberPrototypeToExponential => jit_function_address!(number_to_exponential),
         Intrinsic::ObjectIs => jit_function_address!(object_is),
         Intrinsic::ParseIntOfString => jit_function_address!(parse_int_of_string),
         Intrinsic::NewStringObject => jit_function_address!(new_string_object),
@@ -1324,6 +1327,62 @@ extern "C" fn number_to_string(vm: &Vm, receiver: u64, radix: i32) -> u64 {
         return Value::EMPTY.0;
     }
     NumberPrototype::to_string_with_radix(vm, number, radix as u32).0
+}
+
+/// ToIntegerOrInfinity of a digit count that is absent (the empty value) or undefined, as None, or of a number, or
+/// None inside the Option for other values, whose conversion may run code.
+fn digit_count(value: u64) -> Option<Option<f64>> {
+    let value = Value::from_bits(value);
+    if value.is_empty() || value.is_undefined() {
+        return Some(None);
+    }
+    if !value.is_number() {
+        return None;
+    }
+    Some(Some(to_integer_or_infinity(value.as_f64())))
+}
+
+/// `x.toFixed(fraction_digits)` of a number or Number object, or the empty value where the builtin throws or the
+/// conversion of the digit count may run code.
+#[jit_abi]
+extern "C" fn number_to_fixed(vm: &Vm, receiver: u64, fraction_digits: u64) -> u64 {
+    let Some(number) = number_prototype::number_value(Value::from_bits(receiver)) else {
+        return Value::EMPTY.0;
+    };
+    let Some(fraction_digits) = digit_count(fraction_digits) else {
+        return Value::EMPTY.0;
+    };
+    NumberPrototype::fixed_string(vm, number, fraction_digits.unwrap_or(0.0))
+        .unwrap_or(Value::EMPTY)
+        .0
+}
+
+/// `x.toPrecision(precision)` of a number or Number object, or the empty value (see `number_to_fixed()`).
+#[jit_abi]
+extern "C" fn number_to_precision(vm: &Vm, receiver: u64, precision: u64) -> u64 {
+    let Some(number) = number_prototype::number_value(Value::from_bits(receiver)) else {
+        return Value::EMPTY.0;
+    };
+    let Some(precision) = digit_count(precision) else {
+        return Value::EMPTY.0;
+    };
+    NumberPrototype::precision_string(vm, number, precision)
+        .unwrap_or(Value::EMPTY)
+        .0
+}
+
+/// `x.toExponential(fraction_digits)` of a number or Number object, or the empty value (see `number_to_fixed()`).
+#[jit_abi]
+extern "C" fn number_to_exponential(vm: &Vm, receiver: u64, fraction_digits: u64) -> u64 {
+    let Some(number) = number_prototype::number_value(Value::from_bits(receiver)) else {
+        return Value::EMPTY.0;
+    };
+    let Some(fraction_digits) = digit_count(fraction_digits) else {
+        return Value::EMPTY.0;
+    };
+    NumberPrototype::exponential_string(vm, number, fraction_digits)
+        .unwrap_or(Value::EMPTY)
+        .0
 }
 
 /// The object of class `T` (a Map, a Set, ...) a `this` value is, if it is one. The builtins throw for other `this`
