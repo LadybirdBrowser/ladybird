@@ -699,7 +699,7 @@ fn legacy_platform_object_indexed_or_named_property(
             // 4. Otherwise, operation was defined with an identifier. Set value to the result of performing the method
             //    steps of operation with O as this and « index » as the argument values.
             // 5. Let desc be a newly created Property Descriptor with no fields.
-            // 6. Set desc.[[Value]] to the result of converting value to an ECMAScript value.
+            // 6. Set desc.[[Value]] to the result of converting value to a JavaScript value.
             // 7. If O implements an interface with an indexed property setter, then set desc.[[Writable]] to true,
             //    otherwise set it to false.
             // 8. Set desc.[[Enumerable]] and desc.[[Configurable]] to true.
@@ -734,7 +734,7 @@ fn legacy_platform_object_indexed_or_named_property(
             });
 
             // 5. Let desc be a newly created Property Descriptor with no fields.
-            // 6. Set desc.[[Value]] to the result of converting value to an ECMAScript value.
+            // 6. Set desc.[[Value]] to the result of converting value to a JavaScript value.
             // 7. If O implements an interface with a named property setter, then set desc.[[Writable]] to true,
             //    otherwise set it to false.
             // 8. If O implements an interface with the [LegacyUnenumerableNamedProperties] extended attribute, then set
@@ -1025,7 +1025,7 @@ unsafe extern "C" fn legacy_platform_object_get_own_property(
     let ((wrapper, vm), property_key) = unsafe { (wrapper_and_vm(wrapper), property_key_lent_to_hook(&property_key)) };
     let info = legacy_platform_object_info_of(wrapper);
 
-    // 1. Return ? PlatformObjectGetOwnProperty(O, P, false).
+    // 1. Return ? LegacyPlatformObjectGetOwnProperty(O, P, false).
     let descriptor = platform_object_get_own_property(vm, info, wrapper, property_key, IgnoreNamedProps::No);
     if let Ok(descriptor) = &descriptor {
         // SAFETY: The runtime passes a descriptor to write to.
@@ -1105,7 +1105,7 @@ fn legacy_platform_object_set_steps(
         }
     }
 
-    // 2. Let ownDesc be ? PlatformObjectGetOwnProperty(O, P, true).
+    // 2. Let ownDesc be ? LegacyPlatformObjectGetOwnProperty(O, P, true).
     let own_descriptor = platform_object_get_own_property(vm, info, wrapper, property_key, IgnoreNamedProps::Yes)?;
 
     // 3. Perform ? OrdinarySetWithOwnDescriptor(O, P, V, Receiver, ownDesc).
@@ -1329,7 +1329,7 @@ unsafe extern "C" fn legacy_platform_object_own_property_keys(
     let (wrapper, vm) = unsafe { wrapper_and_vm(wrapper) };
     let info = legacy_platform_object_info_of(wrapper);
 
-    // 1. Let keys be a new empty list of ECMAScript String and Symbol values.
+    // 1. Let keys be a new empty list of JavaScript String and Symbol values.
     // NB: keys is the engine's list, which it passes in empty.
     // SAFETY: The runtime passes the sink of the call.
     let append_to_keys = |key: Value| unsafe { append_to_sink_of_hook(keys, key) };
