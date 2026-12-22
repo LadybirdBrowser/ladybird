@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibGfx/Font/Font.h>
 #include <LibWeb/DOM/AccessibilityChangeTracker.h>
 #include <LibWeb/DOM/AccessibilityTree.h>
 #include <LibWeb/DOM/Document.h>
@@ -143,8 +142,7 @@ static RustFFI::AccessibilityTreeCallbacks const s_callbacks {
     .set_text_style = [](void* raw_sink, RustFFI::AccessibilityTextStyleFields const* fields) {
         auto& sink = sink_of(raw_sink);
         WebView::AccessibilityTextStyle text_style;
-        if (fields->font)
-            text_style.font_family = MUST(static_cast<Gfx::Font const*>(fields->font)->family().view().to_utf8());
+        text_style.font_family = to_utf8(fields->font_family);
         text_style.font_size = to_utf8(fields->font_size);
         text_style.font_weight = to_utf8(fields->font_weight);
         text_style.font_style = to_utf8(fields->font_style);

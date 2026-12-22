@@ -114,11 +114,10 @@ pub struct AccessibilityFields<'a> {
     pub details: AccessibilityDetailsFields<'a>,
 }
 
-/// The text style of a text leaf, see WebView::AccessibilityTextStyle. `font` is the Gfx::Font whose family the leaf
-/// has, or null, and each string passes to C++.
+/// The text style of a text leaf, see WebView::AccessibilityTextStyle. Each string passes to C++.
 #[repr(C)]
 pub struct AccessibilityTextStyleFields {
-    pub font: *const c_void,
+    pub font_family: usize,
     pub font_size: usize,
     pub font_weight: usize,
     pub font_style: usize,
@@ -1569,7 +1568,10 @@ impl Build<'_, '_> {
             }
             let background_color = style.background_color();
             AccessibilityTextStyleFields {
-                font: font.as_ref().map_or(core::ptr::null(), |font| font.as_raw()),
+                font_family: raw_string_or_none(
+                    font.as_ref()
+                        .map(|font| ak::Utf16String::from(&font.typeface().facts().family)),
+                ),
                 font_size: to_flat_string(&ak::float_format::format_f64(font_values.font_size.to_double())).into_raw(),
                 font_weight: to_flat_string(&ak::float_format::format_f64(font_values.font_weight)).into_raw(),
                 font_style: to_flat_string(font_style).into_raw(),
@@ -1580,7 +1582,7 @@ impl Build<'_, '_> {
                 text_decoration: to_flat_string(&decoration).into_raw(),
             }
         };
-        // SAFETY: The sink is live, and the font is alive for the call.
+        // SAFETY: The sink is live.
         unsafe { (self.callbacks.set_text_style)(sink, &fields) };
         Some(font)
     }
