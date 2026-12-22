@@ -2982,8 +2982,6 @@ void Heap::collect_garbage_from_timer(CollectionTrigger trigger, CollectionType 
 
 void Heap::collect_garbage_and_return_memory_to_system()
 {
-    // NB: A collection that has to wait for a deferral to end still lets go of as much as this one would. What it
-    //     frees goes to the decommit worker, as after any other collection.
     if (is_gc_deferred()) {
         request_deferred_work(DeferredWork::CollectAndReturnMemory);
         return;
@@ -3042,8 +3040,11 @@ void Heap::undefer_gc()
         return;
     }
 
-    TemporaryChange change { m_is_returning_memory_to_system, work == DeferredWork::CollectAndReturnMemory };
     TemporaryChange trigger { g_collection_trigger, CollectionTrigger::DeferralEnded };
+    if (work == DeferredWork::CollectAndReturnMemory) {
+        collect_garbage_and_return_memory_to_system();
+        return;
+    }
     collect_garbage(work == DeferredWork::CollectYoungGarbage ? CollectionType::CollectYoungGarbage : CollectionType::CollectGarbage);
 }
 
