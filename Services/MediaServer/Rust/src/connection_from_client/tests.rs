@@ -7,8 +7,8 @@
 use super::*;
 use crate::connection_from_controller::{CONTROLLER, ConnectionFromController};
 use crate::decoders::decoder_registrations::audio_decoders;
-use crate::decoders::registry::install_audio_decoders;
 use crate::decoders::registry::tests::lock_installed_decoders_for_test;
+use crate::decoders::registry::{install_audio_decoders, install_video_decoders};
 use crate::ipc_types::media_client::Message as ClientMessage;
 use crate::ipc_types::media_server_control::{self, messages as control_messages};
 use crate::ipc_types::media_server_control_client::{self, Message as ControlClientMessage, messages as broker};
@@ -24,7 +24,9 @@ use libmedia_rust::media_support::MediaSupport;
 use libmedia_rust::playback_mode::PlaybackMode;
 use libmedia_rust::playback_states::playback_state::PlaybackState;
 use libmedia_rust::seek_mode::{SeekDecision, SeekMode};
+use libmedia_rust::video_decoder_registry::VideoDecoderSet;
 use libmedia_rust::video_sink_handle::VideoSinkHandle;
+use libmediadecoders_rust::decoder_registrations::ffmpeg_video_decoders;
 use libmediadecoders_rust::ffi::load_bundled_ffmpeg;
 use std::sync::MutexGuard;
 
@@ -206,6 +208,7 @@ fn install_decoders() -> MutexGuard<'static, ()> {
     let installed_decoders = lock_installed_decoders_for_test();
     load_bundled_ffmpeg().unwrap();
     install_audio_decoders(vec![audio_decoders()]);
+    install_video_decoders(vec![VideoDecoderSet::Registrations(ffmpeg_video_decoders())]);
     installed_decoders
 }
 

@@ -1,0 +1,6 @@
+== From <source> children
+error at the undecodable source
+loadedmetadata: readyState=1
+currentSrc=test-webm.webm
+== From the src attribute
+error: readyState=0 error=4

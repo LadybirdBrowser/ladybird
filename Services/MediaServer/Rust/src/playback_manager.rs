@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use crate::decoders::registry::decoder_capabilities;
 use crate::live_demuxer::LiveDemuxer;
 use crate::playback_states::playback_state_handler::{PlaybackStateHandler, Transition};
 use crate::playback_states::starting_state_handler::StartingStateHandler;
@@ -493,7 +494,9 @@ impl PlaybackManager {
     }
 
     pub fn add_media_source_from_demuxer(&self, demuxer: &Arc<dyn Demuxer>, promise: AddMediaSourcePromise) {
-        self.inner().core.add_media_source_from_demuxer(demuxer, promise);
+        self.inner()
+            .core
+            .add_media_source_from_demuxer(demuxer, promise, CodecSupportCheck::Checked);
     }
 
     // A source removed while it is still being added is abandoned, and its promise never settles.
@@ -1212,6 +1215,12 @@ impl Drop for PlaybackManagerInner {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CodecSupportCheck {
+    Checked,
+    Skipped,
+}
+
 struct PreparedVideoTrack {
     track: Track,
     producer: Arc<DecodedVideoProducer>,
@@ -1281,13 +1290,22 @@ impl PlaybackManagerCore {
         demuxer: &Arc<dyn Demuxer>,
         main_thread_event_loop: &EventLoopHandle,
         promise_id: u64,
+        codec_support: CodecSupportCheck,
     ) -> DecoderErrorOr<()> {
+        // A track that no installed decoder supports is left out, so that the rest can play.
+        let codec_is_supported = |track: &Track| {
+            codec_support == CodecSupportCheck::Skipped || decoder_capabilities(track.parsed_codec()).is_some()
+        };
+
         // Create the video tracks and their producers.
         let all_video_tracks = demuxer.get_tracks_for_type(TrackType::Video)?;
 
         let mut supported_video_tracks = Vec::with_capacity(all_video_tracks.len());
         let mut supported_video_track_datas = Vec::with_capacity(all_video_tracks.len());
         for track in &all_video_tracks {
+            if !codec_is_supported(track) {
+                continue;
+            }
             let video_producer_result = DecodedVideoProducer::try_create(
                 main_thread_event_loop.clone(),
                 demuxer,
@@ -1312,6 +1330,9 @@ impl PlaybackManagerCore {
         let mut supported_audio_tracks = Vec::with_capacity(all_audio_tracks.len());
         let mut supported_audio_track_datas = Vec::with_capacity(all_audio_tracks.len());
         for track in &all_audio_tracks {
+            if !codec_is_supported(track) {
+                continue;
+            }
             let audio_producer_result = DecodedAudioProducer::try_create(
                 main_thread_event_loop.clone(),
                 demuxer,
@@ -1574,8 +1595,13 @@ impl PlaybackManagerCore {
                     }
                 };
 
-                let maybe_error =
-                    Self::prepare_playback_from_demuxer(&manager, &demuxer, &main_thread_event_loop, promise_id);
+                let maybe_error = Self::prepare_playback_from_demuxer(
+                    &manager,
+                    &demuxer,
+                    &main_thread_event_loop,
+                    promise_id,
+                    CodecSupportCheck::Checked,
+                );
                 if let Err(error) = maybe_error {
                     Self::reject_media_source(manager, promise_id, &main_thread_event_loop, error);
                 }
@@ -1583,7 +1609,12 @@ impl PlaybackManagerCore {
             .unwrap();
     }
 
-    fn add_media_source_from_demuxer(&mut self, demuxer: &Arc<dyn Demuxer>, promise: AddMediaSourcePromise) {
+    fn add_media_source_from_demuxer(
+        &mut self,
+        demuxer: &Arc<dyn Demuxer>,
+        promise: AddMediaSourcePromise,
+        codec_support: CodecSupportCheck,
+    ) {
         let manager = self.weak();
         let main_thread_event_loop = self.event_loop.clone();
         let promise_id = self.begin_media_source_addition(promise, Some(demuxer.clone()));
@@ -1592,8 +1623,13 @@ impl PlaybackManagerCore {
         std::thread::Builder::new()
             .name("InitMediaSource".into())
             .spawn(move || {
-                let maybe_error =
-                    Self::prepare_playback_from_demuxer(&manager, &demuxer, &main_thread_event_loop, promise_id);
+                let maybe_error = Self::prepare_playback_from_demuxer(
+                    &manager,
+                    &demuxer,
+                    &main_thread_event_loop,
+                    promise_id,
+                    codec_support,
+                );
                 if let Err(error) = maybe_error {
                     Self::reject_media_source(manager, promise_id, &main_thread_event_loop, error);
                 }
@@ -1986,7 +2022,7 @@ impl PlaybackManagerCore {
         assert!(self.mode == PlaybackMode::Live);
         live_source.set_time_reader(self.time_reader.clone());
         let demuxer: Arc<dyn Demuxer> = live_source.clone();
-        self.add_media_source_from_demuxer(&demuxer, promise);
+        self.add_media_source_from_demuxer(&demuxer, promise, CodecSupportCheck::Skipped);
     }
 
     fn set_video_resize_handler(&mut self, handle: VideoSinkHandle, handler: Option<VideoResizeHandler>) {
