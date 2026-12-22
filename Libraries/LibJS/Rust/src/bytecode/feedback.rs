@@ -310,6 +310,11 @@ impl ExecutableFeedback {
         feedback
     }
 
+    /// The memory of the references that are not in the primitive storage.
+    pub fn external_memory_size(&self) -> usize {
+        size_of_val(&*self.call_caches) + size_of_val(&*self.last_keys)
+    }
+
     pub fn call_caches(&self) -> &[CallCache] {
         &self.call_caches
     }
