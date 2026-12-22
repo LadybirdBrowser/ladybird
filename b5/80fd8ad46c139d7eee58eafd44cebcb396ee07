@@ -1,0 +1,21 @@
+Ladybird excludes a child’s border box and its visible overflow
+independently when either lies wholly before a scroll container’s
+origin in either axis. In-flow bounds still count, as does content
+that extends into the reachable region.
+
+This matches Chrome 159 and WebKit 26.5 in the viewport, positioned
+box, transform, writing-mode and nested-container tests. Blink’s
+ScrollableOverflowCalculator::AddOverflow() skips a child’s overflow
+if AdjustOverflowForScrollOrigin() leaves an empty rectangle. And
+WebKit’s RenderBox::addLayoutOverflow() drops empty rectangles after
+calling clampToAllowedLayoutOverflow().
+
+Firefox 151 counts the axes independently. Gecko combines child
+overflow in nsLayoutUtils::UnionChildOverflow(). ScrollContainerFrame::
+GetUnsnappedScrolledRectInternal() then clamps each axis of the result.
+So, a box entirely to the left of a left-to-right viewport can still
+increase the page’s scroll height.
+
+The regression test b56408d2114 added, for content of boxes before the
+scroll origin, gives the same results in Chrome 159, WebKit 26.5, and
+Firefox 151, and still passes: Its content reaches past the origin.
