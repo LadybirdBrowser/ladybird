@@ -13,9 +13,6 @@
 
 namespace Web::WebRTC {
 
-using Bindings::RTCLocalSessionDescriptionInit;
-using Bindings::RTCSessionDescriptionInit;
-
 // https://w3c.github.io/webrtc-pc/#rtcsessiondescription-class
 // RTCSessionDescription is implemented in Bindings/Rust/src/web_rtc/rtc_session_description.rs.
 class RTCSessionDescription final : public Bindings::RustInterfaceCell {

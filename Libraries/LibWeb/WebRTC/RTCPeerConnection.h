@@ -8,7 +8,13 @@
 
 #include <AK/HashMap.h>
 #include <AK/HashTable.h>
+#include <AK/Optional.h>
 #include <AK/Utf16String.h>
+#include <AK/Variant.h>
+#include <AK/Vector.h>
+#include <LibGC/HoldsNoCellEdges.h>
+#include <LibGC/RootVector.h>
+#include <LibJS/Forward.h>
 #include <LibMedia/Forward.h>
 #include <LibWeb/Bindings/Forward.h>
 #include <LibWeb/Bindings/MediaStreamTrack.h>
@@ -39,13 +45,49 @@ class RTCRtpTransceiver;
 class RTCSctpTransport;
 class RTCSessionDescription;
 
-using Bindings::RTCConfiguration;
-using Bindings::RTCIceCandidateInit;
-using Bindings::RTCIceServer;
-using Bindings::RTCLocalSessionDescriptionInit;
-using Bindings::RTCOfferAnswerOptions;
-using Bindings::RTCOfferOptions;
-using Bindings::RTCSessionDescriptionInit;
+struct RTCIceServer {
+    Variant<Utf16String, Vector<Utf16String>> urls;
+    Optional<Utf16String> username;
+    Optional<Utf16String> credential;
+};
+
+struct RTCConfiguration {
+    Vector<RTCIceServer> ice_servers;
+    Bindings::RTCIceTransportPolicy ice_transport_policy { Bindings::RTCIceTransportPolicy::All };
+    Bindings::RTCBundlePolicy bundle_policy { Bindings::RTCBundlePolicy::Balanced };
+    Bindings::RTCRtcpMuxPolicy rtcp_mux_policy { Bindings::RTCRtcpMuxPolicy::Require };
+    GC::RootVector<GC::Ref<JS::Object>> certificates;
+    u8 ice_candidate_pool_size { 0 };
+};
+
+struct RTCOfferOptions {
+    GC_HOLDS_NO_CELL_EDGES;
+
+    bool ice_restart { false };
+};
+
+struct RTCSessionDescriptionInit {
+    GC_HOLDS_NO_CELL_EDGES;
+
+    Bindings::RTCSdpType type;
+    Utf16String sdp;
+};
+
+struct RTCLocalSessionDescriptionInit {
+    GC_HOLDS_NO_CELL_EDGES;
+
+    Optional<Bindings::RTCSdpType> type;
+    Utf16String sdp;
+};
+
+struct RTCIceCandidateInit {
+    GC_HOLDS_NO_CELL_EDGES;
+
+    Utf16String candidate;
+    Optional<Utf16String> sdp_mid;
+    Optional<u16> sdp_m_line_index;
+    Optional<Utf16String> username_fragment;
+};
 
 struct RTCDataChannelInit {
     bool ordered { true };
