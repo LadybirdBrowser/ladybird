@@ -24,7 +24,7 @@ use crate::dom::node_core::{DocumentReadyState, NodeMember, NodePointer};
 use crate::dom::node_ref::{NodeRef, RawNodeRef, RawNullableNodeRef};
 use crate::dom::pre_insert::{PreInsertValidity, pre_insert};
 use crate::dom::qualified_name::QualifiedNameImpl;
-use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
+use crate::dom::rare_extras::{ensure_svg_extras, svg_extras};
 use crate::dom::remove::remove_all_children;
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::slots::set_uses_document_style_sheets;
@@ -103,43 +103,44 @@ impl Dimension {
     }
 }
 
-/// The field of the rarer extras of a node that holds what an SVG element keeps of its element instances, the state of
+/// The field of the SVG extras of a node that holds the element instances of an SVG element, the state of
 /// a use element, the active SVG view of an svg element, the state of an SVG style or image element, the resource
 /// request of an feImage element, or the use elements and the other SVG referrers of a document.
 #[derive(Default)]
 pub(crate) struct SvgUseField(OnceCell<Box<SvgUse>>);
 
+// NB: A document can have many thousands of use elements, so the state of the others is boxed where it is larger.
 enum SvgUse {
-    Element(InstanceLinks),
+    Element(InstancesField),
     UseElement(UseElementState),
-    SvgElement(InstanceLinks, ActiveSvgView),
-    StyleElement(InstanceLinks, StyleCore),
-    FeImageElement(InstanceLinks, WrappableMember),
-    ImageElement(InstanceLinks, ImageElementState),
-    Document(DocumentUseElements),
+    SvgElement(InstancesField, Box<ActiveSvgView>),
+    StyleElement(InstancesField, Box<StyleCore>),
+    FeImageElement(InstancesField, WrappableMember),
+    ImageElement(InstancesField, Box<ImageElementState>),
+    Document(Box<DocumentUseElements>),
 }
 
-pub(crate) struct InstanceLinks {
-    /// https://svgwg.org/svg2-draft/struct.html#TermCorrespondingElement
-    corresponding_element: NodeMember,
-    /// https://svgwg.org/svg2-draft/struct.html#TermElementInstance
+/// The element instances of an SVG element, from when a use element first copies it.
+// NB: A plain element instance keeps nothing itself, as a document can have many thousands of them. The use element
+//     whose shadow tree it is in knows what it copied.
+type InstancesField = OnceCell<Box<ElementInstances>>;
+
+/// https://svgwg.org/svg2-draft/struct.html#TermElementInstance
+#[derive(Default)]
+struct ElementInstances {
     // NB: An element instance that dies leaves its entry, which the next prune drops.
-    element_instances: RefCell<HashMap<NodePointer, WeakNode>>,
-    insertions_since_last_prune: Cell<usize>,
-}
-
-impl Default for InstanceLinks {
-    fn default() -> Self {
-        Self {
-            corresponding_element: NodeMember::null(),
-            element_instances: RefCell::default(),
-            insertions_since_last_prune: Cell::new(0),
-        }
-    }
+    instances: RefCell<HashMap<NodePointer, WeakNode>>,
+    /// How many entries there are to be before the next prune: twice as many as the last one left.
+    prune_at: Cell<usize>,
 }
 
 struct UseElementState {
-    links: InstanceLinks,
+    element_instances: InstancesField,
+    /// The corresponding element of the use element, if it is itself an element instance.
+    /// https://svgwg.org/svg2-draft/struct.html#TermCorrespondingElement
+    corresponding_element: NodeMember,
+    /// The corresponding element of the instance root in the shadow tree of the use element.
+    corresponding_element_of_instance_root: NodeMember,
     href: RefCell<Option<Url>>,
     reclone_pending: Cell<bool>,
     needs_parsing_complete_reclone: Cell<bool>,
@@ -166,25 +167,13 @@ unsafe impl Trace for SvgUseField {
     #[inline(always)]
     fn trace<'c>(&'c self, visitor: &mut libgc_api::Visitor<'c>) {
         match self.0.get().map(|state| &**state) {
-            Some(SvgUse::Element(links)) => links.corresponding_element.trace(visitor),
-            Some(SvgUse::SvgElement(links, view)) => {
-                links.corresponding_element.trace(visitor);
-                view.view_element.trace(visitor);
-            }
-            Some(SvgUse::StyleElement(links, core)) => {
-                links.corresponding_element.trace(visitor);
-                core.trace(visitor);
-            }
-            Some(SvgUse::FeImageElement(links, resource_request)) => {
-                links.corresponding_element.trace(visitor);
-                resource_request.trace(visitor);
-            }
-            Some(SvgUse::ImageElement(links, state)) => {
-                links.corresponding_element.trace(visitor);
-                state.trace(visitor);
-            }
+            Some(SvgUse::SvgElement(_, view)) => view.view_element.trace(visitor),
+            Some(SvgUse::StyleElement(_, core)) => core.trace(visitor),
+            Some(SvgUse::FeImageElement(_, resource_request)) => resource_request.trace(visitor),
+            Some(SvgUse::ImageElement(_, state)) => state.trace(visitor),
             Some(SvgUse::UseElement(state)) => {
-                state.links.corresponding_element.trace(visitor);
+                state.corresponding_element.trace(visitor);
+                state.corresponding_element_of_instance_root.trace(visitor);
                 state.resource_document.trace(visitor);
                 state.previous_registered.trace(visitor);
                 state.next_registered.trace(visitor);
@@ -193,61 +182,58 @@ unsafe impl Trace for SvgUseField {
                 list.first.trace(visitor);
                 list.last.trace(visitor);
             }
-            None => {}
+            Some(SvgUse::Element(_)) | None => {}
         }
     }
 }
 
 fn svg_use<'a>(node: NodeRef) -> Option<&'a SvgUse> {
-    rare_extras(node)?.rarer()?.svg_use.0.get().map(|state| &**state)
+    svg_extras(node)?.svg_use.0.get().map(|state| &**state)
 }
 
 fn ensure_svg_use<'a>(main_thread: &mut MainThread<'_>, node: NodeRef, create: impl FnOnce() -> SvgUse) -> &'a SvgUse {
-    ensure_rare_extras(main_thread, node)
-        .ensure_rarer()
+    ensure_svg_extras(main_thread, node)
         .svg_use
         .0
         .get_or_init(|| Box::new(create()))
 }
 
-fn links<'a>(element: NodeRef) -> Option<&'a InstanceLinks> {
-    match svg_use(element)? {
-        SvgUse::Element(links) => Some(links),
-        SvgUse::UseElement(state) => Some(&state.links),
-        SvgUse::SvgElement(links, _)
-        | SvgUse::StyleElement(links, _)
-        | SvgUse::FeImageElement(links, _)
-        | SvgUse::ImageElement(links, _) => Some(links),
+fn instances_field(state: &SvgUse) -> Option<&InstancesField> {
+    match state {
+        SvgUse::Element(instances)
+        | SvgUse::SvgElement(instances, _)
+        | SvgUse::StyleElement(instances, _)
+        | SvgUse::FeImageElement(instances, _)
+        | SvgUse::ImageElement(instances, _) => Some(instances),
+        SvgUse::UseElement(state) => Some(&state.element_instances),
         SvgUse::Document(_) => None,
     }
 }
 
-fn ensure_links<'a>(main_thread: &mut MainThread<'_>, element: NodeRef) -> &'a InstanceLinks {
-    match ensure_svg_use(main_thread, element, || new_element_state(element)) {
-        SvgUse::Element(links)
-        | SvgUse::SvgElement(links, _)
-        | SvgUse::StyleElement(links, _)
-        | SvgUse::FeImageElement(links, _)
-        | SvgUse::ImageElement(links, _) => links,
-        SvgUse::UseElement(state) => &state.links,
-        SvgUse::Document(_) => unreachable!("an element keeps no list of use elements"),
-    }
+fn element_instances<'a>(element: NodeRef) -> Option<&'a ElementInstances> {
+    instances_field(svg_use(element)?)?.get().map(|instances| &**instances)
+}
+
+fn ensure_element_instances<'a>(main_thread: &mut MainThread<'_>, element: NodeRef) -> &'a ElementInstances {
+    instances_field(ensure_svg_use(main_thread, element, || new_element_state(element)))
+        .expect("an element keeps no list of use elements")
+        .get_or_init(Box::default)
 }
 
 fn new_element_state(element: NodeRef) -> SvgUse {
     if element.class_id() == NodeClassId::SVGSVGElement {
-        return SvgUse::SvgElement(InstanceLinks::default(), ActiveSvgView::default());
+        return SvgUse::SvgElement(InstancesField::new(), Box::default());
     }
     if element.class_id() == NodeClassId::SVGStyleElement {
-        return SvgUse::StyleElement(InstanceLinks::default(), StyleCore::default());
+        return SvgUse::StyleElement(InstancesField::new(), Box::default());
     }
     if element.class_id() == NodeClassId::SVGFEImageElement {
-        return SvgUse::FeImageElement(InstanceLinks::default(), WrappableMember::null());
+        return SvgUse::FeImageElement(InstancesField::new(), WrappableMember::null());
     }
     if element.class_id() == NodeClassId::SVGImageElement {
-        return SvgUse::ImageElement(InstanceLinks::default(), ImageElementState::default());
+        return SvgUse::ImageElement(InstancesField::new(), Box::default());
     }
-    SvgUse::Element(InstanceLinks::default())
+    SvgUse::Element(InstancesField::new())
 }
 
 /// The state of the SVG style element `style`, if it has some.
@@ -322,11 +308,11 @@ fn use_state<'a>(use_element: NodeRef) -> &'a UseElementState {
 
 fn document_use_elements<'a>(main_thread: &mut MainThread<'_>, document: NodeRef) -> &'a DocumentUseElements {
     let SvgUse::Document(list) = ensure_svg_use(main_thread, document, || {
-        SvgUse::Document(DocumentUseElements {
+        SvgUse::Document(Box::new(DocumentUseElements {
             first: NodeMember::null(),
             last: NodeMember::null(),
             referrers: DocumentReferrers::default(),
-        })
+        }))
     }) else {
         unreachable!("a document keeps a list of use elements");
     };
@@ -353,23 +339,28 @@ fn member(member: &NodeMember) -> Option<NodeRef> {
     unsafe { NodeRef::from_member(member) }
 }
 
+/// The corresponding element of `use_element`, if it is an element instance.
 /// https://svgwg.org/svg2-draft/struct.html#TermCorrespondingElement
-fn corresponding_element(element: NodeRef) -> Option<NodeRef> {
-    member(&links(element)?.corresponding_element)
+fn corresponding_element(use_element: NodeRef) -> Option<NodeRef> {
+    member(&use_state(use_element).corresponding_element)
 }
 
-fn set_corresponding_element(main_thread: &mut MainThread<'_>, instance: NodeRef, corresponding_element: NodeRef) {
-    ensure_links(main_thread, instance)
-        .corresponding_element
-        .set(Some(corresponding_element.pointer()));
-    let links = ensure_links(main_thread, corresponding_element);
-    let mut instances = links.element_instances.borrow_mut();
-    let insertions = links.insertions_since_last_prune.get() + 1;
-    if insertions >= instances.len().max(64) {
+/// The corresponding element of the instance root in the shadow tree of `use_element`.
+fn corresponding_element_of_instance_root(use_element: NodeRef) -> Option<NodeRef> {
+    member(&use_state(use_element).corresponding_element_of_instance_root)
+}
+
+fn note_element_instance(main_thread: &mut MainThread<'_>, instance: NodeRef, corresponding_element: NodeRef) {
+    if is_use_element(instance) {
+        use_state(instance)
+            .corresponding_element
+            .set(Some(corresponding_element.pointer()));
+    }
+    let element_instances = ensure_element_instances(main_thread, corresponding_element);
+    let mut instances = element_instances.instances.borrow_mut();
+    if instances.len() >= element_instances.prune_at.get().max(64) {
         instances.retain(|_, instance| instance.get().is_some());
-        links.insertions_since_last_prune.set(0);
-    } else {
-        links.insertions_since_last_prune.set(insertions);
+        element_instances.prune_at.set(instances.len() * 2);
     }
     instances.insert(instance.pointer(), WeakNode::new(instance));
 }
@@ -402,7 +393,9 @@ pub unsafe extern "C" fn rust_svg_use_element_initialize(use_element: &NodeCell)
     let main_thread = &mut main_thread;
     ensure_svg_use(main_thread, use_element, || {
         SvgUse::UseElement(UseElementState {
-            links: InstanceLinks::default(),
+            element_instances: InstancesField::new(),
+            corresponding_element: NodeMember::null(),
+            corresponding_element_of_instance_root: NodeMember::null(),
             href: RefCell::new(None),
             reclone_pending: Cell::new(false),
             needs_parsing_complete_reclone: Cell::new(false),
@@ -504,8 +497,10 @@ pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, use_element: Nod
     //     drops our shadow tree (see adopting_steps()), we may now be in an author's shadow tree, and an external
     //     document may have finished loading while we were disconnected. If our shadow tree has not been populated yet,
     //     or was copied from an element our reference no longer resolves to, try resolving the reference again.
-    if let Some(instance_root) = instance_root(use_element) {
-        if missed_parsing_complete_reclone || corresponding_element(instance_root) != referenced_element(use_element) {
+    if instance_root(use_element).is_some() {
+        if missed_parsing_complete_reclone
+            || corresponding_element_of_instance_root(use_element) != referenced_element(use_element)
+        {
             request_reclone(main_thread, use_element);
         }
         return;
@@ -547,8 +542,8 @@ pub(crate) fn moving_steps(
     _old_ancestor: NodeRef,
 ) {
     // NB: A move into another node tree may change the element our reference resolves to.
-    if let Some(instance_root) = instance_root(use_element) {
-        if corresponding_element(instance_root) != referenced_element(use_element) {
+    if instance_root(use_element).is_some() {
+        if corresponding_element_of_instance_root(use_element) != referenced_element(use_element) {
             request_reclone(main_thread, use_element);
         }
         return;
@@ -687,15 +682,14 @@ pub(crate) fn needs_preparation_for_style_computation(use_element: NodeRef) -> b
 }
 
 fn svg_element_removed(main_thread: &mut MainThread<'_>, use_element: NodeRef, svg_element: NodeRef) {
-    let Some(instance) = instance_root(use_element) else {
-        return;
-    };
-    if corresponding_element(instance) != Some(svg_element) {
+    if instance_root(use_element).is_none() || corresponding_element_of_instance_root(use_element) != Some(svg_element)
+    {
         return;
     }
 
     let shadow_root = use_element.shadow_root().expect("a use element has a shadow root");
     remove_all_children(main_thread, shadow_root, false);
+    use_state(use_element).corresponding_element_of_instance_root.set(None);
     if referenced_element(use_element).is_some() {
         request_reclone(main_thread, use_element);
     }
@@ -817,6 +811,7 @@ fn clone_element_tree_as_our_shadow_tree(
     use_state(use_element).reclone_pending.set(false);
     let shadow_root = use_element.shadow_root().expect("a use element has a shadow root");
     remove_all_children(main_thread, shadow_root, false);
+    use_state(use_element).corresponding_element_of_instance_root.set(None);
 
     // https://svgwg.org/svg2-draft/struct.html#UseStyleInheritance
     // When the referenced element is from the same document as the ‘use’ element, the same document stylesheets will
@@ -840,6 +835,9 @@ fn clone_element_tree_as_our_shadow_tree(
     //        includes it.
     with_rooted_nodes(main_thread, |main_thread, list| {
         let instance_root = clone_as_element_instance(main_thread, use_element, to_clone, None, list);
+        use_state(use_element)
+            .corresponding_element_of_instance_root
+            .set(Some(to_clone.pointer()));
         override_size_of_instance_root(main_thread, use_element, instance_root, Dimension::Width);
         override_size_of_instance_root(main_thread, use_element, instance_root, Dimension::Height);
         let validity = pre_insert(main_thread, instance_root, shadow_root, None, &[instance_root]);
@@ -886,7 +884,7 @@ fn override_size_of_instance_root(
             return;
         }
     }
-    let corresponding_value = corresponding_element(instance_root).and_then(|corresponding_element| {
+    let corresponding_value = corresponding_element_of_instance_root(use_element).and_then(|corresponding_element| {
         attribute(as_element(main_thread, corresponding_element), name).map(|value| value.to_utf16_string())
     });
     match corresponding_value {
@@ -926,7 +924,7 @@ fn clone_as_element_instance(
         list.push(instance);
     }
     if original.class_id().is_a(NodeClassId::SVGElement) {
-        set_corresponding_element(main_thread, instance, original);
+        note_element_instance(main_thread, instance, original);
     }
 
     let mut child = original.first_child();
@@ -963,7 +961,8 @@ fn would_create_circular_reference(use_element: NodeRef, target: NodeRef) -> boo
         && let Some(host) = root.host()
     {
         if is_use_element(host)
-            && let Some(source) = instance_root(host).and_then(corresponding_element)
+            && instance_root(host).is_some()
+            && let Some(source) = corresponding_element_of_instance_root(host)
         {
             visited.insert(source.pointer());
         }
@@ -1047,11 +1046,11 @@ fn invalidate_element_instances(
     element: NodeRef,
     which: ElementInstancesToInvalidate,
 ) {
-    let Some(links) = links(element) else {
+    let Some(element_instances) = element_instances(element) else {
         return;
     };
     with_rooted_nodes(main_thread, |main_thread, list| {
-        for instance in links.element_instances.borrow().values().filter_map(WeakNode::get) {
+        for instance in element_instances.instances.borrow().values().filter_map(WeakNode::get) {
             if which == ElementInstancesToInvalidate::All
                 || NodeRef::from(instance.read(main_thread).shadow_including_root()).is_document()
             {
@@ -1060,13 +1059,16 @@ fn invalidate_element_instances(
         }
         for index in 0..list.len() {
             let instance = list.get(index);
-            links.element_instances.borrow_mut().remove(&instance.pointer());
-            if let Some(instance_links) = self::links(instance) {
-                instance_links.corresponding_element.set(None);
+            element_instances.instances.borrow_mut().remove(&instance.pointer());
+            if is_use_element(instance) {
+                use_state(instance).corresponding_element.set(None);
             }
             let root = instance.root();
             if is_use_element_shadow_root(root) {
                 let use_element = root.host().expect("a shadow root has a host");
+                if instance_root(use_element) == Some(instance) {
+                    use_state(use_element).corresponding_element_of_instance_root.set(None);
+                }
                 element_instance_changed(main_thread, use_element);
             }
         }
@@ -1135,8 +1137,8 @@ pub unsafe extern "C" fn rust_svg_element_inserted(element: &NodeCell) {
 }
 
 /// Runs the removing steps of `element`, an SVG element that was removed from the tree whose root is `old_root`, for
-/// the markers it names, its element instances and the use elements that reference it. Answers whether the element was referenceable, rather
-/// than in or under the shadow tree of a use element.
+/// the markers it names, its element instances and the use elements that reference it. Answers whether the element was
+/// referenceable, rather than in or under the shadow tree of a use element.
 ///
 /// # Safety
 ///
@@ -1150,17 +1152,15 @@ pub unsafe extern "C" fn rust_svg_element_removed(element: &NodeCell, old_root: 
     set_referenced_marker_ids(&mut main_thread, element, MarkerIds::default());
 
     let root = element.root();
-    if let Some(links) = links(element)
-        && let Some(corresponding_element) = member(&links.corresponding_element)
+    // NB: The entry of any other element instance that leaves its shadow tree does nothing until a prune drops it.
+    if is_use_element(element)
+        && let Some(corresponding_element) = corresponding_element(element)
         && !is_use_element_shadow_root(root)
     {
-        if let Some(corresponding_links) = self::links(corresponding_element) {
-            corresponding_links
-                .element_instances
-                .borrow_mut()
-                .remove(&element.pointer());
+        if let Some(element_instances) = element_instances(corresponding_element) {
+            element_instances.instances.borrow_mut().remove(&element.pointer());
         }
-        links.corresponding_element.set(None);
+        use_state(element).corresponding_element.set(None);
     }
 
     // NB: If this element is in a shadow root hosted by a use element, it already represents a clone and is not itself
