@@ -13,7 +13,6 @@
 #include <LibFileSystem/FileSystem.h>
 #include <LibGfx/Font/Font.h>
 #include <LibGfx/Font/PathFontProvider.h>
-#include <LibGfx/Font/WOFF/Loader.h>
 
 namespace Gfx {
 
@@ -98,7 +97,7 @@ void PathFontProvider::for_each_typeface_in_uri(StringView uri, HashTable<ByteSt
                 }
             }
         } else {
-            if (auto font_or_error = WOFF::try_load_from_resource(resource); !font_or_error.is_error()) {
+            if (auto font_or_error = Typeface::try_load_from_temporary_memory(resource.data()); !font_or_error.is_error()) {
                 callback(filesystem_path, 0, FontFileFormat::WOFF, font_or_error.release_value());
             }
         }

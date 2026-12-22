@@ -6,7 +6,7 @@
 
 #include <LibGfx/Font/FontDatabase.h>
 #include <LibGfx/Font/PathFontProvider.h>
-#include <LibGfx/Font/WOFF2/Loader.h>
+#include <LibGfx/Font/Typeface.h>
 #include <LibTest/TestCase.h>
 
 #define TEST_INPUT(x) ("test-inputs/" x)
@@ -30,7 +30,7 @@ TEST_SETUP
 TEST_CASE(tolerate_incorrect_sfnt_size)
 {
     auto file = MUST(Core::MappedFile::map(TEST_INPUT("woff2/incorrect_sfnt_size.woff2"sv)));
-    auto font = TRY_OR_FAIL(WOFF2::try_load_from_bytes(file->bytes()));
+    auto font = TRY_OR_FAIL(Gfx::Typeface::try_load_from_temporary_memory(file->bytes()));
     EXPECT_EQ(font->family(), "Test"sv);
     EXPECT_EQ(font->glyph_count(), 4u);
 }
@@ -44,7 +44,7 @@ TEST_CASE(malformed_woff2)
 
     for (auto test_input : test_inputs) {
         auto file = MUST(Core::MappedFile::map(test_input));
-        auto font_or_error = WOFF2::try_load_from_bytes(file->bytes());
+        auto font_or_error = Gfx::Typeface::try_load_from_temporary_memory(file->bytes());
         EXPECT(font_or_error.is_error());
     }
 }

@@ -162,7 +162,11 @@ public:
     // rasterizer have the face. The upper 16 bits of the index select a named instance of a variable face, from 1.
     static ErrorOr<NonnullRefPtr<Typeface>> try_load_from_font_data(NonnullRefPtr<FontDataBacking>, u32 ttc_index = 0, Optional<SystemFontIdentifier> = {});
     static ErrorOr<NonnullRefPtr<Typeface>> try_load_from_anonymous_buffer(Core::AnonymousBuffer, u32 ttc_index = 0, Optional<SystemFontIdentifier> = {});
+    // The face of a font file, which may be a WOFF or a WOFF2 file.
     static ErrorOr<NonnullRefPtr<Typeface>> try_load_from_temporary_memory(ReadonlyBytes bytes, u32 ttc_index = 0, Optional<SystemFontIdentifier> = {});
+
+    // The SFNT font that a WOFF or a WOFF2 file packages, or a copy of any other font file.
+    static ErrorOr<Core::AnonymousBuffer> unpack_font_file(ReadonlyBytes);
 
     // The face of a HarfBuzz face that comes without its font data, whose reference this takes over. A typeface that the
     // platform picked for a style answers with that style, whatever its tables say.

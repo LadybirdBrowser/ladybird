@@ -11,7 +11,6 @@
 #ifdef AK_OS_MACOS
 #    include <LibGfx/Font/TypefaceCoreText.h>
 #endif
-#include <LibGfx/Font/WOFF/Loader.h>
 #include <LibIPC/Decoder.h>
 #include <LibIPC/Encoder.h>
 
@@ -312,7 +311,7 @@ RefPtr<Typeface> SharedFontProvider::load_font_file(u64 face_id, u32 ttc_index, 
     SystemFontIdentifier identifier { m_catalog->generation(), face_id };
     ErrorOr<NonnullRefPtr<Typeface>> typeface_or_error = Error::from_string_literal("Unsupported font file format");
     if (format == FontFileFormat::WOFF)
-        typeface_or_error = WOFF::try_load_from_bytes(mapped_file.value()->bytes(), ttc_index, identifier);
+        typeface_or_error = Typeface::try_load_from_temporary_memory(mapped_file.value()->bytes(), ttc_index, identifier);
     else
         typeface_or_error = Typeface::try_load_from_font_data(make_ref_counted<Typeface::FontDataBacking>(mapped_file.release_value()), ttc_index, identifier);
 

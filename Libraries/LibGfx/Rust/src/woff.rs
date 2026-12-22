@@ -10,11 +10,12 @@
 
 use std::ffi::c_void;
 use std::num::NonZeroU16;
-use std::ptr;
 
+use ak::Span;
 use libcompress_rust::{Decompressor, Format};
 
 use crate::sfnt::{self, Reader, TABLE_DIRECTORY_HEADER_SIZE, TABLE_RECORD_SIZE};
+use crate::woff2;
 
 const SIGNATURE: u32 = 0x774F4646;
 const HEADER_SIZE: usize = 44;
@@ -213,58 +214,39 @@ fn decompress_table(compressed: &[u8], table: &mut [u8]) -> Result<(), &'static 
     Ok(())
 }
 
-/// Gives the buffer that a decoded font goes into: `size` bytes of initialized memory to write, or null when it
-/// cannot.
+/// Gives the buffer that font data goes into: `size` bytes of initialized memory to write, or null when it cannot.
 pub type SfntAllocator = unsafe extern "C" fn(context: *mut c_void, size: usize) -> *mut u8;
 
-/// Asks the caller of a decoder for the buffer of the decoded font.
+/// Writes the sfnt of a font file into the buffer that `allocate` gives: the one that a WOFF or a WOFF2 file packages, or
+/// a copy of any other file. The type is the one that the file has, whatever anything else says. Returns false if the
+/// file is not valid, and then writes why to `error`.
 ///
 /// # Safety
-/// `allocate` must keep the contract of `SfntAllocator`, and the buffer it gives must stay valid and unaliased for
-/// `'a`.
-pub(crate) unsafe fn allocate_sfnt<'a>(
-    context: *mut c_void,
-    allocate: SfntAllocator,
-    size: usize,
-) -> Option<&'a mut [u8]> {
-    // SAFETY: Guaranteed by the caller.
-    let data = unsafe { allocate(context, size) };
-    if data.is_null() {
-        return None;
-    }
-    // SAFETY: The allocator gives `size` bytes of initialized memory, which the caller guarantees for `'a`.
-    Some(unsafe { ak::slice_from_raw_parts_mut(data, size) })
-}
-
-/// Returns null for a success, or else the description of the failure, which is `error_length` bytes long.
-pub(crate) fn report(result: Result<(), &'static str>, error_length: &mut usize) -> *const u8 {
-    match result {
-        Ok(()) => ptr::null(),
-        Err(error) => {
-            *error_length = error.len();
-            error.as_ptr()
-        }
-    }
-}
-
-/// Decodes a WOFF file into the sfnt font it packages, in the buffer that `allocate` gives. Returns null on success,
-/// or else why the file is not valid, which is `error_length` bytes long.
-///
-/// # Safety
-/// - `data` must be valid for `length` bytes.
-/// - `allocate` is called once at most. It must return null, or `size` bytes of initialized memory that stay valid
-///   and are not accessed otherwise until this function returns.
+/// `allocate` is called once at most. It must return null, or `size` bytes of initialized memory that stay valid and are
+/// not accessed otherwise until this function returns.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn woff_rust_decode(
-    data: *const u8,
-    length: usize,
+pub unsafe extern "C" fn font_file_rust_unpack(
+    file: Span<u8>,
     context: *mut c_void,
     allocate: SfntAllocator,
-    error_length: &mut usize,
-) -> *const u8 {
-    // SAFETY: The caller guarantees that `data` is valid for `length` bytes.
-    let woff = unsafe { ak::slice_from_raw_parts(data, length) };
-    // SAFETY: The caller guarantees that `allocate` keeps the contract of `SfntAllocator`.
-    let result = decode(woff, |size| unsafe { allocate_sfnt(context, allocate, size) });
-    report(result, error_length)
+    error: &mut Span<'static, u8>,
+) -> bool {
+    let file = file.as_slice();
+    let allocate = |size| {
+        // SAFETY: Guaranteed by the caller.
+        let data = unsafe { allocate(context, size) };
+        // SAFETY: The allocator gives `size` bytes of initialized memory, or null.
+        (!data.is_null()).then(|| unsafe { ak::slice_from_raw_parts_mut(data, size) })
+    };
+    let result = match file.first_chunk().map(|signature| u32::from_be_bytes(*signature)) {
+        Some(SIGNATURE) => decode(file, allocate),
+        Some(woff2::SIGNATURE) => woff2::decode(file, allocate),
+        _ => allocate(file.len())
+            .map(|sfnt| sfnt.copy_from_slice(file))
+            .ok_or("Failed to allocate the font data"),
+    };
+    if let Err(reason) = result {
+        *error = Span::new(reason.as_bytes());
+    }
+    result.is_ok()
 }
