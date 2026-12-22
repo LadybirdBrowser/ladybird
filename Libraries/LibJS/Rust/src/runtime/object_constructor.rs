@@ -62,6 +62,8 @@ pub(crate) static CREATE_FUNCTION: RawNativeFunctionPointer = raw_native!(Object
 pub(crate) static IS_EXTENSIBLE_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::is_extensible);
 pub(crate) static IS_FROZEN_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::is_frozen);
 pub(crate) static IS_SEALED_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::is_sealed);
+pub(crate) static GET_OWN_PROPERTY_NAMES_FUNCTION: RawNativeFunctionPointer =
+    raw_native!(ObjectConstructor::get_own_property_names);
 
 impl ObjectConstructor {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<ObjectConstructor> {
@@ -112,11 +114,7 @@ impl ObjectConstructor {
             raw_native!(ObjectConstructor::get_own_property_descriptors),
             1,
         );
-        define_native_function(
-            &names.getOwnPropertyNames,
-            raw_native!(ObjectConstructor::get_own_property_names),
-            1,
-        );
+        define_native_function(&names.getOwnPropertyNames, GET_OWN_PROPERTY_NAMES_FUNCTION, 1);
         define_native_function(
             &names.getOwnPropertySymbols,
             raw_native!(ObjectConstructor::get_own_property_symbols),
@@ -451,15 +449,10 @@ impl ObjectConstructor {
         let realm = vm.current_realm().expect("a native function runs in a realm");
 
         // 1. Return CreateArrayFromList(? GetOwnPropertyKeys(O, string)).
-        // OPTIMIZATION: The string keys of an object whose own keys are those of its shape are the string keys of the
-        //               shape, which the shape keeps as strings.
-        if vm.argument(0).is_object() && vm.argument(0).as_object().own_property_keys_are_those_of_its_shape() {
-            let object = vm.argument(0).as_object();
-            let array = Array::create(vm, realm, 0, None).must();
-            object
-                .shape()
-                .with_own_string_keys(vm, |keys, _| array.set_packed_indexed_property_elements(keys));
-            return Ok(Value::from_object(array));
+        if vm.argument(0).is_object()
+            && let Some(names) = try_own_property_names_from_shape(vm, realm, vm.argument(0).as_object())
+        {
+            return Ok(names);
         }
         let keys = get_own_property_keys(vm, vm.argument(0), GetOwnPropertyKeysType::String)?;
         Ok(Value::from_object(Array::create_from_list(vm, realm, &keys)))
@@ -725,6 +718,21 @@ fn get_own_property_keys(
 
     // 5. Return nameList.
     Ok(name_list)
+}
+
+/// OPTIMIZATION: The string keys of an object whose own keys are those of its shape are the string keys of the shape,
+///               which the shape keeps as strings. Returns a new array of them, or None for other objects. This runs no
+///               code, so JIT code calls it without a native frame.
+#[inline(always)]
+pub(crate) fn try_own_property_names_from_shape(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>) -> Option<Value> {
+    if !object.own_property_keys_are_those_of_its_shape() {
+        return None;
+    }
+    let array = Array::create(vm, realm, 0, None).must();
+    object
+        .shape()
+        .with_own_string_keys(vm, |keys, _| array.set_packed_indexed_property_elements(keys));
+    Some(Value::from_object(array))
 }
 
 /// Returns a fresh array of enumerable string keys when the shape supplies all own keys.

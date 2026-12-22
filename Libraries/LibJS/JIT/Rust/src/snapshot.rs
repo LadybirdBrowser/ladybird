@@ -1024,6 +1024,8 @@ pub enum Intrinsic {
     GetPrototypeOf,
     /// `Object.create`.
     ObjectCreate,
+    /// `Object.getOwnPropertyNames`.
+    ObjectGetOwnPropertyNames,
     /// `Object.prototype.hasOwnProperty`.
     ObjectPrototypeHasOwnProperty,
     /// `Object.prototype.isPrototypeOf`.
@@ -1547,6 +1549,15 @@ impl Intrinsic {
         const START: HelperOperand = Int32 { absent: Some(0) };
         const END: HelperOperand = Int32 { absent: Some(i32::MAX) };
         match self {
+            // NB: Like `ObjectKeys`, whose shape the helper reads the keys
+            //     from too.
+            Intrinsic::ObjectGetOwnPropertyNames => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[HelperOperand::Value],
+                result: HelperResult::Value,
+                reads: Locations::SHAPES.union(Locations::ELEMENTS_AND_COUNTS),
+                writes: Locations::NONE,
+            }),
             Intrinsic::ObjectKeys | Intrinsic::ObjectKeysLength => Some(HelperCall {
                 receiver: HelperOperand::Value,
                 arguments: &[HelperOperand::Value],

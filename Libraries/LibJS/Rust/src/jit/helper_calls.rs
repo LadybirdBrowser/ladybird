@@ -175,6 +175,7 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::ObjectIsSealed => jit_function_address!(object_is_sealed),
         Intrinsic::ObjectKeysLength => jit_function_address!(object_keys_length),
         Intrinsic::ObjectCreate => jit_function_address!(object_create),
+        Intrinsic::ObjectGetOwnPropertyNames => jit_function_address!(object_get_own_property_names),
         Intrinsic::FunctionPrototypeBind => jit_function_address!(function_bind),
         Intrinsic::MapPrototypeHas => jit_function_address!(map_has),
         Intrinsic::MapPrototypeSet => jit_function_address!(map_set),
@@ -319,6 +320,21 @@ extern "C" fn object_values(vm: &Vm, _receiver: u64, argument: u64) -> u64 {
 #[jit_abi]
 extern "C" fn object_entries(vm: &Vm, _receiver: u64, argument: u64) -> u64 {
     object_values_or_entries(vm, argument, PropertyKind::KeyAndValue)
+}
+
+/// Object.getOwnPropertyNames(argument) of an object whose own keys are those of its shape, or the empty value. The
+/// builder checks that the builtin belongs to the calling realm, which supplies the array prototype.
+#[jit_abi]
+extern "C" fn object_get_own_property_names(vm: &Vm, _receiver: u64, argument: u64) -> u64 {
+    let argument = Value::from_bits(argument);
+    // NB: The builtin converts primitives to objects, and throws for undefined and null.
+    if !argument.is_object() {
+        return Value::EMPTY.0;
+    }
+    let realm = vm.current_realm().expect("JIT code runs in a realm");
+    crate::runtime::object_constructor::try_own_property_names_from_shape(vm, realm, argument.as_object())
+        .unwrap_or(Value::EMPTY)
+        .0
 }
 
 /// Object.getPrototypeOf(value) and Reflect.getPrototypeOf(value), for an object with the ordinary [[GetPrototypeOf]],
