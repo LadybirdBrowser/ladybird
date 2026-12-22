@@ -59,11 +59,21 @@ public:
 
     explicit BookmarkFolderPicker(QWidget* parent)
         : QComboBox(parent)
-        , m_arrow(create_chrome_icon(ChromeIcon::ChevronDown, Theme::panel().body))
     {
         view()->window()->setAttribute(Qt::WA_TranslucentBackground);
         view()->window()->installEventFilter(this);
         setItemDelegate(new BookmarkFolderDelegate(view()));
+        setIconSize({ 14, 14 });
+    }
+
+    void update_icons()
+    {
+        m_arrow = create_chrome_icon(ChromeIcon::ChevronDown, Theme::panel().body);
+        auto folder_icon = create_chrome_icon(ChromeIcon::Folder, Theme::panel().body);
+        for (int i = 0; i < count(); ++i) {
+            if (!itemData(i, BOOKMARK_FOLDER_SEPARATOR_ROLE).toBool())
+                setItemIcon(i, folder_icon);
+        }
     }
 
 protected:
@@ -83,7 +93,7 @@ protected:
     virtual bool event(QEvent* event) override
     {
         if (event->type() == QEvent::PaletteChange)
-            m_arrow = create_chrome_icon(ChromeIcon::ChevronDown, Theme::panel().body);
+            update_icons();
         return QComboBox::event(event);
     }
 
@@ -104,7 +114,7 @@ private:
     QIcon m_arrow;
 };
 
-static void add_bookmark_folder_options(QComboBox& folder_combo, QIcon const& folder_icon, ReadonlySpan<BookmarkItem> items, QString const& prefix, Optional<String const&> excluded_folder_id)
+static void add_bookmark_folder_options(QComboBox& folder_combo, ReadonlySpan<BookmarkItem> items, QString const& prefix, Optional<String const&> excluded_folder_id)
 {
     for (auto const& item : items) {
         // A folder cannot be moved into itself or any of its descendants.
@@ -113,23 +123,22 @@ static void add_bookmark_folder_options(QComboBox& folder_combo, QIcon const& fo
 
         auto title = qstring_from_ak_string(item.folder().title.value_or("(no title)"_string));
         auto path = prefix.isEmpty() ? title : QString("%1 / %2").arg(prefix, title);
-        folder_combo.addItem(folder_icon, path, qstring_from_ak_string(item.id));
+        folder_combo.addItem(path, qstring_from_ak_string(item.id));
 
-        add_bookmark_folder_options(folder_combo, folder_icon, item.folder().children, path, excluded_folder_id);
+        add_bookmark_folder_options(folder_combo, item.folder().children, path, excluded_folder_id);
     }
 }
 
 QComboBox* create_bookmark_folder_picker(QWidget* parent, ReadonlySpan<BookmarkItem> folders, Optional<String const&> selected_folder_id, Optional<String const&> excluded_folder_id)
 {
     auto* folder_combo = new BookmarkFolderPicker(parent);
-    auto folder_icon = create_chrome_icon(ChromeIcon::Folder, Theme::panel().body);
-    folder_combo->setIconSize({ 14, 14 });
-    folder_combo->addItem(folder_icon, "Bookmarks bar", QString {});
-    add_bookmark_folder_options(*folder_combo, folder_icon, folders, {}, excluded_folder_id);
+    folder_combo->addItem("Bookmarks bar", QString {});
+    add_bookmark_folder_options(*folder_combo, folders, {}, excluded_folder_id);
     if (folder_combo->count() > 1) {
         folder_combo->insertSeparator(1);
         folder_combo->setItemData(1, true, BOOKMARK_FOLDER_SEPARATOR_ROLE);
     }
+    folder_combo->update_icons();
 
     if (selected_folder_id.has_value()) {
         auto index = folder_combo->findData(qstring_from_ak_string(*selected_folder_id));
