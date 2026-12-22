@@ -30,21 +30,6 @@ public:
     Optional<i64> session_id;
     Vector<RefPtr<Gfx::Bitmap>> animation_frames;
     bool failed { false };
-
-private:
-    virtual void did_decode_image(i64, bool, u32, Gfx::BitmapSequence, Vector<u32>, Gfx::FloatPoint, Gfx::ColorSpace, i64 session_id, Optional<Gfx::GainMap>, Gfx::IntSize, bool) override
-    {
-        this->session_id = session_id;
-    }
-
-    virtual void did_fail_to_decode_image(i64, String) override { failed = true; }
-
-    virtual void did_decode_animation_frames(i64, Gfx::BitmapSequence bitmaps) override
-    {
-        animation_frames = move(bitmaps.bitmaps);
-    }
-
-    virtual void did_fail_animation_decode(i64, String) override { failed = true; }
 };
 
 }
@@ -66,13 +51,23 @@ TEST_CASE(animation_frames_are_decoded_from_a_copy_of_the_shared_buffer)
 
     auto shared_buffer = MUST(Core::AnonymousBuffer::create_with_size(image_file->bytes().size()));
     image_file->bytes().copy_to({ shared_buffer.data<u8>(), shared_buffer.size() });
-    client->async_decode_image(shared_buffer, {}, {}, 0);
+    client->async_decode_image(shared_buffer, {}, {}, [&](IPC::ReplyOr<ImageDecoder::ImageResult> response) {
+        if (response.is_error() || response.value().has<String>())
+            client->failed = true;
+        else
+            client->session_id = response.value().get<ImageDecoder::ImageData>().session_id;
+    });
     event_loop.spin_until([&] { return client->session_id.has_value() || client->failed; });
     VERIFY(!client->failed);
     VERIFY(*client->session_id != 0);
 
     memset(shared_buffer.data<u8>(), 0, shared_buffer.size());
-    client->async_request_animation_frames(*client->session_id, 1, 1);
+    client->async_request_animation_frames(*client->session_id, 1, 1, [&](IPC::ReplyOr<ImageDecoder::FrameResult> response) {
+        if (response.is_error() || response.value().has<String>())
+            client->failed = true;
+        else
+            client->animation_frames = move(response.value().get<Gfx::BitmapSequence>().bitmaps);
+    });
     event_loop.spin_until([&] { return !client->animation_frames.is_empty() || client->failed; });
 
     EXPECT(!client->failed);
