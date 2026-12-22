@@ -41,7 +41,16 @@ pub(super) fn random(bytes: &mut [u8; 256]) {
 
 pub(super) fn reserve(length: usize) -> *mut u8 {
     // Anonymous pages are committed on first touch.
-    map(length)
+    let base = map(length);
+    // Each domain touches only a few pages at a time in ranges far apart. If
+    // the system backs all memory with huge pages where it can, each of those
+    // would cost 2 MiB. This fails on kernels without huge pages.
+    #[cfg(target_os = "linux")]
+    if !base.is_null() {
+        // SAFETY: The mapping is new and owned by the caller.
+        unsafe { libc::madvise(base.cast(), length, libc::MADV_NOHUGEPAGE) };
+    }
+    base
 }
 
 // Whether the heap decommits what it no longer needs. Discarded pages cost
