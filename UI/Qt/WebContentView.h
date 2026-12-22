@@ -199,6 +199,7 @@ public:
         Dark,
     };
     void update_palette(PaletteMode = PaletteMode::Default);
+    bool has_frame_at_viewport_size() const;
     // Frames that the Compositor shows itself are only announced while something here wants to hear of them.
     void add_frame_notification_interest();
     void remove_frame_notification_interest();
@@ -216,6 +217,7 @@ public:
     void set_follows_mouse_while_inactive(bool follows) { m_follows_mouse_while_inactive = follows; }
 
 signals:
+    void frame_presented();
     void crash_overlay_changed();
     void image_overlay_needs_update();
     void urls_dropped(QList<QUrl> const&);

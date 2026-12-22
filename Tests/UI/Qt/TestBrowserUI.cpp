@@ -38,6 +38,7 @@
 #include <QCheckBox>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QEventLoop>
 #include <QFileInfo>
 #include <QKeyEvent>
 #include <QKeySequence>
@@ -725,15 +726,20 @@ static ExtensionPopover* extension_popover(BrowserWindow& window)
     return nullptr;
 }
 
+static QPointer<ExtensionPopover> open_slow_popup(BrowserWindow& window, QToolButton& button)
+{
+    button.click();
+    VERIFY(QTest::qWaitFor([&] { return extension_popover(window) != nullptr; }));
+    return extension_popover(window);
+}
+
 TEST_CASE(extension_popup_is_shown_once_its_page_has_content_at_its_final_size)
 {
     auto& window = Application::the().new_window({ URL::about_blank() });
     auto* button = button_of_slow_popup(window);
     VERIFY(button);
 
-    button->click();
-    VERIFY(QTest::qWaitFor([&] { return extension_popover(window) != nullptr; }));
-    QPointer popover = extension_popover(window);
+    auto popover = open_slow_popup(window, *button);
     EXPECT(popover->is_open());
     EXPECT(!popover->isVisible());
     EXPECT(button->isChecked());
@@ -759,6 +765,48 @@ TEST_CASE(extension_popup_is_shown_once_its_page_has_content_at_its_final_size)
     popover->dismiss();
     EXPECT(QTest::qWaitFor([&] { return !popover; }));
     EXPECT(!button->isChecked());
+}
+
+TEST_CASE(extension_popup_waits_for_a_frame_at_the_latest_size)
+{
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    auto* button = button_of_slow_popup(window);
+    VERIFY(button);
+    auto popover = open_slow_popup(window, *button);
+    auto* view = popover->findChild<WebContentView*>();
+    VERIFY(view);
+
+    HubClientStub& hub = HubConnection::the();
+    popover->on_size_change = [&] {
+        if (view->size() != QSize(240, 100))
+            return;
+        hub.extension_popup_show(popover->view_id());
+        EXPECT(!popover->isVisible());
+        hub.extension_popup_resize(popover->view_id(), { 250, 110 });
+    };
+
+    QEventLoop loop;
+    popover->on_visibility_change = [&](bool visible) {
+        if (!visible)
+            return;
+        EXPECT_EQ(view->size(), QSize(250, 110));
+        auto frame = view->backing_stores().displayed_frame();
+        EXPECT(frame.has_value());
+        if (frame.has_value()) {
+            auto scale = view->device_pixel_ratio();
+            EXPECT_EQ(frame->size, Gfx::IntSize(static_cast<int>(250 * scale), static_cast<int>(110 * scale)));
+        }
+        loop.quit();
+    };
+    bool timed_out = false;
+    QTimer::singleShot(10'000, &loop, [&] {
+        timed_out = true;
+        loop.quit();
+    });
+    loop.exec();
+    EXPECT(!timed_out);
+    popover->dismiss();
+    EXPECT(QTest::qWaitFor([&] { return !popover; }));
 }
 
 // QApplication::sendEvent() marks an event as one that did not come from the system, which input from the user does.

@@ -381,6 +381,8 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
         if (!is_page_covered_by_overlay()) {
             schedule_repaint();
         }
+        if (m_frame_notification_interest)
+            emit frame_presented();
     };
 
     on_cursor_change = [this](auto cursor) {
@@ -1671,6 +1673,15 @@ void WebContentView::take_visible_snapshot(Function<void(QImage)> on_snapshot)
         QImage image(bitmap->scanline_u8(0), bitmap->width(), bitmap->height(), bitmap->pitch(), QImage::Format_RGB32);
         on_snapshot(image.copy());
     });
+}
+
+bool WebContentView::has_frame_at_viewport_size() const
+{
+    auto frame = backing_stores().displayed_frame();
+    if (!frame.has_value() || frame->size != m_viewport_size || frame->device_pixel_ratio != device_pixel_ratio())
+        return false;
+    // A remote layer has no local image. A local image without a bitmap ID is a backup from an earlier page.
+    return !frame->shared_image_buffer || frame->bitmap_id.has_value();
 }
 
 void WebContentView::add_frame_notification_interest()

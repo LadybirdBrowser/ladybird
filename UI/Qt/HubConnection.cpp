@@ -641,8 +641,8 @@ void HubConnection::extension_popup_resize(u64 view_id, Gfx::IntSize size)
 
 void HubConnection::extension_popup_show(u64 view_id)
 {
-    if (auto* popover = ExtensionPopover::find(view_id); popover && popover->on_ready_to_show)
-        popover->on_ready_to_show();
+    if (auto* popover = ExtensionPopover::find(view_id))
+        popover->show_when_ready();
 }
 
 void HubConnection::extension_popup_close(u64 view_id)
