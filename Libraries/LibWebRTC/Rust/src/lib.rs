@@ -14,6 +14,7 @@ pub mod service;
 pub mod signal;
 pub mod video;
 pub mod video_sender;
+mod vpx_payload_descriptors;
 
 pub(crate) use ipc::ipc_types;
 pub use webrtc;
