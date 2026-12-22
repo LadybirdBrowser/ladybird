@@ -74,6 +74,11 @@ ErrorOr<void> TransportHandle::hand_over_to_rust(Function<void(LadybirdIPCTransp
     return {};
 }
 
+TransportBootstrapMachPorts TransportHandle::take_startup_ports() const
+{
+    return { move(m_receive_right), move(m_send_right) };
+}
+
 ErrorOr<TransportHandlePair> TransportHandle::create_pair()
 {
     auto port_a_receive_right = TRY(Core::MachPort::create_with_right(Core::MachPort::PortRight::Receive));
@@ -185,6 +190,26 @@ ErrorOr<void> TransportHandle::hand_over_to_rust(Function<void(LadybirdIPCTransp
 #    endif
     m_unprocessed_bytes.clear();
     return {};
+}
+
+#    if defined(AK_OS_WINDOWS)
+ErrorOr<Core::Handle> TransportHandle::duplicate_startup_handle() const
+#    else
+ErrorOr<Core::SocketHandle> TransportHandle::duplicate_startup_handle() const
+#    endif
+{
+    // NB: The handle can come from a renderer, and a child cannot be handed the start of a message.
+    if (!m_unprocessed_bytes.is_empty() || !m_unprocessed_attachments.is_empty())
+        return Error::from_string_literal("A startup channel cannot have been read from");
+    auto file = TRY(m_file.clone());
+#    if defined(AK_OS_WINDOWS)
+    auto handle = file.take_handle();
+#    else
+    auto handle = Core::SocketHandle::adopt(file.take_fd());
+#    endif
+    if (!handle.is_valid())
+        return Error::from_string_literal("A startup channel needs a handle");
+    return handle;
 }
 
 ErrorOr<TransportHandlePair> TransportHandle::create_pair()
