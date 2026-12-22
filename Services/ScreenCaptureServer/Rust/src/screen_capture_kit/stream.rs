@@ -21,6 +21,7 @@ use ladybird_objc::{
 };
 use libmedia_rust::gfx::Size;
 use libmedia_rust::picture_feed::frame_storage::{FrameBuffer, FrameStorage};
+use libmedia_rust::picture_feed::picture_format::PictureFormat;
 use libmedia_rust::video_surface::{IOSurfaceHandle, validate_video_surface};
 use std::ffi::c_void;
 use std::ptr::NonNull;
@@ -374,7 +375,7 @@ pub fn open(
     let output = source.stream_output_class.new_object(StreamOutput {
         driver: driver.clone(),
         frameworks: frameworks.clone(),
-        storage: FrameStorage::new(FRAME_STORAGE_PER_STREAM),
+        storage: FrameStorage::new(PictureFormat::SrgbI420, FRAME_STORAGE_PER_STREAM),
         has_warned_of_pixel_format: AtomicBool::new(false),
     });
     let stream_class =

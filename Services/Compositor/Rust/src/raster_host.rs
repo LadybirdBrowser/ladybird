@@ -16,7 +16,8 @@ use crate::host::WebContentClientId;
 use crate::surfaces::painting_surface::{PaintingSurface, PixelRange, TargetState};
 use crate::surfaces::presentable_surface::{PresentableSurface, PresentableSurfacePool};
 use crate::webgl::host::{
-    ContextOptions, DefaultBuffers, ImageConversion, ImageConversionOutcome, ImageCopy, PresentOutcome, WebGLHost,
+    ContextOptions, DefaultBuffers, ImageConversion, ImageConversionOutcome, ImageCopy, MappedMemory, PresentOutcome,
+    WebGLHost,
 };
 use crate::window_server::{VideoFrameForWindowServer, frame_has_surface};
 use ak::time::MonotonicTime;
@@ -516,11 +517,6 @@ impl SharedMemory {
     pub fn is_empty(&self) -> bool {
         self.len == 0
     }
-
-    pub fn fill_with_zeros(&self) {
-        // SAFETY: The mapping holds as many writable bytes.
-        unsafe { self.data.write_bytes(0, self.len) };
-    }
 }
 
 impl Drop for SharedMemory {
@@ -609,7 +605,7 @@ impl RasterHost {
         rect: IntRect,
         alpha_type: Gfx_AlphaType,
         color_space: Web_Bindings_PredefinedColorSpace,
-        pixels: &SharedMemory,
+        pixels: &dyn MappedMemory,
     ) -> Option<IntSize> {
         let mut size = IntSize::default();
         // SAFETY: The surface is live, the mapping holds as many writable bytes, and the host writes the size.
@@ -619,7 +615,7 @@ impl RasterHost {
                 rect,
                 alpha_type as u8,
                 color_space,
-                pixels.as_ptr(),
+                pixels.as_mut_ptr(),
                 pixels.len(),
                 &raw mut size,
             )
@@ -1078,7 +1074,7 @@ impl RasterHost {
         &self,
         client: WebContentClientId,
         image_frame_id: ImageFrameResourceId,
-        pixels: &SharedMemory,
+        pixels: &dyn MappedMemory,
     ) -> Option<IntSize> {
         let mut size = IntSize::default();
         // SAFETY: The host outlives this, the mapping holds as many writable bytes, and the host writes the size.
@@ -1087,7 +1083,7 @@ impl RasterHost {
                 self.host(),
                 client.0,
                 image_frame_id,
-                pixels.as_ptr(),
+                pixels.as_mut_ptr(),
                 pixels.len(),
                 &raw mut size,
             )

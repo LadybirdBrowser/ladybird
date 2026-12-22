@@ -9,7 +9,7 @@
 use super::CompositorCore;
 use crate::canvas_capture::{CanvasFrame, CapturedContent, DueFrame};
 use crate::host::{Timer, WebContentClientId};
-use crate::raster_host::SharedMemory;
+use crate::webgl::host::MappedMemory;
 use ak::time::MonotonicTime;
 use libcompositing_rust::ipc_types::{Gfx_AlphaType, Web_Bindings_PredefinedColorSpace};
 use libgfx_rust::{IntRect, IntSize};
@@ -59,10 +59,10 @@ impl CompositorCore {
     fn capture_canvas_frame(&self, frame: &DueFrame, now: MonotonicTime) {
         let &DueFrame { client, capture_id, .. } = frame;
         let raster = self.raster();
-        let capture = |size: IntSize, read_back: &dyn Fn(&SharedMemory) -> Option<IntSize>| {
+        let capture = |size: IntSize, read_back: &dyn Fn(&dyn MappedMemory) -> Option<IntSize>| {
             self.canvas_captures
                 .borrow_mut()
-                .capture(client, capture_id, raster, size, now, read_back);
+                .capture(client, capture_id, size, now, read_back);
         };
         let canvas_id = match frame.content {
             CapturedContent::Canvas(canvas_id) => canvas_id,

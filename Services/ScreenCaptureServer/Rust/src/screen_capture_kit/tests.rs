@@ -20,6 +20,7 @@ use crate::backend::{
 use ak::time::{Duration, MonotonicTime};
 use libmedia_rust::gfx::Size;
 use libmedia_rust::picture_feed::frame_storage::{FrameBuffer, FrameStorage};
+use libmedia_rust::picture_feed::picture_format::PictureFormat;
 use std::sync::{Arc, Mutex};
 
 fn options(offer_monitors: bool, offer_windows: bool) -> SelectionOptions {
@@ -232,7 +233,7 @@ impl DrivenStream {
         Self {
             driver: StreamDriver::new(configuration, source_size, sink.clone(), FakePlatform::default()),
             sink,
-            storage: FrameStorage::new(FRAME_STORAGE_PER_STREAM),
+            storage: FrameStorage::new(PictureFormat::SrgbI420, FRAME_STORAGE_PER_STREAM),
             started_at: MonotonicTime::now(),
         }
     }

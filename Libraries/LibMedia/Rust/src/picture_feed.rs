@@ -10,3 +10,4 @@ pub mod feed_writer;
 pub mod frame_pacing;
 pub mod frame_storage;
 pub mod i420_planes;
+pub mod picture_format;

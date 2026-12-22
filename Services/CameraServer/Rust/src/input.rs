@@ -10,6 +10,7 @@ use crate::session::{CaptureSession, StreamRequest};
 use ak::time::{Duration, MonotonicTime};
 use libmedia_rust::gfx::Size;
 use libmedia_rust::picture_feed::frame_storage::{FrameBuffer, FrameBufferSet, FrameStorage};
+use libmedia_rust::picture_feed::picture_format::PictureFormat;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 // As Camera::CaptureFailure of Libraries/LibCamera/CaptureFailure.h.
@@ -86,7 +87,7 @@ impl FrameInput {
     pub(crate) fn new(request: StreamRequest, session: OwnerLoopWeak<CaptureSession>) -> Self {
         Self {
             request,
-            storage: FrameStorage::new(BUFFER_COUNT),
+            storage: FrameStorage::new(PictureFormat::CameraI420, BUFFER_COUNT),
             session,
             decisions: Mutex::default(),
             converter: Mutex::default(),
