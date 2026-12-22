@@ -26,13 +26,14 @@ static bool reply_is_accepted(Gfx::BitmapSequence sequence, Vector<u32> duration
     Core::EventLoop event_loop;
     auto paired = MUST(IPC::Transport::create_paired());
     auto client = adopt_ref(*new ImageDecoderClient::Client(move(paired.local)));
-    // The first request has token 0.
-    Array<u8, 1> encoded_data { 0 };
-    auto promise = client->decode_image(encoded_data, {}, {});
-
-    (void)MUST(client->handle(make<Messages::ImageDecoderClient::DidDecodeImage>(0, session_id != 0, 0, move(sequence), move(durations), Gfx::FloatPoint { 1, 1 }, Gfx::ColorSpace {}, session_id, Optional<Gfx::GainMap> {}, Gfx::IntSize { 1, 1 }, false)));
-
-    VERIFY(promise->is_resolved() || promise->is_rejected());
+    auto server = MUST(paired.remote_handle.create_transport());
+    auto promise = client->decode_image("x"sv.bytes(), {}, {});
+    ImageDecoder::ImageData image { session_id != 0, 0, move(sequence), move(durations), { 1, 1 }, {}, session_id, {}, { 1, 1 }, false };
+    auto buffer = MUST(Messages::ImageDecoderServer::DecodeImageResponse::static_encode(image));
+    buffer.set_request_id(1);
+    MUST(buffer.transfer_message(*server));
+    event_loop.spin_until([&] { return promise->is_resolved() || promise->is_rejected(); });
+    client->shutdown();
     return promise->is_resolved();
 }
 

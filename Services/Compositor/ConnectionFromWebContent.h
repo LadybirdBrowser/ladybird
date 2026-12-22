@@ -20,6 +20,7 @@
 #include <LibCore/AnonymousBuffer.h>
 #include <LibGfx/Size.h>
 #include <LibIPC/ConnectionFromClient.h>
+#include <LibIPC/ReplyScope.h>
 #include <LibImageDecoderClient/Client.h>
 
 namespace Compositor {
@@ -84,6 +85,7 @@ private:
     void drop_image_decoder();
 
     RefPtr<ImageDecoderClient::Client> m_image_decoder;
+    IPC::ReplyScope m_animation_frames;
     RefPtr<RenderClockConnection> m_render_clock_connection;
 };
 

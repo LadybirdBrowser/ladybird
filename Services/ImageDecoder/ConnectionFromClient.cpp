@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/Debug.h>
 #include <AK/IDAllocator.h>
 #include <AK/Mutex.h>
 #include <AK/NonnullRefPtr.h>
@@ -51,10 +50,6 @@ ConnectionFromClient::ConnectionFromClient(NonnullOwnPtr<IPC::Transport> transpo
 
 void ConnectionFromClient::die()
 {
-    for (auto& [_, job] : m_pending_jobs)
-        job->cancel();
-    m_pending_jobs.clear();
-
     for (auto& [_, job] : m_pending_frame_jobs)
         job->cancel();
     m_pending_frame_jobs.clear();
@@ -170,28 +165,24 @@ static ErrorOr<ConnectionFromClient::DecodeResult> decode_image_to_details(Core:
     return result;
 }
 
-NonnullRefPtr<ConnectionFromClient::PendingJob> ConnectionFromClient::start_decode_image_job(i64 request_id, Core::AnonymousBuffer encoded_buffer, Optional<Gfx::IntSize> ideal_size, Optional<ByteString> mime_type)
+void ConnectionFromClient::decode_image(IPC::BufferCopiedOnReceipt encoded_data, Optional<Gfx::IntSize> ideal_size, Optional<ByteString> mime_type, IPC::Reply<ImageResult> reply)
 {
-    auto job = make_ref_counted<PendingJob>();
+    auto encoded_buffer = encoded_data.buffer();
+    if (!encoded_buffer.is_valid()) {
+        reply("Encoded data is invalid"_string);
+        return;
+    }
+
     auto& main_thread_event_loop = Core::EventLoop::current();
     Threading::ThreadPool::the().submit(
-        [strong_this = NonnullRefPtr(*this), job, &main_thread_event_loop, request_id, encoded_buffer = move(encoded_buffer), ideal_size = move(ideal_size), mime_type = move(mime_type)]() mutable {
+        [strong_this = NonnullRefPtr(*this), reply = move(reply), &main_thread_event_loop, encoded_buffer = move(encoded_buffer), ideal_size = move(ideal_size), mime_type = move(mime_type)]() mutable {
             auto result = decode_image_to_details(move(encoded_buffer), ideal_size, mime_type);
 
-            main_thread_event_loop.deferred_invoke([strong_this = move(strong_this), job = move(job), request_id, result = move(result)] mutable {
-                auto current_job = strong_this->m_pending_jobs.get(request_id);
-                if (!current_job.has_value() || current_job.value() != job.ptr())
+            main_thread_event_loop.deferred_invoke([strong_this = move(strong_this), reply = move(reply), result = move(result)] mutable {
+                if (!strong_this->is_open())
                     return;
-
-                if (job->is_canceled()) {
-                    strong_this->m_pending_jobs.remove(request_id);
-                    return;
-                }
-
                 if (result.is_error()) {
-                    if (strong_this->is_open())
-                        strong_this->async_did_fail_to_decode_image(request_id, MUST(String::formatted("Decoding failed: {}", result.release_error())));
-                    strong_this->m_pending_jobs.remove(request_id);
+                    reply(MUST(String::formatted("Decoding failed: {}", result.release_error())));
                     return;
                 }
 
@@ -208,30 +199,9 @@ NonnullRefPtr<ConnectionFromClient::PendingJob> ConnectionFromClient::start_deco
                     strong_this->m_group->animation_sessions.set(session_id, move(session));
                 }
 
-                strong_this->async_did_decode_image(request_id, result_value.is_animated, result_value.loop_count, move(result_value.bitmaps), move(result_value.durations), result_value.scale, move(result_value.color_profile), session_id, move(result_value.gain_map), result_value.natural_size, result_value.can_decode_at_reduced_sizes);
-                strong_this->m_pending_jobs.remove(request_id);
+                reply(ImageData { result_value.is_animated, result_value.loop_count, move(result_value.bitmaps), move(result_value.durations), result_value.scale, move(result_value.color_profile), session_id, move(result_value.gain_map), result_value.natural_size, result_value.can_decode_at_reduced_sizes });
             });
         });
-
-    return job;
-}
-
-void ConnectionFromClient::decode_image(IPC::BufferCopiedOnReceipt encoded_data, Optional<Gfx::IntSize> ideal_size, Optional<ByteString> mime_type, i64 request_id)
-{
-    auto encoded_buffer = encoded_data.buffer();
-    if (!encoded_buffer.is_valid()) {
-        dbgln_if(IMAGE_DECODER_DEBUG, "Encoded data is invalid");
-        async_did_fail_to_decode_image(request_id, "Encoded data is invalid"_string);
-        return;
-    }
-
-    if (m_pending_jobs.contains(request_id)) {
-        m_pending_jobs.take(request_id).value()->cancel();
-        did_misbehave("Duplicate decode request id");
-        return;
-    }
-
-    m_pending_jobs.set(request_id, start_decode_image_job(request_id, move(encoded_buffer), ideal_size, move(mime_type)));
 }
 
 Messages::ImageDecoderServer::DecodeFirstFrameSynchronouslyResponse ConnectionFromClient::decode_first_frame_synchronously(IPC::BufferCopiedOnReceipt encoded_data, Optional<Gfx::IntSize> ideal_size, Optional<ByteString> mime_type)
@@ -263,7 +233,7 @@ Messages::ImageDecoderServer::DecodeFirstFrameSynchronouslyResponse ConnectionFr
     return { Gfx::BitmapSequence { move(bitmaps) }, move(color_space), gain_map_for_single_frame(*decoder) };
 }
 
-void ConnectionFromClient::request_animation_frames(i64 session_id, u32 start_frame_index, u32 count)
+void ConnectionFromClient::request_animation_frames(i64 session_id, u32 start_frame_index, u32 count, IPC::Reply<FrameResult> reply)
 {
     auto it = m_group->animation_sessions.find(session_id);
     if (it == m_group->animation_sessions.end())
@@ -280,15 +250,11 @@ void ConnectionFromClient::request_animation_frames(i64 session_id, u32 start_fr
     if (auto previous_job = m_pending_frame_jobs.take(session_id); previous_job.has_value())
         previous_job.value()->cancel();
 
-    m_pending_frame_jobs.set(session_id, start_frame_decode_job(session_id, move(session), start_frame_index, end_index));
-}
-
-NonnullRefPtr<ConnectionFromClient::PendingJob> ConnectionFromClient::start_frame_decode_job(i64 session_id, NonnullRefPtr<AnimationSession> session, u32 start_frame_index, u32 end_index)
-{
     auto job = make_ref_counted<PendingJob>();
+    m_pending_frame_jobs.set(session_id, job);
     auto& main_thread_event_loop = Core::EventLoop::current();
     Threading::ThreadPool::the().submit(
-        [strong_this = NonnullRefPtr(*this), job, session = move(session), &main_thread_event_loop, session_id, start_frame_index, end_index]() mutable {
+        [strong_this = NonnullRefPtr(*this), job, session = move(session), &main_thread_event_loop, session_id, start_frame_index, end_index, reply = move(reply)]() mutable {
             auto result = [&]() -> ErrorOr<FrameDecodeResult> {
                 if (job->is_canceled())
                     return FrameDecodeResult {};
@@ -316,20 +282,12 @@ NonnullRefPtr<ConnectionFromClient::PendingJob> ConnectionFromClient::start_fram
                 return frames;
             }();
 
-            main_thread_event_loop.deferred_invoke([strong_this = move(strong_this), job = move(job), session_id, result = move(result)] mutable {
-                auto current_job = strong_this->m_pending_frame_jobs.get(session_id);
-                if (!current_job.has_value() || current_job.value() != job.ptr())
+            main_thread_event_loop.deferred_invoke([strong_this = move(strong_this), job = move(job), session_id, reply = move(reply), result = move(result)] mutable {
+                if (job->is_canceled())
                     return;
-
-                if (job->is_canceled()) {
-                    strong_this->m_pending_frame_jobs.remove(session_id);
-                    return;
-                }
-
+                strong_this->m_pending_frame_jobs.remove(session_id);
                 if (result.is_error()) {
-                    if (strong_this->is_open())
-                        strong_this->async_did_fail_animation_decode(session_id, MUST(String::formatted("Frame decode failed: {}", result.release_error())));
-                    strong_this->m_pending_frame_jobs.remove(session_id);
+                    reply(MUST(String::formatted("Frame decode failed: {}", result.release_error())));
                     return;
                 }
 
@@ -338,12 +296,9 @@ NonnullRefPtr<ConnectionFromClient::PendingJob> ConnectionFromClient::start_fram
                 bitmaps.ensure_capacity(frames.size());
                 for (auto& frame : frames)
                     bitmaps.unchecked_append(move(frame.image));
-                strong_this->async_did_decode_animation_frames(session_id, Gfx::BitmapSequence { move(bitmaps) });
-                strong_this->m_pending_frame_jobs.remove(session_id);
+                reply(Gfx::BitmapSequence { move(bitmaps) });
             });
         });
-
-    return job;
 }
 
 void ConnectionFromClient::stop_animation_decode(i64 session_id)

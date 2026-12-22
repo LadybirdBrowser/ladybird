@@ -17,15 +17,11 @@ Client::Client(NonnullOwnPtr<IPC::Transport> transport)
 void Client::die()
 {
     verify_event_loop();
-    auto pending_promises = move(m_token_promises);
-
-    // NB: A rejection may start another decode, so whoever holds this client must have let go of it by then. That may also
-    //     be the last reference to this client, so nothing here touches it after this.
+    // A rejection may start a decode on a new client. Let go of this one first.
+    auto protector = NonnullRefPtr(*this);
     if (auto on_death = move(this->on_death))
         on_death();
-
-    for (auto& promise : pending_promises)
-        promise.value->reject(Error::from_string_literal("ImageDecoder disconnected"));
+    m_decodes.cancel_all();
 }
 
 NonnullRefPtr<Core::Promise<DecodedImage>> Client::decode_image(ReadonlyBytes encoded_data, Function<ErrorOr<void>(DecodedImage&)> on_resolved, Function<void(Error&)> on_rejected, Optional<Gfx::IntSize> ideal_size, Optional<ByteString> mime_type)
@@ -52,10 +48,19 @@ NonnullRefPtr<Core::Promise<DecodedImage>> Client::decode_image(ReadonlyBytes en
 
     memcpy(encoded_buffer.data<void>(), encoded_data.data(), encoded_data.size());
 
-    i64 request_id = m_next_request_id++;
-    m_token_promises.set(request_id, promise);
-
-    async_decode_image(encoded_buffer, ideal_size, mime_type, request_id);
+    async_decode_image(encoded_buffer, ideal_size, mime_type, m_decodes.track([this, promise](IPC::ReplyOr<ImageDecoder::ImageResult> response) {
+        if (response.is_error()) {
+            promise->reject(Error::from_string_literal("ImageDecoder disconnected"));
+            return;
+        }
+        auto result = response.release_value();
+        if (result.has<String>()) {
+            dbgln("ImageDecoderClient: Failed to decode image: {}", result.get<String>());
+            promise->reject(Error::from_string_literal("Image decoding failed or aborted"));
+            return;
+        }
+        finish_decode(*promise, move(result.get<ImageDecoder::ImageData>()));
+    }));
 
     return promise;
 }
@@ -81,36 +86,22 @@ ErrorOr<DecodedFirstFrame> Client::decode_first_frame_synchronously(ReadonlyByte
     return DecodedFirstFrame { bitmaps[0].release_nonnull(), response.take_color_profile(), response.take_gain_map() };
 }
 
-void Client::did_decode_image(i64 request_id, bool is_animated, u32 loop_count, Gfx::BitmapSequence bitmap_sequence, Vector<u32> durations, Gfx::FloatPoint scale, Gfx::ColorSpace color_space, i64 session_id, Optional<Gfx::GainMap> gain_map, Gfx::IntSize natural_size, bool can_decode_at_reduced_sizes)
+void Client::finish_decode(Core::Promise<DecodedImage>& promise, ImageDecoder::ImageData data)
 {
     verify_event_loop();
-    auto bitmaps = move(bitmap_sequence.bitmaps);
-
-    Optional<NonnullRefPtr<Core::Promise<DecodedImage>>> maybe_promise = m_token_promises.take(request_id);
-
-    // NB: A decode that is turned down here leaves nobody to stop the animation it opened, so that is done right away.
-    auto stop_animation = [&] {
-        if (session_id != 0)
-            async_stop_animation_decode(session_id);
-    };
-
-    if (!maybe_promise.has_value()) {
-        dbgln("ImageDecoderClient: No pending image with request token {}", request_id);
-        stop_animation();
-        return;
-    }
-    auto promise = maybe_promise.release_value();
-
+    auto& [is_animated, loop_count, bitmap_sequence, durations, scale, color_space, session_id, gain_map, natural_size, can_decode_at_reduced_sizes] = data;
+    auto& bitmaps = bitmap_sequence.bitmaps;
     auto reject = [&](StringView message) {
-        stop_animation();
-        promise->reject(Error::from_string_view(message));
+        // Nobody else can stop the animation opened for a rejected image.
+        if (data.session_id != 0)
+            async_stop_animation_decode(data.session_id);
+        promise.reject(Error::from_string_view(message));
     };
 
     // The decoder parses untrusted data, so its replies are checked rather than trusted. Every frame has a duration,
     // even in a streaming decode, which sends the durations of all frames but only the first batch of bitmaps.
     auto has_durations_for_bitmaps = session_id != 0 ? durations.size() >= bitmaps.size() : durations.size() == bitmaps.size();
     if (bitmaps.is_empty() || !has_durations_for_bitmaps) {
-        dbgln("ImageDecoderClient: Malformed reply for request {}", request_id);
         reject("Malformed image decoder reply"sv);
         return;
     }
@@ -136,7 +127,6 @@ void Client::did_decode_image(i64 request_id, bool is_animated, u32 loop_count, 
 
     for (size_t i = 0; i < bitmaps.size(); ++i) {
         if (!bitmaps[i]) {
-            dbgln("ImageDecoderClient: Invalid bitmap for request {} at index {}", request_id, i);
             reject("Invalid bitmap"sv);
             return;
         }
@@ -147,52 +137,7 @@ void Client::did_decode_image(i64 request_id, bool is_animated, u32 loop_count, 
 
     if (session_id != 0)
         m_animation_sessions.set(session_id);
-    promise->resolve(move(image));
-}
-
-void Client::did_fail_to_decode_image(i64 request_id, String error_message)
-{
-    verify_event_loop();
-    Optional<NonnullRefPtr<Core::Promise<DecodedImage>>> maybe_promise = m_token_promises.take(request_id);
-
-    if (!maybe_promise.has_value()) {
-        dbgln("ImageDecoderClient: No pending image with request token {}", request_id);
-        return;
-    }
-    auto promise = maybe_promise.release_value();
-
-    dbgln("ImageDecoderClient: Failed to decode image with request token {}: {}", request_id, error_message);
-    // FIXME: Include the error message in the Error object when Errors are allowed to hold Strings
-    promise->reject(Error::from_string_literal("Image decoding failed or aborted"));
-}
-
-void Client::did_decode_animation_frames(i64 session_id, Gfx::BitmapSequence bitmap_sequence)
-{
-    verify_event_loop();
-    if (!on_animation_frames_decoded)
-        return;
-
-    auto bitmaps = move(bitmap_sequence.bitmaps);
-    Vector<NonnullRefPtr<Gfx::Bitmap>> result;
-    result.ensure_capacity(bitmaps.size());
-    for (auto& bitmap : bitmaps) {
-        if (bitmap)
-            result.unchecked_append(bitmap.release_nonnull());
-    }
-    on_animation_frames_decoded(session_id, move(result));
-}
-
-void Client::did_fail_animation_decode(i64 session_id, String error_message)
-{
-    verify_event_loop();
-    if (on_animation_decode_failed)
-        on_animation_decode_failed(session_id, move(error_message));
-}
-
-void Client::request_animation_frames(i64 session_id, u32 start_frame_index, u32 count)
-{
-    verify_event_loop();
-    async_request_animation_frames(session_id, start_frame_index, count);
+    promise.resolve(move(image));
 }
 
 void Client::stop_animation_decode(i64 session_id)

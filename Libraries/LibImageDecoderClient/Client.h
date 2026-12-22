@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <AK/HashMap.h>
 #include <AK/HashTable.h>
 #include <ImageDecoder/ImageDecoderClientEndpoint.h>
 #include <ImageDecoder/ImageDecoderServerEndpoint.h>
@@ -15,6 +14,7 @@
 #include <LibGfx/ColorSpace.h>
 #include <LibGfx/GainMap.h>
 #include <LibIPC/ConnectionToServer.h>
+#include <LibIPC/ReplyScope.h>
 
 namespace ImageDecoderClient {
 
@@ -56,29 +56,21 @@ public:
 
     ErrorOr<DecodedFirstFrame> decode_first_frame_synchronously(ReadonlyBytes, Optional<Gfx::IntSize> ideal_size = {}, Optional<ByteString> mime_type = {});
 
-    void request_animation_frames(i64 session_id, u32 start_frame_index, u32 count);
     void stop_animation_decode(i64 session_id);
 
     // Whether nothing depends on this connection: no decode waits on it, and no animation it opened is still playing.
-    bool is_idle() const { return m_token_promises.is_empty() && m_animation_sessions.is_empty(); }
+    bool is_idle() const { return m_decodes.is_empty() && m_animation_sessions.is_empty(); }
 
     Function<void()> on_death;
-    Function<void(i64 session_id, Vector<NonnullRefPtr<Gfx::Bitmap>>)> on_animation_frames_decoded;
-    Function<void(i64 session_id, String error_message)> on_animation_decode_failed;
 
 private:
     void verify_event_loop() const;
     virtual void die() override;
 
-    virtual void did_decode_image(i64 request_id, bool is_animated, u32 loop_count, Gfx::BitmapSequence bitmap_sequence, Vector<u32> durations, Gfx::FloatPoint scale, Gfx::ColorSpace color_space, i64 session_id, Optional<Gfx::GainMap> gain_map, Gfx::IntSize natural_size, bool can_decode_at_reduced_sizes) override;
-    virtual void did_fail_to_decode_image(i64 request_id, String error_message) override;
-
-    virtual void did_decode_animation_frames(i64 session_id, Gfx::BitmapSequence bitmaps) override;
-    virtual void did_fail_animation_decode(i64 session_id, String error_message) override;
+    void finish_decode(Core::Promise<DecodedImage>&, ImageDecoder::ImageData);
 
     Core::EventLoop* m_creation_event_loop { &Core::EventLoop::current() };
-    i64 m_next_request_id { 0 };
-    HashMap<i64, NonnullRefPtr<Core::Promise<DecodedImage>>> m_token_promises;
+    IPC::ReplyScope m_decodes;
     HashTable<i64> m_animation_sessions;
 };
 

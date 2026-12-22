@@ -57,8 +57,7 @@ void ConnectionFromWebContent::drop_image_decoder()
     if (!m_image_decoder)
         return;
     m_image_decoder->on_death = nullptr;
-    m_image_decoder->on_animation_frames_decoded = nullptr;
-    m_image_decoder->on_animation_decode_failed = nullptr;
+    m_animation_frames.cancel_all();
     m_image_decoder = nullptr;
 }
 
@@ -77,12 +76,6 @@ void ConnectionFromWebContent::connect_to_image_decoder(IPC::TransportHandle han
     m_image_decoder->on_death = [this] {
         m_compositor_state->animated_image_decoder_lost(*this);
         drop_image_decoder();
-    };
-    m_image_decoder->on_animation_frames_decoded = [this](i64 session_id, Vector<NonnullRefPtr<Gfx::Bitmap>> bitmaps) {
-        m_compositor_state->animated_image_frames_decoded(*this, session_id, move(bitmaps));
-    };
-    m_image_decoder->on_animation_decode_failed = [this](i64 session_id, String) {
-        m_compositor_state->animated_image_decode_failed(*this, session_id);
     };
 }
 
@@ -122,8 +115,24 @@ Messages::CompositorWebContentServer::AnimatedImageStateForTestingResponse Conne
 
 void ConnectionFromWebContent::request_animated_image_frames(AnimatedImage::FrameRequest const& request)
 {
-    if (m_image_decoder)
-        m_image_decoder->request_animation_frames(request.session_id, request.start_frame_index, request.count);
+    if (!m_image_decoder)
+        return;
+    m_image_decoder->async_request_animation_frames(request.session_id, request.start_frame_index, request.count, m_animation_frames.track([this, session_id = request.session_id](IPC::ReplyOr<ImageDecoder::FrameResult> response) {
+        // A stopped or superseded job gives up its reply. Losing the decoder ends all its animations together.
+        if (response.is_error())
+            return;
+        auto frames = response.release_value();
+        if (frames.has<String>()) {
+            m_compositor_state->animated_image_decode_failed(*this, session_id);
+            return;
+        }
+        Vector<NonnullRefPtr<Gfx::Bitmap>> bitmaps;
+        for (auto& bitmap : frames.get<Gfx::BitmapSequence>().bitmaps) {
+            if (bitmap)
+                bitmaps.append(bitmap.release_nonnull());
+        }
+        m_compositor_state->animated_image_frames_decoded(*this, session_id, move(bitmaps));
+    }));
 }
 
 void ConnectionFromWebContent::notify_compositor_lost()
