@@ -695,7 +695,7 @@ async fn dispatch(state: &Arc<State>, Incoming { message, reply_to }: Incoming) 
             Reply::new(reply_to).send(response);
         }
         Message::SetReceivedAudioWriter(req) => {
-            let writer = Arc::new(Transport::from_handle(req.writer.0)?);
+            let writer = Arc::new(req.writer.into_transport()?);
             if state.received_audio_writer.set(writer).is_err() {
                 log::warn!("the renderer already receives audio");
             }

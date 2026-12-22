@@ -13,7 +13,6 @@
 #include <LibCore/ThreadEventQueue.h>
 #include <LibGC/HeapAccess.h>
 #include <LibIPC/ConnectionToServer.h>
-#include <LibIPC/Transport.h>
 #include <LibThreading/Thread.h>
 #include <LibWeb/WebRTC/IncomingAudioReceiver.h>
 #include <LibWeb/WebRTC/IncomingAudioThread.h>
@@ -102,16 +101,16 @@ static intptr_t run_incoming_audio_thread(NonnullOwnPtr<IPC::Transport> transpor
     return result;
 }
 
-ErrorOr<IPC::TransportHandle> start_incoming_audio_thread()
+ErrorOr<IPC::ChannelEnd<ReceivedAudioWriterEndpoint>> start_incoming_audio_thread()
 {
-    auto transport = TRY(IPC::Transport::create_paired());
-    auto thread = TRY(Threading::Thread::try_create("Incoming Audio"sv, [transport = move(transport.local)] mutable -> intptr_t {
+    auto channel = TRY((IPC::create_channel<ReceivedAudioReaderEndpoint, ReceivedAudioWriterEndpoint>()));
+    auto thread = TRY(Threading::Thread::try_create("Incoming Audio"sv, [transport = TRY(channel.first.handle().create_transport())] mutable -> intptr_t {
         return run_incoming_audio_thread(move(transport));
     }));
     thread->set_qos(Core::Platform::ThreadQoS::UserInteractive);
     TRY(thread->try_start());
     thread->detach();
-    return move(transport.remote_handle);
+    return move(channel.second);
 }
 
 }

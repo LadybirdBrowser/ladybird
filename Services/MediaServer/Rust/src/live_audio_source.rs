@@ -15,9 +15,8 @@ use libaudio_rust::channel_map::ChannelMap;
 use libaudio_rust::limits::audio_sample_rate_is_outside_limits;
 use libaudio_rust::sample_specification::SampleSpecification;
 use libcore_rust::event_loop_handle::{EventLoopHandle, LoopBoundWeak};
-use libipc_rust::transport::Transport;
 use libipc_rust::wire::Misbehavior;
-use libipc_rust::{Connection, DispatcherSlot, TransportHandle};
+use libipc_rust::{ChannelEnd, Connection, DispatcherSlot};
 use libmedia_rust::audio_block::AudioBlock;
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
@@ -65,8 +64,11 @@ pub(crate) struct LiveAudioSource {
 }
 
 impl LiveAudioSource {
-    pub(crate) fn create(event_loop: EventLoopHandle, samples: TransportHandle) -> Option<Rc<Self>> {
-        let transport = match Transport::from_handle(samples.0) {
+    pub(crate) fn create(
+        event_loop: EventLoopHandle,
+        samples: ChannelEnd<{ live_audio_feed_reader::ENDPOINT_MAGIC }>,
+    ) -> Option<Rc<Self>> {
+        let transport = match samples.into_transport() {
             Ok(transport) => transport,
             Err(error) => {
                 ak::dbgln!("MediaServer: Unable to connect to a live audio feed: {}", error);

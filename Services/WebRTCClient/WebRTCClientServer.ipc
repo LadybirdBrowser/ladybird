@@ -1,4 +1,3 @@
-#include <LibIPC/TransportHandle.h>
 
 // Where one of the renderer's transceivers stands once a session description has been applied.
 struct WebRTCClient::TransceiverState {
@@ -20,7 +19,7 @@ endpoint WebRTCClientServer
     init_transport(int peer_pid) => (int peer_pid)
 
     // Received audio goes through a connection of its own, to a thread that plays it whatever the main thread is doing.
-    set_received_audio_writer(IPC::TransportHandle writer) =|
+    set_received_audio_writer(IPC::ChannelEnd<ReceivedAudioWriterEndpoint> writer) =|
 
     create_peer_connection(u64 pc_id, String configuration) => deferred (String error)
     // Validates without applying. An empty error means the configuration may be stored.

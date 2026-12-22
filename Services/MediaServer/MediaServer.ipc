@@ -2,7 +2,6 @@
 #include <LibAudio/PlaybackGroupId.h>
 #include <LibCore/AnonymousBuffer.h>
 #include <LibGfx/Size.h>
-#include <LibIPC/TransportHandle.h>
 #include <LibMediaCodecs/CodecID.h>
 #include <LibMediaCodecs/DecoderError.h>
 #include <LibMediaCodecs/VideoFrameMetadata.h>
@@ -56,7 +55,7 @@ endpoint MediaServer
     remove_live_source(u64 session_id, u64 seek_request_id, u64 source_id) =|
 
     // The samples come from whichever thread of the renderer produces them, so they have a channel of their own.
-    create_live_audio_source(u64 audio_source_id, IPC::TransportHandle samples) =|
+    create_live_audio_source(u64 audio_source_id, IPC::ChannelEnd<LiveAudioFeedReaderEndpoint> samples) =|
     destroy_live_audio_source(u64 audio_source_id) =|
     // The playback learns whether the source was available through live_source_added or live_source_failed.
     play_live_audio_source(u64 session_id, u64 source_id, u64 audio_source_id, u32 sample_rate, u8 channel_count, Utf16String label) =|
@@ -68,7 +67,7 @@ endpoint MediaServer
     add_black_picture_to_live_picture_source(u64 picture_source_id, Gfx::IntSize size) =|
 
     // The packets go to whichever thread of the renderer sends them, so they have a channel of their own.
-    create_audio_encoder(u64 encoder_id, Media::CodecID codec_id, u64 audio_source_id, IPC::TransportHandle packets) =|
+    create_audio_encoder(u64 encoder_id, Media::CodecID codec_id, u64 audio_source_id, IPC::ChannelEnd<EncodedAudioWriterEndpoint> packets) =|
     destroy_audio_encoder(u64 encoder_id) =|
 
     // Each encoder takes the latest picture when it is ready for another.
