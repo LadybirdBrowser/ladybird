@@ -75,14 +75,7 @@ impl Deref for PromiseResolvingFunction {
 impl PromiseResolvingFunction {
     pub fn create_resolve(vm: &Vm, realm: Gc<Realm>, promise: Gc<Promise>) -> Gc<PromiseResolvingFunction> {
         realm.create_object(vm, |_| {
-            Self::new(
-                vm,
-                realm,
-                promise,
-                PromiseResolvingFunctionKind::Resolve,
-                None,
-                realm.function_prototype(),
-            )
+            Self::new(realm, promise, PromiseResolvingFunctionKind::Resolve, None)
         })
     }
 
@@ -94,26 +87,22 @@ impl PromiseResolvingFunction {
     ) -> Gc<PromiseResolvingFunction> {
         realm.create_object(vm, |_| {
             Self::new(
-                vm,
                 realm,
                 promise,
                 PromiseResolvingFunctionKind::Reject,
                 Some(resolve_function),
-                realm.function_prototype(),
             )
         })
     }
 
     fn new(
-        vm: &Vm,
         realm: Gc<Realm>,
         promise: Gc<Promise>,
         kind: PromiseResolvingFunctionKind,
         resolve_function: Option<Gc<PromiseResolvingFunction>>,
-        prototype: Gc<Object>,
     ) -> PromiseResolvingFunction {
         PromiseResolvingFunction {
-            base: NativeFunction::new_with_prototype(vm, Self::CLASS, realm, prototype, None),
+            base: NativeFunction::new_with_native_function_shape(Self::CLASS, realm, None),
             promise: Member::new(promise),
             resolve_function: NullableMember::new(resolve_function),
             already_resolved: Cell::new(false),
@@ -124,7 +113,6 @@ impl PromiseResolvingFunction {
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         (NATIVE_FUNCTION_METHODS.initialize)(object, vm, realm);
 
-        object.unsafe_set_shape(realm.native_function_shape());
         object.initialize_direct(realm.native_function_length_offset(), Value::from_i32(1));
         object.initialize_direct(
             realm.native_function_name_offset(),
