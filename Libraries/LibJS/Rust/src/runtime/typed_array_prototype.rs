@@ -46,8 +46,8 @@ use crate::runtime::typed_array::{
     ContentType, Kind, TypedArrayBase, canonical_index_from_double, compare_typed_array_elements,
     initialize_typed_array_from_array_buffer, is_typed_array_out_of_bounds, is_valid_integer_index,
     make_typed_array_with_buffer_witness_record, typed_array_byte_length, typed_array_create,
-    typed_array_create_same_type, typed_array_from, typed_array_length, typed_array_of_object, typed_array_set_element,
-    validate_typed_array,
+    typed_array_create_same_type, typed_array_from, typed_array_get_element, typed_array_length, typed_array_of_object,
+    typed_array_set_element, validate_typed_array,
 };
 use crate::runtime::value::{is_strictly_equal, same_value, same_value_zero};
 use crate::runtime::value_conversions::MAX_ARRAY_LIKE_INDEX;
@@ -120,6 +120,15 @@ fn callback_from_args(vm: &Vm, prototype_name: &str) -> ThrowCompletionOr<Gc<Fun
 
 fn index_value(index: usize) -> Value {
     Value::from_f64(index as f64)
+}
+
+// OPTIMIZATION: Avoid converting a loop index to a property key and back. As in
+//               CanonicalNumericIndexString, numbers beyond u32::MAX are numeric but not indices.
+fn element_index(index: usize) -> CanonicalIndex {
+    match u32::try_from(index) {
+        Ok(index) => CanonicalIndex::new(CanonicalIndexType::Index, index),
+        Err(_) => CanonicalIndex::new(CanonicalIndexType::Numeric, 0),
+    }
 }
 
 // 23.2.4.1 TypedArraySpeciesCreate ( exemplar, argumentList ), https://tc39.es/ecma262/#typedarray-species-create
@@ -216,12 +225,12 @@ fn find_via_predicate(
     // 4. For each integer k of indices, do
     for k in indices {
         // a. Let Pk be ! ToString(𝔽(k)).
-        let property_key = PropertyKey::from_number(k as u64);
+        let index = element_index(k);
 
         // b. NOTE: If O is a TypedArray, the following invocation of Get will return a normal completion.
 
         // c. Let kValue be ? Get(O, Pk).
-        let value = typed_array.get(vm, &property_key)?;
+        let value = typed_array_get_element(vm, &typed_array, index);
 
         // d. Let testResult be ? Call(predicate, thisArg, « kValue, 𝔽(k), O »).
         let test_result = call_function_object(
@@ -1390,10 +1399,10 @@ impl TypedArrayPrototype {
         // 6. Repeat, while k < len,
         for k in 0..length {
             // a. Let Pk be ! ToString(𝔽(k)).
-            let property_key = PropertyKey::from_number(k as u64);
+            let index = element_index(k);
 
             // b. Let kValue be ! Get(O, Pk).
-            let value = typed_array.get(vm, &property_key).must();
+            let value = typed_array_get_element(vm, &typed_array, index);
 
             // c. Let testResult be ToBoolean(? Call(callbackfn, thisArg, « kValue, 𝔽(k), O »)).
             let test_result = call_function_object(
@@ -1494,10 +1503,10 @@ impl TypedArrayPrototype {
         // 8. Repeat, while k < len,
         for k in 0..length {
             // a. Let Pk be ! ToString(𝔽(k)).
-            let property_key = PropertyKey::from_number(k as u64);
+            let index = element_index(k);
 
             // b. Let kValue be ! Get(O, Pk).
-            let value = typed_array.get(vm, &property_key).must();
+            let value = typed_array_get_element(vm, &typed_array, index);
 
             // c. Let selected be ToBoolean(? Call(callbackfn, thisArg, « kValue, 𝔽(k), O »)).
             let selected = call_function_object(
@@ -1534,12 +1543,7 @@ impl TypedArrayPrototype {
         for index in 0..kept.len() {
             // a. Perform ! Set(A, ! ToString(𝔽(n)), e, true).
             let value = kept.get(index).expect("the index is in bounds");
-            filter_array.set(
-                vm,
-                &PropertyKey::from_number(index as u64),
-                value,
-                ShouldThrowExceptions::Yes,
-            )?;
+            typed_array_set_element(vm, &filter_array, element_index(index), value)?;
 
             // b. Set n to n + 1.
         }
@@ -1655,10 +1659,10 @@ impl TypedArrayPrototype {
         // 6. Repeat, while k < len,
         for k in 0..length {
             // a. Let Pk be ! ToString(𝔽(k)).
-            let property_key = PropertyKey::from_number(k as u64);
+            let index = element_index(k);
 
             // b. Let kValue be ! Get(O, Pk).
-            let value = typed_array.get(vm, &property_key).must();
+            let value = typed_array_get_element(vm, &typed_array, index);
 
             // c. Perform ? Call(callbackfn, thisArg, « kValue, 𝔽(k), O »).
             call_function_object(
@@ -2050,10 +2054,10 @@ impl TypedArrayPrototype {
         // 7. Repeat, while k < len,
         for k in 0..length as usize {
             // a. Let Pk be ! ToString(𝔽(k)).
-            let property_key = PropertyKey::from_number(k as u64);
+            let index = element_index(k);
 
             // b. Let kValue be ! Get(O, Pk).
-            let value = typed_array.get(vm, &property_key).must();
+            let value = typed_array_get_element(vm, &typed_array, index);
 
             // c. Let mappedValue be ? Call(callbackfn, thisArg, « kValue, 𝔽(k), O »).
             let mapped_value = call_function_object(
@@ -2064,7 +2068,7 @@ impl TypedArrayPrototype {
             )?;
 
             // d. Perform ? Set(A, Pk, mappedValue, true).
-            array.set(vm, &property_key, mapped_value, ShouldThrowExceptions::Yes)?;
+            typed_array_set_element(vm, &array, index, mapped_value)?;
 
             // e. Set k to k + 1.
         }
@@ -2108,10 +2112,10 @@ impl TypedArrayPrototype {
         // 9. Else,
         else {
             // a. Let Pk be ! ToString(𝔽(k)).
-            let property_key = PropertyKey::from_number(k as u64);
+            let index = element_index(k);
 
             // b. Set accumulator to ! Get(O, Pk).
-            accumulator = typed_array.get(vm, &property_key).must();
+            accumulator = typed_array_get_element(vm, &typed_array, index);
 
             // c. Set k to k + 1.
             k += 1;
@@ -2120,10 +2124,10 @@ impl TypedArrayPrototype {
         // 10. Repeat, while k < len,
         while k < length {
             // a. Let Pk be ! ToString(𝔽(k)).
-            let property_key = PropertyKey::from_number(k as u64);
+            let index = element_index(k);
 
             // b. Let kValue be ! Get(O, Pk).
-            let value = typed_array.get(vm, &property_key).must();
+            let value = typed_array_get_element(vm, &typed_array, index);
 
             // c. Set accumulator to ? Call(callbackfn, undefined, « accumulator, kValue, 𝔽(k), O »).
             accumulator = call_function_object(
@@ -2177,10 +2181,10 @@ impl TypedArrayPrototype {
         // 9. Else,
         else {
             // a. Let Pk be ! ToString(𝔽(k)).
-            let property_key = PropertyKey::from_number((end - 1) as u64);
+            let index = element_index(end - 1);
 
             // b. Set accumulator to ! Get(O, Pk).
-            accumulator = typed_array.get(vm, &property_key).must();
+            accumulator = typed_array_get_element(vm, &typed_array, index);
 
             // c. Set k to k - 1.
             end -= 1;
@@ -2189,10 +2193,10 @@ impl TypedArrayPrototype {
         // 10. Repeat, while k ≥ 0,
         for k in (0..end).rev() {
             // a. Let Pk be ! ToString(𝔽(k)).
-            let property_key = PropertyKey::from_number(k as u64);
+            let index = element_index(k);
 
             // b. Let kValue be ! Get(O, Pk).
-            let value = typed_array.get(vm, &property_key).must();
+            let value = typed_array_get_element(vm, &typed_array, index);
 
             // c. Set accumulator to ? Call(callbackfn, undefined, « accumulator, kValue, 𝔽(k), O »).
             accumulator = call_function_object(
@@ -2516,10 +2520,10 @@ impl TypedArrayPrototype {
         // 6. Repeat, while k < len,
         for k in 0..length {
             // a. Let Pk be ! ToString(𝔽(k)).
-            let property_key = PropertyKey::from_number(k as u64);
+            let index = element_index(k);
 
             // b. Let kValue be ! Get(O, Pk).
-            let value = typed_array.get(vm, &property_key).must();
+            let value = typed_array_get_element(vm, &typed_array, index);
 
             // c. Let testResult be ToBoolean(? Call(callbackfn, thisArg, « kValue, 𝔽(k), O »)).
             let test_result = call_function_object(
