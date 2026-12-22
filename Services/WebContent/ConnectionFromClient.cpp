@@ -3633,11 +3633,26 @@ void ConnectionFromClient::set_content_blocking_policy(Web::PageId page_id, bool
         page->page().set_content_blocking_policy(enabled, disabled_sites);
 }
 
-void ConnectionFromClient::set_content_blockers(Core::AnonymousBuffer patterns_buffer)
+void ConnectionFromClient::set_content_blockers(Optional<IPC::File> compiled_rules, u64 compiled_rules_size)
 {
+    // No file stands for no rules.
+    Core::ImmutableBytes compiled_rules_bytes;
+    if (compiled_rules.has_value()) {
+        if (compiled_rules_size == 0 || compiled_rules_size > NumericLimits<size_t>::max()) {
+            dbgln("Refusing invalid content blocker rules size {}", compiled_rules_size);
+            return;
+        }
+        auto mapping = Core::MappedFile::map_from_shared_memory(compiled_rules->take_handle(), "content blocker rules"sv, static_cast<size_t>(compiled_rules_size));
+        if (mapping.is_error()) {
+            dbgln("Failed to map content blocker rules: {}", mapping.error());
+            return;
+        }
+        compiled_rules_bytes = Core::ImmutableBytes::adopt_mapped_file(mapping.release_value());
+    }
+
     auto& blocker = Web::ContentBlocker::the();
     auto had_cosmetic_rules = blocker.has_cosmetic_rules();
-    auto result = blocker.set_rules_from_bytes(patterns_buffer.bytes());
+    auto result = blocker.set_compiled_rules(move(compiled_rules_bytes));
     if (result.is_error()) {
         dbgln("Failed to set content blockers: {}", result.error());
         return;

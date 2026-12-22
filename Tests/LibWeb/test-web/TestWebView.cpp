@@ -37,7 +37,7 @@ TestWebView::TestWebView(Core::AnonymousBuffer theme, Web::DevicePixelSize viewp
 
 void TestWebView::clear_content_blockers()
 {
-    page().client().async_set_content_blockers(MUST(Core::AnonymousBuffer::create_with_size(0)));
+    page().client().async_set_content_blockers({}, 0);
 }
 
 // Force-dark rides on the navigable, so a test that turns it on leaves it on for whatever runs next in this view.

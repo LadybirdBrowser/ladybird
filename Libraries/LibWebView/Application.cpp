@@ -20,6 +20,7 @@
 #include <LibCore/Directory.h>
 #include <LibCore/Environment.h>
 #include <LibCore/File.h>
+#include <LibCore/ImmutableBytes.h>
 #include <LibCore/StandardPaths.h>
 #include <LibCore/StatsLog.h>
 #include <LibCore/System.h>
@@ -1677,14 +1678,67 @@ void Application::rebuild_content_blocker_list_paths()
     }
 }
 
+// A descriptor for an unnamed copy of the bytes that no process can change, not even one that receives the descriptor.
+static ErrorOr<IPC::File> create_read_only_file(ReadonlyBytes bytes)
+{
+#if defined(F_ADD_SEALS) && defined(F_SEAL_GROW) && defined(F_SEAL_SHRINK) && defined(F_SEAL_WRITE) && defined(F_SEAL_SEAL)
+    // Written through the descriptor: the write seal fails with EBUSY while any process maps the memory writable.
+    auto file = IPC::File::adopt_fd(TRY(Core::System::anon_create(bytes.size(), O_CLOEXEC, Core::System::AllowSealing::Yes)));
+    while (!bytes.is_empty())
+        bytes = bytes.slice(TRY(Core::System::write(file.fd(), bytes)));
+    TRY(Core::System::fcntl(file.fd(), F_ADD_SEALS, F_SEAL_GROW | F_SEAL_SHRINK | F_SEAL_WRITE | F_SEAL_SEAL));
+    return file;
+#elif defined(AK_OS_WINDOWS)
+    // Filled through a view that is gone before any other process gets the memory, and handed out by a handle that can
+    // only map it for reading.
+    auto section_size = static_cast<u64>(max(bytes.size(), 1uz));
+    HANDLE writable_section = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, static_cast<DWORD>(section_size >> 32), static_cast<DWORD>(section_size & 0xFFFFFFFF), nullptr);
+    if (!writable_section)
+        return Error::from_windows_error();
+    ScopeGuard close_writable_section = [&] { CloseHandle(writable_section); };
+    if (!bytes.is_empty()) {
+        void* view = MapViewOfFile(writable_section, FILE_MAP_WRITE, 0, 0, bytes.size());
+        if (!view)
+            return Error::from_windows_error();
+        bytes.copy_to({ static_cast<u8*>(view), bytes.size() });
+        UnmapViewOfFile(view);
+    }
+    HANDLE read_only_section = nullptr;
+    if (!DuplicateHandle(GetCurrentProcess(), writable_section, GetCurrentProcess(), &read_only_section, FILE_MAP_READ, FALSE, 0))
+        return Error::from_windows_error();
+    return IPC::File::adopt_handle(Core::Handle::adopt(read_only_section));
+#else
+    // A descriptor that was opened read-only, for a file that nobody else can open. The pages of a mapped file, unlike
+    // those of shared memory, do not count against every process that maps them.
+    auto pattern = ByteString::formatted("{}/ladybird-content-blocker-XXXXXX", Core::StandardPaths::tempfile_directory());
+    auto pattern_buffer = TRY(ByteBuffer::create_zeroed(pattern.length() + 1));
+    pattern.bytes().copy_to(pattern_buffer);
+    auto writable_fd = TRY(Core::System::mkstemp({ reinterpret_cast<char*>(pattern_buffer.data()), pattern_buffer.size() }));
+    StringView path { pattern_buffer.bytes().trim(pattern.length()) };
+    ArmedScopeGuard unlink_path = [&] { (void)Core::System::unlink(path); };
+    ScopeGuard close_writable_fd = [&] { (void)Core::System::close(writable_fd); };
+
+    auto file = IPC::File::adopt_fd(TRY(Core::System::open(path, O_RDONLY | O_CLOEXEC)));
+    TRY(Core::System::unlink(path));
+    unlink_path.disarm();
+
+    while (!bytes.is_empty())
+        bytes = bytes.slice(TRY(Core::System::write(writable_fd, bytes)));
+    return file;
+#endif
+}
+
 ErrorOr<bool> Application::load_content_blocker_lists()
 {
     auto custom_filters = m_settings->custom_content_blocker_filters();
     if (m_browser_options.content_blocker_list_paths.is_empty() && custom_filters.is_empty()) {
         if (m_content_blocker_list_buffer.has_value() && m_content_blocker_list_buffer->size() == 0)
             return false;
-        m_content_blocker_list_buffer = TRY(Core::AnonymousBuffer::create_with_size(0));
-        install_content_blocker_rules_in_ui_process();
+        auto empty_buffer = TRY(Core::AnonymousBuffer::create_with_size(0));
+        TRY(install_content_blocker_rules_in_ui_process(nullptr, 0));
+        m_content_blocker_list_buffer = move(empty_buffer);
+        m_compiled_content_blocker_rules = {};
+        m_compiled_content_blocker_rules_size = 0;
         return true;
     }
 
@@ -1719,15 +1773,40 @@ ErrorOr<bool> Application::load_content_blocker_lists()
     if (m_content_blocker_list_buffer.has_value() && m_content_blocker_list_buffer->bytes() == blocker_list_buffer.bytes())
         return false;
 
+    // Compiling the rules is the expensive step. Do it once here, so that every process that uses the rules can map the
+    // result and read it in place.
+    auto compiled_rules = TRY(Web::ContentBlocker::compile_rules(blocker_list_buffer.bytes()));
+    auto compiled_rules_file = TRY(create_read_only_file(compiled_rules));
+    TRY(install_content_blocker_rules_in_ui_process(&compiled_rules_file, compiled_rules.size()));
+
     m_content_blocker_list_buffer = move(blocker_list_buffer);
-    install_content_blocker_rules_in_ui_process();
+    m_compiled_content_blocker_rules = move(compiled_rules_file);
+    m_compiled_content_blocker_rules_size = compiled_rules.size();
     return true;
 }
 
-void Application::install_content_blocker_rules_in_ui_process()
+ErrorOr<void> Application::install_content_blocker_rules_in_ui_process(IPC::File const* compiled_rules_file, u64 compiled_rules_size)
 {
-    if (auto result = Web::ContentBlocker::the().set_rules_from_bytes(m_content_blocker_list_buffer->bytes()); result.is_error())
-        warnln("Unable to set the content blocker rules of the UI process: {}", result.error());
+    Core::ImmutableBytes compiled_rules;
+    if (compiled_rules_file) {
+        auto file = TRY(compiled_rules_file->clone());
+        compiled_rules = Core::ImmutableBytes::adopt_mapped_file(TRY(Core::MappedFile::map_from_shared_memory(file.take_handle(), "content blocker rules"sv, static_cast<size_t>(compiled_rules_size))));
+    }
+    return Web::ContentBlocker::the().set_compiled_rules(move(compiled_rules));
+}
+
+void Application::send_content_blockers(WebContentClient& client)
+{
+    Optional<IPC::File> compiled_rules;
+    if (m_compiled_content_blocker_rules.has_value()) {
+        auto file = m_compiled_content_blocker_rules->clone();
+        if (file.is_error()) {
+            warnln("Unable to share content blocker rules: {}", file.error());
+            return;
+        }
+        compiled_rules = file.release_value();
+    }
+    client.async_set_content_blockers(move(compiled_rules), m_compiled_content_blocker_rules_size);
 }
 
 HashTable<String> Application::sites_without_content_blocking() const
@@ -2010,7 +2089,7 @@ ErrorOr<NonnullRefPtr<WebContentClient>> Application::create_web_content_client(
         webdriver_bidi->push_session_state_for_client(*client);
 
     if (m_content_blocker_list_buffer.has_value())
-        client->async_set_content_blockers(*m_content_blocker_list_buffer);
+        send_content_blockers(*client);
     if (auto observed_urls = ExtensionWebRequests::urls_that_extensions_observe(client->is_private()); !observed_urls.is_empty())
         client->async_set_urls_that_extensions_observe(Vector<String> { observed_urls });
 
@@ -4751,7 +4830,7 @@ void Application::apply_content_blocker_settings()
             return IterationDecision::Continue;
         });
         if (rules_changed)
-            client.async_set_content_blockers(*m_content_blocker_list_buffer);
+            send_content_blockers(client);
         return IterationDecision::Continue;
     });
     ViewImplementation::for_each_view([](ViewImplementation& view) {

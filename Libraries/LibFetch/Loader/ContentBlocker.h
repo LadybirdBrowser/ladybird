@@ -13,6 +13,7 @@
 #include <AK/Utf16FlyString.h>
 #include <AK/Utf16String.h>
 #include <AK/kmalloc.h>
+#include <LibCore/ImmutableBytes.h>
 #include <LibFetch/Export.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibURL/URL.h>
@@ -59,6 +60,11 @@ public:
     bool is_filtered(URL::URL const&, URL::URL const& source_url, Optional<Fetch::Infrastructure::Request::Destination> const&, Optional<Fetch::Infrastructure::Request::InitiatorType> const&, Fetch::Infrastructure::Request::Mode, StringView method = {}) const;
     ErrorOr<void> set_patterns(ReadonlySpan<String>);
     ErrorOr<void> set_rules_from_bytes(ReadonlyBytes);
+
+    // Compiling the rules is the expensive step. The browser process does it once, and every process that uses the rules
+    // then reads the same compiled rules in place.
+    static ErrorOr<ByteBuffer> compile_rules(ReadonlyBytes);
+    ErrorOr<void> set_compiled_rules(Core::ImmutableBytes);
 
     Utf16String cosmetic_style_sheet_for_url(URL::URL const&) const;
     Utf16String cosmetic_style_sheet_for_url(URL::URL const&, ReadonlySpan<Utf16FlyString> classes, ReadonlySpan<Utf16FlyString> ids) const;

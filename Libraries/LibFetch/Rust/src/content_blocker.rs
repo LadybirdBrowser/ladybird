@@ -8,8 +8,10 @@ use crate::rust_panic::abort_on_panic;
 use adblock::resources::MimeType;
 use adblock::resources::Resource;
 use adblock::resources::ResourceType;
+use std::collections::BTreeSet;
 use std::collections::HashMap;
 use std::collections::HashSet;
+use std::ffi::c_void;
 
 #[repr(C)]
 #[derive(Default)]
@@ -21,6 +23,62 @@ pub struct ContentBlockerString {
 pub struct ContentBlockerEngine {
     engine: adblock::engine::Engine,
     generic_selector_list_rules: GenericSelectorListRules,
+    has_cosmetic_rules: bool,
+}
+
+// The rules are compiled once, and every process that uses them maps the result and reads it in place. The compiled
+// rules are:
+//   - 1 byte: whether there are cosmetic rules
+//   - 3 bytes: zero
+//   - 4 bytes: the length of the selector lists, little endian
+//   - the selector lists of the generic rules, one per line
+//   - zero bytes up to a multiple of 8 bytes
+//   - the serialized engine
+const COMPILED_RULES_HEADER_LENGTH: usize = 8;
+
+// The engine reads its rule data in place only where the serialized engine is aligned to 8 bytes. Otherwise it makes its
+// own copy.
+const SERIALIZED_ENGINE_ALIGNMENT: usize = 8;
+
+/// Where the serialized engine begins in the compiled rules, or none where that is past any possible end.
+fn serialized_engine_offset(selector_lists_length: usize) -> Option<usize> {
+    COMPILED_RULES_HEADER_LENGTH
+        .checked_add(selector_lists_length)?
+        .checked_next_multiple_of(SERIALIZED_ENGINE_ALIGNMENT)
+}
+
+/// The compiled rules, which stay alive in C++ until this is dropped.
+struct CompiledRules {
+    data: *const u8,
+    length: usize,
+    serialized_engine_offset: usize,
+    context: *mut c_void,
+    release: unsafe extern "C" fn(*mut c_void),
+}
+
+// SAFETY: Nothing changes the compiled rules, and C++ lets any thread release them.
+unsafe impl Send for CompiledRules {}
+unsafe impl Sync for CompiledRules {}
+
+impl CompiledRules {
+    fn bytes(&self) -> &[u8] {
+        // SAFETY: The caller of `rust_content_blocker_create` promises that these bytes stay valid until `release`.
+        unsafe { ak::slice_from_raw_parts(self.data, self.length) }
+    }
+}
+
+impl AsRef<[u8]> for CompiledRules {
+    /// The serialized engine.
+    fn as_ref(&self) -> &[u8] {
+        &self.bytes()[self.serialized_engine_offset..]
+    }
+}
+
+impl Drop for CompiledRules {
+    fn drop(&mut self) {
+        // SAFETY: The caller of `rust_content_blocker_create` promises that `release` takes `context`.
+        unsafe { (self.release)(self.context) };
+    }
 }
 
 #[derive(Default)]
@@ -41,18 +99,49 @@ fn as_str(bytes: ak::Span<'_, u8>) -> Option<&str> {
 }
 
 fn string_to_ffi(string: String) -> ContentBlockerString {
-    if string.is_empty() {
+    bytes_to_ffi(string.into_bytes())
+}
+
+fn bytes_to_ffi(bytes: Vec<u8>) -> ContentBlockerString {
+    if bytes.is_empty() {
         return ContentBlockerString {
             data: std::ptr::null_mut(),
             length: 0,
         };
     }
 
-    let bytes = Box::leak(string.into_bytes().into_boxed_slice());
+    let bytes = Box::leak(bytes.into_boxed_slice());
     let data = bytes.as_mut_ptr();
     let length = bytes.len();
 
     ContentBlockerString { data, length }
+}
+
+fn line_looks_like_supported_cosmetic_rule(line: &str) -> bool {
+    let line = line.trim_ascii();
+    if line.is_empty() || line.starts_with('!') || line.starts_with('[') {
+        return false;
+    }
+
+    let Some(sharp_index) = line.find('#') else {
+        return false;
+    };
+    let Some(between_sharps_length) = line[sharp_index + 1..].find('#') else {
+        return false;
+    };
+
+    let mut between_sharps = &line[sharp_index + 1..sharp_index + 1 + between_sharps_length];
+    if let Some(rest) = between_sharps.strip_prefix('@') {
+        if sharp_index == 0 {
+            return false;
+        }
+        between_sharps = rest;
+    }
+    if let Some(rest) = between_sharps.strip_prefix('?') {
+        between_sharps = rest;
+    }
+
+    between_sharps.is_empty()
 }
 
 fn for_each_selector_list_item(selector: &str, mut callback: impl FnMut(&str)) {
@@ -161,6 +250,23 @@ impl GenericSelectorListRules {
         }
 
         selector_list_rules
+    }
+
+    fn from_selector_lists(selector_lists: &str) -> Self {
+        let mut selector_list_rules = Self::default();
+        for selector in selector_lists.lines() {
+            selector_list_rules.add_selector(selector);
+        }
+        selector_list_rules
+    }
+
+    fn selector_lists(&self) -> BTreeSet<&str> {
+        self.always_needed
+            .iter()
+            .chain(self.by_class.values().flatten())
+            .chain(self.by_id.values().flatten())
+            .map(String::as_str)
+            .collect()
     }
 
     fn add_selector(&mut self, selector: &str) {
@@ -362,25 +468,106 @@ fn redirect_resources() -> [Resource; 6] {
     ]
 }
 
-/// An engine for `rules`, which C++ frees with `rust_content_blocker_free`, or null where the rules are not UTF-8.
+/// The compiled form of `rules`, which C++ frees with `rust_content_blocker_free_string`. Empty where the rules are not
+/// UTF-8.
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_content_blocker_create(rules: ak::Span<'_, u8>) -> *mut ContentBlockerEngine {
+pub extern "C" fn rust_content_blocker_compile(rules: ak::Span<'_, u8>) -> ContentBlockerString {
     abort_on_panic(|| {
         let Some(rules) = as_str(rules) else {
-            return std::ptr::null_mut();
+            return ContentBlockerString::default();
+        };
+
+        let generic_selector_list_rules = GenericSelectorListRules::from_rules(rules);
+        let mut selector_lists = String::new();
+        for selector in generic_selector_list_rules.selector_lists() {
+            selector_lists.push_str(selector);
+            selector_lists.push('\n');
+        }
+        let Ok(selector_lists_length) = u32::try_from(selector_lists.len()) else {
+            return ContentBlockerString::default();
+        };
+        let Some(serialized_engine_offset) = serialized_engine_offset(selector_lists.len()) else {
+            return ContentBlockerString::default();
         };
 
         let mut filter_set = adblock::lists::FilterSet::new(false);
         filter_set.add_filter_list(rules.to_string(), adblock::lists::ParseOptions::default());
-        let mut engine = adblock::engine::Engine::new_with_filter_set(filter_set);
+        let serialized_engine = adblock::engine::Engine::new_with_filter_set(filter_set).serialize();
+
+        let mut compiled_rules = Vec::with_capacity(serialized_engine_offset + serialized_engine.len());
+        let has_cosmetic_rules = rules.split('\n').any(line_looks_like_supported_cosmetic_rule);
+        compiled_rules.extend_from_slice(&[u8::from(has_cosmetic_rules), 0, 0, 0]);
+        compiled_rules.extend_from_slice(&selector_lists_length.to_le_bytes());
+        compiled_rules.extend_from_slice(selector_lists.as_bytes());
+        compiled_rules.resize(serialized_engine_offset, 0);
+        compiled_rules.extend_from_slice(&serialized_engine);
+        bytes_to_ffi(compiled_rules)
+    })
+}
+
+/// An engine that reads the compiled rules in place, which C++ frees with `rust_content_blocker_free`, or null where the
+/// compiled rules are not valid. Calls `release` with `context` when it no longer reads the compiled rules, which is
+/// before it returns where it returns null.
+///
+/// # Safety
+/// - `data` must be valid for reads of `length` bytes, and aligned to 8 bytes
+/// - those bytes must not change, and must stay valid until `release` is called with `context`
+/// - any thread must be able to call `release`
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_content_blocker_create(
+    data: *const u8,
+    length: usize,
+    context: *mut c_void,
+    release: unsafe extern "C" fn(*mut c_void),
+) -> *mut ContentBlockerEngine {
+    abort_on_panic(|| {
+        let mut compiled_rules = CompiledRules {
+            data,
+            length,
+            serialized_engine_offset: 0,
+            context,
+            release,
+        };
+        assert!(data.addr().is_multiple_of(SERIALIZED_ENGINE_ALIGNMENT));
+
+        let bytes = compiled_rules.bytes();
+        let Some((header, rest)) = bytes.split_at_checked(COMPILED_RULES_HEADER_LENGTH) else {
+            return std::ptr::null_mut();
+        };
+        let has_cosmetic_rules = header[0] != 0;
+        let selector_lists_length = u32::from_le_bytes([header[4], header[5], header[6], header[7]]) as usize;
+        let Some(selector_lists) = rest
+            .get(..selector_lists_length)
+            .and_then(|bytes| std::str::from_utf8(bytes).ok())
+        else {
+            return std::ptr::null_mut();
+        };
+        let generic_selector_list_rules = GenericSelectorListRules::from_selector_lists(selector_lists);
+        let Some(serialized_engine_offset) = serialized_engine_offset(selector_lists_length) else {
+            return std::ptr::null_mut();
+        };
+        if serialized_engine_offset > length {
+            return std::ptr::null_mut();
+        }
+        compiled_rules.serialized_engine_offset = serialized_engine_offset;
+
+        let mut engine = adblock::engine::Engine::default();
+        // SAFETY: The caller promises that the compiled rules do not change while the engine reads them.
+        if unsafe { engine.deserialize_from_owner(compiled_rules) }.is_err() {
+            return std::ptr::null_mut();
+        }
         engine.use_resources(redirect_resources());
-        let generic_selector_list_rules = GenericSelectorListRules::from_rules(rules);
-        let engine = ContentBlockerEngine {
+        Box::into_raw(Box::new(ContentBlockerEngine {
             engine,
             generic_selector_list_rules,
-        };
-        Box::into_raw(Box::new(engine))
+            has_cosmetic_rules,
+        }))
     })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_content_blocker_has_cosmetic_rules(engine: Option<&ContentBlockerEngine>) -> bool {
+    abort_on_panic(|| engine.is_some_and(|engine| engine.has_cosmetic_rules))
 }
 
 /// # Safety

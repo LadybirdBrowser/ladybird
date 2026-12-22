@@ -34,6 +34,7 @@
 #include <LibGfx/Point.h>
 #include <LibGfx/ShareableBitmap.h>
 #include <LibGfx/Size.h>
+#include <LibIPC/File.h>
 #include <LibIPC/Forward.h>
 #include <LibMain/Main.h>
 #include <LibRequests/Forward.h>
@@ -672,7 +673,8 @@ private:
     ErrorOr<void> launch_devtools_server();
     // Returns whether the combined rules changed.
     ErrorOr<bool> load_content_blocker_lists();
-    void install_content_blocker_rules_in_ui_process();
+    ErrorOr<void> install_content_blocker_rules_in_ui_process(IPC::File const* compiled_rules_file, u64 compiled_rules_size);
+    void send_content_blockers(WebContentClient&);
     void apply_content_blocker_settings();
     void rebuild_content_blocker_list_paths();
     ByteString content_blocker_list_path(StringView identifier) const;
@@ -835,6 +837,9 @@ private:
     OwnPtr<Gfx::FontService> m_font_service;
     JsonValue m_site_compatibility_data;
     Optional<Core::AnonymousBuffer> m_content_blocker_list_buffer;
+    // What the lists compile to, which every process that uses the rules maps. Absent where there are no rules.
+    Optional<IPC::File> m_compiled_content_blocker_rules;
+    u64 m_compiled_content_blocker_rules_size { 0 };
     RefPtr<Core::Timer> m_content_blocker_list_update_timer;
     ByteString m_instance_data_directory;
 #if defined(LADYBIRD_HAS_UPDATE_CHECK)
