@@ -55,6 +55,17 @@ pub mod number {
     /// 2^53 - 1, `Number.MAX_SAFE_INTEGER`: the largest magnitude that `Number.isSafeInteger` accepts.
     pub const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
 }
+/// What `Atomics` tells about the target, for the JIT's inline versions of its builtins.
+/// What `Atomics` tells about the target, which its builtins and the JIT's inline versions of them share.
+pub mod atomics {
+    /// The sizes in bytes for which `Atomics.isLockFree` returns true, as a mask with bit `n` set for size `n`, for
+    /// compiled code. The builtin decides them from the same targets.
+    pub const LOCK_FREE_SIZES: u32 = ((cfg!(target_has_atomic = "8") as u32) << 1)
+        | ((cfg!(target_has_atomic = "16") as u32) << 2)
+        | (1 << 4)
+        | ((cfg!(target_has_atomic = "64") as u32) << 8);
+}
+
 /// The reserved registers at the start of every frame.
 pub mod register {
     pub const ACCUMULATOR: u32 = 0;
@@ -161,8 +172,10 @@ define_builtins! {
     AtomicsAnd,
     AtomicsCompareExchange,
     AtomicsExchange,
+    AtomicsIsLockFree,
     AtomicsLoad,
     AtomicsOr,
+    AtomicsPause,
     AtomicsStore,
     AtomicsSub,
     AtomicsXor,

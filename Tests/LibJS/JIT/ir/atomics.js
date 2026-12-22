@@ -1,7 +1,7 @@
 // The functions of Atomics that access an element of an integer typed array do so inline, with atomic instructions,
 // after checks of the receiver and of an int32 index against the length, and a switch over the kind of the typed array.
 // They reach the data of typed arrays over SharedArrayBuffers too. Other kinds of elements and other operands take the
-// slow path.
+// slow path. Atomics.isLockFree tests int32 sizes against a mask, and Atomics.pause emits the spin loop hint.
 
 const shared = new Int32Array(new SharedArrayBuffer(64));
 
@@ -63,3 +63,29 @@ storeThenSpin(shared);
 // CHECK: [[LOOP:b[0-9]+]] (pc {{[0-9]+}}) <- {{.*}} loop:
 // CHECK: AtomicsLoad Int32
 // CHECK: Jump [[LOOP]]
+
+function isLockFree(size) {
+    return Atomics.isLockFree(size);
+}
+jit.prepare(isLockFree);
+for (let i = 0; i < 10; ++i) isLockFree(i);
+jit.compile(isLockFree);
+if (isLockFree(4) !== true) throw new Error("wrong value");
+
+// CHECK-FUNCTION: isLockFree
+// CHECK-PASS: graph building
+// CHECK: Uint32Min ({{v[0-9]+}}, #i32:31)
+// CHECK-COUNT-0: CallNative
+
+function pause() {
+    Atomics.pause();
+}
+jit.prepare(pause);
+for (let i = 0; i < 10; ++i) pause();
+jit.compile(pause);
+pause();
+
+// CHECK-FUNCTION: pause
+// CHECK-PASS: frame initialization
+// CHECK: SpinLoopHint
+// CHECK-COUNT-0: CallNative

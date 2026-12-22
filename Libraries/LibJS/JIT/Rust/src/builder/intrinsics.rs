@@ -202,8 +202,8 @@ impl<'a> GraphBuilder<'a, '_> {
     /// inline: a function of `Math` that computes with numbers,
     /// `String.prototype.charAt`, `charCodeAt`, `codePointAt`, `at` and
     /// `concat`, `String.fromCharCode`, `Array.prototype.at`, an accessor of
-    /// `DataView.prototype`, or a function of `Atomics` that accesses an
-    /// element of a typed array.
+    /// `DataView.prototype`, or a function of `Atomics` (but the waits and
+    /// `notify`).
     /// Returns `None`, having built nothing, if it is no such call.
     pub(super) fn try_build_builtin_call(&mut self, instruction: &Instruction) -> Result<Option<Flow>, CompileFailure> {
         let Instruction::Call {
@@ -291,9 +291,18 @@ impl<'a> GraphBuilder<'a, '_> {
                 .build_atomics_access(builtin, op, dst, callee, arguments, call_feedback)
                 .map(Some);
         }
+        // NB: Atomics.pause reads no arguments.
+        if builtin == Builtin::AtomicsPause {
+            return self.build_atomics_pause(dst, callee, call_feedback).map(Some);
+        }
         let &[first] = arguments else {
             return Ok(None);
         };
+        if builtin == Builtin::AtomicsIsLockFree {
+            return self
+                .build_atomics_is_lock_free(dst, callee, first, call_feedback)
+                .map(Some);
+        }
         if let Some(&(_, op)) = MATH_UNARY_OPS.iter().find(|(id, _)| *id == builtin) {
             return self
                 .build_math_function(builtin, op, dst, callee, first, call_feedback)

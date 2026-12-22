@@ -1873,6 +1873,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 self.masm.load8(self.output(node_id), &address);
             }
             Op::AtomicsAccess { op, element } => self.emit_atomics_access(node_id, *op, *element),
+            Op::SpinLoopHint => self.masm.spin_loop_hint(),
             Op::StoreDataViewValue { element } => self.emit_store_data_view_value(node_id, *element),
             Op::CheckNotHole => self.emit_check_not_hole(node_id),
             Op::SameValue => self.emit_same_value(node_id),

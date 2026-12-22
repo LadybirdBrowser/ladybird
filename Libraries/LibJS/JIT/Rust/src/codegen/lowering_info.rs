@@ -460,6 +460,7 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
             .keeping_view_alive(),
         // The zero-extended index, then the status of exclusive stores (see `atomic_rmw32()`).
         Op::AtomicsAccess { .. } => plain.with_temps(1).keeping_view_alive(),
+        Op::SpinLoopHint => plain,
         // The address of the first byte. Stores of swapped bytes swap them in the scratch register.
         Op::StoreDataViewValue { .. } => plain
             .with_immediate(1)

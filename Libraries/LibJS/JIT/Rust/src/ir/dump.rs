@@ -505,6 +505,7 @@ fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &
         | Op::LoadAtomicTypedArrayLength
         | Op::LoadAtomicTypedArrayDataOffset
         | Op::LoadTypedArrayKind
+        | Op::SpinLoopHint
         | Op::TypedArrayDataAddress
         | Op::CheckTypedArrayStorage => inputs.after(f, format_args!("{name}")),
         Op::AtomicsAccess { op, element } => inputs.after(f, format_args!("Atomics{op:?} {element:?}")),

@@ -924,6 +924,9 @@ define_ops! {
             op: AtomicsOperation,
             element: TypedArrayElement,
         },
+        /// The hint of `Atomics.pause()` that the code spins in a loop waiting
+        /// for another thread. It lets time pass, which `HOST_TIME` stands for.
+        SpinLoopHint,
         /// The tagged input 0, which is known to be no hole (the empty value
         /// `LoadElementAt` finds there) from here on. Exits with
         /// `ExitKind::OutOfBounds` where it is one.
