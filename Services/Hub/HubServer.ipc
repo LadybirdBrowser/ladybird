@@ -53,14 +53,6 @@ struct Core::GeolocationError {
 }
 
 [ExistingCpp]
-struct WebView::ExtensionHistoryPage {
-    String url;
-    Optional<String> title;
-    i64 visit_count;
-    UnixDateTime last_visit_time;
-}
-
-[ExistingCpp]
 struct WebView::WindowReport {
     u64 window_key;
     bool is_popup;
@@ -270,16 +262,8 @@ endpoint HubServer
     active_view_changed(Optional<u64> view_id) =|
     // A complete report of a window, at each change of it. See LibWebView/ExtensionTabs.h.
     window_did_report(WebView::WindowReport report) =|
-    // The UI did the request of window_request() with the ID, after it reported the windows that changed, or could not.
-    window_request_done(u64 request_id, Optional<String> error, Optional<u64> window_key) =|
-    // The pages that the UI found for extension_history_search(), and the changes of the history. See
-    // LibWebView/ExtensionPlaces.h.
-    extension_history_search_done(u64 search_id, Vector<WebView::ExtensionHistoryPage> pages) =|
     history_page_visited(WebView::ExtensionHistoryPage page) =|
     history_pages_removed(bool all_history, Vector<String> urls) =|
-    extension_bookmarks_read(u64 request_id, String items_json) =|
-    extension_closed_tabs_read(u64 request_id, String closed_tabs_json) =|
-    extension_closed_tab_restored(u64 request_id, Optional<String> error, u64 tab_id) =|
     closed_tabs_changed() =|
     update_settings(u64 change_id, ByteString changes_json) =|
     set_private_force_dark_for_host(String host, Optional<bool> enabled) =|

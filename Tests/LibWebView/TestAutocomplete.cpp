@@ -663,7 +663,7 @@ TEST_CASE(autocomplete)
     // A service without a history database of its own leaves extension searches to the store of the UI.
     {
         auto search_completed = false;
-        app->autocomplete_service().search_history({ .id = 1, .text = "lady"_string, .visited_since = {}, .visited_until = {}, .max_results = 10 }, [&](auto entries) {
+        app->autocomplete_service().search_history({ .text = "lady"_string, .visited_since = {}, .visited_until = {}, .max_results = 10 }, [&](auto entries) {
             VERIFY(!entries.has_value());
             search_completed = true;
         });

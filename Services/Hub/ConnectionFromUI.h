@@ -7,6 +7,7 @@
 #pragma once
 
 #include <Hub/HubClientEndpoint.h>
+#include <LibIPC/ReplyScope.h>
 #include <LibWebView/CrashReportOutbox.h>
 #include <LibWebView/FileDownloader.h>
 
@@ -54,6 +55,7 @@ private:
     virtual void download_removed(u64 id, WebView::IsPrivate) override;
 
     FFI::Service const& m_service;
+    IPC::ReplyScope m_extension_requests;
 };
 
 }
