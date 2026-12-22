@@ -234,6 +234,9 @@ pub enum BranchCondition {
     /// packed indexed properties) the cache was made for and its prototype
     /// chain is unchanged?
     PropertyIteratorCacheValid,
+    /// The input is a tagged value: is it an accessor, whose getter is the
+    /// function `getter` if there is one?
+    Accessor { getter: Option<CellId> },
 }
 
 /// What `typeof` results in.
@@ -1487,13 +1490,16 @@ define_ops! {
         /// the executable's property key table, or `u32::MAX` if the access
         /// has none there: megamorphic caches with one also look in the VM's
         /// keyed property lookup cache, which the runtime fills for them.
-        /// For a direct getter the probe checks the actual accessor and receiver class,
-        /// then reads the field.
+        /// Where the property is an accessor whose getter is one of the raw
+        /// native functions of `native_getters` and input 0 is an object, the
+        /// probe reads the field of a direct getter after checking the
+        /// receiver's class, and returns the accessor for the others, whose
+        /// calls the graph makes.
         ProbePropertyCache {
             executable: u32,
             cache: u32,
             property: u32,
-            direct_getters: &'z [(CellId, &'static DirectGetter)],
+            native_getters: &'z [(CellId, Option<&'static DirectGetter>)],
         },
         /// The object returned by a host object's indexed getter (tagged receiver, int32 index), or
         /// the empty sentinel on a miss. An out-of-bounds index may name an inherited property.

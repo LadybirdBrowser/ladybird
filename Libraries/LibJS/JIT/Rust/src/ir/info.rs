@@ -695,9 +695,9 @@ impl Op<'_> {
             //     them, so it stays right after the call (which the verifier
             //     checks). Its input, the call, ties it there.
             Op::SlowPathOutput { .. } => OpInfo::pure(I::TAGGED),
-            Op::ProbePropertyCache { direct_getters, .. } => {
+            Op::ProbePropertyCache { native_getters, .. } => {
                 let mut reads = Locations::NAMED;
-                if !direct_getters.is_empty() {
+                if native_getters.iter().any(|(_, descriptor)| descriptor.is_some()) {
                     reads = reads.union(Locations::HOST_FIELDS);
                 }
                 OpInfo::pure(I::TAGGED).with_properties(P::reading(reads))
@@ -787,7 +787,8 @@ impl BranchCondition {
             | BranchCondition::Double
             | BranchCondition::String
             | BranchCondition::Date
-            | BranchCondition::Builtin(_) => &[Repr::Tagged],
+            | BranchCondition::Builtin(_)
+            | BranchCondition::Accessor { .. } => &[Repr::Tagged],
             BranchCondition::IndexInBounds | BranchCondition::Int32(_) => &[Repr::Int32, Repr::Int32],
             BranchCondition::MagicalLength
             | BranchCondition::Extensible

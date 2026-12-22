@@ -318,15 +318,16 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
 
     /// A `ProbePropertyCache` node looks up the shape of the object (or the
     /// prototype of a string, number or boolean) and returns a data property,
-    /// a direct getter result or `undefined` for an absent property. The
-    /// runtime probes the entries out of line if the inline probe misses.
+    /// a direct getter result, the accessor of another native getter (which
+    /// the graph calls) or `undefined` for an absent property. The runtime
+    /// probes the entries out of line if the inline probe misses.
     pub(in crate::codegen) fn emit_probe_property_cache(
         &mut self,
         node: NodeId,
         executable: u32,
         cache_index: u32,
         property: u32,
-        direct_getters: &[(CellId, &DirectGetter)],
+        native_getters: &[(CellId, Option<&DirectGetter>)],
     ) -> Result<(), CompileFailure> {
         let output = self.output(node);
         let scratch = self.pinned.scratch;
@@ -437,19 +438,22 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         // Its holder may be a prototype, so check the getter on the original receiver.
         let loaded = self.masm.new_label();
         self.masm.bind(loaded);
-        if direct_getters.is_empty() {
+        if native_getters.is_empty() {
             self.branch_on_tag(Condition::Equal, output, value::ACCESSOR_TAG, scratch, fail);
         } else {
             self.branch_on_tag(Condition::NotEqual, output, value::ACCESSOR_TAG, scratch, done);
             self.emit_unbox_cell(entry, output);
             self.unbox_object_or_branch(object, base, fail);
             let getter = Address::new(entry, self.runtime.offsets.accessor_getter as i32);
-            for (index, &(function, descriptor)) in direct_getters.iter().enumerate() {
-                let last = index + 1 == direct_getters.len();
+            for (index, &(function, descriptor)) in native_getters.iter().enumerate() {
+                let last = index + 1 == native_getters.len();
                 let next = if last { fail } else { self.masm.new_label() };
                 self.masm
                     .branch32_memory_cell(Condition::NotEqual, &getter, function.compressed(), next);
-                self.emit_boxed_getter(object, descriptor, shape, output, fail);
+                // NB: The graph calls the other getters with the accessor in the output, which it checks again.
+                if let Some(descriptor) = descriptor {
+                    self.emit_boxed_getter(object, descriptor, shape, output, fail);
+                }
                 if !last {
                     self.masm.jump(done);
                     self.masm.bind(next);

@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        // A site, hot enough to compile, that reads a property which is the data attribute of ImageData objects (whose
+        // values the engine caches on each object), a native getter of Maps, and data properties of plain objects.
+        Object.defineProperty(Map.prototype, "data", Object.getOwnPropertyDescriptor(Map.prototype, "size"));
+        const images = [];
+        for (let i = 0; i < 4; ++i) images.push(new ImageData(1, i + 1));
+        const cached = images.map(image => image.data);
+        const maps = [new Map([[1, 1]]), new Map([[1, 1], [2, 2]])];
+        const plain = [{ data: "a" }, { x: 1, data: "b" }];
+
+        function read(object) {
+            return object.data;
+        }
+        let mismatches = 0;
+        for (let round = 0; round < 3000; ++round) {
+            const i = round % 4;
+            if (read(images[i]) !== cached[i]) ++mismatches;
+            if (read(maps[round % 2]) !== (round % 2) + 1) ++mismatches;
+            if (read(plain[round % 2]) !== (round % 2 ? "b" : "a")) ++mismatches;
+            if (round % 100 === 0) {
+                const fresh = new ImageData(1, 1);
+                if (read(fresh) !== read(fresh)) ++mismatches;
+            }
+        }
+        println(`mismatches: ${mismatches}`);
+        delete Map.prototype.data;
+    });
+</script>
