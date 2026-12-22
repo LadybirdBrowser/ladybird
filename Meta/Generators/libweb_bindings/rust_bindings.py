@@ -253,14 +253,12 @@ def rust_wrapper_class_names(interface: Interface) -> tuple[str, str, str]:
 
 
 def checked_direct_getter_field(
-    interface: Interface, member: Union[Attribute, Operation], context: GenerationContext, cpp_offset: Optional[str]
+    interface: Interface, member: Union[Attribute, Operation], context: GenerationContext
 ) -> str:
     """Check that the fast path returns the same kind of value as the ordinary binding."""
     module = "libweb_rust::dom::direct_getters"
     result = member.type if isinstance(member, Attribute) else member.return_type
     if all(member_type.name in context.interfaces for member_type in result.flattened_member_types()):
-        if cpp_offset is not None:
-            return f"{module}::Field::new(unsafe {{ {cpp_offset} }}, {module}::FieldKind::Pointer)"
         pattern = "Pointer | CompressedPointer"
     else:
         pattern = {
@@ -273,7 +271,7 @@ def checked_direct_getter_field(
             "float": "Float32",
             "double": "Float64",
         }.get(str(result))
-        if pattern is None or cpp_offset is not None:
+        if pattern is None:
             raise RuntimeError(f"Unsupported [DirectGetter] result {result} on {interface.name}.{member.name}")
 
     field = member.extended_attributes.get("DirectGetter")
@@ -294,11 +292,9 @@ def direct_getter_fields(
     interface: Interface,
     member: Union[Attribute, Operation],
     context: GenerationContext,
-    *,
-    cpp_offset: Optional[str] = None,
 ) -> str:
     """The implementation describes the field. The interface determines how to check and unwrap the receiver."""
-    value = checked_direct_getter_field(interface, member, context, cpp_offset)
+    value = checked_direct_getter_field(interface, member, context)
     if is_implemented_in_rust(interface):
         inheriting = inheriting_interfaces(interface, context)
         subclasses = " && ".join(
@@ -316,7 +312,7 @@ def direct_getter_fields(
                 f"crate::bindings::interface::wrappable_direct_getter(&{wrapper_class_path(interface)}, {value})"
             )
 
-    # Offsets and host classes are the same in every realm. Some come from C++ statics.
+    # Offsets and host classes are the same in every realm.
     return (
         "{ static GETTER: std::sync::LazyLock<libjs_rust::api::DirectGetter> = "
         f"std::sync::LazyLock::new(|| {descriptor}); &*GETTER }}"

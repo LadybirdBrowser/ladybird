@@ -9,13 +9,10 @@ from typing import TextIO
 from Generators.libweb_bindings import interface_declaration
 from Generators.libweb_bindings.context import GenerationContext
 from Generators.libweb_bindings.cpp_types import fully_qualified_name_for_interface
-from Generators.libweb_bindings.cpp_types import idl_identifier_cpp_name
 from Generators.libweb_bindings.cpp_types import idl_implementation_cpp_name
 from Generators.libweb_bindings.cpp_types import implementation_header_for_interface
 from Generators.libweb_bindings.includes import GeneratedIncludes
 from Generators.libweb_bindings.rust_cpp_steps import write_cpp_steps_export
-from Generators.libweb_bindings.rust_interface_objects import direct_getter_offset_symbol
-from Generators.libweb_bindings.rust_types import cpp_defines_rust_attribute
 from Generators.libweb_bindings.rust_types import cpp_getter_attributes
 from Generators.libweb_bindings.rust_types import cpp_getter_export
 from Generators.libweb_bindings.rust_types import rust_implemented_members
@@ -98,19 +95,6 @@ def write_implementation(
         parent_interface = context.interface(IDLType(interface.parent_name))
         includes.add_binding(parent_interface.implemented_name if parent_interface else interface.parent_name)
     includes.add(implementation_header_for_interface(interface))
-
-    for attribute in interface.regular_attributes:
-        if "DirectGetter" in attribute.extended_attributes and cpp_defines_rust_attribute(attribute):
-            field = attribute.extended_attributes.get("DirectGetter") or idl_identifier_cpp_name(attribute)
-            symbol = direct_getter_offset_symbol(interface, attribute)
-            out.write(
-                f"""// NB: The [DirectGetter] attribute {interface.name}.{attribute.name} reads the field at this offset, see
-//     Bindings/RustBindings.rs.
-extern "C" size_t const {symbol};
-size_t const {symbol} = {fully_qualified_name_for_interface(interface)}::{field}_offset();
-
-"""
-            )
 
     if rust_implemented_members(interface) is not None:
         write_cpp_getter_export(out, context, includes, interface)

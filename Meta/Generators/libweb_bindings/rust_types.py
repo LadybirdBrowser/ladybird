@@ -305,10 +305,7 @@ def rust_static_operation_definition_entry_point(interface: Interface, operation
 def cpp_defines_rust_attribute(attribute) -> bool:
     """Whether the C++ bindings define an attribute of an interface implemented in C++ that the Rust bindings implement,
     with the functions that rust_attribute_function() names: an unforgeable one, which every object of the interface
-    has, without calling into Rust for each, and a [DirectGetter] one whose steps are C++, whose getter the engine
-    skips by reading the C++ object at an offset that only C++ knows."""
-    if "DirectGetter" in attribute.extended_attributes:
-        return has_cpp_steps(attribute)
+    has, without calling into Rust for each."""
     return "LegacyUnforgeable" in attribute.extended_attributes
 
 
