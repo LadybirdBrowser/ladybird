@@ -559,7 +559,12 @@ void Popover::fade_in(Optional<QPointF> origin)
         m_fading_progress = value.toReal();
         update();
     });
-    QObject::connect(m_fading_animation, &QVariantAnimation::finished, this, [this] { stop_fading(); });
+    QObject::connect(m_fading_animation, &QVariantAnimation::finished, this, [this] {
+        stop_fading();
+        // A widget that took the focus while the card was hidden gets the keys, but does not show that it has the focus.
+        if (auto* widget = focusWidget(); widget && QApplication::activePopupWidget() == this)
+            widget->setFocus(Qt::PopupFocusReason);
+    });
     m_fading_animation->start(QAbstractAnimation::DeleteWhenStopped);
 }
 
