@@ -18,6 +18,7 @@ use std::time::Duration;
 
 use anyhow::{Result, anyhow};
 use libipc_rust::{Connection, Endpoint, Reply, ReplyTo};
+use libwebrtcclient_rust::{webrtc_client_client, webrtc_client_server};
 use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot, watch};
 use webrtc::data_channel::RTCDataChannel;
 use webrtc::data_channel::data_channel_init::RTCDataChannelInit;
@@ -42,9 +43,7 @@ use crate::ipc::{
     to_optional_string, to_string,
 };
 
-use crate::ipc_types::{web_rtcclient_client, web_rtcclient_server};
-
-type SharedWriter = Arc<Connection<web_rtcclient_server::Endpoint, web_rtcclient_client::Endpoint>>;
+type SharedWriter = Arc<Connection<webrtc_client_server::Endpoint, webrtc_client_client::Endpoint>>;
 
 // A page controls everything below, so these bound what one renderer can make its helper hold.
 const MAX_PEER_CONNECTIONS: usize = 256;
@@ -250,7 +249,7 @@ pub async fn run(transport: Transport, network_access: NetworkAccess) -> Result<
             if deferred.len() >= MAX_DEFERRED_REQUESTS {
                 log::warn!("dropping a request: too many are waiting for a peer connection's host lookups");
                 if let Deferred::Message(incoming) = next {
-                    incoming.reply_to.abandon(web_rtcclient_server::Endpoint::MAGIC);
+                    incoming.reply_to.abandon(webrtc_client_server::Endpoint::MAGIC);
                 }
                 continue;
             }

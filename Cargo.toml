@@ -50,6 +50,7 @@ members = [
     "Libraries/LibWeb/WebAudio/Rust",
     "Libraries/LibWeb/HTML/Parser/Rust",
     "Libraries/LibWebRTC/Rust",
+    "Libraries/LibWebRTCClient/Rust",
     "Libraries/LibWebSocket/Rust",
     "Libraries/LibXML/Rust",
     "Libraries/RustAllocator",

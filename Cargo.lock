@@ -1950,8 +1950,8 @@ dependencies = [
  "bytes",
  "cpal",
  "env_logger",
- "ladybird_build_support",
  "libipc_rust",
+ "libwebrtcclient_rust",
  "log",
  "serde",
  "serde_json",
@@ -2596,6 +2596,14 @@ dependencies = [
  "libipc_rust",
  "liburl_rust",
  "rustc-demangle",
+]
+
+[[package]]
+name = "libwebrtcclient_rust"
+version = "0.1.0"
+dependencies = [
+ "ladybird_build_support",
+ "libipc_rust",
 ]
 
 [[package]]
