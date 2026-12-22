@@ -11,9 +11,9 @@ use libcompositing_rust::display_list::commands::{CanvasId, ImageFrameResourceId
 use libcore_rust::core_event_loop::CoreEventLoop;
 use libcore_rust::event_loop_handle::LoopBoundWeak;
 use libgfx_rust::IntSize;
-use libipc_rust::TransportHandle;
-use libipc_rust::transport::Transport;
+use libipc_rust::ChannelEnd;
 use libmedia_rust::gfx::Size;
+use libmedia_rust::ipc_types::picture_feed_server;
 use libmedia_rust::picture_feed::feed_writer::PictureFeedWriter;
 use libmedia_rust::picture_feed::frame_pacing::FramePacer;
 use libmedia_rust::picture_feed::frame_storage::{FrameBuffer, FrameStorage};
@@ -51,14 +51,19 @@ impl CanvasCaptures {
         self.clients.remove(&client);
     }
 
-    pub(crate) fn attach(&mut self, client: WebContentClientId, id: u64, pictures: TransportHandle) {
+    pub(crate) fn attach(
+        &mut self,
+        client: WebContentClientId,
+        id: u64,
+        pictures: ChannelEnd<{ picture_feed_server::ENDPOINT_MAGIC }>,
+    ) {
         let Some(capture) = self.ensure(client, id) else {
             return;
         };
         let target = LoopBoundWeak::new(CoreEventLoop::current(), Rc::downgrade(capture));
         let mut capture = capture.borrow_mut();
         capture.reader = None;
-        let Ok(transport) = Transport::from_handle(pictures.0) else {
+        let Ok(transport) = pictures.into_transport() else {
             return;
         };
         capture.reader = Some(Reader {

@@ -32,7 +32,7 @@ CaptureStream::~CaptureStream()
         m_connection->capture_stream_destroyed({}, m_stream_id);
 }
 
-void CaptureStream::attach_reader(IPC::TransportHandle reader)
+void CaptureStream::attach_reader(IPC::ChannelEnd<PictureFeedServerEndpoint> reader)
 {
     if (m_connection)
         m_connection->async_attach_capture_stream_reader(m_stream_id, reader);

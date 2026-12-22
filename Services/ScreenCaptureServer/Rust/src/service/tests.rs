@@ -547,7 +547,7 @@ impl Harness {
         let (transport, server_end) = Transport::create_paired().unwrap();
         self.renderer().post(renderer_messages::AttachStreamReader {
             stream_id,
-            reader: TransportHandle(server_end),
+            reader: TransportHandle(server_end).into(),
         });
         self.readers.push(StreamReaderPeer {
             stream_id,

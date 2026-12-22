@@ -76,7 +76,7 @@ endpoint CompositorWebContentServer
     [RustReceiver] capture_canvas(u64 capture_id, Compositing::CanvasId canvas_id, double maximum_frame_rate, bool is_requested) =|
     // Captures the pixels of an image frame, as a bitmap renderer canvas shows it.
     [RustReceiver] capture_image_frame(u64 capture_id, Compositing::ImageFrameResourceId image_frame_id, double maximum_frame_rate, bool is_requested) =|
-    [RustReceiver] attach_canvas_capture_reader(u64 capture_id, IPC::TransportHandle pictures) =|
+    [RustReceiver] attach_canvas_capture_reader(u64 capture_id, IPC::ChannelEnd<PictureFeedServerEndpoint> pictures) =|
     [RustReceiver] stop_canvas_capture(u64 capture_id) =|
 
     // A placeholder shows transparent black of the size until a frame is committed to it.

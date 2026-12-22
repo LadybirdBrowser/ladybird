@@ -6,8 +6,9 @@
 
 use crate::client::Client;
 use crate::ipc_types::media_server::messages;
-use libipc_rust::TransportHandle;
+use libipc_rust::ChannelEnd;
 use libmedia_rust::gfx::IntSize;
+use libmedia_rust::ipc_types::picture_feed_client;
 use std::rc::Rc;
 
 pub struct RemoteLivePictureSource {
@@ -39,7 +40,7 @@ impl RemoteLivePictureSource {
         !self.client.is_open()
     }
 
-    pub fn set_feed(&self, pictures: TransportHandle) {
+    pub fn set_feed(&self, pictures: ChannelEnd<{ picture_feed_client::ENDPOINT_MAGIC }>) {
         self.client.post(messages::SetLivePictureSourceFeed {
             picture_source_id: self.id,
             pictures,

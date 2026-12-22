@@ -12,7 +12,10 @@
 #include <AK/StringView.h>
 #include <LibCamera/StreamRequest.h>
 #include <LibCore/Promise.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibIPC/Forward.h>
+
+class PictureFeedServerEndpoint;
 
 namespace Camera {
 
@@ -35,7 +38,7 @@ public:
     u32 height() const { return m_height; }
     u32 frame_rate() const { return m_frame_rate; }
 
-    void attach_reader(IPC::TransportHandle);
+    void attach_reader(IPC::ChannelEnd<PictureFeedServerEndpoint>);
 
     // The server behind the stream is gone: nothing more is delivered, and the owner opens a new stream to carry on.
     Function<void()> on_capture_lost;

@@ -12,10 +12,13 @@
 #include <AK/RefCounted.h>
 #include <AK/Weakable.h>
 #include <LibGfx/Size.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibIPC/TransportHandle.h>
 #include <LibScreenCapture/ScreenCaptureTypes.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/MediaCapture/ScreenCaptureRustFFI.h>
+
+class PictureFeedServerEndpoint;
 
 namespace Web::MediaCapture {
 
@@ -51,7 +54,7 @@ public:
     void close();
 
     // The reader is the end of a picture feed, which gets the stream's frames in place of the reader attached before.
-    ErrorOr<void> attach_reader(IPC::TransportHandle reader);
+    ErrorOr<void> attach_reader(IPC::ChannelEnd<PictureFeedServerEndpoint> reader);
 
     // The stream captures its frames at the frame rate for as long as it is open.
     Function<void(ScreenCapture::SurfaceKind, double frame_rate)> on_opened;

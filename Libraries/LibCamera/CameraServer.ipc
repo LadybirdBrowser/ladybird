@@ -1,6 +1,5 @@
 #include <LibCamera/CaptureFailure.h>
 #include <LibCamera/StreamRequest.h>
-#include <LibIPC/TransportHandle.h>
 
 endpoint CameraServer {
     // The list comes once it is known and again on every change, and once more for every further call.
@@ -9,6 +8,6 @@ endpoint CameraServer {
     // The label names the page the stream captures for, which the client vouches for alone. The Browser rules on every
     // stream before the camera is opened for it.
     create_capture_stream(u64 stream_id, ByteString device_id, u64 page_label, Camera::StreamRequest request) => async (Optional<Camera::CaptureFailure> failure, u32 width, u32 height, u32 frame_rate)
-    attach_capture_stream_reader(u64 stream_id, IPC::TransportHandle reader) =|
+    attach_capture_stream_reader(u64 stream_id, IPC::ChannelEnd<PictureFeedServerEndpoint> reader) =|
     destroy_capture_stream(u64 stream_id) =|
 }

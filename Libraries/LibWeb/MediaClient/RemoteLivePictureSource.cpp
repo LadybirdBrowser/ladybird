@@ -4,11 +4,12 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibIPC/TransportHandle.h>
 #include <LibIPC/TransportHandleFFI.h>
 #include <LibMediaCodecs/Limits.h>
 #include <LibWeb/MediaClient/Client.h>
 #include <LibWeb/MediaClient/RemoteLivePictureSource.h>
+
+class PictureFeedClientEndpoint;
 
 namespace MediaClient {
 
@@ -37,10 +38,10 @@ bool RemoteLivePictureSource::has_lost_connection() const
     return RustFFI::media_client_live_picture_source_has_lost_connection(m_source);
 }
 
-ErrorOr<IPC::TransportHandle> RemoteLivePictureSource::create_feed()
+ErrorOr<IPC::ChannelEnd<PictureFeedServerEndpoint>> RemoteLivePictureSource::create_feed()
 {
-    auto channel = TRY(IPC::TransportHandle::create_pair());
-    TRY(channel.first.hand_over_to_rust([this](LadybirdIPCTransportHandle handle) {
+    auto channel = TRY((IPC::create_channel<PictureFeedClientEndpoint, PictureFeedServerEndpoint>()));
+    TRY(channel.first.handle().hand_over_to_rust([this](LadybirdIPCTransportHandle handle) {
         RustFFI::media_client_live_picture_source_set_feed(m_source, handle);
     }));
     return move(channel.second);

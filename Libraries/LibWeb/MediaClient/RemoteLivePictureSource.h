@@ -11,8 +11,11 @@
 #include <AK/Noncopyable.h>
 #include <AK/NonnullOwnPtr.h>
 #include <LibGfx/Size.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibIPC/Forward.h>
 #include <LibWeb/MediaClient/Forward.h>
+
+class PictureFeedServerEndpoint;
 
 namespace MediaClient {
 
@@ -30,7 +33,7 @@ public:
 
     RustFFI::RemoteLivePictureSource const& rust_source() const { return *m_source; }
     // Makes a channel, gives one end to the picture source, and returns the other for what makes the pictures.
-    ErrorOr<IPC::TransportHandle> create_feed();
+    ErrorOr<IPC::ChannelEnd<PictureFeedServerEndpoint>> create_feed();
     void add_black_picture(Gfx::IntSize);
 
 private:

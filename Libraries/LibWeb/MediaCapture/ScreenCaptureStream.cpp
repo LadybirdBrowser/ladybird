@@ -98,9 +98,9 @@ void ScreenCaptureStream::close()
     RustFFI::screen_capture_stream_close(m_stream);
 }
 
-ErrorOr<void> ScreenCaptureStream::attach_reader(IPC::TransportHandle reader)
+ErrorOr<void> ScreenCaptureStream::attach_reader(IPC::ChannelEnd<PictureFeedServerEndpoint> reader)
 {
-    return reader.hand_over_to_rust([this](LadybirdIPCTransportHandle handle) {
+    return reader.handle().hand_over_to_rust([this](LadybirdIPCTransportHandle handle) {
         RustFFI::screen_capture_stream_attach_reader(m_stream, handle);
     });
 }

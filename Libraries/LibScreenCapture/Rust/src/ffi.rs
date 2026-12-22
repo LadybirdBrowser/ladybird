@@ -141,7 +141,7 @@ pub extern "C" fn screen_capture_stream_open(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn screen_capture_stream_attach_reader(stream: &CaptureStream, reader: FfiTransportHandle) {
     // SAFETY: C++ hands over the handle and lends its bytes and attachments for the call.
-    stream.attach_reader(unsafe { transport_handle_from_ffi(reader) });
+    stream.attach_reader(unsafe { transport_handle_from_ffi(reader) }.into());
 }
 
 #[unsafe(no_mangle)]

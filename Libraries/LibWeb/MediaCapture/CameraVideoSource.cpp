@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibIPC/TransportHandle.h>
 #include <LibWeb/MediaCapture/CameraVideoSource.h>
 #include <LibWeb/MediaClient/RemoteLivePictureSource.h>
 #include <LibWeb/Page/Page.h>

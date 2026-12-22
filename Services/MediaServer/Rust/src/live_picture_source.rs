@@ -12,9 +12,10 @@ use crate::video_encoder::VideoEncoder;
 use ak::time::{Duration, MonotonicTime};
 use libcore_rust::anonymous_buffer::{AnonymousBuffer, SharedMemoryMapping};
 use libcore_rust::event_loop_handle::{EventLoopHandle, LoopBoundWeak, Timer};
-use libipc_rust::TransportHandle;
+use libipc_rust::ChannelEnd;
 use libipc_rust::wire::Misbehavior;
 use libmedia_rust::gfx::IntSize;
+use libmedia_rust::ipc_types::picture_feed_client;
 use libmedia_rust::video_frame_metadata::{FramePlaneLayout, VideoFrameMetadata, frame_plane_layout};
 use libmedia_rust::video_frame_pool::VideoFrameStorage;
 use std::cell::RefCell;
@@ -175,7 +176,11 @@ impl LivePictureSource {
         encoder.request_keyframe();
     }
 
-    pub(crate) fn set_feed(self: &Rc<Self>, event_loop: EventLoopHandle, pictures: TransportHandle) {
+    pub(crate) fn set_feed(
+        self: &Rc<Self>,
+        event_loop: EventLoopHandle,
+        pictures: ChannelEnd<{ picture_feed_client::ENDPOINT_MAGIC }>,
+    ) {
         self.picture_feed
             .replace(PictureFeed::connect(event_loop, pictures, Rc::downgrade(self)));
     }

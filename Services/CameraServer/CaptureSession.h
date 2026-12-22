@@ -12,7 +12,9 @@
 #include <AK/NonnullRefPtr.h>
 #include <AK/kmalloc.h>
 #include <CameraServer/CameraBackend.h>
-#include <LibIPC/TransportHandle.h>
+#include <LibIPC/ChannelEnd.h>
+
+class PictureFeedServerEndpoint;
 
 namespace CameraServer {
 
@@ -47,7 +49,7 @@ public:
 
     // Lets go of the reader before, even if the new one cannot be connected. A reader of a session that is not ready yet
     // is let go of too.
-    void attach_reader(IPC::TransportHandle const&);
+    void attach_reader(IPC::ChannelEnd<PictureFeedServerEndpoint>);
     void close();
 
 private:

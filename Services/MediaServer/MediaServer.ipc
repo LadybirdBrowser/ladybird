@@ -63,7 +63,7 @@ endpoint MediaServer
 
     // A picture source keeps the latest picture of a camera or canvas.
     create_live_picture_source(u64 picture_source_id) =|
-    set_live_picture_source_feed(u64 picture_source_id, IPC::TransportHandle pictures) =|
+    set_live_picture_source_feed(u64 picture_source_id, IPC::ChannelEnd<PictureFeedClientEndpoint> pictures) =|
     destroy_live_picture_source(u64 picture_source_id) =|
     add_black_picture_to_live_picture_source(u64 picture_source_id, Gfx::IntSize size) =|
 

@@ -5,7 +5,6 @@
  */
 
 #include <LibGC/WeakInlines.h>
-#include <LibIPC/TransportHandle.h>
 #include <LibWeb/Crypto/Crypto.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>

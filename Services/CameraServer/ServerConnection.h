@@ -13,7 +13,10 @@
 #include <CameraServer/CaptureSession.h>
 #include <LibCamera/CameraClientEndpoint.h>
 #include <LibCamera/CameraServerEndpoint.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibIPC/ConnectionFromClient.h>
+
+class PictureFeedServerEndpoint;
 
 namespace CameraServer {
 
@@ -51,7 +54,7 @@ private:
     virtual void watch_devices() override;
     using CreationReply = IPC::Reply<Optional<Camera::CaptureFailure>, u32, u32, u32>;
     virtual void create_capture_stream(u64 stream_id, ByteString device_id, u64 page_label, Camera::StreamRequest request, CreationReply) override;
-    virtual void attach_capture_stream_reader(u64 stream_id, IPC::TransportHandle) override;
+    virtual void attach_capture_stream_reader(u64 stream_id, IPC::ChannelEnd<PictureFeedServerEndpoint>) override;
     virtual void destroy_capture_stream(u64 stream_id) override;
 
     // No session while the Browser is being asked.
