@@ -613,6 +613,7 @@ class TestIPCRustGenerator(unittest.TestCase):
         self.assertEqual(rust_type("Vector<Optional<i64>>"), "::std::vec::Vec<::std::option::Option<i64>>")
         self.assertEqual(rust_type("Array<u8, 16>"), "[u8; 16]")
         self.assertEqual(rust_type("Web::PageId"), "crate::ipc_types::Web_PageId")
+        self.assertEqual(rust_type("NonnullRefPtr<Test::Value>"), "crate::ipc_types::Test_Value")
         self.assertEqual(rust_type("Optional<AK::Duration>"), "::std::option::Option<::ak::time::Duration>")
         self.assertEqual(rust_type("MonotonicTime"), "::ak::time::MonotonicTime")
         self.assertEqual(rust_type("UnixDateTime"), "::ak::time::UnixDateTime")

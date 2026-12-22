@@ -1779,6 +1779,9 @@ def rust_type(cpp_type: str) -> str:
             return f"::std::option::Option<{rust_type(arguments[0])}>"
         if template == "Array" and len(arguments) == 2 and arguments[1].isdecimal():
             return f"[{rust_type(arguments[0])}; {arguments[1]}]"
+        # NB: The pointee goes by itself on the wire, so whether to share it is up to the crate.
+        if template == "NonnullRefPtr":
+            return rust_type(arguments[0])
         raise RuntimeError(f"No Rust type for {cpp_type}")
     # NB: Namespaced user types are supplied by the crate, with "::" as "_".
     if re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*(?:::[A-Za-z_][A-Za-z_0-9]*)+", cpp_type):
