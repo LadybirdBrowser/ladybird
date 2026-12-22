@@ -13,7 +13,7 @@ use libmedia_rust::limits::MAX_VIDEO_FRAME_DIMENSION;
 
 fn open_and_wait_until_opened(session_id: u64) -> (Rc<CaptureStream>, Rc<Recorder>) {
     let (stream, recorder) = open_stream(session_id);
-    send_from_server(stream_opened(stream.id(), SurfaceKind::Monitor));
+    stream_opened(stream.id(), SurfaceKind::Monitor);
     assert!(pump_until(|| recorder.event_count() == 1));
     assert_eq!(
         recorder.take_events(),
@@ -44,7 +44,7 @@ fn acquiring_fails_with_the_reason_of_the_transport_factory() {
 #[test]
 fn a_server_that_names_a_stream_that_was_never_opened_is_hung_up_on() {
     let (stream, recorder) = open_and_wait_until_opened(1);
-    send_from_server(stream_opened(2, SurfaceKind::Window));
+    stream_opened(2, SurfaceKind::Window);
     assert!(pump_until(|| recorder.event_count() == 1));
     assert_eq!(recorder.take_events(), [Event::Ended]);
     assert_eq!(stream.state(), StreamState::Ended);
@@ -77,11 +77,13 @@ fn a_server_that_says_a_size_of_frames_that_cannot_be_is_hung_up_on() {
 fn a_server_that_says_a_frame_rate_that_cannot_be_is_hung_up_on() {
     for frame_rate in [0.0, -30.0, f64::NAN, f64::INFINITY] {
         let (stream, recorder) = open_stream(1);
-        send_from_server(screen_capture_client::messages::StreamOpened {
-            stream_id: stream.id(),
-            kind: SurfaceKind::Monitor,
-            frame_rate,
-        });
+        crate::connection::scripted_peer::answer_open(
+            stream.id(),
+            crate::ipc_types::ScreenCapture_OpenResult::Opened(crate::ipc_types::ScreenCapture_StreamInfo {
+                kind: SurfaceKind::Monitor,
+                frame_rate,
+            }),
+        );
         assert!(pump_until(|| recorder.event_count() == 1));
         assert_eq!(recorder.take_events(), [Event::OpenFailed(OpenFailure::ServerGone)]);
         assert!(Client::current_client_of_this_thread().is_none());

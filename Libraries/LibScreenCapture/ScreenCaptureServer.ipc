@@ -1,12 +1,18 @@
 #include <LibIPC/TransportHandle.h>
 #include <LibScreenCapture/ScreenCaptureTypes.h>
 
+struct ScreenCapture::StreamInfo {
+    ScreenCapture::SurfaceKind kind;
+    double frame_rate;
+}
+
+variant ScreenCapture::OpenResult { Opened ScreenCapture::StreamInfo, Failed ScreenCapture::StreamOpenFailure }
+
 // What a renderer asks of the ScreenCaptureServer that captures for it.
 endpoint ScreenCaptureServer
 {
-    // Opens a stream of the frames of a session that Hub granted to the renderer, which is answered with stream_opened
-    // or stream_open_failed. The renderer chooses each stream id, each greater than the one before.
-    open_stream(u64 stream_id, u64 session_id, ScreenCapture::StreamConfiguration configuration) =|
+    // The renderer chooses each stream id, each greater than the one before.
+    open_stream(u64 stream_id, u64 session_id, ScreenCapture::StreamConfiguration configuration) => async (ScreenCapture::OpenResult result)
     // Closing the last stream of a session ends the session.
     close_stream(u64 stream_id) =|
 

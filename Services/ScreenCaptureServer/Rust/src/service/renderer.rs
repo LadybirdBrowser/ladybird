@@ -14,8 +14,10 @@ use super::{
 use crate::backend::{OpenStreamError, StreamConfiguration, SurfaceKind};
 use crate::frame_rate::frame_rate;
 use crate::ipc_types::{
-    ScreenCapture_StreamOpenFailure, screen_capture_client, screen_capture_server, screen_capture_server::messages,
+    ScreenCapture_OpenResult, ScreenCapture_StreamInfo, ScreenCapture_StreamOpenFailure, screen_capture_server,
+    screen_capture_server::messages,
 };
+use libipc_rust::Reply;
 use libipc_rust::wire::Misbehavior;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -51,6 +53,7 @@ impl Service {
         stream_id: u64,
         session_id: u64,
         configuration: &StreamConfiguration,
+        reply: Reply<messages::OpenStreamResponse>,
     ) -> Result<(), Misbehavior> {
         if !configuration_makes_sense(configuration) {
             return Err(Misbehavior("open_stream: the configuration makes no sense"));
@@ -66,7 +69,7 @@ impl Service {
             let state = &mut *state;
             state.newest_stream_id = Some(stream_id);
             match state.sessions.get_mut(&session_id) {
-                Some(Session::Selecting(_) | Session::CancelledWithPickerUp | Session::NotSelected) => {
+                Some(Session::Selecting(..) | Session::CancelledWithPickerUp(_) | Session::NotSelected) => {
                     return Err(Misbehavior("open_stream: Hub granted the session to no renderer"));
                 }
                 None | Some(Session::Ended) => Opening::Failed {
@@ -121,17 +124,20 @@ impl Service {
 
         match opening {
             Opening::Opened(kind) => {
-                self.post_to_renderer(screen_capture_client::messages::StreamOpened {
-                    stream_id,
-                    kind,
-                    frame_rate: frame_rate(configuration),
+                reply.send(messages::OpenStreamResponse {
+                    result: ScreenCapture_OpenResult::Opened(ScreenCapture_StreamInfo {
+                        kind,
+                        frame_rate: frame_rate(configuration),
+                    }),
                 });
             }
             Opening::Failed {
                 failure,
                 ends_session_for,
             } => {
-                self.post_to_renderer(screen_capture_client::messages::StreamOpenFailed { stream_id, failure });
+                reply.send(messages::OpenStreamResponse {
+                    result: ScreenCapture_OpenResult::Failed(failure),
+                });
                 if let Some(reason) = ends_session_for {
                     self.end_selected_session(session_id, reason);
                 }
@@ -193,9 +199,13 @@ impl Service {
 }
 
 impl screen_capture_server::Handler for RendererMessages {
-    fn open_stream(&mut self, message: messages::OpenStream) -> Result<(), Misbehavior> {
+    fn open_stream(
+        &mut self,
+        message: messages::OpenStream,
+        reply: Reply<messages::OpenStreamResponse>,
+    ) -> Result<(), Misbehavior> {
         self.0
-            .open_stream(message.stream_id, message.session_id, &message.configuration)
+            .open_stream(message.stream_id, message.session_id, &message.configuration, reply)
     }
 
     fn close_stream(&mut self, message: messages::CloseStream) -> Result<(), Misbehavior> {

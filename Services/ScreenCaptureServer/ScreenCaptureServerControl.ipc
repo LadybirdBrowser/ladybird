@@ -2,22 +2,21 @@
 #include <LibIPC/TransportHandle.h>
 #include <LibScreenCapture/ScreenCaptureTypes.h>
 
+variant ScreenCapture::SelectionResult { Source ScreenCapture::SourceDescription, Failure ScreenCapture::SelectionFailure }
+
 endpoint ScreenCaptureServerControl
 {
     // The server serves one renderer, which this connects.
     connect_new_client() => (Optional<IPC::TransportHandle> handle)
 
-    // Hub chooses each session id, which it never uses again. The selection is answered with source_selected or
-    // selection_failed.
-    start_selection(u64 session_id, ScreenCapture::SelectionOptions options) =|
+    // Hub chooses each session id, which it never uses again.
+    start_selection(u64 session_id, ScreenCapture::SelectionOptions options) => async (ScreenCapture::SelectionResult result)
     // Starts a session as start_selection does, of a source that the user chose elsewhere rather than one that the server
     // has the user select, and is answered the same way. The file is what else the platform's backend needs to capture
     // the source and cannot be handed in the payload, if anything, such as the connection to PipeWire that the desktop
     // opened for the source on Linux.
-    use_chosen_source(u64 session_id, ScreenCapture::ChosenSource source, Optional<IPC::File> platform_file) =|
-    // A pending selection is answered with selection_failed, as cancelled by Hub, once the user is no longer asked:
-    // nothing takes a picker of the system down, so that is when the user answers it. A selection that was answered
-    // already is left as it is.
+    use_chosen_source(u64 session_id, ScreenCapture::ChosenSource source, Optional<IPC::File> platform_file) => async (ScreenCapture::SelectionResult result)
+    // Reply with CancelledByHub once the picker closes. A selection that was answered already is left as it is.
     cancel_selection(u64 session_id) =|
     // A pending selection is cancelled as by cancel_selection, and a session whose source was selected ends. Ending a
     // session that has ended does nothing.

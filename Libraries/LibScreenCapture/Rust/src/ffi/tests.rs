@@ -86,7 +86,7 @@ fn open_and_wait_until_opened(received: &'static SharedReceived) -> (*const Capt
     let stream = screen_capture_stream_open(3, configuration(), events_for(received));
     assert!(!stream.is_null());
     let opened_streams = take_posted::<messages::OpenStream>();
-    send_from_server(stream_opened(1, SurfaceKind::Window));
+    stream_opened(1, SurfaceKind::Window);
     assert!(pump_until(|| !received.borrow().opened.is_empty()));
     assert_eq!(received.borrow().opened, [(FfiSurfaceKind::Window, FRAME_RATE)]);
     (stream, opened_streams)

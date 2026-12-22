@@ -2219,14 +2219,6 @@ ErrorOr<void> WebContentClient::ensure_screen_capture_server()
         return {};
 
     auto server = TRY(launch_screen_capture_server_process(child_id(), is_private()));
-    server->on_source_selected = [weak_self = make_weak_ptr<WebContentClient>()](u64 session_id, ScreenCapture::SourceDescription const& source) {
-        if (auto self = weak_self.strong_ref())
-            DisplayCaptureManager::the().source_selected(*self, session_id, source);
-    };
-    server->on_selection_failed = [weak_self = make_weak_ptr<WebContentClient>()](u64 session_id, ScreenCapture::SelectionFailure failure) {
-        if (auto self = weak_self.strong_ref())
-            DisplayCaptureManager::the().selection_failed(*self, session_id, failure);
-    };
     server->on_session_ended = [weak_self = make_weak_ptr<WebContentClient>()](u64 session_id, ScreenCapture::SessionEndReason) {
         if (auto self = weak_self.strong_ref())
             DisplayCaptureManager::the().session_ended(*self, session_id);
@@ -2260,17 +2252,35 @@ void WebContentClient::forget_screen_capture_server_if_it_is_gone()
         forget_screen_capture_server();
 }
 
+static void did_select_display_capture_source(WeakPtr<WebContentClient> const& renderer, u64 session_id, IPC::ReplyOr<ScreenCapture::SelectionResult> result)
+{
+    auto self = renderer.strong_ref();
+    if (!self)
+        return;
+    if (result.is_error()) {
+        DisplayCaptureManager::the().selection_failed(*self, session_id, ScreenCapture::SelectionFailure::Failed);
+        return;
+    }
+    result.value().visit(
+        [&](ScreenCapture::SourceDescription const& source) { DisplayCaptureManager::the().source_selected(*self, session_id, source); },
+        [&](ScreenCapture::SelectionFailure failure) { DisplayCaptureManager::the().selection_failed(*self, session_id, failure); });
+}
+
 ErrorOr<void> WebContentClient::start_display_capture_selection(u64 session_id, ScreenCapture::SelectionOptions options)
 {
     TRY(ensure_screen_capture_server());
-    m_screen_capture_server_client->async_start_selection(session_id, options);
+    m_screen_capture_server_client->async_start_selection(session_id, options, [weak_self = make_weak_ptr<WebContentClient>(), session_id](auto result) {
+        did_select_display_capture_source(weak_self, session_id, move(result));
+    });
     return {};
 }
 
 ErrorOr<void> WebContentClient::use_chosen_display_capture_source(u64 session_id, ScreenCapture::ChosenSource source, Optional<IPC::File> platform_file)
 {
     TRY(ensure_screen_capture_server());
-    m_screen_capture_server_client->async_use_chosen_source(session_id, move(source), move(platform_file));
+    m_screen_capture_server_client->async_use_chosen_source(session_id, move(source), move(platform_file), [weak_self = make_weak_ptr<WebContentClient>(), session_id](auto result) {
+        did_select_display_capture_source(weak_self, session_id, move(result));
+    });
     return {};
 }
 

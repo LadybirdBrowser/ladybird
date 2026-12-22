@@ -2,10 +2,6 @@
 
 endpoint ScreenCaptureServerControlClient
 {
-    // Each selection gets one of these two answers.
-    source_selected(u64 session_id, ScreenCapture::SourceDescription source) =|
-    selection_failed(u64 session_id, ScreenCapture::SelectionFailure failure) =|
-
     // Said once of each session whose source was selected, however it ended.
     session_ended(u64 session_id, ScreenCapture::SessionEndReason reason) =|
 }

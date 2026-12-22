@@ -62,6 +62,14 @@ pub(crate) fn send_from_server<M: EndpointMessage<Endpoint = screen_capture_clie
     server().post_message(bytes, attachments).unwrap();
 }
 
+pub(crate) fn answer_open(request_id: u64, result: crate::ipc_types::ScreenCapture_OpenResult) {
+    let (mut bytes, attachments) = screen_capture_server::messages::OpenStreamResponse { result }
+        .encode_message()
+        .unwrap();
+    libipc_rust::wire::set_request_id(&mut bytes, request_id);
+    server().post_message(bytes, attachments).unwrap();
+}
+
 // The server goes away, which the client hears of from its event loop.
 pub(crate) fn disconnect_server() {
     let server = PEER.with_borrow_mut(|peer| peer.server.take()).unwrap();

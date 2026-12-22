@@ -7,18 +7,19 @@
 //! What Hub asks of the server over the control connection, which only Hub speaks. Hub is trusted, so what it gets
 //! wrong is a bug of Hub's, which closes the connection and so ends the server.
 
-use super::{MAX_LIVE_SESSIONS, RendererDispatcherSlot, RendererLink, Service, Session, SessionEndReason};
+use super::{
+    MAX_LIVE_SESSIONS, RendererDispatcherSlot, RendererLink, SelectionReply, Service, Session, SessionEndReason,
+};
 use crate::backend::{
-    Backend, CancelledSelection, ChosenSource, CompletedSelection, PendingSelection, SelectedSource,
-    SelectionCompletion, SelectionOptions, TestHooks,
+    Backend, CancelledSelection, CompletedSelection, PendingSelection, SelectedSource, SelectionCompletion, TestHooks,
 };
 use crate::ipc_types::{
-    IPC_TransportHandle, ScreenCapture_SelectionFailure, screen_capture_server_control,
-    screen_capture_server_control::messages, screen_capture_server_control_client,
+    IPC_TransportHandle, ScreenCapture_SelectionFailure, ScreenCapture_SelectionResult, screen_capture_server_control,
+    screen_capture_server_control::messages,
 };
-use libipc_rust::TransportHandle;
 use libipc_rust::transport::Transport;
-use libipc_rust::wire::{File, Misbehavior};
+use libipc_rust::wire::Misbehavior;
+use libipc_rust::{Reply, TransportHandle};
 use libmedia_rust::limits::video_frame_exceeds_limits;
 use std::rc::Rc;
 
@@ -44,38 +45,12 @@ impl Service {
         Ok(Some(TransportHandle(remote_handle)))
     }
 
-    fn start_selection(&self, session_id: u64, options: &SelectionOptions) -> Result<(), Misbehavior> {
-        if !options.offer_monitors && !options.offer_windows {
-            return Err(Misbehavior("start_selection: no kind of source is offered"));
-        }
-        self.start_session(
-            session_id,
-            "start_selection: the session id was used before",
-            |backend, completion| backend.select_source(options, completion),
-        )
-    }
-
-    fn use_chosen_source(
-        &self,
-        session_id: u64,
-        source: &ChosenSource,
-        platform_file: Option<File>,
-    ) -> Result<(), Misbehavior> {
-        self.start_session(
-            session_id,
-            "use_chosen_source: the session id was used before",
-            |backend, completion| {
-                completion(backend.use_chosen_source(source, platform_file));
-                Box::new(CompletedSelection)
-            },
-        )
-    }
-
     // Starts a session whose source the backend is to select or take, unless the server has as many live sessions as it
     // may have, in which case the session fails at once.
     fn start_session(
         &self,
         session_id: u64,
+        reply: SelectionReply,
         reused_session_id: &'static str,
         select: impl FnOnce(&mut dyn Backend, SelectionCompletion) -> Box<dyn PendingSelection>,
     ) -> Result<(), Misbehavior> {
@@ -87,15 +62,14 @@ impl Service {
             let live_session_count = state
                 .sessions
                 .values()
-                .filter(|session| matches!(session, Session::Selecting(_) | Session::Selected(_)))
+                .filter(|session| matches!(session, Session::Selecting(..) | Session::Selected(_)))
                 .count();
             if live_session_count >= MAX_LIVE_SESSIONS {
                 state.sessions.insert(session_id, Session::NotSelected);
                 drop(state);
-                self.post_to_hub(screen_capture_server_control_client::messages::SelectionFailed {
-                    session_id,
-                    failure: ScreenCapture_SelectionFailure::Failed,
-                });
+                reply(ScreenCapture_SelectionResult::Failure(
+                    ScreenCapture_SelectionFailure::Failed,
+                ));
                 return Ok(());
             }
         }
@@ -109,31 +83,32 @@ impl Service {
         self.state
             .borrow_mut()
             .sessions
-            .insert(session_id, Session::Selecting(pending_selection));
+            .insert(session_id, Session::Selecting(pending_selection, reply));
         Ok(())
     }
 
     fn cancel_selection(&self, session_id: u64) {
         let mut state = self.state.borrow_mut();
-        let Some(Session::Selecting(pending_selection)) = state.sessions.get_mut(&session_id) else {
+        let Some(session @ Session::Selecting(..)) = state.sessions.get_mut(&session_id) else {
             return;
         };
-        if pending_selection.cancel() == CancelledSelection::StillAsksTheUser {
-            state.sessions.insert(session_id, Session::CancelledWithPickerUp);
+        let Session::Selecting(mut pending, reply) = std::mem::replace(session, Session::NotSelected) else {
+            unreachable!();
+        };
+        if pending.cancel() == CancelledSelection::StillAsksTheUser {
+            *session = Session::CancelledWithPickerUp(reply);
             return;
         }
-        state.sessions.insert(session_id, Session::NotSelected);
         drop(state);
-        self.post_to_hub(screen_capture_server_control_client::messages::SelectionFailed {
-            session_id,
-            failure: ScreenCapture_SelectionFailure::CancelledByHub,
-        });
+        reply(ScreenCapture_SelectionResult::Failure(
+            ScreenCapture_SelectionFailure::CancelledByHub,
+        ));
     }
 
     fn end_session(&self, session_id: u64) {
         let is_selecting = matches!(
             self.state.borrow().sessions.get(&session_id),
-            Some(Session::Selecting(_))
+            Some(Session::Selecting(..))
         );
         if is_selecting {
             self.cancel_selection(session_id);
@@ -177,13 +152,36 @@ impl screen_capture_server_control::Handler for HubMessages {
         })
     }
 
-    fn start_selection(&mut self, message: messages::StartSelection) -> Result<(), Misbehavior> {
-        self.0.start_selection(message.session_id, &message.options)
+    fn start_selection(
+        &mut self,
+        message: messages::StartSelection,
+        reply: Reply<messages::StartSelectionResponse>,
+    ) -> Result<(), Misbehavior> {
+        if !message.options.offer_monitors && !message.options.offer_windows {
+            return Err(Misbehavior("start_selection: no kind of source is offered"));
+        }
+        self.0.start_session(
+            message.session_id,
+            Box::new(move |result| reply.send(messages::StartSelectionResponse { result })),
+            "start_selection: the session id was used before",
+            |backend, completion| backend.select_source(&message.options, completion),
+        )
     }
 
-    fn use_chosen_source(&mut self, message: messages::UseChosenSource) -> Result<(), Misbehavior> {
-        self.0
-            .use_chosen_source(message.session_id, &message.source, message.platform_file)
+    fn use_chosen_source(
+        &mut self,
+        message: messages::UseChosenSource,
+        reply: Reply<messages::UseChosenSourceResponse>,
+    ) -> Result<(), Misbehavior> {
+        self.0.start_session(
+            message.session_id,
+            Box::new(move |result| reply.send(messages::UseChosenSourceResponse { result })),
+            "use_chosen_source: the session id was used before",
+            |backend, completion| {
+                completion(backend.use_chosen_source(&message.source, message.platform_file));
+                Box::new(CompletedSelection)
+            },
+        )
     }
 
     fn cancel_selection(&mut self, message: messages::CancelSelection) -> Result<(), Misbehavior> {
