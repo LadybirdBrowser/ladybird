@@ -83,8 +83,16 @@ fn add_pending_face(
     state: PendingFontState,
     font: Option<(FaceFontRequest, RenderingTypeface)>,
 ) {
-    pending_faces::register(face_id, state as u8);
+    pending_faces::register(face_id, state);
     cascade.add_pending_face(ranges, face_id, state, font);
+}
+
+fn live_font_for_code_point(
+    cascade: &FrozenFontList,
+    code_point: u32,
+    presentation: EmojiPresentation,
+) -> Cow<'_, FontHandle> {
+    cascade.live_font_for_code_point(code_point, presentation, &pending_faces::resolve)
 }
 
 fn build_on(mut cascade: FontCascadeListBuilder, font: &FontHandle) -> Arc<FrozenFontList> {
@@ -119,10 +127,7 @@ fn a_generic_family_defers_to_color_emoji_for_default_emoji_presentation() {
         presentation(true, true),
         presentation(false, true),
     );
-    for lookup in [
-        FrozenFontList::live_font_for_code_point,
-        FrozenFontList::font_for_code_point_borrowed,
-    ] {
+    for lookup in [live_font_for_code_point, FrozenFontList::font_for_code_point_borrowed] {
         assert_eq!(*lookup(&generic, GRIN, normal), color);
         assert_eq!(*lookup(&generic, GRIN, outline), text);
         assert_eq!(*lookup(&named, GRIN, normal), text);
@@ -137,11 +142,11 @@ fn a_pending_font_only_hides_its_unicode_range() {
     let mut cascade = FontCascadeListBuilder::default();
     add_pending_face(&mut cascade, LOWERCASE_A, 1, PendingFontState::Invisible, None);
     let cascade = build_on(cascade, &font);
-    assert!(cascade.live_font_for_code_point(A, TEXT).is_invisible());
-    assert!(!cascade.live_font_for_code_point(B, TEXT).is_invisible());
+    assert!(live_font_for_code_point(&cascade, A, TEXT).is_invisible());
+    assert!(!live_font_for_code_point(&cascade, B, TEXT).is_invisible());
     assert_eq!(
-        cascade.live_font_for_code_point(A, TEXT),
-        cascade.live_font_for_code_point(A, TEXT)
+        live_font_for_code_point(&cascade, A, TEXT),
+        live_font_for_code_point(&cascade, A, TEXT)
     );
     assert_eq!(*cascade.live_first_available_font(), font);
 }
@@ -154,7 +159,7 @@ fn a_pending_font_does_not_load_fallback_fonts() {
     add_pending_face(&mut cascade, everything, 2, PendingFontState::Visible, None);
     add_pending_face(&mut cascade, everything, 3, PendingFontState::Invisible, None);
     let cascade = build_on(cascade, &font);
-    assert_eq!(*cascade.live_font_for_code_point(A, TEXT), font);
+    assert_eq!(*live_font_for_code_point(&cascade, A, TEXT), font);
     assert_eq!(pending_faces::resolves_of(3), 0);
 }
 
@@ -166,10 +171,10 @@ fn a_pending_font_can_resolve_synchronously_without_loading_fallbacks() {
     add_pending_face(&mut cascade, LOWERCASE_A, 4, PendingFontState::Invisible, Some(face));
     add_pending_face(&mut cascade, LOWERCASE_A, 5, PendingFontState::Invisible, None);
     let cascade = build_on(cascade, &fallback_font);
-    assert_eq!(*cascade.live_font_for_code_point(B, TEXT), fallback_font);
+    assert_eq!(*live_font_for_code_point(&cascade, B, TEXT), fallback_font);
     assert_eq!(pending_faces::resolves_of(4), 0);
-    assert_eq!(*cascade.live_font_for_code_point(A, TEXT), local_font);
-    assert_eq!(*cascade.live_font_for_code_point(A, TEXT), local_font);
+    assert_eq!(*live_font_for_code_point(&cascade, A, TEXT), local_font);
+    assert_eq!(*live_font_for_code_point(&cascade, A, TEXT), local_font);
     // NB: A live lookup asks the document about the face each time.
     assert_eq!(pending_faces::resolves_of(4), 2);
     assert_eq!(pending_faces::resolves_of(5), 0);
@@ -183,11 +188,11 @@ fn a_pending_font_becoming_resident_replaces_the_ascii_fallback() {
     let face = Some((request(24.0), slot.clone()));
     add_pending_face(&mut cascade, LOWERCASE_A, 6, PendingFontState::Visible, face);
     let cascade = build_on(cascade, &fallback_font);
-    assert_eq!(*cascade.live_font_for_code_point(A, TEXT), fallback_font);
+    assert_eq!(*live_font_for_code_point(&cascade, A, TEXT), fallback_font);
     let typeface = typeface_of_file("text.ttf");
     slot.set(Some(typeface.clone()));
     assert_eq!(
-        *cascade.live_font_for_code_point(A, TEXT),
+        *live_font_for_code_point(&cascade, A, TEXT),
         request(24.0).font(&typeface)
     );
 }
@@ -226,7 +231,7 @@ fn a_loaded_font_precedes_a_pending_font_of_a_later_family() {
     cascade.extend(later_family, FamilyKind::Named);
     cascade.set_last_resort_font(font.clone());
     let cascade = cascade.build();
-    assert_eq!(*cascade.live_font_for_code_point(A, TEXT), font);
+    assert_eq!(*live_font_for_code_point(&cascade, A, TEXT), font);
     assert_eq!(pending_faces::resolves_of(10), 0);
 }
 
@@ -237,7 +242,7 @@ fn a_failed_font_allows_loading_the_next_face() {
     add_pending_face(&mut cascade, everything, 11, PendingFontState::Failed, None);
     add_pending_face(&mut cascade, everything, 12, PendingFontState::Invisible, None);
     cascade.set_last_resort_font(text_font(16.0));
-    assert!(cascade.build().live_font_for_code_point(A, TEXT).is_invisible());
+    assert!(live_font_for_code_point(&cascade.build(), A, TEXT).is_invisible());
 }
 
 // A system fallback font applies the features its request asks for, as the cascade's own fonts do, whether the memo of
@@ -268,7 +273,7 @@ fn a_frozen_lookup_matches_the_live_lookup() {
     for code_point in [A, B, 0x7a] {
         assert_eq!(
             cascade.font_for_code_point_borrowed(code_point, TEXT),
-            cascade.live_font_for_code_point(code_point, TEXT)
+            live_font_for_code_point(&cascade, code_point, TEXT)
         );
     }
 }
@@ -296,7 +301,7 @@ fn a_frozen_lookup_renders_a_pending_face_without_resolving_it() {
     assert_eq!(pending_faces::resolves_of(13) + pending_faces::resolves_of(14), 0);
 
     // Both faces are waiting for the document to request their loads, which is what starts them.
-    assert_eq!(ladybird_gfx_request_wanted_pending_faces(), 2);
+    assert_eq!(request_wanted_pending_faces(pending_faces::resolve), 2);
     assert_eq!(pending_faces::resolves_of(13) + pending_faces::resolves_of(14), 2);
 }
 
@@ -420,10 +425,7 @@ fn the_system_fallback_applies_variations_and_synthesis_on_each_lookup() {
 
     let weight = |font: &FontHandle| font.facts().request.variations.as_slice()[0].value;
     let oblique_angle = |font: &FontHandle| font.facts().request.synthesis.oblique_angle;
-    for lookup in [
-        FrozenFontList::font_for_code_point_borrowed,
-        FrozenFontList::live_font_for_code_point,
-    ] {
+    for lookup in [FrozenFontList::font_for_code_point_borrowed, live_font_for_code_point] {
         for code_point in [0x4e2d, 0x41] {
             let font = lookup(&oblique, code_point, TEXT);
             assert_ne!(*font, last_resort);

@@ -5,7 +5,7 @@
  */
 
 #include <AK/ScopeGuard.h>
-#include <LibGfx/FontCascadeList.h>
+#include <LibWeb/CSS/FontComputer.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineBridge.h>
 #include <LibWeb/DOM/Document.h>
@@ -202,7 +202,7 @@ bool Document::take_flown_layout_in()
     // As after a layout update's pass, a face the round reached is requested now. A box the round built that was handed
     // an image already there, or a face that was requested, lays out again, as the layout update does: the round did not
     // lay the document out.
-    if (Gfx::request_wanted_pending_faces())
+    if (CSS::web_css_request_wanted_pending_faces())
         m_requested_wanted_font_faces = true;
     return laid_out && !m_owed_image_provider_arrived_with_image && !m_requested_wanted_font_faces;
 }
@@ -264,7 +264,12 @@ void Document::update_style_and_layout_once(Layout::BegunRead const& read, Updat
         .reason_is_inspect_devtools_layout_data = reason == UpdateLayoutReason::InspectDevToolsLayoutData,
         .is_template_contents_document = created_for_appropriate_template_contents(),
     };
-    if (Layout::RustFFI::render_state_update_layout(arena.host(), &read, &inputs))
+    Layout::RustFFI::render_state_update_layout(arena.host(), &read, &inputs);
+    // A pass that reached a web face still waiting on its load cannot start the fetch itself: the fetch, the
+    // font-display timer and the load-event delayer are all document state. It leaves the face's number behind instead,
+    // and the request happens here, once the pass has ended and in the same rendering update. A face that resolves as it
+    // is requested, as a local() one does, changes the fonts the pass picked.
+    if (CSS::web_css_request_wanted_pending_faces())
         m_requested_wanted_font_faces = true;
 
     hand_svg_root_natural_size_to_container(read);

@@ -18,6 +18,7 @@ use libgfx_rust::{AffineTransform, FloatPoint};
 
 use super::context::multiply_transforms;
 use super::drawing_state::DrawingState;
+use crate::css::font_face::resolve_pending_face;
 use crate::html::canvas_rendering_context2d::{CanvasTextAlign, CanvasTextBaseline};
 
 /// A run of the text that one font of the cascade shapes.
@@ -91,7 +92,11 @@ pub(crate) fn shape_text(
 
     let (first_code_point, first_length) = code_point_at(text, 0);
     let mut last_font = fonts
-        .live_font_for_code_point(first_code_point, presentation_at(0, first_code_point, first_length))
+        .live_font_for_code_point(
+            first_code_point,
+            presentation_at(0, first_code_point, first_length),
+            &resolve_pending_face,
+        )
         .into_owned();
     let mut run_start = 0;
     let mut previous_code_point = first_code_point;
@@ -121,7 +126,7 @@ pub(crate) fn shape_text(
             .as_ref()
             .is_some_and(|line| line.level_at(index) != line.level_at(run_start));
         if level_changed || !stays_in_run {
-            let font = fonts.live_font_for_code_point(code_point, presentation);
+            let font = fonts.live_font_for_code_point(code_point, presentation, &resolve_pending_face);
             if level_changed || *font != last_font {
                 add_run(run_start, index, &last_font);
                 last_font = font.into_owned();

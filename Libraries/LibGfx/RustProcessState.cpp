@@ -9,9 +9,7 @@
 #include <AK/Atomic.h>
 #include <AK/Mutex.h>
 #include <AK/NeverDestroyed.h>
-#include <AK/Singleton.h>
 #include <AK/Types.h>
-#include <AK/Vector.h>
 #include <LibGfx/Font/Typeface.h>
 
 // The process-wide state the Rust graphics crate needs exactly one copy of.
@@ -40,9 +38,6 @@ void ladybird_gfx_process_typeface_destroyed(u64 typeface_id);
 void const* ladybird_gfx_process_keep_recent_font(void const*);
 void ladybird_gfx_process_note_crate_copy(void const* marker);
 size_t ladybird_gfx_process_crate_copies_seen();
-void ladybird_gfx_process_note_wanted_pending_face(u64 face_id);
-void ladybird_gfx_process_requeue_wanted_pending_face(u64 face_id);
-void ladybird_gfx_process_take_wanted_pending_faces(void* context, void (*visit)(void*, u64, bool));
 void ladybird_gfx_process_install_font_database(void const*);
 void const* ladybird_gfx_process_font_database();
 }
@@ -75,22 +70,6 @@ struct RecentFonts {
 // The marker of every copy of the crate that has reported itself. There are three at most:
 // LibGfx's, LibWeb's and LibCompositing's.
 AddOnlyAtomicSet<FlatPtr, 3> s_crate_copies;
-
-// The pending web font faces render passes wanted while looking code points up in frozen cascades, each with whether
-// it was offered to the document once already, until the document requests their loads.
-struct WantedPendingFace {
-    u64 id { 0 };
-    bool has_been_retried { false };
-};
-
-struct WantedPendingFaces {
-    AK_ALLOC_WITH_KMALLOC;
-
-    Mutex mutex;
-    Vector<WantedPendingFace> faces;
-};
-
-Singleton<WantedPendingFaces> s_wanted_pending_faces;
 
 // The installed fonts of the process, which LibGfx's copy of the crate makes and every copy uses.
 Atomic<void const*> s_font_database { nullptr };
@@ -159,30 +138,6 @@ extern "C" size_t ladybird_gfx_process_crate_copies_seen()
         return IterationDecision::Continue;
     });
     return seen;
-}
-
-extern "C" void ladybird_gfx_process_note_wanted_pending_face(u64 face_id)
-{
-    MutexLocker locker(s_wanted_pending_faces->mutex);
-    s_wanted_pending_faces->faces.append({ face_id, false });
-}
-
-extern "C" void ladybird_gfx_process_requeue_wanted_pending_face(u64 face_id)
-{
-    MutexLocker locker(s_wanted_pending_faces->mutex);
-    s_wanted_pending_faces->faces.append({ face_id, true });
-}
-
-// Hands every wanted face to `visit` and forgets them. The visitor may want faces again, which go to the next call.
-extern "C" void ladybird_gfx_process_take_wanted_pending_faces(void* context, void (*visit)(void*, u64, bool))
-{
-    Vector<WantedPendingFace> faces;
-    {
-        MutexLocker locker(s_wanted_pending_faces->mutex);
-        faces = move(s_wanted_pending_faces->faces);
-    }
-    for (auto const& face : faces)
-        visit(context, face.id, face.has_been_retried);
 }
 
 extern "C" void ladybird_gfx_process_install_font_database(void const* database)

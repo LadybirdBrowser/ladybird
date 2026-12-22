@@ -45,56 +45,30 @@ pub(crate) fn typeface_of_file(name: &str) -> Arc<Typeface> {
 
 /// The pending faces of a test, by number. Each test runs on a thread of its own.
 pub(crate) mod pending_faces {
+    use crate::font::PendingFontState;
     use std::cell::RefCell;
     use std::collections::HashMap;
-    use std::ffi::c_void;
-
-    #[derive(Default)]
-    struct Faces {
-        /// The period that each face is in, and how many times the face was resolved.
-        faces: HashMap<u64, (u8, u32)>,
-        wanted: Vec<u64>,
-    }
 
     thread_local! {
-        static FACES: RefCell<Faces> = RefCell::default();
+        /// The period that each face is in, and how many times the face was resolved.
+        static FACES: RefCell<HashMap<u64, (PendingFontState, u32)>> = RefCell::default();
     }
 
-    pub(crate) fn register(face_id: u64, state: u8) {
-        FACES.with_borrow_mut(|faces| faces.faces.entry(face_id).or_default().0 = state);
+    pub(crate) fn register(face_id: u64, state: PendingFontState) {
+        FACES.with_borrow_mut(|faces| faces.entry(face_id).or_insert((state, 0)).0 = state);
     }
 
     pub(crate) fn resolves_of(face_id: u64) -> u32 {
-        FACES.with_borrow(|faces| faces.faces[&face_id].1)
+        FACES.with_borrow(|faces| faces[&face_id].1)
     }
 
-    #[unsafe(no_mangle)]
-    extern "C" fn ladybird_gfx_pending_face_resolve(face_id: u64) -> u8 {
+    /// The period of a face of this test, or None for one of another test.
+    pub(crate) fn resolve(face_id: u64) -> Option<PendingFontState> {
         FACES.with_borrow_mut(|faces| {
-            let (state, resolves) = faces.faces.get_mut(&face_id).expect("the face is registered");
+            let (state, resolves) = faces.get_mut(&face_id)?;
             *resolves += 1;
-            *state
+            Some(*state)
         })
-    }
-
-    #[unsafe(no_mangle)]
-    extern "C" fn ladybird_gfx_process_note_wanted_pending_face(face_id: u64) {
-        FACES.with_borrow_mut(|faces| faces.wanted.push(face_id));
-    }
-
-    #[unsafe(no_mangle)]
-    extern "C" fn ladybird_gfx_process_requeue_wanted_pending_face(_face_id: u64) {
-        unreachable!("no face of the tests goes away");
-    }
-
-    #[unsafe(no_mangle)]
-    extern "C" fn ladybird_gfx_process_take_wanted_pending_faces(
-        context: *mut c_void,
-        visit: extern "C" fn(*mut c_void, u64, bool),
-    ) {
-        for face_id in FACES.with_borrow_mut(|faces| std::mem::take(&mut faces.wanted)) {
-            visit(context, face_id, false);
-        }
     }
 }
 
