@@ -175,6 +175,7 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::ObjectIsSealed => jit_function_address!(object_is_sealed),
         Intrinsic::ObjectKeysLength => jit_function_address!(object_keys_length),
         Intrinsic::ObjectCreate => jit_function_address!(object_create),
+        Intrinsic::ArraySpeciesCreate => jit_function_address!(array_species_create),
         Intrinsic::ObjectGetOwnPropertyNames => jit_function_address!(object_get_own_property_names),
         Intrinsic::FunctionPrototypeBind => jit_function_address!(function_bind),
         Intrinsic::MapPrototypeHas => jit_function_address!(map_has),
@@ -1239,6 +1240,25 @@ extern "C" fn array_concat(vm: &Vm, receiver: u64, argument: u64) -> u64 {
     crate::runtime::array_prototype::try_concat_arrays(vm, Value::from_bits(receiver), Value::from_bits(argument))
         .unwrap_or(Value::EMPTY)
         .0
+}
+
+/// `ArraySpeciesCreate(originalArray, length)` of the builtins written in JavaScript, where it is ArrayCreate(length)
+/// in the calling realm, whose abstract operation the builder checked it is, or the empty value.
+#[jit_abi]
+extern "C" fn array_species_create(vm: &Vm, _receiver: u64, original_array: u64, length: i32) -> u64 {
+    let original_array = Value::from_bits(original_array);
+    // NB: The builtins pass an object and a length from ToLength, which is never negative.
+    if length < 0 || !original_array.is_object() {
+        return Value::EMPTY.0;
+    }
+    let realm = vm.current_realm().expect("JIT code runs in a realm");
+    if !crate::runtime::array_prototype::array_species_create_is_array_create(vm, realm, &original_array.as_object()) {
+        return Value::EMPTY.0;
+    }
+    // NB: ArrayCreate throws only for lengths above 2^32 - 1.
+    let array = Array::create(vm, realm, length as u64, None).must();
+    crate::runtime::intrinsics::reserve_species_array_elements(&array, length as u64);
+    Value::from_object(array).0
 }
 
 /// `array.includes(search_element, from_index)` of a simple packed array, or the empty value.

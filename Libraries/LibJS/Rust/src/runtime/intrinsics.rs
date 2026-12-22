@@ -956,7 +956,7 @@ impl Intrinsics {
         }
         let function = RawNativeFunction::create(
             vm,
-            raw_native!(array_species_create_abstract_operation),
+            ARRAY_SPECIES_CREATE_FUNCTION,
             2,
             &PropertyKey::from(Utf16FlyString::from_utf8("ArraySpeciesCreate")),
             Some(self.realm),
@@ -970,6 +970,10 @@ impl Intrinsics {
     }
 }
 
+/// The function behind `ArraySpeciesCreate()` in builtin files.
+pub(crate) static ARRAY_SPECIES_CREATE_FUNCTION: crate::layout_forward::RawNativeFunctionPointer =
+    raw_native!(array_species_create_abstract_operation);
+
 /// The largest array whose elements ArraySpeciesCreate() in builtin files makes room for up front.
 const MAX_RESERVED_SPECIES_CAPACITY: u32 = 1 << 16;
 
@@ -978,14 +982,19 @@ fn array_species_create_abstract_operation(vm: &Vm) -> ThrowCompletionOr<Value> 
     let original_array = vm.argument(0).as_object();
     let length = vm.argument(1).as_f64() as u64;
     let array = array_species_create(vm, &original_array, length)?;
-    // OPTIMIZATION: Array.prototype.map fills in the elements of the array it creates in order, so its storage gets
-    //               room for them up front, unless that is a lot of memory for an array that may be mostly holes.
+    reserve_species_array_elements(&array, length);
+    Ok(Value::from_object(array))
+}
+
+/// OPTIMIZATION: Array.prototype.map fills in the elements of the array it creates in order, so its storage gets room
+///               for them up front, unless that is a lot of memory for an array that may be mostly holes.
+#[inline]
+pub(crate) fn reserve_species_array_elements(array: &Object, length: u64) {
     if let Ok(capacity) = u32::try_from(length)
         && capacity <= MAX_RESERVED_SPECIES_CAPACITY
     {
         array.reserve_indexed_elements(capacity);
     }
-    Ok(Value::from_object(array))
 }
 
 impl Intrinsics {
