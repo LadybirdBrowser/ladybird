@@ -71,7 +71,7 @@ def is_element_interface(interface: Interface, context: GenerationContext) -> bo
 def is_reflected_in_rust(interface: Interface, attribute: Attribute, context: GenerationContext) -> bool:
     """Whether the Rust bindings implement an attribute of an interface as reflecting its content attribute."""
     extended_attributes = attribute.extended_attributes
-    if "Reflect" not in extended_attributes or "ImplementedIn" in extended_attributes:
+    if "Reflect" not in extended_attributes:
         return False
     if attribute.readonly or set(extended_attributes) - SUPPORTED_EXTENDED_ATTRIBUTES:
         return False

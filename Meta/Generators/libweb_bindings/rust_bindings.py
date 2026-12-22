@@ -14,10 +14,8 @@
 # A wrapper is a platform object whose host data holds a GC cell of the implementation. Its wrappable slot stays
 # empty, so the C++ bindings see a platform object without a C++ implementation object.
 #
-# A regular attribute or operation of an interface implemented in C++ can be [ImplementedIn=Rust] as well. Its
-# bindings are Rust code that calls a function of the Rust module of the interface's IDL file, which receives the
-# wrapper of the object it runs on, and the C++ bindings call into the Rust bindings to define it on the interface
-# prototype object.
+# The bindings of the attributes and operations of an interface implemented in C++ are Rust code as well. Each calls a
+# function of the Rust module of the interface's IDL file, which receives the wrapper of the object it runs on.
 
 import textwrap
 
@@ -86,11 +84,9 @@ from Generators.libweb_bindings.rust_types import holds_cells
 from Generators.libweb_bindings.rust_types import holds_dom_node_handles
 from Generators.libweb_bindings.rust_types import inheriting_interfaces
 from Generators.libweb_bindings.rust_types import is_branded_type
-from Generators.libweb_bindings.rust_types import is_constructor_implemented_in_rust
 from Generators.libweb_bindings.rust_types import is_dom_node_handle_union
 from Generators.libweb_bindings.rust_types import is_event_interface
 from Generators.libweb_bindings.rust_types import is_implemented_in_rust
-from Generators.libweb_bindings.rust_types import is_member_implemented_in_rust
 from Generators.libweb_bindings.rust_types import is_promise_type
 from Generators.libweb_bindings.rust_types import is_sequence_of_cells
 from Generators.libweb_bindings.rust_types import is_stored_collection_type
@@ -3025,8 +3021,6 @@ def write_rust_cpp_constructors(out: TextIO, context: GenerationContext, interfa
     if len(constructors) > 1:
         raise without_rust_bindings(interface, "its overloaded constructor")
     constructor = constructors[0]
-    if not is_constructor_implemented_in_rust(constructor):
-        raise without_rust_bindings(interface, "constructor")
     what = constructor_description(interface)
     interface_name = cpp_interface_name_constant(interface)
     out.write(
@@ -3279,10 +3273,9 @@ def write_rust_bindings(
 
 
 def write_rust_members_of_cpp_interface(out: TextIO, context: GenerationContext, interface: Interface) -> None:
-    """The bindings of the members of an interface implemented in C++ that are [ImplementedIn=Rust]. The functions of
-    the Rust module of the interface's IDL file implement them, and receive the object they run on: the node itself
-    for a node interface, and the wrapper of the object for any other. The C++ bindings call an entry point for each to
-    define it on the interface prototype object, in the order of the IDL."""
+    """The bindings of the members of an interface implemented in C++. The functions of the Rust module of the
+    interface's IDL file implement them, and receive the object they run on: the node itself for a node interface, and
+    the wrapper of the object for any other."""
     if holds_dom_node_handles(interface, context):
         with dom_node_handles():
             write_rust_members_of_cpp_interface_with_handles(out, context, interface)
@@ -3738,50 +3731,4 @@ def check_rust_bindings(context: GenerationContext, usage: DefinitionUsage, intr
             raise RuntimeError(
                 f"Async iterable declarations are only supported on Rust interfaces, not on '{interface.name}'"
             )
-        check_rust_members_of_interface(interface, context)
     write_rust_bindings(StringIO(), context, usage, intrinsics)
-
-
-def check_rust_members_of_interface(interface: Interface, context: GenerationContext) -> None:
-    """Raises an error for a member marked [ImplementedIn] that the bindings do not handle: so far, only the regular
-    attributes, the regular operations and the static operations of an interface implemented in C++ that is not a
-    global interface can be."""
-
-    def fail(member: str, message: str) -> None:
-        raise UnsupportedByRustBindings(
-            f"{interface.path}: {interface.name}.{member} is [ImplementedIn=Rust], but {message}"
-        )
-
-    for member in interface.static_attributes:
-        if "ImplementedIn" in member.extended_attributes:
-            fail(member.name, "the Rust bindings implement no static attribute of an interface implemented in C++ yet")
-    has_default_to_json = any(operation_is_default_to_json(operation) for operation in interface.regular_operations)
-    mixin_member_names = {
-        member.name
-        for mixin in context.mixins.values()
-        for member in mixin.regular_attributes + mixin.regular_operations
-    }
-    rust_operation_names = set()
-    for member in interface.regular_attributes + interface.regular_operations:
-        implemented_in = member.extended_attributes.get("ImplementedIn")
-        if implemented_in is None:
-            continue
-        if implemented_in != "Rust":
-            fail(member.name, "the only value is Rust")
-        if is_implemented_in_rust(interface):
-            # NB: A member of a mixin is [ImplementedIn=Rust] for the C++ interfaces that include the mixin.
-            if member.name in mixin_member_names:
-                continue
-            fail(member.name, "the interface is implemented in Rust as a whole")
-        if interface.is_namespace:
-            fail(member.name, "the interface is a namespace")
-        if isinstance(member, Attribute) and has_default_to_json:
-            fail(member.name, "the default toJSON() of the interface reads its attributes through the C++ bindings")
-        if not isinstance(member, Attribute):
-            rust_operation_names.add(member.name)
-    for operation in interface.regular_operations:
-        # NB: An overload marked [FIXME] is left out of the overload set, whichever language implements the others.
-        if "FIXME" in operation.extended_attributes:
-            continue
-        if operation.name in rust_operation_names and not is_member_implemented_in_rust(operation):
-            fail(operation.name, "not all of its overloads are")
