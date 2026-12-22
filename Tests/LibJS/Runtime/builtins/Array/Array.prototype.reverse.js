@@ -45,3 +45,62 @@ test("reverse reads the lower value before checking the upper index", () => {
     expect(Object.hasOwn(object, 1)).toBeTrue();
     expect(object[1]).toBeUndefined();
 });
+
+describe("arrays of every kind", () => {
+    test("packed arrays reverse in place", () => {
+        const array = [1, "two", null, undefined, {}, 6.5];
+        const object = array[4];
+        expect(array.reverse()).toBe(array);
+        expect(array).toEqual([6.5, object, undefined, null, "two", 1]);
+        const long = Array.from({ length: 301 }, (_, i) => i);
+        long.reverse();
+        expect(long[0]).toBe(300);
+        expect(long[150]).toBe(150);
+        expect(long[300]).toBe(0);
+    });
+
+    test("frozen arrays throw and stay as they are", () => {
+        const frozen = Object.freeze([1, 2, 3]);
+        expect(() => frozen.reverse()).toThrow(TypeError);
+        expect(frozen).toEqual([1, 2, 3]);
+    });
+
+    test("sealed, non-extensible and fixed-length arrays reverse", () => {
+        const sealed = Object.seal([1, 2, 3]);
+        const nonExtensible = Object.preventExtensions([1, 2, 3]);
+        const fixedLength = [1, 2, 3];
+        Object.defineProperty(fixedLength, "length", { writable: false });
+        for (const array of [sealed, nonExtensible, fixedLength]) expect(array.reverse()).toEqual([3, 2, 1]);
+        expect(fixedLength).toHaveLength(3);
+    });
+
+    test("elements with accessors and holes take the steps", () => {
+        const calls = [];
+        const array = [1, 2, 3];
+        Object.defineProperty(array, 0, {
+            get() {
+                calls.push("get");
+                return "got";
+            },
+            set(value) {
+                calls.push("set " + value);
+            },
+            configurable: true,
+        });
+        array.reverse();
+        expect(calls).toEqual(["get", "set 3"]);
+        expect(array[2]).toBe("got");
+        const holey = [1, , 3, , 5, 6];
+        holey.reverse();
+        expect(holey).toEqual([6, 5, , 3, , 1]);
+        expect(Object.hasOwn(holey, 2)).toBeFalse();
+        expect(Object.hasOwn(holey, 4)).toBeFalse();
+    });
+
+    test("arrays that are targets of proxies reverse", () => {
+        const target = [1, 2, 3];
+        const proxy = new Proxy(target, {});
+        expect(target.reverse()).toEqual([3, 2, 1]);
+        expect(proxy[0]).toBe(3);
+    });
+});

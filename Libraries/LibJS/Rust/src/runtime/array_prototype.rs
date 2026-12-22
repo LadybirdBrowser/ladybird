@@ -947,6 +947,9 @@ impl ArrayPrototype {
     // 23.1.3.26 Array.prototype.reverse ( ), https://tc39.es/ecma262/#sec-array.prototype.reverse
     fn reverse(vm: &Vm) -> ThrowCompletionOr<Value> {
         let this_object = vm.this_value().to_object(vm)?;
+        if let Some(result) = try_reverse_array(this_object) {
+            return Ok(result);
+        }
         let length = length_of_array_like(vm, &this_object)?;
 
         let middle = length / 2;
@@ -2190,6 +2193,21 @@ pub(crate) fn try_unshift_array(object: Gc<Object>, items: impl ExactSizeIterato
         array.splice_packed_indexed_elements(0, 0, items);
     }
     Some(number(new_length))
+}
+
+/// Reverse a simple packed or empty array without invoking user code, or decline before changing anything.
+// OPTIMIZATION: The elements of such an array are own writable data properties at every index below its length, so
+//               every Get of the steps reads an element and every Set writes one, and no Delete runs.
+pub(crate) fn try_reverse_array(object: Gc<Object>) -> Option<Value> {
+    let array = object.downcast::<Array>()?;
+    if !is_simple_packed_or_empty_array(&array) {
+        return None;
+    }
+    if array.indexed_storage_kind() == IndexedStorageKind::Packed {
+        // SAFETY: Reversing the elements runs no code and collects no garbage.
+        unsafe { array.change_indexed_packed_elements(<[Value]>::reverse) };
+    }
+    Some(Value::from_object(object))
 }
 
 /// Shift an array without invoking user code, or decline before changing anything.
