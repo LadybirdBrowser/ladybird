@@ -200,8 +200,7 @@ pub enum ImageSourceKind {
     #[default]
     ImageFrame,
     Canvas,
-    VideoSink,
-    HeldVideoFrame,
+    VideoFrame,
     Surface,
 }
 
@@ -532,13 +531,8 @@ fn ffi_image_source(source: &ImageSource) -> FfiImageSource {
             canvas_id,
             ..Default::default()
         },
-        ImageSource::VideoSink(video_sink_handle) => FfiImageSource {
-            kind: ImageSourceKind::VideoSink,
-            video_sink_handle,
-            ..Default::default()
-        },
-        ImageSource::HeldVideoFrame { sink_handle, ref frame } => FfiImageSource {
-            kind: ImageSourceKind::HeldVideoFrame,
+        ImageSource::VideoFrame { sink_handle, ref frame } => FfiImageSource {
+            kind: ImageSourceKind::VideoFrame,
             video_sink_handle: sink_handle,
             video_frame: NonNull::new(Arc::as_ptr(frame).cast_mut().cast()),
             ..Default::default()

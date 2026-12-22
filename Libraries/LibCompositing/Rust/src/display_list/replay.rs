@@ -105,8 +105,8 @@ pub type OpaqueVideoFrame = Arc<dyn Any + Send + Sync>;
 pub enum ImageSource {
     ImageFrame(ImageFrameSource),
     Canvas(CanvasId),
-    VideoSink(VideoSinkHandle),
-    HeldVideoFrame {
+    /// The painter keeps the image it makes of the frame for as long as the frame is the one drawn last of the sink.
+    VideoFrame {
         sink_handle: VideoSinkHandle,
         frame: OpaqueVideoFrame,
     },
@@ -545,23 +545,26 @@ impl CompositedContexts for NoCompositedContexts {
 }
 
 /// The frame state a replay paints a display list with: where the frame presents the scroll containers and the
-/// scrollbars, the time it shows a blinking caret at, and the frames of the contexts it draws.
+/// scrollbars, the time it shows a blinking caret at, and the frames of the contexts and the videos it draws.
 #[derive(Clone, Copy)]
 pub struct ReplayFrame<'a> {
     pub scroll_offsets: &'a [FloatPoint],
     pub scrollbars: &'a [ScrollbarShownByFrame],
     pub time_ns: i64,
     pub composited_contexts: &'a dyn CompositedContexts,
+    /// Answers the frame that a video sink shows now, which is none for a sink that shows none.
+    pub current_video_frame: &'a dyn Fn(VideoSinkHandle) -> Option<OpaqueVideoFrame>,
 }
 
 impl ReplayFrame<'_> {
-    /// A frame that scrolls nothing, presents no scrollbar of its own, and draws no other context.
+    /// A frame that scrolls nothing, presents no scrollbar of its own, and draws no other context and no video.
     pub fn unscrolled(time_ns: i64) -> Self {
         Self {
             scroll_offsets: &[],
             scrollbars: &[],
             time_ns,
             composited_contexts: &NoCompositedContexts,
+            current_video_frame: &|_| None,
         }
     }
 
@@ -1660,12 +1663,16 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
         }
         DisplayListCommandType::DrawVideoFrame => {
             let command = read_command::<DrawVideoFrame>(payload);
+            let sink_handle = command.video_sink_handle;
+            let Some(frame) = (context.frame.current_video_frame)(sink_handle) else {
+                return;
+            };
             let draw = ImageDraw {
                 dst_rect: command.dst_rect.to_float(),
                 scaling_mode: command.scaling_mode,
                 ..Default::default()
             };
-            let source = ImageSource::VideoSink(command.video_sink_handle);
+            let source = ImageSource::VideoFrame { sink_handle, frame };
             canvas
                 .painter
                 .with_image(&source, &mut |painter, image| painter.draw_image(image, &draw));

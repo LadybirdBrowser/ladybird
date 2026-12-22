@@ -179,7 +179,7 @@ impl Canvas2DState {
                     let command: Canvas2DDrawVideoFrame = read_command(payload);
                     let sink_handle = VideoSinkHandle(command.video_sink_handle);
                     if let Some(frame) = held_video_frame(sink_handle, command.generation) {
-                        let source = ImageSource::HeldVideoFrame { sink_handle, frame };
+                        let source = ImageSource::VideoFrame { sink_handle, frame };
                         let draw = canvas_image_draw(command.dst_rect, command.src_rect, command.scaling_mode);
                         self.draw_image(painter, payload, &source, draw, &command.compositing);
                     }
