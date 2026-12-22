@@ -511,47 +511,57 @@ void hub_view_save_screenshot(View* view, Arguments::ViewSaveScreenshot& argumen
         view->save_screenshot(*bitmap.bitmap());
 }
 
-void hub_view_request_selected_text(View* view, u64 request_id)
+class Answer {
+    AK_MAKE_NONCOPYABLE(Answer);
+
+public:
+    explicit Answer(PendingReply* reply)
+        : m_reply(reply)
+    {
+    }
+
+    Answer(Answer&& other)
+        : m_reply(exchange(other.m_reply, nullptr))
+    {
+    }
+
+    ~Answer()
+    {
+        if (m_reply)
+            hub_finish_reply(m_reply, {}, {});
+    }
+
+    void operator()(auto const& value)
+    {
+        IPC::MessageBuffer buffer;
+        IPC::Encoder encoder { buffer };
+        MUST(encoder.encode(value));
+        auto attachments = IPC::release_raw_attachments(buffer.take_attachments());
+        hub_finish_reply(exchange(m_reply, nullptr), buffer.data().span(), attachments);
+    }
+
+private:
+    PendingReply* m_reply;
+};
+
+void hub_view_request_selected_text(View* view, PendingReply* reply)
 {
-    auto view_id = view->view_id();
-    auto promise = view->selected_text();
-    promise->when_resolved([view_id, request_id](ByteString& text) {
-        if (auto* ui = ConnectionFromUI::the())
-            ui->send<Messages::HubClient::ViewSelectedText>(view_id, request_id, text);
-    });
-    promise->when_rejected([view_id, request_id](Error const&) {
-        if (auto* ui = ConnectionFromUI::the())
-            ui->send<Messages::HubClient::ViewSelectedText>(view_id, request_id, Optional<ByteString> {});
-    });
+    view->selected_text()->when_resolved([reply = Answer { reply }](ByteString& text) mutable { reply(text); });
 }
 
-void hub_view_request_close_preflight(View* view, u64 request_id)
+void hub_view_request_close_preflight(View* view, PendingReply* reply)
 {
-    auto view_id = view->view_id();
-    view->request_close_preflight([view_id, request_id](bool may_close) {
-        if (auto* ui = ConnectionFromUI::the())
-            ui->send<Messages::HubClient::ViewClosePreflightFinished>(view_id, request_id, may_close);
-    });
+    view->request_close_preflight(Answer { reply });
 }
 
-void hub_view_request_page_dumps(View* view, u64 request_id)
+void hub_view_request_page_dumps(View* view, PendingReply* reply)
 {
-    auto view_id = view->view_id();
-    auto promise = WebView::WebCompatReport::request_page_dumps(*view);
-    promise->when_resolved([view_id, request_id](String& dumps) {
-        if (auto* ui = ConnectionFromUI::the())
-            ui->send<Messages::HubClient::ViewPageDumps>(view_id, request_id, dumps);
-    });
-    promise->when_rejected([view_id, request_id](Error const&) {
-        if (auto* ui = ConnectionFromUI::the())
-            ui->send<Messages::HubClient::ViewPageDumps>(view_id, request_id, Optional<String> {});
-    });
+    WebView::WebCompatReport::request_page_dumps(*view)->when_resolved([reply = Answer { reply }](String& dumps) mutable { reply(dumps); });
 }
 
-void hub_request_platform_features_description(u64 request_id)
+void hub_request_platform_features_description(PendingReply* reply)
 {
-    if (auto* ui = ConnectionFromUI::the())
-        ui->send<Messages::HubClient::PlatformFeaturesDescription>(request_id, Application::the().describe_platform_features_for_report({}));
+    Answer { reply }(Application::the().describe_platform_features_for_report({}));
 }
 
 void hub_extension_command_activated(View* view, Arguments::ExtensionCommandActivated& arguments)
@@ -776,12 +786,9 @@ void hub_view_load(View* view, Arguments::ViewLoad& arguments)
     view->load_from_browser_ui(*url, history_behavior);
 }
 
-void hub_view_check_single_word_search(View* view, u64 lookup_id, Arguments::ViewCheckSingleWordSearch& arguments)
+void hub_view_check_single_word_search(View* view, Arguments::ViewCheckSingleWordSearch& arguments, PendingReply* reply)
 {
-    WebView::check_single_word_search(arguments.input, view->session(), [view_id = view->view_id(), lookup_id](URL::URL url) {
-        if (auto* ui = ConnectionFromUI::the())
-            ui->send<Messages::HubClient::ViewSingleWordHostResolved>(view_id, lookup_id, url);
-    });
+    WebView::check_single_word_search(arguments.input, view->session(), Answer { reply });
 }
 
 void hub_page_host_create(u64 page_host_id)
@@ -844,13 +851,9 @@ void hub_view_set_page_host(View* view, u64 const* page_host_id)
         current_page_host->remove_view(*view);
 }
 
-void hub_view_take_frame_snapshot(View* view, u64 request_id)
+void hub_view_take_frame_snapshot(View* view, PendingReply* reply)
 {
-    auto view_id = view->view_id();
-    view->take_frame_snapshot([view_id, request_id](Optional<Gfx::ShareableBitmap> snapshot) {
-        if (auto* ui = ConnectionFromUI::the())
-            ui->send<Messages::HubClient::ViewDidTakeFrameSnapshot>(view_id, request_id, move(snapshot));
-    });
+    view->take_frame_snapshot(Answer { reply });
 }
 
 void hub_view_paste(View* view, Arguments::ViewPaste& arguments)

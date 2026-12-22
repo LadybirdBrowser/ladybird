@@ -841,13 +841,9 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
     });
 
     WebView::ReportSubmission::set_post_function([](auto const& url, auto headers, auto body, auto on_response) -> Function<void()> {
-        auto request_id = HubConnection::the().post_report(url, move(headers), move(body), [on_response = move(on_response)](auto response) {
+        return HubConnection::the().post_report(url, move(headers), move(body), [on_response = move(on_response)](auto response) {
             on_response({ .had_network_error = response.had_network_error, .response_code = response.response_code, .headers = move(response.headers), .body = move(response.body) });
         });
-        return [request_id] {
-            if (auto* hub = HubConnection::the_if_connected())
-                hub->stop_request(request_id);
-        };
     });
 
 #if defined(AK_OS_MACOS)
@@ -1545,8 +1541,8 @@ void Application::create_history_store(ByteString const& data_directory, bool us
 
 Function<void()> Application::fetch_remote_suggestions(WebView::SearchEngine const& engine, String const& query, WebView::IsPrivate is_private, Function<void(RemoteResponse)> on_response)
 {
-    auto request_id = HubConnection::the().fetch_search_suggestions(engine.name, query, is_private,
-        [on_response = move(on_response)](HubConnection::RequestResponse response) {
+    return HubConnection::the().fetch_search_suggestions(engine.name, query, is_private,
+        [on_response = move(on_response)](Hub::RequestResponse response) {
             auto content_type = HTTP::HeaderList::create(move(response.headers))->get("Content-Type"sv);
             on_response({
                 .had_network_error = response.had_network_error,
@@ -1555,10 +1551,6 @@ Function<void()> Application::fetch_remote_suggestions(WebView::SearchEngine con
                 .body = MUST(ByteBuffer::copy(response.body.bytes())),
             });
         });
-    return [request_id] {
-        if (auto* hub = HubConnection::the_if_connected())
-            hub->stop_request(request_id);
-    };
 }
 
 WebView::FaviconStore& Application::favicon_store(WebView::IsPrivate is_private)

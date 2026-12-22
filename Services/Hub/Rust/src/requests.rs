@@ -8,7 +8,7 @@
 //! report destinations. Each operation has a fixed HTTP policy and exposes just one response header.
 
 use crate::connection::Service;
-use crate::ipc_types::{HTTP_Header, hub_client::messages::RequestFinished};
+use crate::ipc_types::{HTTP_Header, Hub_RequestResponse};
 use crate::rust_panic::abort_on_panic;
 use ak::Span;
 use libcore_rust::core_event_loop::CoreEventLoop;
@@ -66,6 +66,7 @@ pub extern "C" fn hub_is_report_header(name: Span<'_, u8>) -> bool {
 struct Request {
     native: NonNull<CppRequest>,
     response_header: &'static [u8],
+    reply: Option<Box<dyn FnOnce(Hub_RequestResponse)>>,
 }
 
 impl Drop for Request {
@@ -102,6 +103,7 @@ impl Service {
         request_id: u64,
         options: RequestOptions,
         start: impl FnOnce(RequestOptions) -> *mut CppRequest,
+        reply: impl FnOnce(Hub_RequestResponse) + 'static,
     ) {
         self.requests.stop(request_id);
         let response_header = options.response_header.as_slice();
@@ -111,16 +113,9 @@ impl Service {
                 Request {
                     native,
                     response_header,
+                    reply: Some(Box::new(reply)),
                 },
             );
-        } else {
-            self.post(RequestFinished {
-                request_id,
-                had_network_error: true,
-                response_code: None,
-                response_headers: Vec::new(),
-                body: ByteString::default(),
-            });
         }
     }
 }
@@ -143,7 +138,7 @@ pub extern "C" fn hub_request_finished(
     response: Response<'_>,
 ) {
     abort_on_panic(|| {
-        let Some(request) = service.requests.take(request_id, native) else {
+        let Some(mut request) = service.requests.take(request_id, native) else {
             return;
         };
         let mut response_headers = Vec::new();
@@ -153,11 +148,10 @@ pub extern "C" fn hub_request_finished(
                 value: ByteString(response.header.as_slice().to_vec()),
             });
         }
-        service.post(RequestFinished {
-            request_id,
+        request.reply.take().unwrap()(Hub_RequestResponse {
             had_network_error: response.had_network_error,
             response_code: response.has_code.then_some(response.code),
-            response_headers,
+            headers: response_headers,
             body: ByteString(response.body.as_slice().to_vec()),
         });
         // The last reference must outlive the buffered request's own callback.

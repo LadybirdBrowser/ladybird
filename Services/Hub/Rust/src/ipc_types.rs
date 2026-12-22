@@ -36,7 +36,7 @@ pub enum Web_HTML_ActivateTab {
 }
 
 #[allow(non_camel_case_types)]
-#[derive(Encode, Decode)]
+#[derive(Clone, Debug, PartialEq, Encode, Decode)]
 pub struct HTTP_Header {
     pub name: libipc_rust::wire::ByteString,
     pub value: libipc_rust::wire::ByteString,
@@ -187,4 +187,35 @@ impl Native_Fields {
         let (bytes, attachments) = encoder.finish();
         Self { bytes, attachments }
     }
+}
+
+// A reply that LibWebView can keep until it has the fields to encode.
+pub struct PendingReply(Box<dyn FnOnce(Native_Fields)>);
+
+impl PendingReply {
+    fn new(send: impl FnOnce(Native_Fields) + 'static) -> *mut Self {
+        Box::into_raw(Box::new(Self(Box::new(send))))
+    }
+}
+
+/// # Safety
+///
+/// C++ returns the pointer from PendingReply::new once, with the encoded answer or no fields on abandonment.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn hub_finish_reply(
+    reply: *mut PendingReply,
+    bytes: Span<'_, u8>,
+    attachments: Span<'_, RawAttachment>,
+) {
+    abort_on_panic(|| {
+        // SAFETY: C++ transfers the reply and all attachments.
+        let reply = unsafe { Box::from_raw(reply) };
+        let fields = Native_Fields {
+            bytes: bytes.as_slice().to_vec(),
+            attachments: unsafe { RawAttachment::take_all(attachments.as_slice()) },
+        };
+        if !fields.bytes.is_empty() {
+            (reply.0)(fields);
+        }
+    });
 }

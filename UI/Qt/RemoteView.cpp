@@ -178,18 +178,7 @@ RemoteView::~RemoteView()
             hub->async_destroy_view(m_view_id);
     }
 
-    // NB: The Hub answers nothing for a view that is gone, so whoever still waits on this one is answered here, once
-    //     this view is fully gone. A gone view stands in the way of no close.
-    if (m_pending_close_preflights.is_empty() && m_pending_selected_text.is_empty() && m_pending_page_dumps.is_empty())
-        return;
-    Core::deferred_invoke([close_preflights = move(m_pending_close_preflights), selected_text = move(m_pending_selected_text), page_dumps = move(m_pending_page_dumps)]() mutable {
-        for (auto& it : close_preflights)
-            it.value(true);
-        for (auto& it : selected_text)
-            it.value->reject(Error::from_errno(ECANCELED));
-        for (auto& it : page_dumps)
-            it.value->reject(Error::from_errno(ECANCELED));
-    });
+    m_replies.cancel_all();
 }
 
 void RemoteView::update_bookmark_action()
@@ -309,15 +298,12 @@ void RemoteView::did_present_frame_in_remote_layer(Gfx::IntSize size, double dev
 
 void RemoteView::take_frame_snapshot(Function<void(Optional<Gfx::ShareableBitmap>)> callback)
 {
-    auto request_id = m_next_request_id++;
-    m_pending_frame_snapshots.set(request_id, move(callback));
-    HubConnection::the().async_view_take_frame_snapshot(view_id(), request_id);
-}
-
-void RemoteView::did_take_frame_snapshot(u64 request_id, Optional<Gfx::ShareableBitmap> snapshot)
-{
-    if (auto callback = m_pending_frame_snapshots.take(request_id); callback.has_value())
-        (*callback)(move(snapshot));
+    HubConnection::the().async_view_take_frame_snapshot(view_id(), m_replies.track([callback = move(callback)](IPC::ReplyOr<Optional<Gfx::ShareableBitmap>> reply) mutable {
+        if (reply.is_error() && reply.error() == IPC::ReplyError::Cancelled)
+            Core::deferred_invoke([callback = move(callback)] { callback({}); });
+        else
+            callback(reply.is_error() ? Optional<Gfx::ShareableBitmap> {} : reply.release_value());
+    }));
 }
 
 void RemoteView::did_refresh_display(MonotonicTime refresh_time, AK::Duration refresh_interval)
@@ -420,21 +406,15 @@ NonnullRefPtr<Core::Promise<ByteString>> RemoteView::selected_text()
         promise->reject(Error::from_errno(ECANCELED));
         return promise;
     }
-    auto request_id = m_next_request_id++;
-    m_pending_selected_text.set(request_id, promise);
-    HubConnection::the().async_view_request_selected_text(view_id(), request_id);
+    HubConnection::the().async_view_request_selected_text(view_id(), m_replies.track([promise](IPC::ReplyOr<ByteString> reply) {
+        if (!reply.is_error())
+            promise->resolve(reply.release_value());
+        else if (reply.error() == IPC::ReplyError::Cancelled)
+            Core::deferred_invoke([promise] { promise->reject(Error::from_errno(ECANCELED)); });
+        else
+            promise->reject(Error::from_errno(ECANCELED));
+    }));
     return promise;
-}
-
-void RemoteView::did_get_selected_text(u64 request_id, Optional<ByteString> text)
-{
-    auto promise = m_pending_selected_text.take(request_id);
-    if (!promise.has_value())
-        return;
-    if (text.has_value())
-        (*promise)->resolve(text.release_value());
-    else
-        (*promise)->reject(Error::from_errno(ECANCELED));
 }
 
 void RemoteView::request_close_preflight(Function<void(bool)> on_complete)
@@ -443,15 +423,13 @@ void RemoteView::request_close_preflight(Function<void(bool)> on_complete)
         on_complete(true);
         return;
     }
-    auto request_id = m_next_request_id++;
-    m_pending_close_preflights.set(request_id, move(on_complete));
-    HubConnection::the().async_view_request_close_preflight(view_id(), request_id);
-}
-
-void RemoteView::did_finish_close_preflight(u64 request_id, bool may_close)
-{
-    if (auto on_complete = m_pending_close_preflights.take(request_id); on_complete.has_value())
-        (*on_complete)(may_close);
+    HubConnection::the().async_view_request_close_preflight(view_id(), m_replies.track([on_complete = move(on_complete)](IPC::ReplyOr<bool> reply) mutable {
+        // A gone view does not block a close. Let its destructor finish first.
+        if (reply.is_error() && reply.error() == IPC::ReplyError::Cancelled)
+            Core::deferred_invoke([on_complete = move(on_complete)] { on_complete(true); });
+        else
+            on_complete(reply.is_error() || reply.value());
+    }));
 }
 
 NonnullRefPtr<Core::Promise<String>> RemoteView::request_page_dumps()
@@ -461,21 +439,15 @@ NonnullRefPtr<Core::Promise<String>> RemoteView::request_page_dumps()
         promise->reject(Error::from_errno(ECANCELED));
         return promise;
     }
-    auto request_id = m_next_request_id++;
-    m_pending_page_dumps.set(request_id, promise);
-    HubConnection::the().async_view_request_page_dumps(view_id(), request_id);
+    HubConnection::the().async_view_request_page_dumps(view_id(), m_replies.track([promise](IPC::ReplyOr<String> reply) {
+        if (!reply.is_error())
+            promise->resolve(reply.release_value());
+        else if (reply.error() == IPC::ReplyError::Cancelled)
+            Core::deferred_invoke([promise] { promise->reject(Error::from_errno(ECANCELED)); });
+        else
+            promise->reject(Error::from_errno(ECANCELED));
+    }));
     return promise;
-}
-
-void RemoteView::did_get_page_dumps(u64 request_id, Optional<String> dumps)
-{
-    auto promise = m_pending_page_dumps.take(request_id);
-    if (!promise.has_value())
-        return;
-    if (dumps.has_value())
-        (*promise)->resolve(dumps.release_value());
-    else
-        (*promise)->reject(Error::from_errno(ECANCELED));
 }
 
 static u64 s_next_close_id { 1 };

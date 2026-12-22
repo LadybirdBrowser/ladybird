@@ -278,6 +278,12 @@ def write_operation(rust, cpp, message, prefix, fields):
         arguments.append("options")
         cpp_result = "Requests::Request*"
         rust_result = result = " -> *mut crate::requests::CppRequest"
+    elif message.is_asynchronous_request():
+        receiver += f", reply: libipc_rust::Reply<hub_server::messages::{name}Response>"
+        cpp_parameters.append("PendingReply* reply")
+        rust_parameters.append("reply: *mut c_void")
+        arguments.append(f"PendingReply::new(move |fields| reply.send(hub_server::messages::{name}Response {{ fields }})).cast()")
+        message.outputs = [ipc.Parameter(type="Native::Fields", name="fields")]
     if message.is_synchronous:
         result = f" -> hub_server::messages::{name}Response"
         if len(message.outputs) == 1 and message.outputs[0].type == "bool":
@@ -337,6 +343,9 @@ FFI::Callback take(T callback)
 """)
         for name in ("HubServer", "HubClient"):
             document = ipc.parse((directory / f"{name}.ipc").read_text())
+            for declaration in document.declarations:
+                if declaration.name == "Hub::RequestResponse":
+                    ipc.write_rust_struct(rust, declaration, declaration.rust_name())
             for endpoint in document.endpoints:
                 for message in endpoint.messages:
                     if name == "HubServer" and message.name not in RUST_ONLY:

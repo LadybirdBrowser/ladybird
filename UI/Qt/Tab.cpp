@@ -337,17 +337,18 @@ void Tab::initialize(Optional<u64> hub_view_id)
         if (!m_single_word_search.has_value() || m_single_word_search->search_url != url)
             return;
         auto search = m_single_word_search.release_value();
-        HubConnection::the().async_view_check_single_word_search(view().view_id(), m_host_lookup.start(), search.input);
+        HubConnection::the().async_view_check_single_word_search(view().view_id(), search.input, [tab = QPointer { this }, lookup_id = m_host_lookup.start()](auto reply) {
+            if (!tab || reply.is_error())
+                return;
+            if (auto offer = tab->m_host_lookup.did_resolve(lookup_id, reply.release_value()); offer.has_value())
+                tab->show_host_suggestion(*offer);
+        });
     };
     search_listener.on_load_finish = [this](URL::URL const&) {
         if (m_host_lookup.awaiting_commit())
             dismiss_host_suggestion();
     };
     view().add_navigation_listener(AK::move(search_listener));
-    view().on_single_word_host_resolved = [this](u64 lookup_id, URL::URL url) {
-        if (auto offer = m_host_lookup.did_resolve(lookup_id, AK::move(url)); offer.has_value())
-            show_host_suggestion(*offer);
-    };
     view().on_load_start = [this] {
         m_window->on_tab_load_start(*this);
     };
@@ -615,8 +616,6 @@ void Tab::create_tab_context_menu()
 // The window's toolbar can hold the address field while the tab goes away with the window.
 Tab::~Tab()
 {
-    if (m_view)
-        m_view->on_single_word_host_resolved = nullptr;
     if (m_deferred_tab.has_value() && m_deferred_tab->discarded_tab_state_id.has_value())
         WebContentView::forget_state_of_discarded_tab(*m_deferred_tab->discarded_tab_state_id);
     if (m_deferred_tab.has_value()) {

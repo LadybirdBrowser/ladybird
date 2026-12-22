@@ -11,6 +11,7 @@
 #include <AK/NonnullOwnPtr.h>
 #include <AK/Queue.h>
 #include <Hub/View.h>
+#include <LibIPC/ReplyScope.h>
 #include <LibWebView/ContextMenuRequest.h>
 #include <LibWebView/HistoryStore.h>
 #include <LibWebView/WebCompatReport.h>
@@ -56,9 +57,6 @@ public:
     void set_initial_state(Hub::ViewState state) { set_state(move(state)); }
 
     void did_update_zoom() { update_zoom(); }
-    void did_get_selected_text(u64 request_id, Optional<ByteString>);
-    void did_finish_close_preflight(u64 request_id, bool may_close);
-    void did_get_page_dumps(u64 request_id, Optional<String>);
 
     // The step of the session history that is this far from the current one, if there is one.
     Optional<i32> history_step_at_delta(int delta) const;
@@ -101,7 +99,6 @@ public:
     void set_wants_frame_notifications(bool wants_frame_notifications) { HubConnection::the().async_view_set_wants_frame_notifications(view_id(), wants_frame_notifications); }
     // What the view shows, from the Compositor, scaled down to fit within the size given.
     void take_frame_snapshot(Function<void(Optional<Gfx::ShareableBitmap>)>);
-    void did_take_frame_snapshot(u64 request_id, Optional<Gfx::ShareableBitmap>);
     void set_has_system_focus(bool has_system_focus) { HubConnection::the().async_view_set_has_system_focus(view_id(), has_system_focus); }
     void load_new_tab_page();
     void load(URL::URL const& url, Web::Bindings::NavigationHistoryBehavior navigation_history_behavior = Web::Bindings::NavigationHistoryBehavior::Auto);
@@ -379,11 +376,7 @@ private:
     bool m_scales_frames_to_fit { false };
     Hub::ViewState m_state;
     HashMap<u64, NavigationListener> m_navigation_listeners;
-    HashMap<u64, NonnullRefPtr<Core::Promise<ByteString>>> m_pending_selected_text;
-    HashMap<u64, Function<void(bool)>> m_pending_close_preflights;
-    HashMap<u64, NonnullRefPtr<Core::Promise<String>>> m_pending_page_dumps;
-    HashMap<u64, Function<void(Optional<Gfx::ShareableBitmap>)>> m_pending_frame_snapshots;
-    u64 m_next_request_id { 1 };
+    IPC::ReplyScope m_replies;
     u64 m_next_navigation_listener_id { 1 };
     WebView::PageBackingStores m_backing_stores;
     u64 m_backing_stores_page_id { 0 };
@@ -393,7 +386,6 @@ private:
     u64 m_next_input_id { 1 };
 
 public:
-    Function<void(u64, URL::URL)> on_single_word_host_resolved;
     decltype(Hub::View::on_load_start) on_load_start;
     decltype(Hub::View::on_load_finish) on_load_finish;
     Function<void()> on_load_from_user_input;

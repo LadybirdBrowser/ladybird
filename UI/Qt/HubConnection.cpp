@@ -9,6 +9,7 @@
 #include <AK/JsonValue.h>
 #include <LibCore/Process.h>
 #include <LibGamepad/SDLGamepadSource.h>
+#include <LibIPC/ReplyScope.h>
 #include <LibWebView/AutocompleteService.h>
 #include <LibWebView/CaptureAuthorizer.h>
 #include <LibWebView/CrashReportOutbox.h>
@@ -77,32 +78,38 @@ void HubConnection::crash_reports_changed()
     WebView::CrashReportOutbox::the().reports_changed();
 }
 
-u64 HubConnection::fetch_search_suggestions(String engine_name, String query, WebView::IsPrivate is_private, Function<void(RequestResponse)> on_response)
+static auto response_or_failure_to(Function<void(Hub::RequestResponse)> on_response)
+{
+    return [on_response = move(on_response)](IPC::ReplyOr<Hub::RequestResponse> reply) {
+        if (!reply.is_error())
+            on_response(reply.release_value());
+        else if (reply.error() != IPC::ReplyError::Cancelled)
+            on_response({ true, {}, {}, {} });
+    };
+}
+
+Function<void()> HubConnection::fetch_search_suggestions(String engine_name, String query, WebView::IsPrivate is_private, Function<void(Hub::RequestResponse)> on_response)
 {
     auto request_id = m_next_request_id++;
-    m_requests.set(request_id, move(on_response));
-    async_fetch_search_suggestions(request_id, move(engine_name), move(query), is_private);
-    return request_id;
+    auto scope = make<IPC::ReplyScope>();
+    async_fetch_search_suggestions(request_id, engine_name, query, is_private, scope->track(response_or_failure_to(move(on_response))));
+    return [weak_this = make_weak_ptr<HubConnection>(), request_id, scope = move(scope)] {
+        scope->cancel_all();
+        if (weak_this)
+            weak_this->async_stop_request(request_id);
+    };
 }
 
-u64 HubConnection::post_report(URL::URL const& url, Vector<HTTP::Header> headers, ByteString body, Function<void(RequestResponse)> on_response)
+Function<void()> HubConnection::post_report(URL::URL const& url, Vector<HTTP::Header> headers, ByteString body, Function<void(Hub::RequestResponse)> on_response)
 {
     auto request_id = m_next_request_id++;
-    m_requests.set(request_id, move(on_response));
-    async_post_report(request_id, url, move(headers), move(body));
-    return request_id;
-}
-
-void HubConnection::stop_request(u64 request_id)
-{
-    m_requests.remove(request_id);
-    async_stop_request(request_id);
-}
-
-void HubConnection::request_finished(u64 request_id, bool had_network_error, Optional<u32> response_code, Vector<HTTP::Header> response_headers, ByteString body)
-{
-    if (auto on_response = m_requests.take(request_id); on_response.has_value())
-        (*on_response)({ .had_network_error = had_network_error, .response_code = response_code, .headers = move(response_headers), .body = move(body) });
+    auto scope = make<IPC::ReplyScope>();
+    async_post_report(request_id, url, headers, body, scope->track(response_or_failure_to(move(on_response))));
+    return [weak_this = make_weak_ptr<HubConnection>(), request_id, scope = move(scope)] {
+        scope->cancel_all();
+        if (weak_this)
+            weak_this->async_stop_request(request_id);
+    };
 }
 
 void HubConnection::view_install_backing_stores(u64 view_id, u64 page_id, Vector<i32> bitmap_ids, Vector<Gfx::SharedImage> backing_stores)
@@ -167,12 +174,6 @@ void HubConnection::view_did_present_frame_in_remote_layer(u64 view_id, Gfx::Int
 {
     if (auto* view = RemoteView::find(view_id))
         view->did_present_frame_in_remote_layer(size, device_pixel_ratio);
-}
-
-void HubConnection::view_did_take_frame_snapshot(u64 view_id, u64 request_id, Optional<Gfx::ShareableBitmap> snapshot)
-{
-    if (auto* view = RemoteView::find(view_id))
-        view->did_take_frame_snapshot(request_id, move(snapshot));
 }
 
 void HubConnection::view_finish_handling_key_event(u64 view_id, u64 input_id, Web::KeyEvent event)
@@ -1019,35 +1020,11 @@ void HubConnection::external_url_release_handler(u64 handler_id)
     Application::the().release_external_url_handler(handler_id);
 }
 
-void HubConnection::view_selected_text(u64 view_id, u64 request_id, Optional<ByteString> text)
-{
-    if (auto* view = RemoteView::find(view_id))
-        view->did_get_selected_text(request_id, move(text));
-}
-
-void HubConnection::view_close_preflight_finished(u64 view_id, u64 request_id, bool may_close)
-{
-    if (auto* view = RemoteView::find(view_id))
-        view->did_finish_close_preflight(request_id, may_close);
-}
-
-void HubConnection::view_page_dumps(u64 view_id, u64 request_id, Optional<String> dumps)
-{
-    if (auto* view = RemoteView::find(view_id))
-        view->did_get_page_dumps(request_id, move(dumps));
-}
-
 void HubConnection::fetch_platform_features_description(Function<void(ByteString)> callback)
 {
-    auto request_id = m_next_request_id++;
-    m_platform_features_description_requests.set(request_id, move(callback));
-    async_request_platform_features_description(request_id);
-}
-
-void HubConnection::platform_features_description(u64 request_id, ByteString description)
-{
-    if (auto callback = m_platform_features_description_requests.take(request_id); callback.has_value())
-        (*callback)(move(description));
+    async_request_platform_features_description([callback = move(callback)](auto reply) {
+        callback(reply.is_error() ? ByteString {} : reply.release_value());
+    });
 }
 
 void HubConnection::app_open_new_tab(Vector<URL::URL> urls)
@@ -1178,12 +1155,6 @@ void HubConnection::view_state_changed(u64 view_id, Hub::ViewState state)
         if (Application::the().active_view() == view)
             Application::the().update_actions_for_active_view();
     }
-}
-
-void HubConnection::view_single_word_host_resolved(u64 view_id, u64 lookup_id, URL::URL url)
-{
-    if (auto* view = RemoteView::find(view_id); view && view->on_single_word_host_resolved)
-        view->on_single_word_host_resolved(lookup_id, move(url));
 }
 
 void HubConnection::view_load_start(u64 view_id)

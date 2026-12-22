@@ -38,16 +38,8 @@ public:
     void release_download_path_quit_lock() { m_download_path_quit_lock.clear(); }
 
     // The UI has no network of its own. The Hub makes the few requests it needs, each of a kind the Hub knows and checks.
-    // These return an ID for stop_request().
-    struct RequestResponse {
-        bool had_network_error { false };
-        Optional<u32> response_code;
-        Vector<HTTP::Header> headers;
-        ByteString body;
-    };
-    u64 fetch_search_suggestions(String engine_name, String query, WebView::IsPrivate, Function<void(RequestResponse)>);
-    u64 post_report(URL::URL const&, Vector<HTTP::Header>, ByteString body, Function<void(RequestResponse)>);
-    void stop_request(u64 request_id);
+    Function<void()> fetch_search_suggestions(String engine_name, String query, WebView::IsPrivate, Function<void(Hub::RequestResponse)>);
+    Function<void()> post_report(URL::URL const&, Vector<HTTP::Header>, ByteString body, Function<void(Hub::RequestResponse)>);
 
     void set_settings_from_hub(JsonValue const&);
     void send_settings_changes(JsonValue const&);
@@ -62,8 +54,6 @@ private:
     u64 m_next_request_id { 1 };
     size_t m_pending_download_paths { 0 };
     Optional<QEventLoopLocker> m_download_path_quit_lock;
-    HashMap<u64, Function<void(RequestResponse)>> m_requests;
-    HashMap<u64, Function<void(ByteString)>> m_platform_features_description_requests;
     OwnPtr<Core::GeolocationProvider> m_geolocation_provider;
     HashMap<u64, Core::GeolocationProvider::RequestId> m_geolocation_requests;
     HashMap<u64, Core::GeolocationProvider::WatchId> m_geolocation_watches;
@@ -87,13 +77,8 @@ private:
 
     // ^HubClientEndpoint
     virtual void crash_reports_changed() override;
-    virtual void request_finished(u64 request_id, bool had_network_error, Optional<u32> response_code, Vector<HTTP::Header> response_headers, ByteString body) override;
     virtual void app_open_new_tab(Vector<URL::URL> urls) override;
     virtual void app_open_new_window(Vector<URL::URL> urls, WebView::IsPrivate is_private) override;
-    virtual void view_selected_text(u64 view_id, u64 request_id, Optional<ByteString> text) override;
-    virtual void view_close_preflight_finished(u64 view_id, u64 request_id, bool may_close) override;
-    virtual void view_page_dumps(u64 view_id, u64 request_id, Optional<String> dumps) override;
-    virtual void platform_features_description(u64 request_id, ByteString description) override;
     virtual void pip_open(u64 view_id, u64 owner_view_id, Gfx::IntSize video_size) override;
     virtual void pip_hide(u64 view_id) override;
     virtual void pip_set_video_size(u64 view_id, Gfx::IntSize video_size) override;
@@ -216,13 +201,11 @@ private:
     virtual void page_host_did_hold_synchronized_resize_frame(u64, u64) override { }
     virtual void page_host_did_commit_synchronized_resize(u64, u64) override { }
     virtual void view_did_present_frame_in_remote_layer(u64 view_id, Gfx::IntSize size, double device_pixel_ratio) override;
-    virtual void view_did_take_frame_snapshot(u64 view_id, u64 request_id, Optional<Gfx::ShareableBitmap> snapshot) override;
     virtual void view_finish_handling_key_event(u64 view_id, u64 input_id, Web::KeyEvent event) override;
     virtual void view_finish_handling_mouse_event(u64 view_id, u64 input_id, Web::MouseEvent event, Web::EventResult result) override;
     virtual void view_finish_handling_drag_event(u64 view_id, u64 input_id, Web::DragEvent event) override;
     virtual void view_release_input(u64 view_id, u64 input_id) override;
     virtual void view_state_changed(u64 view_id, Hub::ViewState state) override;
-    virtual void view_single_word_host_resolved(u64 view_id, u64 lookup_id, URL::URL url) override;
     virtual void view_load_start(u64 view_id) override;
     virtual void view_load_finish(u64 view_id, URL::URL url) override;
     virtual void view_activate_tab(u64 view_id) override;

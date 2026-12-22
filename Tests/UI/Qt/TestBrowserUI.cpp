@@ -2303,7 +2303,7 @@ TEST_CASE(hub_rejects_unknown_suggestion_engines_and_unrelated_report_destinatio
     auto& hub = HubConnection::the();
     size_t errors = 0;
     auto expect_error = [&] {
-        return [&](HubConnection::RequestResponse response) {
+        return [&](Hub::RequestResponse response) {
             EXPECT(response.had_network_error);
             EXPECT(!response.response_code.has_value());
             EXPECT(response.headers.is_empty());
@@ -2311,11 +2311,11 @@ TEST_CASE(hub_rejects_unknown_suggestion_engines_and_unrelated_report_destinatio
             ++errors;
         };
     };
-    auto suggestions_id = hub.fetch_search_suggestions("Unknown search engine"_string, "test"_string, WebView::IsPrivate::Yes, expect_error());
-    auto report_id = hub.post_report(URL::about_blank(), {}, {}, expect_error());
+    auto cancel_suggestions = hub.fetch_search_suggestions("Unknown search engine"_string, "test"_string, WebView::IsPrivate::Yes, expect_error());
+    auto cancel_report = hub.post_report(URL::about_blank(), {}, {}, expect_error());
     EXPECT(QTest::qWaitFor([&] { return errors == 2; }));
-    hub.stop_request(suggestions_id);
-    hub.stop_request(report_id);
+    cancel_suggestions();
+    cancel_report();
 }
 
 TEST_CASE(hub_forwards_only_the_suggestions_content_type_and_cancels_stopped_requests)
@@ -2334,13 +2334,13 @@ TEST_CASE(hub_forwards_only_the_suggestions_content_type_and_cancels_stopped_req
     Application::settings().add_custom_search_engine(engine);
 
     auto& hub = HubConnection::the();
-    auto held_id = hub.fetch_search_suggestions(engine.name, "hold"_string, WebView::IsPrivate::No, [](auto) { FAIL("Cancelled request received a response"); });
+    auto cancel_held = hub.fetch_search_suggestions(engine.name, "hold"_string, WebView::IsPrivate::No, [](auto) { FAIL("Cancelled request received a response"); });
     EXPECT(QTest::qWaitFor([&] { return holding_request; }));
-    hub.stop_request(held_id);
+    cancel_held();
     EXPECT(QTest::qWaitFor([&] { return server.held_requests_were_cancelled(); }));
 
     bool received = false;
-    auto id = hub.fetch_search_suggestions(engine.name, "a b"_string, WebView::IsPrivate::No, [&](auto response) {
+    auto cancel = hub.fetch_search_suggestions(engine.name, "a b"_string, WebView::IsPrivate::No, [&](auto response) {
         EXPECT(!response.had_network_error);
         EXPECT_EQ(response.response_code, 200u);
         EXPECT_EQ(response.headers.size(), 1u);
@@ -2352,6 +2352,6 @@ TEST_CASE(hub_forwards_only_the_suggestions_content_type_and_cancels_stopped_req
         received = true;
     });
     EXPECT(QTest::qWaitFor([&] { return received; }));
-    hub.stop_request(id);
+    cancel();
     Application::settings().remove_custom_search_engine(engine);
 }
