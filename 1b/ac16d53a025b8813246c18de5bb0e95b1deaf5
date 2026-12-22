@@ -1,0 +1,16 @@
+Ladybird tone maps PQ and HLG images into sRGB with Skia’s tone map.
+Blink’s JXLImageDecoder::SetBasicInfo() reports the content peak to the
+compositor. Chromium’s ToneMapUtil::AddGlobalToneMapFilterToPaint() uses
+Skia’s tone map. WebKit’s GraphicsContextCG::drawNativeImage() uses Core
+Graphics. Gecko’s nsJXLDecoder::BuildCMSTransform() uses the ICC profile
+for HDR. Those engine details come from their sources, not from runs.
+
+On the 952-nit JPEG XL image, Ladybird gave mean RGB (102, 106, 116),
+Chrome 159.0.8154.108 gave (102, 106, 116) and WebKit 26.5 gave
+(105, 108, 118). Ladybird and Chrome showed the patch tagged at
+600 nits brighter than the same pixels with no stated peak. WebKit
+drew both patches at the same brightness.
+
+The 16-bit and 8-bit PQ ramps differed by 0.51 levels per channel
+on average in Ladybird, 0.33 in Chrome and 0.34 in WebKit. So,
+Ladybird keeps the same 8-bit output as for PNG and AVIF.
