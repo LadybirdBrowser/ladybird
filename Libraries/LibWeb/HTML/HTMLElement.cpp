@@ -15,6 +15,7 @@
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
 #include <LibWeb/CSS/PseudoClass.h>
 #include <LibWeb/CSS/Zoom.h>
+#include <LibWeb/DOM/ContentVisibility.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/ElementRareData.h>
 #include <LibWeb/DOM/Event.h>
@@ -282,6 +283,12 @@ Utf16String HTMLElement::get_the_text_steps()
     // 1. If element is not being rendered or if the user agent is a non-CSS user agent, then return element's descendant text content.
     Layout::ForcedReadScope read { document() };
     document().update_layout(DOM::UpdateLayoutReason::HTMLElementGetTheTextSteps);
+
+    // INTEROP: Skipped contents of a content-visibility: hidden element have no rendered text, though they are not
+    //          being rendered, in other engines too.
+    if (DOM::is_in_content_visibility_hidden_skipped_contents(*this))
+        return {};
+
     if (!has_layout_box())
         return descendant_text_content();
 
