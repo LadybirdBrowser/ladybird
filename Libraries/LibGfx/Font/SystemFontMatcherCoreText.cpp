@@ -15,7 +15,6 @@
 #include <AK/StringBuilder.h>
 #include <LibCore/MappedFile.h>
 #include <LibGfx/Font/Font.h>
-#include <LibGfx/Font/FontTable.h>
 #include <LibGfx/Font/SystemFontMatcher.h>
 #include <LibGfx/Font/TypefaceCoreText.h>
 

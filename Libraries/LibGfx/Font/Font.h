@@ -9,7 +9,6 @@
 
 #pragma once
 
-#include <AK/Atomic.h>
 #include <AK/AtomicRefCounted.h>
 #include <AK/Once.h>
 #include <AK/Optional.h>
@@ -65,14 +64,6 @@ enum FontWidth {
 
 constexpr float text_shaping_resolution = 64;
 
-// NB: Rust reads these values from a font's snapshot.
-enum class SmallCapsSynthesis : u8 {
-    None,
-    LowercaseLetters,
-    AllLetters,
-    UppercaseLetters,
-};
-
 class Font : public AtomicRefCounted<Font> {
 public:
     Font(NonnullRefPtr<Typeface const>, float point_width, float point_height, FontVariationSettings const variations, ShapeFeatures const& features, FontSynthesis synthesis = {}, FontMetricsOverrides metrics_overrides = {}, FontPalette palette = {});
@@ -93,13 +84,9 @@ public:
 
     NonnullRefPtr<Font> invisible_variant() const;
 
-    // https://drafts.csswg.org/css-fonts-4/#font-variant-caps-prop
-    // Which letters the font hands to its small caps variant: those that font-variant-caps asks small capitals of,
-    // where the face lacks the forms asked for.
-    SmallCapsSynthesis small_caps_synthesis() const;
-    // The font that draws the small capitals of this font's small_caps_synthesis(), mapping the case of text in the
-    // language: the face's own small capitals where it has them, and synthesized ones otherwise.
-    NonnullRefPtr<Font> synthetic_small_caps_variant(CaseLanguage) const;
+    // The font that draws the small capitals of this font at a size and with these features, mapping the case of text in
+    // the language.
+    NonnullRefPtr<Font> small_caps_variant(float point_size, ShapeFeatures const&, SmallCapsVariant, CaseLanguage) const;
     // This font, which synthesizes small capitals only where font-synthesis-small-caps allows it.
     NonnullRefPtr<Font> with_small_caps_synthesis_allowed(bool) const;
     bool is_invisible() const { return m_is_invisible; }
@@ -141,11 +128,6 @@ private:
     hb_font_t* m_harfbuzz_font { nullptr };
 
     RasterizerDataSlot<FontRasterizerData> m_rasterizer_data;
-
-    // A layout pass classifies fonts while the document thread may be doing the same to the same
-    // font, so the verdict is a single atomic byte. Either winner is correct: the classification
-    // reads only the face's immutable tables.
-    mutable Atomic<TriState> m_is_emoji_font { TriState::Unknown };
 
     NonnullRefPtr<Typeface const> m_typeface;
     float m_point_width { 0.0f };

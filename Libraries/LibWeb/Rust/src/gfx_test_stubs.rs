@@ -10,11 +10,6 @@
 use std::ffi::c_void;
 
 #[unsafe(no_mangle)]
-extern "C" fn ladybird_gfx_font_is_emoji_font(_font: *const c_void) -> bool {
-    unreachable!("no unit test reads a font");
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn ladybird_gfx_emoji_presentation_for_code_point(
     _code_point: u32,
     _next_code_point: u32,
@@ -36,8 +31,12 @@ extern "C" fn ladybird_gfx_font_emphasis_mark_variant(_font: *const c_void) -> *
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn ladybird_gfx_font_synthetic_small_caps_variant(
+extern "C" fn ladybird_gfx_font_small_caps_variant(
     _font: *const c_void,
+    _point_size: f32,
+    _features: *const c_void,
+    _feature_count: usize,
+    _variant: u8,
     _case_language: u8,
 ) -> *const c_void {
     unreachable!("no unit test reads a font");

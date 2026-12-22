@@ -13,6 +13,7 @@
 #include <LibUnicode/CharacterTypes.h>
 #include <LibUnicode/TextMapping.h>
 #include <RustFFI.h>
+#include <harfbuzz/hb-aat.h>
 #include <harfbuzz/hb-ot.h>
 #include <harfbuzz/hb.h>
 
@@ -152,6 +153,12 @@ static_assert(offsetof(Gfx::FFI::HbOtVarAxisInfo, min_value) == offsetof(hb_ot_v
 static_assert(offsetof(Gfx::FFI::HbOtVarAxisInfo, default_value) == offsetof(hb_ot_var_axis_info_t, default_value));
 static_assert(offsetof(Gfx::FFI::HbOtVarAxisInfo, max_value) == offsetof(hb_ot_var_axis_info_t, max_value));
 
+static_assert(sizeof(Gfx::FFI::HbAatLayoutFeatureSelectorInfo) == sizeof(hb_aat_layout_feature_selector_info_t));
+static_assert(alignof(Gfx::FFI::HbAatLayoutFeatureSelectorInfo) == alignof(hb_aat_layout_feature_selector_info_t));
+static_assert(offsetof(Gfx::FFI::HbAatLayoutFeatureSelectorInfo, name_id) == offsetof(hb_aat_layout_feature_selector_info_t, name_id));
+static_assert(offsetof(Gfx::FFI::HbAatLayoutFeatureSelectorInfo, enable) == offsetof(hb_aat_layout_feature_selector_info_t, enable));
+static_assert(offsetof(Gfx::FFI::HbAatLayoutFeatureSelectorInfo, disable) == offsetof(hb_aat_layout_feature_selector_info_t, disable));
+
 // The enumerations are as wide as the u32 that the crate passes and returns them as.
 static_assert(sizeof(hb_direction_t) == sizeof(u32));
 static_assert(sizeof(hb_script_t) == sizeof(u32));
@@ -159,6 +166,9 @@ static_assert(sizeof(hb_ot_math_constant_t) == sizeof(u32));
 static_assert(sizeof(hb_ot_math_glyph_part_flags_t) == sizeof(u32));
 static_assert(sizeof(hb_ot_metrics_tag_t) == sizeof(u32));
 static_assert(sizeof(hb_memory_mode_t) == sizeof(u32));
+static_assert(sizeof(hb_ot_layout_baseline_tag_t) == sizeof(u32));
+static_assert(sizeof(hb_aat_layout_feature_type_t) == sizeof(u32));
+static_assert(sizeof(hb_aat_layout_feature_selector_t) == sizeof(u32));
 static_assert(sizeof(hb_ot_name_id_t) == sizeof(u32));
 static_assert(sizeof(hb_bool_t) == sizeof(int));
 static_assert(sizeof(hb_position_t) == sizeof(i32));
@@ -184,6 +194,14 @@ static_assert(Gfx::FFI::OT_MATH_CONSTANT_SCRIPT_PERCENT_SCALE_DOWN == static_cas
 static_assert(Gfx::FFI::OT_MATH_CONSTANT_SCRIPT_SCRIPT_PERCENT_SCALE_DOWN == static_cast<u32>(HB_OT_MATH_CONSTANT_SCRIPT_SCRIPT_PERCENT_SCALE_DOWN));
 static_assert(Gfx::FFI::OT_MATH_CONSTANT_RADICAL_DEGREE_BOTTOM_RAISE_PERCENT == static_cast<u32>(HB_OT_MATH_CONSTANT_RADICAL_DEGREE_BOTTOM_RAISE_PERCENT));
 static_assert(Gfx::FFI::OT_MATH_GLYPH_PART_FLAG_EXTENDER == static_cast<u32>(HB_OT_MATH_GLYPH_PART_FLAG_EXTENDER));
+static_assert(Gfx::FFI::OT_LAYOUT_BASELINE_TAG_ROMAN == static_cast<u32>(HB_OT_LAYOUT_BASELINE_TAG_ROMAN));
+static_assert(Gfx::FFI::AAT_LAYOUT_FEATURE_TYPE_LETTER_CASE == static_cast<u32>(HB_AAT_LAYOUT_FEATURE_TYPE_LETTER_CASE));
+static_assert(Gfx::FFI::AAT_LAYOUT_FEATURE_TYPE_LOWER_CASE == static_cast<u32>(HB_AAT_LAYOUT_FEATURE_TYPE_LOWER_CASE));
+static_assert(Gfx::FFI::AAT_LAYOUT_FEATURE_TYPE_UPPER_CASE == static_cast<u32>(HB_AAT_LAYOUT_FEATURE_TYPE_UPPER_CASE));
+static_assert(Gfx::FFI::AAT_LAYOUT_FEATURE_SELECTOR_SMALL_CAPS == static_cast<u32>(HB_AAT_LAYOUT_FEATURE_SELECTOR_SMALL_CAPS));
+static_assert(Gfx::FFI::AAT_LAYOUT_FEATURE_SELECTOR_LOWER_CASE_SMALL_CAPS == static_cast<u32>(HB_AAT_LAYOUT_FEATURE_SELECTOR_LOWER_CASE_SMALL_CAPS));
+static_assert(Gfx::FFI::AAT_LAYOUT_FEATURE_SELECTOR_UPPER_CASE_SMALL_CAPS == static_cast<u32>(HB_AAT_LAYOUT_FEATURE_SELECTOR_UPPER_CASE_SMALL_CAPS));
+static_assert(Gfx::FFI::OT_METRICS_TAG_CAP_HEIGHT == static_cast<u32>(HB_OT_METRICS_TAG_CAP_HEIGHT));
 static_assert(Gfx::FFI::MEMORY_MODE_READONLY == static_cast<u32>(HB_MEMORY_MODE_READONLY));
 static_assert(Gfx::FFI::OT_NAME_ID_FONT_FAMILY == static_cast<u32>(HB_OT_NAME_ID_FONT_FAMILY));
 static_assert(Gfx::FFI::OT_NAME_ID_TYPOGRAPHIC_FAMILY == static_cast<u32>(HB_OT_NAME_ID_TYPOGRAPHIC_FAMILY));

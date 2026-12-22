@@ -11,10 +11,10 @@
 #include <AK/Atomic.h>
 #include <AK/Diagnostics.h>
 #include <AK/NeverDestroyed.h>
+#include <AK/Utf16String.h>
 #include <LibCore/File.h>
 #include <LibGfx/Font/Font.h>
 #include <LibGfx/Font/FontDatabase.h>
-#include <LibGfx/Font/FontTable.h>
 #include <LibGfx/Font/FontVariationSettings.h>
 #include <LibGfx/Font/Typeface.h>
 #include <LibGfx/RustFFI.h>
@@ -25,6 +25,14 @@
 #include <LibIPC/Encoder.h>
 
 namespace Gfx {
+
+Optional<String> face_name(hb_face_t* face, u16 name_id)
+{
+    auto name = FFI::face_rust_name(face, name_id);
+    if (name == 0)
+        return {};
+    return Utf16String::adopt_raw(name).to_utf8();
+}
 
 ErrorOr<Vector<String>> Typeface::local_font_names() const
 {

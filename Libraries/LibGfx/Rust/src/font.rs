@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use crate::face::Face;
+use crate::font_capitals::{self, SmallCapsSynthesis, SmallCapsVariant};
 use crate::harfbuzz::{self, HbFont};
 use crate::math_table::MathData;
 use std::borrow::Cow;
@@ -13,7 +15,6 @@ use std::sync::Arc;
 
 unsafe extern "C" {
     fn ladybird_gfx_font_snapshot(font: *const c_void, out_snapshot: *mut FfiFontSnapshot);
-    fn ladybird_gfx_font_is_emoji_font(font: *const c_void) -> bool;
     fn ladybird_gfx_font_ref(font: *const c_void);
     fn ladybird_gfx_font_unref(font: *const c_void);
     fn ladybird_gfx_emoji_presentation_for_code_point(
@@ -83,11 +84,13 @@ pub struct FfiFontSnapshot {
     pub bounding_box_of_all_glyphs: BoundingBoxInFontUnits,
     pub synthetic_slant: f32,
     pub has_synthetic_bold: bool,
-    /// A `Gfx::SmallCapsSynthesis`: which letters the font draws with its synthetic small caps variant.
-    pub small_caps_synthesis: u8,
+    /// Whether the font may synthesize small capitals that font-variant-caps asks for and its face lacks.
+    pub allows_small_caps_synthesis: bool,
     /// Whether the font stands in for one that is still loading, whose glyphs draw nothing.
     pub is_invisible: bool,
     pub glyph_count: u32,
+    /// The [`Face`] of the font, which the font keeps for as long as it lives. Null for the fonts of unit tests.
+    pub face: Option<NonNull<c_void>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -131,6 +134,7 @@ struct FontEntry {
     is_emoji_font: LazyVerdict,
     contains_space_glyph: LazyVerdict,
     small_caps_synthesis: SmallCapsSynthesis,
+    face: Option<NonNull<Face>>,
     /// The fonts that draw the letters of `small_caps_synthesis`, one for the case mapping of each language, each made
     /// on first use.
     synthetic_small_caps_variants: [std::sync::OnceLock<FontHandle>; CaseLanguage::COUNT],
@@ -223,25 +227,7 @@ impl CaseLanguage {
     }
 }
 
-/// Mirrors `Gfx::SmallCapsSynthesis`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum SmallCapsSynthesis {
-    None,
-    LowercaseLetters,
-    AllLetters,
-    UppercaseLetters,
-}
-
 impl SmallCapsSynthesis {
-    fn from_raw(raw: u8) -> Self {
-        match raw {
-            1 => Self::LowercaseLetters,
-            2 => Self::AllLetters,
-            3 => Self::UppercaseLetters,
-            _ => Self::None,
-        }
-    }
-
     /// https://drafts.csswg.org/css-fonts-4/#font-variant-caps-prop
     /// "[...] when a user agent simulates small capitals, it must not attempt to simulate alternates for codepoints
     ///  which are considered caseless."
@@ -323,6 +309,19 @@ impl FontHandle {
         // SAFETY: The caller guarantees the font is live; the reference taken
         // here keeps it that way until the entry drops.
         unsafe { ladybird_gfx_font_ref(raw.as_ptr()) };
+        // SAFETY: The font keeps its face and lends its features for as long as it lives.
+        let (face, features) = unsafe {
+            (
+                snapshot.face.map(|face| face.cast::<Face>().as_ref()),
+                ak::slice_from_raw_parts(snapshot.shaping.features, snapshot.shaping.feature_count),
+            )
+        };
+        let small_caps_synthesis = match face {
+            Some(face) if CaseMapping::from_raw(snapshot.shaping.case_mapping) == CaseMapping::None => {
+                font_capitals::small_caps_synthesis(face, features, snapshot.allows_small_caps_synthesis)
+            }
+            _ => SmallCapsSynthesis::None,
+        };
         Self(Arc::new(FontEntry {
             id: FontId(snapshot.id),
             raw,
@@ -349,7 +348,8 @@ impl FontHandle {
             math_data: std::sync::OnceLock::new(),
             is_emoji_font: LazyVerdict::default(),
             contains_space_glyph: LazyVerdict::default(),
-            small_caps_synthesis: SmallCapsSynthesis::from_raw(snapshot.small_caps_synthesis),
+            small_caps_synthesis,
+            face: snapshot.face.map(NonNull::cast),
             synthetic_small_caps_variants: Default::default(),
             emphasis_mark_variant: Default::default(),
         }))
@@ -382,10 +382,17 @@ impl FontHandle {
         self.0.raw.as_ptr()
     }
 
+    fn face(&self) -> &Face {
+        let face = self.0.face.expect("a font of a page has a face");
+        // SAFETY: The font keeps its face for as long as it lives, which the entry's retained reference makes at least
+        //         as long as the handle.
+        unsafe { face.as_ref() }
+    }
+
     pub fn is_emoji_font(&self) -> bool {
         self.0.is_emoji_font.get(|| {
-            // SAFETY: The entry's retained reference keeps the font live.
-            unsafe { ladybird_gfx_font_is_emoji_font(self.as_raw()) }
+            // SAFETY: The entry's retained reference keeps the font live, and with it its HarfBuzz font.
+            unsafe { self.face().is_emoji_font(self.harfbuzz_font()) }
         })
     }
 
@@ -457,11 +464,16 @@ impl FontHandle {
             return None;
         }
         Some(self.0.synthetic_small_caps_variants[language as usize].get_or_init(|| {
+            let variant = SmallCapsVariant::of(self.face(), self.shape_features());
             // SAFETY: The handle keeps the font live, and the variant arrives with one reference this handle takes
             //         over.
             unsafe {
-                FontHandle::adopt(ladybird_gfx_font_synthetic_small_caps_variant(
+                FontHandle::adopt(ladybird_gfx_font_small_caps_variant(
                     self.as_raw(),
+                    self.facts().point_size * variant.font_size_multiplier,
+                    variant.features.as_ptr(),
+                    variant.features.len(),
+                    variant.case_mapping as u8,
                     language as u8,
                 ))
             }
@@ -596,7 +608,14 @@ unsafe extern "C" {
         synthesis: FfiFallbackSynthesis,
     ) -> *const c_void;
     fn ladybird_gfx_font_invisible_variant(font: *const c_void) -> *const c_void;
-    fn ladybird_gfx_font_synthetic_small_caps_variant(font: *const c_void, case_language: u8) -> *const c_void;
+    fn ladybird_gfx_font_small_caps_variant(
+        font: *const c_void,
+        point_size: f32,
+        features: *const FfiShapeFeature,
+        feature_count: usize,
+        variant: u8,
+        case_language: u8,
+    ) -> *const c_void;
     fn ladybird_gfx_font_emphasis_mark_variant(font: *const c_void) -> *const c_void;
 
     // The process-wide state this crate is not allowed to hold; see `LibGfx/RustProcessState.cpp`.

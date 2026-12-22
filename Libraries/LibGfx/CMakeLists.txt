@@ -9,7 +9,6 @@ set(SOURCES
     Font/FontCatalog.cpp
     Font/FontDatabase.cpp
     Font/FontSupport.cpp
-    Font/FontTable.cpp
     Font/FontVariationSettings.cpp
     Font/PathFontProvider.cpp
     Font/SharedFontProvider.cpp
