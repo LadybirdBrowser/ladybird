@@ -78,8 +78,6 @@ public:
     };
     void probe_host(ByteString const& host, Function<void(Vector<ByteString>, ByteString)> on_resolved);
     void resolve_host(ByteString const& host, HostCacheUse, Function<void(Vector<ByteString> addresses, ByteString canonical_name)> on_resolved);
-    // Answers each host lookup that waits for an answer with no addresses, as for a client that is being replaced.
-    void fail_host_lookups();
     void look_up_known_hsts_host(String const& host, Function<void(bool is_known)> on_answer);
 
     void look_up_authentication_entry(URL::URL const&, Optional<HTTP::NetworkIsolationKey> const&, ByteString const& realm, Function<void(Optional<u64> entry_id)> on_answer);
@@ -105,7 +103,6 @@ private:
     virtual void request_finished(u64 request_id, u64, RequestTimingInfo, Optional<NetworkError>) override;
     virtual void headers_became_available(u64 request_id, URL::URL, Vector<HTTP::Header>, Optional<u32>, Optional<String>, CacheState, ByteString http_version, bool redirected_by_extension) override;
     virtual void request_transferred(u64 request_id) override;
-    virtual void host_resolved(u64 lookup_id, Vector<ByteString> addresses, ByteString canonical_name) override;
     virtual void looked_up_known_hsts_host(u64 lookup_id, bool is_known) override;
     virtual void looked_up_authentication_entry(u64 lookup_id, Optional<u64> entry_id) override;
     virtual void prompted_for_credentials(u64 prompt_id, Optional<u64> entry_id) override;
@@ -125,9 +122,6 @@ private:
 
     HashMap<u64, NonnullRefPtr<WebSocket>> m_websockets;
     u64 m_next_websocket_id { 0 };
-
-    HashMap<u64, Function<void(Vector<ByteString>, ByteString)>> m_host_lookups;
-    u64 m_next_host_lookup_id { 0 };
 
     HashMap<u64, Function<void(bool)>> m_known_hsts_host_lookups;
     u64 m_next_known_hsts_host_lookup_id { 0 };

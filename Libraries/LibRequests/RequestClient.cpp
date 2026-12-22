@@ -37,8 +37,6 @@ void RequestClient::die()
 
     m_websockets.clear();
 
-    fail_host_lookups();
-
     auto authentication_entry_lookups = move(m_authentication_entry_lookups);
     for (auto& [id, on_answer] : authentication_entry_lookups)
         on_answer({});
@@ -160,29 +158,22 @@ void RequestClient::ensure_connection(URL::URL const& url, RequestServer::CacheL
 
 void RequestClient::resolve_host(ByteString const& host, HostCacheUse cache_use, Function<void(Vector<ByteString>, ByteString)> on_resolved)
 {
-    auto lookup_id = m_next_host_lookup_id++;
-    m_host_lookups.set(lookup_id, move(on_resolved));
-    async_resolve_host(lookup_id, host, cache_use == HostCacheUse::Only, cache_use == HostCacheUse::Bypass);
+    async_resolve_host(host, cache_use == HostCacheUse::Only, cache_use == HostCacheUse::Bypass, [on_resolved = move(on_resolved)](auto reply) {
+        if (reply.is_error())
+            on_resolved({}, {});
+        else
+            on_resolved(reply.value().take_addresses(), reply.value().take_canonical_name());
+    });
 }
 
 void RequestClient::probe_host(ByteString const& host, Function<void(Vector<ByteString>, ByteString)> on_resolved)
 {
-    auto lookup_id = m_next_host_lookup_id++;
-    m_host_lookups.set(lookup_id, move(on_resolved));
-    async_probe_host(lookup_id, host);
-}
-
-void RequestClient::fail_host_lookups()
-{
-    auto host_lookups = move(m_host_lookups);
-    for (auto& [id, on_resolved] : host_lookups)
-        on_resolved({}, {});
-}
-
-void RequestClient::host_resolved(u64 lookup_id, Vector<ByteString> addresses, ByteString canonical_name)
-{
-    if (auto on_resolved = m_host_lookups.take(lookup_id); on_resolved.has_value())
-        (*on_resolved)(move(addresses), move(canonical_name));
+    async_probe_host(host, [on_resolved = move(on_resolved)](auto reply) {
+        if (reply.is_error())
+            on_resolved({}, {});
+        else
+            on_resolved(reply.value().take_addresses(), reply.value().take_canonical_name());
+    });
 }
 
 void RequestClient::look_up_known_hsts_host(String const& host, Function<void(bool is_known)> on_answer)

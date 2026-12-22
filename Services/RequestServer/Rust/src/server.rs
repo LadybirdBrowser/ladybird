@@ -9,7 +9,7 @@
 
 use core::ffi::{c_int, c_long};
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::ffi::CString;
 use std::net::IpAddr;
 use std::rc::{Rc, Weak};
@@ -191,12 +191,6 @@ pub struct Server {
     /// the last of them is gone.
     default_resolver: RefCell<Weak<Resolver>>,
     private_resolver: RefCell<Weak<Resolver>>,
-
-    /// The names that the UI process is resolving for the service.
-    system_resolutions: RefCell<HashMap<u64, oneshot::Sender<Option<SystemResolution>>>>,
-    /// Lookups that were canceled, whose answers will still arrive.
-    cancelled_system_resolutions: RefCell<HashSet<u64>>,
-    next_system_resolution_id: Cell<u64>,
 }
 
 fn proxy_is_given_by_name(proxy: &Proxy) -> bool {
@@ -841,46 +835,6 @@ impl request_server_control::Handler for Rc<Server> {
         Ok(())
     }
 
-    fn resolved_host_with_system_resolver(
-        &mut self,
-        resolved: control::ResolvedHostWithSystemResolver,
-    ) -> Result<(), Misbehavior> {
-        let Some(resolution) = self.system_resolutions.borrow_mut().remove(&resolved.resolution_id) else {
-            // The answer to a canceled lookup still arrives, and is dropped.
-            if !self
-                .cancelled_system_resolutions
-                .borrow_mut()
-                .remove(&resolved.resolution_id)
-            {
-                return Err(Misbehavior("Unexpected system resolver answer"));
-            }
-            return Ok(());
-        };
-        let addresses = resolved.addresses.map(|addresses| {
-            addresses
-                .into_iter()
-                .filter_map(|address| {
-                    let address = String::from_utf8_lossy(&address.0).into_owned();
-                    let parsed_address = address.parse::<IpAddr>().ok();
-                    if parsed_address.is_none() {
-                        ak::warnln!(
-                            "RequestServer: Ignoring an address the system resolver returned that does not parse: {address}"
-                        );
-                    }
-                    parsed_address
-                })
-                .collect()
-        });
-        // NB: A host name is at most 253 characters long.
-        let canonical_name = resolved
-            .canonical_name
-            .and_then(|name| String::from_utf8(name.0).ok())
-            .filter(|name| !name.is_empty() && name.len() <= 253);
-        // NB: The receiver is gone if the resolver was dropped in the meantime.
-        let _ = resolution.send(addresses.map(|addresses| (addresses, canonical_name)));
-        Ok(())
-    }
-
     fn prompted_for_credentials(&mut self, prompted: control::PromptedForCredentials) -> Result<(), Misbehavior> {
         let Some(client) = self.clients.borrow().get(&prompted.client_id).cloned() else {
             return Ok(());
@@ -1187,8 +1141,6 @@ impl request_server_control::Handler for Rc<Server> {
         }
         self.disconnect_response_body_filters();
         self.set_performance_monitoring(false);
-        // Lookups that are still waiting on the UI process will never be answered.
-        self.system_resolutions.borrow_mut().clear();
     }
 }
 
@@ -1474,12 +1426,20 @@ impl request_server::Handler for ClientHandler {
         Ok(())
     }
 
-    fn probe_host(&mut self, request: messages::ProbeHost) -> Result<(), Misbehavior> {
-        self.server.probe_host(&self.client, request);
+    fn probe_host(
+        &mut self,
+        request: messages::ProbeHost,
+        reply: Reply<messages::ProbeHostResponse>,
+    ) -> Result<(), Misbehavior> {
+        self.server.probe_host(&self.client, request, reply);
         Ok(())
     }
 
-    fn resolve_host(&mut self, request: messages::ResolveHost) -> Result<(), Misbehavior> {
+    fn resolve_host(
+        &mut self,
+        request: messages::ResolveHost,
+        reply: Reply<messages::ResolveHostResponse>,
+    ) -> Result<(), Misbehavior> {
         let Self { server, client } = self;
         let options = LookupOptions {
             cache_only: request.cache_only,
@@ -1490,9 +1450,7 @@ impl request_server::Handler for ClientHandler {
         // this lookup, so nothing is looked up while one is configured. A lookup in the cache only sends
         // nothing, so it is answered then too.
         let is_proxied = !server.proxy_configuration.borrow().is_empty() && !options.cache_only;
-        // NB: The task holds the client weakly, so that a slow lookup does not keep a disconnected client and
-        //     its multi handles alive.
-        let (client, resolver) = (Rc::downgrade(client), client.resolver.clone());
+        let resolver = client.resolver.clone();
         tokio::task::spawn_local(async move {
             let host = String::from_utf8(request.host.0)
                 .ok()
@@ -1502,18 +1460,13 @@ impl request_server::Handler for ClientHandler {
                 Some(host) => match resolver.lookup(&host, options).await {
                     Ok(result) => {
                         let name = result.canonical_name().to_string();
-                        let name = name.strip_suffix('.').unwrap_or(&name).to_owned();
-                        (result.addresses(), name)
+                        (result.addresses(), name.strip_suffix('.').unwrap_or(&name).to_owned())
                     }
                     Err(_) => (Vec::new(), host),
                 },
                 None => (Vec::new(), String::new()),
             };
-            let Some(client) = client.upgrade() else {
-                return;
-            };
-            client.post(request_client::messages::HostResolved {
-                lookup_id: request.lookup_id,
+            reply.send(messages::ResolveHostResponse {
                 addresses: addresses
                     .into_iter()
                     .map(|address| ByteString(address.to_string().into_bytes()))
@@ -1878,7 +1831,12 @@ impl Server {
             || self.transfer_leases.borrow().contains_key(&(client.id, request_id))
     }
 
-    fn probe_host(self: &Rc<Self>, client: &Rc<Client>, request: messages::ProbeHost) {
+    fn probe_host(
+        self: &Rc<Self>,
+        client: &Rc<Client>,
+        request: messages::ProbeHost,
+        reply: Reply<messages::ProbeHostResponse>,
+    ) {
         let host = &request.host.0;
         if client.site_binding != RequestServer_SiteBinding::Unrestricted
             || self.process_top_level_site.borrow().is_some()
@@ -1889,17 +1847,15 @@ impl Server {
             || host.ends_with(b"-")
             || !host.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'-')
         {
-            client.post(request_client::messages::HostResolved {
-                lookup_id: request.lookup_id,
+            reply.send(messages::ProbeHostResponse {
                 addresses: Vec::new(),
                 canonical_name: ByteString(Vec::new()),
             });
             return;
         }
         if client.host_probe_in_flight.replace(true) {
-            if let Some(superseded) = client.queued_host_probe.replace(Some(request)) {
-                client.post(request_client::messages::HostResolved {
-                    lookup_id: superseded.lookup_id,
+            if let Some((_, superseded)) = client.queued_host_probe.replace(Some((request, reply))) {
+                superseded.send(messages::ProbeHostResponse {
                     addresses: Vec::new(),
                     canonical_name: ByteString(Vec::new()),
                 });
@@ -1924,16 +1880,15 @@ impl Server {
             };
             client.host_probe_in_flight.set(false);
             let addresses = answer.filter(|_| can_probe()).unwrap_or_default();
-            client.post(request_client::messages::HostResolved {
-                lookup_id: request.lookup_id,
+            reply.send(messages::ProbeHostResponse {
                 addresses: addresses
                     .into_iter()
                     .map(|address| ByteString(address.to_string().into_bytes()))
                     .collect(),
                 canonical_name: ByteString(host.into_bytes()),
             });
-            if let Some(next) = client.queued_host_probe.take() {
-                server.probe_host(&client, next);
+            if let Some((next, reply)) = client.queued_host_probe.take() {
+                server.probe_host(&client, next, reply);
             }
         });
     }
@@ -2134,35 +2089,44 @@ impl Server {
         }
     }
 
-    /// Asks the UI process to look a name up with the system resolver. Returns the ID of the lookup and a receiver for
-    /// its addresses and canonical name (`None` if the lookup failed), or `None` if the UI process is gone.
     pub fn resolve_with_system_resolver(
         &self,
         host: &str,
         ipv6: bool,
-    ) -> Option<(u64, oneshot::Receiver<Option<SystemResolution>>)> {
-        let resolution_id = self
-            .next_system_resolution_id
-            .replace(self.next_system_resolution_id.get() + 1);
-
-        let is_sent = self.post_to_control(request_server_control_client::messages::ResolveHostWithSystemResolver {
-            resolution_id,
+    ) -> Option<oneshot::Receiver<Option<SystemResolution>>> {
+        let (sender, receiver) = oneshot::channel();
+        let request = request_server_control_client::messages::ResolveHostWithSystemResolver {
             host: ByteString(host.as_bytes().to_vec()),
             ipv6,
-        });
-        if !is_sent {
-            return None;
-        }
-
-        let (sender, receiver) = oneshot::channel();
-        self.system_resolutions.borrow_mut().insert(resolution_id, sender);
-        Some((resolution_id, receiver))
-    }
-
-    pub fn cancel_system_resolution(&self, resolution_id: u64) {
-        if self.system_resolutions.borrow_mut().remove(&resolution_id).is_some() {
-            self.cancelled_system_resolutions.borrow_mut().insert(resolution_id);
-        }
+        };
+        self.control
+            .call(request, move |response| {
+                let Ok(resolved) = response else { return };
+                if sender.is_closed() {
+                    return;
+                }
+                let addresses = resolved.addresses.map(|addresses| {
+                    addresses
+                        .into_iter()
+                        .filter_map(|address| {
+                            let address = String::from_utf8_lossy(&address.0);
+                            let parsed = address.parse().ok();
+                            if parsed.is_none() {
+                                ak::warnln!("RequestServer: Ignoring invalid system resolver address: {address}");
+                            }
+                            parsed
+                        })
+                        .collect()
+                });
+                // NB: A host name is at most 253 characters long.
+                let canonical_name = resolved
+                    .canonical_name
+                    .and_then(|name| String::from_utf8(name.0).ok())
+                    .filter(|name| !name.is_empty() && name.len() <= 253);
+                let _ = sender.send(addresses.map(|addresses| (addresses, canonical_name)));
+            })
+            .ok()?;
+        Some(receiver)
     }
 }
 
@@ -2246,9 +2210,6 @@ pub async fn run(control: Transport, options: Options) {
         dns_settings: RefCell::new(dns_settings),
         default_resolver: RefCell::default(),
         private_resolver: RefCell::default(),
-        system_resolutions: RefCell::default(),
-        cancelled_system_resolutions: RefCell::default(),
-        next_system_resolution_id: Cell::new(0),
     });
 
     if let Some(disk_cache) = &server.options.disk_cache {

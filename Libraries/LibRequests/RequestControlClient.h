@@ -118,7 +118,7 @@ private:
     virtual void store_response_cookies_and_hsts_policy(int client_id, u64 request_id, u64 store_request_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, HTTP::Cookie::SameSiteContext same_site_context, Vector<HTTP::Cookie::ParsedCookie> cookies, Optional<HTTP::HSTS::ParsedHSTSPolicy> hsts_policy, Optional<u64> rejected_authentication_entry_id, Optional<ByteString> rejected_authentication_realm) override;
     virtual void reject_authentication_entry(int client_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, ByteString realm, u64 entry_id) override;
     virtual void disk_cache_size_changed(u64 size) override;
-    virtual void resolve_host_with_system_resolver(u64 resolution_id, ByteString host, bool ipv6) override;
+    virtual void resolve_host_with_system_resolver(ByteString host, bool ipv6, IPC::Reply<Optional<Vector<ByteString>>, Optional<ByteString>> reply) override;
 };
 
 }

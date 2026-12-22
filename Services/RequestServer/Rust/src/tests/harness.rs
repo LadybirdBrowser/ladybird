@@ -18,7 +18,7 @@ use libhttp_rust::cache::{CacheMode, TEST_CACHE_STATUS_HEADER};
 use libhttp_rust::disk_cache::{DiskCache, Mode};
 use libipc_rust::transport::Transport;
 use libipc_rust::wire::ByteString;
-use libipc_rust::{AsyncMessage, Connection, Dispatcher, Endpoint, EndpointMessage, SyncMessage};
+use libipc_rust::{AsyncMessage, Connection, Dispatcher, Endpoint, EndpointMessage, ReplyTo, SyncMessage};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::{Notify, oneshot};
@@ -251,9 +251,9 @@ impl<Local: Endpoint, Peer: Endpoint> TestConnection<Local, Peer> {
             .expect("the service answers in time")
     }
 
-    async fn receive(&mut self) -> Option<Local::Message> {
+    async fn receive(&mut self) -> Option<(Local::Message, ReplyTo)> {
         loop {
-            match self.dispatcher.next_message() {
+            match self.dispatcher.next_message_with_reply() {
                 Ok(Some(message)) => return Some(message),
                 Ok(None) => self.arrived.notified().await,
                 Err(_) => return None,
@@ -264,12 +264,12 @@ impl<Local: Endpoint, Peer: Endpoint> TestConnection<Local, Peer> {
     async fn wait_for_within<Selected>(
         &mut self,
         timeout: Duration,
-        mut select: impl FnMut(Local::Message) -> Option<Selected>,
+        mut select: impl FnMut(Local::Message, ReplyTo) -> Option<Selected>,
     ) -> Selected {
         let wait = async {
             loop {
-                let message = self.receive().await.expect("the service keeps the connection open");
-                if let Some(selected) = select(message) {
+                let (message, reply_to) = self.receive().await.expect("the service keeps the connection open");
+                if let Some(selected) = select(message, reply_to) {
                     return selected;
                 }
             }
@@ -322,22 +322,24 @@ impl TestService {
     pub async fn wait_for_within<Selected>(
         &mut self,
         timeout: Duration,
-        select: impl FnMut(request_server_control_client::Message) -> Option<Selected>,
+        mut select: impl FnMut(request_server_control_client::Message) -> Option<Selected>,
     ) -> Selected {
-        self.connection.wait_for_within(timeout, select).await
+        self.connection
+            .wait_for_within(timeout, |message, _| select(message))
+            .await
     }
 
     /// Hands each message that the service sends to `handle`, until `done` is.
     pub async fn handle_messages_until<Output>(
         &mut self,
         done: impl Future<Output = Output>,
-        mut handle: impl FnMut(&Self, request_server_control_client::Message),
+        mut handle: impl FnMut(&Self, request_server_control_client::Message, ReplyTo),
     ) -> Output {
         tokio::pin!(done);
         loop {
             tokio::select! {
                 output = &mut done => return output,
-                message = self.wait_for(Some) => handle(self, message),
+                (message, reply) = self.connection.wait_for_within(TIMEOUT, |message, reply| Some((message, reply))) => handle(self, message, reply),
             }
         }
     }
@@ -628,6 +630,32 @@ impl TestClient {
         self.connection.post(message);
     }
 
+    pub fn call<Request>(
+        &self,
+        request: Request,
+    ) -> oneshot::Receiver<Result<Request::Response, libipc_rust::CallError>>
+    where
+        Request: AsyncMessage<Endpoint = request_server::Endpoint>,
+        Request::Response: Send + 'static,
+    {
+        let (sender, receiver) = oneshot::channel();
+        self.connection
+            .dispatcher
+            .connection()
+            .call(request, move |response| {
+                let _ = sender.send(response);
+            })
+            .unwrap();
+        receiver
+    }
+
+    pub async fn answer<T>(&mut self, response: oneshot::Receiver<Result<T, libipc_rust::CallError>>) -> T {
+        tokio::select! {
+            result = response => result.unwrap().expect("the service answers the request"),
+            _ = self.wait_for::<()>(|_| None) => unreachable!(),
+        }
+    }
+
     /// Has the client leave the bodies of its responses unread, as a client with delivery paused does.
     pub fn read_no_bodies(&mut self) {
         self.requests.reads_no_bodies = true;
@@ -657,7 +685,7 @@ impl TestClient {
         mut select: impl FnMut(request_client::Message) -> Option<Selected>,
     ) -> Selected {
         self.connection
-            .wait_for_within(TIMEOUT, |message| {
+            .wait_for_within(TIMEOUT, |message, _| {
                 self.requests.observe(&message);
                 select(message)
             })

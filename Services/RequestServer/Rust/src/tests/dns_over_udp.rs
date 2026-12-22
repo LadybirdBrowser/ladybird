@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use libipc_rust::wire::ByteString;
 
 use super::harness::{default_options, run_test};
-use crate::ipc_types::{RequestServer_SiteBinding, request_client, request_server, request_server_control};
+use crate::ipc_types::{RequestServer_SiteBinding, request_server, request_server_control};
 
 /// Answers every A query with 127.0.0.1 and every other query with no records, through an alias of target.test for a
 /// name whose first label is "alias". Counts the queries it gets.
@@ -75,18 +75,12 @@ fn lookup_through_a_configured_udp_dns_server() {
             validate_dnssec_locally: false,
         });
         let mut client = service.connect_client(RequestServer_SiteBinding::Unrestricted).await;
-        client.post(request_server::messages::ResolveHost {
-            lookup_id: 1,
+        let lookup = client.call(request_server::messages::ResolveHost {
             host: ByteString(b"example.test".to_vec()),
             cache_only: false,
             bypass_cache: false,
         });
-        let addresses = client
-            .wait_for(|message| match message {
-                request_client::Message::HostResolved(resolved) if resolved.lookup_id == 1 => Some(resolved.addresses),
-                _ => None,
-            })
-            .await;
+        let addresses = client.answer(lookup).await.addresses;
         assert!(
             received.load(Ordering::Relaxed) > 0,
             "the DNS server never received a query"
@@ -107,24 +101,16 @@ fn lookups_give_the_name_that_aliases_lead_to() {
             validate_dnssec_locally: false,
         });
         let mut client = service.connect_client(RequestServer_SiteBinding::Unrestricted).await;
-        for (lookup_id, host, canonical_name) in [
-            (1, "alias.example.test", "target.test"),
-            (2, "plain.example.test", "plain.example.test"),
+        for (host, canonical_name) in [
+            ("alias.example.test", "target.test"),
+            ("plain.example.test", "plain.example.test"),
         ] {
-            client.post(request_server::messages::ResolveHost {
-                lookup_id,
+            let lookup = client.call(request_server::messages::ResolveHost {
                 host: ByteString(host.as_bytes().to_vec()),
                 cache_only: false,
                 bypass_cache: false,
             });
-            let resolved = client
-                .wait_for(|message| match message {
-                    request_client::Message::HostResolved(resolved) if resolved.lookup_id == lookup_id => {
-                        Some(resolved)
-                    }
-                    _ => None,
-                })
-                .await;
+            let resolved = client.answer(lookup).await;
             assert_eq!(resolved.addresses.len(), 1, "{host}");
             assert_eq!(resolved.canonical_name.0, canonical_name.as_bytes(), "{host}");
         }

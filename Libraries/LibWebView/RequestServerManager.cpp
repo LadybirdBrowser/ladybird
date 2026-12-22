@@ -197,9 +197,8 @@ ErrorOr<void> RequestServerManager::launch_process(RequestServerInstance& instan
         (void)send_sync_to_helper<Messages::RequestServerControl::TrustCertificate>(*control_client, exception.host, exception.port, exception.fingerprint, exception.errors, exception.error_details);
 
     instance.m_control_client = move(control_client);
-    // NB: The client that is replaced may not have heard yet that its process went away.
-    if (auto old_ui_client = move(instance.m_ui_client))
-        old_ui_client->fail_host_lookups();
+    // NB: The client that is replaced may not have heard yet that its process went away. Its host lookups end with it.
+    instance.m_ui_client = nullptr;
 
     auto connection = TRY(connect_new_client(instance, *instance.session(), RequestServer::SiteBinding::Unrestricted));
     auto transport = TRY(connection.handle.create_transport());

@@ -64,7 +64,7 @@ async fn fetch_with_credentials(service: &mut TestService, url: &str, fetch: Fet
         ..start_request(1, url)
     });
     let log = RefCell::new(Vec::new());
-    let answer = |service: &TestService, message: request_server_control_client::Message| {
+    let answer = |service: &TestService, message: request_server_control_client::Message, _| {
         use request_server_control_client::Message;
         match message {
             Message::WebRequestHeadersReceived(received) => {
@@ -251,7 +251,7 @@ async fn fetch_with_stored_and_supplied_credentials(
         (FIRST_STORED_AUTHORIZATION, 41),
     ]);
     let log = RefCell::new(Vec::new());
-    let answer = |service: &TestService, message: request_server_control_client::Message| {
+    let answer = |service: &TestService, message: request_server_control_client::Message, _| {
         use request_server_control_client::Message;
         match message {
             Message::WebRequestHeadersReceived(received) => {
@@ -418,7 +418,7 @@ fn rejected_stored_credentials_are_reported_when_a_listener_drops_the_response()
                 ..start_request(1, &server.url("/dropped"))
             });
             let log = RefCell::new(Vec::new());
-            let answer = |service: &TestService, message: request_server_control_client::Message| {
+            let answer = |service: &TestService, message: request_server_control_client::Message, _| {
                 use request_server_control_client::Message;
                 match message {
                     Message::WebRequestHeadersReceived(received) => {

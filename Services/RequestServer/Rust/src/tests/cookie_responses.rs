@@ -1492,7 +1492,7 @@ fn disconnected_client_requests_stop_while_a_transferred_request_lives_on() {
         //     transfer is.
         let mut is_source_reported_gone = false;
         service
-            .handle_messages_until(target.wait_until_messages_are_handled(), |_, message| {
+            .handle_messages_until(target.wait_until_messages_are_handled(), |_, message, _| {
                 if let request_server_control_client::Message::ClientDisconnected(disconnected) = message {
                     is_source_reported_gone |= disconnected.client_id == source_client_id;
                 }
@@ -1732,7 +1732,7 @@ fn cookies_stored_after_listener(
         client.post(cacheable_request(1));
         let finished = client.wait_for_request_finished(1);
         let finished = service
-            .handle_messages_until(finished, |service, message| match message {
+            .handle_messages_until(finished, |service, message, _| match message {
                 request_server_control_client::Message::RetrieveHttpCookie(cookie_request) => {
                     answer_cookie_request(service, &cookie_request);
                 }
