@@ -12,7 +12,7 @@ use std::sync::{Arc, Condvar, Mutex};
 
 use crate::connection::CallError;
 use crate::receive_queue::ReceivedMessage;
-use crate::transport::{lock, wait};
+use crate::transport::{lock, time_remaining_until, wait, wait_for};
 use crate::wire::{ABANDONED_REQUEST_MESSAGE_ID, DecodeError, EndpointMessage, MessageHeader};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -111,6 +111,10 @@ impl ResponseSlot {
 
     /// Blocks until the response arrives, the connection is over, or the wait is cancelled.
     pub(crate) fn wait(&self) -> Result<ReceivedMessage, WaitError> {
+        self.wait_until(None)
+    }
+
+    pub(crate) fn wait_until(&self, deadline: Option<ak::time::MonotonicTime>) -> Result<ReceivedMessage, WaitError> {
         let mut state = lock(&self.state);
         loop {
             if let Some(outcome) = Self::take_outcome(&mut state) {
@@ -118,7 +122,16 @@ impl ResponseSlot {
             }
             #[cfg(all(test, unix))]
             self.is_waited_on.store(true, Ordering::Release);
-            state = wait(&self.settled, state);
+            state = match deadline {
+                Some(deadline) => {
+                    let Some(remaining) = time_remaining_until(deadline) else {
+                        *state = SlotState::Cancelled;
+                        return Err(WaitError::TimedOut);
+                    };
+                    wait_for(&self.settled, state, remaining).0
+                }
+                None => wait(&self.settled, state),
+            };
         }
     }
 

@@ -147,6 +147,15 @@ impl<Local: Endpoint, Peer: Endpoint> Connection<Local, Peer> {
         self.response_of(outcome)
     }
 
+    /// Stops waiting at the deadline. The router discards a late response.
+    pub fn request_until<Request: SyncMessage<Endpoint = Peer>>(
+        &self,
+        request: Request,
+        deadline: MonotonicTime,
+    ) -> Result<Request::Response, RequestError> {
+        self.response_of(self.send_request(request)?.wait_until(Some(deadline)))
+    }
+
     /// Sends a request that the peer answers when it can. The dispatcher calls `on_response` once, in order with the
     /// messages it hands out, or after `peer_disconnected()` if the connection is over first. The callback is dropped
     /// instead if this fails, or if the dispatcher is dropped before that.
@@ -254,6 +263,12 @@ impl<Local: Endpoint, Peer: Endpoint> Connection<Local, Peer> {
         self.transport.close();
         drop(self.transport.take_incoming());
         drop(std::mem::take(&mut *lock(&self.messages_taken_for_dispatch)));
+    }
+
+    pub(crate) fn fail_pending_calls(&self) {
+        for call in self.response_router.take_all_calls() {
+            let _ = (call.on_response)(Err(CallError::Disconnected));
+        }
     }
 
     fn close_over_peer_misbehavior(&self, what_the_peer_did: String) {
@@ -500,9 +515,7 @@ impl<Local: Endpoint, Peer: Endpoint> Dispatcher<Local, Peer> {
         self.is_closed = true;
         lock(&self.connection.messages_taken_for_dispatch).clear();
         Local::peer_disconnected(handler);
-        for call in self.connection.response_router.take_all_calls() {
-            let _ = (call.on_response)(Err(CallError::Disconnected));
-        }
+        self.connection.fail_pending_calls();
     }
 }
 
