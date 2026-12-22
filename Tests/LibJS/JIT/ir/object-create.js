@@ -68,6 +68,7 @@ if (createAndRead() !== 2 || createWithoutPrototype() !== null) throw new Error(
 // CHECK: LoadNamed +0 ([[Q]],
 // CHECK: CallIntrinsic ObjectCreate ({{[^,]+}}, [[Q]], #empty)
 // CHECK: CheckShape {{.*}} ([[Q]],
+// CHECK-NEXT: CellAddress ([[Q]])
 // CHECK-NEXT: LoadNamed +0 ([[Q]],
 
 // CHECK-FUNCTION: createWithExtraArgument

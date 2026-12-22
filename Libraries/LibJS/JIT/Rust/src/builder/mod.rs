@@ -712,6 +712,8 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             decoded,
             graph: Graph {
                 legacy_arguments,
+                heap_region_offset_mask: snapshot.runtime.heap_region_offset_mask,
+                heap_region_base: snapshot.runtime.heap_region_base,
                 ..Graph::new_in(zone)
             },
             work,
@@ -1369,20 +1371,23 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         self.graph.typed_constant(bits, repr)
     }
 
-    /// The `CellAddress` of the cell `value`, a constant for constants.
+    /// The `CellAddress` of the cell `value`. It is a constant for constants that nothing refines. The address of a
+    /// refined constant takes the refinement as its input, so that what the code reads there stays behind the check (see
+    /// "Refinements" in `Op`), and becomes a constant when the refinements go.
     fn cell_address(&mut self, value: NodeId) -> NodeId {
-        match self.graph.constant_value(value) {
-            Some(bits) => {
-                let address = self.runtime.heap_region_base + (bits & self.runtime.heap_region_offset_mask);
-                // NB: Only checks that always exit see constants that hold no cell.
-                let pattern = self.runtime.shifted_is_cell_pattern;
-                if bits & pattern == pattern {
-                    self.embed(CellId::from_address(address));
-                }
-                self.typed_constant(address, Repr::Pointer)
-            }
-            None => self.emit(Op::CellAddress, &[value], Some(Repr::Pointer)),
+        let Some(bits) = self.graph.constant_value(value) else {
+            return self.emit(Op::CellAddress, &[value], Some(Repr::Pointer));
+        };
+        let address = self.graph.cell_address_of(bits);
+        // NB: Only checks that always exit see constants that hold no cell.
+        let pattern = self.runtime.shifted_is_cell_pattern;
+        if bits & pattern == pattern {
+            self.embed(CellId::from_address(address));
         }
+        if self.graph.unrefined(value) != value {
+            return self.emit(Op::CellAddress, &[value], Some(Repr::Pointer));
+        }
+        self.typed_constant(address, Repr::Pointer)
     }
 
     /// The tagged form of `value`, boxing it in the current block if it is
