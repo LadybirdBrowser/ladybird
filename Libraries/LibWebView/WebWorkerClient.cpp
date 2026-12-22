@@ -31,7 +31,7 @@ WebWorkerClient::WebWorkerClient(NonnullOwnPtr<IPC::Transport> transport, Browsi
     , m_is_private(session.is_private())
     , m_session(session.make_weak_ptr())
     , m_request_server_site_bindings([this](RequestServerClientConnection& connection, Optional<Utf16String> const& top_level_site) {
-        async_connect_to_request_server(move(connection.handle), connection.client_id, top_level_site);
+        async_connect_to_request_server(connection.end, connection.client_id, top_level_site);
     })
     , m_agent_id(agent_id)
     , m_agent_type(agent_type)

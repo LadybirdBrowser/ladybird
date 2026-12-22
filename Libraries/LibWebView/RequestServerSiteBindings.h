@@ -16,6 +16,12 @@
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
 
+namespace RequestServer {
+
+struct SiteGrant;
+
+}
+
 namespace WebView {
 
 struct RequestServerClientConnection;
@@ -80,6 +86,7 @@ private:
         bool may_be_same_site { false };
 
         bool operator==(Site const&) const = default;
+        RequestServer::SiteGrant grant() const;
     };
     struct SiteTraits : public DefaultTraits<Site> {
         static unsigned hash(Site const&);

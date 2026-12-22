@@ -747,7 +747,11 @@ ErrorOr<NonnullRefPtr<Requests::RequestControlClient>> launch_request_server_pro
         client->async_set_top_level_site(*site);
     client->async_set_disk_cache_settings(Application::settings().disk_cache_settings());
     auto observed_events = ExtensionWebRequests::observed_events(is_private);
-    (void)send_sync_to_helper<Messages::RequestServerControl::SetWebRequestInterception>(*client, observed_events.before_request, observed_events.before_send_headers, observed_events.headers_received, observed_events.finished, observed_events.request_body_url_patterns, observed_events.observed_url_patterns);
+    // NB: This is the first answer that the process gives. One that ends before it has to fail to launch, as it would
+    //     otherwise be replaced over and over.
+    auto response = send_sync_to_helper<Messages::RequestServerControl::SetWebRequestInterception>(*client, observed_events.before_request, observed_events.before_send_headers, observed_events.headers_received, observed_events.finished, observed_events.request_body_url_patterns, observed_events.observed_url_patterns);
+    if (!response)
+        return Error::from_string_literal("The RequestServer ended as it was launched");
     client->async_set_proxy_configuration(request_server_options.proxy_configuration);
     if (!Application::settings().dns_settings().has<SystemDNS>())
         apply_dns_settings(*client);

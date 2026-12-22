@@ -18,7 +18,7 @@ use libhttp_rust::cache::{CacheMode, TEST_CACHE_STATUS_HEADER};
 use libhttp_rust::disk_cache::{DiskCache, Mode};
 use libipc_rust::transport::Transport;
 use libipc_rust::wire::ByteString;
-use libipc_rust::{AsyncMessage, Connection, Dispatcher, Endpoint, EndpointMessage, ReplyTo, SyncMessage};
+use libipc_rust::{AsyncMessage, ChannelEnd, Connection, Dispatcher, Endpoint, EndpointMessage, ReplyTo, SyncMessage};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::{Notify, oneshot};
@@ -26,7 +26,7 @@ use tokio::sync::{Notify, oneshot};
 use crate::curl_sys::{CURL_GLOBAL_DEFAULT, CURLE_OK, curl_global_init};
 use crate::ipc_types::{
     HTTP_CacheMode, HTTP_Cookie_IncludeCredentials, HTTP_Cookie_SameSiteContext, HTTP_Cookie_SameSiteStatus,
-    HTTP_Header, HTTP_NetworkIsolationKey, RequestServer_IsPrivate, RequestServer_SiteBinding,
+    HTTP_Header, HTTP_NetworkIsolationKey, RequestServer_IsPrivate, RequestServer_SiteBinding, RequestServer_SiteGrant,
     Requests_CertificateError, Requests_ExportedRequest, Requests_NetworkError, URL_URL, request_client,
     request_server, request_server_control, request_server_control_client,
 };
@@ -297,12 +297,14 @@ impl<Local: Endpoint, Peer: Endpoint> Drop for TestConnection<Local, Peer> {
 /// The UI process, as the service sees it.
 pub struct TestService {
     connection: TestConnection<request_server_control_client::Endpoint, request_server_control::Endpoint>,
+    next_client_id: i32,
 }
 
 impl TestService {
     fn new(control: Transport) -> Self {
         Self {
             connection: TestConnection::new(control),
+            next_client_id: 0,
         }
     }
 
@@ -411,10 +413,12 @@ impl TestService {
         self.connection
             .request(request_server_control::messages::BindClientToSite {
                 client_id,
-                top_level_site: top_level_site.into(),
-                frame_site: frame_site.map(Into::into),
-                may_be_without_cross_site_ancestor,
-                may_be_same_site,
+                site: RequestServer_SiteGrant {
+                    top_level_site: top_level_site.into(),
+                    frame_site: frame_site.map(Into::into),
+                    may_be_without_cross_site_ancestor,
+                    may_be_same_site,
+                },
             })
             .await;
     }
@@ -451,17 +455,21 @@ impl TestService {
         site_binding: RequestServer_SiteBinding,
         is_private: RequestServer_IsPrivate,
     ) -> TestClient {
-        let response = self
-            .connection
+        let (transport, client) = ChannelEnd::with_transport_of_peer().expect("a channel for the client");
+        self.next_client_id += 1;
+        let id = self.next_client_id;
+        self.connection
             .request(request_server_control::messages::ConnectNewClient {
+                client_id: id,
+                client,
                 is_private,
                 site_binding,
+                sites: Vec::new(),
             })
             .await;
 
-        let transport = Transport::from_handle(response.handle.0).expect("a transport for the client");
         TestClient {
-            id: response.client_id,
+            id,
             requests: RequestBookkeeping::default(),
             connection: TestConnection::new(transport),
         }

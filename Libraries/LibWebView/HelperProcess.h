@@ -12,7 +12,6 @@
 #include <LibGfx/DrmRenderNode.h>
 #include <LibGfx/GpuDeviceIdentity.h>
 #include <LibIPC/ChannelEnd.h>
-#include <LibIPC/TransportHandle.h>
 #include <LibMediaClient/MediaServerControllerClient.h>
 #include <LibRequests/RequestClient.h>
 #include <LibRequests/RequestControlClient.h>
@@ -27,6 +26,7 @@
 class AudioServerEndpoint;
 class CameraServerEndpoint;
 class MediaServerEndpoint;
+class RequestClientEndpoint;
 class WebRTCClientServerEndpoint;
 
 namespace WebView {
@@ -93,7 +93,7 @@ WEBVIEW_API ErrorOr<NonnullRefPtr<ImageDecoderControlClient>> launch_image_decod
 WEBVIEW_API ErrorOr<void> launch_webrtc_client_process(WebContentClient&, IPC::ChannelEnd<WebRTCClientServerEndpoint> const&);
 
 struct RequestServerClientConnection {
-    IPC::TransportHandle handle;
+    IPC::ChannelEnd<RequestClientEndpoint> end;
     int client_id { -1 };
 };
 

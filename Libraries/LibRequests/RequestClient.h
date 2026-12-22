@@ -45,8 +45,7 @@ public:
         Yes,
     };
 
-    explicit RequestClient(NonnullOwnPtr<IPC::Transport>);
-    // For a client whose ID the process that connected it already knows, so that no round trip is needed.
+    // The UI process picks the ID of each client.
     RequestClient(NonnullOwnPtr<IPC::Transport>, int client_id);
     virtual ~RequestClient() override;
 

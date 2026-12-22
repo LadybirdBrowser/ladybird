@@ -238,7 +238,7 @@ WebContentClient::WebContentClient(NonnullOwnPtr<IPC::Transport> transport, Brow
     , m_is_private(session.is_private())
     , m_session(session)
     , m_request_server_site_bindings([this](RequestServerClientConnection& connection, Optional<Utf16String> const& top_level_site) {
-        async_connect_to_request_server(move(connection.handle), connection.client_id, top_level_site);
+        async_connect_to_request_server(connection.end, connection.client_id, top_level_site);
     })
     , m_unassigned_initial_page_id(initial_page_id)
     , m_root_navigable_id(root_navigable_id)
@@ -1583,15 +1583,15 @@ Messages::WebContentClient::DidLoseRequestServerConnectionResponse WebContentCli
 {
     if (!m_request_server_site_bindings.client_id_for(top_level_site).has_value()) {
         did_misbehave("did_lose_request_server_connection"sv, "site has no existing client"sv);
-        return OptionalNone {};
+        return { OptionalNone {}, -1 };
     }
 
     auto connection = m_request_server_site_bindings.replace_client(top_level_site);
     if (connection.is_error()) {
         warnln("Unable to connect a replacement RequestServer client: {}", connection.error());
-        return OptionalNone {};
+        return { OptionalNone {}, -1 };
     }
-    return move(connection.value().handle);
+    return { move(connection.value().end), connection.value().client_id };
 }
 
 void WebContentClient::request_media_server_connection(IPC::ChannelEnd<MediaServerEndpoint> client)

@@ -181,8 +181,8 @@ Web::HTML::NavigationPopulationRequest population_request_for(WebView::HeadlessW
 NonnullRefPtr<Requests::RequestClient> connect_client(WebView::HeadlessWebView& view, Optional<Utf16String> top_level_site = {})
 {
     auto& stub = static_cast<WebContentClientStub&>(view.page().client());
-    auto handle = stub.did_lose_request_server_connection(move(top_level_site)).take_handle();
-    return make_ref_counted<Requests::RequestClient>(MUST(handle->create_transport()));
+    auto response = stub.did_lose_request_server_connection(move(top_level_site));
+    return MUST(response.end()->connect<Requests::RequestClient>(response.client_id()));
 }
 
 NonnullRefPtr<WebView::PartitionedRequestServerClient> connect_navigation_client(Optional<Utf16String> top_level_site = {})

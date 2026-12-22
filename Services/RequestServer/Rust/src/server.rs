@@ -39,9 +39,10 @@ use crate::debug::{REQUESTSERVER_DEBUG, REQUESTSERVER_WIRE_DEBUG};
 use crate::dns::{self, DnsSettings, Resolver};
 use crate::ipc_types::{
     HTTP_Cookie_IncludeCredentials, HTTP_Cookie_PartitionContext, HTTP_Cookie_SameSiteContext,
-    HTTP_Cookie_SameSiteStatus, HTTP_Header, HTTP_NetworkIsolationKey, HTTP_Proxy, HTTP_ProxyType, IPC_TransportHandle,
-    RequestServer_IsPrivate, RequestServer_SiteBinding, Requests_CacheAccessBucket, Requests_CacheSizes,
-    Requests_ExportedRequest, Requests_NetworkError, Requests_RequestTimingInfo, URL_URL, request_client,
+    HTTP_Cookie_SameSiteStatus, HTTP_Header, HTTP_NetworkIsolationKey, HTTP_Proxy, HTTP_ProxyType,
+    RequestServer_IsPrivate, RequestServer_SiteBinding, RequestServer_SiteGrant, Requests_CacheAccessBucket,
+    Requests_CacheSizes, Requests_ExportedRequest, Requests_NetworkError, Requests_RequestTimingInfo, URL_URL,
+    request_client,
     request_server::{self, messages},
     request_server_control::{self, messages as control},
     request_server_control_client,
@@ -522,10 +523,14 @@ impl request_server_control::Handler for Rc<Server> {
     fn connect_new_client(
         &mut self,
         new_client: control::ConnectNewClient,
-    ) -> Result<control::ConnectNewClientResponse, Misbehavior> {
-        // The UI process waits for a handle, so a failure to provide one must close the connection.
-        let (transport, handle) = Transport::create_paired().map_err(|error| {
-            ak::warnln!("RequestServer: Failed to create client socket: {error}");
+        reply: Reply<control::ConnectNewClientResponse>,
+    ) -> Result<(), Misbehavior> {
+        let client_id = new_client.client_id;
+        if self.clients.borrow().contains_key(&client_id) {
+            return Err(Misbehavior("The ID of the new client is in use"));
+        }
+        let transport = new_client.client.into_transport().map_err(|error| {
+            ak::warnln!("RequestServer: Failed to take up the channel of a client: {error}");
             Misbehavior("Could not connect a new client")
         })?;
         // NB: Every WebSocket needs a connection of its own, so their multi handle has no per-host limit.
@@ -535,7 +540,6 @@ impl request_server_control::Handler for Rc<Server> {
         let websocket_multi = self
             .make_multi(0)
             .ok_or(Misbehavior("Could not create the WebSocket multi handle"))?;
-        let client_id = self.allocate_client_id();
         let arrivals = self.arrivals.clone();
         let is_private = new_client.is_private == RequestServer_IsPrivate::Yes;
         if is_private {
@@ -554,11 +558,12 @@ impl request_server_control::Handler for Rc<Server> {
             self.resolver_for(is_private),
             self.this.clone(),
         );
+        for site in new_client.sites {
+            self.grant_site(&client, site);
+        }
         self.clients.borrow_mut().insert(client_id, client);
-        Ok(control::ConnectNewClientResponse {
-            handle: IPC_TransportHandle(handle),
-            client_id,
-        })
+        reply.send(control::ConnectNewClientResponse);
+        Ok(())
     }
 
     fn bind_client_to_site(
@@ -566,21 +571,8 @@ impl request_server_control::Handler for Rc<Server> {
         binding: control::BindClientToSite,
     ) -> Result<control::BindClientToSiteResponse, Misbehavior> {
         // A client that has disconnected meanwhile needs no binding.
-        if let Some(client) = self.clients.borrow().get(&binding.client_id)
-            && client.site_binding == RequestServer_SiteBinding::Bound
-            && self.process_keeps_responses_under(&binding.top_level_site)
-        {
-            let connections = self.connections_for_site(&binding.top_level_site, client.is_private);
-            if connections.is_none() {
-                ak::warnln!("RequestServer: Failed to create the site's multi handles, using the client's own");
-            }
-            client.bind_to_site(
-                binding.top_level_site,
-                connections,
-                binding.frame_site,
-                binding.may_be_without_cross_site_ancestor,
-                binding.may_be_same_site,
-            );
+        if let Some(client) = self.clients.borrow().get(&binding.client_id) {
+            self.grant_site(client, binding.site);
         }
         Ok(control::BindClientToSiteResponse)
     }
@@ -1721,17 +1713,23 @@ impl Server {
         true
     }
 
-    /// Picks a random ID for a new client. The UI process tells the clients of all of its RequestServers apart by ID,
-    /// so the IDs have to be unlikely to collide across processes.
-    fn allocate_client_id(&self) -> i32 {
-        loop {
-            let mut bytes = [0; 4];
-            getrandom::fill(&mut bytes).expect("the system has random bytes to give");
-            let client_id = i32::from_ne_bytes(bytes) & i32::MAX;
-            if client_id != 0 && !self.clients.borrow().contains_key(&client_id) {
-                return client_id;
-            }
+    fn grant_site(&self, client: &Client, site: RequestServer_SiteGrant) {
+        if client.site_binding != RequestServer_SiteBinding::Bound
+            || !self.process_keeps_responses_under(&site.top_level_site)
+        {
+            return;
         }
+        let connections = self.connections_for_site(&site.top_level_site, client.is_private);
+        if connections.is_none() {
+            ak::warnln!("RequestServer: Failed to create the site's multi handles, using the client's own");
+        }
+        client.bind_to_site(
+            site.top_level_site,
+            connections,
+            site.frame_site,
+            site.may_be_without_cross_site_ancestor,
+            site.may_be_same_site,
+        );
     }
 
     /// Drops a client whose connection is over. The UI process is told once the `Client` itself is dropped, which is

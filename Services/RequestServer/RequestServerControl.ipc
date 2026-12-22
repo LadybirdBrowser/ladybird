@@ -2,7 +2,6 @@
 #include <LibHTTP/Header.h>
 #include <LibHTTP/Cache/DiskCacheSettings.h>
 #include <LibHTTP/Proxy.h>
-#include <LibIPC/TransportHandle.h>
 #include <LibRequests/CacheSizes.h>
 #include <LibRequests/CertificateError.h>
 #include <LibRequests/RequestTimingInfo.h>
@@ -10,20 +9,28 @@
 #include <RequestServer/IsPrivate.h>
 #include <RequestServer/SiteBinding.h>
 
+// Lets a bound client make requests for documents of frame_site under a top-level document of top_level_site.
+// may_be_without_cross_site_ancestor is true if one of those documents has no cross-site ancestor, and may_be_same_site
+// if the site for cookies of one of them is that of the top-level document.
+struct RequestServer::SiteGrant {
+    Utf16String top_level_site;
+    Optional<Utf16String> frame_site;
+    bool may_be_without_cross_site_ancestor;
+    bool may_be_same_site;
+}
+
 endpoint RequestServerControl
 {
     // The top-level site a per-site RequestServer serves. The UI process sends it before anything else, rather than on
     // the command line, where any local process could read it.
     set_top_level_site(Utf16String top_level_site) =|
 
-    // The client IDs let the UI process tell whose cookies a client may use.
-    connect_new_client(::RequestServer::IsPrivate is_private, ::RequestServer::SiteBinding site_binding) => (IPC::TransportHandle handle, int client_id)
+    // The client IDs let the UI process, which picks them, tell whose cookies a client may use.
+    connect_new_client(int client_id, IPC::ChannelEnd<RequestServerEndpoint> client, ::RequestServer::IsPrivate is_private, ::RequestServer::SiteBinding site_binding, Vector<::RequestServer::SiteGrant> sites) => async ()
 
-    // Lets a bound client make requests for documents of frame_site under a top-level document of top_level_site. This
-    // is synchronous, so the binding is in place before the UI process lets the client's process host such a document.
-    // may_be_without_cross_site_ancestor is true if one of those documents has no cross-site ancestor, and
-    // may_be_same_site if the site for cookies of one of them is that of the top-level document.
-    bind_client_to_site(int client_id, Utf16String top_level_site, Optional<Utf16String> frame_site, bool may_be_without_cross_site_ancestor, bool may_be_same_site) => ()
+    // Binds a client that is connected to one more site. This is synchronous, so the binding is in place before the UI
+    // process lets the client's process host a document of the site.
+    bind_client_to_site(int client_id, ::RequestServer::SiteGrant site) => ()
 
     // A bound client may adopt a leased request once per designation.
     designate_request_adopter(int source_client_id, u64 source_request_id, int adopter_client_id) => async ()
