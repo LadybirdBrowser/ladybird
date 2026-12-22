@@ -22,6 +22,7 @@
 #include <LibGfx/ShareableBitmap.h>
 #include <LibGfx/Size.h>
 #include <LibIPC/ConnectionToServer.h>
+#include <LibIPC/ReplyScope.h>
 #include <LibIPC/ThreadSafeMessagePoster.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/Export.h>
@@ -140,8 +141,7 @@ private:
     virtual void animated_content_moved_under_pointer(Web::CompositorContextId, i64 frame_time_nanoseconds) override;
     virtual void raster_scale_of_embedding_changed(Web::CompositorContextId, double raster_scale) override;
     bool did_rasterize(Layout::RustFFI::RasterizationOutcome);
-    virtual void paint_contexts_for_screenshot(u64 preparation_id, Vector<Web::CompositorContextId>) override;
-    virtual void remote_descendants_prepared_for_screenshot(Compositing::ScreenshotRequestId) override;
+    virtual void paint_contexts_for_screenshot(Vector<Web::CompositorContextId>, IPC::Reply<>) override;
     virtual void did_lose_compositor() override;
     virtual void placeholder_canvas_committed(Compositing::CanvasId, Gfx::IntSize, bool origin_clean) override;
     virtual void overlay_scrollbar_visibilities_changed(Vector<Web::OverlayScrollbarVisibility>) override;
@@ -151,7 +151,7 @@ private:
     // Posts to the transport from any thread: the Paint thread presents through it, and Rust posts what it encodes.
     NonnullRefPtr<IPC::ThreadSafeMessagePoster> m_poster;
 
-    HashMap<Compositing::ScreenshotRequestId, Function<void()>> m_remote_descendant_preparations;
+    IPC::ReplyScope m_remote_descendant_preparations;
     // What the compositor process scrolled since the last rendering update adopted it, per context.
     HashMap<Web::CompositorContextId, Compositing::PendingAsyncScrollUpdates> m_pending_async_scroll_updates;
     Atomic<u64> m_next_rasterization_token { 1 };

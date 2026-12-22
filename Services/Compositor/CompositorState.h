@@ -32,6 +32,7 @@
 #include <LibGfx/SharedImage.h>
 #include <LibGfx/Size.h>
 #include <LibIPC/RawMessage.h>
+#include <LibIPC/Reply.h>
 #include <LibIPC/TransportHandle.h>
 
 namespace Compositor {
@@ -95,10 +96,9 @@ public:
     // Has each process that owns a descendant of the context in another process paint it, along with whatever lies below
     // it, and tells the client once every one of them has handed over its frames, or gone away. Only a screenshot that
     // the Browser asked the client for, of a context the client owns, has them paint.
-    void prepare_remote_descendants_for_screenshot(ConnectionFromWebContent& client, Compositing::ScreenshotRequestId, Web::CompositorContextId);
+    void prepare_remote_descendants_for_screenshot(ConnectionFromWebContent& client, Compositing::ScreenshotRequestId, Web::CompositorContextId, IPC::Reply<>);
     void screenshot_frame_ready(ConnectionFromWebContent& client, Compositing::ScreenshotRequestId, Web::CompositorContextId, Gfx::IntSize, Gfx::IntPoint origin);
     void cancel_screenshot(Compositing::ScreenshotRequestId);
-    void did_paint_contexts_for_screenshot(ConnectionFromWebContent& painter, u64 preparation_id);
     Function<void(Compositing::ScreenshotRequestId, Optional<Gfx::ShareableBitmap>)> on_screenshot_taken;
     Optional<Gfx::ShareableBitmap> take_frame_snapshot(Web::CompositorContextId);
     void presented_bitmap_ready_to_paint(Web::CompositorContextId, i32 bitmap_id);
@@ -188,7 +188,6 @@ private:
     };
     HashMap<WebContentClientId, HashMap<u64, NonnullOwnPtr<StagedRasterization>>> m_staged_rasterizations;
 
-    // A screenshot whose context has descendants in other processes, which waits for those processes to paint them.
     // The context and area of a screenshot, as named by the client the Browser asked for it.
     struct ScreenshotFrame {
         WebContentClientId client;
@@ -201,16 +200,6 @@ private:
     void finish_screenshot(Compositing::ScreenshotRequestId, Optional<Gfx::ShareableBitmap>);
     // The screenshots waiting for their clients to name their frames.
     HashMap<Compositing::ScreenshotRequestId, WebContentClientId> m_requested_screenshots;
-    struct ScreenshotPreparation {
-        WebContentClientId requester;
-        Compositing::ScreenshotRequestId request_id;
-        HashTable<WebContentClientId> awaited_painters;
-        RefPtr<Core::Timer> deadline;
-    };
-    void finish_screenshot_preparation_if_done(u64 preparation_id);
-    void finish_screenshot_preparation(u64 preparation_id);
-    HashMap<u64, ScreenshotPreparation> m_screenshot_preparations;
-    u64 m_next_screenshot_preparation_id { 1 };
     u64 m_next_web_content_client_id { 1 };
     HashMap<WebContentClientId, ConnectionFromWebContent*> m_web_content_clients;
     HashMap<u64, NonnullRefPtr<Core::Timer>> m_timers;

@@ -6,6 +6,7 @@
 
 #include <AK/Math.h>
 #include <AK/StdLibExtras.h>
+#include <AK/Weakable.h>
 #include <AK/kmalloc.h>
 #include <Compositor/BackingStoreFactory.h>
 #include <Compositor/CanvasHost.h>
@@ -27,6 +28,7 @@
 #include <LibGfx/ExportFormat.h>
 #include <LibIPC/Message.h>
 #include <LibIPC/RawAttachment.h>
+#include <LibIPC/ReplyScope.h>
 #include <LibWebCommon/Page/Screenshot.h>
 #include <core/SkCanvas.h>
 #include <core/SkImage.h>
@@ -261,9 +263,6 @@ void CompositorState::destroy_contexts_for_web_content_client(ConnectionFromWebC
     m_staged_rasterizations.remove(client.web_content_client_id());
 
     // A process that goes away paints nothing more, and is told of nothing, so the screenshots of its contexts fail.
-    m_screenshot_preparations.remove_all_matching([&](auto, auto const& preparation) {
-        return preparation.requester == client.web_content_client_id();
-    });
     Vector<Compositing::ScreenshotRequestId> failed_screenshots;
     for (auto const& [request_id, screenshot_client] : m_requested_screenshots) {
         if (screenshot_client == client.web_content_client_id())
@@ -273,16 +272,9 @@ void CompositorState::destroy_contexts_for_web_content_client(ConnectionFromWebC
         if (screenshot.frame.client == client.web_content_client_id())
             failed_screenshots.append(screenshot.frame.request_id);
     }
-    Vector<u64> preparations_awaiting_client;
-    for (auto& [preparation_id, preparation] : m_screenshot_preparations) {
-        if (preparation.awaited_painters.remove(client.web_content_client_id()))
-            preparations_awaiting_client.append(preparation_id);
-    }
     m_web_content_clients.remove(client.web_content_client_id());
     for (auto request_id : failed_screenshots)
         cancel_screenshot(request_id);
-    for (auto preparation_id : preparations_awaiting_client)
-        finish_screenshot_preparation_if_done(preparation_id);
     paint_screenshots_whose_sinks_have_caught_up();
 }
 
@@ -621,12 +613,12 @@ void CompositorState::paint_pending_screenshot(u64 screenshot_id)
 // keeps its connection open without answering, and the screenshot then goes ahead with the frames it last handed over.
 static constexpr auto SCREENSHOT_PREPARATION_LIMIT = AK::Duration::from_seconds(10);
 
-void CompositorState::prepare_remote_descendants_for_screenshot(ConnectionFromWebContent& client, Compositing::ScreenshotRequestId request_id, Web::CompositorContextId context_id)
+void CompositorState::prepare_remote_descendants_for_screenshot(ConnectionFromWebContent& client, Compositing::ScreenshotRequestId request_id, Web::CompositorContextId context_id, IPC::Reply<> reply)
 {
     auto requested_client = m_requested_screenshots.get(request_id);
     auto is_requested = requested_client.has_value() && *requested_client == client.web_content_client_id();
     if (!is_requested || check_context_owner(context_id, client.web_content_client_id()) != ContextOwnerCheckResult::OwnedByClient) {
-        client.async_remote_descendants_prepared_for_screenshot(request_id);
+        reply();
         return;
     }
 
@@ -663,51 +655,40 @@ void CompositorState::prepare_remote_descendants_for_screenshot(ConnectionFromWe
         }
     }
 
-    if (contexts_by_painter.is_empty()) {
-        client.async_remote_descendants_prepared_for_screenshot(request_id);
-        return;
-    }
+    struct Preparation final : public RefCounted<Preparation>
+        , public Weakable<Preparation> {
+        void finish()
+        {
+            deadline->stop();
+            painters.cancel_all();
+            reply.release_value()();
+        }
 
-    auto preparation_id = m_next_screenshot_preparation_id++;
-    ScreenshotPreparation preparation { client.web_content_client_id(), request_id, {}, {} };
-    for (auto const& [painter, _] : contexts_by_painter)
-        preparation.awaited_painters.set(painter);
-    preparation.deadline = Core::Timer::create_single_shot(SCREENSHOT_PREPARATION_LIMIT, [this, preparation_id] {
-        finish_screenshot_preparation(preparation_id);
+        IPC::ReplyScope painters;
+        Optional<IPC::Reply<>> reply;
+        RefPtr<Core::Timer> deadline;
+    };
+    auto preparation = make_ref_counted<Preparation>();
+    preparation->reply = move(reply);
+    preparation->deadline = Core::Timer::create_single_shot(SCREENSHOT_PREPARATION_LIMIT, [weak = preparation->make_weak_ptr()] {
+        if (auto preparation = weak.strong_ref())
+            preparation->finish();
     });
-    preparation.deadline->start();
-    m_screenshot_preparations.set(preparation_id, move(preparation));
     for (auto const& [painter, context_ids] : contexts_by_painter) {
-        if (auto* client = web_content_client_if_present(painter))
-            client->async_paint_contexts_for_screenshot(preparation_id, context_ids);
+        if (auto* connection = web_content_client_if_present(painter)) {
+            connection->async_paint_contexts_for_screenshot(context_ids, preparation->painters.track([preparation](IPC::ReplyOr<void> result) {
+                // A painter that disconnects has no more frames to hand over.
+                if (result.is_error() && result.error() == IPC::ReplyError::Cancelled)
+                    return;
+                if (preparation->painters.is_empty())
+                    preparation->finish();
+            }));
+        }
     }
-}
-
-void CompositorState::did_paint_contexts_for_screenshot(ConnectionFromWebContent& painter, u64 preparation_id)
-{
-    auto preparation = m_screenshot_preparations.get(preparation_id);
-    if (!preparation.has_value() || !preparation->awaited_painters.remove(painter.web_content_client_id()))
-        return;
-    finish_screenshot_preparation_if_done(preparation_id);
-}
-
-void CompositorState::finish_screenshot_preparation_if_done(u64 preparation_id)
-{
-    auto preparation = m_screenshot_preparations.get(preparation_id);
-    if (!preparation.has_value() || !preparation->awaited_painters.is_empty())
-        return;
-    finish_screenshot_preparation(preparation_id);
-}
-
-void CompositorState::finish_screenshot_preparation(u64 preparation_id)
-{
-    auto finished = m_screenshot_preparations.take(preparation_id);
-    if (!finished.has_value())
-        return;
-    if (finished->deadline)
-        finished->deadline->stop();
-    if (auto* requester = web_content_client_if_present(finished->requester))
-        requester->async_remote_descendants_prepared_for_screenshot(finished->request_id);
+    if (preparation->painters.is_empty())
+        preparation->finish();
+    else
+        preparation->deadline->start();
 }
 
 Optional<Gfx::ShareableBitmap> CompositorState::take_frame_snapshot(Web::CompositorContextId context_id)
