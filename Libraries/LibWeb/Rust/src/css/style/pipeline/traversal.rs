@@ -486,9 +486,7 @@ impl PassContext<'_> {
             return;
         };
         let root_font = root_font_of(self.records, node, record);
-        let previous = self
-            .held_root_font
-            .unwrap_or_else(|| RootFontInputs::from_document(&self.state.document_style_computation_inputs));
+        let previous = self.held_root_font.unwrap_or(self.state.document_fonts.root);
         if self.root_font.set(root_font).is_ok() {
             let _ = self.root_font_moved.set(root_font.moved_from(previous));
         }

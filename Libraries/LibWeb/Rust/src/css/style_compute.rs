@@ -928,18 +928,6 @@ pub struct FontSizeRecascadeDocumentInputs {
     pub viewport_height: f64,
 }
 
-impl FontSizeRecascadeDocumentInputs {
-    pub(crate) fn from_document(inputs: &crate::css::style::bridge::FfiDocumentStyleComputationInputs) -> Self {
-        Self {
-            root_font_size: inputs.root_font_size,
-            root_effective_zoom: inputs.root_effective_zoom,
-            root_font_metrics_depend_on_viewport_metrics: inputs.root_font_metrics_depend_on_viewport_metrics,
-            viewport_width: inputs.viewport_width,
-            viewport_height: inputs.viewport_height,
-        }
-    }
-}
-
 /// Drives the time-traveling font-size inheritance applied when the cascade
 /// ends up with `font-family: monospace` through as many ancestors as Rust can
 /// resolve without another DOM-dependent length context. Absolute, `em`, `rem`
@@ -7100,6 +7088,7 @@ pub unsafe extern "C" fn rust_compute_css_keyframe_values(
         environment.sibling_index = sibling_position.map_or(0, |(_, index)| u64::from(index));
         environment.random_base_values = random_base_values.as_ptr();
         environment.random_base_value_count = random_base_values.len();
+        environment.root_effective_zoom = engine.root_effective_zoom();
         compute_animation_keyframe_longhands(
             sample.longhands,
             engine,
@@ -7764,6 +7753,7 @@ fn finish_animation_sample(
     environment.sibling_index = sibling_position.map_or(0, |(_, index)| u64::from(index));
     environment.random_base_values = random_base_values.as_ptr();
     environment.random_base_value_count = random_base_values.len();
+    environment.root_effective_zoom = engine.root_effective_zoom();
 
     let registry = engine.custom_property_registry();
     let finalization = crate::css::custom_properties::CustomPropertyFinalization {

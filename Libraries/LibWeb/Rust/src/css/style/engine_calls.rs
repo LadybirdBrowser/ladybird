@@ -20,12 +20,14 @@ use super::font_resolution::{FontResolverHost, PublishedFontFaces};
 use super::identities::MintedElements;
 use super::inputs::RetainedCustomPropertyData;
 use super::instrumentation::Counter;
+use super::pipeline::compute::DocumentFonts;
 use super::pipeline::projection::ProjectionPublication;
 use super::publication::RecordDemand;
 use super::random_bases::ParkedBaseValues;
 use super::tree::{StyleNodeID, TextArrival, TreeScopeID};
 use super::{HashMap, StyleAtomID};
 use crate::css::transition::{FfiTransitionAction, FfiTransitionInput, TransitionDecision};
+use crate::platform::font_plugin::FontPlugin;
 use crate::render_state::{ArenaChange, BegunRead, DocumentHost};
 use std::ffi::c_void;
 use std::sync::Arc;
@@ -206,7 +208,11 @@ impl EngineWrite {
             } => {
                 match &mut engine.host.font_resolver {
                     Some(resolver) => resolver.publish(font_faces),
-                    None => engine.host.font_resolver = Some(FontResolverHost::new(font_faces)),
+                    None => {
+                        engine.host.font_resolver = Some(FontResolverHost::new(font_faces));
+                        engine.retained.document_fonts =
+                            DocumentFonts::without_document_element(FontPlugin::the().initial_font_metrics());
+                    }
                 }
                 let font_resolution = engine.retained.font_resolution.get_or_insert_default();
                 font_resolution.forget_earlier_generations();

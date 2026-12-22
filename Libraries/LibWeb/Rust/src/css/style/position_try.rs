@@ -998,7 +998,7 @@ impl RetainedState {
             ..FfiLengthResolutionContext::new(
                 inputs.viewport_size(),
                 (FfiFontMetrics::of(font), false),
-                inputs.root_font_metrics(),
+                self.document_fonts.root.font_metrics(),
                 own.inline_axis_is_horizontal(),
             )
         };
@@ -1030,7 +1030,7 @@ impl RetainedState {
             device_pixels_per_css_pixel: inputs.device_pixels_per_css_pixel,
             initial_font_size_raw: inputs.initial_font_size_raw,
             default_font_size_raw: inputs.default_font_size_raw,
-            root_effective_zoom: inputs.root_effective_zoom,
+            root_effective_zoom: self.document_fonts.root.effective_zoom(),
         };
 
         const LONGHAND_WORD_COUNT: usize = crate::css::property_metadata::NUMBER_OF_LONGHAND_PROPERTIES.div_ceil(64);

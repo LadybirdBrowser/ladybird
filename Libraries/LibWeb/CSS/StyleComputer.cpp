@@ -75,7 +75,6 @@
 #include <LibWeb/Namespace.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/RenderingStats.h>
-#include <LibWeb/Platform/FontPlugin.h>
 #include <LibWeb/SVG/SVGElement.h>
 #include <LibWeb/StyleValueRustFFI.h>
 #include <LibWeb/ValueParserRustFFI.h>
@@ -99,7 +98,6 @@ GC_DEFINE_ALLOCATOR(StyleComputer);
 
 StyleComputer::StyleComputer(DOM::Document& document)
     : m_document(document)
-    , m_root_element_font_metrics(16, Platform::FontPlugin::default_font(16)->pixel_metrics(), normal_line_height(Platform::FontPlugin::default_font(16)->pixel_metrics()))
     , m_style_engine(this)
 {
     m_style_change_generation = next_style_change_generation();
@@ -473,7 +471,7 @@ NonnullOwnPtr<StyleComputer::AnimationSample> StyleComputer::begin_animation_sam
         .device_pixels_per_css_pixel = m_document->page().client().device_pixels_per_css_pixel(),
         .initial_font_size_raw = InitialValues::font_size().raw_value(),
         .default_font_size_raw = default_user_font_size().raw_value(),
-        .root_effective_zoom = root_element_effective_zoom(),
+        .root_effective_zoom = 0,
     };
 
     sample->input = {
@@ -1148,13 +1146,6 @@ RefPtr<CustomPropertyData const> StyleComputer::inheritable_custom_property_envi
 void StyleComputer::sweep_custom_property_environments() const
 {
     m_inheritable_custom_property_environments.remove_all_matching([](auto&, InheritableCustomPropertyEnvironment const& entry) { return entry.environment->ref_count() == 1; });
-}
-
-void StyleComputer::update_root_element_font_metrics(ComputedValues const& values)
-{
-    m_root_element_font_metrics = Length::FontMetrics { values.font_size_for_lengths(), values.font_list().first_available_font().pixel_metrics(), values.line_height() };
-    m_root_element_font_metrics_depend_on_viewport_metrics = values.font_metrics_depend_on_viewport_metrics();
-    m_root_element_effective_zoom = values.effective_zoom();
 }
 
 CSSPixels StyleComputer::default_user_font_size()

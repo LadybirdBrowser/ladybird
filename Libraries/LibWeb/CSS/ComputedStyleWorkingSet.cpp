@@ -5,7 +5,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibGfx/Font/Font.h>
 #include <LibWeb/CSS/ComputedStyleWorkingSet.h>
 #include <LibWeb/CSS/StyleValues/StyleValue.h>
 
@@ -48,11 +47,6 @@ StyleValue const& AnimatedProperties::property(PropertyID property_id) const
 NonnullRefPtr<StyleValue const> wrap_computed_longhand_slot(void const* value_data)
 {
     return StyleValue::adopt_rust_style_value_data(StyleValueFFI::rust_style_value_retain(static_cast<StyleValueFFI::StyleValueData const*>(value_data)));
-}
-
-CSSPixels normal_line_height(Gfx::FFI::FfiFontPixelMetrics const& font_metrics)
-{
-    return CSSPixels { static_cast<i64>(round_to<i32>(font_metrics.ascent)) + round_to<i32>(font_metrics.descent) + round_to<i32>(font_metrics.line_gap) };
 }
 
 }

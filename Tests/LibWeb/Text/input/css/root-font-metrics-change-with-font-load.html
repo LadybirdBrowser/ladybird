@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    :root { font-size: 20px; line-height: 2; }
+    #rem { width: 2rem; }
+    #rex { width: 10rex; }
+    #rch { width: 10rch; }
+    #rlh { width: 2rlh; }
+    #nested { font-size: 40px; }
+</style>
+<div id="nested">
+    <div id="rem"></div><div id="rex"></div><div id="rch"></div><div id="rlh"></div>
+    <canvas id="canvas"></canvas>
+</div>
+<script>
+    const widths = () => Object.fromEntries(["rem", "rex", "rch", "rlh"].map(id => [id, getComputedStyle(document.getElementById(id)).width]));
+    const canvasFont = () => {
+        const context = canvas.getContext("2d");
+        context.font = "1px serif";
+        context.font = "10rch serif";
+        return context.font;
+    };
+    const print = (label, before, after) => {
+        const moved = Object.keys(after).filter(id => before[id] !== after[id]);
+        println(`${label}: rem ${after.rem}, rlh ${after.rlh}, moved: ${moved.join(" ") || "none"}`);
+    };
+
+    asyncTest(async done => {
+        const root = document.documentElement;
+        const initial = widths();
+        print("Initial", initial, initial);
+
+        root.style.fontSize = "30px";
+        const larger = widths();
+        print("Larger root font size", initial, larger);
+
+        root.style.zoom = "2";
+        const zoomed = widths();
+        print("Zoomed root", larger, zoomed);
+        root.style.zoom = "";
+        print("No longer zoomed", larger, widths());
+
+        println(`Canvas font in rch before the load: ${canvasFont() === `${widths().rch} serif`}`);
+        const face = new FontFace("Loaded", "url(../../../Assets/HashSans.woff)");
+        document.fonts.add(face);
+        root.style.fontFamily = "Loaded, serif";
+        print("Before the root font loads", larger, widths());
+        await face.load();
+        const loaded = widths();
+        print("After the root font loads", larger, loaded);
+        println(`Canvas font in rch after the load: ${canvasFont() === `${loaded.rch} serif`}`);
+
+        root.style.fontFamily = "";
+        print("Without the loaded font", larger, widths());
+        done();
+    });
+</script>

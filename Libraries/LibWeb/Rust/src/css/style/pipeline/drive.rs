@@ -6,7 +6,7 @@
 
 use super::super::publication::pseudo_kind;
 use super::super::*;
-use super::compute::DriveSubject;
+use super::compute::{DocumentFonts, DriveSubject};
 use super::winner_store::WinnerStore;
 use crate::css::cascaded_properties::CascadedValues;
 use crate::css::computed_longhand_table::FONT_METRICS_DEPEND_ON_VIEWPORT_METRICS;
@@ -68,6 +68,7 @@ impl RetainedState {
         records: &impl DriveRecords,
         target: computed::ComputedStyleTarget,
         inputs: &bridge::FfiDocumentStyleComputationInputs,
+        fonts: &DocumentFonts,
         default_size_raw: i32,
     ) -> FontSizeRecascade {
         use crate::css::css_pixels::CssPixels;
@@ -107,7 +108,14 @@ impl RetainedState {
                 .and_then(|view| view.longhands().raw_cascaded_font_size())
         };
         let default_size = default_size_raw;
-        let document_inputs = FontSizeRecascadeDocumentInputs::from_document(inputs);
+        let (root, root_font_metrics_depend_on_viewport_metrics) = fonts.root.font_metrics();
+        let document_inputs = FontSizeRecascadeDocumentInputs {
+            root_font_size: root.font_size,
+            root_effective_zoom: fonts.root.effective_zoom(),
+            root_font_metrics_depend_on_viewport_metrics,
+            viewport_width: inputs.viewport_width,
+            viewport_height: inputs.viewport_height,
+        };
         // NB: The size an ancestor's animations give it wins over what the cascade of its ancestors decides, and so
         //     does a calc() size other than a percentage alone, which carries no keyword through to recompute. So the
         //     recascade goes on from that ancestor's computed size.
@@ -159,8 +167,8 @@ impl RetainedState {
             let inherited_size = batch.current_size * own_zoom;
             let root_zoom = if !applies_zoom {
                 1.0
-            } else if inputs.root_effective_zoom > 0.0 {
-                zoom / inputs.root_effective_zoom
+            } else if fonts.root.effective_zoom() > 0.0 {
+                zoom / fonts.root.effective_zoom()
             } else {
                 zoom
             };
@@ -233,7 +241,7 @@ impl RetainedState {
             let (line_height, inherited_font_metrics_depend_on_viewport_metrics) = index
                 .checked_sub(1)
                 .and_then(|parent| views[parent].1.as_ref())
-                .map_or((inputs.initial_line_height, false), |view| {
+                .map_or((fonts.initial.line_height, false), |view| {
                     let font = unsafe {
                         view.payloads[group_index::FONT]
                             .cast::<crate::css::computed_value_types::FontValues>()
@@ -248,7 +256,6 @@ impl RetainedState {
             let subject_inline_axis_is_horizontal = ancestor_view.as_ref().is_none_or(|view| {
                 view.payloads.inherited_bits().writing_mode() == crate::css::css_enums::writing_mode::HORIZONTAL_TB
             });
-            let (root, root_font_metrics_depend_on_viewport_metrics) = inputs.root_font_metrics();
             let mut context = FfiLengthResolutionContext {
                 zoom: if applies_zoom { zoom } else { 1.0 },
                 ..FfiLengthResolutionContext::new(
@@ -405,6 +412,7 @@ impl RetainedState {
         selected: Option<&[u64]>,
         store: &WinnerStore,
         inputs: &bridge::FfiDocumentStyleComputationInputs,
+        fonts: &DocumentFonts,
         suspended_font: &mut Option<font_resolution::FontRequest>,
     ) -> Option<DrivenValues> {
         let random_base_values = store
@@ -471,7 +479,7 @@ impl RetainedState {
         let mut recascaded_font_size_reads_viewport = false;
         let mut recascaded_font_size_includes_cascaded_value = false;
         let recascaded_font_size = if font_family_is_monospace != parent_font_family_is_monospace {
-            match self.recascaded_font_size_with(records, target, inputs, medium_font_size_raw) {
+            match self.recascaded_font_size_with(records, target, inputs, fonts, medium_font_size_raw) {
                 FontSizeRecascade::Size(recascaded, reads_viewport) => {
                     recascaded_font_size_reads_viewport = reads_viewport;
                     let own_size = store.winning_declaration(prop::FONT_SIZE).and_then(|(value, ..)| {
@@ -494,7 +502,7 @@ impl RetainedState {
         };
         // The document element inherits from the initial values and resolves its font against
         // the document's initial font, the way C++'s document resolution context does.
-        let initial_metrics = inputs.initial_font_metrics();
+        let initial_metrics = fonts.initial;
         let (parent_metrics, parent_font_metrics_depend_on_viewport_metrics, parent_line_height_used) =
             match &parent_view {
                 Some(parent_view) => {
@@ -509,7 +517,7 @@ impl RetainedState {
                         parent_font.line_height_used().to_double(),
                     )
                 }
-                None => (initial_metrics, false, inputs.initial_line_height),
+                None => (initial_metrics, false, fonts.initial.line_height),
             };
         let snapshot = match &parent_view {
             Some(parent_view) => {
@@ -555,7 +563,7 @@ impl RetainedState {
                 view.payloads.inherited_bits().writing_mode() == crate::css::css_enums::writing_mode::HORIZONTAL_TB
             }),
         };
-        let document_root = inputs.root_font_metrics();
+        let document_root = fonts.root.font_metrics();
         // A tree-counting function on a pseudo-element counts its originating element's siblings.
         let sibling_position = self.sibling_position(subject.target.node());
         let environment = FfiStyleComputationEnvironment {
@@ -586,7 +594,7 @@ impl RetainedState {
             device_pixels_per_css_pixel: inputs.device_pixels_per_css_pixel,
             initial_font_size_raw: inputs.initial_font_size_raw,
             default_font_size_raw: medium_font_size_raw,
-            root_effective_zoom: inputs.root_effective_zoom,
+            root_effective_zoom: fonts.root.effective_zoom(),
         };
         // The root metrics a phase resolves against: the document's, except for the document
         // element itself, whose font phase reads the initial font and whose line-height phase

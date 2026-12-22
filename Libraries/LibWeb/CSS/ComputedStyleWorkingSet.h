@@ -69,9 +69,6 @@ private:
 // sidecar. Counts toward the process-wide longhand wrapper mint statistic.
 NonnullRefPtr<StyleValue const> wrap_computed_longhand_slot(void const* value_data);
 
-// https://drafts.csswg.org/css-inline-3/#valdef-line-height-normal
-[[nodiscard]] CSSPixels normal_line_height(Gfx::FFI::FfiFontPixelMetrics const&);
-
 // How many C++ longhand wrappers have been minted process-wide, counting the on-demand mints
 // property() performs and the specified-value wrappers the drive's side effects still need.
 // Exposed through internals for the laziness measurements.

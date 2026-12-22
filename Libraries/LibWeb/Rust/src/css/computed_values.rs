@@ -2514,18 +2514,6 @@ pub(crate) fn clamp_size(
     )
 }
 
-/// The computed font size of a font group, unrounded, as [`FontValues::font_size_for_lengths`] reads it.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_font_values_font_size_for_lengths(values: &FontValues) -> f64 {
-    values.font_size_for_lengths()
-}
-
-/// The used line height of a font group, as [`FontValues::line_height_used`] reads it.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_font_values_line_height_used_raw(values: &FontValues) -> i32 {
-    values.line_height_used().raw_value()
-}
-
 /// The pixels of a computed size given as an absolute length, written to `pixels`. Returns false for any other size.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_computed_size_absolute_length_px(size: &ComputedSize, pixels: &mut f64) -> bool {

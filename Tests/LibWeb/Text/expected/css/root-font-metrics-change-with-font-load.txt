@@ -1,0 +1,9 @@
+Initial: rem 40px, rlh 80px, moved: none
+Larger root font size: rem 60px, rlh 120px, moved: rem rex rch rlh
+Zoomed root: rem 60px, rlh 120px, moved: rch
+No longer zoomed: rem 60px, rlh 120px, moved: none
+Canvas font in rch before the load: true
+Before the root font loads: rem 60px, rlh 120px, moved: none
+After the root font loads: rem 60px, rlh 120px, moved: rch
+Canvas font in rch after the load: true
+Without the loaded font: rem 60px, rlh 120px, moved: none

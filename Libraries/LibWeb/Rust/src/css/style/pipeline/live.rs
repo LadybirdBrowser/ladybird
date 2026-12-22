@@ -393,7 +393,6 @@ fn record_animation_names(record: &Record) -> impl Iterator<Item = &crate::css::
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct InitialStyleInputs {
     device_pixels_per_css_pixel: u64,
-    initial_font_metrics: [u64; 5],
     initial_font_size_raw: i32,
     default_font_size_raw: i32,
     font_environment_generation: u64,
@@ -403,14 +402,6 @@ impl InitialStyleInputs {
     fn of(inputs: &super::super::bridge::FfiDocumentStyleComputationInputs) -> Self {
         Self {
             device_pixels_per_css_pixel: inputs.device_pixels_per_css_pixel.to_bits(),
-            initial_font_metrics: [
-                inputs.initial_font_size,
-                inputs.initial_font_x_height,
-                inputs.initial_font_cap_height,
-                inputs.initial_font_zero_advance,
-                inputs.initial_line_height,
-            ]
-            .map(f64::to_bits),
             initial_font_size_raw: inputs.initial_font_size_raw,
             default_font_size_raw: inputs.default_font_size_raw,
             font_environment_generation: inputs.font_environment_generation,

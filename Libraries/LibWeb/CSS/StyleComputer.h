@@ -54,8 +54,6 @@ public:
     // Interns the document's own style, the viewport's, which no element holds.
     [[nodiscard]] StyleRecordID intern_document_style(Layout::BegunRead const&) const;
 
-    // The document element's style installed: the metrics `rem` resolves against are its font's.
-    void update_root_element_font_metrics(ComputedValues const&);
     // The style of a pseudo-element the element holds no style for, as the style engine derives it for one read alone;
     // null where the engine leaves the read to C++.
     [[nodiscard]] RefPtr<ComputedValues const> engine_transient_pseudo_element_style(Layout::BegunRead const& read, DOM::Element const&, StyleEngine::DemandedPseudoElement, StyleAtomID name_argument = {});
@@ -78,11 +76,6 @@ public:
 
     void set_viewport_rect(Badge<DOM::Document>, CSSPixelRect const& viewport_rect) { m_viewport_rect = viewport_rect; }
     [[nodiscard]] CSSPixelRect const& viewport_rect_for_style_environment() const { return m_viewport_rect; }
-    [[nodiscard]] Length::FontMetrics const& root_element_font_metrics() const { return m_root_element_font_metrics; }
-    [[nodiscard]] bool root_element_font_metrics_depend_on_viewport_metrics() const { return m_root_element_font_metrics_depend_on_viewport_metrics; }
-    // https://drafts.csswg.org/css-viewport/#effective-zoom
-    // NB: The root element font metrics are zoomed by this effective zoom of the root element.
-    [[nodiscard]] double root_element_effective_zoom() const { return m_root_element_effective_zoom; }
     // Moves with the viewport rect the environment resolves viewport units against.
     void bump_viewport_environment_version() { ++m_viewport_environment_version; }
     // The environment as a compositor animation request names it: the document's version and the viewport's.
@@ -234,10 +227,6 @@ private:
     // The time of the style change event of a style update outside a rendering update, which all its transitions share.
     mutable Optional<double> m_style_change_event_time_outside_rendering;
     mutable size_t m_style_change_event_time_generation { 0 };
-
-    mutable Length::FontMetrics m_root_element_font_metrics;
-    mutable bool m_root_element_font_metrics_depend_on_viewport_metrics { false };
-    mutable double m_root_element_effective_zoom { 1 };
 
     mutable u64 m_style_update_depth { 0 };
     mutable u64 m_inheritance_chain_read_depth { 0 };

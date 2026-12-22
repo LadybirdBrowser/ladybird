@@ -254,7 +254,7 @@ impl RetainedState {
                 FfiFontMetrics::of(font),
                 dependency_flags & FONT_METRICS_DEPEND_ON_VIEWPORT_METRICS != 0,
             ),
-            document.root_font_metrics(),
+            self.document_fonts.root.font_metrics(),
             values.writing_mode() == crate::css::css_enums::writing_mode::HORIZONTAL_TB,
         ))
     }
@@ -578,7 +578,7 @@ impl RetainedState {
                 );
             }
             let mut length = self.record_length_resolution_context(view.payloads, view.dependency_flags)?;
-            let mut root_metrics_zoom = document.root_effective_zoom;
+            let mut root_metrics_zoom = self.document_fonts.root.effective_zoom();
             if let Some(root_font) = records.root_font() {
                 (
                     length.root_font_metrics,

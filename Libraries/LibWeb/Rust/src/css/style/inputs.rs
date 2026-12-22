@@ -1426,8 +1426,8 @@ impl RetainedState {
         // during a style update.
         if self.projection.adjustment_facts(node) & bridge::element_adjustment_fact::IS_DOCUMENT_ELEMENT != 0 {
             let style_record = record.as_deref().map_or(0, bridge::host_record_identity);
-            self.held_root_font_inputs = computed::FinalStyleRecordID::from_raw(style_record)
-                .and_then(|record| self.root_font_inputs_from_record(record));
+            self.held_root_font = computed::FinalStyleRecordID::from_raw(style_record)
+                .and_then(|record| Some((node, self.root_font_inputs_from_record(record)?)));
         }
         let previous = self.held_style_records.set(node, record);
         if let Some(previous) = previous
@@ -1750,6 +1750,7 @@ impl StyleEngine {
                 declaration_block_version: Arc::new(std::sync::atomic::AtomicU32::new(1)),
 
                 document_style_computation_inputs: Default::default(),
+                document_fonts: super::pipeline::compute::DocumentFonts::without_document_element(Default::default()),
                 document_resource_contexts: Default::default(),
                 document_media: Default::default(),
                 document_functions: Default::default(),
@@ -1775,7 +1776,7 @@ impl StyleEngine {
                 position_try_rules: Default::default(),
                 animation_effect_descriptions: Default::default(),
                 hover: Default::default(),
-                held_root_font_inputs: None,
+                held_root_font: None,
                 random_base_values: Default::default(),
                 replaced_content_inputs: Default::default(),
                 transition_baselines: Default::default(),
@@ -2627,6 +2628,7 @@ impl RetainedState {
             process_style: _,
             declaration_block_version: _,
             document_style_computation_inputs: _,
+            document_fonts,
             document_resource_contexts: _,
             document_media: _,
             document_functions: _,
@@ -2654,7 +2656,7 @@ impl RetainedState {
             animation_effect_descriptions,
             // Like the host, a `rem` keeps reading the last document element's font until another
             // takes its place.
-            held_root_font_inputs: _,
+            held_root_font,
             random_base_values,
             replaced_content_inputs,
             transition_baselines,
@@ -2737,6 +2739,9 @@ impl RetainedState {
         random_base_values.retire(node);
         if replaced_content_inputs.contains_key(&node) {
             replaced_content_inputs.remove(&node);
+        }
+        if let Some((_, root_font)) = held_root_font.take_if(|(document_element, _)| *document_element == node) {
+            document_fonts.root = root_font;
         }
         // A retired identity can name another element before the epoch commits.
         transition_baselines.remove(node);

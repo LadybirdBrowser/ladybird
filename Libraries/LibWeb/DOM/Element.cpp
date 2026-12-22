@@ -1512,16 +1512,9 @@ void Element::apply_style_main_effects(Layout::BegunRead const& read, CSS::MainE
         update_anchor_name_registry(old_values ? &*old_values : nullptr, *computed_style());
     }
 
-    if (has_flag(effects, CSS::MainEffects::RootFontMetrics) && is_document_element()) {
-        // Root-relative units read document-global font metrics rather than inherited style.
-        auto const root_font_metrics_before = style_computer.root_element_font_metrics();
-        auto const root_font_metrics_depended_on_viewport_before = style_computer.root_element_font_metrics_depend_on_viewport_metrics();
-        style_computer.update_root_element_font_metrics(*computed_style());
-        if (old_style
-            && (root_font_metrics_before != style_computer.root_element_font_metrics()
-                || root_font_metrics_depended_on_viewport_before != style_computer.root_element_font_metrics_depend_on_viewport_metrics()))
-            document().bump_style_environment_version();
-    }
+    // Root-relative units read document-global font metrics rather than inherited style.
+    if (has_flag(effects, CSS::MainEffects::RootFontMetrics))
+        document().bump_style_environment_version();
 
     // Children that wait to arrive in a display:none subtree may be revealed as the element stops being display:none.
     if (has_flag(effects, CSS::MainEffects::RevealWaiting) && (child_style_arrivals_wait() || descendant_style_arrival_pending())

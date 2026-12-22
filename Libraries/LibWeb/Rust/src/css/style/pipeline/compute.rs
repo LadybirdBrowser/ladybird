@@ -85,16 +85,6 @@ impl RootFontInputs {
         f64::from_bits(self.effective_zoom)
     }
 
-    pub(in crate::css::style) fn apply_to(self, inputs: &mut bridge::FfiDocumentStyleComputationInputs) {
-        inputs.root_font_size = f64::from_bits(self.metrics[0]);
-        inputs.root_font_x_height = f64::from_bits(self.metrics[1]);
-        inputs.root_font_cap_height = f64::from_bits(self.metrics[2]);
-        inputs.root_font_zero_advance = f64::from_bits(self.metrics[3]);
-        inputs.root_line_height = f64::from_bits(self.metrics[4]);
-        inputs.root_font_metrics_depend_on_viewport_metrics = self.depends_on_viewport;
-        inputs.root_effective_zoom = f64::from_bits(self.effective_zoom);
-    }
-
     /// The inputs a document element's computed groups and dependency flags give.
     pub(in crate::css::style) fn from_payloads(
         payloads: &crate::css::computed_values::StyleGroups,
@@ -113,12 +103,26 @@ impl RootFontInputs {
             effective_zoom: f64::from(payloads.inherited_values().effective_zoom()).to_bits(),
         }
     }
+}
 
-    pub(in crate::css::style) fn from_document(inputs: &bridge::FfiDocumentStyleComputationInputs) -> Self {
+/// The fonts that lengths of the document resolve against besides an element's own.
+#[derive(Clone, Copy)]
+pub(in crate::css::style) struct DocumentFonts {
+    /// The font of the initial values, which the document element's own font resolves against.
+    pub(in crate::css::style) initial: FfiFontMetrics,
+    /// The font of the document element as of the last transaction, or the initial font before it has a style.
+    pub(in crate::css::style) root: RootFontInputs,
+}
+
+impl DocumentFonts {
+    pub(in crate::css::style) fn without_document_element(initial: FfiFontMetrics) -> Self {
         Self {
-            metrics: Self::metric_bits(inputs.root_font_metrics().0),
-            depends_on_viewport: inputs.root_font_metrics_depend_on_viewport_metrics,
-            effective_zoom: inputs.root_effective_zoom.to_bits(),
+            initial,
+            root: RootFontInputs {
+                metrics: RootFontInputs::metric_bits(initial),
+                depends_on_viewport: false,
+                effective_zoom: 1.0_f64.to_bits(),
+            },
         }
     }
 }
@@ -201,7 +205,16 @@ impl RetainedState {
                 crate::css::computed_longhand_table::LonghandTableFlags::empty(),
                 0,
             );
-            match self.engine_drive_with(self, subject, &mut writer, None, &store, &inputs, &mut suspended_font) {
+            match self.engine_drive_with(
+                self,
+                subject,
+                &mut writer,
+                None,
+                &store,
+                &inputs,
+                &self.document_fonts,
+                &mut suspended_font,
+            ) {
                 Some(drive::DrivenValues { length, font }) => {
                     let (values, flags, dependency_flags) = writer.finish(&[]);
                     let source = crate::css::table_group_builder::LonghandSource::Values {
@@ -287,6 +300,7 @@ impl RetainedState {
             Some(&selected),
             &store,
             &inputs,
+            &self.document_fonts,
             &mut suspended_font,
         ) else {
             return Err(initial_drive_font_request(suspended_font));
@@ -440,9 +454,10 @@ impl RetainedState {
 
         // Root-relative lengths resolve against the font of the document element's record as the
         // pass has it, where the pass knows one, rather than the inputs installed before.
-        let mut inputs = self.document_style_computation_inputs;
+        let inputs = self.document_style_computation_inputs;
+        let mut fonts = self.document_fonts;
         if let Some(root_font) = root_font {
-            root_font.apply_to(&mut inputs);
+            fonts.root = root_font;
         }
         let GroupSeeds {
             seeds,
@@ -689,7 +704,7 @@ impl RetainedState {
             && parent_view
                 .as_ref()
                 .is_none_or(|view| view.dependency_flags & FONT_METRICS_DEPEND_ON_VIEWPORT_METRICS == 0)
-            && !(inputs.root_effective_zoom > 0.0 && inputs.root_effective_zoom != 1.0)
+            && !(fonts.root.effective_zoom() > 0.0 && fonts.root.effective_zoom() != 1.0)
             && facts
                 & (bridge::element_adjustment_fact::CHECK_INPUT_LINE_HEIGHT
                     | bridge::element_adjustment_fact::FORCE_LINE_HEIGHT_NORMAL)
@@ -914,6 +929,7 @@ impl RetainedState {
                 (!drives_everything).then_some(&selected[..]),
                 &store,
                 &inputs,
+                &fonts,
                 suspended_font,
             )?;
             let scheme = u8::try_from(writer.effective_color_scheme()).ok();
@@ -946,11 +962,10 @@ impl RetainedState {
             // NB: The document element's font resolves against the document's initial font, as in
             //     the font phase of a drive.
             let parent_length = match parent_view.as_ref() {
-                Some(parent_view) => {
-                    Self::length_from_parent_font(&inputs, parent_view).expect("the style engine answers every row")
-                }
+                Some(parent_view) => Self::length_from_parent_font(&inputs, fonts.root, parent_view)
+                    .expect("the style engine answers every row"),
                 None => {
-                    let initial = (inputs.initial_font_metrics(), false);
+                    let initial = (fonts.initial, false);
                     FfiLengthResolutionContext::new(inputs.viewport_size(), initial, initial, true)
                 }
             };
@@ -1965,6 +1980,7 @@ impl RetainedState {
     /// no font longhand.
     fn length_from_parent_font(
         inputs: &bridge::FfiDocumentStyleComputationInputs,
+        root_font: RootFontInputs,
         parent_view: &computed::StyleRecordView<'_>,
     ) -> Option<FfiLengthResolutionContext> {
         use crate::css::computed_value_types::FontValues;
@@ -1982,7 +1998,7 @@ impl RetainedState {
                 FfiFontMetrics::of(parent_font),
                 parent_view.dependency_flags & FONT_METRICS_DEPEND_ON_VIEWPORT_METRICS != 0,
             ),
-            inputs.root_font_metrics(),
+            root_font.font_metrics(),
             parent_view.payloads.inherited_bits().writing_mode() == crate::css::css_enums::writing_mode::HORIZONTAL_TB,
         ))
     }
