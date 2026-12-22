@@ -1,0 +1,15 @@
+Ladybird computes logical corner shapes with the same rule as their
+physical counterparts. Blink resolves the alias in StyleCascade::
+ResolveSurrogate() and converts the value to a superellipse in
+StyleBuilderConverter::ConvertCornerShape().
+
+Gecko maps logical longhands in apply_non_prioritary_properties()
+and computes the parameter in CornerShape::to_computed_value().
+WebKit maps the alias in CSSProperty::resolveDirectionAwareProperty()
+and converts each keyword with the Style::CornerShapeValue constructors.
+
+Chrome 159.0.8154.108 and Ladybird agreed on the computed values of
+all four logical longhands and all four logical shorthands in both
+directions in horizontal-tb, vertical-rl, and vertical-lr. Firefox
+151.0 and WebKit 26.5 returned empty strings for those properties.
+The comparison with Gecko and WebKit is based on source inspection.
