@@ -414,15 +414,11 @@ fn a_filter_is_fed_no_faster_than_the_client_reads_what_it_writes() {
         //     answer. A round in which the filter gets nothing shows that the service stopped feeding it.
         loop {
             let received_before = log.borrow().received.len();
-            service.post(request_server_control::messages::EstimateCacheSizeAccessedSince {
-                cache_size_estimation_id: 1,
-                since: ak::time::UnixDateTime::epoch(),
-            });
-            loop {
-                let message = service.wait_for(Some).await;
-                if matches!(message, request_server_control_client::Message::EstimatedCacheSize(_)) {
-                    break;
-                }
+            let mut messages = Vec::new();
+            service
+                .observe_until_messages_are_handled(|message| messages.push(message))
+                .await;
+            for message in messages {
                 act_as_filter(&service, message, FilterAction::PassThrough, &log);
             }
             if log.borrow().received.len() == received_before {

@@ -23,7 +23,7 @@ use libhttp_rust::port::is_bad_port;
 use libhttp_rust::proxy::{Proxy, ProxyConfiguration, ProxyType};
 use libipc_rust::transport::Transport;
 use libipc_rust::wire::{ByteString, Utf16String};
-use libipc_rust::{Arrival, Connection, EndpointMessage, MAX_MESSAGE_ATTACHMENT_COUNT, Misbehavior};
+use libipc_rust::{Arrival, Connection, EndpointMessage, MAX_MESSAGE_ATTACHMENT_COUNT, Misbehavior, Reply};
 use liburl_rust::{BasicParseOptions, Url};
 use libwebcommon_rust::web_extensions::match_pattern::MatchPatternSet;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
@@ -637,20 +637,26 @@ impl request_server_control::Handler for Rc<Server> {
         Ok(control::TrustCertificateResponse)
     }
 
-    fn designate_request_adopter(&mut self, designation: control::DesignateRequestAdopter) -> Result<(), Misbehavior> {
+    fn designate_request_adopter(
+        &mut self,
+        designation: control::DesignateRequestAdopter,
+        reply: Reply<control::DesignateRequestAdopterResponse>,
+    ) -> Result<(), Misbehavior> {
         let key = (designation.source_client_id, designation.source_request_id);
         if let Some(lease) = self.transfer_leases.borrow_mut().get_mut(&key)
             && self.clients.borrow().contains_key(&designation.adopter_client_id)
         {
             lease.adopter_client_id = Some(designation.adopter_client_id);
         }
-        self.post_to_control(request_server_control_client::messages::RequestAdopterDesignated {
-            designation_id: designation.designation_id,
-        });
+        reply.send(control::DesignateRequestAdopterResponse);
         Ok(())
     }
 
-    fn read_response_body_prefix(&mut self, read: control::ReadResponseBodyPrefix) -> Result<(), Misbehavior> {
+    fn read_response_body_prefix(
+        &mut self,
+        read: control::ReadResponseBodyPrefix,
+        reply: Reply<control::ReadResponseBodyPrefixResponse>,
+    ) -> Result<(), Misbehavior> {
         let request = self
             .transfer_leases
             .borrow()
@@ -659,14 +665,11 @@ impl request_server_control::Handler for Rc<Server> {
         match request {
             Some(request) => request
                 .borrow_mut()
-                .read_response_body_prefix(read.byte_count as usize, read.read_id),
-            None => {
-                self.post_to_control(request_server_control_client::messages::ResponseBodyPrefixRead {
-                    read_id: read.read_id,
-                    prefix: None,
-                    timing_info: None,
-                });
-            }
+                .read_response_body_prefix(read.byte_count as usize, reply),
+            None => reply.send(control::ReadResponseBodyPrefixResponse {
+                prefix: None,
+                timing_info: None,
+            }),
         }
         Ok(())
     }
@@ -810,8 +813,11 @@ impl request_server_control::Handler for Rc<Server> {
         Ok(())
     }
 
-    fn detect_dns_server(&mut self, message: control::DetectDnsServer) -> Result<(), Misbehavior> {
-        let detection_id = message.detection_id;
+    fn detect_dns_server(
+        &mut self,
+        message: control::DetectDnsServer,
+        reply: Reply<control::DetectDnsServerResponse>,
+    ) -> Result<(), Misbehavior> {
         let host = String::from_utf8_lossy(&message.host.0).into_owned();
         let port = message.port;
         // Preserve local name overrides during detection.
@@ -822,8 +828,7 @@ impl request_server_control::Handler for Rc<Server> {
                 return;
             };
             let server = dns::detect_server(&this, &host, port, &loopback_domains).await;
-            this.post_to_control(request_server_control_client::messages::DetectedDnsServer {
-                detection_id,
+            reply.send(control::DetectDnsServerResponse {
                 server: ByteString(server.unwrap_or_default().into_bytes()),
             });
         });
@@ -938,6 +943,7 @@ impl request_server_control::Handler for Rc<Server> {
     fn remove_cache_entries_accessed_since(
         &mut self,
         message: control::RemoveCacheEntriesAccessedSince,
+        reply: Reply<control::RemoveCacheEntriesAccessedSinceResponse>,
     ) -> Result<(), Misbehavior> {
         if let Some(disk_cache) = &self.options.disk_cache {
             disk_cache.remove_entries_accessed_since(message.since);
@@ -945,9 +951,7 @@ impl request_server_control::Handler for Rc<Server> {
         self.alternative_services
             .borrow_mut()
             .remove_entries_received_since(message.since);
-        self.post_to_control(request_server_control_client::messages::RemovedCacheEntries {
-            clear_cache_request_id: message.clear_cache_request_id,
-        });
+        reply.send(control::RemoveCacheEntriesAccessedSinceResponse);
         Ok(())
     }
 
@@ -1109,6 +1113,7 @@ impl request_server_control::Handler for Rc<Server> {
     fn estimate_cache_size_accessed_since(
         &mut self,
         message: control::EstimateCacheSizeAccessedSince,
+        reply: Reply<control::EstimateCacheSizeAccessedSinceResponse>,
     ) -> Result<(), Misbehavior> {
         let sizes = self
             .options
@@ -1116,8 +1121,7 @@ impl request_server_control::Handler for Rc<Server> {
             .as_ref()
             .map(|disk_cache| disk_cache.estimate_cache_size_accessed_since(message.since))
             .unwrap_or_default();
-        self.post_to_control(request_server_control_client::messages::EstimatedCacheSize {
-            cache_size_estimation_id: message.cache_size_estimation_id,
+        reply.send(control::EstimateCacheSizeAccessedSinceResponse {
             sizes: Requests_CacheSizes {
                 since_requested_time: sizes.since_requested_time,
                 total: sizes.total,
@@ -1129,6 +1133,7 @@ impl request_server_control::Handler for Rc<Server> {
     fn retrieve_cache_access_profile(
         &mut self,
         message: control::RetrieveCacheAccessProfile,
+        reply: Reply<control::RetrieveCacheAccessProfileResponse>,
     ) -> Result<(), Misbehavior> {
         let buckets = self
             .options
@@ -1136,8 +1141,7 @@ impl request_server_control::Handler for Rc<Server> {
             .as_ref()
             .map(|disk_cache| disk_cache.access_profile(message.granularity))
             .unwrap_or_default();
-        self.post_to_control(request_server_control_client::messages::RetrievedCacheAccessProfile {
-            access_profile_request_id: message.access_profile_request_id,
+        reply.send(control::RetrieveCacheAccessProfileResponse {
             buckets: buckets
                 .into_iter()
                 .map(|bucket| Requests_CacheAccessBucket {

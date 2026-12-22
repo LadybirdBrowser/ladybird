@@ -3,7 +3,9 @@
 #include <LibHTTP/Cache/DiskCacheSettings.h>
 #include <LibHTTP/Proxy.h>
 #include <LibIPC/TransportHandle.h>
+#include <LibRequests/CacheSizes.h>
 #include <LibRequests/CertificateError.h>
+#include <LibRequests/RequestTimingInfo.h>
 #include <LibURL/URL.h>
 #include <RequestServer/IsPrivate.h>
 #include <RequestServer/RequestType.h>
@@ -25,9 +27,11 @@ endpoint RequestServerControl
     bind_client_to_site(int client_id, Utf16String top_level_site, Optional<Utf16String> frame_site, bool may_be_without_cross_site_ancestor, bool may_be_same_site) => ()
 
     // A bound client may adopt a leased request once per designation.
-    designate_request_adopter(u64 designation_id, int source_client_id, u64 source_request_id, int adopter_client_id) =|
+    designate_request_adopter(int source_client_id, u64 source_request_id, int adopter_client_id) => async ()
     // Reads the start of a leased request's response body without taking it from the process that adopts the body.
-    read_response_body_prefix(u64 read_id, int source_client_id, u64 source_request_id, u32 byte_count) =|
+    // prefix: nothing if the request failed first, or no request holds the lease.
+    // Timing of a completed request is included when its body is empty.
+    read_response_body_prefix(int source_client_id, u64 source_request_id, u32 byte_count) => async (Optional<ByteBuffer> prefix, Optional<Requests::RequestTimingInfo> timing_info)
 
     set_disk_cache_settings(HTTP::DiskCacheSettings disk_cache_settings) =|
 
@@ -40,7 +44,8 @@ endpoint RequestServerControl
     set_dns_exceptions(Vector<ByteString> domains) =|
     // Finds the preferred way to ask the DNS server at the host that works from here: TLS, then HTTPS, then UDP.
     // port: 0 for each transport's default port.
-    detect_dns_server(u64 detection_id, ByteString host, u16 port) =|
+    // server: "udp://HOST:PORT", "tls://HOST:PORT" or "https://HOST:PORT/PATH", or empty if no transport worked.
+    detect_dns_server(ByteString host, u16 port) => async (ByteString server)
 
     set_proxy_configuration(HTTP::ProxyConfiguration proxy_configuration) =|
 
@@ -49,11 +54,11 @@ endpoint RequestServerControl
 
     set_performance_monitor_enabled(bool enabled) =|
 
-    estimate_cache_size_accessed_since(u64 cache_size_estimation_id, UnixDateTime since) =|
-    remove_cache_entries_accessed_since(u64 clear_cache_request_id, UnixDateTime since) =|
+    estimate_cache_size_accessed_since(UnixDateTime since) => async (Requests::CacheSizes sizes)
+    remove_cache_entries_accessed_since(UnixDateTime since) => async ()
 
     // Supports the UI process's least-recently-used eviction across all RequestServer disk caches.
-    retrieve_cache_access_profile(u64 access_profile_request_id, AK::Duration granularity) =|
+    retrieve_cache_access_profile(AK::Duration granularity) => async (Vector<Requests::CacheAccessBucket> buckets)
     remove_cache_entries_accessed_before(UnixDateTime before) =|
 
     // Which events of the requests that extensions may see to ask the UI process about: the start of each request, the
