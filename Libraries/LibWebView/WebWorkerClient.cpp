@@ -159,16 +159,16 @@ Optional<CanonicalEnvironmentSettingsObject const&> WebWorkerClient::hosted_envi
     return *m_inside_settings;
 }
 
-// A worker may learn the permissions only of its own top-level site; asking about any other gets just the defaults.
-Messages::WebWorkerClient::DidRequestPermissionSnapshotResponse WebWorkerClient::did_request_permission_snapshot(URL::Origin top_level_origin)
+// A worker learns the permissions only of its own top-level site.
+Messages::WebWorkerClient::DidRequestPermissionSnapshotResponse WebWorkerClient::did_request_permission_snapshot()
 {
     auto session = m_session.strong_ref();
     if (!session)
         return Web::Permissions::PermissionSnapshot {};
 
-    auto worker_top_level_origin = m_inside_settings ? m_inside_settings->top_level_origin() : Optional<URL::Origin> {};
-    if (worker_top_level_origin.has_value() && worker_top_level_origin->is_same_origin(top_level_origin) && !top_level_origin.is_opaque() && !m_permission_origins.contains_slow(top_level_origin))
-        m_permission_origins.append(top_level_origin);
+    auto top_level_origin = m_inside_settings ? m_inside_settings->top_level_origin() : Optional<URL::Origin> {};
+    if (top_level_origin.has_value() && !top_level_origin->is_opaque() && !m_permission_origins.contains_slow(*top_level_origin))
+        m_permission_origins.append(*top_level_origin);
     return session->permission_manager->snapshot_for(m_permission_origins);
 }
 

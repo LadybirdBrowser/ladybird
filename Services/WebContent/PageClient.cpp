@@ -1816,9 +1816,9 @@ void PageClient::did_answer_extension_popup_request_for_testing(u64 request_id, 
         on_answer.value()->function()(answer);
 }
 
-Optional<Web::Permissions::PermissionSnapshot> PageClient::page_did_request_permission_snapshot(URL::Origin const& top_level_origin)
+Optional<Web::Permissions::PermissionSnapshot> PageClient::page_did_request_permission_snapshot(Web::HTML::EnvironmentId const& requesting_environment_id)
 {
-    auto response = client().send_sync_but_allow_failure<Messages::WebContentClient::DidRequestPermissionSnapshot>(m_id, top_level_origin);
+    auto response = client().send_sync_but_allow_failure<Messages::WebContentClient::DidRequestPermissionSnapshot>(m_id, requesting_environment_id);
     if (!response)
         return {};
     return response->take_snapshot();

@@ -2813,17 +2813,6 @@ void WebContentPage::did_request_geolocation_position(u64 request_id, Web::HTML:
         view().on_request_geolocation_position(*this, request_id, document_id);
 }
 
-bool WebContentPage::hosts_a_document_with_top_level_origin(URL::Origin const& origin) const
-{
-    auto hosts = false;
-    for_each_navigable_with_a_hosted_active_document([&](CanonicalNavigable const& navigable) {
-        auto top_level_origin = navigable.active_document().top_level_origin();
-        hosts = top_level_origin.has_value() && top_level_origin->is_same_origin(origin);
-        return hosts ? IterationDecision::Break : IterationDecision::Continue;
-    });
-    return hosts;
-}
-
 RefPtr<CanonicalDocument> WebContentPage::hosted_document_with_id(Web::HTML::CrossProcessId document_id) const
 {
     RefPtr<CanonicalDocument> found;

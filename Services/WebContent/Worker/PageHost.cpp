@@ -90,10 +90,10 @@ Web::CSS::PreferredMotion PageHost::preferred_motion() const
     return Web::CSS::PreferredMotion::Auto;
 }
 
-// NB: A worker's connection stands for one environment, which the UI process knows to be the requesting one.
-Optional<Web::Permissions::PermissionSnapshot> PageHost::page_did_request_permission_snapshot(URL::Origin const& top_level_origin)
+// NB: A worker's connection stands for its one environment.
+Optional<Web::Permissions::PermissionSnapshot> PageHost::page_did_request_permission_snapshot(Web::HTML::EnvironmentId const&)
 {
-    auto response = m_client.send_sync_but_allow_failure<Messages::WebWorkerClient::DidRequestPermissionSnapshot>(top_level_origin);
+    auto response = m_client.send_sync_but_allow_failure<Messages::WebWorkerClient::DidRequestPermissionSnapshot>();
     if (!response)
         return {};
     return response->take_snapshot();

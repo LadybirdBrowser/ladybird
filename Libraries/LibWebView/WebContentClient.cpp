@@ -1815,20 +1815,16 @@ void WebContentClient::add_permission_origin(URL::Origin const& origin)
         m_permission_origins.append(origin);
 }
 
-// A process may learn the permissions only of a site it shows; asking about any other is refused, and gets just the
-// defaults.
-Messages::WebContentClient::DidRequestPermissionSnapshotResponse WebContentClient::did_request_permission_snapshot(Web::PageId, URL::Origin top_level_origin)
+// A process learns the permissions only of the sites it shows, which are those of the environments its pages host.
+Messages::WebContentClient::DidRequestPermissionSnapshotResponse WebContentClient::did_request_permission_snapshot(Web::PageId page_id, Web::HTML::EnvironmentId environment_id)
 {
     auto& manager = *session().permission_manager;
-    auto shows_site = false;
-    for (auto const& it : m_pages) {
-        if (it.value->is_open() && it.value->hosts_a_document_with_top_level_origin(top_level_origin)) {
-            shows_site = true;
-            break;
+    if (auto* open_page = page(page_id)) {
+        if (auto environment = open_page->hosted_environment(environment_id); environment.has_value()) {
+            if (auto top_level_origin = environment->top_level_origin(); top_level_origin.has_value())
+                add_permission_origin(*top_level_origin);
         }
     }
-    if (shows_site)
-        add_permission_origin(top_level_origin);
     return manager.snapshot_for(m_permission_origins);
 }
 

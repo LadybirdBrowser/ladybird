@@ -51,7 +51,8 @@ public:
     // With Notify::Yes this updates the statuses of the calling agent. Another agent gets the same snapshot from its own
     // connection to the UI process, and the revision tells it that it has more to do than this store.
     void apply_snapshot(Web::Permissions::PermissionSnapshot, Notify = Notify::Yes);
-    Web::Permissions::EffectiveState state_for(Web::Permissions::PermissionName, URL::Origin const& key, Page&);
+    // The state for key, which is the permission key of settings.
+    Web::Permissions::EffectiveState state_for(Web::Permissions::PermissionName, URL::Origin const& key, HTML::EnvironmentSettingsObject& settings);
 
     // The sites this process holds decisions for.
     Vector<String> cached_origins_for_testing() const;
