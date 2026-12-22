@@ -25,7 +25,7 @@ use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::TypeError;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::module_namespace_object::ModuleNamespaceObject;
-use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
+use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, allocate_object};
 use crate::runtime::promise_capability::{PromiseCapability, new_promise_capability};
 use crate::runtime::promise_jobs::{
     PromiseJob, ThenAction, create_promise_resolve_thenable_job, perform_promise_resolve_thenable,
@@ -273,7 +273,8 @@ impl Deref for Promise {
 impl Promise {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<Promise> {
         let shape = realm.intrinsics().new_promise_shape(vm);
-        realm.create_object(vm, |_| Promise::new_with_shape(shape))
+        // NB: Promises have nothing to initialize.
+        allocate_object(vm, |_| Promise::new_with_shape(shape))
     }
 
     pub fn new(_: &DeferGc<'_>, vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) -> Promise {
