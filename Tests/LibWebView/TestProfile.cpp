@@ -4,7 +4,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/JsonValue.h>
 #include <AK/LexicalPath.h>
+#include <AK/ScopeGuard.h>
 #include <AK/Time.h>
 #include <LibCore/Directory.h>
 #include <LibCore/EventLoop.h>
@@ -28,6 +30,14 @@
 #include <LibWebView/Profile.h>
 #include <LibWebView/Settings.h>
 #include <LibWebView/StorageJar.h>
+#include <LibWebView/Utilities.h>
+
+#if !defined(AK_OS_WINDOWS)
+#    include <signal.h>
+#    include <sys/resource.h>
+#    include <sys/stat.h>
+#    include <unistd.h>
+#endif
 
 static ByteString test_root()
 {
@@ -196,6 +206,150 @@ TEST_CASE(profile_settings_are_isolated)
 
     remove_test_root();
 }
+
+TEST_CASE(profile_json_replaces_the_file_after_writing)
+{
+    Test::TemporaryDirectory profile { "TestProfile"sv };
+    auto path = profile.path().append("Settings.json"sv).string();
+    TRY_OR_FAIL(WebView::write_json_file(path, 1234));
+    auto original = TRY_OR_FAIL(Core::File::open(path, Core::File::OpenMode::Read));
+    TRY_OR_FAIL(WebView::write_json_file(path, 56));
+    auto replacement = TRY_OR_FAIL(Core::File::open(path, Core::File::OpenMode::Read));
+    EXPECT_EQ(ByteString::copy(TRY_OR_FAIL(original->read_until_eof())), "1234"sv);
+    EXPECT_EQ(ByteString::copy(TRY_OR_FAIL(replacement->read_until_eof())), "56"sv);
+}
+
+#if !defined(AK_OS_WINDOWS)
+TEST_CASE(profile_json_survives_a_partial_write)
+{
+    Test::TemporaryDirectory profile { "TestProfile"sv };
+    auto path = profile.path().append("Settings.json"sv).string();
+    TRY_OR_FAIL(WebView::write_json_file(path, 1234));
+    TRY_OR_FAIL(Core::System::chmod(path, 0640));
+    static sig_atomic_t volatile temporary_fd;
+    static sig_atomic_t volatile mode_during_write;
+    mode_during_write = -1;
+    {
+        auto file = TRY_OR_FAIL(Core::File::open(path, Core::File::OpenMode::Read));
+        temporary_fd = file->fd();
+    }
+    {
+        struct rlimit limit;
+        VERIFY(getrlimit(RLIMIT_FSIZE, &limit) == 0);
+        auto handler = signal(SIGXFSZ, [](int) {
+            auto saved_errno = errno;
+            struct stat metadata;
+            if (fstat(temporary_fd, &metadata) == 0)
+                mode_during_write = metadata.st_mode & 0777;
+            errno = saved_errno;
+        });
+        VERIFY(handler != SIG_ERR);
+        auto mask = umask(0);
+        ScopeGuard restore = [&] {
+            umask(mask);
+            VERIFY(setrlimit(RLIMIT_FSIZE, &limit) == 0);
+            VERIFY(signal(SIGXFSZ, handler) != SIG_ERR);
+        };
+        struct rlimit short_write { 2, limit.rlim_max };
+        VERIFY(setrlimit(RLIMIT_FSIZE, &short_write) == 0);
+        EXPECT(WebView::write_json_file(path, 5678).is_error());
+    }
+    EXPECT_EQ(static_cast<int>(mode_during_write), 0600);
+
+    auto file = TRY_OR_FAIL(Core::File::open(path, Core::File::OpenMode::Read));
+    EXPECT_EQ(ByteString::copy(TRY_OR_FAIL(file->read_until_eof())), "1234"sv);
+    Core::DirIterator entries { profile.path().string(), Core::DirIterator::SkipParentAndBaseDir };
+    EXPECT_EQ(entries.next_path(), "Settings.json"sv);
+    EXPECT(!entries.has_next());
+}
+
+TEST_CASE(profile_json_preserves_group_and_permissions)
+{
+    Test::TemporaryDirectory profile { "TestProfile"sv };
+    auto path = profile.path().append("Settings.json"sv).string();
+    TRY_OR_FAIL(WebView::write_json_file(path, 1234));
+    auto group = TRY_OR_FAIL(Core::File::stat(path)).st_gid;
+    auto count = getgroups(0, nullptr);
+    VERIFY(count >= 0);
+    Vector<gid_t> groups;
+    groups.resize(count);
+    VERIFY(getgroups(count, groups.data()) == count);
+    for (auto candidate : groups) {
+        if (candidate == getegid() || candidate == group)
+            continue;
+        TRY_OR_FAIL(Core::System::chown(path, -1, candidate));
+        group = candidate;
+        break;
+    }
+    TRY_OR_FAIL(Core::System::chmod(path, 0640));
+    TRY_OR_FAIL(WebView::write_json_file(path, 56));
+    auto metadata = TRY_OR_FAIL(Core::File::stat(path));
+    EXPECT_EQ(metadata.st_gid, group);
+    EXPECT_EQ(static_cast<int>(metadata.st_mode & 0777), 0640);
+}
+
+TEST_CASE(profile_json_follows_a_symlink_to_a_long_filename)
+{
+    Test::TemporaryDirectory profile { "TestProfile"sv };
+    auto path = profile.path().append("Settings.json"sv).string();
+    auto target = profile.path().append(ByteString::repeated('a', 250)).string();
+    TRY_OR_FAIL(Core::System::symlink(target, path));
+    TRY_OR_FAIL(WebView::write_json_file(path, 1234));
+    EXPECT(FileSystem::is_link(path));
+    auto file = TRY_OR_FAIL(Core::File::open(target, Core::File::OpenMode::Read));
+    EXPECT_EQ(ByteString::copy(TRY_OR_FAIL(file->read_until_eof())), "1234"sv);
+}
+
+TEST_CASE(profile_json_creates_a_missing_symlink_target)
+{
+    Test::TemporaryDirectory profile { "TestProfile"sv };
+    auto path = profile.path().append("Settings.json"sv).string();
+    auto link = profile.path().append("link.json"sv).string();
+    auto target = profile.path().append("target.json"sv).string();
+    TRY_OR_FAIL(Core::System::symlink(link, path));
+    TRY_OR_FAIL(Core::System::symlink("target.json"sv, link));
+    TRY_OR_FAIL(WebView::write_json_file(path, 1234));
+    EXPECT(FileSystem::is_link(path));
+    EXPECT(FileSystem::is_link(link));
+    auto file = TRY_OR_FAIL(Core::File::open(target, Core::File::OpenMode::Read));
+    EXPECT_EQ(ByteString::copy(TRY_OR_FAIL(file->read_until_eof())), "1234"sv);
+}
+
+TEST_CASE(profile_json_applies_the_umask_only_to_new_files)
+{
+    Test::TemporaryDirectory profile { "TestProfile"sv };
+    auto path = profile.path().append("Settings.json"sv).string();
+    auto mask = umask(0077);
+    ScopeGuard restore = [&] { umask(mask); };
+    TRY_OR_FAIL(WebView::write_json_file(path, 1234));
+    EXPECT_EQ(static_cast<int>(TRY_OR_FAIL(Core::File::stat(path)).st_mode & 0777), 0600);
+    TRY_OR_FAIL(Core::System::chmod(path, 0664));
+    TRY_OR_FAIL(WebView::write_json_file(path, 56));
+    EXPECT_EQ(static_cast<int>(TRY_OR_FAIL(Core::File::stat(path)).st_mode & 0777), 0664);
+}
+
+TEST_CASE(profile_settings_follow_symlinks_and_report_read_only_files)
+{
+    Test::TemporaryDirectory profile { "TestProfile"sv };
+    auto path = profile.path().append("Settings.json"sv).string();
+    auto target = profile.path().append("target.json"sv).string();
+    auto settings = WebView::Settings::create(target);
+    settings.set_global_privacy_control(WebView::GlobalPrivacyControl::Yes);
+    TRY_OR_FAIL(Core::System::symlink("target.json"sv, path));
+    auto linked = WebView::Settings::create(path);
+    TRY_OR_FAIL(Core::System::chmod(target, 0400));
+    if (Core::System::access(target, W_OK).is_error()) {
+        linked.set_global_privacy_control(WebView::GlobalPrivacyControl::No);
+        EXPECT(linked.last_save_failed());
+        EXPECT_EQ(WebView::Settings::create(target).global_privacy_control(), WebView::GlobalPrivacyControl::Yes);
+    }
+    TRY_OR_FAIL(Core::System::chmod(target, 0600));
+    linked.set_background_networking_enabled(!linked.background_networking_enabled());
+    EXPECT(!linked.last_save_failed());
+    EXPECT(FileSystem::is_link(path));
+    EXPECT_EQ(WebView::Settings::create(target).background_networking_enabled(), linked.background_networking_enabled());
+}
+#endif
 
 TEST_CASE(profile_databases_are_isolated)
 {
