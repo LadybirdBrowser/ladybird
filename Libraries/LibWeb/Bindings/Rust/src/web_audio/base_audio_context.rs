@@ -23,9 +23,9 @@ use libjs_rust::api::{
     EmbedderCell, ErrorKind, ErrorType, Gc, GcRefCell, GcWeak, Realm, ThrowCompletionOr, Trace, Value, Visitor, Vm,
 };
 use libmediaclient_rust::client::{Client, DecodedAudioData};
-use libweb_rust::web_audio::control_message::ControlMessage;
-use libweb_rust::web_audio::control_message_queue::ControlMessageQueue;
-use libweb_rust::web_audio::rendering::audio_worklet_pipe::{AudioWorkletPipe, WorkletPipeState};
+use libweb_webaudio::control_message::ControlMessage;
+use libweb_webaudio::control_message_queue::ControlMessageQueue;
+use libweb_webaudio::rendering::audio_worklet_pipe::{AudioWorkletPipe, WorkletPipeState};
 
 #[cfg(web_idl_bindings)]
 use super::analyser_node::{AnalyserNode, AnalyserOptions};
@@ -193,7 +193,7 @@ impl BaseAudioContext {
     // https://webaudio.github.io/web-audio-api/#dom-baseaudiocontext-createbuffer-numberofchannels
     // > An implementation MUST support at least 32 channels.
     // Other browsers appear to only allow 32 channels - so let's limit ourselves to that too.
-    pub(crate) const MAX_NUMBER_OF_CHANNELS: u32 = libweb_rust::web_audio::MAX_NUMBER_OF_CHANNELS as u32;
+    pub(crate) const MAX_NUMBER_OF_CHANNELS: u32 = libweb_webaudio::MAX_NUMBER_OF_CHANNELS as u32;
 
     // https://webaudio.github.io/web-audio-api/#sample-rates
     // Implementations MUST support sample rates between 3000 Hz and 768000 Hz, inclusive. A NotSupportedError MUST

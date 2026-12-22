@@ -43,6 +43,7 @@ liburl_rust = { path = "../../../LibURL/Rust", default-features = false }
 libwasm_engine = { path = "../../../LibWasm/Engine", features = ["libgc"] }
 libweb_html_tokenizer = { path = "../../HTML/Parser/Rust" }
 libweb_rust = { path = "../../Rust" }
+libweb_webaudio = { path = "../../WebAudio/Rust" }
 libwebcommon_rust = { path = "../../../LibWebCommon/Rust" }
 rustc-demangle = "0.1"
 smallvec = { version = "1.16.5", features = ["const_generics", "union"] }

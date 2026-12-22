@@ -15,8 +15,8 @@ use std::sync::{Arc, Condvar, Mutex};
 
 use super::render_graph::RenderGraph;
 use super::render_node::RenderContext;
-use crate::web_audio::control_message_queue::ControlMessageQueue;
-use crate::web_audio::control_thread::{ControlThread, ControlThreadCell};
+use crate::control_message_queue::ControlMessageQueue;
+use crate::control_thread::{ControlThread, ControlThreadCell};
 
 pub trait OfflineAudioRendererClient {
     fn rendering_suspended(&self, suspend_time: f64);

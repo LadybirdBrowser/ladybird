@@ -555,8 +555,7 @@ add_custom_command(
 add_custom_target(generate_preparsed_ua_stylesheets DEPENDS "${PREPARSED_UA_STYLESHEETS_RS}")
 add_dependencies(ladybird_codegen_accumulator generate_preparsed_ua_stylesheets)
 
-# The library's Rust code: the bindings crate, which depends on the LibJS runtime and on libweb_rust, so that one archive
-# holds all three and the runtime is in the process once. The runtime's features are LibJS's.
+# The bindings archive includes the LibJS runtime once, with LibJS's features.
 import_rust_crate(
     MANIFEST_PATH Bindings/Rust/Cargo.toml
     CRATE_NAME libweb_bindings_rust
@@ -732,6 +731,7 @@ target_link_libraries(libweb_bindings_rust INTERFACE LibGfx LibGC LibUnicode)
 target_link_libraries(libweb_bindings_rust INTERFACE $<LINK_ONLY:harfbuzz>)
 test_rust_crate(MANIFEST_PATH Bindings/Rust/Cargo.toml CRATE_NAME libweb_bindings_rust)
 test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libweb_rust)
+test_rust_crate(MANIFEST_PATH WebAudio/Rust/Cargo.toml CRATE_NAME libweb_webaudio)
 
 target_link_libraries(LibWeb PRIVATE libweb_bindings_rust)
 get_target_property(_libweb_rust_lib libweb_bindings_rust IMPORTED_LOCATION)

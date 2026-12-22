@@ -18,8 +18,8 @@ use libaudio_rust::playback_stream::{self, OutputState, PlaybackStream, Playback
 use super::audio_bus::AudioBus;
 use super::render_graph::RenderGraph;
 use super::render_node::RenderContext;
-use crate::web_audio::control_message_queue::ControlMessageQueue;
-use crate::web_audio::control_thread::{ControlThread, ControlThreadCell};
+use crate::control_message_queue::ControlMessageQueue;
+use crate::control_thread::{ControlThread, ControlThreadCell};
 use libcore_rust::core_event_loop::CoreEventLoop;
 
 const TARGET_LATENCY_MS: u32 = 100;

@@ -10,7 +10,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
 
-use crate::web_audio::control_thread::{ControlThread, ControlThreadCell};
+use crate::control_thread::{ControlThread, ControlThreadCell};
 
 pub trait AudioWorkletPipeClient {
     fn pump(&self);

@@ -31,6 +31,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         &libweb_directory.join("HTML/Parser/Rust"),
         "HTMLTokenizerRustFFI.h",
     );
+    ladybird_build_support::generate_ffi_header_of_crate(&libweb_directory.join("WebAudio/Rust"), "WebAudio/RustFFI.h");
     ladybird_build_support::generate_ffi_header_of_crate(&libraries_directory.join("LibFetch/Rust"), "Fetch/RustFFI.h");
     libmediaclient_rust_build::generate_ffi_header(&libraries_directory.join("LibMediaClient/Rust"), &out_dir);
     libscreencapture_rust_build::generate_ffi_header(&libraries_directory.join("LibScreenCapture/Rust"), &out_dir);

@@ -15,10 +15,8 @@ use std::sync::Arc;
 use ak::Utf16String;
 use libjs_rust::api::DeferGc;
 use libjs_rust::api::{GcRefCell, ThrowCompletionOr, Trace, Value};
-use libweb_rust::web_audio::control_message::{
-    AddNode, ControlMessage, RemoveNode, ReplaceConnections, SetChannelConfig,
-};
-use libweb_rust::web_audio::rendering::render_node::{NodeHandle, OutgoingNodeConnection, OutgoingParamConnection};
+use libweb_webaudio::control_message::{AddNode, ControlMessage, RemoveNode, ReplaceConnections, SetChannelConfig};
+use libweb_webaudio::rendering::render_node::{NodeHandle, OutgoingNodeConnection, OutgoingParamConnection};
 
 use super::analyser_node::AnalyserNode;
 use super::audio_buffer_source_node::AudioBufferSourceNode;
@@ -50,7 +48,7 @@ use crate::bindings::interface::{Inherits, Ref, Wrappable};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 
-pub(crate) use libweb_rust::web_audio::rendering::render_node::{ChannelCountMode, ChannelInterpretation};
+pub(crate) use libweb_webaudio::rendering::render_node::{ChannelCountMode, ChannelInterpretation};
 
 #[derive(Default)]
 pub(crate) struct AudioNodeOptions {

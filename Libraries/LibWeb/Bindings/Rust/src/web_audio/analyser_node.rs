@@ -18,11 +18,11 @@ use libjs_rust::api::{
     typed_array_length,
 };
 use libjs_rust::api::{Gc, Trace};
-use libweb_rust::web_audio::control_message::FfiSharedCppObject;
-use libweb_rust::web_audio::rendering::analyser_render_node::create_analyser_render_node;
-use libweb_rust::web_audio::rendering::audio_frame_ring::{AudioFrameRing, AudioFrameRingCallbacks};
-use libweb_rust::web_audio::rendering::fft::{FFT, FFTDirection};
-use libweb_rust::web_audio::rendering::node_message::SharedCppObject;
+use libweb_webaudio::control_message::FfiSharedCppObject;
+use libweb_webaudio::rendering::analyser_render_node::create_analyser_render_node;
+use libweb_webaudio::rendering::audio_frame_ring::{AudioFrameRing, AudioFrameRingCallbacks};
+use libweb_webaudio::rendering::fft::{FFT, FFTDirection};
+use libweb_webaudio::rendering::node_message::SharedCppObject;
 
 use super::audio_array::overwrite_float32_array;
 use super::audio_node::{

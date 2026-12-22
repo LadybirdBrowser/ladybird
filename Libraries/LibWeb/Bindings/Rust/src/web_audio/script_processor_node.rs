@@ -16,10 +16,10 @@ use ak::Utf16String;
 use libjs_rust::api::Trace;
 use libjs_rust::api::Vm;
 use libjs_rust::api::{EmbedderCell, GcWeak};
-use libweb_rust::web_audio::rendering::script_processor_pipe::{
+use libweb_webaudio::rendering::script_processor_pipe::{
     ScriptProcessorPipe, ScriptProcessorPipeClient, ScriptProcessorPipeConfig,
 };
-use libweb_rust::web_audio::rendering::script_processor_render_node::create_script_processor_render_node;
+use libweb_webaudio::rendering::script_processor_render_node::create_script_processor_render_node;
 
 use super::audio_buffer::AudioBuffer;
 use super::audio_node::{AnyAudioNode, AudioNode, ChannelCountMode};
@@ -92,7 +92,7 @@ fn block_count_for_context(context: AnyBaseAudioContext, buffer_size: usize) -> 
         return 2;
     }
     let quantum_size = BaseAudioContext::RENDER_QUANTUM_SIZE as usize;
-    let sizing = libweb_rust::web_audio::rendering::audio_worklet_pipe::ring_sizing_for_device_latency(
+    let sizing = libweb_webaudio::rendering::audio_worklet_pipe::ring_sizing_for_device_latency(
         100,
         context.sample_rate_value(),
         quantum_size,

@@ -13,10 +13,10 @@ use std::sync::Arc;
 use ak::Utf16String;
 use libjs_rust::api::TypedArrayBase;
 use libjs_rust::api::{Gc, Trace};
-use libweb_rust::web_audio::control_message::ControlMessage;
-use libweb_rust::web_audio::rendering::biquad_coefficients::{biquad_frequency_response, compute_biquad_coefficients};
-use libweb_rust::web_audio::rendering::node_message::{NodeMessage, SetBiquadFilterType};
-use libweb_rust::web_audio::rendering::render_nodes::create_biquad_filter_render_node;
+use libweb_webaudio::control_message::ControlMessage;
+use libweb_webaudio::rendering::biquad_coefficients::{biquad_frequency_response, compute_biquad_coefficients};
+use libweb_webaudio::rendering::node_message::{NodeMessage, SetBiquadFilterType};
+use libweb_webaudio::rendering::render_nodes::create_biquad_filter_render_node;
 
 use super::audio_array::{copy_float32_array, float32_array_length, overwrite_float32_array};
 use super::audio_node::{
@@ -30,7 +30,7 @@ use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::with_call_context;
 use crate::bindings::{Exception, WebIdlResult};
 
-pub(crate) use libweb_rust::web_audio::rendering::biquad_coefficients::BiquadFilterType;
+pub(crate) use libweb_webaudio::rendering::biquad_coefficients::BiquadFilterType;
 
 // https://webaudio.github.io/web-audio-api/#BiquadFilterNode
 #[derive(Trace)]

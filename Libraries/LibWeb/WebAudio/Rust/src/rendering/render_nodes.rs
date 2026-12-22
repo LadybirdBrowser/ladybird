@@ -25,7 +25,7 @@ use super::fft::{FFT, FFTDirection};
 use super::node_message::*;
 use super::render_graph::RenderGraph;
 use super::render_node::*;
-use crate::web_audio::MAX_NUMBER_OF_CHANNELS;
+use crate::MAX_NUMBER_OF_CHANNELS;
 
 // Additive synthesis of the built-in oscillator waveforms is capped to keep the per-sample cost bounded for very low
 // fundamental frequencies.

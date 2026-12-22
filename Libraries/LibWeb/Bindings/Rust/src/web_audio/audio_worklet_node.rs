@@ -19,11 +19,11 @@ use libjs_rust::api::{
     TypedArrayBase, TypedArrayKind, Value, Vm, call, construct, create_typed_array,
 };
 use libjs_rust::api::{Gc, Trace};
-use libweb_rust::web_audio::rendering::audio_worklet_pipe::{
+use libweb_webaudio::rendering::audio_worklet_pipe::{
     AudioWorkletPipe, AudioWorkletPipeClient, Config, WorkletPipeState, ring_sizing_for_device_latency,
 };
-use libweb_rust::web_audio::rendering::audio_worklet_render_node::create_audio_worklet_render_node;
-use libweb_rust::web_audio::rendering::render_node::RenderAudioParam;
+use libweb_webaudio::rendering::audio_worklet_render_node::create_audio_worklet_render_node;
+use libweb_webaudio::rendering::render_node::RenderAudioParam;
 
 use super::audio_array::{float32_array_length, overwrite_float32_array};
 use super::audio_node::{

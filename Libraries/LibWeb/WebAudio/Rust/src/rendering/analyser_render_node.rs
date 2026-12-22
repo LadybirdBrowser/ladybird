@@ -9,8 +9,8 @@ use super::audio_frame_ring::{AudioFrameRing, AudioFrameRingCallbacks};
 use super::render_graph::RenderGraph;
 use super::render_node::*;
 use super::render_nodes::{BusRef, NodeProcessor, node_handle};
-use crate::web_audio::MAX_NUMBER_OF_CHANNELS;
-use crate::web_audio::control_message::FfiSharedCppObject;
+use crate::MAX_NUMBER_OF_CHANNELS;
+use crate::control_message::FfiSharedCppObject;
 
 // https://webaudio.github.io/web-audio-api/#AnalyserNode
 struct AnalyserRenderNode {

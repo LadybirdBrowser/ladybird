@@ -12,10 +12,10 @@ use std::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Utf16View};
-use libweb_rust::web_audio::control_message::{ControlMessage, FfiSharedCppObject};
-use libweb_rust::web_audio::rendering::audio_frame_ring::AudioFrameRingCallbacks;
-use libweb_rust::web_audio::rendering::media_stream_source_render_node::create_media_stream_source_render_node;
-use libweb_rust::web_audio::rendering::node_message::{NodeMessage, SetMediaStreamSourceRing, SharedCppObject};
+use libweb_webaudio::control_message::{ControlMessage, FfiSharedCppObject};
+use libweb_webaudio::rendering::audio_frame_ring::AudioFrameRingCallbacks;
+use libweb_webaudio::rendering::media_stream_source_render_node::create_media_stream_source_render_node;
+use libweb_webaudio::rendering::node_message::{NodeMessage, SetMediaStreamSourceRing, SharedCppObject};
 
 use super::audio_context::AudioContext;
 use super::audio_node::{

@@ -45,6 +45,7 @@ members = [
     "Libraries/LibWeb/Rust",
     "Libraries/LibWeb/Rust/ffi_headers",
     "Libraries/LibWeb/Rust/ua_stylesheet_compiler",
+    "Libraries/LibWeb/WebAudio/Rust",
     "Libraries/LibWeb/HTML/Parser/Rust",
     "Libraries/LibWebRTC/Rust",
     "Libraries/LibWebSocket/Rust",

@@ -13,10 +13,10 @@ use std::sync::Arc;
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Trace, Value};
 use libjs_rust::api::{TypedArrayBase, TypedArrayKind, create_typed_array};
-use libweb_rust::web_audio::control_message::ControlMessage;
-use libweb_rust::web_audio::rendering::audio_data::WaveShaperCurve;
-use libweb_rust::web_audio::rendering::node_message::{NodeMessage, SetWaveShaperParameters};
-use libweb_rust::web_audio::rendering::render_nodes::create_wave_shaper_render_node;
+use libweb_webaudio::control_message::ControlMessage;
+use libweb_webaudio::rendering::audio_data::WaveShaperCurve;
+use libweb_webaudio::rendering::node_message::{NodeMessage, SetWaveShaperParameters};
+use libweb_webaudio::rendering::render_nodes::create_wave_shaper_render_node;
 
 use super::audio_array::{copy_float32_array, float32_array_length, overwrite_float32_array};
 use super::audio_node::{
@@ -29,7 +29,7 @@ use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredValue;
 use crate::bindings::{Exception, WebIdlResult};
 
-pub(crate) use libweb_rust::web_audio::rendering::node_message::OverSampleType;
+pub(crate) use libweb_webaudio::rendering::node_message::OverSampleType;
 
 // https://webaudio.github.io/web-audio-api/#WaveShaperNode
 #[derive(Trace)]

@@ -14,7 +14,7 @@ use std::sync::Arc;
 use ak::Utf16String;
 use libaudio_rust::playback_group_id::PlaybackGroupId;
 use libjs_rust::api::{CellRoot, EmbedderCell, GcRefCell, Trace, Vm};
-use libweb_rust::web_audio::rendering::realtime_audio_renderer::{RealtimeAudioRenderer, RealtimeAudioRendererClient};
+use libweb_webaudio::rendering::realtime_audio_renderer::{RealtimeAudioRenderer, RealtimeAudioRendererClient};
 
 use super::audio_destination_node::AudioDestinationNode;
 use super::audio_listener::AudioListener;

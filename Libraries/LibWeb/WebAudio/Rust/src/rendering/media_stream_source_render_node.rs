@@ -10,7 +10,7 @@ use super::node_message::NodeMessage;
 use super::render_graph::RenderGraph;
 use super::render_node::*;
 use super::render_nodes::{BusRef, NodeProcessor, node_handle};
-use crate::web_audio::MAX_NUMBER_OF_CHANNELS;
+use crate::MAX_NUMBER_OF_CHANNELS;
 
 // https://webaudio.github.io/web-audio-api/#MediaStreamAudioSourceNode
 struct MediaStreamSourceRenderNode {

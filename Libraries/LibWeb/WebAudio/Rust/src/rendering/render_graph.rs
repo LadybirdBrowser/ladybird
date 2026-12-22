@@ -12,7 +12,7 @@ use std::cell::Cell;
 use super::audio_bus::AudioBus;
 use super::node_message::node_message_target;
 use super::render_node::{NodeHandle, RenderContext};
-use crate::web_audio::control_message::ControlMessage;
+use crate::control_message::ControlMessage;
 
 // The rendering thread's mirror of the audio graph. Nodes and connections are added and updated exclusively through
 // control messages, which are applied at the start of each render quantum.
@@ -337,15 +337,15 @@ impl NodeMap {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::web_audio::audio_param_timeline::AudioParamTimeline;
-    use crate::web_audio::control_message::*;
-    use crate::web_audio::control_message_queue::ControlMessageQueue;
-    use crate::web_audio::rendering::node_message::{NodeMessage, StartSource, StopSource};
-    use crate::web_audio::rendering::render_node::{
+    use crate::audio_param_timeline::AudioParamTimeline;
+    use crate::control_message::*;
+    use crate::control_message_queue::ControlMessageQueue;
+    use crate::rendering::node_message::{NodeMessage, StartSource, StopSource};
+    use crate::rendering::render_node::{
         AutomationRate, ChannelCountMode, ChannelInterpretation, OutgoingNodeConnection, OutgoingParamConnection,
         RenderAudioParam,
     };
-    use crate::web_audio::rendering::render_nodes::{
+    use crate::rendering::render_nodes::{
         create_channel_merger_render_node, create_constant_source_render_node, create_destination_render_node,
         create_gain_render_node,
     };

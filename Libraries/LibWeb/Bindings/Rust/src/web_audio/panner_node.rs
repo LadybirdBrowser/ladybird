@@ -11,9 +11,9 @@ use std::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::Trace;
-use libweb_rust::web_audio::control_message::ControlMessage;
-use libweb_rust::web_audio::rendering::node_message::{NodeMessage, SetPannerParameters};
-use libweb_rust::web_audio::rendering::render_nodes::create_panner_render_node;
+use libweb_webaudio::control_message::ControlMessage;
+use libweb_webaudio::rendering::node_message::{NodeMessage, SetPannerParameters};
+use libweb_webaudio::rendering::render_nodes::create_panner_render_node;
 
 use super::audio_node::{
     AnyAudioNode, AudioNode, AudioNodeDefaultOptions, AudioNodeOptions, ChannelCountMode, ChannelInterpretation,
@@ -25,7 +25,7 @@ use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 
-pub(crate) use libweb_rust::web_audio::rendering::node_message::{DistanceModelType, PanningModelType};
+pub(crate) use libweb_webaudio::rendering::node_message::{DistanceModelType, PanningModelType};
 
 // https://webaudio.github.io/web-audio-api/#PannerNode
 #[derive(Trace)]

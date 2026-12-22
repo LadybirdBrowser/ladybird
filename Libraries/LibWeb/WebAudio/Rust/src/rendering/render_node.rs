@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use super::audio_bus::AudioBus;
-use crate::web_audio::{MAX_NUMBER_OF_CHANNELS, audio_param_timeline::AudioParamTimeline};
+use crate::{MAX_NUMBER_OF_CHANNELS, audio_param_timeline::AudioParamTimeline};
 
 // State for a single render quantum that is passed to every node being processed.
 #[derive(Clone, Copy)]

@@ -10,7 +10,7 @@ use std::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::Trace;
-use libweb_rust::web_audio::rendering::render_nodes::create_passthrough_render_node;
+use libweb_webaudio::rendering::render_nodes::create_passthrough_render_node;
 
 use super::audio_node::{
     AnyAudioNode, AudioNode, AudioNodeDefaultOptions, AudioNodeOptions, ChannelCountMode, ChannelInterpretation,

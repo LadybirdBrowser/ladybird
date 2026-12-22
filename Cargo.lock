@@ -2478,6 +2478,7 @@ dependencies = [
  "libwasm_engine",
  "libweb_html_tokenizer",
  "libweb_rust",
+ "libweb_webaudio",
  "libwebcommon_rust",
  "rustc-demangle",
  "serde_json",
@@ -2509,7 +2510,6 @@ dependencies = [
  "libaudio_rust",
  "libcompositing_rust",
  "libcompress_rust",
- "libcore_rust",
  "libgc_api",
  "libgfx_rust",
  "libipc_rust",
@@ -2542,6 +2542,17 @@ dependencies = [
 [[package]]
 name = "libweb_test_allocations"
 version = "0.1.0"
+
+[[package]]
+name = "libweb_webaudio"
+version = "0.1.0"
+dependencies = [
+ "ak",
+ "libaudio_rust",
+ "libcore_rust",
+ "libipc_rust",
+ "libweb_test_allocations",
+]
 
 [[package]]
 name = "libwebcommon_rust"
