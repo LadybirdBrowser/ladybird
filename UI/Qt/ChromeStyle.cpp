@@ -2419,6 +2419,41 @@ QRect menu_item_text_rect(QStyleOptionMenuItem const& item)
     return content;
 }
 
+// A list in a menu that has too many items to show them all. The menu is its background.
+QString menu_list_style_sheet()
+{
+    return qformatted(R"(
+QListView {{
+    background: transparent;
+    border: 0;
+}}
+
+QScrollBar:vertical {{
+    background: transparent;
+    /* This includes the margin, which keeps the bar clear of the highlighted item. */
+    width: 12px;
+    margin: 0 0 0 4px;
+}}
+
+QScrollBar::handle:vertical {{
+    background: {0};
+    border-radius: 4px;
+    min-height: 20px;
+}}
+
+QScrollBar::add-line:vertical,
+QScrollBar::sub-line:vertical {{
+    height: 0;
+}}
+
+QScrollBar::add-page:vertical,
+QScrollBar::sub-page:vertical {{
+    background: transparent;
+}}
+)",
+        style_sheet_color(Theme::panel().muted));
+}
+
 static void paint_menu_item(QStyleOptionMenuItem const& item, QPainter& painter, bool underlines_mnemonics, bool elide_label)
 {
     auto const& panel = Theme::panel();
