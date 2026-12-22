@@ -1,0 +1,60 @@
+On Linux, Ladybird picks a family in fontconfig’s default-locale
+order. FcFontSetSort() ranks the faces even for normal text, using
+only the weight, width and slant after substitution. Ladybird checks
+coverage before and after applying rendering rules, and skips faces
+it can’t load. For family selection, Ladybird gives Fontconfig the
+requested weight and slant during substitution, then removes both
+before sorting. A closer style match alone can’t change families.
+Ladybird shares a sorted list across weights and slants whenever
+the substituted family names, their order and bindings, and the
+preference for color emoji match. Only successful sorts are cached.
+
+With two families covering U+1824, Ladybird and Chromium 149.0.7827.0
+picked the second family when a rule preferred it for italic text,
+and when a separate rule preferred it for bold text. Firefox 151.0
+kept the first family in both cases. All three picked the second
+family when the rule applied to every style.
+
+Ladybird tries non-scalable faces only if no scalable face works.
+With a 32px monochrome EBDT strike and no outlines, Ladybird and
+Firefox 151.0 both rendered U+1824 and U+10A60. Gecko’s shared
+font list keeps TrueType bitmap faces, and ChooseFontSize() picks
+a strike. Chromium 149.0.7827.0 skipped the face. Its fallback list
+excludes non-scalable faces in IsValidFontFromPattern().
+
+In Chromium, CachedFontSet::CreateFcFontSetForLocale() sorts the
+faces by locale without a requested weight or slant. The first face
+covering the character wins in GetFallbackFontForChar(). Blink’s
+FontCache::PlatformFallbackFontForCharacter() loads that file and
+face index, and synthesizes bold or italic when the face lacks it.
+
+Ladybird differs from Chromium here to use real faces when the
+family has them, as Firefox does. For Arabic, Ladybird and Firefox
+used DejaVu Sans Bold. For sans-serif Thai, both used Loma Bold and
+Oblique. Chromium synthesized those styles. For the Han characters
+missing from WenQuanYi, Ladybird used Noto Sans CJK Bold. Firefox
+used that face for sans-serif and Noto Serif CJK Bold for serif.
+Chromium synthesized bold from Noto Sans CJK Regular.
+
+Firefox can change families for a closer style match. In Gecko,
+gfxPlatformFontList::GlobalFontFallback() compares faces across
+families with Family::SearchAllFontsForChar() on the shared list.
+For bold Mongolian, Firefox picked AlgolRevived Medium and left
+the text blank. Ladybird and Chromium synthesized bold and italic
+from Noto Sans Mongolian Regular.
+
+In the four-font runs, Chromium 161.0.8219.4 and Firefox 162.0.1
+both used Noto Sans Mongolian for U+1824. Only Firefox used Bravura
+Text for U+11660. With the Ubuntu fonts and GNU Unifont installed,
+Chromium 149.0.7827.0 and Firefox 151.0 made the same choices.
+Ladybird matched Chromium for both characters and all six sets of
+digits that AlgolRevived left blank. With Unifont installed, the
+parent used it for those digits and for Mongolian. Ladybird and
+Chromium chose Noto instead. Neither browser used Unifont for Thai,
+Devanagari, Arabic, Georgian or Ethiopic in the en-US runs.
+
+In WebKit, FontSetCache::bestForCharacters() uses a list sorted
+for the requested style and weight. It prefers the first face that
+covers the whole cluster, ignoring default-ignorable characters,
+or the face missing the fewest characters. This comparison comes
+from source. WebKit wasn’t run.
