@@ -4,7 +4,6 @@
 #include <LibRequests/CacheState.h>
 #include <LibRequests/RequestTimingInfo.h>
 #include <LibURL/URL.h>
-#include <RequestServer/RequestType.h>
 
 endpoint RequestClient
 {

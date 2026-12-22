@@ -21,13 +21,10 @@ use crate::ipc_types::{
 /// Takes one message of RequestServer as the UI process: keeps a report of network usage, and answers a cookie lookup
 /// with no cookies.
 async fn handle_control_message(service: &mut TestService, network_usage: &mut Vec<Requests_NetworkUsage>) {
-    match service.wait_for(Some).await {
-        request_server_control_client::Message::RetrieveHttpCookie(retrieve) => {
-            service.post(request_server_control::messages::RetrievedHttpCookie {
-                client_id: retrieve.client_id,
-                request_id: retrieve.request_id,
-                request_type: retrieve.request_type,
-                cookie_request_id: retrieve.cookie_request_id,
+    let (message, to) = service.wait_for_request(|message, to| Some((message, to))).await;
+    match message {
+        request_server_control_client::Message::RetrieveHttpCookie(_) => {
+            libipc_rust::Reply::new(to).send(request_server_control_client::messages::RetrieveHttpCookieResponse {
                 cookie: "".into(),
                 authorization: None,
                 authentication_entry_id: None,

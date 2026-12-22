@@ -92,12 +92,12 @@ fn bound_client_claims_only_what_its_bindings_grant() {
                 ..start_request(request_id, "http://localhost:2/")
             });
 
-            let retrieve = service
-                .wait_for(|message| match message {
+            let (retrieve, to) = service
+                .wait_for_request(|message, to| match message {
                     request_server_control_client::Message::RetrieveHttpCookie(retrieve)
-                        if retrieve.request_id == request_id =>
+                        if retrieve.client_id == client.id =>
                     {
-                        Some(retrieve)
+                        Some((retrieve, to))
                     }
                     _ => None,
                 })
@@ -112,11 +112,7 @@ fn bound_client_claims_only_what_its_bindings_grant() {
                 is_top_level_navigation: retrieve.same_site_context.is_top_level_navigation,
             };
 
-            service.post(request_server_control::messages::RetrievedHttpCookie {
-                client_id: retrieve.client_id,
-                request_id: retrieve.request_id,
-                request_type: retrieve.request_type,
-                cookie_request_id: retrieve.cookie_request_id,
+            libipc_rust::Reply::new(to).send(request_server_control_client::messages::RetrieveHttpCookieResponse {
                 cookie: "".into(),
                 authorization: None,
                 authentication_entry_id: None,

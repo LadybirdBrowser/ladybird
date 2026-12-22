@@ -436,7 +436,7 @@ pub struct Request {
     /// The If-None-Match and If-Modified-Since headers that the disk cache added to the request to revalidate the
     /// stored response. They belong to the cache, and leave the request when it stops revalidating.
     cache_validator_headers: Vec<Header>,
-    cookie_request_id: Option<u64>,
+    cookie_generation: u64,
     appended_cookie_header: bool,
     /// The Set-Cookie and Strict-Transport-Security headers of a 304 that freshened the stored response, which the
     /// stored response that the client sees carries, as the cache keeps no such headers.
@@ -451,7 +451,6 @@ pub struct Request {
     cached_response_is_to_credentials: bool,
 
     response_storage_state: ResponseStorageState,
-    response_storage_request_id: Option<u64>,
     response_storage_continuation: Option<ResponseStorageContinuation>,
     pending_response_storage: Option<PendingResponseStorage>,
 
@@ -559,7 +558,14 @@ pub struct Request {
     filtered_cache_body: Option<(CacheEntryBodyFile, u64)>,
 }
 
-pub use crate::ipc_types::RequestServer_RequestType as RequestType;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RequestType {
+    Fetch,
+    Connect,
+    BackgroundRevalidation,
+    /// A response another RequestServer is streaming to this one.
+    Imported,
+}
 
 /// The parameters of a request, as given by the client that starts it.
 pub struct FetchParameters {
@@ -1078,7 +1084,7 @@ impl Request {
                 web_request_sent_headers: None,
                 web_request_client_headers: None,
                 web_request_redirect: None,
-                cookie_request_id: None,
+                cookie_generation: 0,
                 appended_cookie_header: false,
                 not_modified_storage_headers: Vec::new(),
                 cache_validator_headers: Vec::new(),
@@ -1087,7 +1093,6 @@ impl Request {
                 sent_stored_authorization: false,
                 cached_response_is_to_credentials: false,
                 response_storage_state: ResponseStorageState::NotStarted,
-                response_storage_request_id: None,
                 response_storage_continuation: None,
                 pending_response_storage: None,
                 network_isolation_key: parameters.network_isolation_key,
@@ -1625,7 +1630,7 @@ impl Request {
                 .cache_entry_reader
                 .as_ref()
                 .is_some_and(|reader| reader.revalidation_type() == RevalidationType::MustRevalidate),
-            RequestType::Connect | RequestType::WebSocket | RequestType::Imported => false,
+            RequestType::Connect | RequestType::Imported => false,
             RequestType::BackgroundRevalidation => self.cache_entry_reader.is_some(),
         }
     }
@@ -1821,21 +1826,14 @@ impl Request {
             && (self.authentication_entry_id.is_some() || !self.url.includes_credentials())
     }
 
-    /// Takes the cookie string and the stored credentials that the Hub process retrieved for the request. Returns false
-    /// if the request was not waiting for them.
-    pub fn notify_retrieved_http_cookie(
-        &mut self,
-        cookie_request_id: u64,
-        cookie: &[u8],
-        authorization: Option<(&[u8], u64)>,
-    ) -> bool {
-        if self.cookie_request_id != Some(cookie_request_id) {
-            return true;
-        }
-        if self.state != State::RetrieveCookie {
-            return false;
-        }
-
+    fn retrieved_http_cookie(&mut self, response: request_server_control_client::messages::RetrieveHttpCookieResponse) {
+        self.server.event_loop_watch.note_event_tick("ipc-retrieved-cookie");
+        let cookie = response.cookie.as_bytes();
+        let authorization = response
+            .authorization
+            .as_ref()
+            .map(|value| value.0.as_slice())
+            .zip(response.authentication_entry_id);
         self.mark_lifecycle_event(LifecycleEvent::CookieCompleted);
 
         // The cookie string goes out as UTF-8. Isomorphic encoding would narrow non-Latin-1 characters to unrelated
@@ -1854,7 +1852,6 @@ impl Request {
         }
 
         self.transition_to_state(State::Fetch);
-        true
     }
 
     /// The cookies and HSTS policy of a network response are stored by the UI process before the client learns about
@@ -1947,39 +1944,56 @@ impl Request {
             hsts_policy,
             rejected_authentication_entry,
         });
-        self.request_response_storage();
-        true
+        if self.request_response_storage() {
+            return true;
+        }
+        self.response_storage_state = ResponseStorageState::Done;
+        self.pending_response_storage = None;
+        self.response_storage_continuation = None;
+        false
     }
 
-    fn request_response_storage(&mut self) {
+    fn request_response_storage(&mut self) -> bool {
         assert!(self.response_storage_state == ResponseStorageState::Pending);
         let storage = self
             .pending_response_storage
             .as_ref()
             .expect("a pending response storage has what to store");
 
-        let store_request_id = self.server.allocate_response_storage_request_id();
-        self.response_storage_request_id = Some(store_request_id);
-        self.server.post_to_control(
-            request_server_control_client::messages::StoreResponseCookiesAndHstsPolicy {
-                client_id: self.client.id,
-                request_id: self.request_id,
-                store_request_id,
-                url: self.wire_url.clone(),
-                partition_context: self.cookie_partition_context(),
-                same_site_context: self.same_site_context,
-                cookies: storage.cookies.clone(),
-                hsts_policy: storage.hsts_policy,
-                rejected_authentication_entry_id: storage
-                    .rejected_authentication_entry
-                    .as_ref()
-                    .map(|entry| entry.entry_id),
-                rejected_authentication_realm: storage
-                    .rejected_authentication_entry
-                    .as_ref()
-                    .map(|entry| ByteString(entry.realm.clone())),
-            },
-        );
+        self.cookie_generation += 1;
+        let generation = self.cookie_generation;
+        let this = self.this.clone();
+        self.server
+            .control
+            .call_local(
+                request_server_control_client::messages::StoreResponseCookiesAndHstsPolicy {
+                    client_id: self.client.id,
+                    url: self.wire_url.clone(),
+                    partition_context: self.cookie_partition_context(),
+                    same_site_context: self.same_site_context,
+                    cookies: storage.cookies.clone(),
+                    hsts_policy: storage.hsts_policy,
+                    rejected_authentication_entry_id: storage
+                        .rejected_authentication_entry
+                        .as_ref()
+                        .map(|entry| entry.entry_id),
+                    rejected_authentication_realm: storage
+                        .rejected_authentication_entry
+                        .as_ref()
+                        .map(|entry| ByteString(entry.realm.clone())),
+                },
+                move |_| {
+                    if let Some(request) = this.upgrade() {
+                        let mut request = request.borrow_mut();
+                        if request.cookie_generation == generation
+                            && request.response_storage_state == ResponseStorageState::Pending
+                        {
+                            request.resume_after_response_storage();
+                        }
+                    }
+                },
+            )
+            .is_ok()
     }
 
     fn rejected_authentication_entry(&self) -> Option<RejectedAuthenticationEntry> {
@@ -2015,16 +2029,7 @@ impl Request {
             });
     }
 
-    /// Continues with a response now that the UI process has stored its cookies and HSTS policy. Returns false if the
-    /// request was not waiting for that.
-    pub fn notify_stored_response_cookies_and_hsts_policy(&mut self, store_request_id: u64) -> bool {
-        if self.response_storage_request_id != Some(store_request_id) {
-            return true;
-        }
-        if self.response_storage_state != ResponseStorageState::Pending {
-            return false;
-        }
-
+    fn resume_after_response_storage(&mut self) {
         self.response_storage_state = ResponseStorageState::Done;
         self.pending_response_storage = None;
 
@@ -2035,7 +2040,6 @@ impl Request {
             Some(ResponseStorageContinuation::RetryWithSuppliedCredentials) => self.retry_with_supplied_credentials(),
             None => {}
         }
-        true
     }
 
     /// Unpauses the transfer from a task of its own, so that libcurl delivers the response body again.
@@ -3557,26 +3561,37 @@ impl Request {
             return;
         }
 
-        let cookie_request_id = self.server.allocate_cookie_request_id();
-        self.cookie_request_id = Some(cookie_request_id);
+        self.cookie_generation += 1;
+        let generation = self.cookie_generation;
+        let this = self.this.clone();
         self.mark_lifecycle_event(LifecycleEvent::CookieStarted);
-
-        let is_sent = self
+        if self
             .server
-            .post_to_control(request_server_control_client::messages::RetrieveHttpCookie {
-                client_id: self.client.id,
-                request_id: self.request_id,
-                request_type: self.kind,
-                cookie_request_id,
-                url: self.wire_url.clone(),
-                partition_context: self.cookie_partition_context(),
-                same_site_context: self.same_site_context,
-                wants_authorization: self.sends_stored_credentials(),
-                authentication_entry_id: self.authentication_entry_id,
-            });
-        if !is_sent {
-            self.network_error = Some(Requests_NetworkError::RequestServerDied);
-            self.transition_to_state(State::Error);
+            .control
+            .call_local(
+                request_server_control_client::messages::RetrieveHttpCookie {
+                    client_id: self.client.id,
+                    url: self.wire_url.clone(),
+                    partition_context: self.cookie_partition_context(),
+                    same_site_context: self.same_site_context,
+                    wants_authorization: self.sends_stored_credentials(),
+                    authentication_entry_id: self.authentication_entry_id,
+                },
+                move |response| {
+                    let Some(request) = this.upgrade() else { return };
+                    let mut request = request.borrow_mut();
+                    if request.cookie_generation != generation || request.state != State::RetrieveCookie {
+                        return;
+                    }
+                    match response {
+                        Ok(response) => request.retrieved_http_cookie(response),
+                        Err(_) => request.fail_with(Requests_NetworkError::RequestServerDied),
+                    }
+                },
+            )
+            .is_err()
+        {
+            self.fail_with(Requests_NetworkError::RequestServerDied);
         }
     }
 
@@ -4439,9 +4454,7 @@ impl Request {
             request_id: previous_request_id,
         });
 
-        // NB: A pending cookie lookup names the previous client and request IDs, so its response will be ignored after
-        //     the transfer. Start a new lookup for the request's new owner instead of leaving it stuck in
-        //     RetrieveCookie.
+        // Ask again under the new owner's cookie policy. Ignore the previous owner's answers.
         if self.state == State::RetrieveCookie {
             self.handle_retrieve_cookie_state();
         }
@@ -4463,11 +4476,8 @@ impl Request {
             }
         }
 
-        // NB: Likewise, a pending storage of the response's cookies and HSTS policy names the previous client and
-        //     request IDs, so its acknowledgement would never reach the request, which stays paused until it does. Ask
-        //     the UI process again on behalf of the new owner. Storing the same cookies twice changes nothing.
-        if self.response_storage_state == ResponseStorageState::Pending && self.server.has_control_connection() {
-            self.request_response_storage();
+        if self.response_storage_state == ResponseStorageState::Pending && !self.request_response_storage() {
+            self.resume_after_response_storage();
         }
 
         // An in-flight fetch of an intermediate certificate is registered with the client that started it, by that

@@ -6,8 +6,8 @@
 
 use libhttp_rust::cache::{CacheMode, TEST_CACHE_ENABLED_HEADER};
 use libhttp_rust::disk_cache::{DiskCache, Mode};
-use libipc_rust::Reply;
 use libipc_rust::wire::ByteString;
+use libipc_rust::{Reply, ReplyTo};
 
 use super::harness::{
     TIMEOUT, TemporaryDirectory, TestClient, TestHttpServer, TestService, create_test_disk_cache, default_options,
@@ -16,8 +16,8 @@ use super::harness::{
 use super::scripted_http_server::{ScriptedHttpServer, ServerResponse};
 use crate::ipc_types::{
     HTTP_CacheMode, HTTP_Cookie_IncludeCredentials, HTTP_Cookie_SameSiteContext, HTTP_Cookie_SameSiteStatus,
-    HTTP_Header, RequestServer_CacheLevel, RequestServer_RequestType, RequestServer_SiteBinding, Requests_NetworkError,
-    request_client, request_server, request_server_control, request_server_control_client,
+    HTTP_Header, RequestServer_CacheLevel, RequestServer_SiteBinding, Requests_NetworkError, request_client,
+    request_server, request_server_control, request_server_control_client,
 };
 use crate::server::Options;
 
@@ -114,67 +114,38 @@ async fn take_websocket_closed(client: &mut TestClient) -> u64 {
 
 /// Waits for the service to ask the UI process for the cookies of a request, as only the UI process may answer cookie
 /// lookups.
-pub(super) async fn take_cookie_request(service: &mut TestService) -> CookieRequest {
+pub(super) async fn take_cookie_request(service: &mut TestService) -> (CookieRequest, ReplyTo) {
     service
-        .wait_for(|message| match message {
-            request_server_control_client::Message::RetrieveHttpCookie(cookie_request) => Some(cookie_request),
+        .wait_for_request(|message, to| match message {
+            request_server_control_client::Message::RetrieveHttpCookie(request) => Some((request, to)),
             _ => None,
         })
         .await
 }
 
-fn retrieved_http_cookie(
-    service: &TestService,
-    client_id: i32,
-    request_id: u64,
-    request_type: RequestServer_RequestType,
-    cookie_request_id: u64,
-) {
-    service.post(request_server_control::messages::RetrievedHttpCookie {
-        client_id,
-        request_id,
-        request_type,
-        cookie_request_id,
+fn no_cookies() -> request_server_control_client::messages::RetrieveHttpCookieResponse {
+    request_server_control_client::messages::RetrieveHttpCookieResponse {
         cookie: "".into(),
         authorization: None,
         authentication_entry_id: None,
-    });
+    }
 }
 
-/// Answers a cookie lookup as the UI process does, with no cookies.
-pub(super) fn answer_cookie_request(service: &TestService, cookie_request: &CookieRequest) {
-    retrieved_http_cookie(
-        service,
-        cookie_request.client_id,
-        cookie_request.request_id,
-        cookie_request.request_type,
-        cookie_request.cookie_request_id,
-    );
+pub(super) fn answer_cookie_request(to: ReplyTo) {
+    Reply::new(to).send(no_cookies());
 }
 
-/// Waits for the service to ask the UI process to store the cookies and HSTS policy of a response.
-async fn wait_for_storage_request(service: &mut TestService) -> StorageRequest {
+async fn wait_for_storage_request(service: &mut TestService) -> (StorageRequest, ReplyTo) {
     service
-        .wait_for(|message| match message {
-            request_server_control_client::Message::StoreResponseCookiesAndHstsPolicy(storage_request) => {
-                Some(storage_request)
-            }
+        .wait_for_request(|message, to| match message {
+            request_server_control_client::Message::StoreResponseCookiesAndHstsPolicy(request) => Some((request, to)),
             _ => None,
         })
         .await
 }
 
-fn stored_response_cookies_and_hsts_policy(
-    service: &TestService,
-    client_id: i32,
-    request_id: u64,
-    store_request_id: u64,
-) {
-    service.post(request_server_control::messages::StoredResponseCookiesAndHstsPolicy {
-        client_id,
-        request_id,
-        store_request_id,
-    });
+fn stored_response_cookies_and_hsts_policy(to: ReplyTo) {
+    Reply::new(to).send(request_server_control_client::messages::StoreResponseCookiesAndHstsPolicyResponse);
 }
 
 /// Has the UI process designate the client that may adopt a leased request, and waits for the service to say that it
@@ -260,7 +231,7 @@ fn requests_for_unsupported_urls_are_refused() {
 
         start_for_url(&client, 0, "http://localhost:8080/");
         let cookie_request = take_cookie_request(&mut service).await;
-        assert_eq!(cookie_request.request_id, 0);
+        assert_eq!(cookie_request.0.url, wire_url("http://localhost:8080/"));
         client.wait_until_messages_are_handled().await;
     });
 }
@@ -282,7 +253,7 @@ fn invalid_and_forbidden_request_methods_are_rejected() {
             method: ByteString(b"PATCH".to_vec()),
             ..request(0, DEFAULT_URL)
         });
-        assert_eq!(take_cookie_request(&mut service).await.request_id, 0);
+        assert_eq!(take_cookie_request(&mut service).await.0.client_id, client.id);
         client.wait_until_messages_are_handled().await;
     });
 }
@@ -343,7 +314,7 @@ fn invalid_request_headers_are_rejected() {
             request_headers: vec![header("X-Valid", "a b"), header("X-Empty", "")],
             ..request(0, DEFAULT_URL)
         });
-        assert_eq!(take_cookie_request(&mut service).await.request_id, 0);
+        assert_eq!(take_cookie_request(&mut service).await.0.client_id, client.id);
         client.wait_until_messages_are_handled().await;
     });
 }
@@ -365,7 +336,7 @@ fn websockets_to_unsupported_urls_are_refused() {
         }
 
         client.post(websocket(0, WEBSOCKET_URL));
-        assert_eq!(take_cookie_request(&mut service).await.request_id, 0);
+        assert_eq!(take_cookie_request(&mut service).await.0.client_id, client.id);
         client.wait_until_messages_are_handled().await;
     });
 }
@@ -373,10 +344,14 @@ fn websockets_to_unsupported_urls_are_refused() {
 #[test]
 fn cookie_responses_cannot_target_connect_requests() {
     run_test(default_options(), async |mut service| {
-        let client = connect(&mut service).await;
-
-        retrieved_http_cookie(&service, client.id, 0, RequestServer_RequestType::Connect, 0);
-
+        let mut client = connect(&mut service).await;
+        client.post(request_server::messages::EnsureConnection {
+            request_id: 0,
+            url: wire_url(DEFAULT_URL),
+            cache_level: RequestServer_CacheLevel::CreateConnection,
+        });
+        client.wait_until_messages_are_handled().await;
+        service.post_unsolicited_reply(no_cookies());
         service.wait_until_closed().await;
     });
 }
@@ -384,7 +359,11 @@ fn cookie_responses_cannot_target_connect_requests() {
 #[test]
 fn stale_cookie_response_for_disconnected_client_is_ignored() {
     run_test(default_options(), async |mut service| {
-        retrieved_http_cookie(&service, -1, 0, RequestServer_RequestType::Fetch, 0);
+        let client = connect(&mut service).await;
+        start(&client, 0);
+        let (_, to) = take_cookie_request(&mut service).await;
+        disconnect(&mut service, client).await;
+        answer_cookie_request(to);
 
         service.wait_until_messages_are_handled().await;
     });
@@ -398,7 +377,7 @@ fn stale_cookie_response_for_cancelled_request_is_ignored() {
         let cookie_request = take_cookie_request(&mut service).await;
         client.stop_request(0).await;
 
-        answer_cookie_request(&service, &cookie_request);
+        answer_cookie_request(cookie_request.1);
 
         service.wait_until_messages_are_handled().await;
     });
@@ -414,15 +393,11 @@ fn stale_cookie_response_cannot_target_replacement_request() {
 
         start(&client, 0);
         let current_cookie_request = take_cookie_request(&mut service).await;
-        assert_ne!(
-            stale_cookie_request.cookie_request_id,
-            current_cookie_request.cookie_request_id
-        );
 
-        answer_cookie_request(&service, &stale_cookie_request);
+        answer_cookie_request(stale_cookie_request.1);
         service.wait_until_messages_are_handled().await;
 
-        answer_cookie_request(&service, &current_cookie_request);
+        answer_cookie_request(current_cookie_request.1);
         service.wait_until_messages_are_handled().await;
     });
 }
@@ -496,7 +471,7 @@ fn websocket_handshake_ignores_extension_redirects() {
                 ..websocket(1, WEBSOCKET_URL)
             });
             redirect_start(&mut service, target).await;
-            assert_eq!(take_cookie_request(&mut service).await.url, wire_url(WEBSOCKET_URL));
+            assert_eq!(take_cookie_request(&mut service).await.0.url, wire_url(WEBSOCKET_URL));
         });
     }
 }
@@ -509,11 +484,11 @@ fn live_transfer_lease_request_id_cannot_be_reused() {
 
         start(&source, 0);
         let original_cookie_request = take_cookie_request(&mut service).await;
-        assert_eq!(original_cookie_request.client_id, source.id);
+        assert_eq!(original_cookie_request.0.client_id, source.id);
         designate_request_adopter(&mut service, &source, 0, target.id).await;
         adopt(&target, &source, 0, 1, true, None);
         let transferred_cookie_request = take_cookie_request(&mut service).await;
-        assert_eq!(transferred_cookie_request.client_id, target.id);
+        assert_eq!(transferred_cookie_request.0.client_id, target.id);
 
         start(&source, 0);
         source.wait_until_closed().await;
@@ -553,8 +528,8 @@ fn only_designated_client_adopts_leased_request() {
         // NB: The request is still with its owner, or the designated client would have nothing to adopt.
         adopt(&designated, &source, 0, 1, true, None);
         let cookie_request = take_cookie_request(&mut service).await;
-        assert_eq!(cookie_request.client_id, designated.id);
-        assert_eq!(cookie_request.request_id, 1);
+        assert_eq!(cookie_request.0.client_id, designated.id);
+        assert_eq!(cookie_request.0.url, wire_url(DEFAULT_URL));
 
         // The designation is spent, so the request stays where it is, under the ID that it has.
         adopt(&designated, &source, 0, 2, true, None);
@@ -571,8 +546,8 @@ fn only_designated_client_adopts_leased_request() {
         let ui_client = connect_ui_client(&mut service).await;
         adopt(&ui_client, &source, 0, 3, false, Some(designated.id));
         let cookie_request = take_cookie_request(&mut service).await;
-        assert_eq!(cookie_request.client_id, ui_client.id);
-        assert_eq!(cookie_request.request_id, 3);
+        assert_eq!(cookie_request.0.client_id, ui_client.id);
+        assert_eq!(cookie_request.0.url, wire_url(DEFAULT_URL));
     });
 }
 
@@ -613,7 +588,7 @@ fn designation_needs_a_connected_client() {
 
         adopt(&other_designated, &source, 1, 0, true, None);
         let cookie_request = take_cookie_request(&mut service).await;
-        assert_eq!(cookie_request.client_id, other_designated.id);
+        assert_eq!(cookie_request.0.client_id, other_designated.id);
     });
 }
 
@@ -654,7 +629,7 @@ fn ui_process_client_adopts_only_from_named_owner() {
         // NB: The request is still with the client that created the lease, or the host would have nothing to adopt.
         designate_request_adopter(&mut service, &source, 0, host.id).await;
         adopt(&host, &source, 0, 1, true, None);
-        assert_eq!(take_cookie_request(&mut service).await.client_id, host.id);
+        assert_eq!(take_cookie_request(&mut service).await.0.client_id, host.id);
         adopt(&ui_client, &source, 0, 3, true, Some(source.id));
         assert_eq!(
             take_request_finished_error(&mut ui_client, 3).await,
@@ -662,14 +637,14 @@ fn ui_process_client_adopts_only_from_named_owner() {
         );
 
         adopt(&ui_client, &source, 0, 4, true, Some(host.id));
-        assert_eq!(take_cookie_request(&mut service).await.client_id, ui_client.id);
+        assert_eq!(take_cookie_request(&mut service).await.0.client_id, ui_client.id);
         ui_client.wait_until_messages_are_handled().await;
 
         // NB: The lease is still there and names the UI process's client as its owner, or this would fail.
         adopt(&ui_client, &source, 0, 5, true, Some(ui_client.id));
         let cookie_request = take_cookie_request(&mut service).await;
-        assert_eq!(cookie_request.client_id, ui_client.id);
-        assert_eq!(cookie_request.request_id, 5);
+        assert_eq!(cookie_request.0.client_id, ui_client.id);
+        assert_eq!(cookie_request.0.url, wire_url(DEFAULT_URL));
     });
 }
 
@@ -684,7 +659,7 @@ fn ui_process_client_adoption_can_end_the_lease() {
         take_cookie_request(&mut service).await;
 
         adopt(&ui_client, &source, 0, 1, false, Some(source.id));
-        assert_eq!(take_cookie_request(&mut service).await.client_id, ui_client.id);
+        assert_eq!(take_cookie_request(&mut service).await.0.client_id, ui_client.id);
 
         // NB: The request is with the UI process's client now, which could adopt it again if it were still leased.
         adopt(&ui_client, &source, 0, 2, false, Some(ui_client.id));
@@ -708,7 +683,7 @@ fn ui_process_client_takes_back_lease_by_naming_its_designated_adopter() {
         take_cookie_request(&mut service).await;
 
         adopt(&ui_client, &source, 0, 1, true, Some(source.id));
-        assert_eq!(take_cookie_request(&mut service).await.client_id, ui_client.id);
+        assert_eq!(take_cookie_request(&mut service).await.0.client_id, ui_client.id);
 
         // The host is not designated yet, so its name takes nothing. The lease stays, as the adoption below shows.
         adopt(&ui_client, &source, 0, 2, false, Some(host.id));
@@ -720,8 +695,8 @@ fn ui_process_client_takes_back_lease_by_naming_its_designated_adopter() {
         designate_request_adopter(&mut service, &source, 0, host.id).await;
         adopt(&ui_client, &source, 0, 3, false, Some(host.id));
         let cookie_request = take_cookie_request(&mut service).await;
-        assert_eq!(cookie_request.client_id, ui_client.id);
-        assert_eq!(cookie_request.request_id, 3);
+        assert_eq!(cookie_request.0.client_id, ui_client.id);
+        assert_eq!(cookie_request.0.url, wire_url(DEFAULT_URL));
 
         adopt(&host, &source, 0, 1, true, None);
         assert_eq!(
@@ -747,7 +722,7 @@ fn ui_process_client_adopts_from_the_client_that_adopted_a_lease() {
 
         designate_request_adopter(&mut service, &source, 0, host.id).await;
         adopt(&host, &source, 0, 1, true, None);
-        assert_eq!(take_cookie_request(&mut service).await.client_id, host.id);
+        assert_eq!(take_cookie_request(&mut service).await.0.client_id, host.id);
 
         adopt(&ui_client, &source, 0, 1, false, Some(later_host.id));
         assert_eq!(
@@ -757,7 +732,7 @@ fn ui_process_client_adopts_from_the_client_that_adopted_a_lease() {
 
         // NB: The request is still with the host, or its name would take nothing.
         adopt(&ui_client, &source, 0, 2, false, Some(host.id));
-        assert_eq!(take_cookie_request(&mut service).await.client_id, ui_client.id);
+        assert_eq!(take_cookie_request(&mut service).await.0.client_id, ui_client.id);
         ui_client.wait_until_messages_are_handled().await;
 
         // The adoption did not keep the lease, so there is nothing left to adopt.
@@ -798,8 +773,8 @@ fn designated_client_disconnecting_before_adopting_ends_the_designation() {
         // NB: The lease still names the UI process's client as its owner, or this would fail.
         adopt(&ui_client, &source, 0, 3, false, Some(ui_client.id));
         let cookie_request = take_cookie_request(&mut service).await;
-        assert_eq!(cookie_request.client_id, ui_client.id);
-        assert_eq!(cookie_request.request_id, 3);
+        assert_eq!(cookie_request.0.client_id, ui_client.id);
+        assert_eq!(cookie_request.0.url, wire_url(DEFAULT_URL));
     });
 }
 
@@ -901,10 +876,10 @@ fn duplicate_cookie_response_is_rejected() {
         start(&client, 0);
         let cookie_request = take_cookie_request(&mut service).await;
 
-        answer_cookie_request(&service, &cookie_request);
+        answer_cookie_request(cookie_request.1);
         service.wait_until_messages_are_handled().await;
 
-        answer_cookie_request(&service, &cookie_request);
+        service.post_unsolicited_reply(no_cookies());
         service.wait_until_closed().await;
     });
 }
@@ -998,63 +973,61 @@ fn known_hsts_host_answer_for_disconnected_client_is_ignored() {
 fn transferring_request_reissues_cookie_lookup_for_new_owner() {
     run_test(default_options(), async |mut service| {
         let source = connect(&mut service).await;
-        let target = connect(&mut service).await;
+        let mut target = connect(&mut service).await;
+        let http_server = TestHttpServer::start("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n").await;
+        let url = http_server.url("/");
 
-        start(&source, 0);
-        let initial_cookie_request = take_cookie_request(&mut service).await;
-        assert_eq!(initial_cookie_request.client_id, source.id);
-        assert_eq!(initial_cookie_request.request_id, 0);
+        start_for_url(&source, 0, &url);
+        let (initial, old_reply) = take_cookie_request(&mut service).await;
+        assert_eq!(initial.client_id, source.id);
+        assert_eq!(initial.url, wire_url(&url));
 
         designate_request_adopter(&mut service, &source, 0, target.id).await;
         adopt(&target, &source, 0, 1, false, None);
-        let transferred_cookie_request = take_cookie_request(&mut service).await;
-        assert_eq!(transferred_cookie_request.client_id, target.id);
-        assert_eq!(transferred_cookie_request.request_id, 1);
+        let (transferred, new_reply) = take_cookie_request(&mut service).await;
+        assert_eq!(transferred.client_id, target.id);
+        assert_eq!(transferred.url, initial.url);
 
-        assert_ne!(
-            initial_cookie_request.cookie_request_id,
-            transferred_cookie_request.cookie_request_id
-        );
-
-        answer_cookie_request(&service, &initial_cookie_request);
+        answer_cookie_request(old_reply);
+        let mut cookies = no_cookies();
+        cookies.cookie = "owner=target".into();
+        Reply::new(new_reply).send(cookies);
+        assert_eq!(take_request_finished_error(&mut target, 1).await, None);
+        assert!(http_server.request_heads()[0].contains("Cookie: owner=target"));
         service.wait_until_messages_are_handled().await;
     });
 }
 
 // A request waits for the UI process to store its response's cookies before its client sees the response. If the
-// request moves to another client meanwhile, the acknowledgement for its old IDs can no longer reach it, so
-// RequestServer asks again on behalf of the new owner.
+// request moves to another client meanwhile, RequestServer asks again on behalf of the new owner.
 #[test]
 fn transferring_request_reissues_response_storage_for_new_owner() {
     run_test(default_options(), async |mut service| {
         let source = connect(&mut service).await;
-        let target = connect(&mut service).await;
+        let mut target = connect(&mut service).await;
         let http_server = TestHttpServer::start(SET_COOKIE_RESPONSE).await;
 
         start_for_url(&source, 0, &http_server.url("/"));
-        let cookie_request = take_cookie_request(&mut service).await;
-        answer_cookie_request(&service, &cookie_request);
+        answer_cookie_request(take_cookie_request(&mut service).await.1);
 
-        let initial_storage_request = wait_for_storage_request(&mut service).await;
+        let (initial_storage_request, old_reply) = wait_for_storage_request(&mut service).await;
         assert_eq!(initial_storage_request.client_id, source.id);
-        assert_eq!(initial_storage_request.request_id, 0);
+        assert_eq!(initial_storage_request.url, wire_url(&http_server.url("/")));
         assert_eq!(initial_storage_request.cookies.len(), 1);
 
         designate_request_adopter(&mut service, &source, 0, target.id).await;
         adopt(&target, &source, 0, 1, false, None);
-        let transferred_storage_request = wait_for_storage_request(&mut service).await;
+        let (transferred_storage_request, new_reply) = wait_for_storage_request(&mut service).await;
         assert_eq!(transferred_storage_request.client_id, target.id);
-        assert_eq!(transferred_storage_request.request_id, 1);
+        assert_eq!(transferred_storage_request.url, wire_url(&http_server.url("/")));
         assert_eq!(transferred_storage_request.cookies.len(), 1);
-        assert_ne!(
-            initial_storage_request.store_request_id,
-            transferred_storage_request.store_request_id
-        );
 
-        // The acknowledgement for the old IDs names a request that is gone, and is ignored. The one for the new owner
-        // lets the response through.
-        stored_response_cookies_and_hsts_policy(&service, source.id, 0, initial_storage_request.store_request_id);
-        stored_response_cookies_and_hsts_policy(&service, target.id, 1, transferred_storage_request.store_request_id);
+        stored_response_cookies_and_hsts_policy(old_reply);
+        service.wait_until_messages_are_handled().await;
+        target.wait_until_messages_are_handled().await;
+        assert_eq!(target.body_size_so_far(1), 0);
+        stored_response_cookies_and_hsts_policy(new_reply);
+        assert_eq!(take_request_finished_error(&mut target, 1).await, None);
         service.wait_until_messages_are_handled().await;
     });
 }
@@ -1068,8 +1041,7 @@ fn url_credentials_are_not_sent() {
         let url = format!("http://user:secret@127.0.0.1:{}/", http_server.port());
 
         start_for_url(&client, 0, &url);
-        let cookie_request = take_cookie_request(&mut service).await;
-        answer_cookie_request(&service, &cookie_request);
+        answer_cookie_request(take_cookie_request(&mut service).await.1);
         wait_for_storage_request(&mut service).await;
 
         let request_heads = http_server.request_heads();
@@ -1086,12 +1058,8 @@ fn url_credentials_are_not_sent() {
 const STORED_AUTHORIZATION: &str = "Basic dXNlcjpwYXNzd29yZA==";
 const STORED_AUTHENTICATION_ENTRY_ID: u64 = 7;
 
-fn answer_cookie_request_with_stored_credentials(service: &TestService, cookie_request: &CookieRequest) {
-    service.post(request_server_control::messages::RetrievedHttpCookie {
-        client_id: cookie_request.client_id,
-        request_id: cookie_request.request_id,
-        request_type: cookie_request.request_type,
-        cookie_request_id: cookie_request.cookie_request_id,
+fn answer_cookie_request_with_stored_credentials(to: ReplyTo) {
+    Reply::new(to).send(request_server_control_client::messages::RetrieveHttpCookieResponse {
         cookie: "".into(),
         authorization: Some(ByteString(STORED_AUTHORIZATION.as_bytes().to_vec())),
         authentication_entry_id: Some(STORED_AUTHENTICATION_ENTRY_ID),
@@ -1106,11 +1074,11 @@ fn stored_credentials_are_sent() {
 
         start_for_url(&client, 0, &format!("http://127.0.0.1:{}/", http_server.port()));
         let cookie_request = take_cookie_request(&mut service).await;
-        assert!(cookie_request.wants_authorization);
-        assert!(cookie_request.authentication_entry_id.is_none());
-        answer_cookie_request_with_stored_credentials(&service, &cookie_request);
+        assert!(cookie_request.0.wants_authorization);
+        assert!(cookie_request.0.authentication_entry_id.is_none());
+        answer_cookie_request_with_stored_credentials(cookie_request.1);
         let storage_request = wait_for_storage_request(&mut service).await;
-        assert!(storage_request.rejected_authentication_entry_id.is_none());
+        assert!(storage_request.0.rejected_authentication_entry_id.is_none());
 
         let received_request = &http_server.request_heads()[0];
         assert!(
@@ -1130,15 +1098,15 @@ fn stored_credentials_that_a_server_rejects_are_reported() {
         let url = format!("http://127.0.0.1:{}/", http_server.port());
 
         start_for_url(&client, 0, &url);
-        let cookie_request = take_cookie_request(&mut service).await;
-        answer_cookie_request_with_stored_credentials(&service, &cookie_request);
+        answer_cookie_request_with_stored_credentials(take_cookie_request(&mut service).await.1);
         let storage_request = wait_for_storage_request(&mut service).await;
         assert_eq!(
-            storage_request.rejected_authentication_entry_id,
+            storage_request.0.rejected_authentication_entry_id,
             Some(STORED_AUTHENTICATION_ENTRY_ID)
         );
         assert_eq!(
             storage_request
+                .0
                 .rejected_authentication_realm
                 .as_ref()
                 .map(|realm| realm.0.as_slice()),
@@ -1149,8 +1117,7 @@ fn stored_credentials_that_a_server_rejects_are_reported() {
             request_headers: vec![header("Authorization", "Bearer token")],
             ..request(1, &url)
         });
-        let cookie_request = take_cookie_request(&mut service).await;
-        answer_cookie_request_with_stored_credentials(&service, &cookie_request);
+        answer_cookie_request_with_stored_credentials(take_cookie_request(&mut service).await.1);
         // The response would wait for the Hub process if there were an entry to remove.
         assert_eq!(client.wait_for_headers(1).await.status_code, Some(401));
     });
@@ -1233,19 +1200,16 @@ fn a_response_that_varies_on_authorization_is_not_stored_for_a_request_without_t
 
         for request_id in [0, 1] {
             client.post(cacheable_request(request_id, "/stored"));
-            let cookie_request = take_cookie_request(&mut service).await;
-            answer_cookie_request_with_stored_credentials(&service, &cookie_request);
+            answer_cookie_request_with_stored_credentials(take_cookie_request(&mut service).await.1);
             assert_eq!(take_request_finished_error(&mut client, request_id).await, None);
         }
 
         // Credentials stored after an anonymous response are sent with the next request for it.
         client.post(cacheable_request(2, "/plain"));
-        let cookie_request = take_cookie_request(&mut service).await;
-        answer_cookie_request(&service, &cookie_request);
+        answer_cookie_request(take_cookie_request(&mut service).await.1);
         assert_eq!(take_request_finished_error(&mut client, 2).await, None);
         client.post(cacheable_request(3, "/plain"));
-        let cookie_request = take_cookie_request(&mut service).await;
-        answer_cookie_request_with_stored_credentials(&service, &cookie_request);
+        answer_cookie_request_with_stored_credentials(take_cookie_request(&mut service).await.1);
         assert_eq!(take_request_finished_error(&mut client, 3).await, None);
 
         let request_heads = http_server.request_heads();
@@ -1303,17 +1267,14 @@ fn a_response_to_stored_credentials_of_an_earlier_session_is_validated() {
             };
 
             earlier_client.post(cacheable_request(0, "/stored"));
-            let cookie_request = take_cookie_request(&mut earlier).await;
-            answer_cookie_request_with_stored_credentials(&earlier, &cookie_request);
+            answer_cookie_request_with_stored_credentials(take_cookie_request(&mut earlier).await.1);
             assert_eq!(take_request_finished_error(&mut earlier_client, 0).await, None);
             earlier_client.post(cacheable_request(1, "/plain"));
-            let cookie_request = take_cookie_request(&mut earlier).await;
-            answer_cookie_request(&earlier, &cookie_request);
+            answer_cookie_request(take_cookie_request(&mut earlier).await.1);
             assert_eq!(take_request_finished_error(&mut earlier_client, 1).await, None);
 
             later_client.post(cacheable_request(0, "/stored"));
-            let cookie_request = take_cookie_request(&mut later).await;
-            answer_cookie_request(&later, &cookie_request);
+            answer_cookie_request(take_cookie_request(&mut later).await.1);
             assert_eq!(take_request_finished_error(&mut later_client, 0).await, None);
             later_client.post(cacheable_request(1, "/plain"));
             assert_eq!(take_request_finished_error(&mut later_client, 1).await, None);
@@ -1354,19 +1315,16 @@ fn a_response_that_stored_credentials_freshened_is_validated_in_a_later_session(
         };
 
         earlier_client.post(cacheable_request(0, CacheMode::Default));
-        let cookie_request = take_cookie_request(&mut earlier).await;
-        answer_cookie_request(&earlier, &cookie_request);
+        answer_cookie_request(take_cookie_request(&mut earlier).await.1);
         assert_eq!(take_request_finished_error(&mut earlier_client, 0).await, None);
 
         earlier_client.post(cacheable_request(1, CacheMode::NoCache));
-        let cookie_request = take_cookie_request(&mut earlier).await;
-        answer_cookie_request_with_stored_credentials(&earlier, &cookie_request);
+        answer_cookie_request_with_stored_credentials(take_cookie_request(&mut earlier).await.1);
         assert_eq!(take_request_finished_error(&mut earlier_client, 1).await, None);
         assert_eq!(http_server.connection_count(), 2);
 
         later_client.post(cacheable_request(0, CacheMode::Default));
-        let cookie_request = take_cookie_request(&mut later).await;
-        answer_cookie_request(&later, &cookie_request);
+        answer_cookie_request(take_cookie_request(&mut later).await.1);
         assert_eq!(take_request_finished_error(&mut later_client, 0).await, None);
         assert_eq!(http_server.connection_count(), 3);
     });
@@ -1383,8 +1341,8 @@ fn stored_credentials_do_not_replace_those_of_a_request() {
             ..request(0, &format!("http://127.0.0.1:{}/", http_server.port()))
         });
         let cookie_request = take_cookie_request(&mut service).await;
-        assert!(!cookie_request.wants_authorization);
-        answer_cookie_request_with_stored_credentials(&service, &cookie_request);
+        assert!(!cookie_request.0.wants_authorization);
+        answer_cookie_request_with_stored_credentials(cookie_request.1);
         wait_for_storage_request(&mut service).await;
 
         let received_request = &http_server.request_heads()[0];
@@ -1397,8 +1355,8 @@ fn stored_credentials_do_not_replace_those_of_a_request() {
         let url = format!("http://user:secret@127.0.0.1:{}/", http_server.port());
         start_for_url(&client, 1, &url);
         let cookie_request = take_cookie_request(&mut service).await;
-        assert!(!cookie_request.wants_authorization);
-        answer_cookie_request(&service, &cookie_request);
+        assert!(!cookie_request.0.wants_authorization);
+        answer_cookie_request(cookie_request.1);
         wait_for_storage_request(&mut service).await;
 
         client.post(request_server::messages::StartRequest {
@@ -1406,12 +1364,12 @@ fn stored_credentials_do_not_replace_those_of_a_request() {
             ..request(2, &url)
         });
         let cookie_request = take_cookie_request(&mut service).await;
-        assert!(cookie_request.wants_authorization);
+        assert!(cookie_request.0.wants_authorization);
         assert_eq!(
-            cookie_request.authentication_entry_id,
+            cookie_request.0.authentication_entry_id,
             Some(STORED_AUTHENTICATION_ENTRY_ID)
         );
-        answer_cookie_request_with_stored_credentials(&service, &cookie_request);
+        answer_cookie_request_with_stored_credentials(cookie_request.1);
         wait_for_storage_request(&mut service).await;
 
         let received_request = &http_server.request_heads()[2];
@@ -1438,14 +1396,14 @@ fn disconnected_client_requests_stop_while_a_transferred_request_lives_on() {
 
         start_for_url(&source, 0, &transferred_server.url("/"));
         let cookie_request = take_cookie_request(&mut service).await;
-        assert_eq!(cookie_request.request_type, RequestServer_RequestType::Fetch);
-        answer_cookie_request(&service, &cookie_request);
+        assert_eq!(cookie_request.0.url, wire_url(&transferred_server.url("/")));
+        answer_cookie_request(cookie_request.1);
 
         let websocket_url = format!("ws://127.0.0.1:{}/", websocket_server.port());
         source.post(websocket(0, &websocket_url));
         let cookie_request = take_cookie_request(&mut service).await;
-        assert_eq!(cookie_request.request_type, RequestServer_RequestType::WebSocket);
-        answer_cookie_request(&service, &cookie_request);
+        assert_eq!(cookie_request.0.url, wire_url(&websocket_url));
+        answer_cookie_request(cookie_request.1);
 
         transferred_server.wait_for_requests(1).await;
         websocket_server.wait_for_requests(1).await;
@@ -1487,8 +1445,7 @@ fn a_disconnected_client_closes_its_prompts_while_a_transferred_request_lives_on
         let transferred_server = start_silent_server();
 
         start_for_url(&source, 0, &transferred_server.url("/"));
-        let cookie_request = take_cookie_request(&mut service).await;
-        answer_cookie_request(&service, &cookie_request);
+        answer_cookie_request(take_cookie_request(&mut service).await.1);
         transferred_server.wait_for_requests(1).await;
 
         let _pending = source.call(request_server::messages::PromptForCredentials {
@@ -1541,12 +1498,11 @@ fn interim_response_fields_are_not_part_of_the_response() {
         .await;
 
         start_for_url(&client, 0, &http_server.url("/"));
-        let cookie_request = take_cookie_request(&mut service).await;
-        answer_cookie_request(&service, &cookie_request);
+        answer_cookie_request(take_cookie_request(&mut service).await.1);
 
         let storage_request = wait_for_storage_request(&mut service).await;
-        assert_eq!(storage_request.cookies.len(), 1);
-        assert_eq!(storage_request.cookies[0].name.as_bytes(), b"session");
+        assert_eq!(storage_request.0.cookies.len(), 1);
+        assert_eq!(storage_request.0.cookies[0].name.as_bytes(), b"session");
     });
 }
 
@@ -1569,8 +1525,7 @@ fn response_header_names_use_the_first_casing() {
         .await;
 
         start_for_url(&client, 0, &http_server.url("/"));
-        let cookie_request = take_cookie_request(&mut service).await;
-        answer_cookie_request(&service, &cookie_request);
+        answer_cookie_request(take_cookie_request(&mut service).await.1);
 
         let headers = client.wait_for_headers(0).await;
         let names: Vec<&[u8]> = headers
@@ -1591,8 +1546,7 @@ fn responses_with_too_many_header_fields_fail() {
             let http_server = TestHttpServer::start(response_with_header_fields(field_count)).await;
 
             start_for_url(&client, 0, &http_server.url("/"));
-            let cookie_request = take_cookie_request(&mut service).await;
-            answer_cookie_request(&service, &cookie_request);
+            answer_cookie_request(take_cookie_request(&mut service).await.1);
 
             let network_error = take_request_finished_error(&mut client, 0).await;
             assert_eq!(network_error.is_some(), should_fail, "{field_count} fields");
@@ -1630,32 +1584,24 @@ fn background_revalidation_stores_response_cookies() {
         };
 
         client.post(cacheable_request(0));
-        let cookie_request = take_cookie_request(&mut service).await;
-        answer_cookie_request(&service, &cookie_request);
+        answer_cookie_request(take_cookie_request(&mut service).await.1);
 
         // The entry is released once the response has been delivered; a request for it then starts the background
         // revalidation.
         assert_eq!(take_request_finished_error(&mut client, 0).await, None);
         client.post(cacheable_request(1));
 
-        let revalidation_cookie_request = take_cookie_request(&mut service).await;
-        assert_eq!(
-            revalidation_cookie_request.request_type,
-            RequestServer_RequestType::BackgroundRevalidation
-        );
-        answer_cookie_request(&service, &revalidation_cookie_request);
+        let (revalidation, reply) = take_cookie_request(&mut service).await;
+        assert_eq!(revalidation.url, wire_url(&url));
+        assert_eq!(take_request_finished_error(&mut client, 1).await, None);
+        answer_cookie_request(reply);
 
         let storage_request = wait_for_storage_request(&mut service).await;
-        assert_eq!(storage_request.client_id, client.id);
-        assert_eq!(storage_request.request_id, revalidation_cookie_request.request_id);
-        assert_eq!(storage_request.cookies.len(), 1);
+        assert_eq!(storage_request.0.client_id, client.id);
+        assert_eq!(storage_request.0.url, revalidation.url);
+        assert_eq!(storage_request.0.cookies.len(), 1);
 
-        stored_response_cookies_and_hsts_policy(
-            &service,
-            client.id,
-            storage_request.request_id,
-            storage_request.store_request_id,
-        );
+        stored_response_cookies_and_hsts_policy(storage_request.1);
         service.wait_until_messages_are_handled().await;
     });
 }
@@ -1691,8 +1637,7 @@ fn cookies_stored_after_listener(
         };
 
         client.post(cacheable_request(0));
-        let cookie_request = take_cookie_request(&mut service).await;
-        answer_cookie_request(&service, &cookie_request);
+        answer_cookie_request(take_cookie_request(&mut service).await.1);
         assert_eq!(take_request_finished_error(&mut client, 0).await, None);
 
         service.post(request_server_control::messages::SetWebRequestInterception {
@@ -1706,9 +1651,9 @@ fn cookies_stored_after_listener(
         client.post(cacheable_request(1));
         let finished = client.wait_for_request_finished(1);
         let finished = service
-            .handle_messages_until(finished, |service, message, _| match message {
-                request_server_control_client::Message::RetrieveHttpCookie(cookie_request) => {
-                    answer_cookie_request(service, &cookie_request);
+            .handle_messages_until(finished, |service, message, to| match message {
+                request_server_control_client::Message::RetrieveHttpCookie(_) => {
+                    answer_cookie_request(to);
                 }
                 request_server_control_client::Message::WebRequestHeadersReceived(received) => {
                     service.post(request_server_control::messages::DecidedWebRequest {
@@ -1731,12 +1676,7 @@ fn cookies_stored_after_listener(
                             .iter()
                             .map(|cookie| cookie.name.as_str().unwrap_or_default().to_owned()),
                     );
-                    stored_response_cookies_and_hsts_policy(
-                        service,
-                        storage_request.client_id,
-                        storage_request.request_id,
-                        storage_request.store_request_id,
-                    );
+                    stored_response_cookies_and_hsts_policy(to);
                 }
                 _ => {}
             })

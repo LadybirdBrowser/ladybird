@@ -47,7 +47,7 @@ async fn looks_a_name_up_to_connect(
         .wait_for(|message| match message {
             request_server_control_client::Message::ResolveHostWithSystemResolver(_) => Some(true),
             request_server_control_client::Message::RetrieveHttpCookie(retrieve)
-                if retrieve.request_id == request_id =>
+                if retrieve.client_id == client.id && retrieve.url == super::harness::wire_url(url) =>
             {
                 Some(false)
             }

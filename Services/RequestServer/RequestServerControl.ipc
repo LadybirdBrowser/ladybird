@@ -8,7 +8,6 @@
 #include <LibRequests/RequestTimingInfo.h>
 #include <LibURL/URL.h>
 #include <RequestServer/IsPrivate.h>
-#include <RequestServer/RequestType.h>
 #include <RequestServer/SiteBinding.h>
 
 endpoint RequestServerControl
@@ -86,9 +85,4 @@ endpoint RequestServerControl
     close_response_body_filter(u64 filter_id) =|
     // Ends the filter: the rest of the body goes to the client unchanged, and all of it if the filter never wrote.
     disconnect_response_body_filter(u64 filter_id) =|
-
-    // authorization: the `Authorization` value of the stored credentials that the request sends, if any.
-    // authentication_entry_id: the ID of the authentication entry that has those credentials.
-    retrieved_http_cookie(int client_id, u64 request_id, ::RequestServer::RequestType request_type, u64 cookie_request_id, String cookie, Optional<ByteString> authorization, Optional<u64> authentication_entry_id) =|
-    stored_response_cookies_and_hsts_policy(int client_id, u64 request_id, u64 store_request_id) =|
 }
