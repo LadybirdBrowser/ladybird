@@ -1031,6 +1031,8 @@ pub enum Intrinsic {
     ObjectAssign,
     /// `Object.getOwnPropertyNames`.
     ObjectGetOwnPropertyNames,
+    /// `Object.getOwnPropertySymbols`.
+    ObjectGetOwnPropertySymbols,
     /// `Object.getOwnPropertyDescriptor`.
     ObjectGetOwnPropertyDescriptor,
     /// `Object.defineProperty`.
@@ -1049,6 +1051,8 @@ pub enum Intrinsic {
     ObjectHasOwn,
     /// `Reflect.has`.
     ReflectHas,
+    /// `Reflect.ownKeys`.
+    ReflectOwnKeys,
     /// `Reflect.get`.
     ReflectGet,
     /// `Error.isError`.
@@ -1621,8 +1625,10 @@ impl Intrinsic {
         const END: HelperOperand = Int32 { absent: Some(i32::MAX) };
         match self {
             // NB: Like `ObjectKeys`, whose shape the helper reads the keys
-            //     from too.
-            Intrinsic::ObjectGetOwnPropertyNames => Some(HelperCall {
+            //     from too. The index keys come from the elements.
+            Intrinsic::ObjectGetOwnPropertyNames
+            | Intrinsic::ObjectGetOwnPropertySymbols
+            | Intrinsic::ReflectOwnKeys => Some(HelperCall {
                 receiver: HelperOperand::Value,
                 arguments: &[HelperOperand::Value],
                 result: HelperResult::Value,
