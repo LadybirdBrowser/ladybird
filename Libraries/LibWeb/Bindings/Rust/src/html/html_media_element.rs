@@ -9,10 +9,11 @@
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{Date, Object, Value};
+use libjs_rust::api::{Date, Object, Value, Vm};
 use libweb_rust::dom::bindings::{
     self as dom_bindings, HookException, MediaException, MediaFlag, MediaNumber, MediaSteps,
 };
+use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::conversions::UsvString;
 use crate::bindings::dom_node::{DomNode, hook_exception};
@@ -20,10 +21,14 @@ use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, ToWorldValue};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::file_api::blob::AnyBlob;
+use crate::html::audio_track_list::AudioTrackList;
+use crate::html::media_error::MediaError;
 use crate::html::text_track::{TextTrack, TextTrackKind};
 use crate::html::text_track_list::{self, TextTrackList};
+use crate::html::time_ranges::{TimeRange, TimeRanges};
+use crate::html::video_track_list::VideoTrackList;
 use crate::media_capture::media_stream::MediaStream;
-use crate::media_source_extensions::media_source::AnyMediaSource;
+use crate::media_source_extensions::media_source::{AnyMediaSource, TrackListKind, media_element_track_list};
 
 /// https://html.spec.whatwg.org/multipage/media.html#mediaprovider
 pub(crate) enum MediaProvider {
@@ -62,7 +67,7 @@ unsafe extern "C" {
         kind: MediaProviderKind,
         provider: *mut c_void,
     ) -> bool;
-    fn web_html_media_element_text_tracks(element: *mut c_void) -> *mut c_void;
+    fn web_html_media_element_error(element: *mut c_void) -> *mut c_void;
 }
 
 fn flag(this: &DomNode, flag: MediaFlag) -> bool {
@@ -88,6 +93,14 @@ fn steps(this: &DomNode, steps: MediaSteps, value: f64) -> WebIdlResult<()> {
             Utf16String::from_utf8("Playback rate is outside of the supported range."),
         )),
     }
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-error
+pub(crate) fn error(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<MediaError>>> {
+    // SAFETY: The node is a live media element.
+    let error = unsafe { web_html_media_element_error(this.as_ptr()) };
+    // SAFETY: LibWeb returns null or the live cell of the MediaError of the element, which the element keeps alive.
+    Ok((!error.is_null()).then(|| unsafe { cell_from_abi(error) }))
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-srcobject
@@ -142,6 +155,21 @@ pub(crate) fn current_src(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlR
 pub(crate) fn network_state(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<u16> {
     // SAFETY: The node is a live media element, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::media_network_state(this.cell()) })
+}
+
+fn create_time_ranges(vm: &Vm, ranges: impl IntoIterator<Item = (f64, f64)>) -> Ref<TimeRanges> {
+    let ranges = ranges
+        .into_iter()
+        .map(|(start, end)| TimeRange { start, end })
+        .collect();
+    TimeRanges::create(vm, ranges)
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-buffered
+pub(crate) fn buffered(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<TimeRanges>> {
+    // SAFETY: The node is a live media element, and the bindings run on the main thread.
+    let ranges = unsafe { dom_bindings::media_buffered_ranges(this.cell()) };
+    Ok(create_time_ranges(cx.vm(), ranges))
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-load
@@ -230,6 +258,22 @@ pub(crate) fn set_playback_rate(this: &DomNode, _: &BrandedCallContext<'_>, valu
     steps(this, MediaSteps::SetPlaybackRate, value)
 }
 
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-played
+pub(crate) fn played(_: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<TimeRanges>> {
+    // The played attribute must return a new static normalized TimeRanges object that represents the ranges of points
+    // on the media timeline of the media resource reached through the usual monotonic increase of the current playback
+    // position during normal playback, if any, at the time the attribute is evaluated.
+    // FIXME: Actually add the correct ranges
+    Ok(create_time_ranges(cx.vm(), []))
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-seekable
+pub(crate) fn seekable(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<TimeRanges>> {
+    // SAFETY: The node is a live media element, and the bindings run on the main thread.
+    let range = unsafe { dom_bindings::media_seekable_range(this.cell()) };
+    Ok(create_time_ranges(cx.vm(), range))
+}
+
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-ended
 pub(crate) fn ended(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
     Ok(flag(this, MediaFlag::Ended))
@@ -268,6 +312,24 @@ pub(crate) fn set_muted(this: &DomNode, _: &BrandedCallContext<'_>, value: bool)
     steps(this, MediaSteps::SetMuted, f64::from(u8::from(value)))
 }
 
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-audiotracks
+pub(crate) fn audio_tracks(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<AudioTrackList>> {
+    // SAFETY: LibWeb returns the live cell of the AudioTrackList of the element, which the element keeps alive.
+    Ok(unsafe { cell_from_abi(media_element_track_list(this.as_ptr(), TrackListKind::Audio)) })
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-videotracks
+pub(crate) fn video_tracks(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<VideoTrackList>> {
+    // SAFETY: LibWeb returns the live cell of the VideoTrackList of the element, which the element keeps alive.
+    Ok(unsafe { cell_from_abi(media_element_track_list(this.as_ptr(), TrackListKind::Video)) })
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-texttracks
+pub(crate) fn text_tracks(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<TextTrackList>> {
+    // SAFETY: LibWeb returns the live cell of the TextTrackList of the element, which the element keeps alive.
+    Ok(unsafe { cell_from_abi(media_element_track_list(this.as_ptr(), TrackListKind::Text)) })
+}
+
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-addtexttrack
 pub(crate) fn add_text_track(
     this: &DomNode,
@@ -276,8 +338,26 @@ pub(crate) fn add_text_track(
     label: Utf16String,
     language: Utf16String,
 ) -> WebIdlResult<Ref<TextTrack>> {
-    // SAFETY: The node is a live media element, and LibWeb returns the live cell of its TextTrackList, which it keeps
-    //         alive.
-    let list = unsafe { cell_from_abi::<TextTrackList>(web_html_media_element_text_tracks(this.as_ptr())) };
+    let list = text_tracks(this, cx)?;
     Ok(text_track_list::add_text_track(cx.vm(), list, kind, label, language))
+}
+
+/// # Safety
+///
+/// The node must be a live media element, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_rust_html_media_element_buffered(element: &NodeCell) -> *mut c_void {
+    // SAFETY: Guaranteed by the caller.
+    let ranges = unsafe { dom_bindings::media_buffered_ranges(element) };
+    cell_into_abi(create_time_ranges(Vm::of_this_thread(), ranges))
+}
+
+/// # Safety
+///
+/// The node must be a live media element, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_rust_html_media_element_seekable(element: &NodeCell) -> *mut c_void {
+    // SAFETY: Guaranteed by the caller.
+    let range = unsafe { dom_bindings::media_seekable_range(element) };
+    cell_into_abi(create_time_ranges(Vm::of_this_thread(), range))
 }

@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const video = document.createElement("video");
+        for (const name of ["buffered", "played", "seekable"]) {
+            const ranges = video[name];
+            println(`${name} is a TimeRanges: ${ranges instanceof TimeRanges}`);
+            println(`${name}.length: ${ranges.length}`);
+            println(`${name} returns a new object: ${ranges !== video[name]}`);
+        }
+    });
+</script>

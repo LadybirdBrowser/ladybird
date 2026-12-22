@@ -20,7 +20,7 @@ typedef (MediaStream or MediaSource or Blob) MediaProvider;
 interface HTMLMediaElement : HTMLElement {
 
     // error state
-    [ImplementedIn=Rust, CppGetter] readonly attribute MediaError? error;
+    [ImplementedIn=Rust] readonly attribute MediaError? error;
 
     // network state
     // FIXME: "Reflect, URL" should be "ReflectURL".
@@ -34,7 +34,7 @@ interface HTMLMediaElement : HTMLElement {
     const unsigned short NETWORK_NO_SOURCE = 3;
     [ImplementedIn=Rust] readonly attribute unsigned short networkState;
     [CEReactions, Reflect, Enumerated=Preload] attribute DOMString preload;
-    [ImplementedIn=Rust, CppGetter] readonly attribute TimeRanges buffered;
+    [ImplementedIn=Rust] readonly attribute TimeRanges buffered;
     [ImplementedIn=Rust] undefined load();
     [ImplementedIn=Rust] CanPlayTypeResult canPlayType(DOMString type);
 
@@ -56,8 +56,8 @@ interface HTMLMediaElement : HTMLElement {
     [ImplementedIn=Rust] attribute double defaultPlaybackRate;
     [ImplementedIn=Rust] attribute double playbackRate;
     [FIXME] attribute boolean preservesPitch;
-    [ImplementedIn=Rust, CppGetter] readonly attribute TimeRanges played;
-    [ImplementedIn=Rust, CppGetter] readonly attribute TimeRanges seekable;
+    [ImplementedIn=Rust] readonly attribute TimeRanges played;
+    [ImplementedIn=Rust] readonly attribute TimeRanges seekable;
     [ImplementedIn=Rust] readonly attribute boolean ended;
     [CEReactions, Reflect] attribute boolean autoplay;
     [CEReactions, Reflect] attribute boolean loop;
@@ -72,8 +72,8 @@ interface HTMLMediaElement : HTMLElement {
     [FIXME, CEReactions] attribute DOMString loading;
 
     // tracks
-    [SameObject, ImplementedIn=Rust, CppGetter] readonly attribute AudioTrackList audioTracks;
-    [SameObject, ImplementedIn=Rust, CppGetter] readonly attribute VideoTrackList videoTracks;
-    [SameObject, ImplementedIn=Rust, CppGetter] readonly attribute TextTrackList textTracks;
+    [SameObject, ImplementedIn=Rust] readonly attribute AudioTrackList audioTracks;
+    [SameObject, ImplementedIn=Rust] readonly attribute VideoTrackList videoTracks;
+    [SameObject, ImplementedIn=Rust] readonly attribute TextTrackList textTracks;
     [ImplementedIn=Rust] TextTrack addTextTrack(TextTrackKind kind, optional DOMString label = "", optional DOMString language = "");
 };
