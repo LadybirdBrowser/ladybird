@@ -17,10 +17,13 @@
 //! form-associated custom elements (see html/form_associated_custom_element.rs), the attached internals of custom
 //! elements, the DOMTokenLists of the reflected IDL attributes of elements (see html/reflected_token_lists.rs) and the
 //! objects that nodes keep once they made them, such as those of [SameObject] attributes (see
-//! svg/reflected_objects.rs), the state of SVG script elements and the scripts that documents are going to execute (see
-//! html/script.rs), the lists of speculative fetch URLs of documents (see html/speculative_html_parser.rs), and the
-//! state of navigable containers (see html/navigable_container.rs). Most nodes have none of these, so a node spends no
-//! more than the one pointer of its rare data on them.
+//! svg/reflected_objects.rs), the scripts that documents are going to execute (see html/script.rs), the lists of
+//! speculative fetch URLs of documents (see html/speculative_html_parser.rs), and the state of navigable containers (see
+//! html/navigable_container.rs). Most nodes have none of these, so a node spends no more than the one pointer of its
+//! rare data on them.
+//!
+//! SVG elements and documents keep SvgExtras instead: the state of use and animation elements (see svg/use_element.rs
+//! and svg/animation.rs) and of SVG script elements (see html/script.rs), and a pointer to the extras above.
 //!
 //! Only Rust reads and writes the extras, and frees them as C++ destroys the rare data, which happens as the node is
 //! destroyed, never in a finalizer.
@@ -36,6 +39,7 @@ use super::collection::CollectionsByTagName;
 use super::cssom_view::ElementScrollState;
 use super::fullscreen::PendingFullscreenEventsField;
 use super::hooks;
+use super::node_class::NodeClassId;
 use super::node_ref::NodeRef;
 use super::top_layer::TopLayerField;
 use super::trace::WrappableMember;
@@ -75,13 +79,35 @@ pub const RARE_DATA_EXTRAS_OFFSET: usize = 24;
 /// A field of Node::RareData that points at the extras of its node, or is null while the node keeps nothing in them.
 #[repr(C)]
 pub struct RareExtrasField {
+    /// The RareExtras of the node, or, with IS_SVG_EXTRAS set, the SvgExtras of an SVG element or a document.
     extras: Cell<*mut c_void>,
 }
 
+/// The bit of a pointer to extras, whose address leaves it zero, that tells SvgExtras from RareExtras.
+const IS_SVG_EXTRAS: usize = 1;
+
 const _: () = assert!(size_of::<RareExtrasField>() == 8 && align_of::<RareExtrasField>() == 8);
 
-/// The extras of a node.
+/// What the extras of an SVG element or a document hold beside the extras that any node can have.
+// NB: These are apart from the others so that they cost other nodes nothing, and so that the many use elements a page
+//     can have need no other extras.
 #[derive(Default)]
+#[repr(align(8))]
+pub(crate) struct SvgExtras {
+    /// The element instances of an SVG element, the state of a use element, or the use elements of a document.
+    pub(crate) svg_use: SvgUseField,
+    /// The state of an SVG animation element, the timeline of an outermost svg element, or what a document does for
+    /// them.
+    pub(crate) smil: SmilField,
+    /// The state of an SVG script element.
+    pub(crate) svg_script_core: SvgScriptCoreField,
+    /// The extras that any node can have, from the first time the node keeps something in them.
+    extras: OnceCell<Box<RareExtras>>,
+}
+
+/// The extras that any node can have.
+#[derive(Default)]
+#[repr(align(8))]
 pub(crate) struct RareExtras {
     /// The collections the node keeps.
     pub(super) collections: CachedCollections,
@@ -136,14 +162,6 @@ pub(crate) struct RarerExtras {
     pub(crate) date_time_fields: DateTimeFieldsField,
     /// The state of an input element that only inputs of some types keep.
     pub(crate) input_extras: InputExtrasField,
-    /// The state of an SVG animation element, the timeline of an outermost svg element, or what a document does for
-    /// them.
-    pub(crate) smil: SmilField,
-    /// The state of an SVG script element.
-    pub(crate) svg_script_core: SvgScriptCoreField,
-    /// The element instances of an SVG element and its corresponding element, the state of a use element, or the use
-    /// elements of a document.
-    pub(crate) svg_use: SvgUseField,
     /// The part names of an element.
     pub(crate) part_names: PartNamesField,
     /// The set entries of the CustomStateSet of an element.
@@ -183,6 +201,11 @@ impl RareExtras {
 unsafe impl Trace for RareExtrasField {
     #[inline(always)]
     fn trace<'c>(&'c self, visitor: &mut libgc_api::Visitor<'c>) {
+        if let Some(svg) = self.svg() {
+            svg.svg_use.trace(visitor);
+            svg.smil.trace(visitor);
+            svg.svg_script_core.trace(visitor);
+        }
         if let Some(extras) = self.get() {
             extras.collections.trace(visitor);
             extras.form_lists.trace(visitor);
@@ -200,9 +223,6 @@ unsafe impl Trace for RareExtrasField {
                 rarer.radio_button_groups.trace(visitor);
                 rarer.reflected_objects.trace(visitor);
                 rarer.date_time_fields.trace(visitor);
-                rarer.smil.trace(visitor);
-                rarer.svg_script_core.trace(visitor);
-                rarer.svg_use.trace(visitor);
                 rarer.document_scripts.trace(visitor);
                 rarer.document_focus.trace(visitor);
                 rarer.document_scroll_state.trace(visitor);
@@ -214,46 +234,90 @@ unsafe impl Trace for RareExtrasField {
 }
 
 impl RareExtrasField {
-    /// The extras, if the node keeps any.
+    /// The extras of an SVG element or a document, if this is the field of one that keeps any.
     #[inline(always)]
-    pub(crate) fn get<'a>(&self) -> Option<&'a RareExtras> {
-        // SAFETY: The field points at extras that only this module allocates and frees, and that live as long as the
-        //         rare data.
-        unsafe { self.extras.get().cast::<RareExtras>().as_ref() }
+    fn svg<'a>(&self) -> Option<&'a SvgExtras> {
+        let extras = self.extras.get();
+        if extras.addr() & IS_SVG_EXTRAS == 0 {
+            return None;
+        }
+        // SAFETY: The bit tells that the field points at SvgExtras, which only this module allocates and frees, and
+        //         that live as long as the rare data.
+        Some(unsafe { &*extras.map_addr(|address| address & !IS_SVG_EXTRAS).cast::<SvgExtras>() })
     }
 
-    /// The extras, which are allocated if the node keeps none yet.
+    /// The extras that any node can have, if the node keeps any.
     #[inline(always)]
-    pub(crate) fn ensure<'a>(&self) -> &'a RareExtras {
-        if self.extras.get().is_null() {
-            self.allocate();
+    fn get<'a>(&self) -> Option<&'a RareExtras> {
+        if let Some(svg) = self.svg() {
+            return svg.extras.get().map(|extras| &**extras);
         }
-        self.get().expect("the extras were allocated")
+        // SAFETY: Without the bit, the field is null or points at RareExtras, which only this module allocates and
+        //         frees, and that live as long as the rare data.
+        unsafe { self.extras.get().cast::<RareExtras>().as_ref() }
     }
 
     #[cold]
     #[inline(never)]
-    fn allocate(&self) {
-        self.extras.set(Box::into_raw(Box::new(RareExtras::default())).cast());
+    fn allocate(&self, node: NodeRef) {
+        self.extras.set(if keeps_svg_extras(node) {
+            Box::into_raw(Box::new(SvgExtras::default()))
+                .cast::<c_void>()
+                .map_addr(|address| address | IS_SVG_EXTRAS)
+        } else {
+            Box::into_raw(Box::new(RareExtras::default())).cast()
+        });
     }
 }
 
-/// The extras of `node`, if it keeps any.
+fn keeps_svg_extras(node: NodeRef) -> bool {
+    node.is_document() || node.class_id().is_a(NodeClassId::SVGElement)
+}
+
+/// The extras of `node` that any node can have, if it keeps any.
 #[inline(always)]
 pub(crate) fn rare_extras<'a>(node: NodeRef) -> Option<&'a RareExtras> {
     node.rare_data().extras_field().and_then(RareExtrasField::get)
 }
 
-/// The extras of `node`, which it is given rare data and extras for if it has none yet.
+/// The extras of the SVG element or document `node`, if it keeps any.
 #[inline(always)]
-pub(crate) fn ensure_rare_extras<'a>(main_thread: &mut MainThread<'_>, node: NodeRef) -> &'a RareExtras {
+pub(crate) fn svg_extras<'a>(node: NodeRef) -> Option<&'a SvgExtras> {
+    node.rare_data().extras_field().and_then(RareExtrasField::svg)
+}
+
+/// The field of `node`, which is given rare data and extras of its kind if it has none yet.
+#[inline(always)]
+fn ensure_field<'a>(main_thread: &mut MainThread<'_>, node: NodeRef) -> &'a RareExtrasField {
     if node.rare_data().is_null() {
         hooks::ensure_rare_data(main_thread, node);
     }
-    node.rare_data()
+    let field = node
+        .rare_data()
         .extras_field()
-        .expect("a node has rare data once it was ensured")
-        .ensure()
+        .expect("a node has rare data once it was ensured");
+    if field.extras.get().is_null() {
+        field.allocate(node);
+    }
+    field
+}
+
+/// The extras of `node` that any node can have, which it is given if it has none yet.
+#[inline(always)]
+pub(crate) fn ensure_rare_extras<'a>(main_thread: &mut MainThread<'_>, node: NodeRef) -> &'a RareExtras {
+    let field = ensure_field(main_thread, node);
+    if let Some(svg) = field.svg() {
+        return svg.extras.get_or_init(Box::default);
+    }
+    field.get().expect("the extras were allocated")
+}
+
+/// The extras of the SVG element or document `node`, which it is given if it has none yet.
+#[inline(always)]
+pub(crate) fn ensure_svg_extras<'a>(main_thread: &mut MainThread<'_>, node: NodeRef) -> &'a SvgExtras {
+    ensure_field(main_thread, node)
+        .svg()
+        .expect("only an SVG element or a document has SVG extras")
 }
 
 /// Frees the extras of `field`, for Node::RareData's destructor.
@@ -264,7 +328,12 @@ pub(crate) fn ensure_rare_extras<'a>(main_thread: &mut MainThread<'_>, node: Nod
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_rare_extras_destroy(field: &RareExtrasField) {
     let extras = field.extras.replace(core::ptr::null_mut());
-    if !extras.is_null() {
+    if extras.addr() & IS_SVG_EXTRAS != 0 {
+        let extras = extras.map_addr(|address| address & !IS_SVG_EXTRAS);
+        // SAFETY: The bit tells that these are SvgExtras, which were allocated as a Box, and nothing reads them
+        //         anymore.
+        drop(unsafe { Box::from_raw(extras.cast::<SvgExtras>()) });
+    } else if !extras.is_null() {
         // SAFETY: The extras were allocated as a Box, and nothing reads them anymore.
         drop(unsafe { Box::from_raw(extras.cast::<RareExtras>()) });
     }

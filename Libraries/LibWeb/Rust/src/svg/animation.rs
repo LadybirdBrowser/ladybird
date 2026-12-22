@@ -58,7 +58,7 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodePointer;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
-use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
+use crate::dom::rare_extras::{ensure_svg_extras, svg_extras};
 use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::strings::{BorrowedString, units_equal_ascii};
 use crate::dom::svg_geometry_element::equivalent_path_vertices;
@@ -70,7 +70,7 @@ use crate::stage::{MainThread, OnMainThread};
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
-/// The field of the rarer extras of a node that holds the state of an animation element, the timeline of an outermost
+/// The field of the SVG extras of a node that holds the state of an animation element, the timeline of an outermost
 /// svg element, or what a document does for them.
 #[derive(Default)]
 pub(crate) struct SmilField(OnceCell<Box<Smil>>);
@@ -146,12 +146,11 @@ unsafe impl Trace for SmilField {
 }
 
 fn smil<'a>(node: NodeRef) -> Option<&'a Smil> {
-    rare_extras(node)?.rarer()?.smil.0.get().map(|smil| &**smil)
+    svg_extras(node)?.smil.0.get().map(|smil| &**smil)
 }
 
 fn ensure_smil<'a>(main_thread: &mut MainThread<'_>, node: NodeRef, create: impl FnOnce() -> Smil) -> &'a Smil {
-    ensure_rare_extras(main_thread, node)
-        .ensure_rarer()
+    ensure_svg_extras(main_thread, node)
         .smil
         .0
         .get_or_init(|| Box::new(create()))

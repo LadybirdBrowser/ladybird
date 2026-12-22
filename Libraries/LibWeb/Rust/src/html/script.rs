@@ -45,6 +45,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::queries::child_text_content;
 use crate::dom::rare_extras::ensure_rare_extras;
+use crate::dom::rare_extras::ensure_svg_extras;
 use crate::dom::rare_extras::rare_extras;
 use crate::dom::rooted_nodes::RootedNodes;
 use crate::dom::slots::NodeListField;
@@ -279,7 +280,7 @@ impl RustPayload for ScriptCore {
 /// The class of the HTML script elements, whose state is a ScriptCore.
 pub(crate) static PAYLOAD: PayloadClass = payload_class::<ScriptCore>();
 
-/// The field of the rarer extras of an SVG script element that holds its ScriptCore.
+/// The field of the SVG extras of an SVG script element that holds its ScriptCore.
 #[derive(Default)]
 pub(crate) struct SvgScriptCoreField(OnceCell<Box<ScriptCore>>);
 
@@ -307,8 +308,7 @@ fn script_core<'a>(main_thread: &mut MainThread<'_>, element: NodeRef) -> &'a Sc
         return unsafe { &*core::ptr::from_ref(element.payload::<ScriptCore>()) };
     }
     assert!(element.class_id() == NodeClassId::SVGScriptElement);
-    ensure_rare_extras(main_thread, element)
-        .ensure_rarer()
+    ensure_svg_extras(main_thread, element)
         .svg_script_core
         .0
         .get_or_init(Box::default)

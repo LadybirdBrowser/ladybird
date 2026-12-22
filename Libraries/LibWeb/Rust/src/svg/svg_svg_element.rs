@@ -40,7 +40,7 @@ use core::cell::Cell;
 crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The active SVG view of an svg element, its fallback view box for when it is used as an image, and its current
-/// translate, which the rarer extras of the element hold once it has had any of them.
+/// translate, which the SVG extras of the element hold once it has had any of them.
 pub(crate) struct ActiveSvgView {
     /// The view element of the active SVG view, if a view element gives it.
     pub(crate) view_element: NodeMember,
