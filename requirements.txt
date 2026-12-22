@@ -1,5 +1,5 @@
 actionlint-py==1.7.12.24
-cryptography==46.0.7
+cryptography==51.0.1
 pyright==1.1.411
 PyYAML==6.0.3
 ruff==0.15.22
