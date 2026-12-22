@@ -13,7 +13,7 @@ use libweb_rust::dom::bindings::OnMainThread;
 
 use libweb_rust::dom::bindings::{TreeLink, tree_link};
 use libweb_rust::dom::node::NodeCell;
-use libweb_rust::dom::observer_geometry::{BoxSize, ObservedBox, calculate_box_size};
+use libweb_rust::dom::observer_geometry::{BoxSize, ObservedBox, calculate_box_size, is_in_skipped_contents};
 
 use super::resize_observer::ResizeObserverBoxOptions;
 use crate::bindings::cpp_cell::{CppCell, WeakCppCell};
@@ -110,6 +110,14 @@ impl ResizeObservation {
         let Some(target) = self.target.get() else {
             return false;
         };
+
+        // https://drafts.csswg.org/css-contain-2/#cv-notes
+        // "From the perspective of a ResizeObserver, the skipped contents of an element never change their size. If
+        //  these elements become non-skipped later, the resize observation will be delivered if the new size differs
+        //  from the last size used to notify the resize observer."
+        if is_in_skipped_contents(cx, element_node_cell(&target)) {
+            return false;
+        }
 
         // 1. Set currentSize by calculate box size given target and observedBox.
         let current_size = compute_box_size(&target, self.observed_box, cx);

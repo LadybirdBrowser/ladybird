@@ -7,14 +7,15 @@
 //! What ResizeObserver reads from the boxes of its targets.
 //! https://drafts.csswg.org/resize-observer-1/
 
-use crate::css::css_enums::writing_mode;
+use crate::css::computed_value_views::containment_applies_to_principal_box;
+use crate::css::css_enums::{content_visibility, writing_mode};
 use crate::dom::cssom_view::{effective_zoom, forced_read, host_of, layout_node};
 use crate::dom::hooks::{self, GeometryRead};
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::layout::node_data::NodeKind;
 use crate::painting::paint_read::{GeometryRead as _, PaintRead};
-use crate::painting::paintable_geometry;
+use crate::painting::{paintable_geometry, style_queries};
 use crate::stage::MainThread;
 use crate::stage::OnMainThread;
 
@@ -171,6 +172,34 @@ pub fn calculate_box_size(cx: impl OnMainThread, target: &NodeCell, observed_box
     let (mut main_thread, target) = crate::dom::bindings::main_thread_and_node(cx, target);
     let (target_box, _) = target_box(&main_thread, target);
     calculate_box_size_of(&mut main_thread, target, target_box.as_ref(), observed_box)
+}
+
+/// Whether `target` is among the skipped contents of a flat-tree ancestor, which content-visibility: hidden makes skip
+/// its contents.
+/// https://drafts.csswg.org/css-contain-2/#skips-its-contents
+pub fn is_in_skipped_contents(cx: impl OnMainThread, target: &NodeCell) -> bool {
+    let (main_thread, target) = crate::dom::bindings::main_thread_and_node(cx, target);
+    let Some(host) = host_of(&main_thread, target) else {
+        return false;
+    };
+    let mut ancestor_rows = Vec::new();
+    let mut ancestor = crate::dom::queries::flat_tree_parent(target);
+    while let Some(node) = ancestor {
+        if let Some(slot) = layout_node(&main_thread, host, node) {
+            ancestor_rows.push(slot);
+        }
+        ancestor = crate::dom::queries::flat_tree_parent(node);
+    }
+    if ancestor_rows.is_empty() {
+        return false;
+    }
+    host.read_rows(forced_read(), false, |rows| {
+        ancestor_rows.into_iter().any(|slot| {
+            rows.node_style_if_live(slot)
+                .is_some_and(|style| style.content_visibility() == content_visibility::HIDDEN)
+                && containment_applies_to_principal_box(style_queries::display(rows, slot))
+        })
+    })
 }
 
 /// What creating and populating a ResizeObserverEntry for `target` reads from its boxes.
