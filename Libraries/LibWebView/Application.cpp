@@ -2659,7 +2659,9 @@ void Application::take_frame_snapshot(Web::CompositorContextId context_id, Funct
         callback({});
         return;
     }
-    m_compositor_presentation_client->take_frame_snapshot(context_id, move(callback));
+    m_compositor_presentation_client->async_take_frame_snapshot(context_id, [callback = move(callback)](IPC::ReplyOr<Optional<Gfx::ShareableBitmap>> snapshot) {
+        callback(snapshot.is_error() ? Optional<Gfx::ShareableBitmap> {} : snapshot.release_value());
+    });
 }
 
 void Application::update_compositor_context_presents_from_cpu_memory(Web::CompositorContextId context_id, bool presents_from_cpu_memory)
@@ -3436,11 +3438,8 @@ void Application::send_motion_preference_to_compositor()
 void Application::handle_compositor_process_death()
 {
     m_compositor_client = nullptr;
-    if (m_compositor_presentation_client) {
+    if (m_compositor_presentation_client)
         m_compositor_presentation_client->on_death = nullptr;
-        // The client can go before it hears that the connection closed, and the snapshots it waits for never come.
-        m_compositor_presentation_client->fail_pending_frame_snapshots();
-    }
     m_compositor_presentation_client = nullptr;
 
     // Nothing will forward or hand back the input events the dead compositor still held.

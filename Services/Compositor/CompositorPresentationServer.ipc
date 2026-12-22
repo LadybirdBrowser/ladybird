@@ -1,4 +1,5 @@
 #include <LibCompositing/Types.h>
+#include <LibGfx/ShareableBitmap.h>
 #include <LibGfx/Size.h>
 #include <LibWebCommon/Page/InputEvent.h>
 
@@ -8,7 +9,7 @@ endpoint CompositorPresentationServer
     [RustReceiver] handle_and_dispatch_pinch_event(Web::CompositorContextId context_id, Web::PinchEvent event) =|
     [RustReceiver] handle_and_dispatch_mouse_event(Web::CompositorContextId context_id, Web::MouseEvent event) =|
     [RustReceiver] presented_bitmap_ready_to_paint(Web::CompositorContextId context_id, i32 bitmap_id) =|
-    take_frame_snapshot(Web::CompositorContextId context_id, u64 request_id) =|
+    take_frame_snapshot(Web::CompositorContextId context_id) => async (Optional<Gfx::ShareableBitmap> snapshot)
     [RustReceiver] set_scrollbar_track_press_jumps(bool jumps) =|
     [RustReceiver] set_scrollbars_always_shown(bool always_shown) =|
     // Whether the user's scrolls jump to their destinations rather than animating there.

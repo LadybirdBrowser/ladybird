@@ -42,12 +42,12 @@ ErrorOr<OwnPtr<IPC::MessageBuffer>> ConnectionFromPresentation::handle_raw(IPC::
     return nullptr;
 }
 
-void ConnectionFromPresentation::take_frame_snapshot(Web::CompositorContextId context_id, u64 request_id)
+void ConnectionFromPresentation::take_frame_snapshot(Web::CompositorContextId context_id, IPC::Reply<Optional<Gfx::ShareableBitmap>> reply)
 {
     Optional<Gfx::ShareableBitmap> snapshot;
     if (is_bound_to(context_id))
         snapshot = m_compositor_state->take_frame_snapshot(context_id);
-    async_did_take_frame_snapshot(request_id, move(snapshot));
+    reply(snapshot);
 }
 
 }
