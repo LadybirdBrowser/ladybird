@@ -172,8 +172,7 @@ endpoint WebContentClient routed by Web::PageId page_id
     did_request_delete_all_cookies(Web::PageId page_id, u64 request_id, URL::URL url) =|
 
     did_lose_request_server_connection(Optional<Utf16String> top_level_site) => (Optional<IPC::TransportHandle> handle)
-    // Answered with media_server_connection_ready() once the Browser knows what the system lets a MediaServer use.
-    request_media_server_connection() =|
+    request_media_server_connection() => deferred (Optional<IPC::TransportHandle> handle)
     request_audio_server_connection() => (Optional<IPC::TransportHandle> handle)
     request_camera_server_connection() => (Optional<IPC::TransportHandle> handle)
     // The renderer's connection to its ScreenCaptureServer, which a server hands out once. None without a server.
@@ -239,14 +238,14 @@ endpoint WebContentClient routed by Web::PageId page_id
     did_exit_picture_in_picture(Web::PageId page_id) =|
     did_change_picture_in_picture_video_size(Web::PageId page_id, Gfx::IntSize video_size) =|
     did_change_picture_in_picture_player_controls_visibility(Web::PageId page_id, bool shown) =|
-    did_request_file(Web::PageId page_id, ByteString path, i32 request_id) =|
-    did_request_extension_resource(Web::PageId page_id, URL::URL url, ByteString method, Optional<Web::HTML::CrossProcessId> client_document_id, bool has_origin_of_url_unlike_client, Optional<URL::URL> document_url, Optional<URL::URL> url_that_redirected, ByteString web_request_type, i32 request_id) =|
+    did_request_file(Web::PageId page_id, ByteString path) => async (i32 error, Optional<IPC::File> file)
+    did_request_extension_resource(Web::PageId page_id, URL::URL url, ByteString method, Optional<Web::HTML::CrossProcessId> client_document_id, bool has_origin_of_url_unlike_client, Optional<URL::URL> document_url, Optional<URL::URL> url_that_redirected, ByteString web_request_type) => async (Optional<ByteBuffer> data, Vector<HTTP::Header> response_headers)
     did_send_extension_api_request(Web::PageId page_id, Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, u64 request_id, String namespace_name, String function_name, String arguments_json) =|
     // A command of a filter of webRequest.filterResponseData() of the document, see ExtensionWebRequests.h.
     did_control_extension_response_filter(Web::PageId page_id, Web::HTML::CrossProcessId document_id, u64 filter_id, u8 command, u64 argument, ByteBuffer data) =|
     did_reply_to_extension_event(Web::PageId page_id, Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, u64 token, bool has_listeners, bool has_response, Optional<String> response_json, Optional<String> error) =|
     did_inject_extension_content(Web::PageId page_id, Web::HTML::CrossProcessId document_id, u64 token, Web::WebExtensions::ContentInjectionOutcome outcome, Optional<String> result) =|
-    did_request_file_for_webdriver(Web::PageId page_id, u64 command_id, ByteString path, i32 request_id) =|
+    did_request_file_for_webdriver(Web::PageId page_id, u64 command_id, ByteString path) => async (i32 error, Optional<IPC::File> file)
     did_request_color_picker(Web::PageId page_id, Color current_color) =|
     did_request_date_picker(Web::PageId page_id, Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum) =|
     did_request_geolocation_position(Web::PageId page_id, u64 request_id, Web::HTML::CrossProcessId document_id) =|

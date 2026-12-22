@@ -407,8 +407,8 @@ private:
     virtual void did_exit_picture_in_picture() override;
     virtual void did_change_picture_in_picture_video_size(Gfx::IntSize video_size) override;
     virtual void did_change_picture_in_picture_player_controls_visibility(bool shown) override;
-    virtual void did_request_file(ByteString path, i32 request_id) override;
-    virtual void did_request_extension_resource(URL::URL url, ByteString method, Optional<Web::HTML::CrossProcessId> client_document_id, bool has_origin_of_url_unlike_client, Optional<URL::URL> document_url, Optional<URL::URL> url_that_redirected, ByteString web_request_type, i32 request_id) override;
+    virtual void did_request_file(ByteString path, IPC::Reply<i32, Optional<IPC::File>> reply) override;
+    virtual void did_request_extension_resource(URL::URL url, ByteString method, Optional<Web::HTML::CrossProcessId> client_document_id, bool has_origin_of_url_unlike_client, Optional<URL::URL> document_url, Optional<URL::URL> url_that_redirected, ByteString web_request_type, IPC::Reply<Optional<ByteBuffer>, Vector<HTTP::Header>> reply) override;
     virtual void did_send_extension_api_request(Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, u64 request_id, String namespace_name, String function_name, String arguments_json) override;
     void did_send_content_script_api_request(Web::HTML::CrossProcessId document_id, String const& extension_uuid, u64 request_id, String const& namespace_name, String const& function_name, String const& arguments_json);
     virtual void did_control_extension_response_filter(Web::HTML::CrossProcessId document_id, u64 filter_id, u8 command, u64 argument, ByteBuffer data) override;
@@ -416,7 +416,7 @@ private:
     virtual void did_inject_extension_content(Web::HTML::CrossProcessId document_id, u64 token, Web::WebExtensions::ContentInjectionOutcome outcome, Optional<String> result) override;
     void send_extension_message(Extension const&, Web::HTML::CrossProcessId sender_document_id, Optional<String> const& sender_content_script_extension_uuid, JsonObject const& sender, u64 request_id, String const& message_json);
     static void fire_storage_changed(Extension const&, String const& changes_json);
-    virtual void did_request_file_for_webdriver(u64 command_id, ByteString path, i32 request_id) override;
+    virtual void did_request_file_for_webdriver(u64 command_id, ByteString path, IPC::Reply<i32, Optional<IPC::File>> reply) override;
     virtual void did_request_color_picker(Color current_color) override;
     virtual void did_request_date_picker(Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum) override;
     virtual void did_request_geolocation_position(u64 request_id, Web::HTML::CrossProcessId document_id) override;

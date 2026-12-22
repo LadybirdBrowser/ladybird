@@ -15,7 +15,7 @@
 #include <LibFetch/Fetch/Engine/NetworkActivityObservers.h>
 #include <LibGC/Weak.h>
 #include <LibGfx/Rect.h>
-#include <LibIPC/Forward.h>
+#include <LibIPC/ReplyScope.h>
 #include <LibJS/Forward.h>
 #include <LibWeb/CSS/StyleSheetIdentifier.h>
 #include <LibWeb/DOM/AccessibilityChangeTracker.h>
@@ -457,6 +457,7 @@ private:
     double m_zoom_level { 1.0 };
     double m_maximum_frames_per_second { 60.0 };
     bool m_frame_rate_capped { false };
+    IPC::ReplyScope m_requests;
     Web::PageId m_id { 0 };
     bool m_has_pending_input_method_state_update { false };
     u64 m_next_delete_all_cookies_request_id { 1 };

@@ -81,16 +81,10 @@ void ConnectionFromClient::simulate_request_server_connection_loss_and_reconnect
 
 ErrorOr<IPC::TransportHandle> ConnectionFromClient::request_media_server_transport_handle()
 {
-    async_request_media_server_connection();
-    auto answer = wait_for_specific_endpoint_message<Messages::WebWorkerServer::MediaServerConnectionReady>(MayCancel::Yes);
+    auto answer = send_sync_but_allow_failure<Messages::WebWorkerClient::RequestMediaServerConnection>();
     if (!answer || !answer->handle().has_value())
         return Error::from_string_literal("The Browser did not connect a media server");
     return answer->take_handle().release_value();
-}
-
-void ConnectionFromClient::media_server_connection_ready(Optional<IPC::TransportHandle>)
-{
-    dbgln("The Browser connected a media server that nothing is waiting for");
 }
 
 ErrorOr<NonnullOwnPtr<IPC::Transport>> ConnectionFromClient::request_image_decoder_transport()
@@ -104,8 +98,7 @@ ErrorOr<NonnullOwnPtr<IPC::Transport>> ConnectionFromClient::request_image_decod
 void ConnectionFromClient::connect_to_compositor()
 {
     // NB: This process may host a page too, so a worker without a compositor goes on without one.
-    async_request_compositor_connection();
-    auto response = wait_for_specific_endpoint_message<Messages::WebWorkerServer::CompositorConnectionReady>(MayCancel::Yes);
+    auto response = send_sync_but_allow_failure<Messages::WebWorkerClient::RequestCompositorConnection>();
     if (!response)
         return;
     auto previous_generation = exchange(m_compositor_generation, response->compositor_generation());
@@ -120,11 +113,6 @@ void ConnectionFromClient::connect_to_compositor()
     m_compositor_connection->on_compositor_lost = [this] {
         m_page_host->compositor_process_lost();
     };
-}
-
-void ConnectionFromClient::compositor_connection_ready(IPC::TransportHandle, u64)
-{
-    dbgln("The Browser connected a compositor that nothing is waiting for");
 }
 
 void ConnectionFromClient::compositor_process_reconnected(u64 compositor_generation)
@@ -269,9 +257,8 @@ void ConnectionFromClient::release_agent_state()
 
     m_transformers.clear();
     m_pending_transform_inits.clear();
-    m_requested_files.clear();
-    // NB: The callbacks of extension file reads still pending hold roots in the heap, which goes away next.
-    m_requested_extension_resources.clear();
+    // The callbacks can hold roots in the heap that goes away next.
+    m_requests.cancel_all();
     m_request_server_died_callback_for_testing = nullptr;
     if (m_compositor_connection)
         m_compositor_connection->on_compositor_lost = nullptr;
@@ -289,27 +276,28 @@ void ConnectionFromClient::finish_shutdown()
 
 void ConnectionFromClient::request_file(Web::FileRequest request)
 {
-    auto request_id = ++last_id;
-
-    auto path = request.path();
-    m_requested_files.set(request_id, move(request));
-    async_did_request_file(path, request_id);
+    async_did_request_file(request.path(), m_requests.track([finish = move(request.on_file_request_finish)](IPC::ReplyOr<Messages::WebWorkerClient::DidRequestFileResponse> reply) {
+        if (reply.is_error()) {
+            if (reply.error() != IPC::ReplyError::Cancelled)
+                finish(Error::from_errno(EIO));
+            return;
+        }
+        auto& result = reply.value();
+        if (result.error() || !result.file().has_value())
+            finish(Error::from_errno(result.error() ? result.error() : EIO));
+        else
+            finish(result.file()->take_handle());
+    }));
 }
 
 void ConnectionFromClient::request_extension_resource(URL::URL const& url, StringView method, Optional<URL::URL> const& url_that_redirected, StringView web_request_type, Web::PageClient::ExtensionResourceCallback on_complete)
 {
-    auto request_id = ++last_id;
-    m_requested_extension_resources.set(request_id, move(on_complete));
-    async_did_request_extension_resource(url, method, url_that_redirected, web_request_type, request_id);
-}
-
-void ConnectionFromClient::handle_extension_resource_return(i32 request_id, Optional<ByteBuffer> data, Vector<HTTP::Header> response_headers)
-{
-    // NB: The read is no longer pending once the agent shuts down.
-    auto on_complete = m_requested_extension_resources.take(request_id);
-    if (!on_complete.has_value())
-        return;
-    (*on_complete)(move(data), move(response_headers));
+    async_did_request_extension_resource(url, method, url_that_redirected, web_request_type, m_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<Messages::WebWorkerClient::DidRequestExtensionResourceResponse> reply) {
+        if (!reply.is_error())
+            on_complete(reply.value().take_data(), reply.value().take_response_headers());
+        else if (reply.error() != IPC::ReplyError::Cancelled)
+            on_complete({}, {});
+    }));
 }
 
 void ConnectionFromClient::blob_url_entry_removed(Utf16String url)
@@ -422,16 +410,6 @@ void ConnectionFromClient::connect_shared_worker(Web::HTML::TransferDataEncoder 
     if (!m_worker_host)
         return;
     m_worker_host->connect_shared_worker(move(message_port), move(outside_settings));
-}
-
-void ConnectionFromClient::handle_file_return(i32 error, Optional<IPC::File> file, i32 request_id)
-{
-    auto file_request = m_requested_files.take(request_id);
-
-    VERIFY(file_request.has_value());
-    VERIFY(file_request.value().on_file_request_finish);
-
-    file_request.value().on_file_request_finish(error != 0 ? Error::from_errno(error) : ErrorOr<Core::Handle> { file->take_handle() });
 }
 
 void ConnectionFromClient::broadcast_channel_message(Web::HTML::BroadcastChannelMessage message)

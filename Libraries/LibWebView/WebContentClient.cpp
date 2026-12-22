@@ -1656,10 +1656,10 @@ Messages::WebContentClient::DidLoseRequestServerConnectionResponse WebContentCli
     return move(connection.value().handle);
 }
 
-void WebContentClient::request_media_server_connection()
+void WebContentClient::request_media_server_connection(IPC::Reply<Optional<IPC::TransportHandle>> reply)
 {
     // A MediaServer cannot take in new platform features once it is running, so it is not launched without them.
-    Application::the().when_platform_features_are_current([weak_self = make_weak_ptr<WebContentClient>()] {
+    Application::the().when_platform_features_are_current([weak_self = make_weak_ptr<WebContentClient>(), reply = move(reply)] {
         auto self = weak_self.strong_ref();
         if (!self || !self->is_open())
             return;
@@ -1671,11 +1671,11 @@ void WebContentClient::request_media_server_connection()
         });
         if (connection.is_error()) {
             warnln("Unable to connect a MediaServer client: {}", connection.error());
-            self->async_media_server_connection_ready(OptionalNone {});
+            reply(OptionalNone {});
             return;
         }
         self->m_media_server_client_id = connection.value().client_id;
-        self->async_media_server_connection_ready(move(connection.value().handle));
+        reply(move(connection.value().handle));
     });
 }
 

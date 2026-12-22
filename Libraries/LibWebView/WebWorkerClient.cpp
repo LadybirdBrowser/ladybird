@@ -278,69 +278,56 @@ Messages::WebWorkerClient::DidRequestBlobUrlEntryResponse WebWorkerClient::did_r
 // A worker of a process that hosts an extension's pages may load each of the extension's files. Any other worker may
 // load only the web-accessible files of extensions. The response does not tell a file the worker may not load from
 // one that does not exist.
-void WebWorkerClient::did_request_extension_resource(URL::URL url, ByteString method, Optional<URL::URL> url_that_redirected, ByteString web_request_type, i32 request_id)
+void WebWorkerClient::did_request_extension_resource(URL::URL url, ByteString method, Optional<URL::URL> url_that_redirected, ByteString web_request_type, IPC::Reply<Optional<ByteBuffer>, Vector<HTTP::Header>> reply)
 {
     if (!m_inside_settings)
         return;
 
     auto extension = Application::extension_registry().extension_for_url(url);
     // NB: A worker of a private session loads only the files of extensions that run in private sessions.
-    if (!extension || !HTTP::is_method(method) || !extension->may_run_in(is_private())) {
-        async_handle_extension_resource_return(request_id, {}, {});
+    if (!extension || !HTTP::is_method(method) || !extension->may_run_in(is_private()))
         return;
-    }
     auto access = m_host && m_host->hosted_extension() == extension ? ExtensionResourceAccess::All : ExtensionResourceAccess::WebAccessibleOnly;
     ExtensionResourceRequester requester { .origin = m_inside_settings->origin() };
     // NB: The process can only narrow what it loads by naming the URL that redirected, as a page's can.
-    if (url_that_redirected.has_value() && !extension->narrow_access_after_redirect(url.serialize_path(), *url_that_redirected, access, requester)) {
-        async_handle_extension_resource_return(request_id, {}, {});
+    if (url_that_redirected.has_value() && !extension->narrow_access_after_redirect(url.serialize_path(), *url_that_redirected, access, requester))
         return;
-    }
     // NB: A worker has no document that the Hub knows, so it is told of as one of no document, as RequestServer tells of
     //     its other requests.
     ExtensionWebRequest web_request { .id = 0, .url = url, .method = move(method), .resource_type = move(web_request_type), .document_url = {}, .request_headers = {}, .status_code = {}, .response_headers = {}, .from_cache = false, .tab_id = {}, .redirect_url = {}, .error = {}, .frame_id = 0, .parent_frame_id = -1, .is_of_background_page = false };
     web_request.is_private = is_private() == IsPrivate::Yes;
-    ExtensionWebRequests::will_load_extension_resource(move(web_request), m_resource_requester_id, [client = NonnullRefPtr { *this }, extension = extension.release_nonnull(), path = url.serialize_path(), access, requester, request_id](bool may_load) {
-        if (!client->is_open())
+    ExtensionWebRequests::will_load_extension_resource(move(web_request), m_resource_requester_id, [client = NonnullRefPtr { *this }, extension = extension.release_nonnull(), path = url.serialize_path(), access, requester, reply = move(reply)](bool may_load) mutable {
+        if (!client->is_open() || !may_load)
             return;
-        if (!may_load) {
-            client->async_handle_extension_resource_return(request_id, {}, {});
-            return;
-        }
-        extension->read_resource_in_background(path, access, requester, [client, request_id](Optional<ExtensionResource> resource) {
-            if (!client->is_open())
-                return;
-            if (!resource.has_value()) {
-                client->async_handle_extension_resource_return(request_id, {}, {});
-                return;
-            }
-            client->async_handle_extension_resource_return(request_id, move(resource->data), move(resource->response_headers));
+        extension->read_resource_in_background(path, access, requester, [client, reply = move(reply)](Optional<ExtensionResource> resource) {
+            if (client->is_open() && resource.has_value())
+                reply(resource->data, resource->response_headers);
         });
     });
 }
 
-void WebWorkerClient::did_request_file(ByteString path, i32 request_id)
+void WebWorkerClient::did_request_file(ByteString path, IPC::Reply<i32, Optional<IPC::File>> reply)
 {
     if (!m_inside_settings)
         return;
 
     // NB: As a page, a worker reads a local file only through this broker, and only local file content may.
     if (!m_may_read_local_files) {
-        async_handle_file_return(EACCES, {}, request_id);
+        reply(EACCES, {});
         return;
     }
 
     auto file = open_local_file_for_renderer(path);
     if (file.is_error())
-        async_handle_file_return(file.error().code(), {}, request_id);
+        reply(file.error().code(), {});
     else
-        async_handle_file_return(0, file.release_value(), request_id);
+        reply(0, file.release_value());
 }
 
-void WebWorkerClient::request_media_server_connection()
+void WebWorkerClient::request_media_server_connection(IPC::Reply<Optional<IPC::TransportHandle>> reply)
 {
     // A MediaServer cannot take in new platform features once it is running, so it is not launched without them.
-    Application::the().when_platform_features_are_current([weak_self = make_weak_ptr<WebWorkerClient>()] {
+    Application::the().when_platform_features_are_current([weak_self = make_weak_ptr<WebWorkerClient>(), reply = move(reply)] {
         auto self = weak_self.strong_ref();
         if (!self || !self->is_open())
             return;
@@ -353,10 +340,10 @@ void WebWorkerClient::request_media_server_connection()
         });
         if (connection.is_error()) {
             warnln("Unable to connect a MediaServer client: {}", connection.error());
-            self->async_media_server_connection_ready(OptionalNone {});
+            reply(OptionalNone {});
             return;
         }
-        self->async_media_server_connection_ready(move(connection.value().handle));
+        reply(move(connection.value().handle));
     });
 }
 
@@ -375,9 +362,9 @@ void WebWorkerClient::did_release_image_decoder()
         ImageDecoderManager::the().process_did_release_decoder(child_id(), *generation);
 }
 
-void WebWorkerClient::request_compositor_connection()
+void WebWorkerClient::request_compositor_connection(IPC::Reply<IPC::TransportHandle, u64> reply)
 {
-    Application::the().connect_worker_to_compositor(*this);
+    Application::the().connect_worker_to_compositor(*this, move(reply));
 }
 
 void WebWorkerClient::did_post_broadcast_channel_message(Web::HTML::PostedBroadcastChannelMessage message)

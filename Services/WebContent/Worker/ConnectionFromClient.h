@@ -11,6 +11,7 @@
 #include <AK/Utf16String.h>
 #include <LibGC/Root.h>
 #include <LibIPC/ConnectionFromClient.h>
+#include <LibIPC/ReplyScope.h>
 #include <LibJS/Forward.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/Scripting/ScriptAbortHandle.h>
@@ -79,7 +80,6 @@ private:
     Web::Page const& page() const;
 
     virtual void connect_to_request_server(IPC::TransportHandle handle, int client_id, Optional<Utf16String> top_level_site) override;
-    virtual void media_server_connection_ready(Optional<IPC::TransportHandle> handle) override;
     virtual void simulate_request_server_connection_loss_and_reconnect_for_testing(IPC::TransportHandle replacement_handle, int client_id, Optional<Utf16String> top_level_site) override;
     virtual void set_site_compatibility_data(JsonValue data) override;
     virtual void set_permission_snapshot(Web::Permissions::PermissionSnapshot snapshot) override;
@@ -95,12 +95,9 @@ private:
     virtual void start_worker(URL::URL url, Web::HTML::WorkerType type, Web::HTML::RequestCredentials credentials, String name, Web::HTML::TransferDataEncoder, Web::HTML::SerializedEnvironmentSettingsObject, Web::HTML::AgentType, URL::Origin origin, Web::HTML::EnvironmentId environment_id, bool has_process_to_itself, Optional<Web::ServiceWorker::ServiceWorkerDescriptor> active_service_worker) override;
     virtual void start_service_worker(Web::ServiceWorker::ServiceWorkerStartRequest) override;
     virtual void connect_shared_worker(Web::HTML::TransferDataEncoder, Web::HTML::SerializedEnvironmentSettingsObject) override;
-    virtual void handle_file_return(i32 error, Optional<IPC::File> file, i32 request_id) override;
-    virtual void handle_extension_resource_return(i32 request_id, Optional<ByteBuffer> data, Vector<HTTP::Header> response_headers) override;
     virtual void blob_url_entry_removed(Utf16String url) override;
     virtual void broadcast_channel_message(Web::HTML::BroadcastChannelMessage message) override;
     virtual void report_violation_of_environment(Web::HTML::EnvironmentId environment_id, u64 policy_index, Web::ContentSecurityPolicy::RemoteViolationDirective directive, URL::URL resource) override;
-    virtual void compositor_connection_ready(IPC::TransportHandle, u64 compositor_generation) override;
     virtual void compositor_process_reconnected(u64 compositor_generation) override;
     virtual void service_worker_job_settled(u64 request_id, Web::ServiceWorker::ServiceWorkerJobResult result) override;
     virtual void service_worker_registration_lookup_finished(u64 request_id, Vector<Web::ServiceWorker::ServiceWorkerRegistrationSnapshot> registrations) override;
@@ -135,9 +132,7 @@ private:
 
     // FIXME: Route console messages to the Browser UI using a ConsoleClient
 
-    HashMap<int, Web::FileRequest> m_requested_files {};
-    HashMap<int, Web::PageClient::ExtensionResourceCallback> m_requested_extension_resources {};
-    int last_id { 0 };
+    IPC::ReplyScope m_requests;
 
     RefPtr<DedicatedWorkerThreadLink> m_dedicated_worker_thread_link;
     HashMap<u64, GC::Root<Web::WebRTC::RTCRtpScriptTransformer>> m_transformers;
