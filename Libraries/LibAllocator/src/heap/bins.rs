@@ -5,8 +5,8 @@
  */
 
 //! Each slab belongs to one domain and one size class for its entire life.
-//! A bin tracks slabs by occupancy and fills the fullest available slab
-//! first. Tags, free bitmaps and exact live starts are outside the payload.
+//! A bin fills the available slab with the lowest address first. Tags, free
+//! bitmaps and exact live starts are outside the payload.
 
 use super::classes::{BINS, CLASSES, COUNT, SIZES, size};
 use super::{Layout, Lock, PARTITIONS, Shared, Statistics, os};
@@ -178,8 +178,11 @@ enum Activity {
 struct Slab {
     mask: *mut u64,
     words: u32,
+    // Links in the bin's spare list or in its heap of partial slabs. There,
+    // prev is the parent of a first child and the left sibling of others.
     next: u32,
     prev: u32,
+    child: u32,
     used: u16,
     activity: Activity,
     // When an empty slab joined its bin's spares, in milliseconds.
@@ -248,15 +251,15 @@ pub(super) struct Pool {
     dumped: u32,
 }
 
-const LEVELS: usize = 8;
 pub(super) struct Bin {
-    heads: [u32; LEVELS],
+    // The partial slab with the lowest address, which is the root of a
+    // pairing heap of all of them.
+    partial: u32,
     // Empty slabs, most recently emptied first. The first `dirty` still
     // have their pages; `oldest` is the last of those.
     spare: u32,
     dirty: u32,
     oldest: u32,
-    available: u32,
     slabs: u32,
     assigned: usize,
     returned: u64,
@@ -424,38 +427,113 @@ impl Pool {
 }
 
 impl Bin {
-    fn level(r: &Region, used: u16) -> usize {
-        used as usize * size(r.index) * LEVELS / SLAB_SIZE
+    // SAFETY: The caller of this and the other functions on the heap holds the
+    // bin lock, and the slabs belong to this bin. Here, both are the root of a
+    // heap, or zero for an empty one.
+    unsafe fn meld(r: &Region, a: u32, b: u32) -> u32 {
+        if a == 0 || b == 0 {
+            return a | b;
+        }
+        let (root, child) = (a.min(b), a.max(b));
+        // SAFETY: The caller keeps the contract.
+        unsafe {
+            let first = core::mem::replace(&mut (*r.slab(root)).child, child);
+            (*r.slab(child)).next = first;
+            (*r.slab(child)).prev = root;
+            if first != 0 {
+                (*r.slab(first)).prev = child;
+            }
+        }
+        root
     }
 
-    fn link(&mut self, r: &Region, id: u32, level: usize) {
+    // Make one heap of a slab's children, in pairs so that the next removals
+    // find fewer of them.
+    unsafe fn meld_children(r: &Region, id: u32) -> u32 {
+        // SAFETY: The caller keeps the contract.
         unsafe {
-            let slab = &mut *r.slab(id);
-            let head = self.heads[level];
-            slab.next = head;
-            slab.prev = 0;
-            if head != 0 {
-                (*r.slab(head)).prev = id;
+            let mut next = core::mem::replace(&mut (*r.slab(id)).child, 0);
+            let mut pairs = 0;
+            while next != 0 {
+                let a = next;
+                let b = Self::detach(r, a);
+                next = if b == 0 { 0 } else { Self::detach(r, b) };
+                let pair = Self::meld(r, a, b);
+                (*r.slab(pair)).next = pairs;
+                pairs = pair;
             }
-            self.heads[level] = id;
-            self.available |= 1 << level;
+            let mut root = 0;
+            while pairs != 0 {
+                let pair = pairs;
+                pairs = Self::detach(r, pair);
+                root = Self::meld(r, root, pair);
+            }
+            root
         }
     }
 
-    fn unlink(&mut self, r: &Region, id: u32, level: usize) {
+    // Returns the next sibling.
+    unsafe fn detach(r: &Region, id: u32) -> u32 {
+        // SAFETY: The caller keeps the contract.
+        let slab = unsafe { &mut *r.slab(id) };
+        slab.prev = 0;
+        core::mem::replace(&mut slab.next, 0)
+    }
+
+    fn add_partial(&mut self, r: &Region, id: u32) {
+        // SAFETY: This slab is in no list or heap.
+        unsafe {
+            Self::detach(r, id);
+            (*r.slab(id)).child = 0;
+            self.partial = Self::meld(r, self.partial, id);
+        }
+    }
+
+    fn remove_partial(&mut self, r: &Region, id: u32) {
+        // SAFETY: This slab is in the heap.
+        unsafe {
+            let children = Self::meld_children(r, id);
+            if id == self.partial {
+                self.partial = children;
+                return;
+            }
+            let prev = (*r.slab(id)).prev;
+            let next = Self::detach(r, id);
+            if (*r.slab(prev)).child == id {
+                (*r.slab(prev)).child = next;
+            } else {
+                (*r.slab(prev)).next = next;
+            }
+            if next != 0 {
+                (*r.slab(next)).prev = prev;
+            }
+            self.partial = Self::meld(r, self.partial, children);
+        }
+    }
+
+    // Visit the slabs of the heap, starting at its root, each before its
+    // children. Returns zero after the last one.
+    unsafe fn next_partial(r: &Region, mut id: u32) -> u32 {
+        // SAFETY: The caller keeps the contract.
         unsafe {
             let slab = &*r.slab(id);
-            if slab.prev == 0 {
-                self.heads[level] = slab.next;
-                if slab.next == 0 {
-                    self.available &= !(1 << level);
+            if slab.child != 0 {
+                return slab.child;
+            }
+            while id != 0 {
+                let slab = &*r.slab(id);
+                if slab.next != 0 {
+                    return slab.next;
                 }
-            } else {
-                (*r.slab(slab.prev)).next = slab.next;
+                // Go back over the siblings to the parent.
+                let mut child = id;
+                id = slab.prev;
+                while id != 0 && (*r.slab(id)).child != child {
+                    child = id;
+                    id = (*r.slab(id)).prev;
+                }
             }
-            if slab.next != 0 {
-                (*r.slab(slab.next)).prev = slab.prev;
-            }
+            0
         }
     }
 
@@ -490,7 +568,7 @@ impl Bin {
 
     fn add_spare(&mut self, r: &Region, id: u32, now: usize) {
         // SAFETY: The bin lock protects the spare list. The slab has just
-        // left the level lists, so its links are free.
+        // left the partial slabs, so its links are free.
         unsafe {
             let slab = &mut *r.slab(id);
             slab.next = self.spare;
@@ -568,16 +646,18 @@ impl Bin {
         debug_assert!(!out.is_empty());
         // A refill takes as many slots as one nonempty bitmap word
         // can supply. Never open another slab to fill a thread cache.
-        if self.available == 0 {
+        if self.partial == 0 {
             let id = self.take_slab(r);
             if id == 0 {
                 return 0;
             }
             self.slabs += 1;
-            self.link(r, id, 0);
+            self.add_partial(r, id);
         }
-        let level = self.available.ilog2() as usize;
-        let id = self.heads[level];
+        // Filling the lowest addresses first gives the other slabs time to
+        // empty. What lives long then gathers in few slabs, also when far
+        // more was live at the time it was allocated.
+        let id = self.partial;
         // SAFETY: The bin lock protects this non-full slab and its mask.
         let slab = unsafe { &mut *r.slab(id) };
         let base = r.base(id);
@@ -603,13 +683,7 @@ impl Bin {
         }
         slab.used += count as u16;
         if slab.words == 0 {
-            self.unlink(r, id, level);
-        } else {
-            let new = Self::level(r, slab.used);
-            if new != level {
-                self.unlink(r, id, level);
-                self.link(r, id, new);
-            }
+            self.remove_partial(r, id);
         }
         self.assigned += count;
         count
@@ -640,17 +714,14 @@ impl Bin {
             slab.words |= 1 << word;
             slab.activity = Activity::Changed;
             let used = slab.used;
-            let old = Self::level(r, used + 1);
-            let new = Self::level(r, used);
-            if !full {
-                if used != 0 && new == old {
-                    continue;
-                }
-                self.unlink(r, id, old);
-            }
             if used != 0 {
-                self.link(r, id, new);
+                if full {
+                    self.add_partial(r, id);
+                }
                 continue;
+            }
+            if !full {
+                self.remove_partial(r, id);
             }
 
             // Keep the address and classification even when all of the
@@ -679,27 +750,29 @@ impl Bin {
             return;
         }
         let size = size(r.index);
-        for mut id in self.heads {
-            while id != 0 {
-                let slab = unsafe { &mut *r.slab(id) };
-                let base = r.base(id);
-                id = slab.next;
-                match slab.activity {
-                    Activity::Clean => continue,
-                    Activity::Changed if !force => {
-                        slab.activity = Activity::Idle;
-                        self.changed = true;
-                        continue;
-                    }
-                    _ => {}
+        let mut id = self.partial;
+        while id != 0 {
+            // SAFETY: The bin lock protects the heap and its slabs. Nothing
+            // below changes the heap.
+            let next = unsafe { Self::next_partial(r, id) };
+            let slab = unsafe { &mut *r.slab(id) };
+            let base = r.base(id);
+            id = next;
+            match slab.activity {
+                Activity::Clean => continue,
+                Activity::Changed if !force => {
+                    slab.activity = Activity::Idle;
+                    self.changed = true;
+                    continue;
                 }
-                // SAFETY: The bin lock protects this slab throughout
-                // the bitmap scan and the calls to the kernel.
-                let (returned, success) = unsafe { slab.discard_free_pages(r.state, base, size, page) };
-                self.returned += returned;
-                slab.activity = if success { Activity::Clean } else { Activity::Idle };
-                self.changed |= !success;
+                _ => {}
             }
+            // SAFETY: The bin lock protects this slab throughout
+            // the bitmap scan and the calls to the kernel.
+            let (returned, success) = unsafe { slab.discard_free_pages(r.state, base, size, page) };
+            self.returned += returned;
+            slab.activity = if success { Activity::Clean } else { Activity::Idle };
+            self.changed |= !success;
         }
     }
 
@@ -737,6 +810,50 @@ fn idle_sweeps_keep_newly_emptied_slabs_warm() {
     state.collect_at(false, 1100);
     assert_eq!(heap.statistics().cached_bytes, 0);
     assert_eq!(heap.statistics().returned_bytes, SLAB_SIZE as u64);
+}
+
+#[test]
+fn partial_slabs_form_a_heap_by_address() {
+    let heap = crate::Allocator::new();
+    let state = heap.state().unwrap();
+    let index = super::classes::index(crate::Domain::Data as usize, 1024, 8).unwrap();
+    state.bin(index, |bin, r| {
+        const COUNT: u32 = 200;
+        for id in 1..=COUNT {
+            assert_eq!(bin.take_slab(r), id);
+        }
+        let mut expected = std::collections::BTreeSet::new();
+        let mut random = 1_u32;
+        for _ in 0..20_000 {
+            random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            // Remove the root often, as refills do.
+            let id = match (random >> 8) % 4 {
+                0 if bin.partial != 0 => bin.partial,
+                _ => (random >> 16) % COUNT + 1,
+            };
+            if expected.remove(&id) {
+                bin.remove_partial(r, id);
+            } else {
+                expected.insert(id);
+                bin.add_partial(r, id);
+            }
+            assert_eq!(bin.partial, expected.first().copied().unwrap_or(0));
+            if random >> 25 == 0 {
+                let mut visited = std::vec::Vec::new();
+                let mut id = bin.partial;
+                while id != 0 {
+                    visited.push(id);
+                    // SAFETY: This closure holds the bin lock.
+                    id = unsafe { Bin::next_partial(r, id) };
+                }
+                visited.sort_unstable();
+                assert!(visited.iter().eq(&expected));
+            }
+        }
+        while bin.partial != 0 {
+            bin.remove_partial(r, bin.partial);
+        }
+    });
 }
 
 #[test]

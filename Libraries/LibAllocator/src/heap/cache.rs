@@ -170,12 +170,14 @@ impl Cache {
         true
     }
 
-    // A full stack returns its older half. Keeping the rest means a thread
-    // that alternates between freeing and allocating does not go straight
-    // back to the bin lock for a refill.
+    // A full stack returns about half of its slots. Keeping the rest means a
+    // thread that alternates between freeing and allocating does not go
+    // straight back to the bin lock for a refill. Return those at the higher
+    // addresses, where the bins want slabs to empty.
     fn drain(&mut self, state: &Shared, i: usize) {
         let length = self.lengths[i] as usize;
-        let count = length.div_ceil(2);
+        // SAFETY: This thread owns the stack and holds no reference to it.
+        let count = move_higher_half_to_front(unsafe { &mut (&mut *self.stack(i))[..length] });
         self.release(state, i, count);
         // SAFETY: This thread owns the stack and holds no reference to it.
         unsafe { &mut *self.stack(i) }.copy_within(count..length, 0);
@@ -259,6 +261,55 @@ const OFFSETS: [u16; classes::COUNT + 1] = {
     offsets
 };
 const SLOTS: usize = OFFSETS[classes::COUNT] as usize;
+
+// Split around the mean of a few entries, which costs less than finding the
+// median. Returns the length of the higher part, which is at least a quarter
+// of the slots, so that a thread does not drain its stack again right away.
+fn move_higher_half_to_front(slots: &mut [*mut u8]) -> usize {
+    let length = slots.len();
+    // User space addresses have room to add four.
+    let sample = |k: usize| slots[k * (length - 1) / 3].addr();
+    let pivot = (sample(0) + sample(1) + sample(2) + sample(3)) / 4;
+    let mut count = 0;
+    // Which part a slot is in is hard to predict, so swap without a branch.
+    for k in 0..length {
+        let slot = slots[k];
+        slots.swap(k, count);
+        count += usize::from(slot.addr() >= pivot);
+    }
+    if count < length.div_ceil(4) {
+        // A few far higher addresses pulled the mean up.
+        count = length.div_ceil(2);
+        slots.select_nth_unstable_by(count - 1, |a, b| b.cmp(a));
+    }
+    count
+}
+
+#[test]
+fn draining_returns_higher_addresses() {
+    for length in 2..=128_usize {
+        for step in [0, 1, 37, 1 << 20] {
+            let mut slots: std::vec::Vec<_> = (0..length)
+                .map(|k| core::ptr::without_provenance_mut::<u8>(4096 + k * step % 128 * 64))
+                .collect();
+            if step == 1 << 20 {
+                // One slot far above all others must not make drains tiny.
+                for (k, slot) in slots.iter_mut().enumerate() {
+                    *slot = slot.wrapping_add(k * 64);
+                }
+                slots[length - 1] = slots[length - 1].wrapping_add(1 << 30);
+            }
+            let mut expected = slots.clone();
+            let count = move_higher_half_to_front(&mut slots);
+            assert!(count >= length.div_ceil(4));
+            let (higher, lower) = slots.split_at(count);
+            assert!(lower.iter().all(|low| higher.iter().all(|high| low < high)));
+            expected.sort();
+            slots.sort();
+            assert_eq!(slots, expected);
+        }
+    }
+}
 
 // Draw a uniform permutation of a refill after releasing the bin lock.
 // An empty reservoir, including after fork, fetches fresh OS randomness.
