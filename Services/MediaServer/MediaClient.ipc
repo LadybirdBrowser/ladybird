@@ -6,14 +6,6 @@
 
 endpoint MediaClient
 {
-    file_media_support_reported(u64 request_id, Media::MediaSupportInfo info) =|
-    decoder_capabilities_reported(u64 request_id, Optional<Media::DecoderCapabilities> capabilities) =|
-    audio_data_decoded(u64 request_id, u32 sample_rate, u32 channel_count, u64 frame_count, Core::AnonymousBuffer planar_samples) =|
-    audio_data_decode_failed(u64 request_id, Media::DecoderError error) =|
-    // The data of the frames follows their order in the buffer. There are no frames if the media has no video track
-    // that can be read.
-    video_frames_demuxed(u64 request_id, Media::CodecID codec_id, Vector<u64> frame_sizes, Vector<AK::Duration> frame_durations, Vector<bool> frame_keyframe_flags, Core::AnonymousBuffer frame_data) =|
-
     media_stream_data_requested(u64 stream_id, Optional<u64> offset) =|
 
     playback_session_clock_changed(u64 session_id, Media::MediaTimeReader time_reader) =|
