@@ -122,7 +122,7 @@ struct RareData {
     prototype_transitions: HashMap<usize, GcWeak<Shape>, RandomState>,
     delete_transitions: HashMap<PropertyKey, GcWeak<Shape>, RandomState>,
     child_prototype_shapes: Vec<GcWeak<Shape>>,
-    own_string_keys: Option<OwnStringKeys>,
+    own_keys: Option<OwnKeys>,
     /// How objects of the new object shape and of up to two other shapes take a copy of the properties of an object of
     /// this shape (see `Object::copy_properties_in_one_go()`). Boxed, as most shapes with rare data are never copied
     /// from.
@@ -276,8 +276,8 @@ impl ShapeKey {
     }
 }
 
-/// The string keys of the properties of a shape, as with_own_string_keys() caches them.
-struct OwnStringKeys {
+/// The string and symbol keys of the properties of a shape, as with_own_keys() caches them.
+struct OwnKeys {
     /// The dictionary generation of the shape when the keys were collected. Changing the properties of a shape in
     /// place changes its generation.
     generation: u32,
@@ -285,6 +285,8 @@ struct OwnStringKeys {
     /// The enumerable subset of `keys` when at least one string property is non-enumerable, or `None` when every entry
     /// in `keys` is enumerable.
     enumerable_keys: Option<Box<[Value]>>,
+    /// The symbol keys, without private names.
+    symbol_keys: Box<[Value]>,
 }
 
 /// The parts of a shape the interpreter does not read: one word that is null, a forward transition (an owned GcWeak)
@@ -398,18 +400,20 @@ unsafe impl Trace for ShapeStorage {
 }
 
 // SAFETY: Visits the keys.
-unsafe impl Trace for OwnStringKeys {
+unsafe impl Trace for OwnKeys {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        // SAFETY: The keys are the shape's own, which only with_own_string_keys() replaces, and nothing writes them.
+        // SAFETY: The keys are the shape's own, which only with_own_keys() replaces, and nothing writes them.
         unsafe { visitor.visit_owned_values(&self.keys) };
         if let Some(enumerable_keys) = &self.enumerable_keys {
             // SAFETY: As above.
             unsafe { visitor.visit_owned_values(enumerable_keys) };
         }
+        // SAFETY: As above.
+        unsafe { visitor.visit_owned_values(&self.symbol_keys) };
     }
 }
 
-// SAFETY: Visits the keys of delete transitions, the own string keys, the shapes of integrity levels and the watchpoint
+// SAFETY: Visits the keys of delete transitions, the own keys, the shapes of integrity levels and the watchpoint
 //         sets of slots. Transition targets, child prototype shapes, cached destination prototype chains and the shapes
 //         of copy plans are weak. Addresses used as keys are only compared.
 unsafe impl Trace for RareData {
@@ -418,7 +422,7 @@ unsafe impl Trace for RareData {
         for property_key in self.delete_transitions.keys() {
             property_key.trace(visitor);
         }
-        self.own_string_keys.trace(visitor);
+        self.own_keys.trace(visitor);
         // NB: The shapes and watchpoint sets are visited as owned slots, so that a collection that moves them rewrites
         //     them here rather than keeping them where they are.
         // SAFETY: The rare data is the shape's own, which only the shape's own methods change, and only its destructor
@@ -1230,24 +1234,26 @@ impl Shape {
 
     pub fn cached_enumerable_string_key_count(&self) -> Option<usize> {
         let rare_data = self.rare_data()?;
-        let keys = rare_data.own_string_keys.as_ref()?;
+        let keys = rare_data.own_keys.as_ref()?;
         (keys.generation == self.dictionary_generation())
             .then(|| keys.enumerable_keys.as_deref().unwrap_or(&keys.keys).len())
     }
 
-    /// Calls `callback` with all own string keys of this shape in insertion order, and the enumerable subset of those
-    /// string keys, both as slices of string values. They are made the first time they are asked for, and kept on the
-    /// shape until its properties change. The callback must not allocate cells.
-    pub fn with_own_string_keys<R>(&self, vm: &Vm, callback: impl FnOnce(&[Value], &[Value]) -> R) -> R {
+    /// Calls `callback` with all own string keys of this shape in insertion order, the enumerable subset of those
+    /// string keys, and the own symbol keys other than private names in insertion order, as slices of values. They are
+    /// made the first time they are asked for, and kept on the shape until its properties change. The callback must not
+    /// allocate cells.
+    pub fn with_own_keys<R>(&self, vm: &Vm, callback: impl FnOnce(&[Value], &[Value], &[Value]) -> R) -> R {
         let generation = self.dictionary_generation();
         let is_cached = self.rare_data().is_some_and(|rare_data| {
             rare_data
-                .own_string_keys
+                .own_keys
                 .as_ref()
-                .is_some_and(|own_string_keys| own_string_keys.generation == generation)
+                .is_some_and(|own_keys| own_keys.generation == generation)
         });
         if !is_cached {
             let mut property_keys = Vec::with_capacity(self.property_count() as usize);
+            let symbol_keys = MarkedVec::new(vm);
             let mut all_enumerable = true;
             self.for_each_property_in_insertion_order(|property_key, metadata| {
                 if property_key.is_string() {
@@ -1257,6 +1263,8 @@ impl Shape {
                         NonSymbolPropertyKey::from(property_key.as_string().clone()),
                         is_enumerable,
                     ));
+                } else if property_key.is_symbol() && !property_key.is_private() {
+                    symbol_keys.push(Value::from_symbol(property_key.as_symbol()));
                 }
                 ControlFlow::Continue(())
             });
@@ -1265,7 +1273,7 @@ impl Shape {
                 keys.push(property_key.to_value(vm));
             }
             self.with_rare_data(vm, |rare_data| {
-                rare_data.own_string_keys = Some(OwnStringKeys {
+                rare_data.own_keys = Some(OwnKeys {
                     generation,
                     keys: keys.values().iter().copied().collect(),
                     enumerable_keys: if all_enumerable {
@@ -1279,19 +1287,14 @@ impl Shape {
                                 .collect(),
                         )
                     },
+                    symbol_keys: symbol_keys.values().iter().copied().collect(),
                 });
             });
         }
-        let rare_data = self.rare_data().expect("the shape has its own string keys");
-        let own_string_keys = rare_data
-            .own_string_keys
-            .as_ref()
-            .expect("the shape has its own string keys");
-        let enumerable_keys = own_string_keys
-            .enumerable_keys
-            .as_deref()
-            .unwrap_or(&own_string_keys.keys);
-        callback(&own_string_keys.keys, enumerable_keys)
+        let rare_data = self.rare_data().expect("the shape has its own keys");
+        let own_keys = rare_data.own_keys.as_ref().expect("the shape has its own keys");
+        let enumerable_keys = own_keys.enumerable_keys.as_deref().unwrap_or(&own_keys.keys);
+        callback(&own_keys.keys, enumerable_keys, &own_keys.symbol_keys)
     }
 
     /// Which kept plan copies the properties of an object of this shape to an object of the shape `target`, if one

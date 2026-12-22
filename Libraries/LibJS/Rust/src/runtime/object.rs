@@ -1288,6 +1288,12 @@ impl Object {
         self.has_ordinary_named_property_lookup() && self.methods().internal_set.is_none()
     }
 
+    /// Whether [[OwnPropertyKeys]] of this object is the ordinary one, which lists its array indices and then the keys
+    /// of its shape.
+    pub fn has_ordinary_own_property_keys(&self) -> bool {
+        self.methods().internal_own_property_keys.is_none()
+    }
+
     /// Whether [[OwnPropertyKeys]] and [[GetOwnProperty]] of this object are the ordinary ones and it has no indexed
     /// properties, so that its own property keys are the keys its shape has.
     pub fn own_property_keys_are_those_of_its_shape(&self) -> bool {
@@ -5462,23 +5468,34 @@ impl Object {
         Some(elements)
     }
 
-    fn copy_indexed_property_elements(&self, values: &[Value]) {
-        let Some(elements) = self.initialize_indexed_storage(values.len()) else {
+    /// Makes the elements the values of `parts`, one part after the other.
+    fn copy_indexed_property_elements(&self, parts: &[&[Value]]) {
+        let Some(mut elements) = self.initialize_indexed_storage(parts.iter().map(|part| part.len()).sum()) else {
             return;
         };
-        // SAFETY: The new storage has room for all elements and is separate from the input.
-        unsafe { core::ptr::copy_nonoverlapping(values.as_ptr(), elements, values.len()) };
+        for part in parts {
+            // SAFETY: The new storage has room for all parts and is separate from them.
+            unsafe {
+                core::ptr::copy_nonoverlapping(part.as_ptr(), elements, part.len());
+                elements = elements.add(part.len());
+            }
+        }
     }
 
     /// Initialize consecutive indexed properties from a list known to have no holes.
     pub(crate) fn set_packed_indexed_property_elements(&self, values: &[Value]) {
-        debug_assert!(!values.contains(&Value::EMPTY));
-        self.copy_indexed_property_elements(values);
+        self.set_packed_indexed_property_elements_from_parts(&[values]);
+    }
+
+    /// As above, from lists known to have no holes, one after the other.
+    pub(crate) fn set_packed_indexed_property_elements_from_parts(&self, parts: &[&[Value]]) {
+        debug_assert!(parts.iter().all(|part| !part.contains(&Value::EMPTY)));
+        self.copy_indexed_property_elements(parts);
     }
 
     /// Initialize consecutive indexed properties. An empty value in an array literal represents a hole.
     pub fn set_indexed_property_elements(&self, values: &[Value]) {
-        self.copy_indexed_property_elements(values);
+        self.copy_indexed_property_elements(&[values]);
         if values.contains(&Value::EMPTY) {
             self.indexed_storage_kind.set(IndexedStorageKind::Holey);
         }
