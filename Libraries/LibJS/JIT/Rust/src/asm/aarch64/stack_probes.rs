@@ -18,9 +18,9 @@ use crate::asm::stack_probes::STACK_PROBE_INTERVAL;
 use crate::asm::stack_probes::unrolls_stack_probes;
 
 impl Assembler<'_> {
-    /// Moves the stack pointer, which is at most a page below what was touched last, down to the address in `bottom`,
-    /// touching every page in between, then `bottom` itself. `size` is how far that is if it is known when the code is
-    /// generated, which keeps small ranges from taking a loop. Clobbers the flags.
+    /// Moves the stack pointer, whose own page was touched already, down to the address in `bottom`, touching every page
+    /// in between, then `bottom` itself. `size` is how far that is if it is known when the code is generated, which
+    /// keeps small ranges from taking a loop. Clobbers the flags.
     pub fn move_stack_pointer_down_to(&mut self, bottom: Gpr, size: Option<i32>) {
         match size {
             Some(size) if unrolls_stack_probes(size) => {

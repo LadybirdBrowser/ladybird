@@ -120,14 +120,17 @@ dependencies and without pinning loads by making them read everything.
 The address of a refined value is refined with it: `CellAddress` takes the refinement as its input,
 also of a constant, whose address is known.
 
-Two checks have no value: `AssumeValid` and `CheckPrototypeChainValid`. Nothing that relies on them
-takes them as an input, so loop invariant code motion moves no load above one that stays in its loop.
+Some checks have no value: `AssumeValid`, `AssumeLegacyArgumentsUnread` and
+`CheckPrototypeChainValid`. Nothing that relies on them takes them as an input, so loop invariant
+code motion moves no load above one that stays in its loop, other than of slots that nothing in the
+loop writes, which rely on no check.
 
 Passes see through refinements where that is sound: check elimination keeps its facts about the
 unrefined value, and remembers which node established each (`Facts::anchor()`). The uses of a check
 it removes take a value that depends on that node, and on everything that the check's input depended
 on. Where there is no such value, as after a merge of paths that established the same fact with
-different checks, the check stays.
+different checks, the check stays. `AddNamed` establishes a shape but has no value, so its object
+stands for it: what it writes keeps the loads that rely on the shape behind it.
 Global value numbering does not look through them, since a node shared with another of a weaker
 refinement would lose its dependency. After the last optimization pass, every use of a refined
 value becomes a use of the value itself (`edit::remove_refinements()`): `Refine` nodes go away,
@@ -464,7 +467,7 @@ unreachable. Each one keeps the graph valid (`passes/verify.rs`), and IR tests i
 | Check elimination | A forward dataflow of facts removes checks that passed already, decides branches that a branch on the same values decided before, and reuses loads whose value is known; may turn shape checks into `AssumeValid` plus a stable shape dependency. What used a removed check depends on what established the fact instead (section 3.2). |
 | Simplification | Again, for what the branches that check elimination decided left foldable (like the double path of `Math.abs` of an int32). Int32 checks of boxed doubles become `CheckFloat64Int32` of the doubles. |
 | Global value numbering | Again, for the nodes that check elimination and simplification made the same. |
-| Loop invariant code motion | Gives loops entered from several blocks a merged preheader, then moves effect-free nodes with inputs from outside the loop to it (but calls in cold blocks), and loads of slots nothing writes even where the loop calls; nodes that may exit too, exiting to the loop header, and not where that kind of exit was taken there before. Those from blocks that not every iteration runs, but for cold ones, move speculatively: they exit with `Hoisted`, and stay in the loop where such an exit was taken there before. No load moves above a check without a value that stays in the loop (section 3.2). |
+| Loop invariant code motion | Gives loops entered from several blocks a merged preheader, then moves effect-free nodes with inputs from outside the loop to it (but calls in cold blocks), and loads of slots nothing writes even where the loop calls; nodes that may exit too, exiting to the loop header, and not where that kind of exit was taken there before. Those from blocks that not every iteration runs, but for cold ones, move speculatively: they exit with `Hoisted`, and stay in the loop where such an exit was taken there before. No other load moves above a check without a value that stays in the loop (section 3.2). |
 | Bounds check elimination | Bounds checks against constant counts go away where the index is known to be in range: induction variables of loops whose back edge compares the grown counter with a constant bound, merges of values from outside a loop, and int32 arithmetic on them that cannot overflow. The counter an on-stack replacement entry brings is checked against the bound once where it enters, unless such a check exited there before. With the same ranges, `((x << k) + c) >> k` becomes `x + (c >> k)` where nothing overflows and `c` is a multiple of 2^k. Int32 additions, subtractions and multiplications become `Int32WrappingBinary` where the ranges of their operands keep the result an int32 (and not -0), with operands also bounded by the masks and shifts of any int32, and by the dominating bounds checks and in-bounds branches of indices. |
 | Interrupt check elimination | Small innermost loops that count towards an end lose their `CheckInterrupt`, if they run under 5000 times or a loop around them keeps its check (section 9, "Interrupts"). |
 | Exit unboxing | Frame states take the unboxed value of an int32, float64 or bool boxing that only frame states use, so that exits box it instead of the fast path. |
@@ -545,10 +548,10 @@ explicitly:
   (`Chunk::commit_pages()` in `jit/executable_memory.rs`), as other engines do there.
 - Windows commits a thread's stack as code touches its guard pages, and Linux grows the stack of the
   main thread as code touches the pages below it. So JIT code that moves the stack pointer goes
-  through `emit_prologue()` or `allocate_stack()`, which touch the pages on the way down (with the
-  stack probes in `asm::stack_probes`, which the Wasm JIT shares), on every platform. Code that moves
-  it any other way can skip the guard pages. Compiled functions check the native stack limit
-  before their prologue moves the stack pointer (`Codegen::emit_prologue()` compares the lowest
+  through `emit_prologue()` or `allocate_stack()`, which touch the pages on the way down if they
+  take 2 KiB or more (with the stack probes in `asm::stack_probes`, which the Wasm JIT shares), on
+  every platform. Code that moves it any other way can skip the guard pages. Compiled functions
+  check the native stack limit before their prologue moves the stack pointer (`Codegen::emit_prologue()` compares the lowest
   address of the frame with `Vm::jit_native_stack_limit`), so that a frame that does not fit makes
   the code exit instead of touching past the end of the stack.
 
