@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<title>clip-path on inline, horizontal-tb writing-mode</title>
+<link rel="author" title="Morten Stenshorne" href="mstensho@chromium.org">
+<link rel="help" href="https://www.w3.org/TR/css-masking-1/#the-clip-path" title="5.1 Clipping Shape: the clip-path property">
+<link rel="match" href="../../../../../expected/wpt-import/css/css-masking/clip-path/../../reference/ref-filled-green-100px-square.xht">
+<meta content="ahem" name="flags">
+<link rel="stylesheet" type="text/css" href="../../../fonts/ahem.css" />
+<style>
+  body {
+    overflow: hidden;
+  }
+  .container {
+    writing-mode: horizontal-tb;
+    padding: 70px 30px;
+    margin: -170px -230px;
+    font: 100px/1 Ahem;
+    line-height: 100px;
+    color: transparent;
+  }
+  .container > span {
+    clip-path: polygon(0% 0%, 50% 0%, 50% 100%, 0% 100%);
+    color: red;
+  }
+  .container > span > span {
+    color: green;
+  }
+</style>
+<p>Test passes if there is a filled green square and <strong>no red</strong>.</p>
+<div class="container">
+  <br>
+  XX<span><span>X</span>X<br>XXXXX</span>
+</div>
