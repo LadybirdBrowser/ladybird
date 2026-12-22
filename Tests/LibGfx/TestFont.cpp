@@ -357,7 +357,7 @@ TEST_CASE(code_point_fallback_searches_the_fallback_fonts_of_the_base_family)
         return;
     auto base_font = MUST(Gfx::SystemFontMatcher::load(*base))->font(10.5f);
     auto fallback_font = MUST(Gfx::SystemFontMatcher::load(*fallback))->font(10.5f);
-    EXPECT_APPROXIMATE_WITH_ERROR(fallback_font->width(u"\u2024"sv), base_font->width(u"A"sv), 0.1f);
+    EXPECT_APPROXIMATE_WITH_ERROR(fallback_font->horizontal_advance_of_code_point(0x2024).value_or(0), base_font->horizontal_advance_of_code_point('A').value_or(0), 0.1f);
 }
 
 TEST_CASE(code_point_fallback_finds_a_glyph_for_historic_site)

@@ -366,20 +366,6 @@ mod ffi {
             item_offset: c_uint,
             item_length: c_int,
         );
-        pub fn hb_buffer_add_utf8(
-            buffer: *mut HbBuffer,
-            text: *const u8,
-            text_length: c_int,
-            item_offset: c_uint,
-            item_length: c_int,
-        );
-        pub fn hb_buffer_add_latin1(
-            buffer: *mut HbBuffer,
-            text: *const u8,
-            text_length: c_int,
-            item_offset: c_uint,
-            item_length: c_int,
-        );
         pub fn hb_buffer_add_utf16(
             buffer: *mut HbBuffer,
             text: *const u16,

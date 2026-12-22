@@ -112,16 +112,6 @@ static FFI::FfiShapingFont shaping_font_of(Font const& font)
     };
 }
 
-float Font::width(Utf16View const& view) const
-{
-    // NB: Shaping takes ASCII text as Latin script and left to right without asking HarfBuzz, so the storage matters.
-    if (view.has_latin1_storage()) {
-        auto storage = view.has_ascii_storage() ? FFI::TextStorage::Ascii : FFI::TextStorage::Latin1;
-        return FFI::ladybird_gfx_font_measure_text_width(shaping_font_of(*this), storage, view.latin1_span().data(), view.length_in_code_units());
-    }
-    return FFI::ladybird_gfx_font_measure_text_width(shaping_font_of(*this), FFI::TextStorage::Utf16, view.utf16_span().data(), view.length_in_code_units());
-}
-
 NonnullRefPtr<Font> Font::invisible_variant() const
 {
     return m_typeface->invisible_font(m_point_height, m_font_variation_settings, m_shape_features, m_synthesis, m_metrics_overrides, m_palette);

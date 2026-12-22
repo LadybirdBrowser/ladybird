@@ -78,8 +78,6 @@ public:
     u8 slope() const { return m_style.slope; }
     u16 weight() const { return m_style.weight; }
     u16 width() const { return m_style.width; }
-    int x_height() const { return m_point_height; } // FIXME: Read from font
-    float width(Utf16View const&) const;
     Utf16FlyString const& family() const { return m_typeface->family(); }
 
     NonnullRefPtr<Font> invisible_variant() const;
