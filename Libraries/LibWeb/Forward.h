@@ -207,7 +207,6 @@ namespace Web::CSS {
 
 enum class ElementBoxKind : u8;
 
-class CalculatedStyleValue;
 class CustomPropertyData;
 enum class IsAnimationOverlay : bool;
 class ColorStyleValue;
@@ -235,7 +234,6 @@ class LengthStyleValue;
 class MediaList;
 class MediaQueryList;
 class NumberStyleValue;
-class NumericType;
 class Percentage;
 class PercentageStyleValue;
 class PropertyNameAndID;
@@ -308,8 +306,6 @@ enum class TextUnderlinePositionVertical : u8;
 enum class TransitionBehavior : u8;
 enum class WritingMode : u8;
 
-struct CalculationContext;
-struct CalculationResolutionContext;
 struct ColorResolutionStyle;
 struct ComputationContext;
 struct CustomPropertyRegistration;

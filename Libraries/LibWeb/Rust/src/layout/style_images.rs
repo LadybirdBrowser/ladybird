@@ -19,6 +19,7 @@ use libgc_api::WeakImpl;
 use smallvec::{SmallVec, smallvec};
 
 use super::node_data::NodeSlotId;
+use crate::css::absolutize::number_from_value;
 use crate::css::computed_value_views::{ComputedValuesView, StyleRecordGroups};
 use crate::css::css_pixels::{CssPixelSize, CssPixels};
 use crate::css::style_value::{StyleValueData, image_set_select_option};
@@ -480,6 +481,9 @@ pub struct FfiStyleCursorImage {
     pub height: i32,
     /// The gradient the image paints, a StyleValueData that the cursor value holds, or null.
     pub gradient: *const c_void,
+    /// The hotspot in pixels of the image.
+    pub hotspot_x: i32,
+    pub hotspot_y: i32,
 }
 
 /// What the image of the cursor value `cursor`, a StyleValueData, paints, the item `index` of the cursor list of the
@@ -541,11 +545,23 @@ pub unsafe extern "C" fn layout_style_cursor_image(
     };
     let default_size = CssPixelSize::new(CssPixels::from_integer(32), CssPixels::from_integer(32));
     let size = run_default_sizing_algorithm(None, None, &natural, default_size);
+    // "If the values are unspecified, then the natural hotspot defined inside the image resource itself is used.
+    // If both the values are unspecific and the referenced cursor has no defined hotspot, the effect is as if a
+    // value of "0 0" were specified."
+    // FIXME: Make use of embedded hotspots.
+    let [hotspot_x, hotspot_y] = [&payload.x, &payload.y].map(|value| {
+        value.optional_data().map_or(0, |value| {
+            // NB: A coordinate is a <number>, which has no percentages to resolve.
+            number_from_value(value, 0.0).expect("a hotspot coordinate is a number") as i32
+        })
+    });
     FfiStyleCursorImage {
         image_data: image_data.map_or(core::ptr::null_mut(), NonNull::as_ptr),
         is_paintable,
         width: size.width.to_double().round() as i32,
         height: size.height.to_double().round() as i32,
         gradient: gradient.map_or(core::ptr::null(), |gradient| core::ptr::from_ref(gradient).cast()),
+        hotspot_x,
+        hotspot_y,
     }
 }

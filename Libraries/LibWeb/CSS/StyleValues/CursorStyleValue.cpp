@@ -6,8 +6,6 @@
 
 #include "CursorStyleValue.h"
 #include <LibGfx/Bitmap.h>
-#include <LibWeb/CSS/StyleValues/CalculatedStyleValue.h>
-#include <LibWeb/CSS/StyleValues/NumberStyleValue.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/DecodedImageData.h>
@@ -83,20 +81,9 @@ Optional<Gfx::ImageCursor> CursorStyleValue::make_image_cursor(Layout::NodeWithS
         }
     }
 
-    // "If the values are unspecified, then the natural hotspot defined inside the image resource itself is used.
-    // If both the values are unspecific and the referenced cursor has no defined hotspot, the effect is as if a
-    // value of "0 0" were specified."
-    // FIXME: Make use of embedded hotspots.
-    Gfx::IntPoint hotspot = { 0, 0 };
-    if (x() && y()) {
-        VERIFY(document.window());
-
-        hotspot = { number_from_style_value(*x(), {}), number_from_style_value(*y(), {}) };
-    }
-
     return Gfx::ImageCursor {
         .bitmap = *m_cached_bitmap,
-        .hotspot = hotspot
+        .hotspot = { image.hotspot_x, image.hotspot_y }
     };
 }
 

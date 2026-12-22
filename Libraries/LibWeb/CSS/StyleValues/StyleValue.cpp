@@ -13,7 +13,6 @@
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/StyleComputeFFI.h>
 #include <LibWeb/CSS/StyleComputer.h>
-#include <LibWeb/CSS/StyleValues/CalculatedStyleValue.h>
 #include <LibWeb/CSS/StyleValues/ColorStyleValue.h>
 #include <LibWeb/CSS/StyleValues/CursorStyleValue.h>
 #include <LibWeb/CSS/StyleValues/KeywordStyleValue.h>
@@ -84,7 +83,7 @@ ValueComparingNonnullRefPtr<StyleValue const> StyleValue::adopt_rust_style_value
     case StyleValueFFI::StyleValueData::Tag::BorderImageSlice:
         return adopt_ref(*new (nothrow) StyleValue(Type::BorderImageSlice, data));
     case StyleValueFFI::StyleValueData::Tag::Calculated:
-        return adopt_ref(*new (nothrow) CalculatedStyleValue(data));
+        return adopt_ref(*new (nothrow) StyleValue(Type::Calculated, data));
     case StyleValueFFI::StyleValueData::Tag::ColorFunction:
         return adopt_ref(*new (nothrow) ColorStyleValue(data));
     case StyleValueFFI::StyleValueData::Tag::ColorInterpolationMethod:
@@ -274,7 +273,7 @@ bool StyleValue::equals(StyleValue const& other) const
     case Type::Calculated:
         // Calculations compare by tree structure alone; the data also carries parse-context
         // fields (resolved type, accepted ranges) that must not affect equality.
-        return as_calculated().equals(other);
+        return other.type() == Type::Calculated && StyleValueFFI::rust_calc_equals(m_value.operator->(), other.m_value.operator->());
     default:
         return StyleValueFFI::rust_style_value_equals(m_value.data(), other.m_value.data());
     }
@@ -381,35 +380,6 @@ StyleValueVector StyleValue::subdivide_into_iterations(PropertyNameAndID const& 
     if (type() == Type::ValueList)
         return as_value_list().subdivide_into_iterations(property);
     return StyleValueVector { *this };
-}
-
-double number_from_style_value(NonnullRefPtr<StyleValue const> const& style_value, Optional<double> percentage_basis)
-{
-    if (style_value->is_number())
-        return style_value->as_number().number();
-
-    if (style_value->is_calculated()) {
-        auto const& calculated_style_value = style_value->as_calculated();
-
-        if (calculated_style_value.resolves_to_number())
-            return calculated_style_value.resolve_number({}).value();
-
-        if (calculated_style_value.resolves_to_percentage()) {
-            VERIFY(percentage_basis.has_value());
-
-            return calculated_style_value.resolve_percentage({}).value().as_fraction() * percentage_basis.value();
-        }
-
-        VERIFY_NOT_REACHED();
-    }
-
-    if (style_value->is_percentage()) {
-        VERIFY(percentage_basis.has_value());
-
-        return percentage_basis.value() * style_value->as_percentage().percentage().as_fraction();
-    }
-
-    VERIFY_NOT_REACHED();
 }
 
 Utf16FlyString string_from_style_value(NonnullRefPtr<StyleValue const> const& style_value)

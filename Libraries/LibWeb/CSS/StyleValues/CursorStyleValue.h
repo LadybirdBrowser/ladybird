@@ -31,9 +31,6 @@ private:
 
     explicit CursorStyleValue(StyleValueFFI::StyleValueData const*);
 
-    ValueComparingRefPtr<StyleValue const> x() const { return wrap_rust_child_or_null(m_value->cursor._0->x); }
-    ValueComparingRefPtr<StyleValue const> y() const { return wrap_rust_child_or_null(m_value->cursor._0->y); }
-
     mutable Optional<Color> m_cached_bitmap_color;
     mutable Optional<PreferredColorScheme> m_cached_bitmap_color_scheme;
     mutable Optional<Gfx::ShareableBitmap> m_cached_bitmap;

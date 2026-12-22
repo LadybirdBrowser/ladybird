@@ -62,7 +62,6 @@ set(SOURCES
     CSS/Length.cpp
     CSS/MediaList.cpp
     CSS/MediaQueryList.cpp
-    CSS/NumericType.cpp
     CSS/Parser/ErrorReporter.cpp
     CSS/Parser/Helpers.cpp
     CSS/Parser/Parser.cpp
@@ -85,7 +84,6 @@ set(SOURCES
     CSS/StyleSheetIdentifier.cpp
     CSS/StyleSheetImport.cpp
     CSS/StyleSheetState.cpp
-    CSS/StyleValues/CalculatedStyleValue.cpp
     CSS/StyleValues/ColorStyleValue.cpp
     CSS/StyleValues/CursorStyleValue.cpp
     CSS/StyleValues/LengthStyleValue.cpp
