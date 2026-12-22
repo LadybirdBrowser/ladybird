@@ -30,6 +30,7 @@ namespace Web::HTML {
 struct NavigationStartRequest {
     DocumentResource document_resource;
     ReferrerPolicy::ReferrerPolicy request_referrer_policy;
+    // NB: The Hub takes this from its record of the source document. It does not cross IPC.
     URL::Origin initiator_origin;
     Optional<URL::URL> initiator_base_url;
     NavigationSourceSnapshot source_snapshot_params;

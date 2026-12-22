@@ -887,6 +887,67 @@ void WebDriverBiDi::navigation_response_finished(
     emit_event_for_navigable(name, move(params), *navigable.value());
 }
 
+// https://w3c.github.io/webdriver-bidi/#realm-id
+// NB: The id of a realm names the document whose relevant realm it is, which the process hosting it gave.
+static Optional<Web::HTML::CrossProcessId> document_id_of_realm_id(StringView realm_id)
+{
+    auto parts = realm_id.split_view('.');
+    if (parts.size() != 2)
+        return {};
+
+    auto namespace_id = parts[0].to_number<u64>();
+    auto local_id = parts[1].to_number<u64>();
+    if (!namespace_id.has_value() || !local_id.has_value())
+        return {};
+
+    return Web::HTML::CrossProcessId { .namespace_id = *namespace_id, .local_id = *local_id };
+}
+
+// https://w3c.github.io/webdriver-bidi/#get-the-realm-info
+bool WebDriverBiDi::set_hub_records_of_window_realm(JsonObject& realm_info, CanonicalNavigable const& navigable)
+{
+    if (!realm_info.has("context"sv))
+        return true;
+
+    // NB: Another document may have replaced the realm's by the time the Hub hears of it.
+    auto realm_id = realm_info.get_string("realm"sv);
+    if (!realm_id.has_value() || document_id_of_realm_id(*realm_id) != navigable.active_document().id())
+        return false;
+
+    realm_info.set("context"sv, navigable_id(navigable));
+
+    // 3. Let origin be the serialization of an origin given environment settings's origin.
+    if (realm_info.has("origin"sv))
+        realm_info.set("origin"sv, navigable.active_document().origin().serialize());
+    return true;
+}
+
+bool WebDriverBiDi::attribute_content_event_to_navigable(StringView name, JsonObject& params, CanonicalNavigable const& navigable)
+{
+    // NB: The navigable an event names is the navigable the process reported it for, which the Hub names itself, so
+    //     that a process cannot attribute an event to a navigable it does not host.
+    if (name == "script.realmCreated"sv)
+        return set_hub_records_of_window_realm(params, navigable);
+    auto set_context = [&](JsonObject& object) {
+        if (object.has("context"sv))
+            object.set("context"sv, WebDriverBiDi::navigable_id(navigable));
+    };
+    if (name.is_one_of("log.entryAdded"sv, "script.message"sv)) {
+        if (auto source = params.get_object("source"sv); source.has_value())
+            set_context(*source);
+    } else if (name.starts_with("network."sv)) {
+        set_context(params);
+    }
+    return true;
+}
+
+void WebDriverBiDi::set_hub_records_of_window_realms(JsonArray& realms, CanonicalNavigable const& navigable)
+{
+    realms.values().remove_all_matching([&](JsonValue& realm) {
+        return realm.is_object() && !set_hub_records_of_window_realm(realm.as_object(), navigable);
+    });
+}
+
 void WebDriverBiDi::did_receive_event(WebContentPage& page, Web::HTML::CrossProcessId navigable_id, String const& name, JsonValue params)
 {
     // NB: A process hosting web content only reports on the navigables it hosts, and only the events that run there.
@@ -911,20 +972,10 @@ void WebDriverBiDi::did_receive_event(WebContentPage& page, Web::HTML::CrossProc
     if (!any_of(content_events, [&](auto event_name) { return event_name == name; }))
         return;
 
-    // NB: The navigable an event names is the navigable the process reported it for, which the browser process names
-    //     itself, so that a process cannot attribute an event to a navigable it does not host.
     if (!params.is_object())
         return;
-    auto set_context = [&](JsonObject& object) {
-        if (object.has("context"sv))
-            object.set("context"sv, WebDriverBiDi::navigable_id(*navigable));
-    };
-    if (name.is_one_of("log.entryAdded"sv, "script.message"sv)) {
-        if (auto source = params.as_object().get_object("source"sv); source.has_value())
-            set_context(*source);
-    } else if (name == "script.realmCreated"sv || name.starts_with_bytes("network."sv)) {
-        set_context(params.as_object());
-    }
+    if (!attribute_content_event_to_navigable(name, params.as_object(), *navigable))
+        return;
 
     // NB: WebDriver buffers the log events that no subscription enables.
     if (!is_event_enabled(name) && name != "log.entryAdded"sv)
@@ -1038,10 +1089,13 @@ void WebDriverBiDi::run_subscribe_steps(u64 command_id, String const& event_name
         for (size_t i = 0; i < navigables.size(); ++i) {
             JsonObject params;
             params.set("context"sv, navigable_id(*navigables[i]));
-            run_content_command(*navigables[i], "script.getRealms"_string, move(params), [state, i, finish](Web::WebDriver::Response response) {
-                if (!response.is_error() && response.value().is_object()) {
-                    if (auto realms = response.value().as_object().get_array("realms"sv); realms.has_value())
+            auto navigable = navigables[i]->make_weak_ptr<CanonicalNavigable>();
+            run_content_command(*navigables[i], "script.getRealms"_string, move(params), [state, i, finish, navigable](Web::WebDriver::Response response) {
+                if (!response.is_error() && response.value().is_object() && navigable) {
+                    if (auto realms = response.value().as_object().get_array("realms"sv); realms.has_value()) {
                         state->realms[i] = *realms;
+                        set_hub_records_of_window_realms(*state->realms[i], *navigable);
+                    }
                 }
                 if (--state->remaining == 0)
                     finish();
@@ -1863,22 +1917,6 @@ void WebDriverBiDi::route_to_navigable(String const& method, JsonObject const& p
     run_content_command(*navigable, method, params, move(on_complete));
 }
 
-// https://w3c.github.io/webdriver-bidi/#realm-id
-// NB: The id of a realm names the document whose relevant realm it is, which the process hosting it gave.
-static Optional<Web::HTML::CrossProcessId> document_id_of_realm_id(StringView realm_id)
-{
-    auto parts = realm_id.split_view('.');
-    if (parts.size() != 2)
-        return {};
-
-    auto namespace_id = parts[0].to_number<u64>();
-    auto local_id = parts[1].to_number<u64>();
-    if (!namespace_id.has_value() || !local_id.has_value())
-        return {};
-
-    return Web::HTML::CrossProcessId { .namespace_id = *namespace_id, .local_id = *local_id };
-}
-
 // https://w3c.github.io/webdriver-bidi/#get-a-realm
 static ErrorOr<CanonicalNavigable*, Web::WebDriver::Error> get_the_navigable_of_a_realm(StringView realm_id)
 {
@@ -2012,16 +2050,19 @@ void WebDriverBiDi::script_get_realms(JsonObject const& params, CommandResult on
         if (type.has_value())
             navigable_params.set("type"sv, *type);
 
-        run_content_command(*navigables[i], "script.getRealms"_string, move(navigable_params), [state, i, finish, single_navigable = context.has_value()](Web::WebDriver::Response response) {
+        auto navigable = navigables[i]->make_weak_ptr<CanonicalNavigable>();
+        run_content_command(*navigables[i], "script.getRealms"_string, move(navigable_params), [state, i, finish, navigable, single_navigable = context.has_value()](Web::WebDriver::Response response) {
             if (response.is_error()) {
                 // NB: A navigable that went away while we asked has no realms to report.
                 if (single_navigable) {
                     state->on_complete(move(response));
                     return;
                 }
-            } else if (response.value().is_object()) {
-                if (auto realms = response.value().as_object().get_array("realms"sv); realms.has_value())
+            } else if (response.value().is_object() && navigable) {
+                if (auto realms = response.value().as_object().get_array("realms"sv); realms.has_value()) {
                     state->realms[i] = *realms;
+                    set_hub_records_of_window_realms(*state->realms[i], *navigable);
+                }
             }
             if (--state->remaining == 0)
                 finish();

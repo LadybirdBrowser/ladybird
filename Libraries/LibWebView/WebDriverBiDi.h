@@ -9,6 +9,7 @@
 #include <AK/Function.h>
 #include <AK/HashMap.h>
 #include <AK/HashTable.h>
+#include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
 #include <AK/JsonValue.h>
 #include <AK/OwnPtr.h>
@@ -23,6 +24,7 @@
 #include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebCommon/WebDriver/BiDi.h>
 #include <LibWebCommon/WebDriver/Response.h>
+#include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
 #include <LibWebView/WebDriverBiDiNetworkEvents.h>
 
@@ -58,7 +60,11 @@ public:
     bool did_complete_content_command(u64 command_id, Web::WebDriver::Response&);
 
     // https://w3c.github.io/webdriver-bidi/#navigable-id
-    static String navigable_id(CanonicalNavigable const&);
+    WEBVIEW_API static String navigable_id(CanonicalNavigable const&);
+
+    // Returns false for an event about a document that is no longer active in the navigable.
+    WEBVIEW_API static bool attribute_content_event_to_navigable(StringView name, JsonObject& params, CanonicalNavigable const& navigable);
+    WEBVIEW_API static void set_hub_records_of_window_realms(JsonArray& realms, CanonicalNavigable const&);
 
     // Reports the network activity of a fetch, blocking its request at a phase an intercept matches.
     void receive_network_activity(BiDiObservedFetch&, Web::Fetch::Engine::Event::FetchNetworkActivity const&, double end_time);
@@ -114,6 +120,8 @@ public:
     void did_receive_event(WebContentPage&, Web::HTML::CrossProcessId navigable_id, String const& name, JsonValue params);
 
 private:
+    static bool set_hub_records_of_window_realm(JsonObject& realm_info, CanonicalNavigable const&);
+
     static WebDriverBiDi* s_the;
 
     using CommandResult = Function<void(Web::WebDriver::Response)>;
