@@ -79,6 +79,7 @@ pub enum Kind {
 
 impl Kind {
     /// The kind with the value of TypedArrayBase::Kind, which the embedding ABI passes as JS_LAYOUT_TYPED_ARRAY_KIND_*.
+    #[inline(always)]
     pub fn from_u8(kind: u8) -> Self {
         match kind {
             typed_array_kind::UINT8 => Self::Uint8Array,
@@ -283,6 +284,7 @@ impl TypedArrayBase {
         self.window.invalidate_cached_data_offset();
     }
 
+    #[inline]
     pub fn kind(&self) -> Kind {
         Kind::from_u8(self.kind.get())
     }

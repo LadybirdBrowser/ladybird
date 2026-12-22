@@ -1049,6 +1049,71 @@ impl ArrayBuffer {
             .move_data(destination_offset, source_offset, count);
     }
 
+    /// The first byte of `count` elements of `size` bytes from `offset` of `block`, which is not shared, for writing
+    /// them all.
+    fn unshared_elements(block: &DataBlock, offset: usize, size: usize, count: usize) -> *mut u8 {
+        assert!(block.is_shared == Shared::No);
+        assert!(
+            count
+                .checked_mul(size)
+                .and_then(|length| length.checked_add(offset))
+                .is_some_and(|end| end <= block.size())
+        );
+        block.data_at(offset)
+    }
+
+    /// Writes the low `size` bytes of `bits` little-endian to each of `count` elements of `size` bytes from `offset` of
+    /// this buffer, which is not shared: SetValueInBuffer of one value to each of them, unordered, as the fill() of a
+    /// typed array does it.
+    pub fn fill_elements(&self, offset: usize, size: usize, bits: u64, count: usize) {
+        if count == 0 {
+            return;
+        }
+        let block = self.data_block.borrow();
+        let data = Self::unshared_elements(&block, offset, size, count);
+        // SAFETY: The block has the elements' bytes, which only this thread accesses, and nothing makes a reference to
+        //         them.
+        unsafe {
+            match size {
+                1 => core::ptr::write_bytes(data, bits as u8, count),
+                2 => (0..count)
+                    .for_each(|index| data.add(index * 2).cast::<u16>().write_unaligned((bits as u16).to_le())),
+                4 => (0..count)
+                    .for_each(|index| data.add(index * 4).cast::<u32>().write_unaligned((bits as u32).to_le())),
+                8 => (0..count).for_each(|index| data.add(index * 8).cast::<u64>().write_unaligned(bits.to_le())),
+                _ => unreachable!("elements have 1, 2, 4 or 8 bytes"),
+            }
+        }
+    }
+
+    /// SetValueInBuffer of each of `numbers` as an element of `element_type`, unordered and little-endian, one after
+    /// the other from `offset` of this buffer, which is not shared.
+    pub fn write_number_elements(
+        &self,
+        offset: usize,
+        element_type: ElementType,
+        numbers: impl ExactSizeIterator<Item = f64>,
+    ) {
+        let count = numbers.len();
+        if count == 0 {
+            return;
+        }
+        let size = element_type.size();
+        let block = self.data_block.borrow();
+        let data = Self::unshared_elements(&block, offset, size, count);
+        for (index, number) in numbers.enumerate() {
+            // SAFETY: The block has the elements' bytes, which only this thread accesses, and nothing makes a
+            //         reference to them.
+            unsafe {
+                write_element_bits(
+                    data.add(index * size),
+                    size,
+                    number_to_element_bits(element_type, number),
+                );
+            }
+        }
+    }
+
     pub fn is_external(&self) -> bool {
         self.data_block.borrow().is_external()
     }
