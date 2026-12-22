@@ -1825,6 +1825,18 @@ impl ArraySpeciesResult {
     }
 }
 
+/// OPTIMIZATION: For an array of this realm without an own constructor, the steps of ArraySpeciesCreate Get %Array% as
+///               the constructor and as its @@species, as long as the realm watches that they are, and
+///               Construct(%Array%, « length ») is ArrayCreate(length). The first query of the realm may start watching
+///               (see `realm_watchpoints`), which changes the shapes of %Array.prototype% and %Array%.
+#[inline]
+pub(crate) fn array_species_create_is_array_create(vm: &Vm, realm: Gc<Realm>, original_array: &Object) -> bool {
+    original_array.is::<Array>()
+        && original_array.shape().prototype() == Some(realm.array_prototype())
+        && original_array.shape().lookup(&NAMES.constructor).is_none()
+        && realm_watchpoints::array_species_is_unchanged(vm, realm)
+}
+
 // 10.4.2.3 ArraySpeciesCreate ( originalArray, length ), https://tc39.es/ecma262/#sec-arrayspeciescreate
 pub(crate) fn array_species_create(vm: &Vm, original_array: &Object, length: u64) -> ThrowCompletionOr<Gc<Object>> {
     Ok(array_species_create_result(vm, original_array, length)?.object())
@@ -1833,14 +1845,7 @@ pub(crate) fn array_species_create(vm: &Vm, original_array: &Object, length: u64
 fn array_species_create_result(vm: &Vm, original_array: &Object, length: u64) -> ThrowCompletionOr<ArraySpeciesResult> {
     let realm = vm.current_realm().expect("a builtin runs in a realm");
 
-    // OPTIMIZATION: For an array of this realm without an own constructor, the steps below Get %Array% as the
-    //               constructor and as its @@species, as long as the realm watches that they are, and Construct(%Array%,
-    //               « length ») is ArrayCreate(length).
-    if original_array.is::<Array>()
-        && original_array.shape().prototype() == Some(realm.array_prototype())
-        && original_array.shape().lookup(&NAMES.constructor).is_none()
-        && realm_watchpoints::array_species_is_unchanged(vm, realm)
-    {
+    if array_species_create_is_array_create(vm, realm, original_array) {
         return Ok(ArraySpeciesResult::Fresh(Array::create(vm, realm, length, None)?));
     }
 

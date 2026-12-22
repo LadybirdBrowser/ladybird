@@ -1009,6 +1009,9 @@ pub enum Intrinsic {
     ArrayPrototypeUnshift,
     /// `Array.prototype.reverse`.
     ArrayPrototypeReverse,
+    /// `ArraySpeciesCreate(originalArray, length)` of the builtins written
+    /// in JavaScript, like `Array.prototype.map`.
+    ArraySpeciesCreate,
     /// `Object.is`.
     ObjectIs,
     /// `Object.keys`.
@@ -1914,6 +1917,16 @@ impl Intrinsic {
             // NB: The helper asks whether @@species is unchanged. The first
             //     time a realm finds out, it makes the shape of %Array% a
             //     prototype shape to watch it.
+            // NB: The helper asks whether @@species is unchanged, whose first
+            //     watch writes shapes, like `ArrayPrototypeConcat`. It looks
+            //     for an own `constructor` of the array.
+            Intrinsic::ArraySpeciesCreate => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[HelperOperand::Value, Int32 { absent: None }],
+                result: HelperResult::Value,
+                reads: Locations::NAMED,
+                writes: Locations::SHAPES,
+            }),
             Intrinsic::ArrayPrototypeConcat => Some(HelperCall {
                 receiver: HelperOperand::Value,
                 arguments: &[HelperOperand::Value],
