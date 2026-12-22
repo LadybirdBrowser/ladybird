@@ -19,6 +19,7 @@
 
 #if defined(AK_OS_MACOS) || defined(AK_OS_IOS)
 #    include <LibCore/MachPort.h>
+#    include <LibIPC/TransportBootstrapMach.h>
 #endif
 
 struct LadybirdIPCTransportHandle;
@@ -52,6 +53,20 @@ public:
     // Gives what the handle owns to Rust: the callback takes ownership of it, and copies what it reads through the
     // structure before it returns. See TransportHandleFFI.h.
     ErrorOr<void> hand_over_to_rust(Function<void(LadybirdIPCTransportHandle)> const&) const;
+
+    // What a child process takes up as its startup transport.
+#if defined(AK_OS_MACOS) || defined(AK_OS_IOS)
+    // The handle owns nothing after this.
+    TransportBootstrapMachPorts take_startup_ports() const;
+#else
+    // The handle keeps its own, for another attempt if the launch fails. It has to go after a launch, or the other end
+    // would not notice the loss of the child.
+#    if defined(AK_OS_WINDOWS)
+    ErrorOr<Core::Handle> duplicate_startup_handle() const;
+#    else
+    ErrorOr<Core::SocketHandle> duplicate_startup_handle() const;
+#    endif
+#endif
 
     // Both ends of a new channel, for a process that connects two others without touching the channel itself.
     static ErrorOr<TransportHandlePair> create_pair();

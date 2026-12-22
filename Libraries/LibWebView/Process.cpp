@@ -310,13 +310,13 @@ static void watch_with_process_reaper(pid_t pid)
 }
 #endif
 
-ErrorOr<Process::ProcessAndTransport> Process::spawn_with_transport(ProcessType type, Core::ProcessSpawnOptions const& options, bool capture_output)
+ErrorOr<Process> Process::spawn_with_startup_channel(ProcessType type, Core::ProcessSpawnOptions const& options, bool capture_output, IPC::TransportHandle const& helper_end)
 {
-    auto [core_process, transport, output_capture] = TRY(spawn_and_connect_to_process(type, options, capture_output));
+    auto [core_process, output_capture] = TRY(spawn_process(type, options, capture_output, helper_end));
 
     Process process { type, nullptr, move(core_process) };
     process.m_output_capture = move(output_capture);
-    return ProcessAndTransport { move(process), move(transport) };
+    return process;
 }
 
 // The lifetime, environment and input that every helper is spawned with, whether or not it is connected to over IPC.
@@ -406,7 +406,7 @@ static Optional<Core::Process> fork_from_zygote(ProcessType type, Core::ProcessS
 }
 #endif
 
-ErrorOr<Process::ProcessAndIPCTransport> Process::spawn_and_connect_to_process(ProcessType type, Core::ProcessSpawnOptions const& options, bool capture_output)
+ErrorOr<Process::ProcessAndOutputCapture> Process::spawn_process(ProcessType type, Core::ProcessSpawnOptions const& options, bool capture_output, IPC::TransportHandle const& helper_end)
 {
     // Set up pipes for stdout/stderr capture if requested
     ProcessOutputCapture output_capture;
@@ -447,33 +447,21 @@ ErrorOr<Process::ProcessAndIPCTransport> Process::spawn_and_connect_to_process(P
     } };
 
 #if defined(AK_OS_MACOS)
-    auto port_a_recv = TRY(Core::MachPort::create_with_right(Core::MachPort::PortRight::Receive));
-    auto port_a_send = TRY(port_a_recv.insert_right(Core::MachPort::MessageRight::MakeSend));
-    auto port_b_recv = TRY(Core::MachPort::create_with_right(Core::MachPort::PortRight::Receive));
-    auto port_b_send = TRY(port_b_recv.insert_right(Core::MachPort::MessageRight::MakeSend));
-
-    // The child may receive startup messages before it has constructed its transport.
-    IPC::Transport::raise_receive_queue_limit(port_b_recv);
-
     MutexLocker child_registration_locker(Application::transport_bootstrap_server().child_registration_lock());
     process = TRY(Core::Process::spawn(spawn_options));
     watch_with_process_reaper(process->pid());
 
-    Application::transport_bootstrap_server().register_child_transport(process->pid(), IPC::TransportBootstrapMachPorts { move(port_b_recv), move(port_a_send) });
-
-    auto transport = TRY(IPC::Transport::create(move(port_a_recv), move(port_b_send)));
+    Application::transport_bootstrap_server().register_child_transport(process->pid(), helper_end.take_startup_ports());
 #elif defined(AK_OS_WINDOWS)
     // A Windows pipe cannot carry a handle, so the helper also gets a line to the Browser's handle broker.
-    auto channel = TRY(Core::System::duplex_pipe());
+    auto helper_handle = TRY(helper_end.duplicate_startup_handle());
     auto broker_channel = TRY(Core::System::duplex_pipe());
 
     // Only the helper's ends reach the helper, and only this helper.
-    spawn_options.inherited_handles.append({ "ipc"sv, channel[1] });
+    spawn_options.inherited_handles.append({ "ipc"sv, helper_handle });
     spawn_options.inherited_handles.append({ "handle-broker"sv, broker_channel[1] });
 
     process = TRY(Core::Process::spawn(spawn_options));
-
-    auto transport = TRY(IPC::Transport::adopt_pipe(move(channel[0])));
 
     // A helper in a sandbox may be kept from opening anything by name, and then the broker opens what its sandbox
     // lets it read.
@@ -482,18 +470,16 @@ ErrorOr<Process::ProcessAndIPCTransport> Process::spawn_and_connect_to_process(P
         files_of_helper = spawn_options.sandbox->file_access();
     Application::handle_broker_server().add_child(process->handle(), move(broker_channel[0]), move(files_of_helper));
 #else
-    auto sockets = TRY(Core::System::socketpair(AF_LOCAL, SOCK_STREAM | SOCK_CLOEXEC, 0));
+    auto helper_handle = TRY(helper_end.duplicate_startup_handle());
 
     // Only the helper's end reaches the helper, and only this helper.
-    spawn_options.inherited_handles.append({ "ipc"sv, sockets[1] });
+    spawn_options.inherited_handles.append({ "ipc"sv, helper_handle });
 
 #    if defined(AK_OS_LINUX)
     process = fork_from_zygote(type, spawn_options);
     if (!process.has_value())
 #    endif
         process = TRY(Core::Process::spawn(spawn_options));
-
-    auto transport = TRY(IPC::Transport::adopt_socket(move(sockets[0])));
 #endif
 
     if (capture_output) {
@@ -507,7 +493,7 @@ ErrorOr<Process::ProcessAndIPCTransport> Process::spawn_and_connect_to_process(P
     }
 
     terminate_process_on_failure.disarm();
-    return ProcessAndIPCTransport { process.release_value(), move(transport), move(output_capture) };
+    return ProcessAndOutputCapture { process.release_value(), move(output_capture) };
 }
 
 ErrorOr<Optional<pid_t>> Process::get_process_pid(StringView process_name, StringView pid_path)
