@@ -9,6 +9,7 @@
 #include <AK/NeverDestroyed.h>
 #include <AK/QuickSort.h>
 #include <AK/StringBuilder.h>
+#include <LibIPC/ReplyScope.h>
 #include <LibURL/Parser.h>
 #include <LibWebCommon/HTML/BrowsingContext.h>
 #include <LibWebView/Application.h>
@@ -180,6 +181,8 @@ namespace {
 
 // A request of tabs.executeScript(), scripting.executeScript() and the like, which waits for the documents it went to.
 struct PendingInjection {
+    AK_ALLOC_WITH_KMALLOC;
+
     RefPtr<WebContentPage> requester_page;
     Web::HTML::CrossProcessId requester_document_id;
     u64 request_id { 0 };
@@ -188,12 +191,8 @@ struct PendingInjection {
     bool is_script { false };
     bool is_insertion_of_style_sheet { false };
     bool is_of_scripting_api { false };
-    // The documents that did not do the injection yet, with the page of each and their position in the results.
-    struct AwaitedDocument {
-        RefPtr<WebContentPage> page;
-        size_t index { 0 };
-    };
-    HashMap<Web::HTML::CrossProcessId, AwaitedDocument> awaited_documents;
+    HashMap<Web::HTML::CrossProcessId, RefPtr<WebContentPage>> awaited_documents;
+    IPC::ReplyScope requests;
     // What the scripts did in each document, in the order of the frames: the JSON of their result, or the message of
     // what they threw. A document that went away before its time came has neither.
     struct Result {
@@ -212,9 +211,9 @@ struct PendingInjection {
 
 }
 
-static HashMap<u64, PendingInjection>& pending_injections()
+static Vector<NonnullOwnPtr<PendingInjection>>& pending_injections()
 {
-    static NeverDestroyed<HashMap<u64, PendingInjection>> injections;
+    static NeverDestroyed<Vector<NonnullOwnPtr<PendingInjection>>> injections;
     return *injections;
 }
 
@@ -261,6 +260,36 @@ static void answer(PendingInjection const& injection)
     }
     builder.append(']');
     respond({}, builder.to_string_without_validation());
+}
+
+// The longest message of a throw that the Hub takes from a document.
+static constexpr size_t max_error_message_length = 64 * KiB;
+
+// The most bytes of JSON of the results of one injection that the Hub holds, over all its documents, as each document
+// may send a result of up to that length.
+static constexpr size_t max_results_length = 64 * MiB;
+
+static void record_result(PendingInjection& injection, size_t index, Web::WebExtensions::ContentInjectionOutcome outcome, Optional<String> result)
+{
+    injection.was_done |= outcome != Web::WebExtensions::ContentInjectionOutcome::DocumentWentAway;
+    if (injection.is_script && outcome == Web::WebExtensions::ContentInjectionOutcome::Threw) {
+        auto message = result.has_value() && result->bytes().size() <= max_error_message_length ? result.release_value() : "The script threw an error"_string;
+        if (!injection.first_error.has_value())
+            injection.first_error = message;
+        injection.results[index].error = move(message);
+    } else if (injection.is_script && result.has_value()) {
+        if (result->bytes().size() > max_results_length - injection.results_length) {
+            auto message = "The results are too long"_string;
+            if (!injection.first_error.has_value())
+                injection.first_error = message;
+            injection.results[index].error = move(message);
+        } else if (!Extension::message_response_error(*result).has_value()) {
+            injection.results_length += result->bytes().size();
+            injection.results[index].json = move(result);
+        } else {
+            injection.results[index].json = "null"_string;
+        }
+    }
 }
 
 void inject(WebContentPage& requester_page, Extension const& extension, Web::HTML::CrossProcessId requester_document_id, u64 request_id, CanonicalTraversable const& traversable, ExtensionTabsAction const& action)
@@ -334,8 +363,8 @@ void inject(WebContentPage& requester_page, Extension const& extension, Web::HTM
     //     number of them for each extension.
     static constexpr size_t max_pending_injections_per_extension = 1024;
     size_t pending_injections_of_extension = 0;
-    for (auto const& [token, pending] : pending_injections()) {
-        if (pending.extension_load_serial == extension.load_serial())
+    for (auto const& pending : pending_injections()) {
+        if (pending->extension_load_serial == extension.load_serial())
             ++pending_injections_of_extension;
     }
     if (pending_injections_of_extension >= max_pending_injections_per_extension) {
@@ -367,8 +396,7 @@ void inject(WebContentPage& requester_page, Extension const& extension, Web::HTM
             injected_documents().ensure(target.navigable->active_document().id()).set(extension.load_serial());
     }
 
-    auto token = Extension::allocate_event_token();
-    PendingInjection pending {
+    auto pending = adopt_own(*new PendingInjection {
         .requester_page = requester_page,
         .requester_document_id = requester_document_id,
         .request_id = request_id,
@@ -377,110 +405,67 @@ void inject(WebContentPage& requester_page, Extension const& extension, Web::HTM
         .is_insertion_of_style_sheet = action.kind == ExtensionTabsAction::Kind::InsertCSS,
         .is_of_scripting_api = action.is_of_scripting_api,
         .awaited_documents = {},
+        .requests = {},
         .results = {},
         .first_error = {},
-        .results_length = 0,
-        .was_done = false,
-    };
-    pending.results.ensure_capacity(targets.size());
+    });
+    pending->results.ensure_capacity(targets.size());
     for (size_t index = 0; index < targets.size(); ++index) {
         auto const& target = targets[index];
         auto document_id = target.navigable->active_document().id();
-        pending.results.unchecked_append({ .frame_id = target.navigable->extension_frame_id(), .json = {}, .error = {} });
-        pending.awaited_documents.set(document_id, { target.page, index });
-        target.page->async_inject_extension_content(target.navigable->id(), document_id, token, injection);
+        pending->results.unchecked_append({ .frame_id = target.navigable->extension_frame_id(), .json = {}, .error = {} });
+        pending->awaited_documents.set(document_id, target.page);
+        target.page->async_inject_extension_content(target.navigable->id(), document_id, injection, pending->requests.track([&pending = *pending, document_id, index](IPC::ReplyOr<Messages::WebContentServer::InjectExtensionContentResponse> response) {
+            if (!pending.awaited_documents.remove(document_id))
+                return;
+            if (!response.is_error())
+                record_result(pending, index, response.value().outcome(), response.value().take_result());
+            if (pending.awaited_documents.is_empty()) {
+                answer(pending);
+                pending_injections().remove_first_matching([&](auto& entry) { return entry.ptr() == &pending; });
+            }
+        }));
     }
-    pending_injections().set(token, move(pending));
-}
-
-// The longest message of a throw that the Hub takes from a document.
-static constexpr size_t max_error_message_length = 64 * KiB;
-
-// The most bytes of JSON of the results of one injection that the Hub holds, over all its documents, as each document
-// may send a result of up to that length.
-static constexpr size_t max_results_length = 64 * MiB;
-
-// NB: The process may be compromised, so the Hub takes the answer only of a document it awaits, from its page, once,
-//     and only a result that is valid JSON of a bounded length, or a message of a bounded length.
-void did_inject(WebContentPage& page, Web::HTML::CrossProcessId document_id, u64 token, Web::WebExtensions::ContentInjectionOutcome outcome, Optional<String> result)
-{
-    auto it = pending_injections().find(token);
-    if (it == pending_injections().end())
-        return;
-    auto& injection = it->value;
-    auto awaited = injection.awaited_documents.get(document_id);
-    if (!awaited.has_value() || awaited->page != &page)
-        return;
-    auto index = awaited->index;
-    injection.awaited_documents.remove(document_id);
-    injection.was_done |= outcome != Web::WebExtensions::ContentInjectionOutcome::DocumentWentAway;
-    if (injection.is_script && outcome == Web::WebExtensions::ContentInjectionOutcome::Threw) {
-        auto message = result.has_value() && result->bytes().size() <= max_error_message_length ? result.release_value() : "The script threw an error"_string;
-        if (!injection.first_error.has_value())
-            injection.first_error = message;
-        injection.results[index].error = move(message);
-    } else if (injection.is_script && result.has_value()) {
-        if (result->bytes().size() > max_results_length - injection.results_length) {
-            auto message = "The results are too long"_string;
-            if (!injection.first_error.has_value())
-                injection.first_error = message;
-            injection.results[index].error = move(message);
-        } else if (!Extension::message_response_error(*result).has_value()) {
-            injection.results_length += result->bytes().size();
-            injection.results[index].json = move(result);
-        } else {
-            injection.results[index].json = "null"_string;
-        }
-    }
-    if (!injection.awaited_documents.is_empty())
-        return;
-    answer(injection);
-    pending_injections().remove(it);
+    pending_injections().append(move(pending));
 }
 
 // Stops waiting for the documents that the predicate matches, and answers the injections that await no more documents.
-static void stop_awaiting_documents(Function<bool(Web::HTML::CrossProcessId, PendingInjection::AwaitedDocument const&)> const& predicate)
+static void stop_awaiting_documents(Function<bool(Web::HTML::CrossProcessId, RefPtr<WebContentPage> const&)> const& predicate)
 {
-    Vector<u64> answered_tokens;
-    for (auto& [token, injection] : pending_injections()) {
-        if (injection.awaited_documents.remove_all_matching(predicate) && injection.awaited_documents.is_empty())
-            answered_tokens.append(token);
-    }
-    for (auto token : answered_tokens)
-        answer(pending_injections().take(token).release_value());
+    pending_injections().remove_all_matching([&](auto& injection) {
+        if (!injection->awaited_documents.remove_all_matching(predicate) || !injection->awaited_documents.is_empty())
+            return false;
+        answer(*injection);
+        return true;
+    });
 }
 
-// NB: The injections of a load of an extension that went away do nothing, even in the documents whose time for them did
-//     not come yet, and the extension's page that asked hears that they failed, if it is still there.
 static void cancel_injections_of(Extension const& extension)
 {
-    Vector<u64> cancelled_tokens;
-    for (auto const& [token, injection] : pending_injections()) {
-        if (injection.extension_load_serial == extension.load_serial())
-            cancelled_tokens.append(token);
-    }
     HashTable<WebContentPage*> cancelled_pages;
-    for (auto token : cancelled_tokens) {
-        auto injection = pending_injections().take(token).release_value();
-        for (auto const& [document_id, awaited] : injection.awaited_documents) {
-            if (cancelled_pages.set(awaited.page.ptr()) == HashSetResult::InsertedNewEntry && awaited.page->is_open())
-                awaited.page->async_cancel_extension_content_injections(extension.uuid(), extension.load_serial());
+    pending_injections().remove_all_matching([&](auto& injection) {
+        if (injection->extension_load_serial != extension.load_serial())
+            return false;
+        for (auto const& [document_id, page] : injection->awaited_documents) {
+            if (cancelled_pages.set(page.ptr()) == HashSetResult::InsertedNewEntry && page->is_open())
+                page->async_cancel_extension_content_injections(extension.uuid(), extension.load_serial());
         }
-        if (injection.requester_page->is_open())
-            injection.requester_page->async_deliver_extension_api_response(injection.requester_document_id, {}, injection.request_id, "The extension unloaded"_string, {});
-    }
+        if (injection->requester_page->is_open())
+            injection->requester_page->async_deliver_extension_api_response(injection->requester_document_id, {}, injection->request_id, "The extension unloaded"_string, {});
+        return true;
+    });
 }
 
 void page_did_close(WebContentPage& page)
 {
-    stop_awaiting_documents([&](auto, auto const& awaited) { return awaited.page == &page; });
+    stop_awaiting_documents([&](auto, auto const& awaited) { return awaited == &page; });
 }
 
 void document_did_go_away(WebContentPage const& page, Web::HTML::CrossProcessId document_id)
 {
     if (pending_injections().is_empty())
         return;
-    stop_awaiting_documents([&](auto id, auto const& awaited) { return id == document_id && awaited.page == &page; });
+    stop_awaiting_documents([&](auto id, auto const& awaited) { return id == document_id && awaited == &page; });
 }
 
 }

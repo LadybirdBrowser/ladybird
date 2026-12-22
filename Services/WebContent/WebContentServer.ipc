@@ -324,7 +324,7 @@ endpoint WebContentServer routed by Web::PageId page_id
     end_extension_response_filter(Web::PageId page_id, Web::HTML::CrossProcessId document_id, u64 filter_id, Optional<String> error) =|
     check_responsiveness(Web::PageId page_id) => async ()
     retire_extension_event(Web::PageId page_id, Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, u64 token) =|
-    inject_extension_content(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::CrossProcessId document_id, u64 token, Web::WebExtensions::ContentInjection injection) =|
+    inject_extension_content(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::CrossProcessId document_id, Web::WebExtensions::ContentInjection injection) => async (Web::WebExtensions::ContentInjectionOutcome outcome, Optional<String> result)
     cancel_extension_content_injections(Web::PageId page_id, String extension_uuid, u64 extension_load_serial) =|
     blob_url_entry_removed(Utf16String url) =|
 

@@ -78,7 +78,6 @@
 #include <LibWebCommon/ServiceWorker/ServiceWorkerTypes.h>
 #include <LibWebCommon/StorageAPI/StorageAreaId.h>
 #include <LibWebCommon/StorageAPI/StorageEndpoint.h>
-#include <LibWebCommon/WebExtensions/ContentScriptsCodecs.h>
 #include <LibWebCommon/WebView/AccessibilityNodeData.h>
 #include <LibWebCommon/WebView/Attribute.h>
 #include <LibWebCommon/WebView/ConsoleOutput.h>
@@ -245,7 +244,6 @@ endpoint WebContentClient routed by Web::PageId page_id
     // A command of a filter of webRequest.filterResponseData() of the document, see ExtensionWebRequests.h.
     did_control_extension_response_filter(Web::PageId page_id, Web::HTML::CrossProcessId document_id, u64 filter_id, u8 command, u64 argument, ByteBuffer data) =|
     did_reply_to_extension_event(Web::PageId page_id, Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, u64 token, bool has_listeners, bool has_response, Optional<String> response_json, Optional<String> error) =|
-    did_inject_extension_content(Web::PageId page_id, Web::HTML::CrossProcessId document_id, u64 token, Web::WebExtensions::ContentInjectionOutcome outcome, Optional<String> result) =|
     did_request_file_for_webdriver(Web::PageId page_id, u64 command_id, ByteString path) => async (i32 error, Optional<IPC::File> file)
     did_request_color_picker(Web::PageId page_id, Color current_color) =|
     did_request_date_picker(Web::PageId page_id, Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum) => async (Optional<Utf16String> picked_value)
