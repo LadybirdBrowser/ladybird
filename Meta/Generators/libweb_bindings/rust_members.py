@@ -52,9 +52,6 @@ SUPPORTED_ATTRIBUTE_EXTENDED_ATTRIBUTES = {
     "Exposed",
     "FIXME",
     "ImplementedAs",
-    # NB: A member of a mixin is [ImplementedIn=Rust] for the C++ interfaces that include the mixin, which says nothing
-    #     more for an interface implemented in Rust.
-    "ImplementedIn",
     "LegacyNullToEmptyString",
     # NB: An unforgeable attribute of an interface implemented in C++ is defined on the object itself.
     "LegacyUnforgeable",
@@ -82,8 +79,6 @@ SUPPORTED_OPERATION_EXTENDED_ATTRIBUTES = {
     "Exposed",
     "FIXME",
     "ImplementedAs",
-    # NB: See SUPPORTED_ATTRIBUTE_EXTENDED_ATTRIBUTES.
-    "ImplementedIn",
     "LegacyUnforgeable",
     "NavigatorCompatibilityMode",
     "NeedsCallerRealm",
