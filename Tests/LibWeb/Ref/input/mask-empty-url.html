@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/mask-empty-url-ref.html" />
+<style>
+    div { width: 40px; height: 40px; background: red; }
+</style>
+<div style="mask: url()"></div>
+<div style="-webkit-mask: url()"></div>
+<div style='mask-image: url("")'></div>
+<div style="mask-image: url(invalid://nonexistent)"></div>
+<div style="mask-image: linear-gradient(black, black), url(); mask-composite: intersect"></div>
+<div style="mask: none; background: green"></div>
