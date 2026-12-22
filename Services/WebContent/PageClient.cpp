@@ -1221,9 +1221,11 @@ void PageClient::page_did_stop_middle_button_scroll(u64 input_event_id)
     client().async_did_stop_middle_button_scroll(m_id, input_event_id);
 }
 
-void PageClient::page_did_request_pointer_lock(Web::HTML::CrossProcessId document_id, bool has_transient_activation)
+void PageClient::page_did_request_pointer_lock(Web::HTML::CrossProcessId document_id, bool has_transient_activation, Function<void(Web::PointerLockResponse)> callback)
 {
-    client().async_did_request_pointer_lock(m_id, document_id, has_transient_activation);
+    client().async_did_request_pointer_lock(m_id, document_id, has_transient_activation, m_requests.track([callback = move(callback)](IPC::ReplyOr<Web::PointerLockResponse> reply) {
+        callback(reply.value_or(Web::PointerLockResponse::Denied));
+    }));
 }
 
 void PageClient::page_did_release_pointer_lock(bool released_by_document)
@@ -1963,11 +1965,6 @@ void PageClient::color_picker_update(Optional<Color> picked_color, Web::HTML::Co
     page().color_picker_update(picked_color, state);
 }
 
-void PageClient::select_dropdown_closed(u64 request_id, Optional<u32> const& selected_item_id)
-{
-    page().select_dropdown_closed(request_id, selected_item_id);
-}
-
 void PageClient::toggle_media_play_state()
 {
     page().toggle_media_play_state();
@@ -2532,14 +2529,18 @@ void PageClient::page_did_request_color_picker(Color current_color)
     client().async_did_request_color_picker(m_id, current_color);
 }
 
-void PageClient::page_did_request_date_picker(Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum)
+void PageClient::page_did_request_date_picker(Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum, GC::Ref<GC::Function<void(Optional<Utf16String>)>> callback)
 {
-    client().async_did_request_date_picker(m_id, move(input_type), move(value), move(minimum), move(maximum));
+    client().async_did_request_date_picker(m_id, move(input_type), move(value), move(minimum), move(maximum), m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<Optional<Utf16String>> reply) {
+        callback->function()(reply.is_error() ? Optional<Utf16String> {} : reply.release_value());
+    }));
 }
 
-void PageClient::page_did_request_file_picker(Web::HTML::FileFilter const& accepted_file_types, Web::HTML::AllowMultipleFiles allow_multiple_files)
+void PageClient::page_did_request_file_picker(Web::HTML::FileFilter const& accepted_file_types, Web::HTML::AllowMultipleFiles allow_multiple_files, GC::Ref<GC::Function<void(Vector<Web::HTML::SelectedFile>)>> callback)
 {
-    client().async_did_request_file_picker(m_id, accepted_file_types, allow_multiple_files);
+    client().async_did_request_file_picker(m_id, accepted_file_types, allow_multiple_files, m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<Vector<Web::HTML::SelectedFile>> reply) {
+        callback->function()(reply.is_error() ? Vector<Web::HTML::SelectedFile> {} : reply.release_value());
+    }));
 }
 
 void PageClient::page_did_show_validation_message(Web::HTML::CrossProcessId local_root_id, Web::CSSPixelPoint position, Utf16String message)
@@ -2552,9 +2553,16 @@ void PageClient::page_did_close_select_dropdown()
     client().async_did_close_select_dropdown(m_id);
 }
 
-void PageClient::page_did_request_select_dropdown(u64 request_id, Web::HTML::CrossProcessId local_root_id, Web::DevicePixelRect select_rect, Web::CSSPixels item_font_size, Vector<Web::HTML::SelectItem> items)
+void PageClient::page_did_request_select_dropdown(Web::HTML::CrossProcessId local_root_id, Web::DevicePixelRect select_rect, Web::CSSPixels item_font_size, Vector<Web::HTML::SelectItem> items, GC::Ptr<GC::Function<void(Optional<u32>)>> callback)
 {
-    client().async_did_request_select_dropdown(m_id, request_id, local_root_id, select_rect.to_type<int>(), static_cast<float>(item_font_size * device_pixels_per_css_pixel()), items);
+    auto font_size = static_cast<float>(item_font_size * device_pixels_per_css_pixel());
+    if (!callback) {
+        client().async_did_update_select_dropdown(m_id, local_root_id, select_rect.to_type<int>(), font_size, items);
+        return;
+    }
+    client().async_did_request_select_dropdown(m_id, local_root_id, select_rect.to_type<int>(), font_size, items, m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<Optional<u32>> reply) {
+        callback->function()(reply.value_or({}));
+    }));
 }
 
 void PageClient::page_did_change_theme_color(Gfx::Color color)

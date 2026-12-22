@@ -1665,13 +1665,11 @@ void WebContentPage::did_stop_middle_button_scroll(u64 input_event_id)
         view->m_middle_button_scroll.clear();
 }
 
-void WebContentPage::did_request_pointer_lock(Web::HTML::CrossProcessId document_id, bool has_transient_activation)
+void WebContentPage::did_request_pointer_lock(Web::HTML::CrossProcessId document_id, bool has_transient_activation, IPC::Reply<Web::PointerLockResponse> reply)
 {
     // NB: A page that lost its view, as one that is closing, has no pointer to lock.
     if (auto* view = view_if_exists())
-        view->request_pointer_lock({}, *this, document_id, has_transient_activation);
-    else
-        async_answer_pointer_lock_request(Web::PointerLockResponse::Denied);
+        view->request_pointer_lock({}, *this, document_id, has_transient_activation, move(reply));
 }
 
 void WebContentPage::did_release_pointer_lock(bool released_by_document)
@@ -2499,9 +2497,9 @@ void WebContentPage::did_request_color_picker(Color current_color)
     view().did_request_color_picker({}, *this, current_color);
 }
 
-void WebContentPage::did_request_date_picker(Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum)
+void WebContentPage::did_request_date_picker(Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum, IPC::Reply<Optional<Utf16String>> reply)
 {
-    view().did_request_date_picker({}, *this, move(input_type), move(value), move(minimum), move(maximum));
+    view().did_request_date_picker({}, *this, move(input_type), move(value), move(minimum), move(maximum), move(reply));
 }
 
 static Optional<Web::Permissions::PermissionName> permission_name_from(Utf16String const& name)
@@ -3327,9 +3325,9 @@ void WebContentPage::did_stop_geolocation_position_watch(u64 request_id)
         view().on_stop_geolocation_position_watch(*this, request_id);
 }
 
-void WebContentPage::did_request_file_picker(Web::HTML::FileFilter accepted_file_types, Web::HTML::AllowMultipleFiles allow_multiple_files)
+void WebContentPage::did_request_file_picker(Web::HTML::FileFilter accepted_file_types, Web::HTML::AllowMultipleFiles allow_multiple_files, IPC::Reply<Vector<Web::HTML::SelectedFile>> reply)
 {
-    view().did_request_file_picker({}, *this, accepted_file_types, allow_multiple_files);
+    view().did_request_file_picker({}, *this, accepted_file_types, allow_multiple_files, move(reply));
 }
 
 void WebContentPage::did_finish_handling_input_event(u64 event_id, Web::EventResult event_result, Optional<Web::HTML::CrossProcessId> scrolling_navigable_id)
@@ -5173,10 +5171,16 @@ void WebContentPage::did_close_select_dropdown()
         view->did_close_select_dropdown({}, *this);
 }
 
-void WebContentPage::did_request_select_dropdown(u64 request_id, Web::HTML::CrossProcessId local_root_id, Gfx::IntRect select_rect, float item_font_size, Vector<Web::HTML::SelectItem> items)
+void WebContentPage::did_request_select_dropdown(Web::HTML::CrossProcessId local_root_id, Gfx::IntRect select_rect, float item_font_size, Vector<Web::HTML::SelectItem> items, IPC::Reply<Optional<u32>> reply)
 {
     if (auto target = view_position(local_root_id, select_rect.location()); target.has_value())
-        target->view.did_request_select_dropdown({}, *this, request_id, { target->position, select_rect.size() }, item_font_size, move(items));
+        target->view.did_request_select_dropdown({}, *this, { target->position, select_rect.size() }, item_font_size, move(items), move(reply));
+}
+
+void WebContentPage::did_update_select_dropdown(Web::HTML::CrossProcessId local_root_id, Gfx::IntRect select_rect, float item_font_size, Vector<Web::HTML::SelectItem> items)
+{
+    if (auto target = view_position(local_root_id, select_rect.location()); target.has_value())
+        target->view.did_request_select_dropdown({}, *this, { target->position, select_rect.size() }, item_font_size, move(items), {});
 }
 
 void WebContentPage::did_request_primary_paste()

@@ -57,7 +57,6 @@
 #include <LibWebCommon/Page/Translation.h>
 #include <LibWebCommon/Page/TextReplacement.h>
 #include <LibWebCommon/Page/WritingSuggestion.h>
-#include <LibWebCommon/Page/PointerLockResponse.h>
 #include <LibWebCommon/Page/ViewportIsFullscreen.h>
 #include <LibWebCommon/ReferrerPolicy/ReferrerPolicy.h>
 #include <LibWebCommon/HTML/SerializationRecords.h>
@@ -172,7 +171,6 @@ endpoint WebContentServer routed by Web::PageId page_id
     set_viewport(Web::PageId page_id, Web::DevicePixelSize size, double device_pixel_ratio, Web::ViewportIsFullscreen is_fullscreen) =|
     set_viewport_is_fullscreen(Web::PageId page_id, Web::ViewportIsFullscreen is_fullscreen) =|
     deny_fullscreen_window(Web::PageId page_id) =|
-    answer_pointer_lock_request(Web::PageId page_id, Web::PointerLockResponse response) =|
     end_middle_button_scroll_for_press(Web::PageId page_id, u64 input_event_id) =|
     take_pointer_lock(Web::PageId page_id) =|
 
@@ -343,9 +341,6 @@ endpoint WebContentServer routed by Web::PageId page_id
     confirm_closed(Web::PageId page_id, bool accepted) =|
     prompt_closed(Web::PageId page_id, Optional<Utf16String> response) =|
     color_picker_update(Web::PageId page_id, Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state) =|
-    date_picker_closed(Web::PageId page_id, Optional<Utf16String> picked_value) =|
-    file_picker_closed(Web::PageId page_id, Vector<Web::HTML::SelectedFile> selected_files) =|
-    select_dropdown_closed(Web::PageId page_id, u64 request_id, Optional<u32> selected_item_id) =|
 
     request_translation_language_sample(Web::PageId page_id) => async (Web::TranslationLanguageSample sample)
     start_translation(Web::PageId page_id, String source_language, String target_language) =|

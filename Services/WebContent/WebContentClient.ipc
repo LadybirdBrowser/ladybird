@@ -61,6 +61,7 @@
 #include <LibWebCommon/HTML/WorkerAgentForward.h>
 #include <LibWebCommon/HTML/WorkerAgentTypes.h>
 #include <LibWebCommon/MediaSession/MediaSessionState.h>
+#include <LibWebCommon/Page/PointerLockResponse.h>
 #include <LibWebCommon/Page/CompositorContextId.h>
 #include <LibWebCommon/Page/ContextMenuForInputEventsTarget.h>
 #include <LibWebCommon/Page/EventResult.h>
@@ -235,7 +236,7 @@ endpoint WebContentClient routed by Web::PageId page_id
     did_request_fullscreen_window(Web::PageId page_id) =|
     did_request_exit_fullscreen(Web::PageId page_id) =|
     did_stop_middle_button_scroll(Web::PageId page_id, u64 input_event_id) =|
-    did_request_pointer_lock(Web::PageId page_id, Web::HTML::CrossProcessId document_id, bool has_transient_activation) =|
+    did_request_pointer_lock(Web::PageId page_id, Web::HTML::CrossProcessId document_id, bool has_transient_activation) => async (Web::PointerLockResponse response)
     did_release_pointer_lock(Web::PageId page_id, bool released_by_document) =|
     did_exit_picture_in_picture(Web::PageId page_id) =|
     did_change_picture_in_picture_video_size(Web::PageId page_id, Gfx::IntSize video_size) =|
@@ -249,7 +250,7 @@ endpoint WebContentClient routed by Web::PageId page_id
     did_inject_extension_content(Web::PageId page_id, Web::HTML::CrossProcessId document_id, u64 token, Web::WebExtensions::ContentInjectionOutcome outcome, Optional<String> result) =|
     did_request_file_for_webdriver(Web::PageId page_id, u64 command_id, ByteString path) => async (i32 error, Optional<IPC::File> file)
     did_request_color_picker(Web::PageId page_id, Color current_color) =|
-    did_request_date_picker(Web::PageId page_id, Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum) =|
+    did_request_date_picker(Web::PageId page_id, Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum) => async (Optional<Utf16String> picked_value)
     did_request_geolocation_position(Web::PageId page_id, u64 request_id, Web::HTML::CrossProcessId document_id) => async (WebView::GeolocationPositionData position, Optional<u16> error_code)
     did_cancel_geolocation_position_request(Web::PageId page_id, u64 request_id) =|
     did_start_geolocation_position_watch(Web::PageId page_id, u64 request_id, Web::HTML::CrossProcessId document_id) =|
@@ -280,10 +281,11 @@ endpoint WebContentClient routed by Web::PageId page_id
     did_focus_web_authentication_field(Web::PageId page_id, Web::HTML::CrossProcessId document_id) =|
     [NotRouted] did_request_is_user_verifying_platform_authenticator_available(Web::PageId page_id) => (bool is_available)
     [NotRouted] did_request_virtual_authenticator_command_for_testing(Web::PageId page_id, String command, String parameters) => (String result)
-    did_request_file_picker(Web::PageId page_id, Web::HTML::FileFilter accepted_file_types, Web::HTML::AllowMultipleFiles allow_multiple_files) =|
+    did_request_file_picker(Web::PageId page_id, Web::HTML::FileFilter accepted_file_types, Web::HTML::AllowMultipleFiles allow_multiple_files) => async (Vector<Web::HTML::SelectedFile> selected_files)
     did_show_validation_message(Web::PageId page_id, Web::HTML::CrossProcessId local_root_id, Gfx::IntPoint position, Utf16String message) =|
     did_close_select_dropdown(Web::PageId page_id) =|
-    did_request_select_dropdown(Web::PageId page_id, u64 request_id, Web::HTML::CrossProcessId local_root_id, Gfx::IntRect select_rect, float item_font_size, Vector<Web::HTML::SelectItem> items) =|
+    did_request_select_dropdown(Web::PageId page_id, Web::HTML::CrossProcessId local_root_id, Gfx::IntRect select_rect, float item_font_size, Vector<Web::HTML::SelectItem> items) => async (Optional<u32> selected_item_id)
+    did_update_select_dropdown(Web::PageId page_id, Web::HTML::CrossProcessId local_root_id, Gfx::IntRect select_rect, float item_font_size, Vector<Web::HTML::SelectItem> items) =|
     did_finish_handling_input_event(Web::PageId page_id, u64 event_id, Web::EventResult event_result, Optional<Web::HTML::CrossProcessId> scrolling_navigable_id) =|
     did_update_input_method_state(Web::PageId page_id, Optional<Web::DevicePixelRect> caret_rect, bool is_enabled, bool is_sensitive, i32 cursor_position, i32 anchor_position, Utf16String text_before_cursor, Utf16String text_after_cursor, Web::HTML::InputMode input_mode) =|
     did_change_theme_color(Web::PageId page_id, Gfx::Color color) =|

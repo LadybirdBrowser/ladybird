@@ -10,7 +10,6 @@
 #include <LibGC/Ptr.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
-#include <LibWebCommon/Page/PointerLockResponse.h>
 #include <LibWebCommon/PixelUnits.h>
 
 // The pointer lock state and the steps of the Pointer Lock API live in Rust, see
@@ -28,9 +27,6 @@ GC::Ptr<DOM::Element> pointer_lock_target(Page const&);
 // https://w3c.github.io/pointerlock/#dfn-exit-pointer-lock, with the user agent's pointer-lock target, as the page
 // closes. A pending lock request is forgotten.
 WEB_API void release_pointer_lock(Page&);
-
-// The chrome answered the page's lock request.
-WEB_API void handle_lock_request_response(Page&, PointerLockResponse);
 
 // The chrome took the page's pointer lock away, as the user let go of the pointer.
 WEB_API void lose_pointer_lock(Page&);
