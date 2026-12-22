@@ -81,7 +81,7 @@ sk_sp<SkImage> CanvasHost::Canvas2DPainterResources::image_of_canvas(Compositing
     return surface->sk_image_snapshot<sk_sp<SkImage>>();
 }
 
-sk_sp<SkImage> CanvasHost::Canvas2DPainterResources::image_of_held_video_frame(Media::VideoSinkHandle handle, LadybirdMediaRustVideoFrame const* frame, Gfx::IntSize& picture_size) const
+sk_sp<SkImage> CanvasHost::Canvas2DPainterResources::image_of_video_frame(Media::VideoSinkHandle handle, LadybirdMediaRustVideoFrame const* frame, Gfx::IntSize& picture_size) const
 {
     return m_host.held_video_frame_image(handle, frame, m_skia_backend_context, picture_size);
 }

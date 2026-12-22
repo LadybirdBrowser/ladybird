@@ -81,13 +81,6 @@ pub struct FfiCanvasContent {
     pub presentable_surface: *const PresentableSurface,
 }
 
-#[repr(C)]
-pub struct FfiVideoSinkContent {
-    pub handle: u64,
-    // The frame, handed over with one reference, or null without a frame.
-    pub frame: *const VideoFrame,
-}
-
 /// SMPTE ST 2086 mastering display color volume, with chromaticities as x and y, and luminances in cd/m².
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[repr(C)]
@@ -118,12 +111,11 @@ pub struct FfiImageFrameContent {
     pub gain_map_headroom: f32,
 }
 
-/// The live content of a context as it is now: the canvases asked about that have a surface, every video sink the
-/// context draws and every image frame its resources hold.
+/// The live content of a context that the host keeps, as it is now: the canvases asked about that have a surface, and
+/// every image frame the resources of the context hold.
 #[repr(C)]
 pub struct FfiLiveContent<'a> {
     pub canvases: ak::Span<'a, FfiCanvasContent>,
-    pub video_sinks: ak::Span<'a, FfiVideoSinkContent>,
     pub image_frames: ak::Span<'a, FfiImageFrameContent>,
 }
 
@@ -257,10 +249,11 @@ pub struct FfiRasterHost {
         *mut c_void,
         u64,
         ak::Span<'_, u64>,
-        ak::Span<'_, u64>,
         *mut c_void,
         unsafe extern "C" fn(*mut c_void, *const FfiLiveContent<'_>),
     ),
+    /// Arguments: the client and its video sink. Answers the frame the sink shows now with one reference, or null.
+    pub current_video_frame: unsafe extern "C" fn(*mut c_void, u64, u64) -> *const VideoFrame,
 
     /// Submits the GPU work drawn into the surface, or into the surfaces the window server shows where it is null,
     /// answering a token that `compositor_core_gpu_work_finished` hands back once it is done, on a later turn.
@@ -717,6 +710,7 @@ impl RasterHost {
 
     pub fn live_content(
         &self,
+        client: WebContentClientId,
         context_id: CompositorContextId,
         canvas_ids: &[u64],
         video_sink_handles: &[u64],
@@ -739,22 +733,6 @@ impl RasterHost {
                     (canvas.id, content)
                 })
                 .collect();
-            receiver.video_sinks = content
-                .video_sinks
-                .as_slice()
-                .iter()
-                .map(|sink| {
-                    // SAFETY: The host hands over a reference to the frame, which Arc::into_raw() made.
-                    let frame = (!sink.frame.is_null()).then(|| unsafe { Arc::from_raw(sink.frame) });
-                    let content = VideoSinkContent {
-                        handle: sink.handle,
-                        frame_id: frame.as_ref().map_or(0, |frame| frame.id()),
-                        frame_has_surface: frame.as_ref().is_some_and(|frame| frame_has_surface(frame)),
-                        frame: frame.map(|frame| Rc::new(VideoFrameForWindowServer::new(frame))),
-                    };
-                    (sink.handle, content)
-                })
-                .collect();
             receiver.image_frames = content
                 .image_frames
                 .as_slice()
@@ -769,12 +747,36 @@ impl RasterHost {
                 self.host(),
                 context_id.0,
                 ak::Span::new(canvas_ids),
-                ak::Span::new(video_sink_handles),
                 (&raw mut content).cast(),
                 receive,
             );
         }
+        content.video_sinks = video_sink_handles
+            .iter()
+            .map(|&handle| {
+                let frame = self.current_video_frame(client, VideoSinkHandle(handle));
+                let content = VideoSinkContent {
+                    handle,
+                    frame_id: frame.as_ref().map_or(0, |frame| frame.id()),
+                    frame_has_surface: frame.as_ref().is_some_and(|frame| frame_has_surface(frame)),
+                    frame: frame.map(|frame| Rc::new(VideoFrameForWindowServer::new(frame))),
+                };
+                (handle, content)
+            })
+            .collect();
         content
+    }
+
+    /// The frame that the video sink of the client shows now, if it shows one.
+    pub fn current_video_frame(
+        &self,
+        client: WebContentClientId,
+        sink_handle: VideoSinkHandle,
+    ) -> Option<Arc<VideoFrame>> {
+        // SAFETY: The host outlives this.
+        let frame = unsafe { (self.0.current_video_frame)(self.host(), client.0, sink_handle.0) };
+        // SAFETY: The host handed over a reference to the frame, which Arc::into_raw() made.
+        (!frame.is_null()).then(|| unsafe { Arc::from_raw(frame) })
     }
 
     /// When a frame shown through the presentation can be handed to it.

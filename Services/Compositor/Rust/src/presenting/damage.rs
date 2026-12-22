@@ -110,11 +110,15 @@ pub struct FrameDamage {
 }
 
 impl ContextPresenting {
-    /// The live content of the context as it is now, with the canvases that the list draws.
+    /// The live content of the context as it is now, with the canvases and the videos that the list draws.
     pub(super) fn live_content(&self, env: &PresentingEnvironment<'_>, frame: &FrameToPaint<'_>) -> LiveContent {
         let summary = frame.display_list.storage().summary();
-        env.raster
-            .live_content(env.context_id, &summary.canvas_ids, &summary.video_sink_handles)
+        env.raster.live_content(
+            env.web_content_client_id,
+            env.context_id,
+            &summary.canvas_ids,
+            &summary.video_sink_handles,
+        )
     }
 
     /// Remembers a frame that is painted, or that shows nothing new: what it draws, and what it did with its layers.

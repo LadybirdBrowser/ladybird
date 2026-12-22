@@ -74,23 +74,12 @@ static SkM44 to_skia_matrix4x4(Gfx::FloatMatrix4x4 const& matrix)
         matrix[3, 3]);
 }
 
-sk_sp<SkImage> PainterResources::image_of_current_video_frame(Media::VideoSinkHandle, Gfx::IntSize&) const
-{
-    return nullptr;
-}
-
-sk_sp<SkImage> PainterResources::image_of_held_video_frame(Media::VideoSinkHandle, LadybirdMediaRustVideoFrame const*, Gfx::IntSize&) const
-{
-    return nullptr;
-}
-
-DisplayListPainterResources::DisplayListPainterResources(RefPtr<Gfx::SkiaBackendContext> skia_backend_context, DrawnFonts const& fonts, DisplayListRasterCache& raster_cache, DrawnImageFrames const* image_frames, OwnedCanvasSurfaces const* canvas_surfaces, Function<Optional<RetainedVideoFrame>(Media::VideoSinkHandle)> current_video_frame)
+DisplayListPainterResources::DisplayListPainterResources(RefPtr<Gfx::SkiaBackendContext> skia_backend_context, DrawnFonts const& fonts, DisplayListRasterCache& raster_cache, DrawnImageFrames const* image_frames, OwnedCanvasSurfaces const* canvas_surfaces)
     : m_skia_backend_context(move(skia_backend_context))
     , m_fonts(fonts)
     , m_raster_cache(raster_cache)
     , m_image_frames(image_frames)
     , m_canvas_surfaces(canvas_surfaces)
-    , m_current_video_frame(move(current_video_frame))
 {
 }
 
@@ -123,12 +112,9 @@ sk_sp<SkImage> DisplayListPainterResources::image_of_canvas(CanvasId id) const
     return Gfx::sk_image_adopting_bitmap(bitmap.release_value(), {});
 }
 
-sk_sp<SkImage> DisplayListPainterResources::image_of_current_video_frame(Media::VideoSinkHandle handle, Gfx::IntSize& visible_size) const
+sk_sp<SkImage> DisplayListPainterResources::image_of_video_frame(Media::VideoSinkHandle handle, LadybirdMediaRustVideoFrame const* frame, Gfx::IntSize& visible_size) const
 {
-    auto frame = m_current_video_frame ? m_current_video_frame(handle) : Optional<RetainedVideoFrame> {};
-    if (!frame.has_value())
-        return nullptr;
-    return m_raster_cache.image_for_video_sink(handle, frame.value(), m_skia_backend_context, visible_size);
+    return m_raster_cache.image_for_video_sink(handle, RetainedVideoFrame::retain(frame), m_skia_backend_context, visible_size);
 }
 
 SkiaPainter::SkiaPainter(Gfx::PaintingSurface& surface, RustFFI::CanvasAtStart const& canvas_at_start, PainterResources const& resources, PainterOptions options)
@@ -356,11 +342,8 @@ void SkiaPainter::with_image(RustFFI::FfiImageSource const& source, ImageUse ima
     case RustFFI::ImageSourceKind::Canvas:
         image = m_resources.image_of_canvas(source.canvas_id);
         break;
-    case RustFFI::ImageSourceKind::VideoSink:
-        image = m_resources.image_of_current_video_frame(source.video_sink_handle, found_image.visible_size_of_video);
-        break;
-    case RustFFI::ImageSourceKind::HeldVideoFrame:
-        image = m_resources.image_of_held_video_frame(source.video_sink_handle, static_cast<LadybirdMediaRustVideoFrame const*>(source.video_frame), found_image.visible_size_of_video);
+    case RustFFI::ImageSourceKind::VideoFrame:
+        image = m_resources.image_of_video_frame(source.video_sink_handle, static_cast<LadybirdMediaRustVideoFrame const*>(source.video_frame), found_image.visible_size_of_video);
         break;
     case RustFFI::ImageSourceKind::Surface:
         image = static_cast<Gfx::PaintingSurface*>(source.surface)->sk_image_snapshot<sk_sp<SkImage>>();
@@ -373,7 +356,7 @@ void SkiaPainter::with_image(RustFFI::FfiImageSource const& source, ImageUse ima
 void SkiaPainter::draw_image(FoundImage const& found_image, RustFFI::ImageDraw const& draw)
 {
     auto const& [source, image, registered_frame, visible_size_of_video] = found_image;
-    auto is_video = source.kind == RustFFI::ImageSourceKind::VideoSink || source.kind == RustFFI::ImageSourceKind::HeldVideoFrame;
+    auto is_video = source.kind == RustFFI::ImageSourceKind::VideoFrame;
     Gfx::IntSize whole_picture_size { image->width(), image->height() };
     if (is_video)
         whole_picture_size = { min(visible_size_of_video.width(), image->width()), min(visible_size_of_video.height(), image->height()) };
