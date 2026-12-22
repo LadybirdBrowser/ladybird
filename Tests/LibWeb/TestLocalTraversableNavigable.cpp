@@ -5,7 +5,10 @@
  */
 
 #include "FetchTestDocument.h"
+#include <LibCore/EventLoop.h>
 #include <LibTest/TestCase.h>
+#include <LibWeb/HTML/EventLoop/EventLoop.h>
+#include <LibWeb/HTML/HistoryExecutor.h>
 
 TEST_CASE(sandboxed_popup_takes_the_origin_its_owner_determined)
 {
@@ -21,4 +24,36 @@ TEST_CASE(sandboxed_popup_takes_the_origin_its_owner_determined)
     page.set_top_level_traversable(popup);
 
     EXPECT_EQ(popup->active_document()->origin(), origin);
+}
+
+TEST_CASE(document_activation_does_not_cancel_a_newer_navigation_during_beforeunload)
+{
+    Core::EventLoop event_loop;
+    install_font_plugin();
+    auto document = create_test_document();
+    auto& navigable = *document->navigable();
+    auto& page = document->page();
+    auto navigation_id = "next"_utf16;
+    navigable.adopt_navigation_started_in_ui_process(navigation_id);
+
+    using Result = Web::HTML::CheckIfUnloadingIsCanceledResult;
+    struct UnloadCheck : RefCounted<UnloadCheck> {
+        GC_HOLDS_NO_CELL_EDGES;
+        Optional<Result> result;
+    };
+    auto check = make_ref_counted<UnloadCheck>();
+    page.history_executor().run_ui_beforeunload_check(page.client().allocate_cross_process_id(), { document->id() }, navigation_id, {}, {}, Web::HTML::UnloadPromptShown::No,
+        GC::create_function(document->heap(), GC::captures(check), [](auto& check, Result status, Web::HTML::UnloadPromptShown) {
+            check->result = status;
+        }));
+
+    auto& window = *document->window();
+    auto replacement = Web::DOM::Document::create(page, window);
+    replacement->set_browsing_context(document->browsing_context());
+    replacement->set_window(window);
+    window.set_associated_document(replacement);
+    navigable.set_active_document(replacement);
+
+    Web::HTML::main_thread_event_loop().spin_until(GC::create_function(document->heap(), GC::captures(check), [](auto& check) { return check->result.has_value(); }));
+    EXPECT_EQ(check->result.value(), Result::Continue);
 }
