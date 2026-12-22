@@ -34,8 +34,6 @@ public:
     static NonnullRefPtr<ResponsivenessWatch> create_following(Function<Vector<NonnullRefPtr<WebContentPage>>()> pages_to_watch, Function<void()> on_unresponsive);
     ~ResponsivenessWatch();
 
-    // The process of the page answered the check with the token.
-    static void page_did_answer_check(WebContentPage&, u64 token);
     static bool is_unresponsive(WebContentClient const&);
     static WEBVIEW_API void check();
 

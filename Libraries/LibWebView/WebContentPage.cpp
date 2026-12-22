@@ -64,7 +64,6 @@
 #include <LibWebView/PageTranslation.h>
 #include <LibWebView/PermissionManager.h>
 #include <LibWebView/PictureInPictureManager.h>
-#include <LibWebView/ProcessResponsiveness.h>
 #include <LibWebView/RecordingNotificationBackend.h>
 #include <LibWebView/RequestServerManager.h>
 #include <LibWebView/ServiceWorkerRegistry.h>
@@ -766,9 +765,7 @@ void WebContentPage::close(WebContentProcessLost process_lost)
     for (auto request_id : m_active_web_authentication_requests.keys())
         end_web_authentication_request(request_id);
     m_conditional_get_assertion_requests.clear();
-    auto text_directive_user_activation_takers = move(m_text_directive_user_activation_takers);
-    for (auto& [request_id, steps] : text_directive_user_activation_takers)
-        steps(false);
+    m_page_requests.cancel_all();
     // NB: The process can outlive the page, for the shared workers it runs, or for other pages.
     if (m_client) {
         WorkerAgentManager::the().remove_web_content_page_owner(*m_client, m_id);
@@ -1300,31 +1297,6 @@ void WebContentPage::did_cancel_screenshot(Compositing::ScreenshotRequestId requ
     Application::the().web_content_did_cancel_screenshot(client(), request_id);
 }
 
-void WebContentPage::did_get_internal_page_info(WebView::PageInfoType type, Optional<IPC::BufferCopiedOnReceipt> info)
-{
-    if (displays_tab())
-        view().did_receive_internal_page_info({}, type, info);
-}
-
-void WebContentPage::did_describe_owners_of_visual_context_nodes(u64 structural_epoch, Vector<u32> spatial_node_indices, Vector<u32> effect_node_indices, Vector<String> owners)
-{
-    if (displays_tab())
-        view().did_describe_owners_of_visual_context_nodes({}, structural_epoch, spatial_node_indices, effect_node_indices, owners);
-}
-
-void WebContentPage::did_get_selected_text(u64 request_id, ByteString selection)
-{
-    view().did_receive_selected_text({}, *this, request_id, move(selection));
-}
-
-void WebContentPage::did_get_dictionary_lookup(u64 request_id, Optional<DictionaryLookup> lookup)
-{
-    // The page hosting the tab's focused navigable gives the baseline origin in the viewport of its local root.
-    if (lookup.has_value() && lookup->baseline_origin.has_value())
-        lookup->baseline_origin->translate_by(view().traversable().focused_navigable_host_offset().to_type<int>());
-    view().did_receive_dictionary_lookup({}, *this, request_id, move(lookup));
-}
-
 void WebContentPage::did_output_js_console_message(ConsoleOutput console_output)
 {
     if (displays_tab()) {
@@ -1457,14 +1429,6 @@ void WebContentPage::did_save_session_history_entry_state(Web::HTML::CrossProces
     if (!navigable.has_value() || !hosts_active_document_of(*navigable))
         return;
     traversable().save_session_history_entry_persisted_state({}, *navigable, persisted_state);
-}
-
-void WebContentPage::did_save_session_history_entry_states()
-{
-    if (!has_traversable())
-        return;
-    if (auto view = traversable().view(); view.has_value())
-        view->did_save_session_history_entry_states({}, *this);
 }
 
 // https://html.spec.whatwg.org/multipage/interaction.html#transient-activation-duration
@@ -2480,11 +2444,6 @@ void WebContentPage::send_extension_message_to_content_scripts(Extension const& 
 }
 
 // NB: A document answers each event that it got once, from the page that the event went to.
-void WebContentPage::did_check_responsiveness(u64 token)
-{
-    ResponsivenessWatch::page_did_answer_check(*this, token);
-}
-
 void WebContentPage::did_control_extension_response_filter(Web::HTML::CrossProcessId document_id, u64 filter_id, u8 command, u64 argument, ByteBuffer data)
 {
     ExtensionWebRequests::did_control_response_filter(*this, document_id, filter_id, command, argument, data);
@@ -4045,11 +4004,6 @@ void WebContentPage::did_request_text_replacement(u64 request_id, Utf16String te
     view().did_request_text_replacement({}, *this, request_id, move(text));
 }
 
-void WebContentPage::did_get_translation_language_sample(u64 request_id, Web::TranslationLanguageSample sample)
-{
-    view().page_translation().did_get_language_sample({}, request_id, move(sample));
-}
-
 void WebContentPage::did_request_translation(Web::TranslationUnit unit)
 {
     view().page_translation().did_request_translation({}, *this, move(unit));
@@ -4399,21 +4353,9 @@ void WebContentPage::take_text_directive_user_activation(Web::HTML::CrossProcess
         steps(false);
         return;
     }
-    auto request_id = m_next_text_directive_user_activation_request_id++;
-    m_text_directive_user_activation_takers.set(request_id, move(steps));
-    async_take_text_directive_user_activation(navigable_id, request_id);
-}
-
-void WebContentPage::did_take_text_directive_user_activation(u64 request_id, bool text_directive_user_activation)
-{
-    auto steps = m_text_directive_user_activation_takers.take(request_id);
-    if (!steps.has_value()) {
-        // A closed page answers its requests itself, and can still be sent the process's replies to them.
-        if (is_open())
-            client().did_misbehave("did_take_text_directive_user_activation"sv, "reply to no request"sv);
-        return;
-    }
-    (*steps)(text_directive_user_activation);
+    async_take_text_directive_user_activation(navigable_id, m_page_requests.track([steps = move(steps)](IPC::ReplyOr<bool> reply) {
+        steps(reply.value_or(false));
+    }));
 }
 
 void WebContentPage::did_fail_navigation_population(Web::HTML::CrossProcessId navigable_id, Utf16String navigation_id, Web::HTML::ResponseBodyAdopted response_body_adopted)
@@ -4983,11 +4925,6 @@ void WebContentPage::did_request_link_context_menu(Web::HTML::CrossProcessId loc
         ExtensionMenus::page_will_request_context_menu(target->view, *this, navigable_id);
         target->view.did_request_link_context_menu({}, *this, target->position, verified_navigation.release_value(), move(download_filename), text_fragment_generation_id);
     }
-}
-
-void WebContentPage::did_generate_text_fragment_url(u64 request_id, Optional<URL::URL> url)
-{
-    view().did_generate_text_fragment_url(request_id, move(url));
 }
 
 void WebContentPage::did_request_image_context_menu(Web::HTML::CrossProcessId local_root_id, Web::HTML::CrossProcessId navigable_id, Gfx::IntPoint content_position, Web::HTML::PreparedNavigationDescriptor navigation, ByteString, unsigned, bool image_can_be_copied, Optional<Web::HTML::PreparedNavigationDescriptor> link_navigation, Optional<ByteString> link_download_filename, Optional<String> image_mime_type, Web::HTML::ResourceRequestSettings request_settings)

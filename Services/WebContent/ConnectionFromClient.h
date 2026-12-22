@@ -152,7 +152,7 @@ private:
     virtual void deliver_posted_message(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::MessageDescriptor) override;
     virtual void report_violation_of_environment(Web::PageId page_id, Web::HTML::EnvironmentId environment_id, u64 policy_index, Web::ContentSecurityPolicy::RemoteViolationDirective, URL::URL resource) override;
     virtual void report_navigation_response_violation(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::ContentSecurityPolicy::SerializedPolicy policy, Utf16String directive, URL::URL resource) override;
-    virtual void take_text_directive_user_activation(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, u64 request_id) override;
+    virtual void take_text_directive_user_activation(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, IPC::Reply<bool> reply) override;
     virtual void close_traversable_from_script(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id) override;
     virtual void run_focusing_steps_for_navigable(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::FocusTrigger) override;
     virtual void navigate_focus_sequentially_into_navigable(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, bool forward) override;
@@ -258,7 +258,7 @@ private:
 
     virtual void set_listen_for_dom_mutations(Web::PageId page_id, bool) override;
     virtual void set_has_devtools_client(Web::PageId page_id, bool has_devtools_client) override;
-    virtual void save_session_history_entry_states(Web::PageId page_id) override;
+    virtual void save_session_history_entry_states(Web::PageId page_id, IPC::Reply<> reply) override;
     virtual void start_sending_console_output(Web::PageId page_id, bool messages, bool errors) override;
     virtual void log_console_warning(Web::PageId page_id, Web::HTML::CrossProcessId document_id, String message) override;
     virtual void get_dom_node_inner_html(Web::PageId page_id, Web::UniqueNodeID node_id, IPC::Reply<String> reply) override;
@@ -324,7 +324,7 @@ private:
     virtual void deliver_extension_web_request_event(Web::PageId page_id, Web::HTML::CrossProcessId document_id, u64 token, String event_name, String arguments_json, bool is_request_of_this_process) override;
     virtual void deliver_extension_response_filter_data(Web::PageId page_id, Web::HTML::CrossProcessId document_id, u64 filter_id, ByteBuffer data) override;
     virtual void end_extension_response_filter(Web::PageId page_id, Web::HTML::CrossProcessId document_id, u64 filter_id, Optional<String> error) override;
-    virtual void check_responsiveness(Web::PageId page_id, u64 token) override;
+    virtual void check_responsiveness(Web::PageId page_id, IPC::Reply<> reply) override;
     virtual void retire_extension_event(Web::PageId page_id, Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, u64 token) override;
     virtual void inject_extension_content(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::CrossProcessId document_id, u64 token, Web::WebExtensions::ContentInjection injection) override;
     virtual void cancel_extension_content_injections(Web::PageId page_id, String extension_uuid, u64 extension_load_serial) override;
@@ -352,7 +352,7 @@ private:
     virtual void did_check_spelling(Web::PageId page_id, u64 request_id, Vector<Web::SpellingError> errors) override;
     virtual void did_get_writing_suggestion(Web::PageId page_id, u64 request_id, Optional<Web::WritingSuggestion> suggestion) override;
     virtual void did_find_text_replacement(Web::PageId page_id, u64 request_id, Optional<Web::TextReplacement> replacement) override;
-    virtual void request_translation_language_sample(Web::PageId page_id, u64 request_id) override;
+    virtual void request_translation_language_sample(Web::PageId page_id, IPC::Reply<Web::TranslationLanguageSample> reply) override;
     virtual void start_translation(Web::PageId page_id, String source_language, String target_language) override;
     virtual void stop_translation(Web::PageId page_id) override;
     virtual void did_translate(Web::PageId page_id, Web::TranslatedUnit unit) override;
@@ -375,12 +375,12 @@ private:
     virtual void take_dom_node_screenshot(Web::PageId page_id, Compositing::ScreenshotRequestId, Web::UniqueNodeID node_id) override;
     virtual void screenshot_finished(Web::PageId page_id, Compositing::ScreenshotRequestId) override;
 
-    virtual void request_internal_page_info(Web::PageId page_id, WebView::PageInfoType) override;
-    virtual void describe_owners_of_visual_context_nodes(Web::PageId page_id, Vector<u32> spatial_node_indices, Vector<u32> effect_node_indices) override;
+    virtual void request_internal_page_info(Web::PageId page_id, WebView::PageInfoType, IPC::Reply<Optional<IPC::BufferCopiedOnReceipt>> reply) override;
+    virtual void describe_owners_of_visual_context_nodes(Web::PageId page_id, Vector<u32> spatial_node_indices, Vector<u32> effect_node_indices, IPC::Reply<u64, Vector<String>> reply) override;
 
-    virtual void get_selected_text(Web::PageId page_id, u64 request_id) override;
-    virtual void generate_text_fragment_url(Web::PageId page_id, u64 request_id, u64 generation_id) override;
-    virtual void get_dictionary_lookup(Web::PageId page_id, u64 request_id, Optional<Web::DevicePixelPoint> position) override;
+    virtual void get_selected_text(Web::PageId page_id, IPC::Reply<ByteString> reply) override;
+    virtual void generate_text_fragment_url(Web::PageId page_id, u64 generation_id, IPC::Reply<Optional<URL::URL>> reply) override;
+    virtual void get_dictionary_lookup(Web::PageId page_id, Optional<Web::DevicePixelPoint> position, IPC::Reply<Optional<WebView::DictionaryLookup>> reply) override;
     virtual void copy_selection(Web::PageId page_id) override;
     virtual void cut_selection(Web::PageId page_id) override;
     virtual void select_all(Web::PageId page_id) override;

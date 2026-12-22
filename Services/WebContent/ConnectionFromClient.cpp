@@ -410,10 +410,10 @@ void ConnectionFromClient::report_violation_of_environment(Web::PageId page_id, 
         page->report_violation_of_environment(environment_id, policy_index, directive, move(resource));
 }
 
-void ConnectionFromClient::take_text_directive_user_activation(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, u64 request_id)
+void ConnectionFromClient::take_text_directive_user_activation(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, IPC::Reply<bool> reply)
 {
     if (auto page = this->page(page_id); page.has_value())
-        page->take_text_directive_user_activation(navigable_id, request_id);
+        reply(page->take_text_directive_user_activation(navigable_id));
 }
 
 void ConnectionFromClient::report_navigation_response_violation(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::ContentSecurityPolicy::SerializedPolicy policy, Utf16String directive, URL::URL resource)
@@ -2736,7 +2736,7 @@ void ConnectionFromClient::set_has_devtools_client(Web::PageId page_id, bool has
 
 // The Hub holds the session history, but only learns where the user is in a document once they leave it. Each navigable
 // of the page saves what it would save then, and the Hub hears when all of them have.
-void ConnectionFromClient::save_session_history_entry_states(Web::PageId page_id)
+void ConnectionFromClient::save_session_history_entry_states(Web::PageId page_id, IPC::Reply<> reply)
 {
     auto page = this->page(page_id);
     if (!page.has_value())
@@ -2749,7 +2749,7 @@ void ConnectionFromClient::save_session_history_entry_states(Web::PageId page_id
         if (auto persisted_state = Web::HTML::create_session_history_entry_persisted_state(*entry); persisted_state.has_value())
             async_did_save_session_history_entry_state(page_id, navigable->id(), persisted_state.release_value());
     }
-    async_did_save_session_history_entry_states(page_id);
+    reply();
 }
 
 void ConnectionFromClient::start_sending_console_output(Web::PageId page_id, bool messages, bool errors)
@@ -3095,7 +3095,7 @@ static void append_gc_graph(StringBuilder& builder)
     gc_graph.serialize(builder);
 }
 
-void ConnectionFromClient::describe_owners_of_visual_context_nodes(Web::PageId page_id, Vector<u32> spatial_node_indices, Vector<u32> effect_node_indices)
+void ConnectionFromClient::describe_owners_of_visual_context_nodes(Web::PageId page_id, Vector<u32> spatial_node_indices, Vector<u32> effect_node_indices, IPC::Reply<u64, Vector<String>> reply)
 {
     Web::Painting::OwnersOfVisualContextNodes owners;
     auto page = this->page(page_id);
@@ -3103,14 +3103,14 @@ void ConnectionFromClient::describe_owners_of_visual_context_nodes(Web::PageId p
         owners = Web::Painting::describe_owners_of_visual_context_nodes(*document, spatial_node_indices, effect_node_indices);
     else
         owners.owners.resize(spatial_node_indices.size() + effect_node_indices.size());
-    async_did_describe_owners_of_visual_context_nodes(page_id, owners.structural_epoch, move(spatial_node_indices), move(effect_node_indices), move(owners.owners));
+    reply(owners.structural_epoch, owners.owners);
 }
 
-void ConnectionFromClient::request_internal_page_info(Web::PageId page_id, WebView::PageInfoType type)
+void ConnectionFromClient::request_internal_page_info(Web::PageId page_id, WebView::PageInfoType type, IPC::Reply<Optional<IPC::BufferCopiedOnReceipt>> reply)
 {
     auto page = this->page(page_id);
     if (!page.has_value()) {
-        async_did_get_internal_page_info(page_id, type, {});
+        reply({});
         return;
     }
 
@@ -3327,31 +3327,31 @@ void ConnectionFromClient::request_internal_page_info(Web::PageId page_id, WebVi
     auto buffer = MUST(Core::AnonymousBuffer::create_with_size(builder.length()));
     if (builder.length() > 0)
         memcpy(buffer.data<void>(), builder.string_view().characters_without_null_termination(), builder.length());
-    async_did_get_internal_page_info(page_id, type, buffer);
+    reply(buffer);
 }
 
-void ConnectionFromClient::get_selected_text(Web::PageId page_id, u64 request_id)
+void ConnectionFromClient::get_selected_text(Web::PageId page_id, IPC::Reply<ByteString> reply)
 {
     ByteString selection;
     if (auto page = this->page(page_id); page.has_value()) {
         if (auto navigable = page->page().hosted_focused_navigable())
             selection = navigable->selected_text().to_utf8().to_byte_string();
     }
-    async_did_get_selected_text(page_id, request_id, selection);
+    reply(selection);
 }
 
-void ConnectionFromClient::generate_text_fragment_url(Web::PageId page_id, u64 request_id, u64 generation_id)
+void ConnectionFromClient::generate_text_fragment_url(Web::PageId page_id, u64 generation_id, IPC::Reply<Optional<URL::URL>> reply)
 {
     Optional<URL::URL> generated_url;
     if (auto page = this->page(page_id); page.has_value())
         generated_url = page->generate_text_fragment_url(generation_id);
-    async_did_generate_text_fragment_url(page_id, request_id, move(generated_url));
+    reply(generated_url);
 }
 
-void ConnectionFromClient::get_dictionary_lookup(Web::PageId page_id, u64 request_id, Optional<Web::DevicePixelPoint> position)
+void ConnectionFromClient::get_dictionary_lookup(Web::PageId page_id, Optional<Web::DevicePixelPoint> position, IPC::Reply<Optional<WebView::DictionaryLookup>> reply)
 {
     auto page = this->page(page_id);
-    async_did_get_dictionary_lookup(page_id, request_id, page.has_value() ? page->page().dictionary_lookup(position) : Optional<WebView::DictionaryLookup> {});
+    reply(page.has_value() ? page->page().dictionary_lookup(position) : Optional<WebView::DictionaryLookup> {});
 }
 
 void ConnectionFromClient::copy_selection(Web::PageId page_id)
@@ -3953,9 +3953,9 @@ void ConnectionFromClient::end_extension_response_filter(Web::PageId, Web::HTML:
 }
 
 // NB: The answer goes out once the process handles the message, which it cannot while a script runs for ever.
-void ConnectionFromClient::check_responsiveness(Web::PageId page_id, u64 token)
+void ConnectionFromClient::check_responsiveness(Web::PageId, IPC::Reply<> reply)
 {
-    async_did_check_responsiveness(page_id, token);
+    reply();
 }
 
 void ConnectionFromClient::retire_extension_event(Web::PageId, Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, u64 token)
@@ -4169,10 +4169,10 @@ void ConnectionFromClient::did_find_text_replacement(Web::PageId page_id, u64 re
         page->page().did_find_text_replacement(request_id, move(replacement));
 }
 
-void ConnectionFromClient::request_translation_language_sample(Web::PageId page_id, u64 request_id)
+void ConnectionFromClient::request_translation_language_sample(Web::PageId page_id, IPC::Reply<Web::TranslationLanguageSample> reply)
 {
     if (auto page = this->page(page_id); page.has_value())
-        async_did_get_translation_language_sample(page_id, request_id, page->page().translation_language_sample());
+        reply(page->page().translation_language_sample());
 }
 
 void ConnectionFromClient::start_translation(Web::PageId page_id, String source_language, String target_language)

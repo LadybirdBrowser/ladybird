@@ -37,7 +37,6 @@
 #include <LibGfx/SharedImage.h>
 #include <LibGfx/SharedImageBuffer.h>
 #include <LibHTTP/Header.h>
-#include <LibIPC/BufferCopiedOnReceipt.h>
 #include <LibIPC/ReplyScope.h>
 #include <LibRequests/CacheState.h>
 #include <LibRequests/Forward.h>
@@ -158,6 +157,7 @@ class WEBVIEW_API ViewImplementation
     friend class WebContentClient;
     friend class WebContentPage;
     friend class CanonicalTraversable;
+    friend class PageTranslation;
 
 public:
     // Tells the processes of the pages of the view whether speculative connections and lookups are made.
@@ -295,7 +295,6 @@ public:
     void request_discard(DiscardReason);
     // The UI may keep a tab that the Hub asked it to discard, such as one with an unfinished edit of its address.
     void did_decline_discard();
-    void did_save_session_history_entry_states(Badge<WebContentPage>, WebContentPage&);
 
     // Whether the view shows its frames from CPU memory for now, so that the Compositor shares them there rather than
     // in GPU memory that the view would have to read back for every frame.
@@ -444,7 +443,6 @@ public:
     void did_lose_input_event_endpoint(Badge<WebContentPage>, WebContentPage&, WebContentProcessLost);
     void did_consume_input_event_in_compositor(Badge<WebContentPage>, u64 event_id);
     void did_update_compositor_layers(Badge<WebContentPage>, Compositing::CompositorLayersDescription const&);
-    void did_describe_owners_of_visual_context_nodes(Badge<WebContentPage>, u64 structural_epoch, Vector<u32> const& spatial_node_indices, Vector<u32> const& effect_node_indices, Vector<String> const& owners);
     void did_not_dispatch_input_event_through_compositor(Badge<WebContentPage>, u64 event_id);
     void did_dispatch_input_event_through_compositor(Badge<WebContentPage>, u64 event_id, bool performed_default_action);
     void discard_input_events_routed_through_lost_compositor(Badge<Application>);
@@ -508,8 +506,6 @@ public:
     NonnullRefPtr<Core::Promise<ByteString>> selected_text();
     NonnullRefPtr<Core::Promise<Optional<String>>> selected_text_with_whitespace_collapsed();
     bool look_up_selected_text_at(Gfx::IntPoint widget_position);
-    void did_receive_selected_text(Badge<WebContentPage>, WebContentPage const& answering_page, u64 request_id, ByteString selection);
-    void did_receive_dictionary_lookup(Badge<WebContentPage>, WebContentPage const& answering_page, u64 request_id, Optional<DictionaryLookup> lookup);
     void select_all();
     void undo();
     void redo();
@@ -761,7 +757,6 @@ public:
     virtual void did_receive_screenshot(Badge<ViewImplementation>, Gfx::ShareableBitmap const&);
 
     NonnullRefPtr<Core::Promise<String>> request_internal_page_info(PageInfoType);
-    void did_receive_internal_page_info(Badge<WebContentPage>, PageInfoType, Optional<IPC::BufferCopiedOnReceipt> const&);
 
     ErrorOr<LexicalPath> dump_gc_graph();
 
@@ -913,7 +908,6 @@ public:
     void did_request_text_replacement(Badge<WebContentPage>, WebContentPage& requesting_page, u64 request_id, Utf16String text);
     void reset_spell_checking();
     void did_request_link_context_menu(Badge<WebContentPage>, WebContentPage& requesting_page, Gfx::IntPoint content_position, WebContentPage::NavigationFromPage, Optional<ByteString> download_filename, Optional<u64> text_fragment_generation_id);
-    void did_generate_text_fragment_url(u64 request_id, Optional<URL::URL>);
     void did_request_image_context_menu(Badge<WebContentPage>, WebContentPage& requesting_page, Gfx::IntPoint content_position, WebContentPage::NavigationFromPage, bool image_can_be_copied, Optional<WebContentPage::NavigationFromPage> link_navigation, Optional<ByteString> link_download_filename, Optional<String> image_mime_type, Web::HTML::ResourceRequestSettings const&);
     void did_request_media_context_menu(Badge<WebContentPage>, WebContentPage& requesting_page, Gfx::IntPoint content_position, Web::MediaContextMenu, Optional<WebContentPage::NavigationFromPage>, Web::HTML::ResourceRequestSettings const&);
 
@@ -1120,7 +1114,6 @@ protected:
     void request_text_fragment_url(Optional<u64> generation_id);
     void request_context_menu_dictionary_lookup(Function<void(Optional<DictionaryLookup> const&)> on_complete);
     NonnullRefPtr<Core::Promise<Optional<DictionaryLookup>>> request_dictionary_lookup(Optional<Web::DevicePixelPoint>);
-    void reject_pending_selection_requests();
     void finish_closing_browsing_context();
 
     String m_window_handle;
@@ -1191,15 +1184,6 @@ protected:
     bool m_can_navigate_forward { false };
 
     OwnPtr<PageTranslation> m_page_translation;
-
-    u64 m_next_text_fragment_url_request_id { 1 };
-    Optional<u64> m_pending_text_fragment_url_request_id;
-
-    u64 m_next_selection_request_id { 1 };
-    HashMap<u64, NonnullRefPtr<Core::Promise<ByteString>>> m_pending_selected_text_requests;
-    HashMap<u64, NonnullRefPtr<Core::Promise<Optional<DictionaryLookup>>>> m_pending_dictionary_lookup_requests;
-    // The page that each request for the selected text went to, the only one that may answer it.
-    HashMap<u64, Web::PageId> m_selection_request_pages;
 
     void prepare_inspect_element(Gfx::IntPoint content_position);
     bool m_inspect_element_hit_test_pending { false };
@@ -1378,7 +1362,6 @@ protected:
 
     RefPtr<Core::Promise<LexicalPath>> m_pending_screenshot;
     Optional<Compositing::ScreenshotRequestId> m_pending_screenshot_request_id;
-    RefPtr<Core::Promise<String>> m_pending_info_request;
 
     u64 m_next_webdriver_user_prompt_request_id { 0 };
     HashMap<u64, Function<void(Web::WebDriver::Response)>> m_pending_webdriver_user_prompt_requests;
@@ -1615,8 +1598,8 @@ protected:
     bool m_discard_requested { false };
     DiscardReason m_discard_reason { DiscardReason::Inactivity };
     Optional<u64> m_discarded_tab_state_id;
-    // NB: These are kept alive, so that no other page can take the place of one that closes before it answers.
-    Vector<NonnullRefPtr<WebContentPage>> m_pages_saving_session_history_entry_states;
+    u64 m_discard_generation { 0 };
+    size_t m_pending_history_saves { 0 };
     RefPtr<Core::Timer> m_save_session_history_entry_states_timer;
 };
 

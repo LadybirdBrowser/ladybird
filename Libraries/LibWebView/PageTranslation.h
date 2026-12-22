@@ -71,7 +71,6 @@ public:
     // A page that hosts a document of the tab starts translating it if the tab is translated.
     void did_create_page(WebContentPage&);
 
-    void did_get_language_sample(Badge<WebContentPage>, u64 request_id, Web::TranslationLanguageSample);
     void did_request_translation(Badge<WebContentPage>, WebContentPage&, Web::TranslationUnit);
     // For tests: Works out which language the page is in, then translates it into the target language.
     void translate_for_testing(Badge<WebContentPage>, String target_language);
@@ -116,8 +115,6 @@ private:
     u64 m_generation { 0 };
     u64 m_target_languages_request { 0 };
     u64 m_applied_target_languages_request { 0 };
-    u64 m_next_sample_request_id { 0 };
-    HashMap<u64, Function<void(Web::TranslationLanguageSample)>> m_pending_samples;
 };
 
 }

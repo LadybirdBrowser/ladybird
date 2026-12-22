@@ -147,7 +147,6 @@ void PageTranslation::did_finish_loading()
 void PageTranslation::did_change_active_document()
 {
     ++m_generation;
-    m_pending_samples.clear();
 
     // The next page continues the translation, unless the user showed the original. A translation into another language
     // that the user asked for while the page was translated is recorded already, and is kept.
@@ -201,14 +200,6 @@ void PageTranslation::did_create_page(WebContentPage& page)
         page.async_start_translation(*m_page_language, *m_target_language);
 }
 
-void PageTranslation::did_get_language_sample(Badge<WebContentPage>, u64 request_id, Web::TranslationLanguageSample sample)
-{
-    if (sample.text.length_in_code_units() > MAXIMUM_LANGUAGE_SAMPLE_LENGTH)
-        sample.text = Utf16String::from_utf16(sample.text.substring_view(0, MAXIMUM_LANGUAGE_SAMPLE_LENGTH));
-    if (auto callback = m_pending_samples.take(request_id); callback.has_value())
-        (*callback)(move(sample));
-}
-
 void PageTranslation::did_request_translation(Badge<WebContentPage>, WebContentPage& requesting_page, Web::TranslationUnit unit)
 {
     auto* translator = Application::the().translator();
@@ -246,19 +237,25 @@ void PageTranslation::translate_for_testing(Badge<WebContentPage>, String target
 
 void PageTranslation::detect_page_language(Function<void()> on_complete)
 {
-    auto request_id = m_next_sample_request_id++;
-    auto generation = m_generation;
-    m_pending_samples.set(request_id, [this, generation, on_complete = move(on_complete)](Web::TranslationLanguageSample sample) mutable {
+    m_view.page().async_request_translation_language_sample(m_view.m_page_requests.track([this, generation = m_generation, on_complete = move(on_complete)](IPC::ReplyOr<Web::TranslationLanguageSample> reply) mutable {
         auto* translator = Application::the().translator();
         if (!translator || generation != m_generation)
             return;
+        if (reply.is_error()) {
+            if (reply.error() == IPC::ReplyError::Cancelled)
+                return;
+            did_detect_page_language(generation, {}, move(on_complete));
+            return;
+        }
+        auto sample = reply.release_value();
+        if (sample.text.length_in_code_units() > MAXIMUM_LANGUAGE_SAMPLE_LENGTH)
+            sample.text = Utf16String::from_utf16(sample.text.substring_view(0, MAXIMUM_LANGUAGE_SAMPLE_LENGTH));
         // The tab may be closed before the translator answers.
         translator->detect_language(sample, [weak_this = make_weak_ptr(), generation, on_complete = move(on_complete)](Optional<String> language) mutable {
             if (weak_this)
                 weak_this->did_detect_page_language(generation, move(language), move(on_complete));
         });
-    });
-    m_view.page().async_request_translation_language_sample(request_id);
+    }));
 }
 
 void PageTranslation::did_detect_page_language(u64 generation, Optional<String> language, Function<void()> on_complete)
