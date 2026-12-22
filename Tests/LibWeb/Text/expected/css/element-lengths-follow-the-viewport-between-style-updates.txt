@@ -1,0 +1,27 @@
+400x200
+  10vw: canvas 40px serif, disconnected canvas 40px serif, SVG 40
+  10vh: canvas 20px serif, disconnected canvas 20px serif, SVG 20
+  10cqw: canvas 40px serif, disconnected canvas 40px serif, SVG 40
+  10cqh: canvas 20px serif, disconnected canvas 20px serif, SVG 20
+  2em: canvas 60px serif, disconnected canvas 20px serif, SVG 60
+  2rem: canvas 40px serif, disconnected canvas 20px serif, SVG 40
+  2lh: canvas true, disconnected canvas 0px serif, SVG true
+  calc(sibling-index() * 10px): canvas 20px serif, disconnected canvas 10px serif, SVG 10
+600x200
+  10vw: canvas 60px serif, disconnected canvas 60px serif, SVG 60
+  10vh: canvas 20px serif, disconnected canvas 20px serif, SVG 20
+  10cqw: canvas 60px serif, disconnected canvas 60px serif, SVG 60
+  10cqh: canvas 20px serif, disconnected canvas 20px serif, SVG 20
+  2em: canvas 60px serif, disconnected canvas 20px serif, SVG 60
+  2rem: canvas 40px serif, disconnected canvas 20px serif, SVG 40
+  2lh: canvas true, disconnected canvas 0px serif, SVG true
+  calc(sibling-index() * 10px): canvas 20px serif, disconnected canvas 10px serif, SVG 10
+600x300
+  10vw: canvas 60px serif, disconnected canvas 60px serif, SVG 60
+  10vh: canvas 30px serif, disconnected canvas 30px serif, SVG 30
+  10cqw: canvas 60px serif, disconnected canvas 60px serif, SVG 60
+  10cqh: canvas 30px serif, disconnected canvas 30px serif, SVG 30
+  2em: canvas 60px serif, disconnected canvas 20px serif, SVG 60
+  2rem: canvas 40px serif, disconnected canvas 20px serif, SVG 40
+  2lh: canvas true, disconnected canvas 0px serif, SVG true
+  calc(sibling-index() * 10px): canvas 20px serif, disconnected canvas 10px serif, SVG 10

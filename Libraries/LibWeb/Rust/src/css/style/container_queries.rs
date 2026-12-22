@@ -89,15 +89,18 @@ impl ContainerUnitBases {
     }
 
     /// Resolve a context's container-relative lengths against these bases; one read from the
-    /// viewport is a viewport dependency.
+    /// viewport is a viewport dependency, and is the viewport of the context.
     pub(crate) fn apply_to(&self, length: &mut crate::css::style_compute::FfiLengthResolutionContext) {
         let [width, height] = self.0;
-        length.has_container_width_basis = true;
-        length.has_container_height_basis = true;
-        length.container_width_basis = width.basis;
-        length.container_height_basis = height.basis;
-        length.container_width_basis_depends_on_viewport_metrics = width.container.is_none();
-        length.container_height_basis_depends_on_viewport_metrics = height.container.is_none();
+        *length = length.with_viewport_as_container();
+        if width.container.is_some() {
+            length.container_width_basis = width.basis;
+            length.container_width_basis_depends_on_viewport_metrics = false;
+        }
+        if height.container.is_some() {
+            length.container_height_basis = height.basis;
+            length.container_height_basis_depends_on_viewport_metrics = false;
+        }
     }
 }
 

@@ -50,12 +50,6 @@ public:
     Layout::NodeWithStyle* unsafe_layout_node(Layout::BegunRead const& read);
     Layout::NodeWithStyle const* unsafe_layout_node(Layout::BegunRead const& read) const { return const_cast<AbstractElement*>(this)->unsafe_layout_node(read); }
 
-    struct TreeCountingFunctionResolutionContext {
-        size_t sibling_count;
-        size_t sibling_index;
-    };
-    TreeCountingFunctionResolutionContext tree_counting_function_resolution_context() const;
-
     GC::Ptr<Element const> parent_element() const;
     Element* flat_tree_parent_element() const;
     Optional<AbstractElement> element_to_inherit_style_from() const;

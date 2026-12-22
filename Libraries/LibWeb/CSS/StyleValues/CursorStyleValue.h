@@ -11,6 +11,7 @@
 #include <LibGfx/Cursor.h>
 #include <LibWeb/CSS/StyleValues/StyleValue.h>
 #include <LibWeb/Forward.h>
+#include <LibWebCommon/CSS/PreferredColorScheme.h>
 
 namespace Web::Layout::RustFFI {
 

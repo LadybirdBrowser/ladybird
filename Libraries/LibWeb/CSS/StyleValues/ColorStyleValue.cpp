@@ -9,9 +9,9 @@
 
 #include "ColorStyleValue.h"
 #include <LibWeb/CSS/Serialize.h>
-#include <LibWeb/CSS/StyleComputeFFI.h>
 #include <LibWeb/CSS/StyleValues/KeywordStyleValue.h>
 #include <LibWeb/CSS/StyleValues/PercentageStyleValue.h>
+#include <LibWeb/ComputedValuesRustFFI.h>
 
 namespace Web::CSS {
 

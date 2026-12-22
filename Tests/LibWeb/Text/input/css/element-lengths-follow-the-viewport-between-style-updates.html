@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<iframe id="frame" style="width: 400px; height: 200px; border: none"></iframe>
+<script>
+    test(() => {
+        const frameWindow = frame.contentWindow;
+        const frameDocument = frameWindow.document;
+        frameDocument.documentElement.style.fontSize = "20px";
+        frameDocument.body.innerHTML = `
+            <div style="font-size: 30px"><p></p><canvas></canvas><svg><rect></rect></svg></div>`;
+        const context = frameDocument.querySelector("canvas").getContext("2d");
+        const length = frameDocument.querySelector("rect").width.baseVal;
+        const disconnectedContext = frameDocument.createElement("canvas").getContext("2d");
+
+        const print = () => {
+            println(`${frameWindow.innerWidth}x${frameWindow.innerHeight}`);
+            for (const value of ["10vw", "10vh", "10cqw", "10cqh", "2em", "2rem", "2lh", "calc(sibling-index() * 10px)"]) {
+                context.font = "1px serif";
+                context.font = `${value} serif`;
+                disconnectedContext.font = "1px serif";
+                disconnectedContext.font = `${value} serif`;
+                length.valueAsString = value;
+                const svg = value.endsWith("lh") ? length.value > 0 : length.value;
+                const canvas = value.endsWith("lh") ? parseFloat(context.font) > 0 : context.font;
+                println(`  ${value}: canvas ${canvas}, disconnected canvas ${disconnectedContext.font}, SVG ${svg}`);
+            }
+        };
+
+        print();
+        frame.style.width = "600px";
+        print();
+        frame.style.height = "300px";
+        print();
+    });
+</script>

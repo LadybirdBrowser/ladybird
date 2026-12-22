@@ -9,7 +9,7 @@
 
 #include "LengthStyleValue.h"
 
-#include <LibWeb/CSS/StyleComputeFFI.h>
+#include <LibWeb/ComputedValuesRustFFI.h>
 
 namespace Web::CSS {
 

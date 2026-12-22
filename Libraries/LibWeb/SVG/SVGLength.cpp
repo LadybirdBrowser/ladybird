@@ -8,7 +8,6 @@
 #include <LibWeb/CSS/ComputedStyleWorkingSet.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/PropertyName.h>
-#include <LibWeb/CSS/StyleComputeFFI.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleValues/StyleValue.h>
 #include <LibWeb/DOM/AbstractElement.h>
@@ -21,13 +20,11 @@ namespace Web::SVG {
 
 // NB: SVGLength is implemented in Bindings/Rust/src/svg/svg_length.rs.
 
-using LengthResolutionContextSteps = void (*)(void* steps_context, CSS::ComputedValuesFFI::FfiLengthResolutionContext const*, CSS::StyleValueFFI::FfiElementFacts const*);
-
 extern "C" {
 // Called by Bindings/Rust/src/svg/svg_length.rs.
 size_t web_svg_animated_length(SVGElement&, size_t name);
 void web_svg_length_viewport_size(SVGElement&, double* out_width, double* out_height);
-void web_svg_length_with_resolution_context(SVGElement&, bool update_layout, void* steps_context, LengthResolutionContextSteps);
+bool web_svg_length_update_style(SVGElement&, bool update_layout);
 }
 
 size_t web_svg_animated_length(SVGElement& element, size_t name)
@@ -76,28 +73,21 @@ void web_svg_length_viewport_size(SVGElement& element, double* out_width, double
     *out_height = viewport.height();
 }
 
-// Runs the steps with the length resolution context of the element, unless it has none.
-void web_svg_length_with_resolution_context(SVGElement& element, bool update_layout, void* steps_context, LengthResolutionContextSteps steps)
+// Brings the style of the element up to date for a length to resolve against it, and the layout of its query containers if
+// asked. Returns whether there is one for the element.
+bool web_svg_length_update_style(SVGElement& element, bool update_layout)
 {
     // AD-HOC: Other browsers also do this for disconnected elements
-    // FIXME: Length::ResolutionContext::for_element doesn't support elements without a navigable so we bail on that
-    //        too which is incorrect
+    // FIXME: An element of a document without a navigable holds no style, so we bail on that too which is incorrect
     if (!element.is_connected() || !element.navigable())
-        return;
+        return false;
 
-    // NB: Make sure style updates are applied so the LRC is up to date
     element.document().update_style_for_element(element, DOM::Document::StyleUpdateMode::OnlyIfNeeded);
-
-    auto length_resolution_context = CSS::Length::ResolutionContext::for_element(element);
 
     // NB: Update layout so any container query units are resolved correctly.
     if (update_layout)
         element.document().update_layout(DOM::UpdateLayoutReason::SVGLengthValue);
-
-    auto length = CSS::to_ffi_length_resolution_context(length_resolution_context);
-    CSS::ElementFactsForRust element_facts { &length_resolution_context, DOM::AbstractElement { element } };
-    auto ffi_element_facts = element_facts.to_ffi();
-    steps(steps_context, &length, &ffi_element_facts);
+    return true;
 }
 
 }

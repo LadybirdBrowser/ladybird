@@ -435,6 +435,64 @@ fn viewport_relative_units_resolve() {
 }
 
 #[test]
+fn every_unit_but_container_relative_ones_resolves_against_its_basis() {
+    let context = test_context();
+    // The pixels that one of each unit is, and whether that depends on the viewport.
+    let units = [
+        ("px", 1.0, false),
+        ("cm", 96.0 / 2.54, false),
+        ("mm", 96.0 / 25.4, false),
+        ("Q", 96.0 / 101.6, false),
+        ("in", 96.0, false),
+        ("pt", 96.0 / 72.0, false),
+        ("pc", 16.0, false),
+        ("em", 16.0, false),
+        ("rem", 20.0, true),
+        ("ex", 8.0, false),
+        ("rex", 10.0, true),
+        ("cap", 11.0, false),
+        ("rcap", 14.0, true),
+        ("ch", 7.5, false),
+        ("rch", 9.0, true),
+        ("ic", 16.0, false),
+        ("ric", 20.0, true),
+        ("lh", 19.0, false),
+        ("rlh", 24.0, true),
+        ("vw", 8.0, true),
+        ("vh", 6.0, true),
+        ("vi", 8.0, true),
+        ("vb", 6.0, true),
+        ("vmin", 6.0, true),
+        ("vmax", 8.0, true),
+        ("svw", 8.0, true),
+        ("svh", 6.0, true),
+        ("lvw", 8.0, true),
+        ("lvh", 6.0, true),
+        ("dvw", 8.0, true),
+        ("dvh", 6.0, true),
+        ("svmin", 6.0, true),
+        ("lvmax", 8.0, true),
+        ("dvmin", 6.0, true),
+        ("dvmax", 8.0, true),
+    ];
+    for (unit, px, depends_on_viewport) in units {
+        for value in [-2.5, 0.0, 0.125, 1.0, 33.3333, 1000.0] {
+            let result = absolutize_length(value, unit_code(unit), &context);
+            assert!(result.handled, "{unit}");
+            assert_eq!(result.changed, unit != "px", "{unit}");
+            assert_eq!(result.resolved_viewport_relative_length, depends_on_viewport, "{unit}");
+            if result.changed {
+                assert!(
+                    (result.px - value * px).abs() < 1e-9,
+                    "{value}{unit} is {}px",
+                    result.px
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn absolute_units_resolve() {
     let context = test_context();
     let inch = absolutize_length(1.0, unit_code("in"), &context);

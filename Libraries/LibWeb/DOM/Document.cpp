@@ -65,7 +65,6 @@
 #include <LibWeb/CSS/StyleSheetImport.h>
 #include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/CSS/StyleValues/ColorStyleValue.h>
-#include <LibWeb/CSS/StyleValues/ComputationContext.h>
 #include <LibWeb/CSS/StyleValues/StyleValue.h>
 #include <LibWeb/CSS/StyleValues/StyleValueList.h>
 #include <LibWeb/CSS/VisualViewport.h>
@@ -7432,7 +7431,7 @@ struct CompositorAnimationUpdatePass {
     Layout::RustFFI::FfiViewportMapping viewport_mapping {};
     GC::RootVector<Animations::AnimationRef> animations;
     // The target the keyframes of the compositor animation being built resolve their values against.
-    Optional<AbstractElement> keyframe_target;
+    Optional<Animations::RustFFI::FfiCompositorTarget> keyframe_target;
 
     static CompositorAnimationUpdatePass& of(void* context) { return *static_cast<CompositorAnimationUpdatePass*>(context); }
 
@@ -7512,59 +7511,36 @@ struct CompositorAnimationUpdatePass {
     }
 };
 
-static RefPtr<CSS::StyleValue const> resolved_compositor_animation_style_value(Layout::BegunRead const& read, CSS::PropertyID property_id, CSS::StyleValueFFI::StyleValueData const* value, AbstractElement target)
-{
-    HTML::note_rendering_trace_event("compositor keyframe values resolved"sv);
-    auto style_value = CSS::StyleValue::adopt_rust_style_value_data(CSS::StyleValueFFI::rust_style_value_retain(value));
-    if (style_value->is_unresolved()) {
-        // The engine substitutes the value as a sample on the main thread would, against the custom properties the
-        // element holds and inherits.
-        auto custom_property_data = target.custom_property_data();
-        auto inheritance_parent = target.element_to_inherit_style_from();
-        auto inheritance_custom_property_data = inheritance_parent.has_value() ? inheritance_parent->custom_property_data() : nullptr;
-        auto const* substituted = CSS::StyleValueFFI::rust_substitute_compositor_keyframe_value(
-            target.document().style_computer().style_engine().host(),
-            &read, target.element().style_node_id().value(),
-            CSS::pseudo_element_to_ffi(target.pseudo_element()),
-            custom_property_data ? custom_property_data->rust_store() : nullptr,
-            inheritance_custom_property_data ? inheritance_custom_property_data->rust_store() : nullptr,
-            to_underlying(property_id),
-            value);
-        if (!substituted)
-            return nullptr;
-        style_value = CSS::StyleValue::adopt_rust_style_value_data(substituted);
-    }
-    if (style_value->is_guaranteed_invalid() || style_value->is_unresolved() || style_value->is_pending_substitution())
-        return nullptr;
-    // Absolutizing against the target's used color-scheme collapses light-dark() as computing the value would, so
-    // the color the builder resolves needs no length context.
-    auto const* inherited_ui_values = target.style_group<CSS::ComputedValues::InheritedUIValues>();
-    CSS::ComputationContext computation_context {
-        .length_resolution_context = CSS::Length::ResolutionContext::for_element(target),
-        .abstract_element = target,
-        .color_scheme = inherited_ui_values ? inherited_ui_values->color_scheme_value() : Optional<CSS::PreferredColorScheme> {},
-    };
-    return style_value->absolutized(computation_context);
-}
-
 void const* CompositorAnimationUpdatePass::resolved_keyframe_value(void* context, u16 property_id, void const* declared_value)
 {
     auto& pass = of(context);
-    auto target = *pass.keyframe_target;
-    auto property = static_cast<CSS::PropertyID>(property_id);
-    RefPtr<CSS::StyleValue const> style_value;
+    auto target = target_of(*pass.keyframe_target);
     if (!declared_value) {
         // NB: Synthesized endpoints use the underlying style, just as main-thread keyframe sampling does.
         auto computed_style = target.computed_style();
         if (!computed_style)
             return nullptr;
-        style_value = computed_style->computed_style_value(property, CSS::ComputedValues::WithAnimationsApplied::No);
-    } else {
-        style_value = resolved_compositor_animation_style_value(pass.read, property, static_cast<CSS::StyleValueFFI::StyleValueData const*>(declared_value), target);
+        auto style_value = computed_style->computed_style_value(static_cast<CSS::PropertyID>(property_id), CSS::ComputedValues::WithAnimationsApplied::No);
+        if (!style_value)
+            return nullptr;
+        return CSS::StyleValueFFI::rust_style_value_retain(style_value->rust_style_value_data());
     }
-    if (!style_value)
-        return nullptr;
-    return CSS::StyleValueFFI::rust_style_value_retain(style_value->rust_style_value_data());
+
+    HTML::note_rendering_trace_event("compositor keyframe values resolved"sv);
+    auto custom_property_data = target.custom_property_data();
+    auto inheritance_parent = target.element_to_inherit_style_from();
+    auto inheritance_custom_property_data = inheritance_parent.has_value() ? inheritance_parent->custom_property_data() : nullptr;
+    auto document_base_url = target.document().serialized_base_url().bytes();
+    return Animations::RustFFI::animations_resolve_compositor_keyframe_value(
+        target.document().style_computer().style_engine().host(),
+        &pass.read,
+        &*pass.keyframe_target,
+        custom_property_data ? custom_property_data->rust_store() : nullptr,
+        inheritance_custom_property_data ? inheritance_custom_property_data->rust_store() : nullptr,
+        document_base_url.data(),
+        document_base_url.size(),
+        property_id,
+        declared_value);
 }
 
 bool CompositorAnimationUpdatePass::prepare_compositor_animation(void* context, Animations::RustFFI::FfiCompositorAnimationPreparation const* preparation, void* request_pointer, void* keyframe_host)
@@ -7598,7 +7574,7 @@ bool CompositorAnimationUpdatePass::prepare_compositor_animation(void* context, 
         request.reference_box_height = reference_box_size.height().to_float();
     }
     request.device_pixels_per_css_pixel = static_cast<float>(target.document().page().client().device_pixels_per_css_pixel());
-    pass.keyframe_target = target;
+    pass.keyframe_target = preparation->target;
     *static_cast<Layout::RustFFI::FfiCompositorAnimationHost*>(keyframe_host) = {
         .context = &pass,
         .resolved_keyframe_value = resolved_keyframe_value,
