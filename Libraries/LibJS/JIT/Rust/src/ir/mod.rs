@@ -138,6 +138,10 @@ pub enum BranchCondition {
     MagicalLength,
     /// The input is the `Repr::Pointer` of an object: is it extensible?
     Extensible,
+    /// The input is the `Repr::Pointer` of an object: is its
+    /// [[IsExtensible]] the ordinary one, which returns whether it is
+    /// extensible, and runs no code?
+    OrdinaryIsExtensible,
     /// The input is the `Repr::Pointer` of an object: does it have the
     /// `[[IsHTMLDDA]]` internal slot (`document.all`)?
     HtmlDdaObject,

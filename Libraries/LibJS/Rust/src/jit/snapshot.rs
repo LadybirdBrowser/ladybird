@@ -344,6 +344,16 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
         &crate::runtime::error_constructor::IS_ERROR_FUNCTION,
         Intrinsic::ErrorIsError,
     ),
+    (
+        &object_constructor::IS_EXTENSIBLE_FUNCTION,
+        Intrinsic::ObjectIsExtensible,
+    ),
+    (
+        &crate::runtime::reflect_object::IS_EXTENSIBLE_FUNCTION,
+        Intrinsic::ReflectIsExtensible,
+    ),
+    (&object_constructor::IS_FROZEN_FUNCTION, Intrinsic::ObjectIsFrozen),
+    (&object_constructor::IS_SEALED_FUNCTION, Intrinsic::ObjectIsSealed),
     (&object_prototype::PROTO_GETTER, Intrinsic::ObjectPrototypeProtoGetter),
     (
         &object_prototype::TO_STRING_FUNCTION,

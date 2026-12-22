@@ -1032,6 +1032,14 @@ pub enum Intrinsic {
     ReflectGet,
     /// `Error.isError`.
     ErrorIsError,
+    /// `Object.isExtensible`.
+    ObjectIsExtensible,
+    /// `Reflect.isExtensible`.
+    ReflectIsExtensible,
+    /// `Object.isFrozen`.
+    ObjectIsFrozen,
+    /// `Object.isSealed`.
+    ObjectIsSealed,
     /// `String.fromCharCode`.
     StringFromCharCode,
     /// `String.fromCodePoint`.
@@ -1542,6 +1550,16 @@ impl Intrinsic {
                 arguments: &[HelperOperand::Value],
                 result: HelperResult::Lookup,
                 reads: Locations::NONE,
+                writes: Locations::NONE,
+            }),
+            // NB: The helpers also decline for non-extensible objects whose own properties are not only those of
+            //     their shape, like arrays with elements. They read the attributes of the properties of the shape,
+            //     and whether the values of the properties are accessors.
+            Intrinsic::ObjectIsFrozen | Intrinsic::ObjectIsSealed => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[HelperOperand::Value],
+                result: HelperResult::Lookup,
+                reads: Locations::NAMED,
                 writes: Locations::NONE,
             }),
             Intrinsic::NumberConstructor => Some(HelperCall {
@@ -3361,6 +3379,9 @@ pub struct RuntimeLayout {
     /// `ObjectMethods::internal_get_prototype_of`, which is null for objects
     /// whose prototype is the prototype of their shape.
     pub object_methods_get_prototype_of: u32,
+    /// `ObjectMethods::internal_is_extensible`, which is null for objects
+    /// whose [[IsExtensible]] is the ordinary one.
+    pub object_methods_is_extensible: u32,
     /// `ObjectMethods::is_cacheable_for_property_absence`, a bool that is
     /// true for classes whose objects have no other properties than those of
     /// their shape, or 0 if JIT code does not check it.

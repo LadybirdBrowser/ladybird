@@ -54,6 +54,9 @@ pub(crate) static HAS_OWN_FUNCTION: RawNativeFunctionPointer = raw_native!(Objec
 pub(crate) static GET_PROTOTYPE_OF_FUNCTION: RawNativeFunctionPointer =
     raw_native!(ObjectConstructor::get_prototype_of);
 pub(crate) static CREATE_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::object_create);
+pub(crate) static IS_EXTENSIBLE_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::is_extensible);
+pub(crate) static IS_FROZEN_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::is_frozen);
+pub(crate) static IS_SEALED_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::is_sealed);
 
 impl ObjectConstructor {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<ObjectConstructor> {
@@ -121,9 +124,9 @@ impl ObjectConstructor {
             raw_native!(ObjectConstructor::set_prototype_of),
             2,
         );
-        define_native_function(&names.isExtensible, raw_native!(ObjectConstructor::is_extensible), 1);
-        define_native_function(&names.isFrozen, raw_native!(ObjectConstructor::is_frozen), 1);
-        define_native_function(&names.isSealed, raw_native!(ObjectConstructor::is_sealed), 1);
+        define_native_function(&names.isExtensible, IS_EXTENSIBLE_FUNCTION, 1);
+        define_native_function(&names.isFrozen, IS_FROZEN_FUNCTION, 1);
+        define_native_function(&names.isSealed, IS_SEALED_FUNCTION, 1);
         define_native_function(
             &names.preventExtensions,
             raw_native!(ObjectConstructor::prevent_extensions),

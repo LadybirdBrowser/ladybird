@@ -364,6 +364,7 @@ fn runtime_layout() -> RuntimeLayout {
         class_cell_size: offset(offset_of!(Class, type_info.cell_size)),
         class_object_methods: offset(offset_of!(Class, object_methods)),
         object_methods_get_prototype_of: offset(offset_of!(ObjectMethods, internal_get_prototype_of)),
+        object_methods_is_extensible: offset(offset_of!(ObjectMethods, internal_is_extensible)),
         object_methods_is_cacheable_for_property_absence: offset(offset_of!(
             ObjectMethods,
             is_cacheable_for_property_absence

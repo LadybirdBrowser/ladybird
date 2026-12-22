@@ -2847,6 +2847,24 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 self.masm
                     .branch64_imm(when(Condition::Equal), scratch, class as i64, target);
             }
+            BranchCondition::OrdinaryIsExtensible => {
+                let layout = self.runtime.layout;
+                // NB: Without the offset of the internal methods, no object has the ordinary one here.
+                if layout.class_object_methods == 0 {
+                    self.jump_to(if_false);
+                    return;
+                }
+                // NB: The method is null where it is the ordinary one.
+                self.emit_load_class(scratch, input);
+                self.masm
+                    .load64(scratch, &Address::new(scratch, layout.class_object_methods as i32));
+                self.masm.branch64_memory_imm(
+                    when(Condition::Equal),
+                    &Address::new(scratch, layout.object_methods_is_extensible as i32),
+                    0,
+                    target,
+                );
+            }
             BranchCondition::DataView => {
                 self.emit_load_class(scratch, input);
                 let class = self.runtime.layout.data_view_class;
