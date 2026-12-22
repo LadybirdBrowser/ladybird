@@ -9,11 +9,11 @@
 #include <AK/Function.h>
 #include <LibIPC/ChannelEnd.h>
 #include <LibIPC/ConnectionToServer.h>
-#include <LibIPC/TransportHandle.h>
 #include <MediaServer/MediaServerControlClientEndpoint.h>
 #include <MediaServer/MediaServerControlEndpoint.h>
 
 class AudioServerEndpoint;
+class VideoDecoderServerEndpoint;
 
 namespace MediaClient {
 
@@ -30,9 +30,9 @@ public:
 
     // A server's request for an AudioServer connection goes here.
     Function<ErrorOr<void>(IPC::ChannelEnd<AudioServerEndpoint> client)> on_request_audio_server_connection;
-    // The answer may be given later, once the Browser can launch a server.
-    using VideoDecoderServerConnectionAnswer = Function<void(ErrorOr<IPC::TransportHandle>)>;
-    Function<void(VideoDecoderServerConnectionAnswer)> on_request_video_decoder_server_connection;
+    // The reply may be given later, once the Browser can launch a server. Without one, the client is dropped and the
+    // request is left unanswered.
+    Function<void(IPC::ChannelEnd<VideoDecoderServerEndpoint> client, IPC::Reply<>)> on_request_video_decoder_server_connection;
     Function<void()> on_video_decoder_server_unresponsive;
 
 private:
@@ -40,7 +40,7 @@ private:
     virtual void die() override { }
 
     virtual void request_audio_server_connection(IPC::ChannelEnd<AudioServerEndpoint> client) override;
-    virtual void request_video_decoder_server_connection(IPC::Reply<Optional<IPC::TransportHandle>> reply) override;
+    virtual void request_video_decoder_server_connection(IPC::ChannelEnd<VideoDecoderServerEndpoint> client, IPC::Reply<> reply) override;
     virtual void video_decoder_server_unresponsive() override;
 };
 

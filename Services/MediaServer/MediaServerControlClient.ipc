@@ -1,11 +1,10 @@
-#include <LibIPC/TransportHandle.h>
 
 endpoint MediaServerControlClient
 {
     // The Browser connects the server to the AudioServer as a member of its tab's mix.
     request_audio_server_connection(IPC::ChannelEnd<AudioServerEndpoint> client) =|
     // The Browser launches the server's VideoDecoderServer, or a new one if the last one was lost.
-    request_video_decoder_server_connection() => async (Optional<IPC::TransportHandle> handle)
+    request_video_decoder_server_connection(IPC::ChannelEnd<VideoDecoderServerEndpoint> client) => async ()
     // The server's decoders found its VideoDecoderServer stuck, so the Browser ends it. This comes before the request
     // for its replacement.
     video_decoder_server_unresponsive() =|

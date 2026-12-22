@@ -12,7 +12,7 @@ use libaudio_rust::client_connection::AudioServerEnd;
 use libcore_rust::event_loop_handle::{EventLoopHandle, LoopBoundWeak};
 use libipc_rust::transport::{Transport, TransportCallback};
 use libipc_rust::wire::{EndpointMessage, Misbehavior};
-use libipc_rust::{Connection, DispatcherSlot, Reply, TransportHandle};
+use libipc_rust::{ChannelEnd, Connection, DispatcherSlot, Reply};
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
@@ -35,11 +35,6 @@ pub struct ConnectionFromController {
     process_hooks: ProcessHooks,
     connection: Arc<ControllerConnection>,
     dispatcher: ControllerDispatcherSlot,
-}
-
-fn transport_from(handle: Option<TransportHandle>, failure: &'static str) -> Result<Transport, Error> {
-    let handle = handle.ok_or_else(|| Error::from_string_literal(failure))?;
-    Transport::from_handle(handle.0).map_err(Error::from)
 }
 
 impl ConnectionFromController {
@@ -85,18 +80,26 @@ impl ConnectionFromController {
         self.post(client_messages::RequestAudioServerConnection { client });
     }
 
-    // Asks the Browser for this server's connection to its VideoDecoderServer. The Browser answers once it has one,
-    // and the callback runs on this thread when the answer arrives.
+    // Has the Browser hand a client to this server's VideoDecoderServer, once it has one. The callback gets the transport
+    // of the client then, on this thread, so that its user does not count the wait for the server as the server's own.
     pub fn request_video_decoder_server_transport(&self, callback: TransportCallback) {
-        let result = self
-            .connection
-            .call(client_messages::RequestVideoDecoderServerConnection, move |response| {
-                let handle = response.ok().and_then(|response| response.handle);
-                callback(transport_from(
-                    handle,
-                    "The Browser did not connect a video decoder server",
-                ));
-            });
+        let (transport, client) = match ChannelEnd::with_transport_of_peer() {
+            Ok(channel) => channel,
+            Err(error) => {
+                callback(Err(error.into()));
+                return;
+            }
+        };
+        let result = self.connection.call(
+            client_messages::RequestVideoDecoderServerConnection { client },
+            move |response| {
+                callback(
+                    response
+                        .map(|_| transport)
+                        .map_err(|_| Error::from_string_literal("The Browser did not connect a video decoder server")),
+                );
+            },
+        );
         if let Err(unsent) = result {
             unsent.fail();
         }

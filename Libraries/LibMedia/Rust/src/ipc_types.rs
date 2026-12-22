@@ -7,7 +7,6 @@
 #![allow(non_camel_case_types)]
 
 pub use libcore_rust::anonymous_buffer::AnonymousBuffer as Core_AnonymousBuffer;
-pub use libipc_rust::TransportHandle as IPC_TransportHandle;
 
 pub use crate::codec_id::CodecID as Media_CodecID;
 pub use crate::codec_parameters::ParsedCodec as Media_ParsedCodec;

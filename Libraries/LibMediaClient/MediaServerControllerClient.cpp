@@ -23,20 +23,10 @@ void MediaServerControllerClient::request_audio_server_connection(IPC::ChannelEn
         warnln("Unable to connect a MediaServer to the AudioServer: {}", result.error());
 }
 
-void MediaServerControllerClient::request_video_decoder_server_connection(IPC::Reply<Optional<IPC::TransportHandle>> reply)
+void MediaServerControllerClient::request_video_decoder_server_connection(IPC::ChannelEnd<VideoDecoderServerEndpoint> client, IPC::Reply<> reply)
 {
-    if (!on_request_video_decoder_server_connection) {
-        reply(OptionalNone {});
-        return;
-    }
-    on_request_video_decoder_server_connection([reply = move(reply)](ErrorOr<IPC::TransportHandle> handle) {
-        if (handle.is_error()) {
-            warnln("Unable to connect a MediaServer to a VideoDecoderServer: {}", handle.error());
-            reply(OptionalNone {});
-            return;
-        }
-        reply(handle.release_value());
-    });
+    if (on_request_video_decoder_server_connection)
+        on_request_video_decoder_server_connection(move(client), move(reply));
 }
 
 void MediaServerControllerClient::video_decoder_server_unresponsive()

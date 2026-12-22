@@ -10,7 +10,7 @@ use crate::video_decoder_server_connection::VideoDecoderServerConnection;
 use libcore_rust::event_loop_handle::{EventLoopHandle, LoopBoundWeak};
 use libipc_rust::transport::Transport;
 use libipc_rust::wire::Misbehavior;
-use libipc_rust::{DispatcherSlot, TransportHandle};
+use libipc_rust::{DispatcherSlot, Reply};
 use libmedia_rust::video_decoder_registry::VideoDecoderRegistration;
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
@@ -69,23 +69,23 @@ impl ControlConnection {
 impl video_decoder_server_control::Handler for Rc<ControlConnection> {
     fn connect_new_client(
         &mut self,
-        _: messages::ConnectNewClient,
-    ) -> Result<messages::ConnectNewClientResponse, Misbehavior> {
+        message: messages::ConnectNewClient,
+        reply: Reply<messages::ConnectNewClientResponse>,
+    ) -> Result<(), Misbehavior> {
         if self.client.borrow().is_some() {
             return Err(Misbehavior("The video decoder server serves only one client"));
         }
 
-        let (local_transport, remote_handle) = match Transport::create_paired() {
-            Ok(paired_transports) => paired_transports,
+        let transport = match message.client.into_transport() {
+            Ok(transport) => transport,
             Err(error) => {
                 ak::dbgln!("Failed to connect a video decoder client: {}", error);
-                return Ok(messages::ConnectNewClientResponse { handle: None });
+                return Ok(());
             }
         };
 
         // Once its client is gone, the server has nothing left to do.
-        let client =
-            VideoDecoderServerConnection::construct(local_transport, self.event_loop.clone(), self.hosted_decoders);
+        let client = VideoDecoderServerConnection::construct(transport, self.event_loop.clone(), self.hosted_decoders);
         let terminate_immediately = self.terminate_immediately;
         client.set_on_death(Some(Box::new(move |client_misbehavior| {
             let Some(client_misbehavior) = client_misbehavior else {
@@ -96,9 +96,8 @@ impl video_decoder_server_control::Handler for Rc<ControlConnection> {
             terminate_immediately(MISBEHAVING_CLIENT_EXIT_STATUS);
         })));
         *self.client.borrow_mut() = Some(client);
-        Ok(messages::ConnectNewClientResponse {
-            handle: Some(TransportHandle(remote_handle)),
-        })
+        reply.send(messages::ConnectNewClientResponse);
+        Ok(())
     }
 
     fn peer_disconnected(&mut self) {
