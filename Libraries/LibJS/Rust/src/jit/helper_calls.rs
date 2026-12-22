@@ -49,6 +49,7 @@ use crate::runtime::map::Map;
 use crate::runtime::map_constructor::MapConstructor;
 use crate::runtime::map_iterator::MapIterator;
 use crate::runtime::number_prototype::{self, NumberPrototype};
+use crate::runtime::object::CopyPropertiesWith;
 use crate::runtime::object::IntegrityLevel;
 use crate::runtime::object::PropertyKind;
 use crate::runtime::object_prototype::ObjectPrototype;
@@ -175,6 +176,7 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::ObjectIsSealed => jit_function_address!(object_is_sealed),
         Intrinsic::ObjectKeysLength => jit_function_address!(object_keys_length),
         Intrinsic::ObjectCreate => jit_function_address!(object_create),
+        Intrinsic::ObjectAssign => jit_function_address!(object_assign),
         Intrinsic::ArraySpeciesCreate => jit_function_address!(array_species_create),
         Intrinsic::ObjectDefineProperty => jit_function_address!(object_define_property),
         Intrinsic::ReflectDefineProperty => jit_function_address!(reflect_define_property),
@@ -362,6 +364,28 @@ extern "C" fn object_create(vm: &Vm, _receiver: u64, prototype: u64, properties:
     let realm = vm.current_realm().expect("JIT code runs in a realm");
     let prototype = prototype.is_object().then(|| prototype.as_object());
     Value::from_object(Object::create(vm, realm, prototype)).0
+}
+
+/// `Object.assign(target, source)` and `Object.assign(target)` of an object, where the source is absent (the empty
+/// value), undefined or null, or an object whose properties the target takes in one go (see
+/// `Object::copy_properties_in_one_go()`), or the empty value. Copying makes no object of a realm.
+#[jit_abi]
+extern "C" fn object_assign(vm: &Vm, _receiver: u64, target: u64, source: u64) -> u64 {
+    let (target, source) = (Value::from_bits(target), Value::from_bits(source));
+    // NB: The builtin converts primitive targets and sources to objects, and throws for an undefined or null target.
+    if !target.is_object() {
+        return Value::EMPTY.0;
+    }
+    if !(source.is_empty()
+        || source.is_nullish()
+        || (source.is_object()
+            && target
+                .as_object()
+                .copy_properties_in_one_go(vm, &source.as_object(), CopyPropertiesWith::Set)))
+    {
+        return Value::EMPTY.0;
+    }
+    target.0
 }
 
 /// `Object.defineProperty(target, key, attributes)` where it defines the property without running code (see

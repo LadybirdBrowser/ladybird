@@ -2529,13 +2529,14 @@ impl<'a> GraphBuilder<'a, '_> {
             "{intrinsic:?} has a HelperCall but no runtime helper"
         );
         // The helpers concatenate two arrays, create objects without
-        // defining properties, unshift one item, and compare strings and map
-        // their case without locales and options. Extra arguments are
-        // observable.
+        // defining properties, assign at most one source, unshift one item,
+        // and compare strings and map their case without locales and
+        // options. Extra arguments are observable.
         if matches!(
             intrinsic,
             Intrinsic::ArrayPrototypeConcat
                 | Intrinsic::ObjectCreate
+                | Intrinsic::ObjectAssign
                 | Intrinsic::ArrayPrototypeUnshift
                 | Intrinsic::StringPrototypeLocaleCompare
                 | Intrinsic::StringPrototypeToLocaleLowerCase

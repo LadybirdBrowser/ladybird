@@ -342,6 +342,7 @@ static NATIVE_INTRINSICS: &[(&RawNativeFunctionPointer, Intrinsic)] = &[
         Intrinsic::GetPrototypeOf,
     ),
     (&object_constructor::CREATE_FUNCTION, Intrinsic::ObjectCreate),
+    (&object_constructor::ASSIGN_FUNCTION, Intrinsic::ObjectAssign),
     (
         &crate::runtime::intrinsics::ARRAY_SPECIES_CREATE_FUNCTION,
         Intrinsic::ArraySpeciesCreate,
