@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use ak::Utf16String;
 use libjs_rust::api::{CellRoot, EmbedderCell, GcRefCell, PromiseCapability, Trace, Vm};
-use libweb_rust::web_audio::rendering::offline_audio_renderer::{OfflineAudioRenderer, OfflineAudioRendererClient};
+use libweb_webaudio::rendering::offline_audio_renderer::{OfflineAudioRenderer, OfflineAudioRendererClient};
 
 use super::audio_array::overwrite_float32_array;
 use super::audio_buffer::AudioBuffer;

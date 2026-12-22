@@ -10,9 +10,9 @@ use std::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::Trace;
-use libweb_rust::web_audio::control_message::FfiSharedCppObject;
-use libweb_rust::web_audio::rendering::node_message::SharedCppObject;
-use libweb_rust::web_audio::rendering::render_node::NodeHandle;
+use libweb_webaudio::control_message::FfiSharedCppObject;
+use libweb_webaudio::rendering::node_message::SharedCppObject;
+use libweb_webaudio::rendering::render_node::NodeHandle;
 
 use super::audio_context::AudioContext;
 use super::audio_node::{
@@ -36,7 +36,7 @@ pub(crate) struct MediaStreamAudioDestinationNode {
     stream: Ref<MediaStream>,
     track: Ref<MediaStreamTrack>,
     #[gc(untraced)]
-    shared_state: RefCell<Option<libweb_rust::web_audio::rendering::node_message::SharedCppObject>>,
+    shared_state: RefCell<Option<libweb_webaudio::rendering::node_message::SharedCppObject>>,
 }
 
 impl Inherits<AudioNode> for MediaStreamAudioDestinationNode {

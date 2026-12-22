@@ -10,8 +10,8 @@ use std::sync::Arc;
 
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
-use libweb_rust::web_audio::audio_param_timeline::{AudioParamTimeline, InsertResult};
-use libweb_rust::web_audio::rendering::render_node::RenderAudioParam;
+use libweb_webaudio::audio_param_timeline::{AudioParamTimeline, InsertResult};
+use libweb_webaudio::rendering::render_node::RenderAudioParam;
 
 use super::audio_node::AnyAudioNode;
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
@@ -20,7 +20,7 @@ use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::with_call_context;
 use crate::bindings::{Exception, WebIdlResult};
 
-pub(crate) use libweb_rust::web_audio::rendering::render_node::AutomationRate;
+pub(crate) use libweb_webaudio::rendering::render_node::AutomationRate;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]

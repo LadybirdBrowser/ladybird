@@ -24,7 +24,7 @@ use libjs_rust::api::{
 };
 use libjs_rust::api::{OutOfMemory, OwnedBackingStore};
 use libjs_rust::api::{is_typed_array_out_of_bounds, typed_array_byte_length};
-use libweb_rust::web_audio::rendering::audio_data::AudioBufferContents;
+use libweb_webaudio::rendering::audio_data::AudioBufferContents;
 
 use crate::bindings::interface::{Ref, Wrappable, Wrapped, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;

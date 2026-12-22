@@ -12,8 +12,8 @@ use std::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::DeferGc;
 use libjs_rust::api::Trace;
-use libweb_rust::web_audio::control_message::ControlMessage;
-use libweb_rust::web_audio::rendering::node_message::{NodeMessage, StartSource, StopSource};
+use libweb_webaudio::control_message::ControlMessage;
+use libweb_webaudio::rendering::node_message::{NodeMessage, StartSource, StopSource};
 
 use super::audio_node::AudioNode;
 use super::base_audio_context::{AnyBaseAudioContext, AudioContextState};

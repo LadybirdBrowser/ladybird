@@ -7,7 +7,7 @@
 use std::ffi::c_void;
 
 use super::node_message::SharedCppObject;
-use crate::web_audio::control_message::FfiSharedCppObject;
+use crate::control_message::FfiSharedCppObject;
 
 #[derive(Clone, Copy)]
 #[repr(C)]

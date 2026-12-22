@@ -14,10 +14,10 @@ use std::sync::Arc;
 
 use ak::Utf16String;
 use libjs_rust::api::Trace;
-use libweb_rust::web_audio::control_message::ControlMessage;
-use libweb_rust::web_audio::rendering::convolver_kernel::{AudioBufferContents, ConvolverDelayLine, ConvolverKernel};
-use libweb_rust::web_audio::rendering::node_message::{NodeMessage, SetConvolverKernel};
-use libweb_rust::web_audio::rendering::render_nodes::create_convolver_render_node;
+use libweb_webaudio::control_message::ControlMessage;
+use libweb_webaudio::rendering::convolver_kernel::{AudioBufferContents, ConvolverDelayLine, ConvolverKernel};
+use libweb_webaudio::rendering::node_message::{NodeMessage, SetConvolverKernel};
+use libweb_webaudio::rendering::render_nodes::create_convolver_render_node;
 
 use super::audio_buffer::AudioBuffer;
 use super::audio_node::{

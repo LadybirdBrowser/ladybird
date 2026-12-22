@@ -2,3 +2,4 @@
 
 ladybird_init_rust_panic_libweb_rust  # libweb_rust only ships in libweb_bindings_rust's archive, whose initializer runs instead
 ladybird_init_rust_demangle_libweb_rust  # libweb_rust only ships in libweb_bindings_rust's archive, whose initializer runs instead
+ladybird_init_rust_panic_libweb_webaudio  # libweb_bindings_rust installs the panic hook for the whole archive

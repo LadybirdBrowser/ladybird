@@ -10,7 +10,7 @@ use std::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::TypedArrayBase;
 use libjs_rust::api::{Gc, Trace};
-use libweb_rust::web_audio::rendering::render_nodes::create_iir_filter_render_node;
+use libweb_webaudio::rendering::render_nodes::create_iir_filter_render_node;
 
 use super::audio_array::{copy_float32_array, float32_array_length, overwrite_float32_array};
 use super::audio_node::{

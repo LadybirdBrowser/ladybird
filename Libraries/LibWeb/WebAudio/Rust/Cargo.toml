@@ -1,0 +1,17 @@
+[package]
+name = "libweb_webaudio"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+ak = { path = "../../../../AK/Rust" }
+libaudio_rust = { path = "../../../LibAudio/Rust" }
+libcore_rust = { path = "../../../LibCore/Rust" }
+libipc_rust = { path = "../../../LibIPC/Rust" }
+
+[dev-dependencies]
+libweb_test_allocations = { path = "../../../../Tests/LibWeb/AllocationCount" }
+
+[lints]
+workspace = true

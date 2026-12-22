@@ -5,8 +5,12 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+/// cbindgen:ignore
+#[path = "../../../../RustPanic.rs"]
+mod rust_panic;
+
 pub mod audio_param_timeline;
-pub mod audio_server_connection;
+mod audio_server_connection;
 pub mod control_message;
 pub mod control_message_queue;
 pub mod control_thread;

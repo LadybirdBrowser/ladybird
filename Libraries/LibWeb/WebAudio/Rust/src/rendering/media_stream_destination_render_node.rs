@@ -15,7 +15,7 @@ use super::pipe_callbacks::{CallbackService, PipeCallbacks};
 use super::render_graph::RenderGraph;
 use super::render_node::*;
 use super::render_nodes::{NodeProcessor, node_handle};
-use crate::web_audio::control_message::FfiSharedCppObject;
+use crate::control_message::FfiSharedCppObject;
 
 // The render thread only touches the ring and pending flag; the control thread owns the drain
 // callback so its captured GC roots never cross threads.

@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use ak::Utf16String;
 use libjs_rust::api::{ErrorKind, ErrorType, Trace, Vm};
-use libweb_rust::web_audio::rendering::audio_data::PeriodicWaveData;
+use libweb_webaudio::rendering::audio_data::PeriodicWaveData;
 
 use super::base_audio_context::AnyBaseAudioContext;
 use crate::bindings::interface::{Ref, Wrappable, allocate};

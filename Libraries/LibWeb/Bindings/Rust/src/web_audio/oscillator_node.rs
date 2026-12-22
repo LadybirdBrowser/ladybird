@@ -13,9 +13,9 @@ use std::sync::Arc;
 
 use ak::Utf16String;
 use libjs_rust::api::Trace;
-use libweb_rust::web_audio::control_message::ControlMessage;
-use libweb_rust::web_audio::rendering::node_message::{NodeMessage, SetOscillatorWaveform};
-use libweb_rust::web_audio::rendering::render_nodes::create_oscillator_render_node;
+use libweb_webaudio::control_message::ControlMessage;
+use libweb_webaudio::rendering::node_message::{NodeMessage, SetOscillatorWaveform};
+use libweb_webaudio::rendering::render_nodes::create_oscillator_render_node;
 
 use super::audio_node::{
     AnyAudioNode, AudioNodeDefaultOptions, AudioNodeOptions, ChannelCountMode, ChannelInterpretation,
@@ -29,7 +29,7 @@ use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 
-pub(crate) use libweb_rust::web_audio::rendering::node_message::OscillatorType;
+pub(crate) use libweb_webaudio::rendering::node_message::OscillatorType;
 
 // https://webaudio.github.io/web-audio-api/#OscillatorNode
 #[derive(Trace)]

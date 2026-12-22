@@ -10,7 +10,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
-use crate::web_audio::control_thread::{ControlThread, ControlThreadCell};
+use crate::control_thread::{ControlThread, ControlThreadCell};
 
 pub trait ScriptProcessorPipeClient {
     fn process(&self, block: usize, start_frame: u64);
