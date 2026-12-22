@@ -9,6 +9,7 @@ use ak::unicode_utils::{
     code_point_at, code_point_to_utf16, code_unit_length_for_code_point, is_utf16_high_surrogate,
     is_utf16_low_surrogate,
 };
+use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 use smallvec::SmallVec;
 use std::borrow::Cow;
 use std::ffi::c_void;
@@ -1062,51 +1063,45 @@ where
 
 pub(crate) fn trim_component_value_boundary_whitespace(source: &[u16]) -> &[u16] {
     let source = trim_ascii_whitespace_start(source);
-    let is_ascii_whitespace = |unit: &u16| matches!(*unit, 0x09 | 0x0a | 0x0c | 0x0d | 0x20);
-    if !source.last().is_some_and(is_ascii_whitespace) {
+    if !source.last().copied().is_some_and(is_ascii_whitespace) {
         return source;
     }
 
     let mut source_end = source.len();
     let code_points = filter_code_points(source.into());
-    let input = code_points.as_input();
-    let mut tokenizer = Tokenizer::new(input);
-    let mut expected_closings = SmallVec::<[CssTokenType; 8]>::new();
+    let TokenizerInput::Utf16(units) = code_points.as_input() else {
+        unreachable!("preprocessing UTF-16 preserves its storage width");
+    };
+    let mut lexer = Lexer::new(units);
+    let mut expected_closings = SmallVec::<[Kind; 8]>::new();
     let mut trailing_whitespace_length = 0;
     let mut follows_backslash = false;
-
     loop {
-        let token = tokenizer.next_token();
-        let token_type = token.as_syntax_ffi().token_type;
-        match token_type {
-            CssTokenType::EndOfFile => break,
-            CssTokenType::Function | CssTokenType::OpenParen => expected_closings.push(CssTokenType::CloseParen),
-            CssTokenType::OpenSquare => expected_closings.push(CssTokenType::CloseSquare),
-            CssTokenType::OpenCurly => expected_closings.push(CssTokenType::CloseCurly),
-            token_type if expected_closings.last() == Some(&token_type) => {
-                expected_closings.pop();
-            }
-            _ => {}
+        let token = lexer.next_with_whitespace();
+        if token.kind == Kind::EndOfFile {
+            break;
         }
-        // Comments are emitted as whitespace tokens whose source starts with '/'.
-        if token_type == CssTokenType::Whitespace
-            && is_whitespace(u32::from(input.code_unit_at(token.original_source_range.start)))
-        {
-            trailing_whitespace_length += token.original_source_range.len();
+        if let Some(closer) = token.kind.closer() {
+            expected_closings.push(closer);
+        } else if expected_closings.last() == Some(&token.kind) {
+            expected_closings.pop();
+        }
+        if token.kind == Kind::Whitespace {
+            trailing_whitespace_length = token.end - token.start;
         } else {
             trailing_whitespace_length = 0;
-            follows_backslash = matches!(token.token_type, TokenType::Delim { value } if value == u32::from(b'\\'));
+            follows_backslash = token.kind == Kind::Delim && units[token.start as usize] == u16::from(b'\\');
         }
     }
 
     // Whitespace inside an unclosed function or block belongs to that component value.
     if !expected_closings.is_empty() {
-        return &source[..source_end];
+        return source;
     }
 
     // Token source lengths count CRLF as a single code point after input preprocessing.
     for _ in 0..trailing_whitespace_length {
-        let is_crlf = source[..source_end].ends_with(&[0x0d, 0x0a]);
+        let is_crlf = source[..source_end].ends_with(&[u16::from(b'\r'), u16::from(b'\n')]);
         source_end -= if is_crlf { 2 } else { 1 };
     }
 
@@ -2471,6 +2466,25 @@ mod tests {
             windows_1252,
             include_str!("../../../../../Tests/LibWeb/CSSTokenizer/expected/windows-1252-curly-quotes.txt"),
         );
+    }
+
+    #[test]
+    fn trims_only_whitespace_outside_component_values() {
+        for (input, expected) in [
+            ("  a\r\n  ", "a"),
+            (" a /**/  ", "a /**/"),
+            (" a /* unfinished  ", "a /* unfinished  "),
+            (" f([a]  ", "f([a]  "),
+            (" f([a])  ", "f([a])"),
+            (" \\61  ", "\\61 "),
+            (" \\\n  ", "\\\n"),
+        ] {
+            let units = input.encode_utf16().collect::<Vec<_>>();
+            assert_eq!(
+                String::from_utf16(trim_component_value_boundary_whitespace(&units)).unwrap(),
+                expected
+            );
+        }
     }
 
     #[test]

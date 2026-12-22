@@ -57,6 +57,18 @@ pub(crate) enum Kind {
     CloseCurly,
 }
 
+impl Kind {
+    #[inline]
+    pub(crate) fn closer(self) -> Option<Kind> {
+        match self {
+            Kind::Function | Kind::OpenParen => Some(Kind::CloseParen),
+            Kind::OpenSquare => Some(Kind::CloseSquare),
+            Kind::OpenCurly => Some(Kind::CloseCurly),
+            _ => None,
+        }
+    }
+}
+
 pub(crate) mod flag {
     /// Whitespace came before the token.
     pub(crate) const SPACE_BEFORE: u8 = 1;
@@ -1067,7 +1079,6 @@ mod tests {
 
     #[test]
     fn an_unterminated_comment_goes_on_to_the_end_of_the_source() {
-        // NB: The tokenizer in `css_tokenizer` leaves the last code point of such a comment to be a token.
         for source in ["a/**", "a/* *", "a/* b", "a/*"] {
             let mut lexer = Lexer::new(source.as_bytes());
             assert_eq!(lexer.next().kind, Kind::Ident);
