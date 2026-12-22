@@ -5,6 +5,10 @@
  */
 
 use ak::Utf16FlyString;
+use ak::unicode_utils::{
+    code_point_at, code_point_to_utf16, code_unit_length_for_code_point, is_utf16_high_surrogate,
+    is_utf16_low_surrogate,
+};
 use smallvec::SmallVec;
 use std::borrow::Cow;
 use std::ffi::c_void;
@@ -13,9 +17,11 @@ use std::ops::Range;
 use std::ptr;
 use std::sync::Arc;
 
+use crate::css::parser::block::Unit;
+use crate::css::parser::lexer::{Kind, Text, Token as LexerToken, flag, name_of, number_of, string_of, url_of};
 use crate::css::serialize::trim_ascii_whitespace_start;
 
-const REPLACEMENT_CHARACTER: u32 = 0xFFFD;
+const REPLACEMENT_CHARACTER: u32 = char::REPLACEMENT_CHARACTER as u32;
 const TOKENIZER_EOF: u32 = u32::MAX;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,6 +108,49 @@ pub unsafe extern "C" fn rust_css_tokenize_for_syntax_highlighting(
 pub(crate) struct SourcePosition {
     pub line: u32,
     pub column: u32,
+}
+
+/// Finds the line and column of places in a source that it is asked for in order.
+#[derive(Default)]
+pub(crate) struct LineCursor {
+    offset: usize,
+    line: usize,
+    column: usize,
+}
+
+impl LineCursor {
+    pub(crate) fn position<U: Unit>(&mut self, units: &[U], offset: usize) -> SourcePosition {
+        if offset < self.offset {
+            *self = Self::default();
+        }
+        // NB: The places are near each other, so this reads the units between them once.
+        let units = &units[self.offset..offset];
+        let mut lines = 0;
+        let mut line_start = 0;
+        // NB: The source has no lone surrogate, so each low surrogate is the second unit of a code point.
+        let mut low_surrogates = 0;
+        for (index, unit) in units.iter().enumerate() {
+            let code = unit.code();
+            if code == u32::from(b'\n') {
+                lines += 1;
+                line_start = index + 1;
+                low_surrogates = 0;
+            } else if U::WIDE && is_utf16_low_surrogate(code as u16) {
+                low_surrogates += 1;
+            }
+        }
+        if lines != 0 {
+            self.line += lines;
+            self.column = 0;
+        }
+        self.column += units.len() - line_start - low_surrogates;
+        self.offset = offset;
+        SourcePosition {
+            // NB: A position past what 32 bits hold is at the last one, as no sheet is that long.
+            line: u32::try_from(self.line).unwrap_or(u32::MAX),
+            column: u32::try_from(self.column).unwrap_or(u32::MAX),
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -261,6 +310,7 @@ impl FilteredTokenizerInput<'_> {
     }
 }
 
+// https://drafts.csswg.org/css-syntax-3/#input-preprocessing
 pub(crate) fn filter_code_points(input: TokenizerInput<'_>) -> FilteredTokenizerInput<'_> {
     let needs_filtering = match input {
         TokenizerInput::Latin1(units) => units.iter().any(|unit| matches!(unit, b'\r' | b'\x0c' | b'\0')),
@@ -273,15 +323,11 @@ pub(crate) fn filter_code_points(input: TokenizerInput<'_>) -> FilteredTokenizer
                     needs_filtering = true;
                     break;
                 }
-                if (0xd800..=0xdbff).contains(&unit)
-                    && units
-                        .get(index + 1)
-                        .is_some_and(|unit| (0xdc00..=0xdfff).contains(unit))
-                {
+                if is_utf16_high_surrogate(unit) && units.get(index + 1).copied().is_some_and(is_utf16_low_surrogate) {
                     index += 2;
                     continue;
                 }
-                if (0xd800..=0xdfff).contains(&unit) {
+                if ak::character_types::is_unicode_surrogate(u32::from(unit)) {
                     needs_filtering = true;
                     break;
                 }
@@ -301,22 +347,15 @@ pub(crate) fn filter_code_points(input: TokenizerInput<'_>) -> FilteredTokenizer
         let (code_point, length) = match input {
             TokenizerInput::Latin1(units) => (u32::from(units[index]), 1),
             TokenizerInput::Utf16(units) => {
-                let first = units[index];
-                if (0xd800..=0xdbff).contains(&first)
-                    && let Some(&second) = units.get(index + 1)
-                    && (0xdc00..=0xdfff).contains(&second)
-                {
-                    (
-                        0x10000 + ((u32::from(first) - 0xd800) << 10) + (u32::from(second) - 0xdc00),
-                        2,
-                    )
-                } else {
-                    (u32::from(first), 1)
-                }
+                let code_point = code_point_at(units, index);
+                (code_point, code_unit_length_for_code_point(code_point))
             }
         };
         index += length;
 
+        // Replace any U+000D CARRIAGE RETURN (CR) code points, U+000C FORM FEED (FF) code points,
+        // or pairs of U+000D CARRIAGE RETURN (CR) followed by U+000A LINE FEED (LF) in input by a single
+        // U+000A LINE FEED (LF) code point.
         if code_point == u32::from(b'\r') {
             if last_was_carriage_return {
                 output.push(u16::from(b'\n'));
@@ -337,13 +376,11 @@ pub(crate) fn filter_code_points(input: TokenizerInput<'_>) -> FilteredTokenizer
                 }
             }
             value if value == u32::from(b'\x0c') => output.push(u16::from(b'\n')),
-            0 | 0xd800..=0xdfff => output.push(REPLACEMENT_CHARACTER as u16),
-            value if value <= u32::from(u16::MAX) => output.push(value as u16),
-            value => {
-                let value = value - 0x10000;
-                output.push(0xd800 | (value >> 10) as u16);
-                output.push(0xdc00 | (value & 0x3ff) as u16);
+            // Replace any U+0000 NULL or surrogate code points in input with U+FFFD REPLACEMENT CHARACTER (�).
+            value if value == 0 || ak::character_types::is_unicode_surrogate(value) => {
+                output.push(REPLACEMENT_CHARACTER as u16);
             }
+            value => code_point_to_utf16(value, |unit| output.push(unit)),
         }
         last_was_carriage_return = false;
     }
@@ -395,9 +432,11 @@ impl<'a> From<&'a Vec<u16>> for TokenizerInput<'a> {
     }
 }
 
+const INLINE_STRING_CAPACITY: usize = 16;
+
 #[derive(Clone, Debug)]
 pub(crate) enum ParserString {
-    Inline(SmallVec<[u16; 16]>),
+    Inline(SmallVec<[u16; INLINE_STRING_CAPACITY]>),
     Owned(Box<[u16]>),
     Shared {
         storage: Arc<[u16]>,
@@ -424,6 +463,26 @@ impl ParserString {
         match self {
             Self::Shared { storage, range } | Self::Interned { storage, range, .. } => detacher.string(storage, range),
             _ => {}
+        }
+    }
+}
+
+impl From<Text<'_>> for ParserString {
+    fn from(text: Text<'_>) -> Self {
+        fn widen<T: Copy + Into<u16>>(units: &[T]) -> ParserString {
+            if units.len() <= INLINE_STRING_CAPACITY {
+                ParserString::Inline(units.iter().map(|&unit| unit.into()).collect())
+            } else {
+                ParserString::Owned(units.iter().map(|&unit| unit.into()).collect())
+            }
+        }
+        match text {
+            Text::Source(TokenizerInput::Latin1(units)) => widen(units),
+            Text::Source(TokenizerInput::Utf16(units)) => widen(units),
+            Text::Unescaped(units) if units.len() <= INLINE_STRING_CAPACITY => {
+                ParserString::Inline(SmallVec::from_slice(&units))
+            }
+            Text::Unescaped(units) => ParserString::Owned(units.into_boxed_slice()),
         }
     }
 }
@@ -505,6 +564,62 @@ pub(crate) enum ParserTokenKind {
 }
 
 impl ParserTokenKind {
+    pub(crate) fn from_lexer<U: Unit>(units: &[U], token: LexerToken) -> ParserTokenKind {
+        let number = || {
+            let (start, end) = token.number_range();
+            let number_type = if !token.has(flag::INTEGER) {
+                CssNumberType::Number
+            } else if token.has(flag::SIGNED) {
+                CssNumberType::IntegerWithExplicitSign
+            } else {
+                CssNumberType::Integer
+            };
+            (number_of(&units[start..end]), number_type)
+        };
+        match token.kind {
+            Kind::EndOfFile => ParserTokenKind::EndOfFile,
+            Kind::Ident => ParserTokenKind::Ident(ParserString::from(name_of(units, token))),
+            Kind::Function => ParserTokenKind::Function(ParserString::from(name_of(units, token))),
+            Kind::AtKeyword => ParserTokenKind::AtKeyword(ParserString::from(name_of(units, token))),
+            Kind::Hash => ParserTokenKind::Hash {
+                value: ParserString::from(name_of(units, token)),
+                is_id: token.has(flag::ID),
+            },
+            Kind::String => ParserTokenKind::String(ParserString::from(string_of(units, token))),
+            Kind::BadString => ParserTokenKind::BadString,
+            Kind::Url => ParserTokenKind::Url(ParserString::from(url_of(units, token))),
+            Kind::BadUrl => ParserTokenKind::BadUrl,
+            Kind::Delim => ParserTokenKind::Delim(units[token.start as usize].code()),
+            Kind::Number => {
+                let (value, number_type) = number();
+                ParserTokenKind::Number { value, number_type }
+            }
+            Kind::Percentage => {
+                let (value, number_type) = number();
+                ParserTokenKind::Percentage { value, number_type }
+            }
+            Kind::Dimension => {
+                let (value, number_type) = number();
+                ParserTokenKind::Dimension {
+                    value,
+                    number_type,
+                    unit: ParserString::from(name_of(units, token)),
+                }
+            }
+            Kind::Cdo => ParserTokenKind::Cdo,
+            Kind::Cdc => ParserTokenKind::Cdc,
+            Kind::Colon => ParserTokenKind::Colon,
+            Kind::Semicolon => ParserTokenKind::Semicolon,
+            Kind::Comma => ParserTokenKind::Comma,
+            Kind::OpenSquare => ParserTokenKind::OpenSquare,
+            Kind::CloseSquare => ParserTokenKind::CloseSquare,
+            Kind::OpenParen => ParserTokenKind::OpenParen,
+            Kind::CloseParen => ParserTokenKind::CloseParen,
+            Kind::OpenCurly => ParserTokenKind::OpenCurly,
+            Kind::CloseCurly => ParserTokenKind::CloseCurly,
+        }
+    }
+
     /// Detaches the token's string, if it has one (see `ParserString::detach`).
     pub(crate) fn detach(&mut self, detacher: &mut TextDetacher) {
         if let Some(string) = self.string_mut() {

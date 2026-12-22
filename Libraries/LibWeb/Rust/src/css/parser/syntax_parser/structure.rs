@@ -20,20 +20,17 @@ use super::{
     is_accepted_position_try_property, is_font_feature_value_rule_name, is_margin_rule_name, starts_with_ascii,
 };
 use crate::css::css_tokenizer::{
-    CssNumberType, ParserSource, ParserString, ParserTokenKind, SourcePosition, SourceStorage, TokenizerInput,
+    LineCursor, ParserSource, ParserString, ParserTokenKind, SourcePosition, SourceStorage, TokenizerInput,
     filter_code_points,
 };
 use crate::css::parser::block::Unit;
 use crate::css::parser::component_value::{
     ComponentKind, ComponentValue, ComponentValueList, MAXIMUM_COMPONENT_VALUE_NESTING_DEPTH,
 };
-use crate::css::parser::lexer::{
-    Escapes, Kind, Lexer, Text, Token, flag, name_of, number_of, string_of, unescape, url_of,
-};
+use crate::css::parser::lexer::{Escapes, Kind, Lexer, Token, flag, name_of, unescape};
 use crate::css::parser::rows::{Name, Rows, closer_of};
 use crate::css::property_metadata::property_id_from_name;
 use crate::css::selector_parser::StyleNestingParent;
-use smallvec::SmallVec;
 use std::borrow::Cow;
 use std::ops::Range;
 use std::sync::Arc;
@@ -42,22 +39,6 @@ use std::sync::Arc;
 // https://drafts.csswg.org/css-syntax-3/#input-preprocessing
 pub(super) fn source_of(input: TokenizerInput<'_>) -> Arc<SourceStorage> {
     Arc::new(SourceStorage::from_input(filter_code_points(input).as_input()))
-}
-
-fn parser_string(text: Text<'_>) -> ParserString {
-    fn widen<T: Copy + Into<u16>>(units: &[T]) -> ParserString {
-        if units.len() <= 16 {
-            ParserString::Inline(units.iter().map(|&unit| unit.into()).collect())
-        } else {
-            ParserString::Owned(units.iter().map(|&unit| unit.into()).collect())
-        }
-    }
-    match text {
-        Text::Source(TokenizerInput::Latin1(units)) => widen(units),
-        Text::Source(TokenizerInput::Utf16(units)) => widen(units),
-        Text::Unescaped(units) if units.len() <= 16 => ParserString::Inline(SmallVec::from_slice(&units)),
-        Text::Unescaped(units) => ParserString::Owned(units.into_boxed_slice()),
-    }
 }
 
 fn source_end(value: &ComponentValue) -> usize {
@@ -159,63 +140,7 @@ impl<'a, U: Unit> Stream<'a, U> {
     }
 
     fn name(&self, token: Token) -> ParserString {
-        parser_string(name_of(self.units, token))
-    }
-
-    fn kind_of(&self, token: Token) -> ParserTokenKind {
-        let number = || {
-            let (start, end) = token.number_range();
-            let number_type = if !token.has(flag::INTEGER) {
-                CssNumberType::Number
-            } else if token.has(flag::SIGNED) {
-                CssNumberType::IntegerWithExplicitSign
-            } else {
-                CssNumberType::Integer
-            };
-            (number_of(&self.units[start..end]), number_type)
-        };
-        match token.kind {
-            Kind::EndOfFile => ParserTokenKind::EndOfFile,
-            Kind::Ident => ParserTokenKind::Ident(self.name(token)),
-            Kind::Function => ParserTokenKind::Function(self.name(token)),
-            Kind::AtKeyword => ParserTokenKind::AtKeyword(self.name(token)),
-            Kind::Hash => ParserTokenKind::Hash {
-                value: self.name(token),
-                is_id: token.has(flag::ID),
-            },
-            Kind::String => ParserTokenKind::String(parser_string(string_of(self.units, token))),
-            Kind::BadString => ParserTokenKind::BadString,
-            Kind::Url => ParserTokenKind::Url(parser_string(url_of(self.units, token))),
-            Kind::BadUrl => ParserTokenKind::BadUrl,
-            Kind::Delim => ParserTokenKind::Delim(self.units[token.start as usize].code()),
-            Kind::Number => {
-                let (value, number_type) = number();
-                ParserTokenKind::Number { value, number_type }
-            }
-            Kind::Percentage => {
-                let (value, number_type) = number();
-                ParserTokenKind::Percentage { value, number_type }
-            }
-            Kind::Dimension => {
-                let (value, number_type) = number();
-                ParserTokenKind::Dimension {
-                    value,
-                    number_type,
-                    unit: self.name(token),
-                }
-            }
-            Kind::Cdo => ParserTokenKind::Cdo,
-            Kind::Cdc => ParserTokenKind::Cdc,
-            Kind::Colon => ParserTokenKind::Colon,
-            Kind::Semicolon => ParserTokenKind::Semicolon,
-            Kind::Comma => ParserTokenKind::Comma,
-            Kind::OpenSquare => ParserTokenKind::OpenSquare,
-            Kind::CloseSquare => ParserTokenKind::CloseSquare,
-            Kind::OpenParen => ParserTokenKind::OpenParen,
-            Kind::CloseParen => ParserTokenKind::CloseParen,
-            Kind::OpenCurly => ParserTokenKind::OpenCurly,
-            Kind::CloseCurly => ParserTokenKind::CloseCurly,
-        }
+        name_of(self.units, token).into()
     }
 
     fn token_value(&self, kind: ParserTokenKind, start: usize, end: usize) -> ComponentValue {
@@ -282,7 +207,7 @@ impl<'a, U: Unit> Stream<'a, U> {
         self.advance();
         let (start, end) = (token.start as usize, token.end as usize);
         let Some(closer) = closer_of(token.kind) else {
-            return Ok(self.token_value(self.kind_of(token), start, end));
+            return Ok(self.token_value(ParserTokenKind::from_lexer(self.units, token), start, end));
         };
         if depth + 1 > MAXIMUM_COMPONENT_VALUE_NESTING_DEPTH {
             return Err(());
@@ -326,7 +251,7 @@ impl<'a, U: Unit> Stream<'a, U> {
                 }
             } else {
                 ComponentKind::SimpleBlock {
-                    opening: self.kind_of(token),
+                    opening: ParserTokenKind::from_lexer(self.units, token),
                     values,
                 }
             },
@@ -509,49 +434,6 @@ impl PartialEq for DeclarationValue {
 impl std::fmt::Debug for DeclarationValue {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(formatter, "{:?}", String::from_utf16_lossy(&self.text()))
-    }
-}
-
-/// Finds the line and column of places in a source that it is asked for in order.
-#[derive(Default)]
-struct LineCursor {
-    offset: usize,
-    line: usize,
-    column: usize,
-}
-
-impl LineCursor {
-    fn position<U: Unit>(&mut self, units: &[U], offset: usize) -> SourcePosition {
-        if offset < self.offset {
-            *self = Self::default();
-        }
-        // NB: The places are near each other, so this reads the units between them once.
-        let units = &units[self.offset..offset];
-        let mut lines = 0;
-        let mut line_start = 0;
-        // NB: The source has no lone surrogate, so each low surrogate is the second unit of a code point.
-        let mut low_surrogates = 0;
-        for (index, unit) in units.iter().enumerate() {
-            let code = unit.code();
-            if code == 0x0A {
-                lines += 1;
-                line_start = index + 1;
-                low_surrogates = 0;
-            } else if U::WIDE && code & 0xFC00 == 0xDC00 {
-                low_surrogates += 1;
-            }
-        }
-        if lines != 0 {
-            self.line += lines;
-            self.column = 0;
-        }
-        self.column += units.len() - line_start - low_surrogates;
-        self.offset = offset;
-        SourcePosition {
-            // NB: A position past what 32 bits hold is at the last one, as no sheet is that long.
-            line: u32::try_from(self.line).unwrap_or(u32::MAX),
-            column: u32::try_from(self.column).unwrap_or(u32::MAX),
-        }
     }
 }
 
