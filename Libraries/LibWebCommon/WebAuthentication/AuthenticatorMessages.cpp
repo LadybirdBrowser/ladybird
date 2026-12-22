@@ -32,7 +32,6 @@ ErrorOr<void> IPC::encode(Encoder& encoder, Web::WebAuthentication::MakeCredenti
     TRY(encoder.encode(message.authenticator_attachment));
     TRY(encoder.encode(message.resident_key));
     TRY(encoder.encode(message.user_verification));
-    TRY(encoder.encode(message.same_origin_with_ancestors));
     TRY(encoder.encode(message.timeout));
     return {};
 }
@@ -53,7 +52,6 @@ ErrorOr<Web::WebAuthentication::MakeCredentialRequest> IPC::decode(Decoder& deco
         message.authenticator_attachment = TRY(decode_enum(decoder, Web::WebAuthentication::AuthenticatorAttachment::CrossPlatform));
     message.resident_key = TRY(decode_enum(decoder, Web::WebAuthentication::ResidentKeyRequirement::Required));
     message.user_verification = TRY(decode_enum(decoder, Web::WebAuthentication::UserVerificationRequirement::Discouraged));
-    message.same_origin_with_ancestors = TRY(decoder.decode<bool>());
     message.timeout = TRY(decoder.decode<Optional<u32>>());
     return message;
 }
@@ -96,7 +94,6 @@ ErrorOr<void> IPC::encode(Encoder& encoder, Web::WebAuthentication::GetAssertion
     TRY(encoder.encode(message.rp_id));
     TRY(encoder.encode(message.allow_credential_ids));
     TRY(encoder.encode(message.user_verification));
-    TRY(encoder.encode(message.same_origin_with_ancestors));
     TRY(encoder.encode(message.timeout));
     TRY(encoder.encode(message.is_conditional));
     return {};
@@ -110,7 +107,6 @@ ErrorOr<Web::WebAuthentication::GetAssertionRequest> IPC::decode(Decoder& decode
     message.rp_id = TRY(decoder.decode<String>());
     message.allow_credential_ids = TRY(decoder.decode<Vector<ByteBuffer>>());
     message.user_verification = TRY(decode_enum(decoder, Web::WebAuthentication::UserVerificationRequirement::Discouraged));
-    message.same_origin_with_ancestors = TRY(decoder.decode<bool>());
     message.timeout = TRY(decoder.decode<Optional<u32>>());
     message.is_conditional = TRY(decoder.decode<bool>());
     return message;

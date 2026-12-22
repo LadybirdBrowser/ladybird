@@ -133,7 +133,7 @@ ErrorOr<void> encode(Encoder& encoder, Web::HTML::NavigationStartRequest const& 
 {
     TRY(encoder.encode(request.document_resource));
     TRY(encoder.encode(request.request_referrer_policy));
-    TRY(encoder.encode(request.initiator_origin));
+    // NB: The initiator origin is not sent, as the Hub takes it from its record of the source document.
     TRY(encoder.encode(request.initiator_base_url));
     TRY(encoder.encode(request.source_snapshot_params));
     TRY(encoder.encode(request.target_snapshot_params.sandboxing_flags));
@@ -151,7 +151,7 @@ ErrorOr<Web::HTML::NavigationStartRequest> decode(Decoder& decoder)
     return Web::HTML::NavigationStartRequest {
         .document_resource = TRY(decoder.decode<Web::HTML::DocumentResource>()),
         .request_referrer_policy = TRY(decoder.decode<Web::ReferrerPolicy::ReferrerPolicy>()),
-        .initiator_origin = TRY(decoder.decode<URL::Origin>()),
+        .initiator_origin = URL::Origin::create_opaque(),
         .initiator_base_url = TRY(decoder.decode<Optional<URL::URL>>()),
         .source_snapshot_params = TRY(decoder.decode<Web::HTML::NavigationSourceSnapshot>()),
         .target_snapshot_params = {

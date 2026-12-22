@@ -61,6 +61,7 @@ struct MakeCredentialRequest {
     Optional<AuthenticatorAttachment> authenticator_attachment;
     ResidentKeyRequirement resident_key { ResidentKeyRequirement::Discouraged };
     UserVerificationRequirement user_verification { UserVerificationRequirement::Preferred };
+    // NB: The Hub sets this from its own records, and it does not cross IPC.
     bool same_origin_with_ancestors { true };
     // The time in milliseconds that the Relying Party is willing to wait for the ceremony.
     Optional<u32> timeout {};
@@ -85,6 +86,7 @@ struct GetAssertionRequest {
     String rp_id;
     Vector<ByteBuffer> allow_credential_ids;
     UserVerificationRequirement user_verification { UserVerificationRequirement::Preferred };
+    // NB: The Hub sets this from its own records, and it does not cross IPC.
     bool same_origin_with_ancestors { true };
     // The time in milliseconds that the Relying Party is willing to wait for the ceremony.
     Optional<u32> timeout {};
