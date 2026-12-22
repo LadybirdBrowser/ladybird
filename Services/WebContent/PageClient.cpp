@@ -1508,29 +1508,44 @@ void PageClient::set_geolocation_emulated_position(WebView::GeolocationPositionD
         page().set_emulated_position_data(Empty {});
 }
 
-void PageClient::geolocation_position_response(u64 request_id, WebView::GeolocationPositionData const& position, Optional<u16> error_code)
+static Web::Page::GeolocationPositionResult geolocation_result_from_ipc(WebView::GeolocationPositionData const& position, Optional<u16> error_code)
 {
     if (error_code.has_value())
-        page().receive_geolocation_position(request_id, geolocation_position_error_code_from_ipc(*error_code));
-    else if (auto coordinates = geolocation_coordinates_from_ipc(position); coordinates.has_value())
-        page().receive_geolocation_position(request_id, *coordinates);
-    else
-        page().receive_geolocation_position(request_id, Web::Geolocation::GeolocationPositionErrorCode::PositionUnavailable);
+        return geolocation_position_error_code_from_ipc(*error_code);
+    if (auto coordinates = geolocation_coordinates_from_ipc(position); coordinates.has_value())
+        return *coordinates;
+    return Web::Geolocation::GeolocationPositionErrorCode::PositionUnavailable;
 }
 
-void PageClient::page_did_request_geolocation_position(u64 request_id, Web::HTML::CrossProcessId requesting_document_id)
+void PageClient::geolocation_position_response(u64 request_id, WebView::GeolocationPositionData const& position, Optional<u16> error_code)
 {
-    client().async_did_request_geolocation_position(m_id, request_id, requesting_document_id);
+    page().receive_geolocation_position(request_id, geolocation_result_from_ipc(position, error_code));
 }
 
-void PageClient::page_did_request_permission(u64 request_id, Web::HTML::CrossProcessId requesting_document_id, Utf16String const& name, bool names_device)
+void PageClient::page_did_request_geolocation_position(u64 request_id, Web::HTML::CrossProcessId requesting_document_id, Web::Page::GeolocationPositionCallback callback)
 {
-    client().async_did_request_permission(m_id, request_id, requesting_document_id, name, names_device);
+    client().async_did_request_geolocation_position(m_id, request_id, requesting_document_id, m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<Messages::WebContentClient::DidRequestGeolocationPositionResponse> reply) {
+        if (reply.is_error()) {
+            if (reply.error() != IPC::ReplyError::Cancelled)
+                callback->function()(Web::Geolocation::GeolocationPositionErrorCode::PositionUnavailable);
+            return;
+        }
+        callback->function()(geolocation_result_from_ipc(reply.value().position(), reply.value().error_code()));
+    }));
 }
 
-void PageClient::page_did_request_display_capture(u64 request_id, Web::HTML::CrossProcessId requesting_document_id, ScreenCapture::SelectionOptions options, bool show_cursor)
+void PageClient::page_did_request_permission(Web::HTML::CrossProcessId requesting_document_id, Utf16String const& name, bool names_device, Web::Page::PermissionPromptCallback callback)
 {
-    client().async_did_request_display_capture(m_id, request_id, requesting_document_id, options, show_cursor);
+    client().async_did_request_permission(m_id, requesting_document_id, name, names_device, m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<Web::Permissions::EffectiveState> reply) {
+        callback->function()(reply.value_or(Web::Permissions::EffectiveState::Denied));
+    }));
+}
+
+void PageClient::page_did_request_display_capture(Web::HTML::CrossProcessId requesting_document_id, ScreenCapture::SelectionOptions options, bool show_cursor, Web::Page::DisplayCaptureCallback callback)
+{
+    client().async_did_request_display_capture(m_id, requesting_document_id, options, show_cursor, m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<Web::Page::DisplayCaptureOutcome> reply) {
+        callback->function()(reply.value_or(ScreenCapture::DisplayCaptureDenial::Failed));
+    }));
 }
 
 void PageClient::page_did_fail_to_start_display_capture(u64 session_id)
@@ -1538,12 +1553,14 @@ void PageClient::page_did_fail_to_start_display_capture(u64 session_id)
     client().async_did_fail_to_start_display_capture(m_id, session_id);
 }
 
-void PageClient::page_did_request_show_notification(u64 notification_id, Web::HTML::CrossProcessId document_id, Web::NotificationsAPI::NotificationData const& data, RefPtr<Gfx::Bitmap const> icon)
+void PageClient::page_did_request_show_notification(u64 notification_id, Web::HTML::CrossProcessId document_id, Web::NotificationsAPI::NotificationData const& data, RefPtr<Gfx::Bitmap const> icon, GC::Ref<GC::Function<void(bool)>> callback)
 {
     Optional<Gfx::ShareableBitmap> shareable_icon;
     if (icon)
         shareable_icon = icon->to_shareable_bitmap();
-    client().async_did_request_show_notification(m_id, notification_id, document_id, data, move(shareable_icon));
+    client().async_did_request_show_notification(m_id, notification_id, document_id, data, move(shareable_icon), m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<bool> reply) {
+        callback->function()(reply.value_or(false));
+    }));
 }
 
 void PageClient::page_did_request_close_notification(u64 notification_id)
@@ -1561,14 +1578,45 @@ void PageClient::page_did_handle_notification_click(u64 notification_id, bool in
     client().async_did_handle_notification_click(m_id, notification_id, into_focus);
 }
 
-void PageClient::page_did_request_make_credential(u64 request_id, Web::HTML::CrossProcessId document_id, Web::WebAuthentication::MakeCredentialRequest const& request)
+IPC::ReplyScope& PageClient::web_authentication_requests_for(Web::HTML::CrossProcessId document_id)
 {
-    client().async_did_request_make_credential(m_id, request_id, document_id, request);
+    for (auto& ceremonies : m_web_authentication_ceremonies) {
+        if (ceremonies->document_id == document_id)
+            return ceremonies->requests;
+    }
+    auto ceremonies = make<DocumentCeremonies>();
+    ceremonies->document_id = document_id;
+    m_web_authentication_ceremonies.append(move(ceremonies));
+    return m_web_authentication_ceremonies.last()->requests;
 }
 
-void PageClient::page_did_request_get_assertion(u64 request_id, Web::HTML::CrossProcessId document_id, Web::WebAuthentication::GetAssertionRequest const& request)
+u64 PageClient::page_did_request_make_credential(Web::HTML::CrossProcessId document_id, Web::WebAuthentication::MakeCredentialRequest const& request, MakeCredentialCallback callback)
 {
-    client().async_did_request_get_assertion(m_id, request_id, document_id, request);
+    auto request_id = m_next_web_authentication_request_id++;
+    client().async_did_request_make_credential(m_id, request_id, document_id, request, web_authentication_requests_for(document_id).track([this, request_id, callback = GC::Root { callback }](IPC::ReplyOr<Web::WebAuthentication::MakeCredentialResult> reply) {
+        if (reply.is_error() && reply.error() == IPC::ReplyError::Cancelled)
+            page_did_cancel_web_authentication_request(request_id);
+        callback->function()(reply.value_or(Web::WebAuthentication::AuthenticatorError::NotAllowed));
+    }));
+    return request_id;
+}
+
+u64 PageClient::page_did_request_get_assertion(Web::HTML::CrossProcessId document_id, Web::WebAuthentication::GetAssertionRequest const& request, GetAssertionCallback callback)
+{
+    auto request_id = m_next_web_authentication_request_id++;
+    client().async_did_request_get_assertion(m_id, request_id, document_id, request, web_authentication_requests_for(document_id).track([this, request_id, callback = GC::Root { callback }](IPC::ReplyOr<Web::WebAuthentication::GetAssertionResult> reply) {
+        if (reply.is_error() && reply.error() == IPC::ReplyError::Cancelled)
+            page_did_cancel_web_authentication_request(request_id);
+        callback->function()(reply.value_or(Web::WebAuthentication::AuthenticatorError::NotAllowed));
+    }));
+    return request_id;
+}
+
+void PageClient::page_did_cancel_web_authentication_requests_of_document(Web::HTML::CrossProcessId document_id)
+{
+    auto index = m_web_authentication_ceremonies.find_first_index_if([&](auto& ceremonies) { return ceremonies->document_id == document_id; });
+    if (index.has_value())
+        m_web_authentication_ceremonies.take(*index)->requests.cancel_all();
 }
 
 void PageClient::page_did_cancel_web_authentication_request(u64 request_id)
@@ -1843,11 +1891,6 @@ Optional<Web::Permissions::PermissionSnapshot> PageClient::page_did_advance_perm
     if (!response)
         return {};
     return response->take_snapshot();
-}
-
-void PageClient::permission_request_completed(u64 request_id, Web::Permissions::EffectiveState state)
-{
-    page().permission_request_completed(request_id, state);
 }
 
 void PageClient::page_did_cancel_geolocation_position_request(u64 request_id)

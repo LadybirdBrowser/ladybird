@@ -240,7 +240,10 @@ void web_notifications_api_show_notification(HTML::Window* window, u64 notificat
         .renotify = data->renotify,
     };
     RefPtr<Gfx::Bitmap const> icon_resource = icon ? icon->m_resource : nullptr;
-    window->page().client().page_did_request_show_notification(notification_id, window->associated_document().id(), notification_data, icon_resource);
+    window->page().client().page_did_request_show_notification(notification_id, window->associated_document().id(), notification_data, icon_resource,
+        GC::create_function(window->heap(), GC::captures(window->page(), notification_id), [](auto& page, auto id, bool shown) {
+            page.notification_shown(id, shown);
+        }));
 }
 
 void web_notifications_api_request_close_notification(HTML::Window* window, u64 notification_id)

@@ -496,7 +496,6 @@ public:
     // The requester names the device where it has said which camera (e.g.) it wants, which leaves the user no choice of one
     // to be offered.
     void request_permission(HTML::CrossProcessId requesting_document_id, Utf16String const& name, bool names_device, PermissionPromptCallback);
-    void permission_request_completed(u64 request_id, Web::Permissions::EffectiveState);
 
     // Asks the UI process to have the user select a display to capture for the document, of the kinds of surface given,
     // of which there is at least one, and says whether the page wants the cursor in the frames. A grant names the
@@ -504,32 +503,18 @@ public:
     using DisplayCaptureOutcome = Variant<ScreenCapture::DisplayCaptureGrant, ScreenCapture::DisplayCaptureDenial>;
     using DisplayCaptureCallback = GC::Ref<GC::Function<void(DisplayCaptureOutcome)>>;
     void request_display_capture(HTML::CrossProcessId requesting_document_id, ScreenCapture::SelectionOptions, bool show_cursor, DisplayCaptureCallback);
-    void display_capture_request_completed(u64 request_id, DisplayCaptureOutcome);
 
     // The list of notifications (https://notifications.spec.whatwg.org/#list-of-notifications) this page has asked
     // the UI process to show, by the id that names each one across the bridge.
     u64 allocate_notification_id() { return m_next_notification_id++; }
     void register_showing_notification(u64 notification_id, GC::Ref<NotificationsAPI::Notification>);
     void unregister_notification(u64 notification_id);
-    void notification_shown(u64 notification_id);
-    void notification_show_failed(u64 notification_id);
+    void notification_shown(u64 notification_id, bool shown);
     void notification_clicked(u64 notification_id);
     void notification_closed(u64 notification_id, bool by_user);
     // The document whose script created notifications is gone: Their objects can't get events any more, and the UI
     // process hears that, so a later click opens the site instead.
     void notifications_document_destroyed(DOM::Document const&);
-
-    // The WebAuthn ceremonies that this page asked the browser process for, which holds the authenticators.
-    using MakeCredentialCallback = GC::Ref<GC::Function<void(WebAuthentication::MakeCredentialResult const&)>>;
-    u64 make_credential(HTML::CrossProcessId document_id, WebAuthentication::MakeCredentialRequest const&, MakeCredentialCallback);
-    void make_credential_completed(u64 request_id, WebAuthentication::MakeCredentialResult const&);
-    using GetAssertionCallback = GC::Ref<GC::Function<void(WebAuthentication::GetAssertionResult const&)>>;
-    u64 get_assertion(HTML::CrossProcessId document_id, WebAuthentication::GetAssertionRequest const&, GetAssertionCallback);
-    // The page gave up on the ceremony, such as when script aborted it.
-    void cancel_web_authentication_request(u64 request_id);
-    // NB: A document that goes away gets no answer, and the user is no longer asked for it.
-    void cancel_web_authentication_requests_of_document(HTML::CrossProcessId document_id);
-    void get_assertion_completed(u64 request_id, WebAuthentication::GetAssertionResult const&);
 
     // https://w3c.github.io/geolocation/#dfn-emulated-position-data
     // NB: The top-level traversable's, which the UI process tells every page representing it.
@@ -861,19 +846,8 @@ private:
     u64 m_next_geolocation_request_id { 0 };
     Optional<u64> m_active_geolocation_request_id;
 
-    HashMap<u64, PermissionPromptCallback> m_pending_permission_requests;
-    u64 m_next_permission_request_id { 0 };
-
-    HashMap<u64, DisplayCaptureCallback> m_pending_display_capture_requests;
-    u64 m_next_display_capture_request_id { 0 };
-
     HashMap<u64, GC::Ref<NotificationsAPI::Notification>> m_notifications_list;
     u64 m_next_notification_id { 0 };
-
-    HashMap<u64, MakeCredentialCallback> m_pending_make_credential_requests;
-    HashMap<u64, GetAssertionCallback> m_pending_get_assertion_requests;
-    HashMap<u64, HTML::CrossProcessId> m_documents_of_web_authentication_requests;
-    u64 m_next_web_authentication_request_id { 0 };
 
     // AD-HOC: Denied until the UI process sends the browser-wide setting, so a request cannot observe the test
     //         position in the short window before that arrives.
@@ -1182,12 +1156,12 @@ public:
     virtual void page_did_show_validation_message(HTML::CrossProcessId, CSSPixelPoint, Utf16String) { }
     virtual void page_did_close_select_dropdown() { }
     virtual void page_did_request_select_dropdown([[maybe_unused]] u64 request_id, [[maybe_unused]] HTML::CrossProcessId local_root_id, [[maybe_unused]] Web::DevicePixelRect select_rect, [[maybe_unused]] Web::CSSPixels item_font_size, [[maybe_unused]] Vector<Web::HTML::SelectItem> items) { }
-    virtual void page_did_request_geolocation_position([[maybe_unused]] u64 request_id, [[maybe_unused]] HTML::CrossProcessId requesting_document_id) { }
+    virtual void page_did_request_geolocation_position([[maybe_unused]] u64 request_id, [[maybe_unused]] HTML::CrossProcessId requesting_document_id, Page::GeolocationPositionCallback) { }
     virtual void page_did_cancel_geolocation_position_request([[maybe_unused]] u64 request_id) { }
     virtual void page_did_start_geolocation_position_watch([[maybe_unused]] u64 request_id, [[maybe_unused]] HTML::CrossProcessId requesting_document_id) { }
     virtual void page_did_stop_geolocation_position_watch([[maybe_unused]] u64 request_id) { }
-    virtual void page_did_request_permission([[maybe_unused]] u64 request_id, [[maybe_unused]] HTML::CrossProcessId requesting_document_id, [[maybe_unused]] Utf16String const& name, [[maybe_unused]] bool names_device) { }
-    virtual void page_did_request_display_capture([[maybe_unused]] u64 request_id, [[maybe_unused]] HTML::CrossProcessId requesting_document_id, [[maybe_unused]] ScreenCapture::SelectionOptions options, [[maybe_unused]] bool show_cursor) { }
+    virtual void page_did_request_permission([[maybe_unused]] HTML::CrossProcessId requesting_document_id, [[maybe_unused]] Utf16String const& name, [[maybe_unused]] bool names_device, Page::PermissionPromptCallback) { }
+    virtual void page_did_request_display_capture([[maybe_unused]] HTML::CrossProcessId requesting_document_id, [[maybe_unused]] ScreenCapture::SelectionOptions options, [[maybe_unused]] bool show_cursor, Page::DisplayCaptureCallback) { }
     // The page did not start capturing a session that a request of it was granted, and is done with it.
     virtual void page_did_fail_to_start_display_capture([[maybe_unused]] u64 session_id) { }
     virtual Optional<Web::Permissions::PermissionSnapshot> page_did_request_permission_snapshot([[maybe_unused]] HTML::EnvironmentId const& requesting_environment_id) { return {}; }
@@ -1200,13 +1174,17 @@ public:
     // prompt to unload, and calls back with its answer.
     virtual void page_did_request_extension_change_for_testing([[maybe_unused]] String const& action, [[maybe_unused]] String const& argument, GC::Ref<GC::Function<void(String)>> on_answer) { on_answer->function()("Not supported"_string); }
     virtual Optional<Web::Permissions::PermissionSnapshot> page_did_advance_permission_clock_for_testing([[maybe_unused]] u64 milliseconds) { return {}; }
-    virtual void page_did_request_show_notification([[maybe_unused]] u64 notification_id, [[maybe_unused]] HTML::CrossProcessId document_id, [[maybe_unused]] NotificationsAPI::NotificationData const&, [[maybe_unused]] RefPtr<Gfx::Bitmap const> icon) { }
+    virtual void page_did_request_show_notification([[maybe_unused]] u64 notification_id, [[maybe_unused]] HTML::CrossProcessId document_id, [[maybe_unused]] NotificationsAPI::NotificationData const&, [[maybe_unused]] RefPtr<Gfx::Bitmap const> icon, GC::Ref<GC::Function<void(bool)>>) { }
     virtual void page_did_request_close_notification([[maybe_unused]] u64 notification_id) { }
     virtual void page_did_abandon_notification([[maybe_unused]] u64 notification_id) { }
     virtual void page_did_handle_notification_click([[maybe_unused]] u64 notification_id, [[maybe_unused]] bool into_focus) { }
 
-    virtual void page_did_request_make_credential([[maybe_unused]] u64 request_id, [[maybe_unused]] HTML::CrossProcessId document_id, [[maybe_unused]] WebAuthentication::MakeCredentialRequest const&) { }
-    virtual void page_did_request_get_assertion([[maybe_unused]] u64 request_id, [[maybe_unused]] HTML::CrossProcessId document_id, [[maybe_unused]] WebAuthentication::GetAssertionRequest const&) { }
+    // Each WebAuthn request returns the ID that cancels its ceremony.
+    using MakeCredentialCallback = GC::Ref<GC::Function<void(WebAuthentication::MakeCredentialResult const&)>>;
+    using GetAssertionCallback = GC::Ref<GC::Function<void(WebAuthentication::GetAssertionResult const&)>>;
+    virtual u64 page_did_request_make_credential([[maybe_unused]] HTML::CrossProcessId document_id, [[maybe_unused]] WebAuthentication::MakeCredentialRequest const&, MakeCredentialCallback) { return 0; }
+    virtual u64 page_did_request_get_assertion([[maybe_unused]] HTML::CrossProcessId document_id, [[maybe_unused]] WebAuthentication::GetAssertionRequest const&, GetAssertionCallback) { return 0; }
+    virtual void page_did_cancel_web_authentication_requests_of_document(HTML::CrossProcessId) { }
     virtual void page_did_cancel_web_authentication_request([[maybe_unused]] u64 request_id) { }
     virtual void page_did_focus_web_authentication_field([[maybe_unused]] HTML::CrossProcessId document_id) { }
     virtual bool page_did_request_is_user_verifying_platform_authenticator_available() { return false; }

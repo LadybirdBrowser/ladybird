@@ -189,10 +189,6 @@ void Page::visit_edges(GC::Cell::Visitor& visitor)
     visitor.visit(m_offscreen_canvases_pending_placeholder_commit);
     for (auto const& request : m_pending_geolocation_requests)
         visitor.visit(request.value.callback);
-    visitor.visit(m_pending_permission_requests);
-    visitor.visit(m_pending_display_capture_requests);
-    visitor.visit(m_pending_make_credential_requests);
-    visitor.visit(m_pending_get_assertion_requests);
     visitor.visit(m_notifications_list);
     visitor.visit(m_unloading_canceled_checks);
     m_pending_fullscreen_operations.for_each([&](auto const& operation) {
@@ -2037,29 +2033,13 @@ void Page::unregister_emulated_position_data_observer(u64 observer_id)
 
 void Page::request_permission(HTML::CrossProcessId requesting_document_id, Utf16String const& name, bool names_device, PermissionPromptCallback callback)
 {
-    auto request_id = m_next_permission_request_id++;
-    m_pending_permission_requests.set(request_id, callback);
-    client().page_did_request_permission(request_id, requesting_document_id, name, names_device);
-}
-
-void Page::permission_request_completed(u64 request_id, Web::Permissions::EffectiveState state)
-{
-    if (auto callback = m_pending_permission_requests.take(request_id); callback.has_value())
-        callback.value()->function()(state);
+    client().page_did_request_permission(requesting_document_id, name, names_device, callback);
 }
 
 void Page::request_display_capture(HTML::CrossProcessId requesting_document_id, ScreenCapture::SelectionOptions options, bool show_cursor, DisplayCaptureCallback callback)
 {
     VERIFY(options.offer_monitors || options.offer_windows);
-    auto request_id = m_next_display_capture_request_id++;
-    m_pending_display_capture_requests.set(request_id, callback);
-    client().page_did_request_display_capture(request_id, requesting_document_id, options, show_cursor);
-}
-
-void Page::display_capture_request_completed(u64 request_id, DisplayCaptureOutcome outcome)
-{
-    if (auto callback = m_pending_display_capture_requests.take(request_id); callback.has_value())
-        callback.value()->function()(move(outcome));
+    client().page_did_request_display_capture(requesting_document_id, options, show_cursor, callback);
 }
 
 void Page::add_unloading_canceled_check(Badge<HTML::CheckUnloadingCanceledState>, GC::Ref<HTML::CheckUnloadingCanceledState> check)
@@ -2082,80 +2062,14 @@ void Page::unregister_notification(u64 notification_id)
     m_notifications_list.remove(notification_id);
 }
 
-void Page::notification_shown(u64 notification_id)
+void Page::notification_shown(u64 notification_id, bool shown)
 {
-    if (auto notification = m_notifications_list.get(notification_id); notification.has_value())
-        (*notification)->did_show();
-}
-
-void Page::notification_show_failed(u64 notification_id)
-{
-    if (auto notification = m_notifications_list.get(notification_id); notification.has_value())
-        (*notification)->did_fail_to_show();
-}
-
-u64 Page::make_credential(HTML::CrossProcessId document_id, WebAuthentication::MakeCredentialRequest const& request, MakeCredentialCallback callback)
-{
-    auto request_id = m_next_web_authentication_request_id++;
-    m_pending_make_credential_requests.set(request_id, callback);
-    m_documents_of_web_authentication_requests.set(request_id, document_id);
-    client().page_did_request_make_credential(request_id, document_id, request);
-    return request_id;
-}
-
-void Page::make_credential_completed(u64 request_id, WebAuthentication::MakeCredentialResult const& result)
-{
-    m_documents_of_web_authentication_requests.remove(request_id);
-    if (auto callback = m_pending_make_credential_requests.take(request_id); callback.has_value())
-        callback.value()->function()(result);
-}
-
-u64 Page::get_assertion(HTML::CrossProcessId document_id, WebAuthentication::GetAssertionRequest const& request, GetAssertionCallback callback)
-{
-    auto request_id = m_next_web_authentication_request_id++;
-    m_pending_get_assertion_requests.set(request_id, callback);
-    m_documents_of_web_authentication_requests.set(request_id, document_id);
-    client().page_did_request_get_assertion(request_id, document_id, request);
-    return request_id;
-}
-
-void Page::cancel_web_authentication_request(u64 request_id)
-{
-    m_documents_of_web_authentication_requests.remove(request_id);
-    bool was_pending = m_pending_make_credential_requests.remove(request_id);
-    was_pending |= m_pending_get_assertion_requests.remove(request_id);
-    if (was_pending)
-        client().page_did_cancel_web_authentication_request(request_id);
-}
-
-void Page::cancel_web_authentication_requests_of_document(HTML::CrossProcessId document_id)
-{
-    Vector<u64> request_ids;
-    for (auto const& [request_id, document_of_request] : m_documents_of_web_authentication_requests) {
-        if (document_of_request == document_id)
-            request_ids.append(request_id);
+    if (auto notification = m_notifications_list.get(notification_id); notification.has_value()) {
+        if (shown)
+            (*notification)->did_show();
+        else
+            (*notification)->did_fail_to_show();
     }
-    for (auto request_id : request_ids) {
-        // NB: The ceremony gets an answer, so that it lets go of what it holds for the request, such as the abort
-        //     algorithm on a signal that can outlive the document.
-        auto make_credential_callback = m_pending_make_credential_requests.take(request_id);
-        auto get_assertion_callback = m_pending_get_assertion_requests.take(request_id);
-        m_documents_of_web_authentication_requests.remove(request_id);
-        if (!make_credential_callback.has_value() && !get_assertion_callback.has_value())
-            continue;
-        client().page_did_cancel_web_authentication_request(request_id);
-        if (make_credential_callback.has_value())
-            make_credential_callback.value()->function()(WebAuthentication::MakeCredentialResult { WebAuthentication::AuthenticatorError::NotAllowed });
-        if (get_assertion_callback.has_value())
-            get_assertion_callback.value()->function()(WebAuthentication::GetAssertionResult { WebAuthentication::AuthenticatorError::NotAllowed });
-    }
-}
-
-void Page::get_assertion_completed(u64 request_id, WebAuthentication::GetAssertionResult const& result)
-{
-    m_documents_of_web_authentication_requests.remove(request_id);
-    if (auto callback = m_pending_get_assertion_requests.take(request_id); callback.has_value())
-        callback.value()->function()(result);
 }
 
 void Page::notification_clicked(u64 notification_id)
@@ -2192,10 +2106,8 @@ u64 Page::request_geolocation_position(HTML::CrossProcessId requesting_document_
         return request_id;
     }
 
-    if (!m_active_geolocation_request_id.has_value()) {
-        m_active_geolocation_request_id = request_id;
-        client().page_did_request_geolocation_position(request_id, requesting_document_id);
-    }
+    if (!m_active_geolocation_request_id.has_value())
+        start_next_geolocation_position_request();
 
     return request_id;
 }
@@ -2224,7 +2136,10 @@ void Page::start_next_geolocation_position_request()
     for (auto const& entry : m_pending_geolocation_requests) {
         if (entry.value.type == GeolocationRequestType::OneShot) {
             m_active_geolocation_request_id = entry.key;
-            client().page_did_request_geolocation_position(entry.key, entry.value.requesting_document_id);
+            client().page_did_request_geolocation_position(entry.key, entry.value.requesting_document_id,
+                GC::create_function(heap(), GC::captures(*this, entry.key), [](Page& page, u64 id, GeolocationPositionResult result) {
+                    page.receive_geolocation_position(id, move(result));
+                }));
             return;
         }
     }

@@ -196,7 +196,7 @@ static FFI::FfiDisplayCaptureSourcePicker source_picker_for(WebContentPage& page
 #endif
 }
 
-void DisplayCaptureManager::did_request_display_capture(WebContentPage& page, u64 request_id, Web::HTML::CrossProcessId document_id, ScreenCapture::SelectionOptions options, bool show_cursor)
+void DisplayCaptureManager::did_request_display_capture(WebContentPage& page, Web::HTML::CrossProcessId document_id, ScreenCapture::SelectionOptions options, bool show_cursor, IPC::Reply<Variant<ScreenCapture::DisplayCaptureGrant, ScreenCapture::DisplayCaptureDenial>> reply)
 {
     auto& renderer = page.client();
     // NB: A server that died before Hub heard of it is forgotten first, so that the selection goes to its successor.
@@ -210,7 +210,6 @@ void DisplayCaptureManager::did_request_display_capture(WebContentPage& page, u6
     auto request = facts.value_or(FFI::FfiDisplayCaptureRequest {});
     request.renderer = renderer.child_id();
     request.page = page.id().value();
-    request.request_id = request_id;
     request.offer_monitors = options.offer_monitors;
     request.offer_windows = options.offer_windows;
     request.show_cursor = show_cursor;
@@ -221,6 +220,12 @@ void DisplayCaptureManager::did_request_display_capture(WebContentPage& page, u6
         renderer.did_misbehave("did_request_display_capture"sv, "no kind of surface is offered"sv);
         return;
     }
+    // The state machine allows one selection at a time. A refusal here answers only this request.
+    if (commands.first().ffi.kind == FFI::FfiDisplayCaptureCommandKind::Deny) {
+        reply(denial(commands.first().ffi.denial));
+        return;
+    }
+    m_selection_reply = move(reply);
     carry_out(commands);
 }
 
@@ -352,6 +357,11 @@ void DisplayCaptureManager::handle(FFI::FfiDisplayCaptureEvent const& event)
 
 void DisplayCaptureManager::carry_out(Commands const& commands)
 {
+    Optional<IPC::Reply<Variant<ScreenCapture::DisplayCaptureGrant, ScreenCapture::DisplayCaptureDenial>>> answer;
+    for (auto const& command : commands) {
+        if (command.ffi.kind == FFI::FfiDisplayCaptureCommandKind::Grant || command.ffi.kind == FFI::FfiDisplayCaptureCommandKind::Deny)
+            answer = m_selection_reply.release_value();
+    }
     for (auto const& collected_command : commands) {
         auto const& command = collected_command.ffi;
         auto* renderer = renderer_with_child_id(command.renderer);
@@ -441,12 +451,11 @@ void DisplayCaptureManager::carry_out(Commands const& commands)
                 // NB: The user's choice of a source gives the asking window transient activation anew as its capture
                 //     starts, so Hub renews what it holds the page to.
                 page->give_user_activation();
-                page->async_display_capture_granted(command.request_id, { .session_id = command.session, .kind = surface_kind(command.surface_kind), .shows_cursor = command.show_cursor });
+                (*answer)(ScreenCapture::DisplayCaptureGrant { .session_id = command.session, .kind = surface_kind(command.surface_kind), .shows_cursor = command.show_cursor });
             }
             break;
         case FFI::FfiDisplayCaptureCommandKind::Deny:
-            if (auto* page = renderer ? renderer->page(Web::PageId { command.page }) : nullptr)
-                page->async_display_capture_denied(command.request_id, denial(command.denial));
+            (*answer)(denial(command.denial));
             break;
         case FFI::FfiDisplayCaptureCommandKind::TabSharingChanged:
             if (auto tab_view = ViewImplementation::find_view_by_id(command.tab); tab_view.has_value())

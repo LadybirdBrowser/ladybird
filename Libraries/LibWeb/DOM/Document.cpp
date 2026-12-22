@@ -5657,7 +5657,7 @@ void Document::destroy()
     WebExtensions::document_stopped_being_active(*this);
 
     page().active_media_session_tracker().document_became_inactive(*this);
-    page().cancel_web_authentication_requests_of_document(id());
+    page().client().page_did_cancel_web_authentication_requests_of_document(id());
 
     // FIXME: 1. Assert: this is running as part of a task queued on document's relevant agent's event loop.
 
