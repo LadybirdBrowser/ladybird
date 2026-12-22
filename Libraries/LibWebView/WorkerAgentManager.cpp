@@ -295,6 +295,23 @@ ErrorOr<NonnullRefPtr<WebWorkerClient>> WorkerAgentManager::create_worker_client
     return client;
 }
 
+// https://html.spec.whatwg.org/multipage/workers.html#script-settings-for-workers:concept-settings-object-has-cross-site-ancestor
+static bool worker_has_cross_site_ancestor(bool outside_settings_has_cross_site_ancestor, URL::URL const& worker_url)
+{
+    // 1. If outside settings's has cross-site ancestor is true, then return true.
+    if (outside_settings_has_cross_site_ancestor) {
+        return true;
+    }
+
+    // 2. If worker global scope's url's scheme is "data", then return true.
+    if (worker_url.scheme() == "data"sv) {
+        return true;
+    }
+
+    // 3. Return false.
+    return false;
+}
+
 void WorkerAgentManager::start_worker(WebWorkerClient& client, Web::HTML::WorkerAgentStartRequest request, CanonicalEnvironmentSettingsObject const& outside_settings, bool has_cross_site_ancestor, bool owner_may_read_local_files, bool has_process_to_itself)
 {
     auto session = client.session();
@@ -311,7 +328,7 @@ void WorkerAgentManager::start_worker(WebWorkerClient& client, Web::HTML::Worker
     // 7. Otherwise, set settings object's top-level origin to an implementation-defined value.
     // NB: As storage partitioning in other browsers does, a shared worker takes the top-level origin of the outside
     //     settings it is created for, too.
-    auto inside_settings = make<CanonicalWorkerEnvironmentSettingsObject>(move(origin), outside_settings.top_level_origin(), has_cross_site_ancestor, Web::HTML::EnvironmentId::generate());
+    auto inside_settings = make<CanonicalWorkerEnvironmentSettingsObject>(move(origin), outside_settings.top_level_origin(), worker_has_cross_site_ancestor(has_cross_site_ancestor, request.url), Web::HTML::EnvironmentId::generate());
     inside_settings->set_creation_url(request.url);
     inside_settings->set_outside_settings_id(outside_settings.id());
     inside_settings->set_execution_ready_flag(false);
