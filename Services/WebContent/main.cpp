@@ -380,8 +380,8 @@ NEVER_INLINE NO_STACK_PROTECTOR static ErrorOr<ProcessState> initialize_process(
         webcontent_client->async_request_audio_server_connection(client);
     });
     // Likewise for cameras, which the CameraServer opens.
-    Camera::ClientConnection::set_transport_factory([webcontent_client] {
-        return webcontent_client->request_camera_server_transport();
+    Camera::ClientConnection::set_server_connector([webcontent_client](auto client) {
+        webcontent_client->async_request_camera_server_connection(client);
     });
     // Displays are captured by the ScreenCaptureServer that Hub launches for this process, which Hub connects once.
     Web::MediaCapture::ScreenCaptureStream::set_transport_factory([webcontent_client] {

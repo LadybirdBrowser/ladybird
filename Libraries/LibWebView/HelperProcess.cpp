@@ -829,20 +829,17 @@ ErrorOr<void> connect_new_audio_server_client(AudioServerControlClient& controll
 
 ErrorOr<void> ensure_camera_server_is_running(RefPtr<CameraServerControlClient>& controller, u64 owner_child_id, IsPrivate is_private)
 {
-    if (!controller || !controller->is_open())
+    if (!is_helper_running(controller))
         controller = TRY(launch_camera_server_process(owner_child_id, is_private));
     return {};
 }
 
-ErrorOr<IPC::TransportHandle> connect_new_camera_server_client(CameraServerControlClient& controller, u64 tab_id)
+ErrorOr<void> connect_new_camera_server_client(CameraServerControlClient& controller, u64 tab_id, IPC::ChannelEnd<CameraServerEndpoint> client)
 {
     if (!controller.is_open())
         return Error::from_string_literal("The CameraServer is gone");
-
-    auto response = send_sync_to_helper<Messages::CameraServerControl::ConnectNewClient>(controller, tab_id);
-    if (!response || !response->handle().has_value())
-        return Error::from_string_literal("Failed to connect to CameraServer");
-    return response->take_handle().release_value();
+    controller.async_connect_new_client(tab_id, client, expect_helper_to_reply(controller));
+    return {};
 }
 
 namespace {

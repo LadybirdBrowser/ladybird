@@ -1980,19 +1980,13 @@ WebContentPage* WebContentClient::page_permitting_camera_capture() const
     return nullptr;
 }
 
-ErrorOr<IPC::TransportHandle> WebContentClient::connect_camera_server_client()
+ErrorOr<void> WebContentClient::connect_camera_server_client(IPC::ChannelEnd<CameraServerEndpoint> client)
 {
-    // The server must know of the permission before any client gets its connection. A failed request can reveal that
-    // the existing server has died, so the connection is tried once more, letting a closed controller be replaced and
-    // initialized first.
-    auto connect = [this]() -> ErrorOr<IPC::TransportHandle> {
+    // The server knows of the permission before any client gets its connection. One that dies as it is told of it is
+    // replaced once.
+    if (ensure_camera_server_controller().is_error())
         TRY(ensure_camera_server_controller());
-        return connect_new_camera_server_client(*m_camera_server_client, m_audio_tab_id);
-    };
-    auto handle = connect();
-    if (handle.is_error())
-        handle = connect();
-    return handle;
+    return connect_new_camera_server_client(*m_camera_server_client, m_audio_tab_id, move(client));
 }
 
 static ByteString& preferred_camera()
@@ -2127,14 +2121,10 @@ void WebContentClient::decide_camera_capture_request(u64 page_label, IPC::Reply<
     });
 }
 
-Messages::WebContentClient::RequestCameraServerConnectionResponse WebContentClient::request_camera_server_connection()
+void WebContentClient::request_camera_server_connection(IPC::ChannelEnd<CameraServerEndpoint> client)
 {
-    auto handle = connect_camera_server_client();
-    if (handle.is_error()) {
-        warnln("Unable to connect a CameraServer client: {}", handle.error());
-        return OptionalNone {};
-    }
-    return handle.release_value();
+    if (auto result = connect_camera_server_client(move(client)); result.is_error())
+        warnln("Unable to connect a CameraServer client: {}", result.error());
 }
 
 // Display capture: the DisplayCaptureManager rules on every request and keeps the sessions, and this process's

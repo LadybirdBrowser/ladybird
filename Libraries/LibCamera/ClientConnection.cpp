@@ -9,30 +9,30 @@
 
 namespace Camera {
 
-static NeverDestroyed<ClientConnection::TransportFactory> s_transport_factory;
+static NeverDestroyed<ClientConnection::ServerConnector> s_server_connector;
 static NeverDestroyed<RefPtr<ClientConnection>> s_connection;
 
-void ClientConnection::set_transport_factory(TransportFactory factory)
+void ClientConnection::set_server_connector(ServerConnector connector)
 {
-    *s_transport_factory = move(factory);
+    *s_server_connector = move(connector);
 }
 
-bool ClientConnection::has_transport_factory()
+bool ClientConnection::has_server_connector()
 {
-    return !!*s_transport_factory;
+    return !!*s_server_connector;
 }
 
 ErrorOr<NonnullRefPtr<ClientConnection>> ClientConnection::acquire()
 {
     if (*s_connection)
         return NonnullRefPtr(**s_connection);
-    if (!*s_transport_factory)
-        return Error::from_string_literal("No camera server transport factory is installed");
+    if (!*s_server_connector)
+        return Error::from_string_literal("No camera server connector is installed");
 
-    auto transport = TRY((*s_transport_factory)());
-    auto connection = adopt_ref(*new ClientConnection(move(transport)));
-    *s_connection = connection;
-    return connection;
+    auto channel = TRY(IPC::open_channel<ClientConnection>());
+    *s_connection = channel.connection;
+    (*s_server_connector)(move(channel.peer_end));
+    return channel.connection;
 }
 
 size_t ClientConnection::capture_stream_count_for_testing()

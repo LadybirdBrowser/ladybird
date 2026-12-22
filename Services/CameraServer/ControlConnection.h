@@ -8,7 +8,10 @@
 
 #include <CameraServer/CameraServerControlClientEndpoint.h>
 #include <CameraServer/CameraServerControlEndpoint.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibIPC/ConnectionFromClient.h>
+
+class CameraServerEndpoint;
 
 namespace CameraServer {
 
@@ -26,7 +29,7 @@ public:
 private:
     explicit ControlConnection(NonnullOwnPtr<IPC::Transport>);
 
-    virtual Messages::CameraServerControl::ConnectNewClientResponse connect_new_client(u64 tab_id) override;
+    virtual void connect_new_client(u64 tab_id, IPC::ChannelEnd<CameraServerEndpoint> client, IPC::Reply<> reply) override;
     virtual void set_capture_permission(u64 tab_id, bool granted) override;
     virtual void set_preferred_device(ByteString device_id) override;
 };
