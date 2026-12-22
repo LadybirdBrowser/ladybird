@@ -5655,9 +5655,12 @@ pub fn set_media_seeking(cx: impl OnMainThread, this: &NodeCell, seeking: bool) 
     crate::html::media::set_seeking(&mut main_thread, element, seeking);
 }
 
-/// The numbers of a media element that its duration, defaultPlaybackRate, playbackRate and volume attributes return.
 #[derive(Clone, Copy)]
 pub enum MediaNumber {
+    /// https://html.spec.whatwg.org/multipage/media.html#dom-media-currenttime
+    CurrentTime,
+    /// https://html.spec.whatwg.org/multipage/media.html#current-playback-position
+    CurrentPlaybackPosition,
     /// https://html.spec.whatwg.org/multipage/media.html#dom-media-duration
     Duration,
     /// https://html.spec.whatwg.org/multipage/media.html#dom-media-defaultplaybackrate
@@ -5683,8 +5686,12 @@ pub fn media_seekable_range(cx: impl OnMainThread, this: &NodeCell) -> Option<(f
 /// The number `number` of `this`, a media element.
 #[inline(always)]
 pub fn media_number(cx: impl OnMainThread, this: &NodeCell, number: MediaNumber) -> f64 {
-    let core = media_core_of(cx, this);
+    use crate::html::media;
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let core = media::media_core(&element);
     match number {
+        MediaNumber::CurrentTime => media::current_time(&mut main_thread, element),
+        MediaNumber::CurrentPlaybackPosition => media::current_playback_position(&mut main_thread, element),
         MediaNumber::Duration => core.duration.get(),
         // NB: A media element whose assigned media provider object is a MediaStream always plays at the rate 1.0.
         //     https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
@@ -5693,6 +5700,13 @@ pub fn media_number(cx: impl OnMainThread, this: &NodeCell, number: MediaNumber)
         MediaNumber::PlaybackRate => core.effective_playback_rate(),
         MediaNumber::Volume => core.volume.get(),
     }
+}
+
+/// Queues a timeupdate event at `this`, a media element, as the time marches on steps do.
+/// https://html.spec.whatwg.org/multipage/media.html#time-marches-on
+pub fn queue_media_time_update_event_if_due(cx: impl OnMainThread, this: &NodeCell) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    crate::html::media::queue_time_update_event_if_due(&mut main_thread, element);
 }
 
 /// The steps of a media element that its setters and its load(), fastSeek() and pause() methods run.

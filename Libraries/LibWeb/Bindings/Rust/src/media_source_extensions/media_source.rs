@@ -29,7 +29,7 @@ use libmedia_rust::time_ranges::Range;
 use libmedia_rust::track_type::TrackType;
 use libmediaclient_rust::client::Client;
 use libmediaclient_rust::remote_playback_manager::RemotePlaybackManager;
-use libweb_rust::dom::bindings::OnMainThreadByContract;
+use libweb_rust::dom::bindings::{MediaNumber, OnMainThreadByContract, media_number};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::media_element_playback_manager;
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
@@ -75,7 +75,6 @@ enum MediaSourceFailureSteps {
 }
 
 unsafe extern "C" {
-    fn web_html_media_element_current_playback_position(element: *mut c_void) -> f64;
     fn web_media_source_media_element_duration_changed(
         media_element: *mut c_void,
         new_duration: f64,
@@ -1172,21 +1171,24 @@ impl MediaSource {
         // 6. Use the mirror if necessary algorithm to run the following steps in Window to update the
         //    media element's duration:
         // FIXME: Mirror to the Window when workers are supported.
-        //        Update the media element's duration to new duration.
-        //        Run the HTMLMediaElement duration change algorithm.
-        // NB: The element seeks if its playback position is past the new duration, and that seek reads the seekable
-        //     ranges, which the playback manager computes from the duration. So the playback manager gets the new
-        //     duration first, but the element compares the position from before the change: The playback manager caps
-        //     a pending seek's target at its duration. An infinite duration, a live stream's, is unbounded for the
-        //     playback manager.
+        //    1. Update the media element's duration to new duration.
+        // NB: Sample before the manager clamps a pending seek to the new duration.
         let media_element = self.media_element();
-        // SAFETY: The media element is live.
-        let playback_position = unsafe { web_html_media_element_current_playback_position(media_element) };
+        // SAFETY: The media element is live, and a MediaSource is used on the main thread.
+        let playback_position = unsafe {
+            media_number(
+                OnMainThreadByContract::new(),
+                &*media_element.cast::<NodeCell>(),
+                MediaNumber::CurrentPlaybackPosition,
+            )
+        };
         let mut duration = Duration::max();
         if !new_duration.is_infinite() {
             duration = Duration::from_seconds_f64(new_duration);
         }
         playback_manager_of(media_element).set_duration(duration);
+
+        //    2. Run the HTMLMediaElement duration change algorithm.
         // SAFETY: The media element is live.
         unsafe { web_media_source_media_element_duration_changed(media_element, new_duration, playback_position) };
     }

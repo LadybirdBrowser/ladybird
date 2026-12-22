@@ -76,8 +76,8 @@ namespace Web::HTML {
 
 // NB: The media elements are not to grow.
 #if defined(AK_OS_LINUX)
-static_assert(sizeof(HTMLMediaElement) == 640);
-static_assert(sizeof(HTMLAudioElement) == 640);
+static_assert(sizeof(HTMLMediaElement) == 616);
+static_assert(sizeof(HTMLAudioElement) == 616);
 static_assert(sizeof(HTMLSourceElement) == 184);
 #endif
 
@@ -103,10 +103,8 @@ void web_rust_text_track_list_media_element_popped_off_parser_stack(void* list);
 void web_rust_text_track_list_media_element_tasks_removed(void* list);
 
 // Declared in Bindings/Rust/src/html/text_track_list.rs.
-double web_html_media_element_current_playback_position(HTMLMediaElement&);
 bool web_html_media_element_show_poster(HTMLMediaElement&);
 void web_html_media_element_pause_element(HTMLMediaElement&);
-void web_html_media_element_queue_time_update_event_if_due(HTMLMediaElement&);
 void web_html_media_element_text_track_mode_changed(HTMLMediaElement&);
 void web_html_media_element_queue_text_track_event_task(HTMLMediaElement&, TextTrackEventTask, GC::Cell* target, void* other);
 void web_html_media_element_queue_task(HTMLMediaElement&, GC::Cell*, void (*steps)(void*));
@@ -618,8 +616,20 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
     case Step::UpdatePendingActivity:
         self.update_pending_activity();
         return false;
-    case Step::StartOrStopPlaybackPositionUpdateTimer:
-        self.start_or_stop_playback_position_update_timer();
+    case Step::SetPlaybackPositionUpdateTimer:
+        if (argument == 0) {
+            if (self.m_playback_position_update_timer)
+                self.m_playback_position_update_timer->stop();
+            return false;
+        }
+        if (!self.m_playback_position_update_timer) {
+            auto interval = AK::Duration::from_milliseconds(static_cast<i64>(argument));
+            self.m_playback_position_update_timer = Core::Timer::create_repeating(interval, GC::weak_callback(self, [](auto& element) {
+                DOM::RustFFI::rust_html_media_upon_current_playback_position_possibly_changed(&element);
+            }));
+        }
+        if (!self.m_playback_position_update_timer->is_active())
+            self.m_playback_position_update_timer->start();
         return false;
     case Step::SeekableRangesChanged:
         if (self.m_controls)
@@ -669,17 +679,11 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
     case Step::UnsetActiveFlagOfCues:
         web_rust_text_track_list_unset_active_flag_of_cues(self.m_text_tracks.ptr());
         return false;
-    case Step::UponCurrentPlaybackPositionPossiblyChanged:
-        self.upon_current_playback_position_possibly_changed();
-        return false;
     case Step::UponHasEndedPlaybackPossiblyChanged:
         self.upon_has_ended_playback_possibly_changed();
         return false;
     case Step::SetDelayingTheLoadEvent:
         self.set_delaying_the_load_event(argument != 0);
-        return false;
-    case Step::SetOfficialPlaybackPosition:
-        self.set_official_playback_position(argument);
         return false;
     case Step::DurationChanged: {
         auto& tracker = self.document().page().active_media_session_tracker();
@@ -854,7 +858,7 @@ void HTMLMediaElement::rust_queue_media_element_task(DOM::Node* node, DOM::RustF
     switch (task) {
     case Task::TimeUpdate:
         self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
-            self.dispatch_time_update_event();
+            DOM::RustFFI::rust_html_media_dispatch_time_update_event(&self);
         }));
         return;
     case Task::RemoteBufferedRangesChanged:
@@ -878,7 +882,7 @@ void HTMLMediaElement::rust_queue_media_element_task(DOM::Node* node, DOM::RustF
             auto promises = self.take_play_promises_held_for_kept_task(promises_id);
 
             // 1. Fire an event named timeupdate at the element.
-            self.dispatch_time_update_event();
+            DOM::RustFFI::rust_html_media_dispatch_time_update_event(&self);
 
             // 2. Fire an event named pause at the element.
             self.dispatch_event(DOM::Event::create(HTML::relevant_settings_object(self), HTML::EventNames::pause));
@@ -893,7 +897,7 @@ void HTMLMediaElement::rust_queue_media_element_task(DOM::Node* node, DOM::RustF
         auto promises_id = self.hold_pending_play_promises_for_kept_task();
         self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(promises_id, self.current_playback_position()), [](auto promises_id, auto& starting_position, HTMLMediaElement& self) {
             auto promises = self.take_play_promises_held_for_kept_task(promises_id);
-            self.set_official_playback_position(starting_position);
+            DOM::RustFFI::rust_html_media_set_official_playback_position(&self, starting_position);
 
             // 1. Fire an event named playing at the element.
             self.dispatch_event(DOM::Event::create(HTML::relevant_settings_object(self), HTML::EventNames::playing));
@@ -925,6 +929,7 @@ void HTMLMediaElement::rust_queue_media_element_task(DOM::Node* node, DOM::RustF
     case Task::ResumeWaitingSourceSelection:
     case Task::SetNetworkStateToLoadingForMediaData:
     case Task::FireSuspendWhileWaitingForAnImplementationDefinedEvent:
+    case Task::UpdateReadyState:
     case Task::UpdateReadyStateIfHaveMetadata:
     case Task::MediaSourceBufferedRangesChanged:
         self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(task, argument), [](auto task, auto argument, HTMLMediaElement& self) {
@@ -989,24 +994,9 @@ Bindings::CanPlayTypeResult HTMLMediaElement::can_play_type(Utf16View type) cons
     VERIFY_NOT_REACHED();
 }
 
-// https://html.spec.whatwg.org/multipage/media.html#dom-media-currenttime
 double HTMLMediaElement::current_time() const
 {
-    // The currentTime attribute must, on getting, return the media element's default playback start position, unless that is zero,
-    // in which case it must return the element's official playback position. The returned value must be expressed in seconds.
-    if (m_media_core.default_playback_start_position != 0)
-        return m_media_core.default_playback_start_position;
-
-    // https://html.spec.whatwg.org/multipage/media.html#playing-the-media-resource:official-playback-position-2
-    // Any time the user agent provides a stable state, the official playback position must be set to the current
-    // playback position.
-    auto task_generation = main_thread_event_loop().task_generation();
-    if (m_media_core.official_playback_position_task_generation != task_generation) {
-        m_media_core.official_playback_position_task_generation = task_generation;
-        m_media_core.official_playback_position = current_playback_position();
-    }
-
-    return m_media_core.official_playback_position;
+    return DOM::RustFFI::rust_html_media_current_time(this);
 }
 
 void HTMLMediaElement::set_current_time(double current_time)
@@ -1024,23 +1014,9 @@ void HTMLMediaElement::seek_from_media_controls(double time)
     DOM::RustFFI::rust_html_media_seek_from_media_controls(this, time);
 }
 
-// https://html.spec.whatwg.org/multipage/media.html#current-playback-position
 double HTMLMediaElement::current_playback_position() const
 {
-    if (!has_playback_manager())
-        return 0;
-    return playback_manager().current_time().to_seconds_f64();
-}
-
-void HTMLMediaElement::set_official_playback_position(double position)
-{
-    m_media_core.official_playback_position = position;
-    m_media_core.official_playback_position_task_generation = main_thread_event_loop().task_generation();
-
-    // AD-HOC: Other browsers keep the ended attribute in line with the official playback position, so that a seek or
-    //         load within a task is reflected by both, rather than only once the event loop reaches step 1.
-    //         See https://github.com/whatwg/html/issues/11773
-    update_ended_attribute();
+    return DOM::RustFFI::rust_html_media_current_playback_position(this);
 }
 
 double HTMLMediaElement::timeline_offset_in_milliseconds() const
@@ -2128,66 +2104,6 @@ void HTMLMediaElement::select_video_track(GC::Ptr<VideoTrack> video_track)
     update_screen_wake_lock();
 }
 
-// https://html.spec.whatwg.org/multipage/media.html#playing-the-media-resource:current-playback-position-13
-void HTMLMediaElement::upon_current_playback_position_possibly_changed()
-{
-    if (!has_playback_manager())
-        return;
-
-    // Wait for the seek to complete before updating the timestamp, otherwise we'll display the timestamp from
-    // before the seek when the user lets go of the left mouse button.
-    if (seeking())
-        return;
-
-    auto current_position = current_playback_position();
-    if (m_last_known_current_playback_position == current_position)
-        return;
-
-    auto is_first_observation = !m_last_known_current_playback_position.has_value();
-    m_last_known_current_playback_position = current_position;
-    if (is_first_observation)
-        return;
-
-    // When the current playback position of a media element changes (e.g. due to playback or seeking), the user agent
-    // must run the time marches on steps. To support use cases that depend on the timing accuracy of cue event firing,
-    // such as synchronizing captions with shot changes in a video, user agents should fire cue events as close as
-    // possible to their position on the media timeline, and ideally within 20 milliseconds. If the current playback
-    // position changes while the steps are running, then the user agent must wait for the steps to complete, and then
-    // must immediately rerun the steps. These steps are thus run as often as possible or needed.
-    // FIXME: Detect "the current playback position changes while the steps are running".
-    time_marches_on();
-
-    upon_has_ended_playback_possibly_changed();
-
-    // AD-HOC: Run the SourceBuffer monitoring algorithm to update readyState based on buffered data relative to
-    //         the current playback position. This satisfies the periodic buffer monitoring in MSE:
-    //         https://w3c.github.io/media-source/#buffer-monitoring
-    //         This is queued as a task to ensure that any tasks queued to fire events based on prior ready state
-    //         changes occur before it is changed again.
-    queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
-        self.update_ready_state();
-    }));
-}
-
-void HTMLMediaElement::start_or_stop_playback_position_update_timer()
-{
-    static constexpr int playback_position_update_interval_ms = 20;
-
-    if (!has_playback_manager() || !playback_manager().is_playing()) {
-        if (m_playback_position_update_timer)
-            m_playback_position_update_timer->stop();
-        return;
-    }
-
-    if (!m_playback_position_update_timer) {
-        m_playback_position_update_timer = Core::Timer::create_repeating(AK::Duration::from_milliseconds(playback_position_update_interval_ms), GC::weak_callback(*this, [](auto& self) {
-            self.upon_current_playback_position_possibly_changed();
-        }));
-    }
-    if (!m_playback_position_update_timer->is_active())
-        m_playback_position_update_timer->start();
-}
-
 void HTMLMediaElement::on_audio_track_added(MediaClient::Track const& track)
 {
     // 1. Create an AudioTrack object to represent the audio track.
@@ -2662,8 +2578,7 @@ void HTMLMediaElement::forget_media_resource_specific_tracks()
     }
     m_media_core.playback_manager.clear();
     update_pending_activity();
-    m_last_known_current_playback_position = {};
-    start_or_stop_playback_position_update_timer();
+    DOM::RustFFI::rust_html_media_reset_playback_position_tracking(this);
     update_screen_wake_lock();
 
     // NB: At this point, we no longer have any selected tracks to derive the video dimensions from.
@@ -2850,16 +2765,6 @@ void HTMLMediaElement::reached_end_of_media_playback()
     DOM::RustFFI::rust_html_media_reached_end_of_media_playback(this);
 }
 
-void HTMLMediaElement::dispatch_time_update_event()
-{
-    ScopeGuard guard { [this] { set_media_flag(DOM::RustFFI::MEDIA_RUNNING_TIME_UPDATE_EVENT_HANDLER, false); } };
-    set_media_flag(DOM::RustFFI::MEDIA_RUNNING_TIME_UPDATE_EVENT_HANDLER, true);
-
-    m_last_time_update_event_time = MonotonicTime::now();
-
-    dispatch_event(create_event_for_element(*this, HTML::EventNames::timeupdate));
-}
-
 // https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
 void HTMLMediaElement::set_blocked_on_parser()
 {
@@ -2878,11 +2783,6 @@ void HTMLMediaElement::time_marches_on(TimeMarchesOnReason reason)
     web_rust_text_track_list_time_marches_on(m_text_tracks.ptr(), reason);
 }
 
-double web_html_media_element_current_playback_position(HTMLMediaElement& element)
-{
-    return element.current_playback_position();
-}
-
 bool web_html_media_element_show_poster(HTMLMediaElement& element)
 {
     return element.show_poster();
@@ -2891,31 +2791,6 @@ bool web_html_media_element_show_poster(HTMLMediaElement& element)
 void web_html_media_element_pause_element(HTMLMediaElement& element)
 {
     DOM::RustFFI::rust_html_media_pause_element(&element);
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#time-marches-on
-void HTMLMediaElement::queue_time_update_event_if_due()
-{
-    // 6. ...if the user agent has not fired a timeupdate event at the element in the past 15 to 250ms and is not still
-    //    running event handlers for such an event, then the user agent must queue a media element task given the media
-    //    element to fire an event named timeupdate at the element.
-    if (has_media_flag(DOM::RustFFI::MEDIA_RUNNING_TIME_UPDATE_EVENT_HANDLER))
-        return;
-
-    constexpr auto interval = AK::Duration::from_milliseconds(250);
-    auto now = MonotonicTime::now();
-    if (m_last_time_update_event_time.has_value() && now - *m_last_time_update_event_time <= interval)
-        return;
-
-    m_last_time_update_event_time = now;
-    queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
-        self.dispatch_time_update_event();
-    }));
-}
-
-void web_html_media_element_queue_time_update_event_if_due(HTMLMediaElement& element)
-{
-    element.queue_time_update_event_if_due();
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#pending-text-track-change-notification-flag
@@ -3119,18 +2994,12 @@ enum class MediaProviderKind : u8 {
 };
 
 extern "C" {
-double web_html_media_element_current_time(HTMLMediaElement*);
 u8 web_html_media_element_can_play_type(HTMLMediaElement*, FlatPtr type);
 double web_html_media_element_timeline_offset(HTMLMediaElement*);
 void web_html_media_element_play(HTMLMediaElement*, WebIDL::Promise*);
 MediaProviderKind web_html_media_element_src_object(HTMLMediaElement*, void** provider);
 bool web_html_media_element_set_src_object(DOM::RustFFI::HookException*, HTMLMediaElement*, MediaProviderKind, void* provider);
 void* web_html_media_element_error(HTMLMediaElement*);
-}
-
-double web_html_media_element_current_time(HTMLMediaElement* element)
-{
-    return element->current_time();
 }
 
 u8 web_html_media_element_can_play_type(HTMLMediaElement* element, FlatPtr type)

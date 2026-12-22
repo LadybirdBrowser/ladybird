@@ -10,10 +10,7 @@
 //! The state of media elements, and the algorithms of the HTML spec that run over it,
 //! https://html.spec.whatwg.org/multipage/media.html#media-elements
 //!
-//! A media element keeps a MediaCore, which C++ embeds in HTMLMediaElement right after its HTMLElement base. C++ keeps
-//! the media resource itself: the fetch, the playback manager that decodes and plays the media data, the tracks, the
-//! controls and the tasks that are queued for the element, which the steps here reach through hooks::media_step() and
-//! hooks::queue_media_element_task(). The playback manager is the element's MediaCore's.
+//! C++ embeds MediaCore in HTMLMediaElement right after its HTMLElement base.
 
 use crate::dom::entry_node::EntryNode;
 use crate::dom::entry_node::LentNode;
@@ -22,7 +19,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 use std::rc::Rc;
 
-use ak::time::Duration;
+use ak::time::{Duration, MonotonicTime};
 use libgc_api::WeakImpl;
 use libmedia_rust::playback_states::playback_state::PlaybackState;
 use libmedia_rust::seek_mode::SeekDecision;
@@ -30,6 +27,7 @@ use libmediaclient_rust::ffi::playback_manager_from_facade;
 use libmediaclient_rust::ffi::release_playback_manager_of_facade;
 use libmediaclient_rust::remote_playback_manager::RemotePlaybackManager;
 
+use crate::dom::dispatch::fire_an_event;
 use crate::dom::element_objects::HTML_ELEMENT_PAYLOAD_OFFSET;
 use crate::dom::hooks;
 use crate::dom::hooks::MediaStep;
@@ -56,6 +54,10 @@ pub struct MediaCore {
     pub official_playback_position: Cell<f64>,
     /// The generation of the tasks of the event loop that the official playback position was last set in.
     pub official_playback_position_task_generation: Cell<u64>,
+    // NaN until the first observation of each media resource.
+    pub last_known_current_playback_position: Cell<f64>,
+    // Monotonic nanoseconds, or -1 before the first timeupdate.
+    pub last_time_update_event_time_ns: Cell<i64>,
     /// https://html.spec.whatwg.org/multipage/media.html#default-playback-start-position
     pub default_playback_start_position: Cell<f64>,
     /// https://html.spec.whatwg.org/multipage/media.html#dom-media-duration
@@ -399,8 +401,39 @@ pub(crate) fn set_delaying_the_load_event(main_thread: &mut MainThread<'_>, elem
     );
 }
 
+// https://html.spec.whatwg.org/multipage/media.html#dom-media-currenttime
+pub(crate) fn current_time(main_thread: &mut MainThread<'_>, element: NodeRef) -> f64 {
+    let core = media_core(&element);
+
+    // The currentTime attribute must, on getting, return the media element's default playback start position, unless
+    // that is zero, in which case it must return the element's official playback position. The returned value must
+    // be expressed in seconds.
+    let default_playback_start_position = core.default_playback_start_position.get();
+    if default_playback_start_position != 0.0 {
+        return default_playback_start_position;
+    }
+
+    // https://html.spec.whatwg.org/multipage/media.html#playing-the-media-resource:official-playback-position-2
+    // Any time the user agent provides a stable state, the official playback position must be set to the current
+    // playback position.
+    let task_generation = hooks::main_thread_task_generation(main_thread);
+    if core.official_playback_position_task_generation.get() != task_generation {
+        core.official_playback_position_task_generation.set(task_generation);
+        core.official_playback_position
+            .set(current_playback_position(main_thread, element));
+    }
+    core.official_playback_position.get()
+}
+
+// https://html.spec.whatwg.org/multipage/media.html#official-playback-position
 pub(crate) fn set_official_playback_position(main_thread: &mut MainThread<'_>, element: NodeRef, position: f64) {
-    hooks::media_step(main_thread, element, MediaStep::SetOfficialPlaybackPosition, position);
+    let core = media_core(&element);
+    core.official_playback_position.set(position);
+    core.official_playback_position_task_generation
+        .set(hooks::main_thread_task_generation(main_thread));
+
+    // AD-HOC: Match ended to a seek or load within the same task (https://github.com/whatwg/html/issues/11773).
+    update_ended_attribute(main_thread, element);
 }
 
 // The playback manager of `element`, which may be gone once anything else is done for the element.
@@ -440,6 +473,78 @@ pub(crate) fn current_playback_position(main_thread: &mut MainThread<'_>, elemen
         return 0.0;
     };
     playback_manager.current_time().to_seconds_f64()
+}
+
+// https://html.spec.whatwg.org/multipage/media.html#playing-the-media-resource:current-playback-position-13
+fn upon_current_playback_position_possibly_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    let core = media_core(&element);
+    // NB: The clock can still show the old timestamp during a seek.
+    if !has_playback_manager(main_thread, element) || core.has(MEDIA_SEEKING) {
+        return;
+    }
+
+    let current_position = current_playback_position(main_thread, element);
+    let previous_position = core.last_known_current_playback_position.get();
+    if previous_position == current_position {
+        return;
+    }
+    core.last_known_current_playback_position.set(current_position);
+    if previous_position.is_nan() {
+        return;
+    }
+
+    // When the current playback position of a media element changes (e.g. due to playback or seeking), the user agent
+    // must run the time marches on steps. To support use cases that depend on the timing accuracy of cue event firing,
+    // such as synchronizing captions with shot changes in a video, user agents should fire cue events as close as
+    // possible to their position on the media timeline, and ideally within 20 milliseconds. If the current playback
+    // position changes while the steps are running, then the user agent must wait for the steps to complete, and then
+    // must immediately rerun the steps. These steps are thus run as often as possible or needed.
+    // FIXME: Detect "the current playback position changes while the steps are running".
+    (ops().time_marches_on)(element.cell(), TimeMarchesOnReason::NormalPlayback);
+    upon_has_ended_playback_possibly_changed(main_thread, element);
+
+    // AD-HOC: Run the SourceBuffer monitoring algorithm to update readyState based on buffered data relative to the
+    //         current playback position. This satisfies the periodic buffer monitoring in MSE:
+    //         https://w3c.github.io/media-source/#buffer-monitoring
+    //         This is queued as a task to ensure that any tasks queued to fire events based on prior ready state
+    //         changes occur before it is changed again.
+    queue_task(main_thread, element, MediaTask::UpdateReadyState);
+}
+
+fn start_or_stop_playback_position_update_timer(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    const PLAYBACK_POSITION_UPDATE_INTERVAL_MS: f64 = 20.0;
+    let interval = if playback_manager(main_thread, element).is_some_and(|manager| manager.is_playing()) {
+        PLAYBACK_POSITION_UPDATE_INTERVAL_MS
+    } else {
+        0.0
+    };
+    hooks::media_step(
+        main_thread,
+        element,
+        MediaStep::SetPlaybackPositionUpdateTimer,
+        interval,
+    );
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#time-marches-on
+pub(crate) fn queue_time_update_event_if_due(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    // 6. ...if the user agent has not fired a timeupdate event at the element in the past 15 to 250ms and is not still
+    //    running event handlers for such an event, then the user agent must queue a media element task given the media
+    //    element to fire an event named timeupdate at the element.
+    let core = media_core(&element);
+    if core.has(MEDIA_RUNNING_TIME_UPDATE_EVENT_HANDLER) {
+        return;
+    }
+
+    let now = MonotonicTime::now();
+    let last = core.last_time_update_event_time_ns.get();
+    if last >= 0 && now - MonotonicTime::from_nanoseconds(last) <= Duration::from_milliseconds(250) {
+        return;
+    }
+
+    // NB: Throttle pending tasks too, in case the event loop is busy.
+    core.last_time_update_event_time_ns.set(now.nanoseconds());
+    queue_task(main_thread, element, MediaTask::TimeUpdate);
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#dom-media-buffered
@@ -1081,11 +1186,7 @@ fn finish_seeking_element(main_thread: &mut MainThread<'_>, element: NodeRef) {
 
     // NOTE: We deferred setting the current playback position until the async steps have completed.
     //       This fulfills step 11.
-    step(
-        main_thread,
-        element,
-        MediaStep::UponCurrentPlaybackPositionPossiblyChanged,
-    );
+    upon_current_playback_position_possibly_changed(main_thread, element);
 
     // 15. ⌛ Run the time marches on steps.
     step(main_thread, element, MediaStep::TimeMarchesOnForOtherReason);
@@ -2054,14 +2155,10 @@ fn playback_manager_state_changed(main_thread: &mut MainThread<'_>, element: Nod
         finish_seeking_element(main_thread, element);
     }
 
-    step(main_thread, element, MediaStep::StartOrStopPlaybackPositionUpdateTimer);
+    start_or_stop_playback_position_update_timer(main_thread, element);
 
     if state == PlaybackState::Ended && media_core(&element).error_code.get() == MEDIA_ERROR_NONE {
-        step(
-            main_thread,
-            element,
-            MediaStep::UponCurrentPlaybackPositionPossiblyChanged,
-        );
+        upon_current_playback_position_possibly_changed(main_thread, element);
         reached_end_of_media_playback(main_thread, element);
     }
 
@@ -2204,6 +2301,48 @@ pub extern "C" fn rust_html_media_seek_element(element: EntryNode<'_>, playback_
 pub extern "C" fn rust_html_media_finish_seeking_element(element: EntryNode<'_>) {
     let (mut main_thread, element) = element.enter();
     finish_seeking_element(&mut main_thread, element);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_media_current_time(element: EntryNode<'_>) -> f64 {
+    let (mut main_thread, element) = element.enter();
+    current_time(&mut main_thread, element)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_media_current_playback_position(element: EntryNode<'_>) -> f64 {
+    let (mut main_thread, element) = element.enter();
+    current_playback_position(&mut main_thread, element)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_media_set_official_playback_position(element: EntryNode<'_>, position: f64) {
+    let (mut main_thread, element) = element.enter();
+    set_official_playback_position(&mut main_thread, element, position);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_media_upon_current_playback_position_possibly_changed(element: EntryNode<'_>) {
+    let (mut main_thread, element) = element.enter();
+    upon_current_playback_position_possibly_changed(&mut main_thread, element);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_media_reset_playback_position_tracking(element: EntryNode<'_>) {
+    let (mut main_thread, element) = element.enter();
+    media_core(&element).last_known_current_playback_position.set(f64::NAN);
+    start_or_stop_playback_position_update_timer(&mut main_thread, element);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_media_dispatch_time_update_event(element: EntryNode<'_>) {
+    let (mut main_thread, element) = element.enter();
+    let core = media_core(&element);
+    core.set(MEDIA_RUNNING_TIME_UPDATE_EVENT_HANDLER, true);
+    core.last_time_update_event_time_ns
+        .set(MonotonicTime::now().nanoseconds());
+    fire_an_event(&mut main_thread, element, ak::fly_string_raw!("timeupdate"), 0);
+    core.set(MEDIA_RUNNING_TIME_UPDATE_EVENT_HANDLER, false);
 }
 
 #[unsafe(no_mangle)]
@@ -2353,6 +2492,7 @@ pub extern "C" fn rust_html_media_element_task_ran(element: EntryNode<'_>, task:
         MediaTask::FinishSeeking => finish_seeking_element(&mut main_thread, element),
         MediaTask::PauseIfEndedPlayback => pause_if_ended_playback(&mut main_thread, element),
         MediaTask::NotifyAboutTextTrackChange => notify_about_text_track_change(&mut main_thread, element),
+        MediaTask::UpdateReadyState => crate::html::media_data::update_ready_state(&mut main_thread, element),
         MediaTask::UpdateReadyStateIfHaveMetadata => {
             if media_core(&element).ready_state.get() >= HAVE_METADATA {
                 crate::html::media_data::update_ready_state(&mut main_thread, element);
