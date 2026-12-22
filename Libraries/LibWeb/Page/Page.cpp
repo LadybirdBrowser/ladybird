@@ -174,14 +174,10 @@ void Page::visit_edges(GC::Cell::Visitor& visitor)
     m_active_media_session_tracker->visit_edges(visitor);
     visitor.visit(m_window_rect_observer);
     visitor.visit(m_on_pending_dialog_closed);
-    visitor.visit(m_pending_clipboard_requests);
-    visitor.visit(m_pending_spell_check_requests);
     visitor.visit(m_spell_checking_settled_callbacks);
     visitor.visit(m_translation_settled_callbacks);
-    visitor.visit(m_pending_writing_suggestion_requests);
     visitor.visit(m_writing_suggestions_settled_callbacks);
     visitor.visit(m_writing_suggestion_requested_callbacks);
-    visitor.visit(m_pending_text_replacement_requests);
     visitor.visit(m_text_replacements_settled_callbacks);
     visitor.visit(m_on_spelling_menu_action_for_testing);
     visitor.visit(m_emulated_position_data);
@@ -1793,55 +1789,35 @@ void Page::select_dropdown_closed(u64 request_id, Optional<u32> const& selected_
 
 void Page::request_clipboard_entries_for_paste(ClipboardRequest request)
 {
-    auto request_id = m_next_clipboard_request_id++;
-    m_pending_clipboard_requests.set(request_id, request);
-
-    client().page_did_request_clipboard_entries_for_paste(request_id);
+    client().page_did_request_clipboard_entries_for_paste(request);
 }
 
 void Page::request_clipboard_entries(ClipboardRequest request, HTML::CrossProcessId reading_document_id)
 {
-    auto request_id = m_next_clipboard_request_id++;
-    m_pending_clipboard_requests.set(request_id, request);
-
-    client().page_did_request_clipboard_entries(request_id, reading_document_id);
-}
-
-void Page::retrieved_clipboard_entries(u64 request_id, Optional<Vector<Clipboard::SystemClipboardItem>> items)
-{
-    if (auto request = m_pending_clipboard_requests.take(request_id); request.has_value())
-        (*request)->function()(move(items));
+    client().page_did_request_clipboard_entries(reading_document_id, request);
 }
 
 void Page::request_spell_check(Utf16String const& text, SpellCheckRequest request)
 {
-    auto request_id = m_next_spell_check_request_id++;
-    m_pending_spell_check_requests.set(request_id, request);
-    client().page_did_request_spell_check(request_id, text);
-}
-
-void Page::did_check_spelling(u64 request_id, Vector<SpellingError> errors)
-{
-    if (auto request = m_pending_spell_check_requests.take(request_id); request.has_value())
-        (*request)->function()(move(errors));
-    notify_spell_check_progress();
+    ++m_pending_spell_check_requests;
+    client().page_did_request_spell_check(text, GC::create_function(heap(), GC::captures(*this, request), [](auto& page, auto& request, Vector<SpellingError> errors) {
+        --page.m_pending_spell_check_requests;
+        request->function()(move(errors));
+        page.notify_spell_check_progress();
+    }));
 }
 
 void Page::request_writing_suggestion(Utf16String const& text, u32 caret_offset, WritingSuggestionRequest request)
 {
-    auto request_id = m_next_writing_suggestion_request_id++;
-    m_pending_writing_suggestion_requests.set(request_id, request);
-    client().page_did_request_writing_suggestion(request_id, text, caret_offset);
+    ++m_pending_writing_suggestion_requests;
+    client().page_did_request_writing_suggestion(text, caret_offset, GC::create_function(heap(), GC::captures(*this, request), [](auto& page, auto& request, Optional<WritingSuggestion> suggestion) {
+        --page.m_pending_writing_suggestion_requests;
+        request->function()(move(suggestion));
+        page.notify_writing_suggestion_progress();
+    }));
     GC::RootVector callbacks { exchange(m_writing_suggestion_requested_callbacks, {}) };
     for (auto& callback : callbacks)
         callback->function()();
-}
-
-void Page::did_get_writing_suggestion(u64 request_id, Optional<WritingSuggestion> suggestion)
-{
-    if (auto request = m_pending_writing_suggestion_requests.take(request_id); request.has_value())
-        (*request)->function()(move(suggestion));
-    notify_writing_suggestion_progress();
 }
 
 void Page::when_writing_suggestion_requested(GC::Ref<GC::Function<void()>> callback)
@@ -1851,22 +1827,18 @@ void Page::when_writing_suggestion_requested(GC::Ref<GC::Function<void()>> callb
 
 void Page::request_text_replacement(Utf16String const& text, TextReplacementRequest request)
 {
-    auto request_id = m_next_text_replacement_request_id++;
-    m_pending_text_replacement_requests.set(request_id, request);
-    client().page_did_request_text_replacement(request_id, text);
-}
-
-void Page::did_find_text_replacement(u64 request_id, Optional<TextReplacement> replacement)
-{
-    if (auto request = m_pending_text_replacement_requests.take(request_id); request.has_value())
-        (*request)->function()(move(replacement));
-    if (!m_pending_text_replacement_requests.is_empty())
-        return;
-    // No answer is left to find a word that a replacement moved.
-    m_text_replacement_shifts.clear();
-    GC::RootVector callbacks { exchange(m_text_replacements_settled_callbacks, {}) };
-    for (auto& callback : callbacks)
-        callback->function()();
+    ++m_pending_text_replacement_requests;
+    client().page_did_request_text_replacement(text, GC::create_function(heap(), GC::captures(*this, request), [](auto& page, auto& request, Optional<TextReplacement> replacement) {
+        --page.m_pending_text_replacement_requests;
+        request->function()(move(replacement));
+        if (page.m_pending_text_replacement_requests != 0)
+            return;
+        // No answer is left to find a word that a replacement moved.
+        page.m_text_replacement_shifts.clear();
+        GC::RootVector callbacks { exchange(page.m_text_replacements_settled_callbacks, {}) };
+        for (auto& callback : callbacks)
+            callback->function()();
+    }));
 }
 
 void Page::record_text_replacement(DOM::Text const& text, size_t old_end, i64 delta)
@@ -1887,7 +1859,7 @@ i64 Page::text_replacement_shift_since(DOM::Text const& text, u64 serial, size_t
 
 void Page::when_text_replacements_settled(GC::Ref<GC::Function<void()>> callback)
 {
-    if (!m_pending_text_replacement_requests.is_empty()) {
+    if (m_pending_text_replacement_requests != 0) {
         m_text_replacements_settled_callbacks.append(callback);
         return;
     }
@@ -3414,7 +3386,8 @@ void Page::stop_translation()
 {
     m_translation_source_language.clear();
     m_translation_target_language.clear();
-    m_translation_units_in_flight.clear();
+    ++m_translation_generation;
+    m_translation_units_in_flight = 0;
     for (auto const& navigable : hosted_navigables()) {
         if (auto document = navigable->active_document()) {
             DOM::RustFFI::rust_translation_forget(document.ptr());
@@ -3432,28 +3405,13 @@ void Page::did_completely_load_document(DOM::Document& document)
         start_document_translation(document);
 }
 
-void Page::did_translate(TranslatedUnit unit)
-{
-    if (auto document = m_translation_units_in_flight.take(unit.id); document.has_value()) {
-        if (auto strong_document = document->ptr()) {
-            Vector<DOM::RustFFI::FfiTranslationRun> runs;
-            if (unit.runs.has_value()) {
-                for (auto const& run : *unit.runs)
-                    runs.append({ run.text.raw_identity(), run.token, run.keep_as_is });
-            }
-            DOM::RustFFI::rust_translation_did_translate(strong_document.ptr(), unit.id, unit.runs.has_value(), runs.span());
-        }
-    }
-    notify_translation_progress();
-}
-
 void Page::notify_translation_progress()
 {
     // The translator takes one unit at a time, so only a few are sent ahead: The next one to send is picked when one
     // comes back, which is when the page may have scrolled, or changed.
     static constexpr size_t MAXIMUM_UNITS_IN_FLIGHT = 2;
 
-    while (is_translating() && m_translation_units_in_flight.size() < MAXIMUM_UNITS_IN_FLIGHT) {
+    while (is_translating() && m_translation_units_in_flight < MAXIMUM_UNITS_IN_FLIGHT) {
         GC::Ptr<DOM::Document> best_document;
         Optional<u64> best_unit_id;
         u64 best_priority = 0;
@@ -3471,15 +3429,28 @@ void Page::notify_translation_progress()
         }
         if (!best_unit_id.has_value())
             break;
-        TranslationUnit unit { *best_unit_id, {} };
-        DOM::RustFFI::rust_translation_take_unit(best_document.ptr(), unit.id, &unit.runs, [](void* runs, size_t text, u32 token, bool keep_as_is) {
+        TranslationUnit unit;
+        DOM::RustFFI::rust_translation_take_unit(best_document.ptr(), *best_unit_id, &unit.runs, [](void* runs, size_t text, u32 token, bool keep_as_is) {
             static_cast<Vector<TranslationRun>*>(runs)->append({ Utf16String::from_raw(text), token, keep_as_is });
         });
-        m_translation_units_in_flight.set(unit.id, *best_document);
-        client().page_did_request_translation(unit);
+        ++m_translation_units_in_flight;
+        client().page_did_request_translation(unit, GC::create_function(heap(), GC::captures(*this, GC::Weak<DOM::Document> { *best_document }, *best_unit_id, m_translation_generation), [](auto& page, auto& document, auto id, auto generation, Optional<Vector<TranslationRun>> translated) {
+            if (generation != page.m_translation_generation)
+                return;
+            --page.m_translation_units_in_flight;
+            if (auto strong_document = document.ptr()) {
+                Vector<DOM::RustFFI::FfiTranslationRun> runs;
+                if (translated.has_value()) {
+                    for (auto const& run : *translated)
+                        runs.append({ run.text.raw_identity(), run.token, run.keep_as_is });
+                }
+                DOM::RustFFI::rust_translation_did_translate(strong_document.ptr(), id, translated.has_value(), runs.span());
+            }
+            page.notify_translation_progress();
+        }));
     }
 
-    if (m_translation_settled_callbacks.is_empty() || !is_translating() || !m_translation_units_in_flight.is_empty())
+    if (m_translation_settled_callbacks.is_empty() || !is_translating() || m_translation_units_in_flight != 0)
         return;
     for (auto const& navigable : hosted_navigables()) {
         if (auto document = navigable->active_document(); document && !DOM::RustFFI::rust_translation_is_settled(document.ptr()))

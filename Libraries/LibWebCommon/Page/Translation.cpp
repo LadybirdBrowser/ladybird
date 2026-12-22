@@ -29,7 +29,6 @@ ErrorOr<Web::TranslationRun> IPC::decode(Decoder& decoder)
 template<>
 ErrorOr<void> IPC::encode(Encoder& encoder, Web::TranslationUnit const& unit)
 {
-    TRY(encoder.encode(unit.id));
     TRY(encoder.encode(unit.runs));
     return {};
 }
@@ -37,25 +36,8 @@ ErrorOr<void> IPC::encode(Encoder& encoder, Web::TranslationUnit const& unit)
 template<>
 ErrorOr<Web::TranslationUnit> IPC::decode(Decoder& decoder)
 {
-    auto id = TRY(decoder.decode<u64>());
     auto runs = TRY(decoder.decode<Vector<Web::TranslationRun>>());
-    return Web::TranslationUnit { id, move(runs) };
-}
-
-template<>
-ErrorOr<void> IPC::encode(Encoder& encoder, Web::TranslatedUnit const& unit)
-{
-    TRY(encoder.encode(unit.id));
-    TRY(encoder.encode(unit.runs));
-    return {};
-}
-
-template<>
-ErrorOr<Web::TranslatedUnit> IPC::decode(Decoder& decoder)
-{
-    auto id = TRY(decoder.decode<u64>());
-    auto runs = TRY(decoder.decode<Optional<Vector<Web::TranslationRun>>>());
-    return Web::TranslatedUnit { id, move(runs) };
+    return Web::TranslationUnit { move(runs) };
 }
 
 template<>

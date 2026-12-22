@@ -426,14 +426,12 @@ public:
     using ClipboardRequest = GC::Ref<GC::Function<void(Optional<Vector<Clipboard::SystemClipboardItem>>)>>;
     void request_clipboard_entries_for_paste(ClipboardRequest);
     void request_clipboard_entries(ClipboardRequest, HTML::CrossProcessId reading_document_id);
-    void retrieved_clipboard_entries(u64 request_id, Optional<Vector<Clipboard::SystemClipboardItem>>);
 
     using SpellCheckRequest = GC::Ref<GC::Function<void(Vector<SpellingError>)>>;
     bool spell_checking_available() const { return m_spell_checking_available; }
     void set_spell_checking_available(bool available) { m_spell_checking_available = available; }
     void request_spell_check(Utf16String const& text, SpellCheckRequest);
-    void did_check_spelling(u64 request_id, Vector<SpellingError>);
-    bool has_pending_spell_checks() const { return !m_pending_spell_check_requests.is_empty(); }
+    bool has_pending_spell_checks() const { return m_pending_spell_check_requests != 0; }
 
     // For tests: Calls the callback once no document of the page has spellchecking queued or in flight.
     void when_spell_checking_settled(GC::Ref<GC::Function<void()>>);
@@ -441,11 +439,11 @@ public:
 
     // Translating the page's documents: The UI process decides the languages, and translates each unit of text the
     // documents send it.
+    using TranslationCallback = GC::Ref<GC::Function<void(Optional<Vector<TranslationRun>>)>>;
     TranslationLanguageSample translation_language_sample();
     void start_translation(String source_language, String target_language);
     void stop_translation();
     bool is_translating() const { return m_translation_target_language.has_value(); }
-    void did_translate(TranslatedUnit);
     void did_completely_load_document(DOM::Document&);
     void start_document_translation(DOM::Document&);
     u64 allocate_translation_unit_id() { return m_next_translation_unit_id++; }
@@ -461,8 +459,7 @@ public:
     bool writing_suggestions_available() const { return m_writing_suggestions_available; }
     void set_writing_suggestions_available(bool available) { m_writing_suggestions_available = available; }
     void request_writing_suggestion(Utf16String const& text, u32 caret_offset, WritingSuggestionRequest);
-    void did_get_writing_suggestion(u64 request_id, Optional<WritingSuggestion>);
-    bool has_pending_writing_suggestions() const { return !m_pending_writing_suggestion_requests.is_empty(); }
+    bool has_pending_writing_suggestions() const { return m_pending_writing_suggestion_requests != 0; }
 
     // For tests: Calls the callback once no document of the page has a writing suggestion request queued or in flight.
     void when_writing_suggestions_settled(GC::Ref<GC::Function<void()>>);
@@ -472,7 +469,6 @@ public:
 
     using TextReplacementRequest = GC::Ref<GC::Function<void(Optional<TextReplacement>)>>;
     void request_text_replacement(Utf16String const& text, TextReplacementRequest);
-    void did_find_text_replacement(u64 request_id, Optional<TextReplacement>);
     // For tests.
     void when_text_replacements_settled(GC::Ref<GC::Function<void()>>);
     // So an answer can find its word where an earlier replacement moved it.
@@ -806,27 +802,22 @@ private:
     Optional<Utf16String> m_value_before_color_picker;
     Utf16String m_pending_date_picker_input_type;
 
-    HashMap<u64, ClipboardRequest> m_pending_clipboard_requests;
-    u64 m_next_clipboard_request_id { 0 };
-
     bool m_spell_checking_available { false };
-    HashMap<u64, SpellCheckRequest> m_pending_spell_check_requests;
-    u64 m_next_spell_check_request_id { 0 };
+    size_t m_pending_spell_check_requests { 0 };
     Vector<GC::Ref<GC::Function<void()>>> m_spell_checking_settled_callbacks;
 
     Optional<String> m_translation_source_language;
     Optional<String> m_translation_target_language;
     u64 m_next_translation_unit_id { 1 };
-    HashMap<u64, GC::Weak<DOM::Document>> m_translation_units_in_flight;
+    size_t m_translation_units_in_flight { 0 };
+    u64 m_translation_generation { 0 };
     Vector<GC::Ref<GC::Function<void()>>> m_translation_settled_callbacks;
 
     bool m_writing_suggestions_available { false };
-    HashMap<u64, WritingSuggestionRequest> m_pending_writing_suggestion_requests;
-    u64 m_next_writing_suggestion_request_id { 0 };
+    size_t m_pending_writing_suggestion_requests { 0 };
     Vector<GC::Ref<GC::Function<void()>>> m_writing_suggestions_settled_callbacks;
     Vector<GC::Ref<GC::Function<void()>>> m_writing_suggestion_requested_callbacks;
-    HashMap<u64, TextReplacementRequest> m_pending_text_replacement_requests;
-    u64 m_next_text_replacement_request_id { 0 };
+    size_t m_pending_text_replacement_requests { 0 };
     Vector<GC::Ref<GC::Function<void()>>> m_text_replacements_settled_callbacks;
     struct TextReplacementShift {
         GC::Weak<DOM::Text const> text;
@@ -1196,14 +1187,14 @@ public:
     virtual void page_did_change_background_color(Gfx::Color) { }
 
     virtual void page_did_insert_clipboard_item(Clipboard::SystemClipboardItem const&, [[maybe_unused]] StringView presentation_style, [[maybe_unused]] Optional<HTML::CrossProcessId> writing_document_id) { }
-    virtual void page_did_request_clipboard_entries_for_paste([[maybe_unused]] u64 request_id) { }
-    virtual void page_did_request_clipboard_entries([[maybe_unused]] u64 request_id, [[maybe_unused]] HTML::CrossProcessId reading_document_id) { }
+    virtual void page_did_request_clipboard_entries_for_paste(Page::ClipboardRequest) { }
+    virtual void page_did_request_clipboard_entries([[maybe_unused]] HTML::CrossProcessId reading_document_id, Page::ClipboardRequest) { }
     virtual void page_did_set_site_compatibility_data_for_testing(JsonValue const&) { }
-    virtual void page_did_request_spell_check([[maybe_unused]] u64 request_id, [[maybe_unused]] Utf16String const& text) { }
-    virtual void page_did_request_translation([[maybe_unused]] TranslationUnit const&) { }
+    virtual void page_did_request_spell_check([[maybe_unused]] Utf16String const& text, Page::SpellCheckRequest) { }
+    virtual void page_did_request_translation([[maybe_unused]] TranslationUnit const&, Page::TranslationCallback) { }
     virtual void page_did_request_page_translation_for_testing([[maybe_unused]] String const& target_language) { }
-    virtual void page_did_request_writing_suggestion([[maybe_unused]] u64 request_id, [[maybe_unused]] Utf16String const& text, [[maybe_unused]] u32 caret_offset) { }
-    virtual void page_did_request_text_replacement([[maybe_unused]] u64 request_id, [[maybe_unused]] Utf16String const& text) { }
+    virtual void page_did_request_writing_suggestion([[maybe_unused]] Utf16String const& text, [[maybe_unused]] u32 caret_offset, Page::WritingSuggestionRequest) { }
+    virtual void page_did_request_text_replacement([[maybe_unused]] Utf16String const& text, Page::TextReplacementRequest) { }
     virtual void page_did_request_primary_paste() { }
     virtual void page_did_complete_paste_action() { }
     // The focused area changed, or the focused text control changed in a way that the platform input method must know.

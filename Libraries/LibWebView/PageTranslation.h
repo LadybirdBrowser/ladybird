@@ -71,7 +71,7 @@ public:
     // A page that hosts a document of the tab starts translating it if the tab is translated.
     void did_create_page(WebContentPage&);
 
-    void did_request_translation(Badge<WebContentPage>, WebContentPage&, Web::TranslationUnit);
+    void did_request_translation(Badge<WebContentPage>, WebContentPage&, Web::TranslationUnit, IPC::Reply<Optional<Vector<Web::TranslationRun>>>);
     // For tests: Works out which language the page is in, then translates it into the target language.
     void translate_for_testing(Badge<WebContentPage>, String target_language);
 

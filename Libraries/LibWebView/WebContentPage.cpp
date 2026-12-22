@@ -3812,37 +3812,33 @@ void WebContentPage::did_update_indexed_database(String update)
 
 // NB: The page gets the system clipboard data for its paste action once, while it handles the paste shortcut the view
 //     delivered to it. The browser's Paste command hands the data over itself.
-void WebContentPage::did_request_clipboard_entries_for_paste(u64 request_id)
+void WebContentPage::did_request_clipboard_entries_for_paste(IPC::Reply<Optional<Vector<Web::Clipboard::SystemClipboardItem>>> reply)
 {
-    Vector<Web::Clipboard::SystemClipboardItem> items;
-    if (!may_synthesize_input(*this) && !view().take_paste_shortcut_handled_by({}, *this)) {
-        async_retrieved_clipboard_entries(request_id, entries_or_denial(move(items)));
+    if (!may_synthesize_input(*this) && !view().take_paste_shortcut_handled_by({}, *this))
         return;
-    }
-    view().read_clipboard_item([page = NonnullRefPtr { *this }, request_id](Web::Clipboard::SystemClipboardItem item) {
+    view().read_clipboard_item([page = NonnullRefPtr { *this }, reply = move(reply)](Web::Clipboard::SystemClipboardItem item) {
         if (!page->is_open())
             return;
         Vector<Web::Clipboard::SystemClipboardItem> items;
         if (!item.system_clipboard_representations.is_empty())
             items.append(move(item));
-        page->async_retrieved_clipboard_entries(request_id, entries_or_denial(move(items)));
+        reply(entries_or_denial(move(items)));
     });
 }
 
-void WebContentPage::did_request_clipboard_entries(u64 request_id, Web::HTML::CrossProcessId reading_document_id)
+void WebContentPage::did_request_clipboard_entries(Web::HTML::CrossProcessId reading_document_id, IPC::Reply<Optional<Vector<Web::Clipboard::SystemClipboardItem>>> reply)
 {
-    Vector<Web::Clipboard::SystemClipboardItem> items;
     auto document = hosted_document_with_id(reading_document_id);
     if (document && extension_grants_clipboard_access(*this, reading_document_id, "clipboardRead"sv)) {
         // NB: A page of an extension that no view shows, like its background page, reads the clipboard of the
         //     browser, which a view reads too.
-        auto on_read = [page = NonnullRefPtr { *this }, request_id](Web::Clipboard::SystemClipboardItem item) {
+        auto on_read = [page = NonnullRefPtr { *this }, reply = move(reply)](Web::Clipboard::SystemClipboardItem item) {
             if (!page->is_open())
                 return;
             Vector<Web::Clipboard::SystemClipboardItem> items;
             if (!item.system_clipboard_representations.is_empty())
                 items.append(move(item));
-            page->async_retrieved_clipboard_entries(request_id, move(items));
+            reply(move(items));
         };
         if (auto* view = view_if_exists())
             view->read_clipboard_item(move(on_read));
@@ -3850,40 +3846,34 @@ void WebContentPage::did_request_clipboard_entries(u64 request_id, Web::HTML::Cr
             Application::the().read_clipboard_item(move(on_read));
         return;
     }
-    if (!document || !has_transient_user_activation()) {
-        async_retrieved_clipboard_entries(request_id, entries_or_denial(move(items)));
+    if (!document || !has_transient_user_activation())
         return;
-    }
-    view().read_clipboard_item([page = NonnullRefPtr { *this }, request_id, reading_document_id, origin = document->origin()](Web::Clipboard::SystemClipboardItem item) mutable {
+    view().read_clipboard_item([page = NonnullRefPtr { *this }, reply = move(reply), reading_document_id, origin = document->origin()](Web::Clipboard::SystemClipboardItem item) mutable {
         if (!page->is_open())
             return;
         auto* view = page->view_if_exists();
-        if (!view || item.system_clipboard_representations.is_empty()) {
-            page->async_retrieved_clipboard_entries(request_id, OptionalNone {});
+        if (!view || item.system_clipboard_representations.is_empty())
             return;
-        }
         if (view->is_clipboard_data_written_by(item, origin)) {
             Vector<Web::Clipboard::SystemClipboardItem> items;
             items.append(move(item));
-            page->async_retrieved_clipboard_entries(request_id, entries_or_denial(move(items)));
+            reply(entries_or_denial(move(items)));
             return;
         }
         // The clipboard is read again once the user presses Paste, so the page gets what the user is pasting.
-        view->request_paste_confirmation(origin, [page = move(page), request_id, reading_document_id](bool accepted) {
+        view->request_paste_confirmation(origin, [page = move(page), reply = move(reply), reading_document_id](bool accepted) mutable {
             if (!page->is_open())
                 return;
             auto* view = page->view_if_exists();
-            if (!accepted || !view || !page->hosted_document_with_id(reading_document_id)) {
-                page->async_retrieved_clipboard_entries(request_id, OptionalNone {});
+            if (!accepted || !view || !page->hosted_document_with_id(reading_document_id))
                 return;
-            }
-            view->read_clipboard_item([page, request_id](Web::Clipboard::SystemClipboardItem item) {
+            view->read_clipboard_item([page, reply = move(reply)](Web::Clipboard::SystemClipboardItem item) {
                 if (!page->is_open())
                     return;
                 Vector<Web::Clipboard::SystemClipboardItem> items;
                 if (!item.system_clipboard_representations.is_empty())
                     items.append(move(item));
-                page->async_retrieved_clipboard_entries(request_id, entries_or_denial(move(items)));
+                reply(entries_or_denial(move(items)));
             });
         });
     });
@@ -3953,24 +3943,24 @@ void WebContentPage::did_request_paste_from_clipboard_for_testing()
     view().paste_from_clipboard(Web::Clipboard::PasteMode::AllMimeTypes);
 }
 
-void WebContentPage::did_request_spell_check(u64 request_id, Utf16String text)
+void WebContentPage::did_request_spell_check(Utf16String text, IPC::Reply<Vector<Web::SpellingError>> reply)
 {
-    view().did_request_spell_check({}, *this, request_id, move(text));
+    view().did_request_spell_check({}, move(text), move(reply));
 }
 
-void WebContentPage::did_request_writing_suggestion(u64 request_id, Utf16String text, u32 caret_offset)
+void WebContentPage::did_request_writing_suggestion(Utf16String text, u32 caret_offset, IPC::Reply<Optional<Web::WritingSuggestion>> reply)
 {
-    view().did_request_writing_suggestion({}, *this, request_id, move(text), caret_offset);
+    view().did_request_writing_suggestion({}, move(text), caret_offset, move(reply));
 }
 
-void WebContentPage::did_request_text_replacement(u64 request_id, Utf16String text)
+void WebContentPage::did_request_text_replacement(Utf16String text, IPC::Reply<Optional<Web::TextReplacement>> reply)
 {
-    view().did_request_text_replacement({}, *this, request_id, move(text));
+    view().did_request_text_replacement({}, move(text), move(reply));
 }
 
-void WebContentPage::did_request_translation(Web::TranslationUnit unit)
+void WebContentPage::did_request_translation(Web::TranslationUnit unit, IPC::Reply<Optional<Vector<Web::TranslationRun>>> reply)
 {
-    view().page_translation().did_request_translation({}, *this, move(unit));
+    view().page_translation().did_request_translation({}, *this, move(unit), move(reply));
 }
 
 void WebContentPage::did_request_set_system_focus(bool has_system_focus)

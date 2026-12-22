@@ -6592,52 +6592,35 @@ SpellChecker::DocumentTag ViewImplementation::spell_document_tag()
     return *m_spell_document_tag;
 }
 
-void ViewImplementation::did_request_spell_check(Badge<WebContentPage>, WebContentPage& requesting_page, u64 request_id, Utf16String text)
+void ViewImplementation::did_request_spell_check(Badge<WebContentPage>, Utf16String text, IPC::Reply<Vector<Web::SpellingError>> reply)
 {
     auto* spell_checker = Application::the().spell_checker();
-    if (!spell_checker) {
-        requesting_page.async_did_check_spelling(request_id, {});
+    if (!spell_checker)
         return;
-    }
-    spell_checker->check(spell_document_tag(), text, [page = NonnullRefPtr { requesting_page }, request_id](Vector<Web::SpellingError> errors) {
-        if (page->is_open())
-            page->async_did_check_spelling(request_id, move(errors));
-    });
+    spell_checker->check(spell_document_tag(), text, move(reply));
 }
 
-void ViewImplementation::did_request_writing_suggestion(Badge<WebContentPage>, WebContentPage& requesting_page, u64 request_id, Utf16String text, u32 caret_offset)
+void ViewImplementation::did_request_writing_suggestion(Badge<WebContentPage>, Utf16String text, u32 caret_offset, IPC::Reply<Optional<Web::WritingSuggestion>> reply)
 {
     auto* spell_checker = Application::the().spell_checker();
-    if (!spell_checker) {
-        requesting_page.async_did_get_writing_suggestion(request_id, {});
+    if (!spell_checker)
         return;
-    }
-    spell_checker->suggest(spell_document_tag(), text, caret_offset, [page = NonnullRefPtr { requesting_page }, request_id](Optional<Web::WritingSuggestion> suggestion) {
-        if (page->is_open())
-            page->async_did_get_writing_suggestion(request_id, move(suggestion));
-    });
+    spell_checker->suggest(spell_document_tag(), text, caret_offset, move(reply));
 }
 
-void ViewImplementation::did_request_text_replacement(Badge<WebContentPage>, WebContentPage& requesting_page, u64 request_id, Utf16String text)
+void ViewImplementation::did_request_text_replacement(Badge<WebContentPage>, Utf16String text, IPC::Reply<Optional<Web::TextReplacement>> reply)
 {
     // Tests type through the page itself, which this view never sees.
     auto is_test = Application::browser_options().headless_mode == HeadlessMode::Test;
-    if (!is_test && m_text_replacement_requests_allowed == 0) {
-        requesting_page.async_did_find_text_replacement(request_id, {});
+    if (!is_test && m_text_replacement_requests_allowed == 0)
         return;
-    }
     if (!is_test)
         --m_text_replacement_requests_allowed;
 
     auto* spell_checker = Application::the().spell_checker();
-    if (!spell_checker) {
-        requesting_page.async_did_find_text_replacement(request_id, {});
+    if (!spell_checker)
         return;
-    }
-    spell_checker->find_text_replacement(spell_document_tag(), text, [page = NonnullRefPtr { requesting_page }, request_id](Optional<Web::TextReplacement> replacement) {
-        if (page->is_open())
-            page->async_did_find_text_replacement(request_id, move(replacement));
-    });
+    spell_checker->find_text_replacement(spell_document_tag(), text, move(reply));
 }
 
 // Forgets what the user told the spellchecker to ignore or learn in this tab.
