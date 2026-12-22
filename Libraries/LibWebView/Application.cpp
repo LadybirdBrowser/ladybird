@@ -2564,22 +2564,22 @@ void Application::begin_synchronized_resize(u64 remote_layer_id, u64 token)
     m_compositor_client->async_begin_synchronized_resize(remote_layer_id, token);
 }
 
-void Application::await_synchronized_resize_frame(u64 remote_layer_id, u64 token, Gfx::IntSize size)
+void Application::await_synchronized_resize_frame(u64 remote_layer_id, u64 token, Gfx::IntSize size, Function<void(IPC::ReplyOr<void>)> on_reply)
 {
     if (!can_send_compositor_process_ipc(m_compositor_client))
         return;
     VERIFY(m_compositor_client);
 
-    m_compositor_client->async_await_synchronized_resize_frame(remote_layer_id, token, size);
+    m_compositor_client->async_await_synchronized_resize_frame(remote_layer_id, token, size, move(on_reply));
 }
 
-void Application::commit_synchronized_resize(u64 remote_layer_id, u64 token)
+void Application::commit_synchronized_resize(u64 remote_layer_id, u64 token, Function<void(IPC::ReplyOr<void>)> on_reply)
 {
     if (!can_send_compositor_process_ipc(m_compositor_client))
         return;
     VERIFY(m_compositor_client);
 
-    m_compositor_client->async_commit_synchronized_resize(remote_layer_id, token);
+    m_compositor_client->async_commit_synchronized_resize(remote_layer_id, token, move(on_reply));
 }
 
 Compositing::ScreenshotRequestId Application::request_screenshot(WebContentPage& page, Function<void(Optional<Gfx::ShareableBitmap>)> callback)

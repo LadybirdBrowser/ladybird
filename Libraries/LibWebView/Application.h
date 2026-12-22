@@ -453,8 +453,8 @@ public:
     void show_context_in_remote_layer(u64 remote_layer_id, Optional<Web::CompositorContextId>, Compositing::RemoteLayerWaitForFrame);
     void set_remote_layer_fit(u64 remote_layer_id, Optional<Gfx::IntSize> fit_within);
     void begin_synchronized_resize(u64 remote_layer_id, u64 token);
-    void await_synchronized_resize_frame(u64 remote_layer_id, u64 token, Gfx::IntSize);
-    void commit_synchronized_resize(u64 remote_layer_id, u64 token);
+    void await_synchronized_resize_frame(u64 remote_layer_id, u64 token, Gfx::IntSize, Function<void(IPC::ReplyOr<void>)> on_reply);
+    void commit_synchronized_resize(u64 remote_layer_id, u64 token, Function<void(IPC::ReplyOr<void>)> on_reply);
     void take_frame_snapshot(Web::CompositorContextId, Function<void(Optional<Gfx::ShareableBitmap>)>);
     // Asks the Compositor for a screenshot that the page names the context and area of once it is sent the request. The
     // callback is called once the Compositor answers, or the page's process says it won't name them, or goes away.

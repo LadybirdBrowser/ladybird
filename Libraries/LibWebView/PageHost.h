@@ -13,6 +13,7 @@
 #include <AK/Vector.h>
 #include <LibCompositing/Types.h>
 #include <LibGfx/Size.h>
+#include <LibIPC/ReplyScope.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
 
@@ -30,17 +31,11 @@ class WEBVIEW_API PageHost {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    struct Callbacks {
-        // The handle's kind is None where the host has no remote layer. The UI then shows the backing stores of the view.
-        Function<void(Compositing::RemoteLayerHostHandle)> on_remote_layer_change;
-        Function<void(u64 token)> on_synchronized_resize_frame_held;
-        Function<void(u64 token)> on_synchronized_resize_committed;
-    };
-
-    static void create(u64 id, Callbacks);
+    // The handle's kind is None where the host has no remote layer. The UI then shows the backing stores of the view.
+    using RemoteLayerChangeCallback = Function<void(Compositing::RemoteLayerHostHandle)>;
+    static void create(u64 id, RemoteLayerChangeCallback);
     static void destroy(u64 id);
     static PageHost* find(u64 id);
-    static PageHost* find_with_remote_layer(u64 remote_layer_id);
 
     ~PageHost();
 
@@ -62,13 +57,11 @@ public:
     // The UI shows a resize of the host along with the frame that the shown view's page laid out at the new size. A
     // host without a remote layer has nothing to wait for, so it answers at once.
     void begin_synchronized_resize(u64 token);
-    void await_synchronized_resize_frame(u64 token, Gfx::IntSize);
-    void commit_synchronized_resize(u64 token);
-    void synchronized_resize_frame_held(Badge<CompositorPresentationClient>, u64 token);
-    void synchronized_resize_committed(Badge<CompositorPresentationClient>, u64 token);
+    void await_synchronized_resize_frame(u64 token, Gfx::IntSize, Function<void(IPC::ReplyOr<void>)>);
+    void commit_synchronized_resize(u64 token, Function<void(IPC::ReplyOr<void>)>);
 
 private:
-    PageHost(u64 id, Callbacks);
+    PageHost(u64 id, RemoteLayerChangeCallback);
 
     void create_remote_layer();
     // The Compositor's remote layers went with its process, so the host asks the new one for another.
@@ -78,7 +71,8 @@ private:
     void update_remote_layer_fit();
 
     u64 m_id { 0 };
-    Callbacks m_callbacks;
+    RemoteLayerChangeCallback m_on_remote_layer_change;
+    IPC::ReplyScope m_resize_requests;
     Optional<u64> m_remote_layer_id;
     u64 m_compositor_generation_of_remote_layer { 0 };
     Vector<ViewImplementation*> m_views;

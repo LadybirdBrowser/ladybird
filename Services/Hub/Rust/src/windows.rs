@@ -24,13 +24,6 @@ unsafe extern "C" {
     pub fn hub_pip_did_close(window: *mut PictureInPictureWindow, video_keeps_playing: bool);
 
     pub fn hub_page_host_show_view(page_host_id: u64, view: *mut CppView);
-    pub fn hub_page_host_await_synchronized_resize_frame(
-        page_host_id: u64,
-        token: u64,
-        width: i32,
-        height: i32,
-    ) -> bool;
-    pub fn hub_page_host_commit_synchronized_resize(page_host_id: u64, token: u64) -> bool;
     pub fn hub_view_set_page_host(view: *mut CppView, page_host_id: *const u64);
 }
 
@@ -68,15 +61,4 @@ pub extern "C" fn hub_close_picture_in_picture(service: &Service, view_id: u64) 
         }
         service.post(events::PipClose { view_id });
     });
-}
-
-// A synchronized resize must always be acknowledged, even if its page host closed before the request.
-#[unsafe(no_mangle)]
-pub extern "C" fn hub_resize_frame_held(service: &Service, page_host_id: u64, token: u64) {
-    abort_on_panic(|| service.post(events::PageHostDidHoldSynchronizedResizeFrame { page_host_id, token }));
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn hub_resize_committed(service: &Service, page_host_id: u64, token: u64) {
-    abort_on_panic(|| service.post(events::PageHostDidCommitSynchronizedResize { page_host_id, token }));
 }

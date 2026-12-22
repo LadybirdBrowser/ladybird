@@ -11,21 +11,15 @@
 use crate::host::PresentationId;
 use crate::window_server::{RemoteLayer as WindowServerLayer, WindowServer};
 use libcompositing_rust::display_list::commands::CompositorContextId;
+use libcompositing_rust::ipc_types::compositor_control_server::messages::AwaitSynchronizedResizeFrameResponse;
 use libcompositing_rust::ipc_types::{
     Compositing_RemoteLayerHostHandle, Compositing_RemoteLayerHostKind,
     Compositing_RemoteLayerWaitForFrame as RemoteLayerWaitForFrame,
 };
 use libgfx_rust::IntSize;
+use libipc_rust::Reply;
 use std::collections::HashMap;
 use std::rc::Rc;
-
-/// A resize of a remote layer that the presentation is to hear of.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ResizeNotice {
-    pub presentation: PresentationId,
-    pub remote_layer_id: u64,
-    pub token: u64,
-}
 
 /// What a change of the layer a context belongs to does to how the context is presented.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,8 +112,7 @@ impl RemoteLayer {
 struct SynchronizedResize {
     remote_layer_id: u64,
     token: u64,
-    awaited_size: Option<IntSize>,
-    frame_is_held: bool,
+    awaited_frame: Option<(IntSize, Reply<AwaitSynchronizedResizeFrameResponse>)>,
 }
 
 #[derive(Default)]
@@ -388,8 +381,7 @@ impl RemoteLayers {
         self.synchronized_resizes.push(SynchronizedResize {
             remote_layer_id,
             token,
-            awaited_size: None,
-            frame_is_held: false,
+            awaited_frame: None,
         });
     }
 
@@ -398,52 +390,29 @@ impl RemoteLayers {
         remote_layer_id: u64,
         token: u64,
         size: IntSize,
-    ) -> Vec<ResizeNotice> {
-        for resize in &mut self.synchronized_resizes {
-            if resize.remote_layer_id == remote_layer_id && resize.token == token {
-                resize.awaited_size = Some(size);
-            }
-        }
-        self.held_synchronized_resize_frames(remote_layer_id)
-    }
-
-    /// The resizes of the layer whose frame it now shows, which the presentation is told of once.
-    fn held_synchronized_resize_frames(&mut self, remote_layer_id: u64) -> Vec<ResizeNotice> {
-        let mut held = Vec::new();
-        let Some(layer) = self.layers.get(&remote_layer_id) else {
-            return held;
+        reply: Reply<AwaitSynchronizedResizeFrameResponse>,
+    ) {
+        let Some(resize) = self
+            .synchronized_resizes
+            .iter_mut()
+            .find(|resize| resize.remote_layer_id == remote_layer_id && resize.token == token)
+        else {
+            return;
         };
-        let shown_size = layer.size_of_shown_frame_laid_out_by_page;
-        for resize in &mut self.synchronized_resizes {
-            if resize.remote_layer_id != remote_layer_id
-                || resize.frame_is_held
-                || resize.awaited_size.is_none()
-                || resize.awaited_size != shown_size
-            {
-                continue;
-            }
-            resize.frame_is_held = true;
-            held.push(ResizeNotice {
-                presentation: layer.presentation,
-                remote_layer_id,
-                token: resize.token,
-            });
+        if self.layers[&remote_layer_id].size_of_shown_frame_laid_out_by_page == Some(size) {
+            reply.send(AwaitSynchronizedResizeFrameResponse);
+        } else {
+            resize.awaited_frame = Some((size, reply));
         }
-        held
     }
 
-    pub fn commit_synchronized_resize(&mut self, remote_layer_id: u64, token: u64) -> Option<ResizeNotice> {
+    pub fn commit_synchronized_resize(&mut self, remote_layer_id: u64, token: u64) -> bool {
         self.synchronized_resizes
             .retain(|resize| !(resize.remote_layer_id == remote_layer_id && resize.token == token));
         if self.synchronized_resizes.is_empty() {
             self.release_synchronized_resize_hold();
         }
-        let layer = self.layers.get(&remote_layer_id)?;
-        Some(ResizeNotice {
-            presentation: layer.presentation,
-            remote_layer_id,
-            token,
-        })
+        self.layers.contains_key(&remote_layer_id)
     }
 
     pub fn release_synchronized_resize_hold(&mut self) {
@@ -454,26 +423,29 @@ impl RemoteLayers {
     }
 
     /// The layer that shows the context showed a frame of it, which the page laid out at the size it was painted at
-    /// where `laid_out_by_page` says so. Answers the resizes whose frame the layer now shows.
-    pub fn did_show_frame(
-        &mut self,
-        context_id: CompositorContextId,
-        painted_size: IntSize,
-        laid_out_by_page: bool,
-    ) -> Vec<ResizeNotice> {
+    /// where `laid_out_by_page` says so.
+    pub fn did_show_frame(&mut self, context_id: CompositorContextId, painted_size: IntSize, laid_out_by_page: bool) {
         let Some(remote_layer_id) = self.layer_of_context.get(&context_id).copied() else {
-            return Vec::new();
+            return;
         };
         let Some(layer) = self
             .layers
             .get_mut(&remote_layer_id)
             .filter(|layer| layer.shown_context == Some(context_id))
         else {
-            return Vec::new();
+            return;
         };
         layer.shown_frame = ShownFrame::OfShownContext;
         layer.size_of_shown_frame_laid_out_by_page = laid_out_by_page.then_some(painted_size);
-        self.held_synchronized_resize_frames(remote_layer_id)
+        if laid_out_by_page {
+            for resize in &mut self.synchronized_resizes {
+                if resize.remote_layer_id == remote_layer_id
+                    && let Some((_, reply)) = resize.awaited_frame.take_if(|(size, _)| *size == painted_size)
+                {
+                    reply.send(AwaitSynchronizedResizeFrameResponse);
+                }
+            }
+        }
     }
 }
 
@@ -894,6 +866,16 @@ mod tests {
 
     #[test]
     fn a_resize_is_held_until_the_frame_of_its_size_is_shown_and_released_when_committed() {
+        use libipc_rust::{Attachment, MessageHeader, ReplyPoster, ReplyTo};
+        use std::sync::{Arc, mpsc};
+
+        struct Replies(mpsc::Sender<MessageHeader>);
+        impl ReplyPoster for Replies {
+            fn post_reply(&self, bytes: Vec<u8>, _: Vec<Attachment>) {
+                self.0.send(MessageHeader::read(&bytes).unwrap()).unwrap();
+            }
+        }
+
         let recording = Rc::new(Recording::default());
         let mut layers = layers_with_one_layer(&recording);
         join(&mut layers, CONTEXT, 1);
@@ -901,14 +883,25 @@ mod tests {
         layers.begin_synchronized_resize(1, 5);
         assert!(layers.is_holding_changes());
         assert_eq!(recording.holds.get(), 1);
-        assert!(layers.await_synchronized_resize_frame(1, 5, SIZE).is_empty());
-        assert!(layers.did_show_frame(CONTEXT, SIZE, false).is_empty());
-        let held = layers.did_show_frame(CONTEXT, SIZE, true);
-        assert_eq!(held.len(), 1);
-        assert_eq!(held[0].token, 5);
-        assert!(layers.did_show_frame(CONTEXT, SIZE, true).is_empty());
-        let committed = layers.commit_synchronized_resize(1, 5);
-        assert_eq!(committed.map(|notice| notice.token), Some(5));
+
+        let (sender, replies) = mpsc::channel();
+        let poster: Arc<dyn ReplyPoster> = Arc::new(Replies(sender));
+        let reply = Reply::new(ReplyTo::new(Arc::downgrade(&poster), 17));
+        layers.await_synchronized_resize_frame(1, 5, SIZE, reply);
+        assert!(replies.try_recv().is_err());
+        layers.did_show_frame(CONTEXT, SIZE, false);
+        assert!(replies.try_recv().is_err());
+        layers.did_show_frame(CONTEXT, SIZE, true);
+        assert_eq!(
+            replies.try_recv().unwrap(),
+            MessageHeader {
+                request_id: 17,
+                ..MessageHeader::of::<AwaitSynchronizedResizeFrameResponse>()
+            }
+        );
+        layers.did_show_frame(CONTEXT, SIZE, true);
+        assert!(replies.try_recv().is_err());
+        assert!(layers.commit_synchronized_resize(1, 5));
         assert!(!layers.is_holding_changes());
         assert_eq!(recording.releases.get(), 1);
     }
