@@ -6,7 +6,7 @@
 
 #include <Hub/Application.h>
 #include <Hub/ConnectionFromUI.h>
-#include <Hub/HubReplies.h>
+#include <Hub/HubCalls.h>
 #include <Hub/HubRustFFI.h>
 #include <Hub/HubServerEndpoint.h>
 #include <Hub/Proxies.h>

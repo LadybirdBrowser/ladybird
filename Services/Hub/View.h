@@ -7,6 +7,7 @@
 #pragma once
 
 #include <Hub/HubClientEndpoint.h>
+#include <LibIPC/ReplyScope.h>
 #include <LibWebView/ViewImplementation.h>
 
 namespace Hub {
@@ -92,6 +93,9 @@ private:
     bool m_websites_prefer_dark { false };
     bool m_is_tab { true };
     Optional<Utf16String> m_loading_navigation_id;
+    IPC::ReplyScope m_replies;
+    IPC::ReplyScope m_permission_replies;
+    IPC::ReplyScope m_security_key_prompt;
 };
 
 }

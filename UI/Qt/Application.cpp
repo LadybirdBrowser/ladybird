@@ -2667,7 +2667,7 @@ void Application::open_navigation_in_new_window(Web::HTML::PreparedNavigationDes
     new_window({ move(url) }, configuration_for_new_window(), BrowserWindow::IsPopupWindow::No, is_private, {}, ShowWindow::Yes, move(navigation));
 }
 
-void Application::ask_user_for_download_path(u64 request_id, ByteString const& file) const
+void Application::ask_user_for_download_path(ByteString const& file, IPC::Reply<Optional<ByteString>> reply) const
 {
     // NB: The suggestion is either an absolute path in the downloads directory or a bare file name.
     auto suggested_path = LexicalPath { file };
@@ -2680,12 +2680,11 @@ void Application::ask_user_for_download_path(u64 request_id, ByteString const& f
     dialog->setAcceptMode(QFileDialog::AcceptSave);
     dialog->selectFile(qstring_from_ak_string(suggested_path.basename()));
 
-    QObject::connect(dialog, &QDialog::finished, [request_id, dialog = QPointer { dialog }](auto result) {
+    QObject::connect(dialog, &QDialog::finished, [reply = move(reply), dialog = QPointer { dialog }](auto result) {
         Optional<ByteString> path;
         if (result == QDialog::Accepted && dialog && !dialog->selectedFiles().isEmpty())
             path = ak_byte_string_from_qstring(dialog->selectedFiles().first());
-        if (auto* hub = HubConnection::the_if_connected())
-            hub->async_answer_download_path(request_id, move(path));
+        reply(path);
     });
 
     dialog->open();
@@ -3388,35 +3387,29 @@ WebView::NotificationBackend& Application::notification_backend()
     return *m_notification_backend;
 }
 
-void Application::resolve_external_url_handler_for_hub(u64 request_id, URL::URL const& url)
+void Application::resolve_external_url_handler_for_hub(URL::URL const& url, IPC::Reply<Optional<u64>, String, bool> reply)
 {
-    resolve_external_url_handler(url, [this, request_id](RefPtr<WebView::ExternalURLHandler> handler) {
-        auto* hub = HubConnection::the_if_connected();
-        if (!hub)
-            return;
+    resolve_external_url_handler(url, [this, reply = move(reply)](RefPtr<WebView::ExternalURLHandler> handler) {
         if (!handler) {
-            hub->async_external_url_handler_resolved(request_id, Optional<u64> {}, String {}, false);
+            reply(Optional<u64> {}, String {}, false);
             return;
         }
         auto handler_id = m_next_external_url_handler_id++;
         auto application_name = handler->application_name();
         auto is_ladybird = handler->is_ladybird();
         m_external_url_handlers.set(handler_id, handler.release_nonnull());
-        hub->async_external_url_handler_resolved(request_id, handler_id, move(application_name), is_ladybird);
+        reply(handler_id, move(application_name), is_ladybird);
     });
 }
 
-void Application::launch_external_url(u64 handler_id, u64 request_id, URL::URL const& url)
+void Application::launch_external_url(u64 handler_id, URL::URL const& url, IPC::Reply<bool> reply)
 {
     auto handler = m_external_url_handlers.get(handler_id);
     if (!handler.has_value()) {
-        HubConnection::the().async_external_url_launched(request_id, false);
+        reply(false);
         return;
     }
-    (*handler)->launch(url, [request_id](bool launched) {
-        if (auto* hub = HubConnection::the_if_connected())
-            hub->async_external_url_launched(request_id, launched);
-    });
+    (*handler)->launch(url, move(reply));
 }
 
 void Application::release_external_url_handler(u64 handler_id)

@@ -27,25 +27,13 @@
 #include <LibWebCommon/WebView/AccessibilityNodeData.h>
 #include <LibWebView/CaptureAuthorizer.h>
 #include <LibWebView/DefaultBrowser.h>
-#include <LibWebView/DisplayCaptureManager.h>
 #include <LibWebView/ExtensionPlaces.h>
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/HistoryVisitTransition.h>
 #include <LibWebView/ProcessSnapshot.h>
 #include <LibWebView/SessionHistory.h>
-#include <LibWebView/Translator.h>
 #include <LibWebView/UpdateCheck.h>
 #include <LibWebView/ViewImplementation.h>
-
-[ExistingCpp]
-struct WebView::Translator::TargetLanguage {
-    String language;
-    bool needs_download;
-    bool faster_after_download;
-    bool higher_quality_available;
-    bool downloading;
-    Vector<String> languages_to_download;
-}
 
 [ExistingCpp]
 struct Core::GeolocationCoordinates {
@@ -84,13 +72,6 @@ struct WebView::WindowReport {
     Optional<u32> current_index;
     Optional<u64> moved_view_id;
     bool is_private;
-}
-
-[ExistingCpp]
-struct WebView::DisplayCaptureChoice {
-    ScreenCapture::SurfaceKind kind;
-    u64 native_handle;
-    String label;
 }
 
 [ExistingCpp]
@@ -280,16 +261,7 @@ endpoint HubServer
     gamepad_disconnected(u32 handle) =|
     gamepad_states_changed(Vector<Web::Gamepad::GamepadState> states) =|
     system_time_zone_changed() =|
-    translator_language_detected(u64 request_id, Optional<String> language) =|
-    translator_target_languages_ready(u64 request_id, Vector<WebView::Translator::TargetLanguage> target_languages) =|
-    translator_translation_finished(u64 request_id, Optional<Vector<Web::TranslationRun>> runs) =|
     translator_languages_changed() =|
-    spell_checker_checked(u64 request_id, Vector<Web::SpellingError> errors) =|
-    spell_checker_guessed(u64 request_id, Vector<Utf16String> guesses) =|
-    spell_checker_suggested(u64 request_id, Optional<Web::WritingSuggestion> suggestion) =|
-    spell_checker_found_text_replacement(u64 request_id, Optional<Web::TextReplacement> replacement) =|
-    external_url_handler_resolved(u64 request_id, Optional<u64> handler_id, String application_name, bool is_ladybird) =|
-    external_url_launched(u64 request_id, bool launched) =|
     cancel_download(u64 id) =|
     pause_download(u64 id) =|
     resume_download(u64 id) =|
@@ -312,17 +284,8 @@ endpoint HubServer
     extension_closed_tabs_read(u64 request_id, String closed_tabs_json) =|
     extension_closed_tab_restored(u64 request_id, Optional<String> error, u64 tab_id) =|
     closed_tabs_changed() =|
-    answer_clipboard_text(u64 request_id, Utf16String text) =|
-    answer_clipboard_item(u64 request_id, Web::Clipboard::SystemClipboardItem item) =|
-    answer_download_path(u64 request_id, Optional<ByteString> path) =|
     update_settings(u64 change_id, ByteString changes_json) =|
     set_private_force_dark_for_host(String host, Optional<bool> enabled) =|
-    view_answer(u64 view_id, u64 answer_id, bool answer) =|
-    view_answer_permission_request(u64 view_id, u64 answer_id, Web::Permissions::PromptOutcome outcome) =|
-    // What the user chose for view_request_display_capture_choice(), or nothing if the user cancelled it.
-    view_answer_display_capture_choice(u64 view_id, u64 choice_id, Optional<WebView::DisplayCaptureChoice> choice) =|
-    view_answer_passkey_choice(u64 view_id, u64 answer_id, Optional<u32> index) =|
-    view_answer_pin(u64 view_id, u64 answer_id, Optional<String> pin) =|
     destroy_view(u64 view_id) =|
     view_set_viewport(u64 view_id, Web::DevicePixelSize size, double device_pixel_ratio) =|
     view_set_system_theme(u64 view_id, Core::AnonymousBuffer theme) =|

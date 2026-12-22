@@ -30,7 +30,6 @@ mod geolocation;
 mod ipc_types;
 mod process;
 mod prompts;
-mod replies;
 mod requests;
 mod ui;
 mod ui_exit;

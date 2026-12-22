@@ -6,7 +6,6 @@
 
 use crate::browser::Browser;
 use crate::connection::Service;
-use crate::replies::Replies;
 use crate::rust_panic::abort_on_panic;
 use crate::windows::PictureInPictureWindow;
 use ak::Span;
@@ -58,7 +57,6 @@ impl Drop for NativeView {
 pub(crate) struct View(Rc<ViewState>);
 
 struct ViewState {
-    replies: Replies,
     native: NativeView,
     closed: Cell<bool>,
     picture_in_picture_window: Cell<Option<NonNull<PictureInPictureWindow>>>,
@@ -70,7 +68,6 @@ struct ViewState {
 impl View {
     pub(crate) fn new(native: NativeView) -> Self {
         Self(Rc::new(ViewState {
-            replies: Replies::default(),
             native,
             closed: Cell::new(false),
             picture_in_picture_window: Cell::new(None),
@@ -98,10 +95,6 @@ impl View {
 
     pub(crate) fn is_private(&self) -> bool {
         self.0.native.is_private
-    }
-
-    pub(crate) fn replies(&self) -> &Replies {
-        &self.0.replies
     }
 
     pub(crate) fn as_ptr(&self) -> *mut CppView {

@@ -29,17 +29,6 @@ macro_rules! application_commands {
     };
 }
 
-macro_rules! replies {
-    ($($method:ident => $message:ident),* $(,)?) => {
-        $(
-            fn $method(&mut self, message: messages::$message) -> Result<(), Misbehavior> {
-                message.apply(&self.replies);
-                Ok(())
-            }
-        )*
-    };
-}
-
 macro_rules! view_commands {
     ($lookup:ident $(, $after:ident)? { $($method:ident => $message:ident),* $(,)? }) => {
         view_commands!(@each [$lookup $(, $after)?] $($method => $message),*);
@@ -512,21 +501,6 @@ impl Handler for Rc<Service> {
         Ok(message.apply(view))
     }
 
-    replies! {
-        answer_download_path => AnswerDownloadPath,
-        answer_clipboard_text => AnswerClipboardText,
-        answer_clipboard_item => AnswerClipboardItem,
-        external_url_handler_resolved => ExternalUrlHandlerResolved,
-        external_url_launched => ExternalUrlLaunched,
-        translator_language_detected => TranslatorLanguageDetected,
-        translator_target_languages_ready => TranslatorTargetLanguagesReady,
-        translator_translation_finished => TranslatorTranslationFinished,
-        spell_checker_checked => SpellCheckerChecked,
-        spell_checker_guessed => SpellCheckerGuessed,
-        spell_checker_suggested => SpellCheckerSuggested,
-        spell_checker_found_text_replacement => SpellCheckerFoundTextReplacement,
-    }
-
     application_commands! {
         add_web_ui_page => AddWebUiPage,
         send_web_ui_message => SendWebUiMessage,
@@ -615,8 +589,6 @@ impl Handler for Rc<Service> {
         view_reset_compositor_layer_raster_counts => ViewResetCompositorLayerRasterCounts,
         view_file_picker_closed => ViewFilePickerClosed,
         view_save_screenshot => ViewSaveScreenshot,
-        view_answer_passkey_choice => ViewAnswerPasskeyChoice,
-        view_answer_pin => ViewAnswerPin,
         view_set_viewport => ViewSetViewport,
         view_set_system_theme => ViewSetSystemTheme,
         view_set_screen_rects => ViewSetScreenRects,
@@ -629,13 +601,10 @@ impl Handler for Rc<Service> {
         view_exit_pointer_lock => ViewExitPointerLock,
         view_did_capture_pointer => ViewDidCapturePointer,
         view_stop_sharing_display => ViewStopSharingDisplay,
-        view_answer_display_capture_choice => ViewAnswerDisplayCaptureChoice,
     }}
 
     view_commands! { find, push_state {
         view_set_site_permission => ViewSetSitePermission,
-        view_answer => ViewAnswer,
-        view_answer_permission_request => ViewAnswerPermissionRequest,
         view_set_page_background_color_to_system_canvas => ViewSetPageBackgroundColorToSystemCanvas,
         view_load => ViewLoad,
         view_load_html => ViewLoadHtml,

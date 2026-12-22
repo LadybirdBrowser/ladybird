@@ -8,16 +8,15 @@ use crate::browser::Browser;
 use crate::geolocation::Geolocation;
 use crate::ipc_types::{hub_client, hub_server};
 use crate::prompts::Prompt;
-use crate::replies::Replies;
 use crate::requests::Requests;
 use crate::rust_panic::abort_on_panic;
 use crate::ui::UiStartup;
 use ak::Span;
 use libcore_rust::core_event_loop::CoreEventLoop;
-use libcore_rust::event_loop_handle::LoopBoundWeak;
+use libcore_rust::event_loop_handle::{LoopBoundWeak, ThreadBound};
 use libipc_rust::cpp_connection::RawAttachment;
 use libipc_rust::transport::{OutgoingPayload, Transport};
-use libipc_rust::{Attachment, Connection, DispatcherSlot, EndpointMessage};
+use libipc_rust::{AsyncMessage, Attachment, CallError, Connection, DispatcherSlot, EndpointMessage};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -45,9 +44,40 @@ impl Drop for PreparedClose {
     }
 }
 
+#[repr(C)]
+pub struct Callback {
+    object: *mut c_void,
+    destroy: unsafe extern "C" fn(*mut c_void),
+}
+
+impl Callback {
+    pub(crate) fn as_ptr(&self) -> *mut c_void {
+        self.object
+    }
+}
+
+impl Drop for Callback {
+    fn drop(&mut self) {
+        // SAFETY: The generated registration function supplies the destructor of the function it transfers.
+        unsafe { (self.destroy)(self.object) };
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn counting_callback(destroyed: &std::rc::Rc<Cell<u64>>) -> Callback {
+    unsafe extern "C" fn destroy(context: *mut c_void) {
+        // SAFETY: Each callback stores its own reference to the counter.
+        let destroyed = unsafe { std::rc::Rc::from_raw(context.cast::<Cell<u64>>()) };
+        destroyed.set(destroyed.get() + 1);
+    }
+    Callback {
+        object: std::rc::Rc::into_raw(destroyed.clone()).cast_mut().cast(),
+        destroy,
+    }
+}
+
 pub struct Service {
     pub(crate) browser: Rc<Browser>,
-    pub(crate) replies: Replies,
     pub(crate) requests: Requests,
     pub(crate) geolocation: Geolocation,
     pub(crate) default_browser: Prompt,
@@ -78,7 +108,6 @@ impl Service {
             });
             Self {
                 browser,
-                replies: Replies::default(),
                 requests: Requests::default(),
                 geolocation: Geolocation::default(),
                 default_browser: Prompt::default(),
@@ -89,6 +118,40 @@ impl Service {
                 prepared_closes: RefCell::default(),
             }
         })
+    }
+
+    pub(crate) fn call_encoded<M: AsyncMessage<Endpoint = hub_client::Endpoint>>(
+        &self,
+        bytes: &[u8],
+        attachments: Vec<Attachment>,
+        view_id: Option<u64>,
+        push_state: bool,
+        callback: Callback,
+        deliver: impl Fn(*mut c_void, Result<M::Response, CallError>) + 'static,
+    ) {
+        let browser = Rc::downgrade(&self.browser);
+        let complete = ThreadBound::new(move |response| {
+            let Some(browser) = browser.upgrade() else { return };
+            // A callback can close its own view. Keep it alive until the callback returns.
+            let _view = if let Some(id) = view_id {
+                let Some(view) = browser.find(id) else { return };
+                Some(view)
+            } else {
+                None
+            };
+            deliver(callback.as_ptr(), response);
+            if push_state && let Some(id) = view_id {
+                browser.push_state(id);
+            }
+        });
+        let result = self
+            .connection
+            .call_encoded::<M>(bytes.to_vec(), attachments, move |response| {
+                complete.into_inner()(response);
+            });
+        if let Err(unsent) = result {
+            CoreEventLoop::current().deferred_invoke_local(move || unsent.fail());
+        }
     }
 
     pub(crate) fn post_encoded(&self, bytes: &[u8], attachments: Vec<Attachment>) {
