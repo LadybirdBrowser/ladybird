@@ -1,0 +1,106 @@
+# Temporary: finds out why the instrumented browser does not start a benchmark on the Windows runner. Not for merging.
+name: Diagnose Windows startup
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref }}
+  cancel-in-progress: true
+
+jobs:
+  Diagnose:
+    if: github.repository == 'LadybirdBrowser/ladybird'
+    name: Diagnose, ${{ matrix.name }}
+    runs-on: blacksmith-16vcpu-windows-2025
+    timeout-minutes: 150
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: 'instrumented'
+            pgo_generate: true
+          - name: 'not-instrumented'
+            pgo_generate: false
+
+    steps:
+      # The source that failed, without what the target branch got since.
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Build
+        uses: $/.github/actions/build
+        with:
+          os: 'Windows'
+          arch: 'x86_64'
+          toolchain: 'Clang'
+          build_preset: 'Distribution'
+          use_caches: false
+          pgo_generate: ${{ matrix.pgo_generate }}
+
+      - name: Check out web-benchmarks
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: LadybirdBrowser/web-benchmarks
+          ref: 'ca09e385cb0ca68a1386b1fe2e2143ab759113b7'
+          path: web-benchmarks
+
+      - name: Have Windows keep crash dumps
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $dumps = "$env:RUNNER_TEMP\crash-dumps"
+          New-Item -ItemType Directory -Force $dumps | Out-Null
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps'
+          New-Item -Force $key | Out-Null
+          Set-ItemProperty $key DumpFolder $dumps
+          Set-ItemProperty $key DumpType 1 -Type DWord
+          Set-ItemProperty $key DumpCount 30 -Type DWord
+
+      - name: Diagnose
+        shell: bash
+        timeout-minutes: 30
+        run: |
+          python -m venv "${RUNNER_TEMP}/web-benchmarks-venv"
+          venv_python="${RUNNER_TEMP}/web-benchmarks-venv/Scripts/python"
+          "${venv_python}" -m pip install -r web-benchmarks/requirements.txt
+          "${venv_python}" Meta/diagnose-windows-startup.py --executable Build/bin/ladybird.exe \
+            --web-benchmarks web-benchmarks --output "${RUNNER_TEMP}/diagnosis"
+
+      # The step that failed, as it was.
+      - name: Record a profile
+        if: ${{ !cancelled() && matrix.pgo_generate }}
+        continue-on-error: true
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          mkdir -p "${RUNNER_TEMP}/diagnosis"
+          "${RUNNER_TEMP}/web-benchmarks-venv/Scripts/python" Meta/record-pgo-profile.py \
+            --executable "${GITHUB_WORKSPACE}/Build/bin/ladybird.exe" --web-benchmarks web-benchmarks \
+            --llvm-profdata llvm-profdata --output pgo/ladybird.profdata --work-dir "${RUNNER_TEMP}/pgo-training" \
+            --workloads Speedometer3 2>&1 | tee "${RUNNER_TEMP}/diagnosis/record.txt"
+
+      - name: Upload the diagnosis
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: diagnosis-${{ matrix.name }}
+          path: |
+            ${{ runner.temp }}/diagnosis
+            ${{ runner.temp }}/crash-dumps
+          retention-days: 7
+
+      - name: Upload the binaries that the dumps are of
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: binaries-${{ matrix.name }}
+          path: |
+            Build/bin/ladybird*.exe
+            Build/bin/ladybird*.pdb
+          retention-days: 7

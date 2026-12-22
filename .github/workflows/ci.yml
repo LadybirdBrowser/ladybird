@@ -3,7 +3,6 @@ name: CI
 on:
   push:
     branches: [master, 'release/*']
-  pull_request:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || format('{0}-{1}', github.ref, github.run_number) }}
