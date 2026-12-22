@@ -611,6 +611,14 @@ static void pin_bound_box_style_records_for_detachment(Node& node)
     });
 }
 
+static bool is_list_item_for_renumbering(Element const& element)
+{
+    if (element.is_html_li_element())
+        return true;
+    auto const* box = element.style_group<CSS::ComputedValues::BoxValues>();
+    return box && CSS::display_from_ffi_display(box->display).is_list_item();
+}
+
 // NB: The items a list holds are those below it in the flat tree, which layout builds lists from: those in the shadow
 //     tree of a host, and those assigned to a slot that has assigned nodes, in place of its own children.
 static bool flat_tree_descendants_hold_list_item(Element const& parent)
@@ -619,8 +627,7 @@ static bool flat_tree_descendants_hold_list_item(Element const& parent)
         auto const* element = as_if<Element>(node);
         if (!element)
             return false;
-        auto style = element->computed_style();
-        return element->is_html_li_element() || (style && style->display().is_list_item()) || flat_tree_descendants_hold_list_item(*element);
+        return is_list_item_for_renumbering(*element) || flat_tree_descendants_hold_list_item(*element);
     };
     if (auto const* slot = as_if<HTML::HTMLSlotElement>(parent); slot && !HTML::assigned_nodes_internal(*slot).is_empty())
         return any_of(HTML::assigned_nodes_internal(*slot), [&](auto const& node) { return holds_list_item(*node); });
@@ -637,11 +644,9 @@ bool Node::schedule_list_item_renumber_for_removal()
     auto* element = as_if<Element>(*this);
     if (!element)
         return false;
-    auto style = element->computed_style();
     // A removed list item can renumber the list-item counter for its list owner's whole list. Removing the final item
     // from a forward counter does not change any surviving counter value.
-    if ((is_html_li_element() || (style && style->display().is_list_item()))
-        && !final_direct_list_item_does_not_renumber_existing_content(*element)) {
+    if (is_list_item_for_renumbering(*element) && !final_direct_list_item_does_not_renumber_existing_content(*element)) {
         element->schedule_list_item_renumber_for_list_owner();
         return true;
     }
