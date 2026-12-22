@@ -279,8 +279,7 @@ function (generate_js_bindings target)
 
     set(exposed_interface_sources
         Forward.h
-        IntrinsicDefinitions.cpp IntrinsicDefinitions.h
-        WrapperFactory.cpp)
+        IntrinsicDefinitions.cpp IntrinsicDefinitions.h)
     list(TRANSFORM exposed_interface_sources PREPEND "Bindings/")
     target_sources(${target} PRIVATE ${exposed_interface_sources})
 

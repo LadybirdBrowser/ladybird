@@ -44,12 +44,18 @@ namespace Web::Bindings {
 //     declared on the Rust side in Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs.
 extern "C" {
 Wrappable* web_bindings_wrappable_relevant_global_impl(Wrappable*);
+u16 web_bindings_wrappable_interface_name(Wrappable*);
 RustInterfaceCell* web_bindings_wrappable_rust_interface_owner(Wrappable*, u16* interface_name);
 }
 
 Wrappable* web_bindings_wrappable_relevant_global_impl(Wrappable* wrappable)
 {
     return wrappable->relevant_global_impl().ptr();
+}
+
+u16 web_bindings_wrappable_interface_name(Wrappable* wrappable)
+{
+    return to_underlying(wrappable->interface_name());
 }
 
 RustInterfaceCell* web_bindings_wrappable_rust_interface_owner(Wrappable* wrappable, u16* interface_name)

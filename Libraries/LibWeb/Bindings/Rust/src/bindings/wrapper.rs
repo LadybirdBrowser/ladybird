@@ -22,8 +22,8 @@
 //!
 //! C++ keeps the object behind the wrapper, and tells the interface of a C++ object, which the wrapper is created for
 //! with the host class that the generated bindings give for the interface (see create_wrapper()). The interface of a
-//! node is in the table by node class that the generated WrapperFactory.cpp defines, without a call into C++. The
-//! wrappers of a C++ object that an object of an interface implemented in Rust owns are the owner's.
+//! node is in a generated table by node class, without a call into C++. The wrappers of a C++ object that an object of
+//! an interface implemented in Rust owns are the owner's.
 //!
 //! Nothing here holds a wrapper strongly beyond a call: a wrapper lives in locals, which the collector scans, until the
 //! slot or the map of its world remembers it. The main-world fast path reads the slot without a call into C++.
@@ -45,7 +45,9 @@ use libjs_rust::api::{
 };
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::bindings::OnMainThreadByContract;
-use libweb_rust::dom::node_class::{NODE_CLASS_ID_COUNT, NodeClassId};
+#[cfg(not(web_idl_bindings))]
+use libweb_rust::dom::node_class::NODE_CLASS_ID_COUNT;
+use libweb_rust::dom::node_class::NodeClassId;
 
 use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::custom_element_prototype::custom_element_definition_prototype;
@@ -90,17 +92,16 @@ unsafe extern "C" {
     fn web_bindings_wrappable_rust_interface_owner(wrappable: *mut c_void, interface_name: *mut u16) -> *mut c_void;
 }
 
-#[allow(non_upper_case_globals, reason = "the tables are named as in C++")]
-unsafe extern "C" {
-    /// The Web::Bindings::InterfaceName of the wrappers of the nodes of each class, by class id, for a class whose
-    /// wrappers are created with nothing beyond the shape that their realm keeps for the wrappers of the interface,
-    /// once it keeps one, or 0 for any other class. The generated WrapperFactory.cpp defines the table.
-    safe static web_bindings_node_wrapper_interface_names: [u16; NODE_CLASS_ID_COUNT];
+#[cfg(web_idl_bindings)]
+pub(crate) use crate::bindings::generated::wrapper_classes::{NODE_INTERFACE_NAMES, NODE_WRAPPER_INTERFACE_NAMES};
 
-    /// The Web::Bindings::InterfaceName of the nodes of each class, by class id, or 0 for a class whose nodes do not
-    /// implement an interface of their own. The generated WrapperFactory.cpp defines the table.
-    pub(crate) safe static web_bindings_node_interface_names: [u16; NODE_CLASS_ID_COUNT];
-}
+/// Without the generated bindings, no node has an interface.
+#[cfg(not(web_idl_bindings))]
+static NODE_WRAPPER_INTERFACE_NAMES: [u16; NODE_CLASS_ID_COUNT] = [0; NODE_CLASS_ID_COUNT];
+
+/// Without the generated bindings, no node has an interface.
+#[cfg(not(web_idl_bindings))]
+pub(crate) static NODE_INTERFACE_NAMES: [u16; NODE_CLASS_ID_COUNT] = [0; NODE_CLASS_ID_COUNT];
 
 /// The wrapper of the Bindings::Wrappable whose cell starts at `wrappable` in the wrapper world of `realm`, which the
 /// first call for that world creates. Only a wrappable without a wrapper in the main world, or a call in another
@@ -730,7 +731,7 @@ pub(crate) unsafe fn create_wrapper(vm: &Vm, realm: Gc<Realm>, wrappable: NonNul
     let owner = if class_id.is_a(NodeClassId::Node) {
         // OPTIMIZATION: Once the realm keeps the shape of the wrappers of the interface of a node whose wrappers are
         //               created with nothing more, the wrapper is created with it right away.
-        let interface_name = web_bindings_node_wrapper_interface_names[class_id.index()];
+        let interface_name = NODE_WRAPPER_INTERFACE_NAMES[class_id.index()];
         if interface_name != 0
             // SAFETY: Guaranteed by the caller, and the table gives the interface of the node, whose wrappers are
             //         created with nothing beyond the shape that the realm keeps for them.
@@ -756,7 +757,7 @@ pub(crate) unsafe fn create_wrapper(vm: &Vm, realm: Gc<Realm>, wrappable: NonNul
     // OPTIMIZATION: The interface of a node is in the table by its class, without a virtual call.
     // NB: An object that is no node can keep an id of its own where a node keeps its class id, as a range does, which
     //     is past the class ids.
-    let interface_name = match web_bindings_node_interface_names.get(class_id.index()) {
+    let interface_name = match NODE_INTERFACE_NAMES.get(class_id.index()) {
         Some(&interface_name) if interface_name != 0 => interface_name,
         // SAFETY: Guaranteed by the caller.
         _ => unsafe { web_bindings_wrappable_interface_name(wrappable.as_ptr()) },
