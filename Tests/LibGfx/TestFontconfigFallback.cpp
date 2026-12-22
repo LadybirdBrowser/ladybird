@@ -120,7 +120,7 @@ TEST_CASE(fallback_prefers_regular_weight_then_the_newer_font)
         auto match = Gfx::SystemFontMatcher::match_code_point(code_point, {}, 400, Gfx::FontWidth::Normal, 0, false);
         EXPECT(match.has_value());
         if (match.has_value())
-            EXPECT_EQ(match->get<Gfx::SystemFontFile>().path.bytes_as_string_view(), path.view());
+            EXPECT_EQ(match->get<Gfx::SystemFontFile>().path, path);
     }
 }
 
@@ -130,7 +130,7 @@ TEST_CASE(italic_fallback_honors_a_family_rule_for_slant)
     auto match = Gfx::SystemFontMatcher::match_code_point(0x1825, {}, 400, Gfx::FontWidth::Normal, 1, false);
     EXPECT(match.has_value());
     if (match.has_value())
-        EXPECT_EQ(match->get<Gfx::SystemFontFile>().path.bytes_as_string_view(), path.view());
+        EXPECT_EQ(match->get<Gfx::SystemFontFile>().path, path);
 }
 
 TEST_CASE(bold_fallback_honors_a_family_rule_for_weight)
@@ -139,7 +139,7 @@ TEST_CASE(bold_fallback_honors_a_family_rule_for_weight)
     auto match = Gfx::SystemFontMatcher::match_code_point(0x11660, {}, 700, Gfx::FontWidth::Normal, 0, false);
     EXPECT(match.has_value());
     if (match.has_value())
-        EXPECT_EQ(match->get<Gfx::SystemFontFile>().path.bytes_as_string_view(), path.view());
+        EXPECT_EQ(match->get<Gfx::SystemFontFile>().path, path);
 }
 
 TEST_CASE(bold_fallback_keeps_the_regular_family_when_the_preferred_family_lacks_the_character)
@@ -148,7 +148,7 @@ TEST_CASE(bold_fallback_keeps_the_regular_family_when_the_preferred_family_lacks
     auto match = Gfx::SystemFontMatcher::match_code_point(0x1825, {}, 700, Gfx::FontWidth::Normal, 0, false);
     EXPECT(match.has_value());
     if (match.has_value())
-        EXPECT_EQ(match->get<Gfx::SystemFontFile>().path.bytes_as_string_view(), path.view());
+        EXPECT_EQ(match->get<Gfx::SystemFontFile>().path, path);
 }
 
 TEST_CASE(fallback_respects_configured_character_coverage)
@@ -209,7 +209,7 @@ TEST_CASE(italic_fallback_keeps_a_family_without_an_italic_face)
     auto match = Gfx::SystemFontMatcher::match_code_point('C', {}, 400, Gfx::FontWidth::Normal, 1, false);
     EXPECT(match.has_value());
     if (match.has_value())
-        EXPECT_EQ(match->get<Gfx::SystemFontFile>().path.bytes_as_string_view(), path.view());
+        EXPECT_EQ(match->get<Gfx::SystemFontFile>().path, path);
 }
 
 #ifdef TEST_RESOURCE_ROOT
