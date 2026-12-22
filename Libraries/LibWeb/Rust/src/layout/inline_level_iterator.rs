@@ -446,6 +446,14 @@ impl Item {
         Some(position)
     }
 
+    pub(super) fn glyph_count(&self, prepared: &PreparedInlineContent) -> usize {
+        debug_assert_eq!(self.type_, ItemType::Text);
+        match &self.owned_glyph_run {
+            Some(owned) => owned.glyphs.len(),
+            None => self.prepared_item(prepared).shape().glyphs().len(),
+        }
+    }
+
     /// The glyphs of a text item, read against the content the item was resolved from.
     pub(crate) fn glyph_run<'run>(
         &'run self,
