@@ -113,8 +113,6 @@ public:
 private:
     virtual void die() override { }
     virtual void devices_changed(Vector<Camera::DeviceInfo>) override { ++device_list_count; }
-    virtual void capture_stream_created(u64 stream_id, u32 width, u32 height, u32 frame_rate) override { created.append({ stream_id, width, height, frame_rate }); }
-    virtual void capture_stream_creation_failed(u64 stream_id, Camera::CaptureFailure failure) override { failed.append({ stream_id, failure }); }
     virtual void capture_stream_closed(u64 stream_id) override { closed.append(stream_id); }
     virtual void capture_stream_ended(u64 stream_id) override { ended.append(stream_id); }
 };
@@ -247,7 +245,15 @@ struct CameraStreams {
     void create_stream(u64 stream_id, Camera::StreamRequest request = {})
     {
         cameras.listener = nullptr;
-        client->async_create_capture_stream(stream_id, "camera"sv, PAGE_LABEL, request);
+        client->async_create_capture_stream(stream_id, "camera"sv, PAGE_LABEL, request, [this, stream_id](auto result) {
+            if (result.is_error())
+                return;
+            auto& response = result.value();
+            if (response.failure().has_value())
+                client->failed.append({ stream_id, response.failure().value() });
+            else
+                client->created.append({ stream_id, response.width(), response.height(), response.frame_rate() });
+        });
         if (allow_at_once)
             VERIFY(wait_until([&] { return cameras.listener; }));
     }
@@ -554,12 +560,14 @@ TEST_CASE(a_stream_closed_while_its_camera_is_heard_from_says_nothing_more)
     streams.camera().format_decided(WIDTH, HEIGHT, 30);
     streams.server->set_capture_permitted(false);
 
-    EXPECT(streams.wait_until([&] { return streams.client->closed.size() == 2; }));
+    EXPECT(streams.wait_until([&] { return streams.client->closed.size() == 1 && streams.client->failed.size() == 1; }));
     EXPECT(streams.wait_until([&] { return reader.is_gone; }));
     streams.settle();
-    EXPECT_EQ(streams.client->closed, (Vector<u64> { 1, 2 }));
+    EXPECT_EQ(streams.client->closed, (Vector<u64> { 1 }));
     EXPECT(streams.client->ended.is_empty());
-    EXPECT(streams.client->failed.is_empty());
+    EXPECT_EQ(streams.client->failed.size(), 1u);
+    EXPECT_EQ(streams.client->failed[0].stream_id, 2u);
+    EXPECT_EQ(streams.client->failed[0].failure, Camera::CaptureFailure::Refused);
     EXPECT_EQ(streams.client->created.size(), 1u);
     EXPECT(reader.frames.is_empty());
     EXPECT_EQ(streams.cameras.open_count, 0u);

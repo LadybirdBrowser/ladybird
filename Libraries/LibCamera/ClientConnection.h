@@ -49,14 +49,10 @@ private:
     virtual void die() override;
 
     virtual void devices_changed(Vector<DeviceInfo> devices) override;
-    virtual void capture_stream_created(u64 stream_id, u32 width, u32 height, u32 frame_rate) override;
-    virtual void capture_stream_creation_failed(u64 stream_id, CaptureFailure) override;
     virtual void capture_stream_closed(u64 stream_id) override;
     virtual void capture_stream_ended(u64 stream_id) override;
 
-    void end_stream(u64 stream_id);
-
-    HashMap<u64, NonnullRefPtr<CaptureStream::CreatePromise>> m_pending_streams;
+    size_t m_opening_stream_count { 0 };
     // The streams hold the connection, not the other way around; each leaves this as it is destroyed.
     HashMap<u64, CaptureStream*> m_streams;
     u64 m_next_stream_id { 1 };
