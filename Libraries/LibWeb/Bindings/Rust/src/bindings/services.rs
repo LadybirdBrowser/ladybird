@@ -4,8 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The services of LibWeb's C++ bindings that the Rust bindings use, which the bindings generator defines in
-//! Bindings/IntrinsicDefinitions.cpp and Bindings/RustBindingsServices.cpp defines by hand.
+//! The services of LibWeb's C++ bindings that the Rust bindings use, which Bindings/RustBindingsServices.cpp defines.
 
 use core::ffi::c_void;
 
