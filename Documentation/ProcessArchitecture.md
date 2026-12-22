@@ -94,7 +94,7 @@ A decoder sees the images of every process it serves, so a malicious image that 
 
 ### Process: CameraServer
 
-**CameraServer** opens the cameras of the system for a renderer. The renderer owns the stream and connects it to **MediaServer**, which reads the pictures directly from buffers shared with **CameraServer**. The renderer learns what the cameras are called only once **Hub** says its tab holds the camera permission, and **Hub** rules on every stream before a camera is opened for it. On Linux the cameras are those of PipeWire, whose socket the sandbox lets the process reach through **Hub** alone. A headless instance has one synthetic camera instead.
+**CameraServer** opens the cameras of the system for a renderer. The renderer owns the stream and connects it to **MediaServer**, which reads the pictures directly from buffers shared with **CameraServer**. The renderer learns what the cameras are called only once **Hub** says its tab holds the camera permission, and **Hub** rules on every stream before a camera is opened for it. On Linux the cameras are those of PipeWire, whose socket the sandbox lets the process reach through **Hub** alone. On Windows they are those of Media Foundation, and the cameras that exist only as DirectShow filters, such as OBS's virtual camera. A headless instance has one synthetic camera instead.
 
 ### Process: ScreenCaptureServer
 
