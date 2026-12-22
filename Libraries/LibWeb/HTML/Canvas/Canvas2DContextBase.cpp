@@ -37,10 +37,7 @@
 #include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Platform/FontPlugin.h>
-#include <LibWeb/SVG/FragmentIdentifier.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
-#include <LibWeb/SVG/SVGFEImageElement.h>
-#include <LibWeb/SVG/SVGFilterElement.h>
 #include <LibWeb/SVG/SVGImageElement.h>
 #include <LibWebCommon/Bindings/PredefinedColorSpace.h>
 
@@ -138,7 +135,7 @@ void web_canvas_2d_canvas_update_style_for_font(void* canvas);
 void web_canvas_2d_canvas_with_font_environment(void* canvas, EnvironmentSettingsObject* offscreen_settings_object, CanvasFontSteps, void* steps_context);
 void web_canvas_2d_canvas_environment(void* canvas, bool with_color_style, double* out_viewport_width, double* out_viewport_height, CSS::StyleValueFFI::FfiColorResolutionStyle* out_color_style);
 void web_canvas_2d_default_font_metrics(float* out_metrics);
-bool web_canvas_2d_canvas_resolve_filter_reference(void* canvas, FlatPtr url, void* sink, bool* origin_clean, size_t* primitives_used);
+void web_canvas_2d_canvas_update_style_for_filter(void* canvas);
 Gfx::DecodedImageFrame* web_canvas_2d_image_frame_from_pixels(u8 const* first_row, size_t pitch, i32 width, i32 height, u8 color_space);
 void web_canvas_2d_image_source_facts(void* source, CanvasImageSourceKind, ImageSourceFactsWanted, ImageSourceFacts* out_facts);
 Gfx::DecodedImageFrame* web_canvas_2d_image_source_frame(void* source, CanvasImageSourceKind, i32 raster_width, i32 raster_height, bool* out_rasterized);
@@ -296,52 +293,9 @@ void web_canvas_2d_default_font_metrics(float* out_metrics)
     out_metrics[2] = metrics.advance_of_ascii_zero;
 }
 
-bool web_canvas_2d_canvas_resolve_filter_reference(void* canvas, FlatPtr url_string, void* sink, bool* origin_clean, size_t* primitives_used)
+void web_canvas_2d_canvas_update_style_for_filter(void* canvas)
 {
-    auto& canvas_element = canvas_from(canvas);
-    auto& document = canvas_element.document();
-    auto const url = Utf16String::from_raw(url_string);
-    Utf16String fragment;
-    if (url.utf16_view().starts_with('#')) {
-        fragment = SVG::decode_fragment_identifier(url.utf16_view().substring_view(1));
-    } else {
-        auto parsed_url = document.encoding_parse_url(url);
-        if (!parsed_url.has_value() || !parsed_url->fragment().has_value()
-            || !parsed_url->equals(document.url(), URL::ExcludeFragment::Yes))
-            return false;
-        fragment = SVG::decode_fragment_identifier(*parsed_url->fragment());
-    }
-    if (fragment.is_empty())
-        return false;
-
-    document.update_style();
-    auto element = document.get_element_by_id(fragment);
-    auto* filter = element ? as_if<SVG::SVGFilterElement>(*element) : nullptr;
-    if (!filter)
-        return false;
-
-    // A filter inside a display:none subtree isn't rendered, and leaves the draw unfiltered.
-    for (DOM::Element const* ancestor = filter; ancestor; ancestor = ancestor->parent_element().ptr()) {
-        auto display_none_state = ancestor->display_none_state();
-        if (!display_none_state.has_value() || display_none_state->display_is_none)
-            return false;
-    }
-
-    // NB: Every filter a list refers to counts toward one budget, as a CSS filter's one resolved filter does.
-    if (!Layout::RustFFI::rust_svg_filter_fits_primitive_budget(filter, primitives_used))
-        return false;
-
-    for (auto const* child = filter->first_child(); child; child = child->next_sibling()) {
-        if (is<SVG::SVGFEImageElement>(*child)) {
-            // NB: An image that hasn't loaded yet draws nothing, since only the frames available now go to the compositor.
-            auto const* data = static_cast<DecodedImageData const*>(DOM::RustFFI::rust_svg_fe_image_element_image_data(child));
-            if (data && data->is_cors_cross_origin())
-                *origin_clean = false;
-        }
-    }
-    auto bitmap_size = canvas_element.bitmap_size_for_canvas();
-    Layout::RustFFI::rust_svg_filter_push_primitives(filter, sink, bitmap_size.width(), bitmap_size.height());
-    return true;
+    canvas_from(canvas).document().update_style();
 }
 
 Gfx::DecodedImageFrame* web_canvas_2d_image_frame_from_pixels(u8 const* first_row, size_t pitch, i32 width, i32 height, u8 color_space)

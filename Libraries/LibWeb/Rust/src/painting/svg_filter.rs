@@ -12,28 +12,41 @@
 //! device pixels.
 
 use std::collections::HashMap;
-use std::ffi::c_void;
 
 use libgfx_rust::filter::{ChannelSelector, ChannelTable, Filter, TurbulenceType};
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::{CompositingAndBlendingOperator, FloatRect, IntSize, InterpolationColorSpace};
 
+use crate::dom::bindings::{OnMainThread, main_thread_and_node};
+use crate::dom::node::NodeCell;
 use crate::layout::svg_formatting_context::FfiSvgNumberPercentage;
 use crate::painting::host::visual_context::{
     FfiSvgFilterPrimitiveKind, FfiSvgFilterRegion, SUBREGION_SPECIFIES_HEIGHT, SUBREGION_SPECIFIES_WIDTH,
     SUBREGION_SPECIFIES_X, SUBREGION_SPECIFIES_Y, SvgFilterPrimitiveValues,
 };
+use crate::svg::filter::resolve_canvas_filter_reference;
 
-/// Builds a canvas filter from primitives published synchronously through the SVG painting sink.
-/// The callback must use the sink only during the call, through the SVG filter publication functions.
+/// Builds the filter that `url` in the filter list of the 2D context of `canvas` names, for a bitmap of `size`, and lists
+/// the image frames it draws, or returns None if the URL names no filter that applies. Its primitives are added to
+/// `primitives_used`, and `origin_clean` is unset if it draws an image that is not origin-clean.
 pub fn build_canvas_filter(
+    cx: impl OnMainThread,
+    canvas: &NodeCell,
+    url: &ak::Utf16String,
     size: IntSize,
-    publish: impl FnOnce(*mut c_void) -> bool,
+    primitives_used: &mut usize,
+    origin_clean: &mut bool,
 ) -> Option<(Option<Filter>, Vec<ImageFrameHandle>)> {
-    let mut published = crate::painting::svg_paint_resources::PublishedSvgFilter::default();
-    if !publish((&raw mut published).cast()) {
-        return None;
-    }
+    let (mut main_thread, canvas) = main_thread_and_node(cx, canvas);
+    let size_in_pixels = (size.width, size.height);
+    let published = resolve_canvas_filter_reference(
+        &mut main_thread,
+        canvas,
+        url,
+        size_in_pixels,
+        primitives_used,
+        origin_clean,
+    )?;
     let mut builder = SvgFilterGraphBuilder::new(1.0);
     // https://html.spec.whatwg.org/multipage/canvas.html#filters
     // Filters are applied in the output bitmap's coordinate space.

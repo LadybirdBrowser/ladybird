@@ -22,14 +22,17 @@ use crate::css::style_compute::{absolute_length_to_px, length_unit_is_absolute};
 use crate::css::style_value::StyleValueData;
 use crate::css::value_codes::{VALUE_TYPE_LENGTH_PERCENTAGE, VALUE_TYPE_NUMBER};
 use crate::dom::element::Element;
+use crate::dom::hooks::encoding_parse_url;
 use crate::dom::id_map::get_an_element_by_id;
-use crate::dom::node::{Node, NodeCell};
+use crate::dom::node::Node;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::units_equal_ascii;
+use crate::html::decoded_image::facts_of;
 use crate::html::image_provider::natural_size_of_image_data;
 use crate::html::microsyntaxes::code_units;
 use crate::html::presentational_hints::attribute_in_no_namespace;
+use crate::html::speculative_html_parser::document_url;
 use crate::layout::node_data::NodeSlotId;
 use crate::layout::svg_formatting_context::FfiSvgNumberPercentage;
 use crate::painting::host::visual_context::{
@@ -46,9 +49,9 @@ use crate::svg::attribute_parser::{
     parse_svg_integer, parse_svg_number, parse_svg_number_optional_number, parse_svg_preserve_aspect_ratio,
     parse_svg_table_values,
 };
+use crate::svg::style_references::decode_fragment_identifier;
 use crate::svg::svg_fe_image_element;
-
-crate::stage::main_thread_ffi_entries!(without_host);
+use liburl_rust::url::ExcludeFragment;
 
 unsafe extern "C" {
     /// A frame of the C++ HTML::DecodedImageData `image_data` of `width` by `height` pixels, allocated with `new` for
@@ -594,20 +597,6 @@ pub(crate) fn filter_fits_primitive_budget(filter: Node<'_>, primitives_used: &m
     true
 }
 
-/// Adds the primitives of the `<filter>` `filter` to `primitives_used`, and answers whether they fit, as
-/// filter_fits_primitive_budget() does.
-///
-/// # Safety
-///
-/// `filter` must be a live SVGFilterElement, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_svg_filter_fits_primitive_budget(filter: &NodeCell, primitives_used: &mut usize) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The filter is live.
-    filter_fits_primitive_budget(unsafe { Node::from_cell(filter, &main_thread) }, primitives_used)
-}
-
 /// Resolves the SVG filter that the `url()` value `url` of the filter list of the row in `slot` names, of the layout of
 /// `document`, into `published`.
 pub(crate) fn resolve_filter_reference(
@@ -656,27 +645,69 @@ pub(crate) fn resolve_filter_reference(
     SvgPaintResourceResolution::Resolved
 }
 
-/// Builds the filter graph of the `<filter>` `filter` into `sink`, for an element whose painted size is `dest_width` by
-/// `dest_height` device pixels: its filter region and each of its primitives, in order.
-///
-/// # Safety
-///
-/// `filter` must be a live SVGFilterElement and `sink` a live PublishedSvgFilter that nothing else uses during the call,
-/// and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_svg_filter_push_primitives(
-    filter: &NodeCell,
-    sink: *mut c_void,
-    dest_width: i32,
-    dest_height: i32,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let published = unsafe { &mut *sink.cast::<PublishedSvgFilter>() };
-    // SAFETY: The filter is live.
-    let filter = unsafe { Node::from_cell(filter, &main_thread) };
-    push_filter_primitives(filter, published, dest_width, dest_height);
+/// The code units of the fragment of `url`, percent-decoded, if `url` is a URL of the document of `node`.
+fn fragment_of_local_url(main_thread: &mut MainThread<'_>, node: NodeRef, url: &ak::Utf16String) -> Option<Vec<u16>> {
+    let units = code_units(url.as_units());
+    if let Some(fragment) = units.strip_prefix(&[u16::from(b'#')]) {
+        return Some(decode_fragment_identifier(fragment));
+    }
+    let url = encoding_parse_url(main_thread, node, url)?;
+    let document_url = document_url(node.document().cell());
+    if url.serialize(ExcludeFragment::Yes) != document_url.serialize(ExcludeFragment::Yes) {
+        return None;
+    }
+    Some(decode_fragment_identifier(
+        &url.fragment()?.encode_utf16().collect::<Vec<_>>(),
+    ))
+}
+
+/// The filter graph of the `<filter>` that `url` in the filter list of the 2D context of `canvas` names, whose style is
+/// up to date, for a bitmap of `width` by `height` pixels, if there is one that applies. Its primitives are added to
+/// `primitives_used`, and `origin_clean` is unset if it draws an image that is not origin-clean.
+pub(crate) fn resolve_canvas_filter_reference(
+    main_thread: &mut MainThread<'_>,
+    canvas: NodeRef,
+    url: &ak::Utf16String,
+    (width, height): (i32, i32),
+    primitives_used: &mut usize,
+    origin_clean: &mut bool,
+) -> Option<PublishedSvgFilter> {
+    let id = fragment_of_local_url(main_thread, canvas, url).filter(|id| !id.is_empty())?;
+    let filter = get_an_element_by_id(canvas.document(), ak::Utf16StringUnits::Utf16(&id))
+        .filter(|element| element.class_id() == NodeClassId::SVGFilterElement)?;
+
+    // A filter inside a display:none subtree isn't rendered, and leaves the draw unfiltered.
+    let is_rendered = |element: Element<'_>| {
+        element
+            .installed_style()
+            .is_some_and(|style| !style.computed_values().display().is_none())
+    };
+    let mut ancestor = Some(filter);
+    while let Some(element) = ancestor.and_then(|node| node.read(main_thread).as_element()) {
+        if !is_rendered(element) {
+            return None;
+        }
+        ancestor = ancestor.and_then(NodeRef::parent);
+    }
+
+    // NB: Every filter a list refers to counts toward one budget, as a CSS filter's one resolved filter does.
+    let filter = filter.read(main_thread);
+    if !filter_fits_primitive_budget(filter, primitives_used) {
+        return None;
+    }
+    // NB: An image that hasn't loaded yet draws nothing, since only the frames available now go to the compositor.
+    let draws_cross_origin_image = filter
+        .children()
+        .filter(|child| child.class_id() == NodeClassId::SVGFEImageElement)
+        .filter_map(|child| svg_fe_image_element::image_data(NodeRef::from(child)))
+        // SAFETY: The element keeps its image data alive.
+        .any(|image_data| unsafe { facts_of(image_data) }.is_cors_cross_origin.get());
+    if draws_cross_origin_image {
+        *origin_clean = false;
+    }
+    let mut published = PublishedSvgFilter::default();
+    push_filter_primitives(filter, &mut published, width, height);
+    Some(published)
 }
 
 /// Builds the filter graph of the `<filter>` `filter` into `published`, for an element whose painted size is
