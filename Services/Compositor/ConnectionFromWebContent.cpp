@@ -229,14 +229,9 @@ Messages::CompositorWebContentServer::DragImageForTestingResponse ConnectionFrom
     return { rect, pixel_color };
 }
 
-void ConnectionFromWebContent::did_paint_contexts_for_screenshot(u64 preparation_id)
+void ConnectionFromWebContent::prepare_remote_descendants_for_screenshot(Compositing::ScreenshotRequestId request_id, Web::CompositorContextId context_id, IPC::Reply<> reply)
 {
-    m_compositor_state->did_paint_contexts_for_screenshot(*this, preparation_id);
-}
-
-void ConnectionFromWebContent::prepare_remote_descendants_for_screenshot(Compositing::ScreenshotRequestId request_id, Web::CompositorContextId context_id)
-{
-    m_compositor_state->prepare_remote_descendants_for_screenshot(*this, request_id, context_id);
+    m_compositor_state->prepare_remote_descendants_for_screenshot(*this, request_id, context_id, move(reply));
 }
 
 void ConnectionFromWebContent::screenshot_frame_ready(Compositing::ScreenshotRequestId request_id, Web::CompositorContextId context_id, Gfx::IntSize size, Gfx::IntPoint origin)
