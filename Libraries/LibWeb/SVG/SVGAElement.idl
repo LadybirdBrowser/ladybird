@@ -1,5 +1,5 @@
 // https://svgwg.org/svg2-draft/linking.html#InterfaceSVGAElement
-[Exposed=Window, RustBindings]
+[Exposed=Window]
 interface SVGAElement : SVGGraphicsElement {
 
     [ImplementedIn=Rust] readonly attribute SVGAnimatedString target;

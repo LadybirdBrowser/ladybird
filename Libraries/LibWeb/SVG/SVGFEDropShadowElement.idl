@@ -1,5 +1,5 @@
 // https://drafts.csswg.org/filter-effects-1/#svgfedropshadowelement
-[Exposed=Window, RustBindings]
+[Exposed=Window]
 interface SVGFEDropShadowElement : SVGElement {
     [ImplementedIn=Rust] readonly attribute SVGAnimatedString in1;
     [ImplementedIn=Rust] readonly attribute SVGAnimatedNumber dx;

@@ -1,5 +1,5 @@
 // https://svgwg.org/svg2-draft/single-page.html#shapes-InterfaceSVGPolygonElement
-[Exposed=Window, RustBindings]
+[Exposed=Window]
 interface SVGPolygonElement : SVGGeometryElement {
 };
 
