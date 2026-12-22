@@ -148,8 +148,6 @@ public:
     void flush_canvas_2d_stream();
     void discard_canvas_2d_stream();
 
-    Optional<PlaceholderCanvasLink> allocate_placeholder_canvas(Gfx::IntSize);
-    void release_placeholder_canvas(Compositing::CanvasId);
     void commit_placeholder_canvas(PlaceholderCanvasLink, Optional<Compositing::CanvasId> source_canvas_id, Gfx::IntSize, bool origin_clean);
     PlaceholderCanvasPixels read_placeholder_canvas_pixels(Compositing::CanvasId, Gfx::IntRect);
 

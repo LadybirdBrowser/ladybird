@@ -80,8 +80,8 @@ endpoint CompositorWebContentServer
     [RustReceiver] stop_canvas_capture(u64 capture_id) =|
 
     // A placeholder shows transparent black of the size until a frame is committed to it.
-    allocate_placeholder_canvas(Gfx::IntSize size) => (Compositing::CanvasId canvas_id, u64 secret)
-    release_placeholder_canvas(Compositing::CanvasId canvas_id) =|
+    [RustSender] allocate_placeholder_canvas(Gfx::IntSize size) => (Compositing::CanvasId canvas_id, u64 secret)
+    [RustSender] release_placeholder_canvas(Compositing::CanvasId canvas_id) =|
     commit_placeholder_canvas(Compositing::CanvasId canvas_id, u64 secret, Optional<Compositing::CanvasId> source_canvas_id, Gfx::IntSize size, bool origin_clean) =|
     get_placeholder_canvas_pixels(Compositing::CanvasId canvas_id, Gfx::IntRect rect) => (Gfx::ShareableBitmap pixels, bool origin_clean)
 
