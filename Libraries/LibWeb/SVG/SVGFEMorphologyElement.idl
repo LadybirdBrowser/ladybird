@@ -7,10 +7,10 @@ interface SVGFEMorphologyElement : SVGElement {
     const unsigned short SVG_MORPHOLOGY_OPERATOR_ERODE = 1;
     const unsigned short SVG_MORPHOLOGY_OPERATOR_DILATE = 2;
 
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedString in1;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedEnumeration operator;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedNumber radiusX;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedNumber radiusY;
+    readonly attribute SVGAnimatedString in1;
+    readonly attribute SVGAnimatedEnumeration operator;
+    readonly attribute SVGAnimatedNumber radiusX;
+    readonly attribute SVGAnimatedNumber radiusY;
 };
 
 SVGFEMorphologyElement includes SVGFilterPrimitiveStandardAttributes;

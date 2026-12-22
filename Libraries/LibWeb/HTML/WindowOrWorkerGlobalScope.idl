@@ -6,29 +6,29 @@ callback VoidFunction = undefined ();
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#windoworworkerglobalscope
 interface mixin WindowOrWorkerGlobalScope {
-    [Replaceable, ImplementedIn=Rust] readonly attribute USVString origin;
-    [ImplementedIn=Rust] readonly attribute boolean isSecureContext;
-    [ImplementedIn=Rust] readonly attribute boolean crossOriginIsolated;
+    [Replaceable] readonly attribute USVString origin;
+    readonly attribute boolean isSecureContext;
+    readonly attribute boolean crossOriginIsolated;
 
-    [ImplementedIn=Rust] undefined reportError(any e);
+    undefined reportError(any e);
 
     // base64 utility methods
-    [ImplementedIn=Rust] DOMString btoa(DOMString data);
-    [ImplementedIn=Rust] ByteString atob(DOMString data);
+    DOMString btoa(DOMString data);
+    ByteString atob(DOMString data);
 
     // timers
-    [ImplementedIn=Rust] long setTimeout(TimerHandler handler, optional long timeout = 0, any... arguments);
-    [ImplementedIn=Rust] undefined clearTimeout(optional long id = 0);
-    [ImplementedIn=Rust] long setInterval(TimerHandler handler, optional long timeout = 0, any... arguments);
-    [ImplementedIn=Rust] undefined clearInterval(optional long id = 0);
+    long setTimeout(TimerHandler handler, optional long timeout = 0, any... arguments);
+    undefined clearTimeout(optional long id = 0);
+    long setInterval(TimerHandler handler, optional long timeout = 0, any... arguments);
+    undefined clearInterval(optional long id = 0);
 
     // microtask queuing
-    [ImplementedIn=Rust] undefined queueMicrotask(VoidFunction callback);
+    undefined queueMicrotask(VoidFunction callback);
 
     // ImageBitmap
-    [CreatesPromise, ImplementedIn=Rust, ImplementedAs=create_image_bitmap] Promise<ImageBitmap> createImageBitmap(ImageBitmapSource image, optional ImageBitmapOptions options = {});
-    [CreatesPromise, ImplementedIn=Rust, ImplementedAs=create_image_bitmap_with_source_rectangle] Promise<ImageBitmap> createImageBitmap(ImageBitmapSource image, long sx, long sy, long sw, long sh, optional ImageBitmapOptions options = {});
+    [CreatesPromise, ImplementedAs=create_image_bitmap] Promise<ImageBitmap> createImageBitmap(ImageBitmapSource image, optional ImageBitmapOptions options = {});
+    [CreatesPromise, ImplementedAs=create_image_bitmap_with_source_rectangle] Promise<ImageBitmap> createImageBitmap(ImageBitmapSource image, long sx, long sy, long sw, long sh, optional ImageBitmapOptions options = {});
 
     // structured cloning
-    [ImplementedIn=Rust] any structuredClone(any value, optional StructuredSerializeOptions options = {});
+    any structuredClone(any value, optional StructuredSerializeOptions options = {});
 };

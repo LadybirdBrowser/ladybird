@@ -1,4 +1,4 @@
 // https://dom.spec.whatwg.org/#mixin-slotable
 interface mixin Slottable {
-    [ImplementedIn=Rust] readonly attribute HTMLSlotElement? assignedSlot;
+    readonly attribute HTMLSlotElement? assignedSlot;
 };

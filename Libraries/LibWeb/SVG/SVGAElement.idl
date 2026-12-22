@@ -2,11 +2,11 @@
 [Exposed=Window]
 interface SVGAElement : SVGGraphicsElement {
 
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedString target;
+    readonly attribute SVGAnimatedString target;
     [Reflect] attribute DOMString download;
     [Reflect] attribute USVString ping;
     [Reflect] attribute DOMString rel;
-    [SameObject, PutForwards=value, ImplementedIn=Rust] readonly attribute DOMTokenList relList;
+    [SameObject, PutForwards=value] readonly attribute DOMTokenList relList;
     // NB: hreflang and type come from HyperlinkElementUtils.
 
     [Reflect=referrerpolicy, Enumerated=ReferrerPolicy] attribute DOMString referrerPolicy;

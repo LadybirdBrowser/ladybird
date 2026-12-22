@@ -1,14 +1,14 @@
 [Exposed=Nobody]
 interface InternalGamepad {
-    [ImplementedIn=Rust] readonly attribute sequence<long> buttons;
-    [ImplementedIn=Rust] readonly attribute sequence<long> axes;
-    [ImplementedIn=Rust] readonly attribute sequence<long> triggers;
+    readonly attribute sequence<long> buttons;
+    readonly attribute sequence<long> axes;
+    readonly attribute sequence<long> triggers;
 
-    [ImplementedIn=Rust] undefined setButton(long button, boolean down);
-    [ImplementedIn=Rust] undefined setAxis(long axis, short value);
+    undefined setButton(long button, boolean down);
+    undefined setAxis(long axis, short value);
 
-    [ImplementedIn=Rust] any getReceivedRumbleEffects();
-    [ImplementedIn=Rust] any getReceivedRumbleTriggerEffects();
+    any getReceivedRumbleEffects();
+    any getReceivedRumbleTriggerEffects();
 
-    [ImplementedIn=Rust] undefined disconnect();
+    undefined disconnect();
 };

@@ -1,6 +1,6 @@
 // https://w3c.github.io/pointerlock/#extensions-to-the-element-interface
 partial interface Element {
-    [ImplementedIn=Rust, CreatesPromise] Promise<undefined> requestPointerLock(optional PointerLockOptions options = {});
+    [CreatesPromise] Promise<undefined> requestPointerLock(optional PointerLockOptions options = {});
 };
 
 // https://w3c.github.io/pointerlock/#pointerlockoptions-dictionary

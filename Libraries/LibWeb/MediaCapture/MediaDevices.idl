@@ -2,12 +2,12 @@
 [Exposed=Window, SecureContext]
 interface MediaDevices : EventTarget {
     attribute EventHandler ondevicechange;
-    [CreatesPromise, ImplementedIn=Rust] Promise<sequence<MediaDeviceInfo>> enumerateDevices();
+    [CreatesPromise] Promise<sequence<MediaDeviceInfo>> enumerateDevices();
     // https://w3c.github.io/mediacapture-main/#dom-mediadevices-getsupportedconstraints
     // Returns a dictionary whose members are the constrainable properties known to the User Agent.
-    [ImplementedIn=Rust] MediaTrackSupportedConstraints getSupportedConstraints();
-    [CreatesPromise, ImplementedIn=Rust] Promise<MediaStream> getUserMedia(optional MediaStreamConstraints constraints = {});
+    MediaTrackSupportedConstraints getSupportedConstraints();
+    [CreatesPromise] Promise<MediaStream> getUserMedia(optional MediaStreamConstraints constraints = {});
 
     // https://w3c.github.io/mediacapture-screen-share/#mediadevices-additions
-    [CreatesPromise, ImplementedIn=Rust] Promise<MediaStream> getDisplayMedia(optional DisplayMediaStreamOptions options = {});
+    [CreatesPromise] Promise<MediaStream> getDisplayMedia(optional DisplayMediaStreamOptions options = {});
 };

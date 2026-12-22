@@ -1,8 +1,8 @@
 // https://svgwg.org/svg2-draft/single-page.html#shapes-InterfaceSVGLineElement
 [Exposed=Window]
 interface SVGLineElement : SVGGeometryElement {
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedLength x1;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedLength y1;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedLength x2;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedLength y2;
+    readonly attribute SVGAnimatedLength x1;
+    readonly attribute SVGAnimatedLength y1;
+    readonly attribute SVGAnimatedLength x2;
+    readonly attribute SVGAnimatedLength y2;
 };

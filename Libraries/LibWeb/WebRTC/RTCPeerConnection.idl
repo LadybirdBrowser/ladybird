@@ -5,33 +5,33 @@
 //         names expect the alias, and otherwise take us for an old Safari (WebRTC adapter libraries, e.g.).
 [Exposed=Window, LegacyWindowAlias=webkitRTCPeerConnection]
 interface RTCPeerConnection : EventTarget {
-    [ImplementedIn=Rust] constructor(optional RTCConfiguration configuration = {});
+    constructor(optional RTCConfiguration configuration = {});
 
-    [ImplementedIn=Rust] Promise<RTCSessionDescriptionInit> createOffer(optional RTCOfferOptions options = {});
-    [ImplementedIn=Rust] Promise<RTCSessionDescriptionInit> createAnswer(optional RTCAnswerOptions options = {});
+    Promise<RTCSessionDescriptionInit> createOffer(optional RTCOfferOptions options = {});
+    Promise<RTCSessionDescriptionInit> createAnswer(optional RTCAnswerOptions options = {});
 
-    [ImplementedIn=Rust] Promise<undefined> setLocalDescription(optional RTCLocalSessionDescriptionInit description = {});
-    [ImplementedIn=Rust] readonly attribute RTCSessionDescription? localDescription;
-    [ImplementedIn=Rust] readonly attribute RTCSessionDescription? currentLocalDescription;
-    [ImplementedIn=Rust] readonly attribute RTCSessionDescription? pendingLocalDescription;
+    Promise<undefined> setLocalDescription(optional RTCLocalSessionDescriptionInit description = {});
+    readonly attribute RTCSessionDescription? localDescription;
+    readonly attribute RTCSessionDescription? currentLocalDescription;
+    readonly attribute RTCSessionDescription? pendingLocalDescription;
 
-    [ImplementedIn=Rust] Promise<undefined> setRemoteDescription(RTCSessionDescriptionInit description);
-    [ImplementedIn=Rust] readonly attribute RTCSessionDescription? remoteDescription;
-    [ImplementedIn=Rust] readonly attribute RTCSessionDescription? currentRemoteDescription;
-    [ImplementedIn=Rust] readonly attribute RTCSessionDescription? pendingRemoteDescription;
+    Promise<undefined> setRemoteDescription(RTCSessionDescriptionInit description);
+    readonly attribute RTCSessionDescription? remoteDescription;
+    readonly attribute RTCSessionDescription? currentRemoteDescription;
+    readonly attribute RTCSessionDescription? pendingRemoteDescription;
 
-    [ImplementedIn=Rust] Promise<undefined> addIceCandidate(optional RTCIceCandidateInit candidate = {});
+    Promise<undefined> addIceCandidate(optional RTCIceCandidateInit candidate = {});
 
-    [ImplementedIn=Rust] readonly attribute RTCSignalingState signalingState;
-    [ImplementedIn=Rust] readonly attribute RTCIceGatheringState iceGatheringState;
-    [ImplementedIn=Rust] readonly attribute RTCIceConnectionState iceConnectionState;
-    [ImplementedIn=Rust] readonly attribute RTCPeerConnectionState connectionState;
+    readonly attribute RTCSignalingState signalingState;
+    readonly attribute RTCIceGatheringState iceGatheringState;
+    readonly attribute RTCIceConnectionState iceConnectionState;
+    readonly attribute RTCPeerConnectionState connectionState;
     [FIXME] readonly attribute boolean? canTrickleIceCandidates;
 
-    [ImplementedIn=Rust] undefined restartIce();
-    [ImplementedIn=Rust] RTCConfiguration getConfiguration();
-    [ImplementedIn=Rust] undefined setConfiguration(optional RTCConfiguration configuration = {});
-    [ImplementedIn=Rust] undefined close();
+    undefined restartIce();
+    RTCConfiguration getConfiguration();
+    undefined setConfiguration(optional RTCConfiguration configuration = {});
+    undefined close();
 
     attribute EventHandler onnegotiationneeded;
     attribute EventHandler onicecandidate;
@@ -59,21 +59,21 @@ interface RTCPeerConnection : EventTarget {
 
     [FIXME] static Promise<RTCCertificate> generateCertificate(AlgorithmIdentifier keygenAlgorithm);
 
-    [ImplementedIn=Rust] sequence<RTCRtpSender> getSenders();
-    [ImplementedIn=Rust] sequence<RTCRtpReceiver> getReceivers();
-    [ImplementedIn=Rust] sequence<RTCRtpTransceiver> getTransceivers();
-    [ImplementedIn=Rust] RTCRtpSender addTrack(MediaStreamTrack track, MediaStream... streams);
-    [ImplementedIn=Rust] undefined removeTrack(RTCRtpSender sender);
-    [ImplementedIn=Rust] RTCRtpTransceiver addTransceiver((MediaStreamTrack or DOMString) trackOrKind,
+    sequence<RTCRtpSender> getSenders();
+    sequence<RTCRtpReceiver> getReceivers();
+    sequence<RTCRtpTransceiver> getTransceivers();
+    RTCRtpSender addTrack(MediaStreamTrack track, MediaStream... streams);
+    undefined removeTrack(RTCRtpSender sender);
+    RTCRtpTransceiver addTransceiver((MediaStreamTrack or DOMString) trackOrKind,
             optional RTCRtpTransceiverInit init = {});
     attribute EventHandler ontrack;
 
-    [ImplementedIn=Rust] readonly attribute RTCSctpTransport? sctp;
-    [ImplementedIn=Rust] RTCDataChannel createDataChannel(USVString label,
+    readonly attribute RTCSctpTransport? sctp;
+    RTCDataChannel createDataChannel(USVString label,
             optional RTCDataChannelInit dataChannelDict = {});
     attribute EventHandler ondatachannel;
 
-    [ImplementedIn=Rust] Promise<RTCStatsReport> getStats(optional MediaStreamTrack? selector = null);
+    Promise<RTCStatsReport> getStats(optional MediaStreamTrack? selector = null);
 };
 
 dictionary RTCConfiguration {

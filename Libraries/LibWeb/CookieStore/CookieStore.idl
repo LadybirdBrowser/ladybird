@@ -55,12 +55,12 @@ interface CookieStore : EventTarget {
 // https://cookiestore.spec.whatwg.org/#Window
 [SecureContext]
 partial interface Window {
-    [SameObject, ImplementedIn=Rust, ReturnsJSValue] readonly attribute CookieStore cookieStore;
+    [SameObject, ReturnsJSValue] readonly attribute CookieStore cookieStore;
 };
 
 // https://cookiestore.spec.whatwg.org/#ServiceWorkerGlobalScope
 partial interface ServiceWorkerGlobalScope {
-    [SameObject, ImplementedIn=Rust, ReturnsJSValue] readonly attribute CookieStore cookieStore;
+    [SameObject, ReturnsJSValue] readonly attribute CookieStore cookieStore;
     // FIXME: attribute EventHandler oncookiechange;
 };
 

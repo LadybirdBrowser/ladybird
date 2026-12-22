@@ -7,45 +7,45 @@ interface HTMLElement : Element {
     // metadata attributes
     [Reflect, CEReactions] attribute DOMString title;
     [Reflect, CEReactions] attribute DOMString lang;
-    [CEReactions, ImplementedIn=Rust] attribute boolean translate;
-    [CEReactions, ImplementedIn=Rust] attribute DOMString dir;
+    [CEReactions] attribute boolean translate;
+    [CEReactions] attribute DOMString dir;
 
     // user interaction
-    [CEReactions, ImplementedIn=Rust] attribute (boolean or unrestricted double or DOMString)? hidden;
+    [CEReactions] attribute (boolean or unrestricted double or DOMString)? hidden;
     [Reflect, CEReactions] attribute boolean inert;
-    [ImplementedIn=Rust] undefined click();
+    undefined click();
     [Reflect=accesskey, CEReactions] attribute DOMString accessKey;
-    [ImplementedIn=Rust] readonly attribute DOMString accessKeyLabel;
-    [CEReactions, ImplementedIn=Rust] attribute boolean draggable;
-    [CEReactions, ImplementedIn=Rust] attribute boolean spellcheck;
-    [CEReactions, ImplementedIn=Rust] attribute DOMString writingSuggestions;
-    [CEReactions, ImplementedIn=Rust] attribute DOMString autocapitalize;
-    [CEReactions, ImplementedIn=Rust] attribute boolean autocorrect;
+    readonly attribute DOMString accessKeyLabel;
+    [CEReactions] attribute boolean draggable;
+    [CEReactions] attribute boolean spellcheck;
+    [CEReactions] attribute DOMString writingSuggestions;
+    [CEReactions] attribute DOMString autocapitalize;
+    [CEReactions] attribute boolean autocorrect;
 
     // scoped custom element registries
     [CEReactions, Reflect=customelementregistry] attribute DOMString htmlCustomElementRegistry;
 
-    [LegacyNullToEmptyString, CEReactions, ImplementedIn=Rust] attribute DOMString innerText;
-    [LegacyNullToEmptyString, CEReactions, ImplementedIn=Rust] attribute DOMString outerText;
+    [LegacyNullToEmptyString, CEReactions] attribute DOMString innerText;
+    [LegacyNullToEmptyString, CEReactions] attribute DOMString outerText;
 
-    [ImplementedIn=Rust] ElementInternals attachInternals();
+    ElementInternals attachInternals();
 
     // The popover API
-    [ImplementedIn=Rust] undefined showPopover(optional ShowPopoverOptions options = {});
-    [ImplementedIn=Rust] undefined hidePopover();
-    [ImplementedIn=Rust] boolean togglePopover(optional (TogglePopoverOptions or boolean) options = {});
-    [CEReactions, ImplementedIn=Rust] attribute DOMString? popover;
+    undefined showPopover(optional ShowPopoverOptions options = {});
+    undefined hidePopover();
+    boolean togglePopover(optional (TogglePopoverOptions or boolean) options = {});
+    [CEReactions] attribute DOMString? popover;
 
     [CEReactions, Reflect, ReflectRange=(0, 8)] attribute unsigned long headingOffset;
     [CEReactions, Reflect] attribute boolean headingReset;
 
     // https://drafts.csswg.org/cssom-view/#extensions-to-the-htmlelement-interface
-    [ImplementedIn=Rust] readonly attribute Element? scrollParent;
-    [ImplementedIn=Rust] readonly attribute Element? offsetParent;
-    [ImplementedIn=Rust] readonly attribute long offsetTop;
-    [ImplementedIn=Rust] readonly attribute long offsetLeft;
-    [ImplementedIn=Rust] readonly attribute long offsetWidth;
-    [ImplementedIn=Rust] readonly attribute long offsetHeight;
+    readonly attribute Element? scrollParent;
+    readonly attribute Element? offsetParent;
+    readonly attribute long offsetTop;
+    readonly attribute long offsetLeft;
+    readonly attribute long offsetWidth;
+    readonly attribute long offsetHeight;
 
 };
 
@@ -94,9 +94,9 @@ enum InputMode {
 
 // https://html.spec.whatwg.org/multipage/interaction.html#elementcontenteditable
 interface mixin ElementContentEditable {
-    [CEReactions, ImplementedIn=Rust] attribute DOMString contentEditable;
+    [CEReactions] attribute DOMString contentEditable;
     [Reflect=enterkeyhint, Enumerated=EnterKeyHint, CEReactions] attribute DOMString enterKeyHint;
-    [ImplementedIn=Rust] readonly attribute boolean isContentEditable;
+    readonly attribute boolean isContentEditable;
     [Reflect=inputmode, Enumerated=InputMode, CEReactions] attribute DOMString inputMode;
 };
 

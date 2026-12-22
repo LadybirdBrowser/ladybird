@@ -1,11 +1,11 @@
 // https://html.spec.whatwg.org/multipage/workers.html#dedicatedworkerglobalscope
 [Global=(Worker,DedicatedWorker),Exposed=DedicatedWorker]
 interface DedicatedWorkerGlobalScope : WorkerGlobalScope {
-    [Replaceable, ImplementedIn=Rust] readonly attribute DOMString name;
+    [Replaceable] readonly attribute DOMString name;
 
-    [NeedsCallerRealm, ImplementedIn=Rust, ImplementedAs=post_message_with_transfer] undefined postMessage(any message, sequence<object> transfer);
-    [NeedsCallerRealm, ImplementedIn=Rust, ImplementedAs=post_message] undefined postMessage(any message, optional StructuredSerializeOptions options = {});
-    [ImplementedIn=Rust] undefined close();
+    [NeedsCallerRealm, ImplementedAs=post_message_with_transfer] undefined postMessage(any message, sequence<object> transfer);
+    [NeedsCallerRealm, ImplementedAs=post_message] undefined postMessage(any message, optional StructuredSerializeOptions options = {});
+    undefined close();
 
     attribute EventHandler onmessage;
     attribute EventHandler onmessageerror;

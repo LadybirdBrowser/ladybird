@@ -11,12 +11,12 @@ interface SVGFETurbulenceElement : SVGElement {
     const unsigned short SVG_STITCHTYPE_STITCH = 1;
     const unsigned short SVG_STITCHTYPE_NOSTITCH = 2;
 
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedNumber baseFrequencyX;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedNumber baseFrequencyY;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedInteger numOctaves;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedNumber seed;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedEnumeration stitchTiles;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedEnumeration type;
+    readonly attribute SVGAnimatedNumber baseFrequencyX;
+    readonly attribute SVGAnimatedNumber baseFrequencyY;
+    readonly attribute SVGAnimatedInteger numOctaves;
+    readonly attribute SVGAnimatedNumber seed;
+    readonly attribute SVGAnimatedEnumeration stitchTiles;
+    readonly attribute SVGAnimatedEnumeration type;
 };
 
 SVGFETurbulenceElement includes SVGFilterPrimitiveStandardAttributes;

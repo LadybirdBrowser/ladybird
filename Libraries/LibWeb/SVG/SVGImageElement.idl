@@ -1,11 +1,11 @@
 // https://svgwg.org/svg2-draft/embedded.html#InterfaceSVGImageElement
 [Exposed=Window]
 interface SVGImageElement : SVGGraphicsElement {
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedLength x;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedLength y;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedLength width;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedLength height;
-    [SameObject, ImplementedIn=Rust] readonly attribute SVGAnimatedPreserveAspectRatio preserveAspectRatio;
+    readonly attribute SVGAnimatedLength x;
+    readonly attribute SVGAnimatedLength y;
+    readonly attribute SVGAnimatedLength width;
+    readonly attribute SVGAnimatedLength height;
+    [SameObject] readonly attribute SVGAnimatedPreserveAspectRatio preserveAspectRatio;
     [Reflect=crossorigin, Enumerated=CORSSettingsAttribute] attribute DOMString? crossOrigin;
 };
 

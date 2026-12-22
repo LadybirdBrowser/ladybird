@@ -1,5 +1,5 @@
 // https://svgwg.org/svg2-draft/types.html#InterfaceSVGTests
 interface mixin SVGTests {
-    [SameObject, ImplementedIn=Rust] readonly attribute SVGStringList requiredExtensions;
-    [SameObject, ImplementedIn=Rust] readonly attribute SVGStringList systemLanguage;
+    [SameObject] readonly attribute SVGStringList requiredExtensions;
+    [SameObject] readonly attribute SVGStringList systemLanguage;
 };

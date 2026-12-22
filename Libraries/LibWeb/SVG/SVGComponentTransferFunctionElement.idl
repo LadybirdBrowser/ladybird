@@ -10,11 +10,11 @@ interface SVGComponentTransferFunctionElement : SVGElement {
     const unsigned short SVG_FECOMPONENTTRANSFER_TYPE_LINEAR = 4;
     const unsigned short SVG_FECOMPONENTTRANSFER_TYPE_GAMMA = 5;
 
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedEnumeration type;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedNumberList tableValues;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedNumber slope;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedNumber intercept;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedNumber amplitude;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedNumber exponent;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedNumber offset;
+    readonly attribute SVGAnimatedEnumeration type;
+    readonly attribute SVGAnimatedNumberList tableValues;
+    readonly attribute SVGAnimatedNumber slope;
+    readonly attribute SVGAnimatedNumber intercept;
+    readonly attribute SVGAnimatedNumber amplitude;
+    readonly attribute SVGAnimatedNumber exponent;
+    readonly attribute SVGAnimatedNumber offset;
 };

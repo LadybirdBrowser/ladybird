@@ -16,5 +16,5 @@ interface SpeechSynthesis : EventTarget {
 
 // https://wicg.github.io/speech-api/#tts-section
 partial interface Window {
-    [SameObject, ImplementedIn=Rust, ReturnsJSValue] readonly attribute SpeechSynthesis speechSynthesis;
+    [SameObject, ReturnsJSValue] readonly attribute SpeechSynthesis speechSynthesis;
 };

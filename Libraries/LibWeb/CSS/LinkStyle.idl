@@ -1,4 +1,4 @@
 // https://drafts.csswg.org/cssom-1/#ref-for-linkstyle
 interface mixin LinkStyle {
-    [ImplementedIn=Rust] readonly attribute CSSStyleSheet? sheet;
+    readonly attribute CSSStyleSheet? sheet;
 };

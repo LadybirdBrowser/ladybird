@@ -1,10 +1,10 @@
 // https://w3c.github.io/svgwg/svg2-draft/struct.html#InterfaceSVGUseElement
 [Exposed=Window]
 interface SVGUseElement : SVGGraphicsElement {
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedLength x;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedLength y;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedLength width;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedLength height;
+    readonly attribute SVGAnimatedLength x;
+    readonly attribute SVGAnimatedLength y;
+    readonly attribute SVGAnimatedLength width;
+    readonly attribute SVGAnimatedLength height;
 };
 
 SVGUseElement includes SVGURIReference;

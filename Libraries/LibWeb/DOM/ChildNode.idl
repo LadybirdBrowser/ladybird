@@ -1,7 +1,7 @@
 // https://dom.spec.whatwg.org/#childnode
 interface mixin ChildNode {
-    [CEReactions, ImplementedIn=Rust, Unscopable] undefined before((Node or DOMString)... nodes);
-    [CEReactions, ImplementedIn=Rust, Unscopable] undefined after((Node or DOMString)... nodes);
-    [CEReactions, ImplementedIn=Rust, Unscopable] undefined replaceWith((Node or DOMString)... nodes);
-    [CEReactions, ImplementedIn=Rust, Unscopable] undefined remove();
+    [CEReactions, Unscopable] undefined before((Node or DOMString)... nodes);
+    [CEReactions, Unscopable] undefined after((Node or DOMString)... nodes);
+    [CEReactions, Unscopable] undefined replaceWith((Node or DOMString)... nodes);
+    [CEReactions, Unscopable] undefined remove();
 };

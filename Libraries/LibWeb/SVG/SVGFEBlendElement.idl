@@ -21,9 +21,9 @@ interface SVGFEBlendElement : SVGElement {
     const unsigned short SVG_FEBLEND_MODE_COLOR = 15;
     const unsigned short SVG_FEBLEND_MODE_LUMINOSITY = 16;
 
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedString in1;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedString in2;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedEnumeration mode;
+    readonly attribute SVGAnimatedString in1;
+    readonly attribute SVGAnimatedString in2;
+    readonly attribute SVGAnimatedEnumeration mode;
 };
 
 SVGFEBlendElement includes SVGFilterPrimitiveStandardAttributes;

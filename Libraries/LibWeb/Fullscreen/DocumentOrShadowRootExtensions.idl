@@ -1,4 +1,4 @@
 // https://fullscreen.spec.whatwg.org/#ref-for-documentorshadowroot
 partial interface mixin DocumentOrShadowRoot {
-    [LegacyLenientSetter, ImplementedIn=Rust] readonly attribute Element? fullscreenElement;
+    [LegacyLenientSetter] readonly attribute Element? fullscreenElement;
 };

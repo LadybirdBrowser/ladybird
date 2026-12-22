@@ -1,13 +1,13 @@
 // https://svgwg.org/svg2-draft/pservers.html#InterfaceSVGPatternElement
 [Exposed=Window]
 interface SVGPatternElement : SVGElement {
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedEnumeration patternUnits;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedEnumeration patternContentUnits;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedTransformList patternTransform;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedLength x;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedLength y;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedLength width;
-    [ImplementedIn=Rust] readonly attribute SVGAnimatedLength height;
+    readonly attribute SVGAnimatedEnumeration patternUnits;
+    readonly attribute SVGAnimatedEnumeration patternContentUnits;
+    readonly attribute SVGAnimatedTransformList patternTransform;
+    readonly attribute SVGAnimatedLength x;
+    readonly attribute SVGAnimatedLength y;
+    readonly attribute SVGAnimatedLength width;
+    readonly attribute SVGAnimatedLength height;
 };
 
 SVGPatternElement includes SVGFitToViewBox;

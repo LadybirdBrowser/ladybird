@@ -3,37 +3,37 @@
 interface HTMLSelectElement : HTMLElement {
     [HTMLConstructor] constructor();
 
-    [CEReactions, ImplementedIn=Rust] attribute DOMString autocomplete;
+    [CEReactions] attribute DOMString autocomplete;
     [CEReactions, Reflect] attribute boolean disabled;
-    [ImplementedIn=Rust] readonly attribute HTMLFormElement? form;
+    readonly attribute HTMLFormElement? form;
     [CEReactions, Reflect] attribute boolean multiple;
     [CEReactions, Reflect] attribute DOMString name;
     [CEReactions, Reflect] attribute boolean required;
-    [CEReactions, ImplementedIn=Rust] attribute unsigned long size;
+    [CEReactions] attribute unsigned long size;
 
-    [ImplementedIn=Rust] readonly attribute DOMString type;
+    readonly attribute DOMString type;
 
-    [SameObject, ImplementedIn=Rust] readonly attribute HTMLOptionsCollection options;
-    [CEReactions, ImplementedIn=Rust] attribute unsigned long length;
-    [ImplementedIn=Rust] getter HTMLOptionElement? item(unsigned long index);
-    [ImplementedIn=Rust] HTMLOptionElement? namedItem(DOMString name);
-    [CEReactions, ImplementedIn=Rust] undefined add((HTMLOptionElement or HTMLOptGroupElement) element, optional (HTMLElement or long)? before = null);
-    [CEReactions, ImplementedIn=Rust, ImplementedAs=remove] undefined remove(); // ChildNode overload
-    [CEReactions, ImplementedIn=Rust, ImplementedAs=remove_option] undefined remove(long index);
+    [SameObject] readonly attribute HTMLOptionsCollection options;
+    [CEReactions] attribute unsigned long length;
+    getter HTMLOptionElement? item(unsigned long index);
+    HTMLOptionElement? namedItem(DOMString name);
+    [CEReactions] undefined add((HTMLOptionElement or HTMLOptGroupElement) element, optional (HTMLElement or long)? before = null);
+    [CEReactions, ImplementedAs=remove] undefined remove(); // ChildNode overload
+    [CEReactions, ImplementedAs=remove_option] undefined remove(long index);
     [CEReactions] setter undefined (unsigned long index, HTMLOptionElement? option);
 
-    [SameObject, ImplementedIn=Rust] readonly attribute HTMLCollection selectedOptions;
-    [CEReactions, ImplementedIn=Rust] attribute long selectedIndex;
-    [CEReactions, ImplementedIn=Rust] attribute DOMString value;
+    [SameObject] readonly attribute HTMLCollection selectedOptions;
+    [CEReactions] attribute long selectedIndex;
+    [CEReactions] attribute DOMString value;
 
-    [ImplementedIn=Rust] readonly attribute boolean willValidate;
-    [ImplementedIn=Rust] readonly attribute ValidityState validity;
-    [ImplementedIn=Rust] readonly attribute DOMString validationMessage;
-    [ImplementedIn=Rust] boolean checkValidity();
-    [ImplementedIn=Rust] boolean reportValidity();
-    [ImplementedIn=Rust] undefined setCustomValidity(DOMString error);
+    readonly attribute boolean willValidate;
+    readonly attribute ValidityState validity;
+    readonly attribute DOMString validationMessage;
+    boolean checkValidity();
+    boolean reportValidity();
+    undefined setCustomValidity(DOMString error);
 
-    [ImplementedIn=Rust] undefined showPicker();
+    undefined showPicker();
 
-    [ImplementedIn=Rust] readonly attribute NodeList labels;
+    readonly attribute NodeList labels;
 };
