@@ -16,8 +16,7 @@ crate::stage::main_thread_ffi_entries!();
 
 /// Runs the document's layout update to a fixed point: style, then the layout tree build, then
 /// either a partial relayout of the registered boundaries or a full pass, until nothing is
-/// pending. The document-side steps run through the registered layout update host. Answers whether any pending font
-/// faces were requested.
+/// pending. The document-side steps run through the registered layout update host.
 ///
 /// # Safety
 ///
@@ -28,7 +27,7 @@ pub unsafe extern "C" fn render_state_update_layout(
     host: &DocumentHost,
     read: &BegunRead,
     inputs: &FfiLayoutUpdateInputs,
-) -> bool {
+) {
     // SAFETY: Guaranteed by the entry point's contract.
     let main_thread = unsafe { main_thread(host) };
     abort_on_panic(|| {
@@ -37,14 +36,8 @@ pub unsafe extern "C" fn render_state_update_layout(
         relayout_position_options_after_scroll(host);
         update_layout(&main_thread, host, read, inputs);
         attach_owed_image_resources(&main_thread, host, read);
-        // A pass that reached a web face still waiting on its load cannot start the fetch itself: the fetch, the
-        // font-display timer and the load-event delayer are all document state. It leaves the face's number behind
-        // instead, and the request happens here, once the pass has ended and in the same rendering update. A face that
-        // resolves as it is requested, as a local() one does, changes the fonts the pass picked.
-        let requested_faces = libgfx_rust::font::ladybird_gfx_request_wanted_pending_faces() != 0;
         assert!(running.replace(false), "no layout update is running");
-        requested_faces
-    })
+    });
 }
 
 /// Attaches the image resources the tree builds of a layout update owe, once its layout is done.

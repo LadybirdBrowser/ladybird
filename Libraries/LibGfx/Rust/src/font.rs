@@ -17,7 +17,7 @@ use ak::{FastHasher, Span};
 use std::borrow::Cow;
 use std::ffi::c_void;
 use std::hash::Hasher;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 unsafe extern "C" {
     fn ladybird_gfx_emoji_presentation_for_code_point(
@@ -765,17 +765,8 @@ pub fn emoji_presentation_for_code_point(
 }
 
 unsafe extern "C" {
-    /// Asks the document for the load of a face, and gives its `Gfx::PendingFontState`, or `PENDING_FACE_IS_GONE`.
-    fn ladybird_gfx_pending_face_resolve(face_id: u64) -> u8;
-
     // The process-wide state this crate is not allowed to hold; see `LibGfx/RustProcessState.cpp`.
     safe fn ladybird_gfx_process_next_font_id() -> u64;
-    fn ladybird_gfx_process_note_wanted_pending_face(face_id: u64);
-    fn ladybird_gfx_process_requeue_wanted_pending_face(face_id: u64);
-    fn ladybird_gfx_process_take_wanted_pending_faces(
-        context: *mut c_void,
-        visit: extern "C" fn(*mut c_void, u64, bool),
-    );
 }
 
 #[repr(C)]
@@ -796,7 +787,6 @@ pub struct FfiShapeFeature {
     pub requested_by_font_variant_caps: bool,
 }
 
-/// Mirrors `Gfx::PendingFontState`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PendingFontState {
     Invisible,
@@ -805,18 +795,9 @@ pub enum PendingFontState {
     Failed,
 }
 
-const PENDING_FACE_IS_GONE: u8 = 3;
-
-impl PendingFontState {
-    pub fn from_raw(raw: u8) -> Option<Self> {
-        match raw {
-            0 => Some(Self::Invisible),
-            1 => Some(Self::Visible),
-            2 => Some(Self::Failed),
-            _ => None,
-        }
-    }
-}
+/// Asks the document for the load of the face with a number, and gives the period of the face, or None for a face that
+/// is gone.
+type PendingFaceResolver<'a> = &'a dyn Fn(u64) -> Option<PendingFontState>;
 
 /// A range of code points, with both of its ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1045,7 +1026,7 @@ impl BeyondAsciiAnswers {
 /// A cascade list frozen at the moment the document published it: no caches to fill, no faces to
 /// resolve, nothing to ask the document. Everything a render pass needs to pick a font for a code
 /// point is here, and everything it decides that the document must act on is a number it leaves
-/// behind in [`take_wanted_pending_faces`].
+/// behind for [`request_wanted_pending_faces`].
 // NB: Aligned as FontEntry is, which keeps the reference counts off the line of the entry pointers every lookup reads.
 #[repr(align(128))]
 pub struct FrozenFontList {
@@ -1235,21 +1216,40 @@ impl FrozenFontFills {
     }
 }
 
-/// Drains the faces render passes have wanted since the last call. The document turns each number
-/// back into a face and resolves it, which is what starts the fetch and the display-period timer.
-///
-/// The list itself is LibGfx's C++ side's rather than a `static` here: this crate is compiled into
-/// more than one library, and on a linker with two-level namespaces a list one copy pushed to would
-/// not be the list the other copy drains. See `LibGfx/RustProcessState.cpp`.
-pub fn take_wanted_pending_faces() -> Vec<(u64, bool)> {
-    extern "C" fn visit(context: *mut c_void, face_id: u64, has_been_retried: bool) {
-        // SAFETY: The context is the vector below, alive for the call.
-        unsafe { &mut *context.cast::<Vec<(u64, bool)>>() }.push((face_id, has_been_retried));
-    }
-    let mut wanted = Vec::new();
-    // SAFETY: The context outlives the call, and the callback only appends to it.
-    unsafe { ladybird_gfx_process_take_wanted_pending_faces((&raw mut wanted).cast(), visit) };
+/// The faces that render passes wanted while looking code points up in frozen cascades, each with whether it was
+/// offered to the document once already, until the document requests their loads.
+static WANTED_PENDING_FACES: Mutex<Vec<(u64, bool)>> = Mutex::new(Vec::new());
+
+fn want_pending_face(face_id: u64, has_been_retried: bool) {
+    WANTED_PENDING_FACES
+        .lock()
+        .expect("nothing panics with the list locked")
+        .push((face_id, has_been_retried));
+}
+
+/// Requests the loads that render passes have wanted since the last call, and answers how many faces were still around
+/// to request. Call this on the document thread once a pass has ended: `resolve` turns each number back into a face and
+/// resolves it, which is what starts the fetch, arms the display-period timer and engages the load-event delayer.
+pub fn request_wanted_pending_faces(resolve: impl Fn(u64) -> Option<PendingFontState>) -> usize {
+    let wanted = std::mem::take(
+        &mut *WANTED_PENDING_FACES
+            .lock()
+            .expect("nothing panics with the list locked"),
+    );
     wanted
+        .into_iter()
+        .filter(|&(face_id, has_been_retried)| {
+            let is_around = resolve(face_id).is_some();
+            if !is_around && !has_been_retried {
+                // A frozen cascade wants a face once and never again, so a want the document could not
+                // act on is lost for good. Keep it for one more drain rather than drop it: the face may
+                // only have been out of reach for this one. A want is offered exactly twice, so a face
+                // that really is gone cannot make this spin.
+                want_pending_face(face_id, true);
+            }
+            is_around
+        })
+        .count()
 }
 
 /// Makes a cascade of the fonts that a request selects, in the order that a lookup visits them.
@@ -1529,7 +1529,7 @@ impl FrozenFontList {
         };
         let font = match remembered {
             Some(font) => Cow::Borrowed(font),
-            None => self.resolve_font_for_code_point(code_point, presentation, false),
+            None => self.resolve_font_for_code_point(code_point, presentation, None),
         };
         Self::with_synthetic_small_caps(font, code_point, language)
     }
@@ -1559,14 +1559,19 @@ impl FrozenFontList {
     }
 
     /// The font of a code point as the document sees the cascade now. A face that waits on its load is asked for its
-    /// load and for the font that it has by now, where a lookup of a render pass only records that it wants the
-    /// face. Call this on the thread of the document.
-    pub fn live_font_for_code_point(&self, code_point: u32, presentation: EmojiPresentation) -> Cow<'_, FontHandle> {
+    /// load, through `resolve`, and for the font that it has by now, where a lookup of a render pass only records that
+    /// it wants the face. Call this on the thread of the document.
+    pub fn live_font_for_code_point(
+        &self,
+        code_point: u32,
+        presentation: EmojiPresentation,
+        resolve: PendingFaceResolver<'_>,
+    ) -> Cow<'_, FontHandle> {
         if self.entries.iter().all(|entry| entry.pending.is_none()) {
             return self.font_for_code_point_borrowed(code_point, presentation);
         }
         Self::with_synthetic_small_caps(
-            self.resolve_font_for_code_point(code_point, presentation, true),
+            self.resolve_font_for_code_point(code_point, presentation, Some(resolve)),
             code_point,
             CaseLanguage::Default,
         )
@@ -1674,8 +1679,9 @@ impl FrozenFontList {
         &self,
         code_point: u32,
         presentation: EmojiPresentation,
-        live: bool,
+        live_resolver: Option<PendingFaceResolver<'_>>,
     ) -> Cow<'_, FontHandle> {
+        let live = live_resolver.is_some();
         let generation = self.fill_generation();
         let presentation_matches = |font: &FontHandle| font.is_emoji_font() == presentation.is_emoji;
         let contains_glyph = |entry: &FrozenEntry, ranges: &[UnicodeRange]| -> bool {
@@ -1696,9 +1702,8 @@ impl FrozenFontList {
                 if rendering_with_fallback || !entry.covers(code_point, &self.ranges) {
                     continue;
                 }
-                let (state, font) = if live {
-                    // SAFETY: The number names a face that the document registered.
-                    match PendingFontState::from_raw(unsafe { ladybird_gfx_pending_face_resolve(face_id) }) {
+                let (state, font) = if let Some(resolve) = live_resolver {
+                    match resolve(face_id) {
                         Some(PendingFontState::Failed) | None => continue,
                         Some(state) => (state, entry.live_font()),
                     }
@@ -1867,8 +1872,7 @@ impl FrozenFontList {
         if entry.wanted.swap(true, std::sync::atomic::Ordering::Relaxed) {
             return;
         }
-        // SAFETY: The list is LibGfx's, and the number is all it takes.
-        unsafe { ladybird_gfx_process_note_wanted_pending_face(face_id) };
+        want_pending_face(face_id, false);
     }
 
     /// Remembers the answer `font`, which is one of the cascade's own fonts, borrowed, or one the system fallback
@@ -2049,37 +2053,6 @@ pub unsafe extern "C" fn ladybird_gfx_frozen_font_list_retain(frozen: *const c_v
 pub unsafe extern "C" fn ladybird_gfx_frozen_font_list_release(frozen: *const c_void) {
     // SAFETY: Guaranteed by the caller.
     unsafe { Arc::decrement_strong_count(frozen.cast::<FrozenFontList>()) };
-}
-
-/// Requests the load of a face a render pass wanted, and answers whether the face was still around
-/// to request. This is the document-thread half of the pending-face handover: a pass records the
-/// number, and resolving it here is what starts the fetch, arms the display-period timer and
-/// engages the load-event delayer.
-#[unsafe(no_mangle)]
-pub extern "C" fn ladybird_gfx_request_wanted_pending_face(face_id: u64, has_been_retried: bool) -> bool {
-    // SAFETY: The id names a face the document registered.
-    if unsafe { ladybird_gfx_pending_face_resolve(face_id) } != PENDING_FACE_IS_GONE {
-        return true;
-    }
-    if !has_been_retried {
-        // A frozen cascade wants a face once and never again, so a want the document could not
-        // act on is lost for good. Keep it for one more drain rather than drop it: the face may
-        // only have been out of reach for this one. A want is offered exactly twice, so a face
-        // that really is gone cannot make this spin.
-        // SAFETY: The list is LibGfx's, and the number is all it takes.
-        unsafe { ladybird_gfx_process_requeue_wanted_pending_face(face_id) };
-    }
-    false
-}
-
-/// Requests the loads render passes wanted since the last call, and answers how many faces were
-/// still around to request.
-#[unsafe(no_mangle)]
-pub extern "C" fn ladybird_gfx_request_wanted_pending_faces() -> usize {
-    take_wanted_pending_faces()
-        .into_iter()
-        .filter(|(face_id, has_been_retried)| ladybird_gfx_request_wanted_pending_face(*face_id, *has_been_retried))
-        .count()
 }
 
 /// # Safety

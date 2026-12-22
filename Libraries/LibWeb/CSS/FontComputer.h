@@ -24,6 +24,10 @@ bool web_css_font_computer_should_defer_initial_paint(GC::ForeignCell const&);
 bool web_css_font_computer_has_completed_initial_paint(GC::ForeignCell const&, bool& had_pending_fonts);
 size_t web_css_font_computer_font_face_count(GC::ForeignCell const&);
 void web_css_font_computer_set_fonts_are_pending_on_the_environment(GC::ForeignCell const&, bool);
+
+// Requests the loads that render passes wanted, and answers whether any face was requested; see
+// Bindings/Rust/src/css/font_face.rs.
+bool web_css_request_wanted_pending_faces();
 }
 
 }

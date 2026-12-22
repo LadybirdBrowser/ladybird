@@ -52,14 +52,6 @@ use crate::platform::timer::CppTimer;
 /// AtRuleID::FontFace.
 const FONT_FACE_AT_RULE: u8 = 0;
 
-unsafe extern "C" {
-    /// Has LibGfx resolve the pending faces of cascades, which name them by number, through `resolver`. That gives the
-    /// PendingFontState of the face, or PENDING_FACE_IS_GONE.
-    safe fn ladybird_gfx_set_pending_face_resolver(resolver: extern "C" fn(u64) -> u8);
-}
-
-const PENDING_FACE_IS_GONE: u8 = 3;
-
 /// https://drafts.csswg.org/css-font-loading/#enumdef-fontfaceloadstatus
 #[derive(Clone, Copy, Eq, PartialEq)]
 #[repr(u8)]
@@ -110,16 +102,25 @@ thread_local! {
     static FONT_FACES_BY_ID: RefCell<HashMap<FontFaceId, WeakFontFace>> = RefCell::default();
 }
 
-extern "C" fn resolve_pending_face(id: u64) -> u8 {
+/// Asks for the load of the pending face that a cascade names by this number, and gives its period, or None for a face
+/// that is gone.
+pub(crate) fn resolve_pending_face(id: u64) -> Option<PendingFontState> {
     let font_face = FONT_FACES_BY_ID.with_borrow(|font_faces| font_faces.get(&FontFaceId(id)).and_then(GcWeak::get));
     // NB: A layout can want a face that left its last font source before the layout was taken in. The face stays around
     //     until the next collection, but nothing renders with it anymore, so it must not start loading.
     match font_face {
         Some(font_face) if !font_face.containing_sets.borrow().is_empty() => {
-            font_face.resolve_for_rendering(Vm::of_this_thread()) as u8
+            Some(font_face.resolve_for_rendering(Vm::of_this_thread()))
         }
-        _ => PENDING_FACE_IS_GONE,
+        _ => None,
     }
+}
+
+/// Requests the loads that render passes wanted, and answers whether any face was requested. Call this on the document
+/// thread once a pass has ended.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_css_request_wanted_pending_faces() -> bool {
+    libgfx_rust::font::request_wanted_pending_faces(resolve_pending_face) != 0
 }
 
 /// The @font-face rule that a face is connected to.
@@ -248,7 +249,6 @@ impl FontFace {
         font_face.this.set(Some(font_face));
         let weak_font_face = GcWeak::new(vm.heap(), font_face);
         FONT_FACES_BY_ID.with_borrow_mut(|font_faces| font_faces.insert(id, weak_font_face));
-        ladybird_gfx_set_pending_face_resolver(resolve_pending_face);
         font_face
     }
 

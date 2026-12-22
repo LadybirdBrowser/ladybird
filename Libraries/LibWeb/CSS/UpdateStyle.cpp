@@ -9,10 +9,10 @@
 #include <AK/Format.h>
 #include <AK/HashTable.h>
 #include <AK/ScopeGuard.h>
-#include <LibGfx/FontCascadeList.h>
 #include <LibWeb/Animations/AnimationEffect.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/CustomPropertyData.h>
+#include <LibWeb/CSS/FontComputer.h>
 #include <LibWeb/CSS/MainEffects.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
@@ -1093,7 +1093,7 @@ bool Document::update_style_for_element(AbstractElement const& abstract_element,
     update_highlight_style_observability();
     flush_throttled_animation_style_update_for_node(abstract_element.element());
     auto result = CSS::update_style_for_element(read, *this, abstract_element, mode);
-    if (Gfx::request_wanted_pending_faces())
+    if (CSS::web_css_request_wanted_pending_faces())
         result = CSS::update_style_for_element(read, *this, abstract_element, mode);
     return result;
 }
