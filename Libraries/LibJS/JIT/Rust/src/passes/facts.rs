@@ -174,7 +174,7 @@ pub(super) struct Moved<'n> {
     nodes: MovedLists<'n, NodeId>,
     cells: MovedLists<'n, CellId>,
     contents: MovedLists<'n, (Location, NodeId)>,
-    refinements: MovedLists<'n, (NodeId, NodeId)>,
+    anchors: MovedLists<'n, ((NodeId, Established), NodeId)>,
     branch_outcomes: MovedLists<'n, (BranchKey, bool)>,
 }
 
@@ -191,7 +191,7 @@ impl<'n> Moved<'n> {
             nodes: MovedLists::new_in(zone),
             cells: MovedLists::new_in(zone),
             contents: MovedLists::new_in(zone),
-            refinements: MovedLists::new_in(zone),
+            anchors: MovedLists::new_in(zone),
             branch_outcomes: MovedLists::new_in(zone),
         }
     }
@@ -580,6 +580,19 @@ impl Location {
     }
 }
 
+/// What a node can establish about a value (see `Facts::anchor()`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Established {
+    /// It is an object.
+    Object,
+    /// It has one of a set of shapes.
+    Shapes,
+    /// It has elements of a kind.
+    ElementsKind,
+    /// It is a constant.
+    Value,
+}
+
 /// What is known at one point of the program. Its lists are in a work zone, and the facts at other points may share
 /// them (see `share()`).
 #[derive(Debug)]
@@ -612,11 +625,12 @@ pub(super) struct Facts<'w> {
     /// Whether the code is known to be valid (see `Op::AssumeValid`): no
     /// other code ran since an `AssumeValid`.
     code_valid: bool,
-    /// For values, the latest node that refines them (see `Op::Refine`) on
-    /// every path here, or the value itself where it is what it is known to
-    /// be by its definition: what replaces a check that is known to pass,
-    /// so that the nodes using it stay behind the check that passed.
-    refinements: FactMap<'w, NodeId, NodeId>,
+    /// For what is known about values, the node that established it on every
+    /// path here (see `Established`): what a check that is known to pass is
+    /// replaced by comes from it, so that the nodes using it stay behind what
+    /// they rely on. Facts that different nodes established on different
+    /// paths have none. Killed with the facts.
+    anchors: FactMap<'w, (NodeId, Established), NodeId>,
     /// Whether branches on conditions of the values they test alone (see
     /// `BranchKey`) held, where they went the same way on every path here.
     branch_outcomes: FactMap<'w, BranchKey, bool>,
@@ -635,7 +649,7 @@ impl PartialEq for Facts<'_> {
             contents,
             unexposed,
             code_valid,
-            refinements,
+            anchors,
             branch_outcomes,
         } = self;
         *kinds == other.kinds
@@ -647,7 +661,7 @@ impl PartialEq for Facts<'_> {
             && *contents == other.contents
             && *unexposed == other.unexposed
             && *code_valid == other.code_valid
-            && *refinements == other.refinements
+            && *anchors == other.anchors
             && *branch_outcomes == other.branch_outcomes
     }
 }
@@ -666,7 +680,7 @@ impl<'w> Facts<'w> {
             contents: FactMap::new(),
             unexposed: FactSet::new(),
             code_valid: false,
-            refinements: FactMap::new(),
+            anchors: FactMap::new(),
             branch_outcomes: FactMap::new(),
         }
     }
@@ -684,7 +698,7 @@ impl<'w> Facts<'w> {
             contents,
             unexposed,
             code_valid,
-            refinements,
+            anchors,
             branch_outcomes,
         } = self;
         Self {
@@ -698,7 +712,7 @@ impl<'w> Facts<'w> {
             contents: contents.share(),
             unexposed: unexposed.share(),
             code_valid: *code_valid,
-            refinements: refinements.share(),
+            anchors: anchors.share(),
             branch_outcomes: branch_outcomes.share(),
         }
     }
@@ -716,7 +730,7 @@ impl<'w> Facts<'w> {
             contents,
             unexposed,
             code_valid,
-            refinements,
+            anchors,
             branch_outcomes,
         } = self;
         let shape_lists = &mut moved.shape_lists;
@@ -733,7 +747,7 @@ impl<'w> Facts<'w> {
             contents: FactMap(contents.0.move_copied(&mut moved.contents)),
             unexposed: FactSet(unexposed.0.move_copied(&mut moved.nodes)),
             code_valid: *code_valid,
-            refinements: FactMap(refinements.0.move_copied(&mut moved.refinements)),
+            anchors: FactMap(anchors.0.move_copied(&mut moved.anchors)),
             branch_outcomes: FactMap(branch_outcomes.0.move_copied(&mut moved.branch_outcomes)),
         }
     }
@@ -912,6 +926,8 @@ impl<'w> Facts<'w> {
         let unvalidated = self.unvalidated.contains(&value);
         if unvalidated {
             self.unvalidated.remove(self.zone, &value);
+            // NB: What established the shape did so before other code ran.
+            self.anchors.remove(self.zone, &(value, Established::Shapes));
         }
         let narrowed: &'w [ShapeCheck] = match self.shapes(value) {
             Some(known) if known == shapes => return,
@@ -952,6 +968,7 @@ impl<'w> Facts<'w> {
             }
             None => self.shapes.clear(),
         }
+        self.forget_anchors_of_killed_facts();
     }
 
     /// A store to `offset` of some object, which may alias any object.
@@ -994,18 +1011,29 @@ impl<'w> Facts<'w> {
         self.unexposed.remove(self.zone, &object);
     }
 
-    pub fn refinement(&self, value: NodeId) -> Option<NodeId> {
-        self.refinements.get(&value).copied()
+    /// The node that established what is known about `value`, if it is the
+    /// same one on every path here.
+    pub fn anchor(&self, value: NodeId, established: Established) -> Option<NodeId> {
+        self.anchors.get(&(value, established)).copied()
     }
 
-    pub fn set_refinement(&mut self, value: NodeId, refinement: NodeId) {
-        self.refinements.insert(self.zone, value, refinement);
+    /// Records that `node` established what is known about `value`.
+    pub fn set_anchor(&mut self, value: NodeId, established: Established, node: NodeId) {
+        self.anchors.insert(self.zone, (value, established), node);
     }
 
-    /// A branch establishes facts about `value`, which only the branch's
-    /// refinement of it can stand for.
-    pub fn forget_refinement(&mut self, value: NodeId) {
-        self.refinements.remove(self.zone, &value);
+    /// Forgets what established facts that were killed.
+    fn forget_anchors_of_killed_facts(&mut self) {
+        let (shapes, elements) = (&self.shapes, &self.elements);
+        let holds = |(value, established): &(NodeId, Established)| match established {
+            Established::Shapes => shapes.contains_key(value),
+            Established::ElementsKind => elements.contains_key(value),
+            Established::Object | Established::Value => true,
+        };
+        if self.anchors.keys().all(holds) {
+            return;
+        }
+        self.anchors.retain(self.zone, |key, _| holds(key));
     }
 
     pub fn is_code_valid(&self) -> bool {
@@ -1072,6 +1100,9 @@ impl<'w> Facts<'w> {
         if writes.intersects(Locations::SHAPES) && !self.valid_prototype_chains.is_empty() {
             self.valid_prototype_chains.clear();
         }
+        if writes.intersects(Locations::SHAPES) || writes.intersects(Locations::ELEMENT_COUNTS) {
+            self.forget_anchors_of_killed_facts();
+        }
     }
 
     /// What holds at a merge of paths where `facts` hold. Facts that know
@@ -1110,7 +1141,7 @@ impl<'w> Facts<'w> {
             }
             merged.code_valid &= other.code_valid;
             merged.branch_outcomes.intersect(zone, &other.branch_outcomes);
-            merged.refinements.intersect(zone, &other.refinements);
+            merged.anchors.intersect(zone, &other.anchors);
             merged.shapes.merge(zone, &other.shapes, |shapes, other_shapes| {
                 if other_shapes.iter().any(|shape| !shapes.contains(shape)) {
                     let mut united = ZoneVec::from_slice_in(shapes, zone);
