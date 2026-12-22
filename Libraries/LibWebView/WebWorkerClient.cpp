@@ -347,13 +347,11 @@ void WebWorkerClient::request_media_server_connection(IPC::Reply<Optional<IPC::T
     });
 }
 
-Messages::WebWorkerClient::RequestImageDecoderConnectionResponse WebWorkerClient::request_image_decoder_connection()
+void WebWorkerClient::request_image_decoder_connection(IPC::ChannelEnd<ImageDecoderServerEndpoint> client)
 {
     // NB: A thread is part of its process, and what the decoder of a process may see goes by all that the process hosts.
-    auto host = m_host.strong_ref();
-    if (!host)
-        return Optional<IPC::TransportHandle> {};
-    return host->connect_new_image_decoder_client(m_image_decoder_client_generation);
+    if (auto host = m_host.strong_ref())
+        host->connect_new_image_decoder_client(move(client), m_image_decoder_client_generation);
 }
 
 void WebWorkerClient::did_release_image_decoder()

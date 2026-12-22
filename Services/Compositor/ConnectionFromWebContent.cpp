@@ -61,18 +61,18 @@ void ConnectionFromWebContent::drop_image_decoder()
     m_image_decoder = nullptr;
 }
 
-void ConnectionFromWebContent::connect_to_image_decoder(IPC::TransportHandle handle)
+void ConnectionFromWebContent::connect_to_image_decoder(IPC::ChannelEnd<ImageDecoderClientEndpoint> end)
 {
     // NB: A new channel means a new decoder, whose sessions the ones of the old decoder must not be confused with.
     m_compositor_state->animated_image_decoder_lost(*this);
     drop_image_decoder();
 
-    auto transport_or_error = handle.create_transport();
-    if (transport_or_error.is_error()) {
-        dbgln("Compositor: Could not take up an image decoder channel: {}", transport_or_error.error());
+    auto image_decoder = end.connect<ImageDecoderClient::Client>();
+    if (image_decoder.is_error()) {
+        dbgln("Compositor: Could not take up an image decoder channel: {}", image_decoder.error());
         return;
     }
-    m_image_decoder = make_ref_counted<ImageDecoderClient::Client>(transport_or_error.release_value());
+    m_image_decoder = image_decoder.release_value();
     m_image_decoder->on_death = [this] {
         m_compositor_state->animated_image_decoder_lost(*this);
         drop_image_decoder();

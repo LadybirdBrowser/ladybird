@@ -8,9 +8,12 @@
 #pragma once
 
 #include <AK/kmalloc.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibImageDecoderClient/Client.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Platform/ImageCodecPlugin.h>
+
+class ImageDecoderServerEndpoint;
 
 namespace Web::Platform {
 
@@ -32,7 +35,7 @@ public:
     virtual ErrorOr<DecodedFirstFrame> decode_first_frame_synchronously(ReadonlyBytes, Optional<Gfx::IntSize> ideal_size) override;
 
     virtual void stop_animation_decode(i64 session_id) override;
-    virtual void connect_frame_client(IPC::TransportHandle) override;
+    virtual void connect_frame_client(IPC::ChannelEnd<ImageDecoderServerEndpoint>) override;
     virtual u64 client_generation() const override { return m_client_generation; }
 
     // Gives up the client, as if its decoder had crashed. The next image to decode connects a new one.

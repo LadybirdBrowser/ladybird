@@ -68,16 +68,17 @@ void ExtensionToolbarIcons::keep_only(Vector<u64> const& load_serials)
 void ExtensionToolbarIcons::decode(u64 load_serial, ByteBuffer data, Optional<ByteString> mime_type)
 {
     if (!m_decoder) {
-        auto handle = ImageDecoderManager::the().connect_browser_client();
-        auto transport = handle.is_error() ? ErrorOr<NonnullOwnPtr<IPC::Transport>> { handle.release_error() } : handle.value().create_transport();
-        if (transport.is_error()) {
-            warnln("Could not decode the icon of an extension: {}", transport.error());
-            if (!handle.is_error())
-                ImageDecoderManager::the().process_did_release_decoder(ImageDecoderManager::browser_client_id);
+        auto decoder = [] -> ErrorOr<NonnullRefPtr<ImageDecoderClient::Client>> {
+            auto channel = TRY(IPC::open_channel<ImageDecoderClient::Client>());
+            TRY(ImageDecoderManager::the().connect_browser_client(move(channel.peer_end)));
+            return channel.connection;
+        }();
+        if (decoder.is_error()) {
+            warnln("Could not decode the icon of an extension: {}", decoder.error());
             did_finish(load_serial, {});
             return;
         }
-        m_decoder = make_ref_counted<ImageDecoderClient::Client>(transport.release_value());
+        m_decoder = decoder.release_value();
         m_decoder->on_death = [this] {
             // NB: A decoder that died answers no more, so what waits for it gets no icon. An icon whose file is still
             //     being read goes to the next decoder.

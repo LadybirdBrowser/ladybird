@@ -180,7 +180,7 @@ endpoint WebContentClient routed by Web::PageId page_id
     // The renderer's connection to its ScreenCaptureServer, which a server hands out once. None without a server.
     request_screen_capture_server_connection() => (Optional<IPC::TransportHandle> handle)
     request_webrtc_client_connection() => (Optional<IPC::TransportHandle> handle)
-    request_image_decoder_connection() => (Optional<IPC::TransportHandle> handle)
+    request_image_decoder_connection(IPC::ChannelEnd<ImageDecoderServerEndpoint> client) =|
     did_release_image_decoder() =|
     request_video_presentation_channel() =|
 

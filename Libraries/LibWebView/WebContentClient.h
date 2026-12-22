@@ -79,6 +79,7 @@
 #include <WebContent/WebContentClientEndpoint.h>
 #include <WebContent/WebContentServerEndpoint.h>
 
+class ImageDecoderServerEndpoint;
 class WebWorkerClientEndpoint;
 
 namespace WebView {
@@ -170,7 +171,7 @@ public:
     void did_host_document_of_site(Utf16String site);
 
     // Connects a client to the ImageDecoder of this process, for its main thread or for a worker on a thread of it.
-    Optional<IPC::TransportHandle> connect_new_image_decoder_client(Optional<u64>& client_generation);
+    void connect_new_image_decoder_client(IPC::ChannelEnd<ImageDecoderServerEndpoint> client, Optional<u64>& client_generation);
 
     // A process that has hosted local file content may read local files. Site isolation gives such content processes
     // of its own, which host nothing else.
@@ -340,7 +341,7 @@ private:
     virtual Messages::WebContentClient::RequestCameraServerConnectionResponse request_camera_server_connection() override;
     virtual Messages::WebContentClient::RequestScreenCaptureServerConnectionResponse request_screen_capture_server_connection() override;
     virtual Messages::WebContentClient::RequestWebrtcClientConnectionResponse request_webrtc_client_connection() override;
-    virtual Messages::WebContentClient::RequestImageDecoderConnectionResponse request_image_decoder_connection() override;
+    virtual void request_image_decoder_connection(IPC::ChannelEnd<ImageDecoderServerEndpoint> client) override;
     virtual void did_release_image_decoder() override;
     virtual void request_video_presentation_channel() override;
     virtual void gamepad_play_effect(Web::Gamepad::GamepadHandle handle, Web::Gamepad::GamepadEffect effect) override;

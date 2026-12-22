@@ -19,6 +19,7 @@
 #include <LibGfx/BitmapSequence.h>
 #include <LibGfx/ColorSpace.h>
 #include <LibGfx/ImageFormats/ImageDecoder.h>
+#include <LibIPC/ChannelEnd.h>
 #include <LibIPC/ConnectionFromClient.h>
 
 namespace ImageDecoder {
@@ -88,7 +89,7 @@ private:
     virtual Messages::ImageDecoderServer::DecodeFirstFrameSynchronouslyResponse decode_first_frame_synchronously(IPC::BufferCopiedOnReceipt, Optional<Gfx::IntSize> ideal_size, Optional<ByteString> mime_type) override;
     virtual void request_animation_frames(i64 session_id, u32 start_frame_index, u32 count, IPC::Reply<FrameResult>) override;
     virtual void stop_animation_decode(i64 session_id) override;
-    virtual void connect_frame_client(IPC::TransportHandle) override;
+    virtual void connect_frame_client(IPC::ChannelEnd<ImageDecoderServerEndpoint>) override;
 
     // A frame client only plays the animations of the client that connected it, so it does not keep the decoder running.
     enum class IsFrameClient : u8 {

@@ -85,12 +85,11 @@ ErrorOr<IPC::TransportHandle> ConnectionFromClient::request_media_server_transpo
     return answer->take_handle().release_value();
 }
 
-ErrorOr<NonnullOwnPtr<IPC::Transport>> ConnectionFromClient::request_image_decoder_transport()
+ErrorOr<NonnullRefPtr<ImageDecoderClient::Client>> ConnectionFromClient::connect_to_image_decoder()
 {
-    auto response = send_sync_but_allow_failure<Messages::WebWorkerClient::RequestImageDecoderConnection>();
-    if (!response || !response->handle().has_value())
-        return Error::from_string_literal("The Browser did not connect an image decoder");
-    return response->take_handle()->create_transport();
+    auto channel = TRY(IPC::open_channel<ImageDecoderClient::Client>());
+    async_request_image_decoder_connection(channel.peer_end);
+    return channel.connection;
 }
 
 void ConnectionFromClient::connect_to_compositor()
@@ -220,9 +219,7 @@ void ConnectionFromClient::set_up_agent_services()
 
     // Many workers never decode an image, so the Browser connects this one to a decoder when it first has one to decode.
     Web::Platform::ImageCodecPlugin::install(*new Web::Platform::RemoteImageCodecPlugin(
-        [this] -> ErrorOr<NonnullRefPtr<ImageDecoderClient::Client>> {
-            return try_make_ref_counted<ImageDecoderClient::Client>(TRY(request_image_decoder_transport()));
-        },
+        [this] { return connect_to_image_decoder(); },
         [this] { async_did_release_image_decoder(); }));
 }
 

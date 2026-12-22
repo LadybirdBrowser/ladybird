@@ -282,7 +282,7 @@ void CompositorConnection::ensure_image_decoder_channel()
     if (m_image_decoder_channel_client_generation == image_codec.client_generation())
         return;
 
-    auto channel_or_error = IPC::TransportHandle::create_pair();
+    auto channel_or_error = IPC::create_channel<ImageDecoderServerEndpoint, ImageDecoderClientEndpoint>();
     if (channel_or_error.is_error()) {
         dbgln("Failed to create an image decoder channel for the Compositor: {}", channel_or_error.error());
         return;

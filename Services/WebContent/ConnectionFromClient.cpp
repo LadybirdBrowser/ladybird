@@ -704,12 +704,11 @@ ErrorOr<NonnullOwnPtr<IPC::Transport>> ConnectionFromClient::request_webrtc_clie
     return response->take_handle()->create_transport();
 }
 
-ErrorOr<NonnullOwnPtr<IPC::Transport>> ConnectionFromClient::request_image_decoder_transport()
+ErrorOr<NonnullRefPtr<ImageDecoderClient::Client>> ConnectionFromClient::connect_to_image_decoder()
 {
-    auto response = send_sync_but_allow_failure<Messages::WebContentClient::RequestImageDecoderConnection>();
-    if (!response || !response->handle().has_value())
-        return Error::from_string_literal("The Browser did not connect an image decoder");
-    return response->take_handle()->create_transport();
+    auto channel = TRY(IPC::open_channel<ImageDecoderClient::Client>());
+    async_request_image_decoder_connection(channel.peer_end);
+    return channel.connection;
 }
 
 TestConnection* ConnectionFromClient::test_connection()
