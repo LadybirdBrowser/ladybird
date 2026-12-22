@@ -55,6 +55,8 @@ use crate::runtime::object::IntegrityLevel;
 use crate::runtime::object::PropertyKind;
 use crate::runtime::object_constructor::{OwnPropertyKeyTypes, try_own_property_keys_without_running_code};
 use crate::runtime::object_prototype::ObjectPrototype;
+use crate::runtime::promise::{FastPathCaller, as_promise, try_promise_resolve};
+use crate::runtime::promise_prototype::{try_catch, try_finally, try_then};
 use crate::runtime::proxy_constructor::proxy_create;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
@@ -254,6 +256,10 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::TypedArrayPrototypeFill => jit_function_address!(typed_array_fill),
         Intrinsic::TypedArrayPrototypeSubarray => jit_function_address!(typed_array_subarray),
         Intrinsic::ArrayBufferIsView => jit_function_address!(array_buffer_is_view),
+        Intrinsic::PromisePrototypeThen => jit_function_address!(promise_then),
+        Intrinsic::PromisePrototypeCatch => jit_function_address!(promise_catch),
+        Intrinsic::PromisePrototypeFinally => jit_function_address!(promise_finally),
+        Intrinsic::PromiseResolve => jit_function_address!(promise_resolve),
         Intrinsic::NewArrayBuffer => jit_function_address!(new_array_buffer),
         Intrinsic::NewSharedArrayBuffer => jit_function_address!(new_shared_array_buffer),
         Intrinsic::DataViewPrototypeGetFloat16 => jit_function_address!(data_view_get_float16),
@@ -2296,6 +2302,68 @@ extern "C" fn typed_array_to_string_tag(vm: &Vm, value: u64) -> u64 {
 #[jit_abi]
 extern "C" fn array_buffer_is_view(_vm: &Vm, _receiver: u64, argument: u64) -> u64 {
     u64::from(is_view(Value::from_bits(argument)))
+}
+
+/// An argument the call may not pass, which is undefined where it is the empty value.
+fn argument_or_undefined(argument: u64) -> Value {
+    let argument = Value::from_bits(argument);
+    if argument.is_empty() {
+        Value::UNDEFINED
+    } else {
+        argument
+    }
+}
+
+/// `promise.then(on_fulfilled, on_rejected)`, or the empty value where the steps of the builtin would take another path
+/// (see `try_then()`).
+#[jit_abi]
+extern "C" fn promise_then(vm: &Vm, promise: u64, on_fulfilled: u64, on_rejected: u64) -> u64 {
+    let realm = vm.current_realm().expect("JIT code runs in a realm");
+    let result = as_promise(Value::from_bits(promise)).and_then(|promise| {
+        let on_fulfilled = argument_or_undefined(on_fulfilled);
+        let on_rejected = argument_or_undefined(on_rejected);
+        try_then(vm, realm, promise, on_fulfilled, on_rejected, FastPathCaller::JitHelper)
+    });
+    running_no_code(vm, result)
+}
+
+/// `promise.catch(on_rejected)`, or the empty value where the steps of the builtin would take another path (see
+/// `try_catch()`).
+#[jit_abi]
+extern "C" fn promise_catch(vm: &Vm, promise: u64, on_rejected: u64) -> u64 {
+    let realm = vm.current_realm().expect("JIT code runs in a realm");
+    let result = as_promise(Value::from_bits(promise)).and_then(|promise| {
+        let on_rejected = argument_or_undefined(on_rejected);
+        try_catch(vm, realm, promise, on_rejected, FastPathCaller::JitHelper)
+    });
+    running_no_code(vm, result)
+}
+
+/// `promise.finally(on_finally)`, or the empty value where the steps of the builtin would take another path (see
+/// `try_finally()`).
+#[jit_abi]
+extern "C" fn promise_finally(vm: &Vm, promise: u64, on_finally: u64) -> u64 {
+    let realm = vm.current_realm().expect("JIT code runs in a realm");
+    let result = as_promise(Value::from_bits(promise)).and_then(|promise| {
+        let on_finally = argument_or_undefined(on_finally);
+        try_finally(vm, realm, promise, on_finally, FastPathCaller::JitHelper)
+    });
+    running_no_code(vm, result)
+}
+
+/// `constructor.resolve(value)` of Promise.resolve, or the empty value where the steps of the builtin may run code (see
+/// `try_promise_resolve()`).
+#[jit_abi]
+extern "C" fn promise_resolve(vm: &Vm, constructor: u64, value: u64) -> u64 {
+    let realm = vm.current_realm().expect("JIT code runs in a realm");
+    let result = try_promise_resolve(
+        vm,
+        realm,
+        Value::from_bits(constructor),
+        argument_or_undefined(value),
+        FastPathCaller::JitHelper,
+    );
+    running_no_code(vm, result.map(Value::from_object))
 }
 
 /// `typed_array.set(source, target_offset)` for an int32 target offset, or the empty value if the `this` value is no
