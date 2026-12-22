@@ -15,7 +15,7 @@ use crate::surfaces::painting_surface::PaintingSurface;
 use libgfx_rust::IntSize;
 use std::cell::Cell;
 use std::ffi::c_void;
-use std::rc::{Rc, Weak};
+use std::rc::Rc;
 
 /// What a presentable surface is to the window server, as the C++ side makes it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -376,81 +376,6 @@ pub extern "C" fn compositor_presentable_surface_painting_surface(
 #[unsafe(no_mangle)]
 pub extern "C" fn compositor_presentable_surface_is_busy(surface: &PresentableSurface) -> bool {
     surface.is_busy()
-}
-
-pub struct WeakPresentableSurface(Weak<PresentableSurface>);
-
-/// A weak reference to the surface, which `compositor_weak_presentable_surface_destroy()` gives up.
-///
-/// # Safety
-///
-/// `surface` must be a live surface.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn compositor_presentable_surface_downgrade(
-    surface: *const PresentableSurface,
-) -> *mut WeakPresentableSurface {
-    // SAFETY: The caller passes the PresentableSurface of a live Rc, which this borrows only to downgrade it.
-    let surface = std::mem::ManuallyDrop::new(unsafe { Rc::from_raw(surface) });
-    Box::into_raw(Box::new(WeakPresentableSurface(Rc::downgrade(&surface))))
-}
-
-/// A reference to the surface that the caller owns, or null once the surface is gone.
-#[unsafe(no_mangle)]
-pub extern "C" fn compositor_weak_presentable_surface_upgrade(
-    weak: &WeakPresentableSurface,
-) -> *const PresentableSurface {
-    weak.0.upgrade().map_or(std::ptr::null(), Rc::into_raw)
-}
-
-/// # Safety
-///
-/// `weak` must be null or a weak reference from `compositor_presentable_surface_downgrade()` that nothing uses
-/// afterwards.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn compositor_weak_presentable_surface_destroy(weak: *mut WeakPresentableSurface) {
-    if !weak.is_null() {
-        // SAFETY: The caller hands over the weak reference.
-        drop(unsafe { Box::from_raw(weak) });
-    }
-}
-
-/// A pool of surfaces for C++ that presents content from one, which `compositor_presentable_surface_pool_destroy()`
-/// destroys.
-#[unsafe(no_mangle)]
-pub extern "C" fn compositor_presentable_surface_pool_create() -> *mut PresentableSurfacePool {
-    Box::into_raw(Box::default())
-}
-
-/// # Safety
-///
-/// `pool` must be null or a pool from `compositor_presentable_surface_pool_create()` that nothing uses afterwards.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn compositor_presentable_surface_pool_destroy(pool: *mut PresentableSurfacePool) {
-    if !pool.is_null() {
-        // SAFETY: The caller hands over the pool.
-        drop(unsafe { Box::from_raw(pool) });
-    }
-}
-
-/// A surface of the pool for the next content, with one reference that the caller takes over, or null when the content
-/// has to wait. A new surface comes from `create`, which hands over one reference to it or answers null.
-///
-/// # Safety
-///
-/// `create` must answer as described while the call runs, and must not use the pool.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn compositor_presentable_surface_pool_surface_for_next_content(
-    pool: &mut PresentableSurfacePool,
-    size: IntSize,
-    gpu_backend_context: *const c_void,
-    create: unsafe extern "C" fn(*mut c_void) -> *const PresentableSurface,
-    create_context: *mut c_void,
-) -> *const PresentableSurface {
-    pool.surface_for_next_content(size, gpu_backend_context, || {
-        // SAFETY: The caller's `create` hands over a new surface or answers null.
-        unsafe { PresentableSurface::adopted_from_ffi(create(create_context)) }
-    })
-    .map_or(std::ptr::null(), Rc::into_raw)
 }
 
 #[cfg(test)]

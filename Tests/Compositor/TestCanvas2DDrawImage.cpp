@@ -5,7 +5,6 @@
  */
 
 #include <Compositor/CanvasHost.h>
-#include <Compositor/CanvasSurfaceRegistry.h>
 #include <Compositor/PaintingSurface.h>
 #include <Compositor/SkiaBackendContext.h>
 #include <Compositor/SkiaPainter.h>
@@ -174,12 +173,10 @@ TEST_CASE(a_webgl_canvas_drawn_into_a_2d_canvas_is_read_before_its_next_frame)
         return;
     }
 
-    Compositor::CanvasSurfaceRegistry canvas_surface_registry;
-    Compositor::CanvasHost host(context, canvas_surface_registry);
+    Compositing::RegisteredImageFrames image_frames;
+    Compositor::CanvasHost host(context, image_frames);
     Compositing::CanvasId const webgl_canvas { 1 };
-    Compositing::CanvasId const canvas_2d { 2 };
     VERIFY(host.create_webgl_context(webgl_canvas, Compositing::WebGL::WebGLVersion::WebGL2, {}, { 1, 1 }));
-    VERIFY(host.create_2d_context(canvas_2d, { 1, 1 }, true, false, {}));
 
     // WebGL draws into its color buffers outside Skia, and moves on to the next buffer with each frame.
     u32 const gl_framebuffer = 0x8D40;
@@ -191,23 +188,23 @@ TEST_CASE(a_webgl_canvas_drawn_into_a_2d_canvas_is_read_before_its_next_frame)
         reinterpret_cast<void (*)(u32, u32)>(gl_function("glBindFramebuffer"))(gl_framebuffer, gl_context.default_framebuffer());
         reinterpret_cast<void (*)(float, float, float, float)>(gl_function("glClearColor"))(color.red() / 255.f, color.green() / 255.f, color.blue() / 255.f, 1);
         reinterpret_cast<void (*)(u32)>(gl_function("glClear"))(gl_color_buffer_bit);
-        host.present_webgl_context(webgl_canvas, false, false);
+        Compositor::RustFFI::FfiCanvasSurface shown_surface {};
+        host.present_webgl_context(webgl_canvas, false, false, shown_surface);
+        return shown_surface.painting_surface;
     };
-    present_webgl_frame(Gfx::Color::Red);
 
-    Compositing::RegisteredImageFrames image_frames;
     Compositing::RustFFI::FfiImageSource source {};
     source.kind = Compositing::RustFFI::ImageSourceKind::Canvas;
-    auto& painter = host.begin_2d_painting(canvas_2d, image_frames);
-    source.surface = const_cast<Gfx::PaintingSurface*>(host.surface_drawn_into_painted_2d_context(webgl_canvas));
-    draw_image(painter, source, { 0, 0, 1, 1 }, { 0, 0, 1, 1 }, Gfx::ScalingMode::NearestNeighbor);
-    EXPECT(host.end_2d_painting_reporting_whether_it_read_gpu_pixels_that_change_outside_skia());
-    host.flush_2d_contexts({ &canvas_2d, 1 });
+    source.surface = const_cast<Gfx::PaintingSurface*>(present_webgl_frame(Gfx::Color::Red));
+    auto canvas_2d = MUST(Gfx::PaintingSurface::try_create_with_size({ 1, 1 }, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, context));
+    draw_image(*host.create_2d_painter(canvas_2d), source, { 0, 0, 1, 1 }, { 0, 0, 1, 1 }, Gfx::ScalingMode::NearestNeighbor);
+    // The core submits what reads a WebGL canvas before it plays anything more.
+    canvas_2d->flush_and_submit();
     for (int frame = 0; frame < 4; ++frame)
         present_webgl_frame(Gfx::Color::Green);
 
-    u32 pixel = 0;
-    VERIFY(host.read_back_canvas_2d_pixels(canvas_2d, { 0, 0, 1, 1 }, Gfx::AlphaType::Premultiplied, {}, { reinterpret_cast<u8*>(&pixel), sizeof(pixel) }).has_value());
-    EXPECT_EQ(Gfx::Color::from_bgra(pixel), Gfx::Color(Gfx::Color::Red));
+    auto bitmap = MUST(Gfx::Bitmap::create(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, { 1, 1 }));
+    canvas_2d->read_into_bitmap(*bitmap);
+    EXPECT_EQ(bitmap->get_pixel(0, 0), Gfx::Color(Gfx::Color::Red));
 }
 #endif
