@@ -2189,18 +2189,18 @@ def write_rust_item_value(
     conversion = rust_to_js_value(return_type.without_nullable(), "value", "&cx", context, what)
     if return_type.nullable:
         value_steps = f"""let Ok(Some(value)) = cx.with_brand(|cx| Implementation::{getter.method}(&implementation, cx, index)) else {{
-            return false;
+            return None;
         }};"""
     else:
         # NB: A getter that does not return a nullable type has no value for an index that is not a supported one.
         value_steps = f"""let Ok(length) = cx.with_brand(|cx| Implementation::{indexed_property_getter.length_method}(&implementation, cx)) else {{
-            return false;
+            return None;
         }};
         if index >= length {{
-            return false;
+            return None;
         }}
         let Ok(value) = cx.with_brand(|cx| Implementation::{getter.method}(&implementation, cx, index)) else {{
-            return false;
+            return None;
         }};"""
     out.write(
         f"""
@@ -2208,20 +2208,13 @@ def write_rust_item_value(
     ///
     /// # Safety
     ///
-    /// The wrapper must be a live wrapper of the interface.
-    pub(crate) unsafe extern "C" fn {item_value_entry_point(interface)}(
-        wrapper: *mut c_void,
-        index: u32,
-        out_value: &mut u64,
-    ) -> bool {{
-        // SAFETY: The caller passes a live wrapper.
-        let (vm, realm, wrapper) = unsafe {{ wrapper_entry_point_arguments(wrapper) }};
+    /// The wrapper must be a live wrapper of the interface in the given VM.
+    pub(crate) unsafe fn {item_value_entry_point(interface)}(vm: &Vm, wrapper: Gc<Object>, index: u32) -> Option<Value> {{
+        let realm = wrapper.shape().realm();
         let implementation = {implementation};
         let cx = CallContext::new(vm, realm);
         {value_steps}
-        let value = {conversion}.expect("converting an object to a JS value does not throw");
-        *out_value = value.to_raw();
-        true
+        Some({conversion}.expect("converting an object to a JS value does not throw"))
     }}
 """
     )

@@ -133,5 +133,15 @@
         internals.gc();
         println(walkNodes(nodes));
         println(walkElements(elements));
+
+        // Indexed getters wrap the result in the collection's realm.
+        const frame = document.documentElement.appendChild(document.createElement("iframe"));
+        const childDocument = frame.contentDocument;
+        childDocument.body.innerHTML = "<span></span>";
+        const spans = childDocument.querySelectorAll("span");
+        const span = listItem(spans, 0);
+        println(span instanceof frame.contentWindow.HTMLSpanElement);
+        println(span === collectionItem(childDocument.body.children, 0));
+        frame.remove();
     });
 </script>
