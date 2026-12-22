@@ -5219,6 +5219,12 @@ pub fn ensure_input_shadow_tree(cx: impl OnMainThread, this: &NodeCell) {
     }
 }
 
+/// https://w3c.github.io/webdriver/#dfn-clear-algorithm
+pub fn run_clear_algorithm(cx: impl OnMainThread, this: &NodeCell) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    crate::html::form_controls::run_clear_algorithm(&mut main_thread, element);
+}
+
 /// https://dom.spec.whatwg.org/#dom-shadowroot-mode
 ///
 /// Answers whether the mode is "closed", rather than "open".

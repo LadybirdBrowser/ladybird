@@ -9,6 +9,7 @@
 use core::ffi::c_void;
 use core::fmt::Display;
 use core::ptr::NonNull;
+use core::time::Duration;
 
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{
@@ -16,7 +17,7 @@ use libjs_rust::api::{
     PropertyKey, Realm, Strict, Throw, Trace, Utf16View, Value, Vm, can_be_held_weakly,
     functions_share_code as js_functions_share_code, wrappable_of,
 };
-use libweb_rust::dom::bindings::{self as dom_bindings, HookException, MediaFlag};
+use libweb_rust::dom::bindings::{self as dom_bindings, EventCell, HookException, MediaFlag};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::render_state_testing;
 
@@ -24,7 +25,9 @@ use crate::animations::animation_timeline::{AnyAnimationTimeline, timeline_objec
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{ByteString, CppInterface, UsvString, window_proxy_cell, window_proxy_from_object};
 use crate::bindings::cpp_cell::vm_of_cell;
-use crate::bindings::dom_node::{dom_exception, hook_exception, wrap_node_in_realm, wrap_wrappable};
+use crate::bindings::dom_node::{
+    dom_exception, hook_exception, wrap_node_in_realm, wrap_wrappable, wrapped_cpp_object,
+};
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::global_object::{CppWindow, realm_window_associated_document, window_cell_of_global_object};
 use crate::bindings::interface::Ref;
@@ -35,6 +38,7 @@ use crate::bindings::world_realms::principal_realm_of_window;
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
 use crate::css::font_computer::FontComputerRef;
 use crate::dom::document::CppDocument;
+use crate::dom::event::AnyEvent;
 use crate::dom::html_collection::AnyHTMLCollection;
 use crate::dom::node_iterator::node_of_wrapper;
 use crate::dom::range::Range;
@@ -59,10 +63,12 @@ use crate::webdriver::json::{
     ErrorSlot, Json, JsonBuilder, JsonCloneSteps, JsonNode, JsonNodeSteps, js_value_of_json_nodes, json_clone_steps,
     json_node_steps,
 };
+use crate::xhr::xml_http_request::XMLHttpRequest;
 use libweb_rust::AnimationRecordRef;
 use libweb_rust::dom::collection::has_valid_cache;
 use libweb_rust::dom::node_directory::live_node_from_unique_id;
 use libweb_rust::editing::spelling;
+use libweb_rust::html::bitmap_image::set_delay_before_decoding_smaller;
 use libweb_rust::web_animations::{TimelineDescription, TimelineRecordRef, associated_animations};
 
 #[repr(u8)]
@@ -575,6 +581,21 @@ unsafe extern "C" {
     fn web_internals_advance_permission_clock(internals: *mut c_void, milliseconds: u64) -> *mut c_void;
     fn web_internals_permission_cache_origins(
         internals: *mut c_void,
+        strings: *mut c_void,
+        append: unsafe extern "C" fn(*mut c_void, usize),
+    );
+    fn web_internals_decoded_image_frame_size(internals: *mut c_void, image: *mut c_void) -> usize;
+    fn web_internals_dispatch_user_activated_event(
+        exception: *mut HookException,
+        internals: *mut c_void,
+        target: *mut c_void,
+        event: &EventCell,
+        dispatch_result: &mut bool,
+    ) -> bool;
+    fn web_internals_active_favicon(internals: *mut c_void) -> *mut c_void;
+    fn web_internals_image_request_urls(
+        internals: *mut c_void,
+        document: *mut c_void,
         strings: *mut c_void,
         append: unsafe extern "C" fn(*mut c_void, usize),
     );
@@ -4507,4 +4528,95 @@ pub(crate) fn permission_cache_origins(
     // SAFETY: The Internals object is live, and the strings are lent for the call.
     unsafe { web_internals_permission_cache_origins(this.cell().as_ptr(), (&raw mut strings).cast(), append_string) };
     Ok(strings)
+}
+
+pub(crate) fn decoded_image_frame_size(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    image: CppInterface,
+) -> WebIdlResult<Utf16String> {
+    // SAFETY: The Internals object and the image are live, and the callee gives up the string.
+    Ok(unsafe {
+        Utf16String::from_raw_owned(web_internals_decoded_image_frame_size(
+            this.cell().as_ptr(),
+            image.cell().as_ptr(),
+        ))
+    })
+}
+
+pub(crate) fn set_delay_before_decoding_images_smaller(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    milliseconds: u32,
+) -> WebIdlResult<()> {
+    set_delay_before_decoding_smaller(cx, Duration::from_millis(milliseconds.into()));
+    Ok(())
+}
+
+pub(crate) fn create_xml_http_request_for_document(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    document: CppInterface,
+) -> WebIdlResult<Ref<XMLHttpRequest>> {
+    // SAFETY: The wrapper keeps the document alive.
+    let document = unsafe { CppDocument::from_raw(document.cell_ptr().as_ptr()) };
+    let window = document.window().expect("the document has a window");
+    // SAFETY: The window is live.
+    let realm =
+        unsafe { principal_realm_of_window(NonNull::new(window.as_ptr()).expect("a CppWindow holds a Window")) };
+    Ok(XMLHttpRequest::create(cx.vm(), realm))
+}
+
+pub(crate) fn dispatch_user_activated_event(
+    this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    target: CppInterface,
+    event: AnyEvent,
+) -> WebIdlResult<bool> {
+    let mut dispatch_result = false;
+    // SAFETY: The Internals object, the target, and the event are live, and the slot holds no exception.
+    run_internals_steps(cx, |exception| unsafe {
+        web_internals_dispatch_user_activated_event(
+            exception,
+            this.cell().as_ptr(),
+            target.cell().as_ptr(),
+            event.cell(),
+            &mut dispatch_result,
+        )
+    })?;
+    Ok(dispatch_result)
+}
+
+pub(crate) fn clear_element(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    element: CppInterface,
+) -> WebIdlResult<()> {
+    dom_bindings::run_clear_algorithm(cx, node_of(&element));
+    Ok(())
+}
+
+pub(crate) fn active_favicon(this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<CppInterface>> {
+    // SAFETY: The Internals object is live.
+    let favicon = unsafe { web_internals_active_favicon(this.cell().as_ptr()) };
+    // SAFETY: C++ returns a live node, or null.
+    Ok(unsafe { wrapped_cpp_object(cx, favicon) })
+}
+
+pub(crate) fn image_request_urls(
+    this: &CppInterface,
+    _: &BrandedCallContext<'_>,
+    document: CppInterface,
+) -> WebIdlResult<Vec<UsvString>> {
+    let mut urls: Vec<Utf16String> = Vec::new();
+    // SAFETY: The Internals object and the document are live, and the URLs are lent for the call.
+    unsafe {
+        web_internals_image_request_urls(
+            this.cell().as_ptr(),
+            document.cell().as_ptr(),
+            (&raw mut urls).cast(),
+            append_string,
+        );
+    }
+    Ok(urls.into_iter().map(UsvString::from_ascii_string).collect())
 }

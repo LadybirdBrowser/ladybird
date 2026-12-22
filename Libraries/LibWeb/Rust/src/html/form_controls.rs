@@ -127,9 +127,18 @@ pub(crate) fn run_reset_algorithm_of_new_element(main_thread: &mut MainThread<'_
     reset_algorithm(main_thread, element);
 }
 
-/// Invokes the clear algorithm of `element`, a resettable element whose C++ class has none, which its class has in
-/// Rust, or else its reset algorithm, for C++.
 /// https://w3c.github.io/webdriver/#dfn-clear-algorithm
+pub(crate) fn run_clear_algorithm(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    if let Some(clear_algorithm) = element_steps::clear_algorithm(element.class_id()) {
+        clear_algorithm(main_thread, element);
+        return;
+    }
+    // When the clear algorithm is invoked for an element that does not define its own clear algorithm, its reset
+    // algorithm must be invoked instead.
+    reset_algorithm(main_thread, element);
+}
+
+/// See [`run_clear_algorithm`].
 ///
 /// # Safety
 ///
@@ -138,13 +147,7 @@ pub(crate) fn run_reset_algorithm_of_new_element(main_thread: &mut MainThread<'_
 pub unsafe extern "C" fn rust_html_run_clear_algorithm(element: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
-    if let Some(clear_algorithm) = element_steps::clear_algorithm(element.class_id()) {
-        clear_algorithm(&mut main_thread, element);
-        return;
-    }
-    // When the clear algorithm is invoked for an element that does not define its own clear algorithm, its reset
-    // algorithm must be invoked instead.
-    reset_algorithm(&mut main_thread, element);
+    run_clear_algorithm(&mut main_thread, element);
 }
 
 /// The attribute change steps of `element`, a form-associated element, for a change to its attribute without a namespace

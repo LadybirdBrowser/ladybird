@@ -871,6 +871,10 @@ pub fn discard_all_discardable_frames(_: impl crate::stage::OnMainThread) -> usi
     images.len()
 }
 
+pub fn set_delay_before_decoding_smaller(_: impl crate::stage::OnMainThread, delay: Duration) {
+    with_images(|images| images.delay_before_decoding_smaller = delay);
+}
+
 /// Whether an image is being decoded at another size than its frame has.
 ///
 /// # Safety

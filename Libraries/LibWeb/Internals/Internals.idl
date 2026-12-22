@@ -44,10 +44,10 @@ interface Internals {
     // Discards every decoded image frame that can be decoded again, and returns how many were discarded.
     [ImplementedIn=Rust] unsigned long long discardDecodedImageFrames();
     // The size of the frame an image element is shown with, as "<width>x<height>", or the empty string if it has none.
-    DOMString decodedImageFrameSize(Element image);
+    [ImplementedIn=Rust] DOMString decodedImageFrameSize(Element image);
     // How long an image is drawn smaller than its frame before it is decoded smaller, where zero decodes it smaller
     // right away. The next test has the default again.
-    undefined setDelayBeforeDecodingImagesSmaller(unsigned long milliseconds);
+    [ImplementedIn=Rust] undefined setDelayBeforeDecodingImagesSmaller(unsigned long milliseconds);
     // Clears a named environment binding and forces its current cell to be treated as garbage.
     // This does not work for values stored only in optimized locals or registers.
     [ImplementedIn=Rust] undefined markAsGarbage(DOMString variableName);
@@ -71,7 +71,7 @@ interface Internals {
     [ImplementedIn=Rust] DOMString messagePortEntanglementKind(MessagePort port);
     // True once the transport of the port closed, as it does when the port sees that its peer went.
     [ImplementedIn=Rust] boolean messagePortTransportIsClosed(MessagePort port);
-    XMLHttpRequest createXMLHttpRequestForDocument(Document document);
+    [ImplementedIn=Rust] XMLHttpRequest createXMLHttpRequestForDocument(Document document);
     [ImplementedIn=Rust] object? hitTest(double x, double y);
     [ImplementedIn=Rust] object? takeContextMenuRequest();
     [ImplementedIn=Rust] DOMString? dictionaryLookupAt(double x, double y);
@@ -223,7 +223,7 @@ interface Internals {
     // focused. Used for verifying the data the platform UI feeds into IME overlay positioning.
     [ImplementedIn=Rust] DOMRect? currentCaretRect();
 
-    boolean dispatchUserActivatedEvent(EventTarget target, Event event);
+    [ImplementedIn=Rust] boolean dispatchUserActivatedEvent(EventTarget target, Event event);
     [ImplementedIn=Rust] undefined spoofCurrentURL(USVString url);
     // Gives the document the URL's origin in this process only, as a compromised process would claim it.
     [ImplementedIn=Rust] undefined spoofCurrentOriginInThisProcess(USVString url);
@@ -560,7 +560,7 @@ interface Internals {
 
     undefined setHighlightedNode(Node? node);
 
-    undefined clearElement(HTMLElement element);
+    [ImplementedIn=Rust] undefined clearElement(HTMLElement element);
 
 
     // Records what the rendering of the window agent does until takeRenderingTrace(), one event per line, a run of the
@@ -720,10 +720,10 @@ interface Internals {
     [ImplementedIn=Rust] sequence<long> activeTimerIds(object window);
     // Returns how many tasks sit in the main thread event loop's task queue, runnable or not.
     [ImplementedIn=Rust] unsigned long long taskQueueLength();
-    Node? activeFavicon();
+    [ImplementedIn=Rust] Node? activeFavicon();
     [ImplementedIn=Rust] DOMString canvasColorScheme();
     // The URLs of the shared image requests the given document owns, sorted.
-    [ImplementedAs=image_request_urls] sequence<USVString> imageRequestURLs(Document document);
+    [ImplementedAs=image_request_urls, ImplementedIn=Rust] sequence<USVString> imageRequestURLs(Document document);
     // Returns the selector-insight cache state for stylesheet invalidation tests.
     [ImplementedIn=Rust] object imageAnimationStateForURL(USVString url);
     [ImplementedIn=Rust] boolean mediaElementIsFetching(HTMLMediaElement element);

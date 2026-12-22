@@ -17,7 +17,6 @@ use super::form_data::{Entry, FormData, FormDataEntryValue};
 use super::xml_http_request::{NullOrFailureOrBytes, SyncSendRef, XMLHttpRequest};
 use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{InterfaceCell, allocate, cell_from_abi, cell_into_abi};
 use crate::fetch::infrastructure::fetch_controller::CppFetchController;
 use crate::fetch::infrastructure::http::response_view::CppResponseView;
@@ -97,15 +96,6 @@ pub unsafe extern "C" fn web_form_data_create(entries: ak::Span<'_, EntryAbi>) -
             .collect();
         FormData::new(defer_gc, entry_list)
     }))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_xhr_create(
-    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-) -> *mut c_void {
-    let vm = settings_object.vm();
-    let realm = CppEnvironmentSettingsObject::from_lent(settings_object).realm();
-    cell_into_abi(XMLHttpRequest::create(vm, realm))
 }
 
 /// https://xhr.spec.whatwg.org/#dom-xmlhttprequest-send

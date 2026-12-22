@@ -74,8 +74,6 @@ public:
     u32 network_body_pump_count() const;
     void gc_async(bool move_cells, GC::Ref<WebIDL::Promise>);
     String decoded_image_frame_size(DOM::Element&);
-    void set_delay_before_decoding_images_smaller(WebIDL::UnsignedLong milliseconds);
-    GC::Ref<XHR::XMLHttpRequest> create_xml_http_request_for_document(DOM::Document&);
     Optional<Painting::HitTestResult> hit_test(double x, double y);
     void hit_test(double x, double y, void* context, WebDriver::JSONNodeSteps);
     void take_context_menu_request(void* context, WebDriver::JSONNodeSteps);
@@ -267,7 +265,6 @@ public:
 
     void set_highlighted_node(GC::Ptr<DOM::Node> node);
 
-    void clear_element(HTML::HTMLElement&);
     void set_environments_top_level_url(Utf16String const& url);
     void set_geolocation_emulated_position(double latitude, double longitude, double accuracy, Optional<double> altitude, Optional<double> altitude_accuracy, Optional<double> heading, Optional<double> speed);
     void set_geolocation_emulated_position_unavailable();

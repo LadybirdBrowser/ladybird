@@ -124,7 +124,6 @@
 #include <LibWeb/WebIDL/AbstractOperations.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWeb/WebIDL/Promise.h>
-#include <LibWeb/XHR/XMLHttpRequest.h>
 #include <LibWebCommon/CSS/PreferredColorScheme.h>
 #include <LibWebCommon/Clipboard/SystemClipboard.h>
 #include <LibWebCommon/Page/DragEvent.h>
@@ -446,11 +445,6 @@ static void collect_garbage_from_the_outermost_event_loop_turn(MoveCells move_ce
     });
 }
 
-void Internals::set_delay_before_decoding_images_smaller(WebIDL::UnsignedLong milliseconds)
-{
-    DOM::RustFFI::rust_bitmap_images_set_delay_before_decoding_smaller_for_testing(true, milliseconds);
-}
-
 String Internals::decoded_image_frame_size(DOM::Element& element)
 {
     auto* image = as_if<HTML::HTMLImageElement>(element);
@@ -490,12 +484,6 @@ WebIDL::ExceptionOr<Utf16String> Internals::set_time_zone(Utf16String const& tim
 
     Bindings::clear_javascript_system_time_zone_cache();
     return current_time_zone;
-}
-
-GC::Ref<XHR::XMLHttpRequest> Internals::create_xml_http_request_for_document(DOM::Document& document)
-{
-    VERIFY(document.window());
-    return XHR::XMLHttpRequest::create(document.window()->relevant_settings_object());
 }
 
 Optional<Painting::HitTestResult> Internals::hit_test(double x, double y)
@@ -2579,12 +2567,6 @@ void Internals::set_highlighted_node(GC::Ptr<DOM::Node> node)
     window().associated_document().set_highlighted_node(node, {});
 }
 
-void Internals::clear_element(HTML::HTMLElement& element)
-{
-    auto& form_associated_element = as<HTML::FormAssociatedElement>(element);
-    form_associated_element.clear_algorithm();
-}
-
 void Internals::set_environments_top_level_url(Utf16String const& url)
 {
     window().associated_document().relevant_settings_object().top_level_creation_url = URL::Parser::basic_parse(url.utf16_view());
@@ -4161,6 +4143,10 @@ WebIDL::Promise* web_internals_set_permission(Internals&, FlatPtr name, FlatPtr 
 WebIDL::Promise* web_internals_request_display_capture(DOM::RustFFI::HookException*, Internals&, bool monitors, bool windows);
 WebIDL::Promise* web_internals_advance_permission_clock(Internals&, u64 milliseconds);
 void web_internals_permission_cache_origins(Internals&, void* strings, void (*append)(void*, FlatPtr));
+FlatPtr web_internals_decoded_image_frame_size(Internals&, GC::Cell& image);
+bool web_internals_dispatch_user_activated_event(DOM::RustFFI::HookException*, Internals&, GC::Cell& target, DOM::Event& event, bool& dispatch_result);
+GC::Cell* web_internals_active_favicon(Internals&);
+void web_internals_image_request_urls(Internals&, GC::Cell& document, void* strings, void (*append)(void*, FlatPtr));
 }
 
 void web_internals_mouse_down(Internals& internals, double x, double y, WebIDL::UnsignedShort click_count, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers, WebIDL::UnsignedShort const* buttons)
@@ -5182,6 +5168,31 @@ WebIDL::Promise* web_internals_advance_permission_clock(Internals& internals, u6
 void web_internals_permission_cache_origins(Internals& internals, void* strings, void (*append)(void*, FlatPtr))
 {
     for (auto const& string : internals.permission_cache_origins())
+        append(strings, Utf16String::from_utf8(string).into_raw());
+}
+
+FlatPtr web_internals_decoded_image_frame_size(Internals& internals, GC::Cell& image)
+{
+    return Utf16String::from_utf8(internals.decoded_image_frame_size(as<DOM::Element>(image))).into_raw();
+}
+
+bool web_internals_dispatch_user_activated_event(DOM::RustFFI::HookException* exception, Internals& internals, GC::Cell& target, DOM::Event& event, bool& dispatch_result)
+{
+    auto result = internals.dispatch_user_activated_event(as<DOM::EventTarget>(target), event);
+    if (!DOM::completed_normally(*exception, result))
+        return false;
+    dispatch_result = result.release_value();
+    return true;
+}
+
+GC::Cell* web_internals_active_favicon(Internals& internals)
+{
+    return internals.active_favicon().ptr();
+}
+
+void web_internals_image_request_urls(Internals& internals, GC::Cell& document, void* strings, void (*append)(void*, FlatPtr))
+{
+    for (auto const& string : internals.image_request_urls(as<DOM::Document>(document)))
         append(strings, Utf16String::from_utf8(string).into_raw());
 }
 

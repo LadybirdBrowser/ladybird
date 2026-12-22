@@ -2,3 +2,4 @@
 
 ladybird_init_rust_panic_libweb_rust  # libweb_rust only ships in libweb_bindings_rust's archive, whose initializer runs instead
 ladybird_init_rust_demangle_libweb_rust  # libweb_rust only ships in libweb_bindings_rust's archive, whose initializer runs instead
+web_bindings_create_cpp_steps_sequence  # called by the bindings that the generator writes for C++ steps returning a sequence, union or nullable value
