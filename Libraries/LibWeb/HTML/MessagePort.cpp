@@ -6,20 +6,12 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/MemoryStream.h>
-#include <LibCore/EventLoop.h>
-#include <LibIPC/Decoder.h>
-#include <LibIPC/Encoder.h>
-#include <LibIPC/Transport.h>
-#include <LibIPC/TransportHandle.h>
 #include <LibWeb/HTML/MessagePort.h>
 #include <LibWeb/HTML/StructuredSerialize.h>
 
 namespace Web::HTML {
 
 extern "C" {
-
-// Defined in Bindings/Rust/src/html/exports.rs.
 void* web_rust_message_port_create(EnvironmentSettingsObject&);
 void web_rust_message_port_entangle(void* port, void* remote_port);
 void web_rust_message_port_set_message_event_target(void* port, DOM::EventTarget*);
@@ -29,22 +21,6 @@ void web_rust_message_port_disentangle_ports_of_environment(EnvironmentSettingsO
 bool web_rust_message_port_transfer_steps(EnvironmentSettingsObject&, void* port, bool may_leave_process, TransferDataEncoder** out_data_holder, u64* out_parked_end_token);
 void web_rust_message_port_give_up_on_parked_end(u64 token);
 void* web_rust_message_port_transfer_receiving_steps(EnvironmentSettingsObject&, TransferDataEncoder*);
-
-// Declared in Bindings/Rust/src/html/message_port.rs.
-IPC::Transport* web_bindings_message_port_transport_create_paired(IPC::TransportHandle** out_remote_handle);
-void web_bindings_message_port_transport_destroy(IPC::Transport*);
-Core::WeakEventLoopReference* web_bindings_message_port_current_event_loop();
-void web_bindings_message_port_release_event_loop(Core::WeakEventLoopReference*);
-void web_bindings_message_port_post_to_event_loop(Core::WeakEventLoopReference*, void (*steps)(u64), u64 argument);
-IPC::TransportHandle* web_bindings_message_port_transport_release_for_transfer(IPC::Transport*);
-void web_bindings_message_port_transport_set_up_read_hook(IPC::Transport*, void* state, void (*steps)(void*));
-bool web_bindings_message_port_transport_is_open(IPC::Transport*);
-void web_bindings_message_port_transport_close(IPC::Transport*);
-void web_bindings_message_port_transport_close_after_sending_all_pending_messages(IPC::Transport*);
-bool web_bindings_message_port_transport_send(IPC::Transport*, ReadonlyBytes, TransferAttachment const*, size_t);
-bool web_bindings_message_port_transport_read_messages(IPC::Transport*, void*, bool (*)(void*, ReadonlyBytes, TransferAttachment const*, size_t));
-void web_bindings_transport_handle_take(IPC::TransportHandle*, void*, void (*)(void*, ReadonlyBytes, TransferAttachment const*, size_t));
-IPC::Transport* web_bindings_transport_handle_create_transport(ReadonlyBytes, TransferAttachment const*, size_t);
 }
 
 GC::Ref<MessagePort> MessagePort::create(EnvironmentSettingsObject& settings_object)
@@ -96,109 +72,6 @@ void MessagePort::give_up_on_parked_end(u64 parked_end_token)
 size_t MessagePort::pending_outgoing_message_count() const
 {
     return web_rust_message_port_pending_outgoing_message_count(const_cast<MessagePort*>(this));
-}
-
-IPC::Transport* web_bindings_message_port_transport_create_paired(IPC::TransportHandle** out_remote_handle)
-{
-    auto paired = MUST(IPC::Transport::create_paired());
-    *out_remote_handle = new IPC::TransportHandle(move(paired.remote_handle));
-    return paired.local.leak_ptr();
-}
-
-void web_bindings_message_port_transport_destroy(IPC::Transport* transport)
-{
-    delete transport;
-}
-
-// A reference to the event loop of the calling thread, which any thread may use, handed over.
-Core::WeakEventLoopReference* web_bindings_message_port_current_event_loop()
-{
-    return &Core::EventLoop::current_weak().leak_ref();
-}
-
-void web_bindings_message_port_release_event_loop(Core::WeakEventLoopReference* event_loop)
-{
-    event_loop->unref();
-}
-
-void web_bindings_message_port_post_to_event_loop(Core::WeakEventLoopReference* event_loop, void (*steps)(u64), u64 argument)
-{
-    event_loop->deferred_invoke([steps, argument] { steps(argument); });
-}
-
-// The rights of the transport's end as a handle, handed over, after its IO thread stops.
-IPC::TransportHandle* web_bindings_message_port_transport_release_for_transfer(IPC::Transport* transport)
-{
-    return new IPC::TransportHandle(MUST(transport->release_for_transfer()));
-}
-
-void web_bindings_message_port_transport_set_up_read_hook(IPC::Transport* transport, void* state, void (*steps)(void*))
-{
-    transport->set_up_read_hook([state, steps] { steps(state); });
-}
-
-bool web_bindings_message_port_transport_is_open(IPC::Transport* transport)
-{
-    return transport->is_open();
-}
-
-void web_bindings_message_port_transport_close(IPC::Transport* transport)
-{
-    transport->close();
-}
-
-void web_bindings_message_port_transport_close_after_sending_all_pending_messages(IPC::Transport* transport)
-{
-    transport->close_after_sending_all_pending_messages();
-}
-
-void web_bindings_transport_handle_take(IPC::TransportHandle* handle, void* context, void (*receive)(void*, ReadonlyBytes, TransferAttachment const*, size_t))
-{
-    auto owner = adopt_own(*handle);
-    IPC::MessageBuffer buffer;
-    IPC::Encoder encoder(buffer);
-    MUST(encoder.encode(*owner));
-    auto attachments = IPC::release_raw_attachments(buffer.take_attachments());
-    receive(context, buffer.data().span(), attachments.data(), attachments.size());
-}
-
-IPC::Transport* web_bindings_transport_handle_create_transport(ReadonlyBytes bytes, TransferAttachment const* attachments, size_t count)
-{
-    FixedMemoryStream stream(bytes);
-    Queue<IPC::Attachment> queue;
-    for (auto& attachment : IPC::adopt_raw_attachments({ attachments, count }))
-        queue.enqueue(move(attachment));
-    IPC::Decoder decoder(stream, queue);
-    auto handle = MUST(decoder.decode<IPC::TransportHandle>());
-    return MUST(handle.create_transport()).leak_ptr();
-}
-
-bool web_bindings_message_port_transport_send(IPC::Transport* transport, ReadonlyBytes bytes, TransferAttachment const* attachments, size_t count)
-{
-    IPC::MessageDataType data;
-    MUST(data.try_append(bytes.data(), bytes.size()));
-    IPC::MessageBuffer buffer { move(data), IPC::adopt_raw_attachments({ attachments, count }) };
-    if (auto result = buffer.transfer_message(*transport); result.is_error()) {
-        dbgln("Failed to post message: {}", result.error());
-        return false;
-    }
-    return true;
-}
-
-bool web_bindings_message_port_transport_read_messages(IPC::Transport* transport, void* context, bool (*receive)(void*, ReadonlyBytes, TransferAttachment const*, size_t))
-{
-    bool failed_to_decode = false;
-    auto should_shutdown = transport->read_as_many_messages_as_possible_without_blocking([&](auto&& message) {
-        // The peer is treated as gone after a malformed record. Later messages still release all their attachments.
-        if (failed_to_decode)
-            return;
-        Vector<IPC::Attachment> attachments;
-        while (!message.attachments.is_empty())
-            attachments.append(message.attachments.dequeue());
-        auto raw_attachments = IPC::release_raw_attachments(move(attachments));
-        failed_to_decode = !receive(context, message.bytes.bytes(), raw_attachments.data(), raw_attachments.size());
-    });
-    return failed_to_decode || should_shutdown == IPC::Transport::ShouldShutdown::Yes;
 }
 
 }

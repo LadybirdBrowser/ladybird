@@ -9,15 +9,14 @@
 
 use core::cell::RefCell;
 use core::ffi::c_void;
-pub(crate) use libipc_rust::cpp_connection::RawAttachment;
-use libipc_rust::{Attachment, Decode, DecodeError, Decoder, Encode, EncodeError, Encoder};
+use libipc_rust::cpp_connection::RawAttachment;
+use libipc_rust::{Attachment, Decode, DecodeError, Decoder, Encode, EncodeError, Encoder, TransportHandle};
 use std::collections::VecDeque;
 
-use crate::html::message_port::TransportHandle;
 use crate::html::port_channel::{PortChannelEnd, claim_parked_end, park_end};
 use crate::html::structured_serialize::transfer_record::PortMessage;
 
-pub(crate) type ReceivePayload = unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>, *const RawAttachment, usize);
+type ReceivePayload = unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>, *const RawAttachment, usize);
 
 unsafe extern "C" {
     fn web_structured_serialize_transfer_data_holder_create(
@@ -32,7 +31,7 @@ unsafe extern "C" {
     );
 }
 
-pub(crate) fn append_attachments(encoder: &mut Encoder, attachments: Vec<Attachment>) {
+fn append_attachments(encoder: &mut Encoder, attachments: Vec<Attachment>) {
     for attachment in attachments {
         encoder.append_attachment(attachment);
     }
@@ -61,11 +60,7 @@ impl CarriedChannelEnd {
         for message in messages {
             message.encode_into(encoder)?;
         }
-        encoder.encode(&transport.is_some())?;
-        if let Some(transport) = transport {
-            transport.encode_into(encoder)?;
-        }
-        Ok(())
+        encoder.encode_owned(transport)
     }
 
     fn decode(decoder: &mut Decoder<'_>) -> Result<Self, DecodeError> {
@@ -75,10 +70,7 @@ impl CarriedChannelEnd {
         for _ in 0..count {
             messages.push(PortMessage::decode(decoder)?);
         }
-        let transport = decoder
-            .decode::<bool>()?
-            .then(|| TransportHandle::decode(decoder))
-            .transpose()?;
+        let transport = decoder.decode()?;
         if token != 0
             && let Some(end) = claim_parked_end(token)
         {
@@ -104,7 +96,7 @@ pub(crate) struct TransferPayload {
 }
 
 impl TransferPayload {
-    pub(crate) fn new(bytes: Vec<u8>, attachments: Vec<Attachment>) -> Self {
+    fn new(bytes: Vec<u8>, attachments: Vec<Attachment>) -> Self {
         Self {
             bytes,
             attachments,
@@ -130,12 +122,15 @@ impl TransferPayload {
         let mut encoder = Encoder::new();
         self.encode_owned(&mut encoder).expect("a data holder encodes");
         let (bytes, attachments) = encoder.finish();
-        Self::new(bytes, attachments).with_raw(|bytes, attachments| {
-            // SAFETY: C++ copies the lent bytes and takes all attachments.
-            unsafe {
-                web_structured_serialize_transfer_data_holder_create(bytes, attachments.as_ptr(), attachments.len())
-            }
-        })
+        let attachments: Vec<_> = attachments.into_iter().map(RawAttachment::from_attachment).collect();
+        // SAFETY: C++ copies the lent bytes and takes all attachments.
+        unsafe {
+            web_structured_serialize_transfer_data_holder_create(
+                ak::Span::new(&bytes),
+                attachments.as_ptr(),
+                attachments.len(),
+            )
+        }
     }
 
     /// # Safety
@@ -153,7 +148,7 @@ impl TransferPayload {
             .unwrap_or_else(|_| Self::new(Vec::new(), Vec::new()))
     }
 
-    pub(crate) unsafe extern "C" fn receive(
+    unsafe extern "C" fn receive(
         context: *mut c_void,
         bytes: ak::Span<'_, u8>,
         attachments: *const RawAttachment,
@@ -164,15 +159,6 @@ impl TransferPayload {
         unsafe {
             *context.cast::<Option<Self>>() = Some(Self::new(bytes.as_slice().to_vec(), attachments));
         };
-    }
-
-    pub(crate) fn with_raw<R>(self, steps: impl FnOnce(ak::Span<'_, u8>, &[RawAttachment]) -> R) -> R {
-        let attachments: Vec<_> = self
-            .attachments
-            .into_iter()
-            .map(RawAttachment::from_attachment)
-            .collect();
-        steps(ak::Span::new(&self.bytes), &attachments)
     }
 }
 

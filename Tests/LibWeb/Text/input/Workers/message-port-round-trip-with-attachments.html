@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    const SCRIPT = `
+        onconnect = ({ ports: [control] }) => {
+            control.onmessage = ({ ports: [port] }) => {
+                port.onmessage = ({ ports: [attached] }) => control.postMessage(null, [port, attached]);
+                port.postMessage("ready");
+            };
+        };
+    `;
+
+    const nextMessage = port => new Promise(resolve => (port.onmessage = resolve));
+
+    promiseTest(async () => {
+        const scriptURL = URL.createObjectURL(new Blob([SCRIPT], { type: "text/javascript" }));
+        const control = new SharedWorker(scriptURL, uniqueID()).port;
+        const { port1, port2 } = new MessageChannel();
+        control.postMessage(null, [port2]);
+        await nextMessage(port1);
+        println(`port: ${internals.messagePortEntanglementKind(port1)}`);
+
+        // The worker transfers the receiving port back while the next message is on its way.
+        const inner = new MessageChannel();
+        const reply = nextMessage(control);
+        port1.postMessage(null, [inner.port2]);
+        const bytes = new Uint8Array(256 * 1024);
+        bytes[bytes.length - 1] = 42;
+        port1.postMessage(bytes, [bytes.buffer]);
+        inner.port1.postMessage("sent during transfer");
+
+        const { ports: [returned, attached] } = await reply;
+        port1.postMessage("sent after transfer");
+        port1.close();
+        const { data } = await nextMessage(returned);
+        println(`payload: ${data.length} bytes, last byte ${data[data.length - 1]}`);
+        println((await nextMessage(returned)).data);
+        println((await nextMessage(attached)).data);
+
+        attached.postMessage("reply from the attached port");
+        attached.close();
+        println((await nextMessage(inner.port1)).data);
+        control.close();
+    });
+</script>
