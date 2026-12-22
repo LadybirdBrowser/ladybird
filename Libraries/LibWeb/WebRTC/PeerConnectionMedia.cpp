@@ -16,6 +16,7 @@
 #include <LibWeb/MediaCapture/MediaStreamTrack.h>
 #include <LibWeb/MediaCapture/VideoTrackEncoder.h>
 #include <LibWeb/WebRTC/FrameSourceLog.h>
+#include <LibWeb/WebRTC/HelperConnection.h>
 #include <LibWeb/WebRTC/IncomingAudioReceiver.h>
 #include <LibWeb/WebRTC/IncomingAudioThread.h>
 #include <LibWeb/WebRTC/OutgoingAudioSender.h>
@@ -23,8 +24,6 @@
 #include <LibWeb/WebRTC/RTCRtpReceiver.h>
 #include <LibWeb/WebRTC/RTCRtpScriptTransform.h>
 #include <LibWeb/WebRTC/RTCRtpSender.h>
-#include <LibWeb/WebRTC/WebRTCAgent.h>
-#include <LibWebRTCClient/Client.h>
 
 namespace Web::WebRTC {
 
@@ -57,12 +56,12 @@ static StringView name_of_video_codec(Media::CodecID codec)
     }
 }
 
-static Vector<String> sendable_video_codecs()
+static Vector<StringView> sendable_video_codecs()
 {
-    Vector<String> codecs;
+    Vector<StringView> codecs;
     for (auto codec : MediaCapture::VideoTrackEncoder::supported_codecs()) {
         if (auto name = name_of_video_codec(codec); !name.is_empty())
-            codecs.append(MUST(String::from_utf8(name)));
+            codecs.append(name);
     }
     return codecs;
 }
@@ -136,13 +135,13 @@ void PeerConnectionMedia::on_sender_track_changed(RTCRtpSender& sender)
     if (m_requested_senders.contains(sender_id))
         return;
     m_requested_senders.set(sender_id, sender);
-    auto* client = WebRTCAgent::the().existing_client();
-    if (!client)
+    auto helper = HelperConnection::existing();
+    if (!helper.has_value())
         return;
     if (track->is_audio())
-        client->async_add_audio_track(m_pc_id, sender_id);
+        helper->add_audio_track(m_pc_id, sender_id);
     else
-        client->async_add_video_track(m_pc_id, sender_id, sendable_video_codecs());
+        helper->add_video_track(m_pc_id, sender_id, sendable_video_codecs());
 }
 
 // The backend has given a sender what it sends through, and says which SSRC that goes out under.
@@ -191,8 +190,8 @@ void PeerConnectionMedia::stop_sender(RTCRtpSender& sender)
     m_outgoing_audio_pipelines.remove(id);
     stop_outgoing_video_for_sender(id);
     if (m_requested_senders.contains(id)) {
-        if (auto* client = WebRTCAgent::the().existing_client())
-            client->async_remove_track(m_pc_id, id);
+        if (auto helper = HelperConnection::existing(); helper.has_value())
+            helper->remove_track(m_pc_id, id);
     }
     m_requested_senders.remove(id);
     m_ready_senders.remove(id);
@@ -361,8 +360,8 @@ void PeerConnectionMedia::on_outgoing_encrypted_video_frame(u64 sender_id, Encod
 {
     if (m_is_closed || !frame.video.has_value())
         return;
-    auto* client = WebRTCAgent::the().client();
-    if (!client)
+    auto helper = HelperConnection::existing();
+    if (!helper.has_value())
         return;
     dbgln_if(WEBRTC_DEBUG, "PeerConnectionMedia: shipping encoded frame to rust sender_id={} len={}", sender_id, frame.payload.size());
 
@@ -371,7 +370,7 @@ void PeerConnectionMedia::on_outgoing_encrypted_video_frame(u64 sender_id, Encod
         return;
     static constexpr u32 FIRST_FRAME_DURATION_MICROS = 33'333;
     auto duration_micros = duration_since_last_sent_frame_micros(video->last_sent_rtp_timestamp, frame.rtp_timestamp, VIDEO_CLOCK_RATE, FIRST_FRAME_DURATION_MICROS);
-    client->async_video_track_encoded_frame(sender_id, duration_micros, frame.payload.bytes());
+    helper->send_encoded_video_frame(sender_id, duration_micros, frame.payload.bytes());
 }
 
 // The session has settled on what a sender's video is sent in, or on something else than before.
@@ -437,10 +436,10 @@ void PeerConnectionMedia::start_outgoing_audio_for_sender(GC::Ref<RTCRtpSender> 
         dbgln_if(WEBRTC_DEBUG, "PeerConnectionMedia: sender_id={} has no track yet, deferring", sender_id);
         return;
     }
-    auto* client = WebRTCAgent::the().existing_client();
-    if (!client)
+    auto helper = HelperConnection::existing();
+    if (!helper.has_value())
         return;
-    auto audio_sender = OutgoingAudioSender::create(sender_id, client->message_poster(), track->media().audio_fanout());
+    auto audio_sender = OutgoingAudioSender::create(sender_id, helper.release_value(), track->media().audio_fanout());
     audio_sender->set_ssrc(sender->ssrc());
     auto new_pipeline = make<OutgoingAudioPipeline>(move(audio_sender));
     auto* pipeline = new_pipeline.ptr();
@@ -473,8 +472,8 @@ void PeerConnectionMedia::start_receiving(u64 receiver_id, GC::Ref<RTCRtpReceive
     if (receiver->track()->is_video()) {
         // Whatever starts playing the track, or a clone of it, partway through needs a frame to start decoding from.
         auto request_key_frame = [pc_id = m_pc_id, receiver_id] {
-            if (auto* client = WebRTCAgent::the().existing_client())
-                client->async_request_key_frame(pc_id, receiver_id);
+            if (auto helper = HelperConnection::existing(); helper.has_value())
+                helper->request_key_frame(pc_id, receiver_id);
         };
         if (auto source = receiver->encoded_video_source()) {
             source->set_key_frame_request_handler(move(request_key_frame));
@@ -582,8 +581,8 @@ void PeerConnectionMedia::deliver_received_video_frame(u64 receiver_id, EncodedF
         auto now = MonotonicTime::now();
         if (!is_stale && (!received.last_key_frame_request_time.has_value() || now - *received.last_key_frame_request_time >= KEY_FRAME_REQUEST_INTERVAL)) {
             received.last_key_frame_request_time = now;
-            if (auto* client = WebRTCAgent::the().existing_client())
-                client->async_request_key_frame(m_pc_id, receiver_id);
+            if (auto helper = HelperConnection::existing(); helper.has_value())
+                helper->request_key_frame(m_pc_id, receiver_id);
         }
         return;
     }

@@ -8,7 +8,6 @@
 #include <LibWeb/HTML/DedicatedWorkerThreadLink.h>
 #include <LibWeb/MediaCapture/TrackMedia.h>
 #include <LibWeb/WebRTC/OutgoingAudioSender.h>
-#include <WebRTCClient/WebRTCClientServerEndpoint.h>
 
 namespace Web::WebRTC {
 
@@ -16,12 +15,12 @@ namespace Web::WebRTC {
 static constexpr u32 AUDIO_CLOCK_RATE = 48'000;
 static constexpr u8 OPUS_PAYLOAD_TYPE = 111;
 
-NonnullRefPtr<OutgoingAudioSender> OutgoingAudioSender::create(u64 sender_id, NonnullRefPtr<IPC::ThreadSafeMessagePoster> helper, NonnullRefPtr<MediaCapture::AudioFrameFanout const> fanout)
+NonnullRefPtr<OutgoingAudioSender> OutgoingAudioSender::create(u64 sender_id, HelperConnection helper, NonnullRefPtr<MediaCapture::AudioFrameFanout const> fanout)
 {
     return adopt_ref(*new OutgoingAudioSender(sender_id, move(helper), move(fanout)));
 }
 
-OutgoingAudioSender::OutgoingAudioSender(u64 sender_id, NonnullRefPtr<IPC::ThreadSafeMessagePoster> helper, NonnullRefPtr<MediaCapture::AudioFrameFanout const> fanout)
+OutgoingAudioSender::OutgoingAudioSender(u64 sender_id, HelperConnection helper, NonnullRefPtr<MediaCapture::AudioFrameFanout const> fanout)
     : TransformedAudioSink(Nowhere {})
     , m_sender_id(sender_id)
     , m_helper(move(helper))
@@ -69,9 +68,7 @@ void OutgoingAudioSender::send_to_helper(EncodedFrame const& frame)
 {
     static constexpr u32 FRAME_DURATION_MICROS = 20'000;
     auto duration_micros = duration_since_last_sent_frame_micros(m_last_sent_rtp_timestamp, frame.rtp_timestamp, AUDIO_CLOCK_RATE, FRAME_DURATION_MICROS);
-    auto message = Messages::WebRTCClientServer::AudioTrackEncodedFrame::static_encode(m_sender_id, duration_micros, frame.payload.bytes());
-    if (!message.is_error())
-        (void)m_helper->try_post(message.value());
+    m_helper.send_encoded_audio_frame(m_sender_id, duration_micros, frame.payload.bytes());
 }
 
 }

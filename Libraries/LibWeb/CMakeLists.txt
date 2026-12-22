@@ -433,6 +433,7 @@ set(SOURCES
     WebIDL/DOMException.cpp
     WebIDL/Promise.cpp
     WebRTC/FrameSourceLog.cpp
+    WebRTC/HelperConnection.cpp
     WebRTC/IncomingAudioReceiver.cpp
     WebRTC/IncomingAudioThread.cpp
     WebRTC/OutgoingAudioSender.cpp

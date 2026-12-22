@@ -9,9 +9,9 @@
 #include <AK/ByteBuffer.h>
 #include <AK/NonnullRefPtr.h>
 #include <AK/Optional.h>
-#include <LibIPC/ThreadSafeMessagePoster.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/WebRTC/EncodedFrame.h>
+#include <LibWeb/WebRTC/HelperConnection.h>
 #include <LibWeb/WebRTC/TransformedAudioSink.h>
 
 namespace Web::WebRTC {
@@ -21,7 +21,7 @@ class OutgoingAudioSender final : public TransformedAudioSink {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    static NonnullRefPtr<OutgoingAudioSender> create(u64 sender_id, NonnullRefPtr<IPC::ThreadSafeMessagePoster> helper, NonnullRefPtr<MediaCapture::AudioFrameFanout const>);
+    static NonnullRefPtr<OutgoingAudioSender> create(u64 sender_id, HelperConnection helper, NonnullRefPtr<MediaCapture::AudioFrameFanout const>);
     virtual ~OutgoingAudioSender() override;
 
     void set_ssrc(u32);
@@ -29,13 +29,13 @@ public:
     void send_packet(u64 first_sample_index, ByteBuffer);
 
 private:
-    OutgoingAudioSender(u64 sender_id, NonnullRefPtr<IPC::ThreadSafeMessagePoster> helper, NonnullRefPtr<MediaCapture::AudioFrameFanout const>);
+    OutgoingAudioSender(u64 sender_id, HelperConnection helper, NonnullRefPtr<MediaCapture::AudioFrameFanout const>);
 
     virtual void deliver_transformed_frame(EncodedFrame const& frame) override { send_to_helper(frame); }
     void send_to_helper(EncodedFrame const&);
 
     u64 const m_sender_id { 0 };
-    NonnullRefPtr<IPC::ThreadSafeMessagePoster> const m_helper;
+    HelperConnection const m_helper;
     NonnullRefPtr<MediaCapture::AudioFrameFanout const> const m_fanout;
 
     u32 m_ssrc { 0 };
