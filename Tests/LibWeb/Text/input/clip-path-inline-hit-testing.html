@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    body { margin: 10px; }
+    #clip { clip-path: inset(0 20px); }
+    #clip > span {
+        display: inline-block;
+        width: 60px;
+        height: 10px;
+        background: purple;
+    }
+</style>
+<span id="clip"><span></span><br><span></span></span>
+<script>
+    test(() => {
+        const clip = document.getElementById("clip");
+        function checkLines(label) {
+            for (const line of clip.querySelectorAll("span")) {
+                const { left, top } = line.getBoundingClientRect();
+                const hits = [10, 30, 50].map(x => clip.contains(document.elementFromPoint(left + x, top + 5)));
+                println(label + " " + hits.join(" "));
+            }
+        }
+
+        for (const decoration of ["slice", "clone"]) {
+            clip.style.boxDecorationBreak = decoration;
+            checkLines(decoration);
+        }
+
+        document.body.style.textIndent = "20px";
+        clip.style.clipPath = "inset(0 20px -50px)";
+        checkLines("extended");
+    });
+</script>

@@ -171,7 +171,6 @@ pub(crate) fn margin_box_outsets(
     ]
 }
 
-/// The reference box a <geometry-box> keyword names, or `default` when there is none.
 /// FIXME: Inline boxes paint once per fragment, but this resolves against the whole element's border box, so a box
 ///        broken across lines paints the whole shape in each fragment. The spec does not say how a border shape
 ///        fragments yet.
@@ -179,10 +178,11 @@ pub(crate) fn reference_box(
     layout_arena: &impl PaintRead,
     slot: NodeSlotId,
     style: ComputedValuesView<'_>,
-    geometry_box: Option<u16>,
-    default: u16,
+    geometry_box: u16,
+    inline_border_box: Option<CssPixelRect>,
 ) -> CssPixelRect {
-    let border_box = paintable_geometry::absolute_border_box_rect(layout_arena, slot);
+    let border_box =
+        inline_border_box.unwrap_or_else(|| paintable_geometry::absolute_border_box_rect(layout_arena, slot));
     let widths = [
         style.border_top_width(),
         style.border_right_width(),
@@ -197,8 +197,12 @@ pub(crate) fn reference_box(
             rect.height - top - bottom,
         )
     };
-    match geometry_box.unwrap_or(default) {
+    match geometry_box {
         keyword::PADDING_BOX => inset(border_box, widths),
+        keyword::CONTENT_BOX if inline_border_box.is_some() => {
+            let padding = paintable_geometry::committed_padding(layout_arena, slot);
+            inset(border_box, widths).shrunken(padding.top, padding.right, padding.bottom, padding.left)
+        }
         keyword::CONTENT_BOX => paintable_geometry::absolute_rect(layout_arena, slot),
         keyword::MARGIN_BOX => inset(
             border_box,
@@ -247,7 +251,13 @@ impl BorderShape {
         match shapes[..] {
             // A single shape defaults to the half-border-box, so that the stroke matches the default border.
             [(shape, geometry_box)] => {
-                let reference = reference_box(layout_arena, slot, style, geometry_box, keyword::HALF_BORDER_BOX);
+                let reference = reference_box(
+                    layout_arena,
+                    slot,
+                    style,
+                    geometry_box.unwrap_or(keyword::HALF_BORDER_BOX),
+                    None,
+                );
                 let (path, fill_rule) = basic_shape_device_path(shape, reference, pixel_ratio);
                 let half_width = relevant_side_width(style, edge).scaled(0.5);
                 let inset_reference = |by: CssPixels| {
@@ -273,8 +283,20 @@ impl BorderShape {
             }
             // The outer shape defaults to the border box, and the inner one to the padding box.
             [(outer, outer_box), (inner, inner_box)] => {
-                let outer_reference = reference_box(layout_arena, slot, style, outer_box, keyword::BORDER_BOX);
-                let inner_reference = reference_box(layout_arena, slot, style, inner_box, keyword::PADDING_BOX);
+                let outer_reference = reference_box(
+                    layout_arena,
+                    slot,
+                    style,
+                    outer_box.unwrap_or(keyword::BORDER_BOX),
+                    None,
+                );
+                let inner_reference = reference_box(
+                    layout_arena,
+                    slot,
+                    style,
+                    inner_box.unwrap_or(keyword::PADDING_BOX),
+                    None,
+                );
                 let (outer, _) = basic_shape_device_path(outer, outer_reference, pixel_ratio);
                 let (inner, inner_fill_rule) = basic_shape_device_path(inner, inner_reference, pixel_ratio);
                 Some(Self::Fill {
