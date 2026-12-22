@@ -1,0 +1,28 @@
+Ladybird uses the first available preferred language in both pages
+and workers. This follows the ECMA-402 recommendation to match
+navigator.language when the browser supports that locale.
+
+Blink’s NavigatorLanguage reads the accepted languages separately.
+Chromium’s GetApplicationLocale sets ICU’s default from the app
+locale, with “en-US” as a fallback. V8’s Isolate::DefaultLocale
+reads ICU’s default for each isolate, including worker isolates.
+
+Gecko’s xpc_LocalizeRuntime uses the first regional preference.
+WorkerPrivate passes the runtime locale to the worker. SpiderMonkey’s
+ComputeDefaultLocale checks for a supported prefix for both collation
+and date formatting, falling back to “en-GB” if either has none.
+
+WebKit’s JSDOMWindowBase and JSWorkerGlobalScopeBase both supply
+defaultLanguage(). JavaScriptCore’s defaultLocale takes the first
+tag it can canonicalize, even if ICU has no data for it. Ladybird
+skips unsupported tags so the next preference can take effect.
+
+Chrome 159.0.8154.108, Firefox 151.0 and WebKit 26.5 all reported
+“en-US” for both APIs in windows and workers. With Playwright’s
+“de-DE” override, all three windows formatted dates in German.
+WebKit’s worker matched the window. Chrome’s worker kept “en-US”
+for navigator.language only, and Firefox’s kept it for both.
+
+With a “zz-ZZ” override, the three windows resolved Intl’s locale to
+“zz-ZZ”, “en-GB” and “en-US”, respectively. All three chose “de-DE”
+for the explicit locale list [“zz-ZZ”, “de-DE”] in both contexts.
