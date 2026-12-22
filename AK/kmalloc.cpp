@@ -27,7 +27,8 @@ void ladybird_allocator_did_fork();
 // heaps in response to an allocation failure.
 bool ak_kmalloc_uses_ladybird_allocator()
 {
-#    ifdef AK_OS_LINUX
+    // NB: Every allocation and free asks this. The base page size of x86-64 is always 4 KiB.
+#    if defined(AK_OS_LINUX) && !ARCH(X86_64)
     static auto const page_size = PAGE_SIZE;
     return page_size == 4096 || page_size == 16384;
 #    else
