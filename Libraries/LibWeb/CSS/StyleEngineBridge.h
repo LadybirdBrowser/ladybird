@@ -84,7 +84,6 @@ enum class PseudoElement : u8;
 enum class StyleRecordDependencyFlag : u8;
 
 class CustomPropertyData;
-class FontComputer;
 class StyleComputer;
 class StyleUpdateInputs;
 class RustDeclarationBlock;
@@ -327,7 +326,7 @@ public:
     bool matched_rules(Layout::BegunRead const& read, StyleNodeID node, Vector<MatchedRule>&);
 
     // Give the engine the document's @font-face table and cascade memo, when they moved since it was last given them.
-    void publish_font_faces(FontComputer const&);
+    void publish_font_faces(DOM::Document const&);
 
     // The custom-property environment each element holds is kept here; the element keeps none of its own.
     void set_element_custom_property_data(Layout::BegunRead const& read, DOM::Element const&, CustomPropertyData const*, IsAnimationOverlay);

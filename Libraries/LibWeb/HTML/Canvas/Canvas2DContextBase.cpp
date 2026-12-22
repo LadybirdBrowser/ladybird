@@ -18,7 +18,6 @@
 #include <LibGfx/DecodedImageFrame.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/CSS/ComputedValues.h>
-#include <LibWeb/CSS/FontComputer.h>
 #include <LibWeb/CSS/StyleComputeFFI.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/Compositor/CompositorHost.h>
@@ -46,8 +45,6 @@ namespace {
 
 // `CanvasFontEnvironment` of Rust/src/css/canvas_values.rs: what the font of a context resolves against.
 struct CanvasFontEnvironment {
-    CSS::StyleEngineFFI::FontComputerState const* font_computer { nullptr };
-    u64 environment_generation { 0 };
     i32 inherited_font_size_raw { 0 };
     i32 inherited_math_depth { 0 };
     i32 computed_math_depth { 0 };
@@ -119,9 +116,8 @@ extern "C" {
 void web_canvas_2d_canvas_did_change_content(void* canvas);
 void web_canvas_2d_canvas_did_create_backing_storage(void* canvas);
 bool web_canvas_2d_create_transport(EnvironmentSettingsObject&, Compositor::CompositorHost::Canvas2DTransport* out_transport);
-u64 web_canvas_2d_canvas_font_environment_generation(void* canvas, EnvironmentSettingsObject* offscreen_settings_object);
 void web_canvas_2d_canvas_update_style_for_font(void* canvas);
-void web_canvas_2d_canvas_with_font_environment(void* canvas, EnvironmentSettingsObject* offscreen_settings_object, CanvasFontSteps, void* steps_context);
+void web_canvas_2d_canvas_with_font_environment(void* canvas, CanvasFontSteps, void* steps_context);
 void web_canvas_2d_canvas_environment(void* canvas, bool with_color_style, double* out_viewport_width, double* out_viewport_height, CSS::StyleValueFFI::FfiColorResolutionStyle* out_color_style);
 void web_canvas_2d_canvas_update_style_for_filter(void* canvas);
 Gfx::DecodedImageFrame* web_canvas_2d_image_frame_from_pixels(u8 const* first_row, size_t pitch, i32 width, i32 height, u8 color_space);
@@ -162,31 +158,6 @@ bool web_canvas_2d_create_transport(EnvironmentSettingsObject& settings_object, 
     return transport_for(settings_object.page(), out_transport);
 }
 
-// https://drafts.csswg.org/css-font-loading/#font-source
-// The font source of an OffscreenCanvas, given its relevant settings object.
-// NB: The settings object only finds the global object and the fonts of the realm, which every world shares.
-static CSS::FontComputer& offscreen_canvas_font_computer(EnvironmentSettingsObject& settings_object)
-{
-    // 2. Otherwise, object's font style source object is an OffscreenCanvas object:
-    // 1. Let global be object's relevant global object.
-    auto& global_object = global_window_or_worker_global_scope(settings_object).this_impl();
-
-    // 2. If global is a Window object, then return global's associated Document.
-    if (auto* window = as_if<Window>(global_object))
-        return window->associated_document().font_computer();
-
-    // 3. Assert: global implements WorkerGlobalScope.
-    // 4. Return global.
-    return as<WorkerGlobalScope>(global_object).font_computer();
-}
-
-u64 web_canvas_2d_canvas_font_environment_generation(void* canvas, EnvironmentSettingsObject* offscreen_settings_object)
-{
-    if (!canvas)
-        return offscreen_canvas_font_computer(*offscreen_settings_object).environment_generation();
-    return canvas_from(canvas).canvas_font_computer().environment_generation();
-}
-
 // NB: A style sheet loads and unloads its fonts when it is added, removed, enabled or disabled, but a change of what
 //     its media queries match waits for the next style update. An @font-face rule inside an @media rule can come or go
 //     there, so the font environment generation of a canvas element is current only after that update.
@@ -200,10 +171,9 @@ void web_canvas_2d_canvas_update_style_for_font(void* canvas)
     document.update_style_for_element(DOM::AbstractElement { canvas_element }, DOM::Document::StyleUpdateMode::OnlyIfNeeded);
 }
 
-// Runs the steps with what the font of a context resolves against: the font source of its canvas, what the font
-// inherits, and for a canvas element, what its lengths resolve against.
-// NB: The canvas is null for an OffscreenCanvas, which passes its relevant settings object instead.
-void web_canvas_2d_canvas_with_font_environment(void* canvas, EnvironmentSettingsObject* offscreen_settings_object, CanvasFontSteps steps, void* steps_context)
+// Runs the steps with what the font of a context resolves against beside the font source of its canvas: what the font
+// inherits, and for a canvas element, what its lengths resolve against. The canvas is null for an OffscreenCanvas.
+void web_canvas_2d_canvas_with_font_environment(void* canvas, CanvasFontSteps steps, void* steps_context)
 {
     CanvasFontEnvironment environment;
     environment.inherited_font_size_raw = CSSPixels { 10 }.raw_value();
@@ -211,14 +181,8 @@ void web_canvas_2d_canvas_with_font_environment(void* canvas, EnvironmentSetting
     environment.computed_math_depth = CSS::InitialValues::math_depth();
     environment.inherited_font_weight = CSS::InitialValues::font_weight();
     environment.default_user_font_size_raw = CSS::StyleComputer::default_user_font_size().raw_value();
-    auto set_font_source = [&](CSS::FontComputer& font_computer) {
-        // NB: This stays live while the steps run, as the font computer holds it.
-        environment.font_computer = &font_computer.published_state();
-        environment.environment_generation = font_computer.environment_generation();
-    };
 
     if (!canvas) {
-        set_font_source(offscreen_canvas_font_computer(*offscreen_settings_object));
         steps(steps_context, environment, nullptr, nullptr);
         return;
     }
@@ -246,7 +210,6 @@ void web_canvas_2d_canvas_with_font_environment(void* canvas, EnvironmentSetting
             environment.inherited_font_weight = computed_style->font_weight();
         }
     }
-    set_font_source(canvas_element.canvas_font_computer());
 
     auto computation_context = canvas_element.canvas_font_computation_context();
     auto length = CSS::to_ffi_length_resolution_context(computation_context.length_resolution_context);

@@ -43,8 +43,8 @@
 #include <LibWeb/CSS/CSSStyleRule.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/CustomPropertyData.h>
+#include <LibWeb/CSS/FontComputer.h>
 #include <LibWeb/CSS/FontFace.h>
-#include <LibWeb/CSS/FontFaceState.h>
 #include <LibWeb/CSS/InstalledStyle.h>
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/PseudoElement.h>
@@ -468,12 +468,15 @@ String Internals::decoded_image_frame_size(DOM::Element& element)
 
 bool Internals::has_completed_initial_paint() const
 {
-    return window().associated_document().font_computer().has_completed_initial_paint();
+    bool had_pending_fonts = false;
+    return CSS::web_css_font_computer_has_completed_initial_paint(window().associated_document().font_computer(), had_pending_fonts);
 }
 
 bool Internals::initial_paint_had_pending_fonts() const
 {
-    return window().associated_document().font_computer().initial_paint_had_pending_fonts();
+    bool had_pending_fonts = false;
+    CSS::web_css_font_computer_has_completed_initial_paint(window().associated_document().font_computer(), had_pending_fonts);
+    return had_pending_fonts;
 }
 
 bool Internals::had_user_edits() const
@@ -492,9 +495,12 @@ bool Internals::has_pending_image_loads() const
     return DOM::RustFFI::rust_bitmap_images_have_decodes_at_other_sizes_in_flight();
 }
 
+// Defined in Bindings/Rust/src/css/font_face.rs.
+extern "C" void web_css_font_face_set_font_display_time_for_testing(CSS::FontFace&, u32 milliseconds);
+
 void Internals::set_font_display_time(CSS::FontFace& font_face, u32 milliseconds)
 {
-    font_face.state().set_font_display_time_for_testing(milliseconds);
+    web_css_font_face_set_font_display_time_for_testing(font_face, milliseconds);
 }
 
 WebIDL::ExceptionOr<Utf16String> Internals::set_time_zone(Utf16String const& time_zone)

@@ -36,7 +36,7 @@ use crate::bindings::wrapper::wrap_rust_interface_object;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::cookie_store::cookie_store::CookieStore;
 use crate::crypto::crypto::Crypto;
-use crate::css::font_face_set::FontFaceSet;
+use crate::css::font_computer::FontComputerRef;
 use crate::css::screen::Screen;
 use crate::fetch::request::{RequestInfo, RequestInit, fetch_steps};
 use crate::html::animation_frame_callbacks;
@@ -152,8 +152,8 @@ pub(crate) struct GlobalScopeObjects {
     pub(crate) cookie_store: Cell<Option<Ref<CookieStore>>>,
     /// https://w3c.github.io/ServiceWorker/#service-worker-global-scope-clients
     pub(crate) service_worker_clients: Cell<Option<Ref<Clients>>>,
-    /// The FontFaceSet of a WorkerGlobalScope, https://drafts.csswg.org/css-font-loading/#dom-fontfacesource-fonts
-    pub(crate) fonts: Cell<Option<Ref<FontFaceSet>>>,
+    /// The font computer of a WorkerGlobalScope, once something asks for its fonts. That of a Window is its document's.
+    pub(crate) worker_font_computer: Cell<Option<FontComputerRef>>,
     /// The state of an AudioWorkletGlobalScope, which the AudioWorklet that created it makes with it.
     pub(crate) audio_worklet_global_scope: Cell<Option<Gc<EmbedderCell<AudioWorkletGlobalScope>>>>,
 }

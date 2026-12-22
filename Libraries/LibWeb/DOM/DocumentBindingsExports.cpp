@@ -6,13 +6,13 @@
 
 #include <AK/Utf16String.h>
 #include <LibURL/RustIntegration.h>
-#include <LibWeb/CSS/FontFaceSet.h>
 #include <LibWeb/DOM/BindingsGlue.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/NodeList.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
 #include <LibWeb/HTML/WindowProxy.h>
+#include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/WebIDL/Promise.h>
 
@@ -48,7 +48,7 @@ enum class DocumentBoolean : u8 {
 
 // The objects of a document that web_dom_document_object() reads.
 enum class DocumentObject : u8 {
-    Fonts,
+    FontComputer,
     Selection,
 };
 
@@ -73,6 +73,10 @@ void web_dom_document_exit_fullscreen(Document*, WebIDL::Promise*);
 void web_dom_document_exit_picture_in_picture(Document*, WebIDL::Promise*);
 void web_dom_document_set_content_type(Document*, FlatPtr content_type);
 void web_dom_document_set_origin(Document*, URL::FFI::FfiOrigin const*);
+
+// Called by Bindings/Rust/src/css/font_face_set.rs.
+void web_css_record_loading_fonts(Document const&, size_t count);
+void web_css_update_layout_for_fonts(Document&, bool skip_if_running);
 
 FlatPtr web_dom_document_string(Document* document, DocumentString which)
 {
@@ -143,12 +147,23 @@ Element* web_dom_document_scrolling_element(Document* document)
 void* web_dom_document_object(Document* document, DocumentObject which)
 {
     switch (which) {
-    case DocumentObject::Fonts:
-        return document->fonts().ptr();
+    case DocumentObject::FontComputer:
+        return &document->font_computer();
     case DocumentObject::Selection:
         return document->get_selection().ptr();
     }
     VERIFY_NOT_REACHED();
+}
+
+void web_css_record_loading_fonts(Document const& document, size_t count)
+{
+    set_rendering_pending(document, RenderingPendingReason::FontLoads, count);
+}
+
+void web_css_update_layout_for_fonts(Document& document, bool skip_if_running)
+{
+    if (!skip_if_running || !document.is_running_update_layout())
+        document.update_layout(UpdateLayoutReason::FontFaceSetReady);
 }
 
 // NB: The bindings convert the WindowProxy to the object that scripts of the realm of the call see for it.

@@ -16,7 +16,6 @@
 #include <AK/WeakPtr.h>
 #include <LibGC/Weak.h>
 #include <LibWeb/Animations/AnimationEffect.h>
-#include <LibWeb/CSS/CSSFontFaceRule.h>
 #include <LibWeb/CSS/CSSKeyframesRule.h>
 #include <LibWeb/CSS/CascadeOrigin.h>
 #include <LibWeb/CSS/ComputedStyleWorkingSet.h>
@@ -163,12 +162,6 @@ public:
     void compose_installed_engine_record(Layout::BegunRead const& read, DOM::AbstractElement, InstalledStyle const& before_change_style) const;
     [[nodiscard]] bool has_animations_to_compose(DOM::AbstractElement) const;
     void stop_publishing_animated_custom_properties(DOM::AbstractElement) const;
-
-    static NonnullRefPtr<StyleValue const> compute_font_style(NonnullRefPtr<StyleValue const> const& absolutized_value);
-    // The font slope a computed font-style selects.
-    static int font_slope(StyleValue const& computed_font_style);
-    static NonnullRefPtr<StyleValue const> compute_font_weight(NonnullRefPtr<StyleValue const> const& absolutized_value, Optional<DOM::AbstractElement> const& inheritance_parent);
-    static NonnullRefPtr<StyleValue const> compute_font_width(NonnullRefPtr<StyleValue const> const& absolutized_value);
 
     [[nodiscard]] AnimationWorkingSet create_animation_working_set(InstalledStyle const&) const;
 

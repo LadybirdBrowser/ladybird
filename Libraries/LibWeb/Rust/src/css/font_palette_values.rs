@@ -9,7 +9,6 @@
 use crate::css::css_enums::keyword;
 use crate::css::css_string::CssString;
 use crate::css::descriptor_block::{DescriptorBlockData, FfiDescriptorBlock};
-use crate::css::descriptor_metadata::descriptor_metadata;
 use crate::css::parser::descriptor_parser::resolve_descriptor_integer;
 use crate::css::rule::read::RuleRef;
 use crate::css::style_value::StyleValueData;
@@ -68,13 +67,7 @@ pub(crate) struct DeclaredFontPaletteValues {
 }
 
 fn descriptor_value<'a>(descriptors: &'a DescriptorBlockData, name: &str) -> Option<&'a StyleValueData> {
-    let name: Vec<u16> = name.encode_utf16().collect();
-    let id = descriptor_metadata(FONT_PALETTE_VALUES_AT_RULE, &name)?.id;
-    descriptors
-        .descriptors
-        .iter()
-        .find(|descriptor| descriptor.id == id)
-        .map(|descriptor| &*descriptor.value)
+    Some(&**descriptors.value(FONT_PALETTE_VALUES_AT_RULE, name)?)
 }
 
 /// The items of a comma-separated list, which a list of one collapses to.

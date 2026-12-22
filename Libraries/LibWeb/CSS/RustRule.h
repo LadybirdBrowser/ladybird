@@ -10,7 +10,6 @@
 #include <AK/StdLibExtras.h>
 #include <AK/Vector.h>
 #include <LibWeb/CSS/RustDeclarationBlock.h>
-#include <LibWeb/CSS/RustDescriptorBlock.h>
 #include <LibWeb/CSS/RustImportRule.h>
 #include <LibWeb/CSS/RustMediaList.h>
 #include <LibWeb/ValueParserRustFFI.h>
@@ -73,7 +72,6 @@ public:
     u64 identity() const { return Parser::ValueParserFFI::rust_rule_view_identity(&m_view); }
     RustRule::Type type() const { return Parser::ValueParserFFI::rust_rule_view_type(&m_view); }
     auto* property() const { return Parser::ValueParserFFI::rust_rule_view_property(&m_view); }
-    RustDescriptorBlock descriptors() const { return RustDescriptorBlock { Parser::ValueParserFFI::rust_rule_view_descriptors(&m_view) }; }
     RustImportRule import_rule() const { return RustImportRule { Parser::ValueParserFFI::rust_rule_view_import(&m_view) }; }
     RustMediaList import_media() const { return RustMediaList { Parser::ValueParserFFI::rust_rule_view_import_media(&m_view) }; }
     Parser::ValueParserFFI::NativeRuleView const& ffi_view() const { return m_view; }

@@ -320,11 +320,6 @@ pub unsafe extern "C" fn rust_media_list_item(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_media_list_matches(list: &MediaList) -> bool {
-    list.matches()
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn rust_media_list_item_matches(list: &MediaList, index: usize) -> bool {
     list.owner.borrow().matches[index]
 }

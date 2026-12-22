@@ -11,17 +11,6 @@
 
 namespace Gfx {
 
-namespace {
-
-Atomic<PendingFaceResolver> s_pending_face_resolver;
-
-}
-
-void set_pending_face_resolver(PendingFaceResolver resolver)
-{
-    s_pending_face_resolver.store(resolver, AK::MemoryOrder::memory_order_relaxed);
-}
-
 size_t request_wanted_pending_faces()
 {
     return FFI::ladybird_gfx_request_wanted_pending_faces();
@@ -85,6 +74,18 @@ u8 ladybird_gfx_emoji_presentation_for_code_point(u32, u32, bool, u32, bool);
 u8 ladybird_gfx_pending_face_resolve(u64);
 }
 
+// Called by Libraries/LibWeb/Bindings/Rust/src/css/font_face.rs.
+extern "C" void ladybird_gfx_set_pending_face_resolver(u8 (*)(u64));
+
+// Resolves a pending face by the number the document knows it by. LibWeb installs it, and live lookups and the loads that
+// render passes want resolve faces through it.
+static Atomic<u8 (*)(u64)> s_pending_face_resolver;
+
+extern "C" void ladybird_gfx_set_pending_face_resolver(u8 (*resolver)(u64))
+{
+    s_pending_face_resolver.store(resolver, AK::MemoryOrder::memory_order_relaxed);
+}
+
 extern "C" u8 ladybird_gfx_emoji_presentation_for_code_point(u32 code_point, u32 next_code_point, bool has_next_code_point, u32 code_point_after_next, bool has_code_point_after_next)
 {
     auto result = Gfx::emoji_presentation_for_code_point(
@@ -102,7 +103,6 @@ extern "C" u8 ladybird_gfx_emoji_presentation_for_code_point(u32 code_point, u32
 // Asks the document for the load of the face, and gives the state of the face, or 3 for a face that is gone.
 extern "C" u8 ladybird_gfx_pending_face_resolve(u64 id)
 {
-    auto resolve = Gfx::s_pending_face_resolver.load(AK::MemoryOrder::memory_order_relaxed);
-    auto state = resolve ? resolve(id) : Optional<Gfx::PendingFontState> {};
-    return state.has_value() ? to_underlying(*state) : 3;
+    auto resolve = s_pending_face_resolver.load(AK::MemoryOrder::memory_order_relaxed);
+    return resolve ? resolve(id) : 3;
 }

@@ -55,6 +55,7 @@ use crate::bindings::services::web_bindings_relevant_settings_object_of_node_doc
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredPromise;
 use crate::bindings::{Exception, WebIdlResult};
+use crate::css::font_computer::FontComputerRef;
 use crate::css::font_face_set::FontFaceSet;
 use crate::dom::custom_event::create_custom_event_for_create_event;
 use crate::dom::event::{AnyEvent, Event};
@@ -231,6 +232,11 @@ impl CppDocument {
     pub(crate) fn cell(&self) -> &NodeCell {
         // SAFETY: The cell is a live Document, which is a node.
         unsafe { &*self.0.as_ptr().cast::<NodeCell>() }
+    }
+
+    pub(crate) fn font_computer(&self) -> FontComputerRef {
+        // SAFETY: The Document is live.
+        unsafe { font_computer(self.0.as_ptr()) }
     }
 
     pub(crate) fn node(&self) -> DomNode {
@@ -959,7 +965,7 @@ enum DocumentSetString {
 #[derive(Clone, Copy)]
 #[repr(u8)]
 enum DocumentObject {
-    Fonts = 0,
+    FontComputer = 0,
     Selection = 1,
 }
 
@@ -1315,10 +1321,19 @@ pub(crate) fn root_element(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebId
 
 /// https://drafts.csswg.org/css-font-loading/#dom-documentorshadowroot-fonts
 pub(crate) fn fonts(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<FontFaceSet>> {
-    // SAFETY: The node is a live document, which keeps its FontFaceSet.
-    let fonts = unsafe { web_dom_document_object(document_ptr(this), DocumentObject::Fonts) };
-    // SAFETY: LibWeb returns the cell of a live FontFaceSet.
-    Ok(unsafe { cell_from_abi(fonts) })
+    // SAFETY: The node is a live document.
+    Ok(unsafe { font_computer(document_ptr(this)) }.fonts())
+}
+
+/// # Safety
+///
+/// `document` must be a live Document.
+unsafe fn font_computer(document: *mut c_void) -> FontComputerRef {
+    // SAFETY: LibWeb returns the cell of the FontComputer that the live document keeps.
+    unsafe {
+        let font_computer = web_dom_document_object(document, DocumentObject::FontComputer);
+        FontComputerRef::from_non_null(NonNull::new_unchecked(font_computer.cast()))
+    }
 }
 
 /// `options`, (DOMString or ElementCreationOptions), as the options of createElement() and createElementNS().

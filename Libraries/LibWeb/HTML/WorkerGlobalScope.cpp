@@ -7,7 +7,6 @@
 
 #include <AK/Vector.h>
 #include <LibGC/Heap.h>
-#include <LibWeb/CSS/FontComputer.h>
 #include <LibWeb/ContentSecurityPolicy/Directives/HTMLIntegration.h>
 #include <LibWeb/HTML/DedicatedWorkerGlobalScope.h>
 #include <LibWeb/HTML/EventNames.h>
@@ -68,7 +67,6 @@ void WorkerGlobalScope::visit_edges(Cell::Visitor& visitor)
 
     visitor.visit(m_internal_port);
     visitor.visit(m_page);
-    visitor.visit(m_font_computer);
 }
 
 void WorkerGlobalScope::set_internal_port(GC::Ref<MessagePort> port)
@@ -163,13 +161,6 @@ WebIDL::ExceptionOr<void> WorkerGlobalScope::import_scripts(Vector<Utf16String> 
     }
 
     return {};
-}
-
-CSS::FontComputer& WorkerGlobalScope::font_computer()
-{
-    if (!m_font_computer)
-        m_font_computer = heap().allocate<CSS::FontComputer>(relevant_settings_object(*this));
-    return *m_font_computer;
 }
 
 NonnullRefPtr<PolicyContainer> WorkerGlobalScope::policy_container() const

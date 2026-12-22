@@ -528,7 +528,7 @@ impl FontResolutionCache {
 
 /// The document's `@font-face` table as published, and the memo of the cascades resolved from it.
 #[derive(Clone, Default)]
-pub(crate) struct PublishedFontFaces {
+pub struct PublishedFontFaces {
     pub(super) snapshot: Arc<FontFaceSnapshot>,
     pub(super) memo: Arc<FontCascadeMemo>,
 }
@@ -541,6 +541,10 @@ pub(crate) struct ResolvedFontCascade {
 }
 
 impl PublishedFontFaces {
+    pub fn environment_generation(&self) -> u64 {
+        self.snapshot.generation()
+    }
+
     /// Resolves a request against the table, through the memo, with nothing else of the document.
     pub(crate) fn resolve(&self, request: &FontRequest, resolved_for: ResolvedFor) -> ResolvedFontCascade {
         let resolve = |request| self.memo.resolve(&self.snapshot, request, resolved_for);

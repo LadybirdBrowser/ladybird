@@ -13,13 +13,13 @@ use libjs_rust::api::{Root, Throw, Value, Vm};
 use libweb_rust::dom::bindings::HookException;
 
 use crate::bindings::conversions::UsvString;
-use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::dom_event_target::DomEventTarget;
 use crate::bindings::dom_node::hook_exception;
 use crate::bindings::global_object::CppWorkerGlobalScope;
 use crate::bindings::interface::Ref;
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
+use crate::css::font_computer::font_computer_for_font_source;
 use crate::css::font_face_set::FontFaceSet;
 pub(crate) use crate::html::create_image_bitmap::{create_image_bitmap, create_image_bitmap_with_source_rectangle};
 use crate::html::running_scripts::run_a_classic_script;
@@ -29,7 +29,7 @@ pub(crate) use crate::html::window_or_worker_global_scope::{
     structured_clone_member as structured_clone, trusted_types_member as trusted_types,
 };
 use crate::html::window_or_worker_global_scope::{
-    global_scope_cell, global_scope_object_in, relevant_settings_object_of, wrapped_global_scope_object,
+    global_scope_cell, relevant_settings_object_of, wrapped_global_scope_object,
 };
 use crate::html::worker_location::WorkerLocation;
 use crate::html::worker_navigator::WorkerNavigator;
@@ -126,19 +126,7 @@ unsafe extern "C" fn run_classic_script_rethrowing_errors(context: *mut c_void, 
 
 /// https://drafts.csswg.org/css-font-loading/#dom-fontfacesource-fonts
 pub(crate) fn fonts(this: &DomEventTarget, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<FontFaceSet>> {
-    let vm = cx.vm();
-    let settings_object = relevant_settings_object_of(this);
-    let realm = settings_object.realm();
-    Ok(global_scope_object_in(
-        vm,
-        realm,
-        |objects| &objects.fonts,
-        || {
-            // SAFETY: The settings object is live.
-            let fonts = FontFaceSet::create(vm, realm, unsafe { CppCell::from_raw(settings_object.as_ptr()) });
-            // NB: A worker has no document to wait for, so its font source is never pending on the environment.
-            fonts.set_is_pending_on_the_environment(vm, false);
-            fonts
-        },
-    ))
+    let font_computer = font_computer_for_font_source(cx.vm(), &relevant_settings_object_of(this))
+        .expect("a worker's global has a font source");
+    Ok(font_computer.fonts())
 }

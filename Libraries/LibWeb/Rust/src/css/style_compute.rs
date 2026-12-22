@@ -524,7 +524,7 @@ impl From<Option<ComputedNumber>> for FfiComputedNumber {
 
 /// What computing a property that resolves to a number came to.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum ComputedNumber {
+pub(crate) enum ComputedNumber {
     /// The absolutized value is already the computed value.
     Unchanged,
     Computed(f64),
@@ -542,7 +542,7 @@ enum ComputedLineHeight {
 
 // https://drafts.csswg.org/css-fonts-4/#font-weight-prop
 // a number, see below
-fn compute_font_weight(value: &StyleValueData, inherited_font_weight: f64) -> Option<ComputedNumber> {
+pub(crate) fn compute_font_weight(value: &StyleValueData, inherited_font_weight: f64) -> Option<ComputedNumber> {
     let computed = |value| Some(ComputedNumber::Computed(value));
     match value {
         // <number [1,1000]>
@@ -605,7 +605,7 @@ fn compute_font_weight(value: &StyleValueData, inherited_font_weight: f64) -> Op
 
 // https://drafts.csswg.org/css-fonts-4/#font-width-prop
 // a percentage, see below
-fn compute_font_width(value: &StyleValueData) -> Option<ComputedNumber> {
+pub(crate) fn compute_font_width(value: &StyleValueData) -> Option<ComputedNumber> {
     let computed = |value| Some(ComputedNumber::Computed(value));
     match value {
         // <percentage [0,inf]>
@@ -641,8 +641,7 @@ fn compute_font_width(value: &StyleValueData) -> Option<ComputedNumber> {
 }
 
 /// Computes the font-width property from its absolutized value.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_compute_font_width(absolutized_value: &StyleValueData) -> FfiComputedNumber {
+pub(crate) fn rust_compute_font_width(absolutized_value: &StyleValueData) -> FfiComputedNumber {
     compute_font_width(absolutized_value).into()
 }
 
@@ -1836,33 +1835,15 @@ pub(crate) fn value_depends_on_inherited_info_for_property(value: &StyleValueDat
     }
 }
 
-/// The outcome of the font-style computation: whether a keyword was mapped to
-/// a font-style keyword the caller should construct, and that keyword's code.
-#[repr(C)]
-pub struct FfiFontStyleComputation {
-    pub is_keyword: bool,
-    pub font_style_keyword: u8,
-}
-
-/// Computes font-style: a bare keyword maps to a font-style keyword (the caller
+/// Computes font-style: a bare keyword maps to a font-style keyword, whose code this answers (the caller
 /// constructs the FontStyleStyleValue from it); any other value is already the
 /// computed value. Font-style normally parses straight to a FontStyleStyleValue;
 /// this keyword arm is reached when StylePropertyMap sets a keyword directly.
 /// https://drafts.csswg.org/css-fonts-4/#font-style-prop
-///
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_compute_font_style(absolutized_value: &StyleValueData) -> FfiFontStyleComputation {
-    if let StyleValueData::Keyword { keyword } = absolutized_value
-        && let Some(font_style_keyword) = keyword_to_font_style_keyword(*keyword)
-    {
-        return FfiFontStyleComputation {
-            is_keyword: true,
-            font_style_keyword,
-        };
-    }
-    FfiFontStyleComputation {
-        is_keyword: false,
-        font_style_keyword: 0,
+pub(crate) fn compute_font_style(absolutized_value: &StyleValueData) -> Option<u8> {
+    match absolutized_value {
+        StyleValueData::Keyword { keyword } => keyword_to_font_style_keyword(*keyword),
+        _ => None,
     }
 }
 
@@ -8229,8 +8210,7 @@ pub extern "C" fn rust_style_record_importance_bits(record: &crate::css::style::
 }
 
 /// Computes the font-weight property from its absolutized value.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_compute_font_weight(
+pub(crate) fn rust_compute_font_weight(
     absolutized_value: &StyleValueData,
     inherited_font_weight: f64,
 ) -> FfiComputedNumber {

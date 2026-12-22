@@ -2051,19 +2051,6 @@ pub unsafe extern "C" fn ladybird_gfx_frozen_font_list_release(frozen: *const c_
     unsafe { Arc::decrement_strong_count(frozen.cast::<FrozenFontList>()) };
 }
 
-impl FrozenFontFills {
-    /// [`FrozenFontFills::toward`] for two `Gfx::FontCascadeList`s.
-    ///
-    /// # Safety
-    ///
-    /// Both pointers must name live `Gfx::FontCascadeList`s.
-    pub unsafe fn toward_cascade(list: *const c_void, resolved: *const c_void) -> Option<Self> {
-        // SAFETY: Guaranteed by the caller.
-        let (list, resolved) = unsafe { (FrozenFontListRef::retain(list), &*resolved.cast::<FrozenFontList>()) };
-        Self::toward(list.to_arc()?, resolved)
-    }
-}
-
 /// Requests the load of a face a render pass wanted, and answers whether the face was still around
 /// to request. This is the document-thread half of the pending-face handover: a pass records the
 /// number, and resolving it here is what starts the fetch, arms the display-period timer and

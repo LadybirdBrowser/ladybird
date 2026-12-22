@@ -13,6 +13,7 @@ calc(10% - 20%) restored: true
 100000000000%: finite geometry: true
 100000000000% with from-font: 80
 100000000000% restored: true
+container length: calc(50%)
 normal: SyntaxError
 -1%: SyntaxError
 10px: SyntaxError

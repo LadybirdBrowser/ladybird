@@ -13,7 +13,6 @@
 #include <LibGfx/Rect.h>
 #include <LibWeb/CSS/ComputedStyleWorkingSet.h>
 #include <LibWeb/CSS/ComputedValues.h>
-#include <LibWeb/CSS/FontComputer.h>
 #include <LibWeb/CSS/Length.h>
 #include <LibWeb/CSS/Percentage.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
@@ -246,7 +245,7 @@ Length::ResolutionContext Length::ResolutionContext::for_element(DOM::AbstractEl
 
 Length::ResolutionContext Length::ResolutionContext::for_document(DOM::Document const& document)
 {
-    auto const& initial_font = document.font_computer().initial_font();
+    auto const& initial_font = *static_cast<Gfx::Font const*>(StyleEngineFFI::font_plugin_initial_font());
     Gfx::FFI::FfiFontPixelMetrics const& initial_font_metrics = initial_font.pixel_metrics();
     // https://drafts.csswg.org/css-values-4/#font-relative-lengths
     // When used outside the context of an element (such as in media queries), the font-relative lengths units refer

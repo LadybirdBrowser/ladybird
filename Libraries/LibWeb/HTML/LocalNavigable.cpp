@@ -4852,7 +4852,7 @@ bool LocalNavigable::paint_next_frame_if_needed(DOM::UpdateLayoutReason layout_r
     if (auto document = active_document()) {
         if (lay_out_first == LayOutFirst::Yes)
             document->update_layout(layout_reason);
-        if (document->font_computer().should_defer_initial_paint())
+        if (CSS::web_css_font_computer_should_defer_initial_paint(document->font_computer()))
             return false;
     }
     paint_next_frame();

@@ -1893,27 +1893,14 @@ impl StyleEngine {
 
     /// Record a font input change for every element whose style, or the style of one of its
     /// pseudo-elements, uses a font that resolves differently now: its `font-family` names one of
-    /// the families, packed as one buffer of code units with a length each, or its cascade is one of
-    /// `font_lists`, which are compared by address only. Styles share font groups, so each distinct
+    /// `families`, or its cascade is one of `font_lists`, which are compared by address only. Styles share font groups, so each distinct
     /// group is asked once.
-    pub fn record_font_input_changes(
-        &mut self,
-        family_name_lengths: &[u32],
-        family_name_units: &[u16],
-        font_lists: &[u64],
-    ) {
+    pub(crate) fn record_font_input_changes(&mut self, families: &[Box<[u16]>], font_lists: &[u64]) {
         use crate::css::computed_value_types::FontValues;
         use crate::css::custom_properties::Utf16SliceExt;
         use crate::css::style_value::StyleValueData;
         use crate::css::table_group_builder::group_index;
 
-        let families = || {
-            family_name_lengths.iter().scan(0, |offset, &length| {
-                let start = *offset;
-                *offset += length as usize;
-                Some(&family_name_units[start..*offset])
-            })
-        };
         let names_changed_family = |font: &FontValues| {
             let Some(StyleValueData::ValueList { values, .. }) = font.font_family.data() else {
                 return false;
@@ -1924,7 +1911,7 @@ impl StyleEngine {
                     StyleValueData::CustomIdent { custom_ident } => custom_ident.units(),
                     _ => return false,
                 };
-                families().any(|family| name.eq_ignore_ascii_case_utf16(family))
+                families.iter().any(|family| name.eq_ignore_ascii_case_utf16(family))
             })
         };
         let mut answers = HashMap::<*const FontValues, bool>::default();

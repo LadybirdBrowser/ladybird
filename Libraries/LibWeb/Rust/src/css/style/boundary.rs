@@ -186,48 +186,12 @@ impl Carried for ReleasedHostRecord {
     }
 }
 
-/// The fills of the faces that loaded into the frozen cascades that waited on them. The host lends each cascade a load
-/// filled faces into followed by the cascade the newer @font-face table resolves its request to, both live for the
-/// call, and the change carries what filling the first toward the second takes.
+/// The fills of the faces that loaded into the frozen cascades that waited on them: what filling each cascade toward the
+/// one the newer @font-face table resolves its request to takes.
 pub(crate) struct LoadedFontFaceFills {
     /// The addresses of the cascades the fills fill in, as the styles naming them hold them.
     pub(crate) font_lists: Box<[u64]>,
     pub(crate) fills: Vec<libgfx_rust::font::FrozenFontFills>,
-}
-
-impl Carried for LoadedFontFaceFills {
-    type Ffi = FfiSpan<u64>;
-    type Held = Self;
-    #[cfg(test)]
-    const CPP: &'static str = "ReadonlySpan<u64>";
-
-    unsafe fn carry(span: FfiSpan<u64>) -> Self {
-        // SAFETY: The host lends the addresses for the call.
-        let addresses = unsafe { borrow(span.data, span.size) };
-        let mut font_lists = Vec::new();
-        let mut fills = Vec::new();
-        for &[list, resolved] in addresses.as_chunks::<2>().0 {
-            // SAFETY: The host keeps both cascades live for the call.
-            let fill = unsafe {
-                libgfx_rust::font::FrozenFontFills::toward_cascade(
-                    list as usize as *const std::ffi::c_void,
-                    resolved as usize as *const std::ffi::c_void,
-                )
-            };
-            if let Some(fill) = fill {
-                font_lists.push(list);
-                fills.push(fill);
-            }
-        }
-        Self {
-            font_lists: font_lists.into(),
-            fills,
-        }
-    }
-
-    fn applied(held: Self) -> Option<Self> {
-        Some(held)
-    }
 }
 
 macro_rules! style_boundary {
@@ -335,10 +299,6 @@ style_boundary! {
         record_derived_element_style_input => RecordDerivedElementStyleInput {
             node: StyleNodeID, reaction: u8, inherited_style_groups: u8
         };
-        record_font_input_changes => RecordFontInputChanges {
-            family_name_lengths: Box<[u32]>, family_name_units: Box<[u16]>, font_lists: Box<[u64]>
-        } => engine.record_font_input_changes(&family_name_lengths, &family_name_units, &font_lists);
-        fill_loaded_font_faces => FillLoadedFontFaces { fills: LoadedFontFaceFills };
         set_element_replaced_content_input => SetElementReplacedContentInput {
             node: StyleNodeID, kind: u8, present: u8, values: [u32; 4]
         } => engine.set_element_replaced_content_input(node, ReplacedContentInput::from_raw(kind, present, values));
@@ -399,6 +359,9 @@ style_boundary! {
         SetTopLayerElements { members: Box<[StyleNodeID]> } => engine.set_top_layer_elements(&members);
         UnlinkStyleNodeFromDomOrder { node: StyleNodeID, parent: Option<StyleNodeID> } =>
             engine.unlink_style_node_from_dom_order(node, parent);
+        RecordFontInputChanges { families: Box<[Box<[u16]>]>, font_lists: Box<[u64]> } =>
+            engine.record_font_input_changes(&families, &font_lists);
+        FillLoadedFontFaces { fills: LoadedFontFaceFills } => engine.fill_loaded_font_faces(fills);
         SetTreeScopeUsesDocumentSheets { tree_scope: TreeScopeID } =>
             engine.set_tree_scope_uses_document_sheets(tree_scope);
         SetElementFrameSetLayout {

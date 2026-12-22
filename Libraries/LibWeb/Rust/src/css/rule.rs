@@ -817,7 +817,7 @@ impl NativeRuleList {
         })
     }
 
-    fn find_path(&self, identity: u64, path: &mut Vec<usize>) -> bool {
+    pub(crate) fn find_path(&self, identity: u64, path: &mut Vec<usize>) -> bool {
         fn find(rule: RuleRef<'_>, identity: u64, path: &mut Vec<usize>) -> std::ops::ControlFlow<()> {
             if rule.identity() == identity {
                 return std::ops::ControlFlow::Break(());

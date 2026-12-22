@@ -14,8 +14,9 @@ use std::rc::Rc;
 use libjs_rust::api::{DeferGc, GcRefCell, MarkedVec, Trace, Visitor, Vm};
 use libweb_rust::NativeRuleList;
 
-use super::css_rule::AnyCSSRule;
+use super::css_rule::{AnyCSSRule, css_style_sheet};
 use super::exports::rule_from_abi;
+use super::font_computer::disconnect_font_faces_in_rule;
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
@@ -23,7 +24,6 @@ use crate::bindings::world::BrandedCallContext;
 
 unsafe extern "C" {
     fn web_css_style_sheet_import_rule(sheet: *mut c_void, identity: u64) -> *mut c_void;
-    fn web_css_style_sheet_disconnect_font_faces(sheet: *mut c_void, rule: *const c_void);
 }
 
 /// The objects of the rules of a list that have one, by the identity of the rule.
@@ -170,8 +170,7 @@ impl CSSRuleList {
         // CSS-connected. The connection is not restorable by any means (but adding the @font-face back to the
         // stylesheet will create a brand new FontFace object which is CSS-connected).
         if let Some(sheet) = self.parent_style_sheet.borrow().as_ref() {
-            // SAFETY: The cell is that of a live CSSStyleSheet, and the rule is live.
-            unsafe { web_css_style_sheet_disconnect_font_faces(sheet.as_ptr(), Rc::as_ptr(&old_rule).cast()) };
+            disconnect_font_faces_in_rule(vm, css_style_sheet(sheet).native(), &old_rule);
         }
 
         // 5. Remove rule old rule from list at the zero-indexed position index.

@@ -455,8 +455,9 @@ public:
     //     one DOMParser creates, never makes one.
     CSS::StyleComputer* style_computer_if_created() { return m_style_computer.ptr(); }
 
-    CSS::FontComputer& font_computer() { return *m_font_computer; }
-    CSS::FontComputer const& font_computer() const { return *m_font_computer; }
+    // https://drafts.csswg.org/css-font-loading/#font-source
+    // NB: The functions that take it are in CSS/FontComputer.h.
+    GC::ForeignCell& font_computer() const { return *m_font_computer; }
 
     Optional<Utf16String> get_style_sheet_source(CSS::StyleSheetIdentifier const&) const;
 
@@ -676,8 +677,6 @@ public:
     // Whether the last layout committed a box whose `content-visibility` is `auto`.
     bool has_boxes_with_auto_content_visibility() const;
 
-    // https://drafts.csswg.org/css-font-loading/#font-source
-    GC::Ref<CSS::FontFaceSet> fonts();
     GC::Ref<CSS::HighlightRegistry> highlight_registry();
     CSS::HighlightRegistry* highlight_registry_if_exists() const { return m_highlight_registry.ptr(); }
 
@@ -1845,7 +1844,6 @@ private:
 
     GC::Ref<Page> m_page;
     GC::Ptr<CSS::StyleComputer> m_style_computer;
-    GC::Ptr<CSS::FontComputer> m_font_computer;
     GC::Ptr<Node> m_active_favicon;
     struct FallbackSVGFavicon {
         GC::Ref<HTML::DecodedImageData> image;
@@ -2067,7 +2065,7 @@ private:
     URL::Origin m_origin { URL::Origin::create_opaque() };
 
     // https://drafts.csswg.org/css-font-loading/#font-source
-    GC::Ref<CSS::FontFaceSet> m_fonts;
+    GC::Ref<GC::ForeignCell> m_font_computer;
 
     // https://drafts.csswg.org/css-highlight-api-1/#highlight-registry
     GC::Ptr<CSS::HighlightRegistry> m_highlight_registry;

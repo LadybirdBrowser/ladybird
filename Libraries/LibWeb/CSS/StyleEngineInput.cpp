@@ -7,8 +7,6 @@
 #include <LibWeb/Animations/AnimationEffect.h>
 #include <LibWeb/CSS/CSSStyleRule.h>
 #include <LibWeb/CSS/ElementBoxKind.h>
-#include <LibWeb/CSS/FontComputer.h>
-#include <LibWeb/CSS/FontFaceSet.h>
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
 #include <LibWeb/CSS/Invalidation/PseudoClassInvalidator.h>
 #include <LibWeb/CSS/Selector.h>
@@ -661,36 +659,6 @@ void StyleEngineFFI::web_css_sheet_lend_base_url(void const* companion, DOM::Nod
     call(context, serialized_base_url.bytes());
 }
 
-void StyleEngineFFI::web_css_sheet_fonts(void const* companion, DOM::Node const* document, FfiSheetFontsChange change)
-{
-    switch (change) {
-    case FfiSheetFontsChange::Rules:
-        state_of(companion).synchronize_fonts_after_rule_change();
-        break;
-    case FfiSheetFontsChange::MediaQueries:
-        state_of(companion).reload_fonts_after_media_query_change();
-        break;
-    case FfiSheetFontsChange::Enabled:
-    case FfiSheetFontsChange::Disabled:
-        state_of(companion).synchronize_fonts_after_disabled_change(document ? &document_of(document) : nullptr);
-        break;
-    case FfiSheetFontsChange::OwnerAddedLoadingFonts:
-        document_of(document).font_computer().load_fonts_from_sheet(state_of(companion));
-        state_of(companion).forget_font_feature_values();
-        break;
-    case FfiSheetFontsChange::OwnerRemovedUnloadingFonts:
-        document_of(document).font_computer().unload_fonts_from_sheet(state_of(companion));
-        state_of(companion).forget_font_feature_values();
-        break;
-    case FfiSheetFontsChange::OwnersChanged:
-        state_of(companion).forget_font_feature_values();
-        break;
-    case FfiSheetFontsChange::ConnectedFontOrder:
-        document_of(document).fonts()->synchronize_css_connected_font_order();
-        break;
-    }
-}
-
 void StyleEngineFFI::web_css_sheet_recalculate_rule_caches(void const* companion)
 {
     state_of(companion).recalculate_rule_caches();
@@ -709,6 +677,11 @@ void StyleEngineFFI::web_css_sheet_state_unref(void const* companion)
 void StyleEngineFFI::web_css_sheet_state_visit_edges(void const* companion, void* visitor)
 {
     state_of(companion).visit_edges(*static_cast<GC::Cell::Visitor*>(visitor));
+}
+
+bool StyleEngineFFI::web_css_has_flown_style_update(DOM::Node const* document)
+{
+    return document_of(document).has_flown_style_update();
 }
 
 void flush_deferred_style_change_events_for_rule(CSSRule& rule)

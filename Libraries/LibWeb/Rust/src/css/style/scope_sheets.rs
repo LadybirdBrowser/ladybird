@@ -62,8 +62,8 @@ unsafe extern "C" {
     );
 }
 
-/// A sheet a scope holds, which keeps the state of the sheet alive.
-pub(crate) struct ScopeSheet(Rc<NativeStyleSheet>);
+/// A sheet a scope or a font face holds, which keeps the state of the sheet alive.
+pub struct ScopeSheet(Rc<NativeStyleSheet>);
 
 /// A sheet whose references a raw pointer can carry.
 pub(crate) trait RawSheet: std::ops::Deref<Target = NativeStyleSheet> + Sized {
@@ -100,10 +100,15 @@ impl RawSheet for ScopeSheet {
 }
 
 impl ScopeSheet {
-    pub(crate) fn new(sheet: &NativeStyleSheet) -> Self {
-        // SAFETY: The state of a sheet that joins a scope is live.
+    pub fn new(sheet: &NativeStyleSheet) -> Self {
+        // SAFETY: The state of a sheet that joins a scope or connects a font face is live.
         unsafe { web_css_sheet_state_ref(sheet.companion()) };
         Self(sheet.retained())
+    }
+
+    /// The CSS::StyleSheetState of the sheet.
+    pub fn state(&self) -> *const c_void {
+        self.0.companion()
     }
 
     /// Takes over a reference to the state of `sheet` that the caller holds.
@@ -122,6 +127,15 @@ impl ScopeSheet {
         // SAFETY: `this` is never dropped, so the Rc is read out of it exactly once.
         drop(unsafe { std::ptr::read(&raw const this.0) });
         companion
+    }
+}
+
+// SAFETY: Visits the state of the sheet, which traces the sheet.
+unsafe impl Trace for ScopeSheet {
+    fn trace<'c>(&'c self, visitor: &mut libgc_api::Visitor<'c>) {
+        if let Some(raw_visitor) = visitor.as_raw() {
+            visit(&self.0, raw_visitor);
+        }
     }
 }
 
@@ -370,7 +384,7 @@ pub enum FfiScopeSheets {
     InjectedUser,
 }
 
-fn for_each_sheet(scope: NodeRef, which: FfiScopeSheets, callback: &mut dyn FnMut(&NativeStyleSheet)) {
+pub(super) fn for_each_sheet(scope: NodeRef, which: FfiScopeSheets, callback: &mut dyn FnMut(&NativeStyleSheet)) {
     let Some(data) = field_of(scope).get() else {
         return;
     };
@@ -1053,7 +1067,7 @@ fn non_author_sheets(document: NodeRef, which: FfiNonAuthorSheets, callback: &mu
     unsafe { web_css_document_non_author_sheets(document.cell(), which, (&raw mut callback).cast(), call) };
 }
 
-fn for_each_shadow_root(document: NodeRef, callback: &mut dyn FnMut(NodeRef)) {
+pub(super) fn for_each_shadow_root(document: NodeRef, callback: &mut dyn FnMut(NodeRef)) {
     unsafe extern "C" fn call(callback: *mut c_void, shadow_root: &NodeCell) {
         // SAFETY: The context is the callback below, for the duration of the call, and the document holds the root.
         let (callback, shadow_root) = unsafe { (&mut *callback.cast::<&mut dyn FnMut(NodeRef)>(), node(shadow_root)) };
@@ -1074,7 +1088,7 @@ pub(crate) fn layout_node_arena_host(document: NodeRef, create: bool) -> Option<
 }
 
 /// The scope a document or shadow root is numbered in the style engine of its document.
-fn style_engine_tree_scope(scope: NodeRef) -> u32 {
+pub(super) fn style_engine_tree_scope(scope: NodeRef) -> u32 {
     if !scope.is_shadow_root() {
         return 0;
     }

@@ -16,7 +16,6 @@
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/CSS/FontComputer.h>
-#include <LibWeb/CSS/FontFaceSet.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/DOM/Document.h>
@@ -1247,9 +1246,10 @@ void EventLoop::update_whether_font_face_sets_are_pending_on_the_environment(Vec
         // - the document has pending stylesheet requests
         // - the document has pending layout operations which might cause the user agent to request a font, or which depend on recently-loaded fonts
         TemporaryExecutionContext context(document->relevant_settings_object(), TemporaryExecutionContext::CallbacksEnabled::Yes);
-        document->fonts()->set_is_pending_on_the_environment(document->readiness() == DocumentReadyState::Loading
-            || document->has_pending_style_sheet_requests()
-            || (taken_layout == TakenLayout::UpToDate && !document->layout_is_up_to_date()));
+        CSS::web_css_font_computer_set_fonts_are_pending_on_the_environment(document->font_computer(),
+            document->readiness() == DocumentReadyState::Loading
+                || document->has_pending_style_sheet_requests()
+                || (taken_layout == TakenLayout::UpToDate && !document->layout_is_up_to_date()));
     }
 }
 
@@ -1511,7 +1511,7 @@ void EventLoop::update_the_rendering_after_style_and_layout(Vector<GC::Root<DOM:
         if (!document->navigable() || document->navigable()->active_document().ptr() != document.ptr())
             continue;
         // AD-HOC: Nothing is painted for a document whose initial paint is deferred until its fonts load.
-        if (document->font_computer().should_defer_initial_paint())
+        if (CSS::web_css_font_computer_should_defer_initial_paint(document->font_computer()))
             continue;
         web_rust_paint_timing_mark_paint_timing(*document);
     }
@@ -2046,7 +2046,7 @@ void EventLoop::add_stats(JsonObject& values) const
         available_images += DOM::RustFFI::rust_html_available_images_count(&document->list_of_available_images());
         shared_image_requests += document->shared_resource_requests().size();
         document->style_scope().for_each_css_style_sheet([&](auto&) { ++style_sheets; });
-        font_faces += document->fonts()->set_size();
+        font_faces += CSS::web_css_font_computer_font_face_count(document->font_computer());
     }
     values.set("dom.documents"sv, m_documents.size());
     values.set("dom.destroyed_documents"sv, destroyed_documents);

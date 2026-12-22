@@ -15,7 +15,7 @@ use libjs_rust::api::{Gc, MarkedVec, Realm, Trace, Vm};
 use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
-use crate::css::font_face::{CppFontFaceState, FontFace};
+use crate::css::font_face::FontFace;
 use crate::dom::event::{Event, EventInit};
 
 /// The dictionary FontFaceSetLoadEventInit of CSS/FontFaceSetLoadEvent.idl.
@@ -29,7 +29,7 @@ pub(crate) struct FontFaceSetLoadEventInit<'vm> {
 #[repr(C)]
 pub(crate) struct FontFaceSetLoadEvent {
     event: Event,
-    fontfaces: Vec<CppFontFaceState>,
+    fontfaces: Vec<Ref<FontFace>>,
 }
 
 impl Inherits<Event> for FontFaceSetLoadEvent {
@@ -48,7 +48,7 @@ impl FontFaceSetLoadEvent {
         realm: Gc<Realm>,
         event_name: &Utf16String,
         event_init: EventInit,
-        fontfaces: &MarkedVec<'_, CppFontFaceState>,
+        fontfaces: &MarkedVec<'_, Ref<FontFace>>,
     ) -> Ref<FontFaceSetLoadEvent> {
         let event = Event::new::<FontFaceSetLoadEvent>(realm, event_name, &event_init);
         allocate(vm, |_| FontFaceSetLoadEvent {
@@ -65,7 +65,7 @@ impl FontFaceSetLoadEvent {
     ) -> WebIdlResult<Ref<FontFaceSetLoadEvent>> {
         let fontfaces = MarkedVec::with_capacity(cx.vm(), event_init_dict.fontfaces.len());
         for font_face in event_init_dict.fontfaces.values().iter() {
-            fontfaces.push(font_face.state().clone());
+            fontfaces.push(*font_face);
         }
         Ok(Self::create(
             cx.vm(),
@@ -80,7 +80,7 @@ impl FontFaceSetLoadEvent {
     pub(crate) fn fontfaces<'vm>(&self, cx: &BrandedCallContext<'vm>) -> WebIdlResult<MarkedVec<'vm, Ref<FontFace>>> {
         let fontfaces = MarkedVec::with_capacity(cx.vm(), self.fontfaces.len());
         for font_face in &self.fontfaces {
-            fontfaces.push(font_face.font_face());
+            fontfaces.push(*font_face);
         }
         Ok(fontfaces)
     }

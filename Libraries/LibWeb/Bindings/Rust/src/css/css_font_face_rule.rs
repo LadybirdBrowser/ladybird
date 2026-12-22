@@ -13,9 +13,11 @@ use super::css_rule::impl_rule_wrappable;
 use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Inherits, Ref, allocate};
 use crate::bindings::world::BrandedCallContext;
+use crate::css::font_computer::{font_computer_of_sheet, synchronize_fonts_after_rule_change};
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
-use libweb_rust::NativeRule;
+use libweb_rust::fonts::FontFaceRuleDescriptors;
+use libweb_rust::{NativeRule, NativeStyleSheet};
 use std::rc::Rc;
 
 /// AtRuleID::FontFace.
@@ -137,4 +139,55 @@ impl CSSFontFaceRule {
             text.push_str(";");
         }
     }
+}
+
+/// Takes in a change of the descriptors of `rule`, an @font-face rule of `sheet`.
+pub(crate) fn handle_descriptor_change(
+    vm: &Vm,
+    sheet: &NativeStyleSheet,
+    rule: &NativeRule,
+    src_changed: bool,
+    affects_font_matching: bool,
+) {
+    let id = sheet.font_face_rule_id(rule.cssom_identity());
+    let connected = font_computer_of_sheet(vm, sheet)
+        .and_then(|font_computer| Some((font_computer, font_computer.connected_font_face(id)?)));
+    let Some((font_computer, font_face)) = connected else {
+        synchronize_fonts_after_rule_change(vm, sheet);
+        return;
+    };
+
+    let descriptors = FontFaceRuleDescriptors::of(rule);
+    if !descriptors.are_valid() {
+        font_face.disconnect_from_css_rule(vm);
+        return;
+    }
+
+    if src_changed {
+        // https://drafts.csswg.org/css-font-loading/#font-face-css-connection
+        // If a @font-face rule has its src descriptor changed to a new value, the original connected FontFace object
+        // must stop being CSS-connected. A new FontFace reflecting its new src must be created and CSS-connected to the
+        // @font-face.
+        font_face.disconnect_from_css_rule(vm);
+        font_computer.connect_font_face(vm, sheet, id, &descriptors);
+        return;
+    }
+
+    if affects_font_matching {
+        font_computer.unregister_font_face(vm, font_face);
+    }
+
+    // https://drafts.csswg.org/css-font-loading/#font-face-css-connection
+    // any change made to a @font-face descriptor is immediately reflected in the corresponding FontFace attribute
+    font_face.reparse_connected_css_font_face_rule_descriptors(vm, &descriptors);
+
+    if affects_font_matching {
+        font_computer.register_font_face(vm, font_face);
+        return;
+    }
+
+    // A descriptor that leaves the face's matching key alone, such as unicode-range or font-display, still changes
+    // what selecting the face answers with, in ways a cascade's fonts alone do not show. Such an edit is rare, so every
+    // cascade of the family goes.
+    font_computer.did_load_font(vm, &font_face.family_name());
 }

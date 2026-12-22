@@ -41,6 +41,8 @@ use crate::bindings::services::web_bindings_relevant_settings_object_of_node_doc
 use crate::bindings::world::on_main_thread;
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
 use crate::compositor_connection::CompositorConnection;
+use crate::css::font_computer::{FontComputerRef, font_computer_for_font_source};
+use crate::dom::document::CppDocument;
 use crate::html::canvas_text_drawing_styles::{
     CanvasFontKerning, CanvasFontStretch, CanvasFontVariantCaps, CanvasTextRendering,
 };
@@ -53,14 +55,9 @@ unsafe extern "C" {
     fn web_canvas_2d_canvas_did_change_content(canvas: *mut c_void);
     fn web_canvas_2d_canvas_did_create_backing_storage(canvas: *mut c_void);
     fn web_canvas_2d_create_transport(settings_object: *mut c_void, out_transport: *mut TransportAbi) -> bool;
-    fn web_canvas_2d_canvas_font_environment_generation(
-        canvas: *mut c_void,
-        offscreen_settings_object: *mut c_void,
-    ) -> u64;
     fn web_canvas_2d_canvas_update_style_for_font(canvas: *mut c_void);
     fn web_canvas_2d_canvas_with_font_environment(
         canvas: *mut c_void,
-        offscreen_settings_object: *mut c_void,
         steps: CanvasFontSteps,
         steps_context: *mut c_void,
     );
@@ -124,13 +121,14 @@ pub(crate) fn font_metrics_of(font: Option<&ResolvedFont>) -> CanvasFontMetrics 
 /// element, the length resolution context and the facts of the element.
 type CanvasFontSteps = unsafe extern "C" fn(
     steps_context: *mut c_void,
-    environment: &CanvasFontEnvironment<'_>,
+    environment: &CanvasFontEnvironment,
     length: Option<&FfiLengthResolutionContext>,
     element_facts: Option<&FfiElementFacts>,
 );
 
 /// What resolving the font of a context hands to and receives from its [`CanvasFontSteps`].
 struct FontResolution<'a> {
+    font_computer: FontComputerRef,
     font: &'a CanvasParsedFont,
     font_selection: CanvasFontSelection,
     resolved: Option<ResolvedFont>,
@@ -138,7 +136,7 @@ struct FontResolution<'a> {
 
 unsafe extern "C" fn resolve_font_with_environment(
     steps_context: *mut c_void,
-    environment: &CanvasFontEnvironment<'_>,
+    environment: &CanvasFontEnvironment,
     length: Option<&FfiLengthResolutionContext>,
     element_facts: Option<&FfiElementFacts>,
 ) {
@@ -151,10 +149,18 @@ unsafe extern "C" fn resolve_font_with_environment(
     let element = length
         .zip(element_facts)
         .map(|(length, element_facts)| unsafe { CanvasElementFontContext::new(length, element_facts) });
-    let font = canvas_values::resolve_font(resolution.font, environment, element, resolution.font_selection);
+    // NB: The style update before these steps can have changed the faces.
+    let font_faces = resolution.font_computer.published_font_faces(Vm::of_this_thread());
+    let font = canvas_values::resolve_font(
+        resolution.font,
+        environment,
+        &font_faces,
+        element,
+        resolution.font_selection,
+    );
     resolution.resolved = font.map(|font| ResolvedFont {
         cascade: font.cascade,
-        environment_generation: environment.environment_generation,
+        environment_generation: font_faces.environment_generation(),
         font_size: font.font_size,
         serialized: font.serialized,
         is_context_independent: resolution.font.is_context_independent(),
@@ -411,25 +417,35 @@ impl Canvas {
         }
     }
 
-    /// The settings object whose global object's fonts an OffscreenCanvas uses, or null for a canvas element.
-    fn offscreen_settings_object_or_null(self) -> Option<CppEnvironmentSettingsObject> {
+    // https://drafts.csswg.org/css-font-loading/#font-source
+    fn font_computer(self) -> FontComputerRef {
         match self {
-            Self::Element(_) => None,
-            Self::Offscreen(canvas) => Some(canvas.environment_settings_object()),
+            // 1. If object's font style source object is a canvas element, return the element's node document.
+            Self::Element(cell) => {
+                // SAFETY: The cell is the live canvas element.
+                let element = unsafe { cell.cast::<NodeCell>().as_ref() };
+                // SAFETY: The node document of a live node is live, and nothing collects before it is wrapped.
+                unsafe {
+                    let document = dom_bindings::node_document(on_main_thread(Vm::of_this_thread()), element);
+                    CppDocument::from_raw(core::ptr::from_ref(document).cast_mut().cast())
+                }
+                .font_computer()
+            }
+            // 2. Otherwise, object's font style source object is an OffscreenCanvas object:
+            // 1. Let global be object's relevant global object.
+            // 2. If global is a Window object, then return global's associated Document.
+            // 3. Assert: global implements WorkerGlobalScope.
+            // 4. Return global.
+            Self::Offscreen(canvas) => {
+                font_computer_for_font_source(Vm::of_this_thread(), &canvas.environment_settings_object())
+                    .expect("the global of an OffscreenCanvas is a Window or a WorkerGlobalScope")
+            }
         }
     }
 
     /// The generation of the fonts that the canvas can use, which changes when a font loads.
     pub(crate) fn font_environment_generation(self) -> u64 {
-        let settings_object = self.offscreen_settings_object_or_null();
-        unsafe {
-            web_canvas_2d_canvas_font_environment_generation(
-                self.element_or_null(),
-                settings_object
-                    .as_ref()
-                    .map_or(core::ptr::null_mut(), |settings| settings.as_ptr()),
-            )
-        }
+        self.font_computer().environment_generation()
     }
 
     /// Updates the style of a canvas element when its document has media rules to evaluate, which can change the
@@ -464,6 +480,7 @@ impl Canvas {
     /// calculation in it does not resolve.
     pub(crate) fn resolve_font(self, font: &CanvasParsedFont, font_selection: FontSelection) -> Option<ResolvedFont> {
         let mut resolution = FontResolution {
+            font_computer: self.font_computer(),
             font,
             font_selection: CanvasFontSelection {
                 font_kerning: font_selection.font_kerning as u8,
@@ -473,13 +490,9 @@ impl Canvas {
             },
             resolved: None,
         };
-        let settings_object = self.offscreen_settings_object_or_null();
         unsafe {
             web_canvas_2d_canvas_with_font_environment(
                 self.element_or_null(),
-                settings_object
-                    .as_ref()
-                    .map_or(core::ptr::null_mut(), |settings| settings.as_ptr()),
                 resolve_font_with_environment,
                 (&raw mut resolution).cast(),
             );

@@ -68,6 +68,22 @@ pub use css::parser::value_parser::{
 };
 pub use css::rule::cssom;
 pub use css::rule::{NativeRule, NativeRuleList, NativeRuleType, RuleInsertionResult, RuleRemovalResult};
+/// The state and the steps of font faces and font computers that are not objects.
+pub mod fonts {
+    pub use crate::css::style::font_computer::{AddFontFaces, FontComputerState};
+    pub use crate::css::style::font_face_descriptors::{
+        FontDisplay, FontFaceDescriptor, FontFaceKey, FontFaceValues, initial_length_resolution_context,
+    };
+    pub use crate::css::style::font_face_snapshot::{FontFaceGroup, FontFaceTable, PublishedFontFace};
+    pub use crate::css::style::font_face_sources::{FontLoadKey, LoadableFontSource, loadable_font_sources};
+    pub use crate::css::style::sheet_fonts::{
+        FontFaceRuleDescriptors, FontFaceRuleId, FontRule, effective_font_face_rules, families_with_font_values,
+        font_face_rules_of_document, font_rules, font_rules_of_rule, length_resolution_context_of_document,
+        set_font_face_rule_descriptor,
+    };
+    pub use crate::css::style::{PublishedFontFaces, scope_sheets::ScopeSheet};
+    pub use crate::css::style_compute::FfiLengthResolutionContext;
+}
 pub use css::style::scope_sheets;
 pub use css::style::sheet_input;
 pub use css::style_sheet::{NativeStyleSheet, NativeStyleSheetFlag};
