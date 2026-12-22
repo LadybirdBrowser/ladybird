@@ -3,9 +3,8 @@
 # SPDX-License-Identifier: BSD-2-Clause
 
 # The Rust expressions that convert IDL values to JS values, https://webidl.spec.whatwg.org/#js-type-mapping, for the
-# Rust bindings of the interfaces implemented in Rust, as to_js_value.py writes the C++ ones. The bindings runtime
-# implements ToJs for the types whose conversion does not depend on the IDL type, and this module writes the
-# implementations for the definitions of the IDL.
+# Rust bindings of the interfaces implemented in Rust. The bindings runtime implements ToJs for the types whose
+# conversion does not depend on the IDL type, and this module writes the implementations for the definitions of the IDL.
 
 from typing import TextIO
 
