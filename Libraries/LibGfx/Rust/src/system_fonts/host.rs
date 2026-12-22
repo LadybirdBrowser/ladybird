@@ -315,13 +315,12 @@ mod tests {
             assert_eq!(typeface.is_some(), code_point != 0x5D0);
         }
 
-        let mut identifiers = Vec::new();
-        provider.for_each_face(&name("Collection Test"), &mut |_, face| match face {
-            FamilyFace::Listed(identifier) => identifiers.push(identifier),
-            FamilyFace::Loaded(_) => panic!("the provider lists catalog faces"),
-        });
-        assert_eq!(identifiers.len(), 3);
-        for identifier in identifiers {
+        let faces = provider.faces_of_family(&name("Collection Test"));
+        assert_eq!(faces.len(), 3);
+        for (_, face) in faces {
+            let FamilyFace::Listed(identifier) = face else {
+                panic!("the provider lists catalog faces");
+            };
             let typeface = provider.typeface_by_id(identifier).unwrap();
             assert_eq!(typeface.facts().family, name("Collection Test"));
         }

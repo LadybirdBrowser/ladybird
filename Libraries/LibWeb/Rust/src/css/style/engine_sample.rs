@@ -1144,7 +1144,7 @@ impl super::StyleEngine {
         overlay: Option<&AnimatedOverlay>,
         node: StyleNodeID,
         scope: TreeScopeID,
-    ) -> Option<(bridge::FfiFontResolutionRequest, bridge::FfiResolvedFont)> {
+    ) -> Option<(bridge::FontResolutionRequest, bridge::ResolvedFont)> {
         let values = |property| Some(longhands.effective_value(overlay, property));
         let request = font_resolution_request(
             values,
@@ -1379,7 +1379,7 @@ pub(super) fn font_resolution_request<'a>(
     inputs: &bridge::FfiDocumentStyleComputationInputs,
     language: bridge::GenericFontLanguage,
     feature_values_scope: impl FnOnce() -> TreeScopeID,
-) -> bridge::FfiFontResolutionRequest {
+) -> bridge::FontResolutionRequest {
     let value_of = |property| values(property).and_then(RetainedStyleValueData::optional_data);
     let handle_of = |property| {
         bridge::FfiHostHandle::from_pointer(values(property).map_or(std::ptr::null(), |value| value.pointer().cast()))
@@ -1463,7 +1463,7 @@ pub(super) fn font_resolution_request<'a>(
     let feature_values_scope = (names_alternates || names_palette)
         .then(feature_values_scope)
         .unwrap_or(TreeScopeID::DOCUMENT);
-    bridge::FfiFontResolutionRequest {
+    bridge::FontResolutionRequest {
         font_family: handle_of(prop::FONT_FAMILY),
         generic_font_language: language.for_family(value_of(prop::FONT_FAMILY)),
         font_feature_values,
@@ -1513,8 +1513,8 @@ pub(crate) fn font_size_adjust_of(value: Option<&StyleValueData>) -> (bridge::Fo
 /// The computed value of a `font-size-adjust: from-font` that `request` names, against the font it
 /// resolved to.
 pub(super) fn computed_font_size_adjust_from_font(
-    request: &bridge::FfiFontResolutionRequest,
-    resolved: &bridge::FfiResolvedFont,
+    request: &bridge::FontResolutionRequest,
+    resolved: &bridge::ResolvedFont,
 ) -> StyleValueData {
     use crate::css::css_enums::font_size_adjust_metric as metric_code;
     // https://drafts.csswg.org/css-fonts-5/#valdef-font-size-adjust-from-font
@@ -1577,7 +1577,7 @@ const _: () = {
 };
 
 /// The line height `normal` uses for a resolved font.
-pub(super) fn normal_line_height(resolved: &bridge::FfiResolvedFont) -> f64 {
+pub(super) fn normal_line_height(resolved: &bridge::ResolvedFont) -> f64 {
     let metric = |value: f32| i64::from(value.round_ties_even() as i32);
     (metric(resolved.ascent) + metric(resolved.descent) + metric(resolved.line_gap)) as f64
 }
@@ -1587,8 +1587,8 @@ pub(super) fn normal_line_height(resolved: &bridge::FfiResolvedFont) -> f64 {
 /// shapes.
 pub(super) fn used_line_height<'a>(
     values: impl Fn(u16) -> Option<&'a RetainedStyleValueData>,
-    request: &bridge::FfiFontResolutionRequest,
-    resolved: &bridge::FfiResolvedFont,
+    request: &bridge::FontResolutionRequest,
+    resolved: &bridge::ResolvedFont,
 ) -> f64 {
     match values(prop::LINE_HEIGHT).and_then(RetainedStyleValueData::optional_data) {
         Some(StyleValueData::Keyword { keyword }) if *keyword == keyword::NORMAL => normal_line_height(resolved),
@@ -1604,9 +1604,9 @@ pub(super) fn used_line_height<'a>(
 /// `resolved`, with the computed values `values`.
 pub(super) fn font_group_build_inputs<'a>(
     values: impl Fn(u16) -> Option<&'a RetainedStyleValueData>,
-    request: &bridge::FfiFontResolutionRequest,
+    request: &bridge::FontResolutionRequest,
     line_height_used: f64,
-    resolved: &bridge::FfiResolvedFont,
+    resolved: &bridge::ResolvedFont,
 ) -> FfiFontGroupBuildInputs {
     let keyword_code =
         |property, map: fn(u16) -> Option<u8>| match values(property).and_then(RetainedStyleValueData::optional_data) {

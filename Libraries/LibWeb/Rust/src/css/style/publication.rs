@@ -1023,7 +1023,7 @@ impl StyleEngine {
 impl RetainedState {
     /// The resolution of `request`: the one the cache holds, or, on a thread of a pass that resolves as it goes, one of
     /// the pass.
-    pub(super) fn resolved_font(&self, request: bridge::FfiFontResolutionRequest) -> Option<bridge::FfiResolvedFont> {
+    pub(super) fn resolved_font(&self, request: bridge::FontResolutionRequest) -> Option<bridge::ResolvedFont> {
         self.font_resolution
             .as_ref()
             .and_then(|resolutions| resolutions.lookup(request))

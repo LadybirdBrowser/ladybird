@@ -71,7 +71,6 @@ unsafe extern "C" {
         out_viewport_height: *mut f64,
         out_color_style: *mut FfiColorResolutionStyle,
     );
-    fn web_canvas_2d_default_font_metrics(out_metrics: *mut [f32; 3]);
     fn web_canvas_2d_canvas_update_style_for_filter(canvas: *mut c_void);
     fn web_canvas_2d_image_frame_from_pixels(
         first_row: *const u8,
@@ -116,16 +115,7 @@ pub(crate) fn font_metrics_of(font: Option<&ResolvedFont>) -> CanvasFontMetrics 
             // When the object implementing the CanvasTextDrawingStyles interface is created, the font of the context
             // must be set to 10px sans-serif.
             // NB: We lazily initialize the font, so if it hasn't been set yet we use the metrics of the default font.
-            let mut metrics = [0.0; 3];
-            // SAFETY: LibWeb writes the metrics.
-            unsafe { web_canvas_2d_default_font_metrics(&raw mut metrics) };
-            let [x_height, cap_height, zero_advance] = metrics;
-            CanvasFontMetrics {
-                font_size: 10.0,
-                x_height,
-                cap_height,
-                zero_advance,
-            }
+            canvas_values::default_font_metrics()
         }
     }
 }
@@ -134,7 +124,7 @@ pub(crate) fn font_metrics_of(font: Option<&ResolvedFont>) -> CanvasFontMetrics 
 /// element, the length resolution context and the facts of the element.
 type CanvasFontSteps = unsafe extern "C" fn(
     steps_context: *mut c_void,
-    environment: &CanvasFontEnvironment,
+    environment: &CanvasFontEnvironment<'_>,
     length: Option<&FfiLengthResolutionContext>,
     element_facts: Option<&FfiElementFacts>,
 );
@@ -148,7 +138,7 @@ struct FontResolution<'a> {
 
 unsafe extern "C" fn resolve_font_with_environment(
     steps_context: *mut c_void,
-    environment: &CanvasFontEnvironment,
+    environment: &CanvasFontEnvironment<'_>,
     length: Option<&FfiLengthResolutionContext>,
     element_facts: Option<&FfiElementFacts>,
 ) {
@@ -161,9 +151,7 @@ unsafe extern "C" fn resolve_font_with_environment(
     let element = length
         .zip(element_facts)
         .map(|(length, element_facts)| unsafe { CanvasElementFontContext::new(length, element_facts) });
-    // SAFETY: LibWeb runs the steps on the main thread, which owns the font face snapshot and the font cascade memo of
-    //         the environment, and keeps them live while the steps run.
-    let font = unsafe { canvas_values::resolve_font(resolution.font, environment, element, resolution.font_selection) };
+    let font = canvas_values::resolve_font(resolution.font, environment, element, resolution.font_selection);
     resolution.resolved = font.map(|font| ResolvedFont {
         cascade: font.cascade,
         environment_generation: environment.environment_generation,

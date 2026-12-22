@@ -7,27 +7,24 @@
 /// A face of the family being matched, as the font matching algorithm weighs it: its weight range,
 /// its slope, and its width as one of the standard width buckets.
 #[derive(Clone, Copy)]
-#[repr(C)]
-pub struct FfiFontMatchingCandidate {
+pub(crate) struct FontMatchingCandidate {
     pub weight_min: i32,
     pub weight_max: i32,
     pub slope: i32,
     pub width: u32,
 }
 
-/// Writes the order in which to try a family's faces for the desired weight, width and slope to
-/// `order`, by index, and returns how many it wrote: a partial implementation of
-/// https://drafts.csswg.org/css-fonts-4/#font-matching-algorithm. The first face that renders is the
-/// match.
-fn font_matching_order(
-    candidates: &[FfiFontMatchingCandidate],
+/// The order in which to try a family's faces for the desired weight, width and slope, by index: a
+/// partial implementation of https://drafts.csswg.org/css-fonts-4/#font-matching-algorithm. The first
+/// face that renders is the match.
+pub(crate) fn font_matching_order(
+    candidates: &[FontMatchingCandidate],
     weight: i32,
     width: u32,
     slope: i32,
-    order: &mut [usize],
-) -> usize {
+) -> Vec<usize> {
     let mut matching: Vec<usize> = (0..candidates.len()).collect();
-    let mut narrow_to = |matches: &dyn Fn(&FfiFontMatchingCandidate) -> bool| {
+    let mut narrow_to = |matches: &dyn Fn(&FontMatchingCandidate) -> bool| {
         if matching.iter().any(|&index| matches(&candidates[index])) {
             matching.retain(|&index| matches(&candidates[index]));
         }
@@ -42,25 +39,24 @@ fn font_matching_order(
     matching.sort_by_key(|&index| candidates[index].weight_min);
 
     // The faces from the lightest one that matches on, and up to the heaviest one that does.
-    let first = |matches: fn(&FfiFontMatchingCandidate, i32) -> bool| {
+    let first = |matches: fn(&FontMatchingCandidate, i32) -> bool| {
         matching
             .iter()
             .position(|&index| matches(&candidates[index], weight))
             .unwrap_or(matching.len())
     };
-    let last = |matches: fn(&FfiFontMatchingCandidate, i32) -> bool| {
+    let last = |matches: fn(&FontMatchingCandidate, i32) -> bool| {
         matching
             .iter()
             .rposition(|&index| matches(&candidates[index], weight))
             .map_or(0, |last| last + 1)
     };
-    let mut length = 0;
+    let mut order = Vec::with_capacity(candidates.len());
     let mut try_faces = |faces: &mut dyn Iterator<Item = &usize>| {
         for &index in faces {
             // A face that did not render the first time it was tried does not render later either.
-            if !order[..length].contains(&index) {
-                order[length] = index;
-                length += 1;
+            if !order.contains(&index) {
+                order.push(index);
             }
         }
     };
@@ -94,21 +90,7 @@ fn font_matching_order(
         try_faces(&mut matching[first(|face, weight| face.weight_min >= weight)..].iter());
         try_faces(&mut matching[..last(|face, weight| face.weight_max < weight)].iter().rev());
     }
-    length
-}
-
-/// Writes the order to try `candidates` in to `order`, which holds as many entries, and answers how many it wrote.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_font_matching_order(
-    candidates: ak::Span<'_, FfiFontMatchingCandidate>,
-    weight: i32,
-    width: u32,
-    slope: i32,
-    order: ak::SpanMut<'_, usize>,
-) -> usize {
-    let order = order.into_slice();
-    assert_eq!(candidates.as_slice().len(), order.len());
-    font_matching_order(candidates.as_slice(), weight, width, slope, order)
+    order
 }
 
 #[cfg(test)]
@@ -117,17 +99,13 @@ mod tests {
 
     #[test]
     fn weights_are_tried_in_the_order_the_spec_gives() {
-        let faces = [100, 300, 500, 700, 900].map(|weight| FfiFontMatchingCandidate {
+        let faces = [100, 300, 500, 700, 900].map(|weight| FontMatchingCandidate {
             weight_min: weight,
             weight_max: weight,
             slope: 0,
             width: 5,
         });
-        let order = |weight| {
-            let mut order = [0; 5];
-            assert_eq!(font_matching_order(&faces, weight, 5, 0, &mut order), 5);
-            order
-        };
+        let order = |weight| font_matching_order(&faces, weight, 5, 0);
         assert_eq!(order(400), [2, 1, 0, 3, 4]);
         assert_eq!(order(350), [1, 0, 2, 3, 4]);
         assert_eq!(order(600), [3, 4, 2, 1, 0]);

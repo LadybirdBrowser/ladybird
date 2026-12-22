@@ -90,10 +90,11 @@ impl SystemFontProvider for PathFontProvider {
             .cloned()
     }
 
-    fn for_each_face(&self, family: &Utf16FlyString, callback: &mut dyn FnMut(FfiFaceStyle, FamilyFace)) {
-        for typeface in self.typefaces_of_family(family) {
-            callback(typeface.facts().style, FamilyFace::Loaded(typeface));
-        }
+    fn faces_of_family(&self, family: &Utf16FlyString) -> Vec<(FfiFaceStyle, FamilyFace)> {
+        self.typefaces_of_family(family)
+            .iter()
+            .map(|typeface| (typeface.facts().style, FamilyFace::Loaded(typeface.clone())))
+            .collect()
     }
 
     fn has_family(&self, family: &Utf16FlyString) -> bool {
@@ -140,12 +141,12 @@ mod tests {
         };
         assert_eq!(provider.typeface(&family, style).unwrap().facts().ttc_index, 1);
 
-        let mut indices = Vec::new();
-        provider.for_each_face(&family, &mut |_, face| match face {
-            FamilyFace::Loaded(typeface) => indices.push(typeface.facts().ttc_index),
+        let faces = provider.faces_of_family(&family);
+        let indices = faces.iter().map(|(_, face)| match face {
+            FamilyFace::Loaded(typeface) => typeface.facts().ttc_index,
             FamilyFace::Listed(_) => panic!("the provider loads every face"),
         });
-        assert_eq!(indices, [1, 0]);
+        assert_eq!(indices.collect::<Vec<_>>(), [1, 0]);
 
         assert!(provider.has_family(&Utf16FlyString::from_utf8("symbol face TEST")));
         assert!(!provider.has_family(&Utf16FlyString::from_utf8("Symbol Face")));

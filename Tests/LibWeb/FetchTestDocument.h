@@ -15,11 +15,10 @@
 
 inline void install_font_plugin()
 {
-    static Web::Platform::FontPlugin font_plugin { false };
     static bool installed = false;
     if (installed)
         return;
-    Web::Platform::FontPlugin::install(font_plugin);
+    Web::Platform::FontPlugin::install(false);
     installed = true;
 }
 

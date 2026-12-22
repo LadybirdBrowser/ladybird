@@ -499,3 +499,11 @@ extern "C" bool ladybird_gfx_font_core_text_glyph_paths(void const* raw_font, CG
         out_paths[index] = CTFontCreatePathForGlyph(core_text_font, glyph_ids[index], nullptr);
     return true;
 }
+
+extern "C" Gfx::Typeface const* ladybird_gfx_system_ui_typeface(u8 kind, u16 weight, u16 width, u8 slope);
+
+// The system UI font of a design, which lives as long as the process, or null.
+extern "C" Gfx::Typeface const* ladybird_gfx_system_ui_typeface(u8 kind, u16 weight, u16 width, u8 slope)
+{
+    return Gfx::system_ui_typeface({ .kind = static_cast<Gfx::SystemUIFontKind>(kind), .weight = weight, .width = width, .slope = slope }).ptr();
+}

@@ -412,8 +412,7 @@ inline TestWindow& principal_test_window()
         principal_test_window = new TestWindow { create_test_window(origin) };
 
         // The Content Security Policy requires a document.
-        static Web::Platform::FontPlugin font_plugin { false };
-        Web::Platform::FontPlugin::install(font_plugin);
+        Web::Platform::FontPlugin::install(false);
 
         auto& window = *principal_test_window->window;
         auto& settings = window.relevant_settings_object();

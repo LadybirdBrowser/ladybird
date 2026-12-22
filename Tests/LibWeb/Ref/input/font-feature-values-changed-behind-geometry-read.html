@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/font-feature-values-within-grouping-rules-ref.html">
+<link rel="help" href="https://drafts.csswg.org/css-fonts/#font-feature-values">
+<style>
+    @font-face {
+        font-family: FeatureFont;
+        src: url("wpt-import/css/css-fonts/support/fonts/FontWithFancyFeatures.otf");
+    }
+
+    p {
+        font-family: FeatureFont;
+        font-size: 2em;
+        font-variant-alternates: stylistic(fancy);
+    }
+
+    .recolored {
+        background-color: green;
+    }
+</style>
+<style id="values">
+    @font-feature-values FeatureFont { @stylistic { fancy: 9; } }
+</style>
+<p id="target">Xnophijklmqrstuvwxyz</p>
+<div id="other"></div>
+<script>
+    onload = async () => {
+        await document.fonts.ready;
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+            // NB: This geometry read leaves the pending style for later, which changing the feature value takes in first.
+            const { stylistic } = values.sheet.cssRules[0];
+            other.classList.add("recolored");
+            target.getBoundingClientRect();
+            stylistic.set("fancy", 1);
+            document.documentElement.classList.remove("reftest-wait");
+        }));
+    };
+</script>
+</html>

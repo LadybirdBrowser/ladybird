@@ -61,16 +61,6 @@ extern "C" fn ladybird_gfx_pending_face_resolve(_face_id: u64) -> u8 {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn ladybird_gfx_pending_face_font(_font: *mut c_void) -> *const c_void {
-    unreachable!("no unit test reads a font");
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_gfx_pending_face_font_release(_font: *mut c_void) {
-    unreachable!("no unit test reads a font");
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn ladybird_gfx_code_point_has_cursive_script_extension(_code_point: u32) -> bool {
     unreachable!("no unit test shapes text");
 }
@@ -98,6 +88,12 @@ extern "C" fn ladybird_gfx_apply_case_mapping(
     _output: UnicodeTextMappingOutput,
 ) {
     unreachable!("no unit test shapes text");
+}
+
+#[cfg(target_os = "macos")]
+#[unsafe(no_mangle)]
+extern "C" fn ladybird_gfx_system_ui_typeface(_kind: u8, _weight: u16, _width: u16, _slope: u8) -> *const c_void {
+    unreachable!("no unit test resolves a font");
 }
 
 #[cfg(target_os = "macos")]

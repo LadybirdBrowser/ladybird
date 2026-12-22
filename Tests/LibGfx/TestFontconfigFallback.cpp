@@ -113,8 +113,11 @@ TEST_SETUP
 
 static RefPtr<Gfx::Font const> match_code_point(u32 code_point, u16 weight, u8 slope, bool prefer_color_emoji)
 {
-    auto cascade = make_fallback_cascade(load_test_font(), weight, slope);
-    return fallback_font(cascade, code_point, prefer_color_emoji ? Gfx::EmojiPresentation::Emoji : Gfx::EmojiPresentation::Text);
+    auto presentation = prefer_color_emoji ? Gfx::EmojiPresentation::Emoji : Gfx::EmojiPresentation::Text;
+    auto typeface = fallback_typeface(code_point, load_test_font(), weight, slope, presentation);
+    if (!typeface)
+        return nullptr;
+    return typeface->font(12);
 }
 
 static bool is_from_file(Gfx::Font const& font, StringView path)

@@ -14,30 +14,6 @@ use crate::css::style::reaction_application::{HostElement, HostStyleReactionAppl
 #[unsafe(no_mangle)]
 extern "C" fn ladybird_utf16_fly_string_unref(_raw: usize) {}
 #[unsafe(no_mangle)]
-extern "C" fn web_css_font_face_snapshot_reference(_snapshot: *const c_void) {}
-#[unsafe(no_mangle)]
-extern "C" fn web_css_font_cascade_memo_reference(_memo: *const c_void) {}
-#[unsafe(no_mangle)]
-extern "C" fn web_css_font_face_snapshot_unreference(_snapshot: *const c_void) {}
-#[unsafe(no_mangle)]
-extern "C" fn web_css_font_cascade_memo_unreference(_memo: *const c_void) {}
-#[unsafe(no_mangle)]
-extern "C" fn web_css_resolve_font(
-    _memo: *const c_void,
-    _snapshot: *const c_void,
-    _request: crate::css::style::bridge::FfiFontResolutionRequest,
-) -> crate::css::style::bridge::FfiResolvedFont {
-    crate::css::style::bridge::FfiResolvedFont::default()
-}
-#[unsafe(no_mangle)]
-extern "C" fn web_css_resolve_font_for_fork(
-    _memo: *const c_void,
-    _snapshot: *const c_void,
-    _request: crate::css::style::bridge::FfiFontResolutionRequest,
-) -> crate::css::style::bridge::FfiResolvedFont {
-    crate::css::style::bridge::FfiResolvedFont::default()
-}
-#[unsafe(no_mangle)]
 extern "C" fn web_css_style_reaction_element(
     _application: *mut HostStyleReactionApplication,
     _node: u32,

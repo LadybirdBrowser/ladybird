@@ -59,8 +59,7 @@ GC_DEFINE_ALLOCATOR(TestPageClient);
 // NB: What script of a world sees of its WindowProxy is covered by Tests/LibWeb/Text/input/WrapperWorld/.
 TEST_CASE(per_world_windowproxy)
 {
-    Web::Platform::FontPlugin font_plugin(false);
-    Web::Platform::FontPlugin::install(font_plugin);
+    Web::Platform::FontPlugin::install(false);
 
     (void)Web::Bindings::create_a_window_for_testing();
 

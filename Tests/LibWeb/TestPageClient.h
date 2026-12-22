@@ -66,8 +66,7 @@ GC_DEFINE_ALLOCATOR(TestPageClient);
 static void install_font_plugin()
 {
     static bool installed = [] {
-        static Web::Platform::FontPlugin font_plugin(false);
-        Web::Platform::FontPlugin::install(font_plugin);
+        Web::Platform::FontPlugin::install(false);
         return true;
     }();
     VERIFY(installed);

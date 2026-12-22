@@ -531,6 +531,18 @@ impl NativeStyleSheet {
         prefix: &[u16],
         visit: &mut impl FnMut(RuleRef<'_>, &[u16], &[Arc<ContainerConditionsData>]),
     ) {
+        // FIXME: The rules of a disabled imported sheet should not apply.
+        self.visit_effective_rule_data_with_imports(order, prefix, &|_| true, visit);
+    }
+
+    /// Visits the effective rules of the sheet, and those of each imported sheet that `enters_import` accepts.
+    pub(crate) fn visit_effective_rule_data_with_imports(
+        &self,
+        order: FfiRuleTraversalOrder,
+        prefix: &[u16],
+        enters_import: &impl Fn(&NativeStyleSheet) -> bool,
+        visit: &mut impl FnMut(RuleRef<'_>, &[u16], &[Arc<ContainerConditionsData>]),
+    ) {
         if !self.media.matches() {
             return;
         }
@@ -540,6 +552,7 @@ impl NativeStyleSheet {
             order: FfiRuleTraversalOrder,
             prefix: &[u16],
             containers: &mut Vec<Arc<ContainerConditionsData>>,
+            enters_import: &impl Fn(&NativeStyleSheet) -> bool,
             visit: &mut impl FnMut(RuleRef<'_>, &[u16], &[Arc<ContainerConditionsData>]),
         ) {
             use crate::css::rule::NativeRuleType;
@@ -556,8 +569,10 @@ impl NativeStyleSheet {
             });
             let nested_prefix = name.as_deref().unwrap_or(prefix);
             if rule.rule_type() == NativeRuleType::Import {
-                if let Some(imported) = sheet.imported_sheet(rule.identity()) {
-                    imported.visit_effective_rule_data(order, nested_prefix, visit);
+                if let Some(imported) = sheet.imported_sheet(rule.identity())
+                    && enters_import(&imported)
+                {
+                    imported.visit_effective_rule_data_with_imports(order, nested_prefix, enters_import, visit);
                 }
             } else if !matches!(rule.rule_type(), NativeRuleType::Function | NativeRuleType::Keyframes)
                 && rule.cached_condition_holds()
@@ -566,7 +581,7 @@ impl NativeStyleSheet {
                     containers.push(container.clone());
                 }
                 let _ = rule.visit_children(&mut |child| {
-                    walk(sheet, child, order, nested_prefix, containers, visit);
+                    walk(sheet, child, order, nested_prefix, containers, enters_import, visit);
                     std::ops::ControlFlow::Continue(())
                 });
                 if rule.container().is_some() {
@@ -579,7 +594,7 @@ impl NativeStyleSheet {
         }
         let mut containers = Vec::new();
         let _ = self.rules.visit_rules(&mut |rule| {
-            walk(self, rule, order, prefix, &mut containers, visit);
+            walk(self, rule, order, prefix, &mut containers, enters_import, visit);
             std::ops::ControlFlow::Continue(())
         });
     }

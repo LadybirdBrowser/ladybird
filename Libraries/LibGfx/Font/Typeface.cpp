@@ -127,23 +127,6 @@ Optional<SystemFontIdentifier> Typeface::system_font_identifier() const
     return bit_cast<SystemFontIdentifier>(facts().system_font_identifier);
 }
 
-u16 Typeface::color_palette_count() const
-{
-    return hb_ot_color_palette_get_count(harfbuzz_typeface());
-}
-
-Optional<u16> Typeface::color_palette_usable_with(PaletteBackground background) const
-{
-    auto* face = harfbuzz_typeface();
-    auto flag = background == PaletteBackground::Light ? HB_OT_COLOR_PALETTE_FLAG_USABLE_WITH_LIGHT_BACKGROUND : HB_OT_COLOR_PALETTE_FLAG_USABLE_WITH_DARK_BACKGROUND;
-    auto count = hb_ot_color_palette_get_count(face);
-    for (unsigned index = 0; index < count; ++index) {
-        if (hb_ot_color_palette_get_flags(face, index) & flag)
-            return static_cast<u16>(index);
-    }
-    return {};
-}
-
 void Typeface::FontDataBacking::encode_for_ipc(IPC::Encoder& encoder, u32 ttc_index) const
 {
     if (file_path.has_value()) {

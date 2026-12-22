@@ -51,7 +51,7 @@ enum FontSizeRecascade {
     Size(f64, bool),
     /// A length in the ancestor chain resolves against the monospace font at the size reached so
     /// far, which the font resolver has not resolved yet.
-    AwaitsFont(bridge::FfiFontResolutionRequest),
+    AwaitsFont(bridge::FontResolutionRequest),
 }
 
 /// Driven values, with the length context they were driven against and the font the drive resolved.
@@ -205,7 +205,7 @@ impl RetainedState {
                     },
                     _ => (0, 14.0),
                 };
-            let request = bridge::FfiFontResolutionRequest {
+            let request = bridge::FontResolutionRequest {
                 font_family: bridge::FfiHostHandle::from_pointer(parent_font_family),
                 generic_font_language: parent_font.map_or(bridge::GenericFontLanguage::Default, |font| {
                     self.generic_font_language(views[index - 1].0)

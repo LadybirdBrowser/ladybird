@@ -6,6 +6,7 @@
 
 #include "TestPageClient.h"
 #include <LibFetch/Loader/ContentBlocker.h>
+#include <LibGfx/Font/FontDatabase.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
 #include <LibWeb/Bindings/MainThreadVM.h>

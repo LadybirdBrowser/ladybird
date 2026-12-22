@@ -214,7 +214,7 @@ void ConnectionFromClient::release_memory()
 void ConnectionFromClient::set_font_service(IPC::TransportHandle handle, IPC::File catalog, u64 catalog_size, u64 generation)
 {
     MUST(Gfx::FontDatabase::install_font_service(move(handle), move(catalog), catalog_size, generation));
-    Web::Platform::FontPlugin::install(*new Web::Platform::FontPlugin(m_enable_test_mode));
+    Web::Platform::FontPlugin::install(m_enable_test_mode);
 }
 
 void ConnectionFromClient::initialize(Web::PageId initial_page_id, Vector<Web::HTML::RemoteNavigableDescriptor> remote_navigables, Web::HTML::CrossProcessId root_navigable_id, Web::HTML::CrossProcessIdAllocator cross_process_id_allocator, Web::HTML::SessionHistoryEntryDescriptor initial_history_entry, Web::HTML::CrossProcessId initial_document_id, Web::HTML::EnvironmentId initial_environment_id, Web::HTML::VisibilityState system_visibility_state)
@@ -4297,7 +4297,7 @@ void ConnectionFromClient::system_time_zone_changed()
 
 void ConnectionFromClient::set_system_font_family(String family)
 {
-    Web::Platform::FontPlugin::the().set_system_font_family(Utf16FlyString::from_utf8(family));
+    Web::Platform::FontPlugin::set_system_font_family(Utf16FlyString::from_utf8(family));
 }
 
 void ConnectionFromClient::set_gamepad_state_buffer(Web::Gamepad::GamepadStateBuffer gamepad_state_buffer)

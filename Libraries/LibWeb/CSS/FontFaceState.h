@@ -21,9 +21,15 @@
 #include <LibURL/URL.h>
 #include <LibWeb/Bindings/FontFace.h>
 #include <LibWeb/CSS/FontComputer.h>
-#include <LibWeb/CSS/FontFaceSnapshot.h>
 #include <LibWeb/CSS/RustDescriptorBlock.h>
 #include <LibWeb/CSS/StyleValues/ComputationContext.h>
+
+namespace Web::CSS::StyleEngineFFI {
+
+struct FfiFontFace;
+struct FontFaceRenderingTypeface;
+
+}
 
 namespace Web::CSS {
 
@@ -85,23 +91,12 @@ public:
         };
     }
 
-    [[nodiscard]] double size_adjust() const { return m_size_adjust; }
-    [[nodiscard]] Gfx::FontMetricsOverrides const& metrics_overrides() const { return m_metrics_overrides; }
-    [[nodiscard]] Gfx::ShapeFeatures const& feature_settings() const { return m_feature_settings; }
-    [[nodiscard]] Gfx::FontVariationSettings const& variation_settings() const { return m_variation_settings; }
-
-    // Whether the font-weight descriptor is auto, which takes the weight range of the font file in place of the
-    // range the matching key carries.
-    [[nodiscard]] bool weight_descriptor_is_auto() const { return m_weight_descriptor_is_auto; }
-    [[nodiscard]] Optional<FontWidthRange> width_descriptor() const { return m_width_descriptor; }
+    // What font resolution reads of the face, which its key and this lend.
+    [[nodiscard]] StyleEngineFFI::FfiFontFace to_ffi(FontFaceKey const&) const;
 
     bool should_be_registered_with_font_computer() const;
 
-    // What the face renders with right now, published for a cascade on any thread: its typeface while its font-display
-    // period has not failed.
-    NonnullRefPtr<FontFaceRenderingTypeface const> rendering_typeface() const { return m_rendering_typeface; }
-
-    Vector<Gfx::UnicodeRange> const& unicode_ranges() const { return m_unicode_ranges; }
+    bool unicode_ranges_include_any_of(Utf16View) const;
     bool has_urls() const { return !m_urls.is_empty(); }
     void set_urls(StyleValue const& src);
     void load_urls();
@@ -113,14 +108,6 @@ public:
     void set_font_display_time_for_testing(u32 milliseconds);
     Gfx::PendingFontState resolve_for_rendering();
     Gfx::PendingFontState rendering_state_without_requesting() const;
-
-    bool has_non_default_unicode_range() const
-    {
-        if (m_unicode_ranges.size() != 1)
-            return true;
-        auto const& range = m_unicode_ranges.first();
-        return range.min_code_point() != 0 || range.max_code_point() != 0x10FFFF;
-    }
 
     FontFaceLoadStatus status() const { return m_status; }
     void set_status(FontFaceLoadStatus status) { m_status = status; }
@@ -146,15 +133,17 @@ private:
 
     Utf16FlyString m_family;
     Array<Utf16String, attribute_count> m_descriptor_texts;
-    Vector<Gfx::UnicodeRange> m_unicode_ranges;
+    RefPtr<StyleValue const> m_unicode_range;
 
     FontWeightRange m_cached_weight_range { 400, 400 };
+    // Whether the font-weight descriptor is auto, which takes the weight range of the font file in place of the
+    // range the matching key carries.
     bool m_weight_descriptor_is_auto { true };
     Optional<FontWidthRange> m_width_descriptor;
     double m_size_adjust { 1 };
     Gfx::FontMetricsOverrides m_metrics_overrides;
-    Gfx::ShapeFeatures m_feature_settings;
-    Gfx::FontVariationSettings m_variation_settings;
+    RefPtr<StyleValue const> m_feature_settings;
+    RefPtr<StyleValue const> m_variation_settings;
     int m_cached_slope { 0 };
     int m_cached_width { 100 };
     GC::Ptr<FontLoader> m_font_loader;
@@ -180,7 +169,9 @@ private:
     Vector<FontLoader::Source> m_urls; // [[Urls]]
 
     RefPtr<Gfx::Typeface const> m_parsed_font;
-    NonnullRefPtr<FontFaceRenderingTypeface> m_rendering_typeface { FontFaceRenderingTypeface::create() };
+    // What the face renders with right now, published for a cascade on any thread: its typeface while its font-display
+    // period has not failed.
+    StyleEngineFFI::FontFaceRenderingTypeface* m_rendering_typeface { nullptr };
 
     Optional<u64> m_css_font_face_rule_identity;
     bool m_is_from_injected_style_sheet { false };

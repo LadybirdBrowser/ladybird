@@ -20,9 +20,8 @@ TEST_CASE(default_font_is_the_bundled_font_without_installed_fonts)
 {
     Core::ResourceImplementation::install(make<Core::ResourceImplementationFile>(MUST(String::formatted("{}/Base/res", LADYBIRD_SOURCE_DIR))));
     Gfx::FontDatabase::install_fonts_of_this_process("resource://fonts"sv);
-    Web::Platform::FontPlugin font_plugin(false);
+    Web::Platform::FontPlugin::install(false);
 
-    auto font = font_plugin.default_font(12);
-    VERIFY(font);
+    auto font = Web::Platform::FontPlugin::default_font(12);
     EXPECT_EQ(font->family(), "SerenitySans"_utf16_fly_string);
 }

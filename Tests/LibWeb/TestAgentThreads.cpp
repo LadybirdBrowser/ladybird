@@ -614,7 +614,7 @@ static void set_up_process()
     if (exchange(is_set_up, true))
         return;
     Web::Platform::EventLoopPlugin::install(*new Web::Platform::EventLoopPlugin);
-    Web::Platform::FontPlugin::install(*new Web::Platform::FontPlugin(false));
+    Web::Platform::FontPlugin::install(false);
 }
 
 // Each command an executor posts holds the executor until the command has run or been dropped. So do the agent and

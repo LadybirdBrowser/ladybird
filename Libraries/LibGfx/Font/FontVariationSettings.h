@@ -34,9 +34,6 @@ struct FontVariationSettings {
             axes.insert(index, { tag, value });
     }
 
-    // Sets the axes in their order, so the last value of an axis stays.
-    void set_all(ReadonlySpan<FontVariationAxis>);
-
     Optional<float> get(FourCC tag) const
     {
         auto axis = axes.find_if([&](auto const& axis) { return axis.tag == tag; });

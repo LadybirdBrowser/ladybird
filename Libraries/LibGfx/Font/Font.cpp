@@ -28,14 +28,6 @@ ASSERT_SAME_FIELD(FontSynthesis, FFI::FfiFontSynthesis, small_caps);
 ASSERT_SAME_FIELD(FontSynthesis, FFI::FfiFontSynthesis, case_language);
 ASSERT_SAME_FIELD(FontSynthesis, FFI::FfiFontSynthesis, allows_small_caps);
 
-ASSERT_SAME_LAYOUT(FontSynthesisRequest, FFI::FfiFontSynthesisRequest);
-ASSERT_SAME_FIELD(FontSynthesisRequest, FFI::FfiFontSynthesisRequest, weight);
-ASSERT_SAME_FIELD(FontSynthesisRequest, FFI::FfiFontSynthesisRequest, slope);
-ASSERT_SAME_FIELD(FontSynthesisRequest, FFI::FfiFontSynthesisRequest, oblique_angle);
-ASSERT_SAME_FIELD(FontSynthesisRequest, FFI::FfiFontSynthesisRequest, allows_weight);
-ASSERT_SAME_FIELD(FontSynthesisRequest, FFI::FfiFontSynthesisRequest, allows_style);
-ASSERT_SAME_FIELD(FontSynthesisRequest, FFI::FfiFontSynthesisRequest, allows_small_caps);
-
 ASSERT_SAME_LAYOUT(ShapeFeature, FFI::FfiShapeFeature);
 ASSERT_SAME_FIELD(ShapeFeature, FFI::FfiShapeFeature, tag);
 ASSERT_SAME_FIELD(ShapeFeature, FFI::FfiShapeFeature, value);
@@ -90,13 +82,6 @@ NonnullRefPtr<Font> Typeface::invisible_font(float point_size, FontVariationSett
     return make_font(*this, point_size, variations, shape_features, synthesis, metrics_overrides, palette, true);
 }
 
-FontSynthesis Typeface::synthesis_for(FontSynthesisRequest const& request, FontVariationSettings const& variations) const
-{
-    FFI::FfiFontSynthesis synthesis;
-    FFI::typeface_rust_synthesis_for(this, reinterpret_cast<FFI::FfiFontSynthesisRequest const*>(&request), span_as<FFI::FfiVariationAxis>(variations.axes.span()), &synthesis);
-    return bit_cast<FontSynthesis>(synthesis);
-}
-
 void Font::ref() const
 {
     FFI::font_rust_ref(this);
@@ -140,16 +125,6 @@ Optional<float> Font::horizontal_advance_of_code_point(u32 code_point) const
     if (!hb_font_get_nominal_glyph(harfbuzz_font(), code_point, &glyph_id))
         return {};
     return static_cast<float>(hb_font_get_glyph_h_advance(harfbuzz_font(), glyph_id)) / text_shaping_resolution;
-}
-
-Optional<float> Font::vertical_advance_of_code_point(u32 code_point) const
-{
-    hb_codepoint_t glyph_id = 0;
-    if (!hb_font_get_nominal_glyph(harfbuzz_font(), code_point, &glyph_id))
-        return {};
-    // NB: HarfBuzz measures vertical advances downwards as negative.
-    auto advance = hb_font_get_glyph_v_advance(harfbuzz_font(), glyph_id);
-    return static_cast<float>(advance < 0 ? -advance : advance) / text_shaping_resolution;
 }
 
 bool Font::is_emoji_font() const

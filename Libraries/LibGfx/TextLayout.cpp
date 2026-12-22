@@ -171,6 +171,7 @@ static_assert(sizeof(hb_direction_t) == sizeof(u32));
 static_assert(sizeof(hb_script_t) == sizeof(u32));
 static_assert(sizeof(hb_ot_math_constant_t) == sizeof(u32));
 static_assert(sizeof(hb_ot_math_glyph_part_flags_t) == sizeof(u32));
+static_assert(sizeof(hb_ot_color_palette_flags_t) == sizeof(u32));
 static_assert(sizeof(hb_ot_metrics_tag_t) == sizeof(u32));
 static_assert(sizeof(hb_memory_mode_t) == sizeof(u32));
 static_assert(sizeof(hb_ot_layout_baseline_tag_t) == sizeof(u32));
@@ -196,6 +197,8 @@ static_assert(Gfx::FFI::SCRIPT_PHAGS_PA == static_cast<u32>(HB_SCRIPT_PHAGS_PA))
 static_assert(Gfx::FFI::SCRIPT_SYRIAC == static_cast<u32>(HB_SCRIPT_SYRIAC));
 static_assert(Gfx::FFI::GLYPH_FLAG_UNSAFE_TO_BREAK == static_cast<u32>(HB_GLYPH_FLAG_UNSAFE_TO_BREAK));
 static_assert(Gfx::FFI::GLYPH_FLAG_DEFINED == static_cast<u32>(HB_GLYPH_FLAG_DEFINED));
+static_assert(Gfx::FFI::COLOR_PALETTE_USABLE_WITH_LIGHT_BACKGROUND == static_cast<u32>(HB_OT_COLOR_PALETTE_FLAG_USABLE_WITH_LIGHT_BACKGROUND));
+static_assert(Gfx::FFI::COLOR_PALETTE_USABLE_WITH_DARK_BACKGROUND == static_cast<u32>(HB_OT_COLOR_PALETTE_FLAG_USABLE_WITH_DARK_BACKGROUND));
 static_assert(Gfx::FFI::FEATURE_GLOBAL_END == HB_FEATURE_GLOBAL_END);
 static_assert(Gfx::FFI::OT_MATH_CONSTANT_SCRIPT_PERCENT_SCALE_DOWN == static_cast<u32>(HB_OT_MATH_CONSTANT_SCRIPT_PERCENT_SCALE_DOWN));
 static_assert(Gfx::FFI::OT_MATH_CONSTANT_SCRIPT_SCRIPT_PERCENT_SCALE_DOWN == static_cast<u32>(HB_OT_MATH_CONSTANT_SCRIPT_SCRIPT_PERCENT_SCALE_DOWN));

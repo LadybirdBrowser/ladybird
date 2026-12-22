@@ -85,10 +85,6 @@ impl<T> HostShared<T> {
         Self(pointer)
     }
 
-    pub(crate) const fn as_ptr(self) -> *const T {
-        self.0
-    }
-
     /// The pointee, for a caller that has already established it is live.
     ///
     /// # Safety

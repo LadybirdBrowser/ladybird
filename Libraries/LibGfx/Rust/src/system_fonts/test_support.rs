@@ -6,8 +6,12 @@
 
 //! Stand-ins for the C++ that the tests of this module reach, and for the font matcher of the platform.
 
+use super::font_data::FontData;
 use super::font_files::canonical_path;
+use super::path_font_provider::PathFontProvider;
 use super::{NO_RAW_FILE, from_raw_file};
+use crate::font_database::FontDatabase;
+use crate::typeface::Typeface;
 use ak::{Span, Utf16String, Utf16StringDataHeader};
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -31,6 +35,78 @@ pub(super) fn font_path(name: &str) -> Vec<u8> {
         name.as_bytes(),
     ]
     .concat()
+}
+
+/// The face of a font file of the tests.
+pub(crate) fn typeface_of_file(name: &str) -> Arc<Typeface> {
+    let data = FontData::of_installed_file(&font_path(name)).expect("the tests have this font");
+    data.typeface(0, None).expect("the font loads")
+}
+
+/// The pending faces of a test, by number. Each test runs on a thread of its own.
+pub(crate) mod pending_faces {
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    use std::ffi::c_void;
+
+    #[derive(Default)]
+    struct Faces {
+        /// The period that each face is in, and how many times the face was resolved.
+        faces: HashMap<u64, (u8, u32)>,
+        wanted: Vec<u64>,
+    }
+
+    thread_local! {
+        static FACES: RefCell<Faces> = RefCell::default();
+    }
+
+    pub(crate) fn register(face_id: u64, state: u8) {
+        FACES.with_borrow_mut(|faces| faces.faces.entry(face_id).or_default().0 = state);
+    }
+
+    pub(crate) fn resolves_of(face_id: u64) -> u32 {
+        FACES.with_borrow(|faces| faces.faces[&face_id].1)
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn ladybird_gfx_pending_face_resolve(face_id: u64) -> u8 {
+        FACES.with_borrow_mut(|faces| {
+            let (state, resolves) = faces.faces.get_mut(&face_id).expect("the face is registered");
+            *resolves += 1;
+            *state
+        })
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn ladybird_gfx_process_note_wanted_pending_face(face_id: u64) {
+        FACES.with_borrow_mut(|faces| faces.wanted.push(face_id));
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn ladybird_gfx_process_requeue_wanted_pending_face(_face_id: u64) {
+        unreachable!("no face of the tests goes away");
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn ladybird_gfx_process_take_wanted_pending_faces(
+        context: *mut c_void,
+        visit: extern "C" fn(*mut c_void, u64, bool),
+    ) {
+        for face_id in FACES.with_borrow_mut(|faces| std::mem::take(&mut faces.wanted)) {
+            visit(context, face_id, false);
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn ladybird_gfx_process_font_database() -> *const c_void {
+    static DATABASE: LazyLock<FontDatabase> = LazyLock::new(|| FontDatabase {
+        provider: Box::new(PathFontProvider::from_uri(
+            &[b"file://", &font_directory()[..]].concat(),
+        )),
+        fallback_typefaces: Mutex::default(),
+    });
+    (&raw const *DATABASE).cast()
 }
 
 /// The installed fonts of a platform that has what the tests ask for.

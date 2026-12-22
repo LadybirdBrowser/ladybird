@@ -19,10 +19,9 @@
 
 static GC::Ref<Web::DOM::Document> create_document()
 {
-    static Web::Platform::FontPlugin font_plugin { false };
     static bool font_plugin_installed = false;
     if (!font_plugin_installed) {
-        Web::Platform::FontPlugin::install(font_plugin);
+        Web::Platform::FontPlugin::install(false);
         font_plugin_installed = true;
     }
     auto* window = &Web::Bindings::create_a_window_for_testing();

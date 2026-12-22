@@ -19,7 +19,6 @@
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/FontComputer.h>
-#include <LibWeb/CSS/FontResolution.h>
 #include <LibWeb/CSS/StyleComputeFFI.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/Compositor/CompositorHost.h>
@@ -45,20 +44,10 @@ namespace Web::HTML {
 
 namespace {
 
-// `CanvasFontMetrics` of Rust/src/css/canvas_values.rs.
-struct CanvasFontMetrics {
-    double font_size { 0 };
-    float x_height { 0 };
-    float cap_height { 0 };
-    float zero_advance { 0 };
-};
-
 // `CanvasFontEnvironment` of Rust/src/css/canvas_values.rs: what the font of a context resolves against.
 struct CanvasFontEnvironment {
-    CSS::FontFaceSnapshot const* font_face_snapshot { nullptr };
-    CSS::FontCascadeMemo const* font_cascade_memo { nullptr };
+    CSS::StyleEngineFFI::FontComputerState const* font_computer { nullptr };
     u64 environment_generation { 0 };
-    CanvasFontMetrics default_font;
     i32 inherited_font_size_raw { 0 };
     i32 inherited_math_depth { 0 };
     i32 computed_math_depth { 0 };
@@ -134,7 +123,6 @@ u64 web_canvas_2d_canvas_font_environment_generation(void* canvas, EnvironmentSe
 void web_canvas_2d_canvas_update_style_for_font(void* canvas);
 void web_canvas_2d_canvas_with_font_environment(void* canvas, EnvironmentSettingsObject* offscreen_settings_object, CanvasFontSteps, void* steps_context);
 void web_canvas_2d_canvas_environment(void* canvas, bool with_color_style, double* out_viewport_width, double* out_viewport_height, CSS::StyleValueFFI::FfiColorResolutionStyle* out_color_style);
-void web_canvas_2d_default_font_metrics(float* out_metrics);
 void web_canvas_2d_canvas_update_style_for_filter(void* canvas);
 Gfx::DecodedImageFrame* web_canvas_2d_image_frame_from_pixels(u8 const* first_row, size_t pitch, i32 width, i32 height, u8 color_space);
 void web_canvas_2d_image_source_facts(void* source, CanvasImageSourceKind, ImageSourceFactsWanted, ImageSourceFacts* out_facts);
@@ -218,18 +206,14 @@ void web_canvas_2d_canvas_update_style_for_font(void* canvas)
 void web_canvas_2d_canvas_with_font_environment(void* canvas, EnvironmentSettingsObject* offscreen_settings_object, CanvasFontSteps steps, void* steps_context)
 {
     CanvasFontEnvironment environment;
-    // NB: The default font for a canvas is 10px sans-serif so we use a point size of 8 here.
-    auto default_metrics = Platform::FontPlugin::the().default_font(8)->pixel_metrics();
-    environment.default_font = { 10, default_metrics.x_height, default_metrics.cap_height, default_metrics.advance_of_ascii_zero };
     environment.inherited_font_size_raw = CSSPixels { 10 }.raw_value();
     environment.inherited_math_depth = CSS::InitialValues::math_depth();
     environment.computed_math_depth = CSS::InitialValues::math_depth();
     environment.inherited_font_weight = CSS::InitialValues::font_weight();
     environment.default_user_font_size_raw = CSS::StyleComputer::default_user_font_size().raw_value();
     auto set_font_source = [&](CSS::FontComputer& font_computer) {
-        // NB: The snapshot and the memo stay live while the steps run, as the font computer holds them.
-        environment.font_face_snapshot = font_computer.font_face_snapshot().ptr();
-        environment.font_cascade_memo = &font_computer.font_cascade_memo();
+        // NB: This stays live while the steps run, as the font computer holds it.
+        environment.font_computer = &font_computer.published_state();
         environment.environment_generation = font_computer.environment_generation();
     };
 
@@ -280,17 +264,6 @@ void web_canvas_2d_canvas_environment(void* canvas, bool with_color_style, doubl
     *out_viewport_height = viewport_rect.height().to_double();
     if (with_color_style)
         *out_color_style = canvas_element.canvas_color_resolution_style().to_ffi();
-}
-
-// The x-height, the cap height and the advance of the digit zero of the default font, which the font of a context
-// starts out as.
-void web_canvas_2d_default_font_metrics(float* out_metrics)
-{
-    // NB: The default font for a canvas is 10px sans-serif so we use a point size of 8 here.
-    auto const& metrics = Platform::FontPlugin::the().default_font(8)->pixel_metrics();
-    out_metrics[0] = metrics.x_height;
-    out_metrics[1] = metrics.cap_height;
-    out_metrics[2] = metrics.advance_of_ascii_zero;
 }
 
 void web_canvas_2d_canvas_update_style_for_filter(void* canvas)

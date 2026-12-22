@@ -9,7 +9,6 @@
 #include <AK/Time.h>
 #include <LibWeb/CSS/ComputedStyleWorkingSet.h>
 #include <LibWeb/CSS/FontComputer.h>
-#include <LibWeb/CSS/FontResolution.h>
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
 #include <LibWeb/CSS/RustDeclarationBlock.h>
 #include <LibWeb/CSS/StyleComputer.h>
@@ -914,15 +913,13 @@ static_assert(to_underlying(PseudoElement::KnownPseudoElementCount) <= 64);
 
 // The engine resolves fonts against the @font-face table and cascade memo it was given, at the generation of the
 // computation inputs it was given with them. It names the @font-feature-values of the nearest of the shadow tree scopes
-// declaring some around an element, so it is given those scopes too.
+// declaring some around an element, which the table carries.
 void StyleEngine::publish_font_faces(FontComputer const& font_computer)
 {
     if (m_published_font_environment_generation == font_computer.environment_generation())
         return;
     m_published_font_environment_generation = font_computer.environment_generation();
-    auto snapshot = font_computer.font_face_snapshot();
-    auto shadow_scopes = snapshot->font_feature_values_shadow_scopes();
-    StyleEngineFFI::style_engine_publish_font_faces(m_render_document->host(), &snapshot.leak_ref(), &NonnullRefPtr { font_computer.font_cascade_memo() }.leak_ref(), reinterpret_cast<u32 const*>(shadow_scopes.data()), shadow_scopes.size());
+    StyleEngineFFI::style_engine_publish_font_faces(m_render_document->host(), &font_computer.published_state());
 }
 
 }

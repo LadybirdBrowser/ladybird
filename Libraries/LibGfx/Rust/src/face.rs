@@ -149,6 +149,21 @@ impl HarfBuzzFace {
         }
     }
 
+    /// How many palettes the CPAL table of the face has.
+    pub(crate) fn color_palette_count(&self) -> u32 {
+        // SAFETY: See above.
+        unsafe { harfbuzz::hb_ot_color_palette_get_count(self.0.as_ptr()) }
+    }
+
+    /// The first palette of the face that has a flag, which says what backgrounds the palette is usable with.
+    pub(crate) fn first_color_palette_with(&self, flag: u32) -> Option<u16> {
+        // SAFETY: See above.
+        let flags = |index| unsafe { harfbuzz::hb_ot_color_palette_get_flags(self.0.as_ptr(), index) };
+        (0..self.color_palette_count())
+            .find(|&index| flags(index) & flag != 0)
+            .map(|index| index as u16)
+    }
+
     /// An immutable font of the face. The slant is that of a synthetic oblique, or 0.
     pub(crate) fn font(&self, pixel_size: f32, variations: &[FfiVariationAxis], synthetic_slant: f32) -> HarfBuzzFont {
         // NB: The conversion stops at the ends of the range, and makes a NaN 0.

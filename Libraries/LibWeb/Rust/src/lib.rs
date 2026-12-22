@@ -46,6 +46,7 @@ pub(crate) mod mathml;
 pub(crate) mod namespace;
 pub(crate) mod paint_stage;
 pub(crate) mod painting;
+pub(crate) mod platform;
 pub(crate) mod render_state;
 pub mod selection;
 pub(crate) mod stage;

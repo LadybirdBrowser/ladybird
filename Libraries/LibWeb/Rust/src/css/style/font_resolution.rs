@@ -6,38 +6,18 @@
 
 use super::HashMap;
 use super::bridge::{
-    FONT_RESOLUTION_FEATURE_INPUT_COUNT, FfiFontResolutionRequest, FfiHostHandle, FfiResolvedFont, FontSizeAdjustKind,
-    GenericFontLanguage,
+    FONT_RESOLUTION_FEATURE_INPUT_COUNT, FfiHostHandle, FontResolutionFeatureInput, FontResolutionRequest,
+    FontSizeAdjustKind, GenericFontLanguage, ResolvedFont,
 };
+use super::font_cascade::font_size_adjust_aspect_value;
+use super::font_cascade_memo::{FontCascadeMemo, ResolvedFor};
+use super::font_face_snapshot::FontFaceSnapshot;
 use super::tree::TreeScopeID;
-use crate::css::host_shared::HostShared;
-use crate::css::style_value::{RetainedStyleValueData, retain_style_value};
+use crate::css::style_value::{RetainedStyleValueData, StyleValueData, retain_style_value};
 use crate::fork::ForkShared;
-use libgfx_rust::font::FrozenFontListRef;
+use libgfx_rust::font::{FrozenFontList, FrozenFontListRef};
 use smallvec::SmallVec;
-use std::ffi::c_void;
-
-/// Resolves one request against the document's published `@font-face` table, through the memo of
-/// what has been resolved from it. It is handed nothing else, so it cannot reach the document.
-pub type ResolveFontCallback =
-    unsafe extern "C" fn(memo: *const c_void, snapshot: *const c_void, FfiFontResolutionRequest) -> FfiResolvedFont;
-
-unsafe extern "C" {
-    fn web_css_resolve_font(
-        memo: *const c_void,
-        snapshot: *const c_void,
-        request: FfiFontResolutionRequest,
-    ) -> FfiResolvedFont;
-    fn web_css_resolve_font_for_fork(
-        memo: *const c_void,
-        snapshot: *const c_void,
-        request: FfiFontResolutionRequest,
-    ) -> FfiResolvedFont;
-    fn web_css_font_face_snapshot_reference(snapshot: *const c_void);
-    fn web_css_font_face_snapshot_unreference(snapshot: *const c_void);
-    fn web_css_font_cascade_memo_reference(memo: *const c_void);
-    fn web_css_font_cascade_memo_unreference(memo: *const c_void);
-}
+use std::sync::Arc;
 
 impl GenericFontLanguage {
     pub(super) fn from_tag(tag: &[u16]) -> Self {
@@ -113,7 +93,7 @@ struct FontRequestScalars {
 }
 
 impl FontRequestScalars {
-    fn of(request: &FfiFontResolutionRequest) -> Self {
+    fn of(request: &FontResolutionRequest) -> Self {
         Self {
             font_size_raw: request.font_size_raw,
             font_weight: request.font_weight.to_bits(),
@@ -131,7 +111,7 @@ impl FontRequestScalars {
 
 /// A hash of the identities of the values `request` names and of its scalars, which the cache
 /// finds its resolutions by.
-fn request_identity_hash(request: &FfiFontResolutionRequest) -> u64 {
+fn request_identity_hash(request: &FontResolutionRequest) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = crate::fast_hash::fast_hasher();
     request.font_family.address.hash(&mut hasher);
@@ -150,7 +130,7 @@ fn requested_value(handle: FfiHostHandle) -> Option<&'static crate::css::style_v
 }
 
 /// A hash of the content of the values a request names.
-fn request_content_hash(request: &FfiFontResolutionRequest) -> u64 {
+fn request_content_hash(request: &FontResolutionRequest) -> u64 {
     let mut hash =
         requested_value(request.font_family).map_or(0, crate::css::style_value::StyleValueData::content_hash);
     for value in request.font_feature_values {
@@ -163,7 +143,7 @@ fn request_content_hash(request: &FfiFontResolutionRequest) -> u64 {
 /// A request for a font, which holds the values it names alive for their identities, with its
 /// scalars and the generation of the font environment it was made for.
 #[derive(Clone)]
-pub(super) struct FontRequest {
+pub(crate) struct FontRequest {
     family: RetainedStyleValueData,
     /// The feature values, each empty where the property has its initial value, boxed only where
     /// any is set: most requests name none.
@@ -175,7 +155,7 @@ pub(super) struct FontRequest {
 const _: () = assert!(size_of::<FontRequest>() <= 64);
 
 impl FontRequest {
-    pub fn new(ffi: FfiFontResolutionRequest) -> Self {
+    pub fn new(ffi: FontResolutionRequest) -> Self {
         let retain = |handle: FfiHostHandle| {
             if handle.as_pointer().is_null() {
                 return RetainedStyleValueData::none();
@@ -206,11 +186,11 @@ impl FontRequest {
         self.generation
     }
 
-    /// The request as the host resolves it, naming the values this holds.
-    fn ffi(&self) -> FfiFontResolutionRequest {
+    /// The request as style names it, by the values this holds.
+    pub(super) fn ffi(&self) -> FontResolutionRequest {
         let handle = |value: &RetainedStyleValueData| FfiHostHandle::from_pointer(value.pointer().cast());
         let scalars = self.scalars;
-        FfiFontResolutionRequest {
+        FontResolutionRequest {
             font_family: handle(&self.family),
             font_feature_values: match &self.feature_values {
                 Some(values) => std::array::from_fn(|index| handle(&values[index])),
@@ -232,14 +212,36 @@ impl FontRequest {
         }
     }
 
-    /// The feature value at `index`, or none where the request names none.
-    fn feature_value(&self, index: usize) -> Option<&crate::css::style_value::StyleValueData> {
+    fn feature_value_at(&self, index: usize) -> Option<&StyleValueData> {
         self.feature_values.as_ref()?[index].optional_data()
+    }
+
+    /// The value of a feature input, or none where the request names none.
+    pub(super) fn feature_value(&self, input: FontResolutionFeatureInput) -> Option<&StyleValueData> {
+        self.feature_value_at(input as usize)
+    }
+
+    /// The families of the `font-family` list, each a keyword of a generic one or a name.
+    pub(super) fn families(&self) -> &[RetainedStyleValueData] {
+        match self.family.data() {
+            StyleValueData::ValueList { values, .. } => values.as_slice(),
+            _ => std::slice::from_ref(&self.family),
+        }
+    }
+
+    /// The same request with another `font-size-adjust`.
+    fn with_font_size_adjust(&self, kind: FontSizeAdjustKind, metric: u8, value: f64) -> Self {
+        let mut request = self.clone();
+        let scalars = &mut request.scalars;
+        scalars.font_size_adjust = kind;
+        scalars.font_size_adjust_value = value.to_bits();
+        scalars.metric_and_optical_sizing = (metric << 1) | (scalars.metric_and_optical_sizing & 1);
+        request
     }
 
     /// Whether the request names the values `request` names, by identity, and has its scalars:
     /// it is the same request, whatever generation either was made for.
-    fn is(&self, request: &FfiFontResolutionRequest) -> bool {
+    fn is(&self, request: &FontResolutionRequest) -> bool {
         self.scalars == FontRequestScalars::of(request)
             && self.family.pointer() as usize == request.font_family.address
             && (0..FONT_RESOLUTION_FEATURE_INPUT_COUNT).all(|index| {
@@ -250,25 +252,53 @@ impl FontRequest {
             })
     }
 
+    /// Whether both requests name equal values, by whatever identities, and have the same scalars, whatever generation
+    /// either was made for.
+    pub(super) fn asks_for_the_same_as(&self, other: &Self) -> bool {
+        self.names_values_equal_to(&other.ffi())
+    }
+
+    /// Hashes what `asks_for_the_same_as` compares.
+    pub(super) fn hash_content(&self, hasher: &mut impl std::hash::Hasher) {
+        use std::hash::Hash;
+        request_content_hash(&self.ffi()).hash(hasher);
+        self.scalars.hash(hasher);
+    }
+
     /// Whether the request names values equal to those `request` names, by whatever identities,
     /// and has its scalars.
-    fn names_values_equal_to(&self, request: &FfiFontResolutionRequest) -> bool {
+    fn names_values_equal_to(&self, request: &FontResolutionRequest) -> bool {
         self.scalars == FontRequestScalars::of(request)
             && self.family.optional_data() == requested_value(request.font_family)
             && (0..FONT_RESOLUTION_FEATURE_INPUT_COUNT)
-                .all(|index| self.feature_value(index) == requested_value(request.font_feature_values[index]))
+                .all(|index| self.feature_value_at(index) == requested_value(request.font_feature_values[index]))
     }
 }
 
-/// What the host resolved a request to, with one reference to the cascade it names: a lookup answers with a live
+/// What a request resolved to, with one reference to the cascade it names: a lookup answers with a live
 /// cascade for as long as the resolution stands.
-struct HeldResolvedFont(FfiResolvedFont);
+pub(super) struct HeldResolvedFont(pub(super) ResolvedFont);
 
 impl HeldResolvedFont {
-    /// # Safety
-    /// `ffi` must name a live cascade, or none, with a reference that the caller gives up to this.
-    unsafe fn adopt(ffi: FfiResolvedFont) -> Self {
-        Self(ffi)
+    fn new(resolved: ResolvedFontCascade) -> Self {
+        let ResolvedFontCascade {
+            cascade,
+            font_size_adjust_from_font,
+        } = resolved;
+        // The metric probe must not load a face: the first available font answers without one.
+        let first_available_font = cascade.live_first_available_font();
+        let metrics = &first_available_font.facts().metrics;
+        Self(ResolvedFont {
+            first_available_font: FfiHostHandle::from_pointer(first_available_font.as_raw()),
+            ascent: metrics.ascent,
+            descent: metrics.descent,
+            line_gap: metrics.line_gap,
+            x_height: metrics.x_height,
+            cap_height: metrics.cap_height,
+            zero_advance: metrics.advance_of_ascii_zero,
+            font_size_adjust_from_font,
+            font_cascade_list: FfiHostHandle::from_pointer(Arc::into_raw(cascade).cast()),
+        })
     }
 }
 
@@ -287,7 +317,7 @@ impl Drop for HeldResolvedFont {
     }
 }
 
-/// One resolution: the request it answers and what the host resolved it to.
+/// One resolution: the request it answers and what it resolved to.
 #[derive(Clone)]
 struct FontResolution {
     request: FontRequest,
@@ -323,7 +353,7 @@ impl FontResolutions {
     }
 
     /// The resolution of `request`, made for its very values.
-    fn find(&self, request: &FfiFontResolutionRequest) -> Option<&FontResolution> {
+    fn find(&self, request: &FontResolutionRequest) -> Option<&FontResolution> {
         self.by_identity
             .get(&request_identity_hash(request))?
             .iter()
@@ -337,7 +367,7 @@ impl FontResolutions {
 /// never calls the host.
 ///
 /// Each resolution holds a reference to the cascade it names, so the cache answers with live cascades whatever the
-/// host's memo forgets meanwhile. A lookup answers only for the generation the cache was filled at.
+/// document's memo forgets meanwhile. A lookup answers only for the generation the cache was filled at.
 ///
 /// A fork of the render state shares the resolutions, and so the references, until either side writes.
 #[derive(Clone, Default)]
@@ -347,7 +377,7 @@ pub(super) struct FontResolutionCache {
     /// Whether a lookup finds a resolution made for equal values by other identities, which a
     /// style pass needs: it computes the values its requests name anew each time.
     matches_by_content: bool,
-    /// Whether this is the cache of a fork of the render state, which the host's memo keeps no record of what it
+    /// Whether this is the cache of a fork of the render state, which the document's memo keeps no record of what it
     /// resolves for.
     resolves_for_fork: bool,
     /// The requests the earlier generations resolved, which the next one is likely to be asked
@@ -432,7 +462,7 @@ impl FontResolutionCache {
         requests
     }
 
-    pub fn lookup(&self, request: FfiFontResolutionRequest) -> Option<FfiResolvedFont> {
+    pub fn lookup(&self, request: FontResolutionRequest) -> Option<ResolvedFont> {
         if self.generation != Some(request.font_environment_generation) {
             return None;
         }
@@ -496,151 +526,75 @@ impl FontResolutionCache {
     }
 }
 
-/// A `Web::CSS::FontFaceSnapshot`, which Rust only names by pointer.
-#[repr(C)]
-#[derive(Clone)]
-struct FontFaceSnapshotObject {
-    _opaque: [u8; 0],
-    _not_send_or_sync: std::marker::PhantomData<*const ()>,
-}
-
-// SAFETY: The snapshot is immutable once built and counts its references atomically, so a shared
-// reference to one may be read, taken and given up on any thread.
-unsafe impl Sync for FontFaceSnapshotObject {}
-
-/// A `Web::CSS::FontCascadeMemo`, which Rust only names by pointer.
-#[repr(C)]
-#[derive(Clone)]
-struct FontCascadeMemoObject {
-    _opaque: [u8; 0],
-    _not_send_or_sync: std::marker::PhantomData<*const ()>,
-}
-
-// SAFETY: The memo counts its references atomically, so a shared reference to it may be taken and
-// given up on any thread. Resolving through it reads the document's font face state, which the
-// memo's lock does not cover, so only `FontResolverHost::refill` resolves, on one thread at a time:
-// the one running the rounds of a pass, or a thread of a pass holding the lock of `PassFonts`.
-unsafe impl Sync for FontCascadeMemoObject {}
-
-/// One reference to a host object, given up on drop. It may cross threads exactly when the object
-/// may be shared between them.
-struct HostReference<T> {
-    object: HostShared<T>,
-    reference: unsafe extern "C" fn(*const c_void),
-    unreference: unsafe extern "C" fn(*const c_void),
-}
-
-impl<T> HostReference<T> {
-    /// # Safety
-    /// `object` must be a live `T`, with one reference this takes over and `unreference` gives up.
-    unsafe fn adopt(
-        object: *const c_void,
-        reference: unsafe extern "C" fn(*const c_void),
-        unreference: unsafe extern "C" fn(*const c_void),
-    ) -> Self {
-        Self {
-            object: HostShared::new(object.cast()),
-            reference,
-            unreference,
-        }
-    }
-
-    fn as_ptr(&self) -> *const c_void {
-        self.object.as_ptr().cast()
-    }
-}
-
-/// A fork holds its own reference.
-impl<T> Clone for HostReference<T> {
-    fn clone(&self) -> Self {
-        // SAFETY: This owns one reference, so the object is live.
-        unsafe { (self.reference)(self.as_ptr()) };
-        Self {
-            object: self.object,
-            reference: self.reference,
-            unreference: self.unreference,
-        }
-    }
-}
-
-impl<T> Drop for HostReference<T> {
-    fn drop(&mut self) {
-        // SAFETY: This owns one reference, taken in `adopt`.
-        unsafe { (self.unreference)(self.as_ptr()) };
-    }
-}
-
-/// The document's `@font-face` table as published, and the memo of the cascades resolved from it:
-/// one reference to each host object.
-#[derive(Clone)]
+/// The document's `@font-face` table as published, and the memo of the cascades resolved from it.
+#[derive(Clone, Default)]
 pub(crate) struct PublishedFontFaces {
-    snapshot: HostReference<FontFaceSnapshotObject>,
-    memo: HostReference<FontCascadeMemoObject>,
+    pub(super) snapshot: Arc<FontFaceSnapshot>,
+    pub(super) memo: Arc<FontCascadeMemo>,
+}
+
+/// The cascade that a request resolved to.
+pub(crate) struct ResolvedFontCascade {
+    pub(crate) cascade: Arc<FrozenFontList>,
+    /// As `ResolvedFont` names it.
+    font_size_adjust_from_font: f64,
 }
 
 impl PublishedFontFaces {
-    /// # Safety
-    /// `snapshot` and `memo` must be a live `Web::CSS::FontFaceSnapshot` and `FontCascadeMemo`, one
-    /// reference to each of which this takes over.
-    pub(super) unsafe fn adopt(snapshot: *const c_void, memo: *const c_void) -> Self {
-        unsafe {
-            Self {
-                snapshot: HostReference::adopt(
-                    snapshot,
-                    web_css_font_face_snapshot_reference,
-                    web_css_font_face_snapshot_unreference,
-                ),
-                memo: HostReference::adopt(
-                    memo,
-                    web_css_font_cascade_memo_reference,
-                    web_css_font_cascade_memo_unreference,
-                ),
-            }
+    /// Resolves a request against the table, through the memo, with nothing else of the document.
+    pub(crate) fn resolve(&self, request: &FontRequest, resolved_for: ResolvedFor) -> ResolvedFontCascade {
+        let resolve = |request| self.memo.resolve(&self.snapshot, request, resolved_for);
+        if request.scalars.font_size_adjust != FontSizeAdjustKind::FromFont {
+            return ResolvedFontCascade {
+                cascade: resolve(request.clone()),
+                font_size_adjust_from_font: 0.0,
+            };
+        }
+        // https://drafts.csswg.org/css-fonts-5/#valdef-font-size-adjust-from-font
+        // Computes to the <number> corresponding to the specified metric of the first available font, if it exists.
+        // Otherwise, the same as none.
+        // NB: The element's other fonts are then sized by that number.
+        let metric = request.scalars.metric_and_optical_sizing >> 1;
+        let probe = resolve(request.with_font_size_adjust(FontSizeAdjustKind::FromFont, 0, 0.0));
+        let aspect_value = font_size_adjust_aspect_value(probe.live_first_available_font(), metric);
+        let adjusted = if aspect_value > 0.0 {
+            request.with_font_size_adjust(FontSizeAdjustKind::Number, metric, aspect_value)
+        } else {
+            request.with_font_size_adjust(FontSizeAdjustKind::None, 0, 0.0)
+        };
+        ResolvedFontCascade {
+            cascade: resolve(adjusted),
+            font_size_adjust_from_font: aspect_value,
         }
     }
 }
 
-/// The resolution of the request against the `@font-face` table, through the memo, which hands over a reference to the
-/// cascade it names.
-///
-/// # Safety
-/// `snapshot` and `memo` must be a live `Web::CSS::FontFaceSnapshot` and `FontCascadeMemo`, and the request must name
-/// live values. Where the memo has no resolution for the request, the resolver reads the `@font-face` state of the
-/// snapshot, which the lock of the memo does not guard, so the caller must be on the thread that owns them, or on the
-/// path of a style pass whose threads take turns resolving fonts.
-pub(crate) unsafe fn resolve_font_taking_reference(
-    snapshot: *const c_void,
-    memo: *const c_void,
-    request: FfiFontResolutionRequest,
-) -> FfiResolvedFont {
-    unsafe { web_css_resolve_font_for_fork(memo, snapshot, request) }
-}
-
-/// The host's synchronous font resolver and the table it resolves against. This is host state, which
-/// one thread at a time may call.
+/// The table an engine resolves fonts against.
+/// NB: The memo and the choices of the font plugin are behind locks of their own, and the table is immutable. One thread
+///     at a time resolves all the same: the one running the rounds of a pass, or a thread of a pass holding the lock of
+///     `PassFonts`.
 #[derive(Clone)]
 pub(super) struct FontResolverHost {
-    /// Resolves for the cache of the render state the host writes, handing over a reference to the cascade.
-    resolve: ResolveFontCallback,
-    /// Resolves for a fork's cache, handing over a reference to the cascade.
-    resolve_for_fork: ResolveFontCallback,
     font_faces: PublishedFontFaces,
+    /// The answer to every request in a unit test, which has no installed fonts to resolve one with.
+    #[cfg(test)]
+    answer: Option<fn() -> HeldResolvedFont>,
 }
 
 impl FontResolverHost {
     pub(super) fn new(font_faces: PublishedFontFaces) -> Self {
-        Self::with_callbacks(web_css_resolve_font, web_css_resolve_font_for_fork, font_faces)
+        Self {
+            font_faces,
+            #[cfg(test)]
+            answer: None,
+        }
     }
 
-    pub(super) fn with_callbacks(
-        resolve: ResolveFontCallback,
-        resolve_for_fork: ResolveFontCallback,
-        font_faces: PublishedFontFaces,
-    ) -> Self {
+    #[cfg(test)]
+    pub(super) fn answering_with(answer: fn() -> HeldResolvedFont) -> Self {
         Self {
-            resolve,
-            resolve_for_fork,
-            font_faces,
+            font_faces: PublishedFontFaces::default(),
+            answer: Some(answer),
         }
     }
 
@@ -654,20 +608,18 @@ impl FontResolverHost {
     /// in the returned cascade and retain the host's rendering-triggered loading behavior.
     pub fn refill(&self, cache: &mut FontResolutionCache, request: FontRequest) {
         cache.prepare(request.generation);
-        let resolve = if cache.resolves_for_fork {
-            self.resolve_for_fork
+        #[cfg(test)]
+        if let Some(answer) = self.answer {
+            cache.insert(request, answer());
+            return;
+        }
+        let resolved_for = if cache.resolves_for_fork {
+            ResolvedFor::Fork
         } else {
-            self.resolve
+            ResolvedFor::Engine
         };
-        let ffi = unsafe {
-            resolve(
-                self.font_faces.memo.as_ptr(),
-                self.font_faces.snapshot.as_ptr(),
-                request.ffi(),
-            )
-        };
-        // SAFETY: A resolution hands over a reference to the cascade it names.
-        cache.insert(request, unsafe { HeldResolvedFont::adopt(ffi) });
+        let resolved = self.font_faces.resolve(&request, resolved_for);
+        cache.insert(request, HeldResolvedFont::new(resolved));
     }
 }
 
@@ -692,7 +644,7 @@ impl PassFonts {
     }
 
     /// The resolution of `request`, resolved now where no thread of the pass did yet.
-    pub(super) fn resolve(&self, request: FfiFontResolutionRequest) -> FfiResolvedFont {
+    pub(super) fn resolve(&self, request: FontResolutionRequest) -> ResolvedFont {
         let lock_failed = "no thread panicked while resolving a font";
         if let Some(resolved) = self.resolved.read().expect(lock_failed).lookup(request) {
             return resolved;
@@ -716,30 +668,21 @@ impl PassFonts {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::css::style_value::StyleValueData;
-    use libgfx_rust::font::FrozenFontList;
+    use std::sync::LazyLock;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::{Arc, LazyLock};
 
     static RESOLVES: AtomicUsize = AtomicUsize::new(0);
     /// The cascades that the resolvers of the two tests answer with.
     static LIST: LazyLock<Arc<FrozenFontList>> = LazyLock::new(|| Arc::new(FrozenFontList::empty()));
     static FORK_LIST: LazyLock<Arc<FrozenFontList>> = LazyLock::new(|| Arc::new(FrozenFontList::empty()));
 
-    unsafe extern "C" fn resolve_font(
-        _memo: *const c_void,
-        _snapshot: *const c_void,
-        _request: FfiFontResolutionRequest,
-    ) -> FfiResolvedFont {
+    fn resolve_font() -> HeldResolvedFont {
         RESOLVES.fetch_add(1, Ordering::Relaxed);
-        FfiResolvedFont {
-            first_available_font: crate::css::style::bridge::FfiHostHandle::from_pointer(std::ptr::dangling()),
-            // NB: A resolution hands over a reference to the cascade.
-            font_cascade_list: crate::css::style::bridge::FfiHostHandle::from_pointer(
-                Arc::into_raw(Arc::clone(&LIST)).cast(),
-            ),
+        // NB: A resolution holds a reference to the cascade.
+        HeldResolvedFont(ResolvedFont {
+            font_cascade_list: FfiHostHandle::from_pointer(Arc::into_raw(Arc::clone(&LIST)).cast()),
             ..Default::default()
-        }
+        })
     }
 
     #[test]
@@ -747,11 +690,9 @@ mod tests {
         RESOLVES.store(0, Ordering::Relaxed);
         let references = Arc::strong_count(&LIST);
         let family = RetainedStyleValueData::from_owned(StyleValueData::Keyword { keyword: 1 });
-        let host = FontResolverHost::with_callbacks(resolve_font, resolve_font, unsafe {
-            PublishedFontFaces::adopt(std::ptr::dangling(), std::ptr::dangling())
-        });
+        let host = FontResolverHost::answering_with(resolve_font);
         let mut resolver = FontResolutionCache::default();
-        let mut request = FfiFontResolutionRequest {
+        let mut request = FontResolutionRequest {
             font_family: crate::css::style::bridge::FfiHostHandle::from_pointer(family.pointer().cast()),
             font_feature_values: [crate::css::style::bridge::FfiHostHandle::from_pointer(std::ptr::null());
                 FONT_RESOLUTION_FEATURE_INPUT_COUNT],
@@ -796,30 +737,21 @@ mod tests {
         assert_eq!(Arc::strong_count(&LIST), references);
     }
 
-    unsafe extern "C" fn resolve_fork_font(
-        _memo: *const c_void,
-        _snapshot: *const c_void,
-        _request: FfiFontResolutionRequest,
-    ) -> FfiResolvedFont {
-        FfiResolvedFont {
-            first_available_font: crate::css::style::bridge::FfiHostHandle::from_pointer(std::ptr::dangling()),
-            // NB: A resolution hands over a reference to the cascade.
-            font_cascade_list: crate::css::style::bridge::FfiHostHandle::from_pointer(
-                Arc::into_raw(Arc::clone(&FORK_LIST)).cast(),
-            ),
+    fn resolve_fork_font() -> HeldResolvedFont {
+        // NB: A resolution holds a reference to the cascade.
+        HeldResolvedFont(ResolvedFont {
+            font_cascade_list: FfiHostHandle::from_pointer(Arc::into_raw(Arc::clone(&FORK_LIST)).cast()),
             ..Default::default()
-        }
+        })
     }
 
     #[test]
     fn a_forks_cache_answers_what_it_copied_and_holds_the_cascades() {
         let references = Arc::strong_count(&FORK_LIST);
         let family = RetainedStyleValueData::from_owned(StyleValueData::Keyword { keyword: 2 });
-        let host = FontResolverHost::with_callbacks(resolve_fork_font, resolve_fork_font, unsafe {
-            PublishedFontFaces::adopt(std::ptr::dangling(), std::ptr::dangling())
-        });
+        let host = FontResolverHost::answering_with(resolve_fork_font);
         let mut resolver = FontResolutionCache::default();
-        let request = FfiFontResolutionRequest {
+        let request = FontResolutionRequest {
             font_family: crate::css::style::bridge::FfiHostHandle::from_pointer(family.pointer().cast()),
             font_feature_values: [crate::css::style::bridge::FfiHostHandle::from_pointer(std::ptr::null());
                 FONT_RESOLUTION_FEATURE_INPUT_COUNT],

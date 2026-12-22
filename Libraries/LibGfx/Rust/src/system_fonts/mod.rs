@@ -25,7 +25,7 @@ mod path_font_provider;
 mod service;
 mod shared_font_provider;
 #[cfg(test)]
-mod test_support;
+pub(crate) mod test_support;
 
 use crate::font_database::{FontDatabase, SystemFontProvider};
 use ak::{Span, Utf16FlyString};

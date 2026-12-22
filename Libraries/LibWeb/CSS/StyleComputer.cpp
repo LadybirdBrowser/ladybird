@@ -104,7 +104,7 @@ GC_DEFINE_ALLOCATOR(StyleComputer);
 
 StyleComputer::StyleComputer(DOM::Document& document)
     : m_document(document)
-    , m_root_element_font_metrics(16, Platform::FontPlugin::the().default_font(16)->pixel_metrics(), normal_line_height(Platform::FontPlugin::the().default_font(16)->pixel_metrics()))
+    , m_root_element_font_metrics(16, Platform::FontPlugin::default_font(16)->pixel_metrics(), normal_line_height(Platform::FontPlugin::default_font(16)->pixel_metrics()))
     , m_style_engine(this)
 {
     m_style_change_generation = next_style_change_generation();
